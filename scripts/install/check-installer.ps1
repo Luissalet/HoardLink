@@ -1,0 +1,45 @@
+$ErrorActionPreference='Stop'
+$parseErrors=$null
+$tokens=$null
+$ast=[System.Management.Automation.Language.Parser]::ParseFile(
+  (Join-Path $PSScriptRoot 'Install-Hoard.ps1'),[ref]$tokens,[ref]$parseErrors
+)
+if ($parseErrors) { throw ($parseErrors|Out-String) }
+foreach ($name in 'Until','HubProcess','CheckLatency') {
+  $definition=$ast.Find({
+    param($node)
+    $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
+  },$false)
+  if (!$definition) { throw "Missing function $name" }
+  . ([scriptblock]::Create($definition.Extent.Text))
+}
+
+$cfg=@{hub=@{port=59901};latency_ms=50}
+$script:socketQueries=0
+function ListenerPids($Port) {
+  if ($Port -ne 59901) { throw "Unexpected port $Port" }
+  $script:socketQueries++
+  if ($script:socketQueries -lt 4) { 500 }
+}
+function Get-CimInstance { return }
+function Start-Sleep { return }
+if ((HubProcess) -or $script:socketQueries -ne 4) {
+  throw "A vanished process must wait until the stale socket row is gone"
+}
+
+$script:requests=0
+$script:receipt=$null
+function HubRequest($Route) {
+  if ($Route -ne '/api/health') { throw "Unexpected route $Route" }
+  if (++$script:requests -eq 1) { [Threading.Thread]::Sleep(100) }
+  @{ok=$true}
+}
+function Save($Name,$Value) {
+  if ($Name -ne 'latencia-prueba.json') { throw "Unexpected receipt $Name" }
+  $script:receipt=$Value
+}
+CheckLatency 'prueba'
+if ($script:requests -ne 6 -or $script:receipt.samples_ms.Count -ne 5 -or
+    $script:receipt.excluded_first_ms -lt 100) { throw 'The cold request must be recorded and excluded' }
+
+'Passed stale TCP listener and warm latency checks'

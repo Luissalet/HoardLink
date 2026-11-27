@@ -32,10 +32,10 @@ def bind(library, name, result, *args):
     return api
 
 
-def desktop_name(thread_id=None):
+def desktop_name():
     user = ctypes.WinDLL("user32", use_last_error=True)
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    tid = thread_id or bind(kernel, "GetCurrentThreadId", wintypes.DWORD)()
+    tid = bind(kernel, "GetCurrentThreadId", wintypes.DWORD)()
     desktop = bind(user, "GetThreadDesktop", wintypes.HANDLE, wintypes.DWORD)(tid)
     query = bind(user, "GetUserObjectInformationW", wintypes.BOOL, wintypes.HANDLE,
                  ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p)
@@ -115,8 +115,6 @@ def inspect(request):
     serial = json.dumps(env, sort_keys=True, separators=(",", ":")).encode("ascii")
     meta = {"pid": process.pid, "created": process.create_time(), "cwd": process.cwd(),
             "argv": process.cmdline(), "environment_sha256": hashlib.sha256(serial).hexdigest()}
-    if request.get("desktop"):
-        meta["desktop"] = desktop_name(process.threads()[0].id)
     if request.get("seal"):
         Path(request["seal"]).write_bytes(dpapi(json.dumps(env, ensure_ascii=True).encode("ascii")))
     return meta

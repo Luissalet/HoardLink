@@ -4,7 +4,6 @@
     "repo": "C:\\temp\\hoard-install-run\\hub",
     "data": "C:\\temp\\hoard-install-run\\data",
     "port": 56339,
-    "python": "C:\\Python313\\python.exe",
     "pythonw": "C:\\Python313\\pythonw.exe",
     "roots": ["C:\\temp\\hoard-install-run\\apps"]
   },

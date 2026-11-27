@@ -23,7 +23,7 @@ function Save($Name,$Object) {
   $path=Join-Path $Registro $Name
   $temp="$path.pending"
   [IO.File]::WriteAllText($temp,(ConvertTo-Json -InputObject $Object -Depth 32),$Utf8)
-  if ([IO.File]::Exists($path)) { [IO.File]::Replace($temp,$path,$null) }
+  if ([IO.File]::Exists($path)) { [IO.File]::Replace($temp,$path,"$path.previous") }
   else { [IO.File]::Move($temp,$path) }
 }
 function Read($Name) { Get-Content -LiteralPath (Join-Path $Registro $Name) -Raw -Encoding UTF8|ConvertFrom-Json }
@@ -36,27 +36,39 @@ function Until([scriptblock]$Probe,[int]$Seconds,[string]$Label) {
   } while ($clock.Elapsed.TotalSeconds -lt $Seconds)
   throw "Plazo agotado: $Label"
 }
-function Wmi($Operation,$Request) {
+function ProcessHelper($Operation,$Request) {
   if ($Desktop) { $Request.desktop=$Desktop }
   $prefix='proceso-'+[Guid]::NewGuid().ToString('N')
   Save "$prefix.json" $Request
   $reply="$Registro\$prefix.result.json"
-  $line='"{0}" -B "{1}" {2} "{3}\{4}.json" "{5}"' -f $cfg.hub.pythonw,$Helper,$Operation,$Registro,$prefix,$reply
-  # CreateFlags is intentionally absent. The two Python child paths use CREATE_NO_WINDOW.
-  $settings=@{ShowWindow=[uint16]0}
-  if ($Desktop) { $settings.WinstationDesktop=$Desktop }
-  $startup=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property $settings
-  $created=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
-    CommandLine=$line; CurrentDirectory=$cfg.hub.repo; ProcessStartupInformation=$startup
+  $arguments='-B "{0}" {1} "{2}\{3}.json" "{4}"' -f $Helper,$Operation,$Registro,$prefix,$reply
+  if ($Operation -eq 'launch') {
+    # Win32_ProcessStartup.CreateFlags caused ReturnValue 21. The GUI broker sets the child flags.
+    $startup=New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}
+    $created=Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{
+      CommandLine=('"'+$cfg.hub.pythonw+'" '+$arguments)
+      CurrentDirectory=$cfg.hub.repo
+      ProcessStartupInformation=$startup
+    }
+    if ($created.ReturnValue -or !$created.ProcessId) { throw "WMI devolvió $($created.ReturnValue)" }
+  } else {
+    # Read-only and Git helpers are short-lived. They never create a console or use the shell.
+    $start=[Diagnostics.ProcessStartInfo]::new($cfg.hub.pythonw,$arguments)
+    $start.WorkingDirectory=$cfg.hub.repo
+    $start.UseShellExecute=$false
+    $start.CreateNoWindow=$true
+    $child=[Diagnostics.Process]::Start($start)
+    try {
+      if (!$child.WaitForExit(130000) -or $child.ExitCode) { throw "Falló el auxiliar $Operation" }
+    } finally { $child.Dispose() }
   }
-  if ($created.ReturnValue -or !$created.ProcessId) { throw "WMI $Operation devolvió $($created.ReturnValue)" }
   $answer=Until { if (Test-Path -LiteralPath $reply -PathType Leaf) { Read "$prefix.result.json" } } 135 $Operation
   if (!$answer.ok) { throw "$Operation falló: $($answer.type), Win32 $($answer.winerror). Ver $reply" }
   if ($Operation -eq 'launch' -and $answer.helper_pid -ne $created.ProcessId) { throw 'El auxiliar no coincide con el recibo de WMI' }
   $answer
 }
 function Git($Repo,[string[]]$Argv,[switch]$AllowExitOne) {
-  $answer=Wmi 'console' @{cwd=$Repo;argv=@($GitExe,'--no-optional-locks','-C',$Repo)+$Argv}
+  $answer=ProcessHelper 'console' @{cwd=$Repo;argv=@($GitExe,'--no-optional-locks','-C',$Repo)+$Argv}
   if ($answer.exit -and !($AllowExitOne -and $answer.exit -eq 1)) { throw "Git $($Argv[0]) falló en $Repo. $($answer.err)" }
   if ($AllowExitOne) { return ($answer.exit -eq 0) }
   $answer.out.TrimEnd()
@@ -80,11 +92,10 @@ function HubProcess {
     return
   }
   if ($process.CommandLine -notmatch '(?i)(?:^|\s)-m\s+hoard_link\.hub(?:\s|$)') { throw "El propietario de $port no es el Hub previsto" }
-  $meta=Wmi 'inspect' @{pid=[int]$process.ProcessId}
+  $meta=ProcessHelper 'inspect' @{pid=[int]$process.ProcessId}
   if ((FullPath $meta.cwd) -ne $cfg.hub.repo -or (FullPath $meta.argv[0]) -ne $cfg.hub.pythonw) {
     throw "El Hub de $port tiene otro directorio o intérprete"
   }
-  if ($Desktop -and $meta.desktop -ne ($Desktop -split '\\')[-1]) { throw 'El Hub está fuera del escritorio de prueba' }
   $meta
 }
 function HubRequest($Route,$Body=$null,[switch]$Auth) {
@@ -119,7 +130,7 @@ function StopHub {
 }
 function StartHub($Plan,$Tag) {
   if (@(ListenerPids $cfg.hub.port).Count) { throw 'El puerto del Hub sigue ocupado' }
-  $launched=Wmi 'launch' $Plan
+  $launched=ProcessHelper 'launch' $Plan
   Until {
     $owners=@(ListenerPids $cfg.hub.port)
     if ($owners.Count -and ($owners.Count -ne 1 -or $owners[0] -ne $launched.pid)) { throw 'El nuevo listener no pertenece al lanzamiento' }
@@ -132,6 +143,11 @@ function StartHub($Plan,$Tag) {
     throw 'El nuevo proceso no coincide con la orden de arranque'
   }
   $health=CheckHub
+  if ($Isolated) {
+    $proof=Get-Content -LiteralPath "$scope\desktop-support\hub-$($owner.pid).json" -Raw -Encoding UTF8|ConvertFrom-Json
+    if ($proof.pid -ne $owner.pid -or $proof.desktop -ne $Desktop) { throw 'El Hub está fuera del escritorio de prueba' }
+    $owner|Add-Member -NotePropertyName desktop -NotePropertyValue $proof.desktop
+  }
   Save "hub-$Tag.json" @{process=$owner;helper=$launched.helper_pid;health=$health}
 }
 function Fixture($Body) {
@@ -298,13 +314,25 @@ CheckRepos $rows
 if ($PrepararPrueba) {
   if (!$Isolated -or (HubProcess) -or $Accion -ne 'Instalar') { throw 'PrepararPrueba solo inicia una instalación aislada sin Hub previo' }
   $envCopy=@{}
-  Get-ChildItem Env:|ForEach-Object {$envCopy[$_.Name]=$_.Value}
+  foreach ($name in 'SystemRoot','WINDIR','PATH','LANG','TEMP','TMP','PROCESSOR_ARCHITECTURE') {
+    $value=[Environment]::GetEnvironmentVariable($name)
+    if ($value) { $envCopy[$name]=$value }
+  }
+  $envCopy.HOME=$scope
+  $envCopy.USERPROFILE=$scope
+  $envCopy.APPDATA="$scope\data"
+  $envCopy.LOCALAPPDATA="$scope\data"
   $envCopy.FAUSTUS_DIR="$scope\faustus"
   $envCopy.HOARD_HUB_URL=$Url
   $envCopy.HOARD_HUB_DATA_DIR=$cfg.hub.data
   $envCopy.HOARD_HUB_TOKEN_FILE="$($cfg.hub.data)\mcp-token"
   $envCopy.HOARD_HUB_ROOTS=$cfg.hub.roots -join ';'
   $envCopy.HOARD_HUB_AUTOSTART='0'
+  $envCopy.HOARD_INSTALL_TEST_DESKTOP=$Desktop
+  foreach ($name in 'CYRANO_URL','VITRUVIUS_URL','HOARD_FAUSTUS_URL','HOARD_LLM_URL','HOARD_COMFY_URL') {
+    $envCopy[$name]='http://127.0.0.1:9'
+  }
+  $envCopy.OMP_NUM_THREADS='1'
   $envCopy.PYTHONDONTWRITEBYTECODE='1'
   $envCopy.PYTHONPATH=$env:HOARD_INSTALL_FIXTURE_PYTHONPATH
   foreach ($entry in ($envCopy.PYTHONPATH -split ';')) {
@@ -318,7 +346,7 @@ $owner=HubProcess
 if (!$owner) { throw 'No hay Hub inicial' }
 $null=CheckHub
 foreach ($app in $Apps) { if (!(AppState $app)) { throw "Falta la app inicial $($app.id)" } }
-$meta=Wmi 'inspect' @{pid=$owner.pid;seal="$Registro\entorno.dpapi"}
+$meta=ProcessHelper 'inspect' @{pid=$owner.pid;seal="$Registro\entorno.dpapi"}
 $arguments=@($meta.argv)
 if ('--no-window' -notin $arguments) { $arguments+=@('--no-window') }
 $launch=@{cwd=$meta.cwd;argv=$arguments;seal="$Registro\entorno.dpapi";environment_sha256=$meta.environment_sha256}
