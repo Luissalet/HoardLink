@@ -87,6 +87,7 @@ REASONS = {
     "mail_caller_declared": ("Hay una declaración de llamantes. Falta registrar su uso desde el arranque.",
                              "A caller declaration exists. No use is recorded since startup."),
     "mail_caller_unknown": ("Faltan la declaración y el acuse del llamante.", "The caller declaration and usage receipt are unavailable."),
+    "dojo_summary": ("El Dojo ha devuelto el recuento de exámenes.", "The Dojo returned the exam count."),
     "dojo_exam_count": ("Recuento de exámenes de la última lista del Dojo.", "Exam count from the latest Dojo list."),
     "dojo_no_receipt": ("Falta un recuento del Dojo de esta instalación.", "No Dojo count is recorded for this installation."),
     "quota_measured": ("Hay una medida de cuota vigente.", "A current quota measurement is available."),

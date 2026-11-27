@@ -43,6 +43,7 @@ def catalogue() -> list[dict[str, Any]]:
     return [
         website_handoff.TOOL,
         dojo.TOOL,
+        dojo.READ_TOOL,
         {
             "name": "hub_copilot_request",
             "description": "Use the shared Faustus copilot: conversations, context, imports and turns. Keywords: copilot, chat Hoard.",
@@ -775,6 +776,7 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
         "hub_app_status": app_status,
         "hub_faustus_status": lambda _: hub.faustus_status(),
         "hub_dojo": lambda a: dojo.call(hub, a, agent),
+        "hub_dojo_read": lambda a: dojo.read(hub, a, agent),
         "hub_faustus_start": lambda a: hub.faustus_start(automatic=bool(a.get("_automatic"))),
         "hub_faustus_stop": lambda _: hub.faustus_stop(),
         "hub_placement_status": lambda _: hub.placement.status(),
@@ -878,7 +880,8 @@ def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str = "", ses
             return {"ok": True, "location": "pc", "isolated": True}
         if name in ("hub_placement_switch", "hub_link_status", "hub_link_chat", "hub_copilot_request",
                     "hub_repos", "hub_repo", "hub_repos_refresh", "hub_repo_fetch", "hub_repo_push_command",
-                    "hub_dojo", "hub_family_audit", "hub_comfy_profile_register", "hub_comfy_profile_unregister"):
+                    "hub_dojo", "hub_dojo_read", "hub_family_audit", "hub_comfy_profile_register",
+                    "hub_comfy_profile_unregister"):
             return passive_error()
     fn = _facets.handlers(getattr(hub, "facets", [])).get(name) or handlers(hub, agent=agent, session=session).get(name)
     if fn is None:

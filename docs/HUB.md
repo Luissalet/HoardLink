@@ -264,6 +264,17 @@ token. The arguments follow the corresponding `dojo_<operation>` schemas.
 Use `compare` with `exam_id` and two `attempt_ids` from that revision to read
 checks, marks and the answer diff. Use `exam_key` with `exam_id` to read the
 teacher's answer key and deliberately missing input when recorded.
+
+Clients that allow only read-only tools can call `hub_dojo_read`. It accepts
+`list`, `attempt`, `compare`, `exam_key` and `summary`. `summary` returns
+`{"exams": N}` for the active installation, with no model lookup. Other
+operations are rejected with `code: "dojo_read_only"`.
+
+Los clientes con permiso de solo lectura pueden llamar a `hub_dojo_read`.
+Admite `list`, `attempt`, `compare`, `exam_key` y `summary`. La operación
+`summary` devuelve `{"exams": N}` para la instalación activa sin consultar
+modelos. Las demás operaciones devuelven `code: "dojo_read_only"`.
+
 Station grade proposals can be submitted through the bridge. Applying one
 is done from Studio.
 

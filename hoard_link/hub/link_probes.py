@@ -583,16 +583,32 @@ class LinkProbes:
         return Observation(UNCHECKED, call, "mail_caller_unknown", metrics, "declaration")
 
     def dojo_count(self, deadline):
+        from . import dojo
+
         endpoint = self._get_app("faustus", deadline)
         if isinstance(endpoint, Observation):
-            return endpoint
-        receipt = getattr(self.hub, "dojo_list_receipt", None)
-        call = "Dojo bridge recorded exam count"
-        if receipt is None or receipt[0] != endpoint.app.url.rstrip("/"):
-            return Observation(UNCHECKED, call, "dojo_no_receipt", scope="cached", location=endpoint.location)
-        _, ts, exams = receipt
-        return Observation(RESPONDS, call, "dojo_exam_count", {"exams": exams, "seen_at": ts},
-                           "cached", endpoint.location)
+            return replace(endpoint, state=STOPPED) if endpoint.outcome == "no_running_service" else endpoint
+
+        call = "hub_dojo_read summary (Faustus GET /api/dojo/summary)"
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            return Observation(FAILED, call, "probe_timeout", location=endpoint.location)
+
+        # Reuse the read tool with the endpoint already verified by the link checker.
+        # Its ordinary endpoint lookup can probe other configured addresses.
+        result = dojo.read(self.hub, {"operation": "summary"}, "hub-link-check",
+                           base=endpoint.app.url.rstrip("/"), timeout=seconds)
+        if not isinstance(result, dict):
+            return Observation(FAILED, call, "unexpected_response", location=endpoint.location)
+        if result.get("ok") is False:
+            status = result.get("status")
+            if type(status) is int:
+                return Observation(FAILED, call, "http_error", {"http_status": status}, location=endpoint.location)
+            return Observation(FAILED, call, "no_http_response", location=endpoint.location)
+        exams = result.get("exams")
+        if type(exams) is not int or exams < 0:
+            return Observation(FAILED, call, "unexpected_response", location=endpoint.location)
+        return Observation(RESPONDS, call, "dojo_summary", {"exams": exams}, location=endpoint.location)
 
     def quota_measurement(self):
         agora = self._facet("agora").agora
