@@ -138,7 +138,10 @@ function StopHub {
 }
 function StartHub($Plan,$Tag) {
   if (@(ListenerPids $cfg.hub.port).Count) { throw 'El puerto del Hub sigue ocupado' }
-  $launched=ProcessHelper 'launch' $Plan
+  $request=@{cwd=$Plan.cwd;argv=@($Plan.argv)}
+  if ($Plan.seal) { $request.seal=$Plan.seal }
+  else { $request.env=$Plan.env }
+  $launched=ProcessHelper 'launch' $request
   Until {
     $owners=@(ListenerPids $cfg.hub.port)
     if ($owners.Count -and ($owners.Count -ne 1 -or $owners[0] -ne $launched.pid)) { throw 'El nuevo listener no pertenece al lanzamiento' }
