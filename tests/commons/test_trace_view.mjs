@@ -24,7 +24,7 @@ test("sorts event envelopes and raw spans, groups by trace ID and measures a sha
     [parentId, null, 0], [childId, parentId, 125],
   ]);
   assert.equal(elapsedMs, 500);
-  assert.deepEqual(spans[1].detail, child.detail);
+  assert.deepEqual(spans[1].detail, { gpu: 0, fallback: true });
 });
 
 test("keeps the last valid span per ID across repeated event polls", () => {
@@ -47,7 +47,7 @@ test("projects only trace metadata and rejects non-contract labels, names and ti
     { ...child, started_at: "1.5" }, { ...child, parent_id: "0".repeat(32) },
   ]);
   assert.equal(result.spans.length, 1);
-  assert.deepEqual(result.spans[0].detail, { engine: "synth" });
+  assert.deepEqual(result.spans[0].detail, {});
   assert.doesNotMatch(JSON.stringify(result), /Private|arguments|result|message/);
 });
 
@@ -59,4 +59,32 @@ test("returns an empty trace for invalid input and keeps zero durations and part
   assert.equal(spans[0].duration_ms, 0);
   assert.equal(spans[0].parent_id, parentId);
   assert.equal(elapsedMs, 0);
+});
+
+test("projects names exclusively from the trusted catalog for raw and enveloped spans", () => {
+  const marker = {
+    ...root, caller: "SyntheticNoteCaller", callee: "SyntheticNoteCallee",
+    operation: "SyntheticNoteOperation", duration_ms: 1350,
+    detail: { model: "SyntheticNoteModel", engine: "SyntheticNoteEngine", gpu: 0, fallback: true },
+  };
+  const catalog = {
+    apps: new Map([["editor", "Editor"], ["runtime", "Runtime"]]),
+    operations: new Map([["reply", "Reply"]]),
+    models: new Map([["voice.1", "Voice 1"]]),
+    engines: new Map([["local-voice", "Local voice"]]),
+  };
+
+  for (const record of [marker, { type: "trace.span", data: marker }]) {
+    const { spans, elapsedMs } = traceTimeline(traceId, [record, child], { catalog });
+    assert.equal(spans.length, 2);
+    assert.deepEqual(spans.map(({ caller, callee, operation }) => [caller, callee, operation]), [
+      [null, null, null], ["Editor", "Runtime", "speak"],
+    ]);
+    assert.deepEqual(spans[0].detail, { gpu: 0, fallback: true });
+    assert.deepEqual(spans[1].detail, { model: "Voice 1", engine: "Local voice", gpu: 0, fallback: true });
+    assert.equal(elapsedMs, 1350);
+    assert.doesNotMatch(JSON.stringify(spans), /SyntheticNote/);
+  }
+
+  assert.equal(traceTimeline(traceId, [root], { catalog }).spans[0].operation, "Reply");
 });

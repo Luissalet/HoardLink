@@ -9,14 +9,22 @@ Load the shared theme before `trace-view.css` and serve the JavaScript as a brow
 ```js
 import { renderTraceView } from "./trace-view.js";
 
-renderTraceView(document.querySelector("#trace"), traceId, events, { lang: "es-ES" });
+const catalog = {
+  apps: new Map([["atlas", "Atlas"], ["boltagon", "Boltagon"]]),
+  operations: new Map([["voice_tts", "voice_tts"]]),
+  models: new Map([["voice-standard", "Voice Standard"]]),
+  engines: new Map([["local", "Local"]]),
+};
+renderTraceView(document.querySelector("#trace"), traceId, events, { lang: "es-ES", catalog });
 ```
 
 `lang` admite español e inglés. Por defecto sigue el idioma del documento. El visor ordena por inicio, conserva el último tramo válido de cada identificador y dibuja todos los tiempos sobre el mismo eje relativo. Las barras tienen su equivalente textual en cada fila. `traceTimeline(traceId, events)` devuelve la misma selección y sus tiempos sin montar el DOM.
 
 The language defaults to the document language. Each row shows the route, operation, result, relative start and elapsed duration. The timeline uses Unix seconds from `started_at` and milliseconds from `duration_ms`. Only the selected trace and schema metadata appear. The component reads data supplied by its host, so live updates use the host's existing event source.
 
-El contrato T1 (#4026) define el esquema en `hoard_link/_data/trace-v1.schema.json`. Las etiquetas son pares fijos. El detalle visible se limita a identificadores técnicos de modelo y motor, índice de GPU y reserva. Los productores usan esos campos para nombres definidos por la aplicación. El visor lee los campos admitidos y escribe texto literal en el DOM.
+El contrato `hoard.trace/v1` define la forma de los datos. Para mostrar nombres, el anfitrión pasa en `catalog` mapas de identificador a nombre procedentes de fuentes independientes del tramo: registro de apps, catálogo de herramientas y listas revisadas de modelos y motores. El visor reconoce las etapas comunes `transcribe`, `understand`, `speak` y `execute` por su identificador y las traduce. Una aplicación u operación desconocida tiene etiqueta genérica. Los modelos y motores desconocidos se omiten. Se conservan los resultados, tiempos, índice de GPU, reserva y enlaces de parentesco.
+
+Supply the host's trusted app, operation, model and engine names as `Map<string, string>` values. Populate them from registry or configuration metadata independently of the event feed. The viewer never fetches a catalog. Without one it still renders timings, outcomes and the common stages. `traceTimeline(traceId, events, { catalog })` applies the same name resolution and returns `null` for unknown apps and operations.
 
 ## Cabecera en Node / Node header
 

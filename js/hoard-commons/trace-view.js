@@ -4,18 +4,22 @@ export const TRACE_VERSION = "hoard.trace/v1";
 const ID = /^[a-f0-9]{32}$/;
 const ROOT_PARENT = "0".repeat(32);
 const NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,79}(?![\s\S])/;
-const LABELS = new Map([
-  ["Llamada a herramienta", "Tool call"], ["Transcribir", "Transcribe"],
-  ["Entender", "Understand"], ["Hablar", "Speak"], ["Ejecutar", "Execute"], ["Etapa", "Stage"],
+const STAGES = new Map([
+  ["transcribe", ["Transcribir", "Transcribe"]], ["understand", ["Entender", "Understand"]],
+  ["speak", ["Hablar", "Speak"]], ["execute", ["Ejecutar", "Execute"]],
 ]);
+const TOOL_LABEL = ["Llamada a herramienta", "Tool call"];
+const LABELS = new Map([...STAGES.values(), TOOL_LABEL, ["Etapa", "Stage"]]);
 const COPY = {
   es: { title: "Traza de llamadas", empty: "No hay tramos para esta traza.",
     start: "Inicio", duration: "Duración", model: "Modelo", engine: "Motor", parent: "Tramo padre",
     outside: "fuera de esta lista", fallbackUsed: "Proveedor de reserva",
+    unknownApp: "Desconocido", unknownOperation: "Operación desconocida",
     outcomes: { ok: "Correcto", error: "Error", fallback: "Reserva", cancelled: "Cancelado", timeout: "Tiempo agotado" } },
   en: { title: "Call trace", empty: "No spans for this trace.",
     start: "Start", duration: "Duration", model: "Model", engine: "Engine", parent: "Parent span",
     outside: "outside this list", fallbackUsed: "Fallback provider",
+    unknownApp: "Unknown", unknownOperation: "Unknown operation",
     outcomes: { ok: "OK", error: "Error", fallback: "Fallback", cancelled: "Cancelled", timeout: "Timed out" } },
 };
 const OUTCOMES = new Set(Object.keys(COPY.en.outcomes));
@@ -24,8 +28,13 @@ const isId = (value) => typeof value === "string" && value.length === 32 && valu
 const isName = (value) => typeof value === "string" && NAME.test(value);
 const isTime = (value) => typeof value === "number" && value >= 0 && value <= 1e15;
 
-/** Project one trace from raw spans or trace.span event envelopes. */
-export function traceTimeline(traceId, records) {
+function catalogName(names, id) {
+  const name = isName(id) ? names?.get(id) : null;
+  return typeof name === "string" && name.trim() ? name : null;
+}
+
+/** Project one trace using names from a catalog supplied separately by the host. */
+export function traceTimeline(traceId, records, { catalog } = {}) {
   const spans = new Map();
   if (isId(traceId) && Array.isArray(records)) {
     for (const record of records) {
@@ -35,15 +44,22 @@ export function traceTimeline(traceId, records) {
           ![span.caller, span.callee, span.operation].every(isName) ||
           !LABELS.has(span.label_es) || LABELS.get(span.label_es) !== span.label_en ||
           !isTime(span.started_at) || !isTime(span.duration_ms) || !OUTCOMES.has(span.outcome)) continue;
+      const stage = STAGES.get(span.operation);
+      const operation = stage ? span.operation : catalogName(catalog?.operations, span.operation);
+      const [label_es, label_en] = stage ?? (operation ? TOOL_LABEL : [null, null]);
+
       const detail = {};
-      if (isName(span.detail?.model)) detail.model = span.detail.model;
-      if (isName(span.detail?.engine)) detail.engine = span.detail.engine;
+      const model = catalogName(catalog?.models, span.detail?.model);
+      const engine = catalogName(catalog?.engines, span.detail?.engine);
+      if (model) detail.model = model;
+      if (engine) detail.engine = engine;
       const gpu = span.detail?.gpu;
       if (Number.isInteger(gpu) && gpu >= 0 && gpu <= 255) detail.gpu = gpu;
       if (span.detail?.fallback === true) detail.fallback = true;
       spans.set(span.span_id, {
-        span_id: span.span_id, parent_id: span.parent_id, caller: span.caller, callee: span.callee,
-        operation: span.operation, label_es: span.label_es, label_en: span.label_en,
+        span_id: span.span_id, parent_id: span.parent_id,
+        caller: catalogName(catalog?.apps, span.caller), callee: catalogName(catalog?.apps, span.callee),
+        operation, label_es, label_en,
         started_at: span.started_at, duration_ms: span.duration_ms, outcome: span.outcome, detail,
       });
     }
@@ -67,11 +83,11 @@ function element(document, tag, className, text) {
 }
 
 /** Replace the host content with an accessible chronological list and duration bars. */
-export function renderTraceView(host, traceId, records, { lang } = {}) {
+export function renderTraceView(host, traceId, records, { lang, catalog } = {}) {
   const document = host.ownerDocument;
   const language = /^en(?:-|$)/i.test(lang ?? document.documentElement.lang) ? "en" : "es";
   const words = COPY[language];
-  const timeline = traceTimeline(traceId, records);
+  const timeline = traceTimeline(traceId, records, { catalog });
   const format = new Intl.NumberFormat(language === "en" ? "en-GB" : "es-ES", { maximumFractionDigits: 1 });
   const ms = (number) => `${format.format(number)} ms`;
 
@@ -95,12 +111,14 @@ export function renderTraceView(host, traceId, records, { lang } = {}) {
   for (const span of timeline.spans) {
     const row = element(document, "li", "hoard-trace__row");
     const name = element(document, "div", "hoard-trace__name");
-    name.append(element(document, "strong", "hoard-trace__label", span[`label_${language}`]),
-      element(document, "code", "hoard-trace__operation", span.operation));
+    name.append(element(document, "strong", "hoard-trace__label", span[`label_${language}`] ?? words.unknownOperation));
+    if (span.operation) name.append(element(document, "code", "hoard-trace__operation", span.operation));
     const outcome = element(document, "span", "hoard-trace__outcome", words.outcomes[span.outcome]);
     outcome.dataset.outcome = span.outcome;
+    const caller = span.caller ?? words.unknownApp;
+    const callee = span.callee ?? words.unknownApp;
     const route = element(document, "p", "hoard-trace__route",
-      language === "en" ? `${span.caller} to ${span.callee}` : `${span.caller} a ${span.callee}`);
+      language === "en" ? `${caller} to ${callee}` : `${caller} a ${callee}`);
     const times = element(document, "p", "hoard-trace__times",
       `${words.start} +${ms(span.offsetMs)} · ${words.duration} ${ms(span.duration_ms)}`);
     row.append(name, outcome, route, times);
@@ -111,7 +129,10 @@ export function renderTraceView(host, traceId, records, { lang } = {}) {
     if (engine) details.push(`${words.engine} ${engine}`);
     if (gpu !== undefined) details.push(`GPU ${gpu}`);
     if (fallback && span.outcome !== "fallback") details.push(words.fallbackUsed);
-    if (span.parent_id) details.push(`${words.parent} ${byId.get(span.parent_id)?.operation ?? words.outside}`);
+    if (span.parent_id) {
+      const parent = byId.get(span.parent_id);
+      details.push(`${words.parent} ${parent ? parent.operation ?? words.unknownOperation : words.outside}`);
+    }
     if (details.length) row.append(element(document, "p", "hoard-trace__detail", details.join(" · ")));
 
     const track = element(document, "div", "hoard-trace__track");
