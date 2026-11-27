@@ -198,6 +198,8 @@ browser) or language. Everything the palette runs is also an MCP tool of the Hub
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.
 
+The shared JavaScript client propagates a call trace to the local Hub. Apps can render one trace's timings, routes and outcomes with the browser module in `js/hoard-commons/trace-view.js`. See [the common trace viewer](docs/TRACE_VIEW.md).
+
 
 ## Family MCP through the Hub link
 

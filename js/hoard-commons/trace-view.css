@@ -1,0 +1,111 @@
+.hoard-trace {
+  min-inline-size: 0;
+  color: var(--hoard-text, CanvasText);
+  font: inherit;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.hoard-trace__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  padding-block: .25rem .7rem;
+  border-block-end: 1px solid var(--hoard-border, ButtonBorder);
+}
+
+.hoard-trace__heading {
+  margin: 0;
+  font: 650 var(--hub-fs-4, 1.25rem)/1.25 var(--hoard-font-sans, system-ui);
+}
+
+.hoard-trace__id, .hoard-trace__operation {
+  color: var(--hoard-text-muted, CanvasText);
+  font: var(--hub-fs-1, .75rem) var(--hoard-font-mono, monospace);
+}
+
+.hoard-trace__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.hoard-trace__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: .2rem .8rem;
+  padding-block: .8rem;
+  border-block-end: 1px solid var(--hoard-border, ButtonBorder);
+}
+
+.hoard-trace__row > p, .hoard-trace__track {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.hoard-trace__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 .65rem;
+}
+
+.hoard-trace__label {
+  font-weight: 650;
+}
+
+.hoard-trace__outcome {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .4rem;
+  font-size: var(--hub-fs-1, .75rem);
+  font-weight: 600;
+}
+
+.hoard-trace__outcome::before {
+  inline-size: .5rem;
+  block-size: .5rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--hoard-text-muted, currentColor);
+  content: "";
+}
+
+.hoard-trace__outcome[data-outcome="ok"]::before { background: var(--hoard-success, currentColor); }
+.hoard-trace__outcome[data-outcome="error"]::before { background: var(--hoard-danger, currentColor); }
+.hoard-trace__outcome[data-outcome="fallback"]::before,
+.hoard-trace__outcome[data-outcome="timeout"]::before { background: var(--hoard-warning, currentColor); }
+
+.hoard-trace__route, .hoard-trace__times, .hoard-trace__detail, .hoard-trace__empty {
+  color: var(--hoard-text-muted, CanvasText);
+  font-size: var(--hub-fs-2, .875rem);
+}
+
+.hoard-trace__times { font-variant-numeric: tabular-nums; }
+
+.hoard-trace__track {
+  position: relative;
+  block-size: .375rem;
+  margin-block-start: .28rem;
+  overflow: hidden;
+  border-radius: var(--hoard-radius-sm, 6px);
+  background: var(--hoard-elevated, ButtonFace);
+}
+
+.hoard-trace__bar {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: min(var(--trace-start), calc(100% - 2px));
+  inline-size: var(--trace-width);
+  min-inline-size: 2px;
+  border-radius: inherit;
+  background: var(--hoard-accent, Highlight);
+}
+
+@media (forced-colors: active) {
+  .hoard-trace__track { outline: 1px solid CanvasText; }
+  .hoard-trace__bar { background: Highlight; forced-color-adjust: none; }
+}
