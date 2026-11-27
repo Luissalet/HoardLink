@@ -62,6 +62,7 @@ class Hub:
         self.fixture_root = fixture_root
         self.fixture_jobs = fixture_jobs
         self._apps: dict[str, App] = {}
+        self._trace_catalogues: dict[str, tuple[str, str, frozenset[str]]] = {}
         self._lock = threading.RLock()
         # Starts in flight: app id -> (pid, spawned at). A start that is not
         # ready yet must not be spawned a second time (open() right after a
@@ -110,7 +111,7 @@ class Hub:
         # The family's nervous system: the event log every app writes to,
         # rules that react to it, jobs on a clock, and the backup store.
         self.events = EventLog(self.config.events_file, keep=int(self.config.events_keep or 20000),
-                               trace_settings=self.config.trace)
+                               trace_settings=self.config.trace, trace_tools=self._trace_tools)
         self.leases.on_event = self._lease_event
         self.lanes.on_event = self._lane_event
         runner = lambda acts, ctx, caller: _actions.run_all(self, acts, ctx, caller=caller)  # noqa: E731
@@ -239,6 +240,7 @@ class Hub:
             else:
                 self.ports.restore(apps)
             self._apps = {a.id: a for a in apps}
+            self._trace_catalogues.clear()
         return apps
 
     @property
@@ -872,13 +874,39 @@ class Hub:
                                      "caller": caller, "contract": res.get("contract"), "error": res.get("error")})
         return res
 
+    def _trace_tools(self, app_id: str) -> Optional[frozenset[str]]:
+        """Read only registered manifests and catalogues already seen by app_tools."""
+        with self._lock:
+            app = self._apps.get(app_id) or self._apps.get(_VOICE_APP_TRANSITION.get(app_id))
+            if app is None:
+                return None
+            cached = self._trace_catalogues.get(app.id)
+        check = app.family.get("link_check")
+        check = check if isinstance(check, dict) else {}
+        names = check.get("tools")
+        tools = {name for name in names if trace.is_name(name)} if isinstance(names, list) else set()
+        health = check.get("health_tool")
+        if trace.is_name(health):
+            tools.add(health)
+        if cached is not None and cached[:2] == (app.url, app.token_file):
+            tools.update(cached[2])
+        return frozenset(tools)
+
     def app_tools(self, app_id: str) -> dict[str, Any]:
         app = self.get(app_id)
         if app is None:
             return {"ok": False, "error": f"unknown app: {app_id}"}
         if not app.url:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
-        return contract.app_tools(app)
+        result = contract.app_tools(app)
+        rows = result.get("tools")
+        if result.get("ok") and isinstance(rows, list):
+            names = frozenset(row["name"] for row in rows[:2000]
+                              if isinstance(row, dict) and trace.is_name(row.get("name")))
+            with self._lock:
+                if self._apps.get(app.id) is app:
+                    self._trace_catalogues[app.id] = (app.url, app.token_file, names)
+        return result
 
     def token_owner(self, token: str) -> Optional[str]:
         owner = contract.token_owner(token, self.apps, self.token)

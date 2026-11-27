@@ -753,7 +753,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         finally:
             if current is not None:
                 try:
-                    recorder.emit_trace_spans([current.record()], source="hub")
+                    recorder.enqueue_trace_span(current.record())
                 except Exception:  # noqa: BLE001 - a trace failure cannot change the proxy result
                     pass
 

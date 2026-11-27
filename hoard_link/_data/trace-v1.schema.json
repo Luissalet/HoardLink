@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Hoard trace span",
-  "description": "Privacy-bounded data of a trace.span event.",
+  "description": "Wire shape of a trace.span event. The Hub stores only recognized technical identifiers, or the generic value unknown.",
   "type": "object",
   "additionalProperties": false,
   "required": [

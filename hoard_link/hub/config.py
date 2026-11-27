@@ -134,7 +134,7 @@ class HubConfig:
     profiles: dict[str, Any] = field(default_factory=dict)   # name -> {apps, commands, desktop}
     backup: dict[str, Any] = field(default_factory=dict)     # {dir, exclude: [...], max_file_mb, keep, include_hub}
     events_keep: int = 20000       # non-trace rows kept in events.db after a prune
-    trace: dict[str, Any] = field(default_factory=dict)  # enabled, disabled_apps, sample_rate, max_per_minute
+    trace: dict[str, Any] = field(default_factory=dict)  # enabled, disabled_apps, sample_rate, max_per_minute, catalog
     jobs_enabled: bool = True      # the scheduler thread (rules always run)
     link_chat_concurrency: int = 2  # model calls served at once through /api/link/chat; the rest wait in a queue
     # The Repos facet (repos.py): {roots, extra, exclude, faustus_dir, portfolio_dir, stray_prefixes,
