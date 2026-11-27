@@ -29,10 +29,15 @@ Usa la cuenta de Windows del Hub, Git en `PATH` y un `pythonw.exe` directo que y
 
 ### Ensayo aislado
 
-La prueba crea un escritorio privado que no activa, tres árboles de trabajo temporales, dos apps sintéticas y un Hub real en un puerto de prueba. Verifica la revisión publicada por cada app mediante la herramienta normal de agente del Hub, instala, vuelve y cierra sus procesos. El ensayo añade `lpDesktop` a los arranques de los trabajos de prueba del Hub. Hub y apps comprueban su escritorio al arrancar. Usa una carpeta de evidencias nueva y configura CAMINO CERRADO en la sesión de la prueba antes de ejecutarla.
+La prueba crea un escritorio privado que no activa, tres árboles de trabajo temporales, dos apps sintéticas y un Hub real en un puerto de prueba. Crea el árbol del Hub con `git worktree add` desde el worktree del Ágora que pases en `$WorktreeHub`. Cada ensayo usa una rama distinta. Verifica la revisión publicada por cada app mediante la herramienta normal de agente del Hub, instala, vuelve y cierra sus procesos. El ensayo añade `lpDesktop` a los arranques de los trabajos de prueba del Hub. Hub y apps comprueban su escritorio al arrancar.
+
+Desde tu PowerShell, pasa la carpeta del paquete en `$Scripts`, una carpeta de evidencias nueva en `$Evidencia` y un fichero de salida nuevo en `$Log`. `run-exercise.ps1` aplica CAMINO CERRADO dentro del proceso que crea el lanzador. Comprueba las ventanas visibles y el recuento de líneas `VENTANA` del vigía antes y después de lanzar.
 
 ```powershell
-& 'C:\Python313\pythonw.exe' -B "$Scripts\desktop-run.py" --source $WorktreeHub --evidence $Evidencia | Out-Host
+& 'E:\Development\IA\Research\_qa\capataz\t24v\nw.ps1' -Log $Log -Cmd @(
+  'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
+  '-File',"$Scripts\run-exercise.ps1",'-Source',$WorktreeHub,'-Evidence',$Evidencia
+)
 ```
 
 `desktop.json` contiene la enumeración de ventanas del escritorio privado. `exercise.json` contiene los SHA, las muestras y las respuestas de las apps. El modo aislado requiere un puerto propio, rutas de prueba temporales y el nombre de un escritorio privado. La opción `-PrepararPrueba` sirve al ejercicio y exige que el puerto esté libre.
@@ -45,4 +50,4 @@ El instalador controla Git y los procesos. Si la entrega de Vitruvius incluye un
 
 The installer takes a JSON profile, three target revisions and a receipt directory outside the repositories. `Instalar` advances checked-out branches with `merge --ff-only`. Use `Volver` with the same profile and receipt, supplying the three recorded original revisions. The rollback uses `reset --keep`. The Hub process is identified before it is stopped and its listener must clear before the next launch. The latency receipt separates the first sample from the five samples that count towards the budget.
 
-The isolated exercise runs the actual Hub and its managed fixture tools on a private Windows desktop. Check `desktop.json` and `exercise.json` in the evidence folder for the observed process results. The installer handles Git and processes. Document any release-specific prebuilt client or data changes and their rollback separately.
+The isolated exercise runs the actual Hub and its managed fixture tools on a private Windows desktop. It creates a linked Hub worktree from the supplied Agora worktree. Launch it through the documented windowless runner. Check `desktop.json` and `exercise.json` in the evidence folder for the observed process results. The installer handles Git and processes. Document any release-specific prebuilt client or data changes and their rollback separately.

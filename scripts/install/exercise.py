@@ -88,7 +88,8 @@ def run(*argv, cwd=None, timeout=180):
 
 
 def git(path, *args):
-    return run("git.exe", *USER, "-C", str(path), *args)
+    return run("git.exe", *USER, "-c", "core.hooksPath=NUL", "-c", "core.fsmonitor=false",
+               "-c", "submodule.recurse=false", "-C", str(path), *args)
 
 
 def free_port():
@@ -145,8 +146,10 @@ def main():
     os.environ["FAUSTUS_DIR"] = str(scope / "faustus")
     HubBase, HubTarget = (git(source, "rev-parse", name) for name in ("bbabdfe", "fb501f8"))
     hub = scope / "hub"
-    run("git.exe", "clone", "--shared", "--no-checkout", str(source), str(hub))
-    git(hub, "checkout", "-b", "install-exercise", HubBase)
+    hub_branch = f"install-exercise/{scope.name}"
+    git(source, "worktree", "add", "-b", hub_branch, str(hub), HubBase)
+    common_dir = git(source, "rev-parse", "--path-format=absolute", "--git-common-dir")
+    assert git(hub, "rev-parse", "--path-format=absolute", "--git-common-dir") == common_dir
     support = scope / "desktop-support"
     support.mkdir()
     shutil.copyfile(TOOL_DIR / "desktop-hook.py", support / "sitecustomize.py")
@@ -206,6 +209,7 @@ def main():
             assert socket_probe.connect_ex(("127.0.0.1", owned_port)) != 0, owned_port
     PROCESS.write_json(report / "exercise.json", {
         "isolated_port": port, "scope": str(scope), "base": base, "candidate": target,
+        "hub_worktree": {"path": str(hub), "branch": hub_branch, "common_git_dir": common_dir},
         "apps": states, "latency": metrics, "scope_closed": True, "git_restored": True,
     })
 
