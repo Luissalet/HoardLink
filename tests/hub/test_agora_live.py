@@ -9,7 +9,7 @@ from hoard_link.hub import tools
 from hoard_link.hub.agora_live import file_path, project
 from hoard_link.hub.agent_watch import _action_details
 
-from ._hub_fakes import http, make_hub, serve
+from ._hub_fakes import http, make_hub, serve, wait_for
 from ._transcripts import codex_file, cx_head, cx_start, cx_exec, cx_out, cx_done, put, roots  # noqa: F401
 
 
@@ -86,8 +86,14 @@ def test_http_mcp_and_completed_tool_retention(tmp_path, roots):
     ag.heartbeat({"agent":"codex-one","doing":"Editing","state":"working"})
     server = serve(hub)
     try:
-        status, view = http(hub.config.url.rstrip('/') + '/api/agora/live')
-        assert status == 200 and view["ok"]
+        def observed_live():
+            status, view = http(hub.config.url.rstrip('/') + '/api/agora/live')
+            assert status == 200 and view["ok"]
+            return view if view["actors"] and view["actors"][0].get("session") else None
+
+        # HTTP returns immediately while the background observer builds its first sample.
+        view = wait_for(observed_live)
+        assert view is not None
         actor = view["actors"][0]
         assert actor["session"]["last_action"]["input"].endswith("+run()")
         assert actor["target"]["kind"] == "file"
