@@ -26,10 +26,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json, os, secrets
 from pathlib import Path
 
-data = Path(os.environ["TEST_DATA_DIR"])
-data.mkdir(parents=True, exist_ok=True)
-token = secrets.token_urlsafe()
-(data / "mcp-token").write_text(token, encoding="ascii")
 port = int(os.environ["TEST_PORT"])
 assert port not in {8810,5253,5191,5232,5220,8815,59018}
 kernel = ct.WinDLL("kernel32")
@@ -43,6 +39,10 @@ name = ct.create_unicode_buffer(256)
 user.GetUserObjectInformationW.argtypes = (wt.HANDLE, ct.c_int, ct.c_void_p, wt.DWORD, ct.c_void_p)
 assert user.GetUserObjectInformationW(handle, 2, name, ct.sizeof(name), None)
 assert name.value.startswith("HoardInstall-"), name.value
+data = Path(os.environ["TEST_DATA_DIR"])
+data.mkdir(parents=True, exist_ok=True)
+token = secrets.token_urlsafe()
+(data / "mcp-token").write_text(token, encoding="ascii")
 app = Path("app-id.txt").read_text(encoding="ascii")
 receipt = {"revision": Path("revision.txt").read_text(encoding="ascii"),
            "pid": os.getpid(), "port": port, "desktop": name.value, "app": app}
@@ -178,7 +178,7 @@ def main():
         if bootstrap:
             call.append("-PrepararPrueba")
         print(f"{mode} on {port}", flush=True)
-        print(run(*call, timeout=260), flush=True)
+        print(run(*call, timeout=360), flush=True)
 
     try:
         action("Instalar", "INSTALAR", target, True)

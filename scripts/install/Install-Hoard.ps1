@@ -19,6 +19,13 @@ function FullPath([string]$Path) {
 function Inside($Path,$Root) {
   (FullPath $Path).StartsWith("$Root\",[StringComparison]::OrdinalIgnoreCase)
 }
+function PlainTestPath($Path,$Temp) {
+  if (!(Inside $Path $Temp)) { throw "Ruta fuera del directorio temporal: $Path" }
+  for ($here=$Path;$here -ne $Temp;$here=Split-Path -Parent $here) {
+    $item=Get-Item -LiteralPath $here -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "Enlace o unión en la prueba: $here" }
+  }
+}
 function Save($Name,$Object) {
   $path=Join-Path $Registro $Name
   $temp="$path.pending"
@@ -155,6 +162,14 @@ function Fixture($Body) {
   if (!$wire.ok -or !$wire.result -or $wire.result.ok -eq $false) { throw 'Falló la operación de app de prueba' }
   $wire.result
 }
+function FixturePort($Instance) {
+  $endpoint=[uri]$Instance.url
+  if ($endpoint.Scheme -ne 'http' -or $endpoint.Host -ne '127.0.0.1' -or
+      $endpoint.Port -in $BlockedPorts -or $endpoint.Port -eq $cfg.hub.port) {
+    throw "Puerto de app de prueba no permitido: $($Instance.url)"
+  }
+  $endpoint.Port
+}
 function AppState($App) {
   if ($Isolated) {
     $items=@((Fixture @{action='list'}).instances|Where-Object {$_.app -eq $App.id -and $_.state -eq 'running'})
@@ -176,7 +191,7 @@ function StopApps {
     if ($Isolated) {
       $stopped=(Fixture @{action='stop';instance_id=$active.id}).instance
       if ($stopped.state -ne 'stopped') { throw "Sigue activa $($app.id)" }
-      $port=([uri]$active.url).Port
+      $port=FixturePort $active
     } else {
       $closed=HubRequest "/api/apps/$($app.id)/stop" @{} -Auth
       if (!$closed.ok) { throw "Sigue activa $($app.id)" }
@@ -189,6 +204,7 @@ function StartApps($Tag) {
   $report=@(foreach ($app in $Apps) {
     if ($Isolated) {
       $appInfo=(Fixture @{action='start';app=$app.id;worktree=$app.repo}).instance
+      $null=FixturePort $appInfo
       $health=Until {
         try {
           Fixture @{action='call';instance_id=$appInfo.id;tool='installation_revision';arguments=@{}}
@@ -262,9 +278,13 @@ $cfg.hub.roots=@($cfg.hub.roots|ForEach-Object { FullPath $_ })
 if (!$cfg.hub.roots.Count -or !(Test-Path -LiteralPath $cfg.hub.pythonw -PathType Leaf)) { throw 'Raíces o pythonw ausentes' }
 if ($Isolated) {
   $scope=Split-Path -Parent $cfg.hub.data
+  $temp=FullPath ([IO.Path]::GetTempPath())
   if ($cfg.hub.port -in $BlockedPorts -or !$Desktop -or $Desktop -notmatch '^WinSta0\\HoardInstall-[a-f0-9]+$' -or
-      !(Inside $scope (FullPath ([IO.Path]::GetTempPath())))) { throw 'El ensayo requiere puerto propio, carpeta temporal y escritorio privado' }
-  foreach ($path in @($Roles.repo)+$cfg.hub.roots) { if (!(Inside $path $scope)) { throw "Ruta fuera del ensayo: $path" } }
+      !(Inside $scope $temp)) { throw 'El ensayo requiere puerto propio, carpeta temporal y escritorio privado' }
+  foreach ($path in @($Roles.repo)+$cfg.hub.roots+@($cfg.hub.data)) {
+    if (!(Inside $path $scope)) { throw "Ruta fuera del ensayo: $path" }
+    PlainTestPath $path $temp
+  }
 } elseif ($PrepararPrueba -or $Accion -eq 'CerrarPrueba' -or $cfg.hub.port -ne 8810 -or
     $cfg.boltagon.port -ne 5253 -or $cfg.vitruvius.port -ne 5191) { throw 'Configuración instalada inesperada' }
 $null=New-Item -ItemType Directory -Path $Registro -Force
@@ -285,7 +305,10 @@ if ($Accion -eq 'Volver') {
   }
   CheckRepos $rows -AcceptCandidate
   if (HubProcess) { $null=CheckHub;StopApps;StopHub }
-  elseif (!$Isolated -and @($Apps|Where-Object {@(ListenerPids $_.port).Count}).Count) { throw 'El Hub está caído y hay una app escuchando' }
+  elseif (!$Isolated) {
+    $open=@($Apps|Where-Object {@(ListenerPids $_.port).Count}|ForEach-Object {"$($_.id) ($($_.port))"})
+    if ($open.Count) { throw "El Hub está caído y sigue escuchando: $($open -join ', ')" }
+  }
   foreach ($r in $rows) {
     if ((Git $r.repo @('rev-parse','HEAD')) -ne $r.base) { Git $r.repo @('reset','--keep',$r.base)|Out-Null }
   }
@@ -332,6 +355,8 @@ if ($PrepararPrueba) {
   foreach ($name in 'CYRANO_URL','VITRUVIUS_URL','HOARD_FAUSTUS_URL','HOARD_LLM_URL','HOARD_COMFY_URL') {
     $envCopy[$name]='http://127.0.0.1:9'
   }
+  $envCopy.CYRANO_TOKEN_FILE="$scope\data\cyrano-unused-token"
+  $envCopy.VITRUVIUS_TOKEN_FILE="$scope\data\vitruvius-unused-token"
   $envCopy.OMP_NUM_THREADS='1'
   $envCopy.PYTHONDONTWRITEBYTECODE='1'
   $envCopy.PYTHONPATH=$env:HOARD_INSTALL_FIXTURE_PYTHONPATH

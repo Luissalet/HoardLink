@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import sys
 
 
 def install():
@@ -33,8 +32,15 @@ def install():
 
     def start(exe, command, process, thread, inherit, flags, env, cwd, startup, info):
         # The Hub still owns both Windows jobs, inherited standard handles and its fixture command.
-        ctypes.cast(startup, ctypes.POINTER(windows_job._StartupEx)).contents.info.desktop = desktop
-        return original(exe, command, process, thread, inherit, flags | 0x4000, env, cwd, startup, info)
+        parameters = ctypes.cast(startup, ctypes.POINTER(windows_job._StartupEx)).contents
+        desktop_buffer = ctypes.create_unicode_buffer(desktop)
+        parameters.info.desktop = ctypes.cast(desktop_buffer, wintypes.LPWSTR)
+        result = original(exe, command, process, thread, inherit, flags | 0x4000, env, cwd, startup, info)
+        if result:
+            child = ctypes.cast(info, ctypes.POINTER(windows_job._ProcessInfo)).contents
+            receipt = Path(__file__).with_name(f"job-{child.pid}.json")
+            receipt.write_text(json.dumps({"pid": child.pid, "desktop": desktop}), encoding="utf-8")
+        return result
 
     windows_job._create_process = start
     receipt = Path(__file__).with_name(f"hub-{os.getpid()}.json")
@@ -45,5 +51,4 @@ try:
     install()
 except Exception as error:
     Path(__file__).with_name("desktop-hook.error").write_text(repr(error), encoding="utf-8")
-    sys.stderr = None
     os._exit(92)

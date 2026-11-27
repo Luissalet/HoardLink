@@ -9,7 +9,7 @@
 | `Volver` | `VOLVER` | Partida de cada árbol, tal como consta en `plan.json` |
 | `CerrarPrueba` | `CERRAR-PRUEBA` | Usar solo en el perfil aislado |
 
-Ejecuta el script desde una sesión PowerShell existente y no visible. Usa un perfil por conjunto de árboles y un registro nuevo por instalación. Para revertir, usa el mismo archivo de configuración y el mismo registro. El diario guarda el SHA de partida, el de destino, la rama y el estado Git de cada árbol. Si hay cambios locales que se deben conservar, indica sus líneas literales de `git status --porcelain=v1` en `allowed_status` del componente.
+Ejecuta el script desde una sesión PowerShell existente y no visible. Usa un perfil por conjunto de árboles y un registro nuevo por instalación. Para revertir, usa el mismo archivo de configuración y el mismo registro. El diario guarda el SHA de partida, el de destino, la rama y el estado Git de cada árbol. Si hay cambios locales que se deben conservar, indica sus líneas literales de `git status --porcelain=v1` en `allowed_status` del componente. `example.json` muestra el formato. El ensayo genera su propio perfil con rutas absolutas debajo de la carpeta temporal del usuario.
 
 ```powershell
 & $Template -Accion Previo -Configuracion $Perfil -Registro $Previo -HubSha $HubNuevo -BoltagonSha $VozNueva -VitruviusSha $VitNuevo
@@ -23,7 +23,7 @@ Ejecuta el script desde una sesión PowerShell existente y no visible. Usa un pe
 - PowerShell para únicamente el PID del listener identificado por módulo, intérprete y directorio. Espera a que el puerto deje de figurar en la tabla TCP, incluso si el PID ya desapareció.
 - El auxiliar arranca el nuevo Hub con el intérprete, los argumentos, el directorio y el entorno capturados. El entorno se guarda cifrado para la cuenta de Windows. Las confirmaciones, los tres SHA y las huellas del registro se comprueban antes de cambiar Git.
 - PowerShell comprueba el perfil del Hub por HTTP. El presupuesto de salud usa cinco muestras después de descartar la primera de cada tanda. Se conserva ese primer tiempo por separado para poder revisarlo.
-- En el perfil aislado, el Hub controla dos apps sintéticas por `hub_isolated_app`. En el perfil instalado, los controles y las sondas van por ID. La reversión usa `git reset --keep` y vuelve a arrancar los componentes con la configuración registrada.
+- En el perfil aislado, el Hub controla dos apps sintéticas por `hub_isolated_app`. En el perfil instalado, los controles y las sondas van por ID. Configura `mode` como `installed` y declara los puertos de las tres fichas. La reversión usa `git reset --keep` y vuelve a arrancar los componentes con la configuración registrada. Si el Hub ya no escucha y queda viva una app instalada, la reversión se detiene antes de modificar Git.
 
 ### Ensayo aislado
 

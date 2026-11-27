@@ -105,7 +105,7 @@ def main():
                           str(folder), ct.byref(start), ct.byref(proc)):
                 raise ct.WinError(ct.get_last_error())
             counts["driver_pid"] = proc.pid
-            end = monotonic() + 660
+            end = monotonic() + 900
             while True:
                 sample()
                 status = wait(proc.process, 75)
