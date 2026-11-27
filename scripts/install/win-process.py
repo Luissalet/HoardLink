@@ -107,23 +107,60 @@ def console(request):
                 "err": err.read().decode("utf-8", "replace")}
 
 
+def executable_identity(process):
+    """Recognize the Windows venv redirector and its immediate interpreter."""
+    import psutil
+
+    argv = process.cmdline()
+    exe = process.exe()
+    cwd = process.cwd()
+    created = process.create_time()
+    identity = {"pid": process.pid, "created": created, "cwd": cwd, "argv": argv, "exe": exe}
+    original = Path(argv[0])
+    if not original.is_absolute() or original.name.lower() != "pythonw.exe":
+        raise ValueError("An absolute pythonw command is required")
+    if os.path.samefile(exe, original):
+        return identity
+
+    cfg = original.parent.parent / "pyvenv.cfg"
+    if original.parent.name.lower() != "scripts" or not cfg.is_file():
+        raise ValueError("The interpreter does not match its command")
+    entries = (line.partition("=") for line in cfg.read_text(encoding="utf-8").splitlines())
+    home = next((Path(value.strip()) for key, sep, value in entries if sep and key.strip().lower() == "home"), None)
+    parent = process.parent()
+    if (home is None or not home.is_absolute() or not os.path.samefile(exe, home / original.name)
+            or parent is None or not os.path.samefile(parent.exe(), original)
+            or parent.cmdline() != argv or not os.path.samefile(parent.cwd(), cwd)):
+        raise ValueError("The interpreter does not belong to the recorded venv launcher")
+    identity["launcher_pid"] = parent.pid
+    identity["launcher_created"] = parent.create_time()
+    if identity["launcher_created"] > created or not psutil.pid_exists(parent.pid):
+        raise ValueError("The venv launcher is no longer active")
+    return identity
+
+
 def inspect(request):
     import psutil
 
     process = psutil.Process(request["pid"])
+    meta = executable_identity(process)
     env = process.environ()
     serial = json.dumps(env, sort_keys=True, separators=(",", ":")).encode("ascii")
-    meta = {"pid": process.pid, "created": process.create_time(), "cwd": process.cwd(),
-            "argv": process.cmdline(), "environment_sha256": hashlib.sha256(serial).hexdigest()}
+    meta["environment_sha256"] = hashlib.sha256(serial).hexdigest()
     if request.get("seal"):
         Path(request["seal"]).write_bytes(dpapi(json.dumps(env, ensure_ascii=True).encode("ascii")))
     return meta
 
 
 def launch(request):
+    helper_launcher = None
+    if sys.prefix != sys.base_prefix:
+        import psutil
+
+        helper_launcher = executable_identity(psutil.Process()).get("launcher_pid")
     exe, *args = request["argv"]
     if Path(exe).name.lower() != "pythonw.exe" or args[:2] != ["-m", "hoard_link.hub"]:
-        raise ValueError("The Hub requires the direct pythonw executable and module")
+        raise ValueError("The Hub requires the original pythonw executable and module")
     if "--no-window" not in args or {"--browser", "--native", "--window"} & set(args):
         raise ValueError("The Hub must start without a window")
     if request.get("seal"):
@@ -131,7 +168,7 @@ def launch(request):
     else:
         env = request["env"]
     pid = create_child([exe, *args], request["cwd"], request.get("desktop"), env)
-    return {"helper_pid": os.getpid(), "pid": pid}
+    return {"helper_pid": os.getpid(), "helper_launcher_pid": helper_launcher, "pid": pid}
 
 
 def create_child(argv, cwd, desktop, env=None, handles=(), timeout=120):

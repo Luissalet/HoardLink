@@ -5,7 +5,7 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile(
   (Join-Path $PSScriptRoot 'Install-Hoard.ps1'),[ref]$tokens,[ref]$parseErrors
 )
 if ($parseErrors) { throw ($parseErrors|Out-String) }
-foreach ($name in 'Until','HubProcess','StopHub','CheckLatency') {
+foreach ($name in 'Until','HubProcess','StopHub','StartHub','CheckLatency') {
   $definition=$ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -56,3 +56,26 @@ if ($script:requests -ne 6 -or $script:receipt.samples_ms.Count -ne 5 -or
     $script:receipt.excluded_first_ms -lt 100) { throw 'The cold request must be recorded and excluded' }
 
 'Passed stale TCP listener and warm latency checks'
+
+$Isolated=$false
+$cfg.hub.repo='C:\fixture'
+$argv=@('C:\fixture\venv\Scripts\pythonw.exe','-m','hoard_link.hub','--no-window')
+$script:launchPid=500
+function ListenerPids { return }
+function ProcessHelper { @{pid=$script:launchPid;helper_pid=502;helper_launcher_pid=503} }
+function HubProcess { @{pid=501;launcher_pid=500;argv=$argv} }
+function HubRequest { @{ok=$true} }
+function CheckHub { @{ok=$true} }
+function Save($Name,$Value) { $script:receipt=$Value }
+StartHub @{cwd=$cfg.hub.repo;argv=$argv;env=@{}} 'venv'
+if ($script:receipt.process.pid -ne 501 -or $script:receipt.launch.pid -ne 500) {
+  throw 'The verified venv child must be recorded as the listener'
+}
+$script:launchPid=504
+try {
+  StartHub @{cwd=$cfg.hub.repo;argv=$argv;env=@{}} 'foreign'
+  throw 'An unrelated listener was accepted'
+} catch {
+  if ($_.Exception.Message -ne 'El nuevo listener no pertenece al lanzamiento') { throw }
+}
+'Passed launcher child and unrelated listener checks'

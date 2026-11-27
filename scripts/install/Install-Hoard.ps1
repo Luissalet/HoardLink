@@ -71,7 +71,10 @@ function ProcessHelper($Operation,$Request) {
   }
   $answer=Until { if (Test-Path -LiteralPath $reply -PathType Leaf) { Read "$prefix.result.json" } } 135 $Operation
   if (!$answer.ok) { throw "$Operation falló: $($answer.type), Win32 $($answer.winerror). Ver $reply" }
-  if ($Operation -eq 'launch' -and $answer.helper_pid -ne $created.ProcessId) { throw 'El auxiliar no coincide con el recibo de WMI' }
+  if ($Operation -eq 'launch') {
+    $helperRoot=if ($answer.helper_launcher_pid) { $answer.helper_launcher_pid } else { $answer.helper_pid }
+    if ($helperRoot -ne $created.ProcessId) { throw 'El auxiliar no coincide con el recibo de WMI' }
+  }
   $answer
 }
 function Git($Repo,[string[]]$Argv,[switch]$AllowExitOne) {
@@ -106,8 +109,8 @@ function HubProcess {
   }
   $meta
 }
-function HubRequest($Route,$Body=$null,[switch]$Auth) {
-  $request=@{Uri=$Url+$Route;MaximumRedirection=0;TimeoutSec=10}
+function HubRequest($Route,$Body=$null,[switch]$Auth,[int]$Timeout=10) {
+  $request=@{Uri=$Url+$Route;MaximumRedirection=0;TimeoutSec=$Timeout}
   if ($Auth) {
     $token=[IO.File]::ReadAllText("$($cfg.hub.data)\mcp-token").Trim()
     $request.Headers=@{Authorization="Bearer $token"}
@@ -128,38 +131,39 @@ function CheckHub {
       ($actual -join '|') -ne (@($cfg.hub.roots|Sort-Object) -join '|')) { throw 'El Hub no coincide con el perfil de ejecución' }
   $state
 }
-function StopHub {
+function StopHub($Cut=$null) {
   $owner=HubProcess
   if ($owner) {
+    if ($Cut) { $Cut.Start() }
     Stop-Process -Id $owner.pid -ErrorAction Stop
     # A dead PID can outlive its process in the TCP table. Wait on the socket table itself.
     Until { !@(ListenerPids $cfg.hub.port).Count } 30 "liberar el puerto $($cfg.hub.port)" | Out-Null
   }
 }
-function StartHub($Plan,$Tag) {
+function StartHub($Plan,$Tag,$Cut=$null) {
   if (@(ListenerPids $cfg.hub.port).Count) { throw 'El puerto del Hub sigue ocupado' }
   $request=@{cwd=$Plan.cwd;argv=@($Plan.argv)}
   if ($Plan.seal) { $request.seal=$Plan.seal }
   else { $request.env=$Plan.env }
   $launched=ProcessHelper 'launch' $request
-  Until {
-    $owners=@(ListenerPids $cfg.hub.port)
-    if ($owners.Count -and ($owners.Count -ne 1 -or $owners[0] -ne $launched.pid)) { throw 'El nuevo listener no pertenece al lanzamiento' }
-    if ($owners.Count) { try { (HubRequest '/api/health').ok } catch {} }
-  } 60 'escucha del Hub'|Out-Null
-  $owner=HubProcess
-  if (!$owner -or $owner.pid -ne $launched.pid -or
-      ($owner.argv -join '|') -cne (@($Plan.argv) -join '|') -or
+  $owner=Until { HubProcess } 60 'escucha del Hub'
+  $rootPid=if ($owner.launcher_pid) { $owner.launcher_pid } else { $owner.pid }
+  if ($rootPid -ne $launched.pid) {
+    throw 'El nuevo listener no pertenece al lanzamiento'
+  }
+  if ((ConvertTo-Json -InputObject @($owner.argv) -Compress) -cne (ConvertTo-Json -InputObject @($Plan.argv) -Compress) -or
       ($Plan.environment_sha256 -and $owner.environment_sha256 -ne $Plan.environment_sha256)) {
     throw 'El nuevo proceso no coincide con la orden de arranque'
   }
+  Until { try { (HubRequest '/api/health').ok } catch {} } 60 'salud del Hub' | Out-Null
+  if ($Cut) { $Cut.Stop() }
   $health=CheckHub
   if ($Isolated) {
     $proof=Get-Content -LiteralPath "$scope\desktop-support\hub-$($owner.pid).json" -Raw -Encoding UTF8|ConvertFrom-Json
     if ($proof.pid -ne $owner.pid -or $proof.desktop -ne $Desktop) { throw 'El Hub está fuera del escritorio de prueba' }
     $owner|Add-Member -NotePropertyName desktop -NotePropertyValue $proof.desktop
   }
-  Save "hub-$Tag.json" @{process=$owner;helper=$launched.helper_pid;health=$health}
+  Save "hub-$Tag.json" @{process=$owner;helper=$launched.helper_pid;launch=$launched;health=$health;hub_cut_ms=if ($Cut) { $Cut.Elapsed.TotalMilliseconds }}
 }
 function Fixture($Body) {
   $wire=HubRequest '/api/agent/tools/hub_isolated_app' $Body -Auth
@@ -175,7 +179,7 @@ function FixturePort($Instance) {
   $endpoint.Port
 }
 function AppState($App) {
-  if ($Isolated) {
+  if (!$HttpApps) {
     $items=@((Fixture @{action='list'}).instances|Where-Object {$_.app -eq $App.id -and $_.state -eq 'running'})
     if ($items.Count -gt 1) { throw "Varias instancias activas de $($App.id)" }
     if ($items.Count) { return $items[0] }
@@ -186,13 +190,15 @@ function AppState($App) {
   if ($pids.Count -ne 1) { throw "Varios propietarios en el puerto de $($App.id)" }
   $catalog=HubRequest "/api/apps/$($App.id)/tools" -Auth
   if (!$catalog.ok -or $catalog.app -ne $App.id) { throw "Catálogo inesperado para $($App.id)" }
-  @{id=$App.id;state='running';pid=$pids[0]}
+  $state=@{id=$App.id;state='running';pid=$pids[0]}
+  if ($Isolated) { $state.catalog=$catalog }
+  $state
 }
 function StopApps {
   foreach ($app in $Apps) {
     $active=AppState $app
     if (!$active) { continue }
-    if ($Isolated) {
+    if (!$HttpApps) {
       $stopped=(Fixture @{action='stop';instance_id=$active.id}).instance
       if ($stopped.state -ne 'stopped') { throw "Sigue activa $($app.id)" }
       $port=FixturePort $active
@@ -206,7 +212,7 @@ function StopApps {
 }
 function StartApps($Tag) {
   $report=@(foreach ($app in $Apps) {
-    if ($Isolated) {
+    if (!$HttpApps) {
       $appInfo=(Fixture @{action='start';app=$app.id;worktree=$app.repo}).instance
       $null=FixturePort $appInfo
       $health=Until {
@@ -216,9 +222,11 @@ function StartApps($Tag) {
       } 20 "herramienta viva de $($app.id)"
       [pscustomobject]@{app=$app.id;instance=$appInfo;tool=$health}
     } else {
-      $reply=HubRequest "/api/apps/$($app.id)/start" @{wait=$true} -Auth
+      $reply=HubRequest "/api/apps/$($app.id)/start" @{wait=$true} -Auth -Timeout 120
       if (!$reply.ok -or !$reply.pid) { throw "No arrancó $($app.id)" }
-      AppState $app
+      $state=AppState $app
+      if (!$state) { throw "No escucha $($app.id)" }
+      $state
     }
   })
   Save "apps-$Tag.json" $report
@@ -260,6 +268,7 @@ $Registro=FullPath $Registro
 $cfg=Get-Content -LiteralPath $Configuracion -Raw -Encoding UTF8|ConvertFrom-Json
 if ($cfg.mode -notin @('installed','isolated')) { throw 'Perfil instalado o aislado explícito requerido' }
 $Isolated=$cfg.mode -eq 'isolated'
+$HttpApps=!$Isolated -or $cfg.app_control -eq 'http'
 $Desktop=$env:HOARD_INSTALL_TEST_DESKTOP
 $Helper=Join-Path $PSScriptRoot 'win-process.py'
 $GitExe=(Get-Command git.exe -CommandType Application -ErrorAction Stop).Source
@@ -289,6 +298,11 @@ if ($Isolated) {
     if (!(Inside $path $scope)) { throw "Ruta fuera del ensayo: $path" }
     PlainTestPath $path $temp
   }
+  if ($HttpApps) {
+    $ports=@($Apps | ForEach-Object { [int]$_.port })
+    if (@($ports | Where-Object { $_ -lt 1024 -or $_ -gt 65535 -or $_ -in $BlockedPorts -or $_ -eq $cfg.hub.port }).Count -or
+        @($ports | Select-Object -Unique).Count -ne $Apps.Count) { throw 'Los puertos de las apps de prueba deben ser propios' }
+  }
 } elseif ($PrepararPrueba -or $Accion -eq 'CerrarPrueba' -or $cfg.hub.port -ne 8810 -or
     $cfg.boltagon.port -ne 5253 -or $cfg.vitruvius.port -ne 5191) { throw 'Configuración instalada inesperada' }
 $null=New-Item -ItemType Directory -Path $Registro -Force
@@ -308,8 +322,9 @@ if ($Accion -eq 'Volver') {
     }
   }
   CheckRepos $rows -AcceptCandidate
-  if (HubProcess) { $null=CheckHub;StopApps;StopHub }
-  elseif (!$Isolated) {
+  $cut=$null
+  if (HubProcess) { $null=CheckHub;StopApps;$cut=[Diagnostics.Stopwatch]::new();StopHub $cut }
+  elseif ($HttpApps) {
     $open=@($Apps|Where-Object {@(ListenerPids $_.port).Count}|ForEach-Object {"$($_.id) ($($_.port))"})
     if ($open.Count) { throw "El Hub está caído y sigue escuchando: $($open -join ', ')" }
   }
@@ -318,7 +333,7 @@ if ($Accion -eq 'Volver') {
   }
   CheckRepos $rows
   $null=CheckOverrideHash $plan.overrides
-  StartHub $plan.launch 'vuelta'
+  StartHub $plan.launch 'vuelta' $cut
   StartApps 'vuelta'
   CheckLatency 'vuelta'
   Save 'vuelta.json' @{ok=$true;commits=@($rows.base)}
@@ -356,12 +371,15 @@ if ($PrepararPrueba) {
   $envCopy.HOARD_HUB_ROOTS=$cfg.hub.roots -join ';'
   $envCopy.HOARD_HUB_AUTOSTART='0'
   $envCopy.HOARD_INSTALL_TEST_DESKTOP=$Desktop
+  if ($HttpApps) { $envCopy.HOARD_INSTALL_HTTP_FIXTURES="$scope\http-fixtures.json" }
   foreach ($name in 'CYRANO_URL','VITRUVIUS_URL','HOARD_FAUSTUS_URL','HOARD_LLM_URL','HOARD_COMFY_URL') {
     $envCopy[$name]='http://127.0.0.1:9'
   }
   $envCopy.CYRANO_TOKEN_FILE="$scope\data\cyrano-unused-token"
   $envCopy.VITRUVIUS_TOKEN_FILE="$scope\data\vitruvius-unused-token"
   $envCopy.OMP_NUM_THREADS='1'
+  $envCopy.CUDA_VISIBLE_DEVICES=''
+  $envCopy.HOARD_FAUSTUS_TOKEN=''
   $envCopy.PYTHONDONTWRITEBYTECODE='1'
   $envCopy.PYTHONPATH=$env:HOARD_INSTALL_FIXTURE_PYTHONPATH
   foreach ($entry in ($envCopy.PYTHONPATH -split ';')) {
@@ -386,7 +404,8 @@ if ($Accion -eq 'Previo') { return }
 
 if ((HubProcess).pid -ne $owner.pid) { throw 'Cambió el Hub antes de parar las apps' }
 StopApps
-StopHub
+$cut=[Diagnostics.Stopwatch]::new()
+StopHub $cut
 foreach ($row in $rows) {
   Git $row.repo @('merge','--ff-only',$row.target)|Out-Null
   if ((Git $row.repo @('rev-parse','HEAD')) -ne $row.target -or (RepoStatus $row.repo) -cne $row.status) {
@@ -394,7 +413,7 @@ foreach ($row in $rows) {
   }
 }
 $null=CheckOverrideHash $overrides
-StartHub $launch 'instalado'
+StartHub $launch 'instalado' $cut
 StartApps 'instalado'
 CheckLatency 'instalado'
 Save 'instalacion.json' @{ok=$true;commits=@($rows.target)}
