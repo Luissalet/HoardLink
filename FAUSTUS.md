@@ -4,6 +4,8 @@
 
 Consulta `hub_events` con el tipo `trace.span` para ver quién llamó a qué app, la operación, el resultado y la duración. Las apps Python pueden aportar etapas con `hoard_link.trace.span`. See [the common trace contract](docs/commons/trace.md) for propagation, sampling and privacy.
 
+En **Sistema → Quién llama a quién** se ven llamadas, p50/p95 y errores por conexión. `hub_trace_graph` ofrece la misma lectura del bus en ventanas de 5, 15 o 60 minutos. Con `caller` y `callee` devuelve también hasta cinco trazas de esa conexión.
+
 ## Calls across apps
 
 The Hub forwards optional agent and session identifiers from the worker CLI, MCP and shared

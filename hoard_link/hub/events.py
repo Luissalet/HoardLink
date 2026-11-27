@@ -373,6 +373,25 @@ class EventLog:
         return off
 
     # -- reading ------------------------------------------------------------
+    def trace_window(self, seconds: int) -> tuple[float, list[dict[str, Any]]]:
+        """Read trace metadata for the full interval, newest receipts first."""
+        with self._lock:
+            self._expire_trace_locked()
+            now = self._now()
+            rows = self._db.execute(
+                "SELECT data FROM events WHERE type = 'trace.span' AND ts BETWEEN ? AND ? "
+                "ORDER BY ts DESC, id DESC", (now - seconds, now),
+            ).fetchall()
+        spans = []
+        for (data,) in rows:
+            try:
+                span = json.loads(data)
+                trace.validate(span)
+            except ValueError:
+                continue
+            spans.append(span)
+        return now, spans
+
     @staticmethod
     def _row(r: tuple[Any, ...]) -> dict[str, Any]:
         try:

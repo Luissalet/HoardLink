@@ -74,6 +74,7 @@ FACET_MODULES = (
     "brainbus",
     "keepalive",
     "link_check",
+    "trace_graph",
 )
 
 # These facets can create processes independently of the app fixture launcher.

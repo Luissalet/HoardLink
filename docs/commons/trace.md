@@ -41,3 +41,13 @@ Use `hoard_link.trace.span(operation, callee=..., kind=..., detail=...)` to trac
 A background worker batches up to 32 spans per authenticated `POST /api/events/trace` request. The Hub validates the whole batch and returns the accepted count. A single span sent to `POST /api/events` follows the same validation. The queue holds at most 256 spans. Saturation and Hub outages drop spans without retrying or delaying work. Trace export and new trace headers are loopback only.
 
 In `hub.json`, `trace.enabled` defaults to true and `trace.disabled_apps` excludes caller and callee IDs after alias normalization. `trace.catalog.models` and `trace.catalog.engines` extend the technical vocabulary with configured IDs. `trace.sample_rate` defaults to 1.0 and samples consistently by trace ID. `trace.max_per_minute` defaults to 120 spans per caller per UTC minute, after sampling. `HOARD_TRACE=0` disables the app's exporter and context propagation. `HOARD_EVENTS=0` also stops its exporter. The Hub expires spans 24 hours after receipt, using a separate budget from its ordinary event history.
+
+## Quién llama a quién · Who calls whom
+
+Abre **Sistema → Quién llama a quién** en el Hub. Elige 5, 15 o 60 minutos y selecciona una conexión en el grafo o en la lista para abrir sus cinco trazas más recientes. La vista se actualiza cada cinco segundos mientras está abierta. Consulta solo el bus local.
+
+Open **System → Who calls whom** in the Hub. Select a 5, 15 or 60 minute window, then select a connection in the graph or its keyboard-accessible list to inspect up to five recent traces. The tab refreshes every five seconds while visible and reads only the local event log.
+
+`GET /api/trace/graph?window_minutes=15` and the read-only tool `hub_trace_graph` return directed connection counts, p50/p95 in milliseconds and the error fraction. Supply both `caller` and `callee` to include retained spans for that pair’s recent traces in the chosen window. The window follows receipt time on the bus. Counts represent distinct recorded call spans and named cross-application stages. Internal stages appear in the timeline. Percentiles use nearest rank. Errors and timeouts contribute to the error fraction. Trace sampling can reduce the number of observations.
+
+The Hub serves a packaged copy of the shared `trace-view.js` and `trace-view.css` component. Update the copies alongside their canonical files in `js/hoard-commons/`. The Hub tests check that both pairs match byte for byte.
