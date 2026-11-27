@@ -82,6 +82,7 @@
           "$ref": "#/$defs/name"
         },
         "gpu": {
+          "description": "Integral GPU index. The Hub stores it as an integer.",
           "type": "integer",
           "minimum": 0,
           "maximum": 255

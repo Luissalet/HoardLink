@@ -215,7 +215,7 @@ class EventLog:
             if origin != "hub" and canonical_app(span["caller"]) != origin:
                 raise ValueError("trace caller must match the authenticated app")
             if self.trace_enabled(span["caller"], span["callee"]):
-                sanitized = self._trace_catalog.normalize(span)
+                sanitized = self._trace_catalog.normalize(span, hub_origin=origin == "hub")
                 entries.append((trace.EVENT_TYPE, origin, now, sanitized, json.dumps(sanitized, ensure_ascii=False)))
         return self._append(entries, tracing=True)
 

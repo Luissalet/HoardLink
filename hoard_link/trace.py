@@ -106,8 +106,9 @@ def _details(raw):
     if not isinstance(raw, dict):
         return {}
     out = {key: raw[key] for key in ("model", "engine") if is_name(raw.get(key))}
-    if type(raw.get("gpu")) is int and 0 <= raw["gpu"] <= 255:
-        out["gpu"] = raw["gpu"]
+    gpu = raw.get("gpu")
+    if type(gpu) in (int, float) and 0 <= gpu <= 255 and gpu == int(gpu):
+        out["gpu"] = int(gpu)
     if type(raw.get("fallback")) is bool:
         out["fallback"] = raw["fallback"]
     return out

@@ -2,6 +2,7 @@
 
 from .. import trace
 from ..service_contracts import SERVICES, VOICE_ALIASES, service_owners
+from .stream_trace import GATEWAY_LABELS
 
 
 UNKNOWN = "unknown"
@@ -49,15 +50,18 @@ class TraceCatalog:
             return None
         return (built_in or frozenset()) | frozenset(declared or ())
 
-    def normalize(self, span):
+    def normalize(self, span, *, hub_origin=False):
         caller = canonical_app(span["caller"])
         callee = canonical_app(span["callee"])
         tools = self._tools(callee)
         operation = span["operation"]
         is_stage = span["label_en"] != trace.LABELS["call"][1] and operation in _STAGE_NAMES
-        if not is_stage and operation not in (tools or ()):
+        gateway = hub_origin and GATEWAY_LABELS.get(operation) == (span["label_es"], span["label_en"])
+        if not is_stage and not gateway and operation not in (tools or ()):
             operation = UNKNOWN
         detail = dict(span["detail"])
+        if "gpu" in detail:
+            detail["gpu"] = int(detail["gpu"])
         for key, known in (("model", self._models), ("engine", self._engines)):
             if key in detail and detail[key] not in known:
                 detail[key] = UNKNOWN

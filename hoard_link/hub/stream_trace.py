@@ -2,14 +2,18 @@
 
 from dataclasses import dataclass, field
 import logging
-import re
 from time import monotonic, time
 from uuid import uuid4
 
-HEADER = "X-Hoard-Trace"
-_ROOT = "0" * 32
-_CONTEXT = re.compile(r"([a-f0-9]{32})/([a-f0-9]{32})")
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
+from .. import trace
+
+HEADER = trace.HEADER
+STREAM_OPERATION = "gateway.stream"
+FIRST_FORWARD_OPERATION = "gateway.forward_first"
+GATEWAY_LABELS = {
+    STREAM_OPERATION: trace.LABELS["call"],
+    FIRST_FORWARD_OPERATION: trace.LABELS["stage"],
+}
 log = logging.getLogger(__name__)
 
 
@@ -26,9 +30,7 @@ class GatewayTrace:
     outcome: str = "error"
 
     def __post_init__(self):
-        context = _CONTEXT.fullmatch(self.incoming)
-        self.trace_id, parent = context.groups() if context and context[1] != _ROOT else (uuid4().hex, _ROOT)
-        self.parent_id = None if parent == _ROOT else parent
+        self.trace_id, self.parent_id = trace.parse_header(self.incoming) or (uuid4().hex, None)
 
     @property
     def header(self):
@@ -43,11 +45,12 @@ class GatewayTrace:
             delay = monotonic() - received
             self.first_forward = (time() - delay, delay)
 
-    def _record(self, operation, span_id, parent_id, start, elapsed, outcome, labels):
+    def _record(self, operation, span_id, parent_id, start, elapsed, outcome):
+        labels = GATEWAY_LABELS[operation]
         return {
-            "version": "hoard.trace/v1", "trace_id": self.trace_id, "span_id": span_id,
-            "parent_id": parent_id, "caller": self.caller if _NAME.fullmatch(self.caller) else "unknown",
-            "callee": self.callee if _NAME.fullmatch(self.callee) else "unknown",
+            "version": trace.VERSION, "trace_id": self.trace_id, "span_id": span_id,
+            "parent_id": parent_id, "caller": self.caller if trace.is_name(self.caller) else "unknown",
+            "callee": self.callee if trace.is_name(self.callee) else "unknown",
             "operation": operation, "label_es": labels[0], "label_en": labels[1],
             "started_at": start, "duration_ms": round(elapsed * 1000, 3),
             "outcome": outcome, "detail": {},
@@ -56,18 +59,22 @@ class GatewayTrace:
     def emit(self, events):
         if not self.enabled:
             return
-        records = [self._record("gateway.stream", self.span_id, self.parent_id, self.started_at,
-                                monotonic() - self.started, self.outcome, ("Llamada a herramienta", "Tool call"))]
+        records = [self._record(STREAM_OPERATION, self.span_id, self.parent_id, self.started_at,
+                                monotonic() - self.started, self.outcome)]
         if self.first_forward is not None:
             start, elapsed = self.first_forward
-            records.append(self._record("gateway.forward_first", uuid4().hex, self.span_id, start, elapsed,
-                                        "ok", ("Etapa", "Stage")))
-        sink = getattr(events, "emit_trace_spans", None)
-        if sink is None:  # Before the shared trace recorder is installed.
-            for record in records:
-                log.debug("Stream gateway span %s", record)
-            return
+            records.append(self._record(FIRST_FORWARD_OPERATION, uuid4().hex, self.span_id, start, elapsed, "ok"))
         try:
-            sink(records, source="hub")
+            enqueue = getattr(events, "enqueue_trace_span", None)
+            if enqueue is not None:
+                for record in records:
+                    enqueue(record)
+                return
+            sink = getattr(events, "emit_trace_spans", None)
+            if sink is not None:
+                sink(records, source="hub")
+            else:  # Before the shared trace recorder is installed.
+                for record in records:
+                    log.debug("Stream gateway span %s", record)
         except Exception:  # Telemetry must not change the result of the HTTP request.
             log.warning("Could not record stream gateway spans")

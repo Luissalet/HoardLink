@@ -17,6 +17,7 @@ from hoard_link.hub.core import Hub
 from hoard_link.hub.events import EventLog, TRACE_TTL
 from hoard_link.hub.registry import App
 from hoard_link.hub.server import _HubHandler
+from hoard_link.hub.stream_trace import FIRST_FORWARD_OPERATION, STREAM_OPERATION, GatewayTrace
 
 
 CALL_PATH = "/api/apps/editor/call"
@@ -210,6 +211,29 @@ def test_batch_and_single_ingress_authenticate_and_reject_private_data(memory_hu
     assert [event["source"] for event in memory_hub.events.query()] == ["caller"] * 3
 
 
+@pytest.mark.parametrize("gpu", [0, 0.0, 1, 1.0, 255, 255.0])
+def test_integral_gpu_is_stored_as_an_integer_on_both_ingress_routes(memory_hub, gpu):
+    row = {**sample(), "detail": {"gpu": gpu}}
+    assert request(memory_hub, trace.BATCH_PATH, {"spans": [row]}, AUTH) == (
+        200, {"ok": True, "accepted": 1},
+    )
+    code, reply = request(memory_hub, "/api/events", {"type": trace.EVENT_TYPE, "data": row}, AUTH)
+    assert code == 200
+    rows = trace_rows(memory_hub.events, 2)
+    assert reply["event"] == rows[-1]
+    for event in rows:
+        value = event["data"]["detail"]["gpu"]
+        assert type(value) is int and value == gpu
+
+
+@pytest.mark.parametrize("gpu", [1.5, True, False, "1", None, -1, 256.0, float("inf"), float("nan")])
+def test_invalid_gpu_rejects_the_entire_batch(memory_hub, gpu):
+    invalid = {**sample(), "detail": {"gpu": gpu}}
+    assert request(memory_hub, trace.BATCH_PATH, {"spans": [sample(), invalid]}, AUTH)[0] == 400
+    assert request(memory_hub, "/api/events", {"type": trace.EVENT_TYPE, "data": invalid}, AUTH)[0] == 400
+    assert memory_hub.events.count() == 0
+
+
 def test_sampling_is_consistent_by_trace_and_capped_per_caller():
     when = [120.0]
     bus = EventLog(None, now=lambda: when[0], trace_settings={"sample_rate": 0.5, "max_per_minute": 1})
@@ -384,6 +408,37 @@ def test_proxy_replies_while_trace_storage_or_subscriber_is_blocked(memory_hub, 
         finally:
             release.set()
     trace_rows(bus, 1)
+
+
+def test_gateway_keeps_root_and_fixed_operations_when_merged_with_the_bus(memory_hub):
+    bus = memory_hub.events
+    root_id = "a" * 32
+    gateway = GatewayTrace(f"{root_id}/{trace.ROOT_PARENT}", "caller", "editor")
+    gateway.forwarded(monotonic())
+    gateway.outcome = "ok"
+    entered, release = Event(), Event()
+
+    def slow_listener(_):
+        entered.set()
+        release.wait(4)
+
+    bus.subscribe(slow_listener)
+    with ThreadPoolExecutor(max_workers=1) as publisher:
+        pending = publisher.submit(gateway.emit, bus)
+        try:
+            assert entered.wait(2)
+            pending.result(timeout=1)
+        finally:
+            release.set()
+
+    parent, child = (row["data"] for row in trace_rows(bus, 2))
+    assert parent["trace_id"] == child["trace_id"] == root_id
+    assert parent["operation"] == STREAM_OPERATION and parent["parent_id"] is None
+    assert child["operation"] == FIRST_FORWARD_OPERATION and child["parent_id"] == parent["span_id"]
+    assert request(memory_hub, trace.BATCH_PATH, {"spans": [parent]}, AUTH) == (
+        200, {"ok": True, "accepted": 1},
+    )
+    assert trace_rows(bus, 3)[-1]["data"]["operation"] == "unknown"
 
 
 def test_proxy_drops_on_a_full_trace_queue_and_counts_it(memory_hub, monkeypatch):
