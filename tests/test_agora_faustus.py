@@ -10,6 +10,7 @@ import pytest
 from hoard_link.hub import agora_faustus, agora_lessons, faustus_endpoint_key
 from hoard_link.hub.agora import Agora, AgoraFacet
 from hoard_link.hub.facets import Request
+from hoard_link.hub.tools import call
 from tests.test_agora_console import _facet
 
 
@@ -72,6 +73,116 @@ def test_worker_launch_does_not_probe_faustus_from_an_isolated_hub(tmp_path, mon
     with pytest.raises(agora_faustus.WorkerLaunchError) as rejected:
         agora_faustus.launch_service(facet.hub)
     assert rejected.value.code == "faustus_unreachable"
+
+
+@pytest.fixture
+def worker_app_catalog(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    path = src / "worker_app_scope.py"
+    path.write_text(
+        "raise RuntimeError('The catalog reader must not execute this module')\n"
+        "_SUPPORTED = {'nightingale': {'data_ingest': ({'path'}, set()), "
+        "'data_query': ({'dataset', 'sql'}, {'limit'}), 'data_export': ({'path'}, set())}, "
+        "'writer': {'wh_document_save': ({'path'}, set())}}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+@pytest.mark.parametrize(("apps", "lang", "code", "details"), [
+    ({"nightingale": ["data_ingest", "data_profile", "data_query", "data_transform", "data_export"],
+      "writer": ["wh_document_save"]}, "es", "unsupported_worker_app_tool",
+     {"app": "nightingale", "unsupported_tools": ["data_profile", "data_transform"],
+      "supported_tools": ["data_export", "data_ingest", "data_query"]}),
+    ({"other": ["some_tool"]}, "en", "unsupported_worker_app",
+     {"app": "other", "requested_tools": ["some_tool"],
+      "supported_apps": {"nightingale": ["data_export", "data_ingest", "data_query"],
+                         "writer": ["wh_document_save"]}}),
+    ({"nightingale": "data_ingest"}, "es", "invalid_worker_app_scope", {}),
+])
+def test_worker_create_mcp_rejects_bad_apps_before_worker_setup(
+        tmp_path, monkeypatch, worker_app_catalog, apps, lang, code, details):
+    facet = _facet(tmp_path)
+    facet.hub.facets = [facet]
+    monkeypatch.setattr(agora_faustus, "launch_service", lambda *_: pytest.fail("checked Faustus health"))
+    monkeypatch.setattr(agora_faustus, "popen_hidden", lambda *_a, **_kw: pytest.fail("launched a worker"))
+    response = call(facet.hub, "hub_agora_console_worker", {
+        "action": "create", "leader_id": "faustus", "task": "Synthetic assignment.", "task_id": 23,
+        "actor": "codex-fixture", "lang": lang, "file_scope": {"apps": apps},
+    })
+    assert response["ok"] is False and response["status"] == 400 and response["code"] == code
+    assert response["error"] == response["error_i18n"][lang]
+    assert {key: response[key] for key in details} == details
+    for message in response["error_i18n"].values():
+        for field in ("unsupported_tools", "supported_tools", "requested_tools", "supported_apps"):
+            assert all(name in message for name in details.get(field, ()))
+    assert "worker" not in response and not (tmp_path / "agora-console" / "faustus").exists()
+    with facet._db() as db:
+        assert db.execute("SELECT COUNT(*) FROM workers").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM activity").fetchone()[0] == 0
+
+
+def test_catalog_admits_declared_tools_and_reports_unreadable_catalog(tmp_path, worker_app_catalog):
+    facet = _facet(tmp_path)
+    apps = {"nightingale": ["data_query"], "writer": ["wh_document_save"]}
+    assert agora_faustus.validate_worker_apps(facet.hub, {"apps": apps}) == apps
+
+    worker_app_catalog.write_text("_SUPPORTED = load_tools()\n", encoding="utf-8")
+    with pytest.raises(agora_faustus.WorkerLaunchError) as rejected:
+        agora_faustus.validate_worker_apps(facet.hub, {"apps": apps})
+    assert rejected.value.reply("en")["code"] == "worker_app_catalog_unavailable"
+    assert agora_faustus.validate_worker_apps(facet.hub, {"apps": {}}) == {}
+
+
+@pytest.mark.parametrize("diagnostic", [True, False])
+def test_failed_worker_receipt_includes_only_current_startup_error(tmp_path, monkeypatch, diagnostic):
+    facet = _facet(tmp_path)
+    facet.hub.facets = [facet]
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "faustus_run.py").touch()
+    facet._provider_cache["faustus"] = {"state": "available", "catalog": [
+        {"id": "fixture-model", "model_id": "fixture", "endpoint_id": "fixture", "efforts": ["low"]},
+    ]}
+    error = "ValueError: Invalid startup scope. / Ámbito de arranque no válido."
+
+    def popen(_command, *, stdout, **_kwargs):
+        if diagnostic:
+            stdout.write("Traceback (most recent call last):\n"
+                         '  File "startup.py", line 1, in setup\n'
+                         "    raise ValueError(detail)\n"
+                         "    ^^^^^^^^^^^^^^^^^^^^^^^^\n"
+                         f"{error}\n")
+        stdout.write("\nINFO: cleanup complete\n")
+        stdout.flush()
+        return SimpleNamespace(pid=7, poll=lambda: 1)
+
+    def prepare(agent, _model, _effort, **_kwargs):
+        workspace = agora_faustus.new_worker_workspace(facet, agent)
+        log_path = agora_faustus.worker_data(facet, agent) / "server.log"
+        log_path.write_text("ValueError: previous launch\n", encoding="utf-8")
+        return agora_faustus.start_pc(facet, agent, tmp_path, "python-test", "http://models.invalid",
+                                     "fixture", file_scope=agora_faustus.file_scope(workspace))
+
+    listener = SimpleNamespace(bind=lambda _: None, getsockname=lambda: ("127.0.0.1", 49152))
+    monkeypatch.setattr(agora_faustus.socket, "socket", lambda: nullcontext(listener))
+    monkeypatch.setattr(agora_faustus, "popen_hidden", popen)
+    monkeypatch.setattr("hoard_link.hub.procs.proc_info", lambda _pid: SimpleNamespace(created_at=1))
+    monkeypatch.setattr("hoard_link.hub.contract._get", lambda *_: pytest.fail("polled failed child"))
+    monkeypatch.setattr(facet, "_prepare_faustus_worker_session", prepare)
+
+    response = call(facet.hub, "hub_agora_console_worker", {
+        "action": "create", "leader_id": "faustus", "model": "fixture-model", "effort": "low",
+        "actor": "codex-fixture", "task": "Synthetic assignment.",
+    })
+    assert response["ok"] and response["worker"]["state"] == "failed"
+    detail = response["worker"]["detail"]
+    assert "PC Faustus exited during startup (1)" in detail and "server.log" in detail
+    assert (error in detail) == diagnostic
+    assert all(text not in detail for text in ("previous launch", "cleanup complete", "Traceback"))
+    with facet._db() as db:
+        assert db.execute("SELECT detail FROM workers WHERE id=?", (response["worker"]["id"],)).fetchone()[0] == detail
 
 
 def test_app_scope_requires_current_order_job_in_launch_space(tmp_path):

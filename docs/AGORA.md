@@ -299,6 +299,19 @@ reading in that folder requires a read grant.
 For a dedicated production task, include `apps` in `file_scope`. It maps app
 IDs to exact tool IDs. Example:
 `"apps":{"nightingale":["data_ingest","data_export","data_export_undo"]}`.
+The Hub checks the local worker installation's catalog before creating a worker.
+It reads the literal `_SUPPORTED` mapping in `src/worker_app_scope.py` without
+importing or starting Faustus. Unknown IDs return HTTP 400 with
+`unsupported_worker_app` or `unsupported_worker_app_tool`, the rejected IDs
+and the supported choices. Use `lang: "es"` or `lang: "en"` for the message.
+If the child exits during startup, the failed worker receipt includes the
+latest diagnostic from that launch when one is available.
+
+El Hub consulta el catálogo de la instalación local antes de crear el trabajador.
+Si sobra una aplicación o herramienta, devuelve HTTP 400 con los identificadores
+rechazados y las opciones admitidas. Si el hijo termina durante el arranque,
+el recibo del trabajador incluye el último diagnóstico de ese intento si existe.
+
 Use `hub_call_app` with the declared app, tool and arguments. Use `lookup_tools`
 to load its schema if the current turn omits it. Scope errors identify missing
 or unexpected argument names. File ingest accepts a declared CSV or TSV and a

@@ -1212,6 +1212,13 @@ def test_faustus_worker_mcp_order_and_registration(tmp_path, monkeypatch):
     facet.hub.call_app = lambda *a, **kw: {"ok": True, "result": {"modules": [{"id": "data", "enabled": True}]}}
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "faustus_run.py").write_text("# fixture", encoding="utf-8")
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "worker_app_scope.py").write_text(
+        "_SUPPORTED = {'nightingale': {'data_ingest': ({'path', 'name'}, set())}, "
+        "'writer': {'wh_document_new': ({'text'}, set())}}\n",
+        encoding="utf-8",
+    )
     catalog = {**facet._provider_cache, "faustus": {"state": "available", "current_model": "fixture", "catalog": [
         {"id": "fixture", "model_id": "fixture", "endpoint_id": "fixture", "efforts": []},
     ]}}
