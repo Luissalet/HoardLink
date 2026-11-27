@@ -1,6 +1,11 @@
 param(
   [Parameter(Mandatory)][string]$Source,
-  [Parameter(Mandatory)][string]$Evidence
+  [Parameter(Mandatory)][string]$Evidence,
+  [ValidateSet('direct','venv')][string]$Launcher='direct',
+  [ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$Base='bbabdfe',
+  [ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$Target='fb501f8',
+  [string]$Dependencies,
+  [switch]$Browse
 )
 $ErrorActionPreference='Stop'
 $env:HOARD_HUB_URL='http://127.0.0.1:9'
@@ -19,5 +24,11 @@ $env:OMP_NUM_THREADS='1'
 $env:CUDA_VISIBLE_DEVICES=''
 $env:PYTHONDONTWRITEBYTECODE='1'
 
-& 'C:\Python313\pythonw.exe' -B "$PSScriptRoot\desktop-run.py" --source $Source --evidence $Evidence | Out-Host
+$argsForDriver=@('--source',$Source,'--evidence',$Evidence,'--launcher',$Launcher,'--base',$Base,'--target',$Target)
+if ($Dependencies) {
+  $env:PYTHONPATH=$Dependencies
+  $argsForDriver+=@('--dependencies',$Dependencies)
+}
+if ($Browse) { $argsForDriver+='--browse' }
+& 'C:\Python313\pythonw.exe' -B "$PSScriptRoot\desktop-run.py" @argsForDriver | Out-Host
 exit $LASTEXITCODE

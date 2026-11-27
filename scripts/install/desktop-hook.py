@@ -43,6 +43,9 @@ def install():
         return result
 
     windows_job._create_process = start
+    if profile := os.environ.get("HOARD_INSTALL_HTTP_FIXTURES"):
+        from desktop_http import install as install_http
+        install_http(profile)
     receipt = Path(__file__).with_name(f"hub-{os.getpid()}.json")
     receipt.write_text(json.dumps({"pid": os.getpid(), "desktop": desktop}), encoding="utf-8")
 

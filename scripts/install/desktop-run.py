@@ -36,6 +36,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--source", type=Path, required=True)
     parser.add_argument("--evidence", type=Path, required=True)
+    parser.add_argument("--launcher", choices=("direct", "venv"), default="direct")
+    parser.add_argument("--base", default="bbabdfe")
+    parser.add_argument("--target", default="fb501f8")
+    parser.add_argument("--dependencies", type=Path)
+    parser.add_argument("--browse", action="store_true")
     args = parser.parse_args()
     folder = args.evidence.resolve()
     folder.mkdir(parents=True, exist_ok=True)
@@ -99,7 +104,12 @@ def main():
             start = Startup(cb=ct.sizeof(Startup), desktop=desktop_path, flags=0x100,
                             stdin=io[0], stdout=io[1], stderr=io[1])
             command = [sys.executable, "-B", "-u", str(Path(__file__).with_name("exercise.py")),
-                       str(args.source.resolve()), str(folder), desktop_path]
+                       str(args.source.resolve()), str(folder), desktop_path, args.launcher,
+                       "--base", args.base, "--target", args.target]
+            if args.dependencies:
+                command.extend(("--dependencies", str(args.dependencies.resolve(strict=True))))
+            if args.browse:
+                command.append("--browse")
             args_ptr = ct.create_unicode_buffer(subprocess.list2cmdline(command))
             if not create(sys.executable, args_ptr, None, None, True, 0x08004000, None,
                           str(folder), ct.byref(start), ct.byref(proc)):

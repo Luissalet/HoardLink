@@ -1,5 +1,6 @@
 """Run the documented transaction against an actual isolated Hub and two owned apps."""
 
+import argparse
 import json
 import os
 from pathlib import Path
@@ -8,6 +9,8 @@ import shutil
 import socket
 import sys
 import tempfile
+from time import monotonic
+from urllib.request import Request, urlopen
 
 from importlib.util import module_from_spec, spec_from_file_location
 
@@ -60,7 +63,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/health":
             self.response(200, {"service": "install-fixture-" + app, "ok": True})
         elif self.path == "/api/agent/tools":
-            self.response(200, {"tools": [{"name": "installation_revision"}]})
+            if self.headers.get("Authorization") != "Bearer " + token:
+                self.response(401, {"error": "unauthorized"})
+            else:
+                self.response(200, {"tools": [{"name": "installation_revision", "description": receipt["revision"]}]})
         else:
             self.response(404, {"error": "not found"})
 
@@ -101,7 +107,7 @@ def free_port():
             return port
 
 
-def app_checkout(scope, app):
+def app_checkout(scope, app, pythonw):
     origin = scope / f"origin-{app}"
     origin.mkdir()
     git(origin, "init", "-b", "fixture")
@@ -111,7 +117,7 @@ def app_checkout(scope, app):
         "app": {
             "url_default": "http://127.0.0.1:9",
             "health": {"path": "/api/health", "expect": {"service": "install-fixture-" + app}},
-            "launch_hint": {"kind": "process", "executable": str(Path(sys.executable).with_name("pythonw.exe")),
+            "launch_hint": {"kind": "process", "executable": str(pythonw),
                             "argv": ["-B", "fixture.py"], "cwd": "{APP_DIR}"},
         },
     }
@@ -132,8 +138,62 @@ def app_checkout(scope, app):
     return {"id": app, "repo": str(worktree), "allowed_status": [" M protected.txt"]}, base, target
 
 
+def browser_smoke(port, report):
+    from playwright.sync_api import sync_playwright
+
+    url = f"http://127.0.0.1:{port}"
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
+        try:
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.route("**/*", lambda route: route.continue_() if route.request.url.startswith(url + "/")
+                       else route.abort())
+            response = page.goto(url + "/")
+            assert response.ok
+            page.wait_for_function("document.body.innerText.includes('Hoard Hub')")
+            page.screenshot(path=report / "hub-browser.png")
+            return {"status": response.status, "title": page.title(), "url": page.url}
+        finally:
+            browser.close()
+
+
+def check_tools(port, data, expected):
+    token = (data / "mcp-token").read_text(encoding="ascii").strip()
+
+    def call(body):
+        endpoint = f"http://127.0.0.1:{port}/api/agent/tools/hub_isolated_app"
+        request = Request(endpoint, json.dumps(body).encode("utf-8"),
+                          {"Content-Type": "application/json", "Authorization": "Bearer " + token})
+        with urlopen(request, timeout=15) as response:
+            answer = json.load(response)
+        assert answer["ok"] and answer["result"]["ok"], answer
+        return answer["result"]
+
+    result = {}
+    for row in call({"action": "list"})["instances"]:
+        if row["state"] != "running":
+            continue
+        answer = call({"action": "call", "instance_id": row["id"],
+                       "tool": "installation_revision", "arguments": {}})
+        receipt = answer["result"]
+        assert receipt["revision"] == expected
+        result[row["app"]] = receipt
+    assert set(result) == {"cyrano", "vitruvius"}
+    return result
+
+
 def main():
-    source, report, desktop = (Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", type=Path)
+    parser.add_argument("report", type=Path)
+    parser.add_argument("desktop")
+    parser.add_argument("launcher", choices=("direct", "venv"))
+    parser.add_argument("--base", required=True)
+    parser.add_argument("--target", required=True)
+    parser.add_argument("--dependencies", type=Path)
+    parser.add_argument("--browse", action="store_true")
+    args = parser.parse_args()
+    source, report, desktop = args.source, args.report, args.desktop
     assert re.fullmatch(r"WinSta0\\HoardInstall-[a-f0-9]+", desktop)
     assert PROCESS.desktop_name() == desktop.split("\\")[-1]
     os.environ["HOARD_INSTALL_TEST_DESKTOP"] = desktop
@@ -144,7 +204,8 @@ def main():
     for name in ("data", "faustus", "apps"):
         (scope / name).mkdir()
     os.environ["FAUSTUS_DIR"] = str(scope / "faustus")
-    HubBase, HubTarget = (git(source, "rev-parse", name) for name in ("bbabdfe", "fb501f8"))
+    HubBase, HubTarget = (git(source, "rev-parse", "--verify", "--end-of-options", name + "^{commit}")
+                          for name in (args.base, args.target))
     hub = scope / "hub"
     hub_branch = f"install-exercise/{scope.name}"
     git(source, "worktree", "add", "-b", hub_branch, str(hub), HubBase)
@@ -153,14 +214,33 @@ def main():
     support = scope / "desktop-support"
     support.mkdir()
     shutil.copyfile(TOOL_DIR / "desktop-hook.py", support / "sitecustomize.py")
-    os.environ["HOARD_INSTALL_FIXTURE_PYTHONPATH"] = str(support) + os.pathsep + str(hub)
-    bolt, bolt_base, bolt_target = app_checkout(scope, "cyrano")
-    vit, vit_base, vit_target = app_checkout(scope, "vitruvius")
-    port = free_port()
+    shutil.copyfile(TOOL_DIR / "desktop-http.py", support / "desktop_http.py")
+    import_paths = [str(support), str(hub)]
+    if args.dependencies:
+        deps = shutil.copytree(args.dependencies, scope / "dependencies",
+                               ignore=shutil.ignore_patterns("playwright", "greenlet", "bin", "Scripts"))
+        import_paths.append(str(deps))
+    os.environ["HOARD_INSTALL_FIXTURE_PYTHONPATH"] = os.pathsep.join(import_paths)
+    pythonw = Path(sys.executable).with_name("pythonw.exe")
+    if args.launcher == "venv":
+        import psutil
+
+        venv = scope / "venv"
+        run(str(pythonw.with_name("python.exe")), "-m", "venv", "--without-pip", str(venv))
+        shutil.copytree(Path(psutil.__file__).parent, venv / "Lib" / "site-packages" / "psutil")
+        pythonw = venv / "Scripts" / "pythonw.exe"
+    bolt, bolt_base, bolt_target = app_checkout(scope, "cyrano", pythonw)
+    vit, vit_base, vit_target = app_checkout(scope, "vitruvius", pythonw)
+    ports = set()
+    while len(ports) < 3:
+        ports.add(free_port())
+    port, bolt["port"], vit["port"] = sorted(ports)
+    PROCESS.write_json(scope / "http-fixtures.json", {row["id"]: row["port"] for row in (bolt, vit)})
     roles = {
         "mode": "isolated",
+        "app_control": "http",
         "hub": {"repo": str(hub), "data": str(scope / "data"), "port": port,
-                "pythonw": str(Path(sys.executable).with_name("pythonw.exe")), "roots": [str(scope / "apps")]},
+                "pythonw": str(pythonw), "roots": [str(scope / "apps")]},
         "boltagon": bolt,
         "vitruvius": vit,
         "latency_ms": 50,
@@ -174,6 +254,8 @@ def main():
     command = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                "-File", str(TOOL_DIR / "Install-Hoard.ps1"), "-Configuracion", str(config), "-Registro", str(report)]
 
+    elapsed = {}
+
     def action(mode, confirm, shas=(), bootstrap=False):
         call = [*command, "-Accion", mode, "-Confirmacion", confirm]
         for key, value in zip(("-HubSha", "-BoltagonSha", "-VitruviusSha"), shas):
@@ -181,19 +263,41 @@ def main():
         if bootstrap:
             call.append("-PrepararPrueba")
         print(f"{mode} on {port}", flush=True)
+        started = monotonic()
         print(run(*call, timeout=360), flush=True)
+        elapsed[mode] = monotonic() - started
 
     try:
         action("Instalar", "INSTALAR", target, True)
+        candidate_tools = check_tools(port, scope / "data", "candidate")
+        browser = browser_smoke(port, report) if args.browse else None
         action("Volver", "VOLVER", base)
+        base_tools = check_tools(port, scope / "data", "base")
         states = {}
+        processes = {}
         for tag, expectation in (("base", "base"), ("instalado", "candidate"), ("vuelta", "base")):
             rows = json.loads((report / f"apps-{tag}.json").read_text(encoding="utf-8"))
-            values = [row["tool"]["result"] for row in rows]
-            assert {row["app"] for row in values} == {"cyrano", "vitruvius"}
-            assert all(row["revision"] == expectation and row["desktop"] == desktop.split("\\")[1] for row in values)
-            assert all(row["port"] not in PROTECTED for row in values)
-            states[tag] = values
+            assert {row["id"] for row in rows} == {"cyrano", "vitruvius"}
+            assert all(row["catalog"]["tools"][0]["description"] == expectation for row in rows)
+            states[tag] = rows
+            process = json.loads((report / f"hub-{tag}.json").read_text(encoding="utf-8"))
+            owner, launch = process["process"], process["launch"]
+            assert Path(owner["argv"][0]) == pythonw and owner["desktop"] == desktop
+            if args.launcher == "venv":
+                assert owner["pid"] != launch["pid"] == owner["launcher_pid"]
+                assert launch["helper_pid"] != launch["helper_launcher_pid"]
+            else:
+                assert owner["pid"] == launch["pid"] and not owner.get("launcher_pid")
+                assert launch["helper_launcher_pid"] is None
+            processes[tag] = process
+        for app in ("cyrano", "vitruvius"):
+            pids = [next(row["pid"] for row in states[tag] if row["id"] == app)
+                    for tag in ("base", "instalado", "vuelta")]
+            assert len(set(pids)) == 3
+            assert candidate_tools[app]["pid"] == pids[1] and base_tools[app]["pid"] == pids[2]
+            assert all(receipt[app]["desktop"] == desktop.split("\\")[-1]
+                       for receipt in (candidate_tools, base_tools))
+        assert all(processes[tag]["hub_cut_ms"] > 0 for tag in ("instalado", "vuelta"))
         for current, old in zip((hub, Path(bolt["repo"]), Path(vit["repo"])), base):
             assert git(current, "rev-parse", "HEAD") == old
         assert (Path(bolt["repo"]) / "protected.txt").read_text(encoding="ascii") == "local edit"
@@ -204,13 +308,16 @@ def main():
     finally:
         action("CerrarPrueba", "CERRAR-PRUEBA")
     # Closing is part of the exercise. Probe only the expressly assigned ports.
-    for owned_port in {port, *(row["port"] for phase in states.values() for row in phase)}:
+    for owned_port in ports:
         with socket.socket() as socket_probe:
             assert socket_probe.connect_ex(("127.0.0.1", owned_port)) != 0, owned_port
     PROCESS.write_json(report / "exercise.json", {
         "isolated_port": port, "scope": str(scope), "base": base, "candidate": target,
         "hub_worktree": {"path": str(hub), "branch": hub_branch, "common_git_dir": common_dir},
-        "apps": states, "latency": metrics, "scope_closed": True, "git_restored": True,
+        "launcher": args.launcher, "hub_processes": processes, "operation_seconds": elapsed,
+        "apps": states, "agent_calls": {"instalado": candidate_tools, "vuelta": base_tools},
+        "app_ports": {"cyrano": bolt["port"], "vitruvius": vit["port"]},
+        "browser": browser, "latency": metrics, "scope_closed": True, "git_restored": True,
     })
 
 
