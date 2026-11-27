@@ -1,5 +1,6 @@
 """QA adapter for the installed HTTP lifecycle, backed by owned fixture jobs."""
 
+from dataclasses import replace
 import json
 from pathlib import Path
 from threading import local
@@ -41,6 +42,10 @@ def install(file):
                           if row.app.id == app_id and manager._describe(key, row)["state"] == "running"), None)
             return manager, ident, manager._rows.get(ident)
 
+    def external(app, settings):
+        data = profile.parent / "retained-app"
+        return replace(app, url=f"http://127.0.0.1:{settings['port']}", token_file=str(data / "mcp-token"))
+
     def start_fixture(hub, app_id, wait=True, *, automatic=False):
         match = fixture(hub, app_id)
         if not match:
@@ -48,6 +53,13 @@ def install(file):
         if automatic or not wait:
             return passive_error()
         app, port = match
+        if isinstance(port, dict):
+            marker = profile.parent / "retained-start"
+            if marker.exists():
+                return {"ok": False, "error": "The retained fixture must never be restarted"}
+            marker.touch(exist_ok=False)
+            probe = contract.call_app(external(app, port), "installation_revision", {}, shared_only=True)
+            return {"ok": probe["ok"], "pid": probe.get("result", {}).get("pid")}
         manager, ident, row = active(hub, app_id)
         if row is None:
             pending.port = port
@@ -70,16 +82,22 @@ def install(file):
         return {"ok": False, "app": app_id, "error": "Fixture did not become ready"}
 
     def stop_fixture(hub, app_id):
-        if not fixture(hub, app_id):
+        match = fixture(hub, app_id)
+        if not match:
             return stop(hub, app_id)
+        if isinstance(match[1], dict):
+            return {"ok": False, "error": "The retained fixture must never be stopped by the installer"}
         manager, ident, row = active(hub, app_id)
         if not row:
             return {"ok": True, "app": app_id, "detail": "not running"}
         return manager.manage({"action": "stop", "instance_id": ident})
 
     def fixture_tools(hub, app_id):
-        if not fixture(hub, app_id):
+        match = fixture(hub, app_id)
+        if not match:
             return tools(hub, app_id)
+        if isinstance(match[1], dict):
+            return contract.app_tools(external(*match))
         _, _, row = active(hub, app_id)
         if not row:
             return {"ok": False, "app": app_id, "error": "Fixture not running"}

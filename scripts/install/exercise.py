@@ -1,6 +1,7 @@
 """Run the documented transaction against an actual isolated Hub and two owned apps."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,9 @@ import socket
 import subprocess
 import sys
 import tempfile
-from time import monotonic
+from threading import Event, Thread
+from time import monotonic, sleep
+from urllib.request import urlopen
 
 from importlib.util import module_from_spec, spec_from_file_location
 
@@ -61,7 +64,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/api/health":
-            self.response(200, {"service": "install-fixture-" + app, "ok": True})
+            self.response(200, {"service": "install-fixture-" + app, "ok": True, "pid": receipt["pid"]})
         elif self.path == "/api/agent/tools":
             if self.headers.get("Authorization") != "Bearer " + token:
                 self.response(401, {"error": "unauthorized"})
@@ -167,7 +170,7 @@ def browser_smoke(port, report):
             browser.close()
 
 
-def check_tools(hub, port, data, expected):
+def check_tools(hub, port, data, expected, apps):
     env = {**os.environ, "HOARD_HUB_URL": f"http://127.0.0.1:{port}", "HOARD_HUB_DATA_DIR": str(data),
            "HOARD_HUB_TOKEN_FILE": str(data / "mcp-token")}
     python = Path(sys.executable).with_name("python.exe")
@@ -194,8 +197,25 @@ def check_tools(hub, port, data, expected):
         receipt = answer["result"]
         assert receipt["revision"] == expected
         result[row["app"]] = receipt
-    assert set(result) == {"cyrano", "vitruvius"}
+    assert set(result) == apps
     return result
+
+
+def retained_fixture(scope, role):
+    """Model an installed app whose lifetime is independent of the Hub."""
+    with (scope / "retained.log").open("wb") as output:
+        return subprocess.Popen([sys.executable, "-B", "fixture.py"], cwd=role["repo"],
+                                env={**os.environ, "TEST_PORT": str(role["port"]),
+                                     "TEST_DATA_DIR": str(scope / "retained-app")},
+                                stdin=subprocess.DEVNULL, stdout=output, stderr=output,
+                                creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS)
+
+
+def retained_pid(role):
+    with urlopen(f"http://127.0.0.1:{role['port']}/api/health", timeout=1) as response:
+        state = json.load(response)
+    assert state["ok"] and state["service"] == "install-fixture-" + role["id"]
+    return state["pid"]
 
 
 def main():
@@ -207,6 +227,7 @@ def main():
     parser.add_argument("--base", required=True)
     parser.add_argument("--target", required=True)
     parser.add_argument("--dependencies", type=Path)
+    parser.add_argument("--config-change", action="store_true")
     parser.add_argument("--browse", action="store_true")
     args = parser.parse_args()
     source, report, desktop = args.source, args.report, args.desktop
@@ -251,7 +272,11 @@ def main():
     while len(ports) < 3:
         ports.add(free_port())
     port, bolt["port"], vit["port"] = sorted(ports)
-    PROCESS.write_json(scope / "http-fixtures.json", {row["id"]: row["port"] for row in (bolt, vit)})
+    fixtures = {row["id"]: row["port"] for row in (bolt, vit)}
+    if args.config_change:
+        fixtures["vitruvius"] = {"port": vit["port"]}
+        vit_target = vit_base
+    PROCESS.write_json(scope / "http-fixtures.json", fixtures)
     roles = {
         "mode": "isolated",
         "app_control": "http",
@@ -261,19 +286,43 @@ def main():
         "vitruvius": vit,
         "latency_ms": 50,
     }
+    hub_config = scope / "data" / "hub.json"
+    original = {"roots": [str(scope / "apps")], "launch_overrides": {}, "language": "es"}
+    if args.config_change:
+        roots = [scope / f"root-{index:02}" for index in range(1, 17)]
+        for root in roots:
+            root.mkdir()
+        original["roots"] += [str(root) for root in roots[:14]]
+        original["launch_overrides"] = {"fixture-before": {"cwd": str(roots[0]), "argv": ["--base"]}}
+        after = {"roots": original["roots"] + [str(root) for root in roots[14:]],
+                 "launch_overrides": {**original["launch_overrides"],
+                                      "fixture-alpha": {"cwd": str(roots[14]), "argv": ["--alpha"]},
+                                      "fixture-beta": {"cwd": str(roots[15]), "argv": ["--beta"]}}}
+        patch = scope / "hub-patch.json"
+        PROCESS.write_json(patch, after)
+        patch_bytes = patch.read_bytes()
+        roles["hub"].pop("roots")
+        roles["hub"]["config_change"] = {
+            "before": {key: original[key] for key in ("roots", "launch_overrides")},
+            "patch_file": str(patch), "patch_sha256": hashlib.sha256(patch_bytes).hexdigest(),
+        }
+        roles["skip_unchanged_apps"] = True
     config = report / "config.json"
     PROCESS.write_json(config, roles)
-    PROCESS.write_json(scope / "data" / "hub.json", {"roots": [str(scope / "apps")], "launch_overrides": {}})
+    PROCESS.write_json(hub_config, original)
+    original_bytes = hub_config.read_bytes()
     base = [HubBase, bolt_base, vit_base]
     target = [HubTarget, bolt_target, vit_target]
     powershell = str(Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
     command = [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
-               "-File", str(TOOL_DIR / "Install-Hoard.ps1"), "-Configuracion", str(config), "-Registro", str(report)]
+               "-File", str(TOOL_DIR / "Install-Hoard.ps1"), "-Configuracion", str(config)]
 
     elapsed = {}
 
-    def action(mode, confirm, shas=(), bootstrap=False):
-        call = [*command, "-Accion", mode, "-Confirmacion", confirm]
+    def action(mode, confirm=None, shas=(), bootstrap=False, receipt=report):
+        call = [*command, "-Accion", mode, "-Registro", str(receipt)]
+        if confirm:
+            call.extend(("-Confirmacion", confirm))
         for key, value in zip(("-HubSha", "-BoltagonSha", "-VitruviusSha"), shas):
             call.extend((key, value))
         if bootstrap:
@@ -283,20 +332,69 @@ def main():
         print(run(*call, timeout=360), flush=True)
         elapsed[mode] = monotonic() - started
 
+    retained = None
+    stop_sampling = Event()
+    samples = []
+    monitor = None
+    mcp_apps = {"cyrano"} if args.config_change else {"cyrano", "vitruvius"}
     try:
-        action("Instalar", "INSTALAR", target, True)
-        candidate_tools = check_tools(hub, port, scope / "data", "candidate")
+        if args.config_change:
+            retained = retained_fixture(scope, vit)
+            until = monotonic() + 10
+            while True:
+                try:
+                    assert retained_pid(vit) == retained.pid
+                    break
+                except OSError:
+                    if monotonic() >= until or retained.poll() is not None:
+                        raise
+                    sleep(0.1)
+
+            def sample_retained():
+                while not stop_sampling.is_set():
+                    try:
+                        samples.append(retained_pid(vit))
+                    except (OSError, ValueError, AssertionError):
+                        samples.append(None)
+                    stop_sampling.wait(0.1)
+
+            monitor = Thread(target=sample_retained)
+            monitor.start()
+            action("Previo", shas=target, bootstrap=True, receipt=report / "previo")
+            previo = json.loads((report / "previo" / "plan.json").read_text(encoding="utf-8"))
+            assert previo["hub_config"]["patch_sha256"].lower() == hashlib.sha256(patch_bytes).hexdigest()
+            assert hub_config.read_bytes() == original_bytes
+            patch.write_bytes(patch_bytes + b"\n")
+            try:
+                action("Instalar", "INSTALAR", target, receipt=report / "parche-rechazado")
+            except RuntimeError as error:
+                assert "SHA-256 del parche no coincide" in str(error), error
+                (report / "parche-rechazado.log").write_text(str(error), encoding="utf-8")
+            else:
+                raise AssertionError("The installer accepted a patch with a different SHA-256")
+            finally:
+                patch.write_bytes(patch_bytes)
+            assert hub_config.read_bytes() == original_bytes and git(hub, "rev-parse", "HEAD") == HubBase
+
+        action("Instalar", "INSTALAR", target, not args.config_change)
+        if args.config_change:
+            assert json.loads(hub_config.read_text(encoding="utf-8")) == {**original, **after}
+        candidate_tools = check_tools(hub, port, scope / "data", "candidate", mcp_apps)
         browser = browser_smoke(port, report) if args.browse else None
         action("Volver", "VOLVER", base)
-        base_tools = check_tools(hub, port, scope / "data", "base")
+        base_tools = check_tools(hub, port, scope / "data", "base", mcp_apps)
+        assert hub_config.read_bytes() == original_bytes
         states = {}
         processes = {}
         for tag, expectation in (("base", "base"), ("instalado", "candidate"), ("vuelta", "base")):
-            rows = json.loads((report / f"apps-{tag}.json").read_text(encoding="utf-8"))
+            directory = report / "previo" if args.config_change and tag == "base" else report
+            rows = json.loads((directory / f"apps-{tag}.json").read_text(encoding="utf-8"))
             assert {row["id"] for row in rows} == {"cyrano", "vitruvius"}
-            assert all(row["catalog"]["tools"][0]["description"] == expectation for row in rows)
+            for row in rows:
+                expected = "base" if args.config_change and row["id"] == "vitruvius" else expectation
+                assert row["catalog"]["tools"][0]["description"] == expected
             states[tag] = rows
-            process = json.loads((report / f"hub-{tag}.json").read_text(encoding="utf-8"))
+            process = json.loads((directory / f"hub-{tag}.json").read_text(encoding="utf-8"))
             owner, launch = process["process"], process["launch"]
             assert Path(owner["argv"][0]) == pythonw and owner["desktop"] == desktop
             if args.launcher == "venv":
@@ -306,9 +404,17 @@ def main():
                 assert owner["pid"] == launch["pid"] and not owner.get("launcher_pid")
                 assert launch["helper_launcher_pid"] is None
             processes[tag] = process
+            if args.config_change:
+                change = after if tag == "instalado" else original
+                proof = process["health"]["config_proof"]
+                assert proof["roots"] == change["roots"]
+                assert proof["override_ids"] == sorted(change["launch_overrides"])
         for app in ("cyrano", "vitruvius"):
             pids = [next(row["pid"] for row in states[tag] if row["id"] == app)
                     for tag in ("base", "instalado", "vuelta")]
+            if args.config_change and app == "vitruvius":
+                assert pids == [retained.pid] * 3
+                continue
             assert len(set(pids)) == 3
             assert candidate_tools[app]["pid"] == pids[1] and base_tools[app]["pid"] == pids[2]
             assert all(receipt[app]["desktop"] == desktop.split("\\")[-1]
@@ -322,6 +428,13 @@ def main():
                    for tag in ("antes", "instalado", "vuelta")}
         assert all(len(row["samples_ms"]) == 5 and max(row["samples_ms"]) <= 50 for row in metrics.values())
     finally:
+        stop_sampling.set()
+        if monitor:
+            monitor.join()
+        if retained:
+            if retained.poll() is None:
+                retained.terminate()
+            retained.wait(timeout=10)
         action("CerrarPrueba", "CERRAR-PRUEBA")
     # Closing is part of the exercise. Probe only the expressly assigned ports.
     for owned_port in ports:
@@ -334,7 +447,11 @@ def main():
         "apps": states, "agent_calls": {"instalado": candidate_tools, "vuelta": base_tools},
         "app_ports": {"cyrano": bolt["port"], "vitruvius": vit["port"]},
         "browser": browser, "latency": metrics, "scope_closed": True, "git_restored": True,
+        "retained": {"samples": len(samples), "failures": samples.count(None), "pids": sorted(set(samples) - {None})},
+        "hub_json_restored_exactly": hub_config.read_bytes() == original_bytes,
     })
+    if args.config_change:
+        assert len(samples) > 20 and set(samples) == {retained.pid}
 
 
 if __name__ == "__main__":
