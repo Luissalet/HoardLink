@@ -7,6 +7,19 @@ from .stream_trace import GATEWAY_LABELS
 
 UNKNOWN = "unknown"
 _STAGE_NAMES = frozenset(trace.LABELS) - {"call", "stage"}
+# Vitruvius emits these bounded stages with the original v1 wire labels.
+_VITRUVIUS_VOICE_STAGES = frozenset({
+    "voice.turn",
+    "voice.cut",
+    "voice.upload",
+    "voice.transcribe",
+    "voice.transcribe_reserve",
+    "voice.understand",
+    "voice.local_understand",
+    "voice.speak",
+    "voice.cache",
+    "voice.execute",
+})
 _MODELS = frozenset({
     "tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3", "large-v3-turbo",
     "whisper", "whistle", "qwen3-tts-0.6b", "qwen3-tts", "voxcpm2",
@@ -55,7 +68,8 @@ class TraceCatalog:
         callee = canonical_app(span["callee"])
         tools = self._tools(callee)
         operation = span["operation"]
-        is_stage = span["label_en"] != trace.LABELS["call"][1] and operation in _STAGE_NAMES
+        voice_stage = caller == "vitruvius" and operation in _VITRUVIUS_VOICE_STAGES
+        is_stage = span["label_en"] != trace.LABELS["call"][1] and (operation in _STAGE_NAMES or voice_stage)
         gateway = hub_origin and GATEWAY_LABELS.get(operation) == (span["label_es"], span["label_en"])
         if not is_stage and not gateway and operation not in (tools or ()):
             operation = UNKNOWN

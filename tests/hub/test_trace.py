@@ -211,6 +211,30 @@ def test_batch_and_single_ingress_authenticate_and_reject_private_data(memory_hu
     assert [event["source"] for event in memory_hub.events.query()] == ["caller"] * 3
 
 
+def test_vitruvius_voice_stages_survive_authenticated_ingress_and_readback(memory_hub):
+    hub = memory_hub
+    hub._apps["vitruvius"] = App("vitruvius", "Vitruvius", "", "", HUB_URL, "/api/health", None)
+    hub.token_owner = {"voice-token": "vitruvius", "caller-token": "caller"}.get
+    operations = (
+        "voice.turn", "voice.cut", "voice.upload", "voice.transcribe", "voice.transcribe_reserve",
+        "voice.understand", "voice.local_understand", "voice.speak", "voice.cache", "voice.execute",
+    )
+    spans = [{**sample(caller="vitruvius", callee="vitruvius"), "operation": stage} for stage in operations]
+    # A voice prefix does not let a client send its own arbitrary operation names.
+    spans.append({**sample(caller="vitruvius", callee="vitruvius"), "operation": "voice.private_text"})
+    assert request(hub, trace.BATCH_PATH, {"spans": spans}, {"Authorization": "Bearer voice-token"}) == (
+        200, {"ok": True, "accepted": len(spans)},
+    )
+    assert request(hub, trace.BATCH_PATH, {"spans": [{**spans[1], "caller": "caller"}]}, AUTH) == (
+        200, {"ok": True, "accepted": 1},
+    )
+    rows = trace_rows(hub.events, len(spans) + 1)
+    assert [row["data"]["operation"] for row in rows] == [*operations, "unknown", "unknown"]
+    assert all(row["data"]["detail"] == {} for row in rows)
+    for row in rows:
+        trace.validate(row["data"])
+
+
 @pytest.mark.parametrize("gpu", [0, 0.0, 1, 1.0, 255, 255.0])
 def test_integral_gpu_is_stored_as_an_integer_on_both_ingress_routes(memory_hub, gpu):
     row = {**sample(), "detail": {"gpu": gpu}}

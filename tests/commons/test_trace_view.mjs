@@ -88,3 +88,19 @@ test("projects names exclusively from the trusted catalog for raw and enveloped 
 
   assert.equal(traceTimeline(traceId, [root], { catalog }).spans[0].operation, "Reply");
 });
+
+test("distinguishes Vitruvius voice spans with a shared wire label", () => {
+  const items = [
+    ["voice.cut", "Corte", "End of turn"],
+    ["voice.upload", "Subida de audio", "Audio upload"],
+    ["voice.cache", "Lectura de caché", "Cache read"],
+    ["voice.speak", "Primer audio", "First audio"],
+  ];
+  const rows = items.map(([operation], index) => ({
+    ...root, span_id: (index + 1).toString().repeat(32), caller: "vitruvius",
+    operation, label_es: "Etapa", label_en: "Stage",
+  }));
+  assert.deepEqual(traceTimeline(traceId, rows).spans.map(({ operation, label_es, label_en }) =>
+    [operation, label_es, label_en]), items);
+  assert.equal(traceTimeline(traceId, [{ ...rows[0], caller: "editor" }]).spans[0].operation, null);
+});

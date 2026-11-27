@@ -8,6 +8,18 @@ const STAGES = new Map([
   ["transcribe", ["Transcribir", "Transcribe"]], ["understand", ["Entender", "Understand"]],
   ["speak", ["Hablar", "Speak"]], ["execute", ["Ejecutar", "Execute"]],
 ]);
+const VITRUVIUS_VOICE_STAGES = new Map([
+  ["voice.turn", ["Turno de voz", "Voice turn"]],
+  ["voice.cut", ["Corte", "End of turn"]],
+  ["voice.upload", ["Subida de audio", "Audio upload"]],
+  ["voice.transcribe", ["Transcripción", "Transcription"]],
+  ["voice.transcribe_reserve", ["Transcripción de reserva", "Fallback transcription"]],
+  ["voice.understand", ["Interpretación", "Interpretation"]],
+  ["voice.local_understand", ["Análisis local", "Local parsing"]],
+  ["voice.speak", ["Primer audio", "First audio"]],
+  ["voice.cache", ["Lectura de caché", "Cache read"]],
+  ["voice.execute", ["Ejecutar", "Execute"]],
+]);
 const TOOL_LABEL = ["Llamada a herramienta", "Tool call"];
 const LABELS = new Map([...STAGES.values(), TOOL_LABEL, ["Etapa", "Stage"]]);
 const COPY = {
@@ -44,7 +56,8 @@ export function traceTimeline(traceId, records, { catalog } = {}) {
           ![span.caller, span.callee, span.operation].every(isName) ||
           !LABELS.has(span.label_es) || LABELS.get(span.label_es) !== span.label_en ||
           !isTime(span.started_at) || !isTime(span.duration_ms) || !OUTCOMES.has(span.outcome)) continue;
-      const stage = STAGES.get(span.operation);
+      const stage = STAGES.get(span.operation)
+        ?? (span.caller === "vitruvius" ? VITRUVIUS_VOICE_STAGES.get(span.operation) : undefined);
       const operation = stage ? span.operation : catalogName(catalog?.operations, span.operation);
       const [label_es, label_en] = stage ?? (operation ? TOOL_LABEL : [null, null]);
 
