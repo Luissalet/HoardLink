@@ -4,10 +4,60 @@ import ctypes
 from ctypes import wintypes
 import hashlib
 import json
+import msvcrt
 import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
+
+
+class Startup(ctypes.Structure):
+    _fields_ = [("size", wintypes.DWORD), ("reserved", wintypes.LPWSTR),
+                ("desktop", wintypes.LPWSTR), ("title", wintypes.LPWSTR),
+                ("dimensions", wintypes.DWORD * 7), ("flags", wintypes.DWORD),
+                ("show", wintypes.WORD), ("reserved_size", wintypes.WORD),
+                ("reserved_data", ctypes.c_void_p), ("stdin", wintypes.HANDLE),
+                ("stdout", wintypes.HANDLE), ("stderr", wintypes.HANDLE)]
+
+
+class Child(ctypes.Structure):
+    _fields_ = [("process", wintypes.HANDLE), ("thread", wintypes.HANDLE),
+                ("pid", wintypes.DWORD), ("tid", wintypes.DWORD)]
+
+
+def bind(library, name, result, *args):
+    api = getattr(library, name)
+    api.restype, api.argtypes = result, args
+    return api
+
+
+def desktop_name(thread_id=None):
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    tid = thread_id or bind(kernel, "GetCurrentThreadId", wintypes.DWORD)()
+    desktop = bind(user, "GetThreadDesktop", wintypes.HANDLE, wintypes.DWORD)(tid)
+    query = bind(user, "GetUserObjectInformationW", wintypes.BOOL, wintypes.HANDLE,
+                 ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p)
+    name = ctypes.create_unicode_buffer(256)
+    if not query(desktop, 2, name, ctypes.sizeof(name), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return name.value
+
+
+def attach_desktop(path):
+    name = path.split("\\")[-1]
+    if desktop_name() == name:
+        return
+    user = ctypes.WinDLL("user32", use_last_error=True)
+    open_desktop = bind(user, "OpenDesktopW", wintypes.HANDLE, wintypes.LPCWSTR,
+                        wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    select = bind(user, "SetThreadDesktop", wintypes.BOOL, wintypes.HANDLE)
+    handle = open_desktop(name, 0, False, 0x01FF)
+    if not handle or not select(handle):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if desktop_name() != name:
+        raise RuntimeError("The WMI helper did not attach to the private desktop")
 
 
 class Blob(ctypes.Structure):
@@ -45,13 +95,16 @@ def console(request):
     exe, *args = request["argv"]
     if Path(exe).suffix.lower() != ".exe":
         raise ValueError("Only direct Windows executables can use the console runner")
-    proc = subprocess.run(
-        [exe, *args], cwd=request["cwd"], stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
-        creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
-    )
-    return {"exit": proc.returncode, "out": proc.stdout.decode("utf-8", "replace"),
-            "err": proc.stderr.decode("utf-8", "replace")}
+    with open(os.devnull, "rb") as empty, tempfile.TemporaryFile("w+b") as out, tempfile.TemporaryFile("w+b") as err:
+        handles = [msvcrt.get_osfhandle(stream.fileno()) for stream in (empty, out, err)]
+        for handle in handles:
+            os.set_handle_inheritable(handle, True)
+        status = create_child([exe, *args], request["cwd"], request.get("desktop"), handles=handles,
+                              timeout=request.get("timeout", 120))
+        for stream in (out, err):
+            stream.seek(0)
+        return {"exit": status, "out": out.read().decode("utf-8", "replace"),
+                "err": err.read().decode("utf-8", "replace")}
 
 
 def inspect(request):
@@ -62,6 +115,8 @@ def inspect(request):
     serial = json.dumps(env, sort_keys=True, separators=(",", ":")).encode("ascii")
     meta = {"pid": process.pid, "created": process.create_time(), "cwd": process.cwd(),
             "argv": process.cmdline(), "environment_sha256": hashlib.sha256(serial).hexdigest()}
+    if request.get("desktop"):
+        meta["desktop"] = desktop_name(process.threads()[0].id)
     if request.get("seal"):
         Path(request["seal"]).write_bytes(dpapi(json.dumps(env, ensure_ascii=True).encode("ascii")))
     return meta
@@ -77,18 +132,53 @@ def launch(request):
         env = json.loads(dpapi(Path(request["seal"]).read_bytes(), decrypt=True))
     else:
         env = request["env"]
-    child = subprocess.Popen(
-        [exe, *args], cwd=request["cwd"], env=env, stdin=subprocess.DEVNULL,
-        creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
-        close_fds=True,
+    pid = create_child([exe, *args], request["cwd"], request.get("desktop"), env)
+    return {"helper_pid": os.getpid(), "pid": pid}
+
+
+def create_child(argv, cwd, desktop, env=None, handles=(), timeout=120):
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    create = bind(kernel, "CreateProcessW", wintypes.BOOL, wintypes.LPCWSTR, wintypes.LPWSTR,
+                  ctypes.c_void_p, ctypes.c_void_p, wintypes.BOOL, wintypes.DWORD,
+                  ctypes.c_void_p, wintypes.LPCWSTR, ctypes.POINTER(Startup), ctypes.POINTER(Child))
+    close = bind(kernel, "CloseHandle", wintypes.BOOL, wintypes.HANDLE)
+    flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS | 0x400
+    command = ctypes.create_unicode_buffer(subprocess.list2cmdline(argv))
+    environment = None if env is None else ctypes.create_unicode_buffer(
+        "\0".join(f"{key}={env[key]}" for key in sorted(env, key=str.upper)) + "\0"
     )
-    return {"helper_pid": os.getpid(), "pid": child.pid}
+    start = Startup(size=ctypes.sizeof(Startup), desktop=desktop)
+    if handles:
+        start.flags = 0x100  # STARTF_USESTDHANDLES
+        start.stdin, start.stdout, start.stderr = handles
+    child = Child()
+    if not create(argv[0], command, None, None, bool(handles), flags, environment, cwd,
+                  ctypes.byref(start), ctypes.byref(child)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    close(child.thread)
+    try:
+        if not handles:
+            return child.pid
+        wait = bind(kernel, "WaitForSingleObject", wintypes.DWORD, wintypes.HANDLE, wintypes.DWORD)
+        status = wait(child.process, int(timeout * 1000))
+        if status == 258:
+            bind(kernel, "TerminateProcess", wintypes.BOOL, wintypes.HANDLE, wintypes.UINT)(child.process, 1)
+            raise TimeoutError(f"Child process {child.pid} exceeded its limit")
+        code = wintypes.DWORD()
+        get_exit = bind(kernel, "GetExitCodeProcess", wintypes.BOOL, wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        if status or not get_exit(child.process, ctypes.byref(code)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        return code.value
+    finally:
+        close(child.process)
 
 
 def main():
     operation, source, destination = sys.argv[1:]
     try:
         request = json.loads(Path(source).read_text(encoding="utf-8-sig"))
+        if request.get("desktop"):
+            attach_desktop(request["desktop"])
         function = {"console": console, "inspect": inspect, "launch": launch}[operation]
         answer = {"ok": True, **function(request)}
     except Exception as exc:

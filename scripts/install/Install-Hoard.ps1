@@ -37,6 +37,7 @@ function Until([scriptblock]$Probe,[int]$Seconds,[string]$Label) {
   throw "Plazo agotado: $Label"
 }
 function Wmi($Operation,$Request) {
+  if ($Desktop) { $Request.desktop=$Desktop }
   $prefix='proceso-'+[Guid]::NewGuid().ToString('N')
   Save "$prefix.json" $Request
   $reply="$Registro\$prefix.result.json"
@@ -83,6 +84,7 @@ function HubProcess {
   if ((FullPath $meta.cwd) -ne $cfg.hub.repo -or (FullPath $meta.argv[0]) -ne $cfg.hub.pythonw) {
     throw "El Hub de $port tiene otro directorio o intérprete"
   }
+  if ($Desktop -and $meta.desktop -ne ($Desktop -split '\\')[-1]) { throw 'El Hub está fuera del escritorio de prueba' }
   $meta
 }
 function HubRequest($Route,$Body=$null,[switch]$Auth) {
@@ -304,7 +306,10 @@ if ($PrepararPrueba) {
   $envCopy.HOARD_HUB_ROOTS=$cfg.hub.roots -join ';'
   $envCopy.HOARD_HUB_AUTOSTART='0'
   $envCopy.PYTHONDONTWRITEBYTECODE='1'
-  $envCopy.PYTHONPATH=''
+  $envCopy.PYTHONPATH=$env:HOARD_INSTALL_FIXTURE_PYTHONPATH
+  foreach ($entry in ($envCopy.PYTHONPATH -split ';')) {
+    if (!(Inside $entry $scope)) { throw "pythonpath fuera del ensayo: $entry" }
+  }
   StartHub @{cwd=$cfg.hub.repo;env=$envCopy;argv=@($cfg.hub.pythonw,'-m','hoard_link.hub','--no-window',
     '--port',[string]$cfg.hub.port,'--data-dir',$cfg.hub.data,'--roots',($cfg.hub.roots -join ';'))} 'base'
   StartApps 'base'

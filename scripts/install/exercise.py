@@ -4,8 +4,8 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
-import subprocess
 import sys
 import tempfile
 
@@ -18,7 +18,6 @@ PROCESS = module_from_spec(SPEC)
 SPEC.loader.exec_module(PROCESS)
 PROTECTED = {8810, 5253, 5191, 5232, 5220, 8815, 59018}
 USER = ["-c", "user.name=Luissalet", "-c", "user.email=luissalet@users.noreply.github.com"]
-CREATE = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
 
 FIXTURE = r"""
 import ctypes as ct
@@ -80,14 +79,12 @@ with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
 
 
 def run(*argv, cwd=None, timeout=180):
-    result = subprocess.run(
-        argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        text=True, encoding="utf-8", errors="replace", timeout=timeout,
-        creationflags=CREATE,
-    )
-    if result.returncode:
-        raise RuntimeError(f"{Path(argv[0]).name} exited {result.returncode}\n{result.stdout}")
-    return result.stdout.strip()
+    executable = shutil.which(argv[0])
+    result = PROCESS.console({"argv": [executable, *argv[1:]], "cwd": cwd or os.getcwd(),
+                              "desktop": os.environ["HOARD_INSTALL_TEST_DESKTOP"], "timeout": timeout})
+    if result["exit"]:
+        raise RuntimeError(f"{Path(argv[0]).name} exited {result['exit']}\n{result['out']}{result['err']}")
+    return result["out"].strip()
 
 
 def git(path, *args):
@@ -137,6 +134,7 @@ def app_checkout(scope, app):
 def main():
     source, report, desktop = (Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3])
     assert re.fullmatch(r"WinSta0\\HoardInstall-[a-f0-9]+", desktop)
+    assert PROCESS.desktop_name() == desktop.split("\\")[-1]
     os.environ["HOARD_INSTALL_TEST_DESKTOP"] = desktop
     assert os.environ["HOARD_HUB_URL"] == "http://127.0.0.1:9"
     assert os.environ["HOARD_HUB_AUTOSTART"] == "0"
@@ -149,6 +147,10 @@ def main():
     hub = scope / "hub"
     run("git.exe", "clone", "--shared", "--no-checkout", str(source), str(hub))
     git(hub, "checkout", "-b", "install-exercise", HubBase)
+    support = scope / "desktop-support"
+    support.mkdir()
+    shutil.copyfile(TOOL_DIR / "desktop-hook.py", support / "sitecustomize.py")
+    os.environ["HOARD_INSTALL_FIXTURE_PYTHONPATH"] = str(support) + os.pathsep + str(hub)
     bolt, bolt_base, bolt_target = app_checkout(scope, "cyrano")
     vit, vit_base, vit_target = app_checkout(scope, "vitruvius")
     port = free_port()
