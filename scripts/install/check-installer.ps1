@@ -5,7 +5,7 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile(
   (Join-Path $PSScriptRoot 'Install-Hoard.ps1'),[ref]$tokens,[ref]$parseErrors
 )
 if ($parseErrors) { throw ($parseErrors|Out-String) }
-foreach ($name in 'Until','HubProcess','CheckLatency') {
+foreach ($name in 'Until','HubProcess','StopHub','CheckLatency') {
   $definition=$ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -25,6 +25,19 @@ function Get-CimInstance { return }
 function Start-Sleep { return }
 if ((HubProcess) -or $script:socketQueries -ne 4) {
   throw "A vanished process must wait until the stale socket row is gone"
+}
+
+$script:socketQueries=0
+$script:stopped=$false
+function HubProcess { @{pid=500} }
+function Stop-Process {
+  [CmdletBinding()]param([int]$Id)
+  if ($Id -ne 500 -or $script:stopped) { throw 'Wrong stop request for the synthetic process' }
+  $script:stopped=$true
+}
+StopHub
+if (!$script:stopped -or $script:socketQueries -ne 4) {
+  throw 'Stopping the process must also wait for the listener table'
 }
 
 $script:requests=0
