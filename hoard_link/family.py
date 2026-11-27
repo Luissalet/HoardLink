@@ -39,6 +39,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
 from ._hubclient import fetch, fetch_detailed, hub_url
+from . import trace
 
 try:  # only for install_fastapi; the rest of the module is standard library
     from fastapi import Request as _Request
@@ -91,8 +92,11 @@ def _headers() -> dict[str, str]:
     return {"Authorization": "Bearer " + tok} if tok else {}
 
 
-def _post(path: str, body: dict[str, Any], timeout: float) -> tuple[Optional[int], Any]:
-    return fetch(_hub() + path, body, method="POST", timeout=timeout, headers=_headers())
+def _post(path: str, body: dict[str, Any], timeout: float, *, trace_call: bool = False) -> tuple[Optional[int], Any]:
+    base, headers = _hub(), _headers()
+    if trace_call and trace.enabled() and trace.loopback(base):
+        headers[trace.HEADER] = trace.current_header(new=True)
+    return fetch(base + path, body, method="POST", timeout=timeout, headers=headers)
 
 
 def emit(type: str, data: Optional[dict[str, Any]] = None, *, block: bool = False, timeout: float = 3.0) -> bool:
@@ -123,7 +127,7 @@ def call(app: str, tool: str, arguments: Optional[dict[str, Any]] = None, *, tim
     hub's proxy: ``{ok, app, tool, status, result|error, ms}``."""
     endpoint = "/api/agent/call" if app == "hub" else f"/api/apps/{app}/call"
     status_, body = _post(endpoint, {"tool": tool, "arguments": arguments or {}, "timeout_s": timeout},
-                          timeout + 5.0)
+                          timeout + 5.0, trace_call=True)
     if status_ is None:
         return {"ok": False, "app": app, "tool": tool, "status": None, "error": f"hub not reachable at {_hub()}"}
     if isinstance(body, dict):
@@ -396,9 +400,17 @@ class _AgentCallsMiddleware:
         if scope.get("type") != "http" or scope.get("method") != "POST":
             return await self.app(scope, receive, send)
         path = str(scope.get("path") or "")
-        if not path.startswith(self.prefix) or path in (self.prefix + "call", self.prefix + "tools"):
+        if not path.startswith(self.prefix):
             return await self.app(scope, receive, send)
-        tool = path[len(self.prefix):].strip("/")
+        header = next((value.decode("latin-1") for key, value in scope.get("headers", ())
+                       if key.lower() == b"x-hoard-trace"), None)
+        with trace.incoming(header if trace.enabled() else None):
+            if path in (self.prefix + "call", self.prefix + "tools"):
+                return await self.app(scope, receive, send)
+            await self._record_per_tool(path[len(self.prefix):].strip("/"), scope, receive, send)
+
+    async def _record_per_tool(self, tool, scope, receive, send):
+        """Keep the existing per-tool audit separate from trace propagation."""
         t0 = time.monotonic()
         status_holder = {"status": 0}
 
