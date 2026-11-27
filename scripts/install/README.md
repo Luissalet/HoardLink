@@ -11,6 +11,8 @@
 
 Ejecuta el script desde una sesión PowerShell existente y no visible. Usa un perfil por conjunto de árboles y un registro nuevo por instalación. Para revertir, usa el mismo archivo de configuración y el mismo registro. El diario guarda el SHA de partida, el de destino, la rama y el estado Git de cada árbol. Si hay cambios locales que se deben conservar, indica sus líneas literales de `git status --porcelain=v1` en `allowed_status` del componente. `example.json` muestra el formato. El ensayo genera su propio perfil con rutas absolutas debajo de la carpeta temporal del usuario.
 
+Usa la cuenta de Windows del Hub, Git en `PATH` y un `pythonw.exe` directo que ya tenga `psutil`. Conserva la carpeta del registro para poder descifrar el entorno con esa misma cuenta durante la vuelta.
+
 ```powershell
 & $Template -Accion Previo -Configuracion $Perfil -Registro $Previo -HubSha $HubNuevo -BoltagonSha $VozNueva -VitruviusSha $VitNuevo
 & $Template -Accion Instalar -Confirmacion INSTALAR -Configuracion $Perfil -Registro $Registro -HubSha $HubNuevo -BoltagonSha $VozNueva -VitruviusSha $VitNuevo
