@@ -329,8 +329,12 @@ output folder and returns an undo token. Declare the folder for reading as well
 to reopen the file. Open returns a new session ID and does not change the file.
 Undo removes the unchanged file created by that receipt while the same worker
 and document engine are running. The existing `wh_document_save` remains
-available for launches that declare it. Include the tool declarations when
-replacing a worker.
+available for launches that declare it. Both save tools expect a new file.
+If `path` points to an existing DOCX, use a different filename.
+Include the tool declarations when replacing a worker.
+
+Los dos guardados requieren un fichero nuevo. Si ya existe el DOCX indicado
+en `path`, usa otro nombre.
 
 Use `coordination_heartbeat`
 to report presence and `coordination_post` with the task's thread ID and the report
