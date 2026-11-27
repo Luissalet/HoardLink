@@ -28,7 +28,7 @@ def dispatch(monkeypatch):
     hub = SimpleNamespace(get=apps.get, token_owner=lambda _token: "consumer",
                           config=SimpleNamespace(isolated=False), automation_blocked=lambda _id: False,
                           events=SimpleNamespace())
-    handler = SimpleNamespace(hub=hub, _bearer=lambda: "caller-token", headers={},
+    handler = SimpleNamespace(hub=hub, command="POST", _bearer=lambda: "caller-token", headers={},
                               server=SimpleNamespace(server_port=18816))
     monkeypatch.setattr(stream_gateway, "OWNERS", owners)
     monkeypatch.setattr(stream_gateway.contract, "read_token", lambda _: "provider-token")

@@ -49,7 +49,7 @@ GET  /api/events/stats         counts by type/source
 POST /api/events               (family token or the UI) {type, data, source?}
 GET  /api/apps/<id>/tools      the app's own tool catalogue
 POST /api/apps/<id>/call       (family token or the UI) {tool, arguments} → run it with that app's token
-POST /api/apps/<id>/stream/<route> (family bearer) relay an allowlisted app HTTP stream
+GET|POST|DELETE /api/apps/<id>/stream/<route> (family bearer) relay an allowlisted app HTTP stream
 GET  /api/rules | POST /api/rules (add) | POST /api/rules/<id>/update|remove|run|test
 GET  /api/jobs  | POST /api/jobs  (add) | POST /api/jobs/<id>/update|remove|run
 GET  /api/backups | /api/backups/<id> | POST /api/backups/run|prune|verify|restore
@@ -605,6 +605,13 @@ class _HubHandler(BaseHTTPRequestHandler):
         return True
 
     # -- routing --------------------------------------------------------------
+    def _stream_relay(self, url) -> bool:
+        route = stream_gateway.match(url.path)
+        if route is None:
+            return False
+        stream_gateway.handle(self, route, url)
+        return True
+
     def do_HEAD(self) -> None:  # noqa: N802
         self.do_GET()
 
@@ -612,6 +619,8 @@ class _HubHandler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         url = urlsplit(self.path)
+        if self._stream_relay(url):
+            return
         path = url.path.rstrip("/") or "/"
         query = parse_qs(url.query)
         hub = self.hub
@@ -799,8 +808,8 @@ class _HubHandler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         url = urlsplit(self.path)
-        if (route := stream_gateway.match(url.path)) is not None:
-            return stream_gateway.handle(self, route, url)
+        if self._stream_relay(url):
+            return
         if self._mcp_relay():
             return
         path = url.path.rstrip("/")
@@ -1084,8 +1093,11 @@ class _HubHandler(BaseHTTPRequestHandler):
         return True
 
     def do_DELETE(self) -> None:  # noqa: N802
-        if self._guard() and not self._mcp_relay():
-            self._json({"error": "not found"}, 404)
+        if not self._guard():
+            return
+        if self._stream_relay(urlsplit(self.path)) or self._mcp_relay():
+            return
+        self._json({"error": "not found"}, 404)
 
 
 def serve_in_thread(hub: Hub, host: str = "127.0.0.1", port: Optional[int] = None) -> tuple[ThreadingHTTPServer, threading.Thread]:

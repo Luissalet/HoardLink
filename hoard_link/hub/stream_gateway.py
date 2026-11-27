@@ -245,8 +245,10 @@ def _cancel(origin, path, token, trace):
         pass  # The job may have finished as the client closed.
 
 
-def _error(handler, status, code, trace=None):
+def _error(handler, status, code, trace=None, *, allow=None):
     headers = {"Connection": "close"}
+    if allow is not None:
+        headers["Allow"] = allow
     if trace is not None:
         headers.update(trace.headers)
     try:
@@ -328,7 +330,11 @@ def handle(handler, matched, url):
     selected = stream_routes.resolve(app, path, voice_services=voice_services)
     if selected is None:
         return _error(handler, 404, "route_not_allowed")
-    if selected[0].method != "DELETE" and hub.automation_blocked(app.id):
+    method = selected[0].method
+    # Deployed clients use POST as an envelope for all operations.
+    if handler.command not in ("POST", method):
+        return _error(handler, 405, "method_not_allowed", allow=f"{method}, POST" if method != "POST" else "POST")
+    if method != "DELETE" and hub.automation_blocked(app.id):
         return _error(handler, 409, "app_manually_stopped")
     try:
         origin = _origin(app.url, handler.server.server_port)
@@ -337,7 +343,7 @@ def handle(handler, matched, url):
     token = contract.read_token(app.token_file)
     if not token:
         return _error(handler, 503, "app_token_unavailable")
-    slots = _CANCEL_SLOTS if selected[0].method == "DELETE" else _SLOTS
+    slots = _CANCEL_SLOTS if method == "DELETE" else _SLOTS
     if not slots.acquire(blocking=False):
         return _error(handler, 429, "stream_busy")
     try:
