@@ -81,6 +81,11 @@ y la conservación de una app cuyo SHA coincide. El ensayo valida el rechazo de 
 con SHA incorrecto y comprueba por HTTP que la app conservada mantiene el mismo PID durante
 las dos operaciones.
 
+Para ensayar la recuperación tras un fallo, repite con `-ConfigChange -FailureAfterPatch` en
+otro registro. El adaptador de pruebas termina el Hub candidato después de cargar el parche
+y antes de arrancar la app que cambió de SHA. El ensayo comprueba los puertos y ejecuta
+Volver con el Hub caído y la app conservada todavía viva.
+
 `desktop.json` contiene la enumeración de ventanas del escritorio privado. `exercise.json` contiene los SHA, los PID, las muestras y las respuestas de las apps. El corte del Hub mide desde la orden de parada hasta la primera respuesta de salud del nuevo proceso verificado. El modo aislado requiere puertos propios, rutas de prueba temporales y el nombre de un escritorio privado. La opción `-PrepararPrueba` sirve al ejercicio y exige que el puerto esté libre.
 
 `check-installer.ps1` usa respuestas sintéticas para verificar que una fila TCP residual se vuelve a consultar y que la primera solicitud lenta se registra fuera del presupuesto.

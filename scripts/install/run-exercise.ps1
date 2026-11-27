@@ -6,6 +6,7 @@ param(
   [ValidatePattern('^[a-fA-F0-9]{7,40}$')][string]$Target='fb501f8',
   [string]$Dependencies,
   [switch]$ConfigChange,
+  [switch]$FailureAfterPatch,
   [switch]$Browse
 )
 $ErrorActionPreference='Stop'
@@ -32,5 +33,6 @@ if ($Dependencies) {
 }
 if ($Browse) { $argsForDriver+='--browse' }
 if ($ConfigChange) { $argsForDriver+='--config-change' }
+if ($FailureAfterPatch) { $argsForDriver+='--failure-after-patch' }
 & 'C:\Python313\pythonw.exe' -B "$PSScriptRoot\desktop-run.py" @argsForDriver | Out-Host
 exit $LASTEXITCODE

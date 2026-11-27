@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 from threading import local
 from time import monotonic, sleep
@@ -60,6 +61,11 @@ def install(file):
             marker.touch(exist_ok=False)
             probe = contract.call_app(external(app, port), "installation_revision", {}, shared_only=True)
             return {"ok": probe["ok"], "pid": probe.get("result", {}).get("pid")}
+        fault = profile.parent / "fail-after-patch"
+        if app_id == "cyrano" and fault.is_file():
+            fault.rename(profile.parent / "fault-triggered")
+            (profile.parent / "fault-pid").write_text(str(os.getpid()), encoding="ascii")
+            os._exit(93)
         manager, ident, row = active(hub, app_id)
         if row is None:
             pending.port = port

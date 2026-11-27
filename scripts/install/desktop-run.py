@@ -41,6 +41,7 @@ def main():
     parser.add_argument("--target", default="fb501f8")
     parser.add_argument("--dependencies", type=Path)
     parser.add_argument("--config-change", action="store_true")
+    parser.add_argument("--failure-after-patch", action="store_true")
     parser.add_argument("--browse", action="store_true")
     args = parser.parse_args()
     folder = args.evidence.resolve()
@@ -113,6 +114,8 @@ def main():
                 command.append("--browse")
             if args.config_change:
                 command.append("--config-change")
+            if args.failure_after_patch:
+                command.append("--failure-after-patch")
             args_ptr = ct.create_unicode_buffer(subprocess.list2cmdline(command))
             if not create(sys.executable, args_ptr, None, None, True, 0x08004000, None,
                           str(folder), ct.byref(start), ct.byref(proc)):

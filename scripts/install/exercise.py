@@ -228,8 +228,11 @@ def main():
     parser.add_argument("--target", required=True)
     parser.add_argument("--dependencies", type=Path)
     parser.add_argument("--config-change", action="store_true")
+    parser.add_argument("--failure-after-patch", action="store_true")
     parser.add_argument("--browse", action="store_true")
     args = parser.parse_args()
+    if args.failure_after_patch and not args.config_change:
+        parser.error("--failure-after-patch requires --config-change")
     source, report, desktop = args.source, args.report, args.desktop
     assert re.fullmatch(r"WinSta0\\HoardInstall-[a-f0-9]+", desktop)
     assert PROCESS.desktop_name() == desktop.split("\\")[-1]
@@ -336,6 +339,7 @@ def main():
     stop_sampling = Event()
     samples = []
     monitor = None
+    fault = None
     mcp_apps = {"cyrano"} if args.config_change else {"cyrano", "vitruvius"}
     try:
         if args.config_change:
@@ -376,11 +380,35 @@ def main():
                 patch.write_bytes(patch_bytes)
             assert hub_config.read_bytes() == original_bytes and git(hub, "rev-parse", "HEAD") == HubBase
 
-        action("Instalar", "INSTALAR", target, not args.config_change)
+        if args.failure_after_patch:
+            (scope / "fail-after-patch").touch(exist_ok=False)
+            try:
+                action("Instalar", "INSTALAR", target)
+            except RuntimeError as error:
+                assert (scope / "fault-triggered").is_file(), error
+                (report / "post-patch-failure.log").write_text(str(error), encoding="utf-8")
+            else:
+                raise AssertionError("The installer did not report the induced failure")
+            failed_pid = int((scope / "fault-pid").read_text(encoding="ascii"))
+            installed = json.loads((report / "hub-instalado.json").read_text(encoding="utf-8"))
+            assert installed["process"]["pid"] == failed_pid, installed
+            assert not (report / "instalacion.json").exists()
+            assert git(hub, "rev-parse", "HEAD") == HubTarget
+            assert git(Path(bolt["repo"]), "rev-parse", "HEAD") == bolt_target
+            for failed_port in (port, bolt["port"]):
+                with socket.socket() as probe:
+                    probe.settimeout(2)
+                    assert probe.connect_ex(("127.0.0.1", failed_port)) != 0, failed_port
+            assert retained_pid(vit) == retained.pid
+            fault = {"hub_pid": failed_pid, "hub_port_closed": True, "changed_app_port_closed": True,
+                     "candidate_sha": HubTarget, "retained_pid": retained.pid,
+                     "candidate_config_sha256": hashlib.sha256(hub_config.read_bytes()).hexdigest()}
+        else:
+            action("Instalar", "INSTALAR", target, not args.config_change)
         if args.config_change:
             assert json.loads(hub_config.read_text(encoding="utf-8")) == {**original, **after}
-        candidate_tools = check_tools(hub, port, scope / "data", "candidate", mcp_apps)
-        browser = browser_smoke(port, report) if args.browse else None
+        candidate_tools = {} if fault else check_tools(hub, port, scope / "data", "candidate", mcp_apps)
+        browser = browser_smoke(port, report) if args.browse and not fault else None
         action("Volver", "VOLVER", base)
         base_tools = check_tools(hub, port, scope / "data", "base", mcp_apps)
         assert hub_config.read_bytes() == original_bytes
@@ -388,8 +416,11 @@ def main():
         processes = {}
         for tag, expectation in (("base", "base"), ("instalado", "candidate"), ("vuelta", "base")):
             directory = report / "previo" if args.config_change and tag == "base" else report
-            rows = json.loads((directory / f"apps-{tag}.json").read_text(encoding="utf-8"))
-            assert {row["id"] for row in rows} == {"cyrano", "vitruvius"}
+            if fault and tag == "instalado":
+                rows = []
+            else:
+                rows = json.loads((directory / f"apps-{tag}.json").read_text(encoding="utf-8"))
+                assert {row["id"] for row in rows} == {"cyrano", "vitruvius"}
             for row in rows:
                 expected = "base" if args.config_change and row["id"] == "vitruvius" else expectation
                 assert row["catalog"]["tools"][0]["description"] == expected
@@ -411,21 +442,26 @@ def main():
                 assert proof["override_ids"] == sorted(change["launch_overrides"])
         for app in ("cyrano", "vitruvius"):
             pids = [next(row["pid"] for row in states[tag] if row["id"] == app)
-                    for tag in ("base", "instalado", "vuelta")]
+                    for tag in ("base", "instalado", "vuelta") if states[tag]]
             if args.config_change and app == "vitruvius":
-                assert pids == [retained.pid] * 3
+                assert pids == [retained.pid] * (2 if fault else 3)
+                continue
+            if fault:
+                assert len(set(pids)) == 2 and base_tools[app]["pid"] == pids[-1]
                 continue
             assert len(set(pids)) == 3
             assert candidate_tools[app]["pid"] == pids[1] and base_tools[app]["pid"] == pids[2]
             assert all(receipt[app]["desktop"] == desktop.split("\\")[-1]
                        for receipt in (candidate_tools, base_tools))
-        assert all(processes[tag]["hub_cut_ms"] > 0 for tag in ("instalado", "vuelta"))
+        assert processes["instalado"]["hub_cut_ms"] > 0
+        if not fault:
+            assert processes["vuelta"]["hub_cut_ms"] > 0
         for current, old in zip((hub, Path(bolt["repo"]), Path(vit["repo"])), base):
             assert git(current, "rev-parse", "HEAD") == old
         assert (Path(bolt["repo"]) / "protected.txt").read_text(encoding="ascii") == "local edit"
         assert (Path(vit["repo"]) / "protected.txt").read_text(encoding="ascii") == "local edit"
         metrics = {tag: json.loads((report / f"latencia-{tag}.json").read_text(encoding="utf-8"))
-                   for tag in ("antes", "instalado", "vuelta")}
+                   for tag in ("antes", "instalado", "vuelta") if not (fault and tag == "instalado")}
         assert all(len(row["samples_ms"]) == 5 and max(row["samples_ms"]) <= 50 for row in metrics.values())
     finally:
         stop_sampling.set()
@@ -449,6 +485,7 @@ def main():
         "browser": browser, "latency": metrics, "scope_closed": True, "git_restored": True,
         "retained": {"samples": len(samples), "failures": samples.count(None), "pids": sorted(set(samples) - {None})},
         "hub_json_restored_exactly": hub_config.read_bytes() == original_bytes,
+        "post_patch_failure": fault,
     })
     if args.config_change:
         assert len(samples) > 20 and set(samples) == {retained.pid}
