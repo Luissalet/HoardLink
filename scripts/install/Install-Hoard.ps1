@@ -75,7 +75,8 @@ function ProcessHelper($Operation,$Request) {
   $answer
 }
 function Git($Repo,[string[]]$Argv,[switch]$AllowExitOne) {
-  $answer=ProcessHelper 'console' @{cwd=$Repo;argv=@($GitExe,'--no-optional-locks','-C',$Repo)+$Argv}
+  $options=@('--no-optional-locks','-c','core.hooksPath=NUL','-c','core.fsmonitor=false','-c','submodule.recurse=false')
+  $answer=ProcessHelper 'console' @{cwd=$Repo;argv=@($GitExe)+$options+@('-C',$Repo)+$Argv}
   if ($answer.exit -and !($AllowExitOne -and $answer.exit -eq 1)) { throw "Git $($Argv[0]) falló en $Repo. $($answer.err)" }
   if ($AllowExitOne) { return ($answer.exit -eq 0) }
   $answer.out.TrimEnd()
