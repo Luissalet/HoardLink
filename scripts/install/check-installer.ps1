@@ -5,7 +5,7 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile(
   (Join-Path $PSScriptRoot 'Install-Hoard.ps1'),[ref]$tokens,[ref]$parseErrors
 )
 if ($parseErrors) { throw ($parseErrors|Out-String) }
-foreach ($name in 'Until','HubProcess','StopHub','StartHub','CheckLatency') {
+foreach ($name in 'Until','HubProcess','StopHub','StartHub','CheckLatency','RetainedListener') {
   $definition=$ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -79,3 +79,19 @@ try {
   if ($_.Exception.Message -ne 'El nuevo listener no pertenece al lanzamiento') { throw }
 }
 'Passed launcher child and unrelated listener checks'
+
+$app=@{id='retained-fixture';port=59901}
+$record=@{id=$app.id;port=$app.port;pid=500;started_ticks='100'}
+function ListenerPids { 500 }
+function ProcessStamp { '100' }
+if ((RetainedListener $app $record) -ne 500) { throw 'The recorded process must remain eligible' }
+function ProcessStamp { '200' }
+try {
+  RetainedListener $app $record
+  throw 'A reused PID was accepted'
+} catch {
+  if ($_.Exception.Message -notlike 'El puerto de *') { throw }
+}
+function ListenerPids { return }
+if (RetainedListener $app $record) { throw 'An absent preserved process must stay down' }
+'Passed preserved listener, reused PID and absent listener checks'

@@ -91,6 +91,20 @@ def write_json(path, value):
     draft.replace(path)
 
 
+def config_patch(request):
+    snapshots = []
+    for key in ("before", "patch"):
+        raw = Path(request[key]).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != request[key + "_sha256"].lower():
+            raise ValueError("The configuration input changed")
+        snapshots.append(json.loads(raw.decode("utf-8-sig")))
+    current, patch = snapshots
+    current.update({key: patch[key] for key in ("roots", "launch_overrides")})
+    path = Path(request["after"])
+    write_json(path, current)
+    return {"sha256": hashlib.sha256(path.read_bytes()).hexdigest()}
+
+
 def console(request):
     exe, *args = request["argv"]
     if Path(exe).suffix.lower() != ".exe":
@@ -148,6 +162,10 @@ def inspect(request):
     serial = json.dumps(env, sort_keys=True, separators=(",", ":")).encode("ascii")
     meta["environment_sha256"] = hashlib.sha256(serial).hexdigest()
     if request.get("seal"):
+        roots_args = {"--roo", "--root", "--roots"}
+        meta["roots_override"] = bool(env.get("HOARD_HUB_ROOTS")) or any(
+            arg.split("=", 1)[0] in roots_args for arg in meta["argv"][3:]
+        )
         Path(request["seal"]).write_bytes(dpapi(json.dumps(env, ensure_ascii=True).encode("ascii")))
     return meta
 
@@ -214,7 +232,7 @@ def main():
         request = json.loads(Path(source).read_text(encoding="utf-8-sig"))
         if request.get("desktop"):
             attach_desktop(request["desktop"])
-        function = {"console": console, "inspect": inspect, "launch": launch}[operation]
+        function = {"console": console, "inspect": inspect, "launch": launch, "config-patch": config_patch}[operation]
         answer = {"ok": True, **function(request)}
     except Exception as exc:
         # Process environments and command arguments may contain credentials.

@@ -11,6 +11,7 @@
 $ErrorActionPreference='Stop'
 $Utf8=[Text.UTF8Encoding]::new($false)
 $BlockedPorts=8810,5253,5191,5232,5220,8815,59018
+. (Join-Path $PSScriptRoot 'hub-config.ps1')
 
 function FullPath([string]$Path) {
   if (!$Path -or ![IO.Path]::IsPathRooted($Path)) { throw "Ruta absoluta requerida: $Path" }
@@ -122,13 +123,18 @@ function HubRequest($Route,$Body=$null,[switch]$Auth,[int]$Timeout=10) {
   }
   Invoke-RestMethod @request
 }
-function CheckHub {
+function CheckHub($Expected=$HubBefore) {
   $state=HubRequest '/api/health'
   $config=HubRequest '/api/config' -Auth
-  $actual=@($config.roots | ForEach-Object { FullPath $_ } | Sort-Object)
   if (!$state.ok -or $state.service -ne 'hoard-hub' -or $config.port -ne $cfg.hub.port -or
       (FullPath $config.data_dir) -ne $cfg.hub.data -or [bool]$config.isolated -ne $Isolated -or
-      ($actual -join '|') -ne (@($cfg.hub.roots|Sort-Object) -join '|')) { throw 'El Hub no coincide con el perfil de ejecución' }
+      (RootsKey $config.roots -Unordered) -ne (RootsKey $Expected.roots -Unordered)) { throw 'El Hub no coincide con el perfil de ejecución' }
+  if ($ConfigChange) {
+    AssertSameConfig $config $Expected
+    $state|Add-Member -NotePropertyName config_proof -NotePropertyValue @{
+      roots=@($config.roots);override_ids=@($config.launch_overrides.PSObject.Properties.Name | Sort-Object)
+    }
+  }
   $state
 }
 function StopHub($Cut=$null) {
@@ -140,7 +146,7 @@ function StopHub($Cut=$null) {
     Until { !@(ListenerPids $cfg.hub.port).Count } 30 "liberar el puerto $($cfg.hub.port)" | Out-Null
   }
 }
-function StartHub($Plan,$Tag,$Cut=$null) {
+function StartHub($Plan,$Tag,$Cut=$null,$Expected=$HubBefore) {
   if (@(ListenerPids $cfg.hub.port).Count) { throw 'El puerto del Hub sigue ocupado' }
   $request=@{cwd=$Plan.cwd;argv=@($Plan.argv)}
   if ($Plan.seal) { $request.seal=$Plan.seal }
@@ -157,7 +163,7 @@ function StartHub($Plan,$Tag,$Cut=$null) {
   }
   Until { try { (HubRequest '/api/health').ok } catch {} } 60 'salud del Hub' | Out-Null
   if ($Cut) { $Cut.Stop() }
-  $health=CheckHub
+  $health=CheckHub $Expected
   if ($Isolated) {
     $proof=Get-Content -LiteralPath "$scope\desktop-support\hub-$($owner.pid).json" -Raw -Encoding UTF8|ConvertFrom-Json
     if ($proof.pid -ne $owner.pid -or $proof.desktop -ne $Desktop) { throw 'El Hub está fuera del escritorio de prueba' }
@@ -194,8 +200,21 @@ function AppState($App) {
   if ($Isolated) { $state.catalog=$catalog }
   $state
 }
-function StopApps {
+function ProcessStamp($ProcessId) {
+  (Get-Process -Id $ProcessId -ErrorAction Stop).StartTime.ToUniversalTime().Ticks.ToString()
+}
+function RetainedListener($App,$Record) {
+  $ids=@(ListenerPids $App.port)
+  if (!$ids.Count) { return }
+  if ($Record.port -ne $App.port -or $ids.Count -ne 1 -or $ids[0] -ne $Record.pid -or
+      (ProcessStamp $ids[0]) -ne $Record.started_ticks) {
+    throw "El puerto de $($App.id) ya no pertenece a la app conservada"
+  }
+  $ids[0]
+}
+function StopApps($Kept=@()) {
   foreach ($app in $Apps) {
+    if ($app.id -in @($Kept|ForEach-Object id)) { continue }
     $active=AppState $app
     if (!$active) { continue }
     if (!$HttpApps) {
@@ -210,8 +229,21 @@ function StopApps {
     Until { !@(ListenerPids $port).Count } 20 "liberar el puerto de $($app.id)"|Out-Null
   }
 }
-function StartApps($Tag) {
+function StartApps($Tag,$Kept=@()) {
   $report=@(foreach ($app in $Apps) {
+    $record=$Kept|Where-Object id -eq $app.id
+    if ($record) {
+      $listener=RetainedListener $app $record
+      if (!$listener) {
+        [pscustomobject]@{id=$app.id;state='down';retained=$false}
+        continue
+      }
+      $state=AppState $app
+      if (!$state -or $state.pid -ne $listener) { throw "Cambió la app conservada $($app.id)" }
+      $state.retained=$true
+      $state
+      continue
+    }
     if (!$HttpApps) {
       $appInfo=(Fixture @{action='start';app=$app.id;worktree=$app.repo}).instance
       $null=FixturePort $appInfo
@@ -269,6 +301,11 @@ $cfg=Get-Content -LiteralPath $Configuracion -Raw -Encoding UTF8|ConvertFrom-Jso
 if ($cfg.mode -notin @('installed','isolated')) { throw 'Perfil instalado o aislado explícito requerido' }
 $Isolated=$cfg.mode -eq 'isolated'
 $HttpApps=!$Isolated -or $cfg.app_control -eq 'http'
+$ConfigChange=$cfg.hub.config_change
+$SkipUnchanged=$cfg.skip_unchanged_apps
+if (($null -ne $SkipUnchanged -and $SkipUnchanged -isnot [bool]) -or ($SkipUnchanged -and !$HttpApps)) {
+  throw 'skip_unchanged_apps requiere un valor booleano y puertos por app'
+}
 $Desktop=$env:HOARD_INSTALL_TEST_DESKTOP
 $Helper=Join-Path $PSScriptRoot 'win-process.py'
 $GitExe=(Get-Command git.exe -CommandType Application -ErrorAction Stop).Source
@@ -286,15 +323,16 @@ foreach ($role in $Roles) {
 }
 if (@($Roles.repo|Select-Object -Unique).Count -ne 3) { throw 'Se requieren tres worktrees distintos' }
 $cfg.hub.data=FullPath $cfg.hub.data
+$HubConfigFile=Join-Path $cfg.hub.data 'hub.json'
 $cfg.hub.pythonw=FullPath $cfg.hub.pythonw
-$cfg.hub.roots=@($cfg.hub.roots|ForEach-Object { FullPath $_ })
-if (!$cfg.hub.roots.Count -or !(Test-Path -LiteralPath $cfg.hub.pythonw -PathType Leaf)) { throw 'Raíces o pythonw ausentes' }
+$HubBefore=if ($ConfigChange) { $ConfigChange.before } else { @{roots=@($cfg.hub.roots|ForEach-Object { FullPath $_ })} }
+if (!$HubBefore.roots.Count -or !(Test-Path -LiteralPath $cfg.hub.pythonw -PathType Leaf)) { throw 'Raíces o pythonw ausentes' }
 if ($Isolated) {
   $scope=Split-Path -Parent $cfg.hub.data
   $temp=FullPath ([IO.Path]::GetTempPath())
   if ($cfg.hub.port -in $BlockedPorts -or !$Desktop -or $Desktop -notmatch '^WinSta0\\HoardInstall-[a-f0-9]+$' -or
       !(Inside $scope $temp)) { throw 'El ensayo requiere puerto propio, carpeta temporal y escritorio privado' }
-  foreach ($path in @($Roles.repo)+$cfg.hub.roots+@($cfg.hub.data)) {
+  foreach ($path in @($Roles.repo)+@($HubBefore.roots)+@($cfg.hub.data)) {
     if (!(Inside $path $scope)) { throw "Ruta fuera del ensayo: $path" }
     PlainTestPath $path $temp
   }
@@ -305,9 +343,13 @@ if ($Isolated) {
   }
 } elseif ($PrepararPrueba -or $Accion -eq 'CerrarPrueba' -or $cfg.hub.port -ne 8810 -or
     $cfg.boltagon.port -ne 5253 -or $cfg.vitruvius.port -ne 5191) { throw 'Configuración instalada inesperada' }
+if ($ConfigChange) { AssertConfigState $HubBefore }
 $null=New-Item -ItemType Directory -Path $Registro -Force
 if ($Accion -eq 'CerrarPrueba') {
-  if (HubProcess) { $null=CheckHub;StopApps;StopHub }
+  if (HubProcess) {
+    $expected=if ($ConfigChange) { ConfigObject ([IO.File]::ReadAllBytes($HubConfigFile)) } else { $HubBefore }
+    $null=CheckHub $expected;StopApps;StopHub
+  }
   return
 }
 
@@ -322,19 +364,37 @@ if ($Accion -eq 'Volver') {
     }
   }
   CheckRepos $rows -AcceptCandidate
+  $kept=@($plan.kept_apps|Where-Object { $_ })
+  foreach ($app in $Apps) {
+    $record=$kept|Where-Object id -eq $app.id
+    if ($record) { $null=RetainedListener $app $record }
+  }
+  $expected=$HubBefore
+  if ($ConfigChange) {
+    $files=$plan.hub_config
+    $onDisk=HubConfigSha
+    if ($onDisk -notin @($files.before_sha256,$files.after_sha256)) { throw 'hub.json difiere de los dos estados registrados' }
+    $null=SnapshotBytes 'hub-antes.json' $files.before_sha256
+    $after=ConfigObject (SnapshotBytes 'hub-despues.json' $files.after_sha256)
+    if ($onDisk -eq $files.after_sha256) { $expected=$after }
+  } else {
+    $null=CheckOverrideHash $plan.overrides
+  }
   $cut=$null
-  if (HubProcess) { $null=CheckHub;StopApps;$cut=[Diagnostics.Stopwatch]::new();StopHub $cut }
+  if (HubProcess) { $null=CheckHub $expected;StopApps $kept;$cut=[Diagnostics.Stopwatch]::new();StopHub $cut }
   elseif ($HttpApps) {
-    $open=@($Apps|Where-Object {@(ListenerPids $_.port).Count}|ForEach-Object {"$($_.id) ($($_.port))"})
+    $open=@($Apps|Where-Object {$_.id -notin @($kept|ForEach-Object id) -and @(ListenerPids $_.port).Count}|
+      ForEach-Object {"$($_.id) ($($_.port))"})
     if ($open.Count) { throw "El Hub está caído y sigue escuchando: $($open -join ', ')" }
   }
   foreach ($r in $rows) {
     if ((Git $r.repo @('rev-parse','HEAD')) -ne $r.base) { Git $r.repo @('reset','--keep',$r.base)|Out-Null }
   }
   CheckRepos $rows
-  $null=CheckOverrideHash $plan.overrides
+  if ($ConfigChange) { ReplaceHubConfig $onDisk 'hub-antes.json' $files.before_sha256 }
+  else { $null=CheckOverrideHash $plan.overrides }
   StartHub $plan.launch 'vuelta' $cut
-  StartApps 'vuelta'
+  StartApps 'vuelta' $kept
   CheckLatency 'vuelta'
   Save 'vuelta.json' @{ok=$true;commits=@($rows.base)}
   return
@@ -353,8 +413,14 @@ $rows=@(for ($i=0;$i -lt 3;$i++) {
   [pscustomobject]@{repo=$repo;base=$base;target=$target;branch=(Git $repo @('symbolic-ref','--short','HEAD'));status=$status}
 })
 CheckRepos $rows
+$files=$null
+$HubAfter=$HubBefore
+if ($ConfigChange) {
+  $files=StageHubConfig $ConfigChange
+  $HubAfter=ConfigObject (SnapshotBytes 'hub-despues.json' $files.after_sha256)
+}
 if ($PrepararPrueba) {
-  if (!$Isolated -or (HubProcess) -or $Accion -ne 'Instalar') { throw 'PrepararPrueba solo inicia una instalación aislada sin Hub previo' }
+  if (!$Isolated -or (HubProcess) -or $Accion -notin @('Previo','Instalar')) { throw 'PrepararPrueba solo inicia una instalación aislada sin Hub previo' }
   $envCopy=@{}
   foreach ($name in 'SystemRoot','WINDIR','PATH','LANG','TEMP','TMP','PROCESSOR_ARCHITECTURE') {
     $value=[Environment]::GetEnvironmentVariable($name)
@@ -368,7 +434,7 @@ if ($PrepararPrueba) {
   $envCopy.HOARD_HUB_URL=$Url
   $envCopy.HOARD_HUB_DATA_DIR=$cfg.hub.data
   $envCopy.HOARD_HUB_TOKEN_FILE="$($cfg.hub.data)\mcp-token"
-  $envCopy.HOARD_HUB_ROOTS=$cfg.hub.roots -join ';'
+  if (!$ConfigChange) { $envCopy.HOARD_HUB_ROOTS=$HubBefore.roots -join ';' }
   $envCopy.HOARD_HUB_AUTOSTART='0'
   $envCopy.HOARD_INSTALL_TEST_DESKTOP=$Desktop
   if ($HttpApps) { $envCopy.HOARD_INSTALL_HTTP_FIXTURES="$scope\http-fixtures.json" }
@@ -385,35 +451,48 @@ if ($PrepararPrueba) {
   foreach ($entry in ($envCopy.PYTHONPATH -split ';')) {
     if (!(Inside $entry $scope)) { throw "pythonpath fuera del ensayo: $entry" }
   }
-  StartHub @{cwd=$cfg.hub.repo;env=$envCopy;argv=@($cfg.hub.pythonw,'-m','hoard_link.hub','--no-window',
-    '--port',[string]$cfg.hub.port,'--data-dir',$cfg.hub.data,'--roots',($cfg.hub.roots -join ';'))} 'base'
+  $boot=@($cfg.hub.pythonw,'-m','hoard_link.hub','--no-window','--port',[string]$cfg.hub.port,'--data-dir',$cfg.hub.data)
+  if (!$ConfigChange) { $boot+=@('--roots',($HubBefore.roots -join ';')) }
+  StartHub @{cwd=$cfg.hub.repo;env=$envCopy;argv=$boot} 'base'
   StartApps 'base'
 }
 $owner=HubProcess
 if (!$owner) { throw 'No hay Hub inicial' }
 $null=CheckHub
-foreach ($app in $Apps) { if (!(AppState $app)) { throw "Falta la app inicial $($app.id)" } }
+$kept=@(for ($i=0;$i -lt $Apps.Count;$i++) {
+  $app=$Apps[$i]
+  $state=AppState $app
+  if (!$state) { throw "Falta la app inicial $($app.id)" }
+  if ($SkipUnchanged -and $rows[$i+1].base -eq $rows[$i+1].target) {
+    @{id=$app.id;port=$app.port;pid=$state.pid;started_ticks=(ProcessStamp $state.pid)}
+  }
+})
 $meta=ProcessHelper 'inspect' @{pid=$owner.pid;seal="$Registro\entorno.dpapi"}
+if ($ConfigChange -and $meta.roots_override -and (RootsKey $HubBefore.roots) -ne (RootsKey $HubAfter.roots)) {
+  throw 'Las raíces del arranque impiden cargar las nuevas raíces de hub.json'
+}
 $arguments=@($meta.argv)
 if ('--no-window' -notin $arguments) { $arguments+=@('--no-window') }
 $launch=@{cwd=$meta.cwd;argv=$arguments;seal="$Registro\entorno.dpapi";environment_sha256=$meta.environment_sha256}
 $overrides=CheckOverrideHash $null
 CheckLatency 'antes'
-Save 'plan.json' @{config_sha256=$shaConfig;repos=$rows;launch=$launch;overrides=$overrides}
+Save 'plan.json' @{config_sha256=$shaConfig;repos=$rows;launch=$launch;overrides=$overrides;hub_config=$files;kept_apps=$kept}
 if ($Accion -eq 'Previo') { return }
 
 if ((HubProcess).pid -ne $owner.pid) { throw 'Cambió el Hub antes de parar las apps' }
-StopApps
+if ($ConfigChange -and (HubConfigSha) -ne $files.before_sha256) { throw 'Cambió hub.json antes de la parada' }
+StopApps $kept
 $cut=[Diagnostics.Stopwatch]::new()
 StopHub $cut
 foreach ($row in $rows) {
-  Git $row.repo @('merge','--ff-only',$row.target)|Out-Null
+  if ($row.target -ne $row.base) { Git $row.repo @('merge','--ff-only',$row.target)|Out-Null }
   if ((Git $row.repo @('rev-parse','HEAD')) -ne $row.target -or (RepoStatus $row.repo) -cne $row.status) {
     throw "Avance o estado inesperado en $($row.repo)"
   }
 }
-$null=CheckOverrideHash $overrides
-StartHub $launch 'instalado' $cut
-StartApps 'instalado'
+if ($ConfigChange) { ReplaceHubConfig $files.before_sha256 'hub-despues.json' $files.after_sha256 }
+else { $null=CheckOverrideHash $overrides }
+StartHub $launch 'instalado' $cut $HubAfter
+StartApps 'instalado' $kept
 CheckLatency 'instalado'
 Save 'instalacion.json' @{ok=$true;commits=@($rows.target)}
