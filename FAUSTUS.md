@@ -1,5 +1,9 @@
 # Hoard Hub and Hoard Link
 
+## Traza local · Local trace
+
+Consulta `hub_events` con el tipo `trace.span` para ver quién llamó a qué app, la operación, el resultado y la duración. Las apps Python pueden aportar etapas con `hoard_link.trace.span`. See [the common trace contract](docs/commons/trace.md) for propagation, sampling and privacy.
+
 ## Calls across apps
 
 The Hub forwards optional agent and session identifiers from the worker CLI, MCP and shared
