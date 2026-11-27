@@ -29,7 +29,7 @@ Usa la cuenta de Windows del Hub y Git en `PATH`. En `hub.pythonw` pon el ejecut
 
 ### Ensayo aislado
 
-La prueba crea un escritorio privado que no activa, tres árboles de trabajo temporales, dos apps sintéticas con servidor HTTP y un Hub real en un puerto de prueba. Crea el árbol del Hub con `git worktree add` desde el worktree del Ágora que pases en `$WorktreeHub`. Cada ensayo usa una rama distinta. Usa las rutas HTTP de catálogo, parada y arranque con espera, con un adaptador del ensayo que conecta esas rutas a los trabajos aislados de las dos apps. Comprueba la revisión publicada por cada app mediante la herramienta de agente del Hub. El ensayo añade `lpDesktop` a los arranques de los trabajos de prueba. Hub y apps comprueban su escritorio al arrancar.
+La prueba crea un escritorio privado que no activa, tres árboles de trabajo temporales, dos apps sintéticas con servidor HTTP y un Hub real en un puerto de prueba. Crea el árbol del Hub con `git worktree add` desde el worktree del Ágora que pases en `$WorktreeHub`. Cada ensayo usa una rama distinta. Usa las rutas HTTP de catálogo, parada y arranque con espera, con un adaptador del ensayo que conecta esas rutas a los trabajos aislados de las dos apps. Comprueba la revisión publicada por cada app mediante MCP por entrada y salida estándar. El ensayo añade `lpDesktop` a los arranques de los trabajos de prueba. Hub y apps comprueban su escritorio al arrancar.
 
 Desde tu PowerShell, pasa la carpeta del paquete en `$Scripts`, una carpeta de evidencias nueva en `$Evidencia` y un fichero de salida nuevo en `$Log`. `run-exercise.ps1` aplica CAMINO CERRADO dentro del proceso que crea el lanzador. Comprueba las ventanas visibles y el recuento de líneas `VENTANA` del vigía antes y después de lanzar.
 
@@ -41,7 +41,7 @@ Desde tu PowerShell, pasa la carpeta del paquete en `$Scripts`, una carpeta de e
 )
 ```
 
-Repite con `$Lanzador` igual a `venv` y a `direct`, en carpetas de evidencias distintas. Si las dependencias de Hub están en una carpeta externa, añade `-Dependencies` y su ruta. `-Browse` usa Playwright con Chrome sin ventana y requiere Playwright en el Python del ensayo.
+Repite con `$Lanzador` igual a `venv` y a `direct`, en carpetas de evidencias distintas. Si las dependencias de Hub están en una carpeta externa, añade `-Dependencies` y su ruta. Usa `-Browse` en un ensayo aparte para guardar una captura con Playwright y Chrome sin ventana. Windows puede crear indicadores de entrada en el escritorio privado al iniciar el navegador. El informe registra estas ventanas del sistema y el ensayo devuelve un código de salida distinto de cero.
 
 `desktop.json` contiene la enumeración de ventanas del escritorio privado. `exercise.json` contiene los SHA, los PID, las muestras y las respuestas de las apps. El corte del Hub mide desde la orden de parada hasta la primera respuesta de salud del nuevo proceso verificado. El modo aislado requiere puertos propios, rutas de prueba temporales y el nombre de un escritorio privado. La opción `-PrepararPrueba` sirve al ejercicio y exige que el puerto esté libre.
 
@@ -55,4 +55,4 @@ The installer takes a JSON profile, three target revisions and a receipt directo
 
 Set `hub.pythonw` to the executable that started the Hub. The installer supports a direct interpreter and the Windows venv launcher. It checks the immediate launcher, base interpreter, command and working directory when the listener is a child. Install and rollback both reuse the original executable.
 
-The exercise runs the actual Hub and two managed HTTP fixtures on a private Windows desktop. It exercises the app catalogue, stop and wait-for-start routes with a fixture adapter. Run it once with each launcher through the documented windowless runner. Check `desktop.json` and `exercise.json` for windows, PIDs, health cut timings and the original SHAs after rollback. The installer handles Git and processes. Document release-specific prebuilt client or data changes and their rollback separately.
+The exercise runs the actual Hub and two managed HTTP fixtures on a private Windows desktop. It exercises the app catalogue, stop and wait-for-start routes with a fixture adapter, then queries both fixtures over MCP stdio. Run it once with each launcher through the documented windowless runner. Check `desktop.json` and `exercise.json` for windows, PIDs, health cut timings and the original SHAs after rollback. The installer handles Git and processes. Document release-specific prebuilt client or data changes and their rollback separately.

@@ -7,10 +7,10 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 from time import monotonic
-from urllib.request import Request, urlopen
 
 from importlib.util import module_from_spec, spec_from_file_location
 
@@ -139,10 +139,20 @@ def app_checkout(scope, app, pythonw):
 
 
 def browser_smoke(port, report):
+    import asyncio
+    from unittest.mock import patch
+
     from playwright.sync_api import sync_playwright
 
+    spawn = asyncio.create_subprocess_exec
+
+    def windowless_driver(*argv, **kwargs):
+        # Playwright hides its Node driver's console by default. Omit the console itself.
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
+        return spawn(*argv, **kwargs)
+
     url = f"http://127.0.0.1:{port}"
-    with sync_playwright() as playwright:
+    with patch.object(asyncio, "create_subprocess_exec", windowless_driver), sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="chrome", headless=True, args=["--disable-gpu"])
         try:
             page = browser.new_page(viewport={"width": 1280, "height": 900})
@@ -157,17 +167,23 @@ def browser_smoke(port, report):
             browser.close()
 
 
-def check_tools(port, data, expected):
-    token = (data / "mcp-token").read_text(encoding="ascii").strip()
+def check_tools(hub, port, data, expected):
+    env = {**os.environ, "HOARD_HUB_URL": f"http://127.0.0.1:{port}", "HOARD_HUB_DATA_DIR": str(data),
+           "HOARD_HUB_TOKEN_FILE": str(data / "mcp-token")}
+    python = Path(sys.executable).with_name("python.exe")
 
-    def call(body):
-        endpoint = f"http://127.0.0.1:{port}/api/agent/tools/hub_isolated_app"
-        request = Request(endpoint, json.dumps(body).encode("utf-8"),
-                          {"Content-Type": "application/json", "Authorization": "Bearer " + token})
-        with urlopen(request, timeout=15) as response:
-            answer = json.load(response)
-        assert answer["ok"] and answer["result"]["ok"], answer
-        return answer["result"]
+    def call(arguments):
+        request = {"jsonrpc": "2.0", "method": "tools/call", "id": 1,
+                   "params": {"name": "hub_isolated_app", "arguments": arguments}}
+        completed = subprocess.run([str(python), "-B", "-m", "hoard_link.hub.mcp"],
+                                   input=json.dumps(request) + "\n", capture_output=True, encoding="utf-8",
+                                   creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+                                   cwd=hub, env=env, timeout=20, check=True)
+        reply = json.loads(completed.stdout)["result"]
+        assert not reply["isError"], reply
+        answer = json.loads(reply["content"][0]["text"])
+        assert answer["ok"], answer
+        return answer
 
     result = {}
     for row in call({"action": "list"})["instances"]:
@@ -269,10 +285,10 @@ def main():
 
     try:
         action("Instalar", "INSTALAR", target, True)
-        candidate_tools = check_tools(port, scope / "data", "candidate")
+        candidate_tools = check_tools(hub, port, scope / "data", "candidate")
         browser = browser_smoke(port, report) if args.browse else None
         action("Volver", "VOLVER", base)
-        base_tools = check_tools(port, scope / "data", "base")
+        base_tools = check_tools(hub, port, scope / "data", "base")
         states = {}
         processes = {}
         for tag, expectation in (("base", "base"), ("instalado", "candidate"), ("vuelta", "base")):
