@@ -19,17 +19,20 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+from queue import Empty, Full, Queue
 import sqlite3
 import threading
 import time
 from typing import Any, Callable, Iterable, Optional
 
 from .. import trace
+from .trace_catalog import TraceCatalog, canonical_app
 
 MAX_DATA_BYTES = 16 * 1024
 DEFAULT_KEEP = 20000        # non-trace rows kept after a prune
 TRACE_TTL = 24 * 60 * 60
 TRACE_PER_MINUTE = 120
+TRACE_QUEUE_CAPACITY = 256
 _TYPE_OK = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 
@@ -133,7 +136,8 @@ def _type_sql(pattern: str) -> tuple[str, list[Any]]:
 
 class EventLog:
     def __init__(self, path: Optional[str], *, keep: int = DEFAULT_KEEP, now: Callable[[], float] = time.time,
-                 trace_settings: Optional[dict[str, Any]] = None):
+                 trace_settings: Optional[dict[str, Any]] = None,
+                 trace_tools: Optional[Callable[[str], Optional[Iterable[str]]]] = None):
         self.path = path or ":memory:"
         self.keep = keep
         self._now = now
@@ -157,7 +161,13 @@ class EventLog:
         self._writes_since_prune = 0
         settings = trace_settings if isinstance(trace_settings, dict) else {}
         disabled = settings.get("disabled_apps")
-        self._trace_disabled = {app.casefold() for app in disabled if trace.is_name(app)} if isinstance(disabled, list) else set()
+        self._trace_disabled = {canonical_app(app) for app in disabled if trace.is_name(app)} if isinstance(disabled, list) else set()
+        self._trace_catalog = TraceCatalog(settings, trace_tools)
+        self._trace_queue = Queue(maxsize=TRACE_QUEUE_CAPACITY)
+        self._trace_queue_lock = threading.Lock()
+        self._trace_queue_stopped = threading.Event()
+        self._trace_writer = None
+        self._trace_dropped = 0
         rate = settings.get("sample_rate", 1.0)
         self._trace_rate = rate if type(rate) in (int, float) and 0 <= rate <= 1 else 1.0
         limit = settings.get("max_per_minute", TRACE_PER_MINUTE)
@@ -190,8 +200,8 @@ class EventLog:
         return self._append([(etype, src, when, data, payload)])[0]
 
     def trace_enabled(self, caller: str, callee: str) -> bool:
-        return (self._trace_on and caller.casefold() not in self._trace_disabled
-                and callee.casefold() not in self._trace_disabled)
+        return (self._trace_on and canonical_app(caller) not in self._trace_disabled
+                and canonical_app(callee) not in self._trace_disabled)
 
     def emit_trace_spans(self, spans, *, source: str) -> list[dict[str, Any]]:
         """Validate a bounded batch before any of its records reach SQLite."""
@@ -201,10 +211,64 @@ class EventLog:
         now = self._now()
         for span in spans:
             trace.validate(span)
-            if source != "hub" and span["caller"] != source:
+            origin = canonical_app(source)
+            if origin != "hub" and canonical_app(span["caller"]) != origin:
                 raise ValueError("trace caller must match the authenticated app")
-            entries.append((trace.EVENT_TYPE, source, now, span, json.dumps(span, ensure_ascii=False)))
+            if self.trace_enabled(span["caller"], span["callee"]):
+                sanitized = self._trace_catalog.normalize(span, hub_origin=origin == "hub")
+                entries.append((trace.EVENT_TYPE, origin, now, sanitized, json.dumps(sanitized, ensure_ascii=False)))
         return self._append(entries, tracing=True)
+
+    @property
+    def trace_queue_dropped(self) -> int:
+        with self._trace_queue_lock:
+            return self._trace_dropped
+
+    def enqueue_trace_span(self, span) -> bool:
+        """Queue one proxy span without touching the database or subscribers."""
+        with self._trace_queue_lock:
+            if self._trace_queue_stopped.is_set():
+                self._trace_dropped += 1
+                return False
+            if self._trace_writer is None:
+                writer = threading.Thread(target=self._write_queued_traces, name="hub-trace-writer", daemon=True)
+                try:
+                    writer.start()
+                except RuntimeError:
+                    self._trace_dropped += 1
+                    return False
+                self._trace_writer = writer
+            try:
+                self._trace_queue.put_nowait(span)
+            except Full:
+                self._trace_dropped += 1
+                return False
+        return True
+
+    def _write_queued_traces(self) -> None:
+        queue = self._trace_queue
+        while not self._trace_queue_stopped.is_set():
+            try:
+                batch = [queue.get(timeout=0.1)]
+            except Empty:
+                continue
+            for _ in range(trace.BATCH_LIMIT - 1):
+                try:
+                    batch.append(queue.get_nowait())
+                except Empty:
+                    break
+            try:
+                if self._trace_queue_stopped.is_set():
+                    with self._trace_queue_lock:
+                        self._trace_dropped += len(batch)
+                else:
+                    self.emit_trace_spans(batch, source="hub")
+            except Exception:  # noqa: BLE001 - telemetry never stops the worker
+                with self._trace_queue_lock:
+                    self._trace_dropped += len(batch)
+            finally:
+                for _ in batch:
+                    queue.task_done()
 
     def _sample_trace_locked(self, data, when) -> bool:
         caller = data["caller"]
@@ -366,7 +430,8 @@ class EventLog:
             total = self._db.execute(f"SELECT COUNT(*), MIN(ts), MAX(ts) FROM events {where}", params).fetchone()
         return {"total": int(total[0] or 0), "first_ts": total[1], "last_ts": total[2],
                 "by_type": [{"type": t, "count": int(c)} for t, c in by_type],
-                "by_source": [{"source": s, "count": int(c)} for s, c in by_source], "last_id": self.last_id}
+                "by_source": [{"source": s, "count": int(c)} for s, c in by_source], "last_id": self.last_id,
+                "trace_queue_dropped": self.trace_queue_dropped}
 
     def follow(self, after_id: int, timeout: float = 25.0) -> list[dict[str, Any]]:
         """Block up to ``timeout`` seconds for events with id > ``after_id``."""
@@ -382,6 +447,15 @@ class EventLog:
             return self.query(since_id=after_id, limit=500, newest_first=False)
 
     def close(self) -> None:
+        with self._trace_queue_lock:
+            self._trace_queue_stopped.set()
+            while True:
+                try:
+                    self._trace_queue.get_nowait()
+                except Empty:
+                    break
+                self._trace_queue.task_done()
+                self._trace_dropped += 1
         with self._cv:
             self._closed = True
             self._cv.notify_all()
