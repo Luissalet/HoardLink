@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 import secrets
 import threading
@@ -17,6 +18,7 @@ from urllib.parse import urlsplit
 import time
 from typing import Any, Callable, Optional
 
+from .. import trace
 from . import HUB_VERSION, SERVICE
 from .config import HubConfig
 from .browser_lanes import LaneArbiter
@@ -107,7 +109,8 @@ class Hub:
         self.commands = CommandRunner(os.path.join(self.config.data_dir, "commands.json"), self.config.logs_dir)
         # The family's nervous system: the event log every app writes to,
         # rules that react to it, jobs on a clock, and the backup store.
-        self.events = EventLog(self.config.events_file, keep=int(self.config.events_keep or 20000))
+        self.events = EventLog(self.config.events_file, keep=int(self.config.events_keep or 20000),
+                               trace_settings=self.config.trace)
         self.leases.on_event = self._lease_event
         self.lanes.on_event = self._lane_event
         runner = lambda acts, ctx, caller: _actions.run_all(self, acts, ctx, caller=caller)  # noqa: E731
@@ -130,6 +133,7 @@ class Hub:
         from . import facets as _facets
         self.facets = _facets.load_all(self)
         if not self.config.isolated:
+            self.events.start_trace_retention()
             if self.config.jobs_enabled:
                 self.jobs.start()
             _facets.start_all(self.facets)
@@ -156,7 +160,7 @@ class Hub:
         except Exception:  # noqa: BLE001
             pass
 
-    def emit(self, type: str, data: Optional[dict[str, Any]] = None, *, source: str = "hub") -> dict[str, Any]:
+    def emit(self, type: str, data: Optional[dict[str, Any]] = None, *, source: str = "hub") -> Optional[dict[str, Any]]:
         return self.events.emit(type, data, source=source)
 
     def close(self) -> None:
@@ -859,9 +863,11 @@ class Hub:
         given = reason if isinstance(reason, str) and reason.strip() else args.get("reason")
         if not (isinstance(given, str) and given.strip()) and caller != "hub-tool":
             given = default_call_reason(agent if agent and agent != caller else caller)
-        res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
-                                reason=given if isinstance(given, str) else None,
-                                agent=agent or caller, session=session)
+        trace_allowed = not trace.current_header() or self.events.trace_enabled(caller, app_id)
+        with nullcontext() if trace_allowed else trace.incoming(None):
+            res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
+                                    reason=given if isinstance(given, str) else None,
+                                    agent=agent or caller, session=session)
         self._safe_emit("hub.call", {"app": app_id, "tool": tool, "ok": res.get("ok"), "ms": res.get("ms"),
                                      "caller": caller, "contract": res.get("contract"), "error": res.get("error")})
         return res
