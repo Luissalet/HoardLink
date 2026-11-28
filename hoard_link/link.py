@@ -743,11 +743,11 @@ class Link:
                 )
             elif not matches:
                 reasons.append(f"Faustus registry has no server for capability '{capability}'")
-            for index, item in enumerate(local):
+            for item in local:
                 with _chat_timing.stage("provider_catalogue"):
                     res = await self._resolution_from_registry_item(capability, item, reasons, ctx)
                 if res is not None:
-                    if (index == 0 and capability == "llm" and model is None and (ctx is None or ctx.task is None)
+                    if (capability == "llm" and model is None and (ctx is None or ctx.task is None)
                             and fresh_catalogue and self._chat_routing is not None):
                         res.details["verified_registry_origin"] = faustus_url
                     return res
@@ -1350,6 +1350,8 @@ class Link:
 
             clean_text, think = _strip_think(text)
             usage = _extract_usage(raw, res.api)
+            if self._chat_routing is not None:
+                self._chat_routing.record_success((capability, task, model), res)
             return ChatResult(
                 text=clean_text,
                 model=res.model,
@@ -1550,6 +1552,8 @@ class Link:
             error.resolved_endpoint = resolved_endpoint
             raise error
         remaining()
+        if self._chat_routing is not None:
+            self._chat_routing.record_success((capability, task, model), res)
         if resolved_endpoint is not None:
             meta["resolved_endpoint"] = resolved_endpoint
         yield {"type": "finish", "ok": True, "text": "".join(text), "reasoning": "".join(reasoning),

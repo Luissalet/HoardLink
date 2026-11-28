@@ -458,22 +458,62 @@ def test_restart_rejects_unusable_chat_snapshot(model_catalogue, change):
     assert calls["provider_catalogue"] == 2
 
 
-def test_restart_does_not_seed_a_fallback_chat_route(model_catalogue):
-    hub, url, _, state = model_catalogue
+@pytest.mark.parametrize("stream", [False, True])
+def test_restart_reuses_fallback_then_recovers_preferred(model_catalogue, stream):
+    hub, url, calls, state = model_catalogue
     _, restart, saved = _placed_chat_fixture(hub)
 
     def chat():
-        status, receipt = _http(url + "/api/link/chat", {"messages": _msgs()}, _auth(hub))
-        assert status == 200
+        with httpx.Client(trust_env=False, timeout=3) as client:
+            response = client.post(url + "/api/link/chat", headers=_auth(hub),
+                                   json={"messages": _msgs(), "stream": stream})
+        assert response.status_code == 200
+        receipt = (json.loads([line[6:] for line in response.text.splitlines() if line.startswith("data: ")][-1])
+                   if stream else response.json())
+        assert receipt["ok"]
         return receipt["resolved_endpoint"]
 
     state.update(catalogue=401, fallback=True)
     assert chat() == "127.0.0.1:18217"
-    assert not saved.exists()
+    assert saved.is_file()
+    assert json.loads(saved.read_text(encoding="utf-8"))["url"] == "http://127.0.0.1:18217/v1"
+
     state["catalogue"] = 200
     restart()
+    entered, release = threading.Event(), threading.Event()
+    state["gate"] = "/v1/models", entered, release
+
+    async def pending_refresh():
+        pending = hub.link._link("hub")._chat_routing._lookups[("llm", None, None)]
+        release.set()
+        await pending
+
+    try:
+        assert chat() == "127.0.0.1:18217"
+        assert entered.wait(1)
+        assert calls[("POST", "/v1/chat/completions")] == 2
+        asyncio.run_coroutine_threadsafe(pending_refresh(), hub.link._ensure_loop()).result(3)
+    finally:
+        release.set()
+
+    # A successful probe alone must not overwrite the last route that served a chat.
+    assert json.loads(saved.read_text(encoding="utf-8"))["url"] == "http://127.0.0.1:18217/v1"
     assert chat() == "127.0.0.1:18216"
-    assert saved.is_file()
+    assert calls[("POST", "/v1/chat/completions")] == 3
+    assert json.loads(saved.read_text(encoding="utf-8"))["url"] == "http://127.0.0.1:18216/v1"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+def test_restart_does_not_save_route_after_failed_chat(model_catalogue, stream):
+    hub, url, calls, state = model_catalogue
+    _, _, saved = _placed_chat_fixture(hub)
+    state.update(generation=400)
+    with httpx.Client(trust_env=False, timeout=3) as client:
+        response = client.post(url + "/api/link/chat", headers=_auth(hub),
+                               json={"messages": _msgs(), "stream": stream})
+    assert response.status_code == (200 if stream else 502)
+    assert calls[("POST", "/v1/chat/completions")] == 1
+    assert not saved.exists()
 
 
 @pytest.mark.asyncio

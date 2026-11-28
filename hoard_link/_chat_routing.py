@@ -46,6 +46,7 @@ class ChatRouting:
         self._read_startup = read_startup
         self._write_startup = write_startup
         self._seed: tuple[float, Resolution] | None = None
+        self._saved_route: Resolution | None = None
 
     def _task(self, work: Coroutine[Any, Any, _T], *, background: bool = False) -> asyncio.Task[_T]:
         task = asyncio.create_task(work, context=Context() if background else None)
@@ -73,7 +74,8 @@ class ChatRouting:
             read, self._read_startup = self._read_startup, None
             self._seed = read()
             if self._seed is not None:
-                self.routes[key] = (float("-inf"), self._seed[1])
+                self._saved_route = self._seed[1]
+                self.routes[key] = (float("-inf"), self._saved_route)
         entry = self.routes.get(key)
         seeded = key == _DEFAULT_CHAT and entry is not None and self._seed is not None
         if seeded and time.monotonic() >= self._seed[0]:
@@ -94,11 +96,13 @@ class ChatRouting:
                 if self._lookups.get(key) is task:
                     if result.resolved and result.url and result.details.get("resident") is not False:
                         self._remember(self.routes, key, (now(), result))
-                        self._persist(key, result)
+                        if seeded:
+                            self._seed = None
                     elif entry is not None and self.routes.get(key) is entry:
                         if seeded or (check is not None and check.removed):
                             self.routes.pop(key, None)
-                            self._persist(key, None)
+                            if seeded:
+                                self._persist(key, None)
                         else:
                             self._remember(self.routes, key, (now(), entry[1]))
                 return result
@@ -119,9 +123,18 @@ class ChatRouting:
             return entry[1]
         return await asyncio.shield(task)
 
+    def record_success(self, key: RouteKey, route: Resolution) -> None:
+        """Save a freshly verified route only after it serves a default chat."""
+        entry = self.routes.get(key)
+        if (key == _DEFAULT_CHAT and self._write_startup is not None and entry is not None
+                and entry[1] is route and route is not self._saved_route
+                and route.details.get("verified_registry_origin")):
+            self._persist(key, route)
+
     def _persist(self, key: RouteKey, route: Resolution | None) -> None:
         if key == _DEFAULT_CHAT:
             self._seed = None
+            self._saved_route = route
             if self._write_startup is not None:
                 self._write_startup(route)
 
@@ -129,17 +142,25 @@ class ChatRouting:
         check = self._refreshing.get()
         if check is None or check.route.details.get("source") != "faustus_registry":
             return
-        for item in items:
-            listed = item.get("models")
-            if (item["url"].rstrip("/") == check.route.url.rstrip("/")
-                    and (not isinstance(listed, list) or not listed or check.route.model in listed)):
-                return
-        self._mark_removed(check)
+        def listed(route: Resolution) -> bool:
+            return any(item["url"].rstrip("/") == route.url.rstrip("/")
+                       and (not isinstance(models := item.get("models"), list) or not models or route.model in models)
+                       for item in items)
+
+        if not listed(check.route):
+            self._mark_removed(check)
+        if check.route.capability == "llm" and self._saved_route is not None and not listed(self._saved_route):
+            self._persist(_DEFAULT_CHAT, None)
 
     def observe_catalogue(self, url: str, models: list[str]) -> None:
+        def removed(route: Resolution) -> bool:
+            return url.rstrip("/") == route.url.rstrip("/") and route.model not in models
+
         check = self._refreshing.get()
-        if check is not None and url.rstrip("/") == check.route.url.rstrip("/") and check.route.model not in models:
+        if check is not None and removed(check.route):
             self._mark_removed(check)
+        if self._saved_route is not None and removed(self._saved_route):
+            self._persist(_DEFAULT_CHAT, None)
 
     def _mark_removed(self, check: _Refresh) -> None:
         check.removed = True
@@ -153,7 +174,9 @@ class ChatRouting:
             self.routes.pop(key, None)
             # The refresh may still finish, but cannot publish this route again.
             self._lookups.pop(key, None)
-            self._persist(key, None)
+            saved = self._saved_route
+            if saved is not None and (saved.url, saved.model) == (used.url, used.model):
+                self._persist(key, None)
 
     async def catalogue(
         self, url: str, probe: Callable[[], Coroutine[Any, Any, tuple[int | None, Any]]],
