@@ -28,6 +28,7 @@ import asyncio
 import base64
 import binascii
 import dataclasses
+import hashlib
 import json
 import math
 import os
@@ -38,6 +39,7 @@ import time
 import uuid
 from contextlib import aclosing
 from collections import deque
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 from .. import _chat_timing, where
@@ -470,6 +472,7 @@ class LinkService:
     def _default_link(self, app: str) -> Any:
         import httpx
 
+        from .._chat_route_seed import StartupRoute
         from .._chat_transport import ChatTransport
         from ..link import ChatRouting, Link
         from ..routes import routes_path
@@ -477,11 +480,26 @@ class LinkService:
         if self._shared_client is None:
             limits = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0)
             self._shared_client = httpx.AsyncClient(transport=ChatTransport(limits), trust_env=False)
-        if self._routing is None:
-            self._routing = ChatRouting()
         config = self.link_config(app)
         self._routes_file = routes_path(config.routes_file) if config.use_routes else None
         self._routes_revision = _file_revision(self._routes_file) if self._routes_file is not None else None
+        if self._routing is None:
+            placed = where.placed("faustus", self._placement()) if self._placement is not None else ""
+            if placed and not config.capability("llm").explicit:
+                revision = (self._config_revision, self._routes_file, self._routes_revision, placed)
+                scope = hashlib.sha256(repr(revision).encode()).hexdigest()
+                saved = StartupRoute(Path(self.config.data_dir) / "link-chat-route.json", scope, placed)
+
+                def save_route(route):
+                    with self._links_lock:
+                        self._check_link_revision()
+                        if self._routing is routing:
+                            saved.write(route)
+
+                routing = ChatRouting(read_startup=saved.read, write_startup=save_route)
+                self._routing = routing
+            else:
+                self._routing = ChatRouting()
         return Link(config, client=self._shared_client, chat_routing=self._routing, placement=self._placement)
 
     def _check_link_revision(self):

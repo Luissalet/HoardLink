@@ -115,14 +115,20 @@ def model_catalogue(lhub, monkeypatch, tmp_path):
         if req.url.path == "/api/models":
             if not state.get("registered", True):
                 return httpx.Response(200, json={"items": []})
-            return httpx.Response(200, json={"items": [{
+            preferred = {
                 "model_type": "llm", "category": "local", "backend": "openai", "url": "http://127.0.0.1:18216/v1",
                 "models": ["default-text", "other-text", "with-vision"], "models_vision": ["with-vision"],
-            }]})
+            }
+            items = [preferred]
+            if state.get("fallback"):
+                items.append({**preferred, "url": "http://127.0.0.1:18217/v1"})
+            return httpx.Response(200, json={"items": items})
         if req.url.port == 18216 and req.url.path == "/v1/models":
             calls["provider_catalogue"] += 1
             return httpx.Response(state["catalogue"], json={"data": [
                 {"id": name} for name in state.get("served", ("default-text", "other-text", "with-vision"))]})
+        if req.url.port == 18217 and req.url.path == "/v1/models" and state.get("fallback"):
+            return httpx.Response(200, json={"data": [{"id": "default-text"}]})
         if req.url.path == "/v1/chat/completions":
             body = json.loads(req.content)
             chosen = body["model"]
@@ -135,8 +141,16 @@ def model_catalogue(lhub, monkeypatch, tmp_path):
             return httpx.Response(200, json={"choices": [{"message": {"content": chosen}, "finish_reason": "stop"}]})
         return httpx.Response(404)
 
+    async def gated_backend(req):
+        gate = state.get("gate")
+        if gate is not None and req.url.path == gate[0]:
+            gate[1].set()
+            if not await asyncio.to_thread(gate[2].wait, 5):
+                raise TimeoutError("catalogue test did not release its gate")
+        return backend(req)
+
     def client(*args, **kwargs):
-        return real_client(*args, **{**kwargs, "transport": httpx.MockTransport(backend)})
+        return real_client(*args, **{**kwargs, "transport": httpx.MockTransport(gated_backend)})
 
     monkeypatch.setattr(httpx, "AsyncClient", client)
     monkeypatch.setenv("HOARD_FAUSTUS_URL", "http://127.0.0.1:18215")
@@ -353,6 +367,113 @@ def test_verified_route_reuses_pool_and_invalidates_on_failure_and_placement(mod
     }}}), encoding="utf-8")
     code, changed = chat()
     assert code == 200 and changed["model"] == "other-text" and calls["provider_catalogue"] == 3
+
+
+def _placed_chat_fixture(hub):
+    placement = Path(hub.config.data_dir) / "placement.json"
+    placement.write_text(json.dumps({
+        "location": "sparks", "urls": {"faustus": "http://127.0.0.1:18215"},
+    }), encoding="utf-8")
+
+    def restart():
+        hub.link.close()
+        hub.link = LinkService(hub.config, placement=lambda: json.loads(placement.read_text(encoding="utf-8")))
+
+    restart()
+    return placement, restart, Path(hub.config.data_dir) / "link-chat-route.json"
+
+
+@pytest.mark.parametrize(("gate_path", "stream"), [("/api/models", False), ("/v1/models", True)])
+def test_restart_reuses_verified_chat_route_while_catalogue_waits(model_catalogue, gate_path, stream):
+    hub, url, calls, state = model_catalogue
+    _, restart, saved = _placed_chat_fixture(hub)
+
+    def chat(**options):
+        with httpx.Client(trust_env=False, timeout=3) as client:
+            return client.post(url + "/api/link/chat", headers=_auth(hub), json={"messages": _msgs(), **options})
+
+    original = chat().json()
+    assert original["ok"] and original["resolved_endpoint"] == "127.0.0.1:18216"
+    assert saved.is_file()
+    restart()
+    entered, release = threading.Event(), threading.Event()
+    state["gate"] = gate_path, entered, release
+    try:
+        response = chat(stream=stream)
+        assert entered.wait(1)
+        assert response.status_code == 200
+        result = (json.loads([line[6:] for line in response.text.splitlines() if line.startswith("data: ")][-1])
+                  if stream else response.json())
+        for field in ("ok", "model", "provider", "resolved_endpoint"):
+            assert result[field] == original[field]
+        assert calls[("POST", "/v1/chat/completions")] == 2
+        assert calls[("GET", gate_path)] == 1
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize("change", ["missing", "expired", "placement", "explicit-model", "removed", "failed"])
+def test_restart_rejects_unusable_chat_snapshot(model_catalogue, change):
+    hub, url, calls, state = model_catalogue
+    placement, restart, saved = _placed_chat_fixture(hub)
+
+    def chat(**options):
+        return _http(url + "/api/link/chat", {"messages": _msgs(), **options}, _auth(hub))
+
+    assert chat()[0] == 200 and saved.is_file()
+    if change == "missing":
+        saved.unlink()
+    elif change == "expired":
+        snapshot = json.loads(saved.read_text(encoding="utf-8"))
+        snapshot["verified_at"] -= 121
+        saved.write_text(json.dumps(snapshot), encoding="utf-8")
+    elif change == "placement":
+        placement.write_text('{"location":"pc"}', encoding="utf-8")
+    elif change == "removed":
+        state["registered"] = False
+    elif change == "failed":
+        state["generation"] = 503
+    restart()
+    if change == "failed":
+        assert chat()[0] == 502
+        assert not saved.exists()
+        assert calls[("POST", "/v1/chat/completions")] == 2
+        return
+    if change == "removed":
+        # Let the background refresh see the empty catalogue before calling again.
+        state["served"] = ()
+        link = hub.link._link("hub")
+
+        async def refresh():
+            await link._resolve_chat("llm", None, None)
+            await link._chat_routing._lookups[("llm", None, None)]
+
+        asyncio.run_coroutine_threadsafe(refresh(), hub.link._ensure_loop()).result(3)
+        assert not saved.exists()
+        assert chat()[0] == 503 and calls[("POST", "/v1/chat/completions")] == 1
+        return
+    model = "other-text" if change == "explicit-model" else "default-text"
+    code, receipt = chat(**({"model": model} if change == "explicit-model" else {}))
+    assert code == 200 and receipt["model"] == model
+    assert calls["provider_catalogue"] == 2
+
+
+def test_restart_does_not_seed_a_fallback_chat_route(model_catalogue):
+    hub, url, _, state = model_catalogue
+    _, restart, saved = _placed_chat_fixture(hub)
+
+    def chat():
+        status, receipt = _http(url + "/api/link/chat", {"messages": _msgs()}, _auth(hub))
+        assert status == 200
+        return receipt["resolved_endpoint"]
+
+    state.update(catalogue=401, fallback=True)
+    assert chat() == "127.0.0.1:18217"
+    assert not saved.exists()
+    state["catalogue"] = 200
+    restart()
+    assert chat() == "127.0.0.1:18216"
+    assert saved.is_file()
 
 
 @pytest.mark.asyncio

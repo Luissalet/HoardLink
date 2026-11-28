@@ -743,10 +743,13 @@ class Link:
                 )
             elif not matches:
                 reasons.append(f"Faustus registry has no server for capability '{capability}'")
-            for item in local:
+            for index, item in enumerate(local):
                 with _chat_timing.stage("provider_catalogue"):
                     res = await self._resolution_from_registry_item(capability, item, reasons, ctx)
                 if res is not None:
+                    if (index == 0 and capability == "llm" and model is None and (ctx is None or ctx.task is None)
+                            and fresh_catalogue and self._chat_routing is not None):
+                        res.details["verified_registry_origin"] = faustus_url
                     return res
         elif status in (401, 403):
             if token:

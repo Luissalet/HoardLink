@@ -297,6 +297,14 @@ that the route's model was removed, the Hub also discards that route. A
 temporary verification outage leaves the route available. Generation is
 never replayed because of a connection or routing failure.
 
+When Faustus is placed on the local network, the Hub can reuse the last
+verified, preferred, resident OpenAI-compatible endpoint for default chat after a
+restart. It revalidates the route in the background as the first JSON or SSE
+call uses it. The Hub data directory records the endpoint and model in
+`link-chat-route.json` for up to two minutes, without credentials or chat
+content. The snapshot must match the current configuration and placement.
+Without a matching snapshot, discovery verifies a route before generation.
+
 The Hub verifies providers in catalogue preference order within the LAN
 and local groups. A slow successful verification keeps its priority.
 An HTTP 401 or no response to `/v1/models` sets a two-minute backoff
