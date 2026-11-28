@@ -66,13 +66,13 @@ En perfiles instalados nuevos, usa `"id": "boltagon"` en el bloque `boltagon` si
 
 La prueba crea un escritorio privado que no activa, tres árboles de trabajo temporales, dos apps sintéticas con servidor HTTP y un Hub real en un puerto de prueba. Crea el árbol del Hub con `git worktree add` desde el worktree del Ágora que pases en `$WorktreeHub`. Cada ensayo usa una rama distinta. Usa las rutas HTTP de catálogo, parada y arranque con espera, con un adaptador del ensayo que conecta esas rutas a los trabajos aislados de las dos apps. Comprueba la revisión publicada por cada app mediante MCP por entrada y salida estándar. El ensayo añade `lpDesktop` a los arranques de los trabajos de prueba. Hub y apps comprueban su escritorio al arrancar.
 
-Desde tu PowerShell, pasa la carpeta del paquete en `$Scripts`, una carpeta de evidencias nueva en `$Evidencia` y un fichero de salida nuevo en `$Log`. `run-exercise.ps1` aplica CAMINO CERRADO dentro del proceso que crea el lanzador. Comprueba las ventanas visibles y el recuento de líneas `VENTANA` del vigía antes y después de lanzar.
+Desde tu PowerShell, pasa la carpeta del paquete en `$Scripts`, una carpeta de evidencias nueva en `$Evidencia`, un fichero de salida nuevo en `$Log` y la ruta absoluta al `pythonw.exe` que inicia el ensayo en `$Pythonw`. `run-exercise.ps1` aplica CAMINO CERRADO dentro del proceso que crea el lanzador. Sustituye `<lanzador>` por la ruta de un script de PowerShell que ejecuta el comando de `-Cmd` sin abrir una ventana y guarda su salida en `-Log`. Comprueba las ventanas visibles y el recuento de líneas `VENTANA` del vigía antes y después de lanzar.
 
 ```powershell
-& 'E:\Development\IA\Research\_qa\capataz\t24v\nw.ps1' -Log $Log -Cmd @(
+& '<lanzador>' -Log $Log -Cmd @(
   'powershell.exe','-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass',
   '-File',"$Scripts\run-exercise.ps1",'-Source',$WorktreeHub,'-Evidence',$Evidencia,
-  '-Launcher',$Lanzador,'-Base',$HubAnterior,'-Target',$HubNuevo
+  '-Pythonw',$Pythonw,'-Launcher',$Lanzador,'-Base',$HubAnterior,'-Target',$HubNuevo
 )
 ```
 
@@ -111,4 +111,4 @@ at install time. Use `-ConfigChange` to rehearse the combined operation.
 
 In new installed profiles, set the `boltagon` block to `"id": "boltagon"` when the Hub recognizes that ID. Existing `"id": "cyrano"` profiles still work on the updated Hub because the catalogue check accepts either name. Keep `cyrano` in profiles that need to roll back to a Hub from before the alias, and use the same profile throughout the operation.
 
-The exercise runs the actual Hub and two managed HTTP fixtures on a private Windows desktop. It exercises the app catalogue, stop and wait-for-start routes with a fixture adapter, then queries both fixtures over MCP stdio. Run it once with each launcher through the documented windowless runner. Check `desktop.json` and `exercise.json` for windows, PIDs, health cut timings and the original SHAs after rollback. The installer handles Git and processes. Document release-specific prebuilt client or data changes and their rollback separately.
+The exercise runs the actual Hub and two managed HTTP fixtures on a private Windows desktop. It exercises the app catalogue, stop and wait-for-start routes with a fixture adapter, then queries both fixtures over MCP stdio. Pass the absolute path to the interpreter that runs the exercise as `-Pythonw`. Run it once with each launcher through the windowless runner. Replace `<lanzador>` with the path to a PowerShell script that runs the command in `-Cmd` without opening a window and saves its output to `-Log`. Check `desktop.json` and `exercise.json` for windows, PIDs, health cut timings and the original SHAs after rollback. The installer handles Git and processes. Document release-specific prebuilt client or data changes and their rollback separately.

@@ -16,7 +16,9 @@ def install(file):
     profile = Path(file).resolve(strict=True)
     fixtures = json.loads(profile.read_text(encoding="utf-8"))
     pending = local()
-    free_ports, start, stop, tools = isolated_apps._free_ports, Hub.start, Hub.stop, Hub.app_tools
+    port_selector = "free_loopback_ports" if hasattr(isolated_apps, "free_loopback_ports") else "_free_ports"
+    free_ports = getattr(isolated_apps, port_selector)
+    start, stop, tools = Hub.start, Hub.stop, Hub.app_tools
 
     def fixture(hub, app_id):
         row = fixtures.get(app_id)
@@ -109,5 +111,5 @@ def install(file):
             return {"ok": False, "app": app_id, "error": "Fixture not running"}
         return contract.app_tools(row.app)
 
-    isolated_apps._free_ports = ports
+    setattr(isolated_apps, port_selector, ports)
     Hub.start, Hub.stop, Hub.app_tools = start_fixture, stop_fixture, fixture_tools

@@ -4,7 +4,7 @@
     "repo": "C:\\temp\\hoard-install-run\\hub",
     "data": "C:\\temp\\hoard-install-run\\data",
     "port": 56339,
-    "pythonw": "C:\\Python313\\pythonw.exe",
+    "pythonw": "C:\\Hoard tools\\Python\\pythonw.exe",
     "roots": ["C:\\temp\\hoard-install-run\\apps"]
   },
   "boltagon": {"repo": "C:\\temp\\hoard-install-run\\apps\\boltagon", "id": "cyrano"},
