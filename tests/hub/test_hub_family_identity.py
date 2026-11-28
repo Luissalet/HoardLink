@@ -140,7 +140,7 @@ def test_dark_identity_and_quick_reply_before_slow_board(tmp_path, monkeypatch, 
             item=page.locator(f'.ag-quick-item[data-thread-id="{th["id"]}"]')
             item.get_by_role('button',name='Reply here',exact=True).wait_for(timeout=6000)
             assert not release.is_set(), 'Waiting must render while the board is still blocked'
-            assert page.locator('.ag-threads').first.inner_text() == 'Nothing.'
+            browser_api.expect(page.locator('.ag-threads').first).to_have_text('Nothing.')
             assert page.locator('.ag-quick-question').first.inner_text() == 'Do we keep chapter two?'
             colors=page.evaluate("""() => {
               const body=getComputedStyle(document.body),root=getComputedStyle(document.documentElement);
