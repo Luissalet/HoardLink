@@ -5,6 +5,7 @@ import sys
 
 import pytest
 
+from hoard_link._process import run_hidden
 from scripts.suite_baseline import junit
 
 
@@ -12,7 +13,11 @@ SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "suite_baseline.py"
 
 
 def git(cwd, *args):
-    return subprocess.check_output(["git", "-C", cwd, *args], text=True).strip()
+    return subprocess.check_output(
+        ["git", "-C", cwd, *args],
+        text=True,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    ).strip()
 
 
 def create_repo(path):
@@ -33,7 +38,7 @@ def create_repo(path):
 
 
 def invoke(path, *args):
-    return subprocess.run(
+    return run_hidden(
         [sys.executable, SCRIPT, path, *args], capture_output=True, text=True, check=False,
     )
 

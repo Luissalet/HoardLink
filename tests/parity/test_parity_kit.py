@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 import math
-import subprocess
 import sys
 import textwrap
 from pathlib import Path
 
 import pytest
 
+from hoard_link._process import run_hidden
 from hoard_link.parity import (survey_traces, Command, Corpus, EmptyTraceError, Harness, LockError, TraceMismatch, compare_traces, f32_bits, f64_bits,
                                from_f32_bits, from_f64_bits, load_harness, make_lock, read_jsonl, run_harness, verify_lock, write_jsonl)
 from hoard_link.parity.__main__ import main as cli
@@ -306,7 +306,10 @@ def test_globs_and_changed_selection(tmp_path):
 def test_git_changed_lists_committed_and_uncommitted_files(tmp_path):
     from hoard_link.parity import git_changed
     def git(*a):
-        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=tmp_path, check=True, capture_output=True)
+        run_hidden(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", *a],
+            cwd=tmp_path, check=True, capture_output=True,
+        )
     git("init", "-q", "-b", "main")
     (tmp_path / "a.py").write_text("1"); git("add", "."); git("commit", "-qm", "one")
     git("checkout", "-qb", "work")

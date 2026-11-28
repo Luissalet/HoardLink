@@ -3,6 +3,7 @@
 from pathlib import Path
 import re
 import subprocess
+import sys
 
 import pytest
 
@@ -43,7 +44,11 @@ def test_tracked_text_does_not_identify_an_installation():
     root = Path(__file__).resolve().parents[1]
     if not (root / ".git").exists():
         pytest.skip("requires the Git index")
-    paths = subprocess.check_output(["git", "ls-files", "-z"], cwd=root)
+    paths = subprocess.check_output(
+        ["git", "ls-files", "-z"],
+        cwd=root,
+        creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+    )
     findings = []
     for entry in filter(None, paths.split(b"\0")):
         name = entry.decode("utf-8")

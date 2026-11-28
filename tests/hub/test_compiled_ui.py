@@ -5,12 +5,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-import subprocess
 from threading import Thread
 from types import SimpleNamespace
 
 import pytest
 
+from hoard_link._process import run_hidden
 from hoard_link.hub.agora import Agora, AgoraError
 from hoard_link.hub.compiled_ui import AppUI, CompiledUIFacet, RECEIPT, _changes, _detect, _status
 
@@ -21,8 +21,9 @@ INDEX = b'<html><head><script type="module" src="/assets/app.js"></script></head
 
 def git(root, *args, date=INITIAL):
     env = {**os.environ, "GIT_COMMITTER_DATE": f"{date} +0000", "GIT_AUTHOR_DATE": f"{date} +0000"}
-    return subprocess.run(["git", "-C", str(root), *args], check=True, capture_output=True, text=True,
-                          env=env).stdout.strip()
+    return run_hidden(
+        ["git", "-C", str(root), *args], check=True, capture_output=True, text=True, env=env,
+    ).stdout.strip()
 
 
 def write(path, data):

@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 import hoard_link
+from hoard_link._process import run_hidden
 from hoard_link.hub import HUB_VERSION, repos, tools
 from hoard_link.hub.repos import RepoMonitor, RepoSettings, build_issues, filter_rows, parse_ci, parse_github, parse_status, sanitize_url
 
@@ -30,8 +31,10 @@ def git(cwd, *args, email=None, check=True):
     env = {**os.environ, **GIT_ENV}
     if email:
         env.update({"GIT_AUTHOR_EMAIL": email, "GIT_COMMITTER_EMAIL": email})
-    proc = subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args], cwd=str(cwd),
-                          capture_output=True, env=env, text=True)
+    proc = run_hidden(
+        ["git", "-c", "commit.gpgsign=false", "-c", "init.defaultBranch=main", *args],
+        cwd=str(cwd), capture_output=True, env=env, text=True,
+    )
     if check and proc.returncode:
         raise AssertionError(f"git {' '.join(args)} failed: {proc.stderr}")
     return proc.stdout.strip()
