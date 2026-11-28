@@ -195,7 +195,12 @@ function AppState($App) {
   if (!$pids.Count) { return }
   if ($pids.Count -ne 1) { throw "Varios propietarios en el puerto de $($App.id)" }
   $catalog=HubRequest "/api/apps/$($App.id)/tools" -Auth
-  if (!$catalog.ok -or $catalog.app -ne $App.id) { throw "Catálogo inesperado para $($App.id)" }
+  $catalogId=$catalog.app
+  $voiceIds=@('cyrano','boltagon')
+  $sameVoiceApp=$App.id -in $voiceIds -and $catalogId -in $voiceIds
+  if (!$catalog.ok -or $catalogId -isnot [string] -or ($catalogId -ne $App.id -and !$sameVoiceApp)) {
+    throw "Catálogo inesperado para $($App.id)"
+  }
   $state=@{id=$App.id;state='running';pid=$pids[0]}
   if ($Isolated) { $state.catalog=$catalog }
   $state

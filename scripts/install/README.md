@@ -60,6 +60,8 @@ de escuchar por su cuenta, el instalador la registra como caída al comprobar el
 - PowerShell comprueba el perfil del Hub por HTTP. El presupuesto de salud usa cinco muestras después de descartar la primera de cada tanda. Se conserva ese primer tiempo por separado para poder revisarlo.
 - En el perfil aislado, el Hub controla dos apps sintéticas por `hub_isolated_app`. En el perfil instalado, los controles y las sondas van por ID. Configura `mode` como `installed` y declara los puertos de las tres fichas. La reversión usa `git reset --keep` y vuelve a arrancar los componentes con la configuración registrada. Si el Hub ya no escucha y queda viva una app que debe reiniciarse, la reversión se detiene antes de modificar Git.
 
+En perfiles instalados nuevos, usa `"id": "boltagon"` en el bloque `boltagon` si el Hub reconoce ese ID. Los perfiles existentes con `"id": "cyrano"` siguen funcionando en el Hub actualizado: la comprobación acepta ambos nombres en la respuesta de catálogo. Conserva `cyrano` en perfiles que deban volver a un Hub anterior al alias y usa el mismo perfil durante toda la operación.
+
 ### Ensayo aislado
 
 La prueba crea un escritorio privado que no activa, tres árboles de trabajo temporales, dos apps sintéticas con servidor HTTP y un Hub real en un puerto de prueba. Crea el árbol del Hub con `git worktree add` desde el worktree del Ágora que pases en `$WorktreeHub`. Cada ensayo usa una rama distinta. Usa las rutas HTTP de catálogo, parada y arranque con espera, con un adaptador del ensayo que conecta esas rutas a los trabajos aislados de las dos apps. Comprueba la revisión publicada por cada app mediante MCP por entrada y salida estándar. El ensayo añade `lpDesktop` a los arranques de los trabajos de prueba. Hub y apps comprueban su escritorio al arrancar.
@@ -106,5 +108,7 @@ snapshots, applies the update with the Hub stopped and restores the exact origin
 on rollback. Set the top-level `skip_unchanged_apps` flag to preserve processes for apps
 whose resolved commits are unchanged. Both operations use the process identities recorded
 at install time. Use `-ConfigChange` to rehearse the combined operation.
+
+In new installed profiles, set the `boltagon` block to `"id": "boltagon"` when the Hub recognizes that ID. Existing `"id": "cyrano"` profiles still work on the updated Hub because the catalogue check accepts either name. Keep `cyrano` in profiles that need to roll back to a Hub from before the alias, and use the same profile throughout the operation.
 
 The exercise runs the actual Hub and two managed HTTP fixtures on a private Windows desktop. It exercises the app catalogue, stop and wait-for-start routes with a fixture adapter, then queries both fixtures over MCP stdio. Run it once with each launcher through the documented windowless runner. Check `desktop.json` and `exercise.json` for windows, PIDs, health cut timings and the original SHAs after rollback. The installer handles Git and processes. Document release-specific prebuilt client or data changes and their rollback separately.

@@ -5,7 +5,7 @@ $ast=[System.Management.Automation.Language.Parser]::ParseFile(
   (Join-Path $PSScriptRoot 'Install-Hoard.ps1'),[ref]$tokens,[ref]$parseErrors
 )
 if ($parseErrors) { throw ($parseErrors|Out-String) }
-foreach ($name in 'Until','HubProcess','StopHub','StartHub','CheckLatency','RetainedListener') {
+foreach ($name in 'Until','HubProcess','StopHub','StartHub','CheckLatency','RetainedListener','AppState') {
   $definition=$ast.Find({
     param($node)
     $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq $name
@@ -95,3 +95,45 @@ try {
 function ListenerPids { return }
 if (RetainedListener $app $record) { throw 'An absent preserved process must stay down' }
 'Passed preserved listener, reused PID and absent listener checks'
+
+$HttpApps=$true
+$Isolated=$true
+function ListenerPids($Port) {
+  if ($Port -ne 59901) { throw "Unexpected test port $Port" }
+  500
+}
+function HubRequest($Route,$Body=$null,[switch]$Auth) {
+  if ($Route -cne "/api/apps/$($case.requested)/tools" -or !$Auth -or $null -ne $Body) {
+    throw "Unexpected catalogue request $Route"
+  }
+  [pscustomobject]@{ok=$case.ok;app=$case.reported}
+}
+$catalogueCases=@(
+  @{requested='cyrano';reported='boltagon';ok=$true;accept=$true},
+  @{requested='boltagon';reported='cyrano';ok=$true;accept=$true},
+  @{requested='cyrano';reported='cyrano';ok=$true;accept=$true},
+  @{requested='boltagon';reported='boltagon';ok=$true;accept=$true},
+  @{requested='vitruvius';reported='vitruvius';ok=$true;accept=$true},
+  @{requested='cyrano';reported='vitruvius';ok=$true;accept=$false},
+  @{requested='vitruvius';reported='boltagon';ok=$true;accept=$false},
+  @{requested='cyrano';reported='boltagon';ok=$false;accept=$false},
+  @{requested='cyrano';reported=$null;ok=$true;accept=$false},
+  @{requested='cyrano';reported=@('cyrano','vitruvius');ok=$true;accept=$false}
+)
+foreach ($case in $catalogueCases) {
+  $app=@{id=$case.requested;port=59901}
+  if ($case.accept) {
+    $state=AppState $app
+    if ($state.id -ne $app.id -or $state.pid -ne 500 -or $state.catalog.app -ne $case.reported) {
+      throw "Catalogue check did not preserve the requested ID, PID and returned catalogue"
+    }
+  } else {
+    try {
+      AppState $app
+      throw "Unexpected catalogue was accepted for $($app.id)"
+    } catch {
+      if ($_.Exception.Message -notlike "*inesperado para $($app.id)") { throw }
+    }
+  }
+}
+"Passed $($catalogueCases.Count) catalogue ID checks"
