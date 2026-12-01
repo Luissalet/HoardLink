@@ -125,6 +125,8 @@ def _parser():
     hub.add_argument("tool")
     hub.add_argument("--args-file", type=Path, help="UTF-8 JSON object")
     hub.add_argument("--timeout", type=_timeout, default=90, help="Observation timeout in seconds (default 90)")
+    knowledge = command("knowledge-scan", "Report local knowledge stores in registered source repos")
+    knowledge.add_argument("--app", help="Registered app ID (default: all apps)")
     command("stations", "List production stations")
     chain = command("chain", "Find a production chain")
     chain.add_argument("from_type")
@@ -138,6 +140,10 @@ def _run(client, args, arguments):
     command = args.command
     if command == "tool":
         return client.tool(args.tool, arguments, timeout=args.timeout)
+    if command == "knowledge-scan":
+        from .knowledge import TIMEOUT_S, TOOL_NAME
+
+        return client.tool(TOOL_NAME, {"app": args.app} if args.app is not None else {}, timeout=TIMEOUT_S)
     if command in ("stations", "chain"):
         filters = {"from_type": args.from_type, "to_type": args.to_type} if command == "chain" else {}
         return client.tool("hub_station_catalog", filters)
@@ -164,6 +170,10 @@ def _human(command, body):
         return json.dumps(body, ensure_ascii=False, indent=2)
     if command == "state" and "state" in body:
         return f"{body['name']} ({body['id']}): {body['state']}"
+    if command == "knowledge-scan":
+        from .knowledge import format_report
+
+        return format_report(body)
     if command == "tools" and isinstance(body.get("tools"), list):
         lines = [f"{row['name']}  " + str(row.get("description") or "").partition("\n")[0]
                  for row in body["tools"]]

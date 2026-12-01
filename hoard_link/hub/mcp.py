@@ -24,6 +24,7 @@ from .._hubclient import NoRedirect
 from ..bridge import agent_headers
 from . import DEFAULT_PORT, HUB_VERSION, SERVICE, app_catalogue
 from .agora_orders import ORDER_TOOL, WORKER_ORDER_TASK_ENV, WORKER_ORDER_TASK_HEADER
+from .knowledge import TIMEOUT_S as KNOWLEDGE_SCAN_TIMEOUT, TOOL_NAME as KNOWLEDGE_SCAN_TOOL
 from .link_check import TOOL_NAME as LINK_CHECK_TOOL
 from .link_probes import EXCLUDED_PORTS
 from .order_receipts import CALL, CONTEXT, request_context
@@ -140,7 +141,8 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
     if method == "tools/call":
         name = str(params.get("name") or "")
         args = dict(params.get("arguments") or {})
-        context = request_context() if name != LINK_CHECK_TOOL else None
+        passive = name in (LINK_CHECK_TOOL, KNOWLEDGE_SCAN_TOOL)
+        context = None if passive else request_context()
         if context is not None:
             args.setdefault(CONTEXT, context)
         default_space = os.environ.get('AGORA_SPACE')
@@ -148,11 +150,14 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
             spec = next((tool for tool in catalogue() if tool['name'] == name), {})
             if 'space_id' in spec.get('inputSchema', {}).get('properties', {}):
                 args['space_id'] = default_space
-        if name == LINK_CHECK_TOOL and not _hub_up():
+        if passive and not _hub_up():
+            if name == KNOWLEDGE_SCAN_TOOL:
+                error = "The knowledge scan requires a running Hub / El escáner requiere un Hub en marcha"
+            else:
+                error = "The link checker requires a running Hub / El comprobador requiere un Hub en marcha"
             return {"jsonrpc": "2.0", "id": msg_id, "result": {
-                **_text({"ok": False, "error": "The link checker requires a running Hub / El comprobador requiere un Hub en marcha"}),
-                "isError": True}}
-        if name != LINK_CHECK_TOOL and not _ensure_hub():
+                **_text({"ok": False, "error": error}), "isError": True}}
+        if not passive and not _ensure_hub():
             return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text({"ok": False, "error": f"hub not reachable at {_url()} and could not be started"}), "isError": True}}
         wait = 90.0
         if name == "hub_link_chat":   # a model call may legitimately take minutes
@@ -168,10 +173,12 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
                 wait = max(90.0, budget + 15.0)
             except (TypeError, ValueError, OverflowError):
                 wait = 135.0
+        elif name == KNOWLEDGE_SCAN_TOOL:
+            wait = KNOWLEDGE_SCAN_TIMEOUT
         elif name == "hub_agora_console_worker" and args.get("leader_id") == "faustus":
             # An explicit PC worker may first start its own headless runtime.
             wait = 180.0
-        options = {"passive": True} if name == LINK_CHECK_TOOL else {}
+        options = {"passive": True} if passive else {}
         status, body = _request("POST", "/api/agent/call", {"tool": name, "arguments": args}, timeout=wait, **options)
         if status is None:
             return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text({"ok": False, "error": "hub did not answer"}), "isError": True}}
@@ -179,7 +186,7 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
         if isinstance(body, dict) and any(key in body for key in ("receipt_id", "receipt_error")):
             result = {"reply": result, **{key: body[key] for key in ("receipt_id", "receipt_undo", "receipt_error")
                                          if key in body}}
-        is_error = status >= 400 or (name == LINK_CHECK_TOOL and status >= 300)
+        is_error = status >= 400 or (passive and status >= 300)
         if status == 401:
             result = {"ok": False, "error": "hub refused the token: check HOARD_HUB_TOKEN_FILE / data/mcp-token"}
         return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text(result), "isError": is_error}}
