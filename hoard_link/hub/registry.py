@@ -26,11 +26,13 @@ import shutil
 import stat
 import time
 import sys
+from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import urlsplit
 
+from .knowledge_manifest import KnowledgeDeclaration, validate_knowledge
 from .voice_identity import canonical_voice_id, equivalent_ids
 
 MANIFEST_NAME = "faustus-plugin.json"
@@ -88,6 +90,8 @@ class App:
     # Search roots retained so ordinary API snapshots can notice icons added
     # after the initial manifest scan without rescanning applications.
     icon_dirs: Optional[list[str]] = field(default=None, repr=False)
+    knowledge: Optional[KnowledgeDeclaration] = None
+    knowledge_errors: list[str] = field(default_factory=list)
 
     @property
     def agent_contract(self) -> bool:
@@ -148,6 +152,8 @@ class App:
             "family": dict(self.family),
             "agent_contract": self.agent_contract,
             "port_adaptable": bool(self.launch and self.launch.port_argument),
+            **({"x-knowledge": deepcopy(self.knowledge)} if self.knowledge is not None else {}),
+            **({"knowledge_errors": list(self.knowledge_errors)} if self.knowledge_errors else {}),
         }
 
 
@@ -396,6 +402,10 @@ def read_manifest(
         return None
     if not isinstance(raw, dict):
         return None
+    knowledge = raw.get("x-knowledge")
+    knowledge_errors = validate_knowledge(knowledge) if "x-knowledge" in raw else []
+    if knowledge_errors:
+        knowledge = None
     app_id = str(raw.get("id") or "").strip()
     family = raw.get("x-family") or raw.get("x_family") or {}
     family = family if isinstance(family, dict) else {}
@@ -410,7 +420,8 @@ def read_manifest(
         if include_mcp_only and isinstance(bridge,dict) and bridge.get('transport','stdio')=='stdio' and isinstance(bridge.get('command'),str) and bridge['command'].strip():
             return App(id=app_id,name=str(raw.get('name') or app_id),purpose=str(raw.get('purpose') or ''),folder=folder,url='',health_path='',expect_service=None,
                 capabilities=[str(c) for c in raw.get('capabilities',[])],manifest_path=path,notes=str(raw.get('notes') or ''),kind='mcp-only',
-                launch_reason='Stdio MCP tools; connect through Faustus. No web service to start.',family={'agent_contract':False,'transport':'stdio'})
+                launch_reason='Stdio MCP tools; connect through Faustus. No web service to start.',family={'agent_contract':False,'transport':'stdio'},
+                knowledge=knowledge,knowledge_errors=knowledge_errors)
         return None
     if int(raw.get("schema") or 1) > 1:
         return None
@@ -453,6 +464,8 @@ def read_manifest(
         manifest_path=path,
         notes=str(raw.get("notes") or ""),
         family=family,
+        knowledge=knowledge,
+        knowledge_errors=knowledge_errors,
     )
     # The family contract: the agent bearer token lives in the app's data
     # folder. A manifest may say where (defaults.TOKEN_FILE); else data/mcp-token.

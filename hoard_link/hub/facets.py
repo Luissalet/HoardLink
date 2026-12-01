@@ -70,6 +70,7 @@ FACET_MODULES = (
     "agent_sessions",
     "executors",
     "aliases",
+    "knowledge",
     "parity",
     "brainbus",
     "keepalive",
