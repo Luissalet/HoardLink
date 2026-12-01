@@ -69,7 +69,7 @@ export function configure({ app, dataDir, tokenFile, hub, enabled } = {}) {
   return status();
 }
 
-export function status() { return { ...state, hub: findHubUrl() }; }
+export function status() { return { ...state, hub: findHubUrl(), dataDir: configuredDataDir }; }
 
 function headers() {
   const tok = readText(state.tokenFile);
@@ -257,9 +257,39 @@ export function recordCall(tool, ok, ms, { caller = "", error = "" } = {}) {
   return emit("agent.call", data);
 }
 
+const knowWriteOps = new Set(["remember", "fact", "relate", "ingest", "silence", "restore", "declare"]);
+
+/** Read the shared knowledge outbox for health and for the family service client. */
+export function readKnowOutbox(file) {
+  if (!file) return [];
+  let text;
+  try { text = fs.readFileSync(file, "utf8"); }
+  catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  }
+  return text.split("\n").filter((line) => line.trim()).map((line) => {
+    const row = JSON.parse(line);
+    if (!row || typeof row.app !== "string" || typeof row.hub !== "string" || !knowWriteOps.has(row.operation) ||
+        !row.arguments || typeof row.arguments !== "object" || Array.isArray(row.arguments) ||
+        typeof row.idempotency_key !== "string") {
+      throw new Error("invalid record in mopple-outbox.jsonl");
+    }
+    return row;
+  });
+}
+
 /** Add as `hoard_link: family.healthBlock()` in /api/health. */
 export function healthBlock() {
-  return { version: FAMILY_VERSION, family: FAMILY_VERSION, events: Boolean(state.enabled && state.app), app: state.app || null, hub: findHubUrl() };
+  const hub = findHubUrl();
+  let know = { pending: 0 };
+  try {
+    const file = configuredDataDir && path.join(configuredDataDir, "mopple-outbox.jsonl");
+    know.pending = readKnowOutbox(file).filter((row) => row.app === state.app && row.hub === hub).length;
+  } catch (error) {
+    know = { pending: null, kind: "client_error", error: error.message.slice(0, 300) };
+  }
+  return { version: FAMILY_VERSION, family: FAMILY_VERSION, events: Boolean(state.enabled && state.app), app: state.app || null, hub, know };
 }
 
 /** Express helper: wraps the app's /api/agent/call handler so every call is recorded. */

@@ -1,4 +1,4 @@
-// fam-services.js — the Node twin of hoard_link/{fam_media,fam_docs,fam_embed}.py: the family's media, document and embedding
+// fam-services.js — the Node twin of hoard_link/{fam_media,fam_docs,fam_embed,fam_know}.py: media, document, embedding and knowledge
 // services, called through the hub (`call` of ../hoard-link.js). ESM, no npm dependencies, Node 18+.
 //
 //   import { mediaDownload, transcribe, docsExtract, embedTexts } from "./hoard-commons/fam-services.js";
@@ -16,8 +16,10 @@
 // polled with the same cap until `timeoutS`; past it the answer has kind "timeout" and the id, and the work goes on.
 
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { call, status as familyStatus, mailCompose, mailSendStatus } from "../hoard-link.js";
+import { call, status as familyStatus, mailCompose, mailSendStatus, readKnowOutbox } from "../hoard-link.js";
+import { writeTextAtomic } from "./server.js";
 
 const serviceContract = JSON.parse(fs.readFileSync(new URL("./family-services.json", import.meta.url), "utf8"));
 export const OWNERS = Object.freeze(Object.fromEntries(Object.entries(serviceContract.services).map(([name, spec]) => [name, spec.owner])));
@@ -34,7 +36,7 @@ const CACHE_MS = 30000;
 const UNAVAILABLE = new Set(["hub_down", "app_down", "app_missing", "tool_missing"]);
 const DONE_STATES = ["done", "error", "cancelled", "interrupted", "failed"];
 const ACTIVE_DOWNLOAD = ["queued", "downloading", "processing"];
-const { media: LINKS, docs: KAFKA, embed: BORGES } = OWNERS;
+const { media: LINKS, docs: KAFKA, embed: BORGES, know: MOPPLE } = OWNERS;
 const previousOwners = serviceContract.previous_owners || {};
 const { stt: FUNES = OWNERS.stt, tts: PROSPERO = OWNERS.tts } = previousOwners;
 
@@ -586,3 +588,195 @@ export const embedQuery = safe(BORGES, async (text, { normalize = true, timeoutS
   const res = await embedTexts([String(text ?? "")], { kind: "query", normalize, timeoutS });
   return res.ok ? { ok: true, model: res.model, dim: res.dim, vector: res.vectors[0], via: res.via } : res;
 });
+
+// ---- knowledge (Mopple) -----------------------------------------------------------------------------------------------------------
+
+const OUTBOX_NAME = "mopple-outbox.jsonl";
+const knowCache = new Map();
+let knowGeneration = 0;
+let knowWriteTail = Promise.resolve();
+
+function serializeKnowWrite(fn) {
+  const result = knowWriteTail.then(fn);
+  knowWriteTail = result.catch(() => {});
+  return result;
+}
+
+function knowClient() {
+  const { app, hub, dataDir, tokenFile } = familyStatus();
+  return { app, hub, tokenFile, file: dataDir && path.join(dataDir, OUTBOX_NAME) };
+}
+
+const knowPending = ({ app, hub, file }) => readKnowOutbox(file).filter((row) => row.app === app && row.hub === hub);
+const knowRetryable = (response) => isUnavailable(response) || response.kind === "timeout";
+const knowOk = (response) => ({ ok: true, via: MOPPLE, result: response.data ?? null });
+
+async function editKnowOutbox(file, edit) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const lock = file + ".lock";
+  const deadline = performance.now() + 2000;
+  for (;;) {
+    try { fs.mkdirSync(lock); break; }
+    catch (error) {
+      if (error.code !== "EEXIST") throw error;
+      if (performance.now() >= deadline) throw new Error(`${OUTBOX_NAME} is locked`);
+      await sleep(20);
+    }
+  }
+  try {
+    const rows = readKnowOutbox(file);
+    const updated = edit(rows);
+    if (updated !== rows) writeTextAtomic(file, updated.map((row) => JSON.stringify(row) + "\n").join(""), { mode: 0o600 });
+  } finally { fs.rmdirSync(lock); }
+}
+
+function stringifyKnow(value) {
+  return JSON.stringify(value, (_key, item) => {
+    if (typeof item === "number" && !Number.isFinite(item)) throw new TypeError("numbers must be finite");
+    if (!isObj(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map((key) => [key, item[key]]));
+  });
+}
+
+const sameKnowKey = (a, b) => a.app === b.app && a.hub === b.hub && a.idempotency_key === b.idempotency_key;
+const sameKnowWrite = (a, b) => a.operation === b.operation && stringifyKnow(a.arguments) === stringifyKnow(b.arguments);
+
+function checkKnowKey(rows, row) {
+  const prior = rows.find((entry) => sameKnowKey(entry, row));
+  if (prior && !sameKnowWrite(prior, row)) {
+    throw new Error("idempotency_key is already queued with different arguments");
+  }
+  return prior;
+}
+
+async function sendKnow(operation, args, timeoutS) {
+  const response = await callTool(MOPPLE, "mopple_" + operation, args, { timeoutS });
+  if (response.ok && response.data?.ok === false) {
+    return fail("tool_error", errText(response.data) || "the tool failed", { data: response.data });
+  }
+  return response;
+}
+
+async function sendKnowWrite(row, timeoutS) {
+  const response = await sendKnow(row.operation, { ...row.arguments, idempotency_key: row.idempotency_key }, timeoutS);
+  if (response.ok) {
+    knowGeneration++;
+    knowCache.clear();
+  }
+  return response;
+}
+
+async function drainKnow(client, deadline, through = null) {
+  let sent = 0;
+  for (const row of knowPending(client)) {
+    const remaining = (deadline - performance.now()) / 1000;
+    if (remaining <= 0) return { outcome: fail("timeout", "replay timed out"), sent };
+    const response = await sendKnowWrite(row, remaining);
+    if (!response.ok) return { outcome: response, sent };
+    await editKnowOutbox(client.file, (rows) => rows.filter((entry) => !(sameKnowKey(entry, row) && sameKnowWrite(entry, row))));
+    sent++;
+    if (row.idempotency_key === through) return { outcome: response, sent };
+  }
+  return { outcome: null, sent };
+}
+
+export const knowReplay = safe(MOPPLE, ({ timeoutS = 30 } = {}) => serializeKnowWrite(async () => {
+  const client = knowClient();
+  const { outcome, sent } = await drainKnow(client, performance.now() + hubTimeout(timeoutS) * 1000);
+  const result = outcome ? publicError(outcome, MOPPLE) : { ok: true, via: MOPPLE };
+  return { ...result, sent, pending: knowPending(client).length };
+}));
+
+function writeKnow(operation, args, { idempotencyKey, timeoutS = 30 }) {
+  const key = idempotencyKey == null ? randomUUID() : knowText(idempotencyKey, "idempotency_key");
+  const snapshot = JSON.parse(stringifyKnow(args));
+  return serializeKnowWrite(async () => {
+    const client = knowClient();
+    const row = { app: client.app, hub: client.hub, operation, idempotency_key: key, arguments: snapshot };
+    const prior = checkKnowKey(knowPending(client), row);
+    const deadline = performance.now() + hubTimeout(timeoutS) * 1000;
+    const { outcome } = await drainKnow(client, deadline, key);
+    const remaining = (deadline - performance.now()) / 1000;
+    const response = outcome || (remaining > 0 ? await sendKnowWrite(row, remaining) : fail("timeout", "write timed out"));
+    if (response.ok) return { ...knowOk(response), idempotency_key: key };
+    let queued = Boolean(prior);
+    if (knowRetryable(response) && client.app && client.file) {
+      try {
+        await editKnowOutbox(client.file, (rows) => checkKnowKey(rows, row) ? rows : [...rows, row]);
+      } catch (error) {
+        return { ...publicError(fail("client_error", error.message), MOPPLE), queued, idempotency_key: key, hub_error: response.error };
+      }
+      queued = true;
+    }
+    return { ...publicError(response, MOPPLE), queued, idempotency_key: key };
+  });
+}
+
+async function readKnow(operation, args, timeoutS = 30) {
+  const client = knowClient();
+  let token = "";
+  try { token = fs.readFileSync(client.tokenFile, "utf8").trim(); } catch { /* caller has no readable token */ }
+  const encoded = stringifyKnow(args);
+  const key = JSON.stringify([client.app, client.hub, client.file, token, operation, encoded]);
+  const generation = knowGeneration;
+  const response = await sendKnow(operation, JSON.parse(encoded), timeoutS);
+  if (response.ok) {
+    if (generation === knowGeneration) {
+      knowCache.delete(key);
+      if (knowCache.size >= 128) knowCache.delete(knowCache.keys().next().value);
+      knowCache.set(key, { until: performance.now() + CACHE_MS, value: JSON.stringify(response.data ?? null) });
+    }
+    return knowOk(response);
+  }
+  const cached = knowCache.get(key);
+  if (cached && knowRetryable(response)) {
+    if (cached.until > performance.now()) {
+      return { ok: true, via: MOPPLE, result: JSON.parse(cached.value), cached: true, offline_kind: response.kind };
+    }
+    knowCache.delete(key);
+  }
+  return publicError(response, MOPPLE);
+}
+
+function knowText(value, name) {
+  if (typeof value !== "string" || !value.trim()) throw new TypeError(`${name} must be a non-empty string`);
+  return value;
+}
+
+function knowObject(value, name) {
+  if (!isObj(value)) throw new TypeError(`${name} must be an object`);
+  return value;
+}
+
+export const knowRemember = safe(MOPPLE, (item, options = {}) =>
+  writeKnow("remember", { item: knowObject(item, "item") }, options));
+export const knowFact = safe(MOPPLE, (entity, attribute, value, { validFrom, evidence, ...options } = {}) => {
+  if (value === undefined) throw new TypeError("value is required");
+  return writeKnow("fact", {
+    entity: knowText(entity, "entity"), attribute: knowText(attribute, "attribute"), value,
+    valid_from: validFrom ?? undefined, evidence: evidence ?? undefined,
+  }, options);
+});
+export const knowRelate = safe(MOPPLE, (a, b, rel, { label, ...options } = {}) =>
+  writeKnow("relate", { a: knowText(a, "a"), b: knowText(b, "b"), rel: knowText(rel, "rel"), label: label ?? undefined }, options));
+export const knowRecall = safe(MOPPLE, (query, { scope, kinds, asOf, limit = 10, timeoutS } = {}) =>
+  readKnow("recall", { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
+    as_of: asOf ?? undefined, limit: limit ?? undefined }, timeoutS));
+export const knowAsk = safe(MOPPLE, (question, { scope, timeoutS } = {}) =>
+  readKnow("ask", { question: knowText(question, "question"), scope: scope ?? undefined }, timeoutS));
+export const knowAround = safe(MOPPLE, (uri, { depth = 1, timeoutS } = {}) =>
+  readKnow("around", { uri: knowText(uri, "uri"), depth: depth ?? undefined }, timeoutS));
+export const knowWhere = safe(MOPPLE, (thing, { timeoutS } = {}) =>
+  readKnow("where", { thing: knowText(thing, "thing") }, timeoutS));
+export const knowRecommend = safe(MOPPLE, (context, { timeoutS } = {}) =>
+  readKnow("recommend", { context: knowObject(context, "context") }, timeoutS));
+export const knowEntity = safe(MOPPLE, (nameOrUri, { asOf, timeoutS } = {}) =>
+  readKnow("entity", { name_or_uri: knowText(nameOrUri, "name_or_uri"), as_of: asOf ?? undefined }, timeoutS));
+export const knowIngest = safe(MOPPLE, (pathOrUrl, { scope, timeoutS = 120, ...options } = {}) => {
+  const locator = knowText(pathOrUrl, "path_or_url");
+  return writeKnow("ingest", { path_or_url: /^https?:\/\//i.test(locator) ? locator : asPath(locator), scope: scope ?? undefined },
+    { ...options, timeoutS });
+});
+export const knowSilence = safe(MOPPLE, (uri, options = {}) => writeKnow("silence", { uri: knowText(uri, "uri") }, options));
+export const knowRestore = safe(MOPPLE, (uri, options = {}) => writeKnow("restore", { uri: knowText(uri, "uri") }, options));
+export const knowDeclare = safe(MOPPLE, (catalog, options = {}) => writeKnow("declare", { catalog: knowObject(catalog, "catalog") }, options));

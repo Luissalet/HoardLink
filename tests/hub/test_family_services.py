@@ -1,13 +1,21 @@
+import json
+import os
+import subprocess
+import sys
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
 from collections import defaultdict
 
 import pytest
 
+from hoard_link import fam_know, family
+from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 from hoard_link.hub.registry import scan
+from hoard_link.hub.server import make_server
 
-from .conftest import write_manifest
+from .conftest import free_port, write_manifest
 from hoard_link.hub import services
 
 
@@ -77,6 +85,7 @@ def test_owner_catalogues_and_missing_services_do_not_start_models(monkeypatch):
     ]
     assert rows["tts"]["state"] == "incompatible" and rows["tts"]["missing_tools"] == ["voice_tts"]
     assert rows["embed"]["state"] == "missing"
+    assert rows["know"]["available"] and rows["know"]["owner"] == "mopple"
     assert rows["storage"]["available"] and rows["storage"]["owner"] == "atlas"
     assert rows["mail"]["available"] and rows["mail"]["owner"] == "hub"
     calls_at_refresh = len(calls)
@@ -111,3 +120,101 @@ def test_slow_voice_catalogue_is_retried_and_available_fallback_wins(monkeypatch
     found = stt()
     assert found["state"] == "ready" and found["available"]
     assert found["owner"] == "funes" and found["registered_owner"] == "boltagon"
+
+
+def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monkeypatch):
+    """The owner commits once even if the first response cannot reach the client."""
+    data = {}
+    calls = []
+
+    class MoppleOwner(BaseHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+        def reply(self, body, status=200):
+            encoded = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(encoded)))
+            self.end_headers()
+            self.wfile.write(encoded)
+
+        def do_GET(self):
+            if self.path == "/api/agent/tools":
+                return self.reply({"tools": [{"name": t} for t in services.SERVICE_TOOLS["know"]]})
+            return self.reply({"service": "mopple-hoard"})
+
+        def do_POST(self):
+            request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            if self.headers.get("Authorization") != "Bearer synthetic-mopple":
+                return self.reply({"error": "incorrect owner token"}, 401)
+            args = request["arguments"]
+            calls.append((request["name"], request["caller"], args))
+            if request["name"] == "mopple_remember":
+                key = (request["caller"], args["idempotency_key"])
+                if key not in data:
+                    data[key] = args["item"]
+                    self.close_connection = True
+                    return
+                return self.reply(data[key])
+            if request["name"] == "mopple_recall":
+                return self.reply(list(data.values()))
+            return self.reply({"error": "unknown tool"}, 404)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), MoppleOwner) as owner:
+        apps = tmp_path / "fixtures"
+        mopple = write_manifest(apps / "Mopple", "mopple", owner.server_port)
+        caller = write_manifest(apps / "Caller", "caller", free_port())
+        for folder, token in ((mopple, "synthetic-mopple"), (caller, "synthetic-caller")):
+            (folder / "data").mkdir()
+            (folder / "data" / "mcp-token").write_text(token, encoding="utf-8")
+        config = HubConfig(port=free_port(), data_dir=str(tmp_path / "hub-data"), roots=[str(apps)],
+                           icon_dirs=[], faustus_urls=[], jobs_enabled=False, isolated_catalog=True)
+        config.isolated = True
+        hub = Hub(config)
+        # Expose only the synthetic listeners. The isolated catalogue strips URLs by default.
+        hub._apps = {app.id: app for app in scan(config.roots, fixture_root=hub.fixture_root)}
+        with make_server(hub, port=config.port) as proxy:
+            listeners = (owner, proxy)
+            threads = [threading.Thread(target=server.serve_forever, daemon=True) for server in listeners]
+            for thread in threads:
+                thread.start()
+            try:
+                monkeypatch.setattr(family, "_state", family.status())
+                token_file = caller / "data" / "mcp-token"
+                family.configure("caller", token_file.parent, token_file=str(token_file), hub=config.url)
+                item = {"uri": "hoard://caller/note/example", "text": "Bóveda de prueba"}
+                write = fam_know.remember(item, idempotency_key="proof")
+                assert write["kind"] == "app_down" and write["queued"], write
+                assert family.health_block()["know"]["pending"] == 1
+                assert fam_know.replay() == {"ok": True, "via": "mopple", "sent": 1, "pending": 0}
+                assert fam_know.recall("bóveda")["result"] == [item]
+                assert calls[:2] == [("mopple_remember", "caller", {"item": item, "idempotency_key": "proof"})] * 2
+                assert calls[-1] == ("mopple_recall", "caller", {"query": "bóveda", "limit": 10})
+                assert list(data.values()) == [item] and family.health_block()["know"]["pending"] == 0
+                rows = {r["service"]: r for r in hub.facet("services").status()["services"]}
+                assert rows["know"]["owner"] == "mopple" and rows["know"]["available"]
+
+                messages = [
+                    {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                    {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
+                        "name": "hub_call_app", "arguments": {
+                            "app": "mopple", "tool": "mopple_recall", "arguments": {"query": "bóveda"},
+                        },
+                    }},
+                ]
+                mcp = subprocess.run(
+                    [sys.executable, "-m", "hoard_link.hub.mcp"],
+                    env={**os.environ, "HOARD_HUB_URL": config.url, "HOARD_HUB_AUTOSTART": "0",
+                         "HOARD_HUB_TOKEN_FILE": os.path.join(config.data_dir, "mcp-token")},
+                    input="".join(json.dumps(msg) + "\n" for msg in messages),
+                    capture_output=True, encoding="utf-8", timeout=45, check=True,
+                )
+                _, receipt = [json.loads(line) for line in mcp.stdout.splitlines()]
+                assert receipt["id"] == 2 and not receipt["result"]["isError"]
+                assert json.loads(receipt["result"]["content"][0]["text"])["result"] == [item]
+            finally:
+                for server, thread in zip(listeners, threads):
+                    server.shutdown()
+                    thread.join()
+                hub.close()

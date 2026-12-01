@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from hoard_link import fam_know, family
 from tests.commons.fam_hub import TOKEN, FakeHub, ToolError, sequence
 from tests.commons.jsrun import JS_DIR, node
 from tests.hub.conftest import free_port
@@ -22,7 +23,8 @@ def run(hub_url: str, token_file: Path, body: str, timeout: float = 90.0):
     exe = node()
     script = (
         f"import * as fam from {json.dumps(FAM_URI)};\nimport * as link from {json.dumps(LINK_URI)};\n"
-        f"link.configure({{ app: 'cook', tokenFile: {json.dumps(str(token_file))}, hub: {json.dumps(hub_url)} }});\n"
+        f"link.configure({{ app: 'cook', dataDir: {json.dumps(str(token_file.parent))}, "
+        f"tokenFile: {json.dumps(str(token_file))}, hub: {json.dumps(hub_url)} }});\n"
         f"const out = await (async () => {{ {body} }})();\nprocess.stdout.write(JSON.stringify(out));\n")
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "run.mjs"
@@ -44,6 +46,82 @@ def hub(tmp_path):
 
 def view(**extra):
     return {"id": "m1", "ok": True, "status": "done", "kind": "video", "files": [{"path": "/dl/a.mp4", "name": "a.mp4", "size": 3, "kind": "video"}], **extra}
+
+
+def test_knowledge_node_tools_preserve_arguments_and_cache(hub, tmp_path):
+    tools = ("remember", "fact", "relate", "recall", "ask", "around", "where", "recommend",
+             "entity", "ingest", "silence", "restore", "declare")
+    for operation in tools:
+        hub.on("mopple", "mopple_" + operation, lambda args, call: args)
+    out = run(hub.url, tmp_path / "mcp-token", """
+      const uri = "hoard://fixture/note/one";
+      const scope = {sphere: "work", project: "fixture"};
+      const replies = await Promise.all([
+        fam.knowRemember({uri, text: "Bóveda"}),
+        fam.knowFact(uri, "score", null, {validFrom: "2026-01-01", evidence: {}}),
+        fam.knowRelate(uri, uri, "related", {label: ""}),
+        fam.knowAsk("what?", {scope}), fam.knowAround(uri, {depth: 2}),
+        fam.knowWhere(uri), fam.knowRecommend({uri}),
+        fam.knowEntity(uri, {asOf: "2026-01-01"}),
+        fam.knowIngest("https://example.invalid/test", {scope}),
+        fam.knowSilence(uri), fam.knowRestore(uri), fam.knowDeclare({engine: "sqlite"}),
+      ]);
+      const read = await fam.knowRecall("fruit", {scope, kinds: ["note"], asOf: "2026-01-01", limit: 3});
+      const fetch = globalThis.fetch;
+      globalThis.fetch = async () => { throw new Error("offline fixture"); };
+      const cache = await fam.knowRecall("fruit", {scope: {project: "fixture", sphere: "work"},
+        kinds: ["note"], asOf: "2026-01-01", limit: 3});
+      const miss = await fam.knowRecall("fruit", {scope: {sphere: "personal"}});
+      globalThis.fetch = fetch;
+      const bad = await fam.knowFact(uri, "score", NaN);
+      return { read, replies, cache, miss, bad, know: link.healthBlock().know, owner: fam.OWNERS.know };
+    """)
+    assert out["owner"] == "mopple" and out["know"] == {"pending": 0}
+    assert all(result["ok"] and result["via"] == "mopple" for result in out["replies"])
+    assert out["cache"]["cached"] and out["cache"]["offline_kind"] == "hub_down"
+    assert out["cache"]["result"] == out["read"]["result"]
+    assert out["miss"]["kind"] == "hub_down" and out["bad"]["kind"] == "client_error"
+    assert {call["tool"] for call in hub.calls} == {"mopple_" + name for name in tools}
+    assert all(call["app"] == "mopple" for call in hub.calls)
+    fact = hub.of("mopple_fact")[0]["args"]
+    assert fact["value"] is None and fact["evidence"] == {} and fact["valid_from"] == "2026-01-01"
+    assert hub.of("mopple_relate")[0]["args"]["label"] == ""
+
+
+def test_knowledge_outbox_replays_between_node_and_python(hub, tmp_path, monkeypatch):
+    for operation in ("remember", "silence", "restore"):
+        hub.on("mopple", "mopple_" + operation, lambda args, call: args)
+    token_file = tmp_path / "mcp-token"
+    hub.set_state("mopple", "stopped")
+    out = run(hub.url, token_file, """
+      const results = await Promise.all([
+        fam.knowRemember({title: "Bóveda"}, {idempotencyKey: "node-1"}),
+        fam.knowSilence("hoard://fixture/note/one", {idempotencyKey: "node-2"}),
+      ]);
+      return { results, pending: link.healthBlock().know.pending };
+    """)
+    assert out["pending"] == 2 and all(r["queued"] and r["kind"] == "app_down" for r in out["results"])
+    monkeypatch.setattr(family, "_state", family.status())
+    family.configure("cook", tmp_path, token_file=str(token_file), hub=hub.url)
+    assert family.health_block()["know"] == {"pending": 2}
+    hub.set_state("mopple", "running")
+    hub.calls.clear()
+    assert fam_know.replay()["sent"] == 2
+    assert [c["args"]["idempotency_key"] for c in hub.calls] == ["node-1", "node-2"]
+    assert hub.calls[0]["args"]["item"] == {"title": "Bóveda"}
+
+    hub.set_state("mopple", "stopped")
+    assert fam_know.restore("hoard://fixture/note/one", idempotency_key="python-1")["queued"]
+    hub.set_state("mopple", "running")
+    hub.calls.clear()
+    out = run(hub.url, token_file, """
+      const before = link.healthBlock().know.pending;
+      const replay = await fam.knowReplay();
+      const after = link.healthBlock().know.pending;
+      return { before, replay, after };
+    """)
+    assert out == {"before": 1, "replay": {"ok": True, "via": "mopple", "sent": 1, "pending": 0}, "after": 0}
+    assert [call["args"]["idempotency_key"] for call in hub.calls] == ["python-1"]
 
 
 def test_common_voice_migration_reports_selected_provider_and_keeps_the_handle(tmp_path):

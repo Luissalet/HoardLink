@@ -1,9 +1,9 @@
-# Family services: media, speech, documents, embeddings and mail
+# Family services: media, speech, documents, embeddings, knowledge and mail
 
-Five capabilities have state that should exist once per machine: one yt-dlp and its updater, one Whisper model in memory, one set of
-voices, one OCR engine and PDF workshop, one embedding model. Each has **one owner app**; every other app calls it through the hub with a
+Shared capabilities have state that should exist once per machine, including the tools for downloads, speech, documents,
+embeddings and knowledge. Each has **one owner app**; every other app calls it through the hub with a
 `fam_*` client that never raises and says `{"ok": false, "error": "hub unreachable", ...}` when nobody answers. This page is **the contract**:
-the owner apps implement exactly these tools, the clients (`hoard_link/fam_media.py`, `fam_docs.py`, `fam_embed.py`, `js/hoard-commons/fam-services.js`)
+the owner apps implement exactly these tools, the clients (`hoard_link/fam_media.py`, `fam_docs.py`, `fam_embed.py`, `fam_know.py`, `js/hoard-commons/fam-services.js`)
 call exactly these tools, and the migration table at the end says which app switches what. Rules of the commons: `docs/COMMONS.md`.
 
 | Service | Owner (hub app id) | Python client | Node twin (`fam-services.js`) |
@@ -14,6 +14,7 @@ call exactly these tools, and the migration table at the end says which app swit
 | Text to speech | `boltagon` | `fam_media.speak`, `speak_bytes` | `speak` |
 | PDF operations, extraction, OCR | `kafka` (Kafka's Hoard, Python) | `fam_docs.*` | `pdf*`, `imagesToPdf`, `imagesCompress`, `docsExtract`, `docsOcr*` |
 | Text embeddings | `borges` (Borges's Hoard, Python) | `fam_embed.status`, `embed_texts`, `embed_query` | `embedStatus`, `embedTexts`, `embedQuery` |
+| Knowledge | `mopple` (Mopple's Hoard, Python) | `fam_know.*` | `knowRemember`, `knowRecall`, `knowReplay`, and the other `know*` functions below |
 | Outbound mail and remote drafts | `hub` (mail gateway, accounts in Faustus) | `fam_mail.send_status`, `fam_mail.send` | `mailStatus`, `mailSend` |
 
 `available(service)` (`fam_media.available("media" | "stt" | "tts")`, `fam_docs.available()`, `fam_embed.available()`; Node: `serviceAvailable`) is
@@ -294,6 +295,63 @@ normalised with `hoard_link.docs.vecmath.normalize` when asked (`kind` is ignore
 Store vectors with `vecmath.pack_vec`, search with `vecmath.topk`.
 
 ---
+
+## Knowledge: owner `mopple`
+
+Configure the calling app with `family.configure(app_id, data_dir)` or Node
+`family.configure({ app: appId, dataDir })`. Each operation below calls the
+corresponding `mopple_<operation>` tool through the Hub with the app's family
+token. Successful responses have `{ok:true, via:"mopple", result}` and
+`result` preserves the owner's value, including lists. Optional arguments go
+in the trailing options object in Node, using camelCase.
+
+| Python operation and tool arguments | Node | Access |
+|---|---|---|
+| `remember(item)` | `knowRemember(item)` | Write |
+| `fact(entity, attribute, value, valid_from?, evidence?)` | `knowFact(entity, attribute, value, {validFrom, evidence})` | Write |
+| `relate(a, b, rel, label?)` | `knowRelate(a, b, rel, {label})` | Write |
+| `recall(query, scope?, kinds?, as_of?, limit=10)` | `knowRecall(query, {scope, kinds, asOf, limit})` | Read |
+| `ask(question, scope?)` | `knowAsk(question, {scope})` | Read |
+| `around(uri, depth=1)` | `knowAround(uri, {depth})` | Read |
+| `where(thing)` | `knowWhere(thing)` | Read |
+| `recommend(context)` | `knowRecommend(context)` | Read |
+| `entity(name_or_uri, as_of?)` | `knowEntity(nameOrUri, {asOf})` | Read |
+| `ingest(path_or_url, scope?)` | `knowIngest(pathOrUrl, {scope})` | Write |
+| `silence(uri)` | `knowSilence(uri)` | Write |
+| `restore(uri)` | `knowRestore(uri)` | Write |
+| `declare(catalog)` | `knowDeclare(catalog)` | Write |
+
+Use `hoard://<app>/<kind>/<id>` for resource URIs. Scope can include `sphere`,
+`project`, and `world`. Ingest forwards an HTTP(S) URL or an absolute path
+on the shared disk. All client calls accept `timeout_s` (`timeoutS` in Node),
+defaulting to 30 seconds, or 120 for ingest.
+
+**Offline writes.** Every write sends `idempotency_key` to Mopple. The client
+generates a UUID unless the caller supplies `idempotency_key` (`idempotencyKey`
+in Node). Mopple must apply the key per authenticated caller and return the
+original outcome when that caller retries the same operation and arguments.
+If the transport is unavailable or times out, the client stores the operation,
+arguments and key in `<data>/mopple-outbox.jsonl`. A saved write returns the
+usual failure envelope with `queued:true` and its `idempotency_key`. A live
+write returns its key with the result. Authentication and tool errors surface
+directly. A configured data directory is required to queue a write.
+
+The next write replays the outbox for its app and Hub before sending new work.
+Call `fam_know.replay()` or `knowReplay()` to retry without a new write. The
+receipt includes `sent` and `pending`. Replay keeps FIFO order and removes
+entries after acknowledgement. If replay encounters a failure, it reports
+the error and leaves that entry and subsequent entries in the journal. Both
+`family.health_block()` and `family.healthBlock()` expose the current count
+under `know.pending`. The client reports an unreadable journal as
+`know.pending: null` with an error. If a process stops during a journal update
+and leaves `mopple-outbox.jsonl.lock` behind, remove that empty lock directory
+after stopping all writers for that data directory and retry replay.
+
+**Offline reads.** The client attempts a live read first. It can reuse a matching
+successful result from the last 30 seconds on an unavailable service or transport
+timeout. Cached results include `cached:true` and `offline_kind`. The cache is
+process-local, keyed by caller, Hub, token, operation and arguments, and cleared
+after acknowledged writes. Auth and tool errors are returned directly.
 
 ## 7. Python and Node API at a glance
 

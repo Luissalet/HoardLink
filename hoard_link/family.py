@@ -48,7 +48,7 @@ except Exception:  # noqa: BLE001
     _JSONResponse = None  # type: ignore[assignment]
 
 FAMILY_VERSION = "0.8.2"
-_state: dict[str, Any] = {"app": "", "token_file": "", "hub_url": None, "enabled": True, "sent": 0, "dropped": 0,
+_state: dict[str, Any] = {"app": "", "data_dir": "", "token_file": "", "hub_url": None, "enabled": True, "sent": 0, "dropped": 0,
                           "last_error": ""}
 _lock = threading.Lock()
 
@@ -57,6 +57,7 @@ def configure(app: str, data_dir: Optional[str] = None, *, token_file: Optional[
               hub: Optional[str] = None, enabled: Optional[bool] = None) -> dict[str, Any]:
     with _lock:
         _state["app"] = str(app or os.environ.get("HOARD_APP_ID") or "").strip()
+        _state["data_dir"] = os.path.abspath(data_dir) if data_dir else ""
         tf = token_file or os.environ.get("HOARD_TOKEN_FILE") or (os.path.join(str(data_dir), "mcp-token") if data_dir else "")
         _state["token_file"] = str(tf or "")
         _state["hub_url"] = hub or os.environ.get("HOARD_HUB_URL") or None
@@ -341,8 +342,10 @@ def record_undo(app: str, result: dict[str, Any], *, reason: str = "") -> None:
 
 def health_block() -> dict[str, Any]:
     """Add as ``"hoard_link": family.health_block()`` in ``/api/health``."""
+    from . import fam_know
+
     return {"version": _library_version(), "family": FAMILY_VERSION, "events": bool(_state.get("enabled") and _state.get("app")),
-            "app": _state.get("app") or None, "hub": _hub()}
+            "app": _state.get("app") or None, "hub": _hub(), "know": fam_know._health()}
 
 
 def _library_version() -> str:
