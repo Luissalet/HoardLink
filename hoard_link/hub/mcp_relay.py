@@ -187,8 +187,9 @@ class Session:
         self._write_lock = threading.Lock()
         self._closed = False
         self._revision = self._notified_revision = 0
-        self._notice_queued = self._notice_window = self._force_notice = False
+        self._notice_queued = self._force_notice = False
         self._notice_inflight = None
+        self._notice_deadline = self._notice_timer = None
         self._notice_timers = set()
         self._expire_notice = expire_notice
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -233,24 +234,41 @@ class Session:
         return True
 
     def _open_notice_window(self):
+        self._notice_deadline = time.monotonic() + NOTICE_WINDOW
+        self._arm_notice_timer()
+
+    def _arm_notice_timer(self):
+        if self._notice_timer is not None:
+            return
+        delay = max(0.0, self._notice_deadline - time.monotonic())
         self._notice_timers = {timer for timer in self._notice_timers if timer.is_alive()}
-        timer = threading.Timer(NOTICE_WINDOW, self._expire_notice, args=(self,))
+        timer = threading.Timer(delay, self._expire_notice, args=(self,))
         timer.daemon = True
         timer.name = "mcp-notice-" + self.app_id
         try:
             timer.start()
         except RuntimeError:
+            # The deadline still applies. Delivery can retry and the relay
+            # clock can expire a window that never gets a timer.
             return
         self._notice_timers.add(timer)
-        self._notice_window = True
+        self._notice_timer = timer
 
     def notice_window_elapsed(self):
         with self._lock:
-            self._notice_window = False
+            self._notice_deadline = self._notice_timer = None
             self._send_trailing_notice()
 
+    def expire_unarmed_notice(self, now):
+        with self._lock:
+            if self._closed or self._notice_timer is not None:
+                return None
+            if self._notice_deadline is not None and self._notice_deadline <= now:
+                self.notice_window_elapsed()
+            return self._notice_deadline if self._notice_timer is None else None
+
     def _send_trailing_notice(self):
-        if self._closed or self._notice_window or self._notice_inflight is not None:
+        if self._closed or self._notice_deadline is not None or self._notice_inflight is not None:
             return
         if self._force_notice or self._revision > self._notified_revision:
             self._force_notice = False
@@ -264,7 +282,9 @@ class Session:
                 return
             self._revision += 1
             self._force_notice |= not ready
-            if not self._notice_window and self._notice_inflight is None:
+            if self._notice_deadline is not None:
+                self._arm_notice_timer()
+            elif self._notice_inflight is None:
                 self._queue_notice(_TOOLS_NOTICE)
                 self._open_notice_window()
 
@@ -286,6 +306,8 @@ class Session:
                 self._notified_revision = revision
             else:
                 self._queue_notice(message)
+            if self._notice_deadline is not None:
+                self._arm_notice_timer()
             self._send_trailing_notice()
 
     def request(self, message):
@@ -324,6 +346,7 @@ class Session:
             return
         with self._lock:
             self._notice_timers.clear()
+            self._notice_deadline = self._notice_timer = None
         # Kill only this session's process tree, including interpreter launchers.
         proc.kill_tree(self.process, grace_s=1)
         for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
@@ -375,6 +398,7 @@ class McpRelayFacet(Facet):
         super().__init__(hub)
         self._lock = threading.Lock()
         self._sessions = {}
+        self._closing_sessions = set()
         self._catalogs = {}
         self._catalog_jobs = {}
         self._catalog_queue = []
@@ -397,7 +421,8 @@ class McpRelayFacet(Facet):
         self._unsubscribe()
         with self._catalog_changed:
             self._closed = True
-            sessions, self._sessions = list(self._sessions.values()), {}
+            sessions = (*self._sessions.values(), *self._closing_sessions)
+            self._sessions.clear()
             self._catalog_jobs.clear()
             self._catalog_queue.clear()
             self._catalog_changed.notify_all()
@@ -409,6 +434,17 @@ class McpRelayFacet(Facet):
         if reader is not None:
             # A native file read cannot be cancelled. It has no publisher after close.
             reader.join(timeout=CHECKOUT_TIMEOUT)
+
+    def _close_session(self, session):
+        with self._lock:
+            if self._sessions.get(session.id) is session:
+                del self._sessions[session.id]
+                self._closing_sessions.add(session)
+        try:
+            session.close()
+        finally:
+            with self._lock:
+                self._closing_sessions.discard(session)
 
     def _queue_checkout(self, app, start):
         job = self._catalog_jobs.get(app.id)
@@ -546,6 +582,10 @@ class McpRelayFacet(Facet):
                     for starts in (job.reading, job.pending):
                         if starts:
                             deadline = min(deadline, starts[0].expires_at)
+                for session in self._sessions.values():
+                    notice_deadline = session.expire_unarmed_notice(now)
+                    if notice_deadline is not None:
+                        deadline = min(deadline, notice_deadline)
                 wait = None if deadline == float("inf") else max(0, deadline - time.monotonic())
                 self._catalog_changed.wait(wait)
 
@@ -598,14 +638,16 @@ class McpRelayFacet(Facet):
                 start.counted = True
 
     def _expire_notice(self, session):
-        with self._lock:
+        with self._catalog_changed:
             if not self._closed and self._sessions.get(session.id) is session:
                 session.notice_window_elapsed()
+                self._catalog_changed.notify_all()
 
     def _finish_notice(self, session, message, delivered):
-        with self._lock:
+        with self._catalog_changed:
             if not self._closed and self._sessions.get(session.id) is session:
                 session.finish_notice(message, delivered)
+                self._catalog_changed.notify_all()
 
     def describe(self, app_id, *, check=False):
         app = self._app(app_id)
@@ -716,9 +758,7 @@ class McpRelayFacet(Facet):
         if handler.command == "DELETE":
             if session is None:
                 return handler._json({"error": "unknown MCP session"}, 404)
-            with self._lock:
-                self._sessions.pop(session_id, None)
-            session.close()
+            self._close_session(session)
             return handler._json({}, 200)
         if handler.command == "GET":
             if session is None or session._closed:
@@ -742,27 +782,24 @@ class McpRelayFacet(Facet):
                     ref_seq = next(self._checkout_sequence)
                 ref = None if placed else self._session_reference(app.folder)
                 session = Session(app_id, argv, env, app.folder, ref, ref_seq, self._expire_notice)
-                with self._lock:
+                with self._catalog_changed:
                     if self._closed:
                         raise OSError("MCP relay closed")
                     self._remember_version(app_id, ref, ref_seq)
                     self._sessions[session.id] = session
                     self._reconcile_session(session)
+                    self._catalog_changed.notify_all()
                 created = True
             if "method" in message and "id" in message:
                 result = session.request(message)
                 if created and "error" in result:
-                    session.close()
-                    with self._lock:
-                        self._sessions.pop(session.id, None)
+                    self._close_session(session)
                 return self._reply(handler, result, 200, session.id)
             session.send(message)
             return self._reply(handler, None, 202, session.id)
         except (OSError, ValueError) as exc:
             if session is not None:
-                session.close()
-                with self._lock:
-                    self._sessions.pop(session.id, None)
+                self._close_session(session)
             return handler._json({"jsonrpc": "2.0", "id": message.get("id"),
                                   "error": {"code": -32000, "message": str(exc)}}, 200 if session else 422)
 
