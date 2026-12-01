@@ -110,12 +110,14 @@ def host_relay(hub):
     from ..copilot_stdlib import CopilotRelay
     with hub._lock:
         if getattr(hub, 'copilot_host', None) is None:
+            proxy = proxy_for(hub)
             hub.copilot_host = CopilotRelay('hoardhub', hub.config.data_dir, app_name='Hoard Hub',
-                faustus_urls=hub.config.faustus_urls, token=proxy_for(hub).token)
+                faustus_urls=hub.config.faustus_urls, token=proxy.token, candidates=proxy.candidates,
+                local_probe_timeout=2)
         return hub.copilot_host
 
 
-def host_info(hub):
-    return {"app_id": "hoardhub", "app_name": "Hoard Hub", "data_space_id": host_relay(hub).space_id,
-            "tool_server_id": os.environ.get('HOARD_HUB_COPILOT_TOOL_SERVER_ID') or "hoardhub", "server": "/", "panel_url": "/api/copilot/panel.js",
-            "settings_url": proxy_for(hub).resolve() + "/studio/settings"}
+def host_info(hub, *, recheck=False):
+    info = host_relay(hub).info(recheck=recheck)
+    info["tool_server_id"] = os.environ.get("HOARD_HUB_COPILOT_TOOL_SERVER_ID") or info["tool_server_id"]
+    return info

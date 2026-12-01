@@ -140,3 +140,33 @@ def test_multipart_origin_matches_the_authenticated_family_app(relay):
     assert b'"app_id": "writer"' in sent
     assert b'"data_space_id": "keep"' in sent
     assert sent.split(b'name="file"')[1] == raw.split(b'name="file"')[1]
+
+
+def test_native_http_info_rechecks_and_keeps_hub_error_code(relay, monkeypatch):
+    from urllib.error import HTTPError
+
+    client, proxy, _ = relay
+    url = client.url.removesuffix("/api/link/copilot") + "/api/copilot/info"
+    monkeypatch.setenv("HOARD_HUB_COPILOT_TOOL_SERVER_ID", "fixture-tools")
+
+    with client.opener.open(url, timeout=3) as response:
+        cold = json.load(response)
+    assert cold["destination"] == "unknown" and cold["settings_url"] is None
+    assert cold["tool_server_id"] == "fixture-tools"
+
+    with client.opener.open(url + "?recheck=1", timeout=3) as response:
+        refreshed = json.load(response)
+    assert refreshed["destination"] == "pc"
+    assert refreshed["settings_url"] == proxy.urls[0] + "/studio/settings"
+    assert refreshed["data_space_id"] == cold["data_space_id"]
+    assert proxy._url is None  # The family alias has its own lifecycle.
+
+    proxy.urls = []
+    with pytest.raises(HTTPError) as failure:
+        client.opener.open(url + "?recheck=1", timeout=3)
+    with failure.value as response:
+        assert response.code == 503
+        assert json.load(response) == {"ok": False, "code": "faustus_unavailable",
+                                       "error": "Faustus copilot is unavailable on the configured endpoints"}
+    with client.opener.open(url, timeout=3) as response:
+        assert json.load(response) == cold

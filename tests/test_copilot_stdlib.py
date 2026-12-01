@@ -151,6 +151,12 @@ def test_info_identity_and_secret(host, tmp_path):
     assert info["app_name"] == "DiskHoard"
     assert info["data_space_id"] == relay.space_id
     assert b"server-secret" not in body
+    assert info["settings_url"] is None
+    assert info["destination"] == "unknown"
+    assert upstream.records == []
+    status, _, body = request(server, "GET", "/api/copilot/info?recheck=1")
+    assert status == 200
+    assert json.loads(body)["destination"] == "pc"
     assert upstream.records[0][2]["Authorization"] == "Bearer server-secret"
     again = CopilotRelay("disk", tmp_path, env={})
     assert again.space_id == relay.space_id
@@ -276,16 +282,21 @@ def test_wrong_method(host):
     assert headers["Allow"] == "GET, HEAD"
 
 
-def test_unavailable_and_cached_endpoint_failure(host):
+def test_unavailable_and_cached_endpoint_failure(host, monkeypatch):
     server, relay, _ = host
+    assert request(server, "GET", "/api/copilot/info?recheck=1")[0] == 200
     relay.urls = ()
+
+    def unavailable(*args, **kwargs):
+        raise ConnectionRefusedError("synthetic transport failure")
+
+    monkeypatch.setattr(relay._opener, "open", unavailable)
+    assert request(server, "GET", "/api/copilot/panel.js")[0] == 503
     status, _, body = request(server, "GET", "/api/copilot/info")
+    assert status == 200 and json.loads(body)["destination"] == "unknown"
+    status, _, body = request(server, "GET", "/api/copilot/info?recheck=1")
     assert status == 503
     assert json.loads(body)["code"] == "copilot_unavailable"
-    relay._selected = "http://127.0.0.1:1"
-    status, _, _ = request(server, "GET", "/api/copilot/panel.js")
-    assert status == 503
-    assert relay._selected is None
 
 
 def test_dot_segments_never_leave_the_copilot_routes():

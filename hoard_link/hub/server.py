@@ -654,9 +654,10 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/copilot/info":
                 if hub.config.isolated or hub.config.isolated_catalog:
                     return self._json({"ok": False, "code": "isolated_catalog"}, 503)
+                from ..copilot_stdlib import recheck_requested
                 from .copilot import host_info
                 try:
-                    return self._json(host_info(hub))
+                    return self._json(host_info(hub, recheck=recheck_requested(url.query)))
                 except OSError as exc:
                     return self._json({"ok": False, "code": "faustus_unavailable", "error": str(exc)}, 503)
             if path in ("/api/copilot/panel.js", "/api/copilot/launcher.js"):
