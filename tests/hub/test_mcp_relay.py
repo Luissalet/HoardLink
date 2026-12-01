@@ -297,6 +297,12 @@ def _checkout(root, revision):
 
 def _start(relay, app="fixture", *, ready=True):
     relay.hub.events.emit("hub.app.started", {"app": app, "ready": ready})
+    with relay.facet._lock:
+        job = getattr(relay.facet, "_catalog_jobs", {}).get(app)
+    if job is not None:
+        worker = job[1]
+        worker.join(timeout=3)
+        assert not worker.is_alive()
 
 
 class _Peer:
@@ -482,6 +488,109 @@ def test_interrupted_sse_write_requeues_only_the_notice(relay):
         print(json.dumps({"failed_sse_writes": 1, "recovered_notices": 1, "other_messages": [0, 1]}))
 
 
+def test_slow_checkout_does_not_hold_start_event_or_other_app(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    relay.hub.apps.append(replace(relay.app, id="other"))
+    with _peer(relay, "slow-checkout"), _peer(relay, "unrelated-ping", "other") as other:
+        entered, release, emitted, responded = (threading.Event() for _ in range(4))
+        pings = []
+
+        def held_checkout(_folder):
+            entered.set()
+            assert release.wait(5)
+            return "b" * 40
+
+        def emit():
+            relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": True})
+            emitted.set()
+
+        def ping():
+            pings.append(other.call("ping"))
+            responded.set()
+
+        monkeypatch.setattr(mcp_relay, "_checkout_version", held_checkout)
+        monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", .1, raising=False)
+        emitter = threading.Thread(target=emit, daemon=True)
+        client = threading.Thread(target=ping, daemon=True)
+        emitter.start()
+        try:
+            assert entered.wait(1)
+            client.start()
+            assert emitted.wait(.35), "Checkout blocked the start event emitter"
+            assert responded.wait(.35), "Checkout blocked a different app's ping"
+            deadline = time.monotonic() + 1
+            while time.monotonic() < deadline:
+                state = _metadata(relay)
+                if state["tools_generation"] == 1:
+                    break
+                time.sleep(.01)
+            assert state["tools_generation"] == 1 and state["version"] is None
+            assert pings == [{}]
+        finally:
+            release.set()
+            emitter.join(timeout=2)
+            if client.ident is not None:
+                client.join(timeout=2)
+        assert not emitter.is_alive() and not client.is_alive()
+        assert _metadata(relay)["version"] is None
+        print(json.dumps({"emitter_returned_before_release": True, "other_ping": 200, "timed_out_version": None}))
+
+
+def test_new_generation_survives_prior_notice_in_flight(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .35)
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "notice-in-flight") as peer:
+        first_written, release, second_written = (threading.Event() for _ in range(3))
+        received, errors = [], []
+
+        def write(raw):
+            message = json.loads(raw.decode().split("data: ", 1)[1])
+            received.append(message)
+            (first_written if len(received) == 1 else second_written).set()
+
+        def flush():
+            if len(received) == 1:
+                assert release.wait(5)
+
+        handler = SimpleNamespace(send_response=lambda *_: None, send_header=lambda *_: None,
+                                  end_headers=lambda: None, wfile=SimpleNamespace(write=write, flush=flush))
+
+        def stream():
+            try:
+                relay.facet._stream(handler, peer.session)
+            except BaseException as exc:
+                errors.append(exc)
+
+        reader = threading.Thread(target=stream, daemon=True)
+        reader.start()
+        try:
+            _checkout(relay.root, "b" * 40)
+            _start(relay)
+            assert first_written.wait(1)
+            peer.call("tools/list")
+            _checkout(relay.root, "c" * 40)
+            _start(relay)
+            deadline = time.monotonic() + 2
+            while peer.session._notice_window and time.monotonic() < deadline:
+                time.sleep(.01)
+            assert not peer.session._notice_window
+            assert received == [_NOTICE] and peer.session.events.empty()
+            release.set()
+            assert second_written.wait(1), "The newer generation lost its notice in flight"
+            assert received == [_NOTICE, _NOTICE]
+            assert peer.call("ping") == {}
+        finally:
+            release.set()
+            peer.close()
+            reader.join(timeout=3)
+        assert not reader.is_alive() and not errors
+        print(json.dumps({"first_notice_in_flight_at_expiry": True, "notices": len(received), "ping": 200}))
+
+
 def test_session_and_relay_close_cancel_open_notice_windows(relay):
     _checkout(relay.root, "a" * 40)
     before = set(threading.enumerate())
@@ -525,7 +634,8 @@ def test_close_coincident_with_expiry_never_rearms(relay, monkeypatch, close_rel
         for revision in ("b" * 40, "c" * 40):
             _checkout(relay.root, revision)
             _start(relay)
-        first = session.events.get(timeout=1)
+        receive = getattr(session, "next_event", lambda timeout: session.events.get(timeout=timeout))
+        first = receive(timeout=1)
         assert first == _NOTICE
         session.finish_notice(first, delivered=True)
         timers = tuple(session._notice_timers)

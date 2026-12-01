@@ -7,6 +7,7 @@ Connecting starts only the MCP bridge. App startup remains an explicit Hub actio
 """
 from __future__ import annotations
 
+from collections import deque
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -26,6 +27,8 @@ from .facets import Facet, Reply
 
 PREFIX = "/api/mcp/apps/"
 NOTICE_WINDOW = 2.0
+CHECKOUT_TIMEOUT = 0.25
+CHECKOUT_READERS = 4
 TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
@@ -183,6 +186,7 @@ class Session:
         self._closed = False
         self._generation = self._notified_gen = generation
         self._notice_queued = self._notice_window = self._force_notice = False
+        self._notice_inflight = None
         self._notice_timers = set()
         self._expire_notice = expire_notice
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
@@ -224,7 +228,7 @@ class Session:
             self.process.stdin.flush()
 
     def _queue_notice(self, message):
-        if self._notice_queued:
+        if self._notice_queued or self._notice_inflight is not None:
             return False
         self._notice_queued = True
         self.events.put(message)
@@ -242,13 +246,16 @@ class Session:
     def notice_window_elapsed(self):
         with self._lock:
             self._notice_window = False
-            due = self._force_notice or self._generation > self._notified_gen
+            self._send_trailing_notice()
+
+    def _send_trailing_notice(self):
+        if self._closed or self._notice_window or self._notice_inflight is not None:
+            return
+        if self._force_notice or self._generation > self._notified_gen:
             self._force_notice = False
-            if not self._closed and due:
-                # An unread or in-flight notice covers the latest generation.
-                self._notified_gen = self._generation
-                if self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED}):
-                    self._open_notice_window()
+            # A notice still in the queue will take the latest generation when sent.
+            if self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED}):
+                self._open_notice_window()
 
     def generation_changed(self, generation, *, ready):
         with self._lock:
@@ -256,17 +263,29 @@ class Session:
                 return
             self._generation = generation
             self._force_notice |= not ready
-            if not self._notice_window:
-                self._notified_gen = generation
+            if not self._notice_window and self._notice_inflight is None:
                 self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED})
                 self._open_notice_window()
 
+    def next_event(self, timeout):
+        message = self.events.get(timeout=timeout)
+        if message is not None and _tools_notice(message):
+            with self._lock:
+                self._notice_queued = False
+                # Changes after this point need their own delivery, even if flush is slow.
+                self._notice_inflight = self._generation
+        return message
+
     def finish_notice(self, message, delivered):
         with self._lock:
-            if delivered or self._closed:
-                self._notice_queued = False
+            generation, self._notice_inflight = self._notice_inflight, None
+            if self._closed:
+                return
+            if delivered:
+                self._notified_gen = generation
             else:
-                self.events.put(message)
+                self._queue_notice(message)
+            self._send_trailing_notice()
 
     def request(self, message):
         key = json.dumps(message["id"])
@@ -317,6 +336,8 @@ class McpRelayFacet(Facet):
         self._lock = threading.Lock()
         self._sessions = {}
         self._catalogs = {}
+        self._catalog_jobs = {}
+        self._checkout_slots = threading.BoundedSemaphore(CHECKOUT_READERS)
         self._closed = False
         # The Hub intentionally omits itself from its app cards.
         self._own_app = registry.read_manifest(REPO_DIR / "faustus-plugin.json",
@@ -333,16 +354,54 @@ class McpRelayFacet(Facet):
         with self._lock:
             self._closed = True
             sessions, self._sessions = list(self._sessions.values()), {}
+            jobs, self._catalog_jobs = list(self._catalog_jobs.values()), {}
         for session in sessions:
             session.close()
+        for _, worker in jobs:
+            worker.join()
+
+    def _read_version(self, folder, deadline=None):
+        """Bound the wait and the number of outstanding filesystem reads."""
+        if deadline is None:
+            deadline = time.monotonic() + CHECKOUT_TIMEOUT
+        if deadline <= time.monotonic() or not self._checkout_slots.acquire(blocking=False):
+            return None
+        done = threading.Event()
+        version = None
+        completed_at = float("inf")
+
+        def read():
+            nonlocal version, completed_at
+            try:
+                version = _checkout_version(folder)
+            finally:
+                completed_at = time.monotonic()
+                self._checkout_slots.release()
+                done.set()
+
+        # A native file read can outlive its deadline. Its result has no publisher.
+        worker = threading.Thread(target=read, daemon=True, name="mcp-checkout-read")
+        try:
+            worker.start()
+        except RuntimeError:
+            self._checkout_slots.release()
+            return None
+        if done.wait(max(0, deadline - time.monotonic())) and completed_at <= deadline:
+            return version
+        return None
 
     def _catalog(self, app, placed):
-        state = self._catalogs.get(app.id)
-        if placed:
-            return state[0] if state else 0, None
-        if state is None:
-            state = self._catalogs[app.id] = (0, _checkout_version(app.folder))
-        return state
+        with self._lock:
+            state = self._catalogs.get(app.id)
+            if placed:
+                return (state[0] if state else 0), None
+            if state is not None or self._closed:
+                return state or (0, None)
+        version = self._read_version(app.folder)
+        with self._lock:
+            if self._closed:
+                return 0, None
+            return self._catalogs.setdefault(app.id, (0, version))
 
     def _app_started(self, event):
         if event["type"] != "hub.app.started":
@@ -355,20 +414,53 @@ class McpRelayFacet(Facet):
         with self._lock:
             if self._closed:
                 return
-            generation, previous = self._catalogs.get(app.id, (0, None))
-            version = _checkout_version(app.folder)
-            if version is not None and version == previous:
+            ready = data.get("ready") is not False
+            work = app.folder, ready, time.monotonic() + CHECKOUT_TIMEOUT
+            job = self._catalog_jobs.get(app.id)
+            if job is not None:
+                job[0].append(work)
                 return
-            generation += 1
-            self._catalogs[app.id] = generation, version
-            for session in self._sessions.values():
-                if session.app_id == app.id:
-                    session.generation_changed(generation, ready=data.get("ready") is not False)
+            pending = deque([work])
+            worker = threading.Thread(target=self._refresh_catalog, args=(app.id, pending),
+                                      daemon=True, name="mcp-catalog-" + app.id)
+            self._catalog_jobs[app.id] = pending, worker
+            try:
+                worker.start()
+            except RuntimeError:
+                self._catalog_jobs.pop(app.id)
+                self._publish_version(app.id, None, ready)
+
+    def _refresh_catalog(self, app_id, pending):
+        while True:
+            with self._lock:
+                if self._closed or not pending:
+                    self._catalog_jobs.pop(app_id, None)
+                    return
+                folder, ready, deadline = pending.popleft()
+            version = self._read_version(folder, deadline)
+            with self._lock:
+                if not self._closed:
+                    self._publish_version(app_id, version, ready)
+
+    def _publish_version(self, app_id, version, ready):
+        generation, previous = self._catalogs.get(app_id, (0, None))
+        if version is not None and version == previous:
+            return
+        generation += 1
+        self._catalogs[app_id] = generation, version
+        for session in self._sessions.values():
+            if session.app_id == app_id:
+                session.generation_changed(generation, ready=ready)
 
     def _expire_notice(self, session):
         with self._lock:
             if not self._closed and self._sessions.get(session.id) is session:
                 session.notice_window_elapsed()
+
+    def _finish_notice(self, session, message, delivered):
+        with self._lock:
+            if not self._closed and self._sessions.get(session.id) is session:
+                session.finish_notice(message, delivered)
 
     def describe(self, app_id, *, check=False):
         app = self._app(app_id)
@@ -376,8 +468,7 @@ class McpRelayFacet(Facet):
             raise KeyError(app_id)
         launch_spec(self.hub, app)
         placed = placed_app(self.hub, app)
-        with self._lock:
-            generation, version = self._catalog(app, placed)
+        generation, version = self._catalog(app, placed)
         result = {"id": app.id, "name": app.name, "app_url": app.url,
                   "transport": "http", "mcp_path": PREFIX + app.id + "/mcp",
                   "tools_generation": generation, "version": version[:12] if version else None}
@@ -500,10 +591,11 @@ class McpRelayFacet(Facet):
                     return handler._json({"error": "unknown family app"}, 404)
                 argv, env = launch_spec(self.hub, app)
                 placed = placed_app(self.hub, app)
+                catalog = self._catalog(app, placed)
                 with self._lock:
                     if self._closed:
                         raise OSError("MCP relay closed")
-                    generation, _ = self._catalog(app, placed)
+                    generation, _ = self._catalogs.get(app_id, catalog)
                     session = Session(app_id, argv, env, app.folder, generation, self._expire_notice)
                     self._sessions[session.id] = session
                 created = True
@@ -535,8 +627,7 @@ class McpRelayFacet(Facet):
         handler.end_headers()
         handler.wfile.write(body)
 
-    @staticmethod
-    def _stream(handler, session):
+    def _stream(self, handler, session):
         handler.send_response(200)
         handler.send_header("Content-Type", "text/event-stream")
         handler.send_header("Cache-Control", "no-store")
@@ -547,7 +638,7 @@ class McpRelayFacet(Facet):
         try:
             while not session._closed:
                 try:
-                    message = session.events.get(timeout=10)
+                    message = session.next_event(timeout=10)
                 except queue.Empty:
                     handler.wfile.write(b": keepalive\n\n")
                 else:
@@ -556,8 +647,8 @@ class McpRelayFacet(Facet):
                     handler.wfile.write(("event: message\ndata: " + json.dumps(message, ensure_ascii=False) + "\n\n").encode("utf-8"))
                 handler.wfile.flush()
                 if message is not None and _tools_notice(message):
-                    session.finish_notice(message, delivered=True)
+                    self._finish_notice(session, message, delivered=True)
                 message = None
         except (BrokenPipeError, ConnectionResetError, OSError):
             if message is not None and _tools_notice(message):
-                session.finish_notice(message, delivered=False)
+                self._finish_notice(session, message, delivered=False)
