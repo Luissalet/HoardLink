@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path, PurePosixPath
 import queue
+import re
 import shlex
 import subprocess
 import threading
@@ -23,6 +25,64 @@ from .config import REPO_DIR
 from .facets import Facet, Reply
 
 PREFIX = "/api/mcp/apps/"
+NOTICE_WINDOW = 2.0
+TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
+_COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+def _checkout_version(folder):
+    """Resolve the nearest Git HEAD on disk without running Git."""
+    root = Path(folder).absolute()
+    try:
+        for parent in (root, *root.parents):
+            marker = parent / ".git"
+            if marker.is_dir():
+                git_dir = marker
+                break
+            if marker.is_file():
+                pointer = marker.read_text(encoding="utf-8").strip()
+                if not pointer.startswith("gitdir: ") or not pointer[8:]:
+                    return None
+                git_dir = parent / pointer[8:]
+                break
+        else:
+            return None
+        head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
+        if _COMMIT.fullmatch(head):
+            return head
+        if not head.startswith("ref: refs/"):
+            return None
+        name = head[5:]
+        ref = PurePosixPath(name)
+        if ".." in ref.parts or "\\" in name or ":" in name:
+            return None
+        try:
+            common = git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            common = git_dir
+        dirs = (git_dir,) if common == git_dir else (git_dir, common)
+        for directory in dirs:
+            try:
+                commit = directory.joinpath(*ref.parts).read_text(encoding="utf-8").strip()
+            except FileNotFoundError:
+                continue
+            return commit if _COMMIT.fullmatch(commit) else None
+        for directory in dirs:
+            try:
+                with (directory / "packed-refs").open(encoding="utf-8") as packed:
+                    for line in packed:
+                        commit, _, packed_ref = line.strip().partition(" ")
+                        if packed_ref == name and _COMMIT.fullmatch(commit):
+                            return commit
+            except FileNotFoundError:
+                continue
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _tools_notice(message):
+    return message.get("method") == TOOLS_LIST_CHANGED and "id" not in message
 
 REMOTE_HEALTH = '''import json, pathlib, sys, urllib.request, urllib.error
 token = pathlib.Path(sys.argv[2])
@@ -113,7 +173,7 @@ def launch_spec(hub, app, *, local=False):
 
 
 class Session:
-    def __init__(self, app_id, argv, env, cwd):
+    def __init__(self, app_id, argv, env, cwd, generation, expire_notice):
         self.id = uuid.uuid4().hex
         self.app_id = app_id
         self.events = queue.Queue()
@@ -121,6 +181,10 @@ class Session:
         self._lock = threading.RLock()
         self._write_lock = threading.Lock()
         self._closed = False
+        self._generation = self._notified_gen = generation
+        self._notice_queued = self._notice_window = self._force_notice = False
+        self._notice_timers = set()
+        self._expire_notice = expire_notice
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True, name="mcp-relay-" + app_id).start()
@@ -143,6 +207,10 @@ class Session:
                     pending = self._pending.get(json.dumps(message.get("id"))) if "method" not in message else None
                 if pending is not None:
                     pending.put(message)
+                elif _tools_notice(message):
+                    with self._lock:
+                        if not self._closed:
+                            self._queue_notice(message)
                 else:
                     self.events.put(message)
         finally:
@@ -154,6 +222,51 @@ class Session:
                 raise OSError("MCP bridge closed")
             self.process.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
             self.process.stdin.flush()
+
+    def _queue_notice(self, message):
+        if self._notice_queued:
+            return False
+        self._notice_queued = True
+        self.events.put(message)
+        return True
+
+    def _open_notice_window(self):
+        self._notice_window = True
+        self._notice_timers = {timer for timer in self._notice_timers if timer.is_alive()}
+        timer = threading.Timer(NOTICE_WINDOW, self._expire_notice, args=(self,))
+        timer.daemon = True
+        timer.name = "mcp-notice-" + self.app_id
+        self._notice_timers.add(timer)
+        timer.start()
+
+    def notice_window_elapsed(self):
+        with self._lock:
+            self._notice_window = False
+            due = self._force_notice or self._generation > self._notified_gen
+            self._force_notice = False
+            if not self._closed and due:
+                # An unread or in-flight notice covers the latest generation.
+                self._notified_gen = self._generation
+                if self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED}):
+                    self._open_notice_window()
+
+    def generation_changed(self, generation, *, ready):
+        with self._lock:
+            if self._closed:
+                return
+            self._generation = generation
+            self._force_notice |= not ready
+            if not self._notice_window:
+                self._notified_gen = generation
+                self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED})
+                self._open_notice_window()
+
+    def finish_notice(self, message, delivered):
+        with self._lock:
+            if delivered or self._closed:
+                self._notice_queued = False
+            else:
+                self.events.put(message)
 
     def request(self, message):
         key = json.dumps(message["id"])
@@ -179,9 +292,14 @@ class Session:
             if self._closed:
                 return
             self._closed = True
+            timers, self._notice_timers = self._notice_timers, set()
+            for timer in timers:
+                timer.cancel()
             for pending in self._pending.values():
                 pending.put(None)
             self.events.put(None)
+        for timer in timers:
+            timer.join()
         # Kill only this session's process tree, including interpreter launchers.
         proc.kill_tree(self.process, grace_s=1)
         for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
@@ -198,20 +316,59 @@ class McpRelayFacet(Facet):
         super().__init__(hub)
         self._lock = threading.Lock()
         self._sessions = {}
+        self._catalogs = {}
+        self._closed = False
         # The Hub intentionally omits itself from its app cards.
         self._own_app = registry.read_manifest(REPO_DIR / "faustus-plugin.json",
             faustus_dir=hub.config.faustus_dir, faustus_python=hub.config.faustus_python)
         self._own_app.url = hub.config.url
         self._own_app.token_file = hub.config.token_file
+        self._unsubscribe = hub.events.subscribe(self._app_started)
 
     def _app(self, app_id):
         return self._own_app if app_id == self._own_app.id else self.hub.get(app_id)
 
     def close(self):
+        self._unsubscribe()
         with self._lock:
+            self._closed = True
             sessions, self._sessions = list(self._sessions.values()), {}
         for session in sessions:
             session.close()
+
+    def _catalog(self, app, placed):
+        state = self._catalogs.get(app.id)
+        if placed:
+            return state[0] if state else 0, None
+        if state is None:
+            state = self._catalogs[app.id] = (0, _checkout_version(app.folder))
+        return state
+
+    def _app_started(self, event):
+        if event["type"] != "hub.app.started":
+            return
+        data = event["data"]
+        app_id = data.get("app")
+        app = self._app(app_id) if isinstance(app_id, str) else None
+        if app is None:
+            return
+        with self._lock:
+            if self._closed:
+                return
+            generation, previous = self._catalogs.get(app.id, (0, None))
+            version = _checkout_version(app.folder)
+            if version is not None and version == previous:
+                return
+            generation += 1
+            self._catalogs[app.id] = generation, version
+            for session in self._sessions.values():
+                if session.app_id == app.id:
+                    session.generation_changed(generation, ready=data.get("ready") is not False)
+
+    def _expire_notice(self, session):
+        with self._lock:
+            if not self._closed and self._sessions.get(session.id) is session:
+                session.notice_window_elapsed()
 
     def describe(self, app_id, *, check=False):
         app = self._app(app_id)
@@ -219,8 +376,11 @@ class McpRelayFacet(Facet):
             raise KeyError(app_id)
         launch_spec(self.hub, app)
         placed = placed_app(self.hub, app)
+        with self._lock:
+            generation, version = self._catalog(app, placed)
         result = {"id": app.id, "name": app.name, "app_url": app.url,
-                  "transport": "http", "mcp_path": PREFIX + app.id + "/mcp"}
+                  "transport": "http", "mcp_path": PREFIX + app.id + "/mcp",
+                  "tools_generation": generation, "version": version[:12] if version else None}
         if placed:
             result.update(location="sparks", app_url=str((placed.get("urls") or {}).get(app.id) or "").rstrip("/"),
                           where=placed["node"]["name"])
@@ -339,8 +499,12 @@ class McpRelayFacet(Facet):
                 if app is None:
                     return handler._json({"error": "unknown family app"}, 404)
                 argv, env = launch_spec(self.hub, app)
-                session = Session(app_id, argv, env, app.folder)
+                placed = placed_app(self.hub, app)
                 with self._lock:
+                    if self._closed:
+                        raise OSError("MCP relay closed")
+                    generation, _ = self._catalog(app, placed)
+                    session = Session(app_id, argv, env, app.folder, generation, self._expire_notice)
                     self._sessions[session.id] = session
                 created = True
             if "method" in message and "id" in message:
@@ -379,6 +543,7 @@ class McpRelayFacet(Facet):
         handler.send_header("Connection", "close")
         handler.end_headers()
         handler.close_connection = True
+        message = None
         try:
             while not session._closed:
                 try:
@@ -390,5 +555,9 @@ class McpRelayFacet(Facet):
                         return
                     handler.wfile.write(("event: message\ndata: " + json.dumps(message, ensure_ascii=False) + "\n\n").encode("utf-8"))
                 handler.wfile.flush()
+                if message is not None and _tools_notice(message):
+                    session.finish_notice(message, delivered=True)
+                message = None
         except (BrokenPipeError, ConnectionResetError, OSError):
-            return
+            if message is not None and _tools_notice(message):
+                session.finish_notice(message, delivered=False)

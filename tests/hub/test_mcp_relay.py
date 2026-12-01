@@ -1,37 +1,59 @@
 """Real stdio children and an SDK client over the Hub's normal HTTP server."""
 import asyncio
+from contextlib import contextmanager
+from dataclasses import replace
 import json
+import queue
 import sys
 import threading
+import time
 from types import SimpleNamespace
 
 import httpx
 import pytest
 
 from hoard_link.hub import registry
+from hoard_link.hub.events import EventLog
 from hoard_link.hub.mcp_relay import McpRelayFacet, launch_spec
 from hoard_link.hub.server import make_server
 
 
-BRIDGE = '''import json, os, sys
+BRIDGE = '''import json, os, sys, time
+from pathlib import Path
 def send(message):
     print(json.dumps({"jsonrpc":"2.0", **message}), flush=True)
 pending = None
+trace = None
 for line in sys.stdin:
     message = json.loads(line)
     method = message.get("method")
     ident = message.get("id")
     if method == "initialize":
+        trace = Path.cwd() / (message["params"]["clientInfo"]["name"] + ".stdin.jsonl")
+    if trace is not None:
+        with trace.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(message) + "\\n")
+    if method == "initialize":
         send({"id":ident, "result":{"protocolVersion":message["params"]["protocolVersion"], "capabilities":{"tools":{"listChanged":True}, "prompts":{}, "resources":{}}, "serverInfo":{"name":"fixture", "version":"1"}, "instructions":"Read the app skills before acting"}})
     elif method == "tools/list":
+        if (trace.parent / "hold-list").exists():
+            end = time.monotonic() + 15
+            while (trace.parent / "hold-list").exists() and time.monotonic() < end:
+                time.sleep(.02)
         send({"id":ident, "result":{"tools":[{"name":"read", "description":"Read fixture", "inputSchema":{"type":"object"}, "annotations":{"readOnlyHint":True}}]}})
     elif method == "prompts/list":
         send({"id":ident, "result":{"prompts":[{"name":"skills", "description":"App procedures"}]}})
     elif method == "resources/list":
         send({"id":ident, "result":{"resources":[]}})
     elif method == "tools/call":
-        if message["params"].get("arguments", {}).get("exit"):
+        arguments = message["params"].get("arguments", {})
+        if arguments.get("exit"):
             sys.exit(2)
+        if arguments.get("immediate"):
+            for index in range(arguments.get("progress", 0)):
+                send({"method":"notifications/progress","params":{"progress":index}})
+            send({"id":ident, "result":{"content":[{"type":"text", "text":"read from PC"}]}})
+            continue
         pending = ident
         send({"method":"notifications/tools/list_changed"})
         send({"id":"server-ping", "method":"ping"})
@@ -54,8 +76,10 @@ def relay(tmp_path):
     path.write_text(json.dumps(manifest), encoding="utf-8")
     app = registry.read_manifest(path)
     from hoard_link.hub.config import HubConfig
+    apps = [app]
     hub = SimpleNamespace(config=HubConfig(port=0, data_dir=str(tmp_path / "hub"), faustus_python=sys.executable),
-                          token="hub-secret", apps=[app], get=lambda ident: app if ident == app.id else None)
+                          token="hub-secret", apps=apps, events=EventLog(None),
+                          get=lambda ident: next((candidate for candidate in apps if candidate.id == ident), None))
     facet = McpRelayFacet(hub)
     hub.facets = [facet]
     hub.facet = lambda ident: facet if ident == facet.id else None
@@ -63,11 +87,14 @@ def relay(tmp_path):
     server = make_server(hub, port=0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    yield SimpleNamespace(url=f"http://127.0.0.1:{server.server_port}", facet=facet, app=app, root=tmp_path, hub=hub)
-    facet.close()
-    server.shutdown()
-    server.server_close()
-    thread.join(timeout=3)
+    try:
+        yield SimpleNamespace(url=f"http://127.0.0.1:{server.server_port}", facet=facet, app=app, root=tmp_path, hub=hub)
+    finally:
+        facet.close()
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=3)
+        hub.events.close()
 
 
 def test_manifest_resolution_uses_installed_pc_paths_and_assigned_port(relay):
@@ -256,3 +283,307 @@ def test_document_sized_messages_reuse_the_session(relay):
         finally:
             assert client.delete(endpoint, headers=headers).status_code == 200
     assert relay.facet._sessions == {}
+
+
+_NOTICE = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
+_HEADERS = {"Authorization": "Bearer hub-secret"}
+
+
+def _checkout(root, revision):
+    head = root / ".git" / "HEAD"
+    head.parent.mkdir(exist_ok=True)
+    head.write_text(revision + "\n", encoding="ascii")
+
+
+def _start(relay, app="fixture", *, ready=True):
+    relay.hub.events.emit("hub.app.started", {"app": app, "ready": ready})
+
+
+class _Peer:
+    def __init__(self, client, relay, label, app):
+        self.client = client
+        self.endpoint = f"{relay.url}/api/mcp/apps/{app}/mcp"
+        self.trace = relay.root / f"{label}.stdin.jsonl"
+        self.label = label
+        self.sent = []
+        self.headers = _HEADERS.copy()
+        self.session = None
+        self.call("initialize", protocolVersion="2024-11-05", capabilities={},
+                  clientInfo={"name": label, "version": "1"})
+        self.session = relay.facet._sessions[self.headers["Mcp-Session-Id"]]
+
+    def call(self, method, **params):
+        message = {"jsonrpc": "2.0", "id": len(self.sent) + 1, "method": method, "params": params}
+        self.sent.append(message)
+        reply = self.client.post(self.endpoint, headers=self.headers, json=message).raise_for_status()
+        self.headers["Mcp-Session-Id"] = reply.headers["Mcp-Session-Id"]
+        return reply.json()["result"]
+
+    def close(self):
+        if self.session is None:
+            return
+        if not self.session._closed:
+            self.client.delete(self.endpoint, headers=self.headers).raise_for_status()
+        self.session = None
+        received = [json.loads(line) for line in self.trace.read_text(encoding="utf-8").splitlines()]
+        assert received == self.sent
+        print(json.dumps({"client": self.label, "client_messages": len(self.sent), "bridge_stdin": len(received),
+                          "methods": [row["method"] for row in received], "exact_match": True}))
+
+    @contextmanager
+    def listen(self):
+        started = threading.Event()
+        messages = queue.Queue()
+        errors = []
+
+        def listen():
+            try:
+                with httpx.stream("GET", self.endpoint, headers=self.headers, trust_env=False, timeout=8) as response:
+                    response.raise_for_status()
+                    started.set()
+                    for line in response.iter_lines():
+                        if line.startswith("data: "):
+                            messages.put(json.loads(line[6:]))
+            except Exception as exc:
+                errors.append(exc)
+                started.set()
+
+        worker = threading.Thread(target=listen, daemon=True)
+        worker.start()
+        try:
+            assert started.wait(3) and not errors
+            yield messages
+        finally:
+            self.close()
+            worker.join(timeout=3)
+            assert not worker.is_alive() and not errors
+
+
+@contextmanager
+def _peer(relay, label, app="fixture"):
+    with httpx.Client(trust_env=False, timeout=3) as client:
+        peer = _Peer(client, relay, label, app)
+        try:
+            yield peer
+        finally:
+            peer.close()
+
+
+def _metadata(relay):
+    return httpx.get(f"{relay.url}/api/mcp/apps/fixture", headers=_HEADERS, trust_env=False).raise_for_status().json()
+
+
+def test_notification_never_occupies_a_sequential_bridge(relay):
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "sequential") as peer:
+        peer.call("tools/list")
+        (relay.root / "hold-list").touch()
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+        tick = time.monotonic()
+        assert peer.call("ping") == {}
+        assert peer.call("tools/call", name="read", arguments={"immediate": True})["content"][0]["text"] == "read from PC"
+        assert peer.call("ping") == {}
+        print(json.dumps({"sequential_normal_calls": 3, "elapsed_ms": round((time.monotonic() - tick) * 1000)}))
+
+
+def test_restart_burst_notifies_first_and_last_only_and_isolates_other_app(relay):
+    _checkout(relay.root, "a" * 40)
+    relay.hub.apps.append(replace(relay.app, id="other"))
+    with (_peer(relay, "active") as active, _peer(relay, "late") as late,
+          _peer(relay, "other", "other") as other, active.listen() as incoming):
+        for _ in range(12):
+            _start(relay)
+        assert active.session.events.empty() and late.session.events.empty() and incoming.empty()
+        initial = _metadata(relay)
+        assert (initial["tools_generation"], initial["version"]) == (0, "a" * 12)
+
+        tick = time.monotonic()
+        for number in range(12):
+            _checkout(relay.root, f"{number:040x}")
+            _start(relay)
+        assert time.monotonic() - tick < 2
+        assert incoming.get(timeout=1) == _NOTICE
+        assert incoming.get(timeout=3) == _NOTICE
+        assert late.session.events.qsize() == 1
+        with late.listen() as delayed:
+            assert delayed.get(timeout=1) == _NOTICE
+            with pytest.raises(queue.Empty):
+                delayed.get(timeout=.1)
+            assert late.call("ping") == {}
+        assert incoming.empty() and other.session.events.empty()
+        assert active.call("ping") == {} and other.call("ping") == {}
+        final = _metadata(relay)
+        assert final["tools_generation"] == 12 and final["version"] == f"{11:040x}"[:12]
+        assert relay.facet.handlers()["hub_mcp_apps"]({"app": "fixture"}) == final
+        print(json.dumps({"same_commit": 0, "active": 2, "late": 1, "other": 0,
+                          "generation": final["tools_generation"]}))
+
+
+def test_client_list_within_window_keeps_the_trailing_notice(relay):
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "relist") as peer, peer.listen() as incoming:
+        for revision in ("b" * 40, "c" * 40):
+            _checkout(relay.root, revision)
+            _start(relay)
+        assert incoming.get(timeout=1) == _NOTICE
+        assert peer.call("tools/list", cursor="previous-page")["tools"][0]["name"] == "read"
+        assert incoming.get(timeout=3) == _NOTICE
+        assert incoming.empty()
+        print(json.dumps({"first": 1, "trailing_after_relist": 1}))
+
+
+def test_first_session_records_full_checkout_before_any_start(relay):
+    first = "a" * 40
+    _checkout(relay.root, first)
+    with _peer(relay, "already-running") as peer, peer.listen() as incoming:
+        _start(relay)  # The app was already running when the session was created.
+        with pytest.raises(queue.Empty):
+            incoming.get(timeout=.1)
+        _checkout(relay.root, first[:-1] + "b")  # Same abbreviated SHA.
+        _start(relay)
+        assert incoming.get(timeout=1) == _NOTICE
+        state = _metadata(relay)
+        assert state["tools_generation"] == 1 and state["version"] == first[:12]
+        print(json.dumps({"initial_commit_restart": 0, "change_with_same_prefix": 1}))
+
+
+def test_start_without_readiness_forces_a_trailing_notice(relay):
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "not-ready") as peer, peer.listen() as incoming:
+        _checkout(relay.root, "b" * 40)
+        _start(relay, ready=False)
+        assert incoming.get(timeout=1) == _NOTICE
+        assert peer.call("ping") == {}
+        assert incoming.get(timeout=3) == _NOTICE
+        assert incoming.empty()
+        print(json.dumps({"generation_changes": 1, "ready": False, "notices": 2}))
+
+
+def test_interrupted_sse_write_requeues_only_the_notice(relay):
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "recover-sse") as peer:
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+        peer.call("tools/call", name="read", arguments={"immediate": True, "progress": 2})
+
+        def disconnected(data):
+            assert json.loads(data.decode().split("data: ", 1)[1]) == _NOTICE
+            raise BrokenPipeError("simulated SSE disconnect after dequeue")
+
+        handler = SimpleNamespace(send_response=lambda *_: None, send_header=lambda *_: None,
+                                  end_headers=lambda: None, wfile=SimpleNamespace(write=disconnected))
+        relay.facet._stream(handler, peer.session)
+        assert peer.session.events.qsize() == 3
+        with peer.listen() as incoming:
+            messages = [incoming.get(timeout=1) for _ in range(3)]
+            assert [message.get("params", {}).get("progress") for message in messages] == [0, 1, None]
+            assert messages[-1] == _NOTICE and incoming.empty()
+        print(json.dumps({"failed_sse_writes": 1, "recovered_notices": 1, "other_messages": [0, 1]}))
+
+
+def test_session_and_relay_close_cancel_open_notice_windows(relay):
+    _checkout(relay.root, "a" * 40)
+    before = set(threading.enumerate())
+    with _peer(relay, "closed-session") as peer, _peer(relay, "closed-relay") as closing:
+        for revision in ("b" * 40, "c" * 40):
+            _checkout(relay.root, revision)
+            _start(relay)
+        first_timers = tuple(peer.session._notice_timers)
+        other_timers = tuple(closing.session._notice_timers)
+        assert first_timers and other_timers and all(timer.is_alive() for timer in first_timers + other_timers)
+        peer.close()
+        assert not any(timer.is_alive() for timer in first_timers)
+        relay.facet.close()
+        _start(relay)  # The subscriber is gone; no work may be queued after shutdown.
+        assert not any(timer.is_alive() for timer in first_timers + other_timers)
+        children = [thread for thread in threading.enumerate() if thread not in before and
+                    thread.name in {"mcp-relay-fixture", "mcp-stderr-fixture", "mcp-notice-fixture"}]
+        for child in children:
+            child.join(timeout=1)
+        assert not any(child.is_alive() for child in children)
+        print(json.dumps({"timers_after_close": 0, "bridge_threads_after_close": 0}))
+
+
+@pytest.mark.parametrize("close_relay", [False, True])
+def test_close_coincident_with_expiry_never_rearms(relay, monkeypatch, close_relay):
+    from hoard_link.hub import mcp_relay
+
+    expire = relay.facet._expire_notice
+    expired, release = threading.Event(), threading.Event()
+
+    def at_expiry(session):
+        expired.set()
+        assert release.wait(5)
+        expire(session)
+
+    monkeypatch.setattr(relay.facet, "_expire_notice", at_expiry)
+    monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .25)
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "expiry-race") as peer:
+        session = peer.session
+        for revision in ("b" * 40, "c" * 40):
+            _checkout(relay.root, revision)
+            _start(relay)
+        first = session.events.get(timeout=1)
+        assert first == _NOTICE
+        session.finish_notice(first, delivered=True)
+        timers = tuple(session._notice_timers)
+        assert expired.wait(2)
+
+        errors = []
+
+        def close():
+            try:
+                (relay.facet.close if close_relay else peer.close)()
+            except BaseException as exc:
+                errors.append(exc)
+
+        closer = threading.Thread(target=close, daemon=True)
+        closer.start()
+        try:
+            assert session.events.get(timeout=2) is None  # The close flag precedes the timer join.
+        finally:
+            release.set()
+            closer.join(timeout=3)
+        assert not closer.is_alive() and not errors and not any(timer.is_alive() for timer in timers)
+        assert session.events.empty() and not session._notice_timers
+        print(json.dumps({"closed": "relay" if close_relay else "session", "rearm": 0, "notices_after_close": 0}))
+
+
+def test_each_local_start_without_git_advances_but_still_coalesces(relay):
+    with _peer(relay, "unknown-version") as peer, peer.listen() as incoming:
+        assert _metadata(relay)["version"] is None
+        for _ in range(12):
+            _start(relay)
+        relay.hub.events.emit("hub.placement.changed", {"location": "sparks", "ok": True})
+        state = _metadata(relay)
+        assert state["tools_generation"] == 12 and state["version"] is None
+        assert incoming.get(timeout=1) == _NOTICE
+        assert incoming.get(timeout=3) == _NOTICE
+        assert incoming.empty() and peer.call("ping") == {}
+        print(json.dumps({"version": None, "generation": 12, "notices": 2}))
+
+
+def test_checkout_versions_follow_linked_worktree_head_and_packed_refs(tmp_path):
+    from hoard_link.hub.mcp_relay import _checkout_version
+
+    work = tmp_path / "work"
+    app = work / "nested"
+    app.mkdir(parents=True)
+    shared = tmp_path / "metadata"
+    linked = shared / "worktrees" / "work"
+    linked.mkdir(parents=True)
+    (work / ".git").write_text("gitdir: ../metadata/worktrees/work\n", encoding="ascii")
+    (linked / "commondir").write_text("../..\n", encoding="ascii")
+    (linked / "HEAD").write_text("ref: refs/heads/main\n", encoding="ascii")
+    (shared / "packed-refs").write_text("a" * 40 + " refs/heads/main\n", encoding="ascii")
+    assert _checkout_version(app) == "a" * 40
+    loose = shared / "refs" / "heads" / "main"
+    loose.parent.mkdir(parents=True)
+    loose.write_text("b" * 40 + "\n", encoding="ascii")
+    assert _checkout_version(app) == "b" * 40
+    (linked / "HEAD").write_text("c" * 40 + "\n", encoding="ascii")
+    assert _checkout_version(app) == "c" * 40
+    (linked / "HEAD").write_text("ref: refs/../../unrelated\n", encoding="ascii")
+    assert _checkout_version(app) is None
