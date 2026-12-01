@@ -32,7 +32,7 @@ PREFIX = "/api/mcp/apps/"
 NOTICE_WINDOW = 2.0
 CHECKOUT_TIMEOUT = 0.25
 INITIAL_CHECKOUT_LIMIT = 4
-TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
+_TOOLS_NOTICE = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
@@ -86,9 +86,6 @@ def _checkout_version(folder):
         return None
     return None
 
-
-def _tools_notice(message):
-    return message.get("method") == TOOLS_LIST_CHANGED and "id" not in message
 
 REMOTE_HEALTH = '''import json, pathlib, sys, urllib.request, urllib.error
 token = pathlib.Path(sys.argv[2])
@@ -216,10 +213,6 @@ class Session:
                     pending = self._pending.get(json.dumps(message.get("id"))) if "method" not in message else None
                 if pending is not None:
                     pending.put(message)
-                elif _tools_notice(message):
-                    with self._lock:
-                        if not self._closed:
-                            self._queue_notice(message)
                 else:
                     self.events.put(message)
         finally:
@@ -240,13 +233,16 @@ class Session:
         return True
 
     def _open_notice_window(self):
-        self._notice_window = True
         self._notice_timers = {timer for timer in self._notice_timers if timer.is_alive()}
         timer = threading.Timer(NOTICE_WINDOW, self._expire_notice, args=(self,))
         timer.daemon = True
         timer.name = "mcp-notice-" + self.app_id
+        try:
+            timer.start()
+        except RuntimeError:
+            return
         self._notice_timers.add(timer)
-        timer.start()
+        self._notice_window = True
 
     def notice_window_elapsed(self):
         with self._lock:
@@ -259,7 +255,7 @@ class Session:
         if self._force_notice or self._revision > self._notified_revision:
             self._force_notice = False
             # A notice still in the queue covers the latest session revision when sent.
-            if self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED}):
+            if self._queue_notice(_TOOLS_NOTICE):
                 self._open_notice_window()
 
     def checkout_changed(self, *, ready):
@@ -269,12 +265,12 @@ class Session:
             self._revision += 1
             self._force_notice |= not ready
             if not self._notice_window and self._notice_inflight is None:
-                self._queue_notice({"jsonrpc": "2.0", "method": TOOLS_LIST_CHANGED})
+                self._queue_notice(_TOOLS_NOTICE)
                 self._open_notice_window()
 
     def next_event(self, timeout):
         message = self.events.get(timeout=timeout)
-        if message is not None and _tools_notice(message):
+        if message is _TOOLS_NOTICE:
             with self._lock:
                 self._notice_queued = False
                 # Changes after this point need their own delivery, even if flush is slow.
@@ -313,17 +309,21 @@ class Session:
 
     def close(self):
         with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-            timers, self._notice_timers = self._notice_timers, set()
-            for timer in timers:
-                timer.cancel()
-            for pending in self._pending.values():
-                pending.put(None)
-            self.events.put(None)
+            timers = tuple(self._notice_timers)
+            closing = not self._closed
+            if closing:
+                self._closed = True
+                for timer in timers:
+                    timer.cancel()
+                for pending in self._pending.values():
+                    pending.put(None)
+                self.events.put(None)
         for timer in timers:
             timer.join()
+        if not closing:
+            return
+        with self._lock:
+            self._notice_timers.clear()
         # Kill only this session's process tree, including interpreter launchers.
         proc.kill_tree(self.process, grace_s=1)
         for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
@@ -334,10 +334,20 @@ class Session:
 
 
 @dataclass
+class _ResolvedStart:
+    seq: int
+    version: str | None
+    counted: bool
+
+
+@dataclass
 class _Catalog:
     generation: int = 0
     version: str | None = None
     version_order: int = -1
+    last_start: _ResolvedStart | None = None
+    preceding_change_seq: int = -1
+    unready_seq: int = -1
 
 
 @dataclass(frozen=True)
@@ -370,7 +380,7 @@ class McpRelayFacet(Facet):
         self._catalog_queue = []
         self._checkout_sequence = count()
         self._catalog_changed = threading.Condition(self._lock)
-        self._catalog_workers = ()
+        self._catalog_workers = (None, None)
         self._initial_checkout_slots = threading.BoundedSemaphore(INITIAL_CHECKOUT_LIMIT)
         self._closed = False
         # The Hub intentionally omits itself from its app cards.
@@ -393,9 +403,10 @@ class McpRelayFacet(Facet):
             self._catalog_changed.notify_all()
         for session in sessions:
             session.close()
-        if self._catalog_workers:
-            reader, clock = self._catalog_workers
+        reader, clock = self._catalog_workers
+        if clock is not None:
             clock.join()
+        if reader is not None:
             # A native file read cannot be cancelled. It has no publisher after close.
             reader.join(timeout=CHECKOUT_TIMEOUT)
 
@@ -409,14 +420,25 @@ class McpRelayFacet(Facet):
             job.refresh_order = start.seq
         job.latest_order = start.seq
         job.pending.append(start)
-        if not self._catalog_workers:
-            self._catalog_workers = (
-                threading.Thread(target=self._read_checkouts, daemon=True, name="mcp-checkout-read"),
-                threading.Thread(target=self._expire_checkouts, daemon=True, name="mcp-checkout-clock"),
-            )
-            for worker in self._catalog_workers:
-                worker.start()
+        reader, clock = self._catalog_workers
+        if clock is None:
+            clock = self._start_catalog_worker(self._expire_checkouts, "mcp-checkout-clock")
+        if reader is None:
+            reader = self._start_catalog_worker(self._read_checkouts, "mcp-checkout-read")
+        self._catalog_workers = reader, clock
+        if clock is None:
+            # Without a deadline worker, conservatively account for these starts now.
+            self._expire_checkout(app.id, job, float("inf"))
         self._catalog_changed.notify_all()
+
+    @staticmethod
+    def _start_catalog_worker(target, name):
+        worker = threading.Thread(target=target, daemon=True, name=name)
+        try:
+            worker.start()
+        except RuntimeError:
+            return None
+        return worker
 
     def _catalog(self, app, placed):
         with self._lock:
@@ -475,7 +497,7 @@ class McpRelayFacet(Facet):
             if self._closed:
                 return
             start = _CheckoutStart(next(self._checkout_sequence),
-                                   time.monotonic() + CHECKOUT_TIMEOUT, data.get("ready") is not False)
+                                   time.monotonic() + CHECKOUT_TIMEOUT, data.get("ready") is True)
             self._queue_checkout(app, start)
 
     def _read_checkouts(self):
@@ -542,10 +564,38 @@ class McpRelayFacet(Facet):
                     session.ref = version
                 session.checkout_changed(ready=all(start.ready for start in applicable))
                 changed = True
-        if version is None or changed:
-            state = self._catalogs.setdefault(app_id, _Catalog())
+        state = self._catalogs.setdefault(app_id, _Catalog())
+        previous = state.last_start
+        seq = starts[-1].seq
+        if previous is not None and previous.version != version:
+            state.preceding_change_seq = previous.seq
+        for start in starts:
+            if not start.ready:
+                state.unready_seq = start.seq
+        counted = version is None or changed
+        state.last_start = _ResolvedStart(seq, version, counted)
+        if counted:
             # A shared read sees one commit. Unknown versions count per start.
             state.generation += len(starts) if version is None else 1
+
+    def _reconcile_session(self, session):
+        state = self._catalogs.get(session.app_id)
+        if state is None or state.last_start is None:
+            return
+        start = state.last_start
+        ref_seq = session.ref_seq
+        if start.seq <= ref_seq:
+            return
+        # The checkout may have changed and returned to the sampled SHA before
+        # the bridge was published. Keep that debt without retaining a history.
+        changed = (start.version is None or start.version != session.ref
+                   or state.preceding_change_seq > ref_seq)
+        session.ref, session.ref_seq = start.version, start.seq
+        if changed:
+            session.checkout_changed(ready=state.unready_seq <= ref_seq)
+            if not start.counted:
+                state.generation += 1
+                start.counted = True
 
     def _expire_notice(self, session):
         with self._lock:
@@ -691,12 +741,13 @@ class McpRelayFacet(Facet):
                         raise OSError("MCP relay closed")
                     ref_seq = next(self._checkout_sequence)
                 ref = None if placed else self._session_reference(app.folder)
+                session = Session(app_id, argv, env, app.folder, ref, ref_seq, self._expire_notice)
                 with self._lock:
                     if self._closed:
                         raise OSError("MCP relay closed")
-                    session = Session(app_id, argv, env, app.folder, ref, ref_seq, self._expire_notice)
                     self._remember_version(app_id, ref, ref_seq)
                     self._sessions[session.id] = session
+                    self._reconcile_session(session)
                 created = True
             if "method" in message and "id" in message:
                 result = session.request(message)
@@ -733,21 +784,23 @@ class McpRelayFacet(Facet):
         handler.send_header("Connection", "close")
         handler.end_headers()
         handler.close_connection = True
-        message = None
         try:
             while not session._closed:
                 try:
                     message = session.next_event(timeout=10)
                 except queue.Empty:
                     handler.wfile.write(b": keepalive\n\n")
-                else:
-                    if message is None:
-                        return
+                    handler.wfile.flush()
+                    continue
+                if message is None:
+                    return
+                delivered = False
+                try:
                     handler.wfile.write(("event: message\ndata: " + json.dumps(message, ensure_ascii=False) + "\n\n").encode("utf-8"))
-                handler.wfile.flush()
-                if message is not None and _tools_notice(message):
-                    self._finish_notice(session, message, delivered=True)
-                message = None
-        except (BrokenPipeError, ConnectionResetError, OSError):
-            if message is not None and _tools_notice(message):
-                self._finish_notice(session, message, delivered=False)
+                    handler.wfile.flush()
+                    delivered = True
+                finally:
+                    if message is _TOOLS_NOTICE:
+                        self._finish_notice(session, message, delivered)
+        except OSError:
+            return

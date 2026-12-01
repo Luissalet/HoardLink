@@ -54,6 +54,8 @@ for line in sys.stdin:
         if arguments.get("exit"):
             sys.exit(2)
         if arguments.get("immediate"):
+            if "catalog_notice" in arguments:
+                send({"method":"notifications/tools/list_changed","params":arguments["catalog_notice"]})
             for index in range(arguments.get("progress", 0)):
                 send({"method":"notifications/progress","params":{"progress":index}})
             send({"id":ident, "result":{"content":[{"type":"text", "text":"read from PC"}]}})
@@ -460,11 +462,12 @@ def test_first_session_records_full_checkout_before_any_start(relay):
         print(json.dumps({"initial_commit_restart": 0, "change_with_same_prefix": 1}))
 
 
-def test_start_without_readiness_forces_a_trailing_notice(relay):
+@pytest.mark.parametrize("ready", [False, None])
+def test_start_without_readiness_forces_a_trailing_notice(relay, ready):
     _checkout(relay.root, "a" * 40)
     with _peer(relay, "not-ready") as peer, peer.listen() as incoming:
         _checkout(relay.root, "b" * 40)
-        _start(relay, ready=False)
+        _start(relay, ready=ready)
         assert incoming.get(timeout=1) == _NOTICE
         assert peer.call("ping") == {}
         assert incoming.get(timeout=3) == _NOTICE
@@ -826,6 +829,136 @@ def test_start_sampled_before_initialize_leaves_the_new_reference_unchanged(rela
         release.set()
 
 
+@pytest.mark.parametrize("starts", [("b",), ("invalid",), ("b", "a")])
+def test_initialize_reconciles_completed_later_starts(relay, monkeypatch, starts):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    schema = relay.root / "test-schema.txt"
+    schema.write_text("schema_a", encoding="ascii")
+    sampled, publish = threading.Event(), threading.Event()
+    real_reference = relay.facet._session_reference
+
+    def hold_reference(folder):
+        ref = real_reference(folder)
+        sampled.set()
+        assert publish.wait(5)
+        return ref
+
+    monkeypatch.setattr(relay.facet, "_session_reference", hold_reference)
+    monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .25)
+    with ThreadPoolExecutor(max_workers=1) as executor, httpx.Client(trust_env=False, timeout=5) as client:
+        opening = executor.submit(_Peer, client, relay, "opening", "fixture")
+        try:
+            assert sampled.wait(3)
+            for commit in starts:
+                _checkout(relay.root, commit * 40)
+                served = "b" if commit == "invalid" else commit
+                schema.write_text(f"schema_{served}", encoding="ascii")
+                _start(relay)
+            assert not relay.facet._sessions
+        finally:
+            publish.set()
+        peer = opening.result(4)
+        try:
+            expected_ref = None if starts[-1] == "invalid" else starts[-1] * 40
+            assert peer.session.ref == expected_ref
+            assert peer.call("tools/list")["tools"][0]["name"] == f"schema_{served}"
+            with peer.listen() as incoming:
+                assert incoming.get(timeout=2) == _NOTICE
+                _checkout(relay.root, "c" * 40)
+                schema.write_text("schema_c", encoding="ascii")
+                _start(relay)
+                assert incoming.get(timeout=2) == _NOTICE
+                assert peer.call("tools/list")["tools"][0]["name"] == "schema_c"
+        finally:
+            peer.close()
+
+
+def test_starting_bridge_does_not_block_another_application(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    relay.hub.apps.append(replace(relay.app, id="other"))
+    with _peer(relay, "already-open", "other") as other:
+        entered, release = threading.Event(), threading.Event()
+        launch = mcp_relay.proc.popen
+
+        def delayed_launch(*args, **kwargs):
+            entered.set()
+            assert release.wait(5)
+            return launch(*args, **kwargs)
+
+        monkeypatch.setattr(mcp_relay.proc, "popen", delayed_launch)
+        with ThreadPoolExecutor(max_workers=2) as executor, httpx.Client(trust_env=False, timeout=5) as client:
+            opening = executor.submit(_Peer, client, relay, "launch-held", "fixture")
+            try:
+                assert entered.wait(3)
+                assert executor.submit(other.call, "ping").result(1) == {}
+            finally:
+                release.set()
+                opening.result(4).close()
+
+
+def test_bridge_notice_is_forwarded_while_relay_notice_is_in_flight(relay):
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "native-notice") as peer:
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+        generated = peer.session.next_event(timeout=1)
+        assert generated == _NOTICE
+        peer.call("tools/call", name="read", arguments={"immediate": True, "catalog_notice": {"revision": "c"}})
+        assert peer.session.next_event(timeout=1) == {**_NOTICE, "params": {"revision": "c"}}
+        peer.session.finish_notice(generated, delivered=True)
+
+
+def test_sse_exception_releases_the_catalog_notice_reservation(relay):
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "writer-exception") as peer:
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+
+        def unavailable_writer(_data):
+            raise ValueError("closed stream")
+
+        handler = SimpleNamespace(send_response=lambda *_: None, send_header=lambda *_: None,
+                                  end_headers=lambda: None, wfile=SimpleNamespace(write=unavailable_writer))
+        with pytest.raises(ValueError, match="closed stream"):
+            relay.facet._stream(handler, peer.session)
+        assert peer.session._notice_inflight is None
+        with peer.listen() as incoming:
+            assert incoming.get(timeout=2) == _NOTICE
+
+
+def test_overloaded_catalog_thread_start_preserves_debt_and_recovers(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "thread-start") as peer:
+        failed = set()
+        start_thread = threading.Thread.start
+
+        def start_once(thread):
+            if thread.name in {"mcp-checkout-clock", "mcp-notice-fixture"} and thread.name not in failed:
+                failed.add(thread.name)
+                raise RuntimeError("no thread available")
+            return start_thread(thread)
+
+        monkeypatch.setattr(threading.Thread, "start", start_once)
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+        assert failed == {"mcp-checkout-clock", "mcp-notice-fixture"}
+        assert not peer.session._notice_window and not peer.session._notice_timers
+        assert _metadata(relay)["tools_generation"] == 1
+        with peer.listen() as incoming:
+            assert incoming.get(timeout=2) == _NOTICE
+            _checkout(relay.root, "c" * 40)
+            _start(relay)
+            assert incoming.get(timeout=2) == _NOTICE
+            assert _metadata(relay)["tools_generation"] == 2
+            assert peer.session.ref == "c" * 40
+            assert all(worker.is_alive() for worker in relay.facet._catalog_workers)
+
+
 def test_expired_start_advances_only_sessions_older_than_that_start(relay, monkeypatch):
     from hoard_link.hub import mcp_relay
 
@@ -1087,6 +1220,47 @@ def test_close_coincident_with_expiry_never_rearms(relay, monkeypatch, close_rel
         assert not closer.is_alive() and not errors and not any(timer.is_alive() for timer in timers)
         assert session.events.empty() and not session._notice_timers
         print(json.dumps({"closed": "relay" if close_relay else "session", "rearm": 0, "notices_after_close": 0}))
+
+
+def test_concurrent_session_closers_both_wait_for_a_running_notice(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    expired, release = threading.Event(), threading.Event()
+    real_expire = relay.facet._expire_notice
+
+    def hold_expiry(session):
+        expired.set()
+        assert release.wait(5)
+        real_expire(session)
+
+    monkeypatch.setattr(relay.facet, "_expire_notice", hold_expiry)
+    monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .25)
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "concurrent-close") as peer, ThreadPoolExecutor(max_workers=2) as executor:
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+        assert expired.wait(2)
+        timer, = peer.session._notice_timers
+        real_join = timer.join
+        waiting = threading.Barrier(3)
+
+        def observed_join():
+            waiting.wait(timeout=3)
+            real_join()
+
+        monkeypatch.setattr(timer, "join", observed_join)
+        first = executor.submit(peer.session.close)
+        try:
+            assert peer.session.next_event(timeout=2) == _NOTICE
+            assert peer.session.next_event(timeout=2) is None
+            second = executor.submit(peer.client.delete, peer.endpoint, headers=peer.headers)
+            waiting.wait(timeout=2)
+            assert not first.done() and not second.done()
+        finally:
+            release.set()
+        first.result(3)
+        second.result(3).raise_for_status()
+        assert not timer.is_alive()
 
 
 def test_each_local_start_without_git_advances_but_still_coalesces(relay):
