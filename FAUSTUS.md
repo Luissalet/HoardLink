@@ -180,12 +180,16 @@ En Windows, el Hub arranca las apps de servicio con prioridad Normal y los árbo
 The Hub keeps a list of apps that live as long as it does (`data/keep-alive.json`,
 by default Darwin, Links, Talos and Kafka). The serving Hub starts them when it
 comes up and checks them every minute, starting again any that fell, with a
-growing wait after failed starts. A stop made by hand holds until the app is
-started again or the Hub restarts. Apps whose manifest says `auto_start: false`
-are refused. `hub_keep_alive_status` lists each app with its state, attempts and
+growing wait after failed starts. A manual stop persists across Hub restarts
+until someone explicitly starts the app. Apps whose manifest says
+`auto_start: false` are refused. `hub_keep_alive_status` lists each app with its state, attempts and
 whether it was stopped by hand; `hub_keep_alive_set` adds (`keep: true`) or
 removes an app. `GET/POST /api/keep-alive` is the same over HTTP, and each start
 is published as a `hub.keepalive.started` event.
+
+A profile launched at login stays paused if the profile or an app eligible
+for automatic startup was manually stopped. An explicit profile start can
+resume it.
 
 ## Hub page and command palette
 

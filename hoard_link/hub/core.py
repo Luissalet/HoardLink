@@ -827,8 +827,9 @@ class Hub:
         p = self.profiles().get(name)
         if p is None:
             return {"ok": False, "error": f"unknown profile: {name}", "profiles": list(self.profiles())}
+        automatic = automatic or startup
         members = p.members
-        if startup or automatic:
+        if automatic:
             members = [a for a in members if (app := self.get(a)) is None or app.family.get("auto_start") is not False]
         if self._stopping_all.is_set() or (automatic and
                 (self.automation_blocked("profile:" + name) or any(self.automation_blocked(a) for a in members))):

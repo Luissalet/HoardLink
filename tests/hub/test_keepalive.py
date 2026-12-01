@@ -61,14 +61,16 @@ def test_default_list_without_file(tmp_path):
     assert facet.apps() == ["darwin", "links", "talos", "kafka"]
 
 
-def test_boot_starts_down_apps_and_clears_previous_manual_stops(tmp_path, health):
+def test_boot_starts_down_apps_and_preserves_previous_manual_stops(tmp_path, health):
     hub, facet = make(tmp_path)
     hub.manual.update({"darwin", "people"})          # stopped in an earlier Hub session
     health.update(links="healthy", talos="foreign")
     facet.check(boot=True)
-    assert hub.started == ["darwin", "kafka"]          # links is up; talos's port answers as another program
-    assert "darwin" not in hub.manual and "people" in hub.manual
-    assert [e[0] for e in hub.events] == ["hub.keepalive.started"] * 2
+    assert hub.started == ["kafka"]
+    assert hub.manual == {"darwin", "people"}
+    assert [(kind, data["app"], data["boot"]) for kind, data in hub.events] == [
+        ("hub.keepalive.started", "kafka", True),
+    ]
 
 
 def test_manual_stop_is_respected_while_the_hub_runs(tmp_path, health):

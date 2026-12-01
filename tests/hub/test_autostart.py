@@ -3,8 +3,9 @@
 
 from __future__ import annotations
 
-import threading
+import json
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -133,6 +134,40 @@ def test_profile_on_second_launch_goes_to_the_running_hub(hub):
     finally:
         server.shutdown()
         hub.stop("launch")
+
+
+@pytest.mark.parametrize("remote", [False, True], ids=["cold-hub", "running-hub"])
+@pytest.mark.parametrize("stopped", ["launch", "profile:p"], ids=["member", "profile"])
+def test_startup_profile_preserves_manual_stops(hub, monkeypatch, remote, stopped):
+    hub.config.profiles = {"p": {"apps": ["launch"], "commands": [{"name": "worker", "cmd": ["python", "-V"]}]}}
+    hub._manual_stop([stopped])
+    attempted = []
+    commands = []
+    monkeypatch.setattr(hub.ports, "prepare", lambda app, *_: attempted.append(app.id) or {"ok": False})
+    monkeypatch.setattr(hub.commands, "start", lambda cmd: commands.append(cmd.id) or {"ok": True})
+
+    if remote:
+        with make_server(hub, port=hub.config.port) as server:
+            thread = threading.Thread(target=server.serve_forever)
+            thread.start()
+            try:
+                result = cli._start_profile_remote(hub.config.url, "p")
+            finally:
+                server.shutdown()
+                thread.join()
+    else:
+        result = cli._start_profile(hub, "p")
+
+    assert attempted == [] and commands == []
+    assert not result["ok"] and "manually stopped" in result["error"]
+    assert hub.automation_blocked(stopped)
+    stops = Path(hub.config.data_dir, "manual-stops.json")
+    assert json.loads(stops.read_text(encoding="utf-8"))["stopped"] == [stopped]
+
+    hub.profile_start("p")
+    assert attempted == ["launch"] and commands == ["p--worker"]
+    assert not hub.automation_blocked(stopped)
+    assert json.loads(stops.read_text(encoding="utf-8"))["stopped"] == []
 
 
 def test_manifest_opt_out_preserves_explicit_start(hub):

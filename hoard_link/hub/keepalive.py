@@ -12,9 +12,8 @@ they fall, looking every minute.
   add or remove apps.
 * An app whose manifest says ``auto_start: false`` and the apps in
   :data:`NEVER` are never kept alive: they start only when the person asks.
-* A stop made by the person is respected while the Hub runs (the app is not
-  started again until someone starts it); a new Hub start brings the list
-  back up, which is what "starts with the Hub" means.
+* A manual stop persists across Hub restarts. The app stays stopped until
+  someone explicitly starts it again.
 * An app on a Spark (placement) or whose port answers as another program is
   left alone. A start that fails waits longer before the next try, up to half
   an hour, so a broken app is not hammered.
@@ -173,9 +172,6 @@ class KeepAliveFacet(Facet):
         if getattr(self.hub.config, "isolated", False):
             return []
         ids = self.apps()
-        if boot:
-            # Starting with the Hub: a stop from a previous Hub session does not keep these apps down.
-            self.hub._manual_stop(ids, False)
         done: list[dict[str, Any]] = []
         now = time.time()
         for app_id in ids:

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 
 from hoard_link.hub import actions, procs, tools
@@ -28,12 +29,21 @@ def test_manual_stop_blocks_delayed_recovery_until_explicit_start(hub, monkeypat
 
 def test_manual_stop_survives_hub_restart(hub, monkeypatch):
     monkeypatch.setattr(hub, "_stop_app", lambda app: {"ok": True})
+    assert hub.facet("keepalive").set("launch", True)["ok"]
     hub.stop("launch")
     hub.close()
     restarted = Hub(hub.config)
     try:
+        attempted = []
+        monkeypatch.setattr(procs, "health", lambda app: procs.Health("down"))
+        monkeypatch.setattr(restarted.ports, "prepare",
+                            lambda app, *_: attempted.append(app.id) or {"ok": False})
         assert restarted.automation_blocked("launch")
+        assert restarted.facet("keepalive").check(boot=True) == []
+        assert attempted == []
         assert restarted.start("launch", automatic=True)["ok"] is False
+        stops = Path(restarted.config.data_dir, "manual-stops.json")
+        assert json.loads(stops.read_text(encoding="utf-8"))["stopped"] == ["launch"]
     finally:
         restarted.close()
 
