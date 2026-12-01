@@ -781,6 +781,141 @@ def test_expired_start_does_not_overwrite_newer_session_descriptor(relay, monkey
         release.set()
 
 
+def test_start_sampled_before_initialize_leaves_the_new_reference_unchanged(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    schema = relay.root / "test-schema.txt"
+    schema.write_text("schema_a", encoding="ascii")
+    sampled, release = threading.Event(), threading.Event()
+    real_checkout = mcp_relay._checkout_version
+
+    def checkout(folder):
+        version = real_checkout(folder)
+        if threading.current_thread().name == "mcp-checkout-read" and not sampled.is_set():
+            sampled.set()
+            assert release.wait(5)
+        return version
+
+    monkeypatch.setattr(mcp_relay, "_checkout_version", checkout)
+    monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", 2)
+    relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": True})
+    try:
+        assert sampled.wait(1)
+        _checkout(relay.root, "b" * 40)
+        schema.write_text("schema_b", encoding="ascii")
+        with httpx.Client(trust_env=False, timeout=3) as client:
+            peer = _Peer(client, relay, "late-old-start", "fixture")
+            try:
+                assert peer.session.ref == "b" * 40
+                assert peer.call("tools/list")["tools"][0]["name"] == "schema_b"
+                release.set()
+                _wait_for_checkout(relay)
+                assert peer.session.ref == "b" * 40 and peer.session.events.empty()
+                assert _metadata(relay)["tools_generation"] == 0
+                _checkout(relay.root, "a" * 40)
+                schema.write_text("schema_a", encoding="ascii")
+                _start(relay)
+                assert peer.session.events.get_nowait() == _NOTICE
+                assert peer.session.ref == "a" * 40
+                assert _metadata(relay)["tools_generation"] == 1
+                assert peer.call("tools/list")["tools"][0]["name"] == "schema_a"
+            finally:
+                peer.close()
+    finally:
+        release.set()
+
+
+def test_expired_start_advances_only_sessions_older_than_that_start(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    sampled, release = threading.Event(), threading.Event()
+    real_checkout = mcp_relay._checkout_version
+
+    def checkout(folder):
+        version = real_checkout(folder)
+        if threading.current_thread().name == "mcp-checkout-read" and not sampled.is_set():
+            sampled.set()
+            assert release.wait(5)
+        return version
+
+    monkeypatch.setattr(mcp_relay, "_checkout_version", checkout)
+    monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", 1.5)
+    with _peer(relay, "already-open-before-expiry") as older:
+        original_seq = older.session.ref_seq
+        relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": True})
+        try:
+            assert sampled.wait(1)
+            _checkout(relay.root, "b" * 40)
+            with httpx.Client(trust_env=False, timeout=3) as client:
+                younger = _Peer(client, relay, "opened-after-start", "fixture")
+                try:
+                    younger_seq = younger.session.ref_seq
+                    assert older.session.events.get(timeout=3) == _NOTICE
+                    assert younger.session.events.empty()
+                    assert original_seq < older.session.ref_seq < younger_seq
+                    assert younger.session.ref_seq == younger_seq
+                    assert older.session.ref == "a" * 40 and younger.session.ref == "b" * 40
+                    release.set()
+                    _wait_for_checkout(relay)
+                    _checkout(relay.root, "a" * 40)
+                    _start(relay)
+                    assert younger.session.events.get_nowait() == _NOTICE
+                    assert younger.session.ref == "a" * 40 and younger.session.ref_seq > younger_seq
+                    assert older.session.ref_seq == younger.session.ref_seq  # a same-SHA result still advances order
+                    assert older.session.events.empty()
+                finally:
+                    younger.close()
+        finally:
+            release.set()
+
+
+def test_shared_read_only_uses_readiness_from_starts_newer_than_initialize(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    peer_dir = relay.root / "held-peer"
+    peer_dir.mkdir()
+    _checkout(peer_dir, "d" * 40)
+    relay.hub.apps.append(replace(relay.app, id="peer", folder=str(peer_dir)))
+    entered, release = threading.Event(), threading.Event()
+    real_checkout = mcp_relay._checkout_version
+
+    def checkout(folder):
+        if Path(folder) == peer_dir:
+            entered.set()
+            assert release.wait(5)
+        return real_checkout(folder)
+
+    monkeypatch.setattr(mcp_relay, "_checkout_version", checkout)
+    monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", 2)
+    with _peer(relay, "before-shared-start") as older:
+        relay.hub.events.emit("hub.app.started", {"app": "peer", "ready": True})
+        try:
+            assert entered.wait(1)
+            relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": False})
+            _checkout(relay.root, "b" * 40)
+            with httpx.Client(trust_env=False, timeout=3) as client:
+                younger = _Peer(client, relay, "between-shared-starts", "fixture")
+                try:
+                    assert younger.session.ref == "b" * 40
+                    _checkout(relay.root, "c" * 40)
+                    relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": True})
+                    release.set()
+                    _wait_for_checkout(relay)
+                    assert older.session.events.get_nowait() == younger.session.events.get_nowait() == _NOTICE
+                    assert older.session.ref == younger.session.ref == "c" * 40
+                    assert older.session.ref_seq == younger.session.ref_seq
+                    assert older.session._force_notice and not younger.session._force_notice
+                    state = _metadata(relay)
+                    assert (state["tools_generation"], state["version"]) == (1, "c" * 12)
+                finally:
+                    younger.close()
+        finally:
+            release.set()
+
+
 def test_session_keeps_schema_a_reference_while_other_checkout_blocks_start_reader(relay, monkeypatch):
     from hoard_link.hub import mcp_relay
 

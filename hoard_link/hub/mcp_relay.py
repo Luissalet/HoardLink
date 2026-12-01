@@ -179,10 +179,11 @@ def launch_spec(hub, app, *, local=False):
 
 
 class Session:
-    def __init__(self, app_id, argv, env, cwd, ref, expire_notice):
+    def __init__(self, app_id, argv, env, cwd, ref, ref_seq, expire_notice):
         self.id = uuid.uuid4().hex
         self.app_id = app_id
         self.ref = ref  # Owned by the relay's checkout coordinator.
+        self.ref_seq = ref_seq
         self.events = queue.Queue()
         self._pending = {}
         self._lock = threading.RLock()
@@ -339,14 +340,22 @@ class _Catalog:
     version_order: int = -1
 
 
+@dataclass(frozen=True)
+class _CheckoutStart:
+    seq: int
+    expires_at: float
+    ready: bool
+
+
 @dataclass
 class _CheckoutJob:
     """One app slot, with starts arriving during a read deferred to its next turn."""
 
     folder: str
-    pending: deque[tuple[float, bool]] = field(default_factory=deque)
-    reading: deque[tuple[float, bool]] = field(default_factory=deque)
+    pending: deque[_CheckoutStart] = field(default_factory=deque)
+    reading: deque[_CheckoutStart] = field(default_factory=deque)
     refresh_order: int | None = None
+    latest_order: int = -1
 
 
 class McpRelayFacet(Facet):
@@ -359,7 +368,7 @@ class McpRelayFacet(Facet):
         self._catalogs = {}
         self._catalog_jobs = {}
         self._catalog_queue = []
-        self._catalog_order = count()
+        self._checkout_sequence = count()
         self._catalog_changed = threading.Condition(self._lock)
         self._catalog_workers = ()
         self._initial_checkout_slots = threading.BoundedSemaphore(INITIAL_CHECKOUT_LIMIT)
@@ -390,11 +399,16 @@ class McpRelayFacet(Facet):
             # A native file read cannot be cancelled. It has no publisher after close.
             reader.join(timeout=CHECKOUT_TIMEOUT)
 
-    def _queue_checkout(self, app):
+    def _queue_checkout(self, app, start):
         job = self._catalog_jobs.get(app.id)
         if job is None:
             job = self._catalog_jobs[app.id] = _CheckoutJob(app.folder)
-            heappush(self._catalog_queue, (next(self._catalog_order), app.id))
+            heappush(self._catalog_queue, (start.seq, app.id))
+        job.folder = app.folder
+        if job.refresh_order is None:
+            job.refresh_order = start.seq
+        job.latest_order = start.seq
+        job.pending.append(start)
         if not self._catalog_workers:
             self._catalog_workers = (
                 threading.Thread(target=self._read_checkouts, daemon=True, name="mcp-checkout-read"),
@@ -403,7 +417,6 @@ class McpRelayFacet(Facet):
             for worker in self._catalog_workers:
                 worker.start()
         self._catalog_changed.notify_all()
-        return job
 
     def _catalog(self, app, placed):
         with self._lock:
@@ -461,11 +474,9 @@ class McpRelayFacet(Facet):
         with self._catalog_changed:
             if self._closed:
                 return
-            job = self._queue_checkout(app)
-            job.folder = app.folder
-            if job.refresh_order is None:
-                job.refresh_order = next(self._catalog_order)
-            job.pending.append((time.monotonic() + CHECKOUT_TIMEOUT, data.get("ready") is not False))
+            start = _CheckoutStart(next(self._checkout_sequence),
+                                   time.monotonic() + CHECKOUT_TIMEOUT, data.get("ready") is not False)
+            self._queue_checkout(app, start)
 
     def _read_checkouts(self):
         while True:
@@ -473,9 +484,9 @@ class McpRelayFacet(Facet):
                 self._catalog_changed.wait_for(lambda: self._closed or self._catalog_queue)
                 if self._closed:
                     return
-                order, app_id = heappop(self._catalog_queue)
+                _, app_id = heappop(self._catalog_queue)
                 job = self._catalog_jobs[app_id]
-                folder = job.folder
+                folder, order = job.folder, job.latest_order
                 job.reading, job.pending = job.pending, deque()
                 job.refresh_order = None
             version = _checkout_version(folder)
@@ -498,7 +509,7 @@ class McpRelayFacet(Facet):
     def _expire_checkout(self, app_id, job, now):
         expired = []
         for starts in (job.reading, job.pending):
-            while starts and starts[0][0] <= now:
+            while starts and starts[0].expires_at <= now:
                 expired.append(starts.popleft())
         if expired:
             self._advance_catalog(app_id, None, expired)
@@ -512,20 +523,24 @@ class McpRelayFacet(Facet):
                     self._expire_checkout(app_id, job, now)
                     for starts in (job.reading, job.pending):
                         if starts:
-                            deadline = min(deadline, starts[0][0])
+                            deadline = min(deadline, starts[0].expires_at)
                 wait = None if deadline == float("inf") else max(0, deadline - time.monotonic())
                 self._catalog_changed.wait(wait)
 
     def _advance_catalog(self, app_id, version, starts):
-        ready = all(ready for _, ready in starts)
         changed = False
         for session in self._sessions.values():
             if session.app_id != app_id or session._closed:
                 continue
+            applicable = [start for start in starts if start.seq > session.ref_seq]
+            if not applicable:
+                continue
+            # A shared native read may cover starts on both sides of initialize.
+            session.ref_seq = applicable[-1].seq
             if version is None or version != session.ref:
                 if version is not None:
                     session.ref = version
-                session.checkout_changed(ready=ready)
+                session.checkout_changed(ready=all(start.ready for start in applicable))
                 changed = True
         if version is None or changed:
             state = self._catalogs.setdefault(app_id, _Catalog())
@@ -674,13 +689,13 @@ class McpRelayFacet(Facet):
                 with self._lock:
                     if self._closed:
                         raise OSError("MCP relay closed")
-                    order = next(self._catalog_order)
+                    ref_seq = next(self._checkout_sequence)
                 ref = None if placed else self._session_reference(app.folder)
                 with self._lock:
                     if self._closed:
                         raise OSError("MCP relay closed")
-                    session = Session(app_id, argv, env, app.folder, ref, self._expire_notice)
-                    self._remember_version(app_id, ref, order)
+                    session = Session(app_id, argv, env, app.folder, ref, ref_seq, self._expire_notice)
+                    self._remember_version(app_id, ref, ref_seq)
                     self._sessions[session.id] = session
                 created = True
             if "method" in message and "id" in message:
