@@ -104,6 +104,8 @@ def test_sending_code_owes_a_restart_until_one_succeeds(tmp_path, monkeypatch):
     placement = _placement(tmp_path, monkeypatch)
     placement._stream = lambda command: types.SimpleNamespace(stdin=io.BytesIO(), returncode=0,
                                                               communicate=lambda *a, **k: (b"", b""), kill=lambda: None)
+    monkeypatch.setattr(placement, "_put_text", lambda *args: None)
+    monkeypatch.setattr(placement, "_remote", lambda args: {"installed": True})
     deployed = {}
     placement._deploy_code("faustus", folder, deployed)
     assert deployed["faustus"] and deployed["faustus:restart"] is True
@@ -126,7 +128,7 @@ def _refresh(placement, monkeypatch, deployed):
     def remote(args, timeout=600):
         if args.startswith("svc restart"):
             restarted.extend(args.split()[2:])
-        return []
+        return {"rc": "0", "error": ""}
 
     monkeypatch.setattr(placement, "_remote", remote)
     placement._refresh_sparks()
@@ -162,7 +164,7 @@ def test_a_move_to_the_spark_clears_the_pending_restarts(tmp_path, monkeypatch):
     monkeypatch.setattr(placement, "_wait_remote_health", lambda timeout=300: {a: True for a in pl.APPS})
     monkeypatch.setattr(placement, "_tailnet_urls", lambda: {})
     monkeypatch.setattr(placement, "_mail", lambda *a, **k: None)
-    monkeypatch.setattr(placement, "_remote", lambda args, timeout=600: [])
+    monkeypatch.setattr(placement, "_remote", lambda args, timeout=600: {"rc": "0", "error": ""})
     placement._to_sparks()
     deployed = placement.state()["deployed"]
     assert not [k for k in deployed if k.endswith(":restart")]       # they were restarted with the new code

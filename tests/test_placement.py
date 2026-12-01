@@ -164,6 +164,7 @@ def test_spark_services_restart_with_the_mail_installation(tmp_path, monkeypatch
                                        for line in unit.splitlines() if line.startswith("Environment="))
         else:
             assert action == "enable"
+        return {"rc": "0", "error": ""}
 
     monkeypatch.setattr(pl, "local_dirs", lambda: dirs)
     monkeypatch.setattr(pl, "_ssh_step", lambda *a, **kw: "8388608")

@@ -2,15 +2,16 @@
 
 Standard library only: the Hub uploads this file to the Spark and runs it with the system ``python3``; the PC side
 imports the same functions, so both ends compute file manifests, pack and apply changes, and patch settings the same way.
-Tars travel as streams over SSH (``-`` = stdin / stdout), so nothing is staged on either disk.
+Data tars travel as streams over SSH (``-`` = stdin / stdout), without a temporary archive on disk.
 
-    python3 placement_remote.py manifest <dir> <excludes.json>            -> {"rel/path": [size, mtime_ns]} on stdout
+    python3 placement_remote.py manifest <dir> <excludes.json>            -> file metadata and SQLite checksums on stdout
     python3 placement_remote.py pack <dir> <files.json> <out.tar|->       -> tar of the listed files (mtimes kept)
     python3 placement_remote.py apply <dir> <in.tar|-> <deleted.json|->   -> extract and remove the deleted ones
     python3 placement_remote.py hashes <file>                             -> blake2b of each 4 MB block, as a JSON list
     python3 placement_remote.py readblocks <file> <indices.json>          -> those blocks, framed, on stdout
     python3 placement_remote.py writeblocks <file> <size> <mtime_ns>      -> patch the file with framed blocks from stdin
     python3 placement_remote.py patch <patch.json>                        -> set values in SQLite settings / JSON files
+    python3 placement_remote.py install-code <dir> <stage>                 -> promote staged code, keeping data and venv
     python3 placement_remote.py units <stack_dir>                         -> write the systemd user units
     python3 placement_remote.py svc <start|stop|restart|enable|disable|status> [names...]
 """
@@ -23,6 +24,7 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import struct
 import sys
@@ -45,6 +47,7 @@ else:
 SERVICES = ("faustus", "hermes", "prometheus")
 LINK_PORT = 8811  # on the Spark's loopback; 8810 stays free for a Hub of its own
 LINK_URL = f"http://127.0.0.1:{LINK_PORT}"
+CODE_REVISION = ".placement-revision"
 
 
 # ====================================================================================== manifests and transfers
@@ -57,9 +60,14 @@ def excluded(rel: str, patterns: list[str]) -> bool:
     return False
 
 
-def manifest(root: str, patterns: list[str]) -> dict[str, list[int]]:
+SQLITE_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db3", ".s3db", ".sl3")
+SQLITE_FILES = tuple(ext + journal for ext in SQLITE_SUFFIXES for journal in ("", "-wal", "-journal"))
+FileMetadata = list[int | str]
+
+
+def manifest(root: str, patterns: list[str]) -> dict[str, FileMetadata]:
     base = Path(os.path.expanduser(root))
-    out: dict[str, list[int]] = {}
+    out: dict[str, FileMetadata] = {}
     if not base.is_dir():
         return out
     for folder, dirs, files in os.walk(base):
@@ -70,19 +78,35 @@ def manifest(root: str, patterns: list[str]) -> dict[str, list[int]]:
             rel = rel_dir + name
             if excluded(rel, patterns):
                 continue
+            path = os.path.join(folder, name)
             try:
-                st = os.stat(os.path.join(folder, name))
-            except OSError:
+                st = os.stat(path)
+            except FileNotFoundError:
                 continue
-            out[rel] = [st.st_size, st.st_mtime_ns]
+            meta: FileMetadata = [st.st_size, st.st_mtime_ns]
+            if rel.lower().endswith(SQLITE_FILES):
+                digest = hashlib.blake2b(digest_size=16)
+                with open(path, "rb") as fh:
+                    while chunk := fh.read(BLOCK):
+                        digest.update(chunk)
+                meta.append(digest.hexdigest())
+            out[rel] = meta
     return out
 
 
-def diff(source: dict[str, list[int]], target: dict[str, list[int]]) -> tuple[list[str], list[str]]:
-    """(changed, deleted): files to copy from source, files to remove from target. A file counts as unchanged when its
-    size matches and its modification time is within two seconds (FAT/NTFS/ext4 keep different precisions)."""
-    changed = [rel for rel, (size, mtime) in source.items()
-               if rel not in target or target[rel][0] != size or abs(target[rel][1] - mtime) > 2_000_000_000]
+def diff(source: dict[str, FileMetadata], target: dict[str, FileMetadata]) -> tuple[list[str], list[str]]:
+    """Compare SQLite files by content and other files by size and modification time."""
+    changed = []
+    for rel, meta in source.items():
+        other = target.get(rel)
+        if other is None or meta[0] != other[0]:
+            changed.append(rel)
+        elif len(meta) > 2:
+            if meta[2:] != other[2:]:
+                changed.append(rel)
+        elif abs(int(meta[1]) - int(other[1])) > 2_000_000_000:
+            # FAT/NTFS/ext4 keep different timestamp precisions.
+            changed.append(rel)
     deleted = [rel for rel in target if rel not in source]
     return sorted(changed), sorted(deleted)
 
@@ -94,15 +118,12 @@ def pack_to(root: str, files: list[str], fileobj: IO[bytes]) -> int:
     with tarfile.open(fileobj=fileobj, mode="w|") as tar:
         for rel in files:
             path = os.path.join(root, rel)
-            try:
-                with open(path, "rb") as fh:          # opened first: a file locked or gone since the manifest is skipped whole
-                    info = tar.gettarinfo(arcname=rel, fileobj=fh)
-                    if not info.isfile():
-                        continue
-                    tar.addfile(info, fh)
-                count += 1
-            except (FileNotFoundError, PermissionError, IsADirectoryError):
-                continue                               # a temp file another process was replacing: it is not state
+            with open(path, "rb") as fh:
+                info = tar.gettarinfo(arcname=rel, fileobj=fh)
+                if not info.isfile():
+                    raise OSError(f"{rel}: expected a regular file")
+                tar.addfile(info, fh)
+            count += 1
     return count
 
 
@@ -337,6 +358,43 @@ def patch(spec: dict) -> list[str]:
     return done
 
 
+def install_code(root: str, stage_dir: str) -> None:
+    """Promote a complete staged archive, putting the previous code back if a rename fails."""
+    active, stage = Path(root).expanduser(), Path(stage_dir).expanduser()
+    incoming, previous = stage / "next", stage / "previous"
+    if not (incoming / CODE_REVISION).is_file():
+        raise ValueError("staged code has no revision")
+    active.mkdir(parents=True, exist_ok=True)
+    previous.mkdir()
+    preserved = {"data", "venv"}
+    active_names = {p.name for p in active.iterdir()}
+    old_names = active_names - preserved
+    new_names = {p.name for p in incoming.iterdir()} - (preserved & active_names)
+    order = sorted((old_names | new_names) - {CODE_REVISION})
+    backed_up, installed = [], []
+    try:
+        # Invalidate the old revision at the start; publish the new one only when every file is in place.
+        if CODE_REVISION in old_names:
+            os.replace(active / CODE_REVISION, previous / CODE_REVISION)
+            backed_up.append(CODE_REVISION)
+        for name in order:
+            if name in old_names:
+                os.replace(active / name, previous / name)
+                backed_up.append(name)
+            if name in new_names:
+                os.replace(incoming / name, active / name)
+                installed.append(name)
+        os.replace(incoming / CODE_REVISION, active / CODE_REVISION)
+    except OSError:
+        for name in reversed(installed):
+            os.replace(active / name, incoming / name)
+        for name in reversed(backed_up):
+            os.replace(previous / name, active / name)
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
+    shutil.rmtree(stage, ignore_errors=True)
+
+
 # ====================================================================================== systemd user units (Spark side)
 UNIT = """[Unit]
 Description={desc} (Hoard Hub placement)
@@ -428,6 +486,12 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"written": receive_blocks(argv[2], sys.stdin.buffer, int(argv[3]), int(argv[4]))}))
     elif cmd == "patch":
         print(json.dumps(patch(json.loads(Path(argv[2]).read_text(encoding="utf-8")))))
+    elif cmd == "install-code":
+        if hasattr(signal, "SIGHUP"):
+            # After publication starts it can finish locally even if the SSH session drops.
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        install_code(argv[2], argv[3])
+        print(json.dumps({"installed": True}))
     elif cmd == "units":
         print(json.dumps(units(argv[2])))
     elif cmd == "svc":

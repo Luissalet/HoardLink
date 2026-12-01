@@ -6,11 +6,10 @@ this PC (by hand, automatically or from "start all"), and Faustus's own launcher
 ``<faustus>/data/runtime/placement.json``), so the PC can be switched off and the stack keeps working on the Spark,
 reachable from the tailnet. Coming back reverses every step.
 
-State lives in ``<hub data>/placement.json``. Transfers are incremental (size + modification time) and stream over SSH
-as tar, so after the first move only what changed travels and nothing is staged on disk. Files the PC would lose when
-the data comes back are moved to ``<hub data>/placement-trash/<when>/`` instead of being deleted. Code goes as
-``git archive`` of each repository's HEAD (plus the built UI of Faustus, which is not in git); the Spark keeps one
-runtime per app under ``~/faustus-stack``, run by systemd user services. ``placement_remote.py`` is the half that runs
+State lives in ``<hub data>/placement.json``. Data transfers use size, modification time and SQLite checksums to send
+only changes, streamed over SSH. Files the PC would lose when data comes back are moved to
+``<hub data>/placement-trash/<when>/``. Code and built UI are staged on the Spark before replacing the active code.
+The Spark keeps one runtime per app under ``~/faustus-stack``, run by systemd user services. ``placement_remote.py`` is the half that runs
 on the Spark (standard library only).
 """
 
@@ -26,6 +25,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import uuid
 from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
@@ -357,6 +357,23 @@ class Placement:
         out = self._ssh_step(f"python3 {REMOTE_HELPER} {args}", timeout=timeout, what=f"paso remoto «{args.split()[0]}»")
         return json.loads(out.strip().splitlines()[-1]) if out.strip() else None
 
+    def _service(self, action: str, names=APPS) -> None:
+        result = self._remote(f"svc {action} {' '.join(names)}")
+        if isinstance(result, dict) and result.get("rc") == "0":
+            return
+        detail = (result.get("error") or f"rc={result.get('rc')}") if isinstance(result, dict) else "sin respuesta / no response"
+        raise PlacementError(f"servicios en la Spark ({action}) / Spark services ({action}): {detail}")
+
+    def _recover_services(self, *actions: str) -> list[str]:
+        failures = []
+        for action in actions:
+            try:
+                self._service(action)
+            except Exception as exc:  # noqa: BLE001 - attempt both operations even if the first one fails
+                failures.append(str(exc))
+                self._log(f"ERROR: {exc}")
+        return failures
+
     def _upload_helper(self) -> None:
         from .. import _process
 
@@ -389,37 +406,57 @@ class Placement:
 
     # ================================================================================= code
     def _deploy_code(self, app_id: str, folder: Path, deployed: dict[str, Any]) -> None:
-        head = run_hidden(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, text=True,
-                              creationflags=_flags()).stdout.strip()
+        revision = run_hidden(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, text=True,
+                              creationflags=_flags())
+        head = revision.stdout.strip()
+        if revision.returncode or not head:
+            raise PlacementError(f"git rev-parse {app_id}: {(revision.stderr or '').strip()[-300:]}")
         extra = [p for p in EXTRA_UNTRACKED.get(app_id, []) if (folder / p).exists()]
         stamp = head + "|" + "|".join(f"{p}:{max((f.stat().st_mtime_ns for f in (folder / p).rglob('*') if f.is_file()), default=0)}"
                                       for p in extra)
-        if deployed.get(app_id) == stamp and self._ssh_step(f"test -d {STACK}/{app_id} && echo ok || true",
-                                                            what=f"comprobando {app_id}").strip() == "ok":
+        active = f"{STACK}/{app_id}"
+        if deployed.get(app_id) == stamp and self._ssh_step(
+            f'test "$(cat {active}/{pr.CODE_REVISION} 2>/dev/null)" = {shlex.quote(stamp)} && echo ok || true',
+            what=f"comprobando {app_id}",
+        ).strip() == "ok":
             self._log(f"{app_id}: el código ya está al día en la Spark ({head[:8]})")
             return
+
         self._log(f"{app_id}: enviando el código {head[:8]}", step=f"código de {app_id}")
-        # A clean tree each time (files removed from git must not linger); the venv and the data stay.
-        proc = self._stream(f"mkdir -p {STACK}/{app_id} && find {STACK}/{app_id} -mindepth 1 -maxdepth 1 ! -name venv ! -name data"
-                            f" -exec rm -rf {{}} + && tar -xf - -C {STACK}/{app_id}")
-        archive = run_hidden(["git", "archive", "--format=tar", "HEAD"], cwd=folder, capture_output=True, creationflags=_flags())
+        archive = run_hidden(["git", "archive", "--format=tar", head], cwd=folder, capture_output=True, creationflags=_flags())
         if archive.returncode != 0:
-            proc.kill()
             raise PlacementError(f"git archive {app_id}: {archive.stderr.decode(errors='replace').strip()[-300:]}")
-        _out, err = proc.communicate(archive.stdout, timeout=1800)
-        if proc.returncode != 0:
-            raise PlacementError(f"código de {app_id}: {err.decode(errors='replace').strip()[-300:]}")
-        for rel in extra:
-            files = [p.relative_to(folder).as_posix() for p in (folder / rel).rglob("*") if p.is_file()]
-            proc = self._stream(f"rm -rf {STACK}/{app_id}/{shlex.quote(rel)} && tar -xf - -C {STACK}/{app_id}")
-            pr.pack_to(str(folder), files, proc.stdin)
-            proc.stdin.close()
-            _out, err = proc.communicate(timeout=1800)
+
+        stage = f"{STACK}/.{app_id}-code-{uuid.uuid4().hex}"
+        incoming = f"{stage}/next"
+        publishing = False
+        try:
+            proc = self._stream(f"mkdir -p {incoming} && tar -xf - -C {incoming}")
+            try:
+                _out, err = proc.communicate(archive.stdout, timeout=1800)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.communicate()
+                raise
             if proc.returncode != 0:
-                raise PlacementError(f"{rel} de {app_id}: {err.decode(errors='replace').strip()[-300:]}")
+                raise PlacementError(f"código de {app_id}: {err.decode(errors='replace').strip()[-300:]}")
+            for rel in extra:
+                files = [p.relative_to(folder).as_posix() for p in (folder / rel).rglob("*") if p.is_file()]
+                command = f"rm -rf {incoming}/{shlex.quote(rel)} && tar -xf - -C {incoming}"
+                self._send_files(command, folder, files, f"{rel} de {app_id}", timeout=1800)
+            self._put_text(f"{incoming}/{pr.CODE_REVISION}", stamp)
+            publishing = True
+            if self._remote(f"install-code {active} {stage}") != {"installed": True}:
+                raise PlacementError(f"{app_id}: instalación de código sin confirmar / code installation unconfirmed")
+        finally:
+            # Once promotion is requested, only the helper can know whether its backup is safe to remove.
+            if not publishing:
+                try:
+                    self._ssh_step(f"rm -rf {stage}", what=f"retirando la copia provisional de {app_id}")
+                except PlacementError as exc:
+                    self._log(f"aviso: {exc}")
         deployed[app_id] = stamp
-        # New code on disk owes a restart until one succeeds: a job that dies before restarting must not leave the Spark
-        # running the old process while the next switch says "the code is already up to date".
+        # The new code on disk still needs a successful restart.
         deployed[app_id + ":restart"] = True
 
     def _ensure_runtime(self, app_id: str, folder: Path, deployed: dict[str, Any]) -> None:
@@ -552,17 +589,41 @@ class Placement:
         if not changed and not deleted:
             return {"copied": len(big), "removed": 0, "bytes": sent}
         self._put_text(f"{STACK}/deleted.json", json.dumps(deleted))
-        proc = self._stream(f"python3 {REMOTE_HELPER} apply {remote} - {STACK}/deleted.json")
+        what = f"copiando {local.name}"
+        out = self._send_files(f"python3 {REMOTE_HELPER} apply {remote} - {STACK}/deleted.json", local, changed, what)
         try:
-            pr.pack_to(str(local), changed, proc.stdin)
-            proc.stdin.close()
-        except OSError as exc:
+            receipt = json.loads(out)
+        except (ValueError, UnicodeError) as exc:
+            raise PlacementError(f"{what}: acuse de copia inválido / invalid transfer receipt") from exc
+        self._check_transfer(receipt, changed, deleted, what)
+        return {"copied": receipt["extracted"] + len(big), "removed": receipt["removed"],
+                "bytes": sum(mine[r][0] for r in changed) + sent}
+
+    def _send_files(self, command: str, folder: Path, files: list[str], what: str, timeout: int = 3600) -> bytes:
+        proc = self._stream(command)
+        try:
+            with proc.stdin:
+                pr.pack_to(str(folder), files, proc.stdin)
+            proc.stdin = None
+            out, err = proc.communicate(timeout=timeout)
+        except (OSError, subprocess.TimeoutExpired) as exc:
             proc.kill()
-            raise PlacementError(f"copiando {local.name}: {exc}") from exc
-        out, err = proc.communicate(timeout=3600)
+            proc.wait()
+            raise PlacementError(f"{what}: {exc}") from exc
         if proc.returncode != 0:
-            raise PlacementError(f"copiando {local.name}: {err.decode(errors='replace').strip()[-300:]}")
-        return {"copied": len(changed) + len(big), "removed": len(deleted), "bytes": sum(mine[r][0] for r in changed) + sent}
+            raise PlacementError(f"{what}: {err.decode(errors='replace').strip()[-300:]}")
+        return out
+
+    @staticmethod
+    def _check_transfer(receipt: Any, files: list[str], deleted: list[str], what: str) -> None:
+        if not isinstance(receipt, dict):
+            raise PlacementError(f"{what}: acuse de copia inválido / invalid transfer receipt")
+        if (receipt.get("extracted") != len(files) or receipt.get("removed") != len(deleted)
+                or receipt.get("skipped") != 0):
+            skipped = ", ".join(receipt.get("skipped_files") or [])
+            raise PlacementError(f"{what}: copia incompleta / incomplete transfer "
+                                 f"({receipt.get('extracted')}/{len(files)} + {receipt.get('removed')}/{len(deleted)})"
+                                 + (f": {skipped}" if skipped else ""))
 
     def _push_blocks(self, local: Path, remote_file: str, meta: list[int]) -> int:
         """Send only the 4 MB blocks of a big file that differ from the Spark's copy. Returns the bytes sent."""
@@ -615,7 +676,8 @@ class Placement:
             _out, err = proc.communicate(timeout=3600)
         if proc.returncode != 0:
             raise PlacementError(f"trayendo {name}: {err.decode(errors='replace').strip()[-300:]}")
-        return {"copied": len(changed) + len(big), "removed": len(deleted), "bytes": sum(theirs[r][0] for r in changed) + got, **res}
+        self._check_transfer(res, changed, deleted, f"trayendo {name}")
+        return {"copied": res["extracted"] + len(big), "bytes": sum(theirs[r][0] for r in changed) + got, **res}
 
     def _pairs(self, dirs: dict[str, Path]) -> list[tuple[str, Path, str, list[str]]]:
         pairs = []
@@ -767,7 +829,7 @@ class Placement:
             else:
                 (self._to_sparks if to == "sparks" else self._to_pc)()
             self._finish(ok=True)
-        except Exception as exc:  # noqa: BLE001 - reported in the job; the side that was running is restarted
+        except Exception as exc:  # noqa: BLE001 - the job records failures after recovery has been attempted
             self._log(f"ERROR: {exc}")
             self._finish(ok=False, error=str(exc)[:500])
         self.link.poke()                                   # open or close the tunnel now, not at its next look
@@ -810,13 +872,19 @@ class Placement:
 
     def _start_local(self) -> None:
         self._log("arrancando Faustus, Hermes y Prometheus en el PC", step="arrancando en el PC")
-        res = self.hub.faustus_start()
-        if not res.get("ok"):
-            self._log(f"Faustus: {res.get('error')}")
-        for app_id in ("prometheus", "hermes"):
-            res = self.hub.start(app_id, wait=True)
-            if not res.get("ok"):
-                self._log(f"{app_id}: {res.get('error')}")
+        failures = []
+        for app_id in ("faustus", "prometheus", "hermes"):
+            try:
+                result = self.hub.faustus_start() if app_id == "faustus" else self.hub.start(app_id, wait=True)
+                if result.get("ok"):
+                    continue
+                detail = result.get("error") or result.get("detail") or "sin respuesta / no response"
+            except Exception as exc:  # noqa: BLE001 - attempt the other apps before reporting the failure
+                detail = str(exc)
+            failures.append(f"{app_id}: {detail}")
+            self._log(failures[-1])
+        if failures:
+            raise PlacementError("falló el arranque en el PC / PC start failed: " + "; ".join(failures))
 
     def _check_node(self) -> None:
         free = self._ssh_step("awk '/MemAvailable/ {print $2}' /proc/meminfo", what="leyendo la memoria libre").strip()
@@ -851,8 +919,8 @@ class Placement:
         saved = self._read_local_paths(dirs)
         self._update(saved_paths=saved)
         self._stop_local()
-        self._stop_local_whatsapp(dirs["faustus"])
         try:
+            self._stop_local_whatsapp(dirs["faustus"])
             for name, local, remote, excludes in self._pairs(dirs):
                 self._log(f"copiando datos de {name} a la Spark", step=f"datos de {name}")
                 res = self._push_dir(local, remote, excludes)
@@ -862,27 +930,37 @@ class Placement:
             self._remote_patch(spec)
             self._upload_mail_helper()
             self._log("arrancando en la Spark", step="arrancando en la Spark")
-            self._remote(f"svc enable {' '.join(APPS)}")
-            self._remote(f"svc restart {' '.join(APPS)}")
+            # Record where the only possible writer is before a remote activation whose reply may be lost.
+            since = time.time()
+            where = {"location": "sparks", "node": self.state()["node"]["name"], "since": since, "urls": {}}
+            self._markers(dirs, where)
+            self._update(location="sparks", since=since, urls={})
+            self._service("enable")
+            self._service("restart")
             health = self._wait_remote_health()
             if not all(health.values()):
                 raise PlacementError("no responden en la Spark: " + ", ".join(a for a, v in health.items() if not v))
             for app_id in APPS:                              # they run the code on disk now: nothing owes a restart
                 deployed.pop(app_id + ":restart", None)
             self._update(deployed=deployed)
-        except Exception:
+        except Exception as exc:
+            if self.state()["location"] == "sparks":
+                failures = self._recover_services("disable", "stop")
+                if failures:
+                    raise PlacementError(
+                        f"{exc}; parada remota sin confirmar / remote shutdown unconfirmed: " + "; ".join(failures)
+                    ) from exc
+                self._update(location="pc", since=time.time(), urls={})
             self._log("vuelvo a arrancar en el PC: el traslado no terminó")
             try:
-                self._remote(f"svc stop {' '.join(APPS)}")
-                self._remote(f"svc disable {' '.join(APPS)}")
-            except Exception:  # noqa: BLE001
-                pass
-            self._start_local()
+                self._markers(dirs, None)
+                self._start_local()
+            except Exception as recovery_error:  # noqa: BLE001 - preserve the original error in the job
+                self._log(f"ERROR: {recovery_error}")
             raise
         urls = self._tailnet_urls()
-        where = {"location": "sparks", "node": self.state()["node"]["name"], "since": time.time(), "urls": urls}
-        self._markers(dirs, where)
-        self._update(location="sparks", since=time.time(), urls=urls)
+        self._markers(dirs, dict(where, urls=urls))
+        self._update(urls=urls)
         link = urls.get("faustus") or "(Tailscale aún no está activo en la Spark)"
         self._mail("Faustus, Hermes y Prometheus corren ahora en " + self.state()["node"]["name"],
                    "Ya puedes apagar el PC: los tres siguen funcionando en la Spark.\n\n"
@@ -924,7 +1002,7 @@ class Placement:
             changed.append("hermes")
         if changed:
             self._log("reiniciando en la Spark: " + ", ".join(changed), step="reiniciando en la Spark")
-            self._remote(f"svc restart {' '.join(changed)}")
+            self._service("restart", changed)
             health = self._wait_remote_health()
             if not all(health.values()):
                 raise PlacementError("no responden en la Spark: " + ", ".join(a for a, v in health.items() if not v))
@@ -937,25 +1015,25 @@ class Placement:
 
     def _to_pc(self) -> None:
         dirs = self.local_dirs()
-        self._upload_helper()
-        self._log("parando en la Spark", step="parando en la Spark")
-        self._remote(f"svc stop {' '.join(APPS)}")
-        self._remote(f"svc disable {' '.join(APPS)}")
-        trash = self.trash_root / time.strftime("%Y%m%d-%H%M%S")
-        try:
-            for name, local, remote, excludes in self._pairs(dirs):
-                self._log(f"trayendo los datos de {name}", step=f"datos de {name}")
-                res = self._pull_dir(name, local, remote, excludes, trash)
-                self._log(f"{name}: {res['copied']} ficheros ({res['bytes'] / 1e6:.0f} MB), {res['removed']} apartados"
-                          + (f"; sin permiso para tocar {res['skipped']}: {', '.join(res['skipped_files'][:5])}" if res.get("skipped") else ""))
-        except Exception:
-            self._log("la Spark sigue siendo la buena: vuelvo a arrancarlos allí")
-            self._remote(f"svc enable {' '.join(APPS)}")
-            self._remote(f"svc start {' '.join(APPS)}")
-            raise
-        pr.patch(self._patches(dirs, "pc", self.state().get("saved_paths") or {}))
+        if self.state()["location"] == "sparks":
+            self._upload_helper()
+            self._log("parando en la Spark", step="parando en la Spark")
+            trash = self.trash_root / time.strftime("%Y%m%d-%H%M%S")
+            try:
+                self._service("stop")
+                self._service("disable")
+                for name, local, remote, excludes in self._pairs(dirs):
+                    self._log(f"trayendo los datos de {name}", step=f"datos de {name}")
+                    res = self._pull_dir(name, local, remote, excludes, trash)
+                    self._log(f"{name}: {res['copied']} ficheros ({res['bytes'] / 1e6:.0f} MB), {res['removed']} apartados")
+                pr.patch(self._patches(dirs, "pc", self.state().get("saved_paths") or {}))
+                self._update(location="pc", since=time.time(), urls={})
+            except Exception:
+                self._log("la Spark sigue siendo la buena: vuelvo a arrancarlos allí")
+                self._recover_services("enable", "start")
+                raise
+        # The PC owns the copied state now. Retrying after a local failure only removes markers and starts the apps.
         self._markers(dirs, None)
-        self._update(location="pc", since=time.time(), urls={})
         self._start_local()
         self._prune_trash()
         self._mail("Faustus, Hermes y Prometheus vuelven a correr en el PC",

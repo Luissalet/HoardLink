@@ -15,6 +15,9 @@
     to_sparks_body: ["Los paro aquí, copio su código y sus datos a {node} y los arranco allí; nunca corren en los dos a la vez. Tarda unos minutos (la primera vez, más). Después puedes apagar el PC.",
                      "I stop them here, copy their code and data to {node} and start them there; they never run on both at once. It takes a few minutes (longer the first time). Then you can switch the PC off."],
     to_pc_title: ["Volver al PC", "Back to the PC"],
+    retry_pc_title: ["Reintentar el arranque en el PC", "Retry starting on the PC"],
+    retry_pc_go: ["Reintentar", "Retry"],
+    retry_pc_body: ["Los datos ya están en el PC. Vuelvo a intentar arrancar las apps aquí.", "The data is already on the PC. I will try to start the apps here again."],
     to_pc_body: ["Los paro en la Spark, traigo sus datos a este PC y los arranco aquí. Lo que estaba en pausa vuelve a funcionar.",
                  "I stop them on the Spark, bring their data back to this PC and start them here. What was paused works again."],
     paused: ["En pausa mientras corren en la Spark:", "Paused while they run on the Spark:"],
@@ -129,8 +132,10 @@
           body.textContent = confirmNode ? t("to_sparks_body", { node: confirmNode }) : t("no_default");
           go.disabled = !confirmNode;
         } else {
-          title.textContent = t("to_pc_title");
-          body.textContent = t("to_pc_body");
+          const retry = state.location === "pc" && job.ok === false;
+          title.textContent = t(retry ? "retry_pc_title" : "to_pc_title");
+          body.textContent = t(retry ? "retry_pc_body" : "to_pc_body");
+          if (retry) go.textContent = t("retry_pc_go");
         }
       };
       box.append(title);
@@ -170,7 +175,7 @@
     if (!state.node) box.appendChild(el("p", "muted", missingNode()));
     if (state.location === "sparks" && !job.running) {
       if (state.node) {
-        box.appendChild(el("p", null, t("on_spark", { node: state.node })));
+        if (job.ok !== false) box.appendChild(el("p", null, t("on_spark", { node: state.node })));
         box.appendChild(health());
       }
       const urls = state.urls || {};
