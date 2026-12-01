@@ -145,7 +145,9 @@ def test_ordinary_observation_cannot_replace_capacity_pool(store, console):
     assert store.for_space(STUDIO).channel_read({"peek": True})["messages"] == []
     _report(store, "claude", _window("claude.week", 20))
     assert _read(console)["providers"]["claude"]["weekly"]["remaining_percent"] == 20
-    assert len(store.for_space(STUDIO).channel_read({"peek": True})["messages"]) == 1
+    notices = [message for message in store.for_space(STUDIO).channel_read({"peek": True})["messages"]
+               if message["kind"] == "comment"]
+    assert len(notices) == 1 and "20 % de cuota semanal libre" in notices[0]["body"]
 
 
 def test_legacy_overwritten_capacity_pool_is_unmeasured_until_refreshed(store, console):
