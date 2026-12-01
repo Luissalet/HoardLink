@@ -899,8 +899,19 @@ The response includes revision-checked undo arguments. The space's leads and ope
 The first measured reading below a floor posts in **#general** and mentions the foreman or directing
 agents. A measured reading at or above the floor rearms the notice. While a fresh weekly reading is below
 the floor, new workers of that provider require confirmation from a directing lead or the operator.
-The worker tool returns the required `confirm_quota_floor` fields. Other windows and unmeasured values
-are visible and do not trigger this check.
+The worker tool returns the required `confirm_quota_floor` fields. In a capability-based retry, the confirmation
+selects its provider and the floor and caller are checked again. Other windows and unmeasured values are visible
+and do not trigger this check.
+
+Once a capacity reporter has published a pool for a provider with weekly floors, ordinary observations for
+that provider use a separate pool ID. A conflicting report returns 409. A pool last updated by another
+reporter on an older Hub stays unmeasured for the weekly floor until the capacity reporter refreshes it.
+Shared snapshots include `reported_by` when the report timestamp identifies a single reporter.
+
+For console worker and quota-floor tools, MCP and named HTTP tool calls use the caller identity
+(`HOARD_AGENT_ID` in the stdio or Hub CLI environment). The Hub CLI also accepts the existing `actor`
+argument when its environment supplies no identity. The shared bearer still uses declared identities.
+Existing shared-endpoint console clients retain their named calls, as do `agora --as` clients.
 
 - Warnings, never blocks: `post` / `thread_open` with mentions, `handover` to an agent and `task_submit` with a reviewer
   answer `quota_warnings` when that agent is out of quota or low; the terminal prints them as «AVISO DE CUOTA».

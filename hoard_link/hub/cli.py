@@ -12,7 +12,9 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from ..agent_journal import clean_identity
 from ..bridge import agent_headers
+from .agora_quota_floors import ACTOR_BOUND_TOOLS
 from .config import HubConfig
 from .order_receipts import CONTEXT, request_context
 
@@ -51,11 +53,13 @@ class Client:
         self.token = _read_setting(Path(token_file)) if token_file else ""
         self.opener = build_opener(ProxyHandler({}), _NoRedirect())
 
-    def request(self, path, body=None, *, timeout=90):
+    def request(self, path, body=None, *, timeout=90, fallback_agent=""):
         data = json.dumps(body, allow_nan=False).encode("utf-8") if body is not None else None
         headers = {"Content-Type": "application/json", "User-Agent": "hoard-hub-cli"}
         if data is not None:
             headers.update(agent_headers())
+            if fallback_agent:
+                headers.setdefault("X-Agent-Id", fallback_agent)
         if self.token:
             headers["Authorization"] = "Bearer " + self.token
         request = Request(self.url + path, data=data, headers=headers)
@@ -77,10 +81,12 @@ class Client:
         context = request_context()
         if context is not None:
             arguments = {CONTEXT: context, **arguments}
-        status, body = self.request("/api/agent/tools/" + quote(name, safe=""), arguments, timeout=timeout)
+        actor = arguments.get("actor")
+        identity = {"fallback_agent": clean_identity(actor)} if name in ACTOR_BOUND_TOOLS and isinstance(actor, str) else {}
+        status, body = self.request("/api/agent/tools/" + quote(name, safe=""), arguments, timeout=timeout, **identity)
         if status == 404 and body == {"ok": False, "error": "not found"}:
             # Older Hubs only have the shared endpoint. Never retry after loss of observation.
-            status, body = self.request("/api/agent/call", {"tool": name, "arguments": arguments}, timeout=timeout)
+            status, body = self.request("/api/agent/call", {"tool": name, "arguments": arguments}, timeout=timeout, **identity)
         return status, body
 
 

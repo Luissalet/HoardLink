@@ -11,6 +11,7 @@ from . import agora_channels, agora_ranks
 PROVIDERS = {"claude": "Claude", "codex": "Codex"}
 STUDIO_FLOORS = {"claude": 45, "codex": 55}
 SET_TOOL = "hub_agora_quota_floors_set"
+ACTOR_BOUND_TOOLS = frozenset({SET_TOOL, "hub_agora_console_worker"})
 MIGRATION = f"""
 CREATE TABLE agora_quota_floors (
     space_id TEXT PRIMARY KEY REFERENCES coordination_spaces(id),
@@ -45,8 +46,13 @@ def _weekly(provider: str, pool: dict) -> dict[str, Any]:
 
 
 def _latest(provider: str, pools: list[dict]) -> dict:
-    local = [pool for pool in pools if f"{provider}-capacity" in pool.get("agent_ids", [])]
-    return max(local or pools, key=lambda pool: (pool["reported_at"], pool["pool_id"]), default={})
+    reporter = f"{provider}-capacity"
+    local = [pool for pool in pools if reporter in pool.get("agent_ids", [])]
+    latest = max(local or pools, key=lambda pool: (pool["reported_at"], pool["pool_id"]), default={})
+    if provider in PROVIDERS and local and latest.get("reported_by") != reporter:
+        # Older hubs let another reporter replace a capacity snapshot in the same pool.
+        return {}
+    return latest
 
 
 def view(agora: Any, usage: dict | None = None) -> dict[str, Any]:

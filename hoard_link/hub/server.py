@@ -374,18 +374,27 @@ class _HubHandler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _agent_identity(self, envelope: Optional[dict[str, Any]] = None) -> dict[str, str]:
+    def _agent_identity(self, envelope: Optional[dict[str, Any]] = None, *, tool: str = "") -> dict[str, str]:
+        from .agora_quota_floors import ACTOR_BOUND_TOOLS
+
         body = envelope or {}
 
         def field(key: str, limit: int) -> str:
             value = body.get(key)
             return clean_identity(value, limit) if isinstance(value, str) else ""
 
-        agent = (clean_identity(self.headers.get("X-Agent-Id")) or field("agent", 80)
-                 or field("caller", 80))
+        agent = clean_identity(self.headers.get("X-Agent-Id")) or field("agent", 80)
+        caller = field("caller", 80)
         session = (clean_identity(self.headers.get("X-Agent-Session"), 120) or field("_session", 120)
                    or field("session", 120))
-        return {key: value for key, value in (("agent", agent), ("session", session)) if value}
+        identity = {"session": session} if session else {}
+        if tool in ACTOR_BOUND_TOOLS:
+            # Existing shared-endpoint clients use caller as a client label and actor as the named operator.
+            if agent or not caller:
+                identity["agent"] = agent
+        elif agent or caller:
+            identity["agent"] = agent or caller
+        return identity
 
     # -- models for every app -----------------------------------------------------
     def _link_chat(self) -> None:
@@ -884,7 +893,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                 tool = agent_routes.describe(path)
                 if tool is None:
                     return self._json({"ok": False, "error": "unknown tool"}, 404)
-                result, status = self._invoke_agent(tool["name"], body, self._agent_identity())
+                result, status = self._invoke_agent(tool["name"], body, self._agent_identity(tool=tool["name"]))
                 return self._json(result, status)
             if self._facet("POST", path, parse_qs(urlsplit(self.path).query), body):
                 return None
@@ -894,7 +903,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                 name = str(body.get("tool") or body.get("name") or "")
                 args = body.get("arguments") or body.get("args") or {}
                 result, status = self._invoke_agent(name, args if isinstance(args, dict) else {},
-                                                    self._agent_identity(body))
+                                                    self._agent_identity(body, tool=name))
                 return self._json(result, status)
             if path in ("/api/lease/request", "/api/lease/renew", "/api/lease/release",
                         "/api/lease/bind-process", "/api/lease/reserve-service"):

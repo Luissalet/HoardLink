@@ -2371,6 +2371,11 @@ class AgoraConsoleFacet(Facet):
             provider = args.get("leader_id")
             if args.get("name") and not provider:
                 return {"ok": False, "status": 400, "error": "A named worker needs its provider"}
+            confirmation = args.get("confirm_quota_floor")
+            if not provider and isinstance(confirmation, dict):
+                confirmed_provider = confirmation.get("provider_id")
+                if isinstance(confirmed_provider, str) and confirmed_provider in agora_quota_floors.PROVIDERS:
+                    provider = confirmed_provider
             picked = candidates(self, capability, providers=(provider,) if provider else None)
             if not picked:
                 if provider == "faustus":
@@ -4347,7 +4352,7 @@ class AgoraConsoleFacet(Facet):
                      key: {"type": "number", "minimum": 0, "maximum": 100}
                      for key in agora_quota_floors.PROVIDERS}, "additionalProperties": False},
                  "actor": {"type": "string", "maxLength": 64}},
-                 "required": ["expected_revision", "floors", "actor"], "additionalProperties": False},
+                 "required": ["expected_revision", "floors"], "additionalProperties": False},
              "annotations": {"readOnlyHint": False}},
             {"name": "hub_agora_console_color", "description": "Set the colour that outlines one leader's messages and avatar in the Agora console (#rrggbb; empty restores the default). Shared by the browser and the desktop app.",
              "inputSchema": {"type": "object", "properties": {"leader_id": {"type": "string", "enum": ["codex", "claude", "cursor", "faustus"]}, "color": {"type": "string", "maxLength": 7}, "actor": {"type": "string", "maxLength": 64}}, "required": ["leader_id"], "additionalProperties": False},

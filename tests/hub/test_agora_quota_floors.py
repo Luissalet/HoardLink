@@ -1,12 +1,13 @@
 """Weekly floors through the Agora store and the console's local HTTP and MCP handlers."""
 
 from datetime import datetime, timezone
+import json
 from types import SimpleNamespace
 
 import pytest
 
-from hoard_link.hub.agora import Agora, MIGRATIONS
-from hoard_link.hub import agora_auto_review, agora_capacity
+from hoard_link.hub.agora import Agora, AgoraError, MIGRATIONS
+from hoard_link.hub import agora_auto_review, agora_capacity, agora_quota_floors, tools, worker_capabilities
 from hoard_link.hub.agora_console import AgoraConsoleFacet
 from hoard_link.hub.config import HubConfig
 from hoard_link.hub.facets import Request
@@ -131,6 +132,38 @@ def test_floor_uses_local_reporter_and_stale_reading_is_unmeasured(store, consol
     assert weekly["remaining_percent"] is None and weekly["reported_at"] == first["reported_at"]
 
 
+def test_ordinary_observation_cannot_replace_capacity_pool(store, console):
+    initial = _report(store, "claude", _window("claude.week", 70))
+    observation = {"agent": "other-meter", "provider_id": "claude", "pool_id": "account",
+                   "pool_label": "Other observation", "source": "fixture", "windows": [_window("claude.week", 20)]}
+    with pytest.raises(AgoraError) as refused:
+        store.usage_report(observation)
+    assert refused.value.status == 409
+    assert _read(console)["providers"]["claude"]["weekly"]["reported_at"] == initial["reported_at"]
+    assert _read(console)["providers"]["claude"]["weekly"]["remaining_percent"] == 70
+    assert store.usage_report({**observation, "pool_id": "other-account"})["ok"]
+    assert store.for_space(STUDIO).channel_read({"peek": True})["messages"] == []
+    _report(store, "claude", _window("claude.week", 20))
+    assert _read(console)["providers"]["claude"]["weekly"]["remaining_percent"] == 20
+    assert len(store.for_space(STUDIO).channel_read({"peek": True})["messages"]) == 1
+
+
+def test_legacy_overwritten_capacity_pool_is_unmeasured_until_refreshed(store, console):
+    _report(store, "claude", _window("claude.week", 70))
+    # Recreate an existing row written before capacity pools were reserved.
+    observed_at = store.clock()
+    with store.db.tx():
+        store.db.execute("UPDATE agora_usage_pools SET windows_json=?, reported_at=? WHERE provider_id='claude'",
+                         (json.dumps([_window("claude.week", 20)]), observed_at))
+        store.db.execute("INSERT INTO agora_usage_reporters VALUES (?, ?, ?, ?)",
+                         ("claude", "account", "other-meter", observed_at))
+    pool = store._quota_pools()["claude"][0]
+    assert pool["windows"][0]["remaining_percent"] == 20
+    assert _read(console)["providers"]["claude"]["weekly"]["remaining_percent"] is None
+    _report(store, "claude", _window("claude.week", 70))
+    assert _read(console)["providers"]["claude"]["weekly"]["remaining_percent"] == 70
+
+
 def test_crossing_posts_to_general_and_mentions_directing_lead_once_until_recovery(store, console):
     space = store.for_space(STUDIO)
     store.for_space("other").heartbeat({"agent": "other-director"})
@@ -203,3 +236,56 @@ def test_automatic_launch_waits_for_floor_and_can_choose_another_provider(store,
     assert agora_auto_review._choose(scoped, ["codex", "claude"])[0] == "claude"
     _report(store, "codex", _window("codex.secondary", 55, duration=10080))
     assert agora_auto_review._choose(scoped, ["codex", "claude"])[0] == "codex"
+
+
+def test_capability_retry_reaches_the_provider_named_in_its_confirmation(store, console, monkeypatch):
+    _report(store, "claude", _window("claude.week", 30))
+    _report(store, "codex", _window("codex.secondary", 30, duration=10080))
+    scoped = console.for_space(STUDIO)
+
+    def candidates(_console, _capability, *, providers):
+        return [{"leader_id": provider, "model": f"{provider}-fixture", "effort": "high"}
+                for provider in providers or ("claude", "codex")]
+
+    attempted = []
+
+    def launch(args, actor, reserved, worker_id):
+        provider = args["leader_id"]
+        attempted.append(provider)
+        refusal = agora_quota_floors.worker_guard(scoped._agora(), provider, actor, args, set())
+        return refusal or {"ok": True, "worker": {"state": "running", "provider": provider}}
+
+    monkeypatch.setattr(worker_capabilities, "candidates", candidates)
+    monkeypatch.setattr(scoped, "_create_worker_now", launch)
+    request = {"capability": "reasoning_high", "task": "Fixture"}
+    first = scoped._create_worker(request, "test-lead")
+    assert first["code"] == "quota_below_floor"
+    assert attempted == ["claude", "codex"]
+    confirmation = first["confirm_quota_floor"]
+    assert confirmation["provider_id"] == "codex"
+    retry = {**request, "confirm_quota_floor": confirmation}
+    attempted.clear()
+    denied = scoped._create_worker(retry, "builder")
+    assert attempted == ["codex"] and denied["status"] == 403
+    attempted.clear()
+    result = scoped._create_worker(retry, "test-lead")
+    assert attempted == ["codex"] and result["worker"]["provider"] == "codex"
+
+
+@pytest.mark.parametrize("tool,method", [("hub_agora_console_worker", "worker"),
+                                        (agora_quota_floors.SET_TOOL, "quota_floors")])
+def test_console_tool_uses_dispatch_identity(console, store, monkeypatch, tool, method):
+    observed = []
+
+    def record_actor(self, args, actor):
+        observed.append(actor)
+        return {"ok": True}
+
+    monkeypatch.setattr(type(console), method, record_actor)
+    hub = SimpleNamespace(config=store.config, facets=[console])
+    args = {"space_id": STUDIO, "actor": "fixture-argument"}
+    assert tools.call(hub, tool, args, agent="fixture-caller")["ok"]
+    assert observed == ["fixture-caller"]
+    assert args["actor"] == "fixture-argument"
+    assert tools.call(hub, tool, {"space_id": STUDIO}, agent="")["status"] == 403
+    assert observed == ["fixture-caller"]

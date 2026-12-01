@@ -880,8 +880,15 @@ def all_tools() -> list[dict[str, Any]]:
     return out
 
 
-def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str = "", session: str = "") -> Any:
+def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = None, session: str = "") -> Any:
     from . import facets as _facets
+    from .agora_quota_floors import ACTOR_BOUND_TOOLS
+
+    if agent is not None and name in ACTOR_BOUND_TOOLS:
+        if not agent:
+            return {"ok": False, "status": 403,
+                    "error": "Set the caller's agent identity. / Indica la identidad del agente que llama."}
+        arguments = {**(arguments or {}), "actor": agent}
     if getattr(getattr(hub, "config", None), "isolated", False):
         if name == "hub_placement_status":
             return {"ok": True, "location": "pc", "isolated": True}
@@ -889,7 +896,7 @@ def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str = "", ses
                     "hub_repos", "hub_repo", "hub_repos_refresh", "hub_repo_fetch", "hub_repo_push_command",
                     "hub_dojo", "hub_family_audit", "hub_comfy_profile_register", "hub_comfy_profile_unregister"):
             return passive_error()
-    fn = _facets.handlers(getattr(hub, "facets", [])).get(name) or handlers(hub, agent=agent, session=session).get(name)
+    fn = _facets.handlers(getattr(hub, "facets", [])).get(name) or handlers(hub, agent=agent or "", session=session).get(name)
     if fn is None:
         return {"ok": False, "error": f"unknown tool: {name}"}
     try:

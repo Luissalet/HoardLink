@@ -1442,11 +1442,16 @@ class Agora:
                     raise AgoraError("window_duration_mins must be a positive number or null")
                 windows[-1]["window_duration_mins"] = duration
 
-        before_pools = self._quota_pools()
-        before = {r["id"]: self._quota_state_from(r["id"], before_pools)["state"]
-                  for r in self.db.query("SELECT id FROM agents") if self._quota_provider(r["id"]) == provider}
-        now = self.clock()
         with self.db.tx():
+            reporter = f"{provider}-capacity"
+            if provider in agora_quota_floors.PROVIDERS and agent != reporter and self.db.one(
+                    "SELECT 1 FROM agora_usage_reporters WHERE provider_id=? AND pool_id=? AND agent_id=?",
+                    (provider, pool_id, reporter)):
+                raise AgoraError("Use a separate pool for this observation. / Usa otro pool para esta observación.", 409)
+            before_pools = self._quota_pools()
+            before = {r["id"]: self._quota_state_from(r["id"], before_pools)["state"]
+                      for r in self.db.query("SELECT id FROM agents") if self._quota_provider(r["id"]) == provider}
+            now = self.clock()
             self._touch(agent)
             self.db.execute(
                 "INSERT INTO agora_usage_pools(provider_id,pool_id,pool_label,source,reported_at,windows_json) "
@@ -1471,7 +1476,9 @@ class Agora:
         """Read shared quota pools; old records remain visible but explicitly stale/unknown, never zero."""
         now = self.clock()
         rows = self.db.query(
-            "SELECT p.*, GROUP_CONCAT(r.agent_id, ',') AS reporter_ids FROM agora_usage_pools p "
+            "SELECT p.*, GROUP_CONCAT(r.agent_id, ',') AS reporter_ids, "
+            "GROUP_CONCAT(CASE WHEN r.last_reported_at = p.reported_at THEN r.agent_id END) AS latest_reporters "
+            "FROM agora_usage_pools p "
             "LEFT JOIN agora_usage_reporters r ON r.provider_id=p.provider_id AND r.pool_id=p.pool_id "
             "GROUP BY p.provider_id,p.pool_id ORDER BY p.provider_id,p.pool_label")
         providers: dict[str, list[dict[str, Any]]] = {key: [] for key in sorted(self._USAGE_PROVIDERS)}
@@ -1511,9 +1518,11 @@ class Agora:
                             window["remaining_percent"] = None
                             window["reset_at"] = None
                             window["measurement"] = "unknown"
+            latest_reporters = (row["latest_reporters"] or "").split(",")
             providers[row["provider_id"]].append({
                 "pool_id": row["pool_id"], "pool_label": row["pool_label"], "source": row["source"],
                 "reported_at": reported_at, "stale": stale,
+                "reported_by": (latest_reporters[0] or None) if len(latest_reporters) == 1 else None,
                 "agent_ids": sorted(filter(None, str(row["reporter_ids"] or "").split(","))), "windows": windows})
             agents = sorted(filter(None, str(row["reporter_ids"] or "").split(",")))
             for agent_id in agents:
