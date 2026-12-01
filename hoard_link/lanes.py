@@ -259,14 +259,19 @@ class LaneScheduler:
 
     # ------------------------------------------------------------ threads
     def _ticker(self) -> None:
+        tick_failed = False
         while not self._stop.is_set():
-            now = self.clock()
-            self.last_tick_ts = now
-            if self.enabled and not self.paused():
-                try:
+            try:
+                now = self.clock()
+                self.last_tick_ts = now
+                if self.enabled and not self.paused():
                     self.enqueue_due(now)
-                except Exception:  # noqa: BLE001
+            except Exception:  # noqa: BLE001 - a failed read skips this tick
+                if not tick_failed:
                     log.exception("scheduler tick failed")
+                tick_failed = True
+            else:
+                tick_failed = False
             if self._stop.wait(self.tick_s):
                 break
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import threading
 import time
 
@@ -242,6 +243,35 @@ def test_ticker_enqueues_due_jobs_and_respects_paused_and_enabled():
         assert ran2.wait(3)
     finally:
         s2.stop()
+
+
+@pytest.mark.parametrize("failures", [1, 3])
+def test_ticker_recovers_after_a_failed_pause_read(failures, caplog):
+    reads = 0
+    job_ran = threading.Event()
+
+    def paused():
+        nonlocal reads
+        reads += 1
+        if reads <= failures:
+            raise sqlite3.OperationalError("database is locked")
+        return False
+
+    scheduler = LaneScheduler({"io": 1}, paused=paused, tick_s=0.01)
+    scheduler.register(Job("poll", fn=job_ran.set, lane="io", every_s=60))
+    scheduler.start()
+    ticker = next(thread for thread in scheduler._threads if thread.name.endswith("-tick"))
+    try:
+        assert wait_until(lambda: job_ran.is_set() or not ticker.is_alive())
+        assert ticker.is_alive(), "one failed pause read must not stop the ticker"
+        assert job_ran.is_set()
+        assert reads > failures
+    finally:
+        scheduler.stop()
+
+    errors = [record for record in caplog.records if record.getMessage() == "scheduler tick failed"]
+    assert len(errors) == 1
+    assert isinstance(errors[0].exc_info[1], sqlite3.OperationalError)
 
 
 def test_last_runs_persist_so_a_restart_does_not_run_everything(tmp_path):
