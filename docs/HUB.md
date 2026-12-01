@@ -462,7 +462,7 @@ The checks reuse `hoard_link/hub/drift.py`, the same code
 reported, so the two cannot disagree:
 
 * **vendored library**: every `hoard_link/` folder (with an `__init__.py` or
-  a `VENDORED.txt`, at most 3 levels deep, not under `node_modules`, `venv`,
+  a `VENDORED.txt`, up to five levels deep to include nested source packages. It skips `build`, `node_modules`, `venv`,
   `dist`…) and `server/hoard-link.js`, compared with this repository's
   package; the stale files are listed (changed, missing, or gone upstream).
 * **theme**: copies of `hoard-theme.css` that differ from

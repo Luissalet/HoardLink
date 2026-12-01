@@ -141,3 +141,29 @@ def test_vendored_copies_get_the_client_but_not_the_hub(tmp_path):
     js = (node_app / "server" / "hoard-link.js").read_text(encoding="utf-8")
     assert "export async function chat(" in js and "export async function linkStatus(" in js
     assert js == (SCRIPT.parents[1] / "js" / "hoard-link.js").read_text(encoding="utf-8")
+
+
+def test_check_finds_deep_source_copies_and_ignores_build_output(tmp_path):
+    app = tmp_path / "Nested Hoard"
+    canonical = (SCRIPT.parents[1] / "hoard_link/link.py").read_bytes()
+    current = app / "pkg/hoard_link"
+    depth_four = app / "pkg/subapps/one/hoard_link"
+    depth_five = app / "pkg/subapps/two/backend/hoard_link"
+    ignored = [app / "build/lib/pkg/hoard_link", app / "data/pkg/hoard_link"]
+    for copy in [current, depth_four, depth_five, *ignored]:
+        copy.mkdir(parents=True)
+        (copy / "__init__.py").write_bytes(b"")
+        (copy / "link.py").write_bytes(canonical if copy == current else b"# stale\n")
+
+    args = ("--roots", str(tmp_path), "--files", "link.py")
+    check = subprocess.run([sys.executable, str(SCRIPT), *args, "--check"],
+                           capture_output=True, text=True, timeout=120)
+    assert check.returncode == 1, check.stdout + check.stderr
+    for copy in (depth_four, depth_five):
+        assert str(copy.relative_to(app)) in check.stdout
+        assert (copy / "link.py").read_bytes() == b"# stale\n"
+
+    _run(*args)
+    assert "0 change(s)" in _run(*args, "--check")
+    assert all((copy / "link.py").read_bytes() == canonical for copy in (depth_four, depth_five))
+    assert all((copy / "link.py").read_bytes() == b"# stale\n" for copy in ignored)

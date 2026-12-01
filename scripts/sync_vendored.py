@@ -59,7 +59,7 @@ drift = _load_drift()
 SKIP = drift.VENDOR_SKIP
 
 
-def find_vendored(app: Path, max_depth: int = 3) -> list[Path]:
+def find_vendored(app: Path, max_depth: int = drift.VENDOR_MAX_DEPTH) -> list[Path]:
     return drift.find_vendored(app, SRC_PY, max_depth)
 
 

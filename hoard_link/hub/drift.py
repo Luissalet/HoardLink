@@ -27,8 +27,10 @@ from pathlib import Path
 from typing import Iterator, Optional
 
 #: Folders never searched for a vendored copy.
-VENDOR_SKIP = {"node_modules", "venv", ".venv", "dist", "static", ".git", "__pycache__", "data", "frontend", "client",
-               "tests", "docs"}
+VENDOR_SKIP = {"node_modules", "venv", ".venv", "dist", "build", "static", ".git", "__pycache__", "data",
+               "frontend", "client", "tests", "docs"}
+#: Native subapps can place a source package five levels below the app root.
+VENDOR_MAX_DEPTH = 5
 #: The hub runs from the HoardLink repository only; apps never need its subpackage.
 SKIP_IN_SRC = {"hub"}
 #: Files of a vendored copy that belong to the copy, not to the upstream package.
@@ -41,7 +43,9 @@ THEME_NAME = "hoard-theme.css"
 JS_COMMONS = "hoard-commons"
 
 
-def find_vendored(app: Path | str, src_pkg: Optional[Path | str] = None, max_depth: int = 3) -> list[Path]:
+def find_vendored(
+    app: Path | str, src_pkg: Optional[Path | str] = None, max_depth: int = VENDOR_MAX_DEPTH,
+) -> list[Path]:
     """Every ``hoard_link/`` folder an app vendors (a folder of that name holding an ``__init__.py`` or a
     ``VENDORED.txt``), at most ``max_depth`` levels down; ``src_pkg`` (the canonical package) is not a copy."""
     app = Path(app)
