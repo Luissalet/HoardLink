@@ -42,7 +42,7 @@ def host(tmp_path):
 
 def test_host_identity_is_stable_and_settings_open_faustus(host):
     client, _, url = host
-    first = client.get('/api/copilot/info').json()
+    first = client.get('/api/copilot/info?recheck=1').json()
     assert first['data_space_id'] == client.get('/api/copilot/info').json()['data_space_id']
     assert first['settings_url'] == url + '/studio/settings'
     assert 'token' not in first

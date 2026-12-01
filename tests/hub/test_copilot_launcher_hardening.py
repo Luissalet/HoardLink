@@ -38,12 +38,12 @@ def _serve(page, html, css=APP_CSS):
         guarded = path.startswith('/api/') and path not in COPILOT_PUBLIC_PATHS
         if guarded and sent.get('cookie') != 'session=ok':
             return route.fulfill(status=401, body='{"error":"login"}', headers=headers, content_type='application/json')
-        if path in ('/api/copilot/info', '/api/copilot/proxy') and sent.get(COPILOT_REQUEST_HEADER[0].lower()) != COPILOT_REQUEST_HEADER[1]:
+        if path in ('/api/copilot/info?recheck=1', '/api/copilot/proxy') and sent.get(COPILOT_REQUEST_HEADER[0].lower()) != COPILOT_REQUEST_HEADER[1]:
             return route.fulfill(status=403, body='{"error":"request_header_required"}', headers=headers,
                                  content_type='application/json')
         seen[path] = seen.get(path, 0) + 1
         bodies = {'/': ('text/html', html), '/app.css': ('text/css', css), LAUNCHER_PATH: ('text/javascript', LAUNCHER_JS),
-                  '/api/copilot/panel.js': ('text/javascript', WIDGET), '/api/copilot/info': ('application/json', json.dumps(INFO)),
+                  '/api/copilot/panel.js': ('text/javascript', WIDGET), '/api/copilot/info?recheck=1': ('application/json', json.dumps(INFO)),
                   '/api/copilot/proxy': ('application/json', '{"ok":true}')}
         kind, body = bodies.get(path, ('application/json', '{}'))
         route.fulfill(status=200, body=body, headers=headers, content_type=kind)
@@ -78,7 +78,7 @@ def test_launcher_works_under_strict_csp_guard_and_csrf_header():
                     break
                 page.wait_for_timeout(100)
             assert status == 200
-            assert seen.get('/api/copilot/info') == 1 and seen.get('/api/copilot/proxy') == 1
+            assert seen.get('/api/copilot/info?recheck=1') == 1 and seen.get('/api/copilot/proxy') == 1
             top = page.locator('.hoard-copilot').evaluate('(p)=>p.getBoundingClientRect().top')
             assert top >= 64
             assert page.evaluate("(()=>{const b=document.querySelector('#save').getBoundingClientRect();"

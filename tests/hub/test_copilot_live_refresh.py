@@ -28,7 +28,7 @@ def test_tool_completion_refreshes_without_finishing_or_remounting(legacy):
     body,kind={
      '/':(html,'text/html'),'/api/copilot/launcher.js':(LAUNCHER_JS,'text/javascript'),
      '/api/copilot/panel.js':(WIDGET,'text/javascript'),
-     '/api/copilot/info':(json.dumps({'app_id':'demo','app_name':'Demo','data_space_id':'live','panel_url':'/api/copilot/panel.js'}),'application/json')
+     '/api/copilot/info?recheck=1':(json.dumps({'app_id':'demo','app_name':'Demo','data_space_id':'live','panel_url':'/api/copilot/panel.js'}),'application/json')
     }.get(path,('{}','application/json'))
     route.fulfill(status=200,body=body,content_type=kind)
    page.route('http://live.test/**',serve);page.goto('http://live.test/')

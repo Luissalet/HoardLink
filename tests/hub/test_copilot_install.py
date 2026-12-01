@@ -121,7 +121,7 @@ def test_identity_survives_restarts(tmp_path, faustus):
 
 def test_unreachable_faustus_is_a_clear_503(tmp_path):
     with TestClient(_app(tmp_path, "http://127.0.0.1:9")) as client:
-        response = client.get("/api/copilot/info")
+        response = client.get("/api/copilot/info?recheck=1")
         assert response.status_code == 503 and "unavailable" in response.text
 
 
@@ -210,7 +210,7 @@ def test_launcher_opens_closes_and_keeps_keys_in_a_real_browser():
     routes = {
         "http://hoard.test/": ("text/html", page_html),
         "http://hoard.test" + LAUNCHER_PATH: ("application/javascript", LAUNCHER_JS),
-        "http://hoard.test/api/copilot/info": ("application/json", json.dumps(info)),
+        "http://hoard.test/api/copilot/info?recheck=1": ("application/json", json.dumps(info)),
         "http://hoard.test/api/copilot/panel.js": ("application/javascript", STUB_PANEL),
     }
     with sync_api.sync_playwright() as pw:
@@ -292,7 +292,7 @@ def test_a_different_project_is_a_different_conversation_in_a_real_browser():
     routes = {
         "http://hoard.test/": ("text/html", inject_launcher(PROJECT_PAGE.encode()).decode()),
         "http://hoard.test" + LAUNCHER_PATH: ("application/javascript", LAUNCHER_JS),
-        "http://hoard.test/api/copilot/info": ("application/json", json.dumps(info)),
+        "http://hoard.test/api/copilot/info?recheck=1": ("application/json", json.dumps(info)),
         "http://hoard.test/api/copilot/panel.js": ("application/javascript", RECORDING_PANEL),
     }
 

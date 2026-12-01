@@ -25,7 +25,7 @@ def test_native_dialog_keeps_the_same_interactive_chat_and_draft():
     info = {'app_id': 'demo', 'app_name': 'Demo', 'data_space_id': 'modal-qa',
             'panel_url': '/api/copilot/panel.js', 'tool_server_id': 'demo'}
     routes = {'/': ('text/html', page_html), '/api/copilot/launcher.js': ('text/javascript', LAUNCHER_JS),
-              '/api/copilot/panel.js': ('text/javascript', widget), '/api/copilot/info': ('application/json', json.dumps(info))}
+              '/api/copilot/panel.js': ('text/javascript', widget), '/api/copilot/info?recheck=1': ('application/json', json.dumps(info))}
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch()
         try:
