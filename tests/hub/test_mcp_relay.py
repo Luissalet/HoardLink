@@ -387,6 +387,72 @@ def _metadata(relay):
     return httpx.get(f"{relay.url}/api/mcp/apps/fixture", headers=_HEADERS, trust_env=False).raise_for_status().json()
 
 
+def test_idle_bridge_exit_removes_session_without_a_followup_post(relay):
+    with _peer(relay, "idle-exit") as peer, _peer(relay, "unaffected") as other:
+        session_id = peer.session.id
+        assert relay.facet._sessions[session_id] is peer.session
+        assert peer.call("ping") == {}
+        # EOF is caused by the fixture bridge's own exit after stdin closes.
+        peer.session.process.stdin.close()
+        assert peer.session.process.wait(timeout=10) == 0
+
+        deadline = time.monotonic() + 3
+        while session_id in relay.facet._sessions and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert peer.session._closed
+        assert session_id not in relay.facet._sessions
+        assert other.call("ping") == {}
+        assert peer.client.get(peer.endpoint, headers=peer.headers).status_code == 404
+
+        with _peer(relay, "after-exit") as replacement:
+            assert replacement.call("ping") == {}
+            assert set(relay.facet._sessions) == {other.session.id, replacement.session.id}
+
+
+def test_idle_bridge_exit_stays_tracked_until_its_notice_timer_finishes(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    expired, release = threading.Event(), threading.Event()
+    real_expire = relay.facet._expire_notice
+
+    def hold_expiry(session):
+        expired.set()
+        assert release.wait(5)
+        real_expire(session)
+
+    monkeypatch.setattr(relay.facet, "_expire_notice", hold_expiry)
+    monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .25)
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "eof-and-close") as peer, ThreadPoolExecutor(max_workers=1) as executor:
+        _checkout(relay.root, "b" * 40)
+        _start(relay)
+        assert expired.wait(2)
+        session = peer.session
+        timer, = session._notice_timers
+        real_join = timer.join
+        eof_waiting = threading.Event()
+        joined = threading.Barrier(3)
+
+        def observed_join():
+            eof_waiting.set()
+            joined.wait(timeout=3)
+            real_join()
+
+        monkeypatch.setattr(timer, "join", observed_join)
+        session.process.stdin.close()
+        try:
+            assert eof_waiting.wait(2)
+            assert session._closed and relay.facet._sessions[session.id] is session
+            closure = executor.submit(relay.facet.close)
+            joined.wait(timeout=2)
+            assert not closure.done()
+        finally:
+            release.set()
+        closure.result(3)
+        assert not timer.is_alive()
+        assert session.id not in relay.facet._sessions
+
+
 def test_notification_never_occupies_a_sequential_bridge(relay):
     _checkout(relay.root, "a" * 40)
     with _peer(relay, "sequential") as peer:
@@ -1284,14 +1350,15 @@ def test_concurrent_session_closers_both_wait_for_a_running_notice(relay, monkey
         try:
             assert peer.session.next_event(timeout=2) == _NOTICE
             assert peer.session.next_event(timeout=2) is None
-            second = executor.submit(peer.client.delete, peer.endpoint, headers=peer.headers)
+            second = executor.submit(peer.session.close)
             waiting.wait(timeout=2)
             assert not first.done() and not second.done()
         finally:
             release.set()
         first.result(3)
-        second.result(3).raise_for_status()
+        second.result(3)
         assert not timer.is_alive()
+        assert peer.client.delete(peer.endpoint, headers=peer.headers).status_code == 404
 
 
 def test_relay_close_waits_for_a_delete_already_closing_its_timer(relay, monkeypatch):

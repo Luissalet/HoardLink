@@ -176,7 +176,7 @@ def launch_spec(hub, app, *, local=False):
 
 
 class Session:
-    def __init__(self, app_id, argv, env, cwd, ref, ref_seq, expire_notice):
+    def __init__(self, app_id, argv, env, cwd, ref, ref_seq, expire_notice, on_close):
         self.id = uuid.uuid4().hex
         self.app_id = app_id
         self.ref = ref  # Owned by the relay's checkout coordinator.
@@ -192,6 +192,7 @@ class Session:
         self._notice_deadline = self._notice_timer = None
         self._notice_timers = set()
         self._expire_notice = expire_notice
+        self._on_close = on_close
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True, name="mcp-relay-" + app_id).start()
@@ -347,6 +348,7 @@ class Session:
         with self._lock:
             self._notice_timers.clear()
             self._notice_deadline = self._notice_timer = None
+        self._on_close(self)
         # Kill only this session's process tree, including interpreter launchers.
         proc.kill_tree(self.process, grace_s=1)
         for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
@@ -637,6 +639,11 @@ class McpRelayFacet(Facet):
                 state.generation += 1
                 start.counted = True
 
+    def _forget_session(self, session):
+        with self._lock:
+            if self._sessions.get(session.id) is session:
+                del self._sessions[session.id]
+
     def _expire_notice(self, session):
         with self._catalog_changed:
             if not self._closed and self._sessions.get(session.id) is session:
@@ -781,10 +788,13 @@ class McpRelayFacet(Facet):
                         raise OSError("MCP relay closed")
                     ref_seq = next(self._checkout_sequence)
                 ref = None if placed else self._session_reference(app.folder)
-                session = Session(app_id, argv, env, app.folder, ref, ref_seq, self._expire_notice)
+                session = Session(app_id, argv, env, app.folder, ref, ref_seq,
+                                  self._expire_notice, self._forget_session)
                 with self._catalog_changed:
                     if self._closed:
                         raise OSError("MCP relay closed")
+                    if session._closed:
+                        raise OSError("MCP bridge exited before initialize")
                     self._remember_version(app_id, ref, ref_seq)
                     self._sessions[session.id] = session
                     self._reconcile_session(session)
