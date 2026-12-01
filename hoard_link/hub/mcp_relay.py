@@ -8,6 +8,9 @@ Connecting starts only the MCP bridge. App startup remains an explicit Hub actio
 from __future__ import annotations
 
 from collections import deque
+from dataclasses import dataclass, field
+from heapq import heappop, heappush
+from itertools import count
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -28,15 +31,14 @@ from .facets import Facet, Reply
 PREFIX = "/api/mcp/apps/"
 NOTICE_WINDOW = 2.0
 CHECKOUT_TIMEOUT = 0.25
-CHECKOUT_READERS = 4
 TOOLS_LIST_CHANGED = "notifications/tools/list_changed"
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 def _checkout_version(folder):
     """Resolve the nearest Git HEAD on disk without running Git."""
-    root = Path(folder).absolute()
     try:
+        root = Path(folder).absolute()
         for parent in (root, *root.parents):
             marker = parent / ".git"
             if marker.is_dir():
@@ -328,6 +330,17 @@ class Session:
                 pass
 
 
+@dataclass
+class _CheckoutJob:
+    """One app slot, with starts arriving during a read deferred to its next turn."""
+
+    folder: str
+    seed: bool
+    pending: deque[tuple[float, bool]] = field(default_factory=deque)
+    reading: deque[tuple[float, bool]] = field(default_factory=deque)
+    refresh_order: int | None = None
+
+
 class McpRelayFacet(Facet):
     id = "mcp_relay"
 
@@ -337,7 +350,10 @@ class McpRelayFacet(Facet):
         self._sessions = {}
         self._catalogs = {}
         self._catalog_jobs = {}
-        self._checkout_slots = threading.BoundedSemaphore(CHECKOUT_READERS)
+        self._catalog_queue = []
+        self._catalog_order = count()
+        self._catalog_changed = threading.Condition(self._lock)
+        self._catalog_workers = ()
         self._closed = False
         # The Hub intentionally omits itself from its app cards.
         self._own_app = registry.read_manifest(REPO_DIR / "faustus-plugin.json",
@@ -351,57 +367,43 @@ class McpRelayFacet(Facet):
 
     def close(self):
         self._unsubscribe()
-        with self._lock:
+        with self._catalog_changed:
             self._closed = True
             sessions, self._sessions = list(self._sessions.values()), {}
-            jobs, self._catalog_jobs = list(self._catalog_jobs.values()), {}
+            self._catalog_jobs.clear()
+            self._catalog_queue.clear()
+            self._catalog_changed.notify_all()
         for session in sessions:
             session.close()
-        for _, worker in jobs:
-            worker.join()
+        if self._catalog_workers:
+            reader, clock = self._catalog_workers
+            clock.join()
+            # A native file read cannot be cancelled. It has no publisher after close.
+            reader.join(timeout=CHECKOUT_TIMEOUT)
 
-    def _read_version(self, folder, deadline=None):
-        """Bound the wait and the number of outstanding filesystem reads."""
-        if deadline is None:
-            deadline = time.monotonic() + CHECKOUT_TIMEOUT
-        if deadline <= time.monotonic() or not self._checkout_slots.acquire(blocking=False):
-            return None
-        done = threading.Event()
-        version = None
-        completed_at = float("inf")
-
-        def read():
-            nonlocal version, completed_at
-            try:
-                version = _checkout_version(folder)
-            finally:
-                completed_at = time.monotonic()
-                self._checkout_slots.release()
-                done.set()
-
-        # A native file read can outlive its deadline. Its result has no publisher.
-        worker = threading.Thread(target=read, daemon=True, name="mcp-checkout-read")
-        try:
-            worker.start()
-        except RuntimeError:
-            self._checkout_slots.release()
-            return None
-        if done.wait(max(0, deadline - time.monotonic())) and completed_at <= deadline:
-            return version
-        return None
+    def _queue_checkout(self, app, *, seed):
+        job = self._catalog_jobs.get(app.id)
+        if job is None:
+            job = self._catalog_jobs[app.id] = _CheckoutJob(app.folder, seed)
+            heappush(self._catalog_queue, (next(self._catalog_order), app.id))
+        if not self._catalog_workers:
+            self._catalog_workers = (
+                threading.Thread(target=self._read_checkouts, daemon=True, name="mcp-checkout-read"),
+                threading.Thread(target=self._expire_checkouts, daemon=True, name="mcp-checkout-clock"),
+            )
+            for worker in self._catalog_workers:
+                worker.start()
+        self._catalog_changed.notify_all()
+        return job
 
     def _catalog(self, app, placed):
-        with self._lock:
+        with self._catalog_changed:
             state = self._catalogs.get(app.id)
             if placed:
                 return (state[0] if state else 0), None
-            if state is not None or self._closed:
-                return state or (0, None)
-        version = self._read_version(app.folder)
-        with self._lock:
-            if self._closed:
-                return 0, None
-            return self._catalogs.setdefault(app.id, (0, version))
+            if state is None and not self._closed and app.id not in self._catalog_jobs:
+                self._queue_checkout(app, seed=True)
+            return state or (0, None)
 
     def _app_started(self, event):
         if event["type"] != "hub.app.started":
@@ -411,43 +413,78 @@ class McpRelayFacet(Facet):
         app = self._app(app_id) if isinstance(app_id, str) else None
         if app is None:
             return
-        with self._lock:
+        with self._catalog_changed:
             if self._closed:
                 return
-            ready = data.get("ready") is not False
-            work = app.folder, ready, time.monotonic() + CHECKOUT_TIMEOUT
-            job = self._catalog_jobs.get(app.id)
-            if job is not None:
-                job[0].append(work)
-                return
-            pending = deque([work])
-            worker = threading.Thread(target=self._refresh_catalog, args=(app.id, pending),
-                                      daemon=True, name="mcp-catalog-" + app.id)
-            self._catalog_jobs[app.id] = pending, worker
-            try:
-                worker.start()
-            except RuntimeError:
-                self._catalog_jobs.pop(app.id)
-                self._publish_version(app.id, None, ready)
+            job = self._queue_checkout(app, seed=False)
+            job.folder = app.folder
+            if job.refresh_order is None:
+                job.refresh_order = next(self._catalog_order)
+            job.pending.append((time.monotonic() + CHECKOUT_TIMEOUT, data.get("ready") is not False))
 
-    def _refresh_catalog(self, app_id, pending):
+    def _read_checkouts(self):
         while True:
-            with self._lock:
-                if self._closed or not pending:
-                    self._catalog_jobs.pop(app_id, None)
+            with self._catalog_changed:
+                self._catalog_changed.wait_for(lambda: self._closed or self._catalog_queue)
+                if self._closed:
                     return
-                folder, ready, deadline = pending.popleft()
-            version = self._read_version(folder, deadline)
-            with self._lock:
-                if not self._closed:
-                    self._publish_version(app_id, version, ready)
+                _, app_id = heappop(self._catalog_queue)
+                job = self._catalog_jobs[app_id]
+                folder, seed = job.folder, job.seed
+                job.seed = False
+                if not seed:
+                    job.reading, job.pending = job.pending, deque()
+                    job.refresh_order = None
+            version = _checkout_version(folder)
+            with self._catalog_changed:
+                if self._closed:
+                    return
+                self._expire_checkout(app_id, job, time.monotonic())
+                generation, previous = self._catalogs.get(app_id, (0, None))
+                if seed:
+                    self._catalogs[app_id] = generation, version or previous
+                elif job.reading:
+                    self._advance_catalog(app_id, version, job.reading)
+                elif version is not None and job.refresh_order is None:
+                    # A timed-out start already advanced the generation. Only the
+                    # current read can update its SHA, without another notice.
+                    self._catalogs[app_id] = generation, version
+                job.reading.clear()
+                if job.refresh_order is not None:
+                    heappush(self._catalog_queue, (job.refresh_order, app_id))
+                else:
+                    del self._catalog_jobs[app_id]
+                self._catalog_changed.notify_all()
 
-    def _publish_version(self, app_id, version, ready):
+    def _expire_checkout(self, app_id, job, now):
+        expired = []
+        for starts in (job.reading, job.pending):
+            while starts and starts[0][0] <= now:
+                expired.append(starts.popleft())
+        if expired:
+            self._advance_catalog(app_id, None, expired)
+
+    def _expire_checkouts(self):
+        with self._catalog_changed:
+            while not self._closed:
+                now = time.monotonic()
+                deadline = float("inf")
+                for app_id, job in self._catalog_jobs.items():
+                    self._expire_checkout(app_id, job, now)
+                    for starts in (job.reading, job.pending):
+                        if starts:
+                            deadline = min(deadline, starts[0][0])
+                wait = None if deadline == float("inf") else max(0, deadline - time.monotonic())
+                self._catalog_changed.wait(wait)
+
+    def _advance_catalog(self, app_id, version, starts):
         generation, previous = self._catalogs.get(app_id, (0, None))
         if version is not None and version == previous:
             return
-        generation += 1
-        self._catalogs[app_id] = generation, version
+        # A shared read sees one commit. Unknown versions still count per start.
+        generation += len(starts) if version is None else 1
+        self._catalogs[app_id] = generation, version or previous
+        ready = all(ready for _, ready in starts)
         for session in self._sessions.values():
             if session.app_id == app_id:
                 session.generation_changed(generation, ready=ready)

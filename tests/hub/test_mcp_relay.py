@@ -1,5 +1,6 @@
 """Real stdio children and an SDK client over the Hub's normal HTTP server."""
 import asyncio
+from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import replace
 import json
@@ -295,14 +296,15 @@ def _checkout(root, revision):
     head.write_text(revision + "\n", encoding="ascii")
 
 
+def _wait_for_checkout(relay, app="fixture"):
+    facet = relay.facet
+    with facet._catalog_changed:
+        assert facet._catalog_changed.wait_for(lambda: app not in facet._catalog_jobs, timeout=3)
+
+
 def _start(relay, app="fixture", *, ready=True):
     relay.hub.events.emit("hub.app.started", {"app": app, "ready": ready})
-    with relay.facet._lock:
-        job = getattr(relay.facet, "_catalog_jobs", {}).get(app)
-    if job is not None:
-        worker = job[1]
-        worker.join(timeout=3)
-        assert not worker.is_alive()
+    _wait_for_checkout(relay, app)
 
 
 class _Peer:
@@ -370,6 +372,7 @@ def _peer(relay, label, app="fixture"):
     with httpx.Client(trust_env=False, timeout=3) as client:
         peer = _Peer(client, relay, label, app)
         try:
+            _wait_for_checkout(relay, app)
             yield peer
         finally:
             peer.close()
@@ -526,7 +529,7 @@ def test_slow_checkout_does_not_hold_start_event_or_other_app(relay, monkeypatch
                 if state["tools_generation"] == 1:
                     break
                 time.sleep(.01)
-            assert state["tools_generation"] == 1 and state["version"] is None
+            assert state["tools_generation"] == 1 and state["version"] == "a" * 12
             assert pings == [{}]
         finally:
             release.set()
@@ -534,8 +537,10 @@ def test_slow_checkout_does_not_hold_start_event_or_other_app(relay, monkeypatch
             if client.ident is not None:
                 client.join(timeout=2)
         assert not emitter.is_alive() and not client.is_alive()
-        assert _metadata(relay)["version"] is None
-        print(json.dumps({"emitter_returned_before_release": True, "other_ping": 200, "timed_out_version": None}))
+        _wait_for_checkout(relay)
+        state = _metadata(relay)
+        assert (state["tools_generation"], state["version"]) == (1, "b" * 12)
+        print(json.dumps({"emitter_returned_before_release": True, "other_ping": 200, "retained_version": "a", "late_version": "b"}))
 
 
 def test_new_generation_survives_prior_notice_in_flight(relay, monkeypatch):
@@ -589,6 +594,142 @@ def test_new_generation_survives_prior_notice_in_flight(relay, monkeypatch):
             reader.join(timeout=3)
         assert not reader.is_alive() and not errors
         print(json.dumps({"first_notice_in_flight_at_expiry": True, "notices": len(received), "ping": 200}))
+
+
+def test_cold_descriptors_share_one_read_and_keep_the_same_sha_restart_quiet(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    entered, release = threading.Event(), threading.Event()
+    read_paths = []
+    actual = mcp_relay._checkout_version
+
+    def held_checkout(folder):
+        read_paths.append(folder)
+        entered.set()
+        assert release.wait(5)
+        return actual(folder)
+
+    monkeypatch.setattr(mcp_relay, "_checkout_version", held_checkout)
+    monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", 2)
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        requests = [pool.submit(_metadata, relay) for _ in range(5)]
+        try:
+            assert entered.wait(1)
+            _, pending = wait(requests, timeout=1)
+            assert not pending, "Cold descriptors waited for the checkout reader"
+            assert all(request.result()["version"] is None for request in requests)
+            assert len(read_paths) == 1
+        finally:
+            release.set()
+        _wait_for_checkout(relay)
+        warm = list(pool.map(lambda _: _metadata(relay), range(5)))
+    assert all(result["version"] == "a" * 12 for result in warm)
+    assert len(read_paths) == 1
+    with _peer(relay, "cold-shared") as peer:
+        _start(relay)
+        assert peer.session.events.empty()
+        state = _metadata(relay)
+        assert (state["tools_generation"], state["version"]) == (0, "a" * 12)
+    assert len(read_paths) == 2
+
+
+def test_first_session_seeds_before_a_start_that_arrives_during_the_read(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    other = relay.root / "other-app"
+    other.mkdir()
+    _checkout(other, "c" * 40)
+    relay.hub.apps.append(replace(relay.app, id="other", folder=str(other)))
+    entered, release = threading.Event(), threading.Event()
+    reads = []
+    actual = mcp_relay._checkout_version
+
+    def held_seed(folder):
+        version = actual(folder)
+        reads.append(version)
+        if len(reads) == 1:
+            entered.set()
+            assert release.wait(5)
+        return version
+
+    monkeypatch.setattr(mcp_relay, "_checkout_version", held_seed)
+    monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", 3)
+    with httpx.Client(trust_env=False, timeout=1) as client:
+        peer = None
+        try:
+            peer = _Peer(client, relay, "seed-before-start", "fixture")
+            assert entered.wait(1)
+            _checkout(relay.root, "b" * 40)
+            relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": True})
+            assert relay.facet.describe("other")["version"] is None
+            assert _metadata(relay)["version"] is None
+            assert reads == ["a" * 40]
+            release.set()
+            _wait_for_checkout(relay)
+            _wait_for_checkout(relay, "other")
+            state = _metadata(relay)
+            assert (state["tools_generation"], state["version"]) == (1, "b" * 12)
+            assert reads == ["a" * 40, "b" * 40, "c" * 40]
+            assert peer.session.events.get_nowait() == _NOTICE
+            assert peer.session.events.empty()
+        finally:
+            release.set()
+            if peer is not None:
+                peer.close()
+
+
+def test_one_checkout_reader_bounds_thirty_timed_out_starts(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "checkout-pressure") as peer:
+        entered, release, next_entered, next_release = (threading.Event() for _ in range(4))
+        workers = []
+
+        def held_checkout(_folder):
+            workers.append(threading.current_thread())
+            if len(workers) == 1:
+                entered.set()
+                assert release.wait(5)
+                return "b" * 40
+            next_entered.set()
+            assert next_release.wait(5)
+            return "c" * 40
+
+        monkeypatch.setattr(mcp_relay, "_checkout_version", held_checkout)
+        monkeypatch.setattr(mcp_relay, "CHECKOUT_TIMEOUT", .12)
+        monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .4)
+        event = {"app": "fixture", "ready": True}
+        relay.hub.events.emit("hub.app.started", event)
+        try:
+            assert entered.wait(1)
+            for _ in range(29):
+                relay.hub.events.emit("hub.app.started", event)
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                state = _metadata(relay)
+                if state["tools_generation"] == 30:
+                    break
+                time.sleep(.01)
+            assert (state["tools_generation"], state["version"]) == (30, "a" * 12)
+            assert len(workers) == 1
+            first = peer.session.next_event(timeout=1)
+            assert first == _NOTICE
+            peer.session.finish_notice(first, delivered=True)
+            assert peer.call("ping") == {}
+            release.set()
+            assert next_entered.wait(1)
+            assert workers[0] is workers[1]
+            assert _metadata(relay)["version"] == "a" * 12, "An obsolete late read overwrote the registered SHA"
+        finally:
+            release.set()
+            next_release.set()
+        _wait_for_checkout(relay)
+        state = _metadata(relay)
+        assert (state["tools_generation"], state["version"]) == (30, "c" * 12)
+        assert peer.session.events.qsize() <= 1
 
 
 def test_session_and_relay_close_cancel_open_notice_windows(relay):
