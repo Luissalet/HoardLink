@@ -87,7 +87,7 @@ def _quota_available(provider: str, pools: list[dict[str, Any]]) -> bool:
     if not local and len(pools) != 1:
         return False
     eligible = local or pools
-    if provider in agora_quota_floors.PROVIDERS:
+    if provider in agora_quota_floors.PROVIDERS and all("reported_at" in p and "pool_id" in p for p in eligible):
         # Use the same capacity snapshot as the floor, including its provenance check.
         eligible = [agora_quota_floors._latest(provider, eligible)]
     for pool in eligible:

@@ -151,7 +151,7 @@ def test_native_http_info_rechecks_and_keeps_hub_error_code(relay, monkeypatch):
 
     with client.opener.open(url, timeout=3) as response:
         cold = json.load(response)
-    assert cold["destination"] == "unknown" and cold["settings_url"] is None
+    assert cold["destination"] == "unknown" and cold["settings_url"] == "/api/copilot/settings"
     assert cold["tool_server_id"] == "fixture-tools"
 
     with client.opener.open(url + "?recheck=1", timeout=3) as response:
