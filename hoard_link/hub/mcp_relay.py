@@ -519,7 +519,11 @@ class McpRelayFacet(Facet):
 
     def sweep(self, now=None):
         """Close sessions nobody is using; returns how many were closed."""
-        expired = self._idle_sessions(time.monotonic() if now is None else now)
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            for session in self._sessions.values():
+                session.expire_unarmed_notice(now)
+        expired = self._idle_sessions(now)
         for session in expired:
             self._close_session(session)
         return len(expired)
@@ -1007,9 +1011,14 @@ class McpRelayFacet(Facet):
         session.begin_use(stream=True)
         try:
             while not session._closed:
+                now = time.monotonic()
+                deadline = session.expire_unarmed_notice(now)
+                timeout = SSE_KEEPALIVE_S if deadline is None else min(SSE_KEEPALIVE_S, deadline - now)
                 try:
-                    message = session.next_event(timeout=SSE_KEEPALIVE_S)
+                    message = session.next_event(timeout=timeout)
                 except queue.Empty:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        continue
                     handler.wfile.write(b": keepalive\n\n")
                     handler.wfile.flush()
                     continue

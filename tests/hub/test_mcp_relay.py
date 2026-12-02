@@ -1057,6 +1057,27 @@ def test_unready_notice_debt_survives_timer_start_failure(relay, monkeypatch, fa
         assert not session._force_notice
 
 
+def test_event_stream_delivers_trailing_notice_when_neither_timer_nor_clock_start(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+
+    _checkout(relay.root, "a" * 40)
+    with _peer(relay, "catalog-scheduling-outage") as peer, peer.listen() as incoming:
+        start_thread = threading.Thread.start
+
+        def start(thread):
+            if thread.name == "mcp-checkout-clock" or thread.name.startswith("mcp-notice-"):
+                raise RuntimeError("no catalog clock or notice timer available")
+            start_thread(thread)
+
+        monkeypatch.setattr(threading.Thread, "start", start)
+        monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .1)
+        _checkout(relay.root, "b" * 40)
+        _start(relay, ready=False)
+        assert incoming.get(timeout=2) == _NOTICE
+        assert incoming.get(timeout=2) == _NOTICE
+        assert peer.call("ping") == {}
+
+
 def test_expired_start_advances_only_sessions_older_than_that_start(relay, monkeypatch):
     from hoard_link.hub import mcp_relay
 

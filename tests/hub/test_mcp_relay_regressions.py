@@ -1,6 +1,7 @@
 """Deterministic relay lifecycle checks using synthetic sessions and process doubles."""
 import io
 from pathlib import Path
+import queue
 import tempfile
 import threading
 from types import SimpleNamespace
@@ -92,3 +93,23 @@ class RelayRegressions(unittest.TestCase):
         (heads / "main").write_text("ref: refs/heads/alias\n", encoding="ascii")
         with self.subTest(format="cycle"):
             self.assertIsNone(relay._checkout_version(git.parent))
+
+    def test_sweep_delivers_final_notice_if_clock_and_timer_cannot_start(self):
+        session = self.session()
+        self.facet._sessions[session.id] = session
+        with (
+            patch.object(self.facet, "_start_catalog_worker", return_value=None),
+            patch.object(relay.threading.Timer, "start", side_effect=RuntimeError("fixture timer unavailable")),
+        ):
+            self.facet._app_started({"type": "hub.app.started", "data": {"app": "fixture", "ready": False}})
+            first = session.next_event(timeout=.1)
+            self.facet._finish_notice(session, first, True)
+            self.assertEqual(first["method"], "notifications/tools/list_changed")
+            self.assertIsNone(self.facet._catalog_workers[1])
+            self.assertIsNone(session._notice_timer)
+            self.facet.sweep(now=session._notice_deadline + .01)
+            try:
+                trailing = session.next_event(timeout=.1)
+            except queue.Empty:
+                self.fail("the trailing notification was lost after the window expired")
+            self.assertEqual(trailing, first)
