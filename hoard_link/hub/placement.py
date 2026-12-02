@@ -85,6 +85,8 @@ HERMES_PATH_KEYS = [(db, key) for db, key, _ in HERMES_KEYS]
 PROMETHEUS_PATH_KEYS = ["recipes_dir"]
 MARKER = "placement-elsewhere.json"
 NO_NODE = "No hay una Spark de destino configurada. / No target Spark is configured."
+REMOTE_COPY = ("La Spark conserva la copia vigente. El PC sigue parado hasta completar el retorno de los datos. "
+               "/ The Spark holds the current copy. PC apps stay stopped until the data returns.")
 
 
 def _flags() -> int:
@@ -138,8 +140,10 @@ class Placement:
             data["node"] = self._default_node
         interrupted = (data.get("job") or {}).get("running")
         if interrupted:        # the Hub stopped mid-switch: say so instead of looking busy forever
-            data["job"].update(running=False, ok=False, step="error",
-                               error="el Hub se cerró a mitad del traslado; vuelve a pulsar el botón para terminarlo")
+            error = "el Hub se cerró a mitad del traslado; vuelve a pulsar el botón para terminarlo"
+            if data.get("activation_pending"):
+                error = f"{REMOTE_COPY} {error}"
+            data["job"].update(running=False, ok=False, step="error", error=error)
         if migrated or interrupted:
             self._save(data)
 
@@ -302,6 +306,8 @@ class Placement:
         if data["location"] == "sparks":
             if data["node"] is None:
                 return NO_NODE
+            if data.get("activation_pending"):
+                return REMOTE_COPY
             return f"{app_id} se está ejecutando en {data['node']['name']}; cámbialo desde el Hub (Ejecutar en: PC)."
         if (data.get("job") or {}).get("running"):
             return f"{app_id} se está trasladando ahora mismo; espera a que termine el cambio de ubicación."
@@ -934,7 +940,7 @@ class Placement:
             since = time.time()
             where = {"location": "sparks", "node": self.state()["node"]["name"], "since": since, "urls": {}}
             self._markers(dirs, where)
-            self._update(location="sparks", since=since, urls={})
+            self._update(location="sparks", since=since, urls={}, activation_pending=True)
             self._service("enable")
             self._service("restart")
             health = self._wait_remote_health()
@@ -942,15 +948,12 @@ class Placement:
                 raise PlacementError("no responden en la Spark: " + ", ".join(a for a, v in health.items() if not v))
             for app_id in APPS:                              # they run the code on disk now: nothing owes a restart
                 deployed.pop(app_id + ":restart", None)
-            self._update(deployed=deployed)
+            self._update(deployed=deployed, activation_pending=False)
         except Exception as exc:
             if self.state()["location"] == "sparks":
                 failures = self._recover_services("disable", "stop")
-                if failures:
-                    raise PlacementError(
-                        f"{exc}; parada remota sin confirmar / remote shutdown unconfirmed: " + "; ".join(failures)
-                    ) from exc
-                self._update(location="pc", since=time.time(), urls={})
+                detail = "; parada remota sin confirmar / remote shutdown unconfirmed: " + "; ".join(failures) if failures else ""
+                raise PlacementError(f"{REMOTE_COPY} {exc}{detail}") from exc
             self._log("vuelvo a arrancar en el PC: el traslado no terminó")
             try:
                 self._markers(dirs, None)
@@ -998,7 +1001,11 @@ class Placement:
         # Settings the Spark needs may have grown since the move (a newer Hub): write them again; Hermes reads them at start.
         saved = self.state().get("saved_paths") or {}
         self._remote_patch(self._patches(dirs, "sparks", saved))
-        if "hermes" not in changed:
+        if self.state().get("activation_pending"):
+            # A failed move can leave these units disabled and stopped, with current data on this node.
+            self._service("enable")
+            changed = list(APPS)
+        elif "hermes" not in changed:
             changed.append("hermes")
         if changed:
             self._log("reiniciando en la Spark: " + ", ".join(changed), step="reiniciando en la Spark")
@@ -1008,7 +1015,7 @@ class Placement:
                 raise PlacementError("no responden en la Spark: " + ", ".join(a for a, v in health.items() if not v))
             for app_id in changed:                           # restarted: the code on disk is what runs now
                 deployed.pop(app_id + ":restart", None)
-            self._update(deployed=deployed)
+            self._update(deployed=deployed, activation_pending=False)
         urls = self._tailnet_urls() or self.state().get("urls") or {}
         self._update(urls=urls)
         self._log("listo: el código de la Spark está al día" + ("" if changed else " (no había cambios)"))
@@ -1027,7 +1034,7 @@ class Placement:
                     res = self._pull_dir(name, local, remote, excludes, trash)
                     self._log(f"{name}: {res['copied']} ficheros ({res['bytes'] / 1e6:.0f} MB), {res['removed']} apartados")
                 pr.patch(self._patches(dirs, "pc", self.state().get("saved_paths") or {}))
-                self._update(location="pc", since=time.time(), urls={})
+                self._update(location="pc", since=time.time(), urls={}, activation_pending=False)
             except Exception:
                 self._log("la Spark sigue siendo la buena: vuelvo a arrancarlos allí")
                 self._recover_services("enable", "start")
