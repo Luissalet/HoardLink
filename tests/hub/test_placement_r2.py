@@ -170,6 +170,87 @@ def test_wal_checkpoint_between_main_and_wal_never_gets_a_stale_receipt(placemen
 
 
 @pytest.mark.parametrize("direction", ["push", "pull"])
+def test_wal_commit_during_later_directory_blocks_placement_handoff(placement, tmp_path, monkeypatch, direction):
+    source = {name: tmp_path / f"source-{name}" for name in ("first", "second")}
+    target = {name: tmp_path / f"target-{name}" for name in source}
+    for folder in (*source.values(), *target.values()):
+        folder.mkdir()
+    before, after = ("pc", "sparks") if direction == "push" else ("sparks", "pc")
+    placement._update(location=before)
+    local, remote_paths = (source, target) if direction == "push" else (target, source)
+    pairs = [(name, local[name], name, []) for name in source]
+    monkeypatch.setattr(placement, "_pairs", lambda _dirs: pairs)
+    for name in ("_check_node", "_ensure_node", "_ensure_node_runtime", "_deploy_code", "_ensure_runtime",
+                 "_stop_local", "_stop_local_whatsapp", "_remote_patch", "_upload_mail_helper"):
+        monkeypatch.setattr(placement, name, lambda *_args: None)
+    monkeypatch.setattr(placement, "_read_local_paths", lambda _dirs: {})
+    monkeypatch.setattr(placement, "_spark_mail_policy", lambda: {})
+    monkeypatch.setattr(placement, "_wait_remote_health", lambda: dict.fromkeys(mod.APPS, True))
+    monkeypatch.setattr(placement, "_tailnet_urls", lambda: {})
+    starts, actions = [], []
+    monkeypatch.setattr(placement, "_start_local", lambda: starts.append("pc"))
+    controls = {}
+    monkeypatch.setattr(placement, "_put_text", lambda path, value: controls.update({Path(path).name: json.loads(value)}))
+
+    def stream(command):
+        body = MemoryStream()
+
+        def finish(**_kwargs):
+            body.seek(0)
+            result = remote.apply_from(str(target[command.split()[3]]), body, controls["deleted.json"])
+            return json.dumps(result).encode(), b""
+
+        return SimpleNamespace(stdin=body, returncode=0, communicate=finish)
+
+    def pack(args, **_kwargs):
+        payload = io.BytesIO()
+        remote.pack_to(str(source[args[-1].split()[3]]), controls["files.json"], payload)
+        payload.seek(0)
+        return SimpleNamespace(stdout=payload, returncode=0, communicate=lambda **_kw: (b"", b""))
+
+    monkeypatch.setattr(placement, "_stream", stream)
+    monkeypatch.setattr(mod, "popen_hidden", pack)
+    db = source["first"] / "state.sqlite"
+    (source["second"] / "notes.txt").write_text("forces a second transfer")
+    source_updated = False
+    with closing(sqlite3.connect(db)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("CREATE TABLE state (value TEXT)")
+        writer.execute("INSERT INTO state VALUES ('old')")
+        writer.commit()
+        assert writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        for path in source["first"].iterdir():
+            shutil.copy2(path, target["first"] / path.name)
+
+        def step(command, **_kwargs):
+            nonlocal source_updated
+            operation, name, *_ = command.split()
+            if operation == "svc":
+                actions.append(name)
+                if name == "snapshot":
+                    return {app: {"enabled": "disabled", "active": "inactive"} for app in mod.APPS}
+                return {"rc": "0", "error": ""}
+            assert operation == "manifest", command
+            result = remote.manifest(str(remote_paths[name]), [])
+            if name == "second" and not source_updated:
+                writer.execute("UPDATE state SET value='new'")
+                writer.commit()
+                source_updated = True
+            return result
+
+        monkeypatch.setattr(placement, "_remote", step)
+        placement._run_switch(after)
+        state = placement.state()
+        assert writer.execute("SELECT value FROM state").fetchone()[0] == "new"
+        assert (target["second"] / "notes.txt").is_file()
+        assert not state["job"]["ok"] and "SQLite" in state["job"]["error"]
+        assert state["location"] == before
+        assert "restart" not in actions
+        assert starts == (["pc"] if before == "pc" else [])
+
+
+@pytest.mark.parametrize("direction", ["push", "pull"])
 @pytest.mark.parametrize("other_file", [False, True])
 def test_wal_commit_after_equal_manifests_blocks_transfer_receipt(
     placement, tmp_path, monkeypatch, direction, other_file,

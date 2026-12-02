@@ -8,7 +8,8 @@ local apps, or retry activation on the same Spark.
 SQLite databases travel with their journals and shared-memory files as a set.
 Placement rejects a transfer if that set changes while it copies the data.
 It checks the source again before returning the receipt, including databases
-that matched the destination at the start.
+that matched the destination at the start. In a move, it checks all sources
+after copying the last directory and before switching the active copy.
 Large files outside these sets can still transfer by changed blocks.
 
 Before sending code again, the Hub reconciles the staged changes for that app.
@@ -36,6 +37,8 @@ compartida. El Hub rechaza la transferencia si el conjunto cambia durante la
 copia. Los ficheros grandes que quedan fuera de estos conjuntos pueden
 transferirse por bloques modificados. Antes de emitir el acuse, el Hub vuelve a
 comprobar el origen, incluidas las bases que coincidían al comenzar la copia.
+Durante un traslado, comprueba todos los orígenes tras copiar el último
+directorio y antes de cambiar de copia activa.
 
 Antes de volver a enviar código, el Hub revisa los preparativos de esa app.
 Si una publicación registrada se interrumpió, recupera el código previo antes

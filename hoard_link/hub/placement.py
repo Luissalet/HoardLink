@@ -641,7 +641,8 @@ class Placement:
         self._put_text(path, json.dumps(excludes))
         return path
 
-    def _push_dir(self, local: Path, remote: str, excludes: list[str]) -> dict[str, int]:
+    def _push_dir(self, local: Path, remote: str, excludes: list[str],
+                  checks: Optional[list[Callable[[], None]]] = None) -> dict[str, int]:
         mine = pr.manifest(str(local), excludes)
         if not mine:
             raise PlacementError(f"{local} está vacío en el PC; no lo copio")
@@ -660,18 +661,27 @@ class Placement:
             except (ValueError, UnicodeError) as exc:
                 raise PlacementError(f"{what}: acuse de copia inválido / invalid transfer receipt") from exc
             self._check_transfer(receipt, changed, deleted, what)
-        self._check_sqlite_source(mine, pr.manifest(str(local), excludes), what)
+        self._check_sqlite_source(mine, lambda: pr.manifest(str(local), excludes), what, checks)
         return {"copied": len(changed) + len(big), "removed": len(deleted),
                 "bytes": sum(mine[r][0] for r in changed) + sent}
 
     @staticmethod
-    def _check_sqlite_source(before: dict, after: Any, what: str) -> None:
-        # A database skipped by diff can still change while other files transfer.
-        if not isinstance(after, dict):
-            raise PlacementError(f"{what}: manifiesto SQLite sin confirmar / SQLite manifest unconfirmed")
-        databases = {name for name in before.keys() | after.keys() if pr.sqlite_base(name) is not None}
-        if any(before.get(name) != after.get(name) for name in databases):
-            raise PlacementError(f"{what}: SQLite cambió durante la copia / SQLite changed during transfer")
+    def _check_sqlite_source(before: dict, read_source: Callable[[], Any], what: str,
+                             checks: Optional[list[Callable[[], None]]]) -> None:
+        before = {name: meta for name, meta in before.items() if pr.sqlite_base(name) is not None}
+
+        def verify() -> None:
+            # A database skipped by diff can still change while other files transfer.
+            after = read_source()
+            if not isinstance(after, dict):
+                raise PlacementError(f"{what}: manifiesto SQLite sin confirmar / SQLite manifest unconfirmed")
+            if before != {name: meta for name, meta in after.items() if pr.sqlite_base(name) is not None}:
+                raise PlacementError(f"{what}: SQLite cambió durante la copia / SQLite changed during transfer")
+
+        if checks is None:
+            verify()
+        else:
+            checks.append(verify)
 
     def _send_files(self, command: str, folder: Path, files: list[str], what: str, timeout: int = 3600) -> bytes:
         proc = self._stream(command)
@@ -730,9 +740,12 @@ class Placement:
             raise PlacementError(f"trayendo {local.name}: {err.decode(errors='replace').strip()[-300:]}")
         return got
 
-    def _pull_dir(self, name: str, local: Path, remote: str, excludes: list[str], trash: Path) -> dict[str, int]:
-        manifest_command = f"manifest {remote} {self._excludes_file(excludes)}"
-        theirs = self._remote(manifest_command) or {}
+    def _pull_dir(self, name: str, local: Path, remote: str, excludes: list[str], trash: Path,
+                  checks: Optional[list[Callable[[], None]]] = None) -> dict[str, int]:
+        def read_source() -> Any:
+            return self._remote(f"manifest {remote} {self._excludes_file(excludes)}")
+
+        theirs = read_source() or {}
         mine = pr.manifest(str(local), excludes)
         if mine and len(theirs) < max(3, len(mine) // 3):
             raise PlacementError(f"en la Spark solo hay {len(theirs)} ficheros de {name} (aquí {len(mine)}); no traigo nada para no perder datos")
@@ -757,7 +770,7 @@ class Placement:
                     # The sender's error explains a truncated archive, including a rejected SQLite copy.
                     raise PlacementError(f"{what}: {err.decode(errors='replace').strip()[-300:]}")
             self._check_transfer(res, changed, deleted, what)
-        self._check_sqlite_source(theirs, self._remote(manifest_command), what)
+        self._check_sqlite_source(theirs, read_source, what, checks)
         return {"copied": res["extracted"] + len(big), "bytes": sum(theirs[r][0] for r in changed) + got, **res}
 
     def _pairs(self, dirs: dict[str, Path]) -> list[tuple[str, Path, str, list[str]]]:
@@ -1001,15 +1014,18 @@ class Placement:
         self._update(saved_paths=saved)
         self._stop_local()
         try:
+            checks = []
             self._stop_local_whatsapp(dirs["faustus"])
             for name, local, remote, excludes in self._pairs(dirs):
                 self._log(f"copiando datos de {name} a la Spark", step=f"datos de {name}")
-                res = self._push_dir(local, remote, excludes)
+                res = self._push_dir(local, remote, excludes, checks)
                 self._log(f"{name}: {res['copied']} ficheros ({res['bytes'] / 1e6:.0f} MB), {res['removed']} borrados")
             spec = self._patches(dirs, "sparks", saved)
             spec["mail_installation"] = self._spark_mail_policy()
             self._remote_patch(spec)
             self._upload_mail_helper()
+            for verify in checks:
+                verify()
             self._log("arrancando en la Spark", step="arrancando en la Spark")
             # Record where the only possible writer is before a remote activation whose reply may be lost.
             since = time.time()
@@ -1117,11 +1133,14 @@ class Placement:
                 enabled_units = [app for app in APPS if before[app]["enabled"] in ("enabled", "enabled-runtime")]
                 if enabled_units:
                     self._service("disable", enabled_units)
+                checks = []
                 for name, local, remote, excludes in self._pairs(dirs):
                     self._log(f"trayendo los datos de {name}", step=f"datos de {name}")
-                    res = self._pull_dir(name, local, remote, excludes, trash)
+                    res = self._pull_dir(name, local, remote, excludes, trash, checks)
                     self._log(f"{name}: {res['copied']} ficheros ({res['bytes'] / 1e6:.0f} MB), {res['removed']} apartados")
                 pr.patch(self._patches(dirs, "pc", self.state().get("saved_paths") or {}))
+                for verify in checks:
+                    verify()
                 self._update(location="pc", since=time.time(), urls={}, activation_pending=False)
             except Exception as exc:
                 self._log("la Spark conserva los datos: restauro el estado anterior de sus servicios")
