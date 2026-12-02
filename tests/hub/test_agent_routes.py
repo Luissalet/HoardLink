@@ -17,7 +17,7 @@ def test_all_catalogue_tools_have_named_routes(served, monkeypatch):
     )
 
     # Verify dispatch without running write tools, model requests or jobs.
-    monkeypatch.setattr(tools, "call", lambda target, name, args: {"name": name, "args": args, "same": target is hub})
+    monkeypatch.setattr(tools, "call", lambda target, name, args, **_identity: {"name": name, "args": args, "same": target is hub})
     for spec in response["tools"]:
         name = spec["name"]
         path = url + "/api/agent/tools/" + name
