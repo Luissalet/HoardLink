@@ -54,6 +54,8 @@ class CopilotRelay:
         self.timeout = timeout
         self._selected = None
         self._selection_lock = Lock()
+        self._probe_generation = 0
+        self._completed_probe = 0
         self._hub_url = config.hub_url
         self._candidates = candidates
         self._local_probe_timeout = local_probe_timeout
@@ -84,9 +86,13 @@ class CopilotRelay:
                 self._selected = None
 
     def _locate(self, *, recheck=False):
-        observed = self._publication()
-        if not recheck and observed and time.monotonic() < observed.until:
-            return observed
+        with self._selection_lock:
+            observed = self._selected
+            if not recheck and observed and time.monotonic() < observed.until:
+                return observed
+            self._probe_generation += 1
+            generation = self._probe_generation
+        published = None
         # The configured addresses precede any address published by the Hub's placement.
         candidates = self._candidates() if self._candidates is not None else where.faustus_urls(self.urls, hub=self._hub_url)
         for base in candidates:
@@ -96,14 +102,18 @@ class CopilotRelay:
                 with self._opener.open(request, timeout=timeout) as response:
                     if response.status == 200 and json.load(response).get("contract_version"):
                         published = _Publication(base, time.monotonic() + 20)
-                        with self._selection_lock:
-                            self._selected = published
-                        return published
+                        break
             except urllib.error.HTTPError as error:
                 error.close()
             except (OSError, ValueError, AttributeError):
                 continue
-        self._clear_if_current(observed)
+        with self._selection_lock:
+            # An out-of-order result cannot replace a later completed check.
+            if generation > self._completed_probe:
+                self._completed_probe = generation
+                self._selected = published
+            if published and self._selected:
+                return self._selected
         raise ConnectionError("Faustus copilot is unavailable on the configured endpoints")
 
     def info(self, *, recheck=False):
