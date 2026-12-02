@@ -16,6 +16,11 @@ A recorded but interrupted promotion is rolled back before the next attempt.
 If an older interrupted promotion lacks the file inventory required for
 rollback, the Hub keeps the backup in place and reports the affected stage.
 
+Before returning to the PC, the Hub records each remote unit's enablement and
+activity. It leaves already failed units stopped and preserves their failure
+state. If the return fails before switching to the PC, the Hub restores the
+prior state and reports any difference it cannot resolve.
+
 # Recuperación de la colocación
 
 Desde que el Hub solicita el arranque en la Spark, allí queda la copia vigente.
@@ -35,3 +40,8 @@ Si una publicación registrada se interrumpió, recupera el código previo antes
 del siguiente intento. Si una publicación antigua interrumpida carece del
 inventario necesario para revertirla, conserva la copia previa e indica qué
 directorio quedó afectado.
+
+Antes de volver al PC, el Hub registra si cada servicio remoto está habilitado
+y en marcha. Mantiene parados los servicios que ya habían fallado y conserva
+su estado de fallo. Si el retorno falla antes de cambiar al PC, el Hub recupera
+el estado previo e informa de cualquier diferencia que no pueda resolver.

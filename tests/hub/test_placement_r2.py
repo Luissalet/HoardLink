@@ -327,3 +327,104 @@ def test_interrupted_promotion_restores_previous_code_before_retry(tmp_path, mon
     assert not (active / "a-new.py").exists()
     assert (active / "data" / "keep").read_text() == "active data"
     assert not stage.exists()
+
+
+@pytest.mark.parametrize("failure", ["stop", "disable"])
+def test_failed_return_preserves_units_disabled_before_return(placement, monkeypatch, capsys, failure):
+    placement._update(location="sparks")
+    units = {app: {"enabled": "enabled", "active": "active"} for app in mod.APPS}
+    if failure == "disable":
+        units["faustus"]["enabled"] = "enabled-runtime"
+    units["hermes"]["enabled"] = "disabled"  # manually started without enabling at login
+    units["prometheus"] = {"enabled": "disabled", "active": "inactive"}
+    before = {app: state.copy() for app, state in units.items()}
+    actions = []
+
+    def systemctl(command, **_kwargs):
+        action, *names = command[2:]
+        if action == "--runtime":
+            action, names = names[0] + "-runtime", names[1:]
+        apps = [name.removesuffix(".service") for name in names]
+        actions.append((action, apps))
+        out, err = "", ""
+        if action == "is-enabled":
+            out = units[apps[0]]["enabled"]
+        elif action == "is-active":
+            out = units[apps[0]]["active"]
+        elif action == "stop":
+            for app in ["hermes"] if failure == "stop" else apps:
+                units[app]["active"] = "inactive"
+            if failure == "stop":
+                err = "failed after stopping one unit"
+        elif action == "disable":
+            units["faustus"]["enabled"] = "disabled"
+            err = "failed after disabling one unit"
+        elif action in ("enable", "enable-runtime"):
+            for app in apps:
+                units[app]["enabled"] = "enabled-runtime" if action == "enable-runtime" else "enabled"
+        elif action == "start":
+            for app in apps:
+                units[app]["active"] = "active"
+        else:
+            pytest.fail(f"unexpected systemctl action {action}")
+        return subprocess.CompletedProcess(command, int(bool(err)), stdout=out, stderr=err)
+
+    def call_remote(args):
+        assert remote.main(["placement_remote.py", *args.split()]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    monkeypatch.setattr(remote, "run_hidden", systemctl)
+    monkeypatch.setattr(placement, "_remote", call_remote)
+    monkeypatch.setattr(placement, "_start_local", lambda: pytest.fail("PC started after a failed remote stop"))
+    placement._run_switch("pc")
+    assert not placement.state()["job"]["ok"]
+    assert "failed after " in placement.state()["job"]["error"]
+    assert placement.state()["location"] == "sparks"
+    assert units == before
+    expected = [("stop", list(mod.APPS))]
+    if failure == "stop":
+        expected.append(("start", ["hermes"]))
+    else:
+        expected += [("disable", ["faustus"]), ("enable-runtime", ["faustus"]),
+                     ("start", [app for app in mod.APPS if before[app]["active"] == "active"])]
+    assert [action for action in actions if not action[0].startswith("is-")] == expected
+
+
+@pytest.mark.parametrize("copy_fails", [False, True])
+def test_failed_inactive_unit_does_not_block_return_or_lose_its_state(placement, monkeypatch, copy_fails):
+    placement._update(location="sparks")
+    units = {app: {"enabled": "disabled", "active": "inactive"} for app in mod.APPS}
+    units["hermes"]["active"] = "failed"
+    units["faustus"] = {"enabled": "enabled", "active": "active"}
+    before = {name: unit.copy() for name, unit in units.items()}
+    starts = []
+
+    def step(command, **_kwargs):
+        _, action, *names = command.split()
+        if action == "snapshot":
+            return {name: unit.copy() for name, unit in units.items()}
+        for name in names:
+            if action in ("stop", "start"):
+                units[name]["active"] = "inactive" if action == "stop" else "active"
+            else:
+                units[name]["enabled"] = "enabled" if action == "enable" else "disabled"
+        return {"rc": "0", "error": ""}
+
+    def pull(*_args):
+        if copy_fails:
+            raise mod.PlacementError("synthetic transfer failure")
+        return {"copied": 1, "bytes": 1, "removed": 0}
+
+    monkeypatch.setattr(placement, "_remote", step)
+    monkeypatch.setattr(placement, "_pairs", lambda _dirs: [("synthetic", Path("."), "remote", [])])
+    monkeypatch.setattr(placement, "_pull_dir", pull)
+    monkeypatch.setattr(placement, "_start_local", lambda: starts.append("pc"))
+    placement._run_switch("pc")
+    state = placement.state()
+    assert state["job"]["ok"] is not copy_fails, state["job"]
+    assert units["hermes"] == before["hermes"]
+    if copy_fails:
+        assert units == before and not starts and state["location"] == "sparks"
+    else:
+        assert starts == ["pc"] and state["location"] == "pc"
+

@@ -380,6 +380,33 @@ class Placement:
                 self._log(f"ERROR: {exc}")
         return failures
 
+    def _service_snapshot(self) -> dict[str, dict[str, str]]:
+        result = self._remote(f"svc snapshot {' '.join(APPS)}")
+        if not isinstance(result, dict) or set(result) != set(APPS) or any(
+                not isinstance(unit, dict) or set(unit) != {"enabled", "active"}
+                or any(not isinstance(value, str) or not value for value in unit.values())
+                for unit in result.values()):
+            raise PlacementError("estado de servicios de la Spark sin confirmar / Spark service state unconfirmed")
+        return result
+
+    def _restore_service_snapshot(self, before: dict[str, dict[str, str]]) -> list[str]:
+        current = self._service_snapshot()
+        failures = []
+        for field, value, action in (("enabled", "enabled", "enable"),
+                                     ("enabled", "enabled-runtime", "enable-runtime"),
+                                     ("enabled", "disabled", "disable"),
+                                     ("active", "active", "start"),
+                                     ("active", "inactive", "stop")):
+            names = [app for app in APPS if before[app][field] == value and current[app][field] != value]
+            if names:
+                try:
+                    self._service(action, names)
+                except Exception as exc:  # noqa: BLE001 - attempt recovery for the remaining units
+                    failures.append(str(exc))
+        if self._service_snapshot() != before:
+            failures.append("estado anterior de los servicios sin confirmar / previous service state unconfirmed")
+        return failures
+
     def _upload_helper(self) -> None:
         from .. import _process
 
@@ -677,7 +704,8 @@ class Placement:
         return got
 
     def _pull_dir(self, name: str, local: Path, remote: str, excludes: list[str], trash: Path) -> dict[str, int]:
-        theirs = self._remote(f"manifest {remote} {self._excludes_file(excludes)}") or {}
+        manifest_command = f"manifest {remote} {self._excludes_file(excludes)}"
+        theirs = self._remote(manifest_command) or {}
         mine = pr.manifest(str(local), excludes)
         if mine and len(theirs) < max(3, len(mine) // 3):
             raise PlacementError(f"en la Spark solo hay {len(theirs)} ficheros de {name} (aquí {len(mine)}); no traigo nada para no perder datos")
@@ -1046,18 +1074,37 @@ class Placement:
             self._upload_helper()
             self._log("parando en la Spark", step="parando en la Spark")
             trash = self.trash_root / time.strftime("%Y%m%d-%H%M%S")
+            before = self._service_snapshot()
+            for app, unit in before.items():
+                enabled, active = unit["enabled"], unit["active"]
+                if (enabled not in ("enabled", "enabled-runtime", "disabled", "masked", "masked-runtime",
+                                    "static", "indirect") or active not in ("active", "inactive", "failed")
+                        or (enabled in ("masked", "masked-runtime") and active == "active")):
+                    raise PlacementError(f"{app}: estado de servicio no restaurable / service state cannot be restored: "
+                                         f"{enabled}, {active}")
             try:
-                self._service("stop")
-                self._service("disable")
+                # Failed units are already down. Stopping them would clear their failed state.
+                stoppable = [app for app in APPS if before[app]["active"] != "failed"]
+                if stoppable:
+                    self._service("stop", stoppable)
+                enabled_units = [app for app in APPS if before[app]["enabled"] in ("enabled", "enabled-runtime")]
+                if enabled_units:
+                    self._service("disable", enabled_units)
                 for name, local, remote, excludes in self._pairs(dirs):
                     self._log(f"trayendo los datos de {name}", step=f"datos de {name}")
                     res = self._pull_dir(name, local, remote, excludes, trash)
                     self._log(f"{name}: {res['copied']} ficheros ({res['bytes'] / 1e6:.0f} MB), {res['removed']} apartados")
                 pr.patch(self._patches(dirs, "pc", self.state().get("saved_paths") or {}))
                 self._update(location="pc", since=time.time(), urls={}, activation_pending=False)
-            except Exception:
-                self._log("la Spark sigue siendo la buena: vuelvo a arrancarlos allí")
-                self._recover_services("enable", "start")
+            except Exception as exc:
+                self._log("la Spark conserva los datos: restauro el estado anterior de sus servicios")
+                try:
+                    failures = self._restore_service_snapshot(before)
+                except Exception as recovery_error:  # noqa: BLE001 - preserve both errors
+                    failures = [str(recovery_error)]
+                if failures:
+                    raise PlacementError("restauración de servicios sin confirmar / service restoration unconfirmed: "
+                                         + "; ".join(failures) + f". {exc}") from exc
                 raise
         # The PC owns the copied state now. Retrying after a local failure only removes markers and starts the apps.
         self._markers(dirs, None)

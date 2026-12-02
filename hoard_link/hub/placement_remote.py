@@ -13,7 +13,7 @@ Data tars travel as streams over SSH (``-`` = stdin / stdout), without a tempora
     python3 placement_remote.py patch <patch.json>                        -> set values in SQLite settings / JSON files
     python3 placement_remote.py install-code <dir> <stage>                 -> promote staged code, keeping data and venv
     python3 placement_remote.py units <stack_dir>                         -> write the systemd user units
-    python3 placement_remote.py svc <start|stop|restart|enable|disable|status> [names...]
+    python3 placement_remote.py svc <start|stop|restart|enable|enable-runtime|disable|status|snapshot> [names...]
 """
 
 from __future__ import annotations
@@ -569,17 +569,27 @@ def units(stack: str) -> list[str]:
     return changed
 
 
-def svc(action: str, names: list[str]) -> dict[str, str]:
+def svc(action: str, names: list[str]) -> dict:
     names = [n for n in (names or SERVICES) if n in SERVICES]
+    if action == "snapshot":
+        snapshot = {}
+        for name in names:
+            snapshot[name] = {}
+            for field in ("enabled", "active"):
+                state = run_hidden(["systemctl", "--user", f"is-{field}", f"{name}.service"],
+                                   capture_output=True, text=True)
+                snapshot[name][field] = state.stdout.strip() or state.stderr.strip()
+        return snapshot
     if action == "status":
         out = {}
         for n in names:
             r = run_hidden(["systemctl", "--user", "is-active", f"{n}.service"], capture_output=True, text=True)
             out[n] = r.stdout.strip() or r.stderr.strip()
         return out
-    if action not in ("start", "stop", "restart", "enable", "disable"):
+    if action not in ("start", "stop", "restart", "enable", "enable-runtime", "disable"):
         return {"rc": "2", "error": f"unknown action {action}"}
-    r = run_hidden(["systemctl", "--user", action, *[f"{n}.service" for n in names]], capture_output=True, text=True)
+    options = ["--runtime", "enable"] if action == "enable-runtime" else [action]
+    r = run_hidden(["systemctl", "--user", *options, *[f"{n}.service" for n in names]], capture_output=True, text=True)
     return {"rc": str(r.returncode), "error": r.stderr.strip()[-400:]}
 
 

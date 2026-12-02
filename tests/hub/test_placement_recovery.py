@@ -75,8 +75,10 @@ def test_return_checks_actual_remote_stop_before_copying(tmp_path, monkeypatch, 
     copied_while_spark_running = []
 
     def systemctl(args, **_kwargs):
+        status = {"is-enabled": "enabled", "is-active": "active"}
         failed = args[2] == "stop"
-        return subprocess.CompletedProcess(args, int(failed), stdout="", stderr="stop failed" if failed else "")
+        return subprocess.CompletedProcess(args, int(failed), stdout=status.get(args[2], ""),
+                                           stderr="stop failed" if failed else "")
 
     def call_remote(args):
         rc = remote.main(["placement_remote.py", *args.split()])
@@ -100,6 +102,7 @@ def test_return_checks_actual_remote_stop_before_copying(tmp_path, monkeypatch, 
     assert (end["location"], end["job"]["ok"], copied_while_spark_running, active["pc"]) == (
         "sparks", False, [], False
     ), "failed systemctl stop was ignored and the active Spark was copied to an active PC"
+    assert "stop failed" in end["job"]["error"]
 
 
 def test_spark_link_loss_requires_confirmed_stop_before_pc_restart(tmp_path, monkeypatch):
@@ -143,7 +146,10 @@ def test_return_reports_failed_local_starts(tmp_path, monkeypatch):
     notices = []
 
     def call_remote(args):
-        actions.append(args.split()[1])
+        action = args.split()[1]
+        if action == "snapshot":
+            return {app: {"enabled": "enabled", "active": "active"} for app in mod.APPS}
+        actions.append(action)
         return {"rc": "0", "error": ""}
 
     monkeypatch.setattr(placement, "_remote", call_remote)
@@ -259,6 +265,9 @@ def test_return_restores_spark_after_local_patch_failure(tmp_path, monkeypatch):
 
     def call_remote(args):
         action = args.split()[1]
+        if action == "snapshot":
+            return {app: {"enabled": "enabled" if simulation["enabled"] else "disabled",
+                          "active": "active" if simulation["running"] else "inactive"} for app in mod.APPS}
         if action in ("stop", "start"):
             simulation["running"] = action == "start"
         if action in ("disable", "enable"):
@@ -274,6 +283,7 @@ def test_return_restores_spark_after_local_patch_failure(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", locked_settings)
     end = switch_and_wait(placement, "pc")
     assert end["location"] == "sparks" and not end["job"]["ok"]
+    assert "locked settings file" in end["job"]["error"]
     assert simulation == {"running": True, "enabled": True}, (
         f"failed return still recorded as Spark, with source state {simulation}"
     )
