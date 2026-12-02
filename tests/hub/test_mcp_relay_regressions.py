@@ -1,4 +1,5 @@
 """Deterministic relay lifecycle checks using synthetic sessions and process doubles."""
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import io
 from pathlib import Path
 import queue
@@ -24,6 +25,36 @@ class Process:
 
     def poll(self):
         return self.returncode
+
+
+class Init:
+    command = "POST"
+    path = relay.PREFIX + "fixture/mcp"
+
+    def __init__(self, client):
+        self.headers = {}
+        self.body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                     "params": {"clientInfo": {"name": client}}}
+        self.wfile = io.BytesIO()
+        self.status = self.payload = None
+
+    def _agent_ok(self):
+        return True
+
+    def _read_body(self, limit):
+        return self.body
+
+    def _json(self, payload, status):
+        self.payload, self.status = payload, status
+
+    def send_response(self, status):
+        self.status = status
+
+    def send_header(self, key, value):
+        pass
+
+    def end_headers(self):
+        pass
 
 
 class RelayRegressions(unittest.TestCase):
@@ -113,3 +144,55 @@ class RelayRegressions(unittest.TestCase):
             except queue.Empty:
                 self.fail("the trailing notification was lost after the window expired")
             self.assertEqual(trailing, first)
+
+    def test_relay_shutdown_waits_for_bridge_already_closing_by_delete(self):
+        self.check_shutdown_waits_for_cleanup("DELETE")
+
+    def test_relay_shutdown_waits_for_bridge_already_closing_by_eof(self):
+        self.check_shutdown_waits_for_cleanup("EOF")
+
+    def check_shutdown_waits_for_cleanup(self, command):
+        session = self.session()
+        self.facet._sessions[session.id] = session
+        in_eof = threading.Event()
+        finish_eof = threading.Event()
+        shutdown_started = threading.Event()
+
+        def wait_for_eof(timeout=None):
+            in_eof.set()
+            if not finish_eof.wait(5):
+                raise AssertionError("EOF gate timed out")
+            session.process.returncode = 0
+
+        def shutdown():
+            shutdown_started.set()
+            self.facet.close()
+            return session.process.poll()
+
+        deletion = Init("fixture")
+        deletion.command = "DELETE"
+        deletion.headers["Mcp-Session-Id"] = session.id
+        with (
+            patch.object(session.process, "wait", side_effect=wait_for_eof),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            if command == "DELETE":
+                cleanup = pool.submit(self.facet.handle, deletion)
+            else:
+                cleanup = pool.submit(session.close)
+            try:
+                self.assertTrue(in_eof.wait(2))
+                closure = pool.submit(shutdown)
+                self.assertTrue(shutdown_started.wait(2))
+                try:
+                    closure.result(timeout=.5)
+                except TimeoutError:
+                    early = False
+                else:
+                    early = True
+            finally:
+                finish_eof.set()
+            cleanup.result(timeout=3)
+            status = closure.result(timeout=3)
+        self.assertFalse(early, "relay shutdown returned while the child still waited for EOF")
+        self.assertEqual(status, 0)
