@@ -1061,7 +1061,8 @@ def test_event_stream_delivers_trailing_notice_when_neither_timer_nor_clock_star
     from hoard_link.hub import mcp_relay
 
     _checkout(relay.root, "a" * 40)
-    with _peer(relay, "catalog-scheduling-outage") as peer, peer.listen() as incoming:
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        peer = _open(relay, client, "catalog-scheduling-outage")
         start_thread = threading.Thread.start
 
         def start(thread):
@@ -1071,11 +1072,25 @@ def test_event_stream_delivers_trailing_notice_when_neither_timer_nor_clock_star
 
         monkeypatch.setattr(threading.Thread, "start", start)
         monkeypatch.setattr(mcp_relay, "NOTICE_WINDOW", .1)
-        _checkout(relay.root, "b" * 40)
-        _start(relay, ready=False)
-        assert incoming.get(timeout=2) == _NOTICE
-        assert incoming.get(timeout=2) == _NOTICE
-        assert peer.call("ping") == {}
+        monkeypatch.setattr(mcp_relay, "SSE_KEEPALIVE_S", 1)
+        try:
+            with client.stream("GET", peer.endpoint, headers=peer.headers) as response:
+                response.raise_for_status()
+                _checkout(relay.root, "b" * 40)
+                relay.hub.events.emit("hub.app.started", {"app": "fixture", "ready": False})
+                end = time.monotonic() + 8
+                notices = []
+                for line in response.iter_lines():
+                    if line.startswith("data: "):
+                        notices.append(json.loads(line[6:]))
+                        if len(notices) == 2:
+                            break
+                    if time.monotonic() >= end:
+                        break
+            assert notices == [_NOTICE, _NOTICE]
+            assert peer.call("ping") == {}
+        finally:
+            peer.close()
 
 
 def test_expired_start_advances_only_sessions_older_than_that_start(relay, monkeypatch):
