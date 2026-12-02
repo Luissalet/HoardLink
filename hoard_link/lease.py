@@ -32,6 +32,10 @@ which path was taken (``"hub"`` or ``"local"``).
 The client reports ``state == "lost"`` when the last confirmed grant expires,
 including during a renewal connection drop. Successful renewals update the
 confirmed deadline.
+
+If a queued request is reaped, the client only asks for a new reservation
+while its original ``timeout_s`` still allows one. If the deadline has passed,
+it raises ``LeaseTimeout`` with the last known queue position.
 """
 
 from __future__ import annotations
@@ -251,23 +255,24 @@ class Lease:
             status, reply = self._post("/api/lease/request", body, timeout=POLL_WAIT_S + 10)
             problem = self._check(status, reply)
             if problem == "lost":
-                body = self._body()          # reaped while queued: ask again from scratch
-                continue
-            if problem:
+                self.lease_id = None  # The hub has already reaped the queued entry.
+                body = self._body()
+            elif problem:
                 self._fallback(problem)
                 return self
-            self._apply(reply)
-            if self._state == "granted":
-                self.via = "hub"
-                self._start_renewer_thread()
-                return self
+            else:
+                self._apply(reply)
+                if self._state == "granted":
+                    self.via = "hub"
+                    self._start_renewer_thread()
+                    return self
+                body = {"lease_id": self.lease_id, "wait": True}
             left = self._remaining(started)
             if left is not None and left <= 0:
-                position = reply.get("position")
+                position = self.info.get("position")
                 self.release()
                 raise LeaseTimeout(f"GPU lease for {self.vram_mb} MiB still queued (position {position}) "
                                    f"after {self.timeout_s}s", position)
-            body = {"lease_id": self.lease_id, "wait": True}
 
     def _start_renewer_thread(self) -> None:
         self._stop.clear()
@@ -342,23 +347,24 @@ class Lease:
                 status, reply = await asyncio.shield(pending)
                 problem = self._check(status, reply)
                 if problem == "lost":
+                    self.lease_id = None  # The hub has already reaped the queued entry.
                     body = self._body()
-                    continue
-                if problem:
+                elif problem:
                     await asyncio.to_thread(self._fallback, problem)
                     return self
-                self._apply(reply)
-                if self._state == "granted":
-                    self.via = "hub"
-                    self._task = asyncio.ensure_future(self._arenew_loop())
-                    return self
+                else:
+                    self._apply(reply)
+                    if self._state == "granted":
+                        self.via = "hub"
+                        self._task = asyncio.ensure_future(self._arenew_loop())
+                        return self
+                    body = {"lease_id": self.lease_id, "wait": True}
                 left = self._remaining(started)
                 if left is not None and left <= 0:
-                    position = reply.get("position")
+                    position = self.info.get("position")
                     await self.arelease()
                     raise LeaseTimeout(f"GPU lease for {self.vram_mb} MiB still queued (position {position}) "
                                        f"after {self.timeout_s}s", position)
-                body = {"lease_id": self.lease_id, "wait": True}
         except asyncio.CancelledError:
             # Cancelled while queued: leave the queue (fire and forget, the
             # loop may be going away). If the cancellation landed while the
