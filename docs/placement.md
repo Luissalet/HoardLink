@@ -5,9 +5,21 @@ health check fails, the Hub keeps the PC apps stopped even when it confirms the
 remote shutdown. Choose **PC** to bring back the Spark data before restarting
 local apps, or retry activation on the same Spark.
 
+SQLite databases travel with their journals and shared-memory files as a set.
+Placement rejects a transfer if that set changes while it copies the data.
+It checks the source again before returning the receipt, including databases
+that matched the destination at the start.
+Large files outside these sets can still transfer by changed blocks.
+
 # Recuperación de la colocación
 
 Desde que el Hub solicita el arranque en la Spark, allí queda la copia vigente.
 Si falla la comprobación de salud, las apps del PC siguen paradas aunque se
 confirme la parada remota. Elige **PC** para traer los datos de la Spark antes de
 arrancar las apps locales, o reintenta el arranque en la misma Spark.
+
+Las bases SQLite se trasladan junto con sus diarios y ficheros de memoria
+compartida. El Hub rechaza la transferencia si el conjunto cambia durante la
+copia. Los ficheros grandes que quedan fuera de estos conjuntos pueden
+transferirse por bloques modificados. Antes de emitir el acuse, el Hub vuelve a
+comprobar el origen, incluidas las bases que coincidían al comenzar la copia.

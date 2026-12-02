@@ -3,6 +3,7 @@
 import io
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 import tarfile
@@ -75,3 +76,160 @@ def test_failed_remote_health_keeps_new_data_authoritative_until_return(placemen
     assert placement.state()["location"] == "pc"
     assert placement.state()["job"]["ok"]
     assert starts == [["before", "remote write"]]
+
+
+class MemoryStream(io.BytesIO):
+    def close(self):
+        pass
+
+
+@pytest.mark.parametrize("direction", ["push", "pull"])
+def test_wal_checkpoint_between_main_and_wal_never_gets_a_stale_receipt(placement, tmp_path, monkeypatch, direction):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    db = source / "state.sqlite"
+    metadata = {}
+    checkpointed = []
+    real_add = tarfile.TarFile.addfile
+
+    def checkpoint_after_main(archive, member, fileobj=None):
+        real_add(archive, member, fileobj)
+        if member.name == db.name and not checkpointed:
+            result = writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            assert result[0] == 0
+            checkpointed.append(result)
+
+    class Push:
+        def __init__(self):
+            self.body = self.stdin = MemoryStream()
+            self.returncode = 0
+
+        def communicate(self, **_kwargs):
+            self.body.seek(0)
+            receipt = remote.apply_from(str(target), self.body, metadata["deleted.json"])
+            return json.dumps(receipt).encode(), b""
+
+        def kill(self):
+            self.returncode = 1
+
+        def wait(self):
+            return self.returncode
+
+    def save_control(path, value):
+        control = tmp_path / Path(path).name
+        control.write_text(value, encoding="utf-8")
+        metadata[control.name] = json.loads(value)
+
+    def fake_pull_stream(_command, **_kwargs):
+        payload = io.BytesIO()
+        control = tmp_path / "files.json"
+        saved = tmp_path / "incoming.tar"
+        try:
+            remote.main(["placement_remote.py", "pack", str(source), str(control), str(saved)])
+        except OSError as err:
+            stderr = str(err).encode()
+            return SimpleNamespace(stdout=payload, returncode=1,
+                                   communicate=lambda **_kw: (b"", stderr))
+        return SimpleNamespace(stdout=io.BytesIO(saved.read_bytes()), returncode=0,
+                               communicate=lambda **_kw: (b"", b""))
+
+    with closing(sqlite3.connect(db)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("CREATE TABLE state (value TEXT)")
+        writer.execute("INSERT INTO state VALUES ('old')")
+        writer.commit()
+        assert writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        writer.execute("UPDATE state SET value='new'")
+        writer.commit()
+        assert db.with_name("state.sqlite-wal").stat().st_size > 0
+        monkeypatch.setattr(tarfile.TarFile, "addfile", checkpoint_after_main)
+        monkeypatch.setattr(placement, "_put_text", save_control)
+        monkeypatch.setattr(placement, "_remote",
+                            lambda _: remote.manifest(str(target if direction == "push" else source), []))
+        monkeypatch.setattr(placement, "_stream", lambda *_args: Push())
+        monkeypatch.setattr(mod, "popen_hidden", fake_pull_stream)
+
+        def transfer():
+            if direction == "push":
+                return placement._push_dir(source, str(target), [])
+            return placement._pull_dir("state", target, str(source), [], tmp_path / "trash")
+
+        try:
+            receipt = transfer()
+        except mod.PlacementError as exc:
+            assert "SQLite" in str(exc)
+            receipt = transfer()
+        assert len(checkpointed) == 1 and receipt["copied"] > 0
+        with closing(sqlite3.connect(target / db.name)) as received:
+            assert received.execute("SELECT value FROM state").fetchone()[0] == "new"
+            assert received.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+
+@pytest.mark.parametrize("direction", ["push", "pull"])
+@pytest.mark.parametrize("other_file", [False, True])
+def test_wal_commit_after_equal_manifests_blocks_transfer_receipt(
+    placement, tmp_path, monkeypatch, direction, other_file,
+):
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.mkdir()
+    target.mkdir()
+    db = source / "state.sqlite"
+    controls = {}
+    committed = []
+    real_manifest = remote.manifest
+
+    def update_source():
+        if not committed:
+            writer.execute("UPDATE state SET value='new'")
+            writer.commit()
+            committed.append(True)
+
+    def manifest(root, excludes):
+        result = real_manifest(root, excludes)
+        if Path(root) == target:
+            update_source()
+        return result
+
+    def save_control(path, value):
+        controls[Path(path).name] = json.loads(value)
+
+    def apply(**_kwargs):
+        body.seek(0)
+        return json.dumps(remote.apply_from(str(target), body, controls["deleted.json"])).encode(), b""
+
+    def pack(*_args, **_kwargs):
+        payload = io.BytesIO()
+        remote.pack_to(str(source), controls["files.json"], payload)
+        payload.seek(0)
+        return SimpleNamespace(stdout=payload, returncode=0, communicate=lambda **_kw: (b"", b""))
+
+    body = MemoryStream()
+    sender = SimpleNamespace(stdin=body, returncode=0, communicate=apply)
+    with closing(sqlite3.connect(db)) as writer:
+        assert writer.execute("PRAGMA journal_mode=WAL").fetchone()[0] == "wal"
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("CREATE TABLE state (value TEXT)")
+        writer.execute("INSERT INTO state VALUES ('old')")
+        writer.commit()
+        assert writer.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0] == 0
+        assert (source / "state.sqlite-wal").is_file()
+        for path in source.iterdir():
+            shutil.copy2(path, target / path.name)
+        if other_file:
+            (source / "notes.txt").write_text("forces transfer")
+        monkeypatch.setattr(placement, "_put_text", save_control)
+        monkeypatch.setattr(placement, "_remote",
+                            lambda _: manifest(str(target if direction == "push" else source), []))
+        monkeypatch.setattr(remote, "manifest", manifest)
+        monkeypatch.setattr(placement, "_stream", lambda *_args: sender)
+        monkeypatch.setattr(mod, "popen_hidden", pack)
+
+        with pytest.raises(mod.PlacementError, match="SQLite"):
+            if direction == "push":
+                placement._push_dir(source, str(target), [])
+            else:
+                placement._pull_dir("state", target, str(source), [], tmp_path / "trash")
+        assert committed == [True]
+

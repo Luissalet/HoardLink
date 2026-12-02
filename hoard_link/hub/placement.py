@@ -589,21 +589,31 @@ class Placement:
             raise PlacementError(f"{local} está vacío en el PC; no lo copio")
         theirs = self._remote(f"manifest {remote} {self._excludes_file(excludes)}") or {}
         changed, deleted = pr.diff(mine, theirs)
-        big = [r for r in changed if r in theirs and mine[r][0] >= pr.BIG_FILE and theirs[r][0] >= pr.BIG_FILE]
+        big = [r for r in changed if r in theirs and pr.sqlite_base(r) is None
+               and mine[r][0] >= pr.BIG_FILE and theirs[r][0] >= pr.BIG_FILE]
         sent = sum(self._push_blocks(local / r, f"{remote}/{shlex.quote(r)}", mine[r]) for r in big)
         changed = [r for r in changed if r not in big]
-        if not changed and not deleted:
-            return {"copied": len(big), "removed": 0, "bytes": sent}
-        self._put_text(f"{STACK}/deleted.json", json.dumps(deleted))
         what = f"copiando {local.name}"
-        out = self._send_files(f"python3 {REMOTE_HELPER} apply {remote} - {STACK}/deleted.json", local, changed, what)
-        try:
-            receipt = json.loads(out)
-        except (ValueError, UnicodeError) as exc:
-            raise PlacementError(f"{what}: acuse de copia inválido / invalid transfer receipt") from exc
-        self._check_transfer(receipt, changed, deleted, what)
-        return {"copied": receipt["extracted"] + len(big), "removed": receipt["removed"],
+        if changed or deleted:
+            self._put_text(f"{STACK}/deleted.json", json.dumps(deleted))
+            out = self._send_files(f"python3 {REMOTE_HELPER} apply {remote} - {STACK}/deleted.json", local, changed, what)
+            try:
+                receipt = json.loads(out)
+            except (ValueError, UnicodeError) as exc:
+                raise PlacementError(f"{what}: acuse de copia inválido / invalid transfer receipt") from exc
+            self._check_transfer(receipt, changed, deleted, what)
+        self._check_sqlite_source(mine, pr.manifest(str(local), excludes), what)
+        return {"copied": len(changed) + len(big), "removed": len(deleted),
                 "bytes": sum(mine[r][0] for r in changed) + sent}
+
+    @staticmethod
+    def _check_sqlite_source(before: dict, after: Any, what: str) -> None:
+        # A database skipped by diff can still change while other files transfer.
+        if not isinstance(after, dict):
+            raise PlacementError(f"{what}: manifiesto SQLite sin confirmar / SQLite manifest unconfirmed")
+        databases = {name for name in before.keys() | after.keys() if pr.sqlite_base(name) is not None}
+        if any(before.get(name) != after.get(name) for name in databases):
+            raise PlacementError(f"{what}: SQLite cambió durante la copia / SQLite changed during transfer")
 
     def _send_files(self, command: str, folder: Path, files: list[str], what: str, timeout: int = 3600) -> bytes:
         proc = self._stream(command)
@@ -668,21 +678,27 @@ class Placement:
         if mine and len(theirs) < max(3, len(mine) // 3):
             raise PlacementError(f"en la Spark solo hay {len(theirs)} ficheros de {name} (aquí {len(mine)}); no traigo nada para no perder datos")
         changed, deleted = pr.diff(theirs, mine)
-        big = [r for r in changed if r in mine and mine[r][0] >= pr.BIG_FILE and theirs[r][0] >= pr.BIG_FILE]
+        big = [r for r in changed if r in mine and pr.sqlite_base(r) is None
+               and mine[r][0] >= pr.BIG_FILE and theirs[r][0] >= pr.BIG_FILE]
         got = sum(self._pull_blocks(local / r, f"{remote}/{shlex.quote(r)}", theirs[r]) for r in big)
         changed = [r for r in changed if r not in big]
-        if not changed and not deleted:
-            return {"copied": len(big), "removed": 0, "bytes": got, "extracted": 0, "skipped": 0, "skipped_files": []}
-        self._put_text(f"{STACK}/files.json", json.dumps(changed))
-        proc = popen_hidden(["ssh", *SSH_OPTS, self._node(), f"python3 {REMOTE_HELPER} pack {remote} {STACK}/files.json -"],
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_flags())
-        try:
-            res = pr.apply_from(str(local), proc.stdout, deleted, str(trash / name))
-        finally:
-            _out, err = proc.communicate(timeout=3600)
-        if proc.returncode != 0:
-            raise PlacementError(f"trayendo {name}: {err.decode(errors='replace').strip()[-300:]}")
-        self._check_transfer(res, changed, deleted, f"trayendo {name}")
+        what = f"trayendo {name}"
+        res = {"extracted": 0, "removed": 0, "skipped": 0, "skipped_files": []}
+        if changed or deleted:
+            self._put_text(f"{STACK}/files.json", json.dumps(changed))
+            proc = popen_hidden(
+                ["ssh", *SSH_OPTS, self._node(), f"python3 {REMOTE_HELPER} pack {remote} {STACK}/files.json -"],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_flags(),
+            )
+            try:
+                res = pr.apply_from(str(local), proc.stdout, deleted, str(trash / name))
+            finally:
+                _out, err = proc.communicate(timeout=3600)
+                if proc.returncode != 0:
+                    # The sender's error explains a truncated archive, including a rejected SQLite copy.
+                    raise PlacementError(f"{what}: {err.decode(errors='replace').strip()[-300:]}")
+            self._check_transfer(res, changed, deleted, what)
+        self._check_sqlite_source(theirs, self._remote(manifest_command), what)
         return {"copied": res["extracted"] + len(big), "bytes": sum(theirs[r][0] for r in changed) + got, **res}
 
     def _pairs(self, dirs: dict[str, Path]) -> list[tuple[str, Path, str, list[str]]]:

@@ -61,8 +61,45 @@ def excluded(rel: str, patterns: list[str]) -> bool:
 
 
 SQLITE_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db3", ".s3db", ".sl3")
-SQLITE_FILES = tuple(ext + journal for ext in SQLITE_SUFFIXES for journal in ("", "-wal", "-journal"))
+SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 FileMetadata = list[int | str]
+
+
+def sqlite_base(rel: str) -> Optional[str]:
+    """The database name for a database or any of its SQLite sidecars."""
+    lower = rel.lower()
+    for sidecar in SQLITE_SIDECARS:
+        if lower.endswith(sidecar):
+            rel = rel[:-len(sidecar)]
+            lower = lower[:-len(sidecar)]
+            break
+    return rel if lower.endswith(SQLITE_SUFFIXES) else None
+
+
+def _sqlite_stats(root: Path, database: str) -> dict[str, tuple[int, ...]]:
+    stats = {}
+    for suffix in ("", *SQLITE_SIDECARS):
+        rel = database + suffix
+        try:
+            st = (root / rel).stat()
+        except FileNotFoundError:
+            continue
+        stats[rel] = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_dev, st.st_ino)
+    return stats
+
+
+def _sqlite_metadata(root: Path, database: str) -> dict[str, FileMetadata]:
+    before = _sqlite_stats(root, database)
+    out = {}
+    for rel, (size, mtime, *_) in before.items():
+        digest = hashlib.blake2b(digest_size=16)
+        with open(root / rel, "rb") as fh:
+            while chunk := fh.read(BLOCK):
+                digest.update(chunk)
+        out[rel] = [size, mtime, digest.hexdigest()]
+    if _sqlite_stats(root, database) != before:
+        raise OSError(f"{database}: SQLite cambió durante la copia / SQLite changed during transfer")
+    return out
 
 
 def manifest(root: str, patterns: list[str]) -> dict[str, FileMetadata]:
@@ -70,6 +107,7 @@ def manifest(root: str, patterns: list[str]) -> dict[str, FileMetadata]:
     out: dict[str, FileMetadata] = {}
     if not base.is_dir():
         return out
+    databases = set()
     for folder, dirs, files in os.walk(base):
         rel_dir = Path(folder).relative_to(base).as_posix()
         rel_dir = "" if rel_dir == "." else rel_dir + "/"
@@ -78,52 +116,63 @@ def manifest(root: str, patterns: list[str]) -> dict[str, FileMetadata]:
             rel = rel_dir + name
             if excluded(rel, patterns):
                 continue
+            database = sqlite_base(rel)
+            if database is not None:
+                if database not in databases:
+                    databases.add(database)
+                    out.update((r, m) for r, m in _sqlite_metadata(base, database).items() if not excluded(r, patterns))
+                continue
             path = os.path.join(folder, name)
             try:
                 st = os.stat(path)
             except FileNotFoundError:
                 continue
-            meta: FileMetadata = [st.st_size, st.st_mtime_ns]
-            if rel.lower().endswith(SQLITE_FILES):
-                digest = hashlib.blake2b(digest_size=16)
-                with open(path, "rb") as fh:
-                    while chunk := fh.read(BLOCK):
-                        digest.update(chunk)
-                meta.append(digest.hexdigest())
-            out[rel] = meta
+            out[rel] = [st.st_size, st.st_mtime_ns]
     return out
 
 
 def diff(source: dict[str, FileMetadata], target: dict[str, FileMetadata]) -> tuple[list[str], list[str]]:
     """Compare SQLite files by content and other files by size and modification time."""
-    changed = []
+    changed = set()
     for rel, meta in source.items():
         other = target.get(rel)
         if other is None or meta[0] != other[0]:
-            changed.append(rel)
+            changed.add(rel)
         elif len(meta) > 2:
             if meta[2:] != other[2:]:
-                changed.append(rel)
+                changed.add(rel)
         elif abs(int(meta[1]) - int(other[1])) > 2_000_000_000:
             # FAT/NTFS/ext4 keep different timestamp precisions.
-            changed.append(rel)
+            changed.add(rel)
     deleted = [rel for rel in target if rel not in source]
+    # A changed or removed journal changes the database as a whole.
+    databases = {sqlite_base(rel) for rel in (*changed, *deleted)} - {None}
+    changed.update(rel for rel in source if sqlite_base(rel) in databases)
     return sorted(changed), sorted(deleted)
 
 
 def pack_to(root: str, files: list[str], fileobj: IO[bytes]) -> int:
     """Write a streamed tar of ``files`` (relative to ``root``) into ``fileobj``."""
-    root = os.path.expanduser(root)
+    base = Path(root).expanduser()
+    requested = set(files)
+    databases = {sqlite_base(rel) for rel in requested} - {None}
+    snapshots = {database: _sqlite_metadata(base, database) for database in databases}
+    for database, snapshot in snapshots.items():
+        if not snapshot or not requested.issuperset(snapshot):
+            raise OSError(f"{database}: conjunto SQLite incompleto / incomplete SQLite set")
     count = 0
     with tarfile.open(fileobj=fileobj, mode="w|") as tar:
         for rel in files:
-            path = os.path.join(root, rel)
+            path = base / rel
             with open(path, "rb") as fh:
                 info = tar.gettarinfo(arcname=rel, fileobj=fh)
                 if not info.isfile():
                     raise OSError(f"{rel}: expected a regular file")
                 tar.addfile(info, fh)
             count += 1
+        for database, snapshot in snapshots.items():
+            if _sqlite_metadata(base, database) != snapshot:
+                raise OSError(f"{database}: SQLite cambió durante la copia / SQLite changed during transfer")
     return count
 
 
@@ -183,8 +232,8 @@ def apply_from(root: str, fileobj: Optional[IO[bytes]], deleted: list[str], tras
 
 
 # ====================================================================================== big files: only the blocks that changed
-# A database of gigabytes changes a few pages between two moves; sending it whole each time would take minutes. Both ends hash
-# fixed blocks, and only the blocks that differ travel, framed as [offset u64][length u32][bytes] and ended by END.
+# Large non-SQLite files can be copied by changed blocks. Both ends hash fixed blocks, framed as
+# [offset u64][length u32][bytes] and ended by END.
 BLOCK = 4 << 20
 BIG_FILE = 16 << 20
 END = (1 << 64) - 1
