@@ -41,6 +41,21 @@ SPARK_HOME = "/home/luissalet"
 SPARK_STACK = f"{SPARK_HOME}/faustus-stack"
 SPARK_KEY = "~/.ssh/id_ed25519_dsv41_fabric"       # the key every Spark of the cluster accepts
 REMOTE_HELPER = f"{STACK}/placement_remote.py"
+PUBLISH_HELPER = """import hashlib, os, sys, tempfile
+from pathlib import Path
+
+destination = Path(sys.argv[1]).expanduser()
+data = sys.stdin.buffer.read()
+if hashlib.sha256(data).hexdigest() != sys.argv[2]:
+    sys.exit("incomplete helper upload")
+fd, pending = tempfile.mkstemp(prefix=".placement-helper-", dir=destination.parent)
+try:
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(data)
+    os.replace(pending, destination)
+finally:
+    Path(pending).unlink(missing_ok=True)
+"""
 THREAD_NAME = "placement-switch"
 MIN_FREE_GB = 4.0
 PORTS = {"faustus": 7000, "hermes": 5221, "prometheus": 5205}
@@ -411,8 +426,20 @@ class Placement:
         from .. import _process
 
         self._ssh_step(f"mkdir -p {STACK}", what="creando la carpeta del stack")
-        self._put_text(f"{STACK}/placement_process.py", Path(_process.__file__).read_text(encoding="utf-8"))
-        self._put_text(REMOTE_HELPER, Path(pr.__file__).read_text(encoding="utf-8"))
+        publish = f"python3 -c {shlex.quote(PUBLISH_HELPER)}"
+        for path, source in ((f"{STACK}/placement_process.py", _process.__file__), (REMOTE_HELPER, pr.__file__)):
+            text = Path(source).read_text(encoding="utf-8")
+            digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+            self._ssh_step(f"{publish} {shlex.quote(path)} {digest}", input=text, timeout=60,
+                           what="publicando el ayudante remoto")
+        try:
+            version = self._remote("version", timeout=60)
+        except (PlacementError, ValueError) as exc:
+            raise PlacementError(f"versión del ayudante remoto sin confirmar / remote helper version unconfirmed: "
+                                 f"{exc}") from exc
+        if version != {"protocol": pr.HELPER_PROTOCOL}:
+            raise PlacementError(f"ayudante remoto incompatible / incompatible remote helper "
+                                 f"(protocol {pr.HELPER_PROTOCOL} required, received {version!r})")
 
     def _upload_mail_helper(self) -> None:
         mail = Path(__file__).resolve().parent.parent / "mail_helper.py"

@@ -4,6 +4,7 @@ Standard library only: the Hub uploads this file to the Spark and runs it with t
 imports the same functions, so both ends compute file manifests, pack and apply changes, and patch settings the same way.
 Data tars travel as streams over SSH (``-`` = stdin / stdout), without a temporary archive on disk.
 
+    python3 placement_remote.py version                                 -> protocol version on stdout
     python3 placement_remote.py manifest <dir> <excludes.json>            -> file metadata and SQLite checksums on stdout
     python3 placement_remote.py pack <dir> <files.json> <out.tar|->       -> tar of the listed files (mtimes kept)
     python3 placement_remote.py apply <dir> <in.tar|-> <deleted.json|->   -> extract and remove the deleted ones
@@ -46,6 +47,7 @@ else:
         from _process import run_hidden
 
 SERVICES = ("faustus", "hermes", "prometheus")
+HELPER_PROTOCOL = "1"
 LINK_PORT = 8811  # on the Spark's loopback; 8810 stays free for a Hub of its own
 LINK_URL = f"http://127.0.0.1:{LINK_PORT}"
 CODE_REVISION = ".placement-revision"
@@ -599,7 +601,9 @@ def _json_arg(path: str) -> list:
 
 def main(argv: list[str]) -> int:
     cmd = argv[1] if len(argv) > 1 else ""
-    if cmd == "manifest":
+    if cmd == "version":
+        print(json.dumps({"protocol": HELPER_PROTOCOL}))
+    elif cmd == "manifest":
         print(json.dumps(manifest(argv[2], _json_arg(argv[3]) if len(argv) > 3 else [])))
     elif cmd == "pack":
         n = pack(argv[2], _json_arg(argv[3]), argv[4])

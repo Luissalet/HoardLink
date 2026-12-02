@@ -21,6 +21,9 @@ activity. It leaves already failed units stopped and preserves their failure
 state. If the return fails before switching to the PC, the Hub restores the
 prior state and reports any difference it cannot resolve.
 
+The Hub checks each remote helper upload before publishing it. It confirms the
+helper protocol before continuing with a move, refresh or return.
+
 # Recuperación de la colocación
 
 Desde que el Hub solicita el arranque en la Spark, allí queda la copia vigente.
@@ -34,7 +37,6 @@ copia. Los ficheros grandes que quedan fuera de estos conjuntos pueden
 transferirse por bloques modificados. Antes de emitir el acuse, el Hub vuelve a
 comprobar el origen, incluidas las bases que coincidían al comenzar la copia.
 
-
 Antes de volver a enviar código, el Hub revisa los preparativos de esa app.
 Si una publicación registrada se interrumpió, recupera el código previo antes
 del siguiente intento. Si una publicación antigua interrumpida carece del
@@ -45,3 +47,7 @@ Antes de volver al PC, el Hub registra si cada servicio remoto está habilitado
 y en marcha. Mantiene parados los servicios que ya habían fallado y conserva
 su estado de fallo. Si el retorno falla antes de cambiar al PC, el Hub recupera
 el estado previo e informa de cualquier diferencia que no pueda resolver.
+
+El Hub comprueba cada fichero del ayudante remoto antes de publicarlo.
+Confirma el protocolo del ayudante antes de continuar con el traslado, la
+actualización o el retorno.

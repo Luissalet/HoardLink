@@ -3,9 +3,11 @@
 import io
 import json
 import re
+import shlex
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tarfile
 from contextlib import closing
 from pathlib import Path
@@ -428,3 +430,66 @@ def test_failed_inactive_unit_does_not_block_return_or_lose_its_state(placement,
     else:
         assert starts == ["pc"] and state["location"] == "pc"
 
+
+def test_incomplete_helper_upload_preserves_the_published_file(placement, tmp_path, monkeypatch):
+    dest = tmp_path / "placement_process.py"
+    dest.write_bytes(b"working helper")
+
+    def ssh(command, *, input=None, **_kwargs):
+        if command.startswith("mkdir "):
+            return ""
+        if command.startswith("cat >"):
+            dest.write_bytes(input.encode("utf-8")[:-1])
+            raise mod.PlacementError("incomplete helper upload")
+        argv = shlex.split(command)
+        assert argv[:2] == ["python3", "-c"]
+        with monkeypatch.context() as remote_env:
+            remote_env.setattr(sys, "argv", ["-c", str(dest), argv[-1]])
+            remote_env.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(input.encode("utf-8")[:-1])))
+            with pytest.raises(SystemExit, match="incomplete helper upload"):
+                exec(argv[2], {})
+        raise mod.PlacementError("incomplete helper upload")
+
+    monkeypatch.setattr(placement, "_ssh_step", ssh)
+    with pytest.raises(mod.PlacementError, match="incomplete helper upload"):
+        mod.Placement._upload_helper(placement)
+    assert dest.read_bytes() == b"working helper"
+    assert set(tmp_path.iterdir()) == {dest, tmp_path / "hub"}
+
+
+def test_helper_protocol_is_checked_before_remote_work(placement, tmp_path, monkeypatch, capsys):
+    uploaded = []
+    probes = []
+
+    def ssh(command, *, input=None, **_kwargs):
+        if command.startswith("mkdir "):
+            return ""
+        argv = shlex.split(command)
+        if argv[:2] == ["cat", ">"]:
+            dest = tmp_path / Path(argv[2]).name
+            dest.write_text(input, encoding="utf-8")
+            return ""
+        assert argv[:2] == ["python3", "-c"]
+        dest = tmp_path / Path(argv[3]).name
+        with monkeypatch.context() as remote_env:
+            remote_env.setattr(sys, "argv", ["-c", str(dest), argv[-1]])
+            remote_env.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(input.encode("utf-8"))))
+            exec(argv[2], {})
+        assert dest.read_bytes() == input.encode("utf-8")
+        uploaded.append(dest.name)
+        return ""
+
+    def probe(command, **_kwargs):
+        probes.append(command)
+        if len(probes) == 1:
+            return {"protocol": 0}
+        assert remote.main(["placement_remote.py", command]) == 0
+        return json.loads(capsys.readouterr().out)
+
+    monkeypatch.setattr(placement, "_ssh_step", ssh)
+    monkeypatch.setattr(placement, "_remote", probe)
+    with pytest.raises(mod.PlacementError, match="incompatible remote helper"):
+        mod.Placement._upload_helper(placement)
+    mod.Placement._upload_helper(placement)
+    assert uploaded == ["placement_process.py", "placement_remote.py"] * 2
+    assert probes == ["version", "version"]
