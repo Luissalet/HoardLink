@@ -80,23 +80,30 @@ def _checkout_version(folder):
         head = (git_dir / "HEAD").read_text(encoding="utf-8").strip()
         if _COMMIT.fullmatch(head):
             return head
-        if not head.startswith("ref: refs/"):
-            return None
-        name = head[5:]
-        ref = PurePosixPath(name)
-        if ".." in ref.parts or "\\" in name or ":" in name:
-            return None
         try:
             common = git_dir / (git_dir / "commondir").read_text(encoding="utf-8").strip()
         except FileNotFoundError:
             common = git_dir
         dirs = (git_dir,) if common == git_dir else (git_dir, common)
-        for directory in dirs:
-            try:
-                commit = directory.joinpath(*ref.parts).read_text(encoding="utf-8").strip()
-            except FileNotFoundError:
-                continue
-            return commit if _COMMIT.fullmatch(commit) else None
+        visited = set()
+        while head.startswith("ref: refs/"):
+            name = head[5:]
+            ref = PurePosixPath(name)
+            if ref in visited or ".." in ref.parts or "\\" in name or ":" in name:
+                return None
+            visited.add(ref)
+            for directory in dirs:
+                try:
+                    head = directory.joinpath(*ref.parts).read_text(encoding="utf-8").strip()
+                    break
+                except FileNotFoundError:
+                    continue
+            else:
+                break  # Only the final reference needs a packed lookup.
+            if _COMMIT.fullmatch(head):
+                return head
+        else:
+            return None
         for directory in dirs:
             try:
                 with (directory / "packed-refs").open(encoding="utf-8") as packed:

@@ -74,3 +74,21 @@ class RelayRegressions(unittest.TestCase):
         self.assertTrue(completed, "close waited for the blocked writer")
         self.assertTrue(stopped)
         self.killed.assert_called_once()
+
+    def test_symbolic_branch_checkout_resolves_loose_and_packed_references(self):
+        git = Path(self.tmp) / ".git"
+        heads = git / "refs" / "heads"
+        heads.mkdir(parents=True)
+        (git / "HEAD").write_text("ref: refs/heads/alias\n", encoding="ascii")
+        (heads / "alias").write_text("ref: refs/heads/main\n", encoding="ascii")
+        commit = "b" * 40
+        (heads / "main").write_text(commit + "\n", encoding="ascii")
+        with self.subTest(format="loose"):
+            self.assertEqual(relay._checkout_version(git.parent), commit)
+        (heads / "main").unlink()
+        (git / "packed-refs").write_text(f"{commit} refs/heads/main\n", encoding="ascii")
+        with self.subTest(format="packed"):
+            self.assertEqual(relay._checkout_version(git.parent), commit)
+        (heads / "main").write_text("ref: refs/heads/alias\n", encoding="ascii")
+        with self.subTest(format="cycle"):
+            self.assertIsNone(relay._checkout_version(git.parent))
