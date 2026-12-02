@@ -654,6 +654,38 @@ through Mercator's keep-alive setting: see [website-publisher.md](website-publis
 Stations look at what they produce with the eyes facet (`hub_eyes_look`): views of any image, video, model,
 web page, document or playable scene, repeatable on the next revision; see [eyes.md](eyes.md).
 
+## Family MCP relay
+
+The relay checks admission during `initialize`. It first tries to make room
+among registered sessions for the same app, bearer credential and declared
+client name (`HOARD_MCP_RELAY_MAX_PER_CLIENT`, default 2). The app-wide pass
+then tries to make room among all registered sessions for that app
+(`HOARD_MCP_RELAY_MAX_PER_APP`, default 8). Both passes skip sessions with a
+request in flight. They choose sessions with no open event stream first, then
+sessions with only a stream open, using oldest activity first within each
+group. If the app-wide pass cannot make enough room, it returns HTTP 503.
+The relay starts the bridge and registers the session after the admission
+checks.
+
+For a local app, `initialize` tries to sample the checked-out Git revision
+before starting the bridge. It waits up to 250 ms for the read when a reader
+is available. The reference stays unknown if the relay cannot obtain it in
+time. Subsequent local starts through the Hub update the reference
+asynchronously. A changed or unknown revision can yield a
+`notifications/tools/list_changed` event. The relay groups these notices in
+two-second windows per session. A pending change can produce a follow-up when
+the window ends or a write finishes. The client can then request the catalogue
+again.
+
+The expiry sweep closes sessions with no request in flight or open event
+stream after 300 s of inactivity, or after 60 s if an event stream was
+previously open (`HOARD_MCP_RELAY_IDLE_S`, `HOARD_MCP_RELAY_DETACHED_S`).
+End of output from the bridge also initiates session cleanup. When closing
+a session, the relay removes it from the registry and closes the bridge's
+input. Once input is closed, cleanup waits up to 3 s for the bridge to exit
+before running process-tree cleanup. This gives a remote bridge a chance to
+exit on its own machine after receiving end of input.
+
 ## Shared copilot
 
 The Hub serves the shared Faustus launcher at `/api/copilot/launcher.js`, its panel
@@ -703,3 +735,9 @@ the app is registered). Tools: `hub_instance_list`, `hub_instance_add`, `hub_ins
 `data/instance-tokens.json`; a rotated token is read again like the app's own.
 
 The check sits in `Hub.token_owner`: the registered apps first, then the `instances` facet (`hoard_link/hub/instances.py`). A row whose app is no longer registered is listed but never matches.
+
+## Node test data
+
+Keep files created by a Node test under the launching Python test's temporary
+folder. Pass paths under `tmp_path` to the child so pytest can clean up those
+files even when the child fails. See [the shared server tests](../tests/commons/test_server_js.py).

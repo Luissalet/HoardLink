@@ -42,7 +42,7 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 - Dark theme by default. Switch to light theme or between Spanish and English. The browser remembers both choices. On first use it selects Spanish for a Spanish browser locale and English otherwise.
 
 **Hoard Window and shared theme**
-- The Hub opens web apps in Hoard Window (`shell/`) when available, otherwise in a Chromium app window or a browser tab. Desktop app windows use their own profiles. Apps with a native desktop launcher use that launcher.
+- By default (`window_engine=auto`), the Hub prefers Hoard Window (`shell/`). Set `window_engine=chromium` to open web apps directly in a Chromium app window. The Hub falls back from the shell to Chromium and opens a browser tab if no Chromium browser is available. Managed desktop windows use per-app profiles. A native launcher can open its own window at startup.
 - `hoard-theme.css` carries the shared design tokens and one palette per app; a script syncs every vendored copy.
 
 **GPU and browsers**
@@ -55,7 +55,7 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 - The selected node is stored in `placement.json` in the Hub data directory. For an installation that relied on the old implicit default and has no saved node, put its node in `placement-default.json` before starting the upgraded Hub. Use a JSON object with `name` (display name), `ssh` (SSH alias) and optionally `host` (network address). On startup, the Hub copies this node into `placement.json` only when a saved node is missing. With neither a saved node nor an installation default, choose an available node explicitly.
 - The Hub exposes manifest-declared stdio MCP as Streamable HTTP at `/api/mcp/apps/<id>/mcp` using the Hub bearer token. An MCP session starts a bridge on the app’s current machine. Launch the app separately if it needs to be running. Discover relays with `GET /api/mcp/apps`, or read one app with `GET /api/mcp/apps/<id>?check=1` for optional health. `hub_mcp_apps` offers the same discovery. `POST /api/mcp/resolve` matches a legacy connector’s command and arguments to a manifest.
   After a local start through the Hub, a change or an unknown local Git revision can produce a `notifications/tools/list_changed` notice on the session’s event stream. Clients can list tools again after the notice. The relay description and `hub_mcp_apps` report the last known short SHA in `version` (or `null`) and `tools_generation`. This comparison uses committed local revisions.
-  An unused session can close after 300 s with no request or open event stream, or after 60 s once a previously open stream disconnects (`HOARD_MCP_RELAY_IDLE_S` and `HOARD_MCP_RELAY_DETACHED_S`). If a session is gone, initialise a new one after HTTP 404.
+  An unused session can close after 300 s with no request or open event stream, or after 60 s once a previously open stream disconnects (`HOARD_MCP_RELAY_IDLE_S` and `HOARD_MCP_RELAY_DETACHED_S`). If a session is gone, initialise a new one after HTTP 404. See the [MCP relay reference](docs/HUB.md#family-mcp-relay) for admission, catalogues and bridge cleanup.
 - The shared Python and Node clients (`hoard_link/where.py`, `js/hoard-commons/placement.js`) read `GET /api/placement` and briefly cache the result. For Faustus, the Spark address follows any configured addresses. The copilot relays use this lookup, as do `LinkConfig.faustus_candidates()` and `faustus_origin()`.
 
 **Family layer**
@@ -150,7 +150,7 @@ Set a URL or command in `backend.json`, or a URL in `HOARD_<CAP>_URL`, to choose
 pytest -q
 ```
 
-The suite uses mock transports and local HTTP servers. It needs no GPU, external network or downloaded model. Some tests use optional Python packages, Node or a headless browser.
+The suite uses mock transports and local HTTP servers. It needs no GPU, external network or downloaded model. Some tests use optional Python packages, Node or a headless browser. See [Node test data](docs/HUB.md#node-test-data) for where to place test files.
 
 ## Licence
 

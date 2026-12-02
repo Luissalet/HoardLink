@@ -42,7 +42,7 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 - Tema oscuro por defecto. Puedes cambiar al tema claro y alternar entre español e inglés. El navegador recuerda ambos ajustes. En el primer uso selecciona español si el navegador está en español e inglés en los demás casos.
 
 **Hoard Window y tema común**
-- El Hub abre las apps web en Hoard Window (`shell/`) cuando está disponible, o en una ventana de aplicación de Chromium o una pestaña del navegador. Las ventanas de aplicación tienen perfiles propios. Las apps con lanzador nativo usan ese lanzador.
+- Por defecto (`window_engine=auto`), el Hub da prioridad a Hoard Window (`shell/`). Usa `window_engine=chromium` para abrir las apps web directamente en una ventana de aplicación de Chromium. Si falla el shell o no está disponible, el Hub prueba Chromium. Si no encuentra un navegador Chromium, abre una pestaña. Las ventanas de escritorio que gestiona el Hub tienen un perfil por app. Un lanzador nativo puede abrir su propia ventana al arrancar.
 - `hoard-theme.css` lleva los tokens de diseño comunes y una paleta por app; un script sincroniza todas las copias vendorizadas.
 
 **GPU y navegadores**
@@ -55,7 +55,7 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 - El nodo elegido se guarda en `placement.json` en la carpeta de datos del Hub. Si la instalación dependía del valor implícito anterior y carece de un nodo guardado, pon el nodo de esa instalación en `placement-default.json` antes de arrancar la nueva versión del Hub. Usa un objeto JSON con `name` (nombre visible), `ssh` (alias SSH) y, opcionalmente, `host` (dirección de red). Al arrancar, el Hub copia ese nodo a `placement.json` solo si falta el nodo guardado. Si no hay un nodo guardado ni uno predeterminado en la instalación, elige uno de los destinos disponibles.
 - El Hub expone el MCP por stdio declarado en los manifiestos mediante Streamable HTTP en `/api/mcp/apps/<id>/mcp` con el token bearer del Hub. Cada sesión MCP inicia un puente en la máquina donde está la app. Arranca la app aparte si necesita estar en marcha. Consulta los relés con `GET /api/mcp/apps` o usa `GET /api/mcp/apps/<id>?check=1` para comprobar la salud de una app. `hub_mcp_apps` ofrece el mismo catálogo. `POST /api/mcp/resolve` coteja el comando y los argumentos de un conector antiguo con los manifiestos.
   Tras un arranque local a través del Hub, una revisión Git local distinta o desconocida puede generar un aviso `notifications/tools/list_changed` en el flujo de eventos de la sesión. El cliente puede volver a listar las herramientas tras el aviso. La descripción del relé y `hub_mcp_apps` muestran el último SHA corto conocido en `version` (o `null`) y `tools_generation`. La comparación usa las revisiones registradas en Git de la copia local.
-  Una sesión sin uso puede cerrarse tras 300 s sin peticiones ni flujo de eventos abierto, o tras 60 s desde que un flujo que estaba abierto se desconecta (`HOARD_MCP_RELAY_IDLE_S` y `HOARD_MCP_RELAY_DETACHED_S`). Si la sesión ya no existe, inicializa otra al recibir HTTP 404.
+  Una sesión sin uso puede cerrarse tras 300 s sin peticiones ni flujo de eventos abierto, o tras 60 s desde que un flujo que estaba abierto se desconecta (`HOARD_MCP_RELAY_IDLE_S` y `HOARD_MCP_RELAY_DETACHED_S`). Si la sesión ya no existe, inicializa otra al recibir HTTP 404. Consulta la [referencia del relé MCP](docs/HUB.md#family-mcp-relay) para ver la admisión, los catálogos y el cierre de puentes.
 - Los clientes comunes de Python y Node (`hoard_link/where.py`, `js/hoard-commons/placement.js`) consultan `GET /api/placement` y guardan la respuesta durante unos segundos. Para Faustus, la dirección de la Spark se prueba después de las configuradas. Usan esta consulta los relés del copiloto, `LinkConfig.faustus_candidates()` y `faustus_origin()`.
 
 **Capa de familia**
@@ -71,7 +71,7 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 **Ágora**
 - El espacio de trabajo compartido de los agentes de código y la persona: latidos, tareas (abierta, reclamada, en curso, revisión, aprobada, hecha) con bloqueos de todo o nada, hilos, debates con evidencias, registro de decisiones, revisiones ligadas a la revisión de la entrega (con el diff de lo entregado, comentarios en sus líneas que llegan a quien entregó y una revisión guiada que ordena el diff en capítulos con el modelo de la familia), puntos de control, cronologías y un buzón con long poll.
 - Los espacios se leen como servidores de chat, con canales, menciones, reacciones, archivos, miembros y rangos.
-- Una página para cada agente (cabecera, actividad, instrucciones, memoria, rutinas y uso diario), mensajes directos y propuestas de cambios en las instrucciones que la persona puede aceptar o descartar.
+- Una página para cada agente (cabecera, actividad, instrucciones, memoria, rutinas y uso diario) y mensajes directos. Cada agente puede proponer cambios en sus propias instrucciones y la persona decide si los acepta o los descarta.
 - Un enrutador que elige qué agentes contestan lo que la persona escribe sin nombrar a nadie (candidatos puntuados por código, un modelo pequeño de la familia que decide y reglas simples de respaldo), con pase al siguiente candidato y ajustes por servidor.
 - Bajo el mensaje de un agente, las herramientas que usó para escribirlo (declaradas o leídas de su sesión observada) y la rutina que lo escribió; las tarjetas de las tareas en curso muestran cuánto lleva su dueño en el turno.
 - Hilos a partir de uno o varios mensajes (con propuesta de título, seguimiento, cierre y archivo), mensajes fijados y enlaces `[[Página]]` desde mensajes y tareas al Cerebro de Faustus, con los enlaces entrantes de cada página.
@@ -150,7 +150,7 @@ Indica una URL o un comando en `backend.json`, o una URL en `HOARD_<CAP>_URL`, p
 pytest -q
 ```
 
-La batería usa transportes simulados y servidores HTTP locales. No necesita GPU, red externa ni modelos descargados. Algunas pruebas usan paquetes de Python opcionales, Node o un navegador sin ventana.
+La batería usa transportes simulados y servidores HTTP locales. No necesita GPU, red externa ni modelos descargados. Algunas pruebas usan paquetes de Python opcionales, Node o un navegador sin ventana. Consulta dónde guardar los [datos de pruebas de Node](docs/HUB.md#node-test-data).
 
 ## Licencia
 
