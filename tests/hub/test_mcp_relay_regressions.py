@@ -311,3 +311,33 @@ class RelayRegressions(unittest.TestCase):
                 active.end_use()
 
         self.assertEqual((second_status, live, active.process.poll()), (503, 1, None))
+
+    def test_failed_bridge_start_releases_its_session_slot(self):
+        failed_process = Process()
+        failed, retry = Init("same"), Init("same")
+        start = threading.Thread.start
+
+        def fail_reader(thread):
+            if thread.name == "mcp-relay-fixture":
+                raise RuntimeError("no bridge reader available")
+            start(thread)
+
+        with (
+            patch.object(relay, "MAX_SESSIONS_PER_APP", 1),
+            patch.object(relay, "MAX_SESSIONS_PER_CLIENT", 1),
+            patch.object(relay, "launch_spec", return_value=([], {})),
+            patch.object(relay, "placed_app", return_value=False),
+            patch.object(self.facet, "_session_reference", return_value="a" * 40),
+            patch.object(relay.Session, "request", return_value={"jsonrpc": "2.0", "id": 1, "result": {}}),
+        ):
+            with (
+                patch.object(relay.proc, "popen", return_value=failed_process),
+                patch.object(threading.Thread, "start", fail_reader),
+            ):
+                self.facet.handle(failed)
+            self.assertEqual(failed.status, 422)
+            self.assertEqual(failed_process.poll(), 0)
+            self.assertEqual(self.facet.session_count(), 0)
+            self.facet.handle(retry)
+        self.assertEqual(retry.status, 200)
+        self.assertEqual(self.facet.session_count(), 1)

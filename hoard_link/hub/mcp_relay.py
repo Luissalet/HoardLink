@@ -232,8 +232,12 @@ class Session:
         self.client_key = None
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
-        threading.Thread(target=self._read, daemon=True, name="mcp-relay-" + app_id).start()
-        threading.Thread(target=self._stderr, daemon=True, name="mcp-stderr-" + app_id).start()
+        try:
+            threading.Thread(target=self._read, daemon=True, name="mcp-relay-" + app_id).start()
+            threading.Thread(target=self._stderr, daemon=True, name="mcp-stderr-" + app_id).start()
+        except RuntimeError as exc:
+            self.close()
+            raise OSError("MCP bridge reader could not start") from exc
 
     def _stderr(self):
         for _ in self.process.stderr:
