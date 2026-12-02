@@ -179,8 +179,13 @@ class KeepAliveFacet(Facet):
                 continue
             seen.update(equivalent_ids(app_id))
             app = self.hub.get(app_id)
-            if procs.health(app).state == "down":
-                done.append(self.hub.start(app.id, wait=False, automatic=True))
+            if app is None:
+                continue  # Left the catalogue after the check above. The others still get their turn.
+            try:
+                if procs.health(app).state == "down":
+                    done.append(self.hub.start(app.id, wait=False, automatic=True))
+            except Exception:  # noqa: BLE001 - one app must not cost the rest their restart
+                logger.exception("Could not restore %s at startup", app_id)
         return done
 
     def _observe_running(self) -> None:
@@ -198,8 +203,11 @@ class KeepAliveFacet(Facet):
                     or self.refusal(app.id) or self.hub.placement.local_block(app.id)):
                 continue
             if app.port in listeners:
-                if not self.hub.automation_blocked(app.id) and procs.health(app, listeners).state == "healthy":
+                state = procs.health(app, listeners).state
+                if state == "healthy" and not self.hub.automation_blocked(app.id):
                     started.add(app.id)
+                elif state == "foreign" and not self.hub._spawned_process(app.id):
+                    stopped.update(equivalent_ids(app.id))  # Another service holds the port: the app is gone.
             elif any(alias in remembered for alias in equivalent_ids(app.id)) and not self.hub._spawned_process(app.id):
                 stopped.update(equivalent_ids(app.id))
         self._update_running(started, stopped, revision=revision)

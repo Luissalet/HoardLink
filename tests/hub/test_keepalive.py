@@ -184,3 +184,44 @@ def test_session_records_external_listener_start_and_exit(tmp_path, monkeypatch)
     listeners.pop(subject.port)
     watch._observe_running()
     assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": []}
+
+
+def test_session_restore_skips_an_app_that_left_the_catalogue_mid_pass(tmp_path, health):
+    (tmp_path / "keep-alive.json").write_text('{"apps": []}', encoding="utf-8")
+    (tmp_path / keepalive.RUNNING_FILE).write_text('{"apps": ["gone", "resume"]}', encoding="utf-8")
+    hub, watch = make(tmp_path, app("gone"), app("resume"))
+    watch.check()
+    lookups = {"gone": 0}
+    real_get = hub.get
+
+    def rescanned_get(app_id):
+        if app_id == "gone":
+            lookups["gone"] += 1
+            if lookups["gone"] > 1:   # the catalogue drops it right after the eligibility check
+                return None
+        return real_get(app_id)
+
+    hub.get = rescanned_get
+    watch.check(boot=True)
+    assert hub.started == ["resume"]
+
+
+def test_session_forgets_an_app_whose_port_now_answers_as_another_service(tmp_path, monkeypatch):
+    subject = app("observed")
+    subject.host, subject.port = "127.0.0.1", 54321
+    hub, watch = make(tmp_path, subject)
+    hub.apps = [subject]
+    hub.config.directory_health_excluded_apps = []
+    hub._spawned_process = lambda app_id: None
+    listeners = {12345: 101, subject.port: 102}
+    states = {"observed": "healthy"}
+    monkeypatch.setattr(procs, "listening_pids", lambda: listeners)
+    monkeypatch.setattr(procs, "health", lambda app, listeners: SimpleNamespace(state=states[app.id]))
+    saved = tmp_path / keepalive.RUNNING_FILE
+
+    watch._observe_running()
+    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": ["observed"]}
+
+    states["observed"] = "foreign"
+    watch._observe_running()
+    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": []}
