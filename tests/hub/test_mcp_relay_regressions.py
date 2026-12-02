@@ -1,0 +1,76 @@
+"""Deterministic relay lifecycle checks using synthetic sessions and process doubles."""
+import io
+from pathlib import Path
+import tempfile
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from hoard_link.hub.config import HubConfig
+from hoard_link.hub import mcp_relay as relay
+
+
+class Process:
+    def __init__(self):
+        self.stdin = io.StringIO()
+        self.stdout = io.StringIO()
+        self.stderr = io.StringIO()
+        self.returncode = None
+
+    def wait(self, timeout=None):
+        self.returncode = 0
+
+    def poll(self):
+        return self.returncode
+
+
+class RelayRegressions(unittest.TestCase):
+    def setUp(self):
+        self.tmp = self.enterContext(tempfile.TemporaryDirectory(prefix="relay3-"))
+        self.app = SimpleNamespace(id="fixture", folder=Path(self.tmp))
+        self.config = HubConfig(port=0, data_dir=str(Path(self.tmp) / "hub"))
+        events = SimpleNamespace(subscribe=lambda callback: lambda: None)
+        self.hub = SimpleNamespace(config=self.config, events=events, get=lambda name: self.app)
+        self.enterContext(patch.object(relay.proc, "popen", side_effect=lambda *a, **k: Process()))
+        self.killed = self.enterContext(patch.object(relay.proc, "kill_tree", side_effect=self.kill))
+        start = threading.Thread.start
+
+        def start_except_pipe_readers(thread):
+            if thread.name not in {"mcp-relay-fixture", "mcp-stderr-fixture"}:
+                start(thread)
+
+        self.enterContext(patch.object(relay.threading.Thread, "start", start_except_pipe_readers))
+        self.facet = relay.McpRelayFacet(self.hub)
+        self.addCleanup(self.facet.close)
+
+    @staticmethod
+    def kill(process, **_):
+        process.returncode = 0
+        return True
+
+    def session(self):
+        return relay.Session("fixture", [], {}, self.app.folder, "a" * 40, -1,
+                             self.facet._expire_notice, self.facet._forget_session)
+
+    def test_close_reaches_process_cleanup_while_writer_lock_is_held(self):
+        session = self.session()
+        done = threading.Event()
+
+        def close():
+            session.close()
+            done.set()
+
+        session._write_lock.acquire()
+        try:
+            with patch.object(relay, "BRIDGE_EOF_GRACE_S", .01):
+                closer = threading.Thread(target=close, daemon=True)
+                closer.start()
+                completed = done.wait(1)
+                stopped = session.process.poll() is not None
+        finally:
+            session._write_lock.release()
+        closer.join(2)
+        self.assertTrue(completed, "close waited for the blocked writer")
+        self.assertTrue(stopped)
+        self.killed.assert_called_once()

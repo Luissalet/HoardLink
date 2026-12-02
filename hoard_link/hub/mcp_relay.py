@@ -415,15 +415,18 @@ class Session:
         self._on_close(self)
         # End of input first: a bridge (or the server behind an ssh bridge, on its own
         # machine) exits on EOF. Only a bridge that does not is stopped by force.
-        try:
-            with self._write_lock:
+        deadline = time.monotonic() + BRIDGE_EOF_GRACE_S
+        if self._write_lock.acquire(timeout=BRIDGE_EOF_GRACE_S):
+            try:
                 self.process.stdin.close()
-        except OSError:
-            pass
-        try:
-            self.process.wait(timeout=BRIDGE_EOF_GRACE_S)
-        except subprocess.TimeoutExpired:
-            pass
+            except OSError:
+                pass
+            finally:
+                self._write_lock.release()
+            try:
+                self.process.wait(timeout=max(0.0, deadline - time.monotonic()))
+            except subprocess.TimeoutExpired:
+                pass
         # Kill only this session's process tree, including interpreter launchers.
         proc.kill_tree(self.process, grace_s=1)
         for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
