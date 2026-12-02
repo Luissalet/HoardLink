@@ -178,7 +178,7 @@ def test_wal_commit_during_later_directory_blocks_placement_handoff(placement, t
     before, after = ("pc", "sparks") if direction == "push" else ("sparks", "pc")
     placement._update(location=before)
     local, remote_paths = (source, target) if direction == "push" else (target, source)
-    pairs = [(name, local[name], name, []) for name in source]
+    pairs = [(name, local[name], name, [f"{name}.ignore"]) for name in source]
     monkeypatch.setattr(placement, "_pairs", lambda _dirs: pairs)
     for name in ("_check_node", "_ensure_node", "_ensure_node_runtime", "_deploy_code", "_ensure_runtime",
                  "_stop_local", "_stop_local_whatsapp", "_remote_patch", "_upload_mail_helper"):
@@ -232,7 +232,8 @@ def test_wal_commit_during_later_directory_blocks_placement_handoff(placement, t
                     return {app: {"enabled": "disabled", "active": "inactive"} for app in mod.APPS}
                 return {"rc": "0", "error": ""}
             assert operation == "manifest", command
-            result = remote.manifest(str(remote_paths[name]), [])
+            assert controls["excludes.json"] == [f"{name}.ignore"]
+            result = remote.manifest(str(remote_paths[name]), controls["excludes.json"])
             if name == "second" and not source_updated:
                 writer.execute("UPDATE state SET value='new'")
                 writer.commit()

@@ -742,10 +742,14 @@ class Placement:
 
     def _pull_dir(self, name: str, local: Path, remote: str, excludes: list[str], trash: Path,
                   checks: Optional[list[Callable[[], None]]] = None) -> dict[str, int]:
-        def read_source() -> Any:
-            return self._remote(f"manifest {remote} {self._excludes_file(excludes)}")
+        excludes_path = self._excludes_file(excludes)
+        theirs = self._remote(f"manifest {remote} {excludes_path}") or {}
 
-        theirs = read_source() or {}
+        def read_source() -> Any:
+            # Deferred checks run after other directories have reused the exclusions file.
+            path = excludes_path if checks is None else self._excludes_file(excludes)
+            return self._remote(f"manifest {remote} {path}")
+
         mine = pr.manifest(str(local), excludes)
         if mine and len(theirs) < max(3, len(mine) // 3):
             raise PlacementError(f"en la Spark solo hay {len(theirs)} ficheros de {name} (aquí {len(mine)}); no traigo nada para no perder datos")
