@@ -148,7 +148,8 @@ def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Opt
     off|low|medium|high|max. Never raises. Returns ``{ok, text, json, model, provider, ms, error, detail}``;
     when ``ok`` is False, ``error`` is ``no_model`` (nothing can serve it), ``timeout``, ``hub_down`` or
     ``http_<code>`` and ``code`` carries the hub's own word (``gpu_busy``, ``bad_request``...). Same semantics
-    as the Node helper ``chat()`` in ``hoard-link.js``."""
+    as the Node helper ``chat()`` in ``hoard-link.js``.
+    An interrupted HTTP error body is reported as ``http_<code>``."""
     body: dict[str, Any] = {"capability": capability, "messages": list(messages or []), "timeout_s": timeout}
     if images:
         body["images"] = [i if isinstance(i, str) else base64.b64encode(bytes(i)).decode("ascii") for i in images]
@@ -183,8 +184,8 @@ def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Opt
     code = str(d.get("error") or "")
     detail = ("the hub refused this app's token (" + (_state.get("token_file") or "no token file") + ")"
               if status_ == 401 else str(d.get("detail") or code))
-    return {"ok": False, "error": code if code in ("no_model", "timeout") else f"http_{status_}", "code": code,
-            "detail": detail, **blank}
+    error = code if not why and code in ("no_model", "timeout") else f"http_{status_}"
+    return {"ok": False, "error": error, "code": code, "detail": detail, **blank}
 
 
 def stream_chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Optional[list[Any]] = None,

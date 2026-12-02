@@ -291,7 +291,8 @@ def test_detailed_recovers_receipt_from_interrupted_http_body(monkeypatch, statu
 
     monkeypatch.setattr(urllib.request.HTTPHandler, "http_open", opened)
     assert client.fetch_detailed("http://127.0.0.1:9/api/apps/funes/call", {"tool": "transcribe_file"}) == (
-        None, {"request_id": "request-fixture-5", "result": {"job_id": "funes-fixture-job"}}, "response_lost",
+        status if status >= 400 else None,
+        {"request_id": "request-fixture-5", "result": {"job_id": "funes-fixture-job"}}, "response_lost",
     )
     assert len(calls) == 1
 
