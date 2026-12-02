@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections import deque
 from dataclasses import dataclass, field
 from heapq import heappop, heappush
+import hashlib
 from itertools import count
 import json
 import os
@@ -39,6 +40,12 @@ INITIAL_CHECKOUT_LIMIT = 4
 IDLE_CLOSE_S = float(os.environ.get("HOARD_MCP_RELAY_IDLE_S") or 300)
 DETACHED_CLOSE_S = float(os.environ.get("HOARD_MCP_RELAY_DETACHED_S") or 60)
 MAX_SESSIONS_PER_APP = max(1, int(os.environ.get("HOARD_MCP_RELAY_MAX_PER_APP") or 8))
+# A client that restarts opens its sessions again: one client (same credential owner and
+# same declared client name) keeps at most this many sessions per app, the older ones close.
+MAX_SESSIONS_PER_CLIENT = max(1, int(os.environ.get("HOARD_MCP_RELAY_MAX_PER_CLIENT") or 2))
+# Closing a bridge first ends its stdin and waits this long, so a remote server reached over
+# ssh sees end of input and exits on its own machine before the local ssh is stopped.
+BRIDGE_EOF_GRACE_S = 3.0
 SWEEP_S = 15.0
 _TOOLS_NOTICE = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
@@ -204,6 +211,7 @@ class Session:
         self.last_active = time.monotonic()
         self.streams = self.inflight = 0
         self.had_stream = False
+        self.client_key = None
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True, name="mcp-relay-" + app_id).start()
@@ -384,6 +392,17 @@ class Session:
             self._notice_timers.clear()
             self._notice_deadline = self._notice_timer = None
         self._on_close(self)
+        # End of input first: a bridge (or the server behind an ssh bridge, on its own
+        # machine) exits on EOF. Only a bridge that does not is stopped by force.
+        try:
+            with self._write_lock:
+                self.process.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.process.wait(timeout=BRIDGE_EOF_GRACE_S)
+        except subprocess.TimeoutExpired:
+            pass
         # Kill only this session's process tree, including interpreter launchers.
         proc.kill_tree(self.process, grace_s=1)
         for pipe in (self.process.stdin, self.process.stdout, self.process.stderr):
@@ -500,6 +519,19 @@ class McpRelayFacet(Facet):
         for session in victims:
             self._close_session(session)
         return len(victims) >= excess
+
+    def _make_client_room(self, app_id, client_key):
+        """One client keeps at most MAX_SESSIONS_PER_CLIENT - 1 sessions of an app before a new one."""
+        with self._lock:
+            mine = [s for s in self._sessions.values() if s.app_id == app_id and s.client_key == client_key]
+        excess = len(mine) - (MAX_SESSIONS_PER_CLIENT - 1)
+        if excess <= 0:
+            return
+        def rank(session):
+            with session._lock:
+                return (session.inflight > 0, session.streams > 0, session.last_active)
+        for session in [s for s in sorted(mine, key=rank) if not rank(s)[0]][:excess]:
+            self._close_session(session)
 
     def session_count(self, app_id=None):
         with self._lock:
@@ -870,6 +902,10 @@ class McpRelayFacet(Facet):
                 app = self._app(app_id)
                 if app is None:
                     return handler._json({"error": "unknown family app"}, 404)
+                client_info = (message.get("params") or {}).get("clientInfo") or {}
+                client_key = (hashlib.sha256(handler.headers.get("Authorization", "").encode()).hexdigest()[:16],
+                              str(client_info.get("name") or ""))
+                self._make_client_room(app_id, client_key)
                 if not self._make_room(app_id):
                     return handler._json({"jsonrpc": "2.0", "id": message.get("id"), "error": {
                         "code": -32000, "message": "too many busy MCP sessions for this app"}}, 503)
@@ -882,6 +918,7 @@ class McpRelayFacet(Facet):
                 ref = None if placed else self._session_reference(app.folder)
                 session = Session(app_id, argv, env, app.folder, ref, ref_seq,
                                   self._expire_notice, self._forget_session)
+                session.client_key = client_key
                 with self._catalog_changed:
                     if self._closed:
                         raise OSError("MCP relay closed")

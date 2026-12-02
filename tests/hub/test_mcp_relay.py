@@ -1585,3 +1585,98 @@ def test_sessions_left_open_do_not_pile_up_bridge_processes(relay, monkeypatch):
             time.sleep(.1)
         print(json.dumps({"sessions_opened_without_delete": 4, "bridges_alive": _alive(sessions)}))
         assert _alive(sessions) <= 2
+
+FAKE_SSH = """import json, os, subprocess, sys, time
+# Double of ssh: the 'remote' server runs detached and only learns that the client
+# went away when this process forwards end of input (sshd closing the channel).
+control, pidfile = sys.argv[1], sys.argv[2]
+remote = subprocess.Popen([sys.executable, "-c",
+    "import os, sys, time\\n"
+    "control = sys.argv[1]\\n"
+    "while not os.path.exists(control):\\n"
+    "    time.sleep(.05)\\n", control],
+    creationflags=getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "DETACHED_PROCESS", 0))
+open(pidfile, "w").write(str(remote.pid))
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get("method") == "initialize":
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {"protocolVersion": "2024-11-05",
+              "capabilities": {}, "serverInfo": {"name": "remote", "version": "1"}}}), flush=True)
+    elif message.get("method") == "ping":
+        print(json.dumps({"jsonrpc": "2.0", "id": message["id"], "result": {}}), flush=True)
+open(control, "w").write("eof")
+time.sleep(.2)
+"""
+
+
+def _pid_alive(pid):
+    import ctypes
+    handle = ctypes.windll.kernel32.OpenProcess(0x1000 | 0x00100000, False, pid) if sys.platform == "win32" else None
+    if sys.platform != "win32":
+        try:
+            os.kill(pid, 0)
+            return True
+        except OSError:
+            return False
+    if not handle:
+        return False
+    try:
+        code = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+        return code.value == 259
+    finally:
+        ctypes.windll.kernel32.CloseHandle(handle)
+
+
+def test_closing_an_ssh_bridge_ends_the_remote_server_too(tmp_path, monkeypatch):
+    import os
+    from hoard_link import proc
+    from hoard_link.hub import mcp_relay
+    # Model 'only the local ssh is stopped': no process tree, no stdin close by the stopper.
+    monkeypatch.setattr(proc, "kill_tree", lambda process, **_: process.kill() or True)
+    script = tmp_path / "fake_ssh.py"
+    script.write_text(FAKE_SSH, encoding="utf-8")
+    control, pidfile = tmp_path / "control", tmp_path / "remote.pid"
+    session = mcp_relay.Session("remote-app", [sys.executable, str(script), str(control), str(pidfile)],
+                                dict(os.environ), str(tmp_path), None, 0, lambda _s: None, lambda _s: None)
+    remote_pid = None
+    try:
+        assert session.request({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})["result"]
+        deadline = time.monotonic() + 10
+        while not pidfile.exists() and time.monotonic() < deadline:
+            time.sleep(.05)
+        remote_pid = int(pidfile.read_text())
+        assert _pid_alive(remote_pid)
+        session.close()
+        deadline = time.monotonic() + 10
+        while _pid_alive(remote_pid) and time.monotonic() < deadline:
+            time.sleep(.05)
+        print(json.dumps({"local_bridge_alive": session.process.poll() is None, "remote_alive": _pid_alive(remote_pid)}))
+        assert session.process.poll() is not None
+        assert not _pid_alive(remote_pid)
+    finally:
+        if remote_pid and _pid_alive(remote_pid):
+            control.write_text("cleanup", encoding="utf-8")
+
+
+def test_one_client_keeps_at_most_its_cap_per_app(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+    monkeypatch.setattr(mcp_relay, "MAX_SESSIONS_PER_CLIENT", 2, raising=False)
+    endpoint = f"{relay.url}/api/mcp/apps/fixture/mcp"
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        def initialize(name):
+            reply = client.post(endpoint, headers=_HEADERS, json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": name, "version": "1"}}}).raise_for_status()
+            return relay.facet._sessions[reply.headers["Mcp-Session-Id"]]
+        restarted = []
+        for _ in range(4):  # a client that restarts and opens its session again each time
+            restarted.append(initialize("restarting-client"))
+            time.sleep(.05)
+        other = initialize("other-client")
+        alive = [s for s in restarted if s.id in relay.facet._sessions]
+        print(json.dumps({"opened_by_one_client": 4, "kept": len(alive),
+                          "bridges_alive": sum(1 for s in restarted if s.process.poll() is None)}))
+        assert alive == restarted[-2:]
+        assert other.id in relay.facet._sessions
+        for session in restarted[:2]:
+            session.process.wait(timeout=15)
