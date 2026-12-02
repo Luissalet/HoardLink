@@ -1,6 +1,9 @@
 """scripts/sync_vendored.py skips archived and scratch folders (``_archivo``, ``.cache``)."""
+import os
+import runpy
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "sync_vendored.py"
@@ -167,3 +170,86 @@ def test_check_finds_deep_source_copies_and_ignores_build_output(tmp_path):
     assert "0 change(s)" in _run(*args, "--check")
     assert all((copy / "link.py").read_bytes() == canonical for copy in (depth_four, depth_five))
     assert all((copy / "link.py").read_bytes() == b"# stale\n" for copy in ignored)
+
+
+@contextmanager
+def _directory_alias(alias, target):
+    alias.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(alias), str(target)],
+                       check=True, capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        alias.symlink_to(target, target_is_directory=True)
+    try:
+        yield
+    finally:
+        if os.name == "nt":
+            alias.rmdir()
+        else:
+            alias.unlink()
+
+
+def test_check_ignores_directory_aliases_outside_an_app_and_back_to_its_root(tmp_path):
+    roots = tmp_path / "family"
+    app = roots / "Nested Hoard"
+    existing = app / "hoard_link"
+    deep = app / "pkg/parts/one/backend/hoard_link"
+    external = tmp_path / "external"
+    for package in (existing, deep, external / "hoard_link"):
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (package / "link.py").write_text("# stale\n", encoding="utf-8")
+
+    with (_directory_alias(app / "pkg/parts/one/loop", app),
+          _directory_alias(app / "pkg/parts/one/alias", external)):
+        check = subprocess.run([sys.executable, "-B", str(SCRIPT), "--roots", str(roots), "--files", "link.py", "--check"],
+                               capture_output=True, text=True, timeout=120)
+    assert check.returncode == 1, check.stdout + check.stderr
+    reported = [line.split(": ", 1)[1].split("  ", 1)[0].replace("\\", "/")
+                for line in check.stdout.splitlines() if line.startswith("  Nested Hoard: ")]
+    assert sorted(reported) == ["hoard_link", "pkg/parts/one/backend/hoard_link"], check.stdout
+    assert (external / "hoard_link/link.py").read_text(encoding="utf-8") == "# stale\n"
+
+
+def test_plan_ignores_links_inside_source_and_destination(tmp_path):
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    src.mkdir()
+    dst.mkdir()
+    (src / "dest_link").mkdir()
+    (src / "dest_link/current.py").write_text("# canonical\n", encoding="utf-8")
+    (src / "ordinary.py").write_text("# canonical\n", encoding="utf-8")
+    external = tmp_path / "external"
+    external.mkdir()
+    (external / "extra.py").write_text("# external\n", encoding="utf-8")
+    script = runpy.run_path(str(SCRIPT))
+    with (_directory_alias(src / "src_link", external),
+          _directory_alias(dst / "dest_link", external)):
+        assert script["copy_tree"](src, dst, True) == (1, 0)
+        assert not (dst / "ordinary.py").exists()
+        assert script["copy_tree"](src, dst, False) == (1, 0)
+    assert (dst / "ordinary.py").read_text(encoding="utf-8") == "# canonical\n"
+    assert sorted(path.name for path in external.iterdir()) == ["extra.py"]
+
+
+def test_check_without_bytecode_flag_preserves_source_and_destination(tmp_path):
+    lab = tmp_path / "lab"
+    source_root = SCRIPT.parents[1]
+    fixtures = {
+        "scripts/sync_vendored.py": SCRIPT.read_bytes(),
+        "hoard_link/hub/drift.py": (source_root / "hoard_link/hub/drift.py").read_bytes(),
+        "hoard_link/copilot_launcher.py": b"LAUNCHER_JS = 'canonical'\n",
+        "hoard_link/_data/family-services.json": b"{}\n",
+        "js/hoard-commons/copilot-launcher.js": b"stale",
+        "js/hoard-commons/family-services.json": b"[]\n",
+        "family/Nested Hoard/pkg/__main__.py": b"pass\n",
+    }
+    for rel, data in fixtures.items():
+        path = lab / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    before = {path.relative_to(lab): path.read_bytes() if path.is_file() else None for path in lab.rglob("*")}
+    out = subprocess.run([sys.executable, "-E", str(lab / "scripts/sync_vendored.py"), "--roots",
+                          str(lab / "family"), "--install", "nested", "--check"],
+                         capture_output=True, text=True, timeout=120)
+    assert out.returncode == 1 and "installing at" in out.stdout, out.stdout + out.stderr
+    assert {path.relative_to(lab): path.read_bytes() if path.is_file() else None for path in lab.rglob("*")} == before

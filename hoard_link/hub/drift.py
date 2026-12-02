@@ -23,6 +23,7 @@ from __future__ import annotations
 import filecmp
 import hashlib
 import os
+import stat
 from pathlib import Path
 from typing import Iterator, Optional
 
@@ -43,6 +44,46 @@ THEME_NAME = "hoard-theme.css"
 JS_COMMONS = "hoard-commons"
 
 
+def _is_reparse_point(info: os.stat_result) -> bool:
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def is_directory_link(path: Path) -> bool:
+    """Check a directory entry without resolving a symlink or junction."""
+    try:
+        return _is_reparse_point(path.lstat())
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def walk_directories(folder: Path) -> Iterator[tuple[Path, list[str], list[str]]]:
+    """Walk physical directories once, allowing callers to prune children in place."""
+    seen: set[tuple[int, int]] = set()
+
+    def enter(path: Path) -> bool:
+        try:
+            info = path.lstat()
+        except OSError:
+            return False
+        if not stat.S_ISDIR(info.st_mode) or _is_reparse_point(info):
+            return False
+        if info.st_ino:
+            identity = (info.st_dev, info.st_ino)
+            if identity in seen:
+                return False
+            seen.add(identity)
+        return True
+
+    if not enter(folder):
+        return
+    for root, dirs, names in os.walk(folder):
+        path = Path(root)
+        yield path, dirs, names
+        dirs[:] = [name for name in dirs if enter(path / name)]
+
+
 def find_vendored(
     app: Path | str, src_pkg: Optional[Path | str] = None, max_depth: int = VENDOR_MAX_DEPTH,
 ) -> list[Path]:
@@ -52,14 +93,14 @@ def find_vendored(
     src = Path(src_pkg).resolve() if src_pkg else None
     out: list[Path] = []
     base = len(app.parts)
-    for root, dirs, names in os.walk(app):
-        depth = len(Path(root).parts) - base
+    for root, dirs, names in walk_directories(app):
+        depth = len(root.parts) - base
         dirs[:] = [d for d in dirs if d not in VENDOR_SKIP and not d.startswith(".")] if depth < max_depth else []
-        if Path(root).name == "hoard_link" and ("__init__.py" in names or "VENDORED.txt" in names):
-            if src is not None and Path(root).resolve() == src:
+        if root.name == "hoard_link" and ("__init__.py" in names or "VENDORED.txt" in names):
+            if src is not None and root.resolve() == src:
                 dirs[:] = []
                 continue
-            out.append(Path(root))
+            out.append(root)
             dirs[:] = []
     return out
 
@@ -74,11 +115,16 @@ def plan_tree(src: Path | str, dst: Path | str) -> tuple[list[str], list[str]]:
     of ``dst`` that ``src`` no longer has (or that sits in the never-vendored subpackage). ``__pycache__``,
     compiled files and the copy's own ``VENDORED.txt``/``LICENSE`` are ignored."""
     src, dst = Path(src), Path(dst)
+    if is_directory_link(src) or is_directory_link(dst):
+        return [], []
     changed: list[str] = []
     removed: list[str] = []
-    for root, dirs, names in os.walk(src):
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (Path(root) == src and d in SKIP_IN_SRC))
-        rel = Path(root).relative_to(src)
+    for root, dirs, names in walk_directories(src):
+        rel = root.relative_to(src)
+        if rel.parts and is_directory_link(dst / rel):
+            dirs.clear()
+            continue
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (root == src and d in SKIP_IN_SRC))
         for n in sorted(names):
             if _is_noise(n):
                 continue
@@ -87,9 +133,12 @@ def plan_tree(src: Path | str, dst: Path | str) -> tuple[list[str], list[str]]:
                 continue
             changed.append((rel / n).as_posix())
     if dst.is_dir():
-        for root, dirs, names in os.walk(dst):
+        for root, dirs, names in walk_directories(dst):
+            rel = root.relative_to(dst)
+            if rel.parts and is_directory_link(src / rel):
+                dirs.clear()
+                continue
             dirs[:] = sorted(d for d in dirs if d != "__pycache__")
-            rel = Path(root).relative_to(dst)
             for n in sorted(names):
                 if _is_noise(n) or (rel == Path(".") and n in KEEP_IN_DST):
                     continue
@@ -101,7 +150,7 @@ def plan_tree(src: Path | str, dst: Path | str) -> tuple[list[str], list[str]]:
 def vendored_js_stale(app: Path | str, src_js: Path | str) -> Optional[bool]:
     """``None`` when the app has no ``server/hoard-link.js``; else whether it differs from the canonical one."""
     js = Path(app) / "server" / "hoard-link.js"
-    if not js.is_file() or not Path(src_js).is_file():
+    if is_directory_link(js.parent) or not js.is_file() or not Path(src_js).is_file():
         return None
     return not filecmp.cmp(src_js, js, shallow=False)
 
@@ -109,9 +158,10 @@ def vendored_js_stale(app: Path | str, src_js: Path | str) -> Optional[bool]:
 def vendored_js_commons_plan(app: Path | str, src_dir: Path | str) -> Optional[tuple[list[str], list[str]]]:
     """``None`` when the app is not a Node app of the family (no ``server/hoard-link.js``) or there is no source
     folder; else :func:`plan_tree` of ``js/hoard-commons/`` over the app's ``server/hoard-commons/``."""
-    if not (Path(app) / "server" / "hoard-link.js").is_file() or not Path(src_dir).is_dir():
+    server = Path(app) / "server"
+    if is_directory_link(server) or not (server / "hoard-link.js").is_file() or not Path(src_dir).is_dir():
         return None
-    return plan_tree(src_dir, Path(app) / "server" / JS_COMMONS)
+    return plan_tree(src_dir, server / JS_COMMONS)
 
 
 def digest(path: Path | str) -> str:

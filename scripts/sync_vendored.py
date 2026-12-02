@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import importlib.machinery
 import importlib.util
-import os
 import shutil
 import sys
 from pathlib import Path
@@ -36,9 +36,16 @@ SRC_JS = REPO / "js" / "hoard-link.js"
 SRC_JS_COMMONS = REPO / "js" / "hoard-commons"      # the Node commons, vendored as server/hoard-commons/
 
 
+class _ReadOnlySourceLoader(importlib.machinery.SourceFileLoader):
+    def set_data(self, path, data, **kwargs):
+        # The CLI inspects two modules by path even in --check mode.
+        pass
+
+
 def launcher_text() -> str:
     """The copilot launcher as the Node commons serve it: the Python ``LAUNCHER_JS`` is canonical."""
-    spec = importlib.util.spec_from_file_location("_copilot_launcher", SRC_PY / "copilot_launcher.py")
+    loader = _ReadOnlySourceLoader("_copilot_launcher", str(SRC_PY / "copilot_launcher.py"))
+    spec = importlib.util.spec_from_file_location(loader.name, loader.path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module.LAUNCHER_JS
@@ -48,7 +55,8 @@ def _load_drift():
     """The comparison logic lives in hoard_link/hub/drift.py, shared with the hub's Repos facet (which only
     reports what this script fixes). Loaded by path: it is standard library only and the package import
     would need httpx."""
-    spec = importlib.util.spec_from_file_location("hoard_link_drift", SRC_PY / "hub" / "drift.py")
+    loader = _ReadOnlySourceLoader("hoard_link_drift", str(SRC_PY / "hub" / "drift.py"))
+    spec = importlib.util.spec_from_file_location(loader.name, loader.path, loader=loader)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
     spec.loader.exec_module(mod)
@@ -65,11 +73,12 @@ def find_vendored(app: Path, max_depth: int = drift.VENDOR_MAX_DEPTH) -> list[Pa
 
 def package_dir(app: Path) -> Path | None:
     # Some services use a namespace package named src and a root app.py.
-    if (app / "app.py").is_file() and (app / "src").is_dir():
-        return app / "src"
+    src = app / "src"
+    if (app / "app.py").is_file() and not drift.is_directory_link(src) and src.is_dir():
+        return src
     for cand in sorted(app.iterdir()):
-        if cand.is_dir() and cand.name not in SKIP and not cand.name.startswith(".") and (
-                (cand / "__main__.py").is_file() or (cand / "main.py").is_file() or (cand / "api.py").is_file()):
+        if (cand.name not in SKIP and not cand.name.startswith(".") and not drift.is_directory_link(cand)
+                and cand.is_dir() and any((cand / name).is_file() for name in ("__main__.py", "main.py", "api.py"))):
             return cand
     return None
 
@@ -87,6 +96,8 @@ def _version() -> str:
 
 def copy_tree(src: Path, dst: Path, dry: bool, files: set[str] | None = None) -> tuple[int, int]:
     """Copy canonical paths over dst; selected files keep unrelated code and stamps."""
+    if drift.is_directory_link(src) or drift.is_directory_link(dst):
+        return 0, 0
     changed, removed = drift.plan_tree(src, dst)
     if files is not None:
         changed = [rel for rel in changed if rel in files]
@@ -99,11 +110,11 @@ def copy_tree(src: Path, dst: Path, dry: bool, files: set[str] | None = None) ->
         for rel in removed:  # files that no longer exist upstream (a vendored hub/ subpackage goes too)
             (dst / rel).unlink()
         # empty folders left behind
-        for root, _dirs, _names in (os.walk(dst, topdown=False) if files is None else ()):
-            if Path(root) != dst:
+        if files is None:
+            for root in reversed([root for root, _dirs, _names in drift.walk_directories(dst) if root != dst]):
                 try:
-                    if not any(Path(root).iterdir()):
-                        Path(root).rmdir()
+                    if not any(root.iterdir()):
+                        root.rmdir()
                 except OSError:
                     pass
     if not dry and files is None:
@@ -178,7 +189,7 @@ def main() -> int:
     total = int(contract_stale) + int(launcher_stale)
     for root in args.roots:
         for folder in sorted(Path(root).iterdir()):
-            if not folder.is_dir() or folder.resolve() == REPO.resolve():
+            if drift.is_directory_link(folder) or not folder.is_dir() or folder.resolve() == REPO.resolve():
                 continue
             if folder.name.startswith(("_", ".")):  # _archivo, _tmp, .cache: archived or scratch, never an app
                 continue
@@ -196,7 +207,8 @@ def main() -> int:
             if wanted and not (keys & wanted):
                 continue
             targets = find_vendored(folder)
-            js = folder / "server" / "hoard-link.js"
+            server = folder / "server"
+            js = None if drift.is_directory_link(server) else server / "hoard-link.js"
             if not targets and keys & install:
                 pkg = package_dir(folder)
                 if pkg is None:
@@ -204,7 +216,7 @@ def main() -> int:
                     continue
                 targets = [pkg / "hoard_link"]
                 print(f"  {folder.name}: installing at {targets[0].relative_to(folder)}")
-            elif not targets and not js.is_file() and (folder / "server").is_dir() and keys & install:
+            elif not targets and js is not None and not js.is_file() and server.is_dir() and keys & install:
                 if not args.dry_run:
                     shutil.copy2(SRC_JS, js)
                 print(f"  {folder.name}: installed server/hoard-link.js")
@@ -214,7 +226,7 @@ def main() -> int:
                 ch, rm = copy_tree(SRC_PY, t, args.dry_run, selected if t.is_dir() else None)
                 total += ch + rm
                 print(f"  {folder.name}: {t.relative_to(folder)}  {ch} file(s) updated, {rm} removed" + (" [dry run]" if args.dry_run else ""))
-            if js.is_file():
+            if js is not None and js.is_file():
                 if selected is not None and 'hoard-link.js' not in selected:
                     pass
                 elif filecmp.cmp(SRC_JS, js, shallow=False):
