@@ -48,7 +48,30 @@ applies. A timed-out write returns `isError=true` and `outcome_unknown` with its
 reconciliation instruction. Cancellation propagates without replaying the HTTP
 operation. Notifications are waiting signals, not fabricated upstream progress.
 
+## Hub Streamable HTTP relay
+
+The relay keeps the stdio bridge and session active if the HTTP client
+disconnects while the relay writes a POST response. A disconnected GET can
+reopen its event stream with the same session ID. The relay retries ordinary
+events whose write or flush failed before taking new ones from the queue, with
+up to 128 failed events retained per session. A partial write can result in
+redelivery.
+
+The relay waits up to 1,800 seconds for each bridge reply, preserving room for
+tools with long deadlines. Set the optional
+`HOARD_MCP_RELAY_REQUEST_TIMEOUT_S` environment variable to a positive number
+of seconds to override it. On expiry the POST returns a JSON-RPC `-32000`
+error with the original request ID, releases its pending slot, and keeps the
+session usable. A late reply is discarded. The bridge operation can still
+finish after the timeout, so reconcile the result of a write before retrying.
+
 ## Verification
+
+The opt-in endurance test opens 200 client sessions against a private HTTP
+server and counts real fixture bridges by command line. In PowerShell, run
+`$env:HOARD_TEST_RELAY_STRESS = "1"` followed by
+`python -m pytest -q -s tests/hub/test_mcp_relay_stress.py`. Remove the
+variable to return to the default test selection.
 
 Run `tests/commons/test_bridge_mcp_contract.py` separately with each SDK. These
 tests start a real stdio server and a private local HTTP API. They verify exact
