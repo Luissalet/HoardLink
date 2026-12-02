@@ -85,6 +85,7 @@ def relay(tmp_path):
     apps = [app]
     hub = SimpleNamespace(config=HubConfig(port=0, data_dir=str(tmp_path / "hub"), faustus_python=sys.executable),
                           token="hub-secret", apps=apps, events=EventLog(None),
+                          _snapshot_epoch=object(), snapshot=lambda: {"apps": []},
                           get=lambda ident: next((candidate for candidate in apps if candidate.id == ident), None))
     facet = McpRelayFacet(hub)
     hub.facets = [facet]

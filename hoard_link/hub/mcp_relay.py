@@ -39,6 +39,15 @@ INITIAL_CHECKOUT_LIMIT = 4
 # keeps more than MAX_SESSIONS_PER_APP bridges: a new session evicts the least recently used.
 IDLE_CLOSE_S = float(os.environ.get("HOARD_MCP_RELAY_IDLE_S") or 300)
 DETACHED_CLOSE_S = float(os.environ.get("HOARD_MCP_RELAY_DETACHED_S") or 60)
+DEFAULT_REQUEST_TIMEOUT_S = 1800.0
+try:
+    REQUEST_TIMEOUT_S = float(os.environ.get("HOARD_MCP_RELAY_REQUEST_TIMEOUT_S") or DEFAULT_REQUEST_TIMEOUT_S)
+except ValueError:
+    REQUEST_TIMEOUT_S = DEFAULT_REQUEST_TIMEOUT_S
+if not 0 < REQUEST_TIMEOUT_S <= threading.TIMEOUT_MAX:
+    REQUEST_TIMEOUT_S = DEFAULT_REQUEST_TIMEOUT_S
+SSE_KEEPALIVE_S = 10.0
+MAX_EVENT_RETRIES = 128
 MAX_SESSIONS_PER_APP = max(1, int(os.environ.get("HOARD_MCP_RELAY_MAX_PER_APP") or 8))
 # A client that restarts opens its sessions again: one client (same credential owner and
 # same declared client name) keeps at most this many sessions per app, the older ones close.
@@ -197,6 +206,7 @@ class Session:
         self.ref = ref  # Owned by the relay's checkout coordinator.
         self.ref_seq = ref_seq
         self.events = queue.Queue()
+        self._event_retries = deque(maxlen=MAX_EVENT_RETRIES)
         self._pending = {}
         self._lock = threading.RLock()
         self._write_lock = threading.Lock()
@@ -230,12 +240,14 @@ class Session:
                     continue  # tolerate a bridge's non-protocol startup line
                 if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
                     continue
-                with self._lock:
-                    pending = self._pending.get(json.dumps(message.get("id"))) if "method" not in message else None
-                if pending is not None:
-                    pending.put(message)
-                else:
+                if "method" in message:
                     self.events.put(message)
+                    continue
+                with self._lock:
+                    pending = self._pending.get(json.dumps(message.get("id")))
+                    # A reply arriving after its POST timed out has no waiting client.
+                    if pending is not None:
+                        pending.put(message)
         finally:
             self.close()
 
@@ -309,6 +321,9 @@ class Session:
                 self._open_notice_window()
 
     def next_event(self, timeout):
+        with self._lock:
+            if self._event_retries:
+                return self._event_retries.popleft()
         message = self.events.get(timeout=timeout)
         if message is _TOOLS_NOTICE:
             with self._lock:
@@ -316,6 +331,11 @@ class Session:
                 # Changes after this point need their own delivery, even if flush is slow.
                 self._notice_inflight = self._revision
         return message
+
+    def retry_event(self, message):
+        with self._lock:
+            if not self._closed:
+                self._event_retries.appendleft(message)
 
     def finish_notice(self, message, delivered):
         with self._lock:
@@ -341,7 +361,7 @@ class Session:
             self._pending[key] = pending
         try:
             self.send(message)
-            result = pending.get()
+            result = pending.get(timeout=REQUEST_TIMEOUT_S)
             if result is None:
                 raise OSError("MCP bridge exited before responding")
             return result
@@ -383,6 +403,7 @@ class Session:
                     timer.cancel()
                 for pending in self._pending.values():
                     pending.put(None)
+                self._event_retries.clear()
                 self.events.put(None)
         for timer in timers:
             timer.join()
@@ -929,26 +950,31 @@ class McpRelayFacet(Facet):
                     self._reconcile_session(session)
                     self._catalog_changed.notify_all()
                 created = True
-            if "method" in message and "id" in message:
-                session.begin_use()
-                try:
-                    result = session.request(message)
-                finally:
-                    session.end_use()
-                if created and "error" in result:
-                    self._close_session(session)
-                return self._reply(handler, result, 200, session.id)
             session.begin_use()
             try:
-                session.send(message)
+                if "method" in message and "id" in message:
+                    result, status = session.request(message), 200
+                else:
+                    session.send(message)
+                    result, status = None, 202
             finally:
                 session.end_use()
-            return self._reply(handler, None, 202, session.id)
+            if created and "error" in result:
+                self._close_session(session)
+        except queue.Empty:
+            result = {"jsonrpc": "2.0", "id": message["id"],
+                      "error": {"code": -32000, "message": "MCP bridge response timed out"}}
+            status = 200
         except (OSError, ValueError) as exc:
             if session is not None:
                 self._close_session(session)
             return handler._json({"jsonrpc": "2.0", "id": message.get("id"),
                                   "error": {"code": -32000, "message": str(exc)}}, 200 if session else 422)
+        try:
+            return self._reply(handler, result, status, session.id)
+        except ConnectionError:
+            # The HTTP peer is gone. Other calls can still use this bridge.
+            handler.close_connection = True
 
     @staticmethod
     def _reply(handler, payload, status, session_id):
@@ -972,7 +998,7 @@ class McpRelayFacet(Facet):
         try:
             while not session._closed:
                 try:
-                    message = session.next_event(timeout=10)
+                    message = session.next_event(timeout=SSE_KEEPALIVE_S)
                 except queue.Empty:
                     handler.wfile.write(b": keepalive\n\n")
                     handler.wfile.flush()
@@ -984,6 +1010,10 @@ class McpRelayFacet(Facet):
                     handler.wfile.write(("event: message\ndata: " + json.dumps(message, ensure_ascii=False) + "\n\n").encode("utf-8"))
                     handler.wfile.flush()
                     delivered = True
+                except OSError:
+                    if message is not _TOOLS_NOTICE:
+                        session.retry_event(message)
+                    raise
                 finally:
                     if message is _TOOLS_NOTICE:
                         self._finish_notice(session, message, delivered)
