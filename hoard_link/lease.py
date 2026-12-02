@@ -28,6 +28,10 @@ off with ``HOARD_HUB_AUTOSTART=0``), the lease falls back to the old local
 check: it reads ``gpu_free_mb()``, picks a GPU that has the room when
 there is one, logs a warning, and lets the caller proceed. ``l.via`` says
 which path was taken (``"hub"`` or ``"local"``).
+
+The client reports ``state == "lost"`` when the last confirmed grant expires,
+including during a renewal connection drop. Successful renewals update the
+confirmed deadline.
 """
 
 from __future__ import annotations
@@ -97,7 +101,7 @@ class Lease:
 
     After entering: ``gpu`` (index or None), ``lease_id`` (hub path only),
     ``via`` (``"hub"`` | ``"local"``), ``state`` (``granted`` | ``local`` |
-    ``released``), ``info`` (the hub's last answer) and ``warning`` (why
+    ``lost`` | ``released``), ``info`` (the hub's last answer) and ``warning`` (why
     the local fallback was used)."""
 
     def __init__(
@@ -128,12 +132,25 @@ class Lease:
         self.lease_id: Optional[str] = None
         self.gpu: Optional[int] = None
         self.via: Optional[str] = None
-        self.state = "new"
+        self._state = "new"
+        self._expiry_deadline: Optional[float] = None
         self.info: dict[str, Any] = {}
         self.warning: Optional[str] = None
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._task: Optional[asyncio.Task] = None
+
+    @property
+    def state(self) -> str:
+        # A renewal can still be in flight when the last confirmed grant expires.
+        state, deadline = self._state, self._expiry_deadline
+        if state == "granted" and deadline is not None and time.monotonic() >= deadline:
+            return "lost"
+        return state
+
+    @state.setter
+    def state(self, value: str) -> None:
+        self._state = value
 
     def __repr__(self) -> str:
         return f"<Lease {self.lease_id or '-'} {self.state} via={self.via} gpu={self.gpu} {self.vram_mb}MiB>"
@@ -154,10 +171,22 @@ class Lease:
             return None
         return float(self.timeout_s) - (time.monotonic() - started)
 
-    def _apply(self, body: dict[str, Any]) -> None:
+    def _record_reply(self, body: dict[str, Any]) -> None:
         self.info = body
+        if "expires_at" in body:
+            expires_at = body["expires_at"]
+            # The hub replies with a Unix timestamp. Keep the remaining time on
+            # the monotonic clock so wall-clock adjustments cannot extend it.
+            self._expiry_deadline = (
+                time.monotonic() + (expires_at - time.time())
+                if isinstance(expires_at, (int, float)) and expires_at > 0 else None
+            )
+
+    def _apply(self, body: dict[str, Any]) -> None:
+        self._expiry_deadline = None
+        self._record_reply(body)
         self.lease_id = body.get("lease_id") or self.lease_id
-        self.state = body.get("state") or self.state
+        self.state = body.get("state") or self._state
         self.gpu = body.get("gpu")
 
     def _fallback(self, reason: str) -> None:
@@ -228,7 +257,7 @@ class Lease:
                 self._fallback(problem)
                 return self
             self._apply(reply)
-            if self.state == "granted":
+            if self._state == "granted":
                 self.via = "hub"
                 self._start_renewer_thread()
                 return self
@@ -245,12 +274,14 @@ class Lease:
 
         def loop() -> None:
             while not self._stop.wait(self._renew_every()):
+                if self.state == "lost":
+                    return
                 status, reply = self._post("/api/lease/renew", {"lease_id": self.lease_id, "ttl_s": self.ttl_s})
                 if status == 404:
                     log.warning("GPU lease %s was reaped by the hub while in use (%s)", self.lease_id, self.purpose)
                     return
                 if isinstance(reply, dict) and reply.get("ok"):
-                    self.info = reply
+                    self._record_reply(reply)
 
         self._thread = threading.Thread(target=loop, name=f"hoard-lease-{self.lease_id}", daemon=True)
         self._thread.start()
@@ -317,7 +348,7 @@ class Lease:
                     await asyncio.to_thread(self._fallback, problem)
                     return self
                 self._apply(reply)
-                if self.state == "granted":
+                if self._state == "granted":
                     self.via = "hub"
                     self._task = asyncio.ensure_future(self._arenew_loop())
                     return self
@@ -350,12 +381,14 @@ class Lease:
     async def _arenew_loop(self) -> None:
         while True:
             await asyncio.sleep(self._renew_every())
+            if self.state == "lost":
+                return
             status, reply = await self._apost("/api/lease/renew", {"lease_id": self.lease_id, "ttl_s": self.ttl_s})
             if status == 404:
                 log.warning("GPU lease %s was reaped by the hub while in use (%s)", self.lease_id, self.purpose)
                 return
             if isinstance(reply, dict) and reply.get("ok"):
-                self.info = reply
+                self._record_reply(reply)
 
     async def arelease(self) -> None:
         if self._task is not None:
