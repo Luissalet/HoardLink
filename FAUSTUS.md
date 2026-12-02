@@ -191,6 +191,16 @@ A profile launched at login stays paused if the profile or an app eligible
 for automatic startup was manually stopped. An explicit profile start can
 resume it.
 
+
+The serving Hub stores eligible local app IDs in `data/running-apps.json`
+using atomic writes. Hub starts and stops update the file immediately, and
+the supervisor also samples local listeners for changes outside the Hub.
+On startup it reads the previous session once and tries to start the saved
+apps that are down. It respects manual stops, placement and `auto_start: false`.
+With no saved session, the normal startup selection applies. Only the keep-alive
+list gets ongoing restart attempts. `HOARD_HUB_KEEP_ALIVE=0` disables the
+supervisor, including session recovery.
+
 ## Hub page and command palette
 
 The Hub page groups its sidebar in three sections and puts each page's actions

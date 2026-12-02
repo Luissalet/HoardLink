@@ -34,8 +34,8 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 - Actions: Open window, Browser, Start, Stop (only when the health check proves the listener is that app), Restart, Close windows, Folder, Log, and Start all / Stop all. Manual stops persist across restarts of the Hub.
 - Profiles: named sets of apps, external commands (a ComfyUI per GPU, a llama-server) and desktop windows started or stopped together, with JSON export and import.
 - `launch_overrides` let a machine start an app differently from its manifest. Writer starts through its source checkout's desktop launcher.
-- Autostart at Windows login without admin rights.
-- Keep alive: the apps on the keep-alive list (`data/keep-alive.json`; Darwin, Links, Talos and Kafka by default) start with the Hub and start again when they fall, checked every minute with a growing wait after failed starts. A stop made by hand holds until the app is started again or the Hub restarts; apps marked `auto_start: false` are never kept alive. Toggled from each app's Manage menu, the command palette or `hub_keep_alive_set`.
+- Autostart at Windows login without admin rights. When the Hub starts, it tries once to restore eligible local apps that were running in its previous session. A manual stop persists until an explicit start. A login profile also respects manual stops on the profile and its eligible apps.
+- Keep alive: the apps on this list (`data/keep-alive.json`; Darwin, Links, Talos and Kafka by default) start with the Hub and are checked every minute, with a growing wait after failed starts. Both automatic startup paths respect `auto_start: false`. Change the keep-alive list from an app's Manage menu, the command palette or `hub_keep_alive_set`.
 - A status bar on every page with Faustus (running, port, open, start, stop), the number of running Hoards and one meter per GPU.
 
 **The page**

@@ -416,6 +416,8 @@ class Hub:
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump({"stopped": sorted(self._manual_stops)}, fh)
             os.replace(tmp, path)
+            if stopped and (watch := self.facet("keepalive")) is not None:
+                watch.record_stopped(targets)
 
     def start(self, app_id: str, wait: bool = True, *, automatic: bool = False) -> dict[str, Any]:
         if self.config.isolated:
@@ -468,6 +470,11 @@ class Hub:
                 # "already running/starting" (e.g. it became healthy while a
                 # slow probe ran): name the process that serves it.
                 res["pid"] = self._running_pid(app)
+            if res.get("ok"):
+                with self._lock:
+                    watch = self.facet("keepalive")
+                    if watch is not None and not self.automation_blocked(app_id):
+                        watch.record_running(app_id)
         res["app"] = app_id
         if res.get("ok") and not res.get("already"):
             self._safe_emit("hub.app.started", {"app": app_id, "pid": res.get("pid"), "ready": res.get("ready")})
@@ -490,6 +497,17 @@ class Hub:
             return pid
         proc = procs.find_app_process(app)
         return proc.pid if proc else None
+
+    def _spawned_process(self, app_id: str) -> Optional[procs.ProcInfo]:
+        with self._lock:
+            pid = self._spawned.get(app_id)
+            created = self._spawned_created.get(app_id)
+        if pid is None or created is None or not procs.pid_running(pid):
+            return None
+        process = procs.proc_info(pid)
+        if process.created_at is not None and abs(process.created_at - created) < .01:
+            return process
+        return None
 
     def _pending_start(self, app: App) -> Optional[int]:
         """Pid of a start of ``app`` that is still booting, else None."""
@@ -541,17 +559,15 @@ class Hub:
         app_id = app.id
         h = procs.health(app)
         proc = procs.find_app_process(app)
-        with self._lock:
-            spawned, created = self._spawned.get(app_id), self._spawned_created.get(app_id)
-        owned = False
-        if spawned and created is not None and procs.pid_running(spawned):
-            tracked = procs.proc_info(spawned)
-            if tracked.created_at is not None and abs(tracked.created_at - created) < .01:
-                proc = tracked  # stop the launcher too, including a server still booting
-                owned = True
+        tracked = self._spawned_process(app_id)
+        owned = tracked is not None
+        if tracked is not None:
+            proc = tracked  # stop the launcher too, including a server still booting
 
         if proc is None:
             desktop.close_windows(app_id, self.config.profiles_dir)
+            if (watch := self.facet("keepalive")) is not None:
+                watch.record_stopped([app_id])
             return {"ok": True, "app": app_id, "detail": "not running"}
         if h.state == "foreign":
             return {"ok": False, "app": app_id, "error": "refusing: " + h.detail}
@@ -572,6 +588,8 @@ class Hub:
                 self._inflight.pop(app_id, None)
                 self._spawned.pop(app_id, None)
                 self._spawned_created.pop(app_id, None)
+                if (watch := self.facet("keepalive")) is not None:
+                    watch.record_stopped([app_id])
             self._safe_emit("hub.app.stopped", {"app": app_id, "pid": proc.pid})
         return res
 

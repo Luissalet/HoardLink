@@ -34,8 +34,8 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 - Acciones: Abrir ventana, Navegador, Arrancar, Parar (solo cuando la comprobación de salud demuestra que quien escucha es esa app), Reiniciar, Cerrar ventanas, Carpeta, Registro, y Arrancar todo / Parar todo. Las paradas manuales sobreviven a los reinicios del Hub.
 - Perfiles: conjuntos con nombre de apps, comandos externos (un ComfyUI por GPU, un llama-server) y ventanas de escritorio que se arrancan o paran a la vez, con exportación e importación en JSON.
 - `launch_overrides` permite que una máquina arranque una app de forma distinta a su manifiesto. Writer arranca con el lanzador de su copia de código fuente.
-- Arranque al iniciar sesión en Windows sin permisos de administrador.
-- Mantener vivas: las apps de la lista (`data/keep-alive.json`; por defecto Darwin, Links, Talos y Kafka) se arrancan con el Hub y se vuelven a arrancar si caen, con una comprobación por minuto y una espera creciente tras un arranque fallido. Una parada hecha a mano se respeta hasta que la app se arranca de nuevo o el Hub se reinicia; las apps con `auto_start: false` nunca se mantienen vivas. Se activa desde Gestionar en cada app, desde la paleta de comandos o con `hub_keep_alive_set`.
+- Arranque al iniciar sesión en Windows sin permisos de administrador. Al iniciarse, el Hub intenta recuperar una vez las apps locales aptas que estaban en marcha en la sesión anterior. Las paradas manuales persisten hasta un arranque explícito. El perfil de inicio también respeta las paradas manuales del perfil y de sus apps aptas.
+- Mantener vivas: las apps de esta lista (`data/keep-alive.json`; por defecto Darwin, Links, Talos y Kafka) arrancan con el Hub y se comprueban cada minuto, con una espera creciente tras los arranques fallidos. Los dos tipos de arranque automático respetan `auto_start: false`. La lista se cambia desde Gestionar en cada app, desde la paleta de comandos o con `hub_keep_alive_set`.
 - Una barra de estado en cada página con Faustus (en marcha, puerto, abrir, arrancar, parar), cuántos Hoards corren y un medidor por GPU.
 
 **La página**
