@@ -253,3 +253,36 @@ def test_check_without_bytecode_flag_preserves_source_and_destination(tmp_path):
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 1 and "installing at" in out.stdout, out.stdout + out.stderr
     assert {path.relative_to(lab): path.read_bytes() if path.is_file() else None for path in lab.rglob("*")} == before
+
+
+def test_vendor_discovery_matches_exclusions_with_platform_case_rules(tmp_path):
+    app = tmp_path / "Nested Hoard"
+    source = SCRIPT.parents[1] / "hoard_link/link.py"
+    copies = [app / f"pkg/parts/{name}/hoard_link" for name in ("Build", "Data", "Node_Modules")]
+    current = app / "pkg/parts/source/hoard_link"
+    for package in [*copies, current]:
+        package.mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (package / "link.py").write_bytes(source.read_bytes() if package == current else b"# stale\n")
+
+    args = ("--roots", str(tmp_path), "--files", "link.py")
+    out = subprocess.run([sys.executable, "-B", str(SCRIPT), *args, "--check"],
+                         capture_output=True, text=True, timeout=120)
+    names_are_folded = os.path.normcase("Build") == "build"
+    assert out.returncode == (0 if names_are_folded else 1), out.stdout + out.stderr
+    assert str(current.relative_to(app)) in out.stdout
+    assert all((str(copy.relative_to(app)) in out.stdout) != names_are_folded for copy in copies), out.stdout
+    _run(*args)
+    expected = b"# stale\n" if names_are_folded else source.read_bytes()
+    assert all((copy / "link.py").read_bytes() == expected for copy in copies)
+
+
+def test_install_matches_package_exclusions_with_platform_case_rules(tmp_path):
+    app = tmp_path / "Nested Hoard"
+    for name in ("Build", "Data", "Node_Modules", "pkg"):
+        package = app / name
+        package.mkdir(parents=True)
+        (package / "__main__.py").write_text("pass\n", encoding="utf-8")
+    script = runpy.run_path(str(SCRIPT))
+    expected = "pkg" if os.path.normcase("Build") == "build" else "Build"
+    assert script["package_dir"](app) == app / expected

@@ -463,8 +463,8 @@ reported, so the two cannot disagree:
 
 * **vendored library**: every `hoard_link/` folder (with an `__init__.py` or
   a `VENDORED.txt`) up to five levels deep, plus `server/hoard-link.js`. The search skips directory symlinks,
-  junctions, and folders such as `build`, `node_modules`, `venv`, and `dist`. Repos lists files that changed,
-  are missing, or have been removed upstream.
+  junctions, and folders such as `build`, `node_modules`, `venv`, and `dist`. On Windows, excluded folder names
+  are matched case-insensitively. Repos lists files that changed, are missing, or have been removed upstream.
 * **theme**: copies of `hoard-theme.css` that differ from
   `hoard_link/ui/hoard-theme.css`.
 * **manifest**: `faustus-plugin.json` against

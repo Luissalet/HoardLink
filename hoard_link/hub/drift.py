@@ -84,6 +84,11 @@ def walk_directories(folder: Path) -> Iterator[tuple[Path, list[str], list[str]]
         dirs[:] = [name for name in dirs if enter(path / name)]
 
 
+def skip_vendored_dir(name: str) -> bool:
+    """Match excluded directory names using the platform's case rules."""
+    return name.startswith(".") or os.path.normcase(name) in VENDOR_SKIP
+
+
 def find_vendored(
     app: Path | str, src_pkg: Optional[Path | str] = None, max_depth: int = VENDOR_MAX_DEPTH,
 ) -> list[Path]:
@@ -95,7 +100,7 @@ def find_vendored(
     base = len(app.parts)
     for root, dirs, names in walk_directories(app):
         depth = len(root.parts) - base
-        dirs[:] = [d for d in dirs if d not in VENDOR_SKIP and not d.startswith(".")] if depth < max_depth else []
+        dirs[:] = [name for name in dirs if not skip_vendored_dir(name)] if depth < max_depth else []
         if root.name == "hoard_link" and ("__init__.py" in names or "VENDORED.txt" in names):
             if src is not None and root.resolve() == src:
                 dirs[:] = []

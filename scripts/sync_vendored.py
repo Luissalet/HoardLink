@@ -64,7 +64,6 @@ def _load_drift():
 
 
 drift = _load_drift()
-SKIP = drift.VENDOR_SKIP
 
 
 def find_vendored(app: Path, max_depth: int = drift.VENDOR_MAX_DEPTH) -> list[Path]:
@@ -77,7 +76,7 @@ def package_dir(app: Path) -> Path | None:
     if (app / "app.py").is_file() and not drift.is_directory_link(src) and src.is_dir():
         return src
     for cand in sorted(app.iterdir()):
-        if (cand.name not in SKIP and not cand.name.startswith(".") and not drift.is_directory_link(cand)
+        if (not drift.skip_vendored_dir(cand.name) and not drift.is_directory_link(cand)
                 and cand.is_dir() and any((cand / name).is_file() for name in ("__main__.py", "main.py", "api.py"))):
             return cand
     return None
