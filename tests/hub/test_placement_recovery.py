@@ -60,7 +60,7 @@ def test_refresh_preserves_active_tree_on_archive_failure(tmp_path, monkeypatch)
 
     monkeypatch.setattr(mod, "run_hidden", git)
     monkeypatch.setattr(placement, "_stream", start_stream)
-    monkeypatch.setattr(placement, "_ssh_step", lambda *_args, **_kwargs: "ok")
+    monkeypatch.setattr(placement, "_remote", lambda _args: {"revision": "old|"})
     with pytest.raises(mod.PlacementError, match="git archive"):
         placement._deploy_code("hermes", tmp_path, deployed)
     assert deployed == {"hermes": "old|"}
@@ -387,8 +387,9 @@ def test_refresh_preserves_active_tree_when_archive_upload_drops(tmp_path, monke
         issued.append(command)
         return SimpleNamespace(communicate=lambda *_a, **_kw: (b"", b"connection reset"), returncode=255)
 
-    def no_promotion(*_args):
-        pytest.fail("incomplete code archive was promoted")
+    def no_promotion(args):
+        assert args.startswith("reconcile-code "), "incomplete code archive was promoted"
+        return {"revision": "old|"}
 
     monkeypatch.setattr(mod, "run_hidden", git)
     monkeypatch.setattr(placement, "_stream", transfer)

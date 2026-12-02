@@ -29,6 +29,7 @@ import sqlite3
 import struct
 import sys
 import tarfile
+from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Optional
 
@@ -407,41 +408,110 @@ def patch(spec: dict) -> list[str]:
     return done
 
 
+CODE_PLAN = "promotion.json"
+CODE_PRESERVED = {"data", "venv"}
+
+
+@contextmanager
+def _code_lock(active: Path):
+    # The detached installer may still be running when the Hub reconnects.
+    with (active.parent / f".{active.name}-code.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
+def _discard_stage(stage: Path) -> None:
+    # Publish the fact that cleanup is safe before any part of the backup or plan disappears.
+    discarded = stage.with_name(stage.name + ".discard")
+    stage.rename(discarded)
+    shutil.rmtree(discarded)
+
+
+def _rollback_code(active: Path, stage: Path, plan: dict) -> None:
+    incoming, previous = stage / "next", stage / "previous"
+    old = set(plan["old"])
+    for name in plan["new"]:
+        # For a replaced file, a backup proves active held the new version. For a new-only file,
+        # its absence from incoming proves it was moved. Move it back so rollback is retryable.
+        if (not os.path.lexists(incoming / name) and os.path.lexists(active / name)
+                and (name not in old or os.path.lexists(previous / name))):
+            os.replace(active / name, incoming / name)
+    # Republish the old revision last, including after an interruption during rollback itself.
+    for name in sorted(old, key=lambda n: (n == CODE_REVISION, n)):
+        if os.path.lexists(previous / name):
+            os.replace(previous / name, active / name)
+
+
+def reconcile_code(root: str) -> dict[str, str]:
+    """Finish cleanup or reverse an interrupted publication before accepting another archive."""
+    active = Path(root).expanduser()
+    pattern = re.compile(rf"\.{re.escape(active.name)}-code-[a-f0-9]{{32}}(?:\.discard)?")
+    with _code_lock(active):
+        for stage in sorted(active.parent.iterdir()):
+            if not pattern.fullmatch(stage.name) or stage.is_symlink() or not stage.is_dir():
+                continue
+            if stage.name.endswith(".discard"):
+                shutil.rmtree(stage)
+                continue
+            incoming = stage / "next" / CODE_REVISION
+            current = active / CODE_REVISION
+            previous = stage / "previous"
+            plan_path = stage / CODE_PLAN
+            if plan_path.is_file():
+                plan = json.loads(plan_path.read_text(encoding="utf-8"))
+                committed = not incoming.is_file() and current.is_file() and current.read_text(
+                    encoding="utf-8") == plan["revision"]
+                if not committed:
+                    _rollback_code(active, stage, plan)
+            elif previous.is_dir() and any(previous.iterdir()) and (incoming.is_file() or not current.is_file()):
+                # An older installer recorded no inventory of new-only files it had already moved.
+                raise OSError(f"{stage.name}: publicación antigua interrumpida / interrupted legacy code promotion")
+            _discard_stage(stage)
+        current = active / CODE_REVISION
+        return {"revision": current.read_text(encoding="utf-8") if current.is_file() else ""}
+
+
 def install_code(root: str, stage_dir: str) -> None:
-    """Promote a complete staged archive, putting the previous code back if a rename fails."""
+    """Promote a complete archive. A persisted plan lets reconciliation undo a hard cut."""
     active, stage = Path(root).expanduser(), Path(stage_dir).expanduser()
     incoming, previous = stage / "next", stage / "previous"
-    if not (incoming / CODE_REVISION).is_file():
-        raise ValueError("staged code has no revision")
-    active.mkdir(parents=True, exist_ok=True)
-    previous.mkdir()
-    preserved = {"data", "venv"}
-    active_names = {p.name for p in active.iterdir()}
-    old_names = active_names - preserved
-    new_names = {p.name for p in incoming.iterdir()} - (preserved & active_names)
-    order = sorted((old_names | new_names) - {CODE_REVISION})
-    backed_up, installed = [], []
-    try:
-        # Invalidate the old revision at the start; publish the new one only when every file is in place.
-        if CODE_REVISION in old_names:
-            os.replace(active / CODE_REVISION, previous / CODE_REVISION)
-            backed_up.append(CODE_REVISION)
-        for name in order:
-            if name in old_names:
-                os.replace(active / name, previous / name)
-                backed_up.append(name)
-            if name in new_names:
-                os.replace(incoming / name, active / name)
-                installed.append(name)
-        os.replace(incoming / CODE_REVISION, active / CODE_REVISION)
-    except OSError:
-        for name in reversed(installed):
-            os.replace(active / name, incoming / name)
-        for name in reversed(backed_up):
-            os.replace(previous / name, active / name)
-        shutil.rmtree(stage, ignore_errors=True)
-        raise
-    shutil.rmtree(stage, ignore_errors=True)
+    with _code_lock(active):
+        if not (incoming / CODE_REVISION).is_file():
+            raise ValueError("staged code has no revision")
+        active.mkdir(parents=True, exist_ok=True)
+        active_names = {p.name for p in active.iterdir()}
+        old = active_names - CODE_PRESERVED
+        new = {p.name for p in incoming.iterdir()} - (CODE_PRESERVED & active_names)
+        plan = {"old": sorted(old), "new": sorted(new - {CODE_REVISION}),
+                "revision": (incoming / CODE_REVISION).read_text(encoding="utf-8")}
+        pending = stage / (CODE_PLAN + ".tmp")
+        with pending.open("w", encoding="utf-8") as fh:
+            json.dump(plan, fh)
+            fh.flush()
+            os.fsync(fh.fileno())
+        pending.replace(stage / CODE_PLAN)
+        previous.mkdir()
+        try:
+            if CODE_REVISION in old:
+                os.replace(active / CODE_REVISION, previous / CODE_REVISION)
+            for name in sorted((old | new) - {CODE_REVISION}):
+                if name in old:
+                    os.replace(active / name, previous / name)
+                if name in new:
+                    os.replace(incoming / name, active / name)
+            os.replace(incoming / CODE_REVISION, active / CODE_REVISION)
+        except OSError:
+            _rollback_code(active, stage, plan)
+            _discard_stage(stage)
+            raise
+        _discard_stage(stage)
 
 
 # ====================================================================================== systemd user units (Spark side)
@@ -535,6 +605,8 @@ def main(argv: list[str]) -> int:
         print(json.dumps({"written": receive_blocks(argv[2], sys.stdin.buffer, int(argv[3]), int(argv[4]))}))
     elif cmd == "patch":
         print(json.dumps(patch(json.loads(Path(argv[2]).read_text(encoding="utf-8")))))
+    elif cmd == "reconcile-code":
+        print(json.dumps(reconcile_code(argv[2])))
     elif cmd == "install-code":
         if hasattr(signal, "SIGHUP"):
             # After publication starts it can finish locally even if the SSH session drops.

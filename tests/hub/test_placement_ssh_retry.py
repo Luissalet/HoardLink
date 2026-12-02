@@ -105,7 +105,8 @@ def test_sending_code_owes_a_restart_until_one_succeeds(tmp_path, monkeypatch):
     placement._stream = lambda command: types.SimpleNamespace(stdin=io.BytesIO(), returncode=0,
                                                               communicate=lambda *a, **k: (b"", b""), kill=lambda: None)
     monkeypatch.setattr(placement, "_put_text", lambda *args: None)
-    monkeypatch.setattr(placement, "_remote", lambda args: {"installed": True})
+    monkeypatch.setattr(placement, "_remote",
+                        lambda args: {"revision": ""} if args.startswith("reconcile-code ") else {"installed": True})
     deployed = {}
     placement._deploy_code("faustus", folder, deployed)
     assert deployed["faustus"] and deployed["faustus:restart"] is True

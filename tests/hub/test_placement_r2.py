@@ -233,3 +233,97 @@ def test_wal_commit_after_equal_manifests_blocks_transfer_receipt(
                 placement._pull_dir("state", target, str(source), [], tmp_path / "trash")
         assert committed == [True]
 
+
+def test_repeated_upload_interruptions_reclaim_only_this_apps_stages(placement, tmp_path, monkeypatch):
+    active = tmp_path / "hermes"
+    active.mkdir()
+    (active / "old.py").write_text("old")
+    unrelated = tmp_path / (".faustus-code-" + "0" * 32)
+    unrelated.mkdir()
+    stages = []
+    phase = 0
+
+    def git(command, **_kwargs):
+        return subprocess.CompletedProcess(command, 0,
+                                           stdout="new" if command[1] == "rev-parse" else b"tar")
+
+    def stream(command):
+        stage_id = re.search(r"\.hermes-code-[a-f0-9]+", command).group()
+        stage = tmp_path / stage_id
+        incoming = stage / "next"
+        incoming.mkdir(parents=True)
+        (incoming / "new.py").write_text("complete" if phase else "partial")
+        stages.append(stage)
+        return SimpleNamespace(returncode=255 if phase == 0 else 0,
+                               communicate=lambda *a, **k: (b"", b"connection reset"))
+
+    def step(command, **_kwargs):
+        assert str(command).startswith("rm -rf ")
+        raise mod.PlacementError("connection reset during cleanup")
+
+    def put(_path, stamp):
+        (stages[-1] / "next" / remote.CODE_REVISION).write_text(stamp)
+
+    def helper(command):
+        action = command.split()[0]
+        if action == "reconcile-code":
+            return remote.reconcile_code(str(active))
+        assert action == "install-code"
+        if phase == 1:
+            raise mod.PlacementError("connection reset before promotion")
+        remote.install_code(str(active), str(stages[-1]))
+        return {"installed": True}
+
+    monkeypatch.setattr(mod, "run_hidden", git)
+    monkeypatch.setattr(placement, "_stream", stream)
+    monkeypatch.setattr(placement, "_put_text", put)
+    monkeypatch.setattr(placement, "_ssh_step", step)
+    monkeypatch.setattr(placement, "_remote", helper)
+
+    deployed = {}
+    for phase in range(2):
+        with pytest.raises(mod.PlacementError, match="connection reset"):
+            placement._deploy_code("hermes", tmp_path, deployed)
+        assert (active / "old.py").read_text() == "old"
+    phase = 2
+    placement._deploy_code("hermes", tmp_path, deployed)
+    assert (active / "new.py").read_text() == "complete"
+    assert not [stage for stage in stages if stage.exists()]
+    assert unrelated.is_dir()
+
+
+def test_interrupted_promotion_restores_previous_code_before_retry(tmp_path, monkeypatch):
+    active = tmp_path / "hermes"
+    stage = tmp_path / (".hermes-code-" + "0" * 32)
+    incoming = stage / "next"
+    active.mkdir()
+    incoming.mkdir(parents=True)
+    (active / "common.py").write_text("old")
+    (active / remote.CODE_REVISION).write_text("old|")
+    (active / "data").mkdir()
+    (active / "data" / "keep").write_text("active data")
+    (incoming / "a-new.py").write_text("new only")
+    (incoming / "common.py").write_text("new")
+    (incoming / "z-stop.py").write_text("last")
+    (incoming / remote.CODE_REVISION).write_text("new|")
+    replace = remote.os.replace
+
+    class HardCut(BaseException):
+        pass
+
+    def interrupt(source, dest):
+        if Path(source) == incoming / "z-stop.py":
+            raise HardCut
+        return replace(source, dest)
+
+    with monkeypatch.context() as cut:
+        cut.setattr(remote.os, "replace", interrupt)
+        with pytest.raises(HardCut):
+            remote.install_code(str(active), str(stage))
+    assert (stage / "previous" / "common.py").read_text() == "old"
+    remote.main(["placement_remote.py", "reconcile-code", str(active)])
+    assert (active / "common.py").read_text() == "old"
+    assert (active / remote.CODE_REVISION).read_text() == "old|"
+    assert not (active / "a-new.py").exists()
+    assert (active / "data" / "keep").read_text() == "active data"
+    assert not stage.exists()

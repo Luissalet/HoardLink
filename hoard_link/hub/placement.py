@@ -421,10 +421,14 @@ class Placement:
         stamp = head + "|" + "|".join(f"{p}:{max((f.stat().st_mtime_ns for f in (folder / p).rglob('*') if f.is_file()), default=0)}"
                                       for p in extra)
         active = f"{STACK}/{app_id}"
-        if deployed.get(app_id) == stamp and self._ssh_step(
-            f'test "$(cat {active}/{pr.CODE_REVISION} 2>/dev/null)" = {shlex.quote(stamp)} && echo ok || true',
-            what=f"comprobando {app_id}",
-        ).strip() == "ok":
+        reconciled = self._remote(f"reconcile-code {active}")
+        if not isinstance(reconciled, dict) or not isinstance(reconciled.get("revision"), str):
+            raise PlacementError(f"{app_id}: conciliación de código sin confirmar / code reconciliation unconfirmed")
+        if reconciled["revision"] == stamp:
+            if deployed.get(app_id) != stamp:
+                # The previous installer completed but its acknowledgement did not reach this Hub.
+                deployed[app_id] = stamp
+                deployed[app_id + ":restart"] = True
             self._log(f"{app_id}: el código ya está al día en la Spark ({head[:8]})")
             return
 

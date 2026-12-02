@@ -11,6 +11,11 @@ It checks the source again before returning the receipt, including databases
 that matched the destination at the start.
 Large files outside these sets can still transfer by changed blocks.
 
+Before sending code again, the Hub reconciles the staged changes for that app.
+A recorded but interrupted promotion is rolled back before the next attempt.
+If an older interrupted promotion lacks the file inventory required for
+rollback, the Hub keeps the backup in place and reports the affected stage.
+
 # Recuperación de la colocación
 
 Desde que el Hub solicita el arranque en la Spark, allí queda la copia vigente.
@@ -23,3 +28,10 @@ compartida. El Hub rechaza la transferencia si el conjunto cambia durante la
 copia. Los ficheros grandes que quedan fuera de estos conjuntos pueden
 transferirse por bloques modificados. Antes de emitir el acuse, el Hub vuelve a
 comprobar el origen, incluidas las bases que coincidían al comenzar la copia.
+
+
+Antes de volver a enviar código, el Hub revisa los preparativos de esa app.
+Si una publicación registrada se interrumpió, recupera el código previo antes
+del siguiente intento. Si una publicación antigua interrumpida carece del
+inventario necesario para revertirla, conserva la copia previa e indica qué
+directorio quedó afectado.
