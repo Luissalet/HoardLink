@@ -1441,3 +1441,147 @@ def test_checkout_versions_follow_linked_worktree_head_and_packed_refs(tmp_path)
     assert _checkout_version(app) == "c" * 40
     (linked / "HEAD").write_text("ref: refs/../../unrelated\n", encoding="ascii")
     assert _checkout_version(app) is None
+
+
+# --- Bridges nobody uses are closed: idle sweep and per-app cap ---------------------------------
+
+def _open(relay, client, label):
+    return _Peer(client, relay, label, "fixture")
+
+
+def _alive(sessions):
+    return sum(1 for session in sessions if session.process.poll() is None)
+
+
+def _wait_dead(session, timeout=10):
+    session.process.wait(timeout=timeout)
+    return session.process.poll() is not None
+
+
+def test_idle_session_is_swept_and_its_bridge_process_ends(relay):
+    from hoard_link.hub import mcp_relay
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        idle = _open(relay, client, "swept")
+        kept = _open(relay, client, "kept")
+        assert idle.call("ping") == {}
+        before = _alive([idle.session, kept.session])
+        kept.session.begin_use()  # a request in flight is never swept
+        try:
+            closed = relay.facet.sweep(now=time.monotonic() + mcp_relay.IDLE_CLOSE_S + 1)
+        finally:
+            kept.session.end_use()
+        assert closed == 1
+        assert _wait_dead(idle.session)
+        assert idle.session.id not in relay.facet._sessions
+        assert kept.session.id in relay.facet._sessions
+        assert before == 2 and _alive([idle.session, kept.session]) == 1
+        assert client.post(idle.endpoint, headers=idle.headers,
+                           json={"jsonrpc": "2.0", "id": 9, "method": "ping"}).status_code == 404
+        assert kept.call("ping") == {}
+        assert relay.facet.sweep(now=time.monotonic()) == 0
+
+
+def test_open_event_stream_keeps_a_session_and_a_dropped_stream_closes_it_sooner(relay):
+    from hoard_link.hub import mcp_relay
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        peer = _open(relay, client, "streaming")
+        peer.session.begin_use(stream=True)
+        assert relay.facet.sweep(now=time.monotonic() + mcp_relay.IDLE_CLOSE_S + 1) == 0
+        peer.session.end_use(stream=True)
+        assert relay.facet.sweep(now=time.monotonic() + mcp_relay.DETACHED_CLOSE_S - 5) == 0
+        assert relay.facet.sweep(now=time.monotonic() + mcp_relay.DETACHED_CLOSE_S + 1) == 1
+        assert _wait_dead(peer.session)
+
+
+def test_real_event_stream_end_marks_the_session_detached(relay):
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        peer = _open(relay, client, "real-stream")
+        opened = threading.Event()
+
+        def listen():
+            with httpx.stream("GET", peer.endpoint, headers=peer.headers, trust_env=False, timeout=20) as response:
+                response.raise_for_status()
+                opened.set()
+                for _ in response.iter_lines():
+                    break
+        worker = threading.Thread(target=listen, daemon=True)
+        worker.start()
+        assert opened.wait(5)
+        deadline = time.monotonic() + 3
+        while peer.session.streams == 0 and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert peer.session.streams == 1 and peer.session.had_stream
+        worker.join(timeout=25)  # the client leaves after the first keepalive line
+        # The server notices the gone client on its next keepalive write (every 10 s).
+        deadline = time.monotonic() + 45
+        while peer.session.streams and time.monotonic() < deadline:
+            time.sleep(.05)
+        assert peer.session.streams == 0
+        assert peer.session.idle_for(time.monotonic()) is not None
+
+
+def test_per_app_cap_evicts_least_recently_used_bridges(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+    monkeypatch.setattr(mcp_relay, "MAX_SESSIONS_PER_APP", 3)
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        peers = [_open(relay, client, f"cap{index}") for index in range(3)]
+        time.sleep(.05)
+        peers[0].call("ping")  # recently used: survives over older idle ones
+        time.sleep(.05)
+        peers.append(_open(relay, client, "cap3"))  # evicts cap1, the least recently used
+        assert peers[1].session._closed and not peers[0].session._closed and not peers[2].session._closed
+        time.sleep(.05)
+        peers.append(_open(relay, client, "cap4"))  # evicts cap2
+        time.sleep(.05)
+        peers.append(_open(relay, client, "cap5"))  # evicts cap0
+        sessions = [peer.session for peer in peers]
+        assert relay.facet.session_count("fixture") == 3
+        survivors = {peer.label for peer in peers if peer.session.id in relay.facet._sessions}
+        assert survivors == {"cap3", "cap4", "cap5"}
+        order = [peer.label for peer in peers if peer.session._closed]
+        assert set(order) == {"cap0", "cap1", "cap2"}
+        for session in sessions:
+            if session.id not in relay.facet._sessions:
+                assert _wait_dead(session)
+        assert _alive(sessions) == 3
+        print(json.dumps({"opened": len(sessions), "alive_bridges": _alive(sessions), "cap": 3}))
+
+
+def test_cap_refuses_a_new_session_when_every_session_is_busy(relay, monkeypatch):
+    from hoard_link.hub import mcp_relay
+    monkeypatch.setattr(mcp_relay, "MAX_SESSIONS_PER_APP", 2)
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        busy = [_open(relay, client, "busy0"), _open(relay, client, "busy1")]
+        for peer in busy:
+            peer.session.begin_use()
+        try:
+            reply = client.post(busy[0].endpoint, headers=_HEADERS, json={
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"protocolVersion": "2024-11-05", "capabilities": {}, "clientInfo": {"name": "busy2", "version": "1"}}})
+            assert reply.status_code == 503
+            assert relay.facet.session_count("fixture") == 2
+            assert all(peer.session.process.poll() is None for peer in busy)
+        finally:
+            for peer in busy:
+                peer.session.end_use()
+
+
+def test_relay_close_stops_the_sweeper(relay):
+    sweeper = relay.facet._sweeper
+    assert sweeper.is_alive()
+    relay.facet.close()
+    sweeper.join(timeout=20)
+    assert not sweeper.is_alive()
+
+def test_sessions_left_open_do_not_pile_up_bridge_processes(relay, monkeypatch):
+    """Behaviour only (no new API): clients that never DELETE their session must not pile up bridges."""
+    from hoard_link.hub import mcp_relay
+    monkeypatch.setattr(mcp_relay, "MAX_SESSIONS_PER_APP", 2, raising=False)
+    with httpx.Client(trust_env=False, timeout=30) as client:
+        peers = [_open(relay, client, f"left{index}") for index in range(4)]
+        sessions = [peer.session for peer in peers]
+        deadline = time.monotonic() + 15
+        while _alive(sessions) > 2 and time.monotonic() < deadline:
+            time.sleep(.1)
+        print(json.dumps({"sessions_opened_without_delete": 4, "bridges_alive": _alive(sessions)}))
+        assert _alive(sessions) <= 2

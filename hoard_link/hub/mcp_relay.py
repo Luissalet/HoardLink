@@ -1,7 +1,7 @@
 """Serve an app's declared stdio MCP over the existing authenticated Hub link.
 
 Each HTTP session owns its child. Requests reuse that child until DELETE,
-process exit or Hub shutdown. JSON-RPC is forwarded intact, including skills,
+process exit, idle expiry, eviction by the per-app cap or Hub shutdown. JSON-RPC is forwarded intact, including skills,
 prompts, resources, notifications and requests from the server to its client.
 Connecting starts only the MCP bridge. App startup remains an explicit Hub action.
 """
@@ -32,6 +32,14 @@ PREFIX = "/api/mcp/apps/"
 NOTICE_WINDOW = 2.0
 CHECKOUT_TIMEOUT = 0.25
 INITIAL_CHECKOUT_LIMIT = 4
+# Bridges are child processes: a session nobody uses any more must not keep one alive.
+# A session with no request in flight and no open event stream is closed after IDLE_CLOSE_S
+# (DETACHED_CLOSE_S once a client that had opened the stream has gone), and an app never
+# keeps more than MAX_SESSIONS_PER_APP bridges: a new session evicts the least recently used.
+IDLE_CLOSE_S = float(os.environ.get("HOARD_MCP_RELAY_IDLE_S") or 300)
+DETACHED_CLOSE_S = float(os.environ.get("HOARD_MCP_RELAY_DETACHED_S") or 60)
+MAX_SESSIONS_PER_APP = max(1, int(os.environ.get("HOARD_MCP_RELAY_MAX_PER_APP") or 8))
+SWEEP_S = 15.0
 _TOOLS_NOTICE = {"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}
 _COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
@@ -193,6 +201,9 @@ class Session:
         self._notice_timers = set()
         self._expire_notice = expire_notice
         self._on_close = on_close
+        self.last_active = time.monotonic()
+        self.streams = self.inflight = 0
+        self.had_stream = False
         self.process = proc.popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True, name="mcp-relay-" + app_id).start()
@@ -330,6 +341,30 @@ class Session:
             with self._lock:
                 self._pending.pop(key, None)
 
+    def begin_use(self, *, stream=False):
+        with self._lock:
+            self.last_active = time.monotonic()
+            if stream:
+                self.streams += 1
+                self.had_stream = True
+            else:
+                self.inflight += 1
+
+    def end_use(self, *, stream=False):
+        with self._lock:
+            self.last_active = time.monotonic()
+            if stream:
+                self.streams -= 1
+            else:
+                self.inflight -= 1
+
+    def idle_for(self, now):
+        """Seconds without use, or None while a request or an event stream is open."""
+        with self._lock:
+            if self._closed or self.streams or self.inflight:
+                return None
+            return now - self.last_active
+
     def close(self):
         with self._lock:
             timers = tuple(self._notice_timers)
@@ -415,12 +450,64 @@ class McpRelayFacet(Facet):
         self._own_app.url = hub.config.url
         self._own_app.token_file = hub.config.token_file
         self._unsubscribe = hub.events.subscribe(self._app_started)
+        self._sweep_stop = threading.Event()
+        self._sweeper = threading.Thread(target=self._sweep_loop, daemon=True, name="mcp-relay-sweeper")
+        self._sweeper.start()
 
     def _app(self, app_id):
         return self._own_app if app_id == self._own_app.id else self.hub.get(app_id)
 
+    def _idle_sessions(self, now):
+        with self._lock:
+            sessions = tuple(self._sessions.values())
+        expired = []
+        for session in sessions:
+            idle = session.idle_for(now)
+            if idle is not None and idle >= (DETACHED_CLOSE_S if session.had_stream else IDLE_CLOSE_S):
+                expired.append(session)
+        return expired
+
+    def sweep(self, now=None):
+        """Close sessions nobody is using; returns how many were closed."""
+        expired = self._idle_sessions(time.monotonic() if now is None else now)
+        for session in expired:
+            self._close_session(session)
+        return len(expired)
+
+    def _sweep_loop(self):
+        while not self._sweep_stop.wait(SWEEP_S):
+            try:
+                self.sweep()
+            except Exception:  # noqa: BLE001 - the sweeper must outlive one bad close
+                pass
+
+    def _make_room(self, app_id):
+        """Keep at most MAX_SESSIONS_PER_APP - 1 sessions of ``app_id`` before a new one opens.
+
+        Idle sessions go first, oldest use first; then sessions whose only use is an open
+        event stream. A session with a request in flight is never evicted: when every
+        session is busy the new one is refused."""
+        now = time.monotonic()
+        with self._lock:
+            mine = [s for s in self._sessions.values() if s.app_id == app_id]
+        excess = len(mine) - (MAX_SESSIONS_PER_APP - 1)
+        if excess <= 0:
+            return True
+        def rank(session):
+            with session._lock:
+                return (session.inflight > 0, session.streams > 0, session.last_active)
+        victims = [s for s in sorted(mine, key=rank) if not rank(s)[0]][:excess]
+        for session in victims:
+            self._close_session(session)
+        return len(victims) >= excess
+
+    def session_count(self, app_id=None):
+        with self._lock:
+            return sum(1 for s in self._sessions.values() if app_id is None or s.app_id == app_id)
+
     def close(self):
         self._unsubscribe()
+        self._sweep_stop.set()
         with self._catalog_changed:
             self._closed = True
             sessions = (*self._sessions.values(), *self._closing_sessions)
@@ -436,6 +523,8 @@ class McpRelayFacet(Facet):
         if reader is not None:
             # A native file read cannot be cancelled. It has no publisher after close.
             reader.join(timeout=CHECKOUT_TIMEOUT)
+        if self._sweeper is not threading.current_thread():
+            self._sweeper.join(timeout=SWEEP_S + 1)
 
     def _close_session(self, session):
         with self._lock:
@@ -781,6 +870,9 @@ class McpRelayFacet(Facet):
                 app = self._app(app_id)
                 if app is None:
                     return handler._json({"error": "unknown family app"}, 404)
+                if not self._make_room(app_id):
+                    return handler._json({"jsonrpc": "2.0", "id": message.get("id"), "error": {
+                        "code": -32000, "message": "too many busy MCP sessions for this app"}}, 503)
                 argv, env = launch_spec(self.hub, app)
                 placed = placed_app(self.hub, app)
                 with self._lock:
@@ -801,11 +893,19 @@ class McpRelayFacet(Facet):
                     self._catalog_changed.notify_all()
                 created = True
             if "method" in message and "id" in message:
-                result = session.request(message)
+                session.begin_use()
+                try:
+                    result = session.request(message)
+                finally:
+                    session.end_use()
                 if created and "error" in result:
                     self._close_session(session)
                 return self._reply(handler, result, 200, session.id)
-            session.send(message)
+            session.begin_use()
+            try:
+                session.send(message)
+            finally:
+                session.end_use()
             return self._reply(handler, None, 202, session.id)
         except (OSError, ValueError) as exc:
             if session is not None:
@@ -831,6 +931,7 @@ class McpRelayFacet(Facet):
         handler.send_header("Connection", "close")
         handler.end_headers()
         handler.close_connection = True
+        session.begin_use(stream=True)
         try:
             while not session._closed:
                 try:
@@ -851,3 +952,5 @@ class McpRelayFacet(Facet):
                         self._finish_notice(session, message, delivered)
         except OSError:
             return
+        finally:
+            session.end_use(stream=True)
