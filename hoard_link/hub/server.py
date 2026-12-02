@@ -663,13 +663,16 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/copilot/info":
                 if hub.config.isolated or hub.config.isolated_catalog:
                     return self._json({"ok": False, "code": "isolated_catalog"}, 503)
-                from ..copilot_stdlib import recheck_requested
+                from ..copilot_stdlib import SETTINGS_ROUTE, recheck_requested
                 from .copilot import host_info
                 try:
-                    return self._json(host_info(hub, recheck=recheck_requested(url.query)))
+                    info = host_info(hub, recheck=recheck_requested(url.query))
+                    # An already loaded launcher keeps the URL from this first metadata read.
+                    info["settings_url"] = info["settings_url"] or SETTINGS_ROUTE
+                    return self._json(info)
                 except OSError as exc:
                     return self._json({"ok": False, "code": "faustus_unavailable", "error": str(exc)}, 503)
-            if path in ("/api/copilot/panel.js", "/api/copilot/launcher.js"):
+            if path in ("/api/copilot/panel.js", "/api/copilot/launcher.js", "/api/copilot/settings"):
                 if hub.config.isolated or hub.config.isolated_catalog:
                     self.send_response(204)
                     self.send_header("Cache-Control", "no-store")

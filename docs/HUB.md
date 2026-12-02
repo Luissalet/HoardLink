@@ -661,7 +661,10 @@ at `/api/copilot/panel.js`, host metadata at `/api/copilot/info`, and the stream
 relay at `/api/copilot/proxy`. The transport is `hoard_link.copilot_stdlib.CopilotRelay`;
 the existing `/api/link/copilot` family route remains available. Origin `app_id` is
 `hoardhub`, and `data_space_id` is stable for the Hub's data folder. Backend credentials
-remain in the backend. `HOARD_HUB_COPILOT_TOOL_SERVER_ID` optionally identifies a
+remain in the backend. Before a destination has been published, the Hub's metadata
+offers `/api/copilot/settings` as the settings URL. Navigating to it resolves the
+destination and redirects to its settings page. Reading the metadata remains local.
+`HOARD_HUB_COPILOT_TOOL_SERVER_ID` optionally identifies a
 separately registered MCP instance; its default is `hoardhub`.
 
 `window.hoardCopilot.context()` contributes the active app/profile, family tab, Agora

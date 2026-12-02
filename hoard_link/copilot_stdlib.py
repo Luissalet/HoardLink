@@ -24,6 +24,9 @@ class _Publication(NamedTuple):
     until: float
 
 
+SETTINGS_ROUTE = "/api/copilot/settings"
+
+
 def recheck_requested(query: str) -> bool:
     values = parse_qs(query, keep_blank_values=True).get("recheck", [""])
     return values[-1].lower() in {"1", "true", "on", "yes", "y", "t"}
@@ -198,10 +201,11 @@ class CopilotRelay:
                     body=body, content_type=content_type, headers=headers)
 
     def handle(self, handler):
-        """Serve GET/HEAD info, panel and launcher, and POST proxy; otherwise False."""
+        """Serve GET/HEAD info, panel, launcher and settings, and POST proxy; otherwise False."""
         url = urlsplit(handler.path)
         route = url.path
-        if route not in ("/api/copilot/info", "/api/copilot/panel.js", "/api/copilot/launcher.js", "/api/copilot/proxy"):
+        if route not in ("/api/copilot/info", "/api/copilot/panel.js", "/api/copilot/launcher.js",
+                         SETTINGS_ROUTE, "/api/copilot/proxy"):
             return False
         expected = ("POST",) if route.endswith("/proxy") else ("GET", "HEAD")
         if handler.command not in expected:
@@ -215,6 +219,11 @@ class CopilotRelay:
                 from .copilot_launcher import LAUNCHER_JS
                 from .app_bridge import BRIDGE_JS
                 self._reply(handler, 200, (LAUNCHER_JS + "\n" + BRIDGE_JS).encode("utf-8"), "application/javascript", {"Cache-Control": "no-cache"})
+            elif route == SETTINGS_ROUTE:
+                self._reply(handler, 302, b"", headers={
+                    "Location": self._locate().url + "/studio/settings",
+                    "Cache-Control": "no-store",
+                })
             elif route.endswith("/panel.js"):
                 self._relay(handler, "/api/hoard-copilot/panel.js", method=handler.command)
             else:
