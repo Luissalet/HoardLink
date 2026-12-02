@@ -246,15 +246,22 @@ def test_placement_upload_includes_the_standalone_process_helper(tmp_path, monke
     from hoard_link.hub.placement import Placement
 
     placement = Placement(SimpleNamespace(config=SimpleNamespace(data_dir=str(tmp_path))))
+    import shlex
+
+    from hoard_link.hub import placement_remote
+
     uploaded = []
-    monkeypatch.setattr(placement, "_ssh_step", lambda *args, **kwargs: "")
 
-    def write(remote, source):
-        local = tmp_path / Path(remote).name
-        local.write_text(source, encoding="utf-8")
-        uploaded.append(local)
+    def step(command, *args, input=None, **kwargs):
+        if input is not None:  # The helper files are published from stdin after a digest check.
+            local = tmp_path / Path(shlex.split(command)[-2]).name
+            local.write_text(input, encoding="utf-8")
+            uploaded.append(local)
+        return ""
 
-    monkeypatch.setattr(placement, "_put_text", write)
+    monkeypatch.setattr(placement, "_ssh_step", step)
+    monkeypatch.setattr(placement, "_remote", lambda command, **kwargs:
+                        {"protocol": placement_remote.HELPER_PROTOCOL} if command == "version" else None)
     placement._upload_helper()
     assert [file.name for file in uploaded] == ["placement_process.py", "placement_remote.py"]
     result = _process.run_hidden([sys.executable, str(uploaded[1]), "manifest", str(tmp_path / "empty")],
