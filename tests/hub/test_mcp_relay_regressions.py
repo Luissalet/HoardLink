@@ -1,6 +1,7 @@
 """Deterministic relay lifecycle checks using synthetic sessions and process doubles."""
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import io
+import json
 from pathlib import Path
 import queue
 import tempfile
@@ -196,3 +197,53 @@ class RelayRegressions(unittest.TestCase):
             status = closure.result(timeout=3)
         self.assertFalse(early, "relay shutdown returned while the child still waited for EOF")
         self.assertEqual(status, 0)
+
+    def test_sweep_rechecks_activity_before_closing(self):
+        session = self.session()
+        self.facet._sessions[session.id] = session
+        ping = Init("fixture")
+        ping.headers["Mcp-Session-Id"] = session.id
+        ping.body = {"jsonrpc": "2.0", "id": 2, "method": "ping"}
+        now = session.last_active + relay.IDLE_CLOSE_S + 1
+        selected = threading.Event()
+        begin_close = threading.Event()
+        in_flight = threading.Event()
+        finish_ping = threading.Event()
+        scan = self.facet._idle_sessions
+
+        def gated_scan(clock):
+            sessions = scan(clock)
+            if clock == now:
+                self.assertIn(session, sessions)
+                selected.set()
+                if not begin_close.wait(5):
+                    raise AssertionError("idle scan gate timed out")
+            return sessions
+
+        def respond(message):
+            in_flight.set()
+            if not finish_ping.wait(5):
+                raise AssertionError("ping gate timed out")
+            if session._closed:
+                raise OSError("MCP bridge closed")
+            return {"jsonrpc": "2.0", "id": message["id"], "result": {}}
+
+        with (
+            patch.object(self.facet, "_idle_sessions", side_effect=gated_scan),
+            patch.object(session, "request", side_effect=respond),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            swept = pool.submit(self.facet.sweep, now=now)
+            try:
+                self.assertTrue(selected.wait(2))
+                posted = pool.submit(self.facet.handle, ping)
+                self.assertTrue(in_flight.wait(2))
+                begin_close.set()
+                closed = swept.result(timeout=3)
+            finally:
+                begin_close.set()
+                finish_ping.set()
+            posted.result(timeout=3)
+        self.assertEqual(closed, 0)
+        self.assertEqual(json.loads(ping.wfile.getvalue())["result"], {})
+        self.assertIsNone(session.process.poll())

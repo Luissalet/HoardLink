@@ -379,12 +379,15 @@ class Session:
 
     def begin_use(self, *, stream=False):
         with self._lock:
+            if self._closed:
+                return False
             self.last_active = time.monotonic()
             if stream:
                 self.streams += 1
                 self.had_stream = True
             else:
                 self.inflight += 1
+            return True
 
     def end_use(self, *, stream=False):
         with self._lock:
@@ -401,8 +404,13 @@ class Session:
                 return None
             return now - self.last_active
 
-    def close(self):
+    def close(self, *, idle_at=None):
         with self._lock:
+            if idle_at is not None:
+                idle = self.idle_for(idle_at)
+                threshold = DETACHED_CLOSE_S if self.had_stream else IDLE_CLOSE_S
+                if idle is None or idle < threshold:
+                    return False
             timers = tuple(self._notice_timers)
             closing = not self._closed
             if closing:
@@ -418,7 +426,7 @@ class Session:
                 timer.join()
             if not closing:
                 self._close_done.wait()
-                return
+                return False
             with self._lock:
                 self._notice_timers.clear()
                 self._notice_deadline = self._notice_timer = None
@@ -449,6 +457,7 @@ class Session:
                     self._on_close(self)
                 finally:
                     self._close_done.set()
+        return True
 
 
 @dataclass
@@ -531,10 +540,7 @@ class McpRelayFacet(Facet):
         with self._lock:
             for session in self._sessions.values():
                 session.expire_unarmed_notice(now)
-        expired = self._idle_sessions(now)
-        for session in expired:
-            self._close_session(session)
-        return len(expired)
+        return sum(session.close(idle_at=now) for session in self._idle_sessions(now))
 
     def _sweep_loop(self):
         while not self._sweep_stop.wait(SWEEP_S):
@@ -972,7 +978,8 @@ class McpRelayFacet(Facet):
                     self._reconcile_session(session)
                     self._catalog_changed.notify_all()
                 created = True
-            session.begin_use()
+            if not session.begin_use():
+                return handler._json({"error": "unknown MCP session"}, 404)
             try:
                 if "method" in message and "id" in message:
                     result, status = session.request(message), 200
@@ -1010,14 +1017,15 @@ class McpRelayFacet(Facet):
         handler.wfile.write(body)
 
     def _stream(self, handler, session):
-        handler.send_response(200)
-        handler.send_header("Content-Type", "text/event-stream")
-        handler.send_header("Cache-Control", "no-store")
-        handler.send_header("Connection", "close")
-        handler.end_headers()
-        handler.close_connection = True
-        session.begin_use(stream=True)
+        if not session.begin_use(stream=True):
+            return handler._json({"error": "unknown MCP session"}, 404)
         try:
+            handler.send_response(200)
+            handler.send_header("Content-Type", "text/event-stream")
+            handler.send_header("Cache-Control", "no-store")
+            handler.send_header("Connection", "close")
+            handler.end_headers()
+            handler.close_connection = True
             while not session._closed:
                 now = time.monotonic()
                 deadline = session.expire_unarmed_notice(now)
