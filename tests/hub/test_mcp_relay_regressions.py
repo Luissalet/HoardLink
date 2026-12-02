@@ -247,3 +247,67 @@ class RelayRegressions(unittest.TestCase):
         self.assertEqual(closed, 0)
         self.assertEqual(json.loads(ping.wfile.getvalue())["result"], {})
         self.assertIsNone(session.process.poll())
+
+    def check_parallel_capacity(self, limit, names):
+        entered = threading.Event()
+        release = threading.Event()
+
+        def read_checkout(folder):
+            entered.set()
+            release.wait(5)
+            return "a" * 40
+
+        with (
+            patch.object(relay, limit, 1),
+            patch.object(relay, "launch_spec", return_value=([], {})),
+            patch.object(relay, "placed_app", return_value=False),
+            patch.object(self.facet, "_session_reference", side_effect=read_checkout),
+            patch.object(relay.Session, "request", return_value={"jsonrpc": "2.0", "id": 1, "result": {}}),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            first, second = map(Init, names)
+            first_task = pool.submit(self.facet.handle, first)
+            try:
+                self.assertTrue(entered.wait(2), "first checkout never started")
+                second_task = pool.submit(self.facet.handle, second)
+                try:
+                    second_task.result(timeout=1)
+                except TimeoutError:
+                    pass
+            finally:
+                release.set()
+            first_task.result(timeout=5)
+            second_task.result(timeout=5)
+
+        self.assertEqual(self.facet.session_count(), 1, (first.status, second.status))
+        self.assertEqual((first.status, second.status), (200, 503))
+
+    def test_parallel_initializes_reserve_app_capacity(self):
+        self.check_parallel_capacity("MAX_SESSIONS_PER_APP", ("one", "two"))
+
+    def test_parallel_initializes_reserve_client_capacity(self):
+        self.check_parallel_capacity("MAX_SESSIONS_PER_CLIENT", ("same", "same"))
+
+    def test_busy_client_is_refused_at_its_own_limit(self):
+        def initialize(handler):
+            self.facet.handle(handler)
+            return handler.status
+
+        with (
+            patch.object(relay, "MAX_SESSIONS_PER_APP", 4),
+            patch.object(relay, "MAX_SESSIONS_PER_CLIENT", 1),
+            patch.object(relay, "launch_spec", return_value=([], {})),
+            patch.object(relay, "placed_app", return_value=False),
+            patch.object(self.facet, "_session_reference", return_value="a" * 40),
+            patch.object(relay.Session, "request", return_value={"jsonrpc": "2.0", "id": 1, "result": {}}),
+        ):
+            self.assertEqual(initialize(Init("same")), 200)
+            active, = self.facet._sessions.values()
+            active.begin_use()
+            try:
+                second_status = initialize(Init("same"))
+                live = sum(s.process.poll() is None for s in self.facet._sessions.values())
+            finally:
+                active.end_use()
+
+        self.assertEqual((second_status, live, active.process.poll()), (503, 1, None))

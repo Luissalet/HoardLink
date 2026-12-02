@@ -65,6 +65,17 @@ error with the original request ID, releases its pending slot, and keeps the
 session usable. A late reply is discarded. The bridge operation can still
 finish after the timeout, so reconcile the result of a write before retrying.
 
+The relay counts sessions being opened and bridges still closing when it
+admits new sessions. It evicts idle sessions first and returns HTTP 503 with
+a JSON-RPC error when the app or client limit is full and every eligible
+bridge has an active request. Idle cleanup rechecks activity before closing.
+Shutdown waits for bridges already closing. The relay tries end of input
+within the grace period and proceeds to process cleanup if a writer blocks.
+
+Symbolic Git references can point to another reference in the checkout.
+The checkout version feeds tool catalog change notices. The event stream
+and idle sweep can send a trailing notice when its timer fails to start.
+
 ## Verification
 
 The opt-in endurance test opens 200 client sessions against a private HTTP

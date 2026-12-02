@@ -7,7 +7,7 @@ Connecting starts only the MCP bridge. App startup remains an explicit Hub actio
 """
 from __future__ import annotations
 
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from heapq import heappop, heappush
 import hashlib
@@ -503,6 +503,7 @@ class McpRelayFacet(Facet):
         self._lock = threading.Lock()
         self._sessions = {}
         self._closing_sessions = set()
+        self._starting_sessions = Counter()
         self._catalogs = {}
         self._catalog_jobs = {}
         self._catalog_queue = []
@@ -549,38 +550,52 @@ class McpRelayFacet(Facet):
             except Exception:  # noqa: BLE001 - the sweeper must outlive one bad close
                 pass
 
-    def _make_room(self, app_id):
-        """Keep at most MAX_SESSIONS_PER_APP - 1 sessions of ``app_id`` before a new one opens.
-
-        Idle sessions go first, oldest use first; then sessions whose only use is an open
-        event stream. A session with a request in flight is never evicted: when every
-        session is busy the new one is refused."""
-        now = time.monotonic()
+    def _reserve_session(self, app_id, client_key):
+        """Reserve capacity before checkout or process creation."""
+        slot = (app_id, client_key)
         with self._lock:
-            mine = [s for s in self._sessions.values() if s.app_id == app_id]
-        excess = len(mine) - (MAX_SESSIONS_PER_APP - 1)
-        if excess <= 0:
-            return True
-        def rank(session):
-            with session._lock:
-                return (session.inflight > 0, session.streams > 0, session.last_active)
-        victims = [s for s in sorted(mine, key=rank) if not rank(s)[0]][:excess]
-        for session in victims:
-            self._close_session(session)
-        return len(victims) >= excess
+            if self._closed:
+                raise OSError("MCP relay closed")
+            active = [s for s in self._sessions.values() if s.app_id == app_id]
+            closing = [s for s in self._closing_sessions if s.app_id == app_id]
+            opening = sum(count for (app, _), count in self._starting_sessions.items() if app == app_id)
+            client_count = self._starting_sessions[slot]
+            client_count += sum(s.client_key == client_key for s in (*active, *closing))
+            client_full = client_count >= MAX_SESSIONS_PER_CLIENT
+            victim = None
+            if client_full or len(active) + len(closing) + opening >= MAX_SESSIONS_PER_APP:
+                candidates = []
+                for session in active:
+                    if client_full and session.client_key != client_key:
+                        continue
+                    with session._lock:
+                        if not session._closed and not session.inflight:
+                            candidates.append((session.streams > 0, session.last_active, session))
+                if not candidates:
+                    return False
+                _, _, victim = min(candidates, key=lambda item: item[:2])
+                del self._sessions[victim.id]
+                self._closing_sessions.add(victim)
+            self._starting_sessions[slot] += 1
+        if victim is not None:
+            # The replacement cannot spawn until the child's cleanup completes.
+            try:
+                self._close_session(victim)
+            except BaseException:
+                with self._lock:
+                    self._release_session_slot(slot)
+                raise
+        return True
 
-    def _make_client_room(self, app_id, client_key):
-        """One client keeps at most MAX_SESSIONS_PER_CLIENT - 1 sessions of an app before a new one."""
+    def _release_session_slot(self, slot):
+        """Release one reservation while holding the facet lock."""
+        self._starting_sessions[slot] -= 1
+        if not self._starting_sessions[slot]:
+            del self._starting_sessions[slot]
+
+    def _begin_session_use(self, session, *, stream=False):
         with self._lock:
-            mine = [s for s in self._sessions.values() if s.app_id == app_id and s.client_key == client_key]
-        excess = len(mine) - (MAX_SESSIONS_PER_CLIENT - 1)
-        if excess <= 0:
-            return
-        def rank(session):
-            with session._lock:
-                return (session.inflight > 0, session.streams > 0, session.last_active)
-        for session in [s for s in sorted(mine, key=rank) if not rank(s)[0]][:excess]:
-            self._close_session(session)
+            return self._sessions.get(session.id) is session and session.begin_use(stream=stream)
 
     def session_count(self, app_id=None):
         with self._lock:
@@ -944,6 +959,7 @@ class McpRelayFacet(Facet):
         if handler.command != "POST":
             return handler._json({"error": "method not allowed"}, 405)
         created = False
+        slot = None
         try:
             if session is None:
                 if session_id or message.get("method") != "initialize" or "id" not in message:
@@ -954,10 +970,10 @@ class McpRelayFacet(Facet):
                 client_info = (message.get("params") or {}).get("clientInfo") or {}
                 client_key = (hashlib.sha256(handler.headers.get("Authorization", "").encode()).hexdigest()[:16],
                               str(client_info.get("name") or ""))
-                self._make_client_room(app_id, client_key)
-                if not self._make_room(app_id):
+                if not self._reserve_session(app_id, client_key):
                     return handler._json({"jsonrpc": "2.0", "id": message.get("id"), "error": {
                         "code": -32000, "message": "too many busy MCP sessions for this app"}}, 503)
+                slot = (app_id, client_key)
                 argv, env = launch_spec(self.hub, app)
                 placed = placed_app(self.hub, app)
                 with self._lock:
@@ -971,14 +987,16 @@ class McpRelayFacet(Facet):
                 with self._catalog_changed:
                     if self._closed:
                         raise OSError("MCP relay closed")
-                    if session._closed:
+                    if not session.begin_use():
                         raise OSError("MCP bridge exited before initialize")
                     self._remember_version(app_id, ref, ref_seq)
                     self._sessions[session.id] = session
+                    self._release_session_slot(slot)
+                    slot = None
                     self._reconcile_session(session)
                     self._catalog_changed.notify_all()
                 created = True
-            if not session.begin_use():
+            elif not self._begin_session_use(session):
                 return handler._json({"error": "unknown MCP session"}, 404)
             try:
                 if "method" in message and "id" in message:
@@ -999,6 +1017,10 @@ class McpRelayFacet(Facet):
                 self._close_session(session)
             return handler._json({"jsonrpc": "2.0", "id": message.get("id"),
                                   "error": {"code": -32000, "message": str(exc)}}, 200 if session else 422)
+        finally:
+            if slot is not None:
+                with self._lock:
+                    self._release_session_slot(slot)
         try:
             return self._reply(handler, result, status, session.id)
         except ConnectionError:
@@ -1017,7 +1039,7 @@ class McpRelayFacet(Facet):
         handler.wfile.write(body)
 
     def _stream(self, handler, session):
-        if not session.begin_use(stream=True):
+        if not self._begin_session_use(session, stream=True):
             return handler._json({"error": "unknown MCP session"}, 404)
         try:
             handler.send_response(200)
