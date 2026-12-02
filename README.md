@@ -1,6 +1,6 @@
 # Hoard Hub
 
-Hoard Hub is the desktop control centre of the Hoard family of local apps, and the home of Hoard Link, the small Python library (`hoard_link`) that every app vendors to find and call the local AI models.
+Hoard Hub is the desktop control centre for the Hoard family of local apps. It includes Hoard Link (`hoard_link`), a Python library that apps can vendor to find and call local AI models.
 
 [Español](README.es.md)
 
@@ -8,44 +8,41 @@ Hoard Hub is the desktop control centre of the Hoard family of local apps, and t
 
 ## What it is
 
-The repository holds two halves of one idea.
+**Hoard Link** uses Python’s standard library and `httpx`. It resolves a server and model for a capability (`llm`, `vision`, `embeddings`, `tts`, `stt`, `image`, `video`, `music`), explains the choice and prefers models that are already loaded.
 
-**Hoard Link** is a library (standard library plus `httpx`; no server, no port, no UI) that answers one question for any app: for capability X (`llm`, `vision`, `embeddings`, `tts`, `stt`, `image`, `video`, `music`), which server and which model do I use right now, and why? It prefers servers that are already running, so a GPU-bound machine never loads a second copy of a model, and it never disturbs what the person is doing in Faustus.
-
-**Hoard Hub** is a loopback server with its own desktop window. It shows one card per app of the family (read from each app's `faustus-plugin.json`), starts, stops and opens them, shares the GPUs between them, and acts as the family's nervous system: events, rules, jobs, backups, notifications, mail, agenda, search and the Agora workspace where coding agents coordinate.
+**Hoard Hub** runs on loopback and has a desktop window and a browser interface. It discovers apps from `faustus-plugin.json`, opens and controls them, coordinates GPU use and provides shared events, rules, jobs, backups, notifications, mail, agenda, search and Agora.
 
 ## What Hoard Link does
 
 - Resolves a model server per capability in a fixed order: explicit configuration (`backend.json`, `HOARD_*` environment), the Faustus model registry (local and private-network entries only; cloud endpoints are ignored), then loopback probes for llama.cpp, Ollama, OpenAI-compatible servers and ComfyUI. If nothing resolves it returns `unavailable` with the reasons, fit for a Settings screen.
-- Calls the server it found: `chat` (text and vision, with streaming-aware timeouts), `embed`, `tts`, and a `ComfyClient` for image and video graphs. Reasoning is separated from the answer, and `effort` (off, low, medium, high, max) maps to each server's native thinking controls.
+- Calls the server it found through `chat` (text and vision, with separate stream start, idle and total timeouts), `embed`, `tts` or `ComfyClient` for image and video graphs. Chat separates reasoning from the answer and maps `effort` (`off`, `low`, `medium`, `high`, `max`) to the backend’s supported controls.
 - Uses only resident models by default (`only_resident`), checks that a model has the requested capability, and can wait for a busy llama-server (`wait_idle`) so background jobs yield to the foreground.
 - Orders candidates by measured routes: a benchmarking app writes `~/.hoard/routes.json` with the best model per task, and `task="code"` picks accordingly. Routes only rank; they never load a model or override an explicit URL.
-- Takes GPU memory leases from the Hub (`lease(vram_mb=..., gpu=[2, 3])`) so two programs never take the same free gigabytes, and browser lanes (`lane(url)`) so only one app at a time drives a given site. Without a hub both degrade quietly to local behaviour.
-- Starts backends on its own when Faustus is not around (`hoard_link.launch`: ComfyUI, Ollama, custom commands).
+- Coordinates GPU memory (`lease(vram_mb=..., gpu=[2, 3])`) and browser use (`lane(url)`) through the Hub. Both have a local fallback when the Hub is unavailable.
+- Provides an explicit backend launcher (`hoard_link.launch`) for ComfyUI, Ollama and custom commands.
 - Serves live public data with a stale-while-failing cache (`hoard_link.livefeed`).
-- Includes the shared building blocks of the family: notification, mail, agenda, references and web-fetch clients (`fam_*`), the Faustus copilot panel for every app (`install_spa`), the shared Spanish/English name map for Pokémon data, a differential parity test kit, a web fidelity scorer (rebuilt site against its reference, normalized SSIM per checkpoint and scripted checks) and the common theme.
+- Includes shared notification, mail, agenda, reference and web-fetch clients (`fam_*`), the Faustus copilot installer (`install_spa`), the Spanish and English name map for Pokémon data, a differential parity test kit, a web fidelity scorer (normalised SSIM by checkpoint and scripted checks) and the shared theme.
 
 Limits: no music generation through probing, no websocket progress for ComfyUI, `tts` needs Faustus or a configured command, and an explicit configuration is trusted as given (a stale address shows up as a `BackendError` on the first call).
 
 ## What Hoard Hub does
 
 **Apps**
-- One card per app: icon, name, purpose, port and state (running, starting, stopped, port busy), plus the process behind the port (pid, memory, uptime, children).
-- Actions: Open window, Browser, Start, Stop (only when the health check proves the listener is that app), Restart, Close windows, Folder, Log, and Start all / Stop all. Manual stops persist across restarts of the Hub.
+- App cards show the icon, name, purpose, port and state (running, starting, stopped, port busy), plus the process behind the port (pid, memory, uptime, children).
+- Actions include Open window, Browser, Start, Stop, Restart, Close windows, Folder, Log, and Start all / Stop all. The Hub checks the listener’s identity or its tracked launcher before stopping a process. It saves manual stops across restarts, with the keep-alive exception below.
 - Profiles: named sets of apps, external commands (a ComfyUI per GPU, a llama-server) and desktop windows started or stopped together, with JSON export and import.
 - `launch_overrides` let a machine start an app differently from its manifest. Writer starts through its source checkout's desktop launcher.
 - Autostart at Windows login without admin rights. When the Hub starts, it tries once to restore eligible local apps that were running in its previous session. A manual stop persists until an explicit start. A login profile also respects manual stops on the profile and its eligible apps.
-- Keep alive: the apps on this list (`data/keep-alive.json`; Darwin, Links, Talos and Kafka by default) start with the Hub and are checked every minute, with a growing wait after failed starts. Both automatic startup paths respect `auto_start: false`. Change the keep-alive list from an app's Manage menu, the command palette or `hub_keep_alive_set`.
+- Keep alive starts eligible apps on the list (`keep-alive.json` in the Hub data folder, with Darwin, Links, Talos and Kafka by default), checks them every minute and backs off after failed starts. A manual stop holds, also across Hub restarts, until an explicit start. Apps marked `auto_start: false` are ineligible. Manage the list from an app’s menu, the command palette or `hub_keep_alive_set`. Set `HOARD_HUB_KEEP_ALIVE=0` to disable the watcher.
 - A status bar on every page with Faustus (running, port, open, start, stop), the number of running Hoards and one meter per GPU.
 
 **The page**
-- A sidebar in three labelled sections (your space, tools, environment), one tab row per section, and each page's actions next to its title; explanations and rarely used settings sit folded.
-- A six-step type scale and one card style shared by every view.
+- The sidebar groups work under Your space, Tools and Environment. Projects open a project overview and its Agora. Home and Your pending decisions show production gates across spaces, with previews and links to the order.
 - Command palette (Ctrl+K / ⌘K): go to any page, tab, app or project, or search all content; in quick-actions mode (Tab or `>`) open, start, stop, restart or keep alive an app, start or stop everything, start or stop Faustus, and switch theme or language.
-- Dark family theme by default, with a light theme kept per browser.
+- Dark theme by default. Switch to light theme or between Spanish and English. The browser remembers both choices. On first use it selects Spanish for a Spanish browser locale and English otherwise.
 
 **Hoard Window and shared theme**
-- Every app opens as the same kind of frameless desktop window (a small Electron shell in `shell/`, or a Chromium app window) with its own profile, taskbar entry and remembered size.
+- The Hub opens web apps in Hoard Window (`shell/`) when available, otherwise in a Chromium app window or a browser tab. Desktop app windows use their own profiles. Apps with a native desktop launcher use that launcher.
 - `hoard-theme.css` carries the shared design tokens and one palette per app; a script syncs every vendored copy.
 
 **GPU and browsers**
@@ -56,20 +53,20 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 - Faustus, Hermes and Prometheus can move to a DGX Spark and back, with incremental data copy, settings rewrite, health checks, a refusal to start them on the PC while they live on the Spark, and a one-click switch in the header. Remote state is polled in the background, and a reverse SSH tunnel keeps the Hub reachable from Faustus.
 - Code updates on the Spark are staged before replacing the running installation’s code. Placement checks every data copy and compares SQLite databases and journals by content. If the Hub cannot confirm that the Spark has stopped, it leaves the PC apps stopped. If the data is already back on the PC and an app fails to start, selecting **PC** again retries the local starts.
 - The selected node is stored in `placement.json` in the Hub data directory. For an installation that relied on the old implicit default and has no saved node, put its node in `placement-default.json` before starting the upgraded Hub. Use a JSON object with `name` (display name), `ssh` (SSH alias) and optionally `host` (network address). On startup, the Hub copies this node into `placement.json` only when a saved node is missing. With neither a saved node nor an installation default, choose an available node explicitly.
-- The Hub also relays each installed app's stdio MCP over HTTP so Faustus on a Spark can use apps on the PC or on a Spark.
-  An MCP session takes its own reference from the app's local Git checkout during `initialize`, before the bridge starts. Only that initialization waits, for up to 250 ms, and an unavailable reference is treated as unknown. After a local start through the Hub, a single asynchronous checkout reader compares the result with each open session's reference. An older start cannot replace a reference from a newer initialization. If a newer start finishes during initialization, the relay applies its result and schedules any notice when the session is registered. An unknown or different revision produces a `notifications/tools/list_changed` SSE notice. Changes are coalesced in two-second windows and at most one notice can be queued per session. When a change is detected while the app is still getting ready, the session gets a trailing notice. Changes that arrive during an SSE write remain due, and an interrupted write returns the notice to the queue. A failed timer start keeps the notice window in effect. Closing the relay waits for its notice timers, including those from concurrent session deletions. The client decides whether to list tools again. The relay forwards only client messages to the bridge. When a bridge exits, the relay releases its session. `GET /api/mcp/apps/<id>` and `hub_mcp_apps` return the last known short SHA (or `null`) and `tools_generation` without reading Git or waiting for the checkout reader. These fields are informational. Restarts on a Spark and uncommitted changes fall outside the local checkout notification.
-  A relay session that nobody uses closes its bridge: after 300 s with no request in flight and no open event stream (60 s once a client that had opened the stream has gone; `HOARD_MCP_RELAY_IDLE_S`, `HOARD_MCP_RELAY_DETACHED_S`), and each app keeps at most 8 bridges (`HOARD_MCP_RELAY_MAX_PER_APP`): a new session evicts the least recently used one, never one with a request in flight; when every session is busy the new one gets HTTP 503. A client whose session was closed gets 404 and opens a new one. One client (same credential, same declared client name) keeps at most 2 sessions per app (`HOARD_MCP_RELAY_MAX_PER_CLIENT`): a client that restarts closes its older sessions. Closing a bridge ends its input first and waits up to 3 s, so a server reached over ssh on a Spark sees end of input and exits there before the local ssh is stopped.
-- Apps on the PC follow a moved app: the shared Python and Node commons (`hoard_link/where.py`, `hoard-commons/placement.js`) ask the Hub where Faustus answers, keep the answer for a few seconds and try the Spark address after the configured ones. The copilot relays use it, and the Link configuration offers it to apps (`LinkConfig.faustus_candidates()`, `faustus_origin()`).
+- The Hub exposes manifest-declared stdio MCP as Streamable HTTP at `/api/mcp/apps/<id>/mcp` using the Hub bearer token. An MCP session starts a bridge on the app’s current machine. Launch the app separately if it needs to be running. Discover relays with `GET /api/mcp/apps`, or read one app with `GET /api/mcp/apps/<id>?check=1` for optional health. `hub_mcp_apps` offers the same discovery. `POST /api/mcp/resolve` matches a legacy connector’s command and arguments to a manifest.
+  After a local start through the Hub, a change or an unknown local Git revision can produce a `notifications/tools/list_changed` notice on the session’s event stream. Clients can list tools again after the notice. The relay description and `hub_mcp_apps` report the last known short SHA in `version` (or `null`) and `tools_generation`. This comparison uses committed local revisions.
+  An unused session can close after 300 s with no request or open event stream, or after 60 s once a previously open stream disconnects (`HOARD_MCP_RELAY_IDLE_S` and `HOARD_MCP_RELAY_DETACHED_S`). If a session is gone, initialise a new one after HTTP 404.
+- The shared Python and Node clients (`hoard_link/where.py`, `js/hoard-commons/placement.js`) read `GET /api/placement` and briefly cache the result. For Faustus, the Spark address follows any configured addresses. The copilot relays use this lookup, as do `LinkConfig.faustus_candidates()` and `faustus_origin()`.
 
 **Family layer**
-- Event bus, calls between apps, rules (when an event matches, run an action), scheduled jobs, deduplicated backups of every app's data with verify and restore, and a family audit.
+- Event bus, calls between apps, rules (when an event matches, run an action), scheduled jobs, deduplicated backups of app data with verify and restore, and a family audit.
 - Passive family link checks with status and failure history, plus catalogue and proxy health checks for registered apps. See the [link checker](docs/link-check.md).
-- Twelve-plus facets, each with its own tab and tools: spheres (personal, work, freelance, each with its own accounts, quiet hours and routing), notifications (Windows, ntfy, Telegram, mail), a single mail pass for the whole family, Slack and Microsoft 365 chats, Today (agenda, morning digest, subscribable calendar), references between records, cross-app search, long-job tracking, purchases, a polite shared web fetcher, brain rules into Faustus, agent sessions with undo, Spanish/English names, and parity testing.
-- Repos tab: unpushed commits, dirty trees, stray branches, drifted vendored copies, missing README or LICENSE, failing CI and tracked secrets, read-only.
-- Models for every app over HTTP (`/api/link/chat`, `/api/link/status`) so Node apps share the same resolution, leases and reasoning effort.
+- Shared services cover spheres with separate accounts, quiet hours and routing, notifications (Windows, ntfy, Telegram, mail), one mail gateway for the family, Slack and Microsoft 365 chats, Today (agenda, morning digest and calendar subscription), record references, cross-app search, long jobs, purchases, web fetching, brain rules, agent sessions with undo, local executors for remote Faustus, Spanish and English names and parity testing.
+- Repos shows unpushed commits, dirty trees, stray branches, vendored drift, missing README or LICENSE, CI failures and tracked secrets. Scans are read-only. You can explicitly fetch a repository’s remote refs or copy its push command.
+- Apps can use the Hub’s model resolution, reasoning settings and GPU leases over HTTP with `POST /api/link/chat` for text or vision and `GET /api/link/status` for current backends.
 - Instances: a second copy of an app on another data folder can speak as the app.
-- Fleet view that reconciles declared apps, jobs, rules and watchers into Today, Waiting for you, Blocked and Paused.
-- Production station catalogue and chain planning from manifest-declared piece types, skills and checks. The editorial chain links the dossier, manuscript, continuity review and PDF or EPUB export. Agents can check the app proxy and list or switch native modules with undo.
+- The fleet report reconciles declared apps, jobs, rules and watchers into Today, Waiting for you, Blocked and Paused. System shows shared-service providers, local program availability and compiled interface status. The [knowledge scanner](docs/KNOWLEDGE.md) inventories declared local knowledge stores.
+- The production station catalogue plans chains from manifest-declared piece types, skills and checks. The editorial chain links the dossier, manuscript, continuity review and PDF or EPUB export. Agents can check app catalogues, validate pieces, and list or switch native modules with undo.
 
 **Agora**
 - The shared workspace of the coding agents and the person: heartbeats, tasks (open, claimed, in progress, review, approved, done) with all-or-nothing locks, threads, debates with evidence, decision log, reviews bound to submission revisions (with the diff of the delivery, comments on its lines sent to whoever delivered, and a guided review that orders the diff into chapters with the family's model), checkpoints, timelines and an inbox with long poll.
@@ -79,14 +76,14 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 - Under an agent's message, the tools it used for it (declared, or read from its observed session) and the routine that wrote it; the cards of tasks being worked on show how far their owner is in the turn.
 - Threads started from a message or a stretch of messages (with a suggested title, follow, close and archive), pinned messages, and `[[Page]]` links from messages and tasks to the Faustus Brain with the backlinks of each page.
 - A live view with one cursor per active agent, an observer of Codex, Cursor and Claude Code transcripts, and a native Tauri console (also at `/agora/`) that launches worker sessions of each provider, including Faustus workers, with receipts, continue and stop.
-- The integration station shows recorded test failures by repository and keeps deliveries open when their declared focal tests introduce new failures. See [the integration station](docs/INTEGRATION.md).
+- The integration station shows recorded test failures by repository. With a recorded baseline, new failures in the declared focal tests keep a delivery open. See [the integration station](docs/INTEGRATION.md).
 - Production orders: what the person asks for, split into jobs (Agora tasks with station, inputs, kinds to deliver and check); pieces with revision, content print and provenance (made from or only looked at); checks detail by detail; defects sent back to the job that caused them; and gates on the Orders page where only the person keeps or cancels, with the preview each kind needs. A visual comparison can link a difference to an open defect on the reference and disclose it in the piece's title. An order can first go through its whole chain in draft (each station declares its draft mode and how long it takes) in two to four variants; the person keeps one at an early gate and the full pass starts from its blocking, depth, normals and key frames. Each job receives a dossier with the request, audience, constraints, details to keep and material fingerprints. The dossier can carry context compiled by the source station. Reference: `docs/ORDERS.md`, `docs/DRAFT-PASS.md`.
   The current task owner or coordinator can close a prior worker's attempt after a handover, with a reason and a reversible receipt.
 - Reference: `docs/AGORA.md`.
 
 ## Run it
 
-Requirements: Python 3.11 or newer, `httpx`; `psutil` for process control; `pywebview` optional for a native window; Node for the Hoard Window shell.
+Hoard Link requires Python 3.11 or newer and `httpx`. Use the `[hub]` extra for Hub process control and workbook checks, `[desktop]` for the optional native window, or `[dev]` for test dependencies. The optional Hoard Window shell uses Node and dependencies from `shell/`.
 
 ```powershell
 git clone https://github.com/Luissalet/HoardLink.git
@@ -102,30 +99,34 @@ The Hub:
 ```powershell
 python -m hoard_link.hub                      # server on 127.0.0.1:8810 plus desktop window
 python -m hoard_link.hub --no-window          # server only
-python -m hoard_link.hub --profile video      # start a profile once it is up
-python -m hoard_link.hub --install-autostart  # start at Windows login (also --uninstall-autostart)
+python -m hoard_link.hub --profile NAME       # start a profile defined in hub.json
+python -m hoard_link.hub --install-autostart  # start headless at Windows login
 ```
 
-On Windows, double-click `Hoard Hub.cmd`. Configuration lives in `data/hub.json` (`roots`, `browser`, `window_engine`, `faustus_dir`, `profiles`, `launch_overrides`, `lease_headroom_mb`, `language`, `repos` and more) or in `HOARD_HUB_*` environment variables. Closing the window stops the Hub; the apps it started keep running.
+On Windows, double-click `Hoard Hub.cmd`. The default configuration file is `data/hub.json` (`roots`, `browser`, `window_engine`, `faustus_dir`, `profiles`, `launch_overrides`, `lease_headroom_mb`, `language`, `repos` and more). `HOARD_HUB_ROOTS`, `HOARD_HUB_BROWSER` and `HOARD_HUB_WINDOW_ENGINE` override the corresponding settings. `--browser` opens a tab. Closing the Hub’s managed desktop window can stop the server. Use `--stay` or `exit_with_window: false` to keep it serving. Apps started by the Hub keep running independently.
+
+Use `--uninstall-autostart` to remove login startup, `--autostart-status` to check it, and `--install-autostart --window` to start with a window. An [isolated Hub](docs/ISOLATION.md) uses its own `--port` and `--data-dir` (`HOARD_HUB_PORT` and `HOARD_HUB_DATA_DIR`) and runs headless. See the [Hub reference](docs/HUB.md) for other options. `GET /api/health` identifies the running service, `GET /api/config` shows its configuration, and `GET /api/apps` and `GET /api/apps/<id>/status` report app state.
 
 To skip automatic local health requests for selected apps, set `"directory_health_excluded_apps": ["example-app"]` in `data/hub.json`. The Hub reads the list on startup. It is empty by default. Use app IDs from the directory. The apps stay visible, and their API rows show `health_check_excluded: true` with no health check timestamp. Local health appears as unknown. Explicit app actions and the family link check have their own settings.
 
 Using Hoard Link in an app: copy the whole `hoard_link/` directory into the app (never edit the copy), and use
 
 ```python
+import os
+
 from hoard_link import Link, LinkConfig
 link = Link(LinkConfig.load(path_to_backend_json, env=os.environ, app="argus"))
 text = await link.chat([{"role": "user", "content": "..."}], task="code", effort="low")
 ```
 
-`backend.json` and the `HOARD_<CAP>_URL`, `HOARD_<CAP>_MODEL`, `HOARD_FAUSTUS_URL` and `HOARD_FAUSTUS_TOKEN` variables override discovery. Details: `docs/HUB.md`, `docs/FAMILY.md`.
+Set a URL or command in `backend.json`, or a URL in `HOARD_<CAP>_URL`, to choose an explicit backend. `HOARD_<CAP>_MODEL` selects a configured model or supplies a discovery preference on its own. `HOARD_<CAP>_EFFORT` sets default reasoning effort. `HOARD_FAUSTUS_URL` and `HOARD_FAUSTUS_TOKEN` configure access to Faustus. `HOARD_COMFY_URL` sets the graph server, `HOARD_ROUTES_FILE` selects the measured-routes file, and `HOARD_ROUTES=0` or `HOARD_GPU_LEASE=0` disables the corresponding feature. See the [family reference](docs/FAMILY.md).
 
 ## Connection with Faustus
 
-- Hoard Link finds Faustus on `127.0.0.1:7000` or `:7001`, reads its model registry and talks directly to the servers it already has loaded. When Faustus needs auth, put a token scoped to `chat` in `backend.json` under `faustus.token` or in `HOARD_FAUSTUS_TOKEN`.
+- Hoard Link tries `127.0.0.1:7000` and `:7001` by default, reads Faustus’s model registry and talks to the resolved servers. When Faustus requires authentication, configure a token scoped to `chat` under `faustus.token` in `backend.json` or in `HOARD_FAUSTUS_TOKEN`.
 - The repository ships a `faustus-plugin.json`, so Faustus adopts the Hub like any other app. Its `skills` block names the procedures of the family skill library that fit the Hub.
-- Agents drive the Hub over `GET /api/agent/tools` and `POST /api/agent/call` with the bearer token in `data/mcp-token`, or through the stdio bridge `python -m hoard_link.hub.mcp`, which starts a headless Hub if none is listening.
-- MCP tools by group: apps and profiles (`hub_list_apps`, `hub_start_app`, `hub_stop_all`, `hub_profile_*`, `hub_keep_alive_status`, `hub_keep_alive_set`), GPU and lanes (`hub_lease_*`, `hub_lane_*`), instances, family layer (`hub_events`, `hub_rule_*`, `hub_job_*`, `hub_backup_*`, `hub_family_audit`, `hub_call_app`), repos (`hub_repos`, `hub_repo_*`), model access (`hub_link_status`, `hub_link_chat`), placement (`hub_placement_*`), fleet and capability search (`hub_fleet_status`, `hub_capability_find`), mail (`hub_mail_accounts`, `hub_mail_compose`), MCP relays (`hub_mcp_apps`) and the Agora (`hub_agora_*`, about eighty tools). `scripts/agora.py` gives the same Agora operations to agents that only have a terminal.
+- Discover Hub tools with MCP `tools/list` or authenticated `GET /api/agent/tools`. Invoke them with `POST /api/agent/call` or `POST /api/agent/tools/<name>`, and read a single schema with `GET /api/agent/tools/<name>`. Use the Hub bearer token (`data/mcp-token` by default). For stdio, run `python -m hoard_link.hub.mcp`. Listing tools needs no running Hub. Calls can start a local headless Hub on demand unless `HOARD_HUB_AUTOSTART=0`. `HOARD_HUB_URL` sets the bridge’s target and `HOARD_HUB_TOKEN_FILE` points to the token file. See the [agent command reference](docs/worker-cli.md) for `hub.cmd` and HTTP examples, including app tool discovery at `GET /api/apps/<id>/tools` and invocation at `POST /api/apps/<id>/call`.
+- MCP examples include app control and profiles (`hub_list_apps`, `hub_start_app`, `hub_stop_all`, `hub_profile_*`, `hub_keep_alive_status`, `hub_keep_alive_set`), GPU and lanes (`hub_lease_*`, `hub_lane_*`), instances and family operations (`hub_instance_*`, `hub_events`, `hub_rule_*`, `hub_job_*`, `hub_backup_*`, `hub_family_audit`, `hub_app_tools`, `hub_call_app`), repos (`hub_repos`, `hub_repo_*`), models and placement (`hub_link_status`, `hub_link_chat`, `hub_placement_*`), discovery (`hub_fleet_status`, `hub_capability_find`, `hub_services_status`, `hub_programs`, `hub_link_check`, `hub_knowledge_scan`, `hub_compiled_ui_status`, `hub_mcp_apps`), mail (`hub_mail_accounts`, `hub_mail_compose`), production (`hub_station_catalog`, `hub_station_drafts`, `hub_proxy_check`, `hub_modules`, `hub_module_set`, `hub_piece_validate`) and Agora (`hub_agora_*`). `scripts/agora.py` is the Agora command-line client.
 - The Hub's own window carries Faustus's shared copilot panel.
 
 ## Layout
@@ -149,8 +150,7 @@ text = await link.chat([{"role": "user", "content": "..."}], task="code", effort
 pytest -q
 ```
 
-The suite runs offline against mock transports and tiny local HTTP servers; it needs no GPU, network or downloaded model.
-Keep Node test data under the launching test's temporary directory so Python removes it even if the child process fails.
+The suite uses mock transports and local HTTP servers. It needs no GPU, external network or downloaded model. Some tests use optional Python packages, Node or a headless browser.
 
 ## Licence
 

@@ -1,7 +1,7 @@
 # Hoard Hub reference
 
-The overview lives in the [README](../README.md#hoard-hub-the-desktop-launcher)
-([español](../README.es.md#hoard-hub-el-lanzador-de-escritorio)). This page
+The overview lives in the [README](../README.md#what-hoard-hub-does)
+([español](../README.es.md#qué-hace-hoard-hub)). This page
 is the reference for the parts that need more than a paragraph.
 
 ## Project-first navigation
