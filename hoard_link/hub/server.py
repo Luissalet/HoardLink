@@ -266,7 +266,8 @@ class _HubHandler(BaseHTTPRequestHandler):
         (the hub's token), "ui" (the hub's own page, no token), else None."""
         token = self._bearer()
         if token:
-            return self.hub.token_owner(token)
+            claimed = str(self.headers.get("X-Hoard-App") or "").strip()
+            return self.hub.token_owner(token, claimed) if claimed else self.hub.token_owner(token)
         if self.command == "POST":
             return "ui" if self._ui_proof() else None
         if self._browser_metadata():

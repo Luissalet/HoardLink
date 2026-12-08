@@ -26,6 +26,7 @@ from __future__ import annotations
 import os
 import threading
 import time
+from pathlib import Path
 from typing import Any, Optional
 
 from . import procs
@@ -59,18 +60,28 @@ def read_token(path: str) -> str:
     return tok
 
 
-def token_owner(token: str, apps: list[App], hub_token: str) -> Optional[str]:
+def token_owner(token: str, apps: list[App], hub_token: str, claimed: str = "") -> Optional[str]:
     """Which app (id) the bearer ``token`` belongs to; ``"hub"`` for the
-    hub's own; None when nobody's."""
+    hub's own; None when nobody's.
+
+    A host and the modules it serves share one token file. Among the apps that hold the token, the one the
+    caller names (``claimed``) wins; with no name, the host does: the app that keeps the token in its own
+    data folder. A name never reaches an app that does not hold the token."""
     if not token:
         return None
     if token == hub_token:
         return "hub"
-    for app in apps:
-        tok = read_token(app.token_file)
-        if tok and tok == token:
-            return app.id
-    return None
+    owners = [app for app in apps if read_token(app.token_file) == token]
+    if not owners:
+        return None
+    if len(owners) > 1:
+        for app in owners:
+            if claimed and app.id == claimed:
+                return app.id
+        for app in owners:
+            if app.data_dir and app.token_file and Path(app.token_file).parent == Path(app.data_dir):
+                return app.id
+    return owners[0].id
 
 
 def _post(url: str, body: dict[str, Any], token: str, timeout: float,

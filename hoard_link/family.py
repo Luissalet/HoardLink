@@ -96,7 +96,10 @@ def _hub() -> str:
 
 def _headers() -> dict[str, str]:
     tok = _token()
-    return {"Authorization": "Bearer " + tok} if tok else {}
+    if not tok:
+        return {}
+    app = str(_state.get("app") or "")       # a module that shares its host's token says which of them is calling
+    return {"Authorization": "Bearer " + tok, **({"X-Hoard-App": app} if app else {})}
 
 
 def _post(path: str, body: dict[str, Any], timeout: float) -> tuple[Optional[int], Any]:

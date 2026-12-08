@@ -81,6 +81,8 @@ app --fam_*--> hub  POST /api/apps/<owner>/call  {tool, arguments, timeout_s}   
 * `family.configure(app_id, data_dir)` (or `install_fastapi`) first: the token file is how the hub knows who is calling. A token the hub
   refuses is `kind: "auth"` and is **never** papered over by a local fallback (it is a configuration bug). An app that never
   served the shared routes has no token file; `family` and `hoard-link.js` create it the first time the app calls the hub.
+  A host and the modules it serves share one token file: the clients send their app id in `X-Hoard-App` and the hub names that app
+  when it holds the token; with no name the caller is the host, the app that keeps the token in its own data folder.
 * **Envelope the hub returns** (`hoard_link/hub/contract.py:call_app`): `{ok, app, tool, status, contract, ms, result | error}`.
 
   | Situation | HTTP | Body |

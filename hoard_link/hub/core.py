@@ -938,8 +938,8 @@ class Hub:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
         return contract.app_tools(app)
 
-    def token_owner(self, token: str) -> Optional[str]:
-        owner = contract.token_owner(token, self.apps, self.token)
+    def token_owner(self, token: str, claimed: str = "") -> Optional[str]:
+        owner = contract.token_owner(token, self.apps, self.token, claimed)
         if owner is None and token:
             # A listed instance of an app (another data folder) speaks as that app.
             inst = self.facet("instances")

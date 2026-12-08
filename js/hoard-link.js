@@ -87,7 +87,9 @@ function ownToken() {
 
 function headers() {
   const tok = ownToken();
-  return { "Content-Type": "application/json", Accept: "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) };
+  // a module that shares its host's token says which of them is calling
+  return { "Content-Type": "application/json", Accept: "application/json",
+    ...(tok ? { Authorization: `Bearer ${tok}`, ...(state.app ? { "X-Hoard-App": state.app } : {}) } : {}) };
 }
 
 async function post(p, body, timeoutMs) {
