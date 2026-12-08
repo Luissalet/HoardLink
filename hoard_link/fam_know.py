@@ -127,12 +127,22 @@ def _send_write(row: dict, timeout_s: float) -> dict:
 def _drain(client: tuple[str, str, Path | None], deadline: float, *, through: str | None = None) -> tuple[dict | None, int]:
     sent = 0
     for row in _pending(client):
+        mine = row["idempotency_key"] == through
+        if through is not None and not mine and row.get("refused"):
+            continue  # the owner said no to this one: it waits for replay() and holds nobody else's write
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return fail("timeout", "replay timed out"), sent
         response = _send_write(row, remaining)
         if not response["ok"]:
-            return response, sent
+            if through is None or mine or response["kind"] in _RETRYABLE:
+                return response, sent
+            reason = str(response.get("error") or response["kind"])[:200]
+            _edit_journal(client[2], lambda rows: [
+                {**entry, "refused": reason} if _same_key(entry, row) and _same_write(entry, row) else entry
+                for entry in rows
+            ])
+            continue
         _edit_journal(client[2], lambda rows: [
             entry for entry in rows if not (_same_key(entry, row) and _same_write(entry, row))
         ])

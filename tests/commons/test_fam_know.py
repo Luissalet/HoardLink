@@ -119,6 +119,37 @@ def test_owner_refusal_auth_and_corrupt_journal_preserve_recovery(owner, tmp_pat
     assert outbox.read_text(encoding="utf-8") == "{"
 
 
+def test_a_queued_write_the_owner_refuses_does_not_hold_later_writes(owner, tmp_path):
+    owner.set_state("mopple", "stopped")
+    assert know.silence(URI, idempotency_key="bad")["queued"]
+    owner.set_state("mopple", "running")
+
+    def reject(*_):
+        raise ToolError(400, "no such item")
+
+    owner.on("mopple", "mopple_silence", reject)
+    owner.calls.clear()
+    later = know.remember({"uri": OTHER, "text": "x"}, idempotency_key="good")
+    assert later["ok"] and later["result"]["item"]["uri"] == OTHER                 # its own answer, not the refusal
+    rows = [json.loads(line) for line in (tmp_path / know.OUTBOX_NAME).read_text(encoding="utf-8").splitlines()]
+    assert [(row["idempotency_key"], row["refused"]) for row in rows] == [("bad", "no such item")]
+    owner.calls.clear()
+    assert know.remember({"uri": URI, "text": "y"}, idempotency_key="again")["ok"]
+    assert [call["tool"] for call in owner.calls] == ["mopple_remember"]           # the refused one is not sent again
+    assert know.replay()["kind"] == "tool_error" and family.health_block()["know"]["pending"] == 1
+    owner.on("mopple", "mopple_silence", {"ok": True})
+    assert know.replay() == {"ok": True, "via": "mopple", "sent": 1, "pending": 0}
+
+
+def test_an_app_that_never_had_a_token_gets_one_when_it_first_speaks_to_the_hub(owner, tmp_path):
+    fresh = tmp_path / "never-served"
+    family.configure("fixture", fresh, hub=owner.url)
+    assert not (fresh / "mcp-token").exists()
+    assert know.recall("x")["kind"] == "auth"                       # the hub does not know the new token yet
+    token = (fresh / "mcp-token").read_text(encoding="utf-8")
+    assert len(token) >= 16 and family._token() == token             # stable from now on
+
+
 def test_read_cache_isolated_by_query_scope_token_and_invalidated_by_write(owner, tmp_path, monkeypatch):
     owner.on("mopple", "mopple_recall", [{"uri": URI}])
     live = know.recall("fruit", SCOPE)

@@ -73,12 +73,19 @@ def status() -> dict[str, Any]:
 
 
 def _token() -> str:
+    """This app's family token. An app that never served the shared routes has no token file yet: it is created the
+    first time the app needs to speak to the hub, so every app can use the family's services."""
     path = _state.get("token_file") or ""
     if not path:
         return ""
     try:
         with open(path, "r", encoding="utf-8-sig") as fh:
             return fh.read().strip()
+    except FileNotFoundError:
+        try:
+            return _write_token_if_missing(path)
+        except Exception:  # noqa: BLE001 - a read-only folder leaves the app without token, as before
+            return ""
     except OSError:
         return ""
 

@@ -353,6 +353,13 @@ def test_health_router(monkeypatch):
     assert body == {"service": "demo-hoard", "version": "1.2.3", "hoard_link": {"version": "x", "app": "demo"}}
 
 
+def test_health_router_takes_the_family_state_from_the_app(monkeypatch):
+    monkeypatch.setattr(family, "health_block", lambda: {"from": "process"})
+    app = FastAPI()
+    app.include_router(service.health_router("demo-hoard", "1.2.3", family_health=lambda: {"from": "app"}))
+    assert TestClient(app).get("/api/health").json()["hoard_link"] == {"from": "app"}
+
+
 def test_health_extra_variants_and_protection(monkeypatch):
     monkeypatch.setattr(family, "health_block", lambda: {"ok": True})
 

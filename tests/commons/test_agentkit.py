@@ -259,6 +259,13 @@ def test_token_checks(recorded):
     assert post(empty, "greet", {"name": "A"}, token="").status_code == 401                # an empty token never matches
 
 
+def test_an_app_can_supply_its_own_audit_recorder(recorded):
+    seen = []
+    client, _ = build(audit_call=lambda tool, ok, ms=None, **kw: seen.append((tool, ok, kw.get("caller"))))
+    assert post(client, "greet", {"name": "A"}, caller="faustus").status_code == 200
+    assert seen == [("greet", True, "faustus")] and recorded == []
+
+
 def test_success_audit_and_caller(recorded):
     client, ctx = build()
     r = post(client, "greet", {"name": "Ada", "times": 2}, caller="faustus")

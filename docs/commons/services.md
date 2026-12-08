@@ -79,7 +79,8 @@ app --fam_*--> hub  POST /api/apps/<owner>/call  {tool, arguments, timeout_s}   
 ```
 
 * `family.configure(app_id, data_dir)` (or `install_fastapi`) first: the token file is how the hub knows who is calling. A token the hub
-  refuses is `kind: "auth"` and is **never** papered over by a local fallback (it is a configuration bug).
+  refuses is `kind: "auth"` and is **never** papered over by a local fallback (it is a configuration bug). An app that never
+  served the shared routes has no token file; `family` and `hoard-link.js` create it the first time the app calls the hub.
 * **Envelope the hub returns** (`hoard_link/hub/contract.py:call_app`): `{ok, app, tool, status, contract, ms, result | error}`.
 
   | Situation | HTTP | Body |
@@ -340,7 +341,10 @@ The next write replays the outbox for its app and Hub before sending new work.
 Call `fam_know.replay()` or `knowReplay()` to retry without a new write. The
 receipt includes `sent` and `pending`. Replay keeps FIFO order and removes
 entries after acknowledgement. If replay encounters a failure, it reports
-the error and leaves that entry and subsequent entries in the journal. Both
+the error and leaves that entry and subsequent entries in the journal. A queued
+write the owner refuses for a reason that retrying cannot fix (bad arguments, an
+unknown tool) is marked `refused` with the reason: later writes skip it, so one
+refused entry never holds the others, and `replay()` still retries it. Both
 `family.health_block()` and `family.healthBlock()` expose the current count
 under `know.pending`. The client reports an unreadable journal as
 `know.pending: null` with an error. If a process stops during a journal update

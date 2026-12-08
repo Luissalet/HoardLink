@@ -669,10 +669,18 @@ async function sendKnowWrite(row, timeoutS) {
 async function drainKnow(client, deadline, through = null) {
   let sent = 0;
   for (const row of knowPending(client)) {
+    const mine = row.idempotency_key === through;
+    if (through !== null && !mine && row.refused) continue; // the owner said no: it waits for knowReplay() and holds nobody
     const remaining = (deadline - performance.now()) / 1000;
     if (remaining <= 0) return { outcome: fail("timeout", "replay timed out"), sent };
     const response = await sendKnowWrite(row, remaining);
-    if (!response.ok) return { outcome: response, sent };
+    if (!response.ok) {
+      if (through === null || mine || knowRetryable(response)) return { outcome: response, sent };
+      const reason = String(response.error || response.kind).slice(0, 200);
+      await editKnowOutbox(client.file, (rows) => rows.map((entry) =>
+        sameKnowKey(entry, row) && sameKnowWrite(entry, row) ? { ...entry, refused: reason } : entry));
+      continue;
+    }
     await editKnowOutbox(client.file, (rows) => rows.filter((entry) => !(sameKnowKey(entry, row) && sameKnowWrite(entry, row))));
     sent++;
     if (row.idempotency_key === through) return { outcome: response, sent };

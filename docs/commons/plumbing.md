@@ -392,7 +392,8 @@ call_tool(tools, ctx, name, arguments, *, cap=True, post=None) -> dict   # Unkno
 cap_result(data, limit=20_000)    uncapped()    is_uncapped()    confirm(flag, what)
 class AppError(code, message, *, hint="", status=None, details=None)  .to_dict()  .STATUS  (subclass it)
 make_agent_router(*, tools_fn, call_fn, token_fn, instructions, app_name, error_types=(),
-                  reasons=False, data_dir=None, tools=None, ctx_fn=None) -> APIRouter   # the last four: accountable agents (0.8.2)
+                  reasons=False, data_dir=None, tools=None, ctx_fn=None,                # these four: accountable agents (0.8.2)
+                  audit_call=None) -> APIRouter    # audit_call(tool, ok, ms, caller=, error=, session=) replaces family.record_call
 issues_of(error) / format_issues(error)     # pydantic or fastapi validation errors as [{loc, msg}] / "loc: msg; ..."
 ```
 
@@ -440,7 +441,7 @@ setup_logging(app_name, logs_dir, *, level=INFO, max_bytes=2_000_000, backups=3,
 say(message)   rotate_log(path, *, max_bytes=2_000_000, backups=3) -> bool   install_excepthook(logger)
 install_spa(app, static_dir, *, api_prefix="/api")      install_error_handlers(app)
 install_pwa(app, *, name, short_name, theme, background, cache, icons=(), start_url="/", lang="en", static_dir=None, version="0")
-health_router(service, version, *, extra=None) -> APIRouter
+health_router(service, version, *, extra=None, family_health=None) -> APIRouter
 run_main(*, service, package, default_port, app_factory, data_dir_env=None, port_env=None, argv=None, open_browser_default=True,
          default_data_dir=None, title=None, serve=None) -> int
 ```
@@ -465,7 +466,8 @@ run_main(*, service, package, default_port, app_factory, data_dir_env=None, port
   (blank page until a forced reload). Both files are `no-cache`.
 * **`health_router(service, version, extra=...)`**: `{service, version, **extra, hoard_link: family.health_block()}`; `extra` is a dict
   or a callable (it may take `request`); it cannot override `service` or `hoard_link` and a failing `extra` still answers 200 with
-  `health_error` (the launcher, the bridge, `net.already_running` and the hub all poll this).
+  `health_error` (the launcher, the bridge, `net.already_running` and the hub all poll this). `family_health` is a callable that
+  supplies the `hoard_link` block for an app that keeps its own family state.
 * **`run_main`** is the whole `__main__.py`:
   `raise SystemExit(run_main(service="kafka-hoard", package="kafka_hoard", default_port=5200, app_factory="kafka_hoard.main:create_app", data_dir_env="KAFKA_DATA_DIR", port_env="KAFKA_PORT", open_browser_default=False))`.
   `--port`, `--data-dir`, `--host`, `--no-browser` / `--browser`. **Before touching the data folder** it asks `net.already_running` and, if

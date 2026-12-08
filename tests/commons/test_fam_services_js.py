@@ -362,3 +362,32 @@ def test_service_availability_is_cached(hub, tmp_path):
     """)
     assert out == {"a": True, "b": True, "none": False}
     assert "/api/apps/links" in hub.gets and "/api/apps/funes" in hub.gets
+
+
+def test_a_refused_queued_write_does_not_hold_later_node_writes(hub, tmp_path):
+    from tests.commons.fam_hub import ToolError
+
+    def reject(*_):
+        raise ToolError(400, "no such item")
+
+    hub.on("mopple", "mopple_remember", lambda args, call: args)
+    hub.on("mopple", "mopple_silence", reject)
+    token_file = tmp_path / "mcp-token"
+    hub.set_state("mopple", "stopped")
+    assert run(hub.url, token_file, """
+      return (await fam.knowSilence("hoard://fixture/note/none", {idempotencyKey: "bad"})).queued;
+    """)
+    hub.set_state("mopple", "running")
+    hub.calls.clear()
+    out = run(hub.url, token_file, """
+      const first = await fam.knowRemember({uri: "hoard://fixture/note/two"}, {idempotencyKey: "good"});
+      const second = await fam.knowRemember({uri: "hoard://fixture/note/three"}, {idempotencyKey: "more"});
+      const replay = await fam.knowReplay();
+      return { first, second, replay, pending: link.healthBlock().know.pending };
+    """)
+    assert out["first"]["ok"] and out["first"]["result"]["item"]["uri"] == "hoard://fixture/note/two"
+    assert out["second"]["ok"] and out["replay"]["kind"] == "tool_error" and out["pending"] == 1
+    assert [call["tool"] for call in hub.calls] == ["mopple_silence", "mopple_remember", "mopple_remember", "mopple_silence"]
+    row = json.loads((tmp_path / "mopple-outbox.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert row["idempotency_key"] == "bad" and row["refused"] == "no such item"
+

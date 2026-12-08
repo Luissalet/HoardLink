@@ -24,6 +24,7 @@
 // reasoning effort as the Python apps. They never throw: "no model",
 // "timed out" and "hub down" come back as { ok: false, error }.
 
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -71,8 +72,21 @@ export function configure({ app, dataDir, tokenFile, hub, enabled } = {}) {
 
 export function status() { return { ...state, hub: findHubUrl(), dataDir: configuredDataDir }; }
 
+/** This app's family token; created the first time it is needed when the app never had one (the Python twin does the same). */
+function ownToken() {
+  const file = state.tokenFile;
+  if (!file) return "";
+  const tok = readText(file);
+  if (tok || fs.existsSync(file)) return tok;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, randomBytes(24).toString("hex"), { flag: "wx", mode: 0o600 });
+  } catch { /* another process wrote it first, or the folder is read-only */ }
+  return readText(file);
+}
+
 function headers() {
-  const tok = readText(state.tokenFile);
+  const tok = ownToken();
   return { "Content-Type": "application/json", Accept: "application/json", ...(tok ? { Authorization: `Bearer ${tok}` } : {}) };
 }
 
