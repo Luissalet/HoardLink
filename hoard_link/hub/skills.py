@@ -25,10 +25,6 @@ from .. import agent_flows
 from .facets import Facet, Reply, Request
 
 
-#: The app that keeps the family's bank of skills gathered from many sources, and its tools.
-BANK_APP, BANK_SEARCH, BANK_READ = "mopple", "mopple_skills_search", "mopple_skill_read"
-
-
 class SkillsFacet(Facet):
     id = "skills"
     ui_scripts = ("skills.js",)
@@ -70,29 +66,13 @@ class SkillsFacet(Facet):
             return {"ok": False, "status": 404, "app": app.id, "tool": tool, "contract": "shelf",
                     "error": str(exc.args[0]) if exc.args else str(exc)}
 
-    def _bank(self, app: Any, query: str, known: set[str], limit: int = 5) -> list[dict[str, Any]]:
-        """What the family's skill bank holds for the same words beyond the library: skills gathered from other sources.
-        Empty when the bank app is not installed or not running; asking never starts it."""
-        bank = self._app(BANK_APP)
-        if not query.strip() or bank is None or app.id == BANK_APP or not bank.url:
+    def _bank(self, app: Any, query: str, known: set[str]) -> list[dict[str, Any]]:
+        """What the family's skill bank holds for the same words beyond the library. Asking never starts the bank."""
+        bank = self._app(skills.BANK_APP)
+        if bank is None or not bank.url:
             return []
-        try:
-            answer = self.hub.call_app(BANK_APP, BANK_SEARCH, {"query": query, "limit": 4 * limit},
-                                       caller="hub", timeout=8.0)
-        except Exception:  # noqa: BLE001 - the bank is an extra, never a reason to fail the library
-            return []
-        result = answer.get("result") if isinstance(answer, dict) and answer.get("ok") else None
-        items = result.get("items") if isinstance(result, dict) else None
-        out = []
-        for item in items if isinstance(items, list) else []:
-            slug = str(item.get("slug") or "") if isinstance(item, dict) else ""
-            if not slug or slug.split("--")[0] in known:
-                continue
-            known = known | {slug.split("--")[0]}            # one of each name
-            out.append({"slug": slug, "name": item.get("name") or slug, "description": item.get("description") or "",
-                        "source": item.get("source_label") or item.get("source") or "", "state": item.get("state") or "",
-                        "reuse": item.get("reuse") or "", "read_with": f"{BANK_APP}: {BANK_READ}"})
-        return out[:limit]
+        return skills.bank_matches(lambda a, tool, args: self.hub.call_app(a, tool, args, caller="hub", timeout=8.0),
+                                   app.id, query, known)
 
     def _poke(self, app: Any) -> None:
         """Tell a running app its shelf changed (it would notice by itself in a few minutes)."""

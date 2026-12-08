@@ -287,3 +287,25 @@ def test_the_library_also_shows_what_the_skill_bank_holds_for_the_same_words(tmp
     assert "bank" not in library_tool({"app": "one", "query": "python"})           # stopped: not started for this
     bank.url, hub.call_app = "http://127.0.0.1:9", lambda *a, **k: 1 / 0
     assert library_tool({"app": "one", "query": "python"})["skills"]               # a failing bank never breaks the library
+
+
+def test_an_apps_own_library_search_also_shows_the_skill_bank(tmp_path, monkeypatch):
+    lib = library(tmp_path)
+    shelf = skills.Shelf("one", tmp_path / "data", {}, library=str(lib))
+    asked = []
+
+    def call(app, tool, arguments):
+        asked.append((app, tool, arguments))
+        return {"ok": True, "result": {"items": [{"slug": "alpha"}, {"slug": "packaging", "name": "packaging", "source_label": "someone/pack"},
+                                                 {"slug": "packaging--other", "name": "packaging"}]}}
+
+    monkeypatch.setattr(skills, "_family_call", call)
+    out = shelf.call("skills_library", {"query": "python"})
+    assert [s["slug"] for s in out["skills"]] == ["gamma"] and [b["slug"] for b in out["bank"]] == ["packaging"]
+    assert out["bank"][0]["read_with"] == "mopple: mopple_skill_read" and asked == [("mopple", "mopple_skills_search", {"query": "python", "limit": 20})]
+    assert "bank" not in shelf.call("skills_library", {}) and len(asked) == 1
+    assert "bank" not in skills.Shelf("mopple", tmp_path / "bank", {}, library=str(lib)).call("skills_library", {"query": "python"})
+    monkeypatch.setattr(skills, "_family_call", lambda *a: {"ok": False, "error": "refused"})
+    assert "bank" not in shelf.call("skills_library", {"query": "python"})
+    monkeypatch.setattr(skills, "_family_call", lambda *a: 1 / 0)
+    assert shelf.call("skills_library", {"query": "python"})["count"] == 1
