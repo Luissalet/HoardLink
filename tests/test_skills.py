@@ -252,3 +252,38 @@ def test_a_server_that_attaches_the_shelf_directly_counts_as_serving(tmp_path):
     assert _serves(app)
     (tmp_path / "mcp_server.py").write_text("server = Server('app')", encoding="utf-8")
     assert not _serves(app)
+
+
+def test_the_library_also_shows_what_the_skill_bank_holds_for_the_same_words(tmp_path):
+    from types import SimpleNamespace
+
+    from hoard_link.hub.skills import SkillsFacet
+
+    lib = library(tmp_path)
+    folder = tmp_path / "apps" / "one"
+    folder.mkdir(parents=True)
+    (folder / "faustus-plugin.json").write_text('{"id": "one"}', encoding="utf-8")
+    one = SimpleNamespace(id="one", name="One", folder=str(folder), data_dir="", manifest_path=str(folder / "faustus-plugin.json"), url="http://127.0.0.1:9")
+    bank = SimpleNamespace(id="mopple", name="Bank", folder=str(folder), data_dir="", manifest_path=str(folder / "faustus-plugin.json"), url="http://127.0.0.1:9")
+    calls = []
+
+    def call_app(app_id, tool, arguments=None, **context):
+        calls.append((app_id, tool, arguments))
+        return {"ok": True, "result": {"ok": True, "items": [
+            {"slug": "gamma", "name": "gamma", "description": "The library's own."},
+            {"slug": "python-packaging--someone-pack", "name": "python-packaging", "description": "Package a project.", "source_label": "someone/pack",
+             "state": "shelved", "reuse": "free"}]}}
+
+    hub = SimpleNamespace(apps=[one, bank], config=SimpleNamespace(faustus_dir=str(lib)), call_app=call_app)
+    library_tool = SkillsFacet(hub).handlers()["hub_skills_library"]
+    out = library_tool({"app": "one", "query": "python"})
+    assert [s["slug"] for s in out["skills"]] == ["gamma"]
+    assert out["bank"] == [{"slug": "python-packaging--someone-pack", "name": "python-packaging", "description": "Package a project.",
+                            "source": "someone/pack", "state": "shelved", "reuse": "free", "read_with": "mopple: mopple_skill_read"}]
+    assert calls == [("mopple", "mopple_skills_search", {"query": "python", "limit": 20})]
+    assert "bank" not in library_tool({"app": "one"}) and len(calls) == 1          # no words, nothing to ask
+    assert "bank" not in library_tool({"app": "mopple", "query": "python"})        # the bank does not ask itself
+    bank.url = ""
+    assert "bank" not in library_tool({"app": "one", "query": "python"})           # stopped: not started for this
+    bank.url, hub.call_app = "http://127.0.0.1:9", lambda *a, **k: 1 / 0
+    assert library_tool({"app": "one", "query": "python"})["skills"]               # a failing bank never breaks the library

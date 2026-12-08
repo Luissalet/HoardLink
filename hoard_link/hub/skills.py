@@ -25,6 +25,10 @@ from .. import agent_flows
 from .facets import Facet, Reply, Request
 
 
+#: The app that keeps the family's bank of skills gathered from many sources, and its tools.
+BANK_APP, BANK_SEARCH, BANK_READ = "mopple", "mopple_skills_search", "mopple_skill_read"
+
+
 class SkillsFacet(Facet):
     id = "skills"
     ui_scripts = ("skills.js",)
@@ -65,6 +69,30 @@ class SkillsFacet(Facet):
         except (KeyError, ValueError) as exc:
             return {"ok": False, "status": 404, "app": app.id, "tool": tool, "contract": "shelf",
                     "error": str(exc.args[0]) if exc.args else str(exc)}
+
+    def _bank(self, app: Any, query: str, known: set[str], limit: int = 5) -> list[dict[str, Any]]:
+        """What the family's skill bank holds for the same words beyond the library: skills gathered from other sources.
+        Empty when the bank app is not installed or not running; asking never starts it."""
+        bank = self._app(BANK_APP)
+        if not query.strip() or bank is None or app.id == BANK_APP or not bank.url:
+            return []
+        try:
+            answer = self.hub.call_app(BANK_APP, BANK_SEARCH, {"query": query, "limit": 4 * limit},
+                                       caller="hub", timeout=8.0)
+        except Exception:  # noqa: BLE001 - the bank is an extra, never a reason to fail the library
+            return []
+        result = answer.get("result") if isinstance(answer, dict) and answer.get("ok") else None
+        items = result.get("items") if isinstance(result, dict) else None
+        out = []
+        for item in items if isinstance(items, list) else []:
+            slug = str(item.get("slug") or "") if isinstance(item, dict) else ""
+            if not slug or slug.split("--")[0] in known:
+                continue
+            known = known | {slug.split("--")[0]}            # one of each name
+            out.append({"slug": slug, "name": item.get("name") or slug, "description": item.get("description") or "",
+                        "source": item.get("source_label") or item.get("source") or "", "state": item.get("state") or "",
+                        "reuse": item.get("reuse") or "", "read_with": f"{BANK_APP}: {BANK_READ}"})
+        return out[:limit]
 
     def _poke(self, app: Any) -> None:
         """Tell a running app its shelf changed (it would notice by itself in a few minutes)."""
@@ -192,7 +220,8 @@ class SkillsFacet(Facet):
              "inputSchema": {"type": "object", "required": ["app"], "properties": {
                  "app": {"type": "string", "description": "App id."}, "query": {"type": "string", "description": "Words to look for in slug, description and tags."}}},
              "description": "The skill library as one app sees it: every skill with whether that app carries it (`on`) and why. Use it to "
-                            "choose what to assign."},
+                            "choose what to assign. With a query, `bank` adds what the family's skill bank holds from other "
+                            "sources for the same words, when that app is running; those are read there, not assigned from here."},
             {"name": "hub_skill_read", "annotations": read_only,
              "inputSchema": {"type": "object", "required": ["app", "slug"], "properties": {
                  "app": {"type": "string", "description": "App id."}, "slug": {"type": "string", "description": "A skill that app carries (hub_skills_overview names them)."},
@@ -212,7 +241,14 @@ class SkillsFacet(Facet):
             app = self._app(str(a.get("app") or ""))
             if app is None:
                 return {"ok": False, "error": "unknown app", "apps": [x.id for x in self.hub.apps]}
-            return {"ok": True, "app": app.id, "skills": self._shelf(app).catalogue(str(a.get("query") or ""), 80)}
+            query = str(a.get("query") or "")
+            shelf = self._shelf(app)
+            rows = shelf.catalogue(query, 80)
+            out = {"ok": True, "app": app.id, "skills": rows}
+            bank = self._bank(app, query, {r["slug"] for r in shelf.catalogue("", 2000)}) if query.strip() else []
+            if bank:
+                out["bank"] = bank
+            return out
 
         def assign(a: dict[str, Any]) -> Any:
             app = self._app(str(a.get("app") or ""))
