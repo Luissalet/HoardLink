@@ -1,10 +1,12 @@
 /* Hoard Hub UI — the Search tab ("Buscar" / "Search"): the family's search engine.
    One box that searches while you type (a short wait, the previous request cancelled) the central memory first and
    each app's own search after it. Documents or passages; how the words must match (any, all, exact phrase, inside a
-   word, word start); relevance or newest first; origin app and type as chips with their counts; the active sphere as
-   scope; pages with «load more»; what was searched and what was dropped; how fresh each app's items are. Every result
-   says where it opens and opens there through open_uri.js (the same code as the command palette), copies its
-   hoard:// URI or searches for related items. The state lives in the hash (#hub/search?q=…), so a search can be
+   word, word start); relevance or newest first; origin apps (several at once) and types as chips with the memory's own
+   exact counts; the active sphere as scope; pages with «load more»; what was searched and what was dropped; how fresh
+   each app's items are. Every result says how long ago it is from, marks the words it matched (the memory's
+   matched_words), says where it opens and opens there through open_uri.js (the same code as the command palette),
+   offers the memory's own page when its app cannot go to the exact place, copies its hoard:// URI or searches for
+   related items. The state lives in the hash (#hub/search?q=…), so a search can be
    linked, reloaded and left with Back. Arrow keys move between results, Enter opens. Spanish and English. */
 (() => {
   "use strict";
@@ -15,7 +17,7 @@
 
   const PAGE = 20, WAIT_MS = 300, MIN_CHARS = 2, GROUP_SHOWN = 5;
   const MATCHES = ["any", "all", "phrase", "substring", "prefix"];
-  const DEFAULTS = { q: "", view: "documents", match: "any", order: "relevance", app: "", kinds: [], scope: "" };
+  const DEFAULTS = { q: "", view: "documents", match: "any", order: "relevance", apps: [], kinds: [], scope: "" };
 
   const S = {
     label: { es: "Buscar", en: "Search" },
@@ -85,6 +87,7 @@
     fragment: { es: "fragmento", en: "fragment" },
     section: { es: "sección", en: "section" },
     at: { es: "en", en: "at" },
+    older_memory: { es: "La memoria central es de una versión anterior: faltan recuentos, fechas o palabras resaltadas.", en: "The central memory is an older version: counts, dates or highlighted words are missing." },
     filters_memory: { es: "Con tipos o ámbito solo se consulta la memoria central.", en: "With types or a scope only the central memory is searched." },
     results_label: { es: "Resultados de la búsqueda", en: "Search results" },
   };
@@ -99,7 +102,7 @@
     file: ["fichero", "file"], recipe: ["receta", "recipe"], project: ["proyecto", "project"], article: ["artículo", "article"],
   };
 
-  let st = { ...DEFAULTS, kinds: [] };
+  let st = { ...DEFAULTS, apps: [], kinds: [] };
   let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
   let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
   let memHits = [], total = null, hasMore = false, words = [], facets = null;
@@ -112,7 +115,8 @@
     return {
       q: p.get("q") || "", view: p.get("view") === "passages" ? "passages" : "documents",
       match: MATCHES.includes(match) ? match : "any", order: p.get("order") === "recent" ? "recent" : "relevance",
-      app: p.get("app") || "", kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
+      apps: [...new Set((p.get("app") || "").split(",").map((x) => x.trim()).filter(Boolean))],
+      kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
     };
   }
   function toHash(s) {
@@ -121,13 +125,13 @@
     if (s.view !== "documents") p.set("view", s.view);
     if (s.match !== "any") p.set("match", s.match);
     if (s.order !== "relevance") p.set("order", s.order);
-    if (s.app) p.set("app", s.app);
+    if (s.apps.length) p.set("app", s.apps.join(","));
     if (s.kinds.length) p.set("kind", s.kinds.join(","));
     if (s.scope) p.set("scope", s.scope);
     const qs = p.toString();
     return "#hub/search" + (qs ? "?" + qs : "");
   }
-  const keyOf = (s) => JSON.stringify([s.q.trim(), s.view, s.match, s.order, s.app, [...s.kinds].sort(), s.scope]);
+  const keyOf = (s) => JSON.stringify([s.q.trim(), s.view, s.match, s.order, [...s.apps].sort(), [...s.kinds].sort(), s.scope]);
   function writeHash(push) {
     const hash = toHash(st);
     if (location.hash === hash) return;
@@ -186,6 +190,16 @@
     const d = new Date(value);
     return isNaN(d) ? String(value).slice(0, 10) : d.toLocaleDateString(es() ? "es-ES" : undefined, { day: "numeric", month: "short", year: "numeric" });
   }
+  // A hit's date as time ago, with the full date on hover; the plain date when the page has no shared helper.
+  function dateTag(value) {
+    const node = el("time", "sr-date", window.HubOpenUri?.relative(value) || when(value));
+    const d = new Date(value);
+    if (!isNaN(d)) node.dateTime = d.toISOString();
+    node.title = window.HubOpenUri?.absolute(value) || String(value);
+    return node;
+  }
+  // The words to mark in a hit: what the memory says it matched; the words of the query for anything else.
+  const mark = (text, h) => (window.HubOpenUri ? window.HubOpenUri.markedHit(text, h, words) : highlight(text, words));
   function ago(seconds) {
     if (seconds == null) return "";
     const units = [[86400, ["día", "días"], ["day", "days"]], [3600, ["hora", "horas"], ["hour", "hours"]], [60, ["minuto", "minutos"], ["minute", "minutes"]]];
@@ -381,10 +395,10 @@
 
   // ---- searching -----------------------------------------------------------------------------------------------
   function body(s, offset) {
-    const b = { q: s.q.trim(), limit: PAGE, passages: s.view === "passages", order: s.order, facets: offset === 0 };
+    const b = { q: s.q.trim(), limit: PAGE, passages: s.view === "passages", order: s.order, facets: offset === 0, dates: true, matched_terms: true };
     if (s.match === "prefix") { b.match = "all"; b.prefix = true; } else b.match = s.match;
     if (offset) b.offset = offset;
-    if (s.app) b.apps = [s.app];
+    if (s.apps.length) b.apps = [...s.apps];
     if (s.kinds.length) b.kinds = s.kinds;
     if (s.scope) b.scope = { sphere: s.scope };
     return b;
@@ -392,7 +406,7 @@
 
   async function run({ push = false, append = false, force = false } = {}) {
     clearTimeout(timer); clearTimeout(retryTimer);
-    const s = { ...st, kinds: [...st.kinds] };
+    const s = { ...st, apps: [...st.apps], kinds: [...st.kinds] };
     const q = s.q.trim();
     if (!append) {
       const key = keyOf(s);
@@ -505,37 +519,40 @@
     tick();
   }
 
-  function chip(text, count, exact, pressed, onclick) {
+  function chip(text, count, pressed, onclick) {
     const b = button("sr-chip", "", onclick);
     b.setAttribute("aria-pressed", String(pressed));
     b.appendChild(el("span", "", text));
-    if (count != null) b.appendChild(el("small", "", exact ? String(count) : `${count}+`));
+    if (count != null) b.appendChild(el("small", "", String(count)));       // the memory's own count: always exact
     return b;
   }
   function renderChips(r) {
     chipsBox.replaceChildren();
     let fa = facets;
-    if (!fa && memHits.length) {                          // no facets from the memory: the page's own, approximate
-      const a = new Map(), k = new Map();
-      for (const h of memHits) { a.set(h.app, (a.get(h.app) || 0) + 1); if (h.kind) k.set(h.kind, (k.get(h.kind) || 0) + 1); }
-      fa = { apps: [...a].map(([app, count]) => ({ app, count, exact: false })), kinds: [...k].map(([kind, count]) => ({ kind, count, exact: false })) };
+    if (!fa && (memHits.length || st.apps.length || st.kinds.length)) {
+      // No counts from the memory (an older version): the apps and types of this page and the chosen ones, without numbers.
+      const a = new Set([...st.apps, ...memHits.map((h) => h.app).filter(Boolean)]), k = new Set([...st.kinds, ...memHits.map((h) => h.kind).filter(Boolean)]);
+      fa = { apps: [...a].map((app) => ({ app, count: null })), kinds: [...k].map((kind) => ({ kind, count: null })) };
     }
     if (!fa) return;
     const appsRow = el("div", "sr-chiprow"); appsRow.setAttribute("role", "group"); appsRow.setAttribute("aria-label", t("apps"));
     appsRow.appendChild(el("span", "", t("apps")));
     for (const x of fa.apps || []) {
-      appsRow.appendChild(chip(appName(x.app, x.name), x.count, x.exact, st.app === x.app, () => { st.app = st.app === x.app ? "" : x.app; syncControls(); run({ push: true }); }));
+      const on = st.apps.includes(x.app);
+      const c = chip(appName(x.app, x.name), x.count, on, () => { st.apps = on ? st.apps.filter((a) => a !== x.app) : [...st.apps, x.app]; syncControls(); run({ push: true }); });
+      c.dataset.app = x.app;
+      appsRow.appendChild(c);
     }
     const kindsRow = el("div", "sr-chiprow"); kindsRow.setAttribute("role", "group"); kindsRow.setAttribute("aria-label", t("kinds"));
     kindsRow.appendChild(el("span", "", t("kinds")));
     for (const x of fa.kinds || []) {
       const on = st.kinds.includes(x.kind);
-      kindsRow.appendChild(chip(kindLabel(x.kind), x.count, x.exact, on, () => { st.kinds = on ? st.kinds.filter((k) => k !== x.kind) : [...st.kinds, x.kind]; run({ push: true }); }));
+      kindsRow.appendChild(chip(kindLabel(x.kind), x.count, on, () => { st.kinds = on ? st.kinds.filter((k) => k !== x.kind) : [...st.kinds, x.kind]; run({ push: true }); }));
     }
     if ((fa.apps || []).length) chipsBox.appendChild(appsRow);
     if ((fa.kinds || []).length) chipsBox.appendChild(kindsRow);
-    if (st.app || st.kinds.length) {
-      const clear = button("ghost small sr-clear", t("clear"), () => { st.app = ""; st.kinds = []; run({ push: true }); });
+    if (st.apps.length || st.kinds.length) {
+      const clear = button("ghost small sr-clear", t("clear"), () => { st.apps = []; st.kinds = []; run({ push: true }); });
       (fa.kinds?.length ? kindsRow : appsRow).appendChild(clear);
       if (!chipsBox.contains(appsRow) && !chipsBox.contains(kindsRow)) chipsBox.appendChild(appsRow);
     }
@@ -566,6 +583,7 @@
     else if (r.memory === "building") { const n = note("is-warn sr-building", t("building")); n.appendChild(el("small", "", "…")); }
     if (r.sources === "memory" && (st.kinds.length || st.scope)) note("sr-memonly", t("filters_memory"));
     for (const s of (r.skipped || []).filter((x) => x.hint)) note("is-warn", `${appName(s.app)}: ${s.hint}`);
+    if (r.memory === "up" && r.providers?.mopple?.unsupported?.length) note("is-warn sr-older", t("older_memory"));
   }
 
   function renderFresh(r) {
@@ -646,7 +664,7 @@
     const box = el("div", "sr-empty");
     box.appendChild(el("p", "", t("nothing")));
     if (s.match !== "any") box.appendChild(button("ghost small", t("try_any"), () => { st.match = "any"; syncControls(); run({ push: true }); }));
-    if (st.app || st.kinds.length) box.appendChild(button("ghost small", t("clear"), () => { st.app = ""; st.kinds = []; run({ push: true }); }));
+    if (st.apps.length || st.kinds.length) box.appendChild(button("ghost small", t("clear"), () => { st.apps = []; st.kinds = []; run({ push: true }); }));
     const explore = el("a", "hub-text-link", t("explore")); explore.href = "#hub/apps";
     box.appendChild(explore);
     othersBox.appendChild(box);
@@ -658,13 +676,13 @@
     const origin = memory ? h.app : g.app;
     const head = el("div", "sr-head");
     if (memory || !g.own) head.appendChild(icon((h.open && h.open.app) || origin));
-    const title = el("h3", "sr-title"); title.appendChild(highlight(h.title, words));
+    const title = el("h3", "sr-title"); title.appendChild(mark(h.title, h));
     head.appendChild(title);
     row.appendChild(head);
     const meta = el("div", "sr-meta");
     if (memory) meta.appendChild(el("span", "sr-app", originLabel(h)));
     if (h.kind) meta.appendChild(el("span", "sr-kind", kindLabel(h.kind)));
-    if (h.date) meta.appendChild(el("span", "sr-date", when(h.date)));
+    if (h.date) meta.appendChild(dateTag(h.date));
     if (h.locator) { const loc = el("span", "sr-loc", "§ " + readableLocator(h.locator)); loc.title = h.locator; meta.appendChild(loc); }
     if (h.open) {
       const b = window.HubOpenUri?.badge(h.open) || { kind: h.open.exact ? "exact" : "home", text: h.open.exact ? "exact" : "home" };
@@ -672,7 +690,7 @@
       if (h.open.action === "start") meta.appendChild(el("span", "sr-state", t("stopped")));
     }
     if (meta.children.length) row.appendChild(meta);
-    if (h.snippet) { const sn = el("div", "sr-snip"); sn.appendChild(highlight(h.snippet, words)); row.appendChild(sn); }
+    if (h.snippet) { const sn = el("div", "sr-snip"); sn.appendChild(mark(h.snippet, h)); row.appendChild(sn); }
     if (Array.isArray(h.also_in) && h.also_in.length) row.appendChild(el("div", "sr-also", `${t("also_in")}: ${h.also_in.map((d) => d.title || d.uri).join(" · ")}`));
     if (!h.ref && h.url) row.appendChild(el("div", "sr-url", h.url));
     const actions = el("div", "sr-actions");
@@ -680,6 +698,10 @@
     const canOpen = !(h.open && (h.open.ok === false || h.open.action === "unavailable")) && (h.ref || h.url || !g.own || memory);
     open.disabled = !canOpen;
     actions.appendChild(open);
+    // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
+    if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
+      actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open })));
+    }
     if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
     actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
     row.appendChild(actions);
@@ -689,7 +711,7 @@
   }
 
   function related(h) {
-    st = { ...st, q: h.title || "", app: "", kinds: [] };
+    st = { ...st, q: h.title || "", apps: [], kinds: [] };
     syncControls();
     run({ push: true, force: true });
     input.focus();

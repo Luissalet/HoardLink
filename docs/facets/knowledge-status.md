@@ -12,8 +12,9 @@ Module `hoard_link/hub/knowledge_status.py`, UI page **Sistema → Memoria centr
 
 ## What is read
 
-For each running app (state `running`, `foreign` or `starting` in the hub's snapshot), all apps in parallel, each within
-a 3 s budget (an attempt may use what is left of it):
+For each running app (state `running`, `foreign` or `starting` in the hub's snapshot), every app at the same time (one
+worker per app, up to 48: the report costs its slowest app, not one budget per wave of apps), each within a 3 s budget
+(an attempt may use what is left of it):
 
 1. the status tool the manifest names in `x-family.status_tool`, called with `{}` through the agent contract;
 2. every path the manifest names in `x-family.status_path`: a path (`"/api/knowledge"`), a list of paths, or
@@ -90,6 +91,11 @@ When `mopple` runs: `GET /api/refresh` and `GET /api/store/vectors`, in parallel
 * Tool `hub_knowledge_status {fresh?}` (read-only) answers the same report.
 
 The report is cached for 5 s; `fresh` reads again. Concurrent callers share one read.
+
+`KnowledgeStatusFacet.central(fresh=False)` answers the `mopple` section alone (its refresh sources and vector
+coverage: two requests to the memory, no other app read), cached the same way. The front page «Hoy» reads the memory's
+freshness from it, and reads the whole report in the background, so neither waits for every app
+(see [today.md](today.md)).
 
 ## UI
 

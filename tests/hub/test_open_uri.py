@@ -1,10 +1,13 @@
-"""Open by URI: the x-family.open contract (patterns, escapes, hosted apps, states) and its routes and tool."""
+"""Open by URI: the x-family.open contract (patterns, escapes, hosted apps, states), its routes and tools, the central
+memory's page as the fallback destination, what a URI names (describe) and the «family links» script on the Hub."""
 from __future__ import annotations
 
 import pytest
 
 from hoard_link.hub import open_uri, tools
-from hoard_link.hub.open_uri import OpenUriFacet, Pattern, declared_patterns, join, parse_uri, resolve
+from hoard_link.hub.open_uri import (ITEM_PAGE_PATH, OpenUriFacet, Pattern, declared_patterns, item_page_path, join,
+                                     memory_page, parse_uri, resolve)
+from hoard_link.uri_links_element import URI_LINKS_JS
 
 from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers
 
@@ -193,7 +196,8 @@ def test_routes_tool_and_recall(tmp_path, monkeypatch):
 
         status, found = http(base + "/api/open/recall?q=letter", headers=ui_headers(hub))      # the hub's page
         assert status == 200 and found["memory"] == "up" and found["passages"] is True
-        assert mopple.calls[-1]["arguments"] == {"query": "letter", "limit": 8, "granularity": "passage"}
+        assert mopple.calls[-1]["arguments"] == {"query": "letter", "limit": 8, "granularity": "passage", "dates": True,
+                                                 "matched_terms": True, "facets": ["origin_app"]}
         first, orphan = found["hits"]
         assert first["app"] == "kafka" and first["locator"] == "p. 2" and first["date"] == "2026-11-02T10:00:00+00:00"
         assert first["open"]["exact"] and first["open"]["url"].endswith("/documents/abc?page=p.%202")
@@ -212,6 +216,187 @@ def test_routes_tool_and_recall(tmp_path, monkeypatch):
         hub.close()
         mopple.stop()
         kafka.stop()
+
+
+# ---- the fallback destination: the central memory's page of the item ----------------------------------------------
+
+MOPPLE = app("mopple", url="http://127.0.0.1:5300", item_page={"path": "/item?uri={uri}&locator={locator}"})
+PEOPLE = app("people", url="http://127.0.0.1:5400")                     # declares no pattern
+
+
+def test_no_exact_place_offers_the_memorys_page_next_to_the_apps_home():
+    res = resolve("hoard://people/person/7", None, [PEOPLE, KAFKA, MOPPLE])
+    assert res["exact"] is False and res["reason"] == "no_pattern" and res["url"] == "http://127.0.0.1:5400/"   # the app, as before
+    assert res["memory_page"] == {"url": "http://127.0.0.1:5300/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7",
+                                  "app": "mopple", "app_name": "Mopple's Hoard", "state": "running"}
+    # a passage: the locator travels; a URI fragment is the locator, and is not part of the uri parameter
+    for uri, locator in (("hoard://people/person/7", "p. 2"), ("hoard://people/person/7#p.%202", None)):
+        page = resolve(uri, locator, [PEOPLE, MOPPLE])["memory_page"]["url"]
+        assert page == "http://127.0.0.1:5300/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7&locator=p.%202"
+    # none of the app's patterns fits (no_match): offered too; an exact place: nothing else is offered
+    assert "memory_page" in resolve("hoard://kafka/note/1", None, [KAFKA, MOPPLE])
+    assert "memory_page" not in resolve("hoard://kafka/document/abc", None, [KAFKA, MOPPLE])
+    # the owning app stopped (or not startable): the memory's page is still there
+    stopped = resolve("hoard://people/person/7", None, [app("people", state="down", launchable=False), MOPPLE])
+    assert stopped["action"] == "unavailable" and stopped["memory_page"]["url"].startswith("http://127.0.0.1:5300/item?")
+    # only while the memory runs, and never for the memory's own items (its patterns already open them)
+    assert "memory_page" not in resolve("hoard://people/person/7", None, [PEOPLE])
+    assert "memory_page" not in resolve("hoard://people/person/7", None, [PEOPLE, app("mopple", state="down")])
+    assert "memory_page" not in resolve("hoard://mopple/skill/x", None, [app("mopple", url="http://127.0.0.1:5300")])
+    # a module switched off in its host: the host opens, and the memory can still show the item
+    host = app("host", url="http://127.0.0.1:5500")
+    guest = {**app("guest", absorbed_by={"id": "host", "module": "guest"}), "hosted_off": True}
+    off = resolve("hoard://guest/note/n1", None, [host, guest, MOPPLE])
+    assert off["reason"] == "module_off" and off["memory_page"]["url"].endswith("uri=hoard%3A%2F%2Fguest%2Fnote%2Fn1")
+
+
+@pytest.mark.parametrize("declared, expected", [
+    (None, ITEM_PAGE_PATH),
+    ({"path": "/see?u={uri}"}, "/see?u={uri}"),
+    ({"path": "/see?l={locator}&u={uri}"}, "/see?l={locator}&u={uri}"),
+    ({"path": "//evil.example/{uri}"}, ITEM_PAGE_PATH), ({"path": "https://evil.example/{uri}"}, ITEM_PAGE_PATH),
+    ({"path": "/item/{id}?u={uri}"}, ITEM_PAGE_PATH), ({"path": "/item"}, ITEM_PAGE_PATH),
+    ({"path": "item?uri={uri}"}, ITEM_PAGE_PATH), ({"path": "/a b?u={uri}"}, ITEM_PAGE_PATH), ("x", ITEM_PAGE_PATH),
+])
+def test_the_memorys_item_page_path_is_its_manifests_when_usable(declared, expected):
+    assert item_page_path({"item_page": declared} if declared is not None else {}) == expected
+
+
+def test_a_parameter_that_only_carries_the_locator_is_dropped_without_one():
+    apps = {"mopple": app("mopple", url="http://127.0.0.1:5300", item_page={"path": "/see?l={locator}&u={uri}"})}
+    assert memory_page("hoard://a/b/1", "", apps)["url"] == "http://127.0.0.1:5300/see?u=hoard%3A%2F%2Fa%2Fb%2F1"
+    assert memory_page("hoard://a/b/1", "p:3", apps)["url"] == "http://127.0.0.1:5300/see?l=p%3A3&u=hoard%3A%2F%2Fa%2Fb%2F1"
+
+
+def _card_memory(calls, cards):
+    def get(a):
+        calls.append(dict(a))
+        found = [cards[u] for u in a["uris"] if u in cards]
+        return {"ok": True, "items": found, "missing": [u for u in a["uris"] if u not in cards]}
+    tool = lambda name: {"name": name, "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}  # noqa: E731
+    return FakeApp("mopple", [tool("mopple_recall"), tool("mopple_get")],
+                   {"mopple_get": get, "mopple_recall": lambda a: {"ok": True, "hits": []}})
+
+
+def test_the_memory_page_opens_in_the_memorys_window_and_describe_names_a_uri(tmp_path, monkeypatch):
+    calls = []
+    mopple = _card_memory(calls, {"hoard://people/person/7": {"uri": "hoard://people/person/7", "title": "Marta,  the adjuster",
+                                                              "kind": "person", "app": "people"}})
+    people = FakeApp("people")
+    hub = make_hub(tmp_path, [mopple, people], extra_apps=["kafka"])
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "running"} for a in hub.apps]})
+    shown, started = [], []
+    monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: shown.append((app_id, url)) or {"ok": True, "mode": "window"})
+    monkeypatch.setattr(hub, "start", lambda app_id, wait=True, **k: started.append(app_id) or {"ok": True})
+    server = serve(hub)
+    base, auth = hub.config.url, {"Authorization": "Bearer " + hub.token}
+    try:
+        # POST {target: "memory"}: the memory's page in the memory's own window; the owning app is not touched
+        status, res = http(base + "/api/open", {"uri": "hoard://people/person/7", "target": "memory", "title": "Marta"}, ui_headers(hub))
+        page = hub.get("mopple").url.rstrip("/") + "/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7"
+        assert status == 200 and res["ok"] and res["opened"] and res["target"] == "memory" and res["opened_url"] == page
+        assert shown == [("mopple", page)] and res["opened_app_name"] == "Mopple's Hoard" and not started
+        assert res["app"] == "people" and res["url"].endswith("/")                    # the resolution itself is unchanged
+        assert hub.facet("today_home")._store["opened"][0]["uri"] == "hoard://people/person/7"   # «seguir donde lo dejaste»
+        # without the target nothing changes: the app's own window
+        status, res = http(base + "/api/open", {"uri": "hoard://people/person/7"}, ui_headers(hub))
+        assert status == 200 and shown[-1][0] == "people" and "target" not in res
+        # an exact place has no memory page to open
+        hub.get("kafka").family["open"] = KAFKA["family"]["open"]
+        status, res = http(base + "/api/open", {"uri": "hoard://kafka/document/abc", "target": "memory"}, ui_headers(hub))
+        assert status == 409 and res["code"] == "no_memory_page" and len(shown) == 2
+
+        # describe: the title from the memory's card, the app's name from the Hub; kept per URI
+        assert http(base + "/api/open/describe?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7")[0] == 401
+        status, d = http(base + "/api/open/describe?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7%23p.2", headers=auth)
+        assert status == 200 and d == {"ok": True, "uri": "hoard://people/person/7", "app": "people", "kind": "person", "id": "7",
+                                       "locator": "p.2", "title": "Marta, the adjuster", "app_name": "People's Hoard",
+                                       "known": True, "reason": None, "item_kind": "person"}
+        assert calls == [{"uris": ["hoard://people/person/7"]}]
+        again = http(base + "/api/open/describe?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", headers=ui_headers(hub))[1]
+        assert again["cached"] is True and again["title"] == "Marta, the adjuster" and again["locator"] is None and len(calls) == 1
+        # the memory does not hold it: the app and the type are still named
+        status, d = http(base + "/api/open/describe?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fzzz", headers=auth)
+        assert status == 200 and d["known"] is False and d["reason"] == "not_found" and d["title"] is None and d["app_name"] == "Kafka's Hoard"
+        status, d = http(base + "/api/open/describe?uri=nope", headers=auth)
+        assert status == 400 and d["reason"] == "bad_uri"
+        # the same routes under the names every app serves them, and the script (no data: public)
+        assert http(base + "/api/family/open?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7")[0] == 401
+        status, res = http(base + "/api/family/open?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", headers=auth)
+        assert status == 200 and res["exact"] is False and res["memory_page"]["url"] == page
+        assert http(base + "/api/family/open/describe?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", headers=auth)[1]["title"] == "Marta, the adjuster"
+        status, res = http(base + "/api/family/open", {"uri": "hoard://people/person/7"}, ui_headers(hub))
+        assert status == 200 and res["opened"] and http(base + "/api/family/open", {"uri": "hoard://people/person/7"})[0] == 401
+        import urllib.request
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(base + "/api/family/uri-links.js", timeout=10) as r:
+            assert "javascript" in r.headers["Content-Type"] and r.read().decode("utf-8") == URI_LINKS_JS
+        # the tools
+        names = {t["name"]: t for t in OpenUriFacet.tools()}
+        assert names["hub_describe_uri"]["annotations"]["readOnlyHint"] is True
+        assert tools.call(hub, "hub_describe_uri", {"uri": "hoard://people/person/7"})["title"] == "Marta, the adjuster"
+        assert tools.call(hub, "hub_open_uri", {"uri": "hoard://people/person/7"})["memory_page"]["app"] == "mopple"
+        # a manifest read again forgets what was kept
+        hub.facet("open_uri").manifests_changed(["people"])
+        assert "cached" not in hub.facet("open_uri").describe("hoard://people/person/7") and len(calls) == 3
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        mopple.stop()
+        people.stop()
+
+
+def test_describe_without_the_memory_and_a_recall_from_an_older_memory(tmp_path, monkeypatch):
+    hub = make_hub(tmp_path, extra_apps=["kafka", "mopple"])
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "down"} for a in hub.apps]})
+    d = hub.facet("open_uri").describe("hoard://kafka/document/abc")
+    assert d["ok"] and d["known"] is False and d["reason"] == "memory_unavailable" and d["app_name"] == "Kafka's Hoard"
+    hub.close()
+
+    asked = []
+
+    def older(a):
+        asked.append(dict(a))
+        extra = [name for name in ("dates", "facets", "matched_terms") if name in a]
+        if extra:
+            raise ValueError("; ".join(f"{name}: Extra inputs are not permitted" for name in extra))
+        return {"ok": True, "hits": [{"uri": "hoard://kafka/document/abc", "kind": "document", "title": "Tax letter", "by_app": "kafka"}]}
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}],
+                     {"mopple_recall": older})
+    hub = make_hub(tmp_path / "older", [mopple], extra_apps=["kafka"])
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "running"} for a in hub.apps]})
+    try:
+        found = hub.facet("open_uri").recall("letter")
+        assert found["memory"] == "up" and [h["title"] for h in found["hits"]] == ["Tax letter"] and "total" not in found
+        assert asked[1] == {"query": "letter", "limit": 8, "granularity": "passage"} and len(asked) == 2    # once more, without them
+    finally:
+        hub.close()
+        mopple.stop()
+
+
+def test_recall_carries_the_total_the_counts_by_app_the_dates_and_the_matched_words(tmp_path, monkeypatch):
+    def recall(a):
+        return {"ok": True, "total": 12, "has_more": True, "facets": {"origin_app": {"kafka": 9, "people": 3}}, "hits": [
+            {"uri": "hoard://kafka/document/abc", "kind": "document", "title": "Tax letter", "snippet": "the letters", "by_app": "kafka",
+             "locator": "p. 2", "valid_from": "2026-11-02T10:00:00+00:00", "recorded_from": "2026-11-03T08:00:00+00:00",
+             "matched_terms": ["letter"], "matched_words": ["letters"]},
+            {"uri": "hoard://people/person/7", "kind": "person", "title": "Marta", "snippet": "", "by_app": "people",
+             "matched_terms": [], "matched_words": []}]}
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}],
+                     {"mopple_recall": recall})
+    hub = make_hub(tmp_path, [mopple], extra_apps=["kafka", "people"])
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "running"} for a in hub.apps]})
+    try:
+        found = hub.facet("open_uri").recall("letter")
+        assert found["total"] == 12 and found["apps"] == [{"app": "kafka", "name": "Kafka's Hoard", "count": 9},
+                                                          {"app": "people", "name": "People's Hoard", "count": 3}]
+        first, second = found["hits"]
+        assert first["date"] == "2026-11-02T10:00:00+00:00" and first["dates"]["recorded_from"].startswith("2026-11-03")
+        assert first["matched_words"] == ["letters"] and second["matched_words"] == []
+        assert second["open"]["memory_page"]["url"].endswith("uri=hoard%3A%2F%2Fpeople%2Fperson%2F7")
+    finally:
+        hub.close()
+        mopple.stop()
 
 
 def test_memory_down_and_start_before_open(tmp_path, monkeypatch):

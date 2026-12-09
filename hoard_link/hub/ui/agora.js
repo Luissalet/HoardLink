@@ -746,7 +746,10 @@
     who.appendChild(el("span", "", fmtWhen(m.created)));
     if ((m.mentions || []).length) who.appendChild(el("span", "", "→ " + m.mentions.join(", ")));
     d.appendChild(who);
-    d.appendChild(el("pre", "", m.body || ""));
+    // A message is prose: the hoard:// addresses written in it become family links (open_uri.js links()).
+    const body = el("pre", "", m.body || "");
+    body.dataset.hoardLinks = "on";
+    d.appendChild(body);
     if (m.route && m.route.label) {       // who the router chose for a message that named nobody
       const r = el("div", "ag-route", m.route.label);
       r.title = (m.route.picks || []).map((p) => "@" + p.agent + (p.why ? ": " + p.why : "") + (p.status === "passed" ? " (pasó)" : "")).join("\n");
@@ -985,6 +988,11 @@
       for (const m of all.slice(start)) msgs.appendChild(msgView(m, seen));
     }
     detailBox.appendChild(msgs);
+    // Family links for the whole conversation (messages, the resolution, blocks and what is added later): each
+    // hoard://<app>/<type>/<id> opens the item at its exact place through the Hub's own /api/open.
+    window.HubOpenUri?.links?.(detailBox);
+    // This script can run before open_uri.js has loaded (a direct link to a conversation): link it when it arrives.
+    if (!window.HubOpenUri) window.addEventListener("hub:open-uri-ready", () => window.HubOpenUri?.links?.(detailBox), { once: true });
     if (thread.id) {
       const c = composer(thread, task, draftRevision, controls);
       detailBox.appendChild(c);

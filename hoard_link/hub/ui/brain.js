@@ -185,7 +185,7 @@
     v.appendChild(el("div", "bb-effect", t(w.effect === "create" ? "e_create" : w.effect === "update" ? "e_update" : "e_unchanged")));
     if (w.entity) v.appendChild(el("div", "", `${t("entity")}: ${w.entity.name} (${typeName(w.entity.type)})${w.entity.summary ? " — " + w.entity.summary : ""}`));
     if (w.links && w.links.length) v.appendChild(el("div", "", `${t("links")}: ${w.links.map((l) => `${l.to} (${typeName(l.type)})`).join(", ")}`));
-    if (w.note) { v.appendChild(el("div", "", `${t("note")}: ${w.note.path}${w.note.date ? " · " + w.note.date : ""}`)); v.appendChild(el("pre", "", w.note.text)); }
+    if (w.note) { v.appendChild(el("div", "", `${t("note")}: ${w.note.path}${w.note.date ? " · " + w.note.date : ""}`)); const note = el("pre", "", w.note.text); note.dataset.hoardLinks = "on"; v.appendChild(note); window.HubOpenUri?.links?.(v); }
     if (wrote && w.written) {
       const x = w.written;
       const line = el("div", "bb-effect", x.unchanged ? t("unchanged") : x.status === "done" ? t("wrote") : x.status === "partial" ? `${t("wrote")} · ${t("st_partial")}` : x.status === "failed" ? `${t("st_failed")}: ${x.error || ""}` : t("queued"));

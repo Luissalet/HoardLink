@@ -802,13 +802,22 @@ const KNOW_RECALL_BASE = Object.freeze(["query", "scope", "kinds", "as_of", "lim
 const KNOW_RECALL_OPTIONS = Object.freeze(["source_app", "granularity", "per_document", "match", "order", "offset"]);
 // Owner options with a named option that `options` may still carry (as before they were named).
 const KNOW_RECALL_FILTERS = Object.freeze(["prefix", "with_title", "meta", "locator_prefix", "locator_prefix_not", "order_by",
-  "freshness"]);
-// Naming any of these asks for the paged answer (freshness does not).
+  "freshness", "dates", "facets", "matched_terms"]);
+// Naming any of these asks for the paged answer (freshness, dates and matched_terms do not).
 const KNOW_PAGED = Object.freeze(["match", "order", "offset", "prefix", "with_title", "meta", "locator_prefix",
-  "locator_prefix_not", "order_by"]);
+  "locator_prefix_not", "order_by", "facets"]);
 // camelCase spellings of the named options, refused in `options` like their wire names.
 const KNOW_RECALL_ALIASES = Object.freeze(["asOf", "sourceApp", "perDocument", "timeoutS", "withTitle", "locatorPrefix",
-  "locatorPrefixNot", "orderBy"]);
+  "locatorPrefixNot", "orderBy", "matchedTerms"]);
+// What `facets` may count by; `sourceApp` takes one app or a list of up to KNOW_MAX_SOURCE_APPS.
+export const KNOW_FACETS = Object.freeze(["origin_app", "kind"]);
+export const KNOW_MAX_SOURCE_APPS = 50;
+// knowRecent: how its items may be grouped and ordered, and the most it lists in one page; knowGet: the most URIs of one call.
+export const KNOW_RECENT_GROUPS = Object.freeze(["app", "kind", "day", "none"]);
+export const KNOW_RECENT_ORDER_BY = Object.freeze(["recorded_from", "valid_from"]);
+export const KNOW_RECENT_LIMIT = 500;
+export const KNOW_TZ_OFFSET_MAX = 840;
+export const KNOW_GET_MAX = 100;
 
 function knowFlag(value, name) {
   if (value == null) return undefined;
@@ -872,7 +881,8 @@ function knowLimit(value, paged) {
 const KNOW_FILTER_CHECKS = Object.freeze({
   prefix: (v) => knowFlag(v, "prefix"), with_title: (v) => knowFlag(v, "withTitle"), meta: knowMeta,
   locator_prefix: (v) => knowPrefixes(v, "locatorPrefix"), locator_prefix_not: (v) => knowPrefixes(v, "locatorPrefixNot"),
-  order_by: knowOrderBy, freshness: (v) => knowFlag(v, "freshness"),
+  order_by: knowOrderBy, freshness: (v) => knowFlag(v, "freshness"), dates: (v) => knowFlag(v, "dates"), facets: knowFacets,
+  matched_terms: (v) => knowFlag(v, "matchedTerms"),
 });
 
 // The named filter options, checked; one given both by name and in `options` is refused. A filter only `options` carries
@@ -917,10 +927,47 @@ function knowChoice(value, name, allowed) {
   return value;
 }
 
+// One origin app (a string, as before) or a list of 1 to KNOW_MAX_SOURCE_APPS app names.
 function knowSourceApp(value) {
   if (value == null) return undefined;
-  if (typeof value !== "string") throw new TypeError("sourceApp must be a string");
+  if (typeof value === "string") return value;
+  if (!Array.isArray(value) || !value.length || value.length > KNOW_MAX_SOURCE_APPS
+      || !value.every((item) => typeof item === "string" && item && !item.includes("\0"))) {
+    throw new TypeError(`sourceApp must be a string or a list of 1 to ${KNOW_MAX_SOURCE_APPS} non-empty strings`);
+  }
+  return [...value];
+}
+
+function knowFacets(value) {
+  if (value == null) return undefined;
+  if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length
+      || !value.every((item) => typeof item === "string" && KNOW_FACETS.includes(item))) {
+    throw new TypeError(`facets must be a list of ${KNOW_FACETS.map((v) => `'${v}'`).join(" and/or ")}`);
+  }
+  return [...value];
+}
+
+function knowInteger(value, name, low, high) {
+  if (value == null) return undefined;
+  if (!Number.isInteger(value) || value < low || (high !== undefined && value > high)) {
+    throw new TypeError(high !== undefined ? `${name} must be an integer from ${low} to ${high}` : `${name} must be an integer >= ${low}`);
+  }
   return value;
+}
+
+function knowMoment(value, name) {
+  if (value == null) return undefined;
+  if (typeof value !== "string" || !value.trim()) throw new TypeError(`${name} must be a non-empty string`);
+  return value;
+}
+
+function knowNames(value, name) {
+  if (value == null) return undefined;
+  if (!Array.isArray(value) || !value.length || value.length > KNOW_MAX_VALUES
+      || !value.every((item) => typeof item === "string" && item && !item.includes("\0"))) {
+    throw new TypeError(`${name} must be a list of 1 to ${KNOW_MAX_VALUES} non-empty strings`);
+  }
+  return [...value];
 }
 
 function knowOffset(value) {
@@ -965,24 +1012,53 @@ function knowOlderOwner(answer, sent) {
 // Every option is sent only when given (the owner's defaults apply). match (any|all|text|phrase|substring), order, offset
 // and the filters prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy ask for the paged answer (adds total,
 // has_more, terms, freshness); freshness adds or leaves out that block. limit is 0-100, or up to 500 with a paged option.
-// They are checked here as the service checks them. A substring search whose index is still being built answers
+// They are checked here as the service checks them. sourceApp is one app or a list of up to 50. dates (boolean) adds
+// valid_from, valid_to and recorded_from to each hit; facets (a list of "origin_app" and/or "kind") adds the exact counts of the
+// whole result list and asks for the paged answer; matchedTerms (boolean) adds matched_terms and matched_words to each hit, to
+// highlight. A substring search whose index is still being built answers
 // { ok: false, kind: "not_available", reason: "substring_index_building", retry_after_s: 5 }: ask again later.
 // `options` holds further owner options sent as they are: only checked to be JSON serializable and not to repeat a named
 // option (a filter above may still come in `options` under its wire name: it is checked like the named one).
 export const knowRecall = safe(MOPPLE, async (query, { scope, kinds, asOf, limit = 10, sourceApp, granularity, perDocument,
-  match, order, offset, prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy, freshness, options, timeoutS } = {}) => {
+  match, order, offset, prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy, freshness, dates, facets, matchedTerms,
+  options, timeoutS } = {}) => {
   const extra = knowExtraOptions(options);
   const args = { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
     as_of: asOf ?? undefined, source_app: knowSourceApp(sourceApp),
     granularity: knowGranularity(granularity), per_document: knowPerDocument(perDocument),
     match: knowChoice(match, "match", KNOW_MATCHES), order: knowChoice(order, "order", KNOW_ORDERS), offset: knowOffset(offset),
     ...knowFilters({ prefix, with_title: withTitle, meta, locator_prefix: locatorPrefix, locator_prefix_not: locatorPrefixNot,
-      order_by: orderBy, freshness }, extra) };
+      order_by: orderBy, freshness, dates, facets, matched_terms: matchedTerms }, extra) };
   knowCrossCheck(args);
   args.limit = knowLimit(limit ?? undefined, KNOW_PAGED.some((name) => args[name] != null));
   Object.assign(args, extra);
   const sent = [...KNOW_RECALL_OPTIONS, ...KNOW_RECALL_FILTERS, ...Object.keys(extra)].filter((name) => args[name] != null);
   return knowNotReady(knowOlderOwner(await readKnow("recall", args, timeoutS), sent), args.match);
+});
+// What the central memory recorded last, newest first, without a query (mopple_recent). Every option is sent only when given.
+// since: an ISO date or timestamp, or a duration back from now ("30m", "12h", "7d", "2w", "P7D"); sourceApp: one app or a list;
+// groupBy (app | kind | day | none) names each item's group and adds groups; orderBy recorded_from | valid_from; limit 0-500;
+// counts adds total and facets {app, kind, day}; freshness: true adds, per app, its newest item and its last import.
+// result: { items: [{ uri, title, kind, app, valid_from, recorded_from, change: "new" | "changed", group? }], total, has_more, ... }.
+export const knowRecent = safe(MOPPLE, ({ since, until, scope, sourceApp, kinds, includeOperational, asOf, limit, offset, groupBy,
+  orderBy, freshness, tzOffsetMinutes, counts, timeoutS } = {}) => readKnow("recent", {
+  since: knowMoment(since, "since"), until: knowMoment(until, "until"), scope: scope ?? undefined,
+  source_app: knowSourceApp(sourceApp), kinds: knowNames(kinds, "kinds"),
+  include_operational: knowFlag(includeOperational, "includeOperational"), as_of: knowMoment(asOf, "asOf"),
+  limit: knowInteger(limit, "limit", 0, KNOW_RECENT_LIMIT), offset: knowInteger(offset, "offset", 0),
+  group_by: knowChoice(groupBy, "groupBy", KNOW_RECENT_GROUPS), order_by: knowChoice(orderBy, "orderBy", KNOW_RECENT_ORDER_BY),
+  freshness: knowFlag(freshness, "freshness"),
+  tz_offset_minutes: knowInteger(tzOffsetMinutes, "tzOffsetMinutes", -KNOW_TZ_OFFSET_MAX, KNOW_TZ_OFFSET_MAX),
+  counts: knowFlag(counts, "counts") }, timeoutS));
+// The short card of one URI or of up to 100 in one call (mopple_get): result { items: [card], missing: [uri] }, in the order asked.
+export const knowGet = safe(MOPPLE, (uris, { scope, asOf, includeSilenced, timeoutS } = {}) => {
+  const list = typeof uris === "string" ? [uris] : uris;
+  if (!Array.isArray(list) || !list.length || list.length > KNOW_GET_MAX
+      || !list.every((uri) => typeof uri === "string" && uri.trim())) {
+    throw new TypeError(`uris must be a URI or a list of 1 to ${KNOW_GET_MAX} URIs`);
+  }
+  return readKnow("get", { uris: [...list], scope: scope ?? undefined, as_of: knowMoment(asOf, "asOf"),
+    include_silenced: knowFlag(includeSilenced, "includeSilenced") }, timeoutS);
 });
 export const knowAsk = safe(MOPPLE, (question, { scope, timeoutS } = {}) =>
   readKnow("ask", { question: knowText(question, "question"), scope: scope ?? undefined }, timeoutS));

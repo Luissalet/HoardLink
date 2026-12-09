@@ -1,29 +1,52 @@
 """«Hoy», the Hub's front page (facet today_home): each block from its source, blocks that fail alone, the small
-record of what was opened (bounded, no text, can be cleared and turned off), the routes and the tool, and the cards
-in a real browser at desktop and phone widths."""
+record of what was opened (bounded, no text, can be cleared and turned off), the routes and the tool, the window of
+what is new (24 h / 7 d) with the memory's own groups and counts, the last write by app, the memory panel's report
+that never holds the page (just after the Hub starts), and the cards in a real browser at desktop and phone widths
+(``HUB_FIN_SHOTS=<folder>`` saves screenshots)."""
 from __future__ import annotations
 
 import calendar
 import json
+import os
+import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from hoard_link.hub import open_uri, tools
 from hoard_link.hub.facets import catalogue
-from hoard_link.hub.today_home import HISTORY_KEEP, RECENT_TOOL, TodayHomeFacet
+from hoard_link.hub.today_home import HISTORY_KEEP, PERIODS, RECENT_TOOL, TodayHomeFacet
 
 from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, ui_url, wait_for
 
 RECENT = [
-    {"uri": "hoard://kafka/document/abc", "kind": "document", "title": "Insurance letter", "by_app": "kafka",
-     "recorded_from": "2026-12-09T08:10:00+00:00"},
-    {"uri": "hoard://kafka/document/def", "kind": "document", "title": "Water bill", "by_app": "kafka",
-     "recorded_from": "2026-12-09T07:00:00+00:00"},
-    {"uri": "hoard://links/document/article-9", "kind": "article", "title": "Garden guide", "by_app": "links",
-     "recorded_from": "2026-12-08T21:00:00+00:00"},
+    {"uri": "hoard://kafka/document/abc", "kind": "document", "title": "Insurance letter", "app": "kafka", "by_app": "kafka",
+     "recorded_from": "2026-12-09T08:10:00+00:00", "change": "new"},
+    {"uri": "hoard://kafka/document/def", "kind": "document", "title": "Water bill", "app": "kafka", "by_app": "kafka",
+     "recorded_from": "2026-12-09T07:00:00+00:00", "change": "changed"},
+    {"uri": "hoard://links/document/article-9", "kind": "article", "title": "Garden guide", "app": "links", "by_app": "links",
+     "recorded_from": "2026-12-08T21:00:00+00:00", "change": "new"},
     {"uri": "not a uri", "title": "ignored"},
 ]
+#: Recorded earlier in the week: only the 7-day window holds them. People declares no place for its items.
+OLDER = [
+    {"uri": "hoard://people/person/7", "kind": "person", "title": "Marta, the adjuster", "app": "people", "by_app": "people",
+     "recorded_from": "2026-12-05T10:00:00+00:00", "change": "new"},
+] + [{"uri": f"hoard://kafka/document/old-{n}", "kind": "document", "title": f"Old bill {n}", "app": "kafka", "by_app": "kafka",
+      "recorded_from": f"2026-12-04T0{n}:00:00+00:00", "change": "changed"} for n in range(1, 7)]
+
+
+def _ago(hours):
+    """An ISO moment that many hours before now (the freshness by app is judged against the real clock)."""
+    return time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - hours * 3600))
+
+
+APP_FRESHNESS = {
+    "kafka": {"last_recorded": _ago(2), "imports": [{"importer": "kafka", "last_ok": _ago(4), "finished": _ago(4), "ok": True}]},
+    "links": {"last_recorded": _ago(13), "imports": [{"importer": "links", "last_ok": _ago(19 * 24), "finished": _ago(4), "ok": False}]},
+    "people": {"last_recorded": _ago(96), "imports": []},
+}
 REFRESH = {"enabled": True, "running": False, "sources": [
     {"name": "kafka-documents", "every_hours": 6, "last_ok": "2026-12-09T06:00:00+00:00",
      "last_run": {"ok": True, "finished": "2026-12-09T06:00:00+00:00", "summary": {"status": "complete"}}},
@@ -34,13 +57,38 @@ REFRESH = {"enabled": True, "running": False, "sources": [
 ]}
 
 
-def _memory(with_listing=True, calls=None):
+def _recent(a):
+    """``mopple_recent`` as the memory answers it: the window's items newest first, its own groups and counts by app
+    (most items first), the counts by type, and the freshness by app without a query."""
+    if a.get("freshness") and a.get("limit") == 0:
+        return {"ok": True, "items": [], "total": None, "has_more": True, "freshness": APP_FRESHNESS}
+    window = [i for i in (RECENT if a.get("since") == "24h" else RECENT + OLDER)]
+    valid = [i for i in window if i.get("app")]
+    out = {"ok": True, "items": window[: a.get("limit", 50)], "total": len(valid), "has_more": False,
+           "since": a.get("since"), "group_by": a.get("group_by", "none"), "order_by": a.get("order_by")}
+    by_app, by_kind = {}, {}
+    for i in valid:
+        by_app[i["app"]] = by_app.get(i["app"], 0) + 1
+        by_kind[i["kind"]] = by_kind.get(i["kind"], 0) + 1
+    out["facets"] = {"app": by_app, "kind": by_kind, "day": {}}
+    if a.get("group_by") == "app":
+        out["items"] = [{**i, **({"group": i["app"]} if i.get("app") else {})} for i in out["items"]]
+        out["groups"] = [{"key": k, "count": n} for k, n in sorted(by_app.items(), key=lambda kv: (-kv[1], kv[0]))]
+    return out
+
+
+def _memory(with_listing=True, recent=_recent):
     tools_ = [{"name": "mopple_recall", "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}]
     handlers = {"mopple_recall": lambda a: {"ok": True, "hits": []}}
     if with_listing:
         tools_.append({"name": RECENT_TOOL, "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}})
-        handlers[RECENT_TOOL] = lambda a: {"ok": True, "items": RECENT[: a.get("limit", 40)]}
+        handlers[RECENT_TOOL] = recent
     return FakeApp("mopple", tools_, handlers)
+
+
+def _listing_calls(memory, windowed=True):
+    """The arguments of the ``mopple_recent`` calls: the window's listing, or the freshness-only ones."""
+    return [c["arguments"] for c in memory.calls if c["name"] == RECENT_TOOL and ("since" in c["arguments"]) == windowed]
 
 
 def _states(monkeypatch, hub, states, where=None):
@@ -95,15 +143,20 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         b = out["blocks"]
         assert out["ok"] and set(b) == {"attention", "memory", "freshness", "resume", "apps", "activity"}
 
-        # Novedades: grouped by app, newest first as the memory gave them, each resolved by «Abrir por URI».
-        assert memory.calls[-1]["name"] == RECENT_TOOL
-        assert memory.calls[-1]["arguments"] == {"limit": 40, "order_by": "recorded_from"}
+        # Novedades: the last 24 hours by app, the memory's own groups and counts, each resolved by «Abrir por URI».
+        assert _listing_calls(memory)[-1] == {"limit": 40, "order_by": "recorded_from", "since": "24h", "group_by": "app"}
         groups = {g["app"]: g for g in b["memory"]["groups"]}
         assert b["memory"]["state"] == "ok" and list(groups) == ["kafka", "links"] and b["memory"]["count"] == 3
+        assert b["memory"]["period"] == "24h" == out["period"] and b["memory"]["periods"] == list(PERIODS) == ["24h", "7d"]
+        assert b["memory"]["total"] == 3 and b["memory"]["exact"] is True
+        assert b["memory"]["kinds"] == [{"kind": "document", "count": 2}, {"kind": "article", "count": 1}]
+        assert (groups["kafka"]["count"], groups["kafka"]["more"], groups["links"]["count"]) == (2, 0, 1)
         first = groups["kafka"]["items"][0]
         assert first["title"] == "Insurance letter" and first["when"].startswith("2026-12-09T08:10")
-        assert first["open"]["exact"] is True and first["open"]["action"] == "open"
+        assert first["change"] == "new" and groups["kafka"]["items"][1]["change"] == "changed"
+        assert first["open"]["exact"] is True and first["open"]["action"] == "open" and "memory_page" not in first["open"]
         assert groups["links"]["items"][0]["open"]["action"] == "start"          # stopped and startable
+        assert groups["links"]["items"][0]["open"]["memory_page"]["url"].startswith(hub.get("mopple").url.rstrip("/") + "/item?uri=")
 
         # Necesita atención: memory panel warnings, the failed restore, the keep-alive app that is down.
         codes = [(i["kind"], i["code"], i["app"]) for i in b["attention"]["items"]]
@@ -117,6 +170,11 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         assert fresh["state"] == "ok" and fresh["late"] == 2 and fresh["failed"] == 1
         names = [s["name"] for s in fresh["sources"]]
         assert names[-1] == "kafka-documents" and fresh["sources"][-1]["late"] is False
+        # ... and the last write of each app, newest first, from the listing tool's freshness without a query.
+        assert _listing_calls(memory, windowed=False)[-1] == {"limit": 0, "counts": False, "freshness": True}
+        assert [(a["app"], a["stale"]) for a in fresh["apps"]] == [("kafka", False), ("links", True), ("people", False)]
+        assert fresh["apps"][0]["name"] == "Kafka's Hoard" and fresh["apps"][0]["last_recorded"] == APP_FRESHNESS["kafka"]["last_recorded"]
+        assert fresh["apps"][1]["failing"] is True and fresh["apps_late"] == 1 and "partial" not in fresh
 
         # Aplicaciones: running / stopped / on another machine.
         counts = b["apps"]["counts"]
@@ -140,7 +198,7 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
 def test_memory_without_listing_down_and_failing_blocks_alone(tmp_path, monkeypatch):
     memory = _memory(with_listing=False)
     hub = make_hub(tmp_path, [memory], extra_apps=["kafka"])
-    _states(monkeypatch, hub, {})
+    _states(monkeypatch, hub, {"kafka": "down"})             # nothing listens there: the panel must not wait for it
     try:
         home = hub.facet("today_home")
         b = home.report(fresh=True)["blocks"]
@@ -149,7 +207,7 @@ def test_memory_without_listing_down_and_failing_blocks_alone(tmp_path, monkeypa
         assert home.report(fresh=True)["blocks"]["memory"]["reason"] == "no_listing"
         assert len(memory.calls) == asked                              # not asked again for ten minutes
 
-        _states(monkeypatch, hub, {"mopple": "down"})
+        _states(monkeypatch, hub, {"kafka": "down", "mopple": "down"})
         b = home.report(fresh=True)["blocks"]
         assert b["memory"] == {"state": "unavailable", "reason": "memory_down"}
         assert b["freshness"]["state"] == "unavailable" and b["freshness"]["reason"] == "memory_down"
@@ -168,6 +226,117 @@ def test_memory_without_listing_down_and_failing_blocks_alone(tmp_path, monkeypa
     finally:
         hub.close()
         memory.stop()
+
+
+def test_the_window_of_what_is_new_and_an_older_listing(tmp_path, monkeypatch):
+    memory = _memory()
+    hub = make_hub(tmp_path, [memory], extra_apps=["kafka", "links", "people"])
+    _states(monkeypatch, hub, {})
+    _refresh_reader(hub, monkeypatch)
+    try:
+        home = hub.facet("today_home")
+        week = home.report(fresh=True, period="7d")
+        b = week["blocks"]["memory"]
+        assert week["period"] == b["period"] == "7d" and _listing_calls(memory)[-1]["since"] == "7d"
+        groups = {g["app"]: g for g in b["groups"]}
+        assert list(groups) == ["kafka", "links", "people"] and b["total"] == 10          # most items first, as the memory orders
+        assert (groups["kafka"]["count"], len(groups["kafka"]["items"]), groups["kafka"]["more"]) == (8, 4, 4)   # exact, beyond the page
+        assert b["kinds"][0] == {"kind": "document", "count": 8}
+        marta = groups["people"]["items"][0]["open"]                                       # no place of its own: the memory's page too
+        assert marta["exact"] is False and "uri=hoard%3A%2F%2Fpeople%2Fperson%2F7" in marta["memory_page"]["url"]
+        # each period has its own cached answer; an unknown period is the default one
+        assert home.report(period="7d")["cached"] is True and home.report(period="24h")["cached"] is False
+        assert home.report(period="1y")["period"] == "24h"
+        assert tools.call(hub, "hub_today_home", {"period": "7d"})["blocks"]["memory"]["total"] == 10
+    finally:
+        hub.close()
+        memory.stop()
+
+    # A listing from before windows and groups refuses them: asked again the old way, grouped here, counts of the page.
+    def older(a):
+        if "since" in a or "group_by" in a or "freshness" in a:
+            raise ValueError("since: Extra inputs are not permitted")
+        return {"ok": True, "items": RECENT}
+    memory = _memory(recent=older)
+    hub = make_hub(tmp_path / "older", [memory], extra_apps=["kafka", "links"])
+    _states(monkeypatch, hub, {})
+    _refresh_reader(hub, monkeypatch)
+    try:
+        b = hub.facet("today_home").report(fresh=True)["blocks"]
+        assert b["memory"]["state"] == "ok" and b["memory"]["period"] is None and b["memory"]["exact"] is False
+        assert [(g["app"], g["count"]) for g in b["memory"]["groups"]] == [("kafka", 2), ("links", 1)]
+        assert b["freshness"]["state"] == "ok" and b["freshness"]["apps"] == [] and b["freshness"]["partial"] == {"apps": "unavailable"}
+    finally:
+        hub.close()
+        memory.stop()
+
+
+def test_the_memory_panels_report_never_holds_the_page(tmp_path, monkeypatch):
+    """Just after the Hub starts the report of every app takes longer than a block may wait. «attention» then answers
+    with its other sources and says the memory is still being checked, «freshness» reads the memory alone, and the
+    next page finds the report that went on being read."""
+    memory = _memory()
+    hub = make_hub(tmp_path, [memory], extra_apps=["kafka", "writer"])
+    _states(monkeypatch, hub, {"writer": "down"})
+    _refresh_reader(hub, monkeypatch)
+    monkeypatch.setattr(hub.facet("keepalive"), "apps", lambda: ["writer"])
+    ks, home = hub.facet("knowledge_status"), hub.facet("today_home")
+    slow, release, real_report = threading.Event(), threading.Event(), ks.report
+
+    def cold_report(fresh=False):
+        slow.set()
+        release.wait(10)                                     # every app is slow to answer: far beyond any block's wait
+        return real_report(fresh=True)
+    monkeypatch.setattr(ks, "report", cold_report)
+    home.knowledge_wait_s = 0.3
+    try:
+        t0 = time.monotonic()
+        first = home.report()
+        assert time.monotonic() - t0 < home.block_deadline_s and slow.is_set()      # the report (10 s) held nobody
+        b = first["blocks"]
+        assert b["attention"]["state"] == "ok" and b["attention"]["partial"] == {"memory": "warming"}
+        assert [(i["kind"], i["app"]) for i in b["attention"]["items"]] == [("keepalive", "writer")]     # its other sources
+        assert b["freshness"]["state"] == "ok" and b["freshness"]["late"] == 2 and len(b["freshness"]["apps"]) == 3
+        assert "timeout" not in json.dumps(first["blocks"])
+        assert home.report()["cached"] is False              # an answer still waiting for the report is not kept
+        release.set()                                        # the read in the background ends
+        wait_for(lambda: home._kn_report is not None)
+        full = home.report()["blocks"]["attention"]
+        assert "partial" not in full and ("memory", "refresh_stale") in [(i["kind"], i["code"]) for i in full["items"]]
+        # later the report is slow again: the last one still counts while a new one is read
+        release.clear()
+        home.cache_ttl_s = 0.0
+        again = home.report(fresh=True)["blocks"]["attention"]
+        assert "partial" not in again and again["memory_age_s"] >= 0 and len(again["items"]) == len(full["items"])
+        release.set()
+    finally:
+        release.set()
+        hub.close()
+        memory.stop()
+
+
+def test_every_app_is_read_at_once_and_the_hub_warms_the_report(tmp_path, monkeypatch):
+    slow_apps = [FakeApp(f"app{n}") for n in range(20)]
+    hub = make_hub(tmp_path, slow_apps)
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "running"} for a in hub.apps]})
+    ks, home = hub.facet("knowledge_status"), hub.facet("today_home")
+    monkeypatch.setattr(ks, "call_tool", lambda *a, **k: {"ok": False, "status": 404, "error": "unknown tool"})
+    monkeypatch.setattr(ks, "request", lambda app, method, path, timeout=3.0: (time.sleep(0.4), (200, {"ok": True}))[1])
+    try:
+        t0 = time.monotonic()
+        report = ks.report(fresh=True)
+        took = time.monotonic() - t0
+        assert report["summary"]["running"] == 20 and report["summary"]["unreachable"] == 0
+        assert took < 1.4, took                              # two status paths per app: 0.8 s at once, 1.6 s in waves of 12
+        # the warm-up reads it off the request path; a Hub without its scheduler (a test, a one-off) does not
+        assert home._warm_timer is None and home._kn_report is None
+        home.warm()
+        wait_for(lambda: home._kn_report is not None)
+        assert home._knowledge()[0]["summary"]["running"] == 20
+    finally:
+        hub.close()
+        for a in slow_apps:
+            a.stop()
 
 
 def test_history_is_small_bounded_clearable_and_can_be_turned_off(tmp_path, monkeypatch):
@@ -250,12 +419,13 @@ def test_route_needs_a_caller_and_tool_is_read_only(tmp_path, monkeypatch):
 def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
     browser_api = pytest.importorskip("playwright.sync_api")
     memory, kafka = _memory(), FakeApp("kafka")
-    hub = make_hub(tmp_path, [memory, kafka], extra_apps=["links", "writer"])
+    hub = make_hub(tmp_path, [memory, kafka], extra_apps=["links", "writer", "people"])
     hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
     hub.get("links").launchable = True
-    _states(monkeypatch, hub, {"links": "down", "writer": "down"})
+    _states(monkeypatch, hub, {"links": "down", "writer": "down", "people": "down"})
     _refresh_reader(hub, monkeypatch)
     monkeypatch.setattr(hub.facet("keepalive"), "apps", lambda: ["writer"])
+    shots = Path(os.environ["HUB_FIN_SHOTS"]) if os.environ.get("HUB_FIN_SHOTS") else None
     shown, started = [], []
     monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: shown.append((app_id, url)) or {"ok": True, "mode": "window"})
     monkeypatch.setattr(hub, "start", lambda app_id, wait=True, **k: started.append(app_id) or {"ok": True, "app": app_id})
@@ -278,11 +448,53 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 page.locator('.ht-card[data-block="memory"][data-state="ok"]').wait_for()
                 assert cards.count() == 6
                 assert page.locator("#hub-today-title").inner_text() in ("Buenos días", "Buenas tardes", "Buenas noches")
+                def shot(name):
+                    if shots:
+                        shots.mkdir(parents=True, exist_ok=True)
+                        page.screenshot(path=str(shots / f"today-{width}-{name}.png"), full_page=True)
+
                 memory_card = page.locator('.ht-card[data-block="memory"]')
                 assert "Insurance letter" in memory_card.inner_text() and "sitio exacto" in memory_card.inner_text()
-                assert "atrasada" in page.locator('.ht-card[data-block="freshness"]').inner_text()
+                assert page.locator('.ht-card[data-block="resume"] .ht-empty').count() == 1          # nothing opened yet
+                # The last 24 hours by default: the window's count and types, each app with the memory's own count,
+                # each item new or changed and how long ago.
+                assert memory_card.locator('.ht-period-btn[aria-pressed="true"]').inner_text() == "24 h"
+                summary = " ".join(memory_card.locator(".ht-summary").inner_text().split())
+                assert summary.startswith("3 elementos en las últimas 24 horas") and "document 2" in summary
+                assert memory_card.locator(".ht-group", has_text="Kafka's Hoard").locator(".ht-group-count").inner_text() == "2"
+                letter = memory_card.locator(".ht-row", has_text="Insurance letter")
+                assert letter.locator(".ht-tag.is-new").inner_text() == "nuevo" and letter.locator(".ht-when").inner_text()
+                assert memory_card.locator(".ht-row", has_text="Water bill").locator(".ht-tag.is-changed").inner_text() == "cambiado"
+                assert memory_card.locator(".ht-memory-page").count() == 1          # only the item whose app declares no place (Links)
+                fresh_card = page.locator('.ht-card[data-block="freshness"]')
+                assert "atrasada" in fresh_card.inner_text()
+                # ... and the last write of each app, with the one whose import failed marked.
+                assert "última escritura por aplicación" in fresh_card.inner_text().lower()      # a group heading (shown in capitals)
+                late = fresh_card.locator(".ht-app-fresh.is-bad")
+                assert late.count() == 1 and "Links" in late.inner_text() and "importación fallida" in late.inner_text()
+                assert "último dato hace" in fresh_card.locator(".ht-app-fresh", has_text="Kafka's Hoard").inner_text()
+                shot("24h")
+                # Seven days: more items, the count beyond what is listed, and an item whose app has no place for it
+                # offers the memory's own page.
+                memory_card.locator('.ht-period-btn[data-period="7d"]').click()
+                memory_card.locator(".ht-row", has_text="Marta, the adjuster").wait_for()
+                assert memory_card.locator('.ht-period-btn[aria-pressed="true"]').inner_text() == "7 días"
+                assert " ".join(memory_card.locator(".ht-summary").inner_text().split()).startswith("10 elementos en los últimos 7 días")
+                assert memory_card.locator(".ht-group", has_text="Kafka's Hoard").locator(".ht-group-count").inner_text() == "8"
+                assert "y 4 más" in memory_card.inner_text()
+                assert page.evaluate("localStorage.getItem('hub.today.period')") == "7d"
+                marta = memory_card.locator(".ht-row", has_text="Marta, the adjuster")
+                assert marta.locator(".ht-memory-page").inner_text() == "Ver en la memoria"
+                shot("7d")
+                marta.locator(".ht-memory-page").click()
+                wait_for(lambda: shown)
+                assert shown[-1] == ("mopple", hub.get("mopple").url.rstrip("/") + "/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7")
+                shown.clear()
+                memory_card.locator('.ht-period-btn[data-period="24h"]').click()
+                memory_card.locator(".ht-row", has_text="Marta, the adjuster").wait_for(state="detached")
                 assert "Writer" in page.locator('.ht-card[data-block="attention"]').inner_text()
-                assert page.locator('.ht-card[data-block="resume"] .ht-empty').count() == 1
+                # what was opened in the memory is also «where you left off»
+                page.locator('.ht-card[data-block="resume"] .ht-main', has_text="Marta, the adjuster").wait_for()
                 if width < 600:
                     box = page.locator(".hub-today").bounding_box()
                     assert box["x"] >= 0 and box["x"] + box["width"] <= width
@@ -318,7 +530,7 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 assert hub.facet("today_home").settings() == {"history": False}
 
                 # The memory goes down: the page stays, the card says why.
-                _states(monkeypatch, hub, {"links": "down", "writer": "down", "mopple": "down"})
+                _states(monkeypatch, hub, {"links": "down", "writer": "down", "people": "down", "mopple": "down"})
                 page.locator(".hub-today-refresh").click()
                 page.locator('.ht-card[data-block="memory"][data-state="unavailable"]').wait_for()
                 assert "no está en marcha" in page.locator('.ht-card[data-block="memory"]').inner_text()

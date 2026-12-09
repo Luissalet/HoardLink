@@ -229,7 +229,17 @@ While typing, the palette also asks the central memory and lists its passages;
 Enter opens the exact place in the owning app through Open by URI: apps declare
 `x-family.open` patterns (`{uri, path, locator?}`) and `hub_open_uri` (read only)
 returns the address, whether it is exact, and whether the app must be started
-first. Contract and the patterns proposed per app: `docs/facets/open-uri.md`.
+first. When the app has no exact place for an item and the central memory is
+running, the answer also offers the memory's own page of the item
+(`memory_page`); `hub_describe_uri` (read only) says what a URI names, its
+title and app. The palette, the Search tab and «Hoy» show each hit's time ago
+and matched words, the Search tab filters by several origin apps with the
+memory's exact counts, and «Hoy» lists what the memory recorded in the last
+24 hours or 7 days (`hub_today_home {period}`). The `hoard://` addresses
+written in the Agora, notifications, chats, mail and notes of the Hub, and in
+the assistant's panel of every app that serves the family links script, are
+links that open the item. Contract and the patterns each app declares:
+`docs/facets/open-uri.md`.
 
 ## Outbound mail service
 

@@ -16,6 +16,10 @@ export const OPEN_PATH = "/api/family/open";
 export const DESCRIBE_SUFFIX = "/describe";
 export const SCRIPT_PATH = "/api/family/uri-links.js";
 export const OPEN_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH]);
+/** Where this process says it serves the «family links» script (set by installOpen); copilot.js reads it for the info. */
+export const LINKS_MARK = Symbol.for("hoard.family.links-script");
+/** The address of the script this process serves, or null (the Python twin: installed_script()). */
+export const installedScript = () => globalThis[LINKS_MARK] || null;
 export const URI_RE = /^hoard:\/\/([a-z0-9][a-z0-9_-]{0,63})\/([^#\s]+)(?:#(.*))?$/;
 export const MAX_URI = 2048;
 export const MAX_LOCATOR = 512;
@@ -283,6 +287,8 @@ export function installOpen(app, { path = OPEN_PATH, script = true, timeoutS = D
     send(res, 200, await describe(uri, { timeoutS: describeTimeoutS }));
   });
   if (script) {
+    // The assistant's launcher only asks for the script when /api/copilot/info names it (copilot.js reads this mark).
+    globalThis[LINKS_MARK] = path === OPEN_PATH ? SCRIPT_PATH : null;
     app.get(SCRIPT_PATH, (req, res) => {
       res.set("Cache-Control", "no-cache").type("application/javascript").send(uriLinksScript());
     });

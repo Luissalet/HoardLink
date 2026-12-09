@@ -407,8 +407,8 @@ def test_mopple_and_the_apps_filter(tmp_path):
         res = search.search("shop", apps=["notes"])                                       # one app: Mopple is asked for it only
         assert mopple.calls[-1]["arguments"]["source_app"] == "notes"
         assert [h["app"] for h in groups_by_app(res)["mopple"]["results"]] == ["notes"]
-        res = search.search("shop", apps=["notes", "links"])                              # several: filtered on the way back
-        assert "source_app" not in mopple.calls[-1]["arguments"]
+        res = search.search("shop", apps=["notes", "links"])                              # several: the memory's own list
+        assert mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 8, "source_app": ["links", "notes"]}
         assert [h["app"] for h in groups_by_app(res)["mopple"]["results"]] == ["notes", "links"]
         calls = len(mopple.calls)
         res = search.search("shop", apps=["mail"])                                         # only the hub's own stores: no Mopple
@@ -528,7 +528,6 @@ def test_passages_over_http_and_the_tool(tmp_path):
 
 # ---- the search engine: memory options, pages, facets, freshness, where each hit opens ------------------------------
 
-from hoard_link.hub import search as search_mod                                     # noqa: E402
 from hoard_link.hub.search import freshness_view, memory_options, options_from_query  # noqa: E402
 
 from ._search_memory_fake import FakeMemory, memory_schema                           # noqa: E402
@@ -664,41 +663,136 @@ def test_memory_only_filters_and_the_count_alone(tmp_path):
         stop_all(hub, fakes)
 
 
-def test_facets_count_origin_apps_and_types(tmp_path, monkeypatch):
+def test_facets_are_the_memorys_own_exact_counts(tmp_path):
     hub, memory, fakes = engine(tmp_path)
     try:
         search = hub.facet("search")
+        search.facet_timeout_s = 10.0                                   # a busy machine must not turn a count into "partial"
+        before = len(memory.calls)
         res = search.search("seguro tejado", options={"match": "any"}, facets=True)
         fa = res["facets"]
-        assert fa["ok"] and fa["complete"] and fa["window"] == fa["total"] == 3
+        assert fa["ok"] and fa["exact"] and fa["complete"] and fa["total"] == res["total"] == 3
+        assert "window" not in fa and "partial" not in fa
         assert {x["app"]: (x["count"], x["exact"]) for x in fa["apps"]} == {"kafka": (1, True), "people": (1, True), "links": (1, True)}
         assert {x["kind"]: x["count"] for x in fa["kinds"]} == {"document": 2, "person": 1}
         assert fa["apps"][0]["name"] == "Kafka's Hoard"
-        window_call = next(c for c in memory.calls if c.get("limit") == search_mod.FACET_WINDOW)
-        assert window_call["freshness"] is False and "source_app" not in window_call
-        # a type filter: the apps keep it, the selected type shows its own count
-        res = search.search("seguro tejado", options={"match": "any", "kinds": ["person"]}, facets=True)
-        assert {x["app"]: x["count"] for x in res["facets"]["apps"]} == {"people": 1}
-        assert {x["kind"] for x in res["facets"]["kinds"]} >= {"person", "document"}
-        # more hits than the window: the biggest ones are counted exactly with limit 0
-        monkeypatch.setattr(search_mod, "FACET_WINDOW", 3)
+        assert len(memory.calls) == before + 1                          # counted in the page's own call: no window
+        assert memory.calls[-1]["facets"] == ["origin_app", "kind"] and memory.calls[-1]["limit"] == 8
+        # many more hits than a page: still exact, still one call
         before = len(memory.calls)
-        res = search.search("factura", options={"match": "any"}, facets=True)
+        res = search.search("factura", options={"match": "any"}, facets=True, limit=5)
         fa = res["facets"]
-        assert not fa["complete"] and {x["app"]: (x["count"], x["exact"]) for x in fa["apps"]}["kafka"] == (31, True)
-        assert {x["kind"]: x["count"] for x in fa["kinds"]}["document"] == 31
-        counts = [c for c in memory.calls[before:] if c.get("limit") == 0]
-        assert {c.get("source_app") for c in counts if c.get("source_app")} == {"kafka"} and all(c["offset"] == 0 for c in counts)
-        # the next page asks for no facets
+        assert {x["app"]: (x["count"], x["exact"]) for x in fa["apps"]} == {"kafka": (31, True)} and fa["total"] == 31
+        assert {x["kind"]: x["count"] for x in fa["kinds"]} == {"document": 31} and len(memory.calls) == before + 1
+        # a type filter: the apps keep it; the types are counted once more without it, so the other chips keep theirs
+        before = len(memory.calls)
+        res = search.search("seguro tejado", options={"match": "any", "kinds": ["person"]}, facets=True)
+        fa = res["facets"]
+        assert {x["app"]: x["count"] for x in fa["apps"]} == {"people": 1}
+        assert {x["kind"]: x["count"] for x in fa["kinds"]} == {"document": 2, "person": 1} and all(x["exact"] for x in fa["kinds"])
+        beside = [c for c in memory.calls[before:] if c["limit"] == 0]
+        assert len(memory.calls) == before + 2 and len(beside) == 1
+        assert beside[0]["facets"] == ["kind"] and "kinds" not in beside[0] and beside[0]["freshness"] is False
+        # a selected filter without hits still shows, at zero
+        res = search.search("seguro tejado", options={"match": "any", "kinds": ["recipe"]}, facets=True)
+        assert {x["kind"]: x["count"] for x in res["facets"]["kinds"]} == {"document": 2, "person": 1, "recipe": 0}
+        assert res["facets"]["apps"] == [] and res["total"] == 0
+        # the next page asks for no counts
         before = len(memory.calls)
         res = search.search("factura", options={"match": "any", "offset": 3}, facets=True)
-        assert "facets" not in res and len(memory.calls) == before + 1
+        assert "facets" not in res and len(memory.calls) == before + 1 and "facets" not in memory.calls[-1]
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_several_origin_apps_keep_an_exact_total_and_their_counts(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        search = hub.facet("search")
+        search.facet_timeout_s = 10.0
+        before = len(memory.calls)
+        res = search.search("seguro tejado", apps=["kafka", "people"], options={"match": "any"}, facets=True)
+        page = next(c for c in memory.calls[before:] if c["limit"] == 8)
+        assert page["source_app"] == ["kafka", "people"]                 # the memory filters: nothing is cut afterwards
+        assert res["total"] == 2 and {h["app"] for h in res["groups"][0]["results"]} == {"kafka", "people"}
+        fa = res["facets"]
+        assert {x["app"]: x["count"] for x in fa["apps"]} == {"kafka": 1, "links": 1, "people": 1}   # without the app filter
+        assert {x["kind"]: x["count"] for x in fa["kinds"]} == {"document": 1, "person": 1}          # with it
+        wide = next(c for c in memory.calls[before:] if c["limit"] == 0)
+        assert wide["facets"] == ["origin_app"] and "source_app" not in wide
+        assert set(res["freshness"]) == {"kafka", "people"}
+        # the count beside the page not coming back leaves the filtered counts and says so
+        search._facet_count = lambda *a, **k: None
+        res = search.search("seguro tejado", apps=["kafka", "people"], options={"match": "any"}, facets=True)
+        assert res["facets"]["ok"] and res["facets"]["partial"] == ["apps"]
+        assert {x["app"]: x["count"] for x in res["facets"]["apps"]} == {"kafka": 1, "people": 1}
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_dates_and_matched_words_reach_each_hit(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        search = hub.facet("search")
+        res = search.search("facturas gotera", options={"match": "any", "dates": True, "matched_terms": True})
+        assert memory.calls[-1]["dates"] is True and memory.calls[-1]["matched_terms"] is True
+        roof = next(h for h in res["groups"][0]["results"] if h["id"] == "hoard://kafka/document/roof")
+        assert roof["matched_terms"] == ["gotera"] and roof["matched_words"] == ["gotera"]
+        assert roof["dates"]["valid_from"].startswith("2026-12-06") and roof["dates"]["recorded_from"] and roof["date"] == roof["dates"]["valid_from"]
+        res = search.search("factur", options={"match": "all", "prefix": True, "matched_terms": True}, limit=3)
+        hit = res["groups"][0]["results"][0]
+        assert hit["matched_terms"] == ["factur"] and hit["matched_words"] == ["factura"]             # the word of the text
+        assert search.search("x", options={"dates": "yes"})["status"] == 400
+        # the tool and GET take them like the other flags
+        res = tools.call(hub, "hub_search", {"q": "gotera", "dates": "true", "matched_terms": True})
+        assert res["groups"][0]["results"][0]["matched_words"] == ["gotera"] and "dates" in res["groups"][0]["results"][0]
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_an_older_memory_without_counts_or_dates_still_answers(tmp_path):
+    def older(a):
+        extra = [name for name in ("dates", "facets", "matched_terms") if name in a]
+        if extra:
+            raise ValueError("; ".join(f"{name}: Extra inputs are not permitted" for name in extra))
+        return {"ok": True, "hits": [{"uri": "hoard://kafka/document/roof", "kind": "document", "title": "Carta", "by_app": "kafka"}],
+                "total": 1, "has_more": False, "offset": 0}
+
+    calls = []
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}],
+                     {"mopple_recall": lambda a: (calls.append(dict(a)), older(a))[1]})
+    hub = make_hub(tmp_path, [mopple])
+    try:
+        res = hub.facet("search").search("carta", options={"match": "any", "dates": True, "matched_terms": True}, facets=True)
+        assert res["memory"] == "up" and [h["title"] for h in res["groups"][0]["results"]] == ["Carta"]
+        assert len(calls) == 2 and calls[1] == {"query": "carta", "limit": 8, "match": "any"}        # once more, without them
+        assert res["providers"]["mopple"]["unsupported"] == ["facets", "dates", "matched_terms"] and "update" in res["providers"]["mopple"]["hint"]
+        assert res["facets"] == {"ok": False, "ms": res["facets"]["ms"], "error": "unsupported"}
+        # the count alone keeps its paged answer when the counts are refused
+        calls.clear()
+        res = hub.facet("search").search("carta", limit=0, facets=True)
+        assert calls[1] == {"query": "carta", "limit": 0, "offset": 0} and res["count_only"] and res["total"] == 1
+    finally:
+        hub.close()
+        mopple.stop()
+
+
+def test_a_hit_without_an_exact_place_offers_the_memorys_page(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        res = hub.facet("search").search("marta gotera", options={"match": "any"}, passages=True)
+        hits = {h["id"]: h for h in res["groups"][0]["results"]}
+        marta = hits["hoard://people/person/7"]["open"]                    # People declares no pattern
+        base = hub.get("mopple").url.rstrip("/")
+        assert marta["exact"] is False and marta["memory_page"] == {
+            "url": base + "/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", "app": "mopple", "app_name": "Mopple's Hoard", "state": "running"}
+        assert "memory_page" not in hits["hoard://kafka/document/roof"]["open"]           # exact: nothing else is offered
     finally:
         stop_all(hub, fakes)
 
 
 def test_substring_index_building_is_recognised(tmp_path):
-    hub, memory, fakes = engine(tmp_path, FakeMemory(building=2, retry_after_s=3))   # the page and the facets window
+    hub, memory, fakes = engine(tmp_path, FakeMemory(building=1, retry_after_s=3))   # one call: the page with its counts
     try:
         search = hub.facet("search")
         res = search.search("agente", options={"match": "substring"}, facets=True)

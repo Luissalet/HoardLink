@@ -57,7 +57,10 @@ PUBLISH_FIELDS = ("publish", "published", "pending", "refused")
 MOPPLE_TIMEOUT_S = 3.0
 CACHE_TTL_S = 5.0
 STALE_AFTER_S = 2 * 86400.0
-MAX_WORKERS = 12
+#: Every running app is read at the same time: with fewer workers than apps the report took one app budget per wave
+#: (15 apps on 12 workers: two waves), and just after the Hub starts, when apps are slow to answer, that was enough to
+#: miss the deadline of the pages that wait for it.
+MAX_WORKERS = 48
 TEXT_LIMIT = 300
 
 INT_FIELDS = ("comparisons", "errors", "dropped", "served_by_mopple", "fallbacks", "local_only", "published", "pending",
@@ -459,6 +462,8 @@ class KnowledgeStatusFacet(Facet):
         super().__init__(hub)
         self._lock = threading.Lock()
         self._cache: Optional[tuple[float, dict[str, Any]]] = None
+        self._central_lock = threading.Lock()
+        self._central_cache: Optional[tuple[float, dict[str, Any]]] = None
         self.cache_ttl_s = CACHE_TTL_S
         self.app_budget_s = APP_BUDGET_S
         self.request_timeout_s = REQUEST_TIMEOUT_S
@@ -533,15 +538,35 @@ class KnowledgeStatusFacet(Facet):
         out["attention"] = attention + out["refresh"]["attention"] + out["vectors"]["attention"]
         return out
 
+    def central(self, fresh: bool = False) -> dict[str, Any]:
+        """Only the central memory's own section (``mopple`` of the report: its refresh sources and vector coverage),
+        without reading any other app: two requests to the memory, each within :data:`MOPPLE_TIMEOUT_S`. The front
+        page reads the memory's freshness from here, so it never waits for the apps. Cached like the report."""
+        with self._central_lock:
+            cached = self._central_cache
+            if cached and not fresh and time.monotonic() - cached[0] < self.cache_ttl_s:
+                return cached[1]
+            snap = self.hub.snapshot()
+            row = next((a for a in snap.get("apps", []) if isinstance(a, dict) and a.get("id") == MOPPLE_APP), None)
+            app = self.hub.get(MOPPLE_APP)
+            entry = None
+            if app is not None:
+                url = (row or {}).get("url") or app.url
+                entry = (replace(app, url=url) if url and url != app.url else app, row or {})
+            data = self._mopple(entry, self.clock())
+            self._central_cache = (time.monotonic(), data)
+            return data
+
     def build(self) -> dict[str, Any]:
         """Read every running app and the central memory now (no cache)."""
         t0 = time.monotonic()
         now = self.clock()
         running, stopped, mopple, hosted = self._apps()
-        with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        with ThreadPoolExecutor(max_workers=max(4, min(MAX_WORKERS, len(running) + 1))) as pool:
             mopple_f = pool.submit(self._mopple, mopple, now)
             rows = list(pool.map(lambda pair: self._app_row(*pair), running))
             central = mopple_f.result()
+        self._central_cache = (time.monotonic(), central)
         rows.sort(key=lambda r: (not r["attention"], str(r["name"]).lower()))
         stages = {stage: 0 for stage in STAGES}
         for r in rows:
@@ -591,6 +616,7 @@ class KnowledgeStatusFacet(Facet):
     def manifests_changed(self, app_ids: list[str]) -> None:
         """A manifest was read again (hosted apps, status paths and tools may have changed): build anew next time."""
         self._cache = None
+        self._central_cache = None
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:

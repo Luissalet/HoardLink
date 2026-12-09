@@ -11,7 +11,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 STOPWORDS = {"de", "la", "el", "los", "las", "y", "que", "para", "con", "the", "of", "and", "a", "en"}
-PAGED = ("match", "order", "offset", "prefix", "with_title", "meta", "locator_prefix", "locator_prefix_not", "order_by")
+PAGED = ("match", "order", "offset", "prefix", "with_title", "meta", "locator_prefix", "locator_prefix_not", "order_by",
+         "facets")
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
 
 
@@ -87,7 +88,7 @@ class FakeMemory:
             long = [w for w in content if len(w) >= 3]
             return sum(folded.count(w) for w in long) if long and all(w in folded for w in long) else 0
         if match == "all":
-            return sum(tokens.count(w) for w in content) if all(has(w) for w in content) else 0
+            return sum(1 for t in tokens for w in content if (t.startswith(w) if prefix else t == w)) if all(has(w) for w in content) else 0
         wanted = content if match == "text" else raw
         return sum(1 for t in tokens for w in wanted if (t.startswith(w) if prefix else t == w))
 
@@ -108,7 +109,8 @@ class FakeMemory:
         scope = a.get("scope") if isinstance(a.get("scope"), dict) else {}
         found = []
         for it in self.items:
-            if a.get("source_app") and it["app"] != a["source_app"]:
+            wanted_apps = a.get("source_app")
+            if wanted_apps and it["app"] not in ([wanted_apps] if isinstance(wanted_apps, str) else wanted_apps):
                 continue
             if a.get("kinds") and it["kind"] not in a["kinds"]:
                 continue
@@ -138,8 +140,23 @@ class FakeMemory:
             if passages:
                 hit["chunk_uri"] = f"{it['uri']}#{locator}" if locator else None
                 hit["also_in"] = []
+            if a.get("dates") or (a.get("dates") is None and any(a.get(name) is not None for name in PAGED)):
+                hit.update(valid_from=it["valid_from"], valid_to=None, recorded_from=it.get("recorded_from", it["valid_from"]))
+            if a.get("matched_terms"):
+                cited = words_of(it["title"] + " " + text)
+                wanted = raw if match in ("any", "phrase") else content
+                test = ((lambda t, w: w in t) if match == "substring" else (lambda t, w: t.startswith(w)) if prefix
+                        else (lambda t, w: t == w))
+                hit["matched_terms"] = [w for w in wanted if any(test(t, w) for t in cited)]
+                hit["matched_words"] = list(dict.fromkeys(t for t in cited if any(test(t, w) for w in wanted)))
             hits.append(hit)
         out: dict[str, Any] = {"ok": True, "hits": hits}
+        if a.get("facets"):
+            by: dict[str, dict[str, int]] = {"origin_app": {}, "kind": {}}
+            for _score, it, _locator, _text in found:
+                by["origin_app"][it["app"]] = by["origin_app"].get(it["app"], 0) + 1
+                by["kind"][it["kind"]] = by["kind"].get(it["kind"], 0) + 1
+            out["facets"] = {name: dict(sorted(by[name].items(), key=lambda kv: (-kv[1], kv[0]))) for name in a["facets"]}
         if any(a.get(name) is not None for name in PAGED):
             terms = {"used": content, "dropped": dropped, "too_short": too_short}
             if prefix:
@@ -147,7 +164,8 @@ class FakeMemory:
             out.update(match=match, order=a.get("order") or "relevance", offset=offset, total=len(found),
                        has_more=offset + len(page) < len(found), terms=terms)
             if a.get("freshness") is not False:
-                apps = [a["source_app"]] if a.get("source_app") else sorted({h["by_app"] for h in hits})
+                named = a.get("source_app")
+                apps = ([named] if isinstance(named, str) else list(named)) if named else sorted({h["by_app"] for h in hits})
                 out["freshness"] = {app: self.freshness.get(app, {"last_recorded": None, "imports": []}) for app in apps}
         return out
 
@@ -155,7 +173,7 @@ class FakeMemory:
 def memory_schema() -> dict[str, Any]:
     props = {name: {} for name in ("query", "limit", "granularity", "source_app", "match", "order", "offset", "prefix",
                                    "with_title", "meta", "locator_prefix", "locator_prefix_not", "order_by", "freshness",
-                                   "kinds", "scope", "per_document")}
+                                   "kinds", "scope", "per_document", "dates", "facets", "matched_terms")}
     return {"type": "object", "properties": props}
 
 

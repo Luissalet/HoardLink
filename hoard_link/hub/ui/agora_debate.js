@@ -239,7 +239,9 @@
     const files = snap.files || [];
     d.appendChild(el("summary", "", `${t("snapshot")} · ${files.length} ${t("files_n")} · ${(snap.commits || []).length} ${t("commits_n")}`
       + (snap.head ? ` · ${String(snap.head).slice(0, 10)}` : "") + (snap.digest ? ` · sha256 ${snap.digest.slice(0, 12)}` : "")));
-    d.appendChild(el("pre", "", snap.question || ""));
+    const question = el("pre", "", snap.question || "");
+    question.dataset.hoardLinks = "on";         // the question is prose (the frozen files below are code)
+    d.appendChild(question);
     for (const f of files) {
       d.appendChild(el("div", "ag-fnd-who", f.ref + (f.lines ? ` (L${f.lines[0]}-L${f.lines[1]})` : "")
         + (f.freeze_error ? ` · ${f.freeze_error}` : "")));

@@ -22,15 +22,20 @@ documents that hold the same text (``also_in: [{uri, title, chunk_uri, locator, 
 change. A Mopple too old to know passages is reported in ``skipped`` with a hint, and is not asked again without them.
 
 Search options (``hub_search`` and both routes): ``match``, ``prefix``, ``with_title``, ``order``, ``order_by``,
-``offset``, ``per_document``, ``kinds``, ``meta``, ``locator_prefix``, ``locator_prefix_not``, ``scope`` and
-``freshness`` go to the memory, checked first as ``fam_know.recall`` checks them (400 otherwise). ``limit`` is 0 to
+``offset``, ``per_document``, ``kinds``, ``meta``, ``locator_prefix``, ``locator_prefix_not``, ``scope``,
+``freshness``, ``dates`` and ``matched_terms`` go to the memory, checked first as ``fam_know.recall`` checks them (400 otherwise). ``limit`` is 0 to
 500 (above 100 only with a paged option; 0 = the memory's count alone). A paged answer adds ``total``, ``has_more``,
 ``offset``, ``terms`` (words used / dropped / too short) and ``freshness`` (per app, with ``stale``). Options only the
 memory understands (types, meta, locators, scope), a page after the first and ``limit: 0`` ask the memory alone
 (``sources: "memory"``). ``memory`` says how it went: ``up``, ``down``, ``error``, ``building`` (a substring search
-while its index is being built: ``retry_after_s``), ``absent`` or ``skipped``. ``facets=true`` adds hit counts per
-origin app and per type (:meth:`SearchFacet._facets`). Every hit with a ``hoard://`` URI carries ``open``: where it
-opens (:func:`open_uri.resolve`), and ``date`` when the memory gives one. The page searches with ``POST /api/search``
+while its index is being built: ``retry_after_s``), ``absent`` or ``skipped``. ``apps`` with several origin apps is
+the memory's own ``source_app`` list, so ``total`` stays exact. ``facets=true`` adds exact hit counts per origin app
+and per type, counted by the memory in the page's own call (:meth:`SearchFacet._facet_block`; a dimension that has a
+filter is counted once more without it, so the other chips keep their numbers). ``dates`` and ``matched_terms`` add
+to each memory hit ``dates`` and ``matched_terms`` / ``matched_words``. An older memory that refuses ``dates``,
+``matched_terms`` or ``facets`` is asked once more without them (``providers.mopple.unsupported``). Every hit with a
+``hoard://`` URI carries ``open``: where it opens (:func:`open_uri.resolve`; ``open.memory_page`` when the place is
+not exact and the memory can show the item), and ``date`` when the memory gives one. The page searches with ``POST /api/search``
 (the same names in a JSON body) so that the words never travel in a request line; nothing here logs them.
 """
 
@@ -42,7 +47,6 @@ import re
 import threading
 import time
 import unicodedata
-from collections import Counter
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor, wait
 from typing import Any, Optional
@@ -312,6 +316,13 @@ def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None, *, p
             hit["score"] = round(float(h["score"]), 4)
         if isinstance(h.get("scope"), dict):
             hit["scope"] = h["scope"]
+        dates = {k: h[k].strip() for k in ("valid_from", "valid_to", "recorded_from")
+                 if isinstance(h.get(k), str) and h[k].strip()}
+        if dates:
+            hit["dates"] = dates
+        for key in ("matched_terms", "matched_words"):
+            if isinstance(h.get(key), list):
+                hit[key] = [w for w in h[key] if isinstance(w, str) and w][:MATCHED_MAX]
         if passages:
             hit["locator"] = h.get("locator") if isinstance(h.get("locator"), str) else ""
             hit["chunk_uri"] = h.get("chunk_uri") if isinstance(h.get("chunk_uri"), str) else None
@@ -348,23 +359,27 @@ def drop_known(groups: list[dict[str, Any]], known: list[dict[str, Any]]) -> int
 #: Options of the central memory's recall that ``hub_search`` forwards, checked here as ``fam_know.recall`` and the
 #: memory check them (a wrong value or a refused combination is a 400 before anything is asked).
 MEMORY_OPTIONS = ("match", "prefix", "with_title", "order", "order_by", "offset", "per_document", "meta",
-                  "locator_prefix", "locator_prefix_not", "freshness", "kinds", "scope")
+                  "locator_prefix", "locator_prefix_not", "freshness", "kinds", "scope", "dates", "matched_terms")
+#: What only dresses the answer (each hit's dates and matched words, the counts). An older memory that refuses one of
+#: them is asked once more without it: the hits matter more than their dressing.
+PRESENTATION_OPTIONS = ("dates", "matched_terms", "facets")
+MATCHED_MAX = 50                          # matched words kept per hit
 #: Options only the memory understands. With any of them, with ``limit: 0`` or with a page after the first
 #: (``offset > 0``) the apps' own searches and the hub's stores are not asked: they could not apply it.
 MEMORY_ONLY_OPTIONS = ("kinds", "meta", "locator_prefix", "locator_prefix_not", "scope")
-_FLAGS = ("prefix", "with_title", "freshness")
+_FLAGS = ("prefix", "with_title", "freshness", "dates", "matched_terms")
 _LISTS = ("kinds", "locator_prefix", "locator_prefix_not")
 _SCOPE_KEYS = ("sphere", "project", "world")
 _KIND = re.compile(r"[\w.:\-]{1,64}")
 MAX_LIMIT = fam_know.PAGED_LIMIT          # hits of the memory per page (paged answer); the classic answer stops at 100
 APP_LIMIT = 50                            # hits per app for the apps' own searches
-FACET_WINDOW = 200                        # hits read once to count origin apps and types
-FACET_EXACT_MAX = 8                       # exact counts asked (limit 0) for at most this many apps and types each
-FACET_TIMEOUT_S = 1.5                     # ... within this deadline; a count not back by then stays approximate
+FACET_TIMEOUT_S = 1.5                     # the deadline of a count asked beside the page (a filtered dimension)
+#: The memory's name for each dimension of the counts, and the filter that narrows it.
+FACET_DIMENSIONS = (("origin_app", "source_app", "apps", "app"), ("kind", "kinds", "kinds", "kind"))
 STALE_AFTER_S = 48 * 3600.0               # an importer without a successful run for this long makes its app late
 #: What a resolved hit carries about where it opens (the subset of :func:`open_uri.resolve` the page needs).
 OPEN_KEYS = ("ok", "url", "exact", "app", "app_name", "state", "action", "launchable", "locator_used", "hosted_in",
-             "guest_name", "module", "reason", "note", "code", "error")
+             "guest_name", "module", "reason", "note", "code", "error", "memory_page")
 
 
 def _kinds(value: Any) -> Optional[list[str]]:
@@ -412,6 +427,8 @@ _CHECKS = {
     "prefix": lambda v: fam_know._flag(v, "prefix"),
     "with_title": lambda v: fam_know._flag(v, "with_title"),
     "freshness": lambda v: fam_know._flag(v, "freshness"),
+    "dates": lambda v: fam_know._flag(v, "dates"),
+    "matched_terms": lambda v: fam_know._flag(v, "matched_terms"),
     "meta": fam_know._meta,
     "locator_prefix": lambda v: fam_know._prefixes(v, "locator_prefix"),
     "locator_prefix_not": lambda v: fam_know._prefixes(v, "locator_prefix_not"),
@@ -534,6 +551,12 @@ def _terms(value: Any) -> dict[str, list[str]]:
         if isinstance(words, list):
             out[key] = [w for w in words if isinstance(w, str)][:50]
     return out
+
+
+def _counts(value: Any) -> dict[str, int]:
+    """A ``{name: count}`` block of the memory's ``facets``, cleaned."""
+    return {str(k): n for k, n in (value.items() if isinstance(value, dict) else [])
+            if isinstance(k, str) and k and isinstance(n, int) and not isinstance(n, bool) and n >= 0}
 
 
 def _substring_not_ready(error: str, inner: Any) -> bool:
@@ -681,12 +704,11 @@ class SearchFacet(Facet):
                 skipped.append({"app": app.id, "reason": "not running"})
             return None, "down"
         only = sorted(wanted - set(OWN_GROUPS)) if wanted is not None else []
-        paged = limit == 0 or any(name in options for name in fam_know._PAGED)
-        cap = MAX_LIMIT if paged else (fam_know.CLASSIC_LIMIT if limit > APP_LIMIT else APP_LIMIT)
-        asked = limit if wanted is None or len(wanted) == 1 or len(only) <= 1 else max(limit, min(limit * 3, cap))
-        args: dict[str, Any] = {"query": q, "limit": asked}
+        args: dict[str, Any] = {"query": q, "limit": limit}
         if len(only) == 1:
             args["source_app"] = only[0]
+        elif only:
+            args["source_app"] = only[:fam_know.MAX_SOURCE_APPS]      # several origin apps: the memory's own filter
         if passages:
             args["granularity"] = "passage"
         args.update(options)
@@ -695,6 +717,22 @@ class SearchFacet(Facet):
         return args, "asked"
 
     def _mopple_call(self, args: dict[str, Any], limit: int, wanted: Optional[set[str]]) -> dict[str, Any]:
+        """One recall. When the memory refuses only what dresses the answer (:data:`PRESENTATION_OPTIONS`: an older
+        version), it is asked once more without it and the answer names what was left out (``unsupported``, ``hint``)."""
+        out = self._mopple_once(args, limit, wanted)
+        refused = out.get("unsupported") or []
+        if not out["error"] or not refused or not set(refused) <= set(PRESENTATION_OPTIONS):
+            return out
+        plain = {k: v for k, v in args.items() if k not in refused}
+        if (limit == 0 or limit > fam_know.CLASSIC_LIMIT) and not any(name in plain for name in fam_know._PAGED):
+            plain["offset"] = 0                           # the count alone, or a long page, needs the paged answer
+        again = self._mopple_once(plain, limit, wanted)
+        again["ms"] += out["ms"]
+        if not again["error"]:
+            again.update(unsupported=refused, hint=out["hint"])
+        return again
+
+    def _mopple_once(self, args: dict[str, Any], limit: int, wanted: Optional[set[str]]) -> dict[str, Any]:
         t1 = time.monotonic()
         res = self.hub.call_app(MOPPLE_APP, MOPPLE_TOOL, args, caller="hub", timeout=self.mopple_timeout_s)
         out: dict[str, Any] = {"ms": int((time.monotonic() - t1) * 1000), "results": [], "error": ""}
@@ -718,6 +756,8 @@ class SearchFacet(Facet):
                     out["terms"] = _terms(inner["terms"])
                 if isinstance(inner.get("freshness"), dict):
                     out["freshness"] = freshness_view(inner["freshness"])
+                if isinstance(inner.get("facets"), dict):
+                    out["facets"] = inner["facets"]
         if out["error"] and args.get("match") == "substring" and _substring_not_ready(out["error"], inner):
             out["building"] = True
             retry = inner.get("retry_after_s") if isinstance(inner, dict) else None
@@ -725,7 +765,7 @@ class SearchFacet(Facet):
             return out
         low = out["error"].lower()
         if low and any(w in low for w in ("extra", "not permitted", "unexpected", "unknown")):
-            sent = [name for name in ("granularity", *MEMORY_OPTIONS) if name in args]
+            sent = [name for name in ("granularity", "facets", *MEMORY_OPTIONS) if name in args]
             refused = [name for name in sent if re.search(rf"(?<![a-z0-9_]){re.escape(name)}(?![a-z0-9_])", low)]
             if refused:
                 out["unsupported"] = refused
@@ -733,77 +773,51 @@ class SearchFacet(Facet):
                                "update it or search without them")
         return out
 
-    def _facets(self, args: dict[str, Any]) -> dict[str, Any]:
-        """Hit counts per origin app and per type for the query and the other filters (an app's count keeps the type
-        filter, a type's count keeps the app filter). One window of :data:`FACET_WINDOW` hits is read; when the query
-        has more, the counts of the biggest apps and types are asked exactly (``limit: 0``, in parallel, within
-        :data:`FACET_TIMEOUT_S`); a count that is not back in time stays the window's, marked ``exact: false``."""
-        t0 = time.monotonic()
-        base = {k: v for k, v in args.items() if k not in ("source_app", "kinds", "limit", "offset", "freshness")}
-        window = {**base, "offset": 0, "limit": FACET_WINDOW, "freshness": False}
-        res = self.hub.call_app(MOPPLE_APP, MOPPLE_TOOL, window, caller="hub", timeout=self.mopple_timeout_s)
+    def _facet_count(self, args: dict[str, Any], dimension: str, narrowed_by: str) -> Optional[dict[str, int]]:
+        """The exact counts of one dimension (``origin_app`` or ``kind``) for the query without the filter that narrows
+        that dimension (the other filters stay): one ``limit: 0`` recall with the memory's own ``facets``. None when
+        it did not answer within :data:`FACET_TIMEOUT_S`."""
+        ask = {k: v for k, v in args.items()
+               if k not in (narrowed_by, "limit", "offset", "freshness", "dates", "matched_terms", "facets")}
+        ask.update(offset=0, limit=0, freshness=False, facets=[dimension])
+        res = self.hub.call_app(MOPPLE_APP, MOPPLE_TOOL, ask, caller="hub", timeout=self.facet_timeout_s)
         inner = _unwrap(res.get("result")) if res.get("ok") else None
-        if not isinstance(inner, dict) or inner.get("ok") is False or not isinstance(inner.get("hits"), list):
-            error = res.get("error") if not res.get("ok") else (inner.get("error") if isinstance(inner, dict) else "")
-            return {"ok": False, "ms": int((time.monotonic() - t0) * 1000), "error": str(error or "no answer")[:200]}
-        hits = [h for h in inner["hits"] if isinstance(h, dict)]
-        total = inner.get("total")
-        complete = not inner.get("has_more") and (not isinstance(total, int) or total <= len(hits))
-        sel_app = args.get("source_app")
-        sel_kinds = set(args.get("kinds") or [])
+        counts = inner.get("facets", {}).get(dimension) if isinstance(inner, dict) and isinstance(inner.get("facets"), dict) else None
+        return _counts(counts) if isinstance(counts, dict) and inner.get("ok") is not False else None
 
-        def origin(h: dict[str, Any]) -> str:
-            return _origin_app(h.get("uri"), h.get("by_app"))
-
-        apps: Counter = Counter(origin(h) for h in hits
-                                if origin(h) and (not sel_kinds or str(h.get("kind") or "") in sel_kinds))
-        kinds: Counter = Counter(str(h.get("kind")) for h in hits
-                                 if h.get("kind") and (not sel_app or origin(h) == sel_app))
-        exact = {("app", a): complete for a in apps}
-        exact.update({("kind", k): complete for k in kinds})
-        for key, counter, selected in (("app", apps, [sel_app] if sel_app else []), ("kind", kinds, sorted(sel_kinds))):
-            for s in selected:
-                if s not in counter:
-                    counter[s] = 0
-                    exact[(key, s)] = complete
-        if not complete:
-            jobs: list[tuple[str, str, dict[str, Any]]] = []
-            count = {**base, "offset": 0, "limit": 0, "freshness": False}
-            app_keys = [a for a, _ in apps.most_common(FACET_EXACT_MAX)]
-            if sel_app and sel_app not in app_keys:
-                app_keys.append(sel_app)
-            for a in app_keys:
-                jobs.append(("app", a, {**count, "source_app": a, **({"kinds": sorted(sel_kinds)} if sel_kinds else {})}))
-            kind_keys = [k for k, _ in kinds.most_common(FACET_EXACT_MAX)]
-            kind_keys += [k for k in sorted(sel_kinds) if k not in kind_keys]
-            for k in kind_keys:
-                jobs.append(("kind", k, {**count, "kinds": [k], **({"source_app": sel_app} if sel_app else {})}))
-            pool = ThreadPoolExecutor(max_workers=max(1, min(len(jobs), 16)), thread_name_prefix="hub-search-facets")
-            try:
-                futs = {pool.submit(self.hub.call_app, MOPPLE_APP, MOPPLE_TOOL, a2, caller="hub",
-                                    timeout=self.facet_timeout_s): (what, key) for what, key, a2 in jobs}
-                wait(list(futs), timeout=self.facet_timeout_s + 0.2)
-                for fut, (what, key) in futs.items():
-                    if not fut.done():
-                        continue
-                    try:
-                        r = fut.result()
-                    except Exception:  # noqa: BLE001
-                        continue
-                    data = _unwrap(r.get("result")) if r.get("ok") else None
-                    if isinstance(data, dict) and data.get("ok") is not False and isinstance(data.get("total"), int):
-                        (apps if what == "app" else kinds)[key] = data["total"]
-                        exact[(what, key)] = True
-            finally:
-                pool.shutdown(wait=False, cancel_futures=True)
+    def _facet_block(self, args: dict[str, Any], m: dict[str, Any],
+                     beside: dict[str, Optional[dict[str, int]]], ms: int) -> dict[str, Any]:
+        """Hit counts per origin app and per type, exact: the memory's own ``facets`` of the page's call. A dimension
+        that has a filter (``apps`` / ``kinds``) is counted without that filter (``beside``), so the chips of the
+        other apps or types keep their numbers; when that count did not come back, the filtered counts stand in and
+        the dimension is named in ``partial``."""
+        native = m.get("facets")
+        if not isinstance(native, dict):
+            return {"ok": False, "ms": ms, "error": "unsupported" if "facets" in (m.get("unsupported") or []) else "no counts"}
         names = {a.id: a.name for a in getattr(self.hub, "apps", [])}
-        keep = lambda key, n, s: n > 0 or s                # noqa: E731 - a selected filter shows even at zero
-        return {"ok": True, "ms": int((time.monotonic() - t0) * 1000), "window": len(hits), "complete": complete,
-                **({"total": total} if isinstance(total, int) else {}),
-                "apps": [{"app": a, "name": names.get(a, a), "count": n, "exact": exact[("app", a)]}
-                         for a, n in sorted(apps.items(), key=lambda x: (-x[1], x[0])) if keep(a, n, a == sel_app)],
-                "kinds": [{"kind": k, "count": n, "exact": exact[("kind", k)]}
-                          for k, n in sorted(kinds.items(), key=lambda x: (-x[1], x[0])) if keep(k, n, k in sel_kinds)]}
+        out: dict[str, Any] = {"ok": True, "ms": ms, "exact": True, "complete": True}
+        total = m.get("page", {}).get("total")
+        if isinstance(total, int):
+            out["total"] = total
+        partial = []
+        for dimension, narrowed_by, plural, key in FACET_DIMENSIONS:
+            counts = _counts(native.get(dimension))
+            selected = args.get(narrowed_by)
+            selected = [selected] if isinstance(selected, str) else list(selected or [])
+            if selected:
+                wide = beside.get(dimension)
+                if wide is None:
+                    partial.append(plural)
+                else:
+                    counts = wide
+            for s in selected:
+                counts.setdefault(s, 0)                    # a selected filter shows even at zero
+            rows = [{key: k, **({"name": names.get(k, k)} if key == "app" else {}), "count": n, "exact": True}
+                    for k, n in sorted(counts.items(), key=lambda x: (-x[1], x[0])) if n > 0 or k in selected]
+            out[plural] = rows
+        if partial:
+            out["partial"] = partial
+        return out
 
     # -- where each hit opens ----------------------------------------------------------------
     def _open_apps(self) -> list[dict[str, Any]]:
@@ -865,9 +879,13 @@ class SearchFacet(Facet):
         # 1. catalogues (parallel; cached)
         pool = ThreadPoolExecutor(max_workers=max(4, min(len(candidates) * 2 + 4, 32)), thread_name_prefix="hub-search")
         try:
+            want_facets = bool(facets) and mopple_args is not None and not opts.get("offset")
+            if want_facets:
+                mopple_args["facets"] = list(fam_know.FACETS)      # exact counts, in the page's own call
             mopple_fut = pool.submit(self._mopple_call, mopple_args, limit, wanted) if mopple_args is not None else None
-            facets_fut = (pool.submit(self._facets, mopple_args)
-                          if facets and mopple_args is not None and not opts.get("offset") else None)
+            facet_futs = {dimension: pool.submit(self._facet_count, mopple_args, dimension, narrowed_by)
+                          for dimension, narrowed_by, _plural, _key in FACET_DIMENSIONS
+                          if want_facets and mopple_args.get(narrowed_by)}
             mopple_t0 = time.monotonic()
             cat_futs = {a.id: pool.submit(self._tools_of, a.id) for a in candidates}
             wait(list(cat_futs.values()), timeout=self.call_timeout_s + 1.0)
@@ -939,16 +957,19 @@ class SearchFacet(Facet):
                     memory_state = "up"
                     mopple_group = {"app": MOPPLE_APP, "name": "Mopple's Hoard", "tool": MOPPLE_TOOL, "knowledge": True,
                                     "ms": m["ms"], "results": m["results"]}
-            if facets_fut is not None and memory_state == "up":
-                wait([facets_fut], timeout=max(0.0, self.mopple_timeout_s + self.facet_timeout_s + 0.5
-                                               - (time.monotonic() - mopple_t0)))
-                if facets_fut.done():
+            if want_facets and memory_state == "up":
+                beside: dict[str, Optional[dict[str, int]]] = {}
+                if facet_futs:
+                    wait(list(facet_futs.values()), timeout=max(0.0, self.mopple_timeout_s + self.facet_timeout_s + 0.5
+                                                                - (time.monotonic() - mopple_t0)))
+                for dimension, fut in facet_futs.items():
                     try:
-                        facet_block = facets_fut.result()
-                    except Exception as exc:  # noqa: BLE001
-                        facet_block = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
-                else:
-                    facet_block = {"ok": False, "error": "timeout"}
+                        beside[dimension] = fut.result() if fut.done() else None
+                    except Exception:  # noqa: BLE001
+                        beside[dimension] = None
+                facet_block = self._facet_block(mopple_args, m, beside, int((time.monotonic() - mopple_t0) * 1000))
+            if m.get("unsupported") and not m.get("error"):
+                providers[MOPPLE_APP].update(unsupported=m["unsupported"], hint=m["hint"])
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
@@ -1041,14 +1062,17 @@ class SearchFacet(Facet):
             "description": "Search every app and the hub's mail at once. Keywords: busca en todo, buscar, search everything, global.\n"
                            "Asks Mopple's memory first, then each running app's own search tool, and groups the hits by app: "
                            "title, snippet, id, url; each hit with a hoard:// URI also says where it opens (open: url, "
-                           "exact, state, action). The memory options (match, order, offset, filters) page its hits "
-                           "and add total, has_more, terms and freshness; facets adds counts per origin app and type. "
+                           "exact, state, action; memory_page when the place is not exact and the memory can show the "
+                           "item). The memory options (match, order, offset, filters) page its hits and add total, "
+                           "has_more, terms and freshness; facets adds exact counts per origin app and type; dates and "
+                           "matched_terms add each hit's dates and the words it matched. "
                            "Use it to find where something is before opening one app.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string", "description": "What to look for."},
                 "apps": {"type": "array", "items": {"type": "string"}, "description": "Only these apps (ids); omit for all. "
                                                                                        "'mail', 'refs' and 'notify' are the hub's own. "
-                                                                                       "With one app, the memory keeps that origin app only."},
+                                                                                       "The memory keeps the hits of those origin apps only "
+                                                                                       "(one or several; its total stays exact)."},
                 "limit": {"type": "integer", "default": 8, "minimum": 0, "maximum": MAX_LIMIT,
                           "description": "Hits per source (the apps' own searches get at most 50). Above 100 needs a "
                                          "paged option (match, order, offset...); 0 asks the memory for the count alone."},
@@ -1074,8 +1098,12 @@ class SearchFacet(Facet):
                 "scope": {"description": "A sphere name or {sphere, project, world}: only that part of the memory (memory only).",
                           "anyOf": [{"type": "string"}, {"type": "object"}]},
                 "freshness": {"type": "boolean", "description": "Add (or leave out) how recently each app's items reached the memory."},
+                "dates": {"type": "boolean", "description": "Add to each memory hit its dates (dates: valid_from, valid_to, recorded_from)."},
+                "matched_terms": {"type": "boolean", "description": "Add to each memory hit matched_terms (the query words found) "
+                                                                    "and matched_words (the words of its text they matched), to highlight."},
                 "facets": {"type": "boolean", "default": False,
-                           "description": "Add counts of the memory's hits per origin app and per type (facets)."}},
+                           "description": "Add exact counts of the memory's hits per origin app and per type (facets: apps, "
+                                          "kinds), counted by the memory in the same call. It gives the paged answer."}},
                 "required": ["q"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }]

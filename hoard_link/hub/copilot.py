@@ -120,4 +120,9 @@ def host_relay(hub):
 def host_info(hub, *, recheck=False):
     info = host_relay(hub).info(recheck=recheck)
     info["tool_server_id"] = os.environ.get("HOARD_HUB_COPILOT_TOOL_SERVER_ID") or info["tool_server_id"]
+    facet = getattr(hub, "facet", None)
+    if callable(facet) and facet("open_uri") is not None:
+        # The Hub serves the «family links» script and its routes itself (open_uri.py): its own panel links too.
+        from .open_uri import SCRIPT_PATH
+        info["family_links"] = SCRIPT_PATH
     return info

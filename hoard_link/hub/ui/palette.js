@@ -4,7 +4,9 @@
    language; the central memory panel). A leading «>» switches to actions, Backspace on an empty box goes back. Tab and
    Shift+Tab jump between groups. Anything that stops something asks first, inside the palette. Every command runs
    through the paths the page already uses (hubAppAction, hubOpenApplication, hubBatch…); a memory hit opens the exact
-   place in its app through «Abrir por URI» (open_uri.js), or the app's home when the app cannot go there. */
+   place in its app through «Abrir por URI» (open_uri.js), or the app's home when the app cannot go there; then the
+   row also offers the memory's own page of the item («Ver en la memoria», Shift+Enter). Each hit says how long ago it
+   is from and marks the words it matched; the memory's exact total and its counts per app go with the content search. */
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);
@@ -24,7 +26,7 @@
   };
   let dialog, input, list, modeButtons, hint, live, items = [], active = 0, mode = 'go', pending = null, moved = false;
   // The central memory, asked while typing: one request at a time, the previous one cancelled.
-  const memory = {q: '', status: 'idle', hits: [], error: '', timer: 0, controller: null, seq: 0};
+  const memory = {q: '', status: 'idle', hits: [], error: '', timer: 0, controller: null, seq: 0, total: null, apps: []};
 
   // Recent commands live for this browser session only (sessionStorage), memory hits with what is needed to show them.
   const store = () => { try { return window.sessionStorage; } catch (_) { return null; } };
@@ -120,8 +122,13 @@
   }
 
   function contentSearch(query) {
+    // With the memory's answer for these words: its exact total and the apps that hold the most, as a preview.
+    const counted = query && memory.q === query && memory.status === 'up' && typeof memory.total === 'number';
+    const top = counted ? memory.apps.slice(0, 3).map(a => `${appName(a.app)} ${a.count}`).join(' · ') : '';
+    const detail = counted ? tr(`${memory.total} ${memory.total === 1 ? 'resultado' : 'resultados'} en la memoria`, `${memory.total} ${memory.total === 1 ? 'result' : 'results'} in the memory`) + (top ? ' · ' + top : '')
+      : tr('Correo, chats y aplicaciones', 'Mail, chats and applications');
     return {id: 'search:content', mode: 'both', group: tr('Buscar', 'Search'), title: query ? tr(`Buscar «${query}» en todo el contenido`, `Search “${query}” in all content`) : tr('Buscar en todo el contenido', 'Search all content'),
-      detail: tr('Correo, chats y aplicaciones', 'Mail, chats and applications'), keywords: '', always: true, icon: 'search', run: () => searchContent(query)};
+      detail, keywords: '', always: true, icon: 'search', run: () => searchContent(query)};
   }
 
   function searchContent(query) {
@@ -143,13 +150,15 @@
     const origin = where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app);
     const parts = [origin];
     if (hit.locator) parts.push(hit.locator);
-    if (hit.date) parts.push(when(hit.date));
+    if (hit.date) parts.push(window.HubOpenUri?.relative(hit.date) || when(hit.date));
     const exact = !!(where.ok && where.exact), unavailable = where.action === 'unavailable' || where.ok === false;
     parts.push(unavailable ? tr('No se puede abrir', 'Cannot open') : exact ? tr('Abre el sitio exacto', 'Opens the exact place') : tr('Abre la app', 'Opens the app'));
     if (where.action === 'start') parts.push(tr('la app está parada: se arranca antes', 'the app is stopped: it starts first'));
     const cmd = {id: 'hit:' + hit.uri + (hit.locator ? '#' + hit.locator : ''), mode: 'go', group, title: hit.title || hit.uri,
       detail: parts.filter(Boolean).join(' · '), snippet: hit.snippet || '', keywords: '', icon: 'memory', hit, exact, unavailable,
       appIcon: where.app || hit.app, run: () => openHit(hit)};
+    // Its app cannot go to the exact place and the memory runs: the memory's own page of the item, as a second way in.
+    if (window.HubOpenUri?.memoryPage(where)) cmd.memory = () => window.HubOpenUri.openMemory(hit);
     if (where.action === 'start') {
       cmd.confirm = tr(`${where.app_name || where.app} está parada. ¿Arrancarla y abrir el resultado?`, `${where.app_name || where.app} is stopped. Start it and open the result?`);
       cmd.confirmLabel = tr(`Arrancar ${where.app_name || where.app} y abrir`, `Start ${where.app_name || where.app} and open`);
@@ -171,10 +180,10 @@
     memory.controller = null;
     if (mode !== 'go' || text.length < MEMORY_MIN) {
       memory.seq++;
-      Object.assign(memory, {q: '', status: 'idle', hits: [], error: ''});
+      Object.assign(memory, {q: '', status: 'idle', hits: [], error: '', total: null, apps: []});
       return;
     }
-    Object.assign(memory, {q: text, status: 'loading', hits: [], error: ''});
+    Object.assign(memory, {q: text, status: 'loading', hits: [], error: '', total: null, apps: []});
     const seq = ++memory.seq;
     memory.timer = setTimeout(async () => {
       const controller = new AbortController();
@@ -186,7 +195,8 @@
         if (!res.ok) Object.assign(memory, {status: 'error', error: res.error || ''});
         else if (res.memory === 'down') Object.assign(memory, {status: 'down', error: res.reason || ''});
         else if (res.memory === 'error') Object.assign(memory, {status: 'error', error: res.error || ''});
-        else Object.assign(memory, {status: res.hits?.length ? 'up' : 'empty', hits: res.hits || []});
+        else Object.assign(memory, {status: res.hits?.length ? 'up' : 'empty', hits: res.hits || [],
+          total: typeof res.total === 'number' ? res.total : null, apps: Array.isArray(res.apps) ? res.apps : []});
       } catch (error) {
         if (error?.name === 'AbortError' || seq !== memory.seq) return;
         Object.assign(memory, {status: 'error', error: String(error)});
@@ -207,7 +217,8 @@
 
   function announce() {
     if (!live) return;
-    live.textContent = memory.status === 'up' ? tr(`${memory.hits.length} resultados de la memoria central`, `${memory.hits.length} results from the central memory`) : memoryNote();
+    const of = typeof memory.total === 'number' && memory.total > memory.hits.length ? tr(` de ${memory.total}`, ` of ${memory.total}`) : '';
+    live.textContent = memory.status === 'up' ? tr(`${memory.hits.length}${of} resultados de la memoria central`, `${memory.hits.length}${of} results from the central memory`) : memoryNote();
   }
 
   // -- matching ----------------------------------------------------------------------------------------------------
@@ -312,10 +323,19 @@
       row.id = 'hub-palette-opt-' + index; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(index === active));
       row.dataset.group = group;
       row.append(icon(cmd));
-      const text = node('span', 'hub-palette-text'); text.append(node('strong', '', cmd.title));
+      const text = node('span', 'hub-palette-text');
+      // A memory hit marks the words it matched (the memory's own matched_words; the typed words when it sends none).
+      const marked = value => (cmd.hit && window.HubOpenUri ? window.HubOpenUri.markedHit(value, cmd.hit, query().split(/\s+/)) : document.createTextNode(value));
+      const strong = node('strong'); strong.append(marked(cmd.title)); text.append(strong);
       if (cmd.detail) text.append(node('small', '', cmd.detail));
-      if (cmd.snippet) text.append(node('small', 'hub-palette-snippet', cmd.snippet));
+      if (cmd.snippet) { const snippet = node('small', 'hub-palette-snippet'); snippet.append(marked(cmd.snippet)); text.append(snippet); }
       row.append(text);
+      if (cmd.memory) {
+        const alt = node('button', 'hub-palette-alt', window.HubOpenUri.memoryLabel()); alt.type = 'button'; alt.tabIndex = -1;
+        alt.title = tr('Abre la página de este elemento en la memoria central (Mayús+Intro)', 'Opens the page of this item in the central memory (Shift+Enter)');
+        alt.onclick = event => { event.stopPropagation(); runMemory(index); };
+        row.append(alt);
+      }
       if (cmd.hit) row.append(node('span', 'hub-palette-badge' + (cmd.exact ? ' is-exact' : ''), cmd.unavailable ? tr('no disponible', 'unavailable') : cmd.exact ? tr('exacto', 'exact') : tr('portada', 'home')));
       if (cmd.app) { const dot = node('span', 'hub-palette-state is-' + cmd.app.state, ''); dot.setAttribute('aria-hidden', 'true'); row.append(dot); }
       row.onmousemove = () => { if (active !== index) { active = index; moved = true; mark(); } };
@@ -370,6 +390,17 @@
     try { cmd.run(); } catch (error) { window.hubToast?.(String(error), 'err'); }
   }
 
+  // The second way into a hit: the memory's own page of the item (the row's button, or Shift+Enter).
+  function runMemory(index) {
+    const cmd = items[index];
+    if (!cmd?.memory) return false;
+    remember(cmd);
+    close();
+    Promise.resolve(cmd.memory()).then(res => window.dispatchEvent(new CustomEvent('hub:palette-opened-uri', {detail: {uri: cmd.hit.uri, locator: cmd.hit.locator || '', target: 'memory', result: res}})))
+      .catch(error => window.hubToast?.(String(error), 'err'));
+    return true;
+  }
+
   function setMode(next, rerender = true) {
     mode = next;
     for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
@@ -403,6 +434,7 @@
       else if (event.key === 'ArrowUp') { event.preventDefault(); moved = true; active = Math.max(0, active - 1); mark(); }
       else if (event.key === 'Home' && event.ctrlKey) { active = 0; mark(); }
       else if (event.key === 'End' && event.ctrlKey) { active = Math.max(0, items.length - 1); mark(); }
+      else if (event.key === 'Enter' && event.shiftKey && !pending && items[active]?.memory) { event.preventDefault(); runMemory(active); }
       else if (event.key === 'Enter') { event.preventDefault(); run(active); }
       else if (event.key === 'Tab') { event.preventDefault(); moved = true; jumpGroup(event.shiftKey ? -1 : 1); }
       else if (event.key === 'Backspace' && !input.value && mode === 'actions') { setMode('go'); }
@@ -413,7 +445,7 @@
     dialog.addEventListener('close', () => {
       document.documentElement.classList.remove('hub-palette-open');
       pending = null; clearTimeout(memory.timer); memory.controller?.abort(); memory.seq++;
-      Object.assign(memory, {q: '', status: 'idle', hits: [], error: '', controller: null});
+      Object.assign(memory, {q: '', status: 'idle', hits: [], error: '', controller: null, total: null, apps: []});
     });
   }
 
@@ -423,7 +455,7 @@
     input.setAttribute('aria-label', tr('Ir a, ejecutar o buscar en la memoria', 'Go to, run or search the memory'));
     list.setAttribute('aria-label', tr('Resultados', 'Results'));
     dialog.querySelector('.hub-palette-close').setAttribute('aria-label', tr('Cerrar', 'Close'));
-    hint.textContent = tr('↑↓ elegir · Intro abrir · Tab salta de grupo · «>» acciones · Esc cerrar', '↑↓ choose · Enter open · Tab jumps group · “>” actions · Esc close');
+    hint.textContent = tr('↑↓ elegir · Intro abrir · Mayús+Intro ver en la memoria · Tab salta de grupo · «>» acciones · Esc cerrar', '↑↓ choose · Enter open · Shift+Enter see in the memory · Tab jumps group · “>” actions · Esc close');
     for (const b of modeButtons) b.textContent = b.dataset.mode === 'go' ? tr('Ir a', 'Go to') : tr('Acciones', 'Actions');
     input.value = ''; active = 0; moved = false; pending = null; live.textContent = ''; setMode(nextMode, false); render();
     if (!dialog.open) dialog.showModal();

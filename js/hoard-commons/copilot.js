@@ -261,7 +261,10 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
         : selected;   // the last publication, even past its recheck time: a plain read never waits
       res.json({ app_id: appId, app_name: appName || appId, data_space_id: space, panel_url: "/api/copilot/panel.js",
         server: "/", tool_server_id: appId, settings_url: base ? base + "/studio/settings" : SETTINGS_PATH,
-        destination: base && base === selected ? selectedDestination : copilotDestination(base) });
+        destination: base && base === selected ? selectedDestination : copilotDestination(base),
+        // «family links»: named only when this process serves the script (fam-open.js installOpen), so the launcher
+        // never asks an app that does not.
+        ...(globalThis[Symbol.for("hoard.family.links-script")] ? { family_links: globalThis[Symbol.for("hoard.family.links-script")] } : {}) });
     } catch (error) { fail(res, error); }
   };
   handlers.settings = async (req, res) => {

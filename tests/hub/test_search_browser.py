@@ -85,9 +85,16 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 page.locator(".sr-hit").first.wait_for()
                 wait_for(lambda: bodies and bodies[-1]["q"] == "factura agua")
                 assert len(bodies) <= 3 and last()["match"] == "any" and last()["facets"] is True and last()["limit"] == 20
+                assert last()["dates"] is True and last()["matched_terms"] is True
                 assert "31" in page.locator(".sr-count").inner_text()
                 assert page.locator("#sr-results .sr-hit").count() == 20
                 assert page.locator("#sr-results .sr-hit mark").count() > 0                    # the words highlighted
+                marks = {m.lower() for m in page.locator("#sr-results .sr-hit").first.locator("mark").all_inner_texts()}
+                assert marks == {"factura", "agua"}                                             # whole words the memory matched
+                # Each result says how long ago it is from; the full date is its title.
+                date = page.locator("#sr-results .sr-hit").first.locator("time.sr-date")
+                assert date.inner_text().startswith("hace ") and "2026" in date.get_attribute("title")
+                assert date.get_attribute("datetime").startswith("2026-")
                 assert "q=factura+agua" in page.evaluate("location.hash")
                 first = page.locator("#sr-results .sr-hit").first
                 assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
@@ -95,6 +102,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
                 assert chip.locator("small").inner_text() == "31"
                 assert page.locator(".sr-chip", has_text="documento").locator("small").inner_text() == "31"
+                assert not any("+" in text for text in page.locator(".sr-chip small").all_inner_texts())   # the memory's own, exact
                 assert "factura" in page.locator(".sr-terms").inner_text()
                 # Freshness: Kafka's importer is days behind.
                 assert "va atrasada" in page.locator(".sr-late").first.inner_text()
@@ -160,6 +168,23 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 wait_for(lambda: last().get("apps") == ["people"])
                 page.wait_for_function("() => [...document.querySelectorAll('#sr-results .sr-hit')].length === 1")
                 assert "app=people" in page.evaluate("location.hash")
+                # Several apps at once: the other chips keep their own counts, the total is the memory's, exact.
+                assert page.locator(".sr-chip[data-app='kafka'] small").inner_text() == "1"
+                assert page.locator(".sr-chip[data-app='links'] small").inner_text() == "1"
+                page.locator(".sr-chip[data-app='kafka']").click()
+                wait_for(lambda: last().get("apps") == ["people", "kafka"])
+                page.wait_for_function("() => [...document.querySelectorAll('#sr-results .sr-hit')].length === 2")
+                assert page.locator(".sr-count").inner_text().startswith("2 resultados")
+                assert page.locator(".sr-chip[aria-pressed='true']").count() == 2
+                assert "app=people%2Ckafka" in page.evaluate("location.hash")
+                assert page.locator(".sr-chip[data-app='links'] small").inner_text() == "1"      # still there, to add it
+                shot("several-apps")
+                both = page.evaluate("location.hash")
+                page.locator(".sr-chip[data-app='kafka']").click()                             # and off again, one by one
+                wait_for(lambda: last().get("apps") == ["people"])
+                page.go_back()                                                                  # Back restores both
+                page.wait_for_function("() => document.querySelectorAll(\".sr-chip[aria-pressed='true']\").length === 2")
+                assert page.evaluate("location.hash") == both
                 page.locator(".sr-clear").click()
                 wait_for(lambda: "apps" not in last())
                 page.locator(".sr-chip", has_text="persona").click()
@@ -172,6 +197,15 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 wait_for(lambda: shown[-1][0] == "people")
                 assert shown[-1][1] == hub.get("people").url.rstrip("/") + "/"
                 page.locator("#toasts .toast", has_text="portada").first.wait_for()
+                # ... and it offers the memory's own page of the item, which an app with deep links does not need.
+                marta = page.locator("#sr-results .sr-hit", has_text="Marta, la perita")
+                assert marta.locator(".sr-memory-page").inner_text() == "Ver en la memoria"
+                assert page.locator("#sr-results .sr-hit", has_text="Carta del seguro").locator(".sr-memory-page").count() == 0
+                shot("memory-page")
+                marta.locator(".sr-memory-page").click()
+                wait_for(lambda: shown[-1][0] == "mopple")
+                assert shown[-1][1] == hub.get("mopple").url.rstrip("/") + "/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7"
+                page.locator("#toasts .toast", has_text="Abierto en Mopple's Hoard").first.wait_for()
                 # A stopped app: asked first; Cancel starts nothing; the confirmation starts it and opens the exact place.
                 row = page.locator("#sr-results .sr-hit", has_text="Guía para escribir cartas")
                 assert "parada" in row.inner_text()

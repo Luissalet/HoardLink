@@ -22,8 +22,9 @@ One question to every app that can answer it. Module `hoard_link/hub/search.py`,
 
 6. Mopple (`mopple`, the family's central memory) is the first knowledge source. If the hub knows the app and it is
    running, one `mopple_recall {query, limit}` is sent in parallel with the calls above, with its own 4 s timeout
-   (`SearchFacet.mopple_timeout_s`). `apps` maps as far as it maps: a single app becomes `source_app`; several apps are
-   filtered on the way back; a request for the hub's own groups only (`mail`, `refs`, `notify`) does not ask Mopple.
+   (`SearchFacet.mopple_timeout_s`). `apps` becomes the memory's own `source_app`: one app as a string, several as a
+   list (the memory filters, so `total`, the pages and the counts stay exact; nothing is cut on the way back); a
+   request for the hub's own groups only (`mail`, `refs`, `notify`) does not ask Mopple.
    The memory's search options (below) go with it. Mopple is never started from the search.
    Not installed: nothing is reported. Not running, failing, `ok: false` or too slow: an entry in `skipped`
    (`{app: "mopple", reason}`) and the fan-out answers as before.
@@ -43,7 +44,7 @@ first; its hits are `{title, snippet, id (the URI), url, ref, app (origin app), 
 groups follow: with hits first (best score, then most hits), then empty ones, failures last. `providers.mopple` is
 `{ok, ms, hits, deduped, error?}` and is absent when Mopple was not asked. `skipped` lists apps with no search tool or no catalogue.
 Tool `hub_search {q, apps, limit, passages, match, prefix, with_title, order, order_by, offset, per_document, kinds,
-meta, locator_prefix, locator_prefix_not, scope, freshness, facets}` (read-only). `POST /api/search` takes the same
+meta, locator_prefix, locator_prefix_not, scope, freshness, dates, matched_terms, facets}` (read-only). `POST /api/search` takes the same
 names in a JSON body; the page uses it so that the words never travel in a request line (the hub's request log keeps
 request lines at debug level). Nothing in the search logs the words.
 
@@ -65,7 +66,9 @@ memory apply (an unknown name, a wrong value or a refused combination answers 40
 `match` (`any`, `all`, `text`, `phrase`, `substring`), `prefix` (with `all`/`text`/`phrase`), `with_title` (with
 `all`/`phrase`/`substring`), `order` (`relevance`, `recent`), `order_by` (`valid_from`, `recorded_from`, `meta.<key>`;
 with `recent` only), `offset`, `per_document` (1-20, with passages), `kinds` (list), `meta` (`{key: value | [values]}`),
-`locator_prefix` / `locator_prefix_not` (lists), `scope` (a sphere name or `{sphere, project, world}`) and `freshness`.
+`locator_prefix` / `locator_prefix_not` (lists), `scope` (a sphere name or `{sphere, project, world}`), `freshness`,
+`dates` and `matched_terms` (booleans: each memory hit then adds `dates: {valid_from, valid_to, recorded_from}`, and
+`matched_terms` / `matched_words`, the words of the query it matched and the words of its text they matched).
 Over GET: booleans as `1`/`0`, lists comma-separated or as a JSON list, `meta` and `scope` as JSON. Without any of them
 the request to Mopple is exactly the classic one.
 
@@ -84,29 +87,39 @@ the request to Mopple is exactly the classic one.
   `providers.mopple.unsupported` with a `hint`; nothing is retried without it.
 - Every hit with a `hoard://` URI (the memory's and the apps' own) carries `open`: where it opens, from
   `open_uri.resolve` with one app snapshot (`url`, `exact`, `app`, `app_name`, `state`, `action`, `hosted_in`,
-  `guest_name`, `module`, `locator_used`, `reason`, `note`). Memory hits carry `date` when the hit has one
-  (`valid_from`, `recorded_at`, ... or `source.added_at`).
-- `facets: true` (first page only) adds `facets: {ok, ms, window, complete, total, apps: [{app, name, count, exact}],
-  kinds: [{kind, count, exact}]}`: one window of 200 hits of the same query without the app and type filters, read in
-  parallel with the page, gives the counts (an app's count keeps the type filter and a type's count keeps the app
-  filter). When the query has more hits than the window, the counts of the 8 biggest apps and types are asked exactly
-  (`limit: 0`, in parallel, 1.5 s); one that is not back in time keeps the window's count with `exact: false`.
-  Decision: asking a `limit: 0` count for every app of the family (40+ calls per keystroke) costs one full ranking each
-  in the memory (0.1-0.7 s p50 on its benchmark store), so only the window and at most 16 counts are asked.
+  `guest_name`, `module`, `locator_used`, `reason`, `note`, and `memory_page` when the place is not exact and the
+  memory can show the item: see [open-uri.md](open-uri.md)). Memory hits carry `date` when the hit has one
+  (`valid_from`, `recorded_from`, ... or `source.added_at`).
+- `facets: true` (first page only) adds `facets: {ok, ms, exact: true, complete: true, total, apps: [{app, name,
+  count, exact: true}], kinds: [{kind, count, exact: true}], partial?}`: the memory's own counts
+  (`facets: ["origin_app", "kind"]` of `mopple_recall`), exact for the whole result list and computed in the page's own
+  call: no window of hits is read and nothing is approximate. With an `apps` filter the origin apps are counted once
+  more without it, and with a `kinds` filter the types without it (one `limit: 0` recall each, in parallel with the
+  page, 1.5 s), so the chips of the other apps and types keep their numbers and can be added; an app's count keeps
+  the type filter and a type's count keeps the app filter. A count beside the page that is not back in time leaves
+  the filtered counts and names the dimension in `partial` (`["apps"]`, `["kinds"]`). A selected app or type without
+  hits is listed with `count: 0`. `facets` gives the paged answer (`total`, `has_more`...) even without another paged
+  option.
+- An older memory that refuses `dates`, `matched_terms` or `facets` is asked once more without them: the hits come
+  back, `providers.mopple.unsupported` names what was left out (with a `hint`) and `facets` is `{ok: false, error:
+  "unsupported"}`. Any other refused option is named and not retried, as before.
 
 ## UI
 
 The tab is the family's search engine. A box that searches while typing (two letters, 300 ms, the previous request
 aborted; Enter searches at once), Documents / Passages, match (any word, all, exact phrase, inside a word, word start =
 all + prefix), order (relevance, newest), scope (everything or the active sphere, when the sphere selector is there),
-chips for origin apps and types with their counts (`n+` when approximate), the total, «Searched / Dropped / Too short»,
-a warning per late app and the freshness detail, and «Load more» (20 per page, memory only). Each result: title, origin
-app (a hosted app with its host), type, date when given, snippet with the words highlighted, readable locator, «exact»
-or «home» and «stopped»; actions: Open (through `ui/open_uri.js`, shared with the palette: `HubOpenUri.openHit`,
-`badge`, `startQuestion`; a stopped app asks inside the row before starting), Copy URI and See related (searches the
-title). The apps' own hits are under «Other sources», five per app with «Show more». States: idle hint, searching,
+chips for origin apps and types with the memory's exact counts (several apps and several types can be on at once; the
+chips that are off keep their own counts), the exact total, «Searched / Dropped / Too short», a warning per late app
+and the freshness detail, and «Load more» (20 per page, memory only). Each result: title, origin app (a hosted app
+with its host), type, how long ago it is from (the full date on hover), snippet and title with the words it matched
+marked (the memory's `matched_words`, whole words; the words of the query for the apps' own hits), readable locator,
+«exact» or «home» and «stopped»; actions: Open (through `ui/open_uri.js`, shared with the palette:
+`HubOpenUri.openHit`, `badge`, `startQuestion`; a stopped app asks inside the row before starting), See in the memory
+(only when its app has no exact place and the memory runs: the memory's own page of the item,
+`HubOpenUri.openMemory`), Copy URI and See related (searches the title). The apps' own hits are under «Other sources», five per app with «Show more». States: idle hint, searching,
 nothing found (with «Try any word» / «Clear filters»), error with Retry, memory down or not installed, index being
 built (counts down and retries by itself). The state lives in the hash: `#hub/search?q=&view=passages&match=&order=
 &app=&kind=a,b&scope=`; typing replaces the entry, every other change pushes one, so a search can be linked, reloaded
-and undone with Back. Keyboard: Arrow Down from the box to the results, arrows between results, Home/End, Enter opens.
+and undone with Back (`app=` holds one app or several, comma-separated). Keyboard: Arrow Down from the box to the results, arrows between results, Home/End, Enter opens.
 Browser test: `tests/hub/test_search_browser.py` (1440 and 390 px; `HUB_SEARCH_SHOTS=<folder>` saves screenshots).

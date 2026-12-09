@@ -153,6 +153,9 @@ html[data-hub-theme="light"] .hub-palette::backdrop { background: rgba(40, 32, 1
 .hub-palette-text .hub-palette-snippet { color: var(--hoard-text-dim); }
 .hub-palette-badge { flex: none; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: var(--hub-fs-1); color: var(--muted); }
 .hub-palette-badge.is-exact { border-color: var(--hoard-accent-line); color: var(--accent); }
+.hub-palette-alt { flex: none; height: auto; min-height: 0; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: var(--hub-fs-1); white-space: nowrap; }
+.hub-palette-alt:hover { border-color: var(--hoard-accent-line); color: var(--accent); background: transparent; }
+.hub-palette-text mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
 .hub-palette-close { flex: none; display: none; border: 0; background: transparent; color: var(--muted); font-size: var(--hub-fs-3); padding: 4px 8px; }
 .hub-palette-list.is-confirm .hub-palette-group { text-transform: none; letter-spacing: 0; font-size: var(--hub-fs-2); color: var(--text); }
 html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the assistant's button sits in the top layer too */

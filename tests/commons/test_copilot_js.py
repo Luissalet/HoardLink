@@ -181,8 +181,11 @@ def test_install_spa_gives_an_express_hoard_the_copilot(tmp_path):
         const sneaky = await proxy({{ path: '//evil.example/api/chat_stream', method: 'GET' }});
         const turnSeen = seen.find(s => s.path === '/api/chat_stream');
         const sent = JSON.parse(turnSeen.body);
+        // Once the app serves the family links script (fam-open.js installOpen leaves this mark), the info names it.
+        globalThis[Symbol.for('hoard.family.links-script')] = '/api/family/uri-links.js';
+        const linkedInfo = await (await fetch(base + '/api/copilot/info')).json();
         console.log(JSON.stringify({{
-          coldInfo, probesAfterCold, info, settingsStatus: settings.status, settingsLocation: settings.headers.get('location'),
+          coldInfo, probesAfterCold, info, linked: linkedInfo.family_links, settingsStatus: settings.status, settingsLocation: settings.headers.get('location'),
           settingsCache: settings.headers.get('cache-control'), faustusUrl, injected: page.includes('/api/copilot/launcher.js'), deepInjected: deep.includes('/api/copilot/launcher.js'),
           launcherType: launcher.headers.get('content-type'), launcherOk: launcherText.includes('hoard-copilot-toggle'),
           panel, ping: await (await fetch(base + '/api/ping')).json(),
@@ -202,6 +205,7 @@ def test_install_spa_gives_an_express_hoard_the_copilot(tmp_path):
     assert out["coldInfo"] == {**common, "settings_url": "/api/copilot/settings", "destination": "unknown"}
     assert out["probesAfterCold"] == 0
     assert out["info"] == {**common, "settings_url": out["faustusUrl"] + "/studio/settings", "destination": "pc"}
+    assert out["linked"] == "/api/family/uri-links.js"       # named only once the app serves the script (not above)
     assert out["settingsStatus"] == 302 and out["settingsLocation"] == out["faustusUrl"] + "/studio/settings"
     assert out["settingsCache"] == "no-store"
     assert out["injected"] and out["deepInjected"]

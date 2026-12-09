@@ -29,18 +29,29 @@ family``) and returns where to go, whether it is the exact place (``exact``), an
 (``action``: ``open``, ``start`` when the app is stopped and can be started, ``unavailable`` otherwise).
 :class:`OpenUriFacet` serves it: ``GET /api/open?uri=&locator=``, ``POST /api/open`` (opens it in the app's usual
 window, starting the app first when ``start`` is true), ``GET /api/open/recall?q=`` (the central memory's hits, each
-already resolved) and the read-only tool ``hub_open_uri``.
+already resolved), ``GET /api/open/describe?uri=`` (the item's title and app, for a link's label) and the read-only
+tools ``hub_open_uri`` and ``hub_describe_uri``.
+
+**The fallback destination.** When no pattern gives the exact place (``exact: false``) and the central memory is
+running, the answer also carries ``memory_page: {url, app, app_name, state}``: the memory's own page for that item
+(``<memory>/item?uri=…&locator=…``, the path the memory declares in ``x-family.item_page.path``). It is offered next to
+the owning app's window, never instead of it; ``POST /api/open {target: "memory"}`` opens it.
+
+**Family links on the Hub's own pages.** The facet also serves the browser script of «family links»
+(``GET /api/family/uri-links.js``) and answers the routes that script calls under the names every app uses
+(``/api/family/open``, ``/api/family/open/describe``), so the same ``hoardLinks.enhance(root)`` works here.
 """
 
 from __future__ import annotations
 
 import re
+import threading
 import time
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, unquote, urlsplit
 
 from . import desktop
-from .facets import Facet, Request, deny_anonymous
+from .facets import Facet, Reply, Request, deny_anonymous
 
 URI_RE = re.compile(r"^hoard://([a-z0-9][a-z0-9_-]{0,63})/([^#\s]+)(?:#(.*))?$")
 _PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)(\*?)\}")
@@ -51,7 +62,25 @@ MAX_LOCATOR = 512
 MEMORY_APP = "mopple"
 MEMORY_TOOL = "mopple_recall"
 MEMORY_TIMEOUT_S = 4.0
-DATE_KEYS = ("valid_from", "recorded_at", "updated_at", "created_at", "date")
+DATE_KEYS = ("valid_from", "recorded_from", "recorded_at", "updated_at", "created_at", "date")
+#: Where the central memory shows any item it holds, unless its manifest says otherwise (``x-family.item_page.path``).
+ITEM_PAGE_PATH = "/item?uri={uri}&locator={locator}"
+#: The reasons an answer is not the exact place and the memory's page is worth offering.
+FALLBACK_REASONS = ("no_pattern", "no_match", "module_off")
+#: ``describe``: the memory's card tool, its deadline and how long an answer is kept (a miss or a failure, less).
+CARD_TOOL = "mopple_get"
+DESCRIBE_TIMEOUT_S = 1.2
+DESCRIBE_CACHE_S = 300.0
+DESCRIBE_FAIL_CACHE_S = 15.0
+DESCRIBE_CACHE_SIZE = 512
+DESCRIBE_MAX_INFLIGHT = 8
+MAX_TITLE = 200
+#: What the recall of the palette asks besides the hits (an older memory that refuses them is asked again without).
+RECALL_EXTRAS = {"dates": True, "matched_terms": True, "facets": ["origin_app"]}
+SCRIPT_PATH = "/api/family/uri-links.js"
+#: The Hub's own routes and the names every app serves them under (what the «family links» script calls by default).
+OPEN_PATHS = ("/api/open", "/api/family/open")
+DESCRIBE_PATHS = ("/api/open/describe", "/api/family/open/describe")
 
 #: Stand-in for tests: how a URL is shown in an app's own window (same call the Hub uses to open an app).
 open_window: Callable[..., dict[str, Any]] = desktop.open_window
@@ -209,6 +238,40 @@ def join(base: str, path: str) -> str:
     return base + path if path.startswith("/") else base + "/" + path
 
 
+_LOCATOR_PARAM = re.compile(r"([?&])[A-Za-z_][A-Za-z0-9_]*=\{locator\}(&?)")
+
+
+def item_page_path(family: Any) -> str:
+    """The path of the memory's item page: ``x-family.item_page.path`` of its manifest when it is usable (it starts
+    with ``/``, stays inside the app and only uses ``{uri}`` and ``{locator}``), else :data:`ITEM_PAGE_PATH`."""
+    declared = family.get("item_page") if isinstance(family, dict) else None
+    path = declared.get("path") if isinstance(declared, dict) else None
+    if (isinstance(path, str) and path.startswith("/") and not path.startswith("//") and "://" not in path
+            and "\\" not in path and not any(c.isspace() for c in path) and len(path) <= 300 and "{uri}" in path
+            and {p.group(1) for p in _PLACEHOLDER.finditer(path)} <= _RESERVED
+            and not any(p.group(2) for p in _PLACEHOLDER.finditer(path))
+            and "{" not in _PLACEHOLDER.sub("", path) and "}" not in _PLACEHOLDER.sub("", path)):
+        return path
+    return ITEM_PAGE_PATH
+
+
+def memory_page(uri: str, locator: str, apps: dict[str, dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """The central memory's page for ``uri`` (``{url, app, app_name, state}``), or None when the memory is not
+    installed, not running or the URI is the memory's own. A query parameter that only carries ``{locator}`` is
+    dropped when there is no locator."""
+    memory = _find(apps, MEMORY_APP)
+    if memory is None or memory.get("state") not in RUNNING or not memory.get("url"):
+        return None
+    if uri.casefold().startswith(f"hoard://{MEMORY_APP}/"):
+        return None
+    path = item_page_path(memory.get("family"))
+    if not locator:
+        path = _LOCATOR_PARAM.sub(lambda m: m.group(1) if m.group(2) else "", path).rstrip("?&")
+    filled = _PLACEHOLDER.sub(lambda p: quote(uri if p.group(1) == "uri" else locator, safe=""), path)
+    return {"url": join(str(memory["url"]), filled), "app": str(memory.get("id") or MEMORY_APP),
+            "app_name": str(memory.get("name") or memory.get("id") or MEMORY_APP), "state": str(memory.get("state"))}
+
+
 def _host_of(family: Any) -> Optional[tuple[str, str]]:
     """``(host id, module)`` of an app hosted inside another and not standalone; None otherwise."""
     if not isinstance(family, dict) or not isinstance(family.get("absorbed_by"), dict):
@@ -241,12 +304,13 @@ def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = ()) 
     ``apps``: ``[{id, name, url, state, launchable, family}]`` (the Hub's snapshot entries). Answer::
 
         {ok, uri, locator, uri_app, app, app_name, state, launchable, action, url, exact, pattern?,
-         locator_used, hosted_in?, module?, reason, note: {es, en}}
+         locator_used, hosted_in?, module?, reason, note: {es, en}, memory_page?: {url, app, app_name, state}}
 
     ``app`` is the app whose window opens (the host for a hosted app). ``exact`` is true when a declared pattern
     matched. ``action`` is ``open`` (running), ``start`` (stopped and startable: start it, then open) or
     ``unavailable``. ``reason``: ``pattern``, ``no_pattern`` (the app declares none: its home opens) or ``no_match``
-    (none of its patterns fits this URI: its home opens). Errors: ``{ok: false, status, code, error}`` with ``code``
+    (none of its patterns fits this URI: its home opens). ``memory_page`` is there when the place is not exact and the
+    central memory runs: its page for the item, an alternative to the app's home (:func:`memory_page`). Errors: ``{ok: false, status, code, error}`` with ``code``
     ``bad_uri`` (400) or ``unknown_app`` (404)."""
     try:
         uri_app, body, fragment = parse_uri(uri)
@@ -330,6 +394,10 @@ def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = ()) 
                             f"{name} is stopped and the Hub cannot start it.")
     if not out["url"]:
         out["action"] = "unavailable"
+    if not out["exact"] and out.get("reason") in FALLBACK_REASONS:
+        page = memory_page(f"hoard://{body}", loc, by_id)
+        if page is not None:
+            out["memory_page"] = page
     return out
 
 
@@ -368,8 +436,9 @@ def memory_hits(answer: Any, limit: int, passages: bool) -> list[dict[str, Any]]
             continue
         hit = {"uri": uri, "title": h["title"], "snippet": h["snippet"], "app": h["app"], "kind": h.get("kind") or "",
                "locator": h.get("locator") or "", "date": dates.get(uri, "")}
-        if "score" in h:
-            hit["score"] = h["score"]
+        for key in ("score", "dates", "matched_terms", "matched_words"):
+            if key in h:
+                hit[key] = h[key]
         out.append(hit)
     return out
 
@@ -383,6 +452,15 @@ class OpenUriFacet(Facet):
     def __init__(self, hub: Any):
         super().__init__(hub)
         self.memory_timeout_s = MEMORY_TIMEOUT_S
+        self.describe_timeout_s = DESCRIBE_TIMEOUT_S
+        self._describe_lock = threading.Lock()
+        self._describe_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+        self._describe_slots = threading.BoundedSemaphore(DESCRIBE_MAX_INFLIGHT)
+
+    def manifests_changed(self, app_ids: list[str]) -> None:
+        """A manifest was read again (an app's name, the memory's item page): describe anew."""
+        with self._describe_lock:
+            self._describe_cache.clear()
 
     def _apps(self) -> list[dict[str, Any]]:
         try:
@@ -407,12 +485,45 @@ class OpenUriFacet(Facet):
                 res = resolve(text, locator, self._apps())
         return res
 
-    def open(self, uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window") -> dict[str, Any]:
+    def _show(self, url: str, app_id: str, name: str, mode: str) -> dict[str, Any]:
+        cfg = self.hub.config
+        if mode == "browser":
+            return open_in_browser(url)
+        app = self.hub.get(app_id)
+        size = getattr(cfg, "window_size", (1280, 860))
+        return open_window(url, app_id, cfg.profiles_dir, browser=cfg.browser, size=(int(size[0]), int(size[1])),
+                           engine=cfg.window_engine, name=getattr(app, "name", name),
+                           icon=getattr(app, "icon_path", None))
+
+    def open_memory_page(self, res: dict[str, Any], mode: str = "window") -> dict[str, Any]:
+        """Open the central memory's page for a resolved URI (``res["memory_page"]``) in the memory's own window.
+        ``409 no_memory_page`` when the resolution offers none (an exact place, or the memory is not running)."""
+        page = res.get("memory_page")
+        if not isinstance(page, dict) or not page.get("url"):
+            return {**res, "ok": False, "status": 409, "code": "no_memory_page", "target": "memory",
+                    "error": "the central memory has no page to offer for this item now"}
+        out = {**res, "target": "memory", "opened_url": page["url"], "opened_app": page["app"],
+               "opened_app_name": page["app_name"]}
+        if getattr(self.hub.config, "isolated", False):
+            return {**out, "opened": False, "mode": "headless"}
+        shown = self._show(page["url"], page["app"], page["app_name"], mode)
+        out.update(opened=bool(shown.get("ok")), mode=shown.get("mode") or mode)
+        if not shown.get("ok"):
+            out.update(ok=False, status=502, code="open_failed",
+                       error=str(shown.get("error") or shown.get("detail") or "not opened"))
+        return out
+
+    def open(self, uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window",
+             target: str = "app") -> dict[str, Any]:
         """Open the resolved address in the app's own window (``mode: "browser"`` for a browser tab). A stopped app is
-        only started with ``start: true``; without it the answer is ``409 not_running`` with the resolution."""
+        only started with ``start: true``; without it the answer is ``409 not_running`` with the resolution.
+        ``target: "memory"`` opens the central memory's page for the item instead (:meth:`open_memory_page`); the
+        owning app is neither started nor opened."""
         res = self.resolve(uri, locator)
         if not res.get("ok"):
             return res
+        if target == "memory":
+            return self.open_memory_page(res, mode)
         if res["action"] == "unavailable":
             return {**res, "ok": False, "status": 409, "code": "unavailable",
                     "error": f"{res['app']} is not running and cannot be started here"}
@@ -429,14 +540,7 @@ class OpenUriFacet(Facet):
         cfg = self.hub.config
         if getattr(cfg, "isolated", False):
             return {**res, "opened": False, "mode": "headless", **({"started": started} if started else {})}
-        app = self.hub.get(res["app"])
-        if mode == "browser":
-            shown = open_in_browser(res["url"])
-        else:
-            size = getattr(cfg, "window_size", (1280, 860))
-            shown = open_window(res["url"], res["app"], cfg.profiles_dir, browser=cfg.browser,
-                                size=(int(size[0]), int(size[1])), engine=cfg.window_engine,
-                                name=getattr(app, "name", res["app_name"]), icon=getattr(app, "icon_path", None))
+        shown = self._show(res["url"], res["app"], res["app_name"], mode)
         out = {**res, "opened": bool(shown.get("ok")), "mode": shown.get("mode") or mode}
         if started:
             out["started"] = started
@@ -457,22 +561,27 @@ class OpenUriFacet(Facet):
         if memory is None or memory.get("state") not in RUNNING:
             return {"ok": True, "q": q, "memory": "down", "hits": [],
                     "reason": "not installed" if memory is None else "not running", "took_ms": 0}
-        args: dict[str, Any] = {"query": q, "limit": limit}
+        args: dict[str, Any] = {"query": q, "limit": limit, **RECALL_EXTRAS}
         if passages:
             args["granularity"] = "passage"
+        from .search import _unwrap
         res = self.hub.call_app(MEMORY_APP, MEMORY_TOOL, args, caller="hub", timeout=self.memory_timeout_s)
-        if res.get("ok") and passages:
-            from .search import _unwrap
-            inner = _unwrap(res.get("result"))
-            if isinstance(inner, dict) and inner.get("ok") is False and "granularity" in str(inner.get("error") or ""):
-                args.pop("granularity")
-                passages = False
-                res = self.hub.call_app(MEMORY_APP, MEMORY_TOOL, args, caller="hub", timeout=self.memory_timeout_s)
+        for _ in range(2):
+            # An older memory refuses what it does not know: ask again without it (first the extras, then passages).
+            inner = _unwrap(res.get("result")) if res.get("ok") else _unwrap(res.get("body") or res.get("detail"))
+            failed = not res.get("ok") or (isinstance(inner, dict) and inner.get("ok") is False)
+            low = (str(res.get("error") or "") + " " + str(inner.get("error") if isinstance(inner, dict) else "")).lower()
+            refused = [name for name in (*RECALL_EXTRAS, "granularity") if name in args and name in low]
+            if not failed or not refused:
+                break
+            for name in refused:
+                args.pop(name)
+            passages = passages and "granularity" in args
+            res = self.hub.call_app(MEMORY_APP, MEMORY_TOOL, args, caller="hub", timeout=self.memory_timeout_s)
         took = int((time.monotonic() - t0) * 1000)
         if not res.get("ok"):
             return {"ok": True, "q": q, "memory": "error", "hits": [], "took_ms": took,
                     "error": str(res.get("error") or f"HTTP {res.get('status')}")[:200]}
-        from .search import _unwrap
         inner = _unwrap(res.get("result"))
         if isinstance(inner, dict) and inner.get("ok") is False:
             return {"ok": True, "q": q, "memory": "error", "hits": [], "took_ms": took,
@@ -481,26 +590,103 @@ class OpenUriFacet(Facet):
         for hit in hits:
             where = resolve(hit["uri"], hit["locator"] or None, apps)
             hit["open"] = {k: where.get(k) for k in ("ok", "url", "exact", "app", "app_name", "state", "action",
-                                                     "locator_used", "hosted_in", "guest_name", "module", "reason", "note") if k in where}
-        return {"ok": True, "q": q, "memory": "up", "passages": passages, "hits": hits, "took_ms": took}
+                                                     "locator_used", "hosted_in", "guest_name", "module", "reason", "note",
+                                                     "memory_page") if k in where}
+        out = {"ok": True, "q": q, "memory": "up", "passages": passages, "hits": hits, "took_ms": took}
+        if isinstance(inner, dict):
+            if isinstance(inner.get("total"), int) and not isinstance(inner.get("total"), bool):
+                out["total"] = inner["total"]
+            counts = (inner.get("facets") or {}).get("origin_app") if isinstance(inner.get("facets"), dict) else None
+            if isinstance(counts, dict):
+                names = {str(a.get("id")): str(a.get("name") or a.get("id")) for a in apps}
+                out["apps"] = [{"app": str(a), "name": names.get(str(a), str(a)), "count": n}
+                               for a, n in sorted(counts.items(), key=lambda kv: (-int(kv[1]), str(kv[0])))
+                               if isinstance(n, int) and not isinstance(n, bool)]
+        return out
+
+    # -- what a URI names --------------------------------------------------------------------------------------------------
+    def _card(self, uri: str) -> tuple[str, Optional[dict[str, Any]]]:
+        """``(reason, card)`` from the memory's ``mopple_get``: ``("ok", card)``, ``("not_found", None)``, or
+        ``("memory_unavailable" | "timeout" | "busy", None)``. One call by URI, within the deadline, never started."""
+        memory = next((a for a in self._apps() if a.get("id") == MEMORY_APP), None)
+        if memory is None or memory.get("state") not in RUNNING:
+            return "memory_unavailable", None
+        if not self._describe_slots.acquire(blocking=False):
+            return "busy", None
+        try:
+            res = self.hub.call_app(MEMORY_APP, CARD_TOOL, {"uris": [uri]}, caller="hub",
+                                    timeout=self.describe_timeout_s)
+        finally:
+            self._describe_slots.release()
+        from .search import _unwrap
+        inner = _unwrap(res.get("result")) if res.get("ok") else None
+        if not res.get("ok") or not isinstance(inner, dict) or inner.get("ok") is False:
+            low = str(res.get("error") or "").lower()
+            return ("timeout" if "timed out" in low or "timeout" in low else "memory_unavailable"), None
+        items = inner.get("items") if isinstance(inner.get("items"), list) else []
+        card = next((i for i in items if isinstance(i, dict) and i.get("uri") == uri), None)
+        return ("ok", card) if card is not None else ("not_found", None)
+
+    def describe(self, uri: Any) -> dict[str, Any]:
+        """What ``uri`` names, for a link's label: ``{ok, uri, app, kind, id, locator, title, app_name, known,
+        reason}`` (the shape of ``fam_open.describe``). ``title`` comes from the central memory's short card
+        (``mopple_get``, one call within :data:`DESCRIBE_TIMEOUT_S`), ``app_name`` from the Hub's own app list (a
+        hosted app keeps its own name). ``known`` says whether the memory has the item; ``reason`` is None, or
+        ``not_found``, ``timeout``, ``busy``, ``memory_unavailable``. Answers are kept per URI (found:
+        :data:`DESCRIBE_CACHE_S`; anything else: :data:`DESCRIBE_FAIL_CACHE_S`). A URI that is not a family URI is
+        ``400 bad_uri``."""
+        try:
+            app_id, body, fragment = parse_uri(uri)
+        except ValueError as exc:
+            return {"ok": False, "status": 400, "reason": "bad_uri", "error": str(exc)}
+        kind, _, rest = body.split("/", 1)[1].partition("/")
+        key = f"hoard://{body}"
+        base = {"ok": True, "uri": key, "app": app_id, "kind": unquote(kind), "id": unquote(rest),
+                "locator": fragment or None}
+        now = time.monotonic()
+        with self._describe_lock:
+            saved = self._describe_cache.get(key)
+            if saved and saved[0] > now:
+                return {**base, **saved[1], "cached": True}
+        reason, card = self._card(key)
+        title = card.get("title") if card else None
+        title = " ".join(title.split())[:MAX_TITLE] if isinstance(title, str) else ""
+        owner = self.hub.get(app_id)
+        found = {"title": title or None, "app_name": getattr(owner, "name", None), "known": reason == "ok",
+                 "reason": None if reason == "ok" else reason}
+        if card and isinstance(card.get("kind"), str) and card["kind"].strip():
+            found["item_kind"] = card["kind"].strip()[:64]
+        if reason != "busy":
+            with self._describe_lock:
+                if len(self._describe_cache) >= DESCRIBE_CACHE_SIZE:
+                    self._describe_cache.pop(next(iter(self._describe_cache)))
+                self._describe_cache[key] = (now + (DESCRIBE_CACHE_S if reason == "ok" else DESCRIBE_FAIL_CACHE_S), found)
+        return {**base, **found}
 
     # -- HTTP / tools ------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
-        if req.path == "/api/open":
+        if req.path in OPEN_PATHS:
             return deny_anonymous(req) or self.resolve(req.q("uri") or "", req.q("locator"))
         if req.path == "/api/open/recall":
             return deny_anonymous(req) or self.recall(req.q("q") or "", req.q_int("limit", 8),
                                                       passages=req.q_bool("passages", True))
+        if req.path in DESCRIBE_PATHS:
+            return deny_anonymous(req) or self.describe(req.q("uri") or "")
+        if req.path == SCRIPT_PATH:
+            # The script holds no data: it is the same text every app serves at this address.
+            from ..uri_links_element import URI_LINKS_JS
+            return Reply(body=URI_LINKS_JS.encode("utf-8"), content_type="application/javascript; charset=utf-8")
         return None
 
     def post(self, req: Request) -> Optional[Any]:
-        if req.path != "/api/open":
+        if req.path not in OPEN_PATHS:
             return None
         if req.caller() is None:
             return {"ok": False, "status": 401, "error": "use the hub's page or send the hub's bearer token"}
         body = req.body or {}
         mode = "browser" if body.get("mode") == "browser" else "window"
-        res = self.open(body.get("uri"), body.get("locator"), start=body.get("start") is True, mode=mode)
+        res = self.open(body.get("uri"), body.get("locator"), start=body.get("start") is True, mode=mode,
+                        target="memory" if body.get("target") == "memory" else "app")
         if res.get("ok"):
             home = getattr(self.hub, "_facets_by_id", {}).get("today_home")   # «Hoy»: seguir donde lo dejaste
             if home is not None:
@@ -521,6 +707,16 @@ class OpenUriFacet(Facet):
                 "locator": {"type": "string", "description": "The passage locator, when the hit is a passage."}},
                 "required": ["uri"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
+        }, {
+            "name": "hub_describe_uri",
+            "description": "What a family URI names. Keywords: título de un elemento, qué es este enlace, describe uri, "
+                           "hoard://.\nGiven hoard://<app>/<type>/<id>, returns the item's title from the central "
+                           "memory (title, known), the app it belongs to (app, app_name), its type and id. Without "
+                           "the memory it still names the app and the type (known: false, reason). Read only.",
+            "inputSchema": {"type": "object", "properties": {
+                "uri": {"type": "string", "description": "A hoard://<app>/<type>/<id> URI."}},
+                "required": ["uri"], "additionalProperties": False},
+            "annotations": {"readOnlyHint": True},
         }]
 
     def handlers(self) -> dict[str, Any]:
@@ -528,8 +724,13 @@ class OpenUriFacet(Facet):
             res = self.resolve(a.get("uri"), a.get("locator"))
             res.pop("status", None)
             return res
-        return {"hub_open_uri": hub_open_uri}
+
+        def hub_describe_uri(a: dict[str, Any]) -> dict[str, Any]:
+            res = self.describe(a.get("uri"))
+            res.pop("status", None)
+            return res
+        return {"hub_open_uri": hub_open_uri, "hub_describe_uri": hub_describe_uri}
 
 
-__all__ = ["OpenUriFacet", "Pattern", "check_manifest", "declared_patterns", "join", "memory_hits", "parse_uri",
-           "resolve"]
+__all__ = ["OpenUriFacet", "Pattern", "check_manifest", "declared_patterns", "item_page_path", "join", "memory_hits",
+           "memory_page", "parse_uri", "resolve"]

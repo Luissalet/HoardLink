@@ -131,7 +131,9 @@
     if (n.body) {
       const details=el('details','nt-message');
       const preview=n.body.replace(/!?(\[([^\]]*)\])\([^)]*\)/g,'$2').replace(/[#*_`>]/g,'').replace(/\s+/g,' ').trim();
-      details.appendChild(el('summary','',preview.slice(0,180)+(preview.length>180?'…':'')));
+      const summary=el('summary','',preview.slice(0,180)+(preview.length>180?'…':''));
+      summary.dataset.hoardLinks='off';        // the preview only unfolds the message: family links apply to its body
+      details.appendChild(summary);
       details.appendChild(el('div','nt-body',n.body));main.appendChild(details);
     }
     const meta = el("div", "nt-meta");
@@ -158,6 +160,8 @@
     list.innerHTML = "";
     if (!rows.length) { list.appendChild(el("div", "hint", t("empty"))); return; }
     for (const n of rows) list.appendChild(renderRow(n));
+    window.HubOpenUri?.links?.(list);          // hoard:// addresses in a notification's text open the item
+    if (!window.HubOpenUri) window.addEventListener('hub:open-uri-ready', () => window.HubOpenUri?.links?.(list), {once: true});
   }
 
   async function loadRows() {

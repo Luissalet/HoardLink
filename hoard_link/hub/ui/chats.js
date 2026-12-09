@@ -269,6 +269,8 @@
       }
       groupsEl.appendChild(box);
     }
+    window.HubOpenUri?.links?.(groupsEl);      // hoard:// addresses written in a chat message open the item
+    if (!window.HubOpenUri) window.addEventListener("hub:open-uri-ready", () => window.HubOpenUri?.links?.(groupsEl), { once: true });
   }
 
   async function loadMessages(sources) {

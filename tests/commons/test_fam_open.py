@@ -110,6 +110,13 @@ class ToyHub:
         self.server.server_close()
 
 
+@pytest.fixture(autouse=True)
+def _no_script_left_installed(monkeypatch):
+    """``install_fastapi`` notes, for the whole process, that this app serves the script (an app is one process). A
+    test must not leave that note for the tests that follow."""
+    monkeypatch.setattr(fo, "_installed_script", fo._installed_script)
+
+
 @pytest.fixture
 def hub(tmp_path, monkeypatch):
     toy = ToyHub()
@@ -321,6 +328,19 @@ def test_script_can_be_left_out(hub):
     assert client.get(fo.SCRIPT_PATH).json() == {"spa": "api/family/uri-links.js"}
 
 
+def test_the_installed_script_is_what_the_assistants_panel_is_told(hub, monkeypatch):
+    monkeypatch.setattr(fo, "_installed_script", None)
+    assert fo.installed_script() is None
+    _client()
+    assert fo.installed_script() == fo.SCRIPT_PATH
+    _client(script=False)                                   # leaving it out does not take another app's say back
+    assert fo.installed_script() == fo.SCRIPT_PATH
+    fo.declare_script(None)
+    assert fo.installed_script() is None
+    fo.declare_script("https://elsewhere.example/x.js")     # only a path of the app itself
+    assert fo.installed_script() is None
+
+
 def test_route_times_out_with_a_hung_hub(hub):
     hub.open_answer = (200, RESOLVED)
     client = _client(timeout_s=0.3)
@@ -404,7 +424,11 @@ def test_node_routes_answer_like_python(hub, tmp_path):
                           hub: {json.dumps(hub.url)} }});
         const routes = {{}};
         const app = {{ get: (p, fn) => {{ routes["GET " + p] = fn; }}, post: (p, fn) => {{ routes["POST " + p] = fn; }} }};
+        const before = fo.installedScript();
         const installed = fo.installOpen(app);
+        const marks = [before, fo.installedScript(), globalThis[fo.LINKS_MARK]];
+        fo.installOpen({{ get() {{}}, post() {{}} }}, {{ path: "/api/elsewhere" }});       // routes the script would not find
+        marks.push(fo.installedScript());
         const call = (key, req) => new Promise((resolve) => {{
           const res = {{ code: 200, headers: {{}}, set(k, v) {{ this.headers[k] = v; return this; }},
             status(c) {{ this.code = c; return this; }}, type(t) {{ this.headers.type = t; return this; }},
@@ -414,7 +438,7 @@ def test_node_routes_answer_like_python(hub, tmp_path):
         }});
         const raw = Readable.from([Buffer.from(JSON.stringify({{ uri: "hoard://kafka/document/7", start: true }}))]);
         const out = {{
-          installed, keys: Object.keys(routes).sort(),
+          installed, marks, keys: Object.keys(routes).sort(),
           resolve: await call("GET /api/family/open", {{ query: {{ uri: "hoard://kafka/document/7", locator: "page:3" }} }}),
           badResolve: await call("GET /api/family/open", {{ query: {{ uri: "javascript:x" }} }}),
           open: await call("POST /api/family/open", {{ body: {{ uri: "hoard://kafka/document/7" }} }}),
@@ -432,6 +456,8 @@ def test_node_routes_answer_like_python(hub, tmp_path):
     assert proc.returncode == 0, proc.stderr[-2000:]
     out = json.loads(proc.stdout)
     assert out["installed"] == {"installed": True, "path": fo.OPEN_PATH, "script": fo.SCRIPT_PATH}
+    # what /api/copilot/info names as family_links: nothing before, the script once installed, nothing for other routes
+    assert out["marks"] == [None, fo.SCRIPT_PATH, fo.SCRIPT_PATH, None]
     assert out["keys"] == ["GET /api/family/open", "GET /api/family/open/describe", "GET /api/family/uri-links.js",
                            "POST /api/family/open"]
     assert out["resolve"]["status"] == 200 and out["resolve"]["cache"] == "no-store"

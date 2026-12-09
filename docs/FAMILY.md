@@ -663,7 +663,12 @@ An app that searches the memory itself calls `fam_know.recall` / `knowRecall` di
 `"substring"`, and the named filters `prefix`, `with_title` (`withTitle`), `meta`, `locator_prefix`
 (`locatorPrefix`), `locator_prefix_not` (`locatorPrefixNot`), `order_by` (`orderBy`) and `freshness`, checked
 locally as the memory checks them (`limit` 0-100, up to 500 with a paged option); `options` still carries them
-as before. While the memory builds its substring index, a `substring` search answers `{ok: false, kind:
+as before. Three more dress the answer: `dates` (each hit's `valid_from`, `valid_to`, `recorded_from`), `facets`
+(`["origin_app", "kind"]`: exact counts of the whole result list, in the same call) and `matched_terms`
+(`matchedTerms`: the words each hit matched, to highlight); `source_app` (`sourceApp`) also takes a list of apps.
+`fam_know.recent(...)` / `knowRecent({...})` list what the memory recorded last without a query (a window, groups by
+app, kind or day with their counts, new or changed, the freshness by app) and `fam_know.get(uris)` / `knowGet(uris)`
+read the short cards of up to 100 URIs in one call. While the memory builds its substring index, a `substring` search answers `{ok: false, kind:
 "not_available", reason: "substring_index_building", retry_after_s: 5}`: ask again later.
 
 Python (FastAPI/Starlette), one line next to the other family routes, before the SPA catch-all
@@ -802,6 +807,15 @@ Page (any framework, no dependencies, `--hoard-*` theme variables):
 
 A session guard must let `/api/family/uri-links.js` through (`fam_open.OPEN_PUBLIC_PATHS`).
 
+**The assistant's panel gets them by itself.** Once an app has these routes, the hoard:// addresses the assistant
+writes in its panel are links too, with nothing to add to the page: `/api/copilot/info` then names the script
+(`family_links: "/api/family/uri-links.js"`, from `fam_open.installed_script()` / Node `installedScript()`), and the
+shared launcher (`hoard_link/copilot_launcher.py`, `buildPanel`, right after it sets the session) imports it once per
+page and calls `enhance(element.shadowRoot, {lang})`. The launcher never asks an app whose info does not name the
+script, so an app without the routes sees no failed request, no console message and no retry; a script that fails to
+load is not asked again. `install_fastapi(script=False)` or a `path` other than the default leaves the panel as it
+was; an app that serves the script by its own means (no FastAPI) says so with `fam_open.declare_script()`.
+
 Server API (`hoard_link/fam_open.py`; the Node twin `js/hoard-commons/fam-open.js` exports the same in camelCase).
 None of them raises, and each answers within its deadline:
 
@@ -813,6 +827,7 @@ None of them raises, and each answers within its deadline:
 | `open_in_app(uri, locator=None, *, start=False, mode="window", timeout_s=None)` | `openInApp(uri, locator, {start, mode, timeoutS})` | The hub's `POST /api/open` answer plus `status` (its HTTP status: 409 `code: not_running` without `start`). `reason: bad_uri` before asking anyone; `hub_unavailable` when the hub does not answer |
 | `describe(uri, *, timeout_s=1.2)` | `describe(uri, {timeoutS})` | `{ok, uri, app, kind, id, locator, title, app_name, known, reason}`: the title from the memory (`fam_know.where`, one call by URI, in a thread of its own: at most 8 at once, then `reason: busy`), cached 300 s (a miss or failure 15 s). Without the memory it still names app and type (`known: false`, `reason: not_found \| timeout \| memory_unavailable`) |
 | `apps()`, `forget()` | `apps()`, `forget()` | The hub's app list (cached 60 s); drop the caches |
+| `installed_script()`, `declare_script(path)` | `installedScript()` | The address of the script this process serves (set by `install_fastapi` / `installOpen`), or `None`: what `/api/copilot/info` names as `family_links` |
 
 Routes (every answer JSON with `Cache-Control: no-store`; a malformed URI is `400 {ok: false, reason: "bad_uri"}`):
 `GET /api/family/open?uri=&locator=` → `open_target(full=True)`; `POST /api/family/open {uri, locator?, start?, mode?}` →
@@ -855,14 +870,15 @@ others along (`JS_COMPANIONS`); `fam_related.py` now needs `fam_open.py` beside 
 `tests/commons/test_fam_open.py` (Python, Node twin, routes) and `tests/commons/test_uri_links_browser.py` (headless
 browser: detection, streaming, shadow roots, opening, start confirmation, copy, keyboard, 500 URIs).
 
-Where it pays most (read on 09-12-2026; nothing applied). An app also needs the routes on its server, and its
-vendored `hoard_link/` must include `fam_open.py` (the next sync brings it):
+Where it pays most (read on 09-12-2026). The first and the third rows are done in this package; the others are each
+app's own page. An app also needs the routes on its server, and its vendored `hoard_link/` must include `fam_open.py`
+(the next sync brings it):
 
 | Where | What draws the text | Change on the page | Server |
 |---|---|---|---|
-| Every app's assistant panel (`<faustus-chat>`) | Faustus's `studio/embed/src/faustus-chat.ts`: `#renderAgent` → `renderMarkdownInto(node, text)` into `.fc-msg[data-role=agent]` inside an open shadow root, re-rendered once per frame while streaming (`#appendDelta`). Its Markdown drops non-http link targets, so URIs arrive as plain text (code spans stay code) | From the launcher, for all apps at once, no file outside the package: `hoard_link/copilot_launcher.py`, `buildPanel(sessionId)`, after `if (sessionId) element.session = sessionId;` (line 533): `import('/api/family/uri-links.js').then((links) => { if (element.shadowRoot && links && links.enhance) links.enhance(element.shadowRoot, { lang: lang() }); }).catch(() => {});` (an app without the routes gets a 404 or its SPA page, the import fails and nothing changes). `copilot-launcher.js` is regenerated from it | each app: `fam_open.install_fastapi(app)` / `installOpen(app)` |
+| Every app's assistant panel (`<faustus-chat>`) | Faustus's `studio/embed/src/faustus-chat.ts`: `#renderAgent` → `renderMarkdownInto(node, text)` into `.fc-msg[data-role=agent]` inside an open shadow root, re-rendered once per frame while streaming (`#appendDelta`). Its Markdown drops non-http link targets, so URIs arrive as plain text (code spans stay code) | **Done**, from the launcher, for all apps at once: `hoard_link/copilot_launcher.py`, `buildPanel(sessionId)`, after `if (sessionId) element.session = sessionId;` → `enhanceFamilyLinks(element)`, which imports the script `/api/copilot/info` names (`family_links`) and calls `links.enhance(element.shadowRoot, { lang: lang() })` (an app without the routes is never asked). `copilot-launcher.js` is regenerated from it | each app: `fam_open.install_fastapi(app)` / `installOpen(app)` |
 | Faustus chat (studio) | `studio/src/screens/rich.tsx`: `Rich` → `plain(text, key)` (line 31, already splits `@mentions`) and `RichLink` (line 156); the answer is `<Rich text={body} …>` in `screens/studio/Transcript.tsx` (line 2273) | React: in `plain()`, split with `hoardLinks.find` / the same expression and render `<a className="hoard-uri" href=… data-hoard-uri data-hoard-locator>`; `useEffect` in `Rich` → `enhance(divRef.current, {describe: false})` (or fetch `describe` in the component) | `app.py` (FastAPI, line 144): `fam_open.install_fastapi(app)`. Its `src/hoard_link/` is an older copy outside the sync roots (no `fam_know.py`, no `fam_related.py`): it must be refreshed first |
-| Hub, the Agora | `hoard_link/hub/ui/agora.js`, `msgView(m)` (line 738): the body is `el("pre", "", m.body)` | `pre.dataset.hoardLinks = "on"` there, and `enhance(<messages container>, {endpoint: "/api/open", describe: false})` (the Hub's own `/api/open` answers the same shape; its page's `fetch` already adds the UI session to POSTs). Titles need a `GET /api/open/describe` in `open_uri.py` | nothing else (the Hub is the resolver) |
+| Hub, the Agora | `hoard_link/hub/ui/agora.js`, `msgView(m)` (line 738): the body is `el("pre", "", m.body)` | **Done**: `pre.dataset.hoardLinks = "on"` there, and `HubOpenUri.links(detailBox)` (`ui/open_uri.js`: the script from the Hub's own `/api/family/uri-links.js`, `enhance(root, {endpoint: "/api/open", lang})`; the page's `fetch` adds the UI session to POSTs). Titles come from `GET /api/open/describe`. Notifications, chats, the mail reader and the second brain's notes link the same way (`docs/facets/open-uri.md`) | nothing else (the Hub is the resolver) |
 | Talos, meeting minutes | `ui/funes_hoard/audio_ui/client/src/components/Minutes.jsx`: summary `<ul>` (line 127), decisions (line 132), actions, open questions | React: give the minutes block `key={minutes.updated_at or session.id}` and `ref={(el) => el && window.hoardLinks?.enhance(el)}`, loading the script once like `FamilyRelated.jsx` loads `related.js` | `talos_hoard/runtime.py`, after `knowledge.client.related().install_fastapi(...)` (line 473): the same private package's `fam_open.install_fastapi(app)` (`importlib.import_module(knowledge.client.PACKAGE + ".fam_open")`) |
 | Hypatia, notebook notes and chat | `src/ui/components/notebook/CitedMarkdown.tsx`: `dangerouslySetInnerHTML={{ __html: renderMd(content) }}` (line 110), decorated in a `useEffect` (line 93); used by `ChatPanel.tsx` (line 247) and `StudioItemView.tsx` (notes) | in that `useEffect`, after `decorate(...)`: `window.hoardLinks?.enhance(ref.current)` (safe: React replaces the whole HTML); load the script once | `hypatia/family_related.py`, `install(app)`, next to `fam_related.install_fastapi(...)` (line 74) |
 | Mopple, the Library | `client/src/screens/Library.tsx`, `Hit` (line 172): the URI is `<code>{hit.uri}</code>` (lines 192, 201) and in "also in" (line 163) | React: render `<a className="hoard-uri" href={hit.uri} data-hoard-uri={hit.uri} data-hoard-locator={hit.locator}>{hit.title}</a>` instead of the `<code>`, and `enhance(<.mp-results>, {describe: false})` (the title is already known) | `mopple_hoard/app.py`, after `family.install_fastapi(...)` (line 134), before `install_spa(...)` |

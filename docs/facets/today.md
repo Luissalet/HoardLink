@@ -133,24 +133,46 @@ summarize?}` · `hub_ics_link` (read).
 ## The front page «Hoy» (facet `today_home`)
 
 The Home page (`#hub/home`, the Hub's default page) opens with «Hoy»: a greeting and the date (no personal data),
-then six cards that say what happened and where to carry on. `GET /api/today/home[?fresh=1]` and the read-only tool
-`hub_today_home {fresh?}` answer them (module `hoard_link/hub/today_home.py`, page `ui/today_home.js` +
-`ui/today_home.css`). The blocks are composed in parallel; each has a short deadline (4.5 s from the start of the
-build) and fails alone with `{state: "unavailable", reason}`, so a slow or broken source never takes the page down.
-The answer is cached for 5 s (`fresh=1` reads the memory panel again too). The page refreshes quietly every 60 s
-while it is visible.
+then six cards that say what happened and where to carry on. `GET /api/today/home[?fresh=1][&period=24h|7d]` and the
+read-only tool `hub_today_home {fresh?, period?}` answer them (module `hoard_link/hub/today_home.py`, page
+`ui/today_home.js` + `ui/today_home.css`). The blocks are composed in parallel; each has a short deadline (4.5 s from
+the start of the build) and fails alone with `{state: "unavailable", reason}`, so a slow or broken source never takes
+the page down. The answer is cached for 5 s per period (`fresh=1` reads the memory panel again too) and carries
+`period` and `periods`. The page refreshes quietly every 60 s while it is visible.
+
+**Why «attention» and «freshness» said `timeout` just after the Hub started, and what changed.** Both waited for the
+whole report of the memory panel (`knowledge_status.report`), which reads every running app. Measured on a running
+Hub with 15 apps up: 1.6 to 2.9 s per report (each app 0.1 to 1.4 s), because the apps were read in waves of 12.
+Right after a start the Hub's first snapshot is cold too (a closed loopback port costs about a second on Windows)
+and the apps that are still coming up use their whole 3 s budget, so the report passed the 4.5 s deadline and both
+blocks failed whole; with a 5 s cache and a page that asks every 60 s, each visit read it cold again. Now:
+
+- the panel reads every app at once (`knowledge_status.MAX_WORKERS`: one wave), so a report costs its slowest app;
+- the report is read in the background and never holds the page: once shortly after the Hub starts
+  (`TodayHomeFacet.start`, 4 s after, only in a Hub that runs its scheduler) and then whenever a page asks and it is
+  older than the cache. A block waits 3.5 s for it at most (`KNOWLEDGE_WAIT_S`); the last report still counts for
+  120 s while a new one is read (`attention.memory_age_s` says how old it is);
+- with no report yet, «attention» answers with its other two sources and `partial: {memory: "warming"}` instead of
+  failing: the page says the memory is still being checked, does not say «nothing pending», and asks again 4 s later
+  by itself. Such an answer is not cached;
+- «freshness» no longer needs the report: it reads the memory's own section alone (`knowledge_status.central`, two
+  requests to the memory) and the memory's freshness by app.
 
 | block | state values | source |
 |---|---|---|
-| `attention` | ok, empty, unavailable | the central memory panel's warnings (`knowledge_status`), the apps the last restore could not bring back and that are still down (`app_restore`), the keep-alive apps that are down now (`keepalive` list against the Hub's cached snapshot; nothing is probed here) |
-| `memory` | ok, empty, unsupported, unavailable | the central memory's newest items, grouped by app (title, kind, when), each resolved with Open by URI (`exact`, `action`: open / start / unavailable). Asked through the listing tool `mopple_recent {limit: 40, order_by: "recorded_from"}`; an answer `{items \| hits: [{uri, title, kind, by_app, recorded_from}]}` is expected. While the memory does not offer that tool the block is `unsupported` (`reason: no_listing`) and the Hub does not ask again for ten minutes: `mopple_recall` needs a non-empty query and has no "everything, newest first" mode |
-| `freshness` | ok, empty, unavailable | per refresh source of the central memory: last good refresh, period, late (no good refresh for two days) or failed, from the refresh state the memory panel reads |
+| `attention` | ok, empty, unavailable | the central memory panel's warnings (`knowledge_status`), the apps the last restore could not bring back and that are still down (`app_restore`), the keep-alive apps that are down now (`keepalive` list against the Hub's cached snapshot; nothing is probed here). `partial: {memory: "warming"}` while the panel's first report is on its way; `memory_age_s` when the report shown is the previous one |
+| `memory` | ok, empty, unsupported, unavailable | what the central memory recorded in the period (`period`: `24h`, the default, or `7d`), by app. Asked through the listing tool `mopple_recent {limit: 40, order_by: "recorded_from", since: <period>, group_by: "app"}`: `groups: [{app, name, count, items, more}]` are the memory's own groups with their exact counts for the whole window (most items first; `more` = `count` minus the items listed, at most 4 per app and 8 apps, then `more_groups`), `total` and `kinds: [{kind, count}]` come from its counts, and each item has `title`, `kind`, `when` (`recorded_from`), `change` (`new` or `changed`) and `open` (Open by URI: `exact`, `action`: open / start / unavailable, and `memory_page` when its app has no exact place for it). A listing from before windows and groups is asked the old way (`period: null`, `exact: false`). While the memory does not offer the tool the block is `unsupported` (`reason: no_listing`) and the Hub does not ask again for ten minutes |
+| `freshness` | ok, empty, unavailable | `sources`: per refresh source of the central memory, last good refresh, period, late (no good refresh for two days) or failed, from the memory's refresh state (`knowledge_status.central`). `apps: [{app, name, last_recorded, stale, lag_s?, failing?}]`: the last write of each app, newest first, and whether its imports are behind, from `mopple_recent {limit: 0, counts: false, freshness: true}` (no query). `apps_late` counts the stale ones; `partial` names the half that could not be read |
 | `resume` | ok, empty, off | the last items opened through `POST /api/open` (palette, Search, this page) and the apps opened through the Hub, each re-resolved |
 | `apps` | ok, empty | running / stopped / on another machine (an app placed elsewhere), with shortcuts: most used first, then the keep-alive list |
 | `activity` | ok, empty, unavailable | the family event bus of the last 24 h: counts of event types per app (the 2000 newest events at most), never the event data |
 
 Every action is a link or a button. An item opens at its exact place through `POST /api/open` (with its `title`);
-an item or an app whose app is stopped asks first, inline (Escape cancels). An app that cannot be started here
+an item or an app whose app is stopped asks first, inline (Escape cancels). An item whose app has no exact place for it
+also offers «Ver en la memoria»: the memory's own page of the item. The memory card has a switch «24 h / 7 días» (kept
+in this browser, `localStorage` `hub.today.period`), says how many items the window holds and of which types, marks
+each item «nuevo» or «cambiado» and says how long ago it was recorded; the freshness card lists the last write of each
+app under the refresh sources. An app that cannot be started here
 links to the Applications page.
 
 **The record.** `<data>/today_home.json` keeps `history` (the setting, on by default), `opened` (at most 50:
@@ -159,6 +181,6 @@ at most 40). `POST /api/open` notes an item when it opened; `POST /api/apps/<id>
 
 | route | who | what |
 |---|---|---|
-| `GET /api/today/home?fresh=` | family token / the page | the six blocks, `settings`, `generated_ts`, `took_ms`, `cached` |
+| `GET /api/today/home?fresh=&period=` | family token / the page | the six blocks, `settings`, `period`, `periods`, `generated_ts`, `took_ms`, `cached` |
 | `POST /api/today/home/history/clear` | hub token / the page | empty the record |
 | `POST /api/today/home/settings {history: bool}` | hub token / the page | turn the record on or off (off also empties it) |

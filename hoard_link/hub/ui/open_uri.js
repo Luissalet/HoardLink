@@ -1,7 +1,9 @@
 /* Hoard Hub — open by URI (facet open_uri). One small client for the page: where a hoard://<app>/<type>/<id> URI opens
    (GET /api/open), the central memory's hits already resolved (GET /api/open/recall) and opening one in its app's own
-   window (POST /api/open, starting the app first only when asked). The command palette and the Search tab share openHit,
-   badge and startQuestion from here. */
+   window (POST /api/open, starting the app first only when asked). The command palette, the Search tab and «Hoy» share
+   openHit, badge and startQuestion from here; memoryPage / openMemory offer the central memory's own page of an item
+   when its app cannot go to the exact place («Ver en la memoria»); relative and marked help show a hit's date and the
+   words it matched; links(root) turns the hoard:// URIs written in any text of the Hub into family links. */
 (() => {
   'use strict';
   async function json(response) {
@@ -16,6 +18,9 @@
   const es = () => { try { return (localStorage.getItem('hub.lang') || navigator.language || 'en').startsWith('es'); } catch (_) { return false; } };
   const tr = (a, b) => es() ? a : b;
   const say = note => note?.[es() ? 'es' : 'en'] || '';
+  const fold = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const WORD = /[\p{L}\p{N}_]/u;
+  let linksScript = null;        // the «family links» module, imported once
 
   window.HubOpenUri = {
     /** {ok, url, exact, app, app_name, state, action: open|start|unavailable, note: {es, en}, ...} */
@@ -50,6 +55,97 @@
     badge(where = {}) {
       if (where.ok === false || where.action === 'unavailable') return {kind: 'unavailable', text: tr('no disponible', 'unavailable')};
       return where.exact ? {kind: 'exact', text: tr('exacto', 'exact')} : {kind: 'home', text: tr('portada', 'home')};
+    },
+    /** The central memory's page of a resolved hit ({url, app, app_name, state}) when its app cannot open the exact
+        place and the memory runs; null otherwise. */
+    memoryPage(where = {}) {
+      const page = where && where.memory_page;
+      return page && page.url ? page : null;
+    },
+    memoryLabel: () => tr('Ver en la memoria', 'See in the memory'),
+    /** Opens the memory's page of a hit in the memory's own window (POST /api/open {target: "memory"}); the owning app
+        is neither started nor opened. Resolves to the POST answer, or null when there is no such page. */
+    async openMemory(hit, {mode = 'window'} = {}) {
+      const toast = window.hubToast || (() => {});
+      if (!this.memoryPage(hit?.open)) { toast(tr('La memoria central no puede mostrar este elemento ahora', 'The central memory cannot show this item now'), 'err'); return null; }
+      let res = null;
+      try {
+        res = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({uri: hit.uri, locator: hit.locator || undefined, target: 'memory', mode, title: hit.title || undefined})}));
+        if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err');
+        else toast(tr(`Abierto en ${res.opened_app_name || 'la memoria central'}`, `Opened in ${res.opened_app_name || 'the central memory'}`), 'ok', hit.title || '');
+      } catch (error) { toast(String(error), 'err'); }
+      return res;
+    },
+    /** {ok, uri, app, kind, id, title, app_name, known, reason}: what a URI names (GET /api/open/describe). */
+    async describe(uri, signal) {
+      return json(await fetch('/api/open/describe?' + qs({uri}), {signal}));
+    },
+    /** A date as time ago ("hace 3 días", "2 months ago"); '' when it is not a date. */
+    relative(value) {
+      if (value === null || value === undefined || value === '') return '';
+      const ts = typeof value === 'number' ? (value > 1e11 ? value : value * 1000) : Date.parse(value);
+      if (!isFinite(ts)) return '';
+      const secs = Math.round((ts - Date.now()) / 1000), abs = Math.abs(secs);
+      const rtf = new Intl.RelativeTimeFormat(es() ? 'es-ES' : 'en', {numeric: 'auto'});
+      if (abs < 60) return rtf.format(secs, 'second');
+      if (abs < 3600) return rtf.format(Math.round(secs / 60), 'minute');
+      if (abs < 86400) return rtf.format(Math.round(secs / 3600), 'hour');
+      if (abs < 86400 * 45) return rtf.format(Math.round(secs / 86400), 'day');
+      if (abs < 86400 * 548) return rtf.format(Math.round(secs / (86400 * 30.44)), 'month');
+      return rtf.format(Math.round(secs / (86400 * 365.25)), 'year');
+    },
+    /** The full date, for a title attribute. */
+    absolute(value) {
+      const d = new Date(value);
+      return isNaN(d) ? String(value || '') : d.toLocaleString(es() ? 'es-ES' : undefined, {dateStyle: 'long', timeStyle: 'short'});
+    },
+    /** A fragment with `text` and the given words inside <mark>: whole words (no case, no accents) when `whole`, any
+        occurrence otherwise. Only text is inserted. */
+    marked(text, terms, {whole = false} = {}) {
+      const frag = document.createDocumentFragment();
+      text = String(text || '');
+      const ws = [...new Set((terms || []).map(fold).filter(w => w.length >= (whole ? 1 : 2)))].sort((a, b) => b.length - a.length);
+      if (!ws.length || !text) { frag.append(text); return frag; }
+      let folded = '';
+      const map = [];
+      for (let i = 0; i < text.length; i++) { for (const ch of fold(text[i])) { folded += ch; map.push(i); } }
+      const ranges = [];
+      for (const w of ws) {
+        let at = folded.indexOf(w);
+        while (at >= 0) {
+          const end = at + w.length;
+          if (!whole || (!(at > 0 && WORD.test(folded[at - 1])) && !(end < folded.length && WORD.test(folded[end])))) ranges.push([map[at], map[end - 1] + 1]);
+          at = folded.indexOf(w, end);
+        }
+      }
+      ranges.sort((a, b) => a[0] - b[0]);
+      const merged = [];
+      for (const r of ranges) { const last = merged[merged.length - 1]; if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push([...r]); }
+      let pos = 0;
+      for (const [a, b] of merged) {
+        if (a > pos) frag.append(text.slice(pos, a));
+        const m = document.createElement('mark'); m.textContent = text.slice(a, b); frag.append(m);
+        pos = b;
+      }
+      frag.append(text.slice(pos));
+      return frag;
+    },
+    /** A hit's text with the words it matched marked: the memory's own matched_words (whole words) when the hit has
+        them, else the words of the query anywhere. */
+    markedHit(text, hit, fallbackTerms) {
+      return Array.isArray(hit?.matched_words) ? this.marked(text, hit.matched_words, {whole: true}) : this.marked(text, fallbackTerms || []);
+    },
+    /** Turns the hoard:// URIs written under `root` (now and later) into family links that open through the Hub's own
+        /api/open. The script is the one every app serves; it is imported once. Never throws; resolves to the handle
+        ({refresh, disconnect}) or null. */
+    links(root, options = {}) {
+      if (!root) return Promise.resolve(null);
+      if (!linksScript) linksScript = import('/api/family/uri-links.js').catch(() => null);
+      return linksScript.then(mod => {
+        try { return mod && mod.enhance ? mod.enhance(root, {endpoint: '/api/open', lang: es() ? 'es' : 'en', ...options}) : null; }
+        catch (_) { return null; }
+      });
     },
     /** The question to ask before starting a stopped app to open a hit (null when nothing must start). */
     startQuestion(where = {}) {

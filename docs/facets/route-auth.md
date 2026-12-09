@@ -17,6 +17,10 @@ one of them.
 | `GET /api/open?uri=&locator=` | page / family token | 401 |
 | `POST /api/open` | page (with session) / family token (apps relay with their own token, `fam_open.py`) | 401 (403 for a page without session) |
 | `GET /api/open/recall?q=` | page / family token | 401 |
+| `GET /api/open/describe?uri=` | page / family token | 401 |
+| `GET /api/family/open?uri=`, `GET /api/family/open/describe?uri=` (the same two, under the names every app serves) | page / family token | 401 |
+| `POST /api/family/open` | page (with session) / family token | 401 (403 for a page without session) |
+| `GET /api/family/uri-links.js` | anyone: the script of «family links», no data | 200 |
 | `GET /api/today/home` | page / family token | 401 |
 | `POST /api/today/home/settings`, `/history/clear` | page / Hub token | 403 |
 | `GET /api/app-restore` | page / family token | 401 |

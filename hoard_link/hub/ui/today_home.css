@@ -71,3 +71,19 @@ p.ht-empty { margin: 0; font-size: var(--hub-fs-2, 14px); }
   .ht-main { white-space: normal; overflow-wrap: anywhere; }
   .hub-today-head .spacer { display: none; }
 }
+
+/* The memory card: its period (24 h / 7 d), the window's counts, new or changed, and the memory's own page of an item. */
+.ht-period { display: inline-flex; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.ht-period-btn { border: 0; border-radius: 0; background: transparent; height: auto; min-height: 28px; padding: 2px 12px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+.ht-period-btn[aria-pressed="true"] { background: var(--card-2, var(--hoard-elevated)); color: var(--text, inherit); font-weight: 600; }
+.ht-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 4px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+.ht-summary b { color: var(--text, inherit); }
+.ht-group-count { margin-left: 8px; color: var(--muted); font-weight: 400; font-family: var(--mono); font-size: var(--hub-fs-1, 12px); }
+.ht-tag.is-new { color: var(--green, #83b49a); }
+.ht-tag.is-changed { color: var(--amber, #e2b24c); }
+.ht-memory-page { height: auto; min-height: 0; padding: 0 8px; border-radius: 999px; font-size: var(--hub-fs-1, 12px); }
+.ht-warming { font-style: italic; }
+@media (max-width: 760px) {
+  .ht-period-btn { min-height: 44px; padding: 2px 16px; }
+  .ht-memory-page { min-height: 32px; }
+}

@@ -259,6 +259,7 @@
     for (const c of msg.claims || []) claims.appendChild(chip(`${t("claimed_by")} ${c.app}`));
     for (const reason of msg.reasons || []) claims.appendChild(chip(reason));
     readerEl.appendChild(claims); readerEl.appendChild(messageBody(msg)); h.focus();
+    window.HubOpenUri?.links?.(readerEl);      // hoard:// addresses written in the message open the item
   }
   async function openMessage(m) {
     const token = ++readerRequest, scope = sphereId(); selected = m;

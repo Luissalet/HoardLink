@@ -313,7 +313,9 @@ in the trailing options object in Node, using camelCase.
 | `remember(item)` | `knowRemember(item)` | Write |
 | `fact(entity, attribute, value, valid_from?, evidence?)` | `knowFact(entity, attribute, value, {validFrom, evidence})` | Write |
 | `relate(a, b, rel, label?)` | `knowRelate(a, b, rel, {label})` | Write |
-| `recall(query, scope?, kinds?, as_of?, limit=10, *, source_app?, granularity?, per_document?, match?, order?, offset?, prefix?, with_title?, meta?, locator_prefix?, locator_prefix_not?, order_by?, freshness?, options?)` | `knowRecall(query, {scope, kinds, asOf, limit, sourceApp, granularity, perDocument, match, order, offset, prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy, freshness, options})` | Read |
+| `recall(query, scope?, kinds?, as_of?, limit=10, *, source_app?, granularity?, per_document?, match?, order?, offset?, prefix?, with_title?, meta?, locator_prefix?, locator_prefix_not?, order_by?, freshness?, dates?, facets?, matched_terms?, options?)` | `knowRecall(query, {scope, kinds, asOf, limit, sourceApp, granularity, perDocument, match, order, offset, prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy, freshness, dates, facets, matchedTerms, options})` | Read |
+| `recent(since?, *, until?, scope?, source_app?, kinds?, include_operational?, as_of?, limit?, offset?, group_by?, order_by?, freshness?, tz_offset_minutes?, counts?)` | `knowRecent({since, until, scope, sourceApp, kinds, includeOperational, asOf, limit, offset, groupBy, orderBy, freshness, tzOffsetMinutes, counts})` | Read |
+| `get(uris, *, scope?, as_of?, include_silenced?)` | `knowGet(uris, {scope, asOf, includeSilenced})` | Read |
 | `ask(question, scope?)` | `knowAsk(question, {scope})` | Read |
 | `around(uri, depth=1)` | `knowAround(uri, {depth})` | Read |
 | `where(thing)` | `knowWhere(thing)` | Read |
@@ -342,7 +344,7 @@ without the options: the caller decides.
 
 | Option | Values (checked locally, like the service) |
 |---|---|
-| `source_app` (`sourceApp`) | a string: only the items whose `hoard://<app>/...` URI belongs to that app |
+| `source_app` (`sourceApp`) | a string: only the items whose `hoard://<app>/...` URI belongs to that app; or a list of 1 to 50 app names: the items of any of them (`total` stays exact) |
 | `match` | `"any"` (owner default), `"all"`, `"text"`, `"phrase"` (the words one after the other), `"substring"` (each word of 3+ characters inside a word) |
 | `order` | `"relevance"` (owner default), `"recent"` |
 | `offset` | an integer >= 0 (booleans are refused) |
@@ -352,16 +354,49 @@ without the options: the caller decides.
 | `locator_prefix` / `locator_prefix_not` (`locatorPrefix` / `locatorPrefixNot`) | a list of 1 to 50 non-empty strings |
 | `order_by` (`orderBy`) | `"valid_from"`, `"recorded_from"` or `"meta.<key>"`; only with `order: "recent"` |
 | `freshness` | `True` / `False`: add or leave out the `freshness` block (does not by itself ask for the paged answer) |
+| `dates` | `True` / `False`: add or leave out `valid_from`, `valid_to` and `recorded_from` on each hit (the paged answer has them unless `False`; the classic one only with `True`). Does not by itself ask for the paged answer |
+| `facets` | a list of `"origin_app"` and/or `"kind"` (no repeats): exact counts of the whole result list, `facets: {origin_app: {app: n}, kind: {kind: n}}`, in the same call. Asks for the paged answer |
+| `matched_terms` (`matchedTerms`) | `True` / `False`: each hit adds `matched_terms` (the query words found in the text it cites) and `matched_words` (the words of that text they matched: mark these to highlight). Does not by itself ask for the paged answer |
 | `limit` | an integer from 0 to 100, or up to 500 when a paged option is named (0 with a paged option: the count alone). A non-integer is sent as before and left to the service |
 
 Naming `match`, `order`, `offset`, `prefix`, `with_title`, `meta`,
-`locator_prefix`, `locator_prefix_not` or `order_by` asks the service for the
-paged answer, which adds `total`, `has_more`, `terms` and `freshness` (see
+`locator_prefix`, `locator_prefix_not`, `order_by` or `facets` asks the service
+for the paged answer, which adds `total`, `has_more`, `terms` and `freshness` (see
 Mopple's `docs/STORE.md`, "Paged recall"). A bad value or a combination the
 service refuses is a local `client_error` and nothing is sent. Before these
 filters had names they travelled in `options`; that still works: a filter found
 in `options` under its wire name is checked the same way and sent, and giving
 it both ways is refused.
+
+**What was recorded last, without a query.** `recent` / `knowRecent` call
+`mopple_recent`; every option is sent only when given and checked locally:
+`since` (an ISO date or timestamp, or a duration back from now: `"30m"`,
+`"12h"`, `"7d"`, `"2w"`, `"P7D"`; in Python it may also be the first positional
+argument) and `until`; `source_app` (a string or a list of 1 to 50) and `kinds`
+(a list of 1 to 50); `group_by` (`"app"`, `"kind"`, `"day"`, `"none"`: each
+item gets `group` and the answer `groups: [{key, count}]`); `order_by`
+(`"recorded_from"`, the owner's default, or `"valid_from"`); `limit` (0 to 500)
+and `offset` (>= 0); `tz_offset_minutes` (-840 to 840, for the days); `counts`
+(`False` skips `total` and `facets: {app, kind, day}`); `freshness` (`True`
+adds, per app, its newest item and its last import); `include_operational`.
+`result` is `{items: [{uri, title, kind, app, valid_from, recorded_from,
+change: "new" | "changed", group?}], total, has_more, groups, facets, ...}`.
+
+**Short cards by URI.** `get` / `knowGet` call `mopple_get` with one URI or a
+list of 1 to 100: `result` is `{items: [card], missing: [uri]}`, both in the
+order asked; an item of another scope, silenced (unless `include_silenced`), not
+valid at `as_of` or unknown is in `missing`.
+
+Both are reads like `recall`: the same 30 s fallback to the kept answer while
+the hub or the memory does not answer. A memory from before them answers
+`kind: "tool_missing"`. They are not part of the `know` service contract
+(`family-services.json` is unchanged), so a memory without them still counts as
+providing the service. The limits are constants in both clients
+(`fam_know.FACETS`, `MAX_SOURCE_APPS`, `RECENT_GROUPS`, `RECENT_ORDER_BY`,
+`RECENT_LIMIT`, `TZ_OFFSET_MAX`, `GET_MAX`; Node `KNOW_FACETS`,
+`KNOW_MAX_SOURCE_APPS`, `KNOW_RECENT_GROUPS`, `KNOW_RECENT_ORDER_BY`,
+`KNOW_RECENT_LIMIT`, `KNOW_TZ_OFFSET_MAX`, `KNOW_GET_MAX`), and the shared test
+vectors are `tests/vectors/know_recall.json` and `tests/vectors/know_recent.json`.
 
 **Substring index not ready.** The first `match: "substring"` search starts
 building the service's substring index and is answered `not_available` until the

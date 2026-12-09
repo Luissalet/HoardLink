@@ -1,20 +1,30 @@
 """The Hub's front page, «Hoy» (facet ``today_home``): what happened and where to carry on, in one read.
 
-``GET /api/today/home[?fresh=1]`` and the read-only tool ``hub_today_home {fresh?}`` answer six blocks, composed in
-parallel. Each block has its own short deadline and fails alone (``state: "unavailable"`` with a ``reason``): a slow
-or broken source never takes the page down. The whole answer is cached for a few seconds and concurrent callers share
-one build.
+``GET /api/today/home[?fresh=1][&period=24h|7d]`` and the read-only tool ``hub_today_home {fresh?, period?}`` answer
+six blocks, composed in parallel. Each block has its own short deadline and fails alone (``state: "unavailable"`` with
+a ``reason``): a slow or broken source never takes the page down. The whole answer is cached for a few seconds (per
+period) and concurrent callers share one build.
+
+**The memory panel's report never holds the page.** That report reads every running app (a few seconds; longer just
+after the Hub starts, while apps come up), and two blocks used to wait for it whole and answer ``timeout``. Now the
+report is read in the background (once shortly after the Hub starts, then whenever a page asks and it is older than
+the cache), a block waits for it :data:`KNOWLEDGE_WAIT_S` at most, the last report still counts for
+:data:`KNOWLEDGE_KEEP_S` while a new one is read, «attention» answers with its other sources meanwhile
+(``partial: {memory: "warming"}``) and «freshness» reads the memory's own section alone.
 
 * ``attention``: the warnings of the central memory panel (:mod:`knowledge_status`), the apps the last restore could
   not bring back (:mod:`app_restore`) and the apps of the keep-alive list that are down now (:mod:`keepalive`, read
   from the Hub's cached snapshot: nothing is probed here).
 * ``memory``: the newest items recorded in the central memory, grouped by app (title, kind, when), each already
-  resolved with «Abrir por URI» (:func:`open_uri.resolve`). The central memory's ``mopple_recall`` needs a non-empty
-  query and has no "everything, newest first" mode, so this block asks the listing tool ``mopple_recent``
-  (``{limit, order_by: "recorded_from"}``). While the central memory does not offer it, the block says so
-  (``state: "unsupported"``, ``reason: "no_listing"``) and the Hub does not ask again for ten minutes.
-* ``freshness``: per refresh source of the central memory, its last good refresh and whether it is late (the refresh
-  state the memory panel already reads).
+  resolved with «Abrir por URI» (:func:`open_uri.resolve`; ``open.memory_page`` when its app has no exact place for
+  it). It asks the listing tool ``mopple_recent`` (``{limit, order_by: "recorded_from", since: <period>, group_by:
+  "app"}``): the groups and their counts are the memory's own, for the whole window (``period``: the last 24 hours or
+  7 days), each item says whether it is ``new`` or ``changed``, and ``kinds`` counts the window by type. While the
+  central memory does not offer the tool, the block says so (``state: "unsupported"``, ``reason: "no_listing"``) and
+  the Hub does not ask again for ten minutes.
+* ``freshness``: per refresh source of the central memory, its last good refresh and whether it is late (the memory
+  panel's short read of the memory's own section), and per app its newest item in the memory and whether its imports
+  are behind (``apps``, from ``mopple_recent {limit: 0, counts: false, freshness: true}``).
 * ``resume``: the items opened lately through ``POST /api/open`` (palette, this page) and the apps opened lately
   through the Hub, from a small bounded record in the Hub's data folder (``today_home.json``: URI, title, app and
   time only; never any text). ``POST /api/today/home/history/clear`` empties it and the setting
@@ -52,6 +62,16 @@ MEMORY_TIMEOUT_S = 3.0
 UNSUPPORTED_MEMO_S = 600.0
 MEMORY_LIMIT = 40
 MEMORY_PER_APP = 4
+MEMORY_GROUPS = 8
+MEMORY_KINDS = 6
+#: The windows the memory block can show («últimas 24 h», «últimos 7 días»); the first is the default.
+PERIODS = ("24h", "7d")
+#: How long the blocks wait for the memory panel's report before answering with what they have, and for how long
+#: the last report still counts while a new one is being read.
+KNOWLEDGE_WAIT_S = 3.5
+KNOWLEDGE_KEEP_S = 120.0
+#: A Hub that runs its scheduler reads the report once, this long after it starts, so the first page finds it ready.
+WARM_DELAY_S = 4.0
 HISTORY_KEEP = 50
 HISTORY_SHOWN = 10
 APPS_KEEP = 40
@@ -129,8 +149,15 @@ class TodayHomeFacet(Facet):
         self.memory_timeout_s = MEMORY_TIMEOUT_S
         self._lock = threading.Lock()
         self._build_lock = threading.Lock()
-        self._cache: Optional[tuple[float, dict[str, Any]]] = None
+        self._cache: dict[str, tuple[float, dict[str, Any]]] = {}        # period -> (monotonic time, answer)
         self._no_listing_until = 0.0
+        self.knowledge_wait_s = KNOWLEDGE_WAIT_S
+        self.knowledge_keep_s = KNOWLEDGE_KEEP_S
+        self.warm_delay_s = WARM_DELAY_S
+        self._kn_lock = threading.Lock()
+        self._kn_report: Optional[tuple[float, dict[str, Any]]] = None    # (monotonic time, the panel's report)
+        self._kn_done: Optional[threading.Event] = None                   # set when the read in flight ends
+        self._warm_timer: Optional[threading.Timer] = None
         self.path = os.path.join(hub.config.data_dir, FILE_NAME)
         self._store = self._load()
 
@@ -200,7 +227,7 @@ class TodayHomeFacet(Facet):
             if entry["app"]:
                 self._touch_app(entry["app"], now)
             self._save()
-        self._cache = None
+        self._cache.clear()
         return True
 
     def record_app(self, app_id: Any) -> bool:
@@ -213,7 +240,7 @@ class TodayHomeFacet(Facet):
                 return False
             self._touch_app(app_id, self.clock())
             self._save()
-        self._cache = None
+        self._cache.clear()
         return True
 
     def clear_history(self) -> dict[str, Any]:
@@ -221,7 +248,7 @@ class TodayHomeFacet(Facet):
             self._store["opened"] = []
             self._store["apps"] = {}
             self._save()
-        self._cache = None
+        self._cache.clear()
         return {"ok": True, "settings": self.settings()}
 
     def settings(self) -> dict[str, Any]:
@@ -238,7 +265,7 @@ class TodayHomeFacet(Facet):
                     self._store["opened"] = []
                     self._store["apps"] = {}
             self._save()
-        self._cache = None
+        self._cache.clear()
         return {"ok": True, "settings": self.settings()}
 
     # -- sources ------------------------------------------------------------------------------------------------------
@@ -257,22 +284,87 @@ class TodayHomeFacet(Facet):
             return [a for a in apps if isinstance(a, dict)]
         return [{**a.to_dict(check_icon=False), "state": "down"} for a in getattr(self.hub, "apps", [])]
 
-    def _knowledge(self, fresh: bool = False) -> Optional[dict[str, Any]]:
+    def start(self) -> None:
+        """Read the memory panel's report once, shortly after the Hub starts, off the request path: the first page
+        then finds it ready instead of waiting for every app to answer. Only a Hub that runs its scheduler (a
+        long-lived one) does it."""
+        if not getattr(self.hub.config, "jobs_enabled", False) or self._facet("knowledge_status") is None:
+            return
+        self._warm_timer = threading.Timer(self.warm_delay_s, self.warm)
+        self._warm_timer.daemon = True
+        self._warm_timer.start()
+
+    def close(self) -> None:
+        if self._warm_timer is not None:
+            self._warm_timer.cancel()
+
+    def warm(self) -> None:
+        """Start reading the memory panel's report in the background (one read at a time); returns at once."""
+        self._knowledge_read(False)
+
+    def _knowledge_read(self, fresh: bool) -> Optional[threading.Event]:
+        """Make sure one read of the report is in flight; the event is set when it ends. None without the panel."""
         ks = self._facet("knowledge_status")
-        return ks.report(fresh=fresh) if ks is not None else None
+        if ks is None:
+            return None
+        with self._kn_lock:
+            if self._kn_done is not None and not self._kn_done.is_set():
+                return self._kn_done
+            done = self._kn_done = threading.Event()
+
+        def work() -> None:
+            try:
+                report = ks.report(fresh=fresh)
+                with self._kn_lock:
+                    self._kn_report = (time.monotonic(), report)
+            except Exception:  # noqa: BLE001
+                logger.warning("today_home: the memory panel's report failed", exc_info=True)
+            finally:
+                done.set()
+
+        threading.Thread(target=work, name="hub-today-home-knowledge", daemon=True).start()
+        return done
+
+    def _knowledge(self, fresh: bool = False) -> tuple[Optional[dict[str, Any]], dict[str, Any]]:
+        """``(report, info)``: the memory panel's report without ever holding the page for it. A report younger than
+        the cache is used as it is. Otherwise a read starts in the background (or the one in flight is joined) and is
+        given :attr:`knowledge_wait_s`; when it is not back by then, the last report still counts for
+        :attr:`knowledge_keep_s` (``info: {stale: true, age_s}``), and with none yet the answer is ``(None,
+        {warming: true})``: the read goes on and the next call finds it. ``(None, {})`` without the panel."""
+        with self._kn_lock:
+            kept = self._kn_report
+        if kept and not fresh and time.monotonic() - kept[0] < self.cache_ttl_s:
+            return kept[1], {"age_s": round(time.monotonic() - kept[0], 1)}
+        done = self._knowledge_read(fresh)
+        if done is None:
+            return None, {}
+        before = kept[0] if kept else None
+        done.wait(self.knowledge_wait_s)
+        with self._kn_lock:
+            kept = self._kn_report
+        if kept and kept[0] != before:
+            return kept[1], {"age_s": round(time.monotonic() - kept[0], 1)}
+        if kept and time.monotonic() - kept[0] < self.knowledge_keep_s:
+            return kept[1], {"age_s": round(time.monotonic() - kept[0], 1), "stale": True}
+        return None, ({"warming": True} if not done.is_set() else {"failed": True})
 
     # -- blocks ---------------------------------------------------------------------------------------------------------
-    def _attention(self, knowledge: Callable[[], Optional[dict[str, Any]]], apps: list[dict[str, Any]]) -> dict[str, Any]:
+    def _attention(self, knowledge: Callable[[], tuple[Optional[dict[str, Any]], dict[str, Any]]],
+                   apps: list[dict[str, Any]]) -> dict[str, Any]:
+        """The warnings of three sources. The memory panel's report may still be on its way (just after the Hub
+        starts): the block then answers with the other two and says so (``partial: {memory: "warming"}``) instead of
+        failing whole; the page asks again by itself."""
         items: list[dict[str, Any]] = []
         sources: dict[str, str] = {}
         by_id = {str(a.get("id")): a for a in apps}
+        info: dict[str, Any] = {}
         try:
-            report = knowledge()
+            report, info = knowledge()
         except Exception as exc:  # noqa: BLE001
             report = None
             sources["memory"] = f"{type(exc).__name__}"
         if report is None:
-            sources.setdefault("memory", "unavailable")
+            sources.setdefault("memory", "warming" if info.get("warming") else "unavailable")
         else:
             for w in report.get("attention") or []:
                 code = str(w.get("code") or "")
@@ -309,10 +401,24 @@ class TodayHomeFacet(Facet):
                               "launchable": bool(row.get("launchable"))})
         if len(sources) == 3:
             return _Block.unavailable("no_sources", sources=sources)
-        out = {"items": items, "count": len(items), **({"partial": sources} if sources else {})}
+        out = {"items": items, "count": len(items), **({"partial": sources} if sources else {}),
+               **({"memory_age_s": info["age_s"]} if info.get("stale") else {})}
         return _Block.ok(**out) if items else _Block.empty(**out)
 
-    def _memory(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
+    def _recent(self, args: dict[str, Any]) -> tuple[Any, Optional[str], Optional[int]]:
+        """One ``mopple_recent`` call: ``(answer, error, HTTP status)``; ``error`` is None when it answered."""
+        res = self.hub.call_app(MEMORY_APP, RECENT_TOOL, args, caller="hub", timeout=self.memory_timeout_s)
+        inner = _unwrap(res.get("result")) if res.get("ok") else None
+        if not res.get("ok"):
+            return inner, str(res.get("error") or f"HTTP {res.get('status')}"), res.get("status")
+        if isinstance(inner, dict) and inner.get("ok") is False:
+            return inner, str(inner.get("error") or "failed"), res.get("status")
+        return inner, None, res.get("status")
+
+    def _memory(self, apps: list[dict[str, Any]], period: str = PERIODS[0]) -> dict[str, Any]:
+        """What the central memory recorded in the period (``24h`` or ``7d``), by app: the listing tool's own groups
+        and counts (``group_by: "app"``, the whole window counted by the memory), the newest items of each app with
+        whether each is new or changed, and the types of the window."""
         memory = next((a for a in apps if a.get("id") == MEMORY_APP), None)
         if memory is None:
             return _Block.unavailable("memory_missing")
@@ -320,28 +426,37 @@ class TodayHomeFacet(Facet):
             return _Block.unavailable("memory_down")
         if self.clock() < self._no_listing_until:
             return {"state": "unsupported", "reason": "no_listing", "tool": RECENT_TOOL}
-        res = self.hub.call_app(MEMORY_APP, RECENT_TOOL, {"limit": MEMORY_LIMIT, "order_by": "recorded_from"},
-                                caller="hub", timeout=self.memory_timeout_s)
-        inner = _unwrap(res.get("result")) if res.get("ok") else None
-        error: Optional[str] = None
-        if not res.get("ok"):
-            error = str(res.get("error") or "")
-        elif isinstance(inner, dict) and inner.get("ok") is False:
-            error = str(inner.get("error") or "failed")
+        period = period if period in PERIODS else PERIODS[0]
+        base = {"limit": MEMORY_LIMIT, "order_by": "recorded_from"}
+        inner, error, status = self._recent({**base, "since": period, "group_by": "app"})
+        windowed = True
+        if error is not None and any(w in error.lower() for w in ("extra", "not permitted", "unexpected")):
+            inner, error, status = self._recent(base)        # a listing from before windows and groups: the newest, flat
+            windowed = False
         if error is not None:
             lowered = error.lower()
-            if (res.get("status") == 404 or "unknown tool" in lowered or "no such tool" in lowered
+            if (status == 404 or "unknown tool" in lowered or "no such tool" in lowered
                     or "tool not found" in lowered):
                 self._no_listing_until = self.clock() + UNSUPPORTED_MEMO_S
                 return {"state": "unsupported", "reason": "no_listing", "tool": RECENT_TOOL}
-            return _Block.unavailable("memory_error", error=_clip(error or f"HTTP {res.get('status')}", 200))
+            return _Block.unavailable("memory_error", error=_clip(error, 200))
         raw = []
         if isinstance(inner, dict):
             raw = inner.get("items") if isinstance(inner.get("items"), list) else inner.get("hits") or []
         elif isinstance(inner, list):
             raw = inner
+        answer = inner if isinstance(inner, dict) else {}
         groups: dict[str, dict[str, Any]] = {}
         names = {str(a.get("id")): str(a.get("name") or a.get("id")) for a in apps}
+
+        def group_of(app_id: str) -> dict[str, Any]:
+            return groups.setdefault(app_id, {"app": app_id, "name": names.get(app_id, app_id), "items": [],
+                                              "count": 0, "more": 0})
+
+        counted = [g for g in answer.get("groups") or [] if isinstance(g, dict) and isinstance(g.get("key"), str)
+                   and isinstance(g.get("count"), int)] if answer.get("group_by") == "app" else []
+        for g in counted:                                   # the memory's own order: most items first
+            group_of(g["key"])["count"] = g["count"]
         for hit in raw:
             if not isinstance(hit, dict):
                 continue
@@ -349,35 +464,88 @@ class TodayHomeFacet(Facet):
             m = URI_RE.match(uri)
             if not m:
                 continue
-            app_id = str(hit.get("by_app") or hit.get("app") or hit.get("source_app") or m.group(1))
+            app_id = str(hit.get("group") or hit.get("app") or hit.get("by_app") or hit.get("source_app") or m.group(1))
             when = next((hit[k] for k in ("recorded_from", "recorded_at", "created_at", "valid_from", "date")
                          if isinstance(hit.get(k), str) and hit[k].strip()), "")
-            group = groups.setdefault(app_id, {"app": app_id, "name": names.get(app_id, app_id), "items": [], "more": 0})
+            group = group_of(app_id)
+            if not counted:
+                group["count"] += 1
             if len(group["items"]) >= MEMORY_PER_APP:
-                group["more"] += 1
                 continue
             where = resolve(uri, None, apps)
-            group["items"].append({
-                "uri": uri, "title": _clip(hit.get("title") or uri, TITLE_MAX), "kind": _clip(hit.get("kind"), 40),
-                "when": when,
-                "open": {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note")
-                         if k in where}})
-        if not groups:
-            return _Block.empty()
-        return _Block.ok(groups=list(groups.values()), count=sum(len(g["items"]) + g["more"] for g in groups.values()))
+            item = {"uri": uri, "title": _clip(hit.get("title") or uri, TITLE_MAX), "kind": _clip(hit.get("kind"), 40),
+                    "when": when,
+                    "open": {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
+                                                       "memory_page") if k in where}}
+            if hit.get("change") in ("new", "changed"):
+                item["change"] = hit["change"]
+            group["items"].append(item)
+        shown = [g for g in groups.values() if g["count"] or g["items"]]
+        for g in shown:
+            g["more"] = max(0, g["count"] - len(g["items"]))
+        if not shown:
+            return _Block.empty(period=period if windowed else None, periods=list(PERIODS), total=0)
+        total = answer.get("total") if isinstance(answer.get("total"), int) else sum(g["count"] for g in shown)
+        kinds = (answer.get("facets") or {}).get("kind") if isinstance(answer.get("facets"), dict) else None
+        out: dict[str, Any] = {"groups": shown[:MEMORY_GROUPS], "more_groups": max(0, len(shown) - MEMORY_GROUPS),
+                               "count": total, "total": total, "exact": bool(counted),
+                               "period": period if windowed else None, "periods": list(PERIODS)}
+        if isinstance(kinds, dict):
+            ordered = sorted(((str(k), n) for k, n in kinds.items() if isinstance(n, int)), key=lambda kv: (-kv[1], kv[0]))
+            out["kinds"] = [{"kind": k, "count": n} for k, n in ordered[:MEMORY_KINDS]]
+        return _Block.ok(**out)
 
-    def _freshness(self, knowledge: Callable[[], Optional[dict[str, Any]]]) -> dict[str, Any]:
-        report = knowledge()
-        if report is None:
+    def _app_freshness(self, apps: list[dict[str, Any]]) -> Optional[list[dict[str, Any]]]:
+        """Per app, the newest item it has in the memory and whether its imports are behind: the listing tool's
+        ``freshness`` without a query (``{limit: 0, counts: false, freshness: true}``). None when the memory did not
+        say (down, an older version, an error)."""
+        memory = next((a for a in apps if a.get("id") == MEMORY_APP), None)
+        if memory is None or memory.get("state") not in OPEN_RUNNING or self.clock() < self._no_listing_until:
+            return None
+        inner, error, _status = self._recent({"limit": 0, "counts": False, "freshness": True})
+        block = inner.get("freshness") if error is None and isinstance(inner, dict) else None
+        if not isinstance(block, dict):
+            return None
+        from .search import freshness_view
+        names = {str(a.get("id")): str(a.get("name") or a.get("id")) for a in apps}
+        rows = [{"app": app_id, "name": names.get(app_id, app_id), "last_recorded": info.get("last_recorded"),
+                 "stale": bool(info.get("stale")), **({"lag_s": info["lag_s"]} if "lag_s" in info else {}),
+                 **({"failing": True} if info.get("failing") else {})}
+                for app_id, info in freshness_view(block, self.clock()).items()]
+        rows.sort(key=lambda r: (str(r["last_recorded"] or ""), r["app"]), reverse=True)
+        return rows
+
+    def _freshness(self, apps: list[dict[str, Any]], fresh: bool = False) -> dict[str, Any]:
+        """How fresh the memory is, from the memory alone (never from the report of every app): its refresh sources
+        (the panel's short read of the memory's own section) and, per app, its newest item and whether its imports are
+        behind (the listing tool's ``freshness``). Either half may be missing (``partial``)."""
+        ks = self._facet("knowledge_status")
+        if ks is None or not callable(getattr(ks, "central", None)):
             return _Block.unavailable("no_panel")
-        central = report.get("mopple") or {}
+        pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="hub-today-home-fresh")
+        try:
+            central_f = pool.submit(ks.central, fresh)
+            apps_f = pool.submit(self._app_freshness, apps)
+            central = central_f.result()
+            try:
+                by_app = apps_f.result()
+            except Exception:  # noqa: BLE001
+                logger.warning("today_home: the memory's freshness by app failed", exc_info=True)
+                by_app = None
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
         if not central.get("registered"):
             return _Block.unavailable("memory_missing")
         if not central.get("running"):
             return _Block.unavailable("memory_down")
         refresh = central.get("refresh") or {}
+        partial: dict[str, str] = {}
         if not refresh.get("available"):
-            return _Block.unavailable("refresh_unreadable", error=_clip(refresh.get("error"), 200) or None)
+            if by_app is None:
+                return _Block.unavailable("refresh_unreadable", error=_clip(refresh.get("error"), 200) or None)
+            partial["sources"] = "unreadable"
+        if by_app is None:
+            partial["apps"] = "unavailable"
         sources = []
         for s in refresh.get("sources") or []:
             codes = list(s.get("attention") or [])
@@ -386,10 +554,12 @@ class TodayHomeFacet(Facet):
                             "status": s.get("status"), "late": "refresh_stale" in codes,
                             "failed": "refresh_failed" in codes or "refresh_conflict" in codes})
         sources.sort(key=lambda s: (not (s["late"] or s["failed"]), -(s["age_s"] or 0), str(s["name"])))
+        from .knowledge_status import STALE_AFTER_S
         out = {"sources": sources, "late": sum(s["late"] for s in sources), "failed": sum(s["failed"] for s in sources),
-               "enabled": refresh.get("enabled"), "running": refresh.get("running"),
-               "stale_after_s": report.get("stale_after_s")}
-        return _Block.ok(**out) if sources else _Block.empty(**out)
+               "enabled": refresh.get("enabled"), "running": refresh.get("running"), "stale_after_s": STALE_AFTER_S,
+               "apps": by_app or [], "apps_late": sum(1 for a in by_app or [] if a["stale"]),
+               **({"partial": partial} if partial else {})}
+        return _Block.ok(**out) if sources or by_app else _Block.empty(**out)
 
     def _resume(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         with self._lock:
@@ -401,8 +571,8 @@ class TodayHomeFacet(Facet):
         names = {str(a.get("id")): a for a in apps}
         for e in opened:
             where = resolve(e["uri"], None, apps)
-            e["open"] = {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note")
-                         if k in where}
+            e["open"] = {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
+                                                   "memory_page") if k in where}
             e["app_name"] = str(names.get(e["app"], {}).get("name") or where.get("app_name") or e["app"])
         recent_apps = []
         for app_id, row in sorted(used.items(), key=lambda kv: -kv[1]["last_ts"])[:6]:
@@ -466,10 +636,13 @@ class TodayHomeFacet(Facet):
                          apps=rows[:ACTIVITY_APPS], more_apps=max(0, len(rows) - ACTIVITY_APPS))
 
     # -- composition ------------------------------------------------------------------------------------------------------
-    def build(self, fresh: bool = False) -> dict[str, Any]:
+    def build(self, fresh: bool = False, period: str = PERIODS[0]) -> dict[str, Any]:
         """Every block now, in parallel; a block that raises or misses its deadline is ``unavailable`` alone.
-        ``fresh`` also asks the memory panel to read the apps again instead of its few-seconds-old report."""
+        ``fresh`` also asks the memory panel to read the apps again instead of its few-seconds-old report. ``period``
+        is the window of the memory block (:data:`PERIODS`). No block waits for the report of every app longer than
+        :attr:`knowledge_wait_s`: «attention» answers with what it has and «freshness» reads the memory alone."""
         t0 = time.monotonic()
+        period = period if period in PERIODS else PERIODS[0]
         pool = ThreadPoolExecutor(max_workers=7, thread_name_prefix="hub-today-home")
         try:
             apps_f = pool.submit(self._apps)
@@ -481,13 +654,13 @@ class TodayHomeFacet(Facet):
             def apps() -> list[dict[str, Any]]:
                 return apps_f.result(timeout=left())
 
-            def knowledge() -> Optional[dict[str, Any]]:
+            def knowledge() -> tuple[Optional[dict[str, Any]], dict[str, Any]]:
                 return knowledge_f.result(timeout=left())
 
             futures = {
                 "attention": pool.submit(lambda: self._attention(knowledge, apps())),
-                "memory": pool.submit(lambda: self._memory(apps())),
-                "freshness": pool.submit(lambda: self._freshness(knowledge)),
+                "memory": pool.submit(lambda: self._memory(apps(), period)),
+                "freshness": pool.submit(lambda: self._freshness(apps(), fresh)),
                 "resume": pool.submit(lambda: self._resume(apps())),
                 "apps": pool.submit(lambda: self._apps_block(apps())),
                 "activity": pool.submit(self._activity),
@@ -504,18 +677,22 @@ class TodayHomeFacet(Facet):
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
         return {"ok": True, "generated_ts": self.clock(), "took_ms": int((time.monotonic() - t0) * 1000),
-                "settings": self.settings(), "blocks": blocks}
+                "settings": self.settings(), "period": period, "periods": list(PERIODS), "blocks": blocks}
 
-    def report(self, fresh: bool = False) -> dict[str, Any]:
-        cached = self._cache
+    def report(self, fresh: bool = False, period: Any = None) -> dict[str, Any]:
+        period = period if period in PERIODS else PERIODS[0]
+        cached = self._cache.get(period)
         if cached and not fresh and time.monotonic() - cached[0] < self.cache_ttl_s:
             return {**cached[1], "cached": True}
         with self._build_lock:
-            cached = self._cache
+            cached = self._cache.get(period)
             if cached and not fresh and time.monotonic() - cached[0] < self.cache_ttl_s:
                 return {**cached[1], "cached": True}
-            data = self.build(fresh)
-            self._cache = (time.monotonic(), data)
+            data = self.build(fresh, period)
+            attention = data["blocks"].get("attention") or {}
+            warming = (attention.get("partial") or {}).get("memory") == "warming" or "memory_age_s" in attention
+            if not warming:                                 # an answer still waiting for the report is not kept
+                self._cache[period] = (time.monotonic(), data)
             return {**data, "cached": False}
 
     # -- HTTP / tools -----------------------------------------------------------------------------------------------------
@@ -524,7 +701,7 @@ class TodayHomeFacet(Facet):
             return None
         if req.caller() is None:
             return {"ok": False, "status": 401, "error": "a family bearer token (or the hub's own page) is required"}
-        return self.report(fresh=req.q_bool("fresh"))
+        return self.report(fresh=req.q_bool("fresh"), period=req.q("period"))
 
     def post(self, req: Request) -> Optional[Any]:
         if req.path not in (ROUTE + "/settings", ROUTE + "/history/clear"):
@@ -548,7 +725,9 @@ class TodayHomeFacet(Facet):
                            "app. Read only. Keywords: portada, inicio, resumen de la mañana, seguir donde lo dejé, novedades.",
             "inputSchema": {"type": "object", "properties": {
                 "fresh": {"type": "boolean", "default": False,
-                          "description": "Compose it again instead of the answer cached a few seconds ago."}},
+                          "description": "Compose it again instead of the answer cached a few seconds ago."},
+                "period": {"type": "string", "enum": list(PERIODS), "default": PERIODS[0],
+                           "description": "The window of what is new in the central memory: the last 24 hours or 7 days."}},
                 "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }]
@@ -558,8 +737,8 @@ class TodayHomeFacet(Facet):
             fresh = args.get("fresh")
             if isinstance(fresh, str):
                 fresh = fresh.strip().lower() in ("1", "true", "yes", "on")
-            return self.report(fresh=bool(fresh))
+            return self.report(fresh=bool(fresh), period=args.get("period"))
         return {TOOL_NAME: hub_today_home}
 
 
-__all__ = ["CODES", "TodayHomeFacet"]
+__all__ = ["CODES", "PERIODS", "TodayHomeFacet"]

@@ -1,6 +1,8 @@
 /* Hoard Hub: «Hoy», the front of the Home page (facet today_home). Six cards from GET /api/today/home: what needs
-   attention, what is new in the central memory, the freshness of its refresh sources, where you left off, the
-   applications and the family activity. Each card has its own loading / empty / unavailable state, the page refreshes
+   attention, what is new in the central memory (the last 24 hours or 7 days, by app with the memory's own counts, each
+   item new or changed and how long ago), the freshness of its refresh sources and the last write of each app, where
+   you left off, the applications and the family activity. An item whose app has no exact place for it also offers the
+   memory's own page («Ver en la memoria»). Each card has its own loading / empty / unavailable state, the page refreshes
    quietly every 60 s while it is visible, every action is a link or a button (keyboard first), an item opens at its
    exact place through «Abrir por URI», and a stopped app is only started after an inline confirmation.
    Plain DOM, every text es + en, nothing from the data is injected as HTML. */
@@ -18,6 +20,11 @@
     document.head.append(link);
   }
   const REFRESH_MS = 60000;
+  const WARMING_MS = 4000;     // while the memory panel's first report is on its way, ask again this soon
+  const PERIOD_KEY = 'hub.today.period';
+  const PERIOD_LABEL = {'24h': ['24 h', '24 h'], '7d': ['7 días', '7 days']};
+  const PERIOD_TEXT = {'24h': ['en las últimas 24 horas', 'in the last 24 hours'], '7d': ['en los últimos 7 días', 'in the last 7 days']};
+  function period() { try { const p = localStorage.getItem(PERIOD_KEY); return PERIOD_LABEL[p] ? p : '24h'; } catch (_) { return '24h'; } }
   const TITLES = {
     attention: ['Necesita atención', 'Needs attention'],
     memory: ['Novedades en la memoria', 'New in the memory'],
@@ -29,7 +36,7 @@
   const ORDER = ['attention', 'memory', 'resume', 'freshness', 'apps', 'activity'];
   const EMPTY = {
     attention: ['Nada pendiente: la memoria central y las aplicaciones que vigilas están bien.', 'Nothing pending: the central memory and the apps you watch are fine.'],
-    memory: ['No hay elementos nuevos en la memoria central.', 'There is nothing new in the central memory.'],
+    memory: ['La memoria central no ha registrado nada en este periodo.', 'The central memory recorded nothing in this period.'],
     resume: ['Aún no has abierto nada desde el Hub. Lo que abras desde la paleta o desde aquí aparecerá en esta lista.', 'You have not opened anything from the Hub yet. What you open from the palette or from here shows up in this list.'],
     freshness: ['La memoria central no tiene fuentes de refresco configuradas.', 'The central memory has no refresh sources configured.'],
     apps: ['No hay aplicaciones en el catálogo.', 'There are no applications in the catalogue.'],
@@ -51,7 +58,7 @@
   const pick = (table, key, fallback) => table[key] ? tr(...table[key]) : (fallback ?? key);
   const say = note => (note && typeof note === 'object') ? (note[lang()] || note.en || note.es || '') : '';
 
-  let data = null, failed = false, inflight = null, loadedAt = 0, host = null, timer = null;
+  let data = null, failed = false, inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
   let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
 
   // -- time ----------------------------------------------------------------------------------------------------------
@@ -136,7 +143,11 @@
       if (why) li.append(meta(why, 'ht-detail'));
       list.append(li);
     }
-    if (block.partial) list.append(el('li', 'ht-note', tr('Algunas fuentes de avisos no se han podido leer.', 'Some warning sources could not be read.')));
+    if (block.partial?.memory === 'warming') {
+      const li = el('li', 'ht-note ht-warming', tr('Comprobando la memoria central y las aplicaciones… Los avisos de la memoria aparecen en unos segundos.', 'Checking the central memory and the applications… Memory warnings show up in a few seconds.'));
+      li.setAttribute('aria-busy', 'true');
+      list.append(li);
+    } else if (block.partial) list.append(el('li', 'ht-note', tr('Algunas fuentes de avisos no se han podido leer.', 'Some warning sources could not be read.')));
   }
   function itemRow(item, key, list, when) {
     const li = row(); li.dataset.key = key;
@@ -146,19 +157,50 @@
       main.title = item.uri;
       li.append(main);
       if (item.kind) li.append(tag(item.kind));
-      if (when) li.append(meta(when, 'ht-when'));
+      if (item.change) li.append(tag(item.change === 'new' ? tr('nuevo', 'new') : tr('cambiado', 'changed'), item.change === 'new' ? 'is-new' : 'is-changed'));
+      if (when) { const w = meta(when, 'ht-when'); if (item.when) w.title = window.HubOpenUri?.absolute(item.when) || item.when; li.append(w); }
       const how = where.ok === false || where.action === 'unavailable' ? tr('no se puede abrir', 'cannot open')
         : where.action === 'start' ? tr('app parada', 'app stopped') : where.exact ? tr('sitio exacto', 'exact place') : tr('portada', 'home page');
       li.append(tag(how, where.exact ? 'is-exact' : where.action === 'start' ? 'is-warn' : ''));
+      // Its app has no exact place for it and the memory runs: the memory's own page of the item, as well.
+      if (window.HubOpenUri?.memoryPage(where)) {
+        li.append(button(window.HubOpenUri.memoryLabel(), 'ghost ht-memory-page', () => window.HubOpenUri.openMemory({uri: item.uri, locator: item.locator || '', title: item.title, open: where})));
+      }
     }
     list.append(li);
   }
-  function memoryCard(block, list) {
+  function periodSwitch(block) {
+    const box = el('div', 'ht-period'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', tr('Periodo', 'Period'));
+    const current = block?.period || data?.period || period();
+    for (const p of block?.periods || data?.periods || Object.keys(PERIOD_LABEL)) {
+      const b = button(tr(...(PERIOD_LABEL[p] || [p, p])), 'ht-period-btn', () => {
+        if (p === current) return;
+        try { localStorage.setItem(PERIOD_KEY, p); } catch (_) { /* private mode */ }
+        Promise.resolve(inflight).then(() => load(true));     // after a refresh already on its way, with the new period
+      });
+      b.dataset.period = p; b.setAttribute('aria-pressed', String(p === current));
+      box.append(b);
+    }
+    return box;
+  }
+  function memoryCard(block, list, card) {
+    card.insertBefore(periodSwitch(block), list);
+    if (block.state === 'ok') {
+      const n = block.total ?? block.count ?? 0;
+      const where = block.period ? ' ' + tr(...(PERIOD_TEXT[block.period] || ['', ''])) : '';
+      const sum = el('p', 'ht-counts ht-summary');
+      sum.append(el('b', '', String(n)), document.createTextNode(' ' + tr(n === 1 ? 'elemento' : 'elementos', n === 1 ? 'item' : 'items') + where));
+      for (const k of block.kinds || []) sum.append(tag(`${k.kind} ${k.count}`));
+      card.insertBefore(sum, list);
+    }
     for (const group of block.groups || []) {
-      list.append(el('li', 'ht-group', group.name));
+      const head = el('li', 'ht-group', group.name);
+      if (group.count) head.append(el('span', 'ht-group-count', String(group.count)));
+      list.append(head);
       group.items.forEach((item, i) => itemRow(item, `mem:${group.app}:${i}`, list, ago(item.when)));
       if (group.more) list.append(el('li', 'ht-note', tr(`y ${group.more} más`, `and ${group.more} more`)));
     }
+    if (block.more_groups) list.append(el('li', 'ht-note', tr(`y ${block.more_groups} aplicaciones más`, `and ${block.more_groups} more applications`)));
   }
   function resumeCard(block, list, card) {
     if (block.state === 'off') {
@@ -206,6 +248,19 @@
       else li.append(tag(tr('al día', 'up to date'), 'is-ok'));
       list.append(li);
     }
+    if ((block.apps || []).length) {
+      list.append(el('li', 'ht-group', tr('Última escritura por aplicación', 'Last write by application')));
+      for (const a of block.apps) {
+        const li = row(a.stale ? 'is-bad ht-app-fresh' : 'ht-app-fresh');
+        li.append(el('span', 'ht-main', a.name || a.app));
+        const w = meta(a.last_recorded ? tr(`último dato ${ago(a.last_recorded)}`, `latest item ${ago(a.last_recorded)}`) : tr('sin datos', 'no items'));
+        if (a.last_recorded) w.title = window.HubOpenUri?.absolute(a.last_recorded) || a.last_recorded;
+        li.append(w);
+        if (a.stale) li.append(tag(a.failing ? tr('importación fallida', 'import failed') : tr('importación atrasada', 'import behind'), 'is-bad'));
+        list.append(li);
+      }
+    }
+    if (block.partial) list.append(el('li', 'ht-note', tr('Parte de la frescura no se ha podido leer.', 'Part of the freshness could not be read.')));
   }
   function appRow(app, key, list, when) {
     const li = row(); li.dataset.key = key;
@@ -262,15 +317,18 @@
     sec.dataset.state = block?.state || 'unavailable';
     if (!block || block.state === 'unavailable' || block.state === 'unsupported') {
       const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
+      if (name === 'memory' && block) sec.append(periodSwitch(block));
       sec.append(p);
       if (name === 'memory' && block?.reason === 'memory_down') sec.append(linkTo(tr('Ver la memoria central', 'See the central memory'), '#hub/knowledge_status', 'ht-more'));
       return sec;
     }
-    const count = name === 'attention' ? (block.items || []).length : name === 'freshness' ? (block.late || 0) + (block.failed || 0) : 0;
+    const count = name === 'attention' ? (block.items || []).length : name === 'freshness' ? (block.late || 0) + (block.failed || 0) + (block.apps_late || 0) : 0;
     if (count) head.append(el('span', 'ht-badge', String(count)));
     sec.append(list);
     if (block.state === 'empty' || block.state === 'off') {
-      if (block.state === 'empty') list.append(el('li', 'ht-empty', tr(...EMPTY[name])));
+      // «Nothing pending» is only said once every source was read: not while the memory's report is on its way.
+      const warming = name === 'attention' && block.partial?.memory === 'warming';
+      if (block.state === 'empty' && !warming) list.append(el('li', 'ht-empty', tr(...EMPTY[name])));
     }
     FILL[name](block, list, sec);
     return sec;
@@ -305,8 +363,14 @@
     inflight = (async () => {
       render();
       try {
-        const reply = await api('/api/today/home' + (fresh ? '?fresh=1' : ''));
-        if (reply && reply.ok) { data = reply; failed = false; loadedAt = Date.now(); }
+        const reply = await api('/api/today/home?period=' + encodeURIComponent(period()) + (fresh ? '&fresh=1' : ''));
+        if (reply && reply.ok) {
+          data = reply; failed = false; loadedAt = Date.now();
+          // The memory panel's first report was still on its way: ask again soon, once, without the person doing anything.
+          clearTimeout(warmTimer);
+          const attention = reply.blocks?.attention;
+          if (attention?.partial?.memory === 'warming' || attention?.memory_age_s != null) warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
+        }
         else if (!data) failed = true;
       } catch (_) {
         if (!data) failed = true;

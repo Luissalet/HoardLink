@@ -29,7 +29,7 @@ There is no thread of its own: a Hub nobody asks does not stat anything.
   version of the file (`manifest of <app> not reloaded: ...`). Fixing the file is picked up by the next comparison.
 * Afterwards the Hub drops what it derived from the old manifest: the snapshot (`hub_list_apps`, the URI resolver, the
   palette), the central memory panel's cached report (`knowledge_status`), the search facet's tool catalogue for that
-  app. A facet joins by defining `manifests_changed(app_ids)`.
+  app, and what `GET /api/open/describe` keeps about each URI (an app's name, the memory's item page). A facet joins by defining `manifests_changed(app_ids)`.
 * It is announced: log line `manifest of <app> reloaded (<reason>)` and event `hub.manifest.reloaded {apps}`.
 
 ## HTTP and tools

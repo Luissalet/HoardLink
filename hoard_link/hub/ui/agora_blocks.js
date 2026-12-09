@@ -54,7 +54,9 @@
       card.appendChild(el("div", "hint", t("steps")));
       card.appendChild(el("pre", "", (b.steps || []).map((s) => "→ " + s).join("\n")));
     } else if (b.body) {
-      card.appendChild(el("pre", "", b.body));
+      const body = el("pre", "", b.body);
+      body.dataset.hoardLinks = "on";           // prose, unlike the code, paths and steps above: family links apply
+      card.appendChild(body);
     }
     if (withComments) {
       const ta = el("textarea");
