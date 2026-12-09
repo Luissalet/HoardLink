@@ -1,0 +1,293 @@
+"""The ``<hoard-related>`` element in a headless browser against a toy app server (invented data only).
+
+The toy server plays the app: it serves a detail page, the element's script (``RELATED_JS``) and the two routes the
+element calls (``/api/family/related`` and ``/api/family/related/open``), answering what each test sets."""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+from hoard_link.related_element import RELATED_JS
+
+BODY_TEXT = "The landlord Aurelio Montoya sent the lease renewal. " * 60
+READY = {"ok": True, "reason": None, "took_ms": 12, "terms": ["lease", "renewal", "montoya"],
+         "items": [
+             {"uri": "hoard://links/link/7", "title": "Lease guide", "app": "links", "kind": "link",
+              "snippet": "How a lease renewal works in Valencia…", "when": "2026-11-02T10:00:00Z", "locator": "p3", "score": 0.9},
+             {"uri": "hoard://links/link/8", "title": "Deposit rules", "app": "links", "kind": "link",
+              "snippet": "Deposit of two months", "when": None, "locator": None, "score": 0.7},
+             {"uri": "hoard://talos/minutes/3", "title": "Flat meeting", "app": "talos", "kind": "minutes",
+              "snippet": "Renewal agreed with Montoya", "when": "2026-10-01", "locator": "item:2", "score": 0.6}],
+         "apps": [{"app": "links", "name": "Links's Hoard", "url": "http://127.0.0.1:9/links", "icon": "", "count": 2},
+                  {"app": "talos", "name": "Talos's Hoard", "url": "", "icon": "", "count": 1}]}
+
+
+class App:
+    def __init__(self):
+        self.answer = lambda q: (200, READY)
+        self.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/exact?at=" + q.get("locator", [""])[0],
+                                     "app": "links", "state": "running", "exact": True})
+        self.delay = lambda q: 0.0
+        self.requests: list[tuple[str, dict]] = []
+        self.page = ""
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, status, body, kind="application/json"):
+                data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                try:
+                    self.wfile.write(data)
+                except OSError:
+                    pass                                   # the page cancelled the request
+
+            def do_GET(self):  # noqa: N802
+                url = urlsplit(self.path)
+                query = parse_qs(url.query)
+                if url.path == "/":
+                    return self._send(200, outer.page, "text/html; charset=utf-8")
+                if url.path == "/related.js":
+                    return self._send(200, RELATED_JS, "application/javascript")
+                if url.path.startswith("/api/family/related"):
+                    outer.requests.append((url.path, query))
+                    time.sleep(outer.delay(query))
+                    status, body = (outer.open if url.path.endswith("/open") else outer.answer)(query)
+                    return self._send(status, body)
+                return self._send(404, {"error": "not found"})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}/"
+
+    def related_calls(self):
+        return [q for path, q in self.requests if path == "/api/family/related"]
+
+
+def page_html(*, attrs="", html_attrs="", offset=0):
+    return f"""<!doctype html><html lang="es" data-hoard-app="kafka" {html_attrs}><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Fixture</title>
+<style>body{{margin:0;padding:16px;background:#171919;color:#e1eaec;font-family:sans-serif}}</style></head>
+<body><article><h1>Lease renewal 2026</h1><p id="doc-body">{BODY_TEXT}</p></article>
+<div style="margin-top:{offset}px"><hoard-related uri="hoard://kafka/document/41" title="Lease renewal 2026"
+ text-from="#doc-body" {attrs}></hoard-related></div>
+<script>window.states=[];window.opened=null;
+addEventListener('hoard-related-state',e=>states.push(e.detail.state));
+addEventListener('hoard-related-open',e=>{{window.opened=e.detail;e.preventDefault()}});</script>
+<script type="module" src="/related.js"></script></body></html>"""
+
+
+@pytest.fixture(scope="module")
+def browser():
+    api = pytest.importorskip("playwright.sync_api")
+    with api.sync_playwright() as pw:
+        try:
+            chrome = pw.chromium.launch(headless=True)
+        except Exception:  # noqa: BLE001 - the bundled browser is missing: use the installed Chrome
+            chrome = pw.chromium.launch(channel="chrome", headless=True)
+        yield chrome
+        chrome.close()
+
+
+@pytest.fixture
+def app():
+    toy = App()
+    yield toy
+    toy.server.shutdown()
+    toy.server.server_close()
+
+
+def open_page(browser, app, width=900, **page_options):
+    app.page = page_html(**page_options)
+    page = browser.new_page(viewport={"width": width, "height": 800}, reduced_motion="reduce")
+    page.goto(app.url)
+    return page
+
+
+def wait_state(page, state, timeout=5000):
+    page.wait_for_function(f"document.querySelector('hoard-related').state === {json.dumps(state)}", timeout=timeout)
+
+
+def test_ready_lists_items_grouped_by_app_with_marks_and_dates(browser, app):
+    page = open_page(browser, app)
+    wait_state(page, "ready")
+    [query] = app.related_calls()
+    assert query["uri"] == ["hoard://kafka/document/41"] and query["title"] == ["Lease renewal 2026"]
+    assert 0 < len(query["text"][0]) <= 1500 and query["text"][0].startswith("The landlord Aurelio")
+    host = page.locator("hoard-related")
+    assert host.locator("h3.app > span:last-child").all_text_contents() == ["Links's Hoard", "Talos's Hoard"]
+    assert host.locator("section").get_attribute("aria-labelledby") == "hr-title"
+    assert host.locator("ul").count() == 2 and host.locator("li").count() == 3
+    assert host.locator(".badge").inner_text() == "3"
+    marks = [m.lower() for m in host.locator("li").first.locator("mark").all_inner_texts()]
+    assert marks == ["lease", "renewal"]
+    assert host.locator("time").first.get_attribute("datetime") == "2026-11-02T10:00:00Z"
+    when = host.locator("time").first.inner_text()                     # Spanish relative time ("hace 5 semanas", "el mes pasado")
+    assert when.startswith("hace") or when.endswith("pasado") or when.endswith("pasada")
+    assert host.locator("a").first.get_attribute("href") == "http://127.0.0.1:9/links"
+    assert host.locator("a").nth(2).get_attribute("href") == "#"
+    page.close()
+
+
+def test_keyboard_moves_between_entries_and_folds_the_panel(browser, app):
+    page = open_page(browser, app)
+    wait_state(page, "ready")
+    host = page.locator("hoard-related")
+    links = host.locator(".group a")
+    links.first.focus()
+    focused = "document.querySelector('hoard-related').shadowRoot.activeElement?.dataset.uri"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate(focused) == "hoard://links/link/8"
+    page.keyboard.press("End")
+    assert page.evaluate(focused) == "hoard://talos/minutes/3"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate(focused) == "hoard://talos/minutes/3"
+    page.keyboard.press("Home")
+    assert page.evaluate(focused) == "hoard://links/link/7"
+    outline = page.evaluate("getComputedStyle(document.querySelector('hoard-related').shadowRoot.activeElement).outlineStyle")
+    assert outline == "solid"                                 # focus is visible
+    head = host.locator("button.head")
+    head.focus()
+    page.keyboard.press("Enter")
+    assert head.get_attribute("aria-expanded") == "false" and not links.first.is_visible()
+    assert page.evaluate("localStorage.getItem('hoard-related:collapsed')") == "1"
+    page.keyboard.press("Space")
+    assert head.get_attribute("aria-expanded") == "true" and links.first.is_visible()
+    page.close()
+
+
+def test_loading_skeleton_then_empty(browser, app):
+    app.delay = lambda q: 1.0
+    app.answer = lambda q: (200, {"ok": True, "items": [], "apps": [], "terms": [], "took_ms": 3, "reason": None})
+    page = open_page(browser, app)
+    wait_state(page, "loading")
+    host = page.locator("hoard-related")
+    assert host.locator(".sk").count() == 2 and host.locator(".body").get_attribute("aria-busy") == "true"
+    wait_state(page, "empty")
+    assert host.locator(".note").inner_text() == "Nada relacionado en otras aplicaciones"
+    assert page.evaluate("states") == ["loading", "empty"]
+    page.close()
+
+
+def test_unavailable_is_quiet_and_retries(browser, app):
+    app.answer = lambda q: (200, {"ok": False, "items": [], "apps": [], "terms": [], "took_ms": 2, "reason": "memory_unavailable"})
+    page = open_page(browser, app, attrs='lang="en"')
+    wait_state(page, "unavailable")
+    host = page.locator("hoard-related")
+    assert host.locator(".note").inner_text() == "The family memory is not answering right now."
+    assert host.locator("button.retry").inner_text() == "Retry"
+    app.answer = lambda q: (200, READY)
+    host.locator("button.retry").click()
+    wait_state(page, "ready")
+    assert len(app.related_calls()) == 2
+    assert host.locator("h3.app > span:last-child").first.text_content() == "Links's Hoard"
+    page.close()
+
+
+def test_server_error_reads_as_unavailable(browser, app):
+    app.answer = lambda q: (500, {"detail": "boom"})
+    page = open_page(browser, app)
+    wait_state(page, "unavailable")
+    assert page.locator("hoard-related .note").inner_text() == "La memoria de la familia no responde ahora."
+    page.close()
+
+
+def test_asks_only_once_on_screen(browser, app):
+    page = open_page(browser, app, offset=4000)
+    page.wait_for_timeout(600)
+    assert app.related_calls() == [] and page.evaluate("document.querySelector('hoard-related').state") == "idle"
+    page.locator("hoard-related").scroll_into_view_if_needed()
+    wait_state(page, "ready")
+    assert len(app.related_calls()) == 1
+    page.close()
+
+
+@pytest.mark.parametrize("where", ["html", "ancestor", "self"])
+def test_private_pages_send_nothing(browser, app, where):
+    options = {"html": {"html_attrs": "data-private"}, "self": {"attrs": "data-private"}}.get(where, {})
+    app.page = page_html(**options)
+    if where == "ancestor":
+        app.page = app.page.replace('<div style="margin-top:0px">', '<div data-private style="margin-top:0px">')
+    page = browser.new_page()
+    page.goto(app.url)
+    wait_state(page, "private")
+    page.wait_for_timeout(300)
+    assert app.requests == []
+    assert page.locator("hoard-related .note").inner_text() == "Página privada: no se consulta la memoria."
+    page.close()
+
+
+def test_exact_place_and_fallbacks_when_opening(browser, app):
+    page = open_page(browser, app)
+    wait_state(page, "ready")
+    host = page.locator("hoard-related")
+    host.locator(".group a").first.click()
+    page.wait_for_function("window.opened")
+    opened = page.evaluate("window.opened")
+    assert opened["exact"] is True and opened["url"] == "http://127.0.0.1:9/exact?at=p3"
+    assert opened["item"]["uri"] == "hoard://links/link/7"
+    path, query = app.requests[-1]
+    assert path == "/api/family/related/open" and query == {"uri": ["hoard://links/link/7"], "locator": ["p3"]}
+    assert host.locator(".status").inner_text() == ""
+    # the hub knows only the app: the element says it did not land on the exact place
+    app.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/links", "app": "links", "state": "unknown", "exact": False})
+    page.evaluate("window.opened = null")
+    host.locator(".group a").nth(1).click()
+    page.wait_for_function("window.opened")
+    assert page.evaluate("window.opened.exact") is False
+    assert host.locator(".status").inner_text() == "Abierto en su aplicación (no en el sitio exacto)."
+    # the open route fails: an app with an address still opens there; one without says so
+    app.open = lambda q: (500, {"detail": "boom"})
+    page.evaluate("window.opened = null")
+    host.locator(".group a").first.click()
+    page.wait_for_function("window.opened")
+    assert page.evaluate("window.opened") == {**page.evaluate("window.opened"), "url": "http://127.0.0.1:9/links", "exact": False}
+    page.evaluate("window.opened = null")
+    host.locator(".group a").nth(2).click()
+    page.wait_for_function("document.querySelector('hoard-related').shadowRoot.querySelector('.status').textContent.length > 12")
+    assert host.locator(".status").inner_text() == "No se pudo abrir ese elemento."
+    assert page.evaluate("window.opened") is None
+    page.close()
+
+
+def test_changing_the_item_cancels_the_question_in_flight(browser, app):
+    app.delay = lambda q: 1.2 if q["title"] == ["Lease renewal 2026"] else 0.0
+    second = {**READY, "items": [READY["items"][2]], "apps": [READY["apps"][1]]}
+    app.answer = lambda q: (200, READY if q["title"] == ["Lease renewal 2026"] else second)
+    page = open_page(browser, app)
+    wait_state(page, "loading")
+    page.evaluate("""() => { const el = document.querySelector('hoard-related');
+        el.setAttribute('uri', 'hoard://kafka/document/42'); el.setAttribute('title', 'Insurance policy'); }""")
+    wait_state(page, "ready")
+    page.wait_for_timeout(1500)                                  # the first answer arrives late and is ignored
+    host = page.locator("hoard-related")
+    assert host.locator("li").count() == 1 and host.locator("h3.app > span:last-child").text_content() == "Talos's Hoard"
+    assert [q["title"][0] for q in app.related_calls()] == ["Lease renewal 2026", "Insurance policy"]
+    assert page.evaluate("states").count("ready") == 1
+    page.close()
+
+
+@pytest.mark.parametrize("width", [320, 390])
+def test_no_horizontal_overflow_on_narrow_screens(browser, app, width):
+    long = {**READY, "items": [{**READY["items"][0], "title": "Averyveryverylongtitlewithoutanyspaces" * 4,
+                                "snippet": "x" * 400}, *READY["items"][1:]]}
+    app.answer = lambda q: (200, long)
+    page = open_page(browser, app, width=width)
+    page.locator("hoard-related").scroll_into_view_if_needed()        # a narrow page pushes it below the fold
+    wait_state(page, "ready")
+    sizes = page.evaluate("""() => { const el = document.querySelector('hoard-related'); const r = el.getBoundingClientRect();
+        const inner = [...el.shadowRoot.querySelectorAll('*')].map(n => n.getBoundingClientRect().right);
+        return {doc: document.documentElement.scrollWidth, right: r.right, inner: Math.max(...inner)}; }""")
+    assert sizes["doc"] <= width and sizes["right"] <= width and sizes["inner"] <= width + 0.5
+    page.close()

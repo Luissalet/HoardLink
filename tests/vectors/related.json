@@ -1,0 +1,330 @@
+[
+ {
+  "fn": "query_for",
+  "args": [
+   "Lease renewal 2026",
+   "The landlord Aurelio Montoya sent the lease. Montoya asks for the deposit before March. The deposit covers two months; Aurelio signs the lease renewal in Valencia. Valencia office, Calle Colón 14."
+  ],
+  "expect": {
+   "query": "Lease renewal 2026 valencia aurelio montoya deposit march calle colón landlord",
+   "terms": [
+    "lease",
+    "renewal",
+    "2026",
+    "valencia",
+    "aurelio",
+    "montoya",
+    "deposit",
+    "march",
+    "calle",
+    "colón",
+    "landlord"
+   ]
+  }
+ },
+ {
+  "fn": "query_for",
+  "args": [
+   "",
+   "de la que el para con los las una por como más pero sus"
+  ],
+  "expect": {
+   "query": "",
+   "terms": []
+  }
+ },
+ {
+  "fn": "query_for",
+  "args": [
+   "Acta de la reunión",
+   "La reunión trató el presupuesto. Presupuesto aprobado por Dirección; la Dirección revisará el presupuesto en octubre."
+  ],
+  "expect": {
+   "query": "Acta de la reunión presupuesto dirección aprobado revisará octubre trató",
+   "terms": [
+    "acta",
+    "reunión",
+    "presupuesto",
+    "dirección",
+    "aprobado",
+    "revisará",
+    "octubre",
+    "trató"
+   ]
+  }
+ },
+ {
+  "fn": "distinctive_terms",
+  "args": [
+   "alpha beta gamma 12345 1999 2030 3000 delta delta Epsilon epsilon"
+  ],
+  "opts": {
+   "max_terms": 4
+  },
+  "expect": [
+   "epsilon",
+   "delta",
+   "alpha",
+   "gamma"
+  ]
+ },
+ {
+  "fn": "distinctive_terms",
+  "args": [
+   "Kafka Kafka kafka report"
+  ],
+  "opts": {
+   "exclude": [
+    "REPORT"
+   ]
+  },
+  "expect": [
+   "kafka"
+  ]
+ },
+ {
+  "fn": "normalize_scope",
+  "args": [
+   "work"
+  ],
+  "expect": {
+   "sphere": "work",
+   "project": null,
+   "world": null
+  }
+ },
+ {
+  "fn": "normalize_scope",
+  "args": [
+   "{\"sphere\": \"freelance\", \"project\": \" acme \"}"
+  ],
+  "expect": {
+   "sphere": "freelance",
+   "project": "acme",
+   "world": null
+  }
+ },
+ {
+  "fn": "normalize_scope",
+  "args": [
+   {
+    "project": "x"
+   }
+  ],
+  "expect": {
+   "sphere": "personal",
+   "project": "x",
+   "world": null
+  }
+ },
+ {
+  "fn": "normalize_scope",
+  "args": [
+   ""
+  ],
+  "expect": null
+ },
+ {
+  "fn": "app_of",
+  "args": [
+   "hoard://Links/link/9"
+  ],
+  "expect": "links"
+ },
+ {
+  "fn": "app_of",
+  "args": [
+   "note:42",
+   "Talos"
+  ],
+  "expect": "talos"
+ },
+ {
+  "fn": "per_app_cap",
+  "args": [
+   6
+  ],
+  "expect": 3
+ },
+ {
+  "fn": "per_app_cap",
+  "args": [
+   1
+  ],
+  "expect": 2
+ },
+ {
+  "fn": "select",
+  "args": [
+   [
+    {
+     "uri": "hoard://kafka/document/41",
+     "title": "Self",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.99,
+     "snippet": "x"
+    },
+    {
+     "uri": "hoard://links/link/7",
+     "kind": "link",
+     "title": "Lease  guide",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.9,
+     "snippet": "How a  lease renewal works",
+     "locator": "p3",
+     "source": {
+      "saved_at": "2026-11-02T10:00:00Z"
+     }
+    },
+    {
+     "uri": "hoard://links/link/7",
+     "kind": "link",
+     "title": "Lease guide",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.8,
+     "snippet": "second passage",
+     "locator": "p9"
+    },
+    {
+     "uri": "hoard://talos/minutes/3",
+     "kind": "minutes",
+     "title": "Flat meeting",
+     "scope": {
+      "sphere": "personal"
+     },
+     "score": 0.85,
+     "snippet": "Renewal agreed",
+     "valid_from": "2026-10-01"
+    },
+    {
+     "uri": "hoard://atlas/case/5",
+     "kind": "case",
+     "title": "Work case",
+     "scope": {
+      "sphere": "work",
+      "project": null,
+      "world": null
+     },
+     "score": 0.84,
+     "snippet": "work only"
+    },
+    {
+     "uri": "hoard://links/link/8",
+     "kind": "link",
+     "title": "Deposit rules",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.7,
+     "snippet": "deposit"
+    },
+    {
+     "uri": "hoard://links/link/9",
+     "kind": "link",
+     "title": "Over the cap",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.6,
+     "snippet": "cap"
+    },
+    {
+     "uri": "hoard://kafka/document/2",
+     "kind": "document",
+     "title": "Own app",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.5,
+     "snippet": "own"
+    },
+    {
+     "uri": "",
+     "title": "no uri"
+    },
+    "not a hit",
+    {
+     "uri": "hoard://people/person/1",
+     "kind": "person",
+     "title": "Aurelio",
+     "scope": {
+      "sphere": "personal",
+      "project": null,
+      "world": null
+     },
+     "score": 0.4,
+     "snippet": "landlord",
+     "created_at": 1767225600
+    }
+   ]
+  ],
+  "opts": {
+   "uri": "hoard://kafka/document/41",
+   "exclude": [
+    "kafka"
+   ],
+   "scope": null,
+   "limit": 4
+  },
+  "expect": [
+   {
+    "uri": "hoard://links/link/7",
+    "title": "Lease guide",
+    "app": "links",
+    "kind": "link",
+    "snippet": "How a lease renewal works",
+    "when": "2026-11-02T10:00:00Z",
+    "locator": "p3",
+    "score": 0.9
+   },
+   {
+    "uri": "hoard://links/link/8",
+    "title": "Deposit rules",
+    "app": "links",
+    "kind": "link",
+    "snippet": "deposit",
+    "when": null,
+    "locator": null,
+    "score": 0.7
+   },
+   {
+    "uri": "hoard://talos/minutes/3",
+    "title": "Flat meeting",
+    "app": "talos",
+    "kind": "minutes",
+    "snippet": "Renewal agreed",
+    "when": "2026-10-01",
+    "locator": null,
+    "score": 0.85
+   },
+   {
+    "uri": "hoard://people/person/1",
+    "title": "Aurelio",
+    "app": "people",
+    "kind": "person",
+    "snippet": "landlord",
+    "when": "2026-01-01T00:00:00Z",
+    "locator": null,
+    "score": 0.4
+   }
+  ]
+ }
+]
