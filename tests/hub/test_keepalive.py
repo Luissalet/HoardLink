@@ -145,83 +145,47 @@ def test_http_and_mcp_surface(tmp_path, health):
     assert facet.handlers()["hub_keep_alive_set"]({"app": "kafka"})["apps"][-1] == "kafka"
 
 
-def test_session_restore_ignores_saved_manual_stops_and_opt_outs(tmp_path, health):
+def test_boot_pass_of_the_watch_only_looks_at_the_keep_alive_list(tmp_path, health):
+    """The previous session comes back through the app_restore facet (tests/hub/test_app_restore.py)."""
     (tmp_path / "keep-alive.json").write_text('{"apps": ["darwin"]}', encoding="utf-8")
-    (tmp_path / keepalive.RUNNING_FILE).write_text(
-        '{"apps": ["darwin", "paused", "explicit-only", "elsewhere", "foreign", "resume"]}', encoding="utf-8"
-    )
-    hub, watch = make(tmp_path, app("paused"), app("explicit-only", auto_start=False),
-                      app("elsewhere"), app("foreign"), app("resume"))
-    hub.manual.add("paused")
-    hub.elsewhere["elsewhere"] = "elsewhere"
-    health["foreign"] = "foreign"
-
-    watch.check()
+    (tmp_path / keepalive.RUNNING_FILE).write_text('{"apps": ["darwin", "resume"], "version": 2}', encoding="utf-8")
+    hub, watch = make(tmp_path, app("resume"))
+    watch.check(boot=True)
     assert hub.started == ["darwin"]
-    watch.check(boot=True)
-    watch.check(boot=True)
-
-    assert hub.started == ["darwin", "resume"]
-    assert watch.apps() == ["darwin"]
-    assert hub.manual == {"paused"}
+    assert watch.remembered() == ["darwin", "resume"]
 
 
-def test_session_records_external_listener_start_and_exit(tmp_path, monkeypatch):
+def observed_hub(tmp_path, monkeypatch, states):
     subject = app("observed")
     subject.host, subject.port = "127.0.0.1", 54321
     hub, watch = make(tmp_path, subject)
     hub.apps = [subject]
     hub.config.directory_health_excluded_apps = []
-    hub._spawned_process = lambda app_id: None
+    hub.manual_stop_since = lambda app_id: None
     listeners = {12345: 101, subject.port: 102}
-    monkeypatch.setattr(procs, "listening_pids", lambda: listeners)
-    monkeypatch.setattr(procs, "health", lambda app, listeners: SimpleNamespace(state="healthy"))
-    saved = tmp_path / keepalive.RUNNING_FILE
-
-    watch._observe_running()
-    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": ["observed"]}
-
-    listeners.pop(subject.port)
-    watch._observe_running()
-    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": []}
-
-
-def test_session_restore_skips_an_app_that_left_the_catalogue_mid_pass(tmp_path, health):
-    (tmp_path / "keep-alive.json").write_text('{"apps": []}', encoding="utf-8")
-    (tmp_path / keepalive.RUNNING_FILE).write_text('{"apps": ["gone", "resume"]}', encoding="utf-8")
-    hub, watch = make(tmp_path, app("gone"), app("resume"))
-    watch.check()
-    lookups = {"gone": 0}
-    real_get = hub.get
-
-    def rescanned_get(app_id):
-        if app_id == "gone":
-            lookups["gone"] += 1
-            if lookups["gone"] > 1:   # the catalogue drops it right after the eligibility check
-                return None
-        return real_get(app_id)
-
-    hub.get = rescanned_get
-    watch.check(boot=True)
-    assert hub.started == ["resume"]
-
-
-def test_session_forgets_an_app_whose_port_now_answers_as_another_service(tmp_path, monkeypatch):
-    subject = app("observed")
-    subject.host, subject.port = "127.0.0.1", 54321
-    hub, watch = make(tmp_path, subject)
-    hub.apps = [subject]
-    hub.config.directory_health_excluded_apps = []
-    hub._spawned_process = lambda app_id: None
-    listeners = {12345: 101, subject.port: 102}
-    states = {"observed": "healthy"}
     monkeypatch.setattr(procs, "listening_pids", lambda: listeners)
     monkeypatch.setattr(procs, "health", lambda app, listeners: SimpleNamespace(state=states[app.id]))
+    (tmp_path / keepalive.RUNNING_FILE).write_text('{"apps": [], "version": 2}', encoding="utf-8")
+    return subject, KeepAliveFacet(hub), listeners
+
+
+def test_session_records_an_external_start_and_keeps_it_after_the_app_falls(tmp_path, monkeypatch):
+    states = {"observed": "healthy"}
+    subject, watch, listeners = observed_hub(tmp_path, monkeypatch, states)
     saved = tmp_path / keepalive.RUNNING_FILE
 
     watch._observe_running()
-    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": ["observed"]}
+    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": ["observed"], "version": 2}
 
-    states["observed"] = "foreign"
+    listeners.pop(subject.port)          # it fell on its own: the next Hub start brings it back
     watch._observe_running()
-    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": []}
+    assert json.loads(saved.read_text(encoding="utf-8")) == {"apps": ["observed"], "version": 2}
+
+
+def test_session_keeps_an_app_whose_port_now_answers_as_another_service(tmp_path, monkeypatch):
+    states = {"observed": "healthy"}
+    _, watch, _ = observed_hub(tmp_path, monkeypatch, states)
+    watch._observe_running()
+    states["observed"] = "foreign"      # the restore report names the program holding the port
+    watch._observe_running()
+    assert watch.remembered() == ["observed"]

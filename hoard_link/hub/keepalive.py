@@ -14,8 +14,12 @@ they fall, looking every minute.
   :data:`NEVER` are never kept alive: they start only when the person asks.
 * A manual stop persists across Hub restarts. The app stays stopped until
   someone explicitly starts it again.
-* The serving Hub restores previously running local apps once at startup.
-  Only the keep-alive selection receives ongoing restarts.
+* The Hub remembers the local apps that were running (``running-apps.json``):
+  an app joins when it is started or seen answering and leaves only when it
+  is stopped on purpose; an app that falls on its own stays. The serving Hub
+  brings them back once at startup through the ``app_restore`` facet (staged,
+  reported, ``apps.restore_on_start``). Only the keep-alive selection
+  receives ongoing restarts.
 * An app on a Spark (placement) or whose port answers as another program is
   left alone. A start that fails waits longer before the next try, up to half
   an hour, so a broken app is not hammered.
@@ -50,6 +54,9 @@ BOOT_DELAY_S = 3.0
 BACKOFF_MAX_S = 1800.0
 FILE_NAME = "keep-alive.json"
 RUNNING_FILE = "running-apps.json"
+#: ``running-apps.json`` written by a Hub that only removes apps on an explicit stop. An older file is topped up
+#: once with every app found answering on the first boot pass (the seed).
+RUNNING_VERSION = 2
 
 
 def disabled_by_env(env: Optional[dict[str, str]] = None) -> bool:
@@ -75,7 +82,9 @@ class KeepAliveFacet(Facet):
         apps = raw.get("apps") if isinstance(raw, dict) else None
         self._running = set(self._clean(apps)) if isinstance(apps, list) else set()
         self._saved_running = self._running.copy()
-        self._previous_running = sorted(self._running)
+        version = raw.get("version") if isinstance(raw, dict) else None
+        self._seed_pending = not (isinstance(version, int) and version >= RUNNING_VERSION)
+        self._seeded: Optional[list[str]] = None
         self._running_revision = 0
 
     # -- the list -----------------------------------------------------------------------------------------------
@@ -151,8 +160,13 @@ class KeepAliveFacet(Facet):
     def record_stopped(self, app_ids: list[str]) -> None:
         self._update_running(stopped=(alias for app_id in app_ids for alias in equivalent_ids(app_id)))
 
+    def remembered(self) -> list[str]:
+        """The local apps the Hub remembers as running (what a restore brings back)."""
+        with self._lock:
+            return sorted(self._running)
+
     def _update_running(self, started: Iterable[str] = (), stopped: Iterable[str] = (),
-                        *, revision: Optional[int] = None) -> None:
+                        *, revision: Optional[int] = None, force: bool = False) -> None:
         with self._lock:
             # A sample must not overwrite a newer start or manual stop.
             if revision is not None and revision != self._running_revision:
@@ -160,57 +174,64 @@ class KeepAliveFacet(Facet):
             self._running_revision += 1
             self._running.difference_update(stopped)
             self._running.update(started)
-            if self._running != self._saved_running:
+            if force or self._running != self._saved_running:
+                version = 1 if self._seed_pending else RUNNING_VERSION
                 try:
-                    write_json_atomic(self._running_path, {"apps": sorted(self._running)})
+                    write_json_atomic(self._running_path, {"apps": sorted(self._running), "version": version})
                 except OSError:
                     logger.exception("Could not save the running apps")
                 else:
                     self._saved_running = self._running.copy()
 
-    def _restore_running(self, configured: list[str]) -> list[dict[str, Any]]:
+    def _local_candidates(self) -> list[Any]:
+        excluded = set(self.hub.config.directory_health_excluded_apps)
+        return [app for app in self.hub.apps
+                if app.port is not None and app.host in ("localhost", "127.0.0.1", "::1") and app.id not in excluded
+                and not self.refusal(app.id) and not self.hub.placement.local_block(app.id)]
+
+    def seed(self) -> list[str]:
+        """Once per data folder written by an older Hub: add every local app answering now to the remembered set
+        and drop the stale manual stop of each (it is running, so the stop no longer holds)."""
         with self._lock:
-            previous, self._previous_running = self._previous_running, []
-        seen = {alias for app_id in configured for alias in equivalent_ids(app_id)}
-        done = []
-        for app_id in previous:
-            if (self._stop.is_set() or app_id in seen or self.refusal(app_id)
-                    or self.hub.placement.local_block(app_id) or self.hub.automation_blocked(app_id)):
-                continue
-            seen.update(equivalent_ids(app_id))
-            app = self.hub.get(app_id)
-            if app is None:
-                continue  # Left the catalogue after the check above. The others still get their turn.
-            try:
-                if procs.health(app).state == "down":
-                    done.append(self.hub.start(app.id, wait=False, automatic=True))
-            except Exception:  # noqa: BLE001 - one app must not cost the rest their restart
-                logger.exception("Could not restore %s at startup", app_id)
-        return done
+            if not self._seed_pending:
+                return []
+        listeners = procs.listening_pids()
+        live = [app.id for app in self._local_candidates()
+                if app.port in listeners and procs.health(app, listeners).state == "healthy"] if listeners else []
+        blocked = [app_id for app_id in live if self.hub.automation_blocked(app_id)]
+        if blocked:
+            self.hub._manual_stop(blocked, False)
+        with self._lock:
+            self._seed_pending = False
+            self._seeded = sorted(live)
+        self._update_running(started=live, force=True)
+        logger.info("running apps seeded with %s", ", ".join(live) or "nothing")
+        return live
 
     def _observe_running(self) -> None:
-        """Sample local listeners for app starts and exits outside the Hub."""
+        """Sample local listeners for apps started outside the Hub. Only adds: an app that falls on its own (or
+        that a PC restart takes down) stays remembered; only an explicit stop removes it."""
         with self._lock:
             revision = self._running_revision
-            remembered = self._running.copy()
         listeners = procs.listening_pids()
         if not listeners:
             return  # The serving Hub itself has a listener. The sample is unavailable.
-        excluded = set(self.hub.config.directory_health_excluded_apps)
-        started, stopped = set(), set()
-        for app in self.hub.apps:
-            if (app.port is None or app.host not in ("localhost", "127.0.0.1", "::1") or app.id in excluded
-                    or self.refusal(app.id) or self.hub.placement.local_block(app.id)):
+        started, unblocked = set(), []
+        for app in self._local_candidates():
+            if app.port not in listeners or procs.health(app, listeners).state != "healthy":
                 continue
-            if app.port in listeners:
-                state = procs.health(app, listeners).state
-                if state == "healthy" and not self.hub.automation_blocked(app.id):
-                    started.add(app.id)
-                elif state == "foreign" and not self.hub._spawned_process(app.id):
-                    stopped.update(equivalent_ids(app.id))  # Another service holds the port: the app is gone.
-            elif any(alias in remembered for alias in equivalent_ids(app.id)) and not self.hub._spawned_process(app.id):
-                stopped.update(equivalent_ids(app.id))
-        self._update_running(started, stopped, revision=revision)
+            if self.hub.automation_blocked(app.id):
+                # Stopped by hand, then brought back outside the Hub: count it only when the process began
+                # after the stop (a stop that failed leaves the old process answering, and that must not undo it).
+                since = self.hub.manual_stop_since(app.id)
+                process = procs.find_app_process(app, listeners)
+                if since is None or process is None or process.created_at is None or process.created_at <= since + 1:
+                    continue
+                unblocked.append(app.id)
+            started.add(app.id)
+        if unblocked:
+            self.hub._manual_stop(unblocked, False)
+        self._update_running(started, revision=revision)
 
     # -- the watch -----------------------------------------------------------------------------------------------
     @property
@@ -231,8 +252,20 @@ class KeepAliveFacet(Facet):
         self._wake.set()
 
     def _run(self) -> None:
-        if self._stop.wait(BOOT_DELAY_S):
+        from .app_restore import settle_seconds
+
+        if self._stop.wait(max(BOOT_DELAY_S, settle_seconds())):
             return
+        try:
+            self.seed()
+        except Exception:  # noqa: BLE001 - the restore still runs on what was saved
+            logger.exception("running apps seed failed")
+        restore = self.hub.facet("app_restore")
+        if restore is not None and not self._stop.is_set():
+            try:
+                restore.boot()   # The remembered apps come back before the keep-alive list is looked at.
+            except Exception:  # noqa: BLE001 - the watch keeps going
+                logger.exception("app restore boot pass failed")
         try:
             self.check(boot=True)
             self._observe_running()
@@ -250,7 +283,7 @@ class KeepAliveFacet(Facet):
                 logger.exception("keep-alive pass failed")
 
     def check(self, boot: bool = False) -> list[dict[str, Any]]:
-        """Check the keep-alive list and restore the previous session on the boot pass."""
+        """Check the keep-alive list (the previous session comes back through the ``app_restore`` facet)."""
         if getattr(self.hub.config, "isolated", False):
             return []
         ids = self.apps()
@@ -282,8 +315,6 @@ class KeepAliveFacet(Facet):
             self.hub._safe_emit("hub.keepalive.started", {"app": app_id, "boot": boot, "ok": bool(res.get("ok")),
                                                           "error": res.get("error"), "attempt": entry["attempts"]})
             done.append({"app": app_id, **entry["last_result"]})
-        if boot:
-            done.extend(self._restore_running(ids))
         self._last_check = now
         return done
 

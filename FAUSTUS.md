@@ -175,6 +175,22 @@ On Windows the Hub starts service apps at Normal priority and Agora worker trees
 
 En Windows, el Hub arranca las apps de servicio con prioridad Normal y los árboles de trabajadores del Ágora con BelowNormal. Al recuperar un servicio local o un trabajador identificado, corrige la prioridad del proceso y de sus descendientes existentes. Los procesos desconocidos o protegidos conservan su prioridad. Si falla el ajuste, el Hub lo registra y completa la readopción. Los comandos de perfil siguen heredando la prioridad habitual.
 
+## Restore at startup
+
+The Hub remembers the local apps that were running (`data/running-apps.json`). An app joins when it is started
+(page, tool, agent) or seen answering, and leaves only on an explicit stop; a crash, a watchdog restart or a PC
+restart keeps it. When the serving Hub starts it waits `HOARD_HUB_RESTORE_SETTLE_S` (10 s), then adopts every
+remembered or kept-alive app that already answers and starts the others without a window through the normal
+per-app start lock: the central memory, the family service owners, apps named in another manifest's `uses` and
+apps declaring `"service": true` first, then the rest, three at a time, each with a health wait and one retry. One
+failure never blocks the others. Hosted apps (`x-family.absorbed_by`) bring back their host; placed apps,
+`auto_start: false` apps, window apps and `apps.never_restore` are skipped. `hub.json` `apps.restore_on_start`
+(`on`/`off`) is the switch on the Applications page. The report (`data/app-restore-last.json`) is read with
+`hub_restore_status` or `GET /api/app-restore`; `hub_restore_apps` or `POST /api/app-restore` (`only_failed`,
+`wait`) runs a pass on demand, idempotently. Each pass emits `hub.apps.restored`. On Windows apps start with
+`CREATE_NO_WINDOW` and try to leave the Hub's job object (`CREATE_BREAKAWAY_FROM_JOB`) so they outlive a Hub
+restart.
+
 ## Apps kept alive
 
 The Hub keeps a list of apps that live as long as it does (`data/keep-alive.json`,
@@ -209,6 +225,11 @@ tab, app or project, or searches all content; its quick-actions mode opens,
 starts, stops, restarts or keeps alive an app, starts or stops everything,
 starts or stops Faustus, and switches theme (dark by default, light per
 browser) or language. Everything the palette runs is also an MCP tool of the Hub.
+While typing, the palette also asks the central memory and lists its passages;
+Enter opens the exact place in the owning app through Open by URI: apps declare
+`x-family.open` patterns (`{uri, path, locator?}`) and `hub_open_uri` (read only)
+returns the address, whether it is exact, and whether the app must be started
+first. Contract and the patterns proposed per app: `docs/facets/open-uri.md`.
 
 ## Outbound mail service
 

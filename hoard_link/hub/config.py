@@ -156,6 +156,9 @@ class HubConfig:
     agora: dict[str, Any] = field(default_factory=dict)
     person: dict[str, str] = field(default_factory=dict)  # stable id and editable display name
     directory_health_excluded_apps: list[str] = field(default_factory=list)
+    # Local apps at startup (app_restore.py): {"restore_on_start": "on" | "off", "never_restore": [app ids]};
+    # every key optional (on, nothing excluded).
+    apps: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self):
         self._saved_payload = self._payload()
@@ -382,6 +385,8 @@ class HubConfig:
             cfg.agora = {}
         if not isinstance(cfg.person, dict):
             cfg.person = {}
+        if not isinstance(cfg.apps, dict):
+            cfg.apps = {}
         cfg.roots = [os.path.abspath(os.path.expanduser(r)) for r in cfg.roots]
         cfg.icon_dirs = [os.path.abspath(os.path.expanduser(r)) for r in cfg.icon_dirs]
         if not isinstance(cfg.window_size, list) or len(cfg.window_size) != 2:

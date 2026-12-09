@@ -418,6 +418,28 @@ def _detached_kwargs(*, service: bool = False) -> dict[str, Any]:
     return {"start_new_session": True}
 
 
+CREATE_BREAKAWAY_FROM_JOB = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+ERROR_ACCESS_DENIED = 5
+
+
+def spawn_detached(cmd: list[str], **kwargs: Any) -> subprocess.Popen:
+    """``Popen`` for an app that must outlive the Hub. On Windows it never gets a console window
+    (``CREATE_NO_WINDOW``, never ``CREATE_NEW_CONSOLE`` / ``DETACHED_PROCESS``) and it first tries to leave the Hub's
+    job object, so a tool that ends the Hub's job when it restarts the Hub does not take the apps down with it; a job
+    that forbids that is answered with access denied, and the app then starts inside it as before."""
+    if not IS_WINDOWS:
+        return subprocess.Popen(cmd, **kwargs)
+    flags = int(kwargs.pop("creationflags", 0))
+    flags = (flags & ~(getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10) | getattr(subprocess, "DETACHED_PROCESS", 0x08))
+             | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
+    try:
+        return subprocess.Popen(cmd, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, **kwargs)
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != ERROR_ACCESS_DENIED:
+            raise
+    return subprocess.Popen(cmd, creationflags=flags, **kwargs)
+
+
 def app_launch_env(
     env: dict[str, Optional[str]], hub_url: str, *, app_id: str,
 ) -> dict[str, Optional[str]]:
@@ -454,12 +476,13 @@ def start_app(app: App, logs_dir: str, *, wait: bool = True) -> dict[str, Any]:
     env.setdefault("PYTHONUNBUFFERED", "1")
     cmd = [spec.executable] + list(spec.argv)
     try:
-        log = open(log_path, "ab")
-        log.write(f"\n--- hoard-hub start {time.strftime('%Y-%m-%d %H:%M:%S')}: {' '.join(cmd)}\n".encode("utf-8"))
-        proc = subprocess.Popen(
-            cmd, cwd=spec.cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
-            close_fds=True, **_detached_kwargs(service=app.kind == "app"),
-        )
+        with open(log_path, "ab") as log:
+            log.write(f"\n--- hoard-hub start {time.strftime('%Y-%m-%d %H:%M:%S')}: {' '.join(cmd)}\n".encode("utf-8"))
+            log.flush()
+            proc = spawn_detached(
+                cmd, cwd=spec.cwd, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                close_fds=True, **_detached_kwargs(service=app.kind == "app"),
+            )
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"could not start: {exc}", "log": log_path}
     spawned_created = proc_info(proc.pid).created_at if proc.poll() is None else None

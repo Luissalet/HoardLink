@@ -29,7 +29,8 @@ def test_service_priority_at_launch_keeps_the_hidden_flags(tmp_path, monkeypatch
     launch = SimpleNamespace(executable="fixture", argv=[], cwd=str(tmp_path), env={}, readiness_url=None)
     app = SimpleNamespace(id="fixture", launchable=True, launch=launch, kind=kind)
     assert procs.start_app(app, str(tmp_path), wait=False)["ok"]
-    expected = 0x08000200 | (procs.NORMAL_PRIORITY_CLASS if kind == "app" else 0)
+    # Hidden (no console), its own process group, and out of the Hub's job so a Hub restart does not take it down.
+    expected = 0x08000200 | procs.CREATE_BREAKAWAY_FROM_JOB | (procs.NORMAL_PRIORITY_CLASS if kind == "app" else 0)
     assert launches == [expected]
 
 

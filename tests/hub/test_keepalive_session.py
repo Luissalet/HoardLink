@@ -55,8 +55,13 @@ def test_cold_boot_restores_previous_app_session(tmp_path, monkeypatch, manually
         try:
             watch = second.facet("keepalive")
             assert watch.check() == []
-            watch.check(boot=True)
+            assert watch.check(boot=True) == []          # the keep-alive list alone does not restore
+            assert not started
+            report = second.facet("app_restore").boot()
             assert set(started) == set(ids[:-1] if manually_stop else ids)
+            outcome = {row["app"]: (row["action"], row.get("reason")) for row in report["items"]}
+            if manually_stop:
+                assert ids[-1] not in outcome          # an explicit stop made the Hub forget it
             assert watch.apps() == []
             assert not watch.check()
             if manually_stop:

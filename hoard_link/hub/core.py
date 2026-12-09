@@ -83,9 +83,18 @@ class Hub:
         os.makedirs(self.config.profiles_dir, exist_ok=True)
         from .ports import PortAssignments
         self.ports = PortAssignments(os.path.join(self.config.data_dir, "app-ports.json"))
+        # When each manual stop was made (an older file has no times: its write time stands in, which is never
+        # earlier than the stop itself).
+        self._manual_stop_since: dict[str, float] = {}
         try:
-            with open(os.path.join(self.config.data_dir, "manual-stops.json"), encoding="utf-8") as fh:
-                self._manual_stops = set(json.load(fh).get("stopped", []))
+            stops_path = os.path.join(self.config.data_dir, "manual-stops.json")
+            with open(stops_path, encoding="utf-8") as fh:
+                saved = json.load(fh)
+            self._manual_stops = set(saved.get("stopped", []))
+            since = saved.get("since") if isinstance(saved.get("since"), dict) else {}
+            fallback = os.path.getmtime(stops_path)
+            self._manual_stop_since = {app_id: float(since[app_id]) if isinstance(since.get(app_id), (int, float))
+                                       else fallback for app_id in self._manual_stops}
         except (OSError, ValueError, TypeError, AttributeError):
             pass
         self.faustus_runtime = FaustusRuntime(self.config)
@@ -405,16 +414,30 @@ class Hub:
             return self._stopping_all.is_set() or any(app_id in self._manual_stops
                                                       for app_id in equivalent_ids(target))
 
+    def manual_stop_since(self, target: str) -> Optional[float]:
+        """When ``target`` (or its alias) was last stopped by hand, or None when it is not."""
+        with self._lock:
+            times = [getattr(self, "_manual_stop_since", {}).get(app_id) for app_id in equivalent_ids(target)
+                     if app_id in self._manual_stops]
+        times = [t for t in times if t is not None]
+        return max(times) if times else None
+
     def _manual_stop(self, targets: list[str], stopped: bool = True) -> None:
         with self._lock:
+            if not hasattr(self, "_manual_stop_since"):
+                self._manual_stop_since = {}
             if stopped:
                 self._manual_stops.update(targets)
+                now = time.time()
+                self._manual_stop_since.update((target, now) for target in targets)
             else:
                 self._manual_stops.difference_update(app_id for target in targets for app_id in equivalent_ids(target))
+            self._manual_stop_since = {k: v for k, v in self._manual_stop_since.items() if k in self._manual_stops}
             path = os.path.join(self.config.data_dir, "manual-stops.json")
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"stopped": sorted(self._manual_stops)}, fh)
+                json.dump({"stopped": sorted(self._manual_stops),
+                           "since": {k: round(v, 3) for k, v in sorted(self._manual_stop_since.items())}}, fh)
             os.replace(tmp, path)
             if stopped and (watch := self.facet("keepalive")) is not None:
                 watch.record_stopped(targets)
@@ -564,10 +587,10 @@ class Hub:
         if tracked is not None:
             proc = tracked  # stop the launcher too, including a server still booting
 
+        # The remembered running set changes only on an explicit stop (``stop`` records it through _manual_stop):
+        # an automatic restart that goes through here must not make the app forget it should be running.
         if proc is None:
             desktop.close_windows(app_id, self.config.profiles_dir)
-            if (watch := self.facet("keepalive")) is not None:
-                watch.record_stopped([app_id])
             return {"ok": True, "app": app_id, "detail": "not running"}
         if h.state == "foreign":
             return {"ok": False, "app": app_id, "error": "refusing: " + h.detail}
@@ -588,8 +611,6 @@ class Hub:
                 self._inflight.pop(app_id, None)
                 self._spawned.pop(app_id, None)
                 self._spawned_created.pop(app_id, None)
-                if (watch := self.facet("keepalive")) is not None:
-                    watch.record_stopped([app_id])
             self._safe_emit("hub.app.stopped", {"app": app_id, "pid": proc.pid})
         return res
 
