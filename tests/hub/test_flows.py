@@ -23,13 +23,14 @@ def test_flow_recovers_a_lost_receipt_and_resumes_from_the_browser(tmp_path, mon
         return receipts.get(key, {"request_id": key, "status": "missing"})
 
     owner = FakeApp("receiver", handlers={"receive": receive, "family_delivery_get": receipt})
-    hub = make_hub(tmp_path, [owner])
+    hub = make_hub(tmp_path, [owner], extra_apps=["module"])
     hub.get("receiver").family["open"] = [{"uri": "hoard://receiver/record/{id}", "path": "/records/{id}"}]
+    hub.get("module").family["absorbed_by"] = {"id": "receiver", "module": "module"}
     monkeypatch.setattr(open_uri, "open_window", lambda url, *_a, **_kw: opened.append(url) or {"ok": True})
     server = serve(hub)
     auth = {"Authorization": f"Bearer {hub.token}"}
     project = {"uri": "hoard://sample/project/demo", "revision": "1"}
-    steps = [{"id": f"step-{n}", "app": "receiver", "tool": "receive", "arguments": {
+    steps = [{"id": f"step-{n}", "app": "module" if n == 3 else "receiver", "tool": "receive", "arguments": {
         "origin": project if n == 1 else {"$result": f"step-{n-1}"}, "payload": {"number": n},
     }} for n in range(1, 5)]
     args = {"flow_id": "sample-delivery", "scope": {"sphere": "personal"}, "project": project,
@@ -41,6 +42,7 @@ def test_flow_recovers_a_lost_receipt_and_resumes_from_the_browser(tmp_path, mon
         assert [w["payload"]["number"] for w in writes] == [1, 2, 3]
         old = hub.facet("flows")
         old.close()
+        hub.get("module").family["absorbed_by"] = {"id": "next-host", "module": "module"}
         restored = FlowsFacet(hub)
         hub.facets[hub.facets.index(old)] = restored
         hub._facets_by_id["flows"] = restored

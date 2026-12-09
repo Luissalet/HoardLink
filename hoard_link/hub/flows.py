@@ -175,18 +175,21 @@ class FlowsFacet(Facet):
                     continue
                 if any(by_id[need]["status"] != "done" for need in step["needs"]):
                     continue
-                app = self.hub.get(step["app"])
-                if app is None:
-                    step["code"] = "app_missing"
-                    self._save(flow)
-                    continue
-                hosted = hosted_module(app)
-                owner = hosted[0] if hosted else app.id
+                owner = step.get("receiver")
+                if owner is None:
+                    app = self.hub.get(step["app"])
+                    if app is None:
+                        step["code"] = "app_missing"
+                        self._save(flow)
+                        continue
+                    hosted = hosted_module(app)
+                    owner = hosted[0] if hosted else app.id
                 identity = {"request_id": step["request_id"]}
                 outcome = (self._call(owner, RECEIPT_TOOL, identity) if state != "waiting"
                            else {"status": "missing"})
                 if outcome["status"] == "missing":
                     step["status"] = "sending"
+                    step["receiver"] = owner
                     self._save(flow)
                     inputs = _references(step["arguments"], lambda key: by_id[key]["result"])
                     envelope = {**inputs, **identity, "v": 1, "flow_id": flow_id,
