@@ -1,4 +1,4 @@
-"""Loopback latency budget with a private Hub, 20 workers and 3 console pollers."""
+"""Loopback latency budget with a private Hub, 34 workers and 3 console pollers."""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, contextmanager
@@ -135,6 +135,7 @@ def test_agora_pool_bounds_pending_calls_and_cancels_them_on_close():
 
 
 def test_health_and_directory_under_agora_saturation(tmp_path, monkeypatch):
+    workers, leads = 34, 3
     with _private_hub(tmp_path, monkeypatch) as (hub, console):
         agora = hub.facet("agora").agora
         agora.heartbeat({"agent": "seed", "doing": "seed"})
@@ -150,7 +151,7 @@ def test_health_and_directory_under_agora_saturation(tmp_path, monkeypatch):
         def block(kind):
             with count_lock:
                 entered[kind] += 1
-                if entered["workers"] >= 8 and entered["leads"] == 3:
+                if entered["workers"] >= 8 and entered["leads"] == leads:
                     work_saturated.set()
             assert release.wait(10)
 
@@ -177,13 +178,13 @@ def test_health_and_directory_under_agora_saturation(tmp_path, monkeypatch):
         monkeypatch.setattr(agora, "heartbeat", heartbeat)
         monkeypatch.setattr(console, "overview", overview)
         monkeypatch.setattr(hub, "_snapshot_now", slow_probe)
-        with _serve(hub) as port, ThreadPoolExecutor(max_workers=23) as clients:
+        with _serve(hub) as port, ThreadPoolExecutor(max_workers=workers + leads) as clients:
             pending = [
                 clients.submit(_http, port, "/api/agora/heartbeat", body={"agent": f"worker-{i}"}, token=hub.token)
-                for i in range(20)
+                for i in range(workers)
             ]
             pending.extend(clients.submit(_http, port, "/api/agora/console/overview", token=hub.token)
-                           for _ in range(3))
+                           for _ in range(leads))
             try:
                 assert probe_started.wait(5)
                 assert work_saturated.wait(5), entered
@@ -214,8 +215,8 @@ def test_health_and_directory_under_agora_saturation(tmp_path, monkeypatch):
                 assert status == 200 and delta["pending"] and delta["revision"] is None
             finally:
                 release.set()
-            assert [future.result()[0] for future in pending] == [200] * 23
-            assert entered == {"workers": 20, "leads": 3}
+            assert [future.result()[0] for future in pending] == [200] * len(pending)
+            assert entered == {"workers": workers, "leads": leads}
 
             def sampled_status():
                 row = _http(port, "/api/apps/lookup/status")[1]
