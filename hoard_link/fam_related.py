@@ -13,8 +13,12 @@ knows; this module asks it on behalf of a detail view and answers in one stable 
     fam_related.install_fastapi(app)        # GET /api/family/related, /api/family/related/open, /api/family/related.js
 
 and in the page, ``<script type="module" src="/api/family/related.js"></script>`` plus
-``<hoard-related uri="..." title="..." text-from="#doc-body"></hoard-related>`` (the element lives in
-:mod:`hoard_link.related_element`; its Node copy is ``js/hoard-commons/related.js``).
+``<hoard-related uri="..." item-title="..." text-from="#doc-body"></hoard-related>`` (the element lives in
+:mod:`hoard_link.related_element`; its Node copy is ``js/hoard-commons/related.js``; ``title`` is still read as the
+older spelling of ``item-title``).
+
+An item's ``when`` is the first ISO date (or epoch number) among the hit's ``valid_from``, ``created_at`` and
+``recorded_from``, then its ``source``'s dates; ``None`` when there is none (the element then shows no date).
 
 How the question is built: the title, then the most distinctive words of the text (frequent, long, written with a
 capital, not a common Spanish or English word, not already in the title), cut at :data:`MAX_QUERY_CHARS`. The text
@@ -25,12 +29,21 @@ entry per document and at most :data:`PER_APP` of each app, and lists them group
 
 Never raises and never waits long: the memory gets ``timeout_s`` (1.5 s by default); a slow or absent memory gives
 ``{"ok": False, "reason": "timeout" | "memory_unavailable" | ...}`` within that time. Answers are kept
-:data:`CACHE_S` seconds per (uri or hash of title and text, scope, excluded app, limit); a failure is kept
+:data:`CACHE_S` seconds per (uri, hash of title and text, scope, excluded app, limit); a failure is kept
 :data:`FAIL_CACHE_S` seconds so a page that re-renders does not hammer a memory that is down.
 
-``reason`` values: ``None`` (ok), ``"no_query"`` (nothing to ask: ok with no items), ``"memory_unavailable"`` (the hub
-or the memory app is not there), ``"timeout"``, ``"auth"`` (the hub refused this app's token), ``"memory_error"`` (the
-memory answered with an error), ``"error"`` (anything else). Standard library only; ``fastapi``/``starlette`` are
+How much is asked: ``limit * overfetch + 2`` passages (``overfetch`` 1-4, default 2; at most 40), one per document,
+since the answer keeps one entry per document and drops the item itself and the calling app (:func:`ask_size`).
+App rows carry no ``icon`` unless ``icons=True`` (the icon lives on the hub's origin, which pages with
+``img-src 'self'`` block; the element draws the app's monogram instead). Each question runs in a daemon thread of
+its own, at most :data:`MAX_INFLIGHT` at once; past that a question answers ``reason: "busy"`` at once, so a hung
+memory never queues later questions behind it.
+
+``reason`` values: ``None`` (ok), ``"declined"`` (the app refused this item: :data:`DECLINE` / :class:`Declined`),
+``"busy"`` (too many questions in flight; not kept), ``"no_query"`` (nothing to
+ask: ok with no items), ``"memory_unavailable"`` (the hub or the memory app is not there), ``"timeout"``, ``"auth"``
+(the hub refused this app's token), ``"memory_error"`` (the memory answered with an error), ``"error"`` (anything
+else). Standard library only; ``fastapi``/``starlette`` are
 imported only by :func:`install_fastapi`.
 """
 
@@ -43,8 +56,6 @@ import re
 import threading
 import time
 import unicodedata
-from concurrent.futures import ThreadPoolExecutor
-from concurrent.futures import TimeoutError as _FutureTimeout
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote
 
@@ -100,7 +111,17 @@ _UNAVAILABLE = frozenset({"hub_down", "app_down", "app_missing", "tool_missing"}
 _lock = threading.Lock()
 _cache: dict[tuple, tuple[float, str]] = {}
 _apps_cache: dict[str, tuple[float, dict]] = {}
-_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="hoard-related")
+#: questions to the memory running at once; past it a new one answers ``reason: "busy"`` at once instead of queueing
+#: behind questions a hung memory still holds (each runs in a daemon thread of its own, freed by the call's own
+#: HTTP timeout, so nothing piles up behind it)
+MAX_INFLIGHT = 8
+_slots = threading.BoundedSemaphore(MAX_INFLIGHT)
+#: passages asked per item shown (``overfetch``) and the extra few for the item itself and the calling app's hits:
+#: ``min(MAX_ASK, limit * overfetch + ASK_MARGIN)``; one passage per document (the answer keeps one entry per document)
+DEFAULT_OVERFETCH = 2
+MAX_OVERFETCH = 4
+ASK_MARGIN = 2
+MAX_ASK = 40
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -337,22 +358,61 @@ def _apps(timeout: float) -> dict[str, dict[str, str]]:
     return listing
 
 
-def _app_rows(items: list[dict[str, Any]], listing: dict[str, dict[str, str]]) -> list[dict[str, Any]]:
+def _app_rows(items: list[dict[str, Any]], listing: dict[str, dict[str, str]], icons: bool = False) -> list[dict[str, Any]]:
+    """One row per app of ``items``. ``icon`` (the hub's ``/api/apps/<id>/icon``, another origin that a page with
+    ``img-src 'self'`` blocks) only with ``icons=True``; without it the element draws the app's monogram."""
     hub = _family._hub()
     rows: dict[str, dict[str, Any]] = {}
     for item in items:
         app = item["app"]
         if app not in rows:
             known = listing.get(app, {})
-            rows[app] = {"app": app, "name": known.get("name") or app.capitalize(), "url": known.get("url") or "",
-                         "icon": f"{hub}/api/apps/{quote(app, safe='')}/icon" if known else "", "count": 0}
+            rows[app] = {"app": app, "name": known.get("name") or app.capitalize(), "url": known.get("url") or ""}
+            if icons:
+                rows[app]["icon"] = f"{hub}/api/apps/{quote(app, safe='')}/icon" if known else ""
+            rows[app]["count"] = 0
         rows[app]["count"] += 1
     return list(rows.values())
+
+
+def ask_size(limit: int, overfetch: int = DEFAULT_OVERFETCH) -> int:
+    """How many passages the memory is asked for to show ``limit`` items: ``limit * overfetch + ASK_MARGIN`` (the
+    item itself and the calling app's own hits are dropped, and an app past its cap is cut), at most ``MAX_ASK``."""
+    return min(MAX_ASK, limit * overfetch + ASK_MARGIN)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
 # related
 # ---------------------------------------------------------------------------------------------------------------------
+
+class _Decline:
+    """The value of :data:`DECLINE` (one instance)."""
+
+    def __repr__(self) -> str:
+        return "fam_related.DECLINE"
+
+
+#: What ``scope(request)`` of :func:`install_fastapi` returns (or :func:`related` gets as ``scope``) to refuse this
+#: item on purpose: a private record, one that is not final yet... The answer is ``{ok: False, reason: "declined"}``
+#: with HTTP 200, and the element shows nothing (or its ``private-label``), never «the memory does not answer».
+DECLINE = _Decline()
+
+
+class Declined(Exception):
+    """Raised by ``scope(request)`` to refuse this item on purpose, like returning :data:`DECLINE`; ``reason`` (a
+    short word such as ``"private"`` or ``"draft"``) travels in the answer as ``detail``."""
+
+    def __init__(self, reason: str = ""):
+        super().__init__(reason)
+        self.reason = str(reason or "")
+
+
+def declined(detail: str = "") -> dict[str, Any]:
+    """The stable answer to a refused item: ``{ok: False, items: [], apps: [], terms: [], took_ms: 0, reason:
+    "declined"}`` (+ ``detail`` when given)."""
+    return {"ok": False, "items": [], "apps": [], "terms": [], "took_ms": 0, "reason": "declined",
+            **({"detail": detail} if detail else {})}
+
 
 def _reason(kind: Any) -> str:
     if kind in _UNAVAILABLE:
@@ -379,30 +439,64 @@ def forget() -> None:
 
 
 def _ask(query: str, terms: list[str], uri: Optional[str], scope: Optional[dict], exclude: list[str], limit: int,
-         timeout_s: float, started: float) -> dict[str, Any]:
+         timeout_s: float, started: float, overfetch: int = DEFAULT_OVERFETCH, icons: bool = False) -> dict[str, Any]:
     deadline = started + timeout_s
-    answer = _know.recall(query, scope=_scope_args(scope) if scope else None, limit=min(4 * limit, 40),
-                          granularity="passage", per_document=2, timeout_s=max(1.0, timeout_s))
+    answer = _know.recall(query, scope=_scope_args(scope) if scope else None, limit=ask_size(limit, overfetch),
+                          granularity="passage", per_document=1, timeout_s=max(1.0, timeout_s))
     if not answer.get("ok"):
         return _failure(_reason(answer.get("kind")), started)
     result = answer.get("result")
     hits = result.get("hits") if isinstance(result, dict) else result
     items = select(hits if isinstance(hits, list) else [], uri=uri, exclude=exclude, scope=scope, limit=limit)
     listing = _apps(min(0.5, deadline - time.monotonic())) if items else {}
-    return {"ok": True, "items": items, "apps": _app_rows(items, listing), "terms": terms,
+    return {"ok": True, "items": items, "apps": _app_rows(items, listing, icons), "terms": terms,
             "took_ms": int((time.monotonic() - started) * 1000), "reason": None,
             **({"cached": True} if answer.get("cached") else {})}
 
 
+def _run(work: Callable[[], dict[str, Any]], started: float, timeout_s: float) -> dict[str, Any]:
+    """``work()`` in a daemon thread of its own, waited for until the deadline. Holds one of :data:`MAX_INFLIGHT`
+    slots until the work really ends (a hung memory frees it at the call's own HTTP timeout); with none free the
+    answer is ``reason: "busy"`` at once."""
+    if not _slots.acquire(blocking=False):
+        return _failure("busy", started)
+    box: dict[str, Any] = {}
+    done = threading.Event()
+
+    def target() -> None:
+        try:
+            box["answer"] = work()
+        except Exception as exc:  # noqa: BLE001
+            box["answer"] = _failure("error", started, error=f"{type(exc).__name__}: {exc}"[:300])
+        finally:
+            _slots.release()
+            done.set()
+
+    try:
+        threading.Thread(target=target, name="hoard-related", daemon=True).start()
+    except RuntimeError:
+        _slots.release()
+        return _failure("busy", started)
+    if not done.wait(max(0.05, started + timeout_s - time.monotonic())):
+        return _failure("timeout", started)
+    return box["answer"]
+
+
 def related(*, uri: Optional[str] = None, title: Optional[str] = None, text: Optional[str] = None, scope: Any = None,
-            exclude_app: Any = None, limit: int = DEFAULT_LIMIT, timeout_s: float = 1.5) -> dict[str, Any]:
+            exclude_app: Any = None, limit: int = DEFAULT_LIMIT, timeout_s: float = 1.5, icons: bool = False,
+            overfetch: int = DEFAULT_OVERFETCH) -> dict[str, Any]:
     """Items of other apps related to the one being viewed (see the module docstring). Never raises.
 
     ``uri``: the item's URI in the memory, when it has one (it is left out of the answer and keys the cache).
     ``title`` and ``text``: what the question is built from (only the title and a few words of the text are sent).
     ``scope``: a dict ``{sphere, project, world}``, a JSON string of one or a sphere name; None asks in the memory's
-    default scope. ``exclude_app``: an app id or a list of them (default: this app). ``limit``: 1-20 items."""
+    default scope. ``exclude_app``: an app id or a list of them (default: this app). ``limit``: 1-20 items.
+    ``icons``: add each app's ``icon`` URL (on the hub's origin; off by default). ``overfetch`` (1-4, default 2):
+    passages asked per item shown, see :func:`ask_size`. With :data:`MAX_INFLIGHT` questions already running the
+    answer is ``{ok: False, reason: "busy"}`` at once (not kept)."""
     started = time.monotonic()
+    if scope is DECLINE:
+        return declined()
     try:
         try:
             wanted = normalize_scope(scope)
@@ -416,6 +510,11 @@ def related(*, uri: Optional[str] = None, title: Optional[str] = None, text: Opt
             timeout_s = max(0.2, min(float(timeout_s), 30.0))
         except (TypeError, ValueError):
             timeout_s = 1.5
+        try:
+            overfetch = max(1, min(int(overfetch), MAX_OVERFETCH))
+        except (TypeError, ValueError):
+            overfetch = DEFAULT_OVERFETCH
+        icons = bool(icons)
         if exclude_app is None:
             exclude = [str(_family.status().get("app") or "")]
         elif isinstance(exclude_app, str):
@@ -427,21 +526,22 @@ def related(*, uri: Optional[str] = None, title: Optional[str] = None, text: Opt
         if not built["query"]:
             return {"ok": True, "items": [], "apps": [], "terms": [], "took_ms": 0, "reason": "no_query"}
         uri = str(uri).strip() if uri else None
-        identity = ("uri:" + uri) if uri else "h:" + hashlib.sha256(
+        # The title and the excerpt are part of the key even with a uri: a renamed item or a new excerpt asks again.
+        digest = hashlib.sha256(
             (_collapse(title) + "\0" + str(text or "")[:TEXT_SCAN_CHARS]).encode("utf-8", "replace")).hexdigest()
+        identity = ("uri:" + uri + "\0" if uri else "") + "h:" + digest
         key = (_family._hub(), str(_family.status().get("app") or ""), identity,
-               json.dumps(wanted, sort_keys=True), tuple(exclude), limit)
+               json.dumps(wanted, sort_keys=True), tuple(exclude), limit, icons, overfetch)
         now = time.monotonic()
         with _lock:
             saved = _cache.get(key)
             if saved and saved[0] > now:
                 return {**json.loads(saved[1]), "took_ms": 0, "cached": True}
             _cache.pop(key, None)
-        future = _pool.submit(_ask, built["query"], built["terms"], uri, wanted, exclude, limit, timeout_s, started)
-        try:
-            answer = future.result(timeout=max(0.05, started + timeout_s - time.monotonic()))
-        except _FutureTimeout:
-            answer = _failure("timeout", started)
+        answer = _run(lambda: _ask(built["query"], built["terms"], uri, wanted, exclude, limit, timeout_s, started,
+                                   overfetch, icons), started, timeout_s)
+        if answer.get("reason") == "busy":
+            return answer                      # not kept: a slot may be free for the very next question
         keep = CACHE_S if answer["ok"] else FAIL_CACHE_S
         with _lock:
             if len(_cache) >= _CACHE_SIZE:
@@ -484,7 +584,8 @@ def open_target(uri: Any, locator: Any = None, *, timeout_s: float = 1.5) -> dic
 # ---------------------------------------------------------------------------------------------------------------------
 
 def install_fastapi(app: Any, *, path: str = RELATED_PATH, scope: Any = None, exclude_app: Any = None,
-                    timeout_s: float = 1.5, script: bool = True) -> dict[str, Any]:
+                    timeout_s: float = 1.5, script: bool = True, icons: bool = False,
+                    overfetch: int = DEFAULT_OVERFETCH) -> dict[str, Any]:
     """Add to a FastAPI/Starlette app, ahead of any catch-all the app registered:
 
     * ``GET <path>?uri=&title=&text=&scope=&limit=`` → :func:`related` (the page's own call; same origin, behind the
@@ -493,7 +594,11 @@ def install_fastapi(app: Any, *, path: str = RELATED_PATH, scope: Any = None, ex
     * ``GET /api/family/related.js`` → the ``<hoard-related>`` element (``script=False`` leaves it out).
 
     ``scope``: a fixed scope, or ``scope(request)`` returning one, which wins over the page's ``scope`` parameter (an
-    app that knows the person's sphere should pass it). Returns ``{"installed", "path", "script"}``."""
+    app that knows the person's sphere should pass it). To refuse an item on purpose (private, not final yet...),
+    ``scope(request)`` returns :data:`DECLINE` or raises :class:`Declined` (``Declined("draft")``): the route answers
+    HTTP 200 ``{ok: False, reason: "declined"}`` (+ ``detail``) and the memory is not asked; the element then draws
+    nothing, or its ``private-label``. ``icons`` / ``overfetch``: as in :func:`related` (an app
+    whose pages allow images from the hub's origin may turn icons on). Returns ``{"installed", "path", "script"}``."""
     try:
         from starlette.responses import JSONResponse, Response
     except Exception:  # noqa: BLE001
@@ -512,9 +617,18 @@ def install_fastapi(app: Any, *, path: str = RELATED_PATH, scope: Any = None, ex
             limit = int(q.get("limit") or DEFAULT_LIMIT)
         except ValueError:
             limit = DEFAULT_LIMIT
+        try:
+            asked_scope = _scope_for(request)
+        except Declined as exc:
+            asked_scope, detail = DECLINE, exc.reason
+        else:
+            detail = ""
+        if asked_scope is DECLINE:
+            return JSONResponse(declined(detail), status_code=200, headers={"Cache-Control": "no-store"})
         body = await asyncio.to_thread(related, uri=q.get("uri") or None, title=q.get("title") or None,
-                                       text=(q.get("text") or "")[:MAX_TEXT_PARAM] or None, scope=_scope_for(request),
-                                       exclude_app=exclude_app, limit=limit, timeout_s=timeout_s)
+                                       text=(q.get("text") or "")[:MAX_TEXT_PARAM] or None, scope=asked_scope,
+                                       exclude_app=exclude_app, limit=limit, timeout_s=timeout_s, icons=icons,
+                                       overfetch=overfetch)
         return JSONResponse(body, status_code=400 if body.get("reason") == "bad_scope" else 200,
                             headers={"Cache-Control": "no-store"})
 
@@ -541,4 +655,5 @@ def install_fastapi(app: Any, *, path: str = RELATED_PATH, scope: Any = None, ex
 
 __all__ = ["RELATED_PATH", "OPEN_SUFFIX", "SCRIPT_PATH", "RELATED_PUBLIC_PATHS", "DEFAULT_LIMIT", "MAX_QUERY_CHARS",
            "STOPWORDS", "fold", "distinctive_terms", "query_for", "normalize_scope", "app_of", "per_app_cap", "select",
-           "related", "open_target", "forget", "install_fastapi"]
+           "related", "open_target", "forget", "install_fastapi", "ask_size", "MAX_INFLIGHT", "DEFAULT_OVERFETCH",
+           "DECLINE", "Declined", "declined"]

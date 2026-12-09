@@ -784,12 +784,132 @@ function knowPerDocument(value) {
   return value;
 }
 
-const KNOW_MATCHES = Object.freeze(["any", "all", "text"]);
+const KNOW_MATCHES = Object.freeze(["any", "all", "text", "phrase", "substring"]);
 const KNOW_ORDERS = Object.freeze(["relevance", "recent"]);
+const KNOW_ORDER_BY = Object.freeze(["valid_from", "recorded_from"]);
+const KNOW_PREFIX_MATCHES = Object.freeze(["all", "text", "phrase"]);
+const KNOW_TITLE_MATCHES = Object.freeze(["all", "phrase", "substring"]);
+export const KNOW_CLASSIC_LIMIT = 100;
+export const KNOW_PAGED_LIMIT = 500;
+const KNOW_MAX_META_KEYS = 16;
+const KNOW_MAX_VALUES = 50;
+// What a recall answers while the substring index is still being built (kind, reason, seconds to wait).
+export const KNOW_NOT_READY_KIND = "not_available";
+export const KNOW_SUBSTRING_NOT_READY = "substring_index_building";
+export const KNOW_SUBSTRING_RETRY_S = 5;
+const KNOW_META_KEY = /^[\p{L}\p{N}_.:\- ]{1,64}$/u;
 const KNOW_RECALL_BASE = Object.freeze(["query", "scope", "kinds", "as_of", "limit"]);
 const KNOW_RECALL_OPTIONS = Object.freeze(["source_app", "granularity", "per_document", "match", "order", "offset"]);
+// Owner options with a named option that `options` may still carry (as before they were named).
+const KNOW_RECALL_FILTERS = Object.freeze(["prefix", "with_title", "meta", "locator_prefix", "locator_prefix_not", "order_by",
+  "freshness"]);
+// Naming any of these asks for the paged answer (freshness does not).
+const KNOW_PAGED = Object.freeze(["match", "order", "offset", "prefix", "with_title", "meta", "locator_prefix",
+  "locator_prefix_not", "order_by"]);
 // camelCase spellings of the named options, refused in `options` like their wire names.
-const KNOW_RECALL_ALIASES = Object.freeze(["asOf", "sourceApp", "perDocument", "timeoutS"]);
+const KNOW_RECALL_ALIASES = Object.freeze(["asOf", "sourceApp", "perDocument", "timeoutS", "withTitle", "locatorPrefix",
+  "locatorPrefixNot", "orderBy"]);
+
+function knowFlag(value, name) {
+  if (value == null) return undefined;
+  if (typeof value !== "boolean") throw new TypeError(`${name} must be true or false`);
+  return value;
+}
+
+function knowScalar(value, name) {
+  if (typeof value === "boolean" || (typeof value === "string" && !value.includes("\0"))) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  throw new TypeError(`${name} values must be strings, numbers or booleans`);
+}
+
+function knowMeta(value) {
+  if (value == null) return undefined;
+  const keys = isObj(value) ? Object.keys(value) : [];
+  if (!keys.length || keys.length > KNOW_MAX_META_KEYS) throw new TypeError(`meta must be an object of 1 to ${KNOW_MAX_META_KEYS} keys`);
+  const out = {};
+  for (const key of keys) {
+    if (!KNOW_META_KEY.test(key)) throw new TypeError("meta keys must be 1 to 64 letters, digits, spaces or _ . : -");
+    const wanted = value[key];
+    if (Array.isArray(wanted)) {
+      if (!wanted.length || wanted.length > KNOW_MAX_VALUES) throw new TypeError(`meta lists must hold 1 to ${KNOW_MAX_VALUES} values`);
+      out[key] = wanted.map((item) => knowScalar(item, "meta"));
+    } else {
+      out[key] = knowScalar(wanted, "meta");
+    }
+  }
+  return out;
+}
+
+function knowPrefixes(value, name) {
+  if (value == null) return undefined;
+  if (!Array.isArray(value) || !value.length || value.length > KNOW_MAX_VALUES
+      || !value.every((item) => typeof item === "string" && item && !item.includes("\0"))) {
+    throw new TypeError(`${name} must be a list of 1 to ${KNOW_MAX_VALUES} non-empty strings`);
+  }
+  return [...value];
+}
+
+function knowOrderBy(value) {
+  if (value == null) return undefined;
+  if (typeof value !== "string" || !(KNOW_ORDER_BY.includes(value) || (value.startsWith("meta.") && KNOW_META_KEY.test(value.slice(5))))) {
+    throw new TypeError("orderBy must be 'valid_from', 'recorded_from' or 'meta.<key>'");
+  }
+  return value;
+}
+
+// Integers are checked like the knowledge service does (0 to 100, or to 500 with a paged option); any other value is sent
+// as before and left to the service.
+function knowLimit(value, paged) {
+  if (Number.isInteger(value)) {
+    if (value < 0 || value > KNOW_PAGED_LIMIT) throw new TypeError(`limit must be an integer from 0 to ${KNOW_PAGED_LIMIT}`);
+    if (value > KNOW_CLASSIC_LIMIT && !paged) {
+      throw new TypeError(`limit above ${KNOW_CLASSIC_LIMIT} needs a paged option (match, order or offset)`);
+    }
+  }
+  return value;
+}
+
+const KNOW_FILTER_CHECKS = Object.freeze({
+  prefix: (v) => knowFlag(v, "prefix"), with_title: (v) => knowFlag(v, "withTitle"), meta: knowMeta,
+  locator_prefix: (v) => knowPrefixes(v, "locatorPrefix"), locator_prefix_not: (v) => knowPrefixes(v, "locatorPrefixNot"),
+  order_by: knowOrderBy, freshness: (v) => knowFlag(v, "freshness"),
+});
+
+// The named filter options, checked; one given both by name and in `options` is refused. A filter only `options` carries
+// (as callers did before it was named) is checked the same way and moved to the named set.
+function knowFilters(named, extra) {
+  const out = {};
+  for (const [name, check] of Object.entries(KNOW_FILTER_CHECKS)) {
+    let value = named[name];
+    if (Object.hasOwn(extra, name)) {
+      if (value != null) throw new TypeError(`${name} is given twice: as the named option and in options`);
+      value = extra[name];
+      delete extra[name];
+    }
+    out[name] = check(value);
+  }
+  return out;
+}
+
+// The combinations the knowledge service refuses.
+function knowCrossCheck(args) {
+  if (args.prefix && !KNOW_PREFIX_MATCHES.includes(args.match)) throw new TypeError(`prefix applies to match ${KNOW_PREFIX_MATCHES.join(", ")}`);
+  if (args.with_title && !KNOW_TITLE_MATCHES.includes(args.match)) {
+    throw new TypeError(`withTitle applies to match ${KNOW_TITLE_MATCHES.join(", ")}`);
+  }
+  if (args.order_by != null && args.order !== "recent") throw new TypeError("orderBy applies to order 'recent'");
+}
+
+// A substring search the service cannot run yet (its index is being built) gets a stable, recognisable shape.
+function knowNotReady(answer, match) {
+  if (answer.ok || match !== "substring") return answer;
+  const result = isObj(answer.result) ? answer.result : {};
+  const text = `${answer.error || ""} ${result.error || ""}`.toLowerCase();
+  if (!text.includes("substring index")) return answer; // other not_available answers (no store, no model) keep their kind
+  const out = { ...answer, kind: KNOW_NOT_READY_KIND, reason: KNOW_SUBSTRING_NOT_READY, retry_after_s: KNOW_SUBSTRING_RETRY_S };
+  if (isObj(result.substring_index)) out.substring_index = result.substring_index;
+  return out;
+}
 
 function knowChoice(value, name, allowed) {
   if (value == null) return undefined;
@@ -842,19 +962,27 @@ function knowOlderOwner(answer, sent) {
     hint: `${MOPPLE} does not accept ${refused.join(", ")} (an older version): update it or call without them` };
 }
 
-// Every option is sent only when given (the owner's defaults apply). match/order/offset ask for the paged answer
-// (adds total and has_more). `options` holds further owner options sent as they are: only checked to be JSON
-// serializable and not to repeat a named option; the knowledge service validates them.
+// Every option is sent only when given (the owner's defaults apply). match (any|all|text|phrase|substring), order, offset
+// and the filters prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy ask for the paged answer (adds total,
+// has_more, terms, freshness); freshness adds or leaves out that block. limit is 0-100, or up to 500 with a paged option.
+// They are checked here as the service checks them. A substring search whose index is still being built answers
+// { ok: false, kind: "not_available", reason: "substring_index_building", retry_after_s: 5 }: ask again later.
+// `options` holds further owner options sent as they are: only checked to be JSON serializable and not to repeat a named
+// option (a filter above may still come in `options` under its wire name: it is checked like the named one).
 export const knowRecall = safe(MOPPLE, async (query, { scope, kinds, asOf, limit = 10, sourceApp, granularity, perDocument,
-  match, order, offset, options, timeoutS } = {}) => {
-  const args = { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
-    as_of: asOf ?? undefined, limit: limit ?? undefined, source_app: knowSourceApp(sourceApp),
-    granularity: knowGranularity(granularity), per_document: knowPerDocument(perDocument),
-    match: knowChoice(match, "match", KNOW_MATCHES), order: knowChoice(order, "order", KNOW_ORDERS), offset: knowOffset(offset) };
+  match, order, offset, prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy, freshness, options, timeoutS } = {}) => {
   const extra = knowExtraOptions(options);
+  const args = { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
+    as_of: asOf ?? undefined, source_app: knowSourceApp(sourceApp),
+    granularity: knowGranularity(granularity), per_document: knowPerDocument(perDocument),
+    match: knowChoice(match, "match", KNOW_MATCHES), order: knowChoice(order, "order", KNOW_ORDERS), offset: knowOffset(offset),
+    ...knowFilters({ prefix, with_title: withTitle, meta, locator_prefix: locatorPrefix, locator_prefix_not: locatorPrefixNot,
+      order_by: orderBy, freshness }, extra) };
+  knowCrossCheck(args);
+  args.limit = knowLimit(limit ?? undefined, KNOW_PAGED.some((name) => args[name] != null));
   Object.assign(args, extra);
-  const sent = [...KNOW_RECALL_OPTIONS, ...Object.keys(extra)].filter((name) => args[name] != null);
-  return knowOlderOwner(await readKnow("recall", args, timeoutS), sent);
+  const sent = [...KNOW_RECALL_OPTIONS, ...KNOW_RECALL_FILTERS, ...Object.keys(extra)].filter((name) => args[name] != null);
+  return knowNotReady(knowOlderOwner(await readKnow("recall", args, timeoutS), sent), args.match);
 });
 export const knowAsk = safe(MOPPLE, (question, { scope, timeoutS } = {}) =>
   readKnow("ask", { question: knowText(question, "question"), scope: scope ?? undefined }, timeoutS));

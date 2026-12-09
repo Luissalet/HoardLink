@@ -142,7 +142,8 @@ def test_recall_is_asked_for_passages_in_the_scope_given(hub):
     assert call["tool"] == "mopple_recall"
     args = call["args"]
     assert args["query"] == rel.query_for("Lease renewal 2026", TEXT)["query"]
-    assert args["granularity"] == "passage" and args["per_document"] == 2 and args["limit"] == 20
+    # one passage per document; limit * overfetch (2) + 2 for the item itself and the caller's own hits
+    assert args["granularity"] == "passage" and args["per_document"] == 1 and args["limit"] == 12
     assert args["scope"] == {"sphere": "work"}
     assert 1 <= call["timeout_s"] <= 2
     assert TEXT not in json.dumps(call)
@@ -186,8 +187,8 @@ def test_excludes_own_app_and_item_one_entry_per_document_grouped_by_app(hub):
                      "snippet": "How a lease renewal works", "when": "2026-11-02T10:00:00Z", "locator": "p3", "score": 0.9}
     assert got["items"][3]["when"] == "2026-10-01"
     assert got["apps"] == [
-        {"app": "links", "name": "Links's Hoard", "url": "http://127.0.0.1:5181", "icon": hub.url + "/api/apps/links/icon", "count": 3},
-        {"app": "talos", "name": "Talos's Hoard", "url": "http://127.0.0.1:5260", "icon": hub.url + "/api/apps/talos/icon", "count": 1}]
+        {"app": "links", "name": "Links's Hoard", "url": "http://127.0.0.1:5181", "count": 3},     # no icon unless asked
+        {"app": "talos", "name": "Talos's Hoard", "url": "http://127.0.0.1:5260", "count": 1}]
     assert got["terms"][:3] == ["lease", "renewal", "2026"]
 
 
@@ -199,7 +200,7 @@ def test_exclude_app_list_and_unknown_app_names(hub):
     rel.forget()
     got = rel.related(title="Lease", exclude_app="kafka", scope="work", timeout_s=2)
     assert [i["uri"] for i in got["items"]] == ["hoard://atlas/case/5"]
-    assert got["apps"] == [{"app": "atlas", "name": "Atlas", "url": "", "icon": "", "count": 1}]
+    assert got["apps"] == [{"app": "atlas", "name": "Atlas", "url": "", "count": 1}]
 
 
 def test_scopes_are_never_mixed(hub):
@@ -370,7 +371,7 @@ def test_node_twin_answers_like_python(hub, tmp_path):
         link.configure({{ app: "kafka", dataDir: {json.dumps(str(tmp_path))}, tokenFile: {json.dumps(str(tmp_path / "mcp-token"))},
                           hub: {json.dumps(hub.url)} }});
         const got = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", text: {json.dumps(TEXT)}, timeoutS: 2 }});
-        const again = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", timeoutS: 2 }});
+        const again = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", text: {json.dumps(TEXT)}, timeoutS: 2 }});
         const opened = await rel.openTarget("hoard://talos/minutes/3", "p1");
         const none = await rel.related({{ title: "" }});
         process.stdout.write(JSON.stringify({{ got, again: again.cached === true, opened, none }}));

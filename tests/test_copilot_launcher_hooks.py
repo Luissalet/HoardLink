@@ -235,3 +235,179 @@ def test_api_run_stop_and_end_stream_with_a_turn_in_flight():
         assert page.evaluate("window.__api.endStream('late')") is False
         page.evaluate('window.__release()')
         assert page.errors == []
+
+
+UNAVAILABLE_SCRIPT = """
+window.__seen = [];
+window.hoardCopilot = {
+  renderUnavailable(box, s, api) {
+    window.__seen.push([s.status, s.stage, s.error, s.destination, box.className, box.getAttribute('role')]);
+    if (window.__throw) { box.textContent = 'half drawn'; throw new Error('page bug'); }
+    box.replaceChildren();
+    const text = document.createElement('p');
+    text.textContent = 'Custom notice';
+    const again = document.createElement('button');
+    again.type = 'button';
+    again.textContent = 'Reconnect';
+    again.addEventListener('click', () => { window.__retried = api.retry(); });
+    box.append(text, again);
+  },
+};
+"""
+
+
+def test_render_unavailable_lets_the_page_fill_the_notice_and_retry_through_the_api():
+    rig = Rig(UNAVAILABLE_SCRIPT)
+    rig.info_status = 503
+    rig.info_destination = 'unavailable'
+    with opened(rig) as page:
+        page.goto(rig.url + '/')
+        page.get_by_role('button', name='Faustus', exact=True).click()
+        page.wait_for_function('() => window.__seen.length === 1')
+        assert page.evaluate('window.__seen[0]') == ['unavailable', 'unavailable', 'Faustus is not reachable',
+                                                     'unavailable', 'hoard-copilot-unavailable', 'alert']
+        notice = page.get_by_role('alert')
+        assert notice.inner_text().split() == ['Custom', 'notice', 'Reconnect']
+        assert page.locator('.hoard-copilot-unavailable').count() == 1          # the launcher's box, not a rewrite
+        assert page.get_by_role('button', name='Try again').count() == 0
+        rig.info_status = 200
+        page.get_by_role('button', name='Reconnect').click()
+        page.wait_for_function('() => document.querySelector("faustus-chat") && window.__chats === 1')
+        assert page.locator('.hoard-copilot-unavailable').count() == 0
+        assert page.errors == []
+
+
+def test_render_unavailable_that_throws_gets_the_launchers_notice_back():
+    rig = Rig(UNAVAILABLE_SCRIPT + 'window.__throw = true;')
+    rig.info_status = 503
+    with opened(rig) as page:
+        page.goto(rig.url + '/')
+        page.get_by_role('button', name='Faustus', exact=True).click()
+        page.wait_for_function('() => window.__seen.length === 1')
+        notice = page.get_by_role('alert')
+        assert 'half drawn' not in notice.inner_text() and 'Faustus is not available' in notice.inner_text()
+        assert page.get_by_role('button', name='Try again').is_visible()
+        assert page.errors == []
+
+
+def test_a_page_without_render_unavailable_keeps_the_notice():
+    rig = Rig('window.hoardCopilot = { onState() {} };')
+    rig.info_status = 503
+    with opened(rig) as page:
+        page.goto(rig.url + '/')
+        page.get_by_role('button', name='Faustus', exact=True).click()
+        page.get_by_role('button', name='Try again').wait_for()
+        assert page.locator('.hoard-copilot-unavailable > *').evaluate_all('(n) => n.map((e) => e.tagName)') == [
+            'P', 'BUTTON', 'SMALL']
+
+
+STAGE_SCRIPT = """
+window.__states = [];
+window.__destinations = [];
+window.addEventListener('hoard:copilot-destination', (e) => window.__destinations.push(e.detail.destination));
+window.hoardCopilot = {
+  onState(s, api) {
+    window.__api = api;
+    const title = document.querySelector('aside.hoard-copilot header strong');
+    window.__states.push([s.change, s.status, s.stage, s.destination, title ? title.textContent : null]);
+  },
+};
+"""
+
+
+def test_onstate_has_a_mounting_stage_after_info_and_announces_the_first_destination():
+    rig = Rig(STAGE_SCRIPT)
+    with opened(rig) as page:
+        open_panel(page, rig)
+        _wait_state(page, 'ready')
+        states = page.evaluate('window.__states')
+        changes = [s[0] for s in states]
+        assert changes.index('status') < changes.index('destination') < changes.index('mounting') < len(changes) - 1
+        assert states[changes.index('destination')] == ['destination', 'searching', 'searching', 'spark:3', 'Faustus · Demo']
+        assert states[changes.index('mounting')] == ['mounting', 'searching', 'mounting', 'spark:3', 'Faustus · Demo']
+        assert states[-1] == ['status', 'ready', 'ready', 'spark:3', 'Faustus · Demo']
+        assert changes.count('destination') == 1 and changes.count('mounting') == 1
+        # the status sequence pages already relied on is unchanged: searching, then ready
+        assert [s[1] for s in states if s[0] == 'status'] == ['searching', 'ready']
+        assert page.evaluate('window.__api.state().stage') == 'ready'
+        assert page.errors == []
+
+
+def test_the_first_destination_is_announced_even_when_it_is_the_only_one_and_after_a_retry():
+    rig = Rig(STAGE_SCRIPT)
+    rig.info_status = 503
+    rig.info_destination = 'unavailable'
+    with opened(rig) as page:
+        page.goto(rig.url + '/')
+        page.get_by_role('button', name='Faustus', exact=True).click()
+        page.wait_for_function("() => window.__states.some((s) => s[2] === 'unavailable')")
+        assert [s[0] for s in page.evaluate('window.__states')].count('destination') == 0
+        rig.info_status = 200
+        rig.info_destination = 'pc'
+        page.get_by_role('button', name='Try again').click()
+        page.wait_for_function("() => window.__states.at(-1)[2] === 'ready'")
+        tail = page.evaluate('window.__states.slice(-4)')
+        assert [s[0] for s in tail] == ['status', 'destination', 'mounting', 'status']
+        assert tail[1][3] == 'pc' and tail[-1][1:4] == ['ready', 'ready', 'pc']
+        assert page.errors == []
+
+
+def test_api_recheck_rereads_info_and_takes_its_destination_and_settings_url(monkeypatch):
+    from tests import copilot_launcher_rig
+    rig = Rig(STAGE_SCRIPT)
+    with opened(rig) as page:
+        open_panel(page, rig)
+        _wait_state(page, 'ready')
+        assert page.evaluate('window.__destinations') == []                     # /info alone never fired it before
+        before = len(page.evaluate('window.__states'))
+        monkeypatch.setitem(copilot_launcher_rig.INFO, 'settings_url', '/settings/other')
+        rig.info_destination = 'pc'
+        assert page.evaluate('window.__api.recheck()') == {'ok': True, 'destination': 'pc',
+                                                           'settings_url': '/settings/other'}
+        after = page.evaluate('window.__states')[before:]
+        assert after == [['destination', 'ready', 'ready', 'pc', 'Faustus · Demo']]
+        assert page.evaluate('window.__destinations') == ['pc']
+        opened_url = page.evaluate(f"""() => {{ window.open = (url) => {{ window.__opened = url; }};
+            {CHAT}.onOpenSettings(); return window.__opened; }}""")
+        assert opened_url == '/settings/other'
+        assert page.evaluate('window.__api.recheck()')['destination'] == 'pc'
+        assert len(page.evaluate('window.__states')) == before + 1             # the same destination: no new change
+        rig.info_status = 503
+        assert page.evaluate('window.__api.recheck()') == {'ok': False, 'status': 503, 'reason': 'unavailable'}
+        assert page.evaluate('window.__api.state().destination') == 'pc' and page.errors == []
+
+
+TAB_BODY = ('<main><h1>Demo</h1><button id="before">Before</button><section id="dock"></section>'
+            '<button id="after">After</button></main>')
+
+
+def test_an_inline_panel_has_tabindex_minus_one_without_a_new_tab_stop():
+    rig = Rig("window.hoardCopilot = { mount: { container: '#dock' }, onState(s, api) { window.__api = api; } };",
+              body=TAB_BODY)
+    with opened(rig) as page:
+        open_panel(page, rig)
+        aside = page.locator('aside.hoard-copilot')
+        assert aside.get_attribute('tabindex') == '-1'
+        assert page.evaluate("window.__api.root.focus(), document.activeElement === window.__api.root") is True
+        page.focus('#before')
+        page.keyboard.press('Tab')
+        assert page.evaluate('document.activeElement.getAttribute("aria-label")') == 'Close Faustus'
+        assert page.evaluate("document.activeElement !== document.querySelector('aside.hoard-copilot')")
+        page.evaluate("window.dispatchEvent(new CustomEvent('hoard:copilot-release', { detail: "
+                      "{ container: document.querySelector('#dock') } }))")
+        assert aside.get_attribute('tabindex') is None                           # floating: the launcher's own goes
+        assert page.errors == []
+
+
+def test_a_floating_panel_and_a_page_set_tabindex_are_left_alone():
+    rig = Rig('window.hoardCopilot = { onState(s, api) { window.__api = api; } };', body=TAB_BODY)
+    with opened(rig) as page:
+        open_panel(page, rig)
+        assert page.locator('aside.hoard-copilot').get_attribute('tabindex') is None
+        page.evaluate("window.__api.root.tabIndex = 0")
+        page.evaluate("window.dispatchEvent(new CustomEvent('hoard:copilot-open', { detail: { container: '#dock' } }))")
+        assert page.locator('#dock aside.hoard-copilot').get_attribute('tabindex') == '0'
+        page.evaluate("window.dispatchEvent(new CustomEvent('hoard:copilot-release', { detail: "
+                      "{ container: document.querySelector('#dock') } }))")
+        assert page.locator('aside.hoard-copilot').get_attribute('tabindex') == '0'
+        assert page.errors == []

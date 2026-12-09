@@ -241,19 +241,31 @@ async function apps(timeoutS) {
   return listing;
 }
 
-function appRows(items, listing) {
+// One row per app; `icon` (on the hub's origin, which pages with img-src 'self' block) only with icons: true.
+function appRows(items, listing, icons = false) {
   const { hub } = client();
   const rows = new Map();
   for (const it of items) {
     if (!rows.has(it.app)) {
       const known = listing[it.app] || null;
-      rows.set(it.app, { app: it.app, name: (known && known.name) || it.app.charAt(0).toUpperCase() + it.app.slice(1),
-        url: (known && known.url) || "", icon: known ? `${hub}/api/apps/${encodeURIComponent(it.app)}/icon` : "", count: 0 });
+      const row = { app: it.app, name: (known && known.name) || it.app.charAt(0).toUpperCase() + it.app.slice(1),
+        url: (known && known.url) || "" };
+      if (icons) row.icon = known ? `${hub}/api/apps/${encodeURIComponent(it.app)}/icon` : "";
+      row.count = 0;
+      rows.set(it.app, row);
     }
     rows.get(it.app).count += 1;
   }
   return [...rows.values()];
 }
+
+export const DEFAULT_OVERFETCH = 2;
+export const MAX_OVERFETCH = 4;
+export const ASK_MARGIN = 2;
+export const MAX_ASK = 40;
+
+/** Passages asked to show `limit` items: limit * overfetch + ASK_MARGIN, at most MAX_ASK (the Python `ask_size`). */
+export const askSize = (limit, overfetch = DEFAULT_OVERFETCH) => Math.min(MAX_ASK, limit * overfetch + ASK_MARGIN);
 
 function reasonOf(kind) {
   if (UNAVAILABLE.has(kind)) return "memory_unavailable";
@@ -266,45 +278,64 @@ function reasonOf(kind) {
 const failure = (reason, started, extra = {}) => ({ ok: false, items: [], apps: [], terms: [],
   took_ms: Math.trunc(performance.now() - started), reason, ...extra });
 
+/** What `scope(req)` of installRelated returns (or related() gets as `scope`) to refuse this item on purpose: the answer
+ * is { ok: false, reason: "declined" } with HTTP 200 and the element shows nothing (or its private-label). */
+export const DECLINE = Object.freeze({ declined: true });
+
+/** Thrown by `scope(req)` to refuse this item on purpose, like returning DECLINE; `reason` travels as `detail`. */
+export class Declined extends Error {
+  constructor(reason = "") { super(String(reason || "declined")); this.name = "Declined"; this.reason = String(reason || ""); }
+}
+
+/** The stable answer to a refused item. */
+export const declined = (detail = "") => ({ ok: false, items: [], apps: [], terms: [], took_ms: 0, reason: "declined",
+  ...(detail ? { detail } : {}) });
+
 /** Drop the kept answers and app list. */
 export function forget() { cache.clear(); appsCache.clear(); }
 
-async function ask(query, terms, uri, scope, exclude, limit, timeoutS, started) {
+async function ask(query, terms, uri, scope, exclude, limit, timeoutS, started, overfetch = DEFAULT_OVERFETCH, icons = false) {
   const deadline = started + timeoutS * 1000;
-  const answer = await knowRecall(query, { scope: scope ? scopeArgs(scope) : undefined, limit: Math.min(4 * limit, 40),
-    granularity: "passage", perDocument: 2, timeoutS: Math.max(1, timeoutS) });
+  const answer = await knowRecall(query, { scope: scope ? scopeArgs(scope) : undefined, limit: askSize(limit, overfetch),
+    granularity: "passage", perDocument: 1, timeoutS: Math.max(1, timeoutS) });
   if (!answer || !answer.ok) return failure(reasonOf(answer && answer.kind), started);
   const result = answer.result;
   const hits = result && !Array.isArray(result) && typeof result === "object" ? result.hits : result;
   const items = select(Array.isArray(hits) ? hits : [], { uri, exclude, scope, limit });
   const listing = items.length ? await apps(Math.min(0.5, (deadline - performance.now()) / 1000)) : {};
-  return { ok: true, items, apps: appRows(items, listing), terms, took_ms: Math.trunc(performance.now() - started), reason: null,
+  return { ok: true, items, apps: appRows(items, listing, icons), terms, took_ms: Math.trunc(performance.now() - started), reason: null,
     ...(answer.cached ? { cached: true } : {}) };
 }
 
-/** Items of other apps related to the one being viewed. Never throws. */
+/** Items of other apps related to the one being viewed. Never throws. `icons` adds each app's icon URL (off by default);
+ * `overfetch` (1-4, default 2): passages asked per item shown (askSize). */
 export async function related({ uri = null, title = null, text = null, scope = null, excludeApp = null, limit = DEFAULT_LIMIT,
-  timeoutS = 1.5 } = {}) {
+  timeoutS = 1.5, icons = false, overfetch = DEFAULT_OVERFETCH } = {}) {
   const started = performance.now();
+  if (scope === DECLINE) return declined();
   try {
     let wanted;
     try { wanted = normalizeScope(scope); } catch (e) { return failure("bad_scope", started, { error: String(e.message || e) }); }
     limit = Number.isFinite(Number(limit)) ? Math.max(1, Math.min(Math.trunc(Number(limit)), MAX_LIMIT)) : DEFAULT_LIMIT;
     timeoutS = Number.isFinite(Number(timeoutS)) ? Math.max(0.2, Math.min(Number(timeoutS), 30)) : 1.5;
+    overfetch = Number.isFinite(Number(overfetch)) ? Math.max(1, Math.min(Math.trunc(Number(overfetch)), MAX_OVERFETCH)) : DEFAULT_OVERFETCH;
+    icons = Boolean(icons);
     const own = client().app;
     const raw = excludeApp === null || excludeApp === undefined ? [own] : (typeof excludeApp === "string" ? [excludeApp] : [...excludeApp]);
     const exclude = [...new Set(raw.map((a) => String(a ?? "").trim().toLowerCase()).filter(Boolean))].sort();
     const built = queryFor(title, text);
     if (!built.query) return { ok: true, items: [], apps: [], terms: [], took_ms: 0, reason: "no_query" };
     uri = uri ? String(uri).trim() : null;
-    const identity = uri ? `uri:${uri}` : "h:" + createHash("sha256").update(`${collapse(title)}\0${String(text ?? "").slice(0, TEXT_SCAN_CHARS)}`).digest("hex");
-    const key = JSON.stringify([client().hub, own, identity, wanted, exclude, limit]);
+    // The title and the excerpt are part of the key even with a uri: a renamed item or a new excerpt asks again.
+    const digest = createHash("sha256").update(`${collapse(title)}\0${String(text ?? "").slice(0, TEXT_SCAN_CHARS)}`).digest("hex");
+    const identity = (uri ? `uri:${uri}\0` : "") + "h:" + digest;
+    const key = JSON.stringify([client().hub, own, identity, wanted, exclude, limit, icons, overfetch]);
     const saved = cache.get(key);
     if (saved && saved.until > performance.now()) return { ...JSON.parse(saved.value), took_ms: 0, cached: true };
     cache.delete(key);
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(failure("timeout", started)), Math.max(50, started + timeoutS * 1000 - performance.now())); });
-    const answer = await Promise.race([ask(built.query, built.terms, uri, wanted, exclude, limit, timeoutS, started)
+    const answer = await Promise.race([ask(built.query, built.terms, uri, wanted, exclude, limit, timeoutS, started, overfetch, icons)
       .catch((e) => failure("error", started, { error: String(e && e.message || e).slice(0, 300) })), late]);
     clearTimeout(timer);
     if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value);
@@ -340,14 +371,21 @@ export async function openTarget(uri, locator = null, { timeoutS = 1.5 } = {}) {
 export const relatedScript = () => fs.readFileSync(new URL("./related.js", import.meta.url), "utf8");
 
 /** Add the three routes to an Express app; call it before installSpa so the catch-all does not shadow them. */
-export function installRelated(app, { path = RELATED_PATH, scope = undefined, excludeApp = null, timeoutS = 1.5, script = true } = {}) {
+export function installRelated(app, { path = RELATED_PATH, scope = undefined, excludeApp = null, timeoutS = 1.5, script = true,
+  icons = false, overfetch = DEFAULT_OVERFETCH } = {}) {
   const scopeFor = (req) => (typeof scope === "function" ? scope(req) : (scope !== undefined && scope !== null ? scope : (req.query.scope || null)));
   const one = (v) => (Array.isArray(v) ? v[0] : v);
   app.get(path, async (req, res) => {
     const q = req.query || {};
+    let asked;
+    try { asked = scopeFor(req); } catch (e) {
+      if (e instanceof Declined) return res.set("Cache-Control", "no-store").status(200).json(declined(e.reason));
+      throw e;
+    }
+    if (asked === DECLINE) return res.set("Cache-Control", "no-store").status(200).json(declined());
     const body = await related({ uri: one(q.uri) || null, title: one(q.title) || null,
-      text: String(one(q.text) || "").slice(0, MAX_TEXT_PARAM) || null, scope: one(scopeFor(req)), excludeApp,
-      limit: Number(one(q.limit)) || DEFAULT_LIMIT, timeoutS });
+      text: String(one(q.text) || "").slice(0, MAX_TEXT_PARAM) || null, scope: one(asked), excludeApp,
+      limit: Number(one(q.limit)) || DEFAULT_LIMIT, timeoutS, icons, overfetch });
     res.set("Cache-Control", "no-store").status(body.reason === "bad_scope" ? 400 : 200).json(body);
   });
   app.get(path + OPEN_SUFFIX, async (req, res) => {

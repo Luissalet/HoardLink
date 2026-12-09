@@ -42,13 +42,67 @@ class _ReadOnlySourceLoader(importlib.machinery.SourceFileLoader):
         pass
 
 
-def launcher_text() -> str:
-    """The copilot launcher as the Node commons serve it: the Python ``LAUNCHER_JS`` is canonical."""
-    loader = _ReadOnlySourceLoader("_copilot_launcher", str(SRC_PY / "copilot_launcher.py"))
+def _module_text(filename: str, attribute: str) -> str:
+    """``attribute`` of ``hoard_link/<filename>``, loaded by path (standard library modules, no package import)."""
+    loader = _ReadOnlySourceLoader("_generated_" + Path(filename).stem, str(SRC_PY / filename))
     spec = importlib.util.spec_from_file_location(loader.name, loader.path, loader=loader)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.LAUNCHER_JS
+    return getattr(module, attribute)
+
+
+def launcher_text() -> str:
+    """The copilot launcher as the Node commons serve it: the Python ``LAUNCHER_JS`` is canonical."""
+    return _module_text("copilot_launcher.py", "LAUNCHER_JS")
+
+
+#: Node commons written from a Python string, which is canonical: ``js/hoard-commons/<name>`` <- ``hoard_link/<module>``
+#: ``<attribute>``. Each is regenerated before the commons are copied, and ``--check`` reports a stale one.
+GENERATED_JS = (
+    ("copilot-launcher.js", "copilot_launcher.py", "LAUNCHER_JS"),
+    ("related.js", "related_element.py", "RELATED_JS"),          # the <hoard-related> element
+)
+#: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
+#: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
+#: generated file brings that file along).
+JS_COMPANIONS = {
+    "fam-related.js": ("related.js", "fam-services.js"),
+    "related.js": ("fam-related.js",),
+    "related_element.py": ("related.js", "fam-related.js"),
+    "fam_related.py": ("fam-related.js", "related.js"),
+    "copilot_launcher.py": ("copilot-launcher.js",),
+}
+
+
+def with_companions(selected: set[str] | None) -> set[str] | None:
+    """``selected`` plus the companions of the Node commons it names (``None`` stays ``None``: everything)."""
+    if selected is None:
+        return None
+    out = set(selected)
+    for name in selected:
+        out.update(JS_COMPANIONS.get(name, ()))
+    return out
+
+
+def regenerate_js(selected: set[str] | None, dry: bool) -> int:
+    """Write every stale :data:`GENERATED_JS` file from its Python source (only report it when ``dry``); returns how
+    many were stale. A source module that is not there (a partial checkout) is skipped."""
+    stale = 0
+    for name, filename, attribute in GENERATED_JS:
+        if selected is not None and name not in selected:
+            continue
+        if not (SRC_PY / filename).is_file():
+            continue
+        dst = SRC_JS_COMMONS / name
+        text = _module_text(filename, attribute).encode("utf-8")
+        if dst.is_file() and dst.read_bytes() == text:
+            continue
+        stale += 1
+        if dry:
+            print(f"Node {name} needs regeneration [dry run]")
+        else:
+            dst.write_bytes(text)
+    return stale
 
 
 def _load_drift():
@@ -164,7 +218,7 @@ def main() -> int:
     ap.add_argument("--files", nargs="+", help="refresh only these canonical relative paths in existing copies")
     args = ap.parse_args()
     args.dry_run = args.dry_run or args.check
-    selected = {value.replace('\\', '/') for value in args.files} if args.files else None
+    selected = with_companions({value.replace('\\', '/') for value in args.files} if args.files else None)
     # The Python contract is canonical. Mirror it before copying Node commons;
     # dry runs report drift but never write the source or destination.
     contract_src = SRC_PY / "_data" / "family-services.json"
@@ -175,17 +229,10 @@ def main() -> int:
             shutil.copy2(contract_src, contract_dst)
         else:
             print("Node family-services.json needs regeneration [dry run]")
-    launcher_dst = SRC_JS_COMMONS / "copilot-launcher.js"
-    launcher_src = launcher_text().encode("utf-8")
-    launcher_stale = (selected is None or 'copilot-launcher.js' in selected) and (not launcher_dst.is_file() or launcher_dst.read_bytes() != launcher_src)
-    if launcher_stale:
-        if not args.dry_run:
-            launcher_dst.write_bytes(launcher_src)
-        else:
-            print("Node copilot-launcher.js needs regeneration [dry run]")
+    generated_stale = regenerate_js(selected, args.dry_run)
     wanted = {a.lower() for a in (args.apps or [])}
     install = {a.lower() for a in (args.install or [])}
-    total = int(contract_stale) + int(launcher_stale)
+    total = int(contract_stale) + generated_stale
     for root in args.roots:
         for folder in sorted(Path(root).iterdir()):
             if drift.is_directory_link(folder) or not folder.is_dir() or folder.resolve() == REPO.resolve():

@@ -5,22 +5,50 @@
 // its byte-identical copy) and by Node apps from server/hoard-commons/related.js (fam-related.js installRelated).
 //
 //   <script type="module" src="/api/family/related.js"></script>
-//   <hoard-related uri="hoard://kafka/document/41" title="Lease renewal" text-from="#doc-body"></hoard-related>
+//   <hoard-related uri="hoard://kafka/document/41" item-title="Lease renewal" text-from="#doc-body"></hoard-related>
 //
-// Attributes: uri (the item's URI in the memory, optional), title, text-from (CSS selector of the element whose text
-// gives the excerpt; only the first 1500 characters are read, and the server sends just a few words of them on),
+// Attributes: uri (the item's URI in the memory, optional), item-title (the item's title; the older spelling title is
+// still read when item-title is absent, but it is also HTML's global tooltip attribute), text-from (CSS selector of
+// the element whose text gives the excerpt; only the first 1500 characters are read, and the server sends just a few
+// words of them on),
 // scope (a sphere name or a JSON object), endpoint (default /api/family/related), limit (1-20, default 6), lang
-// (es | en; default the page's). The page asks nothing while the element is off screen, cancels a question when the
-// attributes change, and never asks when the page, an ancestor or the element carries data-private.
+// (es | en; default the page's), private-label (the text shown on a private page instead of the default one).
+// The page asks nothing while the element is off screen, cancels a question when the attributes change (also while
+// the element is out of the document: it asks again once it is back), and never asks when the page, an ancestor or the
+// element carries data-private (watched: adding or removing it later is followed without remounting the element).
+// Public method: refresh() asks again now (when on screen), re-reading data-private.
 // Each entry opens the exact place through <endpoint>/open (the app relays the hub's /api/open); the cancelable
 // event "hoard-related-open" (detail: {url, exact, item}) lets a page open it its own way. "hoard-related-state"
-// (detail: {state}) reports loading | ready | empty | unavailable | private | idle.
+// (detail: {state}) reports loading | ready | empty | unavailable | private | declined | idle. declined: the app's
+// route refused this item on purpose ({ok: false, reason: "declined"}, or HTTP 403 / 404 / 409 / 410 / 451); the
+// element then draws nothing (or the private-label when the page set one) and offers no retry. An app's icon is drawn
+// only when the server sends one (it does not unless the app asks): otherwise the app's monogram. The panel is redrawn
+// on every change and the keyboard focus stays on the same control (or the header when that control is gone).
 
 const TAG = 'hoard-related';
 const DEFAULT_ENDPOINT = '/api/family/related';
 const EXCERPT_CHARS = 1500;
 const COLLAPSE_KEY = 'hoard-related:collapsed';
-const WATCHED = ['uri', 'title', 'text-from', 'scope', 'endpoint', 'limit', 'lang'];
+const WATCHED = ['uri', 'item-title', 'title', 'text-from', 'scope', 'endpoint', 'limit', 'lang', 'private-label'];
+// Attributes that only change what is drawn, not what is asked.
+const DRAWN_ONLY = new Set(['lang', 'private-label']);
+// Answers of the app's own route that mean «not for this item» rather than «the memory does not answer».
+const DECLINED_STATUS = new Set([403, 404, 409, 410, 451]);
+
+// One observer for every connected element: data-private added to or removed from the page, an ancestor or the
+// element itself is followed at once (the filter keeps it to that one attribute).
+const live = new Set();
+let privacy = null;
+function watchPrivacy(element) {
+  live.add(element);
+  if (privacy || typeof MutationObserver !== 'function') return;
+  privacy = new MutationObserver(() => { for (const el of live) el._privacyChanged(); });
+  privacy.observe(document.documentElement, { attributes: true, attributeFilter: ['data-private'], subtree: true });
+}
+function unwatchPrivacy(element) {
+  live.delete(element);
+  if (!live.size && privacy) { privacy.disconnect(); privacy = null; }
+}
 
 const TEXT = {
   es: {
@@ -172,7 +200,11 @@ class HoardRelated extends HTMLElement {
   get data() { return this._data; }
 
   connectedCallback() {
-    this._render();
+    watchPrivacy(this);
+    // Back in the document: a private page (or a page no longer private) is followed at once.
+    if (this._private() !== (this._state === 'private')) this._stale = true;
+    if (this._private() && this._state !== 'private') this._setState('private');
+    else this._render();
     if (typeof IntersectionObserver === 'function') {
       this._observer = new IntersectionObserver((entries) => {
         this._visible = entries.some((e) => e.isIntersecting);
@@ -188,22 +220,41 @@ class HoardRelated extends HTMLElement {
   disconnectedCallback() {
     if (this._observer) this._observer.disconnect();
     this._observer = null;
+    unwatchPrivacy(this);
+    // A question cut short (or about to be asked) is asked again once the element is back.
+    if (this._state === 'loading' || this._ctl) this._stale = true;
     this._cancel();
+    this._visible = false;
   }
 
   attributeChangedCallback(name, before, after) {
-    if (before === after || !this.isConnected) return;
-    if (name === 'lang') { this._render(); }
+    if (before === after) return;
+    if (DRAWN_ONLY.has(name)) {
+      if (this.isConnected) this._render();
+      if (name === 'private-label') return;
+    }
     this._cancel();
-    this._stale = true;
-    if (this._visible) this._schedule();
+    this._stale = true;           // also while out of the document: the next connection asks again
+    if (this.isConnected && this._visible) this._schedule();
   }
 
-  /** Ask again now (when visible), dropping what is shown. */
+  /** Public: ask again now (when on screen), dropping what is shown and re-reading data-private. */
   refresh() {
     this._cancel();
     this._stale = true;
+    if (this._private()) { this._setState('private'); return; }
     if (this._visible) this._schedule(0);
+  }
+
+  /** data-private was added or removed somewhere: follow it without waiting for a new question. */
+  _privacyChanged() {
+    const now = this._private();
+    if (now === (this._state === 'private')) return;
+    this._cancel();
+    this._stale = true;
+    if (now) this._setState('private');
+    else if (this._visible) this._schedule(0);
+    else this._setState('idle');
   }
 
   _lang() {
@@ -219,6 +270,12 @@ class HoardRelated extends HTMLElement {
   }
 
   _endpoint() { return this.getAttribute('endpoint') || DEFAULT_ENDPOINT; }
+
+  /** The item's title: item-title, else the older title attribute. */
+  _itemTitle() {
+    const named = this.getAttribute('item-title');
+    return (named !== null ? named : this.getAttribute('title') || '').trim();
+  }
 
   _excerpt() {
     const selector = this.getAttribute('text-from');
@@ -250,7 +307,7 @@ class HoardRelated extends HTMLElement {
   async _load() {
     this._stale = false;
     if (this._private()) { this._setState('private'); return; }
-    const title = (this.getAttribute('title') || '').trim();
+    const title = this._itemTitle();
     const uri = (this.getAttribute('uri') || '').trim();
     const text = this._excerpt();
     if (!title && !text && !uri) { this._setState('idle'); return; }
@@ -270,13 +327,17 @@ class HoardRelated extends HTMLElement {
     try {
       const res = await fetch(`${this._endpoint()}?${params}`, {
         signal: ctl.signal, credentials: 'same-origin', headers: { Accept: 'application/json', 'X-Hoard-Request': '1' } });
-      body = res.ok ? await res.json() : null;
+      // The app said no on purpose (its route answers {ok: false, reason: "declined"}, or 403 / 404 / 409 / 410 / 451):
+      // that is not a memory that does not answer, so nothing is offered to retry.
+      if (DECLINED_STATUS.has(res.status)) body = { ok: false, reason: 'declined' };
+      else body = res.ok ? await res.json() : null;
     } catch (err) {
       if (ctl.signal.aborted || seq !== this._seq) return;
       body = null;
     }
     if (seq !== this._seq) return;
     this._ctl = null;
+    if (body && body.ok === false && body.reason === 'declined') { this._setState('declined', body); return; }
     if (!body || body.ok !== true) { this._setState('unavailable', body); return; }
     this._setState(Array.isArray(body.items) && body.items.length ? 'ready' : 'empty', body);
   }
@@ -296,7 +357,14 @@ class HoardRelated extends HTMLElement {
   _render() {
     const t = this._t();
     const root = this._root;
+    // The panel is drawn anew on every change: the focus goes back to the same control (the header, Retry, the same
+    // entry), or to the header when that control is gone, so a keyboard user never lands on the page's body.
+    const focused = root.activeElement;
+    const focusKey = focused && focused.dataset ? focused.dataset.focusKey || 'head' : null;
     [...root.childNodes].forEach((n) => { if (n.nodeName !== 'STYLE') n.remove(); });
+    const label = (this.getAttribute('private-label') || '').trim();
+    // Declined by the app: nothing at all, or the page's private-label when it set one.
+    if (this._state === 'declined' && !label) { this._restoreFocus(focusKey); return; }
     const box = el('section', 'box');
     box.setAttribute('aria-labelledby', 'hr-title');
     box.setAttribute('title', '');            // keeps the host's title attribute from becoming a tooltip
@@ -305,6 +373,7 @@ class HoardRelated extends HTMLElement {
     if (collapsed) box.setAttribute('data-collapsed', '');
     const head = el('button', 'head');
     head.type = 'button';
+    head.dataset.focusKey = 'head';
     head.setAttribute('aria-expanded', String(!collapsed));
     head.setAttribute('aria-controls', 'hr-body');
     const title = el('span', 'title', t.heading);
@@ -335,10 +404,11 @@ class HoardRelated extends HTMLElement {
       body.append(el('p', 'note', t.unavailable));
       const retry = el('button', 'retry', t.retry);
       retry.type = 'button';
+      retry.dataset.focusKey = 'retry';
       retry.addEventListener('click', () => this.refresh());
       body.append(retry);
-    } else if (this._state === 'private') {
-      body.append(el('p', 'note', t.private));
+    } else if (this._state === 'private' || this._state === 'declined') {
+      body.append(el('p', 'note', label || t.private));
     } else if (this._state === 'ready') {
       body.append(...this._groups(items));
       live.textContent = `${t.heading}: ${items.length}`;
@@ -350,6 +420,15 @@ class HoardRelated extends HTMLElement {
     body.append(status);
     box.append(head, body, live);
     root.append(box);
+    this._restoreFocus(focusKey);
+  }
+
+  _restoreFocus(key) {
+    if (!key) return;
+    const controls = [...this._root.querySelectorAll('[data-focus-key]')];
+    const target = controls.find((node) => node.dataset.focusKey === key)
+      || controls.find((node) => node.dataset.focusKey === 'head');
+    if (target) target.focus({ preventScroll: true });
   }
 
   _groups(items) {
@@ -392,6 +471,7 @@ class HoardRelated extends HTMLElement {
         const a = el('a');
         a.href = info.url || '#';
         a.dataset.uri = item.uri;
+        a.dataset.focusKey = 'item:' + item.uri;
         a.setAttribute('aria-label', `${item.title} — ${t.from(name)}`);
         a.append(el('span', 'name', item.title));
         if (item.snippet) {

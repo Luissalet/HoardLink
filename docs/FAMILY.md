@@ -652,6 +652,119 @@ error:
 | Galton | `galton_run` |
 | Writer's | `wh_character_to_prospero`, `wh_storyboard_to_prospero`, `wh_world_to_scheherazade`, `wh_world_from_scheherazade` |
 
+## 18. Related across the family
+
+A detail view shows what the *other* apps know about the thing on screen (a saved link, meeting minutes, a
+study note, a discovery...). The central memory (`fam_know.recall`) answers; the shared component asks it and
+draws the answer.
+
+An app that searches the memory itself calls `fam_know.recall` / `knowRecall` directly (contract:
+`docs/commons/services.md`, "Knowledge"). Besides `match: "any" | "all" | "text"` it takes `"phrase"` and
+`"substring"`, and the named filters `prefix`, `with_title` (`withTitle`), `meta`, `locator_prefix`
+(`locatorPrefix`), `locator_prefix_not` (`locatorPrefixNot`), `order_by` (`orderBy`) and `freshness`, checked
+locally as the memory checks them (`limit` 0-100, up to 500 with a paged option); `options` still carries them
+as before. While the memory builds its substring index, a `substring` search answers `{ok: false, kind:
+"not_available", reason: "substring_index_building", retry_after_s: 5}`: ask again later.
+
+Python (FastAPI/Starlette), one line next to the other family routes, before the SPA catch-all
+(`install_fastapi` moves its routes first anyway):
+
+```python
+from .hoard_link import fam_related
+fam_related.install_fastapi(app)              # optional: scope=lambda request: {"sphere": ...}, exclude_app=...
+```
+
+Node (Express), before `installSpa`:
+
+```js
+import { installRelated } from "./hoard-commons/fam-related.js";
+installRelated(app);
+```
+
+Page (any framework; the element has no dependencies and uses the `--hoard-*` theme variables):
+
+```html
+<script type="module" src="/api/family/related.js"></script>
+<hoard-related uri="hoard://kafka/document/41" item-title="Lease renewal 2026" text-from="#doc-body"></hoard-related>
+```
+
+Routes: `GET /api/family/related?uri=&title=&text=&scope=&limit=` →
+`{ok, items: [{uri, title, app, kind, snippet, when, locator, score}], apps: [{app, name, url, icon?, count}],
+terms, took_ms, reason}`; `GET /api/family/related/open?uri=&locator=` → `{ok, url, app, state, exact}` (the
+app relays the hub's `GET /api/open` with its own token, because the hub refuses browser calls from other
+origins; without that route it falls back to the app's address from `GET /api/apps`, `exact: false`);
+`GET /api/family/related.js` → the element. `reason`: `null`, `no_query`, `memory_unavailable`, `timeout`,
+`auth`, `memory_error`, `bad_scope`, `busy`, `declined`, `error`. A session guard must let `/api/family/related.js` through
+(`fam_related.RELATED_PUBLIC_PATHS`).
+
+What is sent: the title plus up to 8 distinctive words of the text, at most 200 characters (the page itself
+sends at most 1500 characters of `text-from` to its own server; nothing else leaves the app). The answer leaves
+out the calling app, the item itself and every other scope (scopes are never mixed), keeps one entry per
+document and at most half of `limit` (minimum 2) per app, grouped by app. The memory gets 1.5 s; down or slow
+gives `{ok: false, reason}` within that time. Answers are kept 20 s (failures 5 s), per item *and* its title and
+excerpt (a hash of both is part of the key even when `uri` is given, so a renamed item or a new excerpt asks again).
+
+A memory that goes down is not seen at once: `fam_know.recall` itself keeps each good answer 30 s and, while the
+hub or the memory does not answer, hands that kept answer back (`cached: true`, `offline_kind`); `related` passes
+it on as an ordinary answer (with `cached: true`). So for up to 30 s after the memory stops, an item asked
+before still shows its list, and only an item never asked shows `memory_unavailable`. `fam_know.recall` has no
+option to skip that fallback, so `related` does not try to.
+
+Refusing an item on purpose (a private record, one that is not final yet): `scope(request)` of `install_fastapi`
+(Node: `scope(req)` of `installRelated`) returns `fam_related.DECLINE` or raises `fam_related.Declined("draft")`
+(Node: `DECLINE`, `new Declined("draft")`). The route then answers HTTP 200 `{ok: false, items: [], apps: [], terms:
+[], took_ms: 0, reason: "declined"}` (+ `detail` with the reason given), never asks the memory, and the element
+goes to the `declined` state: it draws nothing (or its `private-label`) and offers no Retry. Raising
+`HTTPException(403 | 404 | 409 | 410 | 451)` from `scope` still works and the element reads those statuses as
+`declined` too; any other failure (500, a broken answer) stays `unavailable`, with Retry.
+
+Element attributes: `uri`, `item-title`, `text-from` (selector), `scope` (sphere name or JSON), `endpoint`
+(default `/api/family/related`), `limit` (1-20, default 6), `lang` (`es` | `en`, default the page's). `title` is
+still read as the older spelling of `item-title` (used only when `item-title` is absent), but it is also HTML's
+global tooltip attribute, so new pages use `item-title`. `private-label` replaces the text shown on a private
+page. It asks only once it is on screen and cancels a question when its attributes change. Pages that redraw
+with `replaceChildren` are safe: attributes changed while the element is out of the document, or a question cut
+short by taking it out, make it ask again once it is back (a reconnection with nothing changed asks nothing). It
+asks nothing when the page, an ancestor or itself carries `data-private`, and that is watched (one
+`MutationObserver` filtered to `data-private`): adding it later hides the list at once, removing it asks again,
+without remounting. Public method: `refresh()` asks again now (when on screen), re-reading `data-private`.
+Events: `hoard-related-state` (`loading | ready | empty | unavailable | private | declined | idle`) and the
+cancelable `hoard-related-open` (`{url, exact, item}`; if not cancelled, the element opens `url` in a new tab). Each
+app group shows the app's monogram; an image only when the server sends an `icon`. The panel is redrawn on every
+change of state; the keyboard focus stays on the same control (the header, Retry, the same entry) or moves to the
+header when that control is gone (Retry while it loads), and a redraw never takes the focus from the page.
+
+Server options (`fam_related.related` / `install_fastapi`, Node `related` / `installRelated`): `icons` (default
+off: app rows carry no `icon`, because it lives on the hub's origin and pages with `img-src 'self'` block it; an app
+whose pages allow it passes `icons=True`), `overfetch` (1-4, default 2: the memory is asked for
+`min(40, limit * overfetch + 2)` passages, one per document, since the answer keeps one entry per document and drops
+the item itself and the calling app; `limit=6` asks 14; `ask_size` / `askSize`). In Python each question runs in a
+daemon thread of its own, at most `MAX_INFLIGHT` (8) at once, each freed by its own HTTP timeout; past that a new
+question answers `{ok: false, reason: "busy"}` at once (not kept), so a hung memory never queues later questions.
+
+An item's `when` is the first ISO date (or epoch number) among the memory hit's own `valid_from`, `created_at`
+and `recorded_from`, then the dates of its `source` (`saved_at`, `created_at`, `date`, ...); `null` when there is
+none, and the element then draws no date at all (no empty slot).
+
+Canonical text: `hoard_link/related_element.py` (`RELATED_JS`); `js/hoard-commons/related.js` is its
+byte-identical copy (`tests/commons/test_fam_related.py` checks it). `scripts/sync_vendored.py` regenerates
+`related.js` from `RELATED_JS` (like `copilot-launcher.js`, its `GENERATED_JS` list) before it copies the Node
+commons, and `--check` reports a stale copy; `--files fam-related.js` (or `related.js`, `related_element.py`,
+`fam_related.py`) refreshes the element, the Node twin and `fam-services.js` together (`JS_COMPANIONS`).
+
+Where it pays most (none of these apps carries it yet; the URI forms are the ones the memory's importers write):
+
+| App | View | Page: where the element goes | Server: where the route goes |
+|---|---|---|---|
+| Kafka | document detail | `client/src/pages/Detalle.jsx`, in `Detalle`, next to the "same series" section (`<Section id="sec-neigh">`); `uri="hoard://kafka/document/<id>"`, `item-title={doc.title}` | `kafka_hoard/main.py`, after `fam_agenda.install_fastapi(...)` |
+| Links | link reader | `client/src/pages/Reader.jsx`, in `Reader`, after `<ArticleQuestions …/>`; `uri="hoard://links/link/<linkId>"`, `text-from=".reader-text"` | `server/app.js`, before `installSpa(app, DIST, …)` (Node: `installRelated`) |
+| Cicero | sources of a deck | `client/src/pages/deck/Brief.jsx`, in the `sources_section` `<Section>`, after the source list; `uri="hoard://cicero/deck/<id>"` | `cicero_hoard/main.py`, before `install_spa(...)` |
+| People | person card | `client/src/pages/Persona.jsx`, in `Persona`, after the `PersonSections` blocks; `uri="hoard://people/person/<id>"`, `scope` = the person's sphere | `server/app.js`, before `installSpa(...)` (Node) |
+| Atlas | case | `atlas_hoard/ui/app.js` (plain script), where the selected case is drawn | `atlas_hoard/server.py` serves with `http.server`, not FastAPI: its `Handler` must call `fam_related.related(...)` / `open_target(...)` and serve `related_element.RELATED_JS` itself |
+| Talos | meeting minutes | `ui/funes_hoard/audio_ui/client/src/components/Minutes.jsx`, in `Minutes`, below the minutes; `uri="hoard://talos/digest/meeting-<session>"` (the URI of a meeting's minutes) | `talos_hoard/runtime.py`, next to `install_copilot(...)` |
+| Hypatia | a source | `src/ui/components/notebook/SourcesPanel.tsx`, in `SourcesPanel`, under the selected source; `uri="hoard://hypatia/source/<id>"` | `hypatia/main.py`, after `fam_agenda.install_fastapi(app, agenda_provider)` |
+| Darwin | discovery | `darwin_hoard/static/app.js`, in `openDetail(id)`, at the end of the HTML built for `#detail`; `uri="hoard://darwin/source/<id>"`, `item-title` = `s.title \|\| s.repo` | `darwin_hoard/main.py`, before `install_spa(app, STATIC_DIR)` |
+
 ## Copilot shared with Faustus
 
 `POST /api/link/copilot` transports `{path, method, body?, raw_body?, content_type?, headers?}`
@@ -704,7 +817,8 @@ Off switches: `install_spa(..., copilot=False)` / `installSpa(app, dist, { expre
 detected and left alone. Apps without `install_spa` call `install_copilot(app, app_id, data_dir, app_name=...)`
 (`hoard_link.copilot`) or `installCopilot(app, { appId, appName, dataDir })` (`hoard-commons/copilot.js`) themselves.
 The browser launcher is written once in `hoard_link/copilot_launcher.py`; `scripts/sync_vendored.py` mirrors it to
-`js/hoard-commons/copilot-launcher.js` (a test fails when the two differ).
+`js/hoard-commons/copilot-launcher.js` (a test fails when the two differ; the script's `GENERATED_JS` list holds it
+next to `related.js`).
 
 What an app tunes without editing the vendored package:
 
@@ -749,7 +863,9 @@ than `HOOK_MS` (2 s).
 * `mount: { container, placement }`: the button opens the panel inside `container` (an element, a CSS selector or a
   function returning one) while the page shows it, otherwise floating as usual; `placement: 'start'` puts it first in
   the container (default: last). The inline panel (`data-inline` on `aside.hoard-copilot`) follows the page's layout
-  (`--hoard-copilot-inline-height`, default `clamp(250px,46dvh,435px)`) and is moved, never rebuilt. Events:
+  (`--hoard-copilot-inline-height`, default `clamp(250px,46dvh,435px)`) and is moved, never rebuilt. Inline, the
+  `aside` carries `tabindex="-1"` so a page can focus it from a script (`api.root.focus()`) without adding a tab stop
+  (a `tabindex` the page set itself is kept; floating again, the launcher takes its own away). Events:
   `hoard:copilot-open` with `detail.container` (same forms), `detail.trigger` (gets the focus back when the panel is
   closed) and `detail.placement` opens it there (no detail: floating, as before); `hoard:copilot-release` with
   `detail.container` hides it and returns it to the floating layer; the launcher sends `hoard:copilot-visibility`
@@ -757,12 +873,24 @@ than `HOOK_MS` (2 s).
 * `slots: ['top', 'bottom']` (or `true`): empty `div.hoard-copilot-slot[data-slot]` above and below the chat, for the
   page to fill through `api.slots.top` / `api.slots.bottom`; a slot with nothing visible takes no room. Keys typed in
   them stay in the panel like the chat's.
-* `onState(state, api)`: the panel's life. `state` is a snapshot `{ status, destination, error, session, busy, visible,
-  inline, change }`: `status` is `idle`, `searching` (reading `/api/copilot/info`, on every open and retry), `ready` or
-  `unavailable` (`error` holds the reason, `destination` the relay's `X-Hoard-Copilot-Destination` or `unavailable`);
-  `destination` starts with the one `/api/copilot/info` names and follows every relay answer (`onDestination` keeps
-  its earlier behaviour, changes only); `change` names what changed: `status`, `destination`, `session`, `panel` (a
-  project switch put another conversation on screen), `visibility` or `busy`.
+* `onState(state, api)`: the panel's life. `state` is a snapshot `{ status, stage, destination, error, session, busy,
+  visible, inline, change }`: `status` is `idle`, `searching` (from reading `/api/copilot/info`, on every open and
+  retry, until the panel is ready), `ready` or `unavailable` (`error` holds the reason, `destination` the relay's
+  `X-Hoard-Copilot-Destination` or `unavailable`). `stage` is finer and adds the step between the two: `idle`,
+  `searching` (reading `/info`), `mounting` (`/info` read, the panel title written, the first destination announced;
+  the chat is loading), `ready` or `unavailable`. The `mounting` step arrives as its own notification
+  (`change: 'mounting'`, `stage: 'mounting'`, `status` still `searching` so pages written before it see the same
+  status sequence). The destination `/api/copilot/info` names is always announced as `change: 'destination'` before
+  `mounting` (once per value: a retry that reads the same destination again does not repeat it), then it follows
+  every relay answer (`onDestination` keeps its earlier behaviour, changes only); `change` names what changed:
+  `status`, `destination`, `mounting`, `session`, `panel` (a project switch put another conversation on screen),
+  `visibility` or `busy`.
+* `renderUnavailable(box, state, api)`: when Faustus cannot be reached the launcher builds its notice
+  (`div.hoard-copilot-unavailable`, `role="alert"`: a sentence, a «Try again» button and the reason) and then hands
+  `box` to this hook, with `state` as `onState` will see it (`status: 'unavailable'`). The page appends, replaces or
+  clears the children of `box` (its class and role stay); `api.retry()` mounts the panel again (from a click, not
+  from inside the hook). Called once per notice and never awaited; if it throws, the launcher's own content is put
+  back. A page without it gets the notice as before.
 * `onTurnStart(detail, api)`, `onEvent(detail, api)` (every `faustus:event`, not only `tool_output`) and
   `onError(detail, api)` (`faustus:error`). `onChange` / `onTurnEnd` and the window events are unchanged.
 * `fetch(request, next, api)`: sees every request of the panel (a `Request`) and returns its `Response`; `next()`
@@ -777,7 +905,11 @@ than `HOOK_MS` (2 s).
   rejects), `api.rename(name)` (resolves `{ ok: true, name }` or `{ ok: false, reason }` with `empty`, `no_session`,
   `stale`, `unsupported` or `failed`; the panel's list is refreshed), `api.endStream(message)` (ends the turn on screen
   now with an error frame, without claiming Faustus stopped; a resume of that run gets the same end; `false` when no
-  turn runs) and `api.errorStream(message)` (such an answer, for a `fetch` wrapper to return).
+  turn runs), `api.errorStream(message)` (such an answer, for a `fetch` wrapper to return), `api.recheck()` (reads
+  `/api/copilot/info?recheck=1` again and takes its destination and `settings_url`; a new destination is announced
+  like a relay's: `change: 'destination'`, `hoard:copilot-destination`, `onDestination`; resolves `{ ok: true,
+  destination, settings_url }` or `{ ok: false, status, reason }` and never rejects) and `api.retry()` (mounts the
+  panel again after it was unavailable, like the notice's button; nothing when the panel is on screen).
 
 The launcher also guards conversations that change under it, with or without these hooks: a panel replaced on screen
 (a project switch) can no longer save its session id over the new one, mark a turn running, send, or move the new

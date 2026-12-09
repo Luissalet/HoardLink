@@ -313,7 +313,7 @@ in the trailing options object in Node, using camelCase.
 | `remember(item)` | `knowRemember(item)` | Write |
 | `fact(entity, attribute, value, valid_from?, evidence?)` | `knowFact(entity, attribute, value, {validFrom, evidence})` | Write |
 | `relate(a, b, rel, label?)` | `knowRelate(a, b, rel, {label})` | Write |
-| `recall(query, scope?, kinds?, as_of?, limit=10, *, source_app?, granularity?, per_document?, match?, order?, offset?, options?)` | `knowRecall(query, {scope, kinds, asOf, limit, sourceApp, granularity, perDocument, match, order, offset, options})` | Read |
+| `recall(query, scope?, kinds?, as_of?, limit=10, *, source_app?, granularity?, per_document?, match?, order?, offset?, prefix?, with_title?, meta?, locator_prefix?, locator_prefix_not?, order_by?, freshness?, options?)` | `knowRecall(query, {scope, kinds, asOf, limit, sourceApp, granularity, perDocument, match, order, offset, prefix, withTitle, meta, locatorPrefix, locatorPrefixNot, orderBy, freshness, options})` | Read |
 | `ask(question, scope?)` | `knowAsk(question, {scope})` | Read |
 | `around(uri, depth=1)` | `knowAround(uri, {depth})` | Read |
 | `where(thing)` | `knowWhere(thing)` | Read |
@@ -343,13 +343,37 @@ without the options: the caller decides.
 | Option | Values (checked locally, like the service) |
 |---|---|
 | `source_app` (`sourceApp`) | a string: only the items whose `hoard://<app>/...` URI belongs to that app |
-| `match` | `"any"` (owner default), `"all"`, `"text"` |
+| `match` | `"any"` (owner default), `"all"`, `"text"`, `"phrase"` (the words one after the other), `"substring"` (each word of 3+ characters inside a word) |
 | `order` | `"relevance"` (owner default), `"recent"` |
 | `offset` | an integer >= 0 (booleans are refused) |
+| `prefix` | `True` / `False`; `True` only with match `all`, `text` or `phrase` (each word also matches the start of a longer one) |
+| `with_title` (`withTitle`) | `True` / `False`; `True` only with match `all`, `phrase` or `substring` (the title counts as part of each fragment) |
+| `meta` | `{key: value or [values]}`: 1 to 16 keys of 1 to 64 letters, digits, spaces or `_ . : -`; values are strings, finite numbers or booleans, lists of 1 to 50 |
+| `locator_prefix` / `locator_prefix_not` (`locatorPrefix` / `locatorPrefixNot`) | a list of 1 to 50 non-empty strings |
+| `order_by` (`orderBy`) | `"valid_from"`, `"recorded_from"` or `"meta.<key>"`; only with `order: "recent"` |
+| `freshness` | `True` / `False`: add or leave out the `freshness` block (does not by itself ask for the paged answer) |
+| `limit` | an integer from 0 to 100, or up to 500 when a paged option is named (0 with a paged option: the count alone). A non-integer is sent as before and left to the service |
 
-Naming `match`, `order` or `offset` asks the service for the paged answer, which
-adds `total` and `has_more` (see Mopple's `docs/STORE.md`, "Paged recall"). A
-bad value is a local `client_error` and nothing is sent.
+Naming `match`, `order`, `offset`, `prefix`, `with_title`, `meta`,
+`locator_prefix`, `locator_prefix_not` or `order_by` asks the service for the
+paged answer, which adds `total`, `has_more`, `terms` and `freshness` (see
+Mopple's `docs/STORE.md`, "Paged recall"). A bad value or a combination the
+service refuses is a local `client_error` and nothing is sent. Before these
+filters had names they travelled in `options`; that still works: a filter found
+in `options` under its wire name is checked the same way and sent, and giving
+it both ways is refused.
+
+**Substring index not ready.** The first `match: "substring"` search starts
+building the service's substring index and is answered `not_available` until the
+index is ready. The clients return it in one stable shape instead of a generic
+`tool_error`: `{"ok": False, "kind": "not_available", "reason":
+"substring_index_building", "retry_after_s": 5, "error", "via", "result"}`
+(plus `substring_index` when the service sends its progress). Ask again after
+`retry_after_s`. Only `substring` searches are recognised this way; every other
+failure keeps its kind. The constants are `fam_know.NOT_READY_KIND`,
+`SUBSTRING_NOT_READY`, `SUBSTRING_RETRY_S` (Node: `KNOW_NOT_READY_KIND`,
+`KNOW_SUBSTRING_NOT_READY`, `KNOW_SUBSTRING_RETRY_S`). Both clients are checked
+against the same cases, `tests/vectors/know_recall.json`.
 
 **Options the client does not know yet.** `options` (a `dict` in Python, an
 object in Node) carries further `mopple_recall` arguments as they are, so a
@@ -358,7 +382,8 @@ a mapping with non-empty string keys, that every value is JSON serializable
 (finite numbers; no functions, `BigInt` or other objects), and that no key
 repeats an argument the client already names (`query`, `scope`, `kinds`,
 `as_of`, `limit`, `source_app`, `granularity`, `per_document`, `match`,
-`order`, `offset`, `timeout_s`; in Node also their camelCase spellings). A
+`order`, `offset`, `timeout_s`; in Node also their camelCase spellings and those
+of the filters above; the filters' wire names are accepted, see above). A
 `None` / `null` value is left out, like a named option that is not given.
 Everything else, including whether the option exists, is the service's to
 validate: an older Mopple refuses an unknown one exactly like the named ones
@@ -368,9 +393,15 @@ error text) without retrying.
 ```python
 fam_know.recall("invoice", source_app="kafka", match="all", order="recent", offset=20, limit=20)
 fam_know.recall("invoice", options={"some_future_flag": True})
+fam_know.recall("factura", match="phrase", prefix=True, meta={"status": ["paid", "due"]}, order="recent",
+                order_by="meta.issued", limit=200)
+answer = fam_know.recall("agent", match="substring", with_title=True)
+if answer.get("reason") == fam_know.SUBSTRING_NOT_READY:
+    ...  # ask again in answer["retry_after_s"] seconds
 ```
 ```js
 await knowRecall("invoice", { sourceApp: "kafka", match: "all", order: "recent", offset: 20, limit: 20 });
+await knowRecall("annex", { match: "all", locatorPrefix: ["page:"], freshness: false });
 ```
 
 Use `hoard://<app>/<kind>/<id>` for resource URIs. Scope can include `sphere`,
