@@ -35,7 +35,7 @@
     {id: 'projects', label: ['Proyectos', 'Projects'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'notify', facets: ['notify', 'mailgate', 'chats', 'refs', 'search'], description: ['Avisos, correo, chats y enlaces de la familia.', 'Family notifications, mail, chats and links.']},
-    {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'work', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
+    {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'work', 'flows', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'backups', 'audit', 'web'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
@@ -45,6 +45,7 @@
     refs: ['Encuentra las relaciones entre documentos, compras y otros registros.', 'Find relationships between documents, purchases and other records.'],
     search: ['Busca destinos del Hub y contenido de las aplicaciones y el correo.', 'Find Hub destinations and content from your apps and mail.'],
     work: ['Sigue los trabajos en marcha y consulta los que han terminado.', 'Follow running work and review completed jobs.'],
+    flows: ['Continúa encargos entre aplicaciones y abre sus resultados.', 'Resume cross-app deliveries and open their results.'],
     purchases: ['Compras, pedidos y su estado a lo largo del proceso.', 'Purchases, orders and their progress.'],
     services: ['Comprueba qué aplicación ofrece cada servicio compartido.', 'Check which application supplies each shared service.'],
     knowledge_status: ['De dónde lee su conocimiento cada aplicación en marcha, y el refresco y los vectores de la memoria central.', 'Where each running application reads its knowledge from, and the central memory\'s refresh and vectors.'],

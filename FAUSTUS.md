@@ -248,6 +248,17 @@ bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.
 The Hub checks the live catalogue of the app or its host. The Search result's
 Destinations section uses the same discovery through `GET /api/family/handoffs?uri=…`.
 
+Use `hub_flow_begin` with `flow_id`, `scope`, an Atlas project reference and
+`steps: [{id, app, tool, needs?, arguments}]` to start a saved delivery.
+An argument or payload value of `{"$result": "step-id"}` uses that step's
+confirmed reference. Optional `context: {query, filters, selected}` restores
+the originating search. Receivers accept the version 1 delivery envelope and
+return the same `request_id` in receipts. On resume, `family_delivery_get`
+is checked before repeating an attempted step. `hub_flow_get`,
+`hub_flow_list` and `hub_flow_resume` share the data shown in Automation →
+Cross-app deliveries. The HTTP routes are `GET/POST /api/family/flows` and
+`POST /api/family/flows/resume`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.
