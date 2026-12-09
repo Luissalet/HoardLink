@@ -71,7 +71,7 @@ def test_the_copilot_relay_finds_faustus_on_the_spark():
         const ask = async () => {{
           let body = null, status = 200;
           const res = {{ json: (value) => {{ body = value; }}, status(code) {{ status = code; return this; }} }};
-          await copilot.handlers.info({{}}, res);
+          await copilot.handlers.info({{ url: '/api/copilot/info?recheck=1' }}, res);
           return {{ status, body }};
         }};
         hubDoc = {{ location: "sparks", job: {{ running: false }}, urls: {{ faustus: faustusUrl }} }};

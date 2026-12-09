@@ -705,7 +705,31 @@ detected and left alone. Apps without `install_spa` call `install_copilot(app, a
 (`hoard_link.copilot`) or `installCopilot(app, { appId, appName, dataDir })` (`hoard-commons/copilot.js`) themselves.
 The browser launcher is written once in `hoard_link/copilot_launcher.py`; `scripts/sync_vendored.py` mirrors it to
 `js/hoard-commons/copilot-launcher.js` (a test fails when the two differ).
-`FAUSTUS_MARK_SVG` and `FAUSTUS_BRAND` (`#e06c75`) in that module supply the same
+
+What an app tunes without editing the vendored package:
+
+* Both relays answer a plain `GET /api/copilot/info` from memory (no network) and probe only with `?recheck=1`;
+  `/api/copilot/settings` redirects to the settings of whichever Faustus answers now, and the Node relay hands that path
+  as `settings_url` before any check. `installCopilot({ legacyDataDir })` keeps a `copilot-space-id` an earlier version
+  stored elsewhere (`installSpa` passes the token file's folder).
+* `install_copilot(..., stream_hook=, probe_head_start=, header_timeout=, panel_timeout=, launcher_js=)`:
+  `stream_hook(chunks, turn)` observes or filters every streamed answer (`turn` carries the request, route, method,
+  resume/replay flags, session and the project the run started for); `probe_head_start` probes the endpoints in
+  parallel with a head start for the last good one (default: one after the other); the timeouts answer 504 (default:
+  no bound); `launcher_js` serves the app's own launcher (the page bridge is still appended). The FastAPI relay names
+  the endpoint in `X-Hoard-Copilot-Destination` (`pc`, `spark:3`, `remote`, `unavailable`, `connection_lost`) and
+  sends a run's resume and stop to the Faustus that started it.
+* Page hooks on `window.hoardCopilot`: `context()`, `onTurn(fields)` (right before a turn is sent), `onDestination(value)`,
+  `onChange()`, `onTurnEnd()`.
+* The page bridge reads `<meta name="hoard-bridge-namespace">` and `<meta name="hoard-bridge-source-attribute">` to name
+  its preview hooks (`<ns>-preview-session`, `<ns>-preview-revision`, `<ns>:canvas-changed`, `<ns>:preview-updated`);
+  defaults `hoard` and `data-hoard-src`.
+* `atomic.write_bytes_atomic(..., mode=0o600)` on Windows creates the temporary file with a protected ACL (the
+  process account, SYSTEM and Administrators) before writing, and refuses a volume that cannot keep ACLs (the target is
+  left untouched). With `private_fallback=True` it logs a warning and writes as before instead; `tokens` (an app's
+  token at startup) and the `fam_know` outbox use that, so they never start failing where they used to work.
+
+`FAUSTUS_MARK_SVG` and `FAUSTUS_BRAND` (`#e06c75`) in `hoard_link/copilot_launcher.py` supply the same
 mark and colour to apps with their own button. The icon button has an accessible
 Faustus label, with no visible text. FastAPI inserts the launcher before response
 compression regardless of middleware registration order. Multipart transport

@@ -128,7 +128,10 @@ def test_install_spa_gives_an_express_hoard_the_copilot(tmp_path):
         const base = 'http://127.0.0.1:' + server.address().port;
         const proxy = (envelope) => fetch(base + '/api/copilot/proxy', {{ method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: JSON.stringify(envelope) }});
 
-        const info = await (await fetch(base + '/api/copilot/info')).json();
+        const coldInfo = await (await fetch(base + '/api/copilot/info')).json();
+        const probesAfterCold = seen.filter(s => s.path === '/api/hoard-copilot/capabilities').length;
+        const info = await (await fetch(base + '/api/copilot/info?recheck=1')).json();
+        const settings = await fetch(base + '/api/copilot/settings', {{ redirect: 'manual' }});
         const page = await (await fetch(base + '/')).text();
         const deep = await (await fetch(base + '/some/client/route')).text();
         const launcher = await fetch(base + '/api/copilot/launcher.js');
@@ -145,7 +148,8 @@ def test_install_spa_gives_an_express_hoard_the_copilot(tmp_path):
         const turnSeen = seen.find(s => s.path === '/api/chat_stream');
         const sent = JSON.parse(turnSeen.body);
         console.log(JSON.stringify({{
-          info, faustusUrl, injected: page.includes('/api/copilot/launcher.js'), deepInjected: deep.includes('/api/copilot/launcher.js'),
+          coldInfo, probesAfterCold, info, settingsStatus: settings.status, settingsLocation: settings.headers.get('location'),
+          settingsCache: settings.headers.get('cache-control'), faustusUrl, injected: page.includes('/api/copilot/launcher.js'), deepInjected: deep.includes('/api/copilot/launcher.js'),
           launcherType: launcher.headers.get('content-type'), launcherOk: launcherText.includes('hoard-copilot-toggle'),
           panel, ping: await (await fetch(base + '/api/ping')).json(),
           apiMissing: (await fetch(base + '/api/nothing')).status,
@@ -158,9 +162,14 @@ def test_install_spa_gives_an_express_hoard_the_copilot(tmp_path):
         process.exit(0);
     """, env={"HOARD_COPILOT": ""})
     space = (data / "copilot-space-id").read_text(encoding="utf-8").strip()
-    assert out["info"] == {"app_id": "linkstest", "app_name": "Links' Test Hoard", "data_space_id": space,
-                           "panel_url": "/api/copilot/panel.js", "server": "/", "tool_server_id": "linkstest",
-                           "settings_url": out["faustusUrl"] + "/studio/settings"}
+    common = {"app_id": "linkstest", "app_name": "Links' Test Hoard", "data_space_id": space,
+              "panel_url": "/api/copilot/panel.js", "server": "/", "tool_server_id": "linkstest"}
+    # A plain read answers from memory: no probe, the relay's settings redirect, and no destination yet.
+    assert out["coldInfo"] == {**common, "settings_url": "/api/copilot/settings", "destination": "unknown"}
+    assert out["probesAfterCold"] == 0
+    assert out["info"] == {**common, "settings_url": out["faustusUrl"] + "/studio/settings", "destination": "pc"}
+    assert out["settingsStatus"] == 302 and out["settingsLocation"] == out["faustusUrl"] + "/studio/settings"
+    assert out["settingsCache"] == "no-store"
     assert out["injected"] and out["deepInjected"]
     assert out["launcherType"].startswith("application/javascript") and out["launcherOk"]
     assert out["panel"] == "export const panel = 1;"
@@ -204,3 +213,87 @@ def test_opt_out_unconfigured_and_own_relay(tmp_path):
         assert out[case]["info"] == 404 and "launcher.js" not in out[case]["page"]
     assert out["own"]["info"] == 418 and "launcher.js" not in out["own"]["page"]
     assert out["same"]
+
+
+def _handlers_script(body: str, data_dir: Path, legacy_dir: Path | None = None) -> str:
+    """A node script with ``built`` = buildCopilot over a controllable fake Faustus, and ``call(name, url)``."""
+    legacy = json.dumps(str(legacy_dir)) if legacy_dir else "null"
+    return f"""
+        import * as c from {json.dumps(MODULE)};
+        const answers = [];   // each probe waits for the next resolver pushed here
+        const probes = [];
+        const transport = (url) => {{
+          probes.push(url);
+          return new Promise((resolve) => answers.push((ok) => resolve(ok
+            ? {{ ok: true, json: async () => ({{ contract_version: '1.0' }}) }}
+            : {{ ok: false, json: async () => ({{}}) }})));
+        }};
+        const built = c.buildCopilot({{ appId: 'ledger', dataDir: {json.dumps(str(data_dir))}, legacyDataDir: {legacy},
+          faustusUrls: ['http://127.0.0.1:7000'], fetch: transport, env: {{ HOARD_HUB_URL: 'http://127.0.0.1:9' }} }});
+        function call(name, url) {{
+          return new Promise((resolve) => {{
+            const res = {{ statusCode: 200, headers: {{}}, headersSent: false,
+              status(code) {{ this.statusCode = code; return this; }},
+              setHeader(k, v) {{ this.headers[k.toLowerCase()] = v; }},
+              json(body) {{ resolve({{ status: this.statusCode, body, headers: this.headers }}); }},
+              redirect(code, location) {{ resolve({{ status: code, location, headers: this.headers }}); }},
+              destroy() {{ resolve({{ destroyed: true }}); }} }};
+            built.handlers[name]({{ url, originalUrl: url, headers: {{}} }}, res);
+          }});
+        }}
+        const until = async (test) => {{ for (let i = 0; i < 200 && !test(); i++) await new Promise(r => setTimeout(r, 5)); }};
+        {body}
+        process.exit(0);
+    """
+
+
+def test_info_reads_memory_rechecks_on_request_and_keeps_checks_in_order(tmp_path):
+    out = run(_handlers_script("""
+        const cold = await call('info', '/api/copilot/info');
+        const coldProbes = probes.length;
+        // Two rechecks overlap: the newer one fails first, the older one succeeds later.
+        const older = call('info', '/api/copilot/info?recheck=1');
+        await until(() => answers.length === 1);
+        const newer = call('info', '/api/copilot/info?recheck=true');
+        await until(() => answers.length === 2);
+        answers[1](false);
+        const newerResult = await newer;
+        answers[0](true);
+        const olderResult = await older;
+        const afterRace = await call('info', '/api/copilot/info');
+        const fresh = call('info', '/api/copilot/info?recheck=1');
+        await until(() => answers.length === 3);
+        answers[2](true);
+        const freshResult = await fresh;
+        const plain = await call('info', '/api/copilot/info?recheck=0');
+        const settings = await call('settings', '/api/copilot/settings');
+        console.log(JSON.stringify({ cold, coldProbes, newerResult, olderResult, afterRace, freshResult, plain, settings,
+          destinations: ['http://localhost:1', 'http://127.0.0.5:7', 'http://[::1]:7', 'http://spark-2:7000', ''].map(c.copilotDestination) }));
+    """, tmp_path / "data"))
+    assert out["cold"]["status"] == 200 and out["coldProbes"] == 0
+    assert out["cold"]["body"]["settings_url"] == "/api/copilot/settings"
+    assert out["cold"]["body"]["destination"] == "unknown"
+    assert out["newerResult"]["status"] == 503
+    # The older success answers 503 too: the newer completed check cleared the publication.
+    assert out["olderResult"]["status"] == 503
+    assert out["afterRace"]["body"]["destination"] == "unknown"
+    assert out["freshResult"]["body"]["settings_url"] == "http://127.0.0.1:7000/studio/settings"
+    assert out["freshResult"]["body"]["destination"] == "pc"
+    assert out["plain"]["body"]["destination"] == "pc"
+    assert out["settings"] == {"status": 302, "location": "http://127.0.0.1:7000/studio/settings",
+                               "headers": {"cache-control": "no-store"}}
+    assert out["destinations"] == ["pc", "pc", "pc", "remote", "unknown"]
+
+
+def test_first_start_keeps_the_identity_stored_by_an_earlier_version(tmp_path):
+    legacy = tmp_path / "token-dir"
+    legacy.mkdir()
+    (legacy / "copilot-space-id").write_text("legacy-space\n", encoding="utf-8")
+    out = run(_handlers_script("console.log(JSON.stringify(built.info));", tmp_path / "data", legacy))
+    assert out["data_space_id"] == "legacy-space"
+    assert (tmp_path / "data" / "copilot-space-id").read_text(encoding="utf-8") == "legacy-space"
+    # An identity already in the data folder wins over the legacy one; without a legacy one a new id is created.
+    (legacy / "copilot-space-id").write_text("other", encoding="utf-8")
+    assert run(_handlers_script("console.log(JSON.stringify(built.info));", tmp_path / "data", legacy))["data_space_id"] == "legacy-space"
+    fresh = run(_handlers_script("console.log(JSON.stringify(built.info));", tmp_path / "fresh"))
+    assert len(fresh["data_space_id"]) == 36

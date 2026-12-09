@@ -140,22 +140,21 @@ def test_stdlib_relay_finds_faustus_on_the_spark_and_follows_it_back(servers, tm
     monkeypatch.setenv("HOARD_HUB_URL", servers.hub_url)
     servers.place_on_spark()
     relay = CopilotRelay("disk", tmp_path, faustus_urls=[servers.dead], token="", env={})
-    assert relay._locate() == servers.faustus_url
+    assert relay._locate().url == servers.faustus_url
     hits = servers.faustus_hits
-    assert relay._locate() == servers.faustus_url and servers.faustus_hits == hits      # remembered for a few seconds
+    assert relay._locate().url == servers.faustus_url and servers.faustus_hits == hits      # remembered for a few seconds
     # Faustus goes back to the PC: the choice is dropped after the time limit and the configured address wins again.
     servers.hub_doc = {"location": "pc"}
     where.forget()
-    relay._until = 0
     with pytest.raises(ConnectionError):
-        relay._locate()
+        relay._locate(recheck=True)
 
 
 def test_stdlib_relay_without_a_hub_keeps_the_configured_behaviour(servers, tmp_path, monkeypatch):
     from hoard_link.copilot_stdlib import CopilotRelay
     monkeypatch.setenv("HOARD_HUB_URL", servers.dead)
     relay = CopilotRelay("disk", tmp_path, faustus_urls=[servers.faustus_url], token="", env={})
-    assert relay._locate() == servers.faustus_url
+    assert relay._locate().url == servers.faustus_url
     unreachable = CopilotRelay("other", tmp_path / "x", faustus_urls=[servers.dead], token="", env={})
     with pytest.raises(ConnectionError):
         unreachable._locate()
@@ -170,7 +169,7 @@ def test_fastapi_relay_finds_faustus_on_the_spark(servers, tmp_path, monkeypatch
     app = FastAPI()
     install_copilot(app, "qa", tmp_path, faustus_urls=[servers.dead], token="")
     with TestClient(app) as client:
-        reply = client.get("/api/copilot/info")
+        reply = client.get("/api/copilot/info?recheck=1")
         assert reply.status_code == 200
         assert reply.json()["settings_url"] == servers.faustus_url + "/studio/settings"
 

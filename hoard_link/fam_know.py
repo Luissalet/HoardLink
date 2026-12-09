@@ -81,7 +81,7 @@ def _edit_journal(path: Path, edit) -> None:
         updated = edit(rows)
         if updated != rows:
             data = "".join(json.dumps(row, ensure_ascii=True, allow_nan=False) + "\n" for row in updated)
-            write_bytes_atomic(path, data.encode("utf-8"), mode=0o600)
+            write_bytes_atomic(path, data.encode("utf-8"), mode=0o600, private_fallback=True)
     finally:
         lock.rmdir()
 
