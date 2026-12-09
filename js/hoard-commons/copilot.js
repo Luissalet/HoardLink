@@ -156,7 +156,15 @@ export function copilotDestination(base, document = {}) {
   return faustusDestination(base, document);
 }
 
-const RECHECK_VALUES = new Set(["1", "true", "on", "yes", "y", "t"]);
+// The one `recheck` rule of every copilot relay (it mirrors `recheck_value` in hoard_link/copilot.py): `1`, `true`,
+// `yes` and `on`, in any letter case, ask for a recheck; anything else (absent, empty, `0`, `false`, an unknown word) is
+// a plain read answered from memory with 200. When the parameter is repeated, the last value decides.
+const RECHECK_VALUES = new Set(["1", "true", "yes", "on"]);
+
+/** True when a raw `recheck` query value (or null when absent) asks for a recheck. */
+export function recheckValue(raw) {
+  return typeof raw === "string" && RECHECK_VALUES.has(raw.toLowerCase());
+}
 
 /** The copilot's Express handlers for one app (no routes registered): `info`, `settings`, `panel`, `launcher`, `proxy`.
  *  `legacyDataDir` names where an earlier version kept `copilot-space-id`, so an upgrade keeps that identity. */
@@ -249,7 +257,7 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
   handlers.info = async (req, res) => {
     try {
       const raw = new URL(req.originalUrl || req.url || "/", "http://relay.invalid").searchParams.getAll("recheck").pop();
-      const base = RECHECK_VALUES.has(String(raw ?? "").toLowerCase()) ? await locate({ recheck: true })
+      const base = recheckValue(raw ?? null) ? await locate({ recheck: true })
         : selected;   // the last publication, even past its recheck time: a plain read never waits
       res.json({ app_id: appId, app_name: appName || appId, data_space_id: space, panel_url: "/api/copilot/panel.js",
         server: "/", tool_server_id: appId, settings_url: base ? base + "/studio/settings" : SETTINGS_PATH,

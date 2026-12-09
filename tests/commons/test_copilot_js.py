@@ -17,6 +17,7 @@ import pytest
 
 from hoard_link.copilot_launcher import LAUNCHER_JS
 from tests.commons.jsrun import JS_DIR, node
+from tests.copilot_recheck_cases import RECHECK_CASES
 
 MODULE = (JS_DIR / "copilot.js").resolve().as_uri()
 EXPRESS_MODULE = (JS_DIR / "express.js").resolve().as_uri()
@@ -330,3 +331,31 @@ def test_first_start_keeps_the_identity_stored_by_an_earlier_version(tmp_path):
     assert run(_handlers_script("console.log(JSON.stringify(built.info));", tmp_path / "data", legacy))["data_space_id"] == "legacy-space"
     fresh = run(_handlers_script("console.log(JSON.stringify(built.info));", tmp_path / "fresh"))
     assert len(fresh["data_space_id"]) == 36
+
+
+def test_recheck_values_follow_the_shared_rule(tmp_path):
+    cases = [query for query, _ in RECHECK_CASES]
+    out = run(_handlers_script(f"""
+        const results = [];
+        for (const query of {json.dumps(cases)}) {{
+          const before = answers.length;
+          let settled = false;
+          const pending = call('info', '/api/copilot/info' + query).then((r) => {{ settled = true; return r; }});
+          await until(() => settled || answers.length > before);
+          const probed = answers.length > before;
+          if (probed) answers[before](true);
+          const reply = await pending;
+          results.push({{ status: reply.status, probed, destination: reply.body.destination }});
+          if (probed) {{   // forget the publication so the next plain read is cold again
+            const off = call('info', '/api/copilot/info?recheck=1');
+            await until(() => answers.length > before + 1);
+            answers[before + 1](false);
+            await off;
+          }}
+        }}
+        const pure = [null, undefined, '', 'y', 'TRUE', 'on'].map(c.recheckValue);
+        console.log(JSON.stringify({{ results, pure }}));
+    """, tmp_path / "data"))
+    for (query, rechecks), got in zip(RECHECK_CASES, out["results"]):
+        assert got == {"status": 200, "probed": rechecks, "destination": "pc" if rechecks else "unknown"}, query
+    assert out["pure"] == [False, False, False, False, True, True]

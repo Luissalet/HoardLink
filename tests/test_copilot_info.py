@@ -7,6 +7,7 @@ import httpx
 import pytest
 
 from hoard_link import copilot, where
+from tests.copilot_recheck_cases import RECHECK_CASES, RECHECK_IDS
 
 
 INFO = "/api/copilot/info"
@@ -230,3 +231,20 @@ def test_launcher_mount_requests_a_fresh_info_read(rig):
     assert "fetch('/api/copilot/info?recheck=1'," in fetch
     assert "cache: 'no-store'" in fetch
     assert backend.discoveries == backend.probes == []
+
+
+@pytest.mark.parametrize(("query", "rechecks"), RECHECK_CASES, ids=RECHECK_IDS)
+def test_recheck_values_follow_the_shared_rule(rig, query, rechecks):
+    backend, app_for = rig
+    app, _ = app_for()
+    got = TestClient(app).get(INFO + query)
+    assert got.status_code == 200, got.text
+    publication(got, "pc" if rechecks else "unknown", BASE if rechecks else None)
+    assert len(backend.probes) == (1 if rechecks else 0)
+
+
+@pytest.mark.parametrize(("query", "rechecks"), RECHECK_CASES, ids=RECHECK_IDS)
+def test_recheck_value_matches_the_table(query, rechecks):
+    from urllib.parse import parse_qs
+    values = parse_qs(query.lstrip("?"), keep_blank_values=True).get("recheck")
+    assert copilot.recheck_value(values[-1] if values else None) is rechecks

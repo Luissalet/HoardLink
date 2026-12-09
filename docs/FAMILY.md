@@ -708,7 +708,9 @@ The browser launcher is written once in `hoard_link/copilot_launcher.py`; `scrip
 
 What an app tunes without editing the vendored package:
 
-* Both relays answer a plain `GET /api/copilot/info` from memory (no network) and probe only with `?recheck=1`;
+* Every relay (FastAPI, standard library, Node, and the Hub's own host) answers a plain `GET /api/copilot/info` from
+  memory (no network) and probes only when `recheck` is `1`, `true`, `yes` or `on` (any letter case; the last of
+  repeated values decides). Any other value, empty or unknown included, is a plain read with 200, never a 422;
   `/api/copilot/settings` redirects to the settings of whichever Faustus answers now, and the Node relay hands that path
   as `settings_url` before any check. `installCopilot({ legacyDataDir })` keeps a `copilot-space-id` an earlier version
   stored elsewhere (`installSpa` passes the token file's folder).

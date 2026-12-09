@@ -10,7 +10,8 @@ from urllib.parse import urlsplit
 import pytest
 
 from hoard_link import where
-from hoard_link.copilot_stdlib import CopilotRelay
+from hoard_link.copilot_stdlib import CopilotRelay, recheck_requested
+from tests.copilot_recheck_cases import RECHECK_CASES, RECHECK_IDS
 from tests.test_copilot_stdlib import request, serve
 from http.server import BaseHTTPRequestHandler
 
@@ -253,3 +254,14 @@ def test_the_destination_uses_the_same_names_as_the_other_relays(tmp_path, monke
     assert relay.info()["destination"] == expected                       # a plain read keeps the published name
     assert len(asked) == (0 if expected == "pc" else 1)                   # loopback never asks the Hub
 
+
+@pytest.mark.parametrize(("query", "rechecks"), RECHECK_CASES, ids=RECHECK_IDS)
+def test_recheck_values_follow_the_shared_rule(rig, query, rechecks):
+    backend, _, server = rig
+    publication(get(server, INFO + query), "pc" if rechecks else "unknown", BASE if rechecks else None)
+    assert len(backend.probes) == (1 if rechecks else 0)
+
+
+@pytest.mark.parametrize(("query", "rechecks"), RECHECK_CASES, ids=RECHECK_IDS)
+def test_recheck_requested_matches_the_table(query, rechecks):
+    assert recheck_requested(query.lstrip("?")) is rechecks
