@@ -71,6 +71,7 @@ FACET_MODULES = (
     "executors",
     "aliases",
     "knowledge",
+    "knowledge_status",
     "parity",
     "brainbus",
     "keepalive",
