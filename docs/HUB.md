@@ -612,6 +612,19 @@ Their settings live next to the others in the hub's data folder:
 copied by backups. The references for every route and tool are in [docs/facets/](facets/). The **Sesiones de agente** facet
 ([agent-sessions.md](facets/agent-sessions.md)) has no file of its own: it reads the write journals of the apps.
 
+### Family data routes
+
+| Route | Reference |
+|---|---|
+| `GET /api/open/recall`, `GET /api/open/describe` | [URI search and labels](facets/open-uri.md) |
+| `POST /api/today/home/history/clear` | [Home history](facets/today.md) |
+| `POST /api/app-restore/settings` | [Route permissions](facets/route-auth.md) |
+| `GET /api/knowledge/status` | [Central memory status](facets/knowledge-status.md) |
+| `GET /api/manifests`, `POST /api/manifests/reload` | [Manifest refresh](facets/manifests.md) |
+| `GET /api/search`, `POST /api/search` | [Family search](facets/search.md) |
+
+See [route permissions](facets/route-auth.md) for all these endpoints.
+
 ## Production stations
 
 A Hoard records its production handoffs in `x-family.production.handoffs` in

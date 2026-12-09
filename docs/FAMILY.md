@@ -757,18 +757,18 @@ byte-identical copy (`tests/commons/test_fam_related.py` checks it). `scripts/sy
 commons, and `--check` reports a stale copy; `--files fam-related.js` (or `related.js`, `related_element.py`,
 `fam_related.py`) refreshes the element, the Node twin and `fam-services.js` together (`JS_COMPANIONS`).
 
-Where it pays most (none of these apps carries it yet; the URI forms are the ones the memory's importers write):
+Apps that show related items:
 
-| App | View | Page: where the element goes | Server: where the route goes |
-|---|---|---|---|
-| Kafka | document detail | `client/src/pages/Detalle.jsx`, in `Detalle`, next to the "same series" section (`<Section id="sec-neigh">`); `uri="hoard://kafka/document/<id>"`, `item-title={doc.title}` | `kafka_hoard/main.py`, after `fam_agenda.install_fastapi(...)` |
-| Links | link reader | `client/src/pages/Reader.jsx`, in `Reader`, after `<ArticleQuestions …/>`; `uri="hoard://links/link/<linkId>"`, `text-from=".reader-text"` | `server/app.js`, before `installSpa(app, DIST, …)` (Node: `installRelated`) |
-| Cicero | sources of a deck | `client/src/pages/deck/Brief.jsx`, in the `sources_section` `<Section>`, after the source list; `uri="hoard://cicero/deck/<id>"` | `cicero_hoard/main.py`, before `install_spa(...)` |
-| People | person card | `client/src/pages/Persona.jsx`, in `Persona`, after the `PersonSections` blocks; `uri="hoard://people/person/<id>"`, `scope` = the person's sphere | `server/app.js`, before `installSpa(...)` (Node) |
-| Atlas | case | `atlas_hoard/ui/app.js` (plain script), where the selected case is drawn | `atlas_hoard/server.py` serves with `http.server`, not FastAPI: its `Handler` must call `fam_related.related(...)` / `open_target(...)` and serve `related_element.RELATED_JS` itself |
-| Talos | meeting minutes | `ui/funes_hoard/audio_ui/client/src/components/Minutes.jsx`, in `Minutes`, below the minutes; `uri="hoard://talos/digest/meeting-<session>"` (the URI of a meeting's minutes) | `talos_hoard/runtime.py`, next to `install_copilot(...)` |
-| Hypatia | a source | `src/ui/components/notebook/SourcesPanel.tsx`, in `SourcesPanel`, under the selected source; `uri="hoard://hypatia/source/<id>"` | `hypatia/main.py`, after `fam_agenda.install_fastapi(app, agenda_provider)` |
-| Darwin | discovery | `darwin_hoard/static/app.js`, in `openDetail(id)`, at the end of the HTML built for `#detail`; `uri="hoard://darwin/source/<id>"`, `item-title` = `s.title \|\| s.repo` | `darwin_hoard/main.py`, before `install_spa(app, STATIC_DIR)` |
+| App | View | Server |
+|---|---|---|
+| Kafka | Document detail | `kafka_hoard/family_related.py` |
+| Links | Link reader | `server/app.js` (`installRelated`) |
+| Cicero | Deck sources | `cicero_hoard/main.py` |
+| People | Person card | `server/related.js` sets the scope |
+| Atlas | Project and file cards | `atlas_hoard/family_related.py` |
+| Talos | Meeting minutes and published procedures | `talos_hoard/runtime.py` |
+| Hypatia | Notebook source (`hoard://hypatia/document/<id>`) | `hypatia/family_related.py` |
+| Darwin | Discovery detail | `darwin_hoard/main.py` |
 
 ## 19. Family links
 
@@ -870,18 +870,16 @@ others along (`JS_COMPANIONS`); `fam_related.py` now needs `fam_open.py` beside 
 `tests/commons/test_fam_open.py` (Python, Node twin, routes) and `tests/commons/test_uri_links_browser.py` (headless
 browser: detection, streaming, shadow roots, opening, start confirmation, copy, keyboard, 500 URIs).
 
-Where it pays most (read on 09-12-2026). The first and the third rows are done in this package; the others are each
-app's own page. An app also needs the routes on its server, and its vendored `hoard_link/` must include `fam_open.py`
-(the next sync brings it):
+Family links are used in these views:
 
-| Where | What draws the text | Change on the page | Server |
-|---|---|---|---|
-| Every app's assistant panel (`<faustus-chat>`) | Faustus's `studio/embed/src/faustus-chat.ts`: `#renderAgent` → `renderMarkdownInto(node, text)` into `.fc-msg[data-role=agent]` inside an open shadow root, re-rendered once per frame while streaming (`#appendDelta`). Its Markdown drops non-http link targets, so URIs arrive as plain text (code spans stay code) | **Done**, from the launcher, for all apps at once: `hoard_link/copilot_launcher.py`, `buildPanel(sessionId)`, after `if (sessionId) element.session = sessionId;` → `enhanceFamilyLinks(element)`, which imports the script `/api/copilot/info` names (`family_links`) and calls `links.enhance(element.shadowRoot, { lang: lang() })` (an app without the routes is never asked). `copilot-launcher.js` is regenerated from it | each app: `fam_open.install_fastapi(app)` / `installOpen(app)` |
-| Faustus chat (studio) | `studio/src/screens/rich.tsx`: `Rich` → `plain(text, key)` (line 31, already splits `@mentions`) and `RichLink` (line 156); the answer is `<Rich text={body} …>` in `screens/studio/Transcript.tsx` (line 2273) | React: in `plain()`, split with `hoardLinks.find` / the same expression and render `<a className="hoard-uri" href=… data-hoard-uri data-hoard-locator>`; `useEffect` in `Rich` → `enhance(divRef.current, {describe: false})` (or fetch `describe` in the component) | `app.py` (FastAPI, line 144): `fam_open.install_fastapi(app)`. Its `src/hoard_link/` is an older copy outside the sync roots (no `fam_know.py`, no `fam_related.py`): it must be refreshed first |
-| Hub, the Agora | `hoard_link/hub/ui/agora.js`, `msgView(m)` (line 738): the body is `el("pre", "", m.body)` | **Done**: `pre.dataset.hoardLinks = "on"` there, and `HubOpenUri.links(detailBox)` (`ui/open_uri.js`: the script from the Hub's own `/api/family/uri-links.js`, `enhance(root, {endpoint: "/api/open", lang})`; the page's `fetch` adds the UI session to POSTs). Titles come from `GET /api/open/describe`. Notifications, chats, the mail reader and the second brain's notes link the same way (`docs/facets/open-uri.md`) | nothing else (the Hub is the resolver) |
-| Talos, meeting minutes | `ui/funes_hoard/audio_ui/client/src/components/Minutes.jsx`: summary `<ul>` (line 127), decisions (line 132), actions, open questions | React: give the minutes block `key={minutes.updated_at or session.id}` and `ref={(el) => el && window.hoardLinks?.enhance(el)}`, loading the script once like `FamilyRelated.jsx` loads `related.js` | `talos_hoard/runtime.py`, after `knowledge.client.related().install_fastapi(...)` (line 473): the same private package's `fam_open.install_fastapi(app)` (`importlib.import_module(knowledge.client.PACKAGE + ".fam_open")`) |
-| Hypatia, notebook notes and chat | `src/ui/components/notebook/CitedMarkdown.tsx`: `dangerouslySetInnerHTML={{ __html: renderMd(content) }}` (line 110), decorated in a `useEffect` (line 93); used by `ChatPanel.tsx` (line 247) and `StudioItemView.tsx` (notes) | in that `useEffect`, after `decorate(...)`: `window.hoardLinks?.enhance(ref.current)` (safe: React replaces the whole HTML); load the script once | `hypatia/family_related.py`, `install(app)`, next to `fam_related.install_fastapi(...)` (line 74) |
-| Mopple, the Library | `client/src/screens/Library.tsx`, `Hit` (line 172): the URI is `<code>{hit.uri}</code>` (lines 192, 201) and in "also in" (line 163) | React: render `<a className="hoard-uri" href={hit.uri} data-hoard-uri={hit.uri} data-hoard-locator={hit.locator}>{hit.title}</a>` instead of the `<code>`, and `enhance(<.mp-results>, {describe: false})` (the title is already known) | `mopple_hoard/app.py`, after `family.install_fastapi(...)` (line 134), before `install_spa(...)` |
+| View | Integration |
+|---|---|
+| App assistant panels | The shared Copilot launcher reads `family_links` from `/api/copilot/info` and enhances the panel when the app serves the routes. |
+| Faustus Studio chat | `rich.tsx` renders family URIs through `FamilyLink`; Studio uses `GET /api/family/open/describe` for the label. |
+| Hub Agora, notifications, chats, mail and notes | The Hub serves the shared script and resolves links with its own `/api/open` routes. See [Open by URI](facets/open-uri.md). |
+| Talos meeting minutes | `Minutes.jsx` wraps the summary, decisions, open questions and action items in `FamilyLinks`. |
+| Hypatia notebook notes and chat | `CitedMarkdown.tsx` calls `enhanceFamilyLinks` after rendering Markdown. |
+| Mopple Library | `Library.tsx` uses `FamilyLink` for result and cross-reference URIs, with the title already available for results. |
 
 ## Copilot shared with Faustus
 

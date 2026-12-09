@@ -191,6 +191,17 @@ failure never blocks the others. Hosted apps (`x-family.absorbed_by`) bring back
 `CREATE_NO_WINDOW` and try to leave the Hub's job object (`CREATE_BREAKAWAY_FROM_JOB`) so they outlive a Hub
 restart.
 
+## Estado de la familia
+
+`hub_knowledge_status` devuelve el estado de lectura de cada app en la memoria central.
+`hub_manifests` muestra cuándo se leyó cada manifiesto y `hub_reload_manifests` fuerza su recarga.
+Si el módulo de una app alojada está apagado, figura como `down` con `hosted_off: true`.
+Si un servidor de modelos rechaza las credenciales, el enlace indica `credentials_rejected`
+y la espera entre consultas aumenta hasta 10 minutos.
+
+[Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
+[Permisos de las rutas](docs/facets/route-auth.md)
+
 ## Apps kept alive
 
 The Hub keeps a list of apps that live as long as it does (`data/keep-alive.json`,
