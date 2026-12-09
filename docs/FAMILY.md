@@ -726,14 +726,65 @@ What an app tunes without editing the vendored package:
   Hub placed Faustus on or a `spark-N` host, else `remote`; `unknown` before any check.
 * Page hooks on `window.hoardCopilot`: `context()`, `onTurn(fields)` (right before a turn is sent; the turn waits for it
   at most 2 s, and a hook that hangs or fails never stops it), `onDestination(value)`,
-  `onChange()`, `onTurnEnd()`.
+  `onChange()`, `onTurnEnd()`; the opt-in extension points are described under "Page extension points" below.
 * The page bridge reads `<meta name="hoard-bridge-namespace">` and `<meta name="hoard-bridge-source-attribute">` to name
   its preview hooks (`<ns>-preview-session`, `<ns>-preview-revision`, `<ns>:canvas-changed`, `<ns>:preview-updated`);
-  defaults `hoard` and `data-hoard-src`.
+  defaults `hoard` and `data-hoard-src`. An agent cursor that expires is removed with its state, not left faded;
+  `HoardApp.pointTo(element, actor, {presence: true})` under reduced motion only scrolls the element into view and
+  draws no cursor. On `<ns>:preview-updated` (and resize or scroll) a cursor whose element was replaced finds it again
+  by `id`, then by the source attribute, and is retired when neither finds it.
 * `atomic.write_bytes_atomic(..., mode=0o600)` on Windows creates the temporary file with a protected ACL (the
   process account, SYSTEM and Administrators) before writing, and refuses a volume that cannot keep ACLs (the target is
   left untouched). With `private_fallback=True` it logs a warning and writes as before instead; `tokens` (an app's
   token at startup) and the `fam_know` outbox use that, so they never start failing where they used to work.
+
+#### Page extension points (opt-in)
+
+A page that needs more than the hooks above (its own place for the panel, its own controls inside it, the whole chat,
+its own transport rules) sets more members on `window.hoardCopilot`. A page that sets none of them gets exactly the
+panel, the DOM and the requests described above. Every hook below is isolated: notification hooks are called without
+being awaited (what they throw or reject stays with the page), and the launcher never waits on a page hook for more
+than `HOOK_MS` (2 s).
+
+* `mount: { container, placement }`: the button opens the panel inside `container` (an element, a CSS selector or a
+  function returning one) while the page shows it, otherwise floating as usual; `placement: 'start'` puts it first in
+  the container (default: last). The inline panel (`data-inline` on `aside.hoard-copilot`) follows the page's layout
+  (`--hoard-copilot-inline-height`, default `clamp(250px,46dvh,435px)`) and is moved, never rebuilt. Events:
+  `hoard:copilot-open` with `detail.container` (same forms), `detail.trigger` (gets the focus back when the panel is
+  closed) and `detail.placement` opens it there (no detail: floating, as before); `hoard:copilot-release` with
+  `detail.container` hides it and returns it to the floating layer; the launcher sends `hoard:copilot-visibility`
+  (`detail.container`, `detail.visible`) whenever an inline panel shows, hides or leaves its container.
+* `slots: ['top', 'bottom']` (or `true`): empty `div.hoard-copilot-slot[data-slot]` above and below the chat, for the
+  page to fill through `api.slots.top` / `api.slots.bottom`; a slot with nothing visible takes no room. Keys typed in
+  them stay in the panel like the chat's.
+* `onState(state, api)`: the panel's life. `state` is a snapshot `{ status, destination, error, session, busy, visible,
+  inline, change }`: `status` is `idle`, `searching` (reading `/api/copilot/info`, on every open and retry), `ready` or
+  `unavailable` (`error` holds the reason, `destination` the relay's `X-Hoard-Copilot-Destination` or `unavailable`);
+  `destination` starts with the one `/api/copilot/info` names and follows every relay answer (`onDestination` keeps
+  its earlier behaviour, changes only); `change` names what changed: `status`, `destination`, `session`, `panel` (a
+  project switch put another conversation on screen), `visibility` or `busy`.
+* `onTurnStart(detail, api)`, `onEvent(detail, api)` (every `faustus:event`, not only `tool_output`) and
+  `onError(detail, api)` (`faustus:error`). `onChange` / `onTurnEnd` and the window events are unchanged.
+* `fetch(request, next, api)`: sees every request of the panel (a `Request`) and returns its `Response`; `next()`
+  relays it, `next(request, init)` relays another request or the same one with other options (a deadline signal, say).
+  An `AbortError` thrown by the wrapper refuses the request; any other error, an answer that is not a `Response`, or
+  neither calling `next` nor answering within `HOOK_MS` makes the launcher relay the request as is. While a `next` runs
+  there is no limit; once it has answered, the wrapper has `HOOK_MS` more before that answer is used.
+* `api`, the last argument of these hooks (one object for the life of the page): `api.panel` (the `<faustus-chat>` on
+  screen), `api.root` (the panel's `aside`), `api.slots`, `api.state()`, `api.session()`, `api.run()` (the turn in
+  flight: `{ runId, stopRequested, ended, session }` or `null`), `api.stop()` (asks Faustus to stop that run through
+  the panel's own transport, so the `fetch` wrapper sees it; resolves `{ stopped, status, reason? }` and never
+  rejects), `api.rename(name)` (resolves `{ ok: true, name }` or `{ ok: false, reason }` with `empty`, `no_session`,
+  `stale`, `unsupported` or `failed`; the panel's list is refreshed), `api.endStream(message)` (ends the turn on screen
+  now with an error frame, without claiming Faustus stopped; a resume of that run gets the same end; `false` when no
+  turn runs) and `api.errorStream(message)` (such an answer, for a `fetch` wrapper to return).
+
+The launcher also guards conversations that change under it, with or without these hooks: a panel replaced on screen
+(a project switch) can no longer save its session id over the new one, mark a turn running, send, or move the new
+panel through its context request (that request fails with an `AbortError`); a navigation while the panel mounts, or
+while a project switch reads the context, makes that read stale and the newest route wins; no project switch happens
+while a send is still reading its context, however long it takes; and a saved conversation found gone is forgotten
+only if it is still the saved one.
 
 `FAUSTUS_MARK_SVG` and `FAUSTUS_BRAND` (`#e06c75`) in `hoard_link/copilot_launcher.py` supply the same
 mark and colour to apps with their own button. The icon button has an accessible
