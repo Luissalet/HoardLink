@@ -7,12 +7,14 @@ search is the fallback). Each app reports how that goes in a block of its status
 every running app and adds the state of the central memory's periodic refresh (``GET /api/refresh`` on ``mopple``) and
 its vector coverage (``GET /api/store/vectors``). It only reads: it never writes and never changes an app's settings.
 
-For each running app (except ``mopple`` itself), tried in this order until one answer carries a block, all apps in
-parallel and each app within a short budget:
+For each running app (except ``mopple`` itself, and apps absorbed by another one, which are read with their host), all
+apps in parallel and each app within a short budget:
 
 1. the status tool the manifest names in ``x-family.status_tool``, called with ``{}`` through the agent contract;
-2. ``GET /api/health``;
-3. ``GET /api/status``.
+2. every path the manifest names in ``x-family.status_path`` (a path, a list, or ``{lane: path}`` for named lanes);
+3. otherwise the known status paths, ``GET /api/health`` then ``GET /api/status``, up to the first block. An app that
+   hosts modules on its address (its answer lists ``modules: [{module, state}]``) is read module by module under
+   ``/<module>/``, one lane per module that is on; modules that are off are named, not read.
 
 A block is the value of ``knowledge``, ``knowledgeBackend`` or ``mopple_lanes`` (several lanes by name), at the top of
 the answer or one level down. Keys are folded to snake_case (``meanOverlap`` -> ``mean_overlap``) and nested counters
@@ -45,7 +47,13 @@ STAGES = ("local", "shadow", "mopple")
 BLOCK_KEYS = ("knowledge", "knowledge_backend", "mopple_lanes")
 LANES_KEYS = ("mopple_lanes", "lanes")
 APP_BUDGET_S = 3.0          # all the attempts for one app together
-REQUEST_TIMEOUT_S = 2.0     # one attempt
+REQUEST_TIMEOUT_S = 3.0     # one attempt may use what is left of the budget
+#: Read when the manifest declares neither a status tool nor a status path, in this order.
+KNOWN_STATUS_PATHS = ("/api/health", "/api/status")
+#: Fields that mean the app reads knowledge (a lane with none of them only publishes).
+READ_FIELDS = ("backend", "effective", "match", "comparisons", "mean_overlap", "mean_local_recall", "served_by_mopple",
+               "fallbacks", "local_only", "dropped", "mopple_reachable", "last_fallback_reason", "last_mopple_ms")
+PUBLISH_FIELDS = ("publish", "published", "pending", "refused")
 MOPPLE_TIMEOUT_S = 3.0
 CACHE_TTL_S = 5.0
 STALE_AFTER_S = 2 * 86400.0
@@ -59,7 +67,7 @@ TEXT_FIELDS = ("backend", "effective", "match", "last_error", "last_fallback_rea
 BOOL_FIELDS = ("mopple_reachable",)
 FIELDS = TEXT_FIELDS + INT_FIELDS + FLOAT_FIELDS + BOOL_FIELDS + ("publish",)
 ALIASES = {"reachable": "mopple_reachable", "served": "served_by_mopple", "fallback_reason": "last_fallback_reason",
-           "lasterror": "last_error"}
+           "lasterror": "last_error", "effective_backend": "effective"}
 
 
 def snake(key: Any) -> str:
@@ -129,6 +137,10 @@ def normalise_lane(raw: Any) -> dict[str, Any]:
     lane["publish"] = publish if isinstance(publish, bool) else _text(publish)
     effective, backend = lane["effective"], lane["backend"]
     lane["stage"] = effective if effective in STAGES else backend if backend in STAGES else None
+    reads = any(lane[name] is not None for name in READ_FIELDS)
+    publishes = any(lane[name] is not None for name in PUBLISH_FIELDS)
+    lane["kind"] = "read" if reads or not publishes else "publish"
+    lane["unavailable"] = None
     attention = []
     if (lane["errors"] or 0) > 0:
         attention.append("errors")
@@ -198,47 +210,157 @@ def _error_of(status: Optional[int], body: Any) -> str:
     return "timeout" if "timed out" in text.lower() or "timeout" in text.lower() else (text or "not reachable")
 
 
+def _own_path(value: Any) -> Optional[str]:
+    """A path on the app's own address (``/x/api/health``), never another host."""
+    if not isinstance(value, str):
+        return None
+    path = value.strip()
+    return path if path.startswith("/") and not path.startswith("//") and "://" not in path and " " not in path else None
+
+
+def declared_paths(family: Any) -> list[tuple[Optional[str], str]]:
+    """``x-family.status_path`` as ``[(lane name or None, path)]``: a path, a list of paths or ``{lane: path}``."""
+    raw = family.get("status_path") if isinstance(family, dict) else None
+    if isinstance(raw, dict):
+        return [(str(name), path) for name, path in ((k, _own_path(v)) for k, v in raw.items()) if path]
+    if isinstance(raw, (list, tuple)):
+        paths = [p for p in (_own_path(v) for v in raw) if p]
+        return [(None if len(paths) == 1 else p, p) for p in paths]
+    path = _own_path(raw)
+    return [(None, path)] if path else []
+
+
+def host_modules(answer: Any) -> list[tuple[str, str]]:
+    """``[(module, state)]`` of an app that hosts modules on its own address (``{modules: [{module, state}]}``,
+    each module served under ``/<module>/``); empty for any other answer."""
+    mods = answer.get("modules") if isinstance(answer, dict) else None
+    if not isinstance(mods, list):
+        return []
+    out = []
+    for m in mods:
+        if isinstance(m, dict) and isinstance(m.get("module"), str) and re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,40}", m["module"]):
+            out.append((m["module"], str(m.get("state") or "")))
+    return out
+
+
+def _block_of(body: Any, *, bare: bool = False) -> Optional[tuple[str, Any]]:
+    found = find_block(body)
+    if found is None and bare and isinstance(body, dict) and _known(body):
+        return "knowledge", body            # a declared path may answer the block itself
+    return found
+
+
+def _named(lanes: list[dict[str, Any]], name: Optional[str]) -> list[dict[str, Any]]:
+    if not name:
+        return lanes
+    return [{**lane, "lane": name if not lane["lane"] else f"{name} \u00b7 {lane['lane']}"} for lane in lanes]
+
+
+def _unavailable(name: str, error: str) -> dict[str, Any]:
+    return {"lane": name, **normalise_lane({}), "kind": "unavailable", "unavailable": error}
+
+
 def probe_app(app: Any, *, budget: float = APP_BUDGET_S, timeout: float = REQUEST_TIMEOUT_S,
               call_tool: Callable[..., dict[str, Any]] = contract.call_app,
               request: Callable[..., tuple[Optional[int], Any]] = contract.app_request,
               clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
-    """Read one app's knowledge block: ``{state: reading|no_block|unreachable, via, lanes, error?}``."""
+    """Read one app's knowledge block(s): ``{state: reading|no_block|unreachable, via, lanes, modules_off, error?}``.
+
+    Order: the declared status tool, then every declared status path (``x-family.status_path``), then, when nothing was
+    declared or found, the known status paths (:data:`KNOWN_STATUS_PATHS`), stopping at the first block. When one of
+    those answers lists the modules the app hosts (``modules: [{module, state}]``), each module that is on is read the
+    same way under ``/<module>/`` as a lane named after it; modules that are off are only named (``modules_off``)."""
     deadline = clock() + budget
-    steps: list[tuple[str, str]] = []
-    tool = (getattr(app, "family", None) or {}).get("status_tool")
-    if isinstance(tool, str) and tool.strip():
-        steps.append(("tool", tool.strip()))
-    steps += [("get", "/api/health"), ("get", "/api/status")]
-    answered: Optional[str] = None
-    last_error = ""
-    for kind, target in steps:
+    family = getattr(app, "family", None) or {}
+    answered: list[str] = []
+    errors: list[str] = []
+    sources: list[str] = []                 # where the blocks came from
+
+    def get(path: str) -> tuple[bool, Any]:
         left = deadline - clock()
         if left <= 0.05:
-            last_error = last_error or "timeout"
-            break
-        wait = min(timeout, left)
-        via = f"tool {target}" if kind == "tool" else f"GET {target}"
-        if kind == "tool":
-            res = call_tool(app, target, {}, timeout=wait, caller="hub")
-            ok, body = bool(res.get("ok")), res.get("result")
-            message = str(res.get("error") or "")
-            error = "" if ok else "timeout" if "timed out" in message.lower() or "timeout" in message.lower() \
-                else (message or "not reachable")
+            errors.append("timeout")
+            return False, None
+        status, body = request(app, "GET", path, timeout=min(timeout, left))
+        if status is not None and 200 <= status < 300:
+            answered.append(f"GET {path}")
+            return True, body
+        errors.append(_text(_error_of(status, body)) or "not reachable")
+        return False, None
+
+    def done(lanes: list[dict[str, Any]], modules_off: list[str]) -> dict[str, Any]:
+        if lanes:
+            return {"state": "reading", "via": ", ".join(dict.fromkeys(sources or answered)), "lanes": lanes,
+                    "modules_off": modules_off}
+        if answered:
+            return {"state": "no_block", "via": answered[0], "lanes": [], "modules_off": modules_off}
+        return {"state": "unreachable", "via": None, "lanes": [], "modules_off": modules_off,
+                "error": errors[-1] if errors else "not reachable"}
+
+    tool = family.get("status_tool")
+    if isinstance(tool, str) and tool.strip() and deadline - clock() > 0.05:
+        res = call_tool(app, tool.strip(), {}, timeout=min(timeout, deadline - clock()), caller="hub")
+        if res.get("ok"):
+            answered.append(f"tool {tool.strip()}")
+            found = _block_of(res.get("result"), bare=True)
+            if found is not None:
+                sources.append(f"tool {tool.strip()}")
+                return done(_lanes(*found), [])
         else:
-            status, body = request(app, "GET", target, timeout=wait)
-            ok = status is not None and 200 <= status < 300
-            error = "" if ok else _error_of(status, body)
+            message = str(res.get("error") or "")
+            errors.append("timeout" if "timed out" in message.lower() or "timeout" in message.lower()
+                          else (_text(message) or "not reachable"))
+
+    declared = declared_paths(family)
+    if declared:
+        lanes: list[dict[str, Any]] = []
+        for name, path in declared:
+            ok, body = get(path)
+            found = _block_of(body, bare=True) if ok else None
+            if found is not None:
+                sources.append(f"GET {path}")
+                lanes += _named(_lanes(*found), name)
+            elif name:
+                lanes.append(_unavailable(name, "no block" if ok else errors[-1]))
+        if any(lane["kind"] != "unavailable" for lane in lanes) or (lanes and answered):
+            return done(lanes, [])
+
+    for path in KNOWN_STATUS_PATHS:
+        ok, body = get(path)
         if not ok:
-            last_error = _text(error) or "not reachable"
             continue
-        answered = answered or via
-        found = find_block(body)
+        found = _block_of(body)
         if found is not None:
-            key, value = found
-            return {"state": "reading", "via": via, "key": key, "lanes": _lanes(key, value)}
-    if answered:
-        return {"state": "no_block", "via": answered, "lanes": []}
-    return {"state": "unreachable", "via": None, "lanes": [], "error": last_error or "not reachable"}
+            sources.append(f"GET {path}")
+            return done(_lanes(*found), [])
+        modules = host_modules(body)
+        if modules:
+            lanes, off = [], []
+            for module, state in modules:
+                if state != "on":
+                    off.append(module)
+                    continue
+                for sub in KNOWN_STATUS_PATHS:
+                    sub_ok, sub_body = get(f"/{module}{sub}")
+                    sub_found = _block_of(sub_body) if sub_ok else None
+                    if sub_found is not None:
+                        sources.append(f"GET /{module}{sub}")
+                        lanes += _named(_lanes(*sub_found), module)
+                        break
+            return done(lanes, off)
+    return done([], [])
+
+def absorbed_host(family: Any) -> Optional[str]:
+    """The id of the app that absorbed this one (``x-family.absorbed_by`` with ``standalone`` not true): such an app
+    lives inside its host, answers through it, and is not read on its own. None for any other app."""
+    if not isinstance(family, dict) or not isinstance(family.get("absorbed_by"), dict):
+        return None
+    absorbed = family["absorbed_by"]
+    host = absorbed.get("id")
+    if not isinstance(host, str) or not host.strip():
+        return None
+    return None if absorbed.get("standalone", family.get("standalone")) is True else host.strip()
+
 
 # ---- the central memory ------------------------------------------------------------------------
 
@@ -345,22 +467,26 @@ class KnowledgeStatusFacet(Facet):
         self.request: Callable[..., tuple[Optional[int], Any]] = contract.app_request
         self.clock: Callable[[], float] = time.time
 
-    def _apps(self) -> tuple[list[tuple[Any, dict[str, Any]]], list[dict[str, Any]], Optional[tuple[Any, dict[str, Any]]]]:
-        """(running apps to read, apps not running, the central memory) from the hub's snapshot."""
+    def _apps(self) -> tuple[list[tuple[Any, dict[str, Any]]], list[dict[str, Any]], Optional[tuple[Any, dict[str, Any]]],
+                             list[dict[str, Any]]]:
+        """(running apps to read, apps not running, the central memory, apps absorbed by another) from the snapshot."""
         snap = self.hub.snapshot()
         by_id = {a.get("id"): a for a in snap.get("apps", []) if isinstance(a, dict)}
-        running, stopped, mopple = [], [], None
+        running, stopped, mopple, hosted = [], [], None, []
         for app in self.hub.apps:
             row = by_id.get(app.id) or {}
             url = row.get("url") or app.url
             target = replace(app, url=url) if url and url != app.url else app
-            if app.id == MOPPLE_APP:
+            host = absorbed_host(app.family)
+            if host:
+                hosted.append({"id": app.id, "name": app.name, "host": host})
+            elif app.id == MOPPLE_APP:
                 mopple = (target, row)
             elif row.get("state") in RUNNING_STATES and target.url:
                 running.append((target, row))
             else:
                 stopped.append({"id": app.id, "name": app.name, "state": row.get("state") or "down"})
-        return running, stopped, mopple
+        return running, stopped, mopple, hosted
 
     def _app_row(self, app: Any, row: dict[str, Any]) -> dict[str, Any]:
         t0 = time.monotonic()
@@ -368,7 +494,8 @@ class KnowledgeStatusFacet(Facet):
             res = probe_app(app, budget=self.app_budget_s, timeout=self.request_timeout_s,
                             call_tool=self.call_tool, request=self.request)
         except Exception as exc:  # noqa: BLE001
-            res = {"state": "unreachable", "via": None, "lanes": [], "error": _text(f"{type(exc).__name__}: {exc}")}
+            res = {"state": "unreachable", "via": None, "lanes": [], "modules_off": [],
+                   "error": _text(f"{type(exc).__name__}: {exc}")}
         attention = ["unreachable"] if res["state"] == "unreachable" else []
         for lane in res["lanes"]:
             attention += [code for code in lane["attention"] if code not in attention]
@@ -409,7 +536,7 @@ class KnowledgeStatusFacet(Facet):
         """Read every running app and the central memory now (no cache)."""
         t0 = time.monotonic()
         now = self.clock()
-        running, stopped, mopple = self._apps()
+        running, stopped, mopple, hosted = self._apps()
         with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
             mopple_f = pool.submit(self._mopple, mopple, now)
             rows = list(pool.map(lambda pair: self._app_row(*pair), running))
@@ -417,7 +544,7 @@ class KnowledgeStatusFacet(Facet):
         rows.sort(key=lambda r: (not r["attention"], str(r["name"]).lower()))
         stages = {stage: 0 for stage in STAGES}
         for r in rows:
-            for stage in {lane["stage"] for lane in r["lanes"] if lane["stage"]}:
+            for stage in {lane["stage"] for lane in r["lanes"] if lane["stage"] and lane["kind"] == "read"}:
                 stages[stage] += 1
         attention: list[dict[str, Any]] = []
         for r in rows:
@@ -438,9 +565,11 @@ class KnowledgeStatusFacet(Facet):
         summary = {"running": len(rows), "stopped": len(stopped), "reading": sum(r["state"] == "reading" for r in rows),
                    "no_block": sum(r["state"] == "no_block" for r in rows),
                    "unreachable": sum(r["state"] == "unreachable" for r in rows), "stages": stages,
-                   "attention": len(attention)}
+                   "publish_only": sum(bool(r["lanes"]) and all(x["kind"] == "publish" for x in r["lanes"]) for r in rows),
+                   "hosted": len(hosted), "attention": len(attention)}
         return {"ok": True, "generated_at": datetime.fromtimestamp(now, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "took_ms": int((time.monotonic() - t0) * 1000), "apps": rows, "stopped": stopped, "mopple": central,
+                "took_ms": int((time.monotonic() - t0) * 1000), "apps": rows, "stopped": stopped, "hosted": hosted,
+                "mopple": central,
                 "summary": summary, "attention": attention, "stale_after_s": STALE_AFTER_S}
 
     def report(self, fresh: bool = False) -> dict[str, Any]:
@@ -483,5 +612,5 @@ class KnowledgeStatusFacet(Facet):
         return {TOOL_NAME: hub_knowledge_status}
 
 
-__all__ = ["KnowledgeStatusFacet", "find_block", "normalise_lane", "normalise_refresh", "normalise_vectors", "probe_app",
+__all__ = ["KnowledgeStatusFacet", "absorbed_host", "declared_paths", "find_block", "host_modules", "normalise_lane", "normalise_refresh", "normalise_vectors", "probe_app",
            "snake"]

@@ -123,10 +123,17 @@
     head.append(appLink(app.name, app.url));
     if (lane && lane.lane) head.append(sub(tr('Carril: ', 'Lane: ') + lane.lane));
     if (lane && [lane.published, lane.pending, lane.refused].some((v) => v !== null && v !== undefined)) {
-      const line = sub(tr('Publicación: ', 'Publishing: ') + [
+      const mode = lane.publish === true ? 'on' : lane.publish === false ? 'off' : lane.publish;
+      const line = sub(tr('Publicación', 'Publishing') + (mode ? ` (${mode})` : '') + ': ' + [
         `${num(lane.published)} ${tr('publicadas', 'published')}`, `${num(lane.pending)} ${tr('pendientes', 'pending')}`, ''].join(' · '));
       line.append(el('span', lane.refused ? 'ks-bad' : '', `${num(lane.refused)} ${tr('rechazadas', 'refused')}`));
       head.append(line);
+    }
+    if (!lane && app.modules_off && app.modules_off.length) {
+      head.append(sub(tr('Módulos parados, no se consultan: ', 'Stopped modules, not read: ') + app.modules_off.join(', ')));
+    }
+    if (lane && app.modules_off && app.modules_off.length && lane === app.lanes[app.lanes.length - 1]) {
+      head.append(sub(tr('Módulos parados, no se consultan: ', 'Stopped modules, not read: ') + app.modules_off.join(', ')));
     }
     tr_.append(cell(tr('Aplicación', 'Application'), head, 'ks-head'));
     const stage = el('span', 'ks-stage');
@@ -136,6 +143,17 @@
       const box = el('div');
       box.append(stage);
       if (app.error) box.append(sub(app.error));
+      tr_.append(cell(tr('Etapa', 'Stage'), box));
+    } else if (lane && lane.kind === 'publish') {
+      stage.dataset.stage = 'none';
+      stage.textContent = tr('Solo publica en la memoria central', 'Only publishes to the central memory');
+      tr_.append(cell(tr('Etapa', 'Stage'), stage));
+    } else if (lane && lane.kind === 'unavailable') {
+      stage.dataset.stage = 'none';
+      stage.textContent = tr('No disponible', 'Not available');
+      const box = el('div');
+      box.append(stage);
+      if (lane.unavailable) box.append(sub(lane.unavailable === 'no block' ? tr('sin bloque de conocimiento', 'no knowledge block') : lane.unavailable));
       tr_.append(cell(tr('Etapa', 'Stage'), box));
     } else if (!lane) {
       stage.dataset.stage = 'none';
@@ -152,7 +170,7 @@
       if (lane.match) box.append(sub(tr(`Coincidencia: ${lane.match}`, `Match: ${lane.match}`)));
       tr_.append(cell(tr('Etapa', 'Stage'), box));
     }
-    const has = Boolean(lane);
+    const has = Boolean(lane) && lane.kind === 'read';
     tr_.append(cell(tr('Comparaciones', 'Comparisons'), has ? num(lane.comparisons) : DASH, 'num'));
     tr_.append(cell(tr('Coincidencia media', 'Mean overlap'), has ? share(lane.mean_overlap) : DASH, 'num'));
     tr_.append(cell(tr('Cobertura de lo local', 'Local recall'), has ? share(lane.mean_local_recall) : DASH, 'num'));
@@ -191,6 +209,7 @@
         tr(`${s.stages.local} en local`, `${s.stages.local} local`),
         tr(`${s.no_block} sin lectura desde la memoria central`, `${s.no_block} not reading from the central memory`),
       ];
+      if (s.publish_only) parts.push(tr(`${s.publish_only} solo publican`, `${s.publish_only} only publish`));
       if (s.unreachable) parts.push(tr(`${s.unreachable} sin respuesta`, `${s.unreachable} not answering`));
       sec.append(el('p', 'hint', tr(`${s.running} en marcha: `, `${s.running} running: `) + parts.join(' · ')));
       const [t, tbody] = table([[tr('Aplicación', 'Application')], [tr('Etapa', 'Stage')],
@@ -203,6 +222,14 @@
         else laneRow(app, null, tbody);
       }
       sec.append(t);
+    }
+    if (d.hosted && d.hosted.length) {
+      const det = el('details', 'ks-stopped');
+      const n = d.hosted.length;
+      det.append(el('summary', '', n === 1 ? tr('1 aplicación vive dentro de otra y se consulta con ella', '1 application lives inside another and is read with it')
+        : tr(`${n} aplicaciones viven dentro de otra y se consultan con ella`, `${n} applications live inside another and are read with it`)));
+      det.append(el('p', 'hint', d.hosted.map((a) => (a.name.includes('\u00b7') ? a.name : `${a.name} (${a.host})`)).join(' · ')));
+      sec.append(det);
     }
     if (d.stopped.length) {
       const det = el('details', 'ks-stopped');

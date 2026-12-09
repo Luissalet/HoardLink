@@ -16,8 +16,9 @@ import pytest
 from hoard_link.hub import tools
 from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
-from hoard_link.hub.knowledge_status import (KnowledgeStatusFacet, find_block, normalise_lane, normalise_refresh,
-                                             normalise_vectors, probe_app, snake)
+from hoard_link.hub.knowledge_status import (KnowledgeStatusFacet, absorbed_host, declared_paths, find_block,
+                                             host_modules, normalise_lane, normalise_refresh, normalise_vectors,
+                                             probe_app, snake)
 
 from ._hub_fakes import _QuietServer, http, serve, ui_headers
 from .conftest import free_port, write_manifest
@@ -88,10 +89,13 @@ class Toy:
 
 
 def family_hub(tmp_path: Path, toys: list[Toy], status_tools: dict[str, str] | None = None,
-               missing: tuple[str, ...] = ()) -> Hub:
+               missing: tuple[str, ...] = (), families: dict[str, dict] | None = None) -> Hub:
     root = tmp_path / "apps"
     for toy in toys:
-        extra = {"x-family": {"status_tool": status_tools[toy.app_id]}} if toy.app_id in (status_tools or {}) else None
+        fam = dict((families or {}).get(toy.app_id) or {})
+        if toy.app_id in (status_tools or {}):
+            fam["status_tool"] = status_tools[toy.app_id]
+        extra = {"x-family": fam} if fam else None
         folder = write_manifest(root / f"{toy.app_id.title()} Hoard", toy.app_id, toy.port, extra=extra)
         (folder / "data").mkdir(exist_ok=True)
         (folder / "data" / "mcp-token").write_text(f"token-{toy.app_id}", encoding="utf-8")
@@ -227,7 +231,7 @@ def test_probe_order_tool_then_health_then_status():
 def test_probe_without_block_failing_and_timeout():
     res = probe_app(_App(), request=lambda app, m, p, timeout: (200, {"service": "toy"}) if p == "/api/health"
                     else (404, {"detail": "Not Found"}))
-    assert res == {"state": "no_block", "via": "GET /api/health", "lanes": []}
+    assert res == {"state": "no_block", "via": "GET /api/health", "lanes": [], "modules_off": []}
     res = probe_app(_App(), request=lambda app, m, p, timeout: (500, {"error": "boom"}))
     assert res["state"] == "unreachable" and res["error"] == "HTTP 500"
     res = probe_app(_App(), request=lambda app, m, p, timeout: (None, {"transport": "connection_failed"}))
@@ -305,7 +309,7 @@ def test_report_over_a_family(tmp_path, toys):
         assert set(rows) == {"reader", "camel", "lanes", "publisher", "plain"}          # mopple has its own section
         assert [s["id"] for s in r["stopped"]] == ["dead"]
         reader = rows["reader"]
-        assert reader["state"] == "reading" and reader["via"] == "GET /api/health" and reader["key"] == "knowledge"
+        assert reader["state"] == "reading" and reader["via"] == "GET /api/health"
         assert reader["lanes"][0]["errors"] == 2 and reader["attention"] == ["errors"]
         camel = rows["camel"]
         assert camel["via"] == "GET /api/status" and camel["lanes"][0]["mean_overlap"] == 0.5
@@ -400,6 +404,90 @@ def test_route_tool_and_catalogue(tmp_path, toys):
     finally:
         server.shutdown()
         server.server_close()
+        hub.close()
+
+
+# ---- declared paths, module hosts, publish-only and absorbed apps ---------------------------------------
+
+def test_aliases_publish_only_and_parsers():
+    hyp = normalise_lane({"backend": "mopple", "effectiveBackend": "shadow", "servedByMopple": 9})
+    assert hyp["effective"] == "shadow" and hyp["stage"] == "shadow" and hyp["kind"] == "read"
+    talos = normalise_lane({"publish": "off", "published": 0, "pending": 0, "refused": 0, "last_error": ""})
+    assert talos["kind"] == "publish" and talos["publish"] == "off" and talos["stage"] is None and talos["attention"] == []
+    assert normalise_lane({"backend": "local"})["kind"] == "read" and normalise_lane({})["kind"] == "read"
+    assert declared_paths({"status_path": "/api/x"}) == [(None, "/api/x")]
+    assert declared_paths({"status_path": ["/a", "http://evil/b", "//c", "/d"]}) == [("/a", "/a"), ("/d", "/d")]
+    assert declared_paths({"status_path": {"design": "/design/api/health", "docs": "/babel/api/health", "x": 3}}) == \
+        [("design", "/design/api/health"), ("docs", "/babel/api/health")]
+    assert declared_paths({}) == [] and declared_paths(None) == [] and declared_paths({"status_path": "relative"}) == []
+    assert host_modules({"modules": [{"module": "design", "state": "on"}, {"module": "Bad Name", "state": "on"},
+                                     "loaded-name", {"module": "babel", "state": "off"}]}) == [("design", "on"), ("babel", "off")]
+    assert host_modules({"modules": ["a", "b"]}) == [] and host_modules(None) == []
+    assert absorbed_host({"absorbed_by": {"id": "talos"}, "standalone": False}) == "talos"
+    assert absorbed_host({"absorbed_by": {"id": "talos", "standalone": True}}) is None
+    assert absorbed_host({"absorbed_by": {"id": "talos"}, "standalone": True}) is None
+    assert absorbed_host({"absorbed_by": "talos"}) is None and absorbed_host({}) is None
+
+
+def _routes(table):
+    def request(app, method, path, timeout):
+        value = table.get(path, (404, {"detail": "Not Found"}))
+        return value if isinstance(value, tuple) else (200, value)
+    return request
+
+
+def test_module_host_is_read_module_by_module():
+    shadow = {"backend": "shadow", "effective": "shadow", "comparisons": 2}
+    table = {"/api/health": {"ok": True, "modules": [{"module": "design", "state": "on"}, {"module": "babel", "state": "off"},
+                                                     {"module": "theseus", "state": "off"}]},
+             "/design/api/health": {"service": "v", "knowledge": shadow},
+             "/babel/api/health": (409, {"error": "Module is off"})}
+    res = probe_app(_App(), request=_routes(table))
+    assert res["state"] == "reading" and res["via"] == "GET /design/api/health"
+    assert [lane["lane"] for lane in res["lanes"]] == ["design"] and res["lanes"][0]["stage"] == "shadow"
+    assert res["modules_off"] == ["babel", "theseus"]
+    # nothing on reads nothing, and says so
+    table["/api/health"] = {"modules": [{"module": "babel", "state": "off"}]}
+    assert probe_app(_App(), request=_routes(table)) == {"state": "no_block", "via": "GET /api/health", "lanes": [],
+                                                         "modules_off": ["babel"]}
+
+
+def test_declared_status_paths_name_their_lanes():
+    shadow = {"backend": "shadow", "effective": "shadow", "comparisons": 2}
+    table = {"/design/api/health": {"knowledge": shadow}, "/babel/api/health": (409, {"error": "Module is off"}),
+             "/api/health": {"knowledge": {"backend": "local"}}}
+    fam = {"status_path": {"design": "/design/api/health", "docs": "/babel/api/health"}}
+    res = probe_app(_App(fam), request=_routes(table))
+    assert res["state"] == "reading" and res["via"] == "GET /design/api/health"
+    design, docs = res["lanes"]
+    assert (design["lane"], design["stage"], design["kind"]) == ("design", "shadow", "read")
+    assert (docs["lane"], docs["kind"], docs["unavailable"], docs["attention"]) == ("docs", "unavailable", "HTTP 409", [])
+    # a declared path may answer the bare block; one that gives nothing falls back to the known paths
+    table["/api/knowledge/settings"] = {"backend": "mopple", "effective": "shadow"}
+    res = probe_app(_App({"status_path": "/api/knowledge/settings"}), request=_routes(table))
+    assert res["lanes"][0]["stage"] == "shadow" and res["via"] == "GET /api/knowledge/settings"
+    res = probe_app(_App({"status_path": "/missing"}), request=_routes(table))
+    assert res["via"] == "GET /api/health" and res["lanes"][0]["stage"] == "local"
+
+
+def test_absorbed_and_publish_only_apps_in_a_hub(tmp_path, toys):
+    host = toys("host", {"/api/health": {"knowledge": {"publish": "off", "published": 0, "pending": 0, "refused": 0}}})
+    guest = toys("guest", {"/api/health": (409, {"error": "Module is off"})})
+    modules = toys("modhost", {"/api/health": {"modules": [{"module": "design", "state": "on"}, {"module": "babel", "state": "off"}]},
+                               "/design/api/health": {"knowledge": {"backend": "shadow", "comparisons": 1}}})
+    hub = family_hub(tmp_path, [host, guest, modules],
+                     families={"guest": {"absorbed_by": {"id": "host", "module": "guest"}, "standalone": False}})
+    try:
+        facet = hub.facet("knowledge_status")
+        r = facet.report(fresh=True)
+        rows = {row["id"]: row for row in r["apps"]}
+        assert "guest" not in rows and r["hosted"] == [{"id": "guest", "name": "Guest's Hoard", "host": "host"}]
+        assert guest.count("GET", "/api/status") == 0             # never read by the panel (only the hub's own health check)
+        assert all(a["app"] != "guest" for a in r["attention"]) and r["attention"] == []
+        assert rows["host"]["lanes"][0]["kind"] == "publish" and r["summary"]["publish_only"] == 1
+        assert rows["modhost"]["lanes"][0]["lane"] == "design" and rows["modhost"]["modules_off"] == ["babel"]
+        assert r["summary"]["stages"] == {"local": 0, "shadow": 1, "mopple": 0} and r["summary"]["hosted"] == 1
+    finally:
         hub.close()
 
 # ---- the page -------------------------------------------------------------------------------------------------
