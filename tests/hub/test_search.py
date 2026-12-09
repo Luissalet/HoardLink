@@ -306,6 +306,7 @@ def test_mopple_answers_first_with_origin_apps_and_dedupes(tmp_path):
         assert mopple.calls[-1]["name"] == "mopple_recall" and mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 5}
         hits = g["mopple"]["results"]
         assert [h["app"] for h in hits] == ["notes", "links", "mopple"]                  # the origin of each item, from its URI
+        assert hits[0].pop("open")["reason"] == "no_pattern"                              # where it opens: the app's home
         assert hits[0] == {"title": "Shopping list", "snippet": "milk", "id": "hoard://notes/note/1", "url": "", "app": "notes",
                            "kind": "note", "ref": "hoard://notes/note/1", "score": 0.03,
                            "scope": {"sphere": "personal", "project": None, "world": None}}
@@ -467,7 +468,7 @@ def test_passages_ask_mopple_for_passages_and_show_the_cited_passage(tmp_path):
         # by default nothing changes: no granularity sent, no passage fields, no passages flag
         res = search.search("shop", limit=5)
         assert mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 5} and "passages" not in res
-        assert set(groups_by_app(res)["mopple"]["results"][0]) == {"title", "snippet", "id", "url", "app", "kind", "ref"}
+        assert set(groups_by_app(res)["mopple"]["results"][0]) == {"title", "snippet", "id", "url", "app", "kind", "ref", "open"}
         # with one app asked for, source_app and granularity travel together
         search.search("shop", apps=["notes"], passages=True)
         assert mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 8, "source_app": "notes", "granularity": "passage"}
@@ -518,3 +519,241 @@ def test_passages_over_http_and_the_tool(tmp_path):
         hub.close()
         for a in (notes, links, mopple):
             a.stop()
+
+
+# ---- the search engine: memory options, pages, facets, freshness, where each hit opens ------------------------------
+
+from hoard_link.hub import search as search_mod                                     # noqa: E402
+from hoard_link.hub.search import freshness_view, memory_options, options_from_query  # noqa: E402
+
+from ._search_memory_fake import FakeMemory, memory_schema                           # noqa: E402
+
+
+def engine(tmp_path, memory=None, *, with_people=True):
+    """A hub with the fake memory, Kafka (deep links), People (its own search, no deep link), Links (stopped,
+    startable, deep links) and Guest (hosted inside Host)."""
+    memory = memory or FakeMemory()
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}],
+                     {"mopple_recall": memory.recall})
+    kafka, host = FakeApp("kafka"), FakeApp("host")
+    fakes = [mopple, kafka, host]
+    if with_people:
+        fakes.append(FakeApp("people", [{"name": "people_search", "inputSchema": schema(query="string", limit="integer"), "annotations": RO}],
+                             {"people_search": lambda a: {"results": [{"title": "Marta (own search)", "id": "p7"}]}}))
+    hub = make_hub(tmp_path, fakes, extra_apps=["links", "guest"])
+    hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "locator": "page:{page}", "path": "/documents/{id}?page={page}"},
+                                       {"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
+    hub.get("links").family["open"] = [{"uri": "hoard://links/document/article-{id}", "path": "/#/read/{id}"}]
+    hub.get("links").launchable = True
+    hub.get("guest").family["absorbed_by"] = {"id": "host", "module": "guest"}
+    return hub, memory, fakes
+
+
+def stop_all(hub, fakes):
+    hub.close()
+    for f in fakes:
+        f.stop()
+
+
+def test_memory_options_are_checked_like_the_memory_checks_them():
+    assert memory_options(None) == {} and memory_options({}) == {}
+    ok = memory_options({"match": "all", "prefix": True, "order": "recent", "order_by": "valid_from", "offset": 20,
+                         "kinds": "document", "scope": "work", "meta": {"year": 2026}, "locator_prefix": ["page:"],
+                         "freshness": False, "per_document": 3, "with_title": None})
+    assert ok == {"match": "all", "prefix": True, "order": "recent", "order_by": "valid_from", "offset": 20, "kinds": ["document"],
+                  "scope": {"sphere": "work"}, "meta": {"year": 2026}, "locator_prefix": ["page:"], "freshness": False, "per_document": 3}
+    assert memory_options({"scope": '{"sphere": "work", "project": "p1"}'})["scope"] == {"sphere": "work", "project": "p1"}
+    for bad, words in [({"match": "fuzzy"}, "match"), ({"prefix": True}, "prefix applies"), ({"match": "any", "prefix": True}, "prefix"),
+                       ({"with_title": True, "match": "text"}, "with_title"), ({"order_by": "valid_from"}, "order_by"),
+                       ({"offset": -1}, "offset"), ({"per_document": 50}, "per_document"), ({"kinds": ["a b/c"]}, "kinds"),
+                       ({"scope": {"planet": "x"}}, "scope"), ({"meta": {}}, "meta"), ({"colour": "red"}, "unknown option"),
+                       ({"locator_prefix": "page:"}, "locator_prefix")]:
+        with pytest.raises(ValueError, match=words):
+            memory_options(bad)
+    q = {"match": "phrase", "prefix": "1", "offset": "40", "kinds": "note,person", "meta": '{"a": 1}', "locator_prefix": '["p:1"]', "scope": "work"}
+    assert options_from_query(q.get) == {"match": "phrase", "prefix": True, "offset": 40, "kinds": ["note", "person"], "meta": {"a": 1},
+                                         "locator_prefix": ["p:1"], "scope": "work"}
+    with pytest.raises(ValueError):
+        options_from_query({"offset": "many"}.get)
+    with pytest.raises(ValueError):
+        options_from_query({"prefix": "maybe"}.get)
+
+
+def test_freshness_view_marks_late_and_failing_apps():
+    now = 1_796_810_000.0          # 2026-12-09 around 09:53 UTC
+    view = freshness_view({
+        "kafka": {"last_recorded": "2026-12-06T09:00:00+00:00", "imports": [{"importer": "kafka", "last_ok": "2026-12-05T09:00:00+00:00", "ok": True}]},
+        "people": {"last_recorded": "x", "imports": [{"importer": "people", "last_ok": "2026-12-09T08:00:00Z", "ok": True, "error": "secret"}]},
+        "links": {"imports": [{"importer": "links", "last_ok": "2026-12-09T08:00:00Z", "ok": False}]},
+        "notes": {"last_recorded": "2026-12-01T00:00:00Z", "imports": []},
+        "junk": "nope"}, now=now)
+    assert view["kafka"]["stale"] and view["kafka"]["lag_s"] > 3 * 86400 and view["kafka"]["last_ok"].startswith("2026-12-05T09:00")
+    assert not view["people"]["stale"] and "error" not in view["people"]["imports"][0]
+    assert view["links"]["stale"] and view["links"]["failing"] == ["links"]
+    assert view["notes"]["stale"] is False and "lag_s" not in view["notes"] and "junk" not in view
+    assert freshness_view(None) == {}
+
+
+def test_options_reach_the_memory_and_the_answer_is_paged_and_resolved(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        search = hub.facet("search")
+        res = search.search("factura agua", limit=5, options={"match": "all", "order": "recent"})
+        args = memory.calls[-1]
+        assert args == {"query": "factura agua", "limit": 5, "match": "all", "order": "recent"}
+        assert res["ok"] and res["memory"] == "up" and res["total"] == 30 and res["has_more"] is True and res["offset"] == 0
+        assert res["terms"] == {"used": ["factura", "agua"], "dropped": [], "too_short": []}
+        assert res["options"] == {"match": "all", "order": "recent"}
+        hits = res["groups"][0]["results"]
+        assert len(hits) == 5 and hits[0]["title"] == "Factura del agua n.º 1"                       # newest first
+        assert hits[0]["date"].startswith("2026-") and hits[0]["open"]["exact"] is True
+        assert hits[0]["open"]["url"] == hub.get("kafka").url.rstrip("/") + "/documents/bill-1"
+        assert res["freshness"]["kafka"]["stale"] is True                                            # its importer is days behind
+        # the next page: memory only, same list, no overlap
+        res2 = search.search("factura agua", limit=5, options={"match": "all", "order": "recent", "offset": 5})
+        assert res2["sources"] == "memory" and [g["app"] for g in res2["groups"]] == ["mopple"]
+        assert res2["groups"][0]["results"][0]["title"] == "Factura del agua n.º 6" and res2["offset"] == 5
+        # passages: the locator decides the exact place
+        res = search.search("gotera", options={"match": "any"}, passages=True)
+        roof = res["groups"][0]["results"][0]
+        assert roof["locator"] == "page:1" and roof["open"]["url"].endswith("/documents/roof?page=1") and roof["open"]["locator_used"]
+        # a stopped app that can start, an app without deep links, a hosted app
+        res = search.search("guia cartas", options={"match": "all"})
+        guide = res["groups"][0]["results"][0]
+        assert guide["open"]["action"] == "start" and guide["open"]["exact"] and guide["open"]["url"].endswith("/#/read/9")
+        res = search.search("marta", options={"match": "any"})
+        marta = next(h for h in res["groups"][0]["results"] if h["app"] == "people")
+        assert marta["open"]["exact"] is False and marta["open"]["reason"] == "no_pattern" and marta["open"]["action"] == "open"
+        assert any(g["app"] == "people" for g in res["groups"][1:])                                 # the app's own search too
+        res = search.search("puerto faro", options={"match": "all"})
+        note = res["groups"][0]["results"][0]
+        assert note["open"]["hosted_in"] == "host" and note["open"]["url"].startswith(hub.get("host").url.rstrip("/") + "/guest")
+        # without options nothing new is sent (the classic answer)
+        search.search("tejado")
+        assert memory.calls[-1] == {"query": "tejado", "limit": 8}
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_memory_only_filters_and_the_count_alone(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    people = fakes[-1]
+    try:
+        search = hub.facet("search")
+        calls = len(people.calls)
+        res = search.search("marta seguro", options={"kinds": ["person"], "scope": "work", "match": "any"})
+        assert memory.calls[-1]["kinds"] == ["person"] and memory.calls[-1]["scope"] == {"sphere": "work"}
+        assert res["sources"] == "memory" and len(people.calls) == calls and [g["app"] for g in res["groups"]] == ["mopple"]
+        assert {h["kind"] for h in res["groups"][0]["results"]} == {"person"}
+        res = search.search("factura", limit=0)
+        assert memory.calls[-1] == {"query": "factura", "limit": 0, "offset": 0}
+        assert res["count_only"] and res["total"] == 31 and res["groups"][0]["results"] == [] and len(people.calls) == calls
+        # limits: above 100 only paged, never above 500, never negative
+        assert search.search("factura", limit=200)["status"] == 400
+        assert search.search("factura", limit=200, options={"match": "any"})["ok"]
+        assert memory.calls[-1]["limit"] == 200
+        assert search.search("factura", limit=501, options={"match": "any"})["status"] == 400
+        assert search.search("factura", limit=-1)["status"] == 400
+        assert search.search("factura", options={"order_by": "valid_from"})["status"] == 400
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_facets_count_origin_apps_and_types(tmp_path, monkeypatch):
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        search = hub.facet("search")
+        res = search.search("seguro tejado", options={"match": "any"}, facets=True)
+        fa = res["facets"]
+        assert fa["ok"] and fa["complete"] and fa["window"] == fa["total"] == 3
+        assert {x["app"]: (x["count"], x["exact"]) for x in fa["apps"]} == {"kafka": (1, True), "people": (1, True), "links": (1, True)}
+        assert {x["kind"]: x["count"] for x in fa["kinds"]} == {"document": 2, "person": 1}
+        assert fa["apps"][0]["name"] == "Kafka's Hoard"
+        window_call = next(c for c in memory.calls if c.get("limit") == search_mod.FACET_WINDOW)
+        assert window_call["freshness"] is False and "source_app" not in window_call
+        # a type filter: the apps keep it, the selected type shows its own count
+        res = search.search("seguro tejado", options={"match": "any", "kinds": ["person"]}, facets=True)
+        assert {x["app"]: x["count"] for x in res["facets"]["apps"]} == {"people": 1}
+        assert {x["kind"] for x in res["facets"]["kinds"]} >= {"person", "document"}
+        # more hits than the window: the biggest ones are counted exactly with limit 0
+        monkeypatch.setattr(search_mod, "FACET_WINDOW", 3)
+        before = len(memory.calls)
+        res = search.search("factura", options={"match": "any"}, facets=True)
+        fa = res["facets"]
+        assert not fa["complete"] and {x["app"]: (x["count"], x["exact"]) for x in fa["apps"]}["kafka"] == (31, True)
+        assert {x["kind"]: x["count"] for x in fa["kinds"]}["document"] == 31
+        counts = [c for c in memory.calls[before:] if c.get("limit") == 0]
+        assert {c.get("source_app") for c in counts if c.get("source_app")} == {"kafka"} and all(c["offset"] == 0 for c in counts)
+        # the next page asks for no facets
+        before = len(memory.calls)
+        res = search.search("factura", options={"match": "any", "offset": 3}, facets=True)
+        assert "facets" not in res and len(memory.calls) == before + 1
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_substring_index_building_is_recognised(tmp_path):
+    hub, memory, fakes = engine(tmp_path, FakeMemory(building=2, retry_after_s=3))   # the page and the facets window
+    try:
+        search = hub.facet("search")
+        res = search.search("agente", options={"match": "substring"}, facets=True)
+        assert res["ok"] and res["memory"] == "building" and res["retry_after_s"] == 3 and "facets" not in res
+        assert res["providers"]["mopple"]["reason"] == "substring_index_building"
+        assert not any(s["app"] == "mopple" for s in res["skipped"])
+        res = search.search("agente", options={"match": "substring"})
+        assert res["memory"] == "up" and {h["title"] for h in res["groups"][0]["results"]} == {"Andrés, el del taller multiagente", "Diseño multiagente"}
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_memory_down_and_older_memory_states(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        fakes[0].stop()                                          # the memory goes away
+        search = hub.facet("search")
+        search.__dict__.pop("_running_cache", None)
+        res = search.search("tejado", options={"match": "any"})
+        assert res["ok"] and res["memory"] in ("down", "error") and not any(g.get("knowledge") for g in res["groups"])
+    finally:
+        hub.close()
+        for f in fakes[1:]:
+            f.stop()
+    older = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}],
+                    {"mopple_recall": lambda a: (_ for _ in ()).throw(ValueError("match: Extra inputs are not permitted"))})
+    hub = make_hub(tmp_path / "older", [older])
+    try:
+        res = hub.facet("search").search("tejado", options={"match": "all"})
+        assert res["memory"] == "error" and res["providers"]["mopple"]["unsupported"] == ["match"]
+        assert "update" in res["providers"]["mopple"]["hint"]
+    finally:
+        hub.close()
+        older.stop()
+
+
+def test_options_over_http_post_and_the_tool(tmp_path):
+    hub, memory, fakes = engine(tmp_path)
+    server = serve(hub)
+    try:
+        status, body = http(hub.config.url + "/api/search?q=factura%20agua&match=all&order=recent&limit=3&facets=1&kinds=document")
+        assert status == 200 and body["total"] == 30 and len(body["groups"][0]["results"]) == 3 and body["facets"]["ok"]
+        assert any(c.get("kinds") == ["document"] and c["limit"] == 3 for c in memory.calls)
+        status, body = http(hub.config.url + "/api/search?q=factura&match=fuzzy")
+        assert status == 400 and "match" in body["error"]
+        status, body = http(hub.config.url + "/api/search", {"q": "factura agua", "match": "all", "prefix": True, "limit": 4,
+                                                             "offset": 4, "scope": {"sphere": "personal"}})
+        assert status == 200 and body["offset"] == 4 and body["sources"] == "memory"
+        assert memory.calls[-1]["prefix"] is True and memory.calls[-1]["scope"] == {"sphere": "personal"}
+        assert body["terms"]["prefixed"] == ["factura", "agua"]
+        status, body = http(hub.config.url + "/api/search", {"q": "x", "limit": 900, "match": "any"})
+        assert status == 400
+        tool = next(t for t in SearchFacet.tools() if t["name"] == "hub_search")
+        props = tool["inputSchema"]["properties"]
+        assert {"match", "prefix", "with_title", "order", "order_by", "offset", "per_document", "kinds", "meta",
+                "locator_prefix", "locator_prefix_not", "scope", "freshness", "facets"} <= set(props)
+        assert props["match"]["enum"] == ["any", "all", "text", "phrase", "substring"] and props["limit"]["maximum"] == 500
+        res = tools.call(hub, "hub_search", {"q": "gotera", "match": "phrase", "passages": True, "kinds": "document", "limit": 2})
+        assert res["ok"] and res["groups"][0]["results"][0]["open"]["exact"] and memory.calls[-1]["granularity"] == "passage"
+        assert tools.call(hub, "hub_search", {"q": "gotera", "order_by": "valid_from"})["ok"] is False
+    finally:
+        server.shutdown()
+        stop_all(hub, fakes)

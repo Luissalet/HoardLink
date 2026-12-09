@@ -1,5 +1,11 @@
-/* Hoard Hub UI — global search ("Buscar" / "Search"): one box, every app's own search, results grouped by app.
-   Ctrl+K focuses it from anywhere on the page. Spanish and English. */
+/* Hoard Hub UI — the Search tab ("Buscar" / "Search"): the family's search engine.
+   One box that searches while you type (a short wait, the previous request cancelled) the central memory first and
+   each app's own search after it. Documents or passages; how the words must match (any, all, exact phrase, inside a
+   word, word start); relevance or newest first; origin app and type as chips with their counts; the active sphere as
+   scope; pages with «load more»; what was searched and what was dropped; how fresh each app's items are. Every result
+   says where it opens and opens there through open_uri.js (the same code as the command palette), copies its
+   hoard:// URI or searches for related items. The state lives in the hash (#hub/search?q=…), so a search can be
+   linked, reloaded and left with Back. Arrow keys move between results, Enter opens. Spanish and English. */
 (() => {
   "use strict";
   const H = window.HubFacets;
@@ -7,128 +13,730 @@
   const ctx = H.ctx;
   const { el, api, toast, L } = ctx;
 
+  const PAGE = 20, WAIT_MS = 300, MIN_CHARS = 2, GROUP_SHOWN = 5;
+  const MATCHES = ["any", "all", "phrase", "substring", "prefix"];
+  const DEFAULTS = { q: "", view: "documents", match: "any", order: "relevance", app: "", kinds: [], scope: "" };
+
   const S = {
     label: { es: "Buscar", en: "Search" },
-    ph: { es: "Busca en todas las apps y en el correo… (Ctrl+K)", en: "Search every app and the mail… (Ctrl+K)" },
+    ph: { es: "Busca en la memoria, las apps y el correo…", en: "Search the memory, the apps and the mail…" },
     go: { es: "Buscar", en: "Search" },
-    searching: { es: "buscando…", en: "searching…" },
-    nothing: { es: "No encontramos contenido con esas palabras. Prueba con un término más corto o explora las aplicaciones por lo que hacen.", en: "No content matched those words. Try a shorter term or explore applications by purpose." },
-    hits: { es: "resultados", en: "results" },
-    in_ms: { es: "ms", en: "ms" },
-    skipped: { es: "Sin búsqueda propia", en: "No search of their own" },
-    err: { es: "no ha respondido", en: "did not answer" },
-    open: { es: "Abrir", en: "Open" },
-    own_mail: { es: "Correo y chats", en: "Mail and chats" },
-    own_refs: { es: "Enlaces", en: "Links" },
-    own_notify: { es: "Avisos", en: "Notifications" },
-    hint: { es: "Busca una tarea, una aplicación, un proyecto o contenido guardado.", en: "Find a task, an application, a project or saved content." },
+    documents: { es: "Documentos", en: "Documents" },
     passages: { es: "Pasajes", en: "Passages" },
-    passages_tip: { es: "La memoria responde con el pasaje citado de cada documento", en: "The memory answers with the cited passage of each document" },
+    view: { es: "Resultados como", en: "Results as" },
+    match: { es: "Coincidencia", en: "Match" },
+    m_any: { es: "Cualquier palabra", en: "Any word" },
+    m_all: { es: "Todas las palabras", en: "All words" },
+    m_phrase: { es: "Frase exacta", en: "Exact phrase" },
+    m_substring: { es: "Dentro de palabra", en: "Inside a word" },
+    m_prefix: { es: "Empieza por", en: "Word start" },
+    order: { es: "Orden", en: "Order" },
+    o_relevance: { es: "Relevancia", en: "Relevance" },
+    o_recent: { es: "Más reciente", en: "Newest first" },
+    scope: { es: "Ámbito", en: "Scope" },
+    scope_all: { es: "Todo", en: "Everything" },
+    scope_sphere: { es: "Esfera", en: "Sphere" },
+    apps: { es: "Apps", en: "Apps" },
+    kinds: { es: "Tipos", en: "Types" },
+    clear: { es: "Quitar filtros", en: "Clear filters" },
+    hint: { es: "Escribe al menos dos letras. Busca un documento, una nota, una persona o un pasaje concreto.", en: "Type at least two letters. Find a document, a note, a person or a specific passage." },
+    searching: { es: "Buscando…", en: "Searching…" },
+    memory: { es: "Memoria central", en: "Central memory" },
+    others: { es: "Otras fuentes", en: "Other sources" },
+    destinations: { es: "Aplicaciones y herramientas", en: "Applications and tools" },
+    nothing: { es: "No hay resultados con esas palabras.", en: "Nothing matches those words." },
+    try_any: { es: "Probar con cualquier palabra", en: "Try any word" },
+    explore: { es: "Explorar aplicaciones", en: "Explore applications" },
+    of: { es: "de", en: "of" },
+    results: { es: "resultados", en: "results" },
+    result: { es: "resultado", en: "result" },
+    in_memory: { es: "en la memoria", en: "in the memory" },
+    in_apps: { es: "en las apps", en: "in the apps" },
+    more: { es: "Cargar más", en: "Load more" },
+    show_more: { es: "Mostrar más", en: "Show more" },
+    searched: { es: "Se buscó", en: "Searched" },
+    dropped: { es: "Descartadas", en: "Dropped" },
+    too_short: { es: "Demasiado cortas", en: "Too short" },
+    prefixed: { es: "Como inicio de palabra", en: "As word starts" },
+    open: { es: "Abrir", en: "Open" },
+    copy: { es: "Copiar URI", en: "Copy URI" },
+    copied: { es: "URI copiada", en: "URI copied" },
+    related: { es: "Ver relacionados", en: "See related" },
     also_in: { es: "También en", en: "Also in" },
+    stopped: { es: "parada", en: "stopped" },
+    cancel: { es: "Cancelar", en: "Cancel" },
+    down: { es: "La memoria central no está en marcha: solo responden las búsquedas propias de las apps.", en: "The central memory is not running: only the apps' own searches answer." },
+    absent: { es: "La memoria central no está instalada: solo responden las búsquedas propias de las apps.", en: "The central memory is not installed: only the apps' own searches answer." },
+    error: { es: "La memoria central no ha respondido. Las apps sí se han consultado.", en: "The central memory did not answer. The apps were still searched." },
+    building: { es: "Preparando el índice para buscar dentro de las palabras; reintentando", en: "Preparing the index to search inside words; retrying" },
+    failed: { es: "No se ha podido completar la búsqueda.", en: "The search could not be completed." },
+    retry: { es: "Reintentar", en: "Retry" },
+    fresh: { es: "Frescura de la memoria", en: "Memory freshness" },
+    late: { es: "va atrasada", en: "is behind" },
+    last_ok: { es: "última importación correcta", en: "last good import" },
+    failing: { es: "la última importación falló", en: "the last import failed" },
+    up_to_date: { es: "al día", en: "up to date" },
+    recorded: { es: "último dato", en: "latest item" },
+    sources_failed: { es: "Algunas fuentes no se han podido consultar · ver detalle", en: "Some sources could not be searched · view details" },
+    no_search: { es: "Sin búsqueda propia", en: "No search of their own" },
+    no_answer: { es: "no ha respondido", en: "did not answer" },
+    page: { es: "página", en: "page" },
+    line: { es: "línea", en: "line" },
+    fragment: { es: "fragmento", en: "fragment" },
+    section: { es: "sección", en: "section" },
+    at: { es: "en", en: "at" },
+    filters_memory: { es: "Con tipos o ámbito solo se consulta la memoria central.", en: "With types or a scope only the central memory is searched." },
+    results_label: { es: "Resultados de la búsqueda", en: "Search results" },
   };
   const t = (k) => L(S[k]);
-  const OWN = { mail: "own_mail", refs: "own_refs", notify: "own_notify" };
-  const GLYPH = { mail: "@", refs: "↔", notify: "!" };
-  let box, input, out, status, passages, tabKey = "search", request = 0;
+  const count = (n) => `${n} ${t(n === 1 ? "result" : "results")}`;
+  const es = () => ctx.lang() === "es";
+  const OWN = { mail: { es: "Correo y chats", en: "Mail and chats" }, refs: { es: "Enlaces", en: "Links" }, notify: { es: "Avisos", en: "Notifications" } };
+  const KINDS = {
+    document: ["documento", "document"], note: ["nota", "note"], person: ["persona", "person"], link: ["enlace", "link"],
+    message: ["mensaje", "message"], mail: ["correo", "mail"], task: ["tarea", "task"], event: ["evento", "event"],
+    skill: ["habilidad", "skill"], fact: ["dato", "fact"], entity: ["entidad", "entity"], photo: ["foto", "photo"],
+    file: ["fichero", "file"], recipe: ["receta", "recipe"], project: ["proyecto", "project"], article: ["artículo", "article"],
+  };
 
+  let st = { ...DEFAULTS, kinds: [] };
+  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
+  let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
+  let memHits = [], total = null, hasMore = false, words = [], facets = null;
+
+  // ---- state in the hash ---------------------------------------------------------------------------------------
+  function fromHash() {
+    const m = /^#hub\/search(?:\?(.*))?$/.exec(location.hash);
+    const p = new URLSearchParams(m?.[1] || "");
+    const match = p.get("match");
+    return {
+      q: p.get("q") || "", view: p.get("view") === "passages" ? "passages" : "documents",
+      match: MATCHES.includes(match) ? match : "any", order: p.get("order") === "recent" ? "recent" : "relevance",
+      app: p.get("app") || "", kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
+    };
+  }
+  function toHash(s) {
+    const p = new URLSearchParams();
+    if (s.q.trim()) p.set("q", s.q.trim());
+    if (s.view !== "documents") p.set("view", s.view);
+    if (s.match !== "any") p.set("match", s.match);
+    if (s.order !== "relevance") p.set("order", s.order);
+    if (s.app) p.set("app", s.app);
+    if (s.kinds.length) p.set("kind", s.kinds.join(","));
+    if (s.scope) p.set("scope", s.scope);
+    const qs = p.toString();
+    return "#hub/search" + (qs ? "?" + qs : "");
+  }
+  const keyOf = (s) => JSON.stringify([s.q.trim(), s.view, s.match, s.order, s.app, [...s.kinds].sort(), s.scope]);
+  function writeHash(push) {
+    const hash = toHash(st);
+    if (location.hash === hash) return;
+    if (!push && !location.hash.startsWith("#hub/search")) return;          // typing never moves another page
+    history[push ? "pushState" : "replaceState"](history.state, "", location.pathname + location.search + hash);
+  }
+
+  // ---- small helpers -------------------------------------------------------------------------------------------
+  const fold = (s) => String(s).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  function highlight(text, terms) {
+    const frag = document.createDocumentFragment();
+    text = String(text || "");
+    const ws = [...new Set(terms.map(fold).filter((w) => w.length >= 2))].sort((a, b) => b.length - a.length);
+    if (!ws.length || !text) { frag.append(text); return frag; }
+    let folded = "";
+    const map = [];
+    for (let i = 0; i < text.length; i++) { for (const ch of fold(text[i])) { folded += ch; map.push(i); } }
+    const ranges = [];
+    for (const w of ws) {
+      let at = folded.indexOf(w);
+      while (at >= 0) { ranges.push([map[at], map[at + w.length - 1] + 1]); at = folded.indexOf(w, at + w.length); }
+    }
+    ranges.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const r of ranges) { const last = merged[merged.length - 1]; if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push([...r]); }
+    let pos = 0;
+    for (const [a, b] of merged) {
+      if (a > pos) frag.append(text.slice(pos, a));
+      const m = document.createElement("mark"); m.textContent = text.slice(a, b); frag.append(m);
+      pos = b;
+    }
+    frag.append(text.slice(pos));
+    return frag;
+  }
+  function readableLocator(loc) {
+    const s = String(loc || "").trim();
+    if (!s) return "";
+    let m;
+    if ((m = /^(?:page|pag|pg|p)\s*[:.#]?\s*(\d+)$/i.exec(s))) return `${t("page")} ${m[1]}`;
+    if ((m = /^(?:line|l)\s*[:.#]?\s*(\d+)(?:\s*-\s*(\d+))?$/i.exec(s))) return `${t("line")} ${m[1]}${m[2] ? "–" + m[2] : ""}`;
+    if ((m = /^(?:chunk|part|c)\s*[:.#]?\s*(\d+)$/i.exec(s))) return `${t("fragment")} ${m[1]}`;
+    if ((m = /^(?:section|sec)\s*[:.#]\s*(.+)$/i.exec(s))) return `${t("section")} ${m[1]}`;
+    if ((m = /^(?:t|time)\s*[:=]\s*(\d+)(?:\.\d+)?s?$/i.exec(s))) { const n = +m[1]; return `${t("at")} ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; }
+    return s;
+  }
+  const kindLabel = (k) => (KINDS[k] ? KINDS[k][es() ? 0 : 1] : k);
+  const apps = () => window.hubApplications?.() || [];
+  const appName = (id, fallback) => apps().find((a) => a.id === id)?.name || fallback || id;
+  function originLabel(h) {
+    const where = h.open || {};
+    if (where.hosted_in) return `${where.guest_name || appName(h.app)} · ${where.app_name || where.hosted_in}`;
+    return appName(h.app, h.app);
+  }
+  function when(value) {
+    if (!value) return "";
+    const d = new Date(value);
+    return isNaN(d) ? String(value).slice(0, 10) : d.toLocaleDateString(es() ? "es-ES" : undefined, { day: "numeric", month: "short", year: "numeric" });
+  }
+  function ago(seconds) {
+    if (seconds == null) return "";
+    const units = [[86400, ["día", "días"], ["day", "days"]], [3600, ["hora", "horas"], ["hour", "hours"]], [60, ["minuto", "minutos"], ["minute", "minutes"]]];
+    for (const [size, sp, en] of units) {
+      if (seconds >= size) { const n = Math.floor(seconds / size); const w = (es() ? sp : en)[n === 1 ? 0 : 1]; return es() ? `hace ${n} ${w}` : `${n} ${w} ago`; }
+    }
+    return es() ? "hace un momento" : "just now";
+  }
+  function icon(appId) {
+    const img = el("img", "sr-icon"); img.alt = ""; img.width = img.height = 20;
+    img.src = window.hubAppIcon ? window.hubAppIcon(appId) : `/api/apps/${encodeURIComponent(appId)}/icon`;
+    img.onerror = () => { if (!img.src.endsWith("/ui/fallback-icon.svg")) img.src = "/ui/fallback-icon.svg"; };
+    return img;
+  }
+  function button(cls, text, onclick) { const b = el("button", cls, text); b.type = "button"; if (onclick) b.onclick = onclick; return b; }
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* fall back below */ }
+    const area = el("textarea"); area.value = text; area.setAttribute("readonly", ""); area.style.position = "fixed"; area.style.opacity = "0";
+    document.body.appendChild(area); area.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+    area.remove();
+    return ok;
+  }
+
+  // ---- css -----------------------------------------------------------------------------------------------------
   function injectCss() {
     if (document.getElementById("css-search")) return;
     const css = document.createElement("style");
     css.id = "css-search";
     css.textContent = `
-      .sr-group { margin-top: 12px; }
-      .sr-ghead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-weight: 600; }
-      .sr-ghead img, .sr-ghead .sr-glyph { width: 20px; height: 20px; border-radius: 5px; object-fit: cover; background: var(--hoard-sunken); flex: none; }
-      .sr-ghead .sr-glyph { display: inline-flex; align-items: center; justify-content: center; font-size: var(--hub-fs-1, 12px); color: var(--accent-2); border: 1px solid var(--line); }
-      .sr-ghead small { color: var(--muted); font-weight: 400; font-family: var(--mono); }
-      .sr-hit { display: grid; gap: 1px; padding: 6px 10px; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 9px; background: var(--card-2); cursor: pointer; }
-      .sr-hit:hover { border-color: var(--hoard-border-hover); }
-      .sr-hit .sr-title { font-weight: 600; }
-      .sr-hit .sr-snip { color: var(--muted); font-size: var(--hub-fs-1, 12px); }
-      .sr-hit .sr-url { color: var(--blue); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .sr-hit .sr-loc, .sr-hit .sr-also { color: var(--muted); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .sr-passages { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--hub-fs-1, 12px); cursor: pointer; }
-      .sr-err { color: var(--red); font-size: var(--hub-fs-1, 12px); }
-      .sr-skipped { margin-top: 12px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-box { display: grid; gap: 10px; }
+      .sr-bar { display: flex; gap: 8px; align-items: center; }
+      .sr-bar .sr-q { flex: 1; min-width: 0; }
+      .sr-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
+      .sr-controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+      .sr-seg button { border: 0; border-radius: 0; background: transparent; padding: 3px 10px; height: auto; color: var(--muted); }
+      .sr-seg button[aria-pressed="true"] { background: var(--card-2); color: var(--text, inherit); font-weight: 600; }
+      .sr-chips { display: grid; gap: 6px; }
+      .sr-chiprow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .sr-chiprow > span { color: var(--muted); font-size: var(--hub-fs-1, 12px); min-width: 42px; }
+      .sr-chip { display: inline-flex; align-items: center; gap: 6px; height: auto; padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--card-2); font-size: var(--hub-fs-1, 12px); }
+      .sr-chip[aria-pressed="true"] { border-color: var(--accent-2, var(--blue)); background: color-mix(in srgb, var(--accent-2, #6aa) 18%, transparent); font-weight: 600; }
+      .sr-chip small { color: var(--muted); font-family: var(--mono); }
+      .sr-status { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-terms b { color: var(--text, inherit); font-weight: 600; }
+      .sr-note { padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card-2); font-size: var(--hub-fs-1, 12px); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      .sr-note.is-warn { border-color: var(--amber, #c90); }
+      .sr-note.is-err { border-color: var(--red); }
+      .sr-fresh { font-size: var(--hub-fs-1, 12px); color: var(--muted); }
+      .sr-fresh .is-late { color: var(--amber, #c90); }
+      .sr-fresh ul { margin: 4px 0 0; padding-left: 18px; }
+      .sr-dest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+      .sr-dest h2 { font-size: var(--hub-fs-1, 12px); color: var(--muted); margin: 0 6px 0 0; font-weight: 600; }
+      .sr-dest a { padding: 2px 9px; border: 1px solid var(--line); border-radius: 999px; font-size: var(--hub-fs-1, 12px); }
+      .sr-section > h2 { font-size: var(--hub-fs-2, 13px); margin: 6px 0; display: flex; align-items: center; gap: 8px; }
+      .sr-section > h2 small { color: var(--muted); font-weight: 400; font-family: var(--mono); }
+      .sr-list { display: grid; gap: 6px; }
+      #tab-search .sr-hit { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 3px; margin: 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card-2); box-shadow: none; outline: none; min-width: 0; }
+      #tab-search .sr-hit > * { grid-column: 1; min-width: 0; }
+      #tab-search .sr-hit > .sr-actions { grid-column: 2; grid-row: 1 / span 4; align-self: center; margin: 0; flex-wrap: nowrap; }
+      #tab-search .sr-hit > .sr-confirm { grid-column: 1 / -1; }
+      #tab-search .sr-others-title { font-size: var(--hub-fs-2, 13px); color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
+      #tab-search .sr-hit:hover { border-color: var(--hoard-border-hover, var(--line)); }
+      #tab-search .sr-hit:focus-visible, #tab-search .sr-hit.is-active { border-color: var(--accent-2, var(--blue)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-2, #6aa) 35%, transparent); }
+      .sr-hit .sr-head { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
+      .sr-hit .sr-icon { width: 20px; height: 20px; border-radius: 5px; flex: none; object-fit: cover; background: var(--hoard-sunken); }
+      .sr-hit .sr-glyph { width: 20px; height: 20px; border-radius: 5px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); color: var(--accent-2); font-size: 12px; }
+      .sr-hit .sr-title { font-weight: 600; margin: 0; font-size: inherit; overflow-wrap: anywhere; }
+      .sr-hit .sr-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-hit .sr-snip { color: var(--muted); font-size: var(--hub-fs-1, 12px); overflow-wrap: anywhere; }
+      .sr-hit mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
+      .sr-hit .sr-also, .sr-hit .sr-url { color: var(--muted); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sr-badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); }
+      .sr-badge.is-exact { border-color: var(--green, #3a6); color: var(--green, #3a6); }
+      .sr-badge.is-unavailable { border-color: var(--red); color: var(--red); }
+      .sr-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+      .sr-actions button { height: auto; padding: 2px 9px; font-size: var(--hub-fs-1, 12px); }
+      .sr-confirm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--hub-fs-1, 12px); }
+      .sr-more { justify-self: center; }
+      .sr-empty { color: var(--muted); display: grid; gap: 8px; justify-items: start; }
+      .sr-sources { font-size: var(--hub-fs-1, 12px); color: var(--muted); }
+      .sr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+      @media (max-width: 600px) {
+        .sr-controls { gap: 6px 10px; }
+        .sr-controls label { flex: 1 1 140px; }
+        .sr-controls select { flex: 1; min-width: 0; }
+        .sr-hit .sr-also, .sr-hit .sr-url { white-space: normal; overflow-wrap: anywhere; }
+        #tab-search .sr-hit { grid-template-columns: minmax(0, 1fr); }
+        #tab-search .sr-hit > .sr-actions { grid-column: 1; grid-row: auto; flex-wrap: wrap; margin-top: 2px; }
+      }
     `;
     document.head.appendChild(css);
   }
 
-  async function openHit(group, hit) {
-    if (hit.url) { window.open(hit.url, "_blank", "noopener"); return; }
-    if (group.own) return;
-    const r = await api(`/api/apps/${encodeURIComponent(group.app)}/open`, { mode: "window" });
+  // ---- building the tab ----------------------------------------------------------------------------------------
+  function select(name, options, value, onchange) {
+    const label = el("label");
+    label.appendChild(el("span", "", t(name)));
+    const s = el("select", "sr-" + name); s.setAttribute("aria-label", t(name));
+    for (const [v, text] of options) { const o = el("option", "", text); o.value = v; s.appendChild(o); }
+    s.value = value; s.onchange = () => onchange(s.value);
+    label.appendChild(s);
+    return label;
+  }
+  function sphere() { return document.documentElement.dataset.sphere || ""; }
+
+  function buildControls() {
+    controlsBox.replaceChildren();
+    const seg = el("div", "sr-seg"); seg.setAttribute("role", "group"); seg.setAttribute("aria-label", t("view"));
+    for (const v of ["documents", "passages"]) {
+      const b = button("", t(v), () => { if (st.view !== v) { st.view = v; syncControls(); run({ push: true }); } });
+      b.dataset.view = v; seg.appendChild(b);
+    }
+    controlsBox.appendChild(seg);
+    controlsBox.appendChild(select("match", MATCHES.map((m) => [m, t("m_" + m)]), st.match, (v) => { st.match = v; run({ push: true }); }));
+    controlsBox.appendChild(select("order", [["relevance", t("o_relevance")], ["recent", t("o_recent")]], st.order, (v) => { st.order = v; run({ push: true }); }));
+    const current = sphere() || st.scope;
+    if (current) {
+      const name = current.charAt(0).toUpperCase() + current.slice(1);
+      controlsBox.appendChild(select("scope", [["", t("scope_all")], [current, `${t("scope_sphere")}: ${name}`]], st.scope, (v) => { st.scope = v; run({ push: true }); }));
+    }
+    syncControls();
+  }
+  function syncControls() {
+    if (!controlsBox) return;
+    if (input && input.value !== st.q) input.value = st.q;
+    for (const b of controlsBox.querySelectorAll(".sr-seg button")) b.setAttribute("aria-pressed", String(b.dataset.view === st.view));
+    const m = controlsBox.querySelector(".sr-match"); if (m) m.value = st.match;
+    const o = controlsBox.querySelector(".sr-order"); if (o) o.value = st.order;
+    const sc = controlsBox.querySelector(".sr-scope");
+    if (sc) { if (st.scope && ![...sc.options].some((x) => x.value === st.scope)) buildControls(); else sc.value = st.scope; }
+    else if (st.scope) buildControls();
+  }
+
+  function build() {
+    root.replaceChildren();
+    builtLang = ctx.lang();
+    const box = el("div", "sr-box");
+    const bar = el("div", "sr-bar tab-tools");
+    input = el("input", "sr-q"); input.type = "search"; input.placeholder = t("ph"); input.setAttribute("aria-label", t("ph"));
+    input.setAttribute("aria-controls", "sr-results"); input.autocomplete = "off";
+    input.value = st.q;
+    input.oninput = () => { st.q = input.value; clearTimeout(timer); timer = setTimeout(() => run(), WAIT_MS); };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }
+      else if (e.key === "ArrowDown") { const first = rows()[0]; if (first) { e.preventDefault(); focusRow(first); } }
+    };
+    bar.appendChild(input);
+    bar.appendChild(button("primary small", t("go"), () => { clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }));
+    box.appendChild(bar);
+    controlsBox = el("div", "sr-controls"); box.appendChild(controlsBox);
+    chipsBox = el("div", "sr-chips"); box.appendChild(chipsBox);
+    statusLine = el("div", "sr-status");
+    termsBox = el("div", "sr-status sr-terms");
+    box.appendChild(statusLine); box.appendChild(termsBox);
+    notesBox = el("div", "sr-notes"); box.appendChild(notesBox);
+    freshBox = el("div", "sr-fresh"); box.appendChild(freshBox);
+    destBox = el("div", "sr-dest"); box.appendChild(destBox);
+    list = el("div", "sr-list"); list.id = "sr-results"; list.setAttribute("role", "list"); list.setAttribute("aria-label", t("results_label"));
+    list.addEventListener("keydown", onListKey);
+    const memSection = el("section", "sr-section sr-memory");
+    memSection.appendChild(list);
+    box.appendChild(memSection);
+    moreBtn = button("ghost sr-more", t("more"), () => run({ append: true })); moreBtn.hidden = true;
+    box.appendChild(moreBtn);
+    othersBox = el("div", "sr-others"); box.appendChild(othersBox);
+    live = el("div", "sr-sr"); live.setAttribute("aria-live", "polite"); box.appendChild(live);
+    root.appendChild(box);
+    buildControls();
+    idle();
+  }
+
+  // ---- keyboard ------------------------------------------------------------------------------------------------
+  const rows = () => [...root.querySelectorAll(".sr-hit")].filter((r) => r.offsetParent !== null);
+  function focusRow(row) {
+    for (const r of root.querySelectorAll(".sr-hit")) { r.tabIndex = -1; r.classList.remove("is-active"); }
+    row.tabIndex = 0; row.classList.add("is-active"); row.focus();
+  }
+  function onListKey(e) {
+    const row = e.target.closest?.(".sr-hit");
+    if (!row) return;
+    const all = rows(), i = all.indexOf(row);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const next = all[i + (e.key === "ArrowDown" ? 1 : -1)];
+      if (next) focusRow(next); else if (e.key === "ArrowUp") input.focus();
+    } else if (e.key === "Home" && e.target === row) { e.preventDefault(); focusRow(all[0]); }
+    else if (e.key === "End" && e.target === row) { e.preventDefault(); focusRow(all[all.length - 1]); }
+    else if (e.key === "Enter" && e.target === row) { e.preventDefault(); row._open?.(); }
+  }
+
+  // ---- searching -----------------------------------------------------------------------------------------------
+  function body(s, offset) {
+    const b = { q: s.q.trim(), limit: PAGE, passages: s.view === "passages", order: s.order, facets: offset === 0 };
+    if (s.match === "prefix") { b.match = "all"; b.prefix = true; } else b.match = s.match;
+    if (offset) b.offset = offset;
+    if (s.app) b.apps = [s.app];
+    if (s.kinds.length) b.kinds = s.kinds;
+    if (s.scope) b.scope = { sphere: s.scope };
+    return b;
+  }
+
+  async function run({ push = false, append = false, force = false } = {}) {
+    clearTimeout(timer); clearTimeout(retryTimer);
+    const s = { ...st, kinds: [...st.kinds] };
+    const q = s.q.trim();
+    if (!append) {
+      const key = keyOf(s);
+      if (!force && key === lastKey && !push) return;
+      lastKey = key;
+      writeHash(push);
+    }
+    controller?.abort();
+    const mine = ++seq;
+    if (q.length < (force ? 1 : MIN_CHARS)) { controller = null; idle(); return; }
+    controller = new AbortController();
+    const offset = append ? memHits.length : 0;
+    busy(true, append);
+    let r;
+    try {
+      const res = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body(s, offset)), signal: controller.signal });
+      try { r = await res.json(); } catch (_) { r = { ok: false, error: `HTTP ${res.status}` }; }
+      if (r && r.ok === undefined) r.ok = res.ok;
+    } catch (e) {
+      if (e?.name === "AbortError" || mine !== seq) return;
+      r = { ok: false, error: String(e) };
+    }
+    if (mine !== seq) return;
+    busy(false, append);
+    if (!r?.ok) { failed(r, append); return; }
+    if (append) appendPage(r); else render(r, s);
+  }
+
+  function busy(on, append) {
+    list.setAttribute("aria-busy", String(on));
+    if (on && !append) statusLine.textContent = t("searching");
+    if (append) { moreBtn.disabled = on; if (on) moreBtn.textContent = t("searching"); }
+  }
+
+  function idle() {
+    memHits = []; total = null; hasMore = false; facets = null;
+    for (const b of [chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
+    moreBtn.hidden = true;
+    statusLine.textContent = t("hint");
+  }
+
+  function failed(r, append) {
+    if (append) { moreBtn.disabled = false; moreBtn.textContent = t("more"); toast(r?.error || t("failed"), "err"); return; }
+    idle();
+    statusLine.textContent = "";
+    const note = el("div", "sr-note is-err");
+    note.appendChild(el("span", "", t("failed") + (r?.error ? ` (${r.error})` : "")));
+    note.appendChild(button("ghost small", t("retry"), () => run({ force: true })));
+    notesBox.appendChild(note);
+  }
+
+  // ---- rendering -----------------------------------------------------------------------------------------------
+  function render(r, s) {
+    const mem = (r.groups || []).find((g) => g.knowledge);
+    memHits = mem ? [...mem.results] : [];
+    total = typeof r.total === "number" ? r.total : memHits.length;
+    hasMore = !!r.has_more;
+    words = r.terms?.used?.length ? r.terms.used : s.q.trim().split(/\s+/);
+    facets = r.facets?.ok ? r.facets : null;
+    renderChips(r);
+    renderTerms(r);
+    renderNotes(r);
+    renderFresh(r);
+    renderDestinations(s.q.trim());
+    list.replaceChildren();
+    list.hidden = !memHits.length;
+    memHits.forEach((h) => list.appendChild(hitRow(h, mem)));
+    const firstRow = list.querySelector(".sr-hit"); if (firstRow) firstRow.tabIndex = 0;
+    renderOthers(r);
+    updateMore();
+    const others = (r.groups || []).filter((g) => !g.knowledge).reduce((n, g) => n + g.results.length, 0);
+    statusLine.replaceChildren();
+    if (r.memory === "up") statusLine.appendChild(el("span", "sr-count", `${count(total)} ${t("in_memory")}`));
+    if (others) statusLine.appendChild(el("span", "", `${others} ${t("in_apps")}`));
+    if (!memHits.length && !others && r.memory !== "building") emptyState(s);
+    live.textContent = r.memory === "up" ? `${count(total)} ${t("in_memory")}` : (others ? count(others) : t("nothing"));
+    if (r.memory === "building") scheduleRetry(r.retry_after_s || 5);
+  }
+
+  function appendPage(r) {
+    const mem = (r.groups || []).find((g) => g.knowledge);
+    const fresh = mem ? mem.results : [];
+    const seen = new Set(memHits.map((h) => h.id + "#" + (h.locator || "")));
+    for (const h of fresh) {
+      if (seen.has(h.id + "#" + (h.locator || ""))) continue;
+      memHits.push(h);
+      list.appendChild(hitRow(h, mem));
+    }
+    if (typeof r.total === "number") total = r.total;
+    hasMore = !!r.has_more && fresh.length > 0;
+    updateMore();
+    live.textContent = `${memHits.length} ${t("of")} ${total}`;
+  }
+
+  function updateMore() {
+    moreBtn.disabled = false;
+    moreBtn.hidden = !hasMore;
+    moreBtn.textContent = `${t("more")} · ${memHits.length} ${t("of")} ${total}`;
+  }
+
+  function scheduleRetry(seconds) {
+    let left = Math.max(1, Math.round(seconds));
+    const note = notesBox.querySelector(".sr-building small");
+    const tick = () => {
+      if (note) note.textContent = ` ${left} s…`;
+      if (left <= 0) { run({ force: true }); return; }
+      left -= 1;
+      retryTimer = setTimeout(tick, 1000);
+    };
+    tick();
+  }
+
+  function chip(text, count, exact, pressed, onclick) {
+    const b = button("sr-chip", "", onclick);
+    b.setAttribute("aria-pressed", String(pressed));
+    b.appendChild(el("span", "", text));
+    if (count != null) b.appendChild(el("small", "", exact ? String(count) : `${count}+`));
+    return b;
+  }
+  function renderChips(r) {
+    chipsBox.replaceChildren();
+    let fa = facets;
+    if (!fa && memHits.length) {                          // no facets from the memory: the page's own, approximate
+      const a = new Map(), k = new Map();
+      for (const h of memHits) { a.set(h.app, (a.get(h.app) || 0) + 1); if (h.kind) k.set(h.kind, (k.get(h.kind) || 0) + 1); }
+      fa = { apps: [...a].map(([app, count]) => ({ app, count, exact: false })), kinds: [...k].map(([kind, count]) => ({ kind, count, exact: false })) };
+    }
+    if (!fa) return;
+    const appsRow = el("div", "sr-chiprow"); appsRow.setAttribute("role", "group"); appsRow.setAttribute("aria-label", t("apps"));
+    appsRow.appendChild(el("span", "", t("apps")));
+    for (const x of fa.apps || []) {
+      appsRow.appendChild(chip(appName(x.app, x.name), x.count, x.exact, st.app === x.app, () => { st.app = st.app === x.app ? "" : x.app; syncControls(); run({ push: true }); }));
+    }
+    const kindsRow = el("div", "sr-chiprow"); kindsRow.setAttribute("role", "group"); kindsRow.setAttribute("aria-label", t("kinds"));
+    kindsRow.appendChild(el("span", "", t("kinds")));
+    for (const x of fa.kinds || []) {
+      const on = st.kinds.includes(x.kind);
+      kindsRow.appendChild(chip(kindLabel(x.kind), x.count, x.exact, on, () => { st.kinds = on ? st.kinds.filter((k) => k !== x.kind) : [...st.kinds, x.kind]; run({ push: true }); }));
+    }
+    if ((fa.apps || []).length) chipsBox.appendChild(appsRow);
+    if ((fa.kinds || []).length) chipsBox.appendChild(kindsRow);
+    if (st.app || st.kinds.length) {
+      const clear = button("ghost small sr-clear", t("clear"), () => { st.app = ""; st.kinds = []; run({ push: true }); });
+      (fa.kinds?.length ? kindsRow : appsRow).appendChild(clear);
+      if (!chipsBox.contains(appsRow) && !chipsBox.contains(kindsRow)) chipsBox.appendChild(appsRow);
+    }
+  }
+
+  function renderTerms(r) {
+    termsBox.replaceChildren();
+    const tm = r.terms || {};
+    const part = (key, list_, bold) => {
+      if (!list_?.length) return;
+      const span = el("span", "sr-terms-" + key);
+      span.appendChild(document.createTextNode(t(key) + ": "));
+      list_.forEach((w, i) => { if (i) span.appendChild(document.createTextNode(", ")); span.appendChild(el(bold ? "b" : "span", "", w)); });
+      termsBox.appendChild(span);
+    };
+    part("searched", tm.used, true);
+    part("dropped", tm.dropped);
+    part("too_short", tm.too_short);
+    part("prefixed", tm.prefixed);
+  }
+
+  function renderNotes(r) {
+    notesBox.replaceChildren();
+    const note = (cls, text) => { const n = el("div", "sr-note " + cls); n.appendChild(el("span", "", text)); notesBox.appendChild(n); return n; };
+    if (r.memory === "down") note("is-warn sr-down", t("down"));
+    else if (r.memory === "absent") note("sr-absent", t("absent"));
+    else if (r.memory === "error") { const n = note("is-err sr-error", t("error")); n.appendChild(button("ghost small", t("retry"), () => run({ force: true }))); }
+    else if (r.memory === "building") { const n = note("is-warn sr-building", t("building")); n.appendChild(el("small", "", "…")); }
+    if (r.sources === "memory" && (st.kinds.length || st.scope)) note("sr-memonly", t("filters_memory"));
+    for (const s of (r.skipped || []).filter((x) => x.hint)) note("is-warn", `${appName(s.app)}: ${s.hint}`);
+  }
+
+  function renderFresh(r) {
+    freshBox.replaceChildren();
+    const fr = r.freshness;
+    if (!fr || !Object.keys(fr).length) return;
+    const entries = Object.entries(fr).sort((a, b) => Number(!!b[1].stale) - Number(!!a[1].stale) || a[0].localeCompare(b[0]));
+    for (const [app, f] of entries.filter(([, f]) => f.stale)) {
+      const n = el("div", "sr-note is-warn sr-late");
+      n.appendChild(el("span", "", `${appName(app)} ${t("late")}: ` + (f.failing?.length ? t("failing") : f.lag_s != null ? `${t("last_ok")} ${ago(f.lag_s)}` : t("failing"))));
+      freshBox.appendChild(n);
+    }
+    const det = el("details", "");
+    det.appendChild(el("summary", "", t("fresh")));
+    const ul = el("ul");
+    for (const [app, f] of entries) {
+      const li = el("li", f.stale ? "is-late" : "");
+      const parts = [appName(app)];
+      parts.push(f.stale ? t("late") : t("up_to_date"));
+      if (f.lag_s != null) parts.push(`${t("last_ok")} ${ago(f.lag_s)}`);
+      if (f.last_recorded) parts.push(`${t("recorded")} ${when(f.last_recorded)}`);
+      li.textContent = parts.join(" · ");
+      ul.appendChild(li);
+    }
+    det.appendChild(ul);
+    freshBox.appendChild(det);
+  }
+
+  function renderDestinations(q) {
+    destBox.replaceChildren();
+    const items = window.hubSearchDestinations?.(q) || [];
+    if (!items.length) return;
+    destBox.appendChild(el("h2", "", t("destinations")));
+    for (const item of items.slice(0, 8)) {
+      const a = el("a", "sr-destination", item.title); a.href = item.href;
+      if (item.description) a.title = item.description;
+      if (item.app_id) a.onclick = () => window.hubFocusApplication?.(item.app_id);
+      destBox.appendChild(a);
+    }
+  }
+
+  function renderOthers(r) {
+    othersBox.replaceChildren();
+    const groups = (r.groups || []).filter((g) => !g.knowledge && g.results.length);
+    const failedGroups = (r.groups || []).filter((g) => !g.knowledge && !g.results.length && g.error);
+    if (groups.length) {
+      const head = el("h2", "sr-others-title", t("others"));
+      othersBox.appendChild(head);
+    }
+    for (const g of groups) {
+      const sec = el("section", "sr-section sr-group");
+      const h = el("h2");
+      if (g.own) { const glyph = el("span", "sr-glyph", { mail: "@", refs: "↔", notify: "!" }[g.app] || "·"); glyph.setAttribute("aria-hidden", "true"); h.appendChild(glyph); }
+      else h.appendChild(icon(g.app));
+      h.appendChild(el("span", "", g.own ? L(OWN[g.app] || S.label) : g.name));
+      h.appendChild(el("small", "", String(g.results.length)));
+      sec.appendChild(h);
+      const box = el("div", "sr-list"); box.setAttribute("role", "list"); box.addEventListener("keydown", onListKey);
+      g.results.forEach((x, i) => { const row = hitRow(x, g); if (i >= GROUP_SHOWN) row.hidden = true; box.appendChild(row); });
+      sec.appendChild(box);
+      if (g.results.length > GROUP_SHOWN) {
+        const more = button("ghost small", `${t("show_more")} (${g.results.length - GROUP_SHOWN})`, () => { for (const row of box.children) row.hidden = false; more.remove(); });
+        sec.appendChild(more);
+      }
+      othersBox.appendChild(sec);
+    }
+    const nos = (r.skipped || []).filter((s) => s.reason === "no search tool");
+    if (failedGroups.length || nos.length) {
+      const det = el("details", "sr-sources");
+      det.appendChild(el("summary", "", t("sources_failed")));
+      for (const g of failedGroups) det.appendChild(el("p", "", `${g.name || g.app}: ${t("no_answer")}`));
+      if (nos.length) det.appendChild(el("p", "", `${t("no_search")}: ${nos.map((s) => appName(s.app)).join(", ")}`));
+      othersBox.appendChild(det);
+    }
+  }
+
+  function emptyState(s) {
+    const box = el("div", "sr-empty");
+    box.appendChild(el("p", "", t("nothing")));
+    if (s.match !== "any") box.appendChild(button("ghost small", t("try_any"), () => { st.match = "any"; syncControls(); run({ push: true }); }));
+    if (st.app || st.kinds.length) box.appendChild(button("ghost small", t("clear"), () => { st.app = ""; st.kinds = []; run({ push: true }); }));
+    const explore = el("a", "hub-text-link", t("explore")); explore.href = "#hub/apps";
+    box.appendChild(explore);
+    othersBox.appendChild(box);
+  }
+
+  function hitRow(h, g) {
+    const row = el("article", "sr-hit"); row.tabIndex = -1; row.setAttribute("role", "listitem");
+    const memory = !!g?.knowledge;
+    const origin = memory ? h.app : g.app;
+    const head = el("div", "sr-head");
+    if (memory || !g.own) head.appendChild(icon((h.open && h.open.app) || origin));
+    const title = el("h3", "sr-title"); title.appendChild(highlight(h.title, words));
+    head.appendChild(title);
+    row.appendChild(head);
+    const meta = el("div", "sr-meta");
+    if (memory) meta.appendChild(el("span", "sr-app", originLabel(h)));
+    if (h.kind) meta.appendChild(el("span", "sr-kind", kindLabel(h.kind)));
+    if (h.date) meta.appendChild(el("span", "sr-date", when(h.date)));
+    if (h.locator) { const loc = el("span", "sr-loc", "§ " + readableLocator(h.locator)); loc.title = h.locator; meta.appendChild(loc); }
+    if (h.open) {
+      const b = window.HubOpenUri?.badge(h.open) || { kind: h.open.exact ? "exact" : "home", text: h.open.exact ? "exact" : "home" };
+      meta.appendChild(el("span", "sr-badge is-" + b.kind, b.text));
+      if (h.open.action === "start") meta.appendChild(el("span", "sr-state", t("stopped")));
+    }
+    if (meta.children.length) row.appendChild(meta);
+    if (h.snippet) { const sn = el("div", "sr-snip"); sn.appendChild(highlight(h.snippet, words)); row.appendChild(sn); }
+    if (Array.isArray(h.also_in) && h.also_in.length) row.appendChild(el("div", "sr-also", `${t("also_in")}: ${h.also_in.map((d) => d.title || d.uri).join(" · ")}`));
+    if (!h.ref && h.url) row.appendChild(el("div", "sr-url", h.url));
+    const actions = el("div", "sr-actions");
+    const open = button("primary small sr-open", t("open"), () => openHit(h, g, row));
+    const canOpen = !(h.open && (h.open.ok === false || h.open.action === "unavailable")) && (h.ref || h.url || !g.own || memory);
+    open.disabled = !canOpen;
+    actions.appendChild(open);
+    if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
+    actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
+    row.appendChild(actions);
+    row._open = () => { if (!open.disabled) openHit(h, g, row); };
+    row.addEventListener("focus", () => { for (const r of root.querySelectorAll(".sr-hit.is-active")) if (r !== row) r.classList.remove("is-active"); });
+    return row;
+  }
+
+  function related(h) {
+    st = { ...st, q: h.title || "", app: "", kinds: [] };
+    syncControls();
+    run({ push: true, force: true });
+    input.focus();
+  }
+
+  async function openHit(h, g, row, confirmed = false) {
+    const where = h.open;
+    if (h.ref && where && window.HubOpenUri) {
+      const ask = window.HubOpenUri.startQuestion(where);
+      if (ask && !confirmed) { confirmStart(row, ask, () => openHit(h, g, row, true)); return; }
+      await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where });
+      return;
+    }
+    if (h.url) { window.open(h.url, "_blank", "noopener"); return; }
+    const appId = g?.knowledge ? h.app : g?.app;
+    if (!appId || g?.own) return;
+    const r = await api(`/api/apps/${encodeURIComponent(appId)}/open`, { mode: "window" });
     if (!r.ok) toast(r.error || "error", "err");
   }
 
-  async function run() {
-    const revision = ++request;
-    const q = input.value.trim();
-    out.innerHTML = "";
-    if (!q) { status.textContent = ""; return; }
-    const destinations = window.hubSearchDestinations?.(q) || [];
-    if (destinations.length) {
-      const local = el('section','sr-destinations'); local.appendChild(el('h2','',L({es:'Aplicaciones y herramientas',en:'Applications and tools'})));
-      for (const item of destinations) {
-        const a = el('a','sr-destination',item.title); a.href = item.href;
-        if(item.description) a.appendChild(el('small','',item.description));
-        if (item.app_id) a.onclick = () => window.hubFocusApplication?.(item.app_id);
-        local.appendChild(a);
-      }
-      out.appendChild(local);
-    }
-    status.textContent = t("searching");
-    let r;
-    try { r = await api(`/api/search?q=${encodeURIComponent(q)}&limit=8${passages?.checked ? "&passages=1" : ""}`); }
-    catch (_) { r = {ok:false,error:L({es:'No se ha podido completar la búsqueda. Vuelve a intentarlo.',en:'Search could not be completed. Please try again.'})}; }
-    if (revision !== request) return;
-    if (!r.ok) { status.textContent = L({es:'No se ha podido consultar el contenido. Los accesos a aplicaciones y proyectos siguen disponibles.',en:'Content could not be searched. Application and project shortcuts are still available.'}); const retry=el('button','ghost',L({es:'Reintentar',en:'Retry'}));retry.onclick=run;out.appendChild(retry);return; }
-    status.textContent = `${destinations.length + r.hits} ${t("hits")}`;
-    const withHits = r.groups.filter((g) => g.results.length);
-    const failed = r.groups.filter((g) => !g.results.length && g.error);
-    if (!withHits.length && !destinations.length) {out.appendChild(el("div", "hint", t("nothing")));const explore=el('a','hub-text-link',L({es:'Explorar aplicaciones',en:'Explore applications'}));explore.href='#hub/apps';out.appendChild(explore);}
-    for (const g of withHits) {
-      const box2 = el("div", "sr-group");
-      const head = el("div", "sr-ghead");
-      if (g.own) head.appendChild(el("span", "sr-glyph", GLYPH[g.app] || "·"));
-      else { const img = el("img"); img.src = (window.hubAppIcon ? window.hubAppIcon(g.app) : `/api/apps/${encodeURIComponent(g.app)}/icon`); img.alt = ""; img.onerror = () => img.remove(); head.appendChild(img); }
-      head.appendChild(el("span", "", g.own ? t(OWN[g.app] || "label") : g.name));
-      box2.appendChild(head);
-      for (const h of g.results) {
-        const row = el("button", "sr-hit"); row.type = "button";
-        row.appendChild(el("div", "sr-title", h.title));
-        if (h.snippet) row.appendChild(el("div", "sr-snip", h.snippet));
-        if (h.locator) row.appendChild(el("div", "sr-loc", `§ ${h.locator}`));
-        if (Array.isArray(h.also_in) && h.also_in.length) {
-          row.appendChild(el("div", "sr-also", `${t("also_in")}: ${h.also_in.map((d) => d.title || d.uri).join(" · ")}`));
-        }
-        if (h.url) row.appendChild(el("div", "sr-url", h.url));
-        row.onclick = () => openHit(g, h);
-        box2.appendChild(row);
-      }
-      out.appendChild(box2);
-    }
-    const nos = (r.skipped || []).filter((s) => s.reason === "no search tool");
-    for (const s of (r.skipped || []).filter((x) => x.hint)) out.appendChild(el("div", "sr-skipped", `${s.app}: ${s.hint}`));
-    if(failed.length || nos.length) {
-      const details=el('details','sr-source-status');details.appendChild(el('summary','',L({es:'Algunas fuentes no se han podido consultar · ver detalle',en:'Some sources could not be searched · view details'})));
-      for(const g of failed)details.appendChild(el('p','',`${g.name || g.app}: `+(g.error==='module_disabled'?L({es:'búsqueda desactivada en esta fuente',en:'search is disabled for this source'}):t('err'))));
-      if(nos.length)details.appendChild(el('p','',`${t('skipped')}: ${nos.map(s=>s.app).join(', ')}`));
-      const technical=el('details','');technical.appendChild(el('summary','',L({es:'Información técnica',en:'Technical information'})),el('pre','',JSON.stringify(failed.map(g=>({source:g.app,tool:g.tool,error:g.error})),null,2)));details.appendChild(technical);out.appendChild(details);
-    }
+  function confirmStart(row, ask, go) {
+    row.querySelector(".sr-confirm")?.remove();
+    const box = el("div", "sr-confirm"); box.setAttribute("role", "alertdialog"); box.setAttribute("aria-label", ask.text);
+    box.appendChild(el("span", "", ask.text));
+    const yes = button("primary small sr-confirm-yes", ask.confirm, () => { box.remove(); go(); });
+    const no = button("ghost small", t("cancel"), () => { box.remove(); row.focus(); });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); no.click(); } });
+    box.appendChild(yes); box.appendChild(no);
+    row.appendChild(box);
+    yes.focus();
   }
 
-  function focusSearch() {
-    const toggle = document.getElementById("family-toggle");
-    const body = document.getElementById("family-body");
-    if (body && body.hidden && toggle) toggle.click();
-    const btn = document.querySelector(`#family-tabs .tab[data-tab="${tabKey}"]`);
-    if (btn) btn.click();
-    if (input) { input.focus(); input.select(); }
+  // ---- the facet -----------------------------------------------------------------------------------------------
+  function fromLocation() {
+    if (!root || !location.hash.startsWith("#hub/search")) return;
+    const next = fromHash();
+    if (keyOf(next) === lastKey) return;
+    st = next;
+    syncControls();
+    run({ force: true });
   }
 
-  document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "k") { e.preventDefault(); focusSearch(); }
+  ctx.bus.addEventListener("sphere", (e) => {
+    if (!root) return;
+    const id = typeof e.detail === "string" ? e.detail : sphere();
+    if (st.scope && id && id !== st.scope) { st.scope = id; buildControls(); run({ push: false }); }
+    else buildControls();
   });
 
   H.register("search", {
@@ -137,21 +745,13 @@
     order: 20,
     mount(container) {
       injectCss();
-      box = container;
-      const tools = el("div", "tab-tools");
-      input = el("input", "sr-q"); input.type = "search"; input.placeholder = t("ph"); input.setAttribute("aria-label", t("ph"));
-      input.onkeydown = (e) => { if (e.key === "Enter") run(); };
-      const btn = el("button", "primary small", t("go")); btn.onclick = run;
-      const toggle = el("label", "sr-passages"); toggle.title = t("passages_tip");
-      passages = el("input"); passages.type = "checkbox";
-      passages.onchange = () => { if (input.value.trim()) run(); };
-      toggle.appendChild(passages); toggle.appendChild(el("span", "", t("passages")));
-      status = el("span", "hint");
-      const hint = el("span", "hint", t("hint"));
-      for (const x of [input, btn, toggle, status, hint]) tools.appendChild(x);
-      box.appendChild(tools);
-      out = el("div", "sr-out"); box.appendChild(out);
+      root = container;
+      build();
     },
-    load() { if (input) input.placeholder = t("ph"); },
+    load() {
+      if (!root) return;
+      if (builtLang !== ctx.lang()) { build(); lastKey = null; }
+      fromLocation();
+    },
   });
 })();

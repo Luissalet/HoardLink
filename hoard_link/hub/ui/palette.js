@@ -125,14 +125,8 @@
   }
 
   function searchContent(query) {
-    location.hash = 'hub/search';
-    const fill = (tries = 0) => {
-      const field = document.querySelector('.sr-q');
-      if (!field || field.offsetParent === null) { if (tries < 40) setTimeout(() => fill(tries + 1), 50); return; }
-      field.value = query; field.focus();
-      if (query) field.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
-    };
-    fill();
+    // The Search tab keeps its state in the hash (#hub/search?q=…): it reads it and searches.
+    location.hash = 'hub/search' + (query ? '?q=' + encodeURIComponent(query) : '');
   }
 
   // -- the central memory ----------------------------------------------------------------------------------------------
@@ -164,17 +158,9 @@
   }
 
   async function openHit(hit) {
-    const api = window.HubOpenUri, toast = window.hubToast || (() => {});
-    const say = note => note?.[es() ? 'es' : 'en'] || '';
-    if (!api) { toast(tr('Abrir por URI no está disponible', 'Open by URI is not available'), 'err'); return null; }
-    const where = hit.open || {};
-    if (where.ok === false || where.action === 'unavailable') { toast(say(where.note) || where.error || tr('No se puede abrir', 'Cannot open'), 'err'); return null; }
-    let res = null;
-    try {
-      res = await api.open(hit.uri, hit.locator, {start: where.action === 'start'});
-      if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res.note));
-      else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info', res.exact ? say(res.note) : res.url);
-    } catch (error) { toast(String(error), 'err'); }
+    // Shared with the Search tab (open_uri.js): one way to open a hit and say how it went.
+    if (!window.HubOpenUri) { (window.hubToast || (() => {}))(tr('Abrir por URI no está disponible', 'Open by URI is not available'), 'err'); return null; }
+    const res = await window.HubOpenUri.openHit(hit);
     window.dispatchEvent(new CustomEvent('hub:palette-opened-uri', {detail: {uri: hit.uri, locator: hit.locator || '', result: res}}));
     return res;
   }

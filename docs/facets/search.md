@@ -1,7 +1,7 @@
 # Global search (`search`)
 
 One question to every app that can answer it. Module `hoard_link/hub/search.py`, UI tab "Buscar" / "Search"
-(`ui/search.js`; `Ctrl+K` focuses it from anywhere on the page).
+(`ui/search.js`; `Ctrl+K` opens the command palette, whose «Buscar en todo el contenido» lands here with the text).
 
 ## How it works
 
@@ -24,7 +24,7 @@ One question to every app that can answer it. Module `hoard_link/hub/search.py`,
    running, one `mopple_recall {query, limit}` is sent in parallel with the calls above, with its own 4 s timeout
    (`SearchFacet.mopple_timeout_s`). `apps` maps as far as it maps: a single app becomes `source_app`; several apps are
    filtered on the way back; a request for the hub's own groups only (`mail`, `refs`, `notify`) does not ask Mopple.
-   Other filters (`sphere`, `kinds`, `as_of`) are not exposed by the search yet. Mopple is never started from the search.
+   The memory's search options (below) go with it. Mopple is never started from the search.
    Not installed: nothing is reported. Not running, failing, `ok: false` or too slow: an entry in `skipped`
    (`{app: "mopple", reason}`) and the fan-out answers as before.
 7. Duplicates: a hit of an app's own search whose `ref` equals a URI Mopple returned, or whose `id` (16 characters or more)
@@ -39,7 +39,10 @@ One question to every app that can answer it. Module `hoard_link/hub/search.py`,
 first; its hits are `{title, snippet, id (the URI), url, ref, app (origin app), kind, score?, scope?}`. The other
 groups follow: with hits first (best score, then most hits), then empty ones, failures last. `providers.mopple` is
 `{ok, ms, hits, deduped, error?}` and is absent when Mopple was not asked. `skipped` lists apps with no search tool or no catalogue.
-Tool `hub_search {q, apps, limit, passages}` (read-only).
+Tool `hub_search {q, apps, limit, passages, match, prefix, with_title, order, order_by, offset, per_document, kinds,
+meta, locator_prefix, locator_prefix_not, scope, freshness, facets}` (read-only). `POST /api/search` takes the same
+names in a JSON body; the page uses it so that the words never travel in a request line (the hub's request log keeps
+request lines at debug level). Nothing in the search logs the words.
 
 ### Passages
 
@@ -52,9 +55,55 @@ passage. The answer carries `passages: true`. The apps' own searches and the ded
 `skipped` entry and `providers.mopple` then carry `hint` (and `providers.mopple.unsupported: ["granularity"]`), and the
 search is not repeated without passages.
 
+### Memory options, pages and counts
+
+The options of the central memory's recall are forwarded as they are, after the same checks `fam_know.recall` and the
+memory apply (an unknown name, a wrong value or a refused combination answers 400 before anything is asked):
+`match` (`any`, `all`, `text`, `phrase`, `substring`), `prefix` (with `all`/`text`/`phrase`), `with_title` (with
+`all`/`phrase`/`substring`), `order` (`relevance`, `recent`), `order_by` (`valid_from`, `recorded_from`, `meta.<key>`;
+with `recent` only), `offset`, `per_document` (1-20, with passages), `kinds` (list), `meta` (`{key: value | [values]}`),
+`locator_prefix` / `locator_prefix_not` (lists), `scope` (a sphere name or `{sphere, project, world}`) and `freshness`.
+Over GET: booleans as `1`/`0`, lists comma-separated or as a JSON list, `meta` and `scope` as JSON. Without any of them
+the request to Mopple is exactly the classic one.
+
+- `limit` is 0 to 500 (hits per source; the apps' own searches get at most 50). Above 100 needs a paged option, as in
+  the memory. `limit: 0` asks the memory for the count alone (`offset: 0` is added so the answer is the paged one) and
+  answers `count_only: true`.
+- Any paged option makes the memory's answer paged: the search adds `total`, `has_more`, `offset`, `terms`
+  (`{used, dropped, too_short, prefixed?}`) and `freshness` (`{app: {last_recorded, imports, last_ok?, lag_s?,
+  failing?, stale}}`; `stale` when an importer failed on its last run or none succeeded within 48 h; an app without
+  importers is never stale).
+- Options only the memory understands (`kinds`, `meta`, `locator_prefix`, `locator_prefix_not`, `scope`), a page after
+  the first (`offset > 0`) and `limit: 0` ask the memory alone: no app search, no hub store, `sources: "memory"`.
+- `memory` says how the memory did: `up`, `down` (not running), `error`, `building` (a `substring` search while its
+  trigram index is being built: `retry_after_s`, `providers.mopple.reason: "substring_index_building"`), `absent` (not
+  installed) or `skipped` (only the hub's own stores asked). An older memory that refuses an option is named in
+  `providers.mopple.unsupported` with a `hint`; nothing is retried without it.
+- Every hit with a `hoard://` URI (the memory's and the apps' own) carries `open`: where it opens, from
+  `open_uri.resolve` with one app snapshot (`url`, `exact`, `app`, `app_name`, `state`, `action`, `hosted_in`,
+  `guest_name`, `module`, `locator_used`, `reason`, `note`). Memory hits carry `date` when the hit has one
+  (`valid_from`, `recorded_at`, ... or `source.added_at`).
+- `facets: true` (first page only) adds `facets: {ok, ms, window, complete, total, apps: [{app, name, count, exact}],
+  kinds: [{kind, count, exact}]}`: one window of 200 hits of the same query without the app and type filters, read in
+  parallel with the page, gives the counts (an app's count keeps the type filter and a type's count keeps the app
+  filter). When the query has more hits than the window, the counts of the 8 biggest apps and types are asked exactly
+  (`limit: 0`, in parallel, 1.5 s); one that is not back in time keeps the window's count with `exact: false`.
+  Decision: asking a `limit: 0` count for every app of the family (40+ calls per keystroke) costs one full ranking each
+  in the memory (0.1-0.7 s p50 on its benchmark store), so only the window and at most 16 counts are asked.
+
 ## UI
 
-Input (Enter), grouped hits with the app's icon (`/api/apps/<id>/icon`); a click opens the hit's URL, or the app when it
-has none. Failures and apps without a search of their own are listed under the hits. A small "Pasajes" / "Passages"
-checkbox next to the button asks for passages (and repeats the search when there is a query); a passage hit shows its
-locator (`§ p2`) and an "También en" / "Also in" line with the other documents; a `hint` from `skipped` is shown as a line.
+The tab is the family's search engine. A box that searches while typing (two letters, 300 ms, the previous request
+aborted; Enter searches at once), Documents / Passages, match (any word, all, exact phrase, inside a word, word start =
+all + prefix), order (relevance, newest), scope (everything or the active sphere, when the sphere selector is there),
+chips for origin apps and types with their counts (`n+` when approximate), the total, «Searched / Dropped / Too short»,
+a warning per late app and the freshness detail, and «Load more» (20 per page, memory only). Each result: title, origin
+app (a hosted app with its host), type, date when given, snippet with the words highlighted, readable locator, «exact»
+or «home» and «stopped»; actions: Open (through `ui/open_uri.js`, shared with the palette: `HubOpenUri.openHit`,
+`badge`, `startQuestion`; a stopped app asks inside the row before starting), Copy URI and See related (searches the
+title). The apps' own hits are under «Other sources», five per app with «Show more». States: idle hint, searching,
+nothing found (with «Try any word» / «Clear filters»), error with Retry, memory down or not installed, index being
+built (counts down and retries by itself). The state lives in the hash: `#hub/search?q=&view=passages&match=&order=
+&app=&kind=a,b&scope=`; typing replaces the entry, every other change pushes one, so a search can be linked, reloaded
+and undone with Back. Keyboard: Arrow Down from the box to the results, arrows between results, Home/End, Enter opens.
+Browser test: `tests/hub/test_search_browser.py` (1440 and 390 px; `HUB_SEARCH_SHOTS=<folder>` saves screenshots).

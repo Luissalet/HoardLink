@@ -1,0 +1,228 @@
+"""The Search tab in a real browser against a test hub: searching while typing, every option changing the request and
+the results, facet chips, «load more», the state in the hash (reload and Back), opening at the exact place, on the
+app's home or after starting the app (with a confirmation), copying the URI, related items, the keyboard, the substring
+index being built, the memory down, no console errors and the layout at 1440 and 390 px. With HUB_SEARCH_SHOTS set to a
+folder, screenshots are saved there."""
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+from hoard_link.hub import open_uri
+
+from ._hub_fakes import FakeApp, make_hub, serve, ui_url, wait_for
+from ._search_memory_fake import FakeMemory, memory_schema
+
+RO = {"readOnlyHint": True}
+
+
+def _hub(tmp_path):
+    memory = FakeMemory(retry_after_s=1)
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}], {"mopple_recall": memory.recall})
+    people = FakeApp("people", [{"name": "people_search", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}, "annotations": RO}],
+                     {"people_search": lambda a: {"results": [{"title": f"{a['query'].title()} (agenda)", "id": "p7"}] if "marta" in a["query"].lower() else []}})
+    kafka, host = FakeApp("kafka"), FakeApp("host")
+    hub = make_hub(tmp_path, [mopple, people, kafka, host], extra_apps=["links", "guest"])
+    hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "locator": "page:{page}", "path": "/documents/{id}?page={page}"},
+                                       {"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
+    hub.get("links").family["open"] = [{"uri": "hoard://links/document/article-{id}", "path": "/#/read/{id}"}]
+    hub.get("links").launchable = True
+    hub.get("guest").family["absorbed_by"] = {"id": "host", "module": "guest"}
+    return hub, memory, [mopple, people, kafka, host]
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_search_tab(tmp_path, width, monkeypatch):
+    browser_api = pytest.importorskip("playwright.sync_api")
+    shots = Path(os.environ["HUB_SEARCH_SHOTS"]) if os.environ.get("HUB_SEARCH_SHOTS") else None
+    hub, memory, fakes = _hub(tmp_path)
+    mopple = fakes[0]
+    shown, started = [], []
+    monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: shown.append((app_id, url)) or {"ok": True, "mode": "window"})
+    monkeypatch.setattr(hub, "start", lambda app_id, wait=True, **k: started.append(app_id) or {"ok": True, "app": app_id})
+    server = serve(hub)
+    try:
+        with browser_api.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(channel="chrome", headless=True)
+            except browser_api.Error as exc:
+                if "distribution" in str(exc) and "not found" in str(exc):
+                    pytest.skip("Chrome is not installed")
+                raise
+            try:
+                context = browser.new_context(viewport={"width": width, "height": 900}, locale="es-ES")
+                context.grant_permissions(["clipboard-read", "clipboard-write"], origin=hub.config.url)
+                page = context.new_page()
+                errors, bodies = [], []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+                page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+                page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/search") and r.method == "POST" else None)
+
+                def shot(name):
+                    if shots:
+                        shots.mkdir(parents=True, exist_ok=True)
+                        page.screenshot(path=str(shots / f"search-{width}-{name}.png"), full_page=True)
+
+                def last():
+                    return bodies[-1]
+
+                def search_for(text):
+                    box = page.locator(".sr-q")
+                    box.fill(text)
+                    n = len(bodies)
+                    box.press("Enter")
+                    wait_for(lambda: len(bodies) > n)
+                    page.wait_for_function("() => document.querySelector('#sr-results')?.getAttribute('aria-busy') === 'false'")
+
+                page.goto(ui_url(hub, "/#hub/search"))
+                box = page.locator(".sr-q")
+                box.wait_for()
+                page.wait_for_function("() => !!window.HubOpenUri")
+                assert "dos letras" in page.locator(".sr-status").first.inner_text()        # the idle hint
+                # Typing searches after a short wait; the earlier keystrokes do not each send a request.
+                box.press_sequentially("factura agua", delay=40)
+                page.locator(".sr-hit").first.wait_for()
+                wait_for(lambda: bodies and bodies[-1]["q"] == "factura agua")
+                assert len(bodies) <= 3 and last()["match"] == "any" and last()["facets"] is True and last()["limit"] == 20
+                assert "31" in page.locator(".sr-count").inner_text()
+                assert page.locator("#sr-results .sr-hit").count() == 20
+                assert page.locator("#sr-results .sr-hit mark").count() > 0                    # the words highlighted
+                assert "q=factura+agua" in page.evaluate("location.hash")
+                first = page.locator("#sr-results .sr-hit").first
+                assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
+                # Facet chips with their counts; the words searched.
+                chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
+                assert chip.locator("small").inner_text() == "31"
+                assert page.locator(".sr-chip", has_text="documento").locator("small").inner_text() == "31"
+                assert "factura" in page.locator(".sr-terms").inner_text()
+                # Freshness: Kafka's importer is days behind.
+                assert "va atrasada" in page.locator(".sr-late").first.inner_text()
+                shot("results")
+                # «Load more» asks for the next page of the memory only.
+                more = page.locator(".sr-more")
+                assert "20 de 31" in more.inner_text()
+                more.click()
+                wait_for(lambda: last().get("offset") == 20)
+                page.wait_for_function("() => document.querySelectorAll('#sr-results .sr-hit').length === 31")
+                assert more.is_hidden() and last()["facets"] is False
+                # Every word: all; newest first.
+                page.locator("select.sr-match").select_option("all")
+                wait_for(lambda: last()["match"] == "all")
+                page.wait_for_function("() => document.querySelector('.sr-count')?.textContent.includes('30')")
+                page.locator("select.sr-order").select_option("recent")
+                wait_for(lambda: last()["order"] == "recent")
+                page.wait_for_function("() => document.querySelector('#sr-results .sr-title')?.textContent === 'Factura del agua n.º 1'")
+                assert "match=all" in page.evaluate("location.hash") and "order=recent" in page.evaluate("location.hash")
+                # Word start: match all with prefix; the words used as prefixes are listed.
+                page.locator("select.sr-match").select_option("prefix")
+                wait_for(lambda: last().get("prefix") is True and last()["match"] == "all")
+                page.locator(".sr-terms-prefixed").wait_for()
+                page.locator("select.sr-match").select_option("all")
+                wait_for(lambda: "prefix" not in last())
+                # The search is in the hash: a new page on the same address restores it; Back undoes the last change.
+                url = page.evaluate("location.hash")
+                page.go_back()
+                page.wait_for_function("() => document.querySelector('select.sr-match').value === 'prefix'")
+                page.go_forward()
+                page.wait_for_function("() => document.querySelector('select.sr-match').value === 'all'")
+                again = context.new_page()
+                again.on("pageerror", lambda error: errors.append(str(error)))
+                again.goto(ui_url(hub, "/" + url))
+                again.locator("#sr-results .sr-hit").first.wait_for()
+                assert again.locator(".sr-q").input_value() == "factura agua"
+                assert again.locator("select.sr-order").input_value() == "recent" and again.locator("select.sr-match").input_value() == "all"
+                assert again.locator("#sr-results .sr-title").first.inner_text() == "Factura del agua n.º 1"
+                again.close()
+                # Passages: the cited passage and its readable locator; Enter on a result opens it at the exact place.
+                page.locator("select.sr-order").select_option("relevance")
+                search_for("gotera")
+                page.locator(".sr-seg button[data-view='passages']").click()
+                wait_for(lambda: last()["passages"] is True)
+                page.locator("#sr-results .sr-loc", has_text="página 1").wait_for()
+                shot("passages")
+                page.locator(".sr-q").focus()
+                page.keyboard.press("ArrowDown")
+                assert page.evaluate("document.activeElement.classList.contains('sr-hit')")
+                page.keyboard.press("Enter")
+                wait_for(lambda: shown)
+                assert shown[-1] == ("kafka", hub.get("kafka").url.rstrip("/") + "/documents/roof?page=1")
+                page.locator("#toasts .toast", has_text="Abierto en").first.wait_for()
+                page.locator(".sr-seg button[data-view='documents']").click()
+                wait_for(lambda: last()["passages"] is False)
+                # Filters: an origin-app chip, a type chip; the apps' own searches show under «Otras fuentes».
+                page.locator("select.sr-match").select_option("any")
+                wait_for(lambda: last()["match"] == "any")
+                search_for("marta seguro tejado")
+                page.locator(".sr-chip", has_text="People's Hoard").wait_for()
+                assert page.locator(".sr-others", has_text="Marta Seguro Tejado (agenda)").count() == 1
+                page.locator(".sr-chip", has_text="People's Hoard").click()
+                wait_for(lambda: last().get("apps") == ["people"])
+                page.wait_for_function("() => [...document.querySelectorAll('#sr-results .sr-hit')].length === 1")
+                assert "app=people" in page.evaluate("location.hash")
+                page.locator(".sr-clear").click()
+                wait_for(lambda: "apps" not in last())
+                page.locator(".sr-chip", has_text="persona").click()
+                wait_for(lambda: last().get("kinds") == ["person"])
+                page.locator(".sr-memonly").wait_for()                                      # types ask the memory only
+                page.locator(".sr-clear").click()
+                wait_for(lambda: "kinds" not in last())
+                # An app without a deep link opens on its home page and says so.
+                page.locator("#sr-results .sr-hit", has_text="Marta, la perita").locator(".sr-open").click()
+                wait_for(lambda: shown[-1][0] == "people")
+                assert shown[-1][1] == hub.get("people").url.rstrip("/") + "/"
+                page.locator("#toasts .toast", has_text="portada").first.wait_for()
+                # A stopped app: asked first; Cancel starts nothing; the confirmation starts it and opens the exact place.
+                row = page.locator("#sr-results .sr-hit", has_text="Guía para escribir cartas")
+                assert "parada" in row.inner_text()
+                row.locator(".sr-open").click()
+                row.locator(".sr-confirm").wait_for()
+                assert "está parada" in row.locator(".sr-confirm").inner_text()
+                shot("confirm")
+                row.locator(".sr-confirm button", has_text="Cancelar").click()
+                assert not started and row.locator(".sr-confirm").count() == 0
+                row.locator(".sr-open").click()
+                row.locator(".sr-confirm-yes").click()
+                wait_for(lambda: started and shown[-1][0] == "links")
+                assert started == ["links"] and shown[-1][1] == hub.get("links").url.rstrip("/") + "/#/read/9"
+                # Copy the URI; related items search the title.
+                row.locator(".sr-copy").click()
+                page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
+                assert page.evaluate("navigator.clipboard.readText()") == "hoard://links/document/article-9"
+                n = len(bodies)
+                row.locator(".sr-related").click()
+                wait_for(lambda: len(bodies) > n and last()["q"] == "Guía para escribir cartas")
+                assert page.locator(".sr-q").input_value() == "Guía para escribir cartas"
+                # Inside a word: the first answers say the index is being built; the tab retries by itself.
+                memory.building = 2
+                search_for("agente")
+                page.locator("select.sr-match").select_option("substring")
+                page.locator(".sr-building").wait_for()
+                shot("building")
+                page.locator("#sr-results .sr-title", has_text="Diseño multiagente").wait_for(timeout=10000)
+                assert page.locator(".sr-building").count() == 0
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                shot("substring")
+                # The memory down: a note, and the apps' own searches still answer.
+                page.locator("select.sr-match").select_option("any")
+                mopple.stop()
+                page.wait_for_timeout(1700)
+                hub.facet("search").__dict__.pop("_running_cache", None)
+                search_for("marta")
+                page.locator(".sr-down, .sr-error").first.wait_for()
+                assert page.locator(".sr-others", has_text="(agenda)").count() == 1
+                shot("memory-down")
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                assert not [e for e in errors if "favicon" not in e and "ERR_CONNECTION_REFUSED" not in e], errors
+            finally:
+                browser.close()
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        for fake in fakes[1:]:
+            fake.stop()
+        try:
+            mopple.stop()
+        except Exception:  # noqa: BLE001 - already stopped by the test
+            pass
