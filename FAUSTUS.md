@@ -266,6 +266,9 @@ Search can restore its last opened item from the `selected` URI and optional
 `locator` in the same address that holds the query and filters.
 Search's Related action opens recorded links through the same graph as
 `hub_refs` and offers a title search for further results.
+Use `hub_ref_publish {id}` or `POST /api/refs/publish` to publish a recorded
+link to the central memory. It sends both URIs and the relation type with
+an idempotency key. Labels and notes stay in the Hub.
 Use `hub_search_save {query, filters}` to save a query and its URL filters
 (`view`, `match`, `order`, `app`, `kind`, `scope`). `hub_search_saved` lists
 those queries and `hub_search_remove_saved {id}` removes one. These tools

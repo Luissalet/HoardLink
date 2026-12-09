@@ -19,6 +19,8 @@ fragment), ``GET /api/refs/recent``, ``POST /api/refs/remove``. Each new edge em
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import sqlite3
@@ -165,6 +167,24 @@ class RefsFacet(Facet):
             row = self._db.execute(f"SELECT {self._COLS} FROM edges WHERE id=?", (int(edge_id),)).fetchone()
         return self._edge(row) if row else None
 
+    def publish(self, edge_id: Any, caller: str = "hub") -> dict[str, Any]:
+        try:
+            edge = self.get_edge(int(edge_id))
+        except (TypeError, ValueError):
+            return {"ok": False, "status": 400, "error": "a numeric link id is required"}
+        if edge is None:
+            return {"ok": False, "status": 404, "error": "link not found"}
+        if not self._owns(caller, edge["from"], edge["to"]):
+            return {"ok": False, "status": 403, "error": "a family app can publish links to its own records"}
+        args = {"a": edge["from"], "b": edge["to"], "rel": edge["rel"]}
+        digest = hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()
+        answer = self.hub.call_app("mopple", "mopple_relate", {**args, "idempotency_key": f"hub-link-{digest}"},
+                                   caller=caller, timeout=5.0)
+        result = answer.get("result")
+        if not answer.get("ok") or not isinstance(result, dict) or result.get("ok") is False:
+            return {"ok": False, "status": 503, "error": "the central memory could not save this link"}
+        return {"ok": True, "id": edge["id"], "published": True}
+
     def around(self, uri: str, depth: int = 1) -> dict[str, Any]:
         """``{nodes, edges}`` within ``depth`` hops of ``uri`` (links followed both ways; depth 1..3)."""
         try:
@@ -279,12 +299,14 @@ class RefsFacet(Facet):
         return None
 
     def post(self, req: Request) -> Optional[Any]:
-        if req.path not in ("/api/refs", "/api/refs/remove"):
+        if req.path not in ("/api/refs", "/api/refs/remove", "/api/refs/publish"):
             return None
         caller = req.caller()
         if not caller:
             return {"ok": False, "status": 401, "error": "a family bearer token is required"}
         b = req.body or {}
+        if req.path == "/api/refs/publish":
+            return self.publish(b.get("id"), caller)
         if req.path == "/api/refs":
             frm, to = b.get("from") or b.get("from_uri"), b.get("to") or b.get("to_uri")
             try:
@@ -340,6 +362,11 @@ class RefsFacet(Facet):
                     "from_label": {"type": "string"}, "to_label": {"type": "string"}, "note": {"type": "string"}},
                     "required": ["from", "to"], "additionalProperties": False},
             },
+            {
+                "name": "hub_ref_publish",
+                "description": "Publish an existing family link to the central memory by id. Only its addresses and link type are sent.",
+                "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
+            },
         ]
 
     def handlers(self) -> dict[str, Any]:
@@ -359,7 +386,8 @@ class RefsFacet(Facet):
             res.pop("status", None)
             return res
 
-        return {"hub_refs": refs, "hub_ref_link": ref_link}
+        return {"hub_refs": refs, "hub_ref_link": ref_link,
+                "hub_ref_publish": lambda args: self.publish(args.get("id"))}
 
 
 __all__ = ["RefsFacet", "normalize_uri", "normalize_rel"]

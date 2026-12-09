@@ -60,6 +60,9 @@
     links_empty: { es: "Este elemento aún no tiene enlaces de familia.", en: "This item has no family links yet." },
     links_failed: { es: "No se pudieron consultar los enlaces.", en: "Could not read the family links." },
     related_title: { es: "Buscar por el título", en: "Search by title" },
+    publish_link: { es: "Publicar vínculo en la memoria", en: "Publish link to memory" },
+    link_published: { es: "Vínculo publicado", en: "Link published" },
+    publish_failed: { es: "La memoria no pudo guardar el vínculo.", en: "The memory could not save the link." },
     clear: { es: "Quitar filtros", en: "Clear filters" },
     hint: { es: "Escribe al menos dos letras. Busca un documento, una nota, una persona o un pasaje concreto.", en: "Type at least two letters. Find a document, a note, a person or a specific passage." },
     searching: { es: "Buscando…", en: "Searching…" },
@@ -1031,7 +1034,10 @@
       const nodes = links.nodes.filter(node => node.uri !== links.uri);
       if (!nodes.length) { status.textContent = t("links_empty"); return; }
       const list = el("ul", "");
-      for (const node of nodes) {
+      const byURI = new Map(nodes.map(node => [node.uri, node]));
+      for (const edge of links.edges) {
+        const node = byURI.get(edge.from === links.uri ? edge.to : edge.from);
+        if (!node) continue;
         const row = el("li", "");
         const link = button("ghost small", node.label || node.uri, async () => {
           try {
@@ -1042,7 +1048,19 @@
             toast(t("links_failed"), "err");
           }
         });
-        row.append(link);
+        const publish = button("ghost small", t("publish_link"), async () => {
+          publish.disabled = true;
+          try {
+            const answer = await api("/api/refs/publish", {id: edge.id});
+            if (!answer?.ok) throw new Error();
+            publish.textContent = t("link_published");
+            toast(t("link_published"), "ok");
+          } catch (_) {
+            toast(t("publish_failed"), "err");
+            publish.disabled = false;
+          }
+        });
+        row.append(link, publish);
         list.append(row);
       }
       status.replaceWith(list);

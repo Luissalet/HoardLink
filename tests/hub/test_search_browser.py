@@ -21,7 +21,8 @@ RO = {"readOnlyHint": True}
 
 def _hub(tmp_path):
     memory = FakeMemory(retry_after_s=1)
-    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}], {"mopple_recall": memory.recall})
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}],
+                     {"mopple_recall": memory.recall, "mopple_relate": lambda _args: {"ok": True}})
     people = FakeApp("people", [{"name": "people_search", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}, "annotations": RO}],
                      {"people_search": lambda a: {"results": [{"title": f"{a['query'].title()} (agenda)", "id": "p7"}] if "marta" in a["query"].lower() else []}})
     kafka, host = FakeApp("kafka"), FakeApp("host")
@@ -276,6 +277,11 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 row.locator(".sr-related").click()
                 row.get_by_role("button", name="Resumen enlazado").click()
                 assert wait_for(lambda: shown[-1][1].endswith("/documents/demo"))
+                row.get_by_role("button", name="Publicar vínculo en la memoria").click()
+                row.get_by_role("button", name="Vínculo publicado").wait_for()
+                published = [c["arguments"] for c in mopple.calls if c["name"] == "mopple_relate"]
+                assert len(published) == 1 and published[0]["a"] == "hoard://links/document/article-9"
+                assert published[0]["b"] == "hoard://kafka/document/demo" and "idempotency_key" in published[0]
                 row.locator(".sr-related-title").click()
                 wait_for(lambda: len(bodies) > n and last()["q"] == "Guía para escribir cartas")
                 assert page.locator(".sr-q").input_value() == "Guía para escribir cartas"
