@@ -43,6 +43,7 @@ FACET_MODULES = (
     "today",
     "search",
     "open_uri",
+    "handoffs",
     "worktrack",
     "purchases",
     "web",

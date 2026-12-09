@@ -242,6 +242,12 @@ the assistant's panel of every app that serves the family links script, are
 links that open the item. Contract and the patterns each app declares:
 `docs/facets/open-uri.md`.
 
+`hub_handoff_actions` matches a selection of family references against receivers'
+`x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
+bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.
+The Hub checks the live catalogue of the app or its host. The Search result's
+Destinations section uses the same discovery through `GET /api/family/handoffs?uri=…`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.

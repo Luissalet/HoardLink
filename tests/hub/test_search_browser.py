@@ -26,6 +26,10 @@ def _hub(tmp_path):
                      {"people_search": lambda a: {"results": [{"title": f"{a['query'].title()} (agenda)", "id": "p7"}] if "marta" in a["query"].lower() else []}})
     kafka, host = FakeApp("kafka"), FakeApp("host")
     hub = make_hub(tmp_path, [mopple, people, kafka, host], extra_apps=["links", "guest"])
+    people.tools.append({"name": "receive_document", "title": "Importar documento", "inputSchema": {"type": "object"}})
+    hub.get("people").family["handoffs"] = [
+        {"tool": "receive_document", "v": 1, "accepts": ["kafka/document"], "result_kind": "record"},
+    ]
     hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "locator": "page:{page}", "path": "/documents/{id}?page={page}"},
                                        {"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
     hub.get("links").family["open"] = [{"uri": "hoard://links/document/article-{id}", "path": "/#/read/{id}"}]
@@ -106,6 +110,9 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert "q=factura+agua" in page.evaluate("location.hash")
                 first = page.locator("#sr-results .sr-hit").first
                 assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
+                first.locator(".sr-handoffs summary").click()
+                first.locator(".sr-handoff-results", has_text="Importar documento").wait_for()
+                first.locator(".sr-handoffs summary").click()
                 # Facet chips with their counts; the words searched.
                 chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
                 assert chip.locator("small").inner_text() == "31"

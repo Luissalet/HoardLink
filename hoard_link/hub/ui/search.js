@@ -44,6 +44,11 @@
     scope_unavailable: { es: "La memoria solo ha consultado el ámbito exacto. Actualízala para buscar también en sus proyectos y mundos.", en: "The memory searched the exact scope. Update it to also search its projects and worlds." },
     apps: { es: "Apps", en: "Apps" },
     kinds: { es: "Tipos", en: "Types" },
+    handoffs: { es: "Destinos", en: "Destinations" },
+    handoff_loading: { es: "Consultando destinos…", en: "Finding destinations…" },
+    handoff_empty: { es: "Ninguna aplicación acepta este tipo de elemento.", en: "No application accepts this item type." },
+    handoff_failed: { es: "No se pudieron consultar los destinos.", en: "Could not check the destinations." },
+    handoff_unavailable: { es: "No disponible", en: "Unavailable" },
     clear: { es: "Quitar filtros", en: "Clear filters" },
     hint: { es: "Escribe al menos dos letras. Busca un documento, una nota, una persona o un pasaje concreto.", en: "Type at least two letters. Find a document, a note, a person or a specific passage." },
     searching: { es: "Buscando…", en: "Searching…" },
@@ -289,6 +294,8 @@
       .sr-badge.is-unavailable { border-color: var(--red); color: var(--red); }
       .sr-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
       .sr-actions button { height: auto; padding: 2px 9px; font-size: var(--hub-fs-1, 12px); }
+      .sr-handoffs { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-handoffs summary { cursor: pointer; width: fit-content; }
       .sr-confirm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--hub-fs-1, 12px); }
       .sr-more { justify-self: center; }
       .sr-empty { color: var(--muted); display: grid; gap: 8px; justify-items: start; }
@@ -850,9 +857,40 @@
     if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
     actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
     row.appendChild(actions);
+    if (h.ref?.startsWith("hoard://")) row.appendChild(handoffDestinations(h.ref));
     row._open = () => { if (!open.disabled) openHit(h, g, row); };
     row.addEventListener("focus", () => { for (const r of root.querySelectorAll(".sr-hit.is-active")) if (r !== row) r.classList.remove("is-active"); });
     return row;
+  }
+
+  function handoffDestinations(uri) {
+    const details = el("details", "sr-handoffs");
+    const output = el("div", "sr-handoff-results");
+    output.setAttribute("role", "status");
+    details.append(el("summary", "", t("handoffs")), output);
+    let loading = false;
+    details.addEventListener("toggle", async () => {
+      if (!details.open || loading) return;
+      loading = true;
+      output.textContent = t("handoff_loading");
+      try {
+        const reply = await fetch("/api/family/handoffs?" + new URLSearchParams({uri}));
+        if (!reply.ok) throw new Error();
+        const {actions, unavailable} = await reply.json();
+        if (!actions.length && !unavailable.length) { output.textContent = t("handoff_empty"); return; }
+        const list = el("ul", "");
+        for (const action of [...actions, ...unavailable]) {
+          const label = action.label?.[ctx.lang()] || action.title || action.tool;
+          list.appendChild(el("li", "", `${action.app_name} · ${label}${action.reason ? " · " + t("handoff_unavailable") : ""}`));
+        }
+        output.replaceChildren(list);
+      } catch (_) {
+        output.textContent = t("handoff_failed");
+      } finally {
+        loading = false;
+      }
+    });
+    return details;
   }
 
   function related(h) {
