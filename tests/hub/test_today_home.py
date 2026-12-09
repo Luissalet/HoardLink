@@ -137,6 +137,8 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
     hub.events.emit("hub.app.started", {"app": "kafka", "secret": "never shown"}, source="hub")
     hub.events.emit("kafka.document.added", {"title": "private title"}, source="kafka")
     hub.events.emit("kafka.document.added", {"title": "another"}, source="kafka")
+    hub.events.emit("hub.call", {"tool": "sample"}, source="hub")
+    hub.events.emit("agora.agent.heartbeat", {"agent": "sample"}, source="hub")
     try:
         home = hub.facet("today_home")
         out = home.report(fresh=True)
@@ -184,6 +186,7 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         # Actividad: counts of types per app, never the event data.
         act = b["activity"]
         assert act["state"] == "ok" and act["apps"][0]["app"] == "kafka" and act["apps"][0]["total"] == 2
+        assert act["total"] == 3
         assert act["apps"][0]["types"] == [{"type": "kafka.document.added", "count": 2}]
         assert "never shown" not in json.dumps(out) and "private title" not in json.dumps(out)
 

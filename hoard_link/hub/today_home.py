@@ -80,6 +80,7 @@ APPS_KEEP = 40
 SHORTCUTS = 8
 ACTIVITY_WINDOW_S = 24 * 3600.0
 ACTIVITY_SCAN = 2000
+ACTIVITY_INTERNAL_TYPES = ("hub.call", "agent.call", "web.fetch", "agora.agent.heartbeat", "agora.usage.reported")
 ACTIVITY_APPS = 8
 ACTIVITY_TYPES = 4
 TITLE_MAX = 160
@@ -619,7 +620,7 @@ class TodayHomeFacet(Facet):
         if log is None:
             return _Block.unavailable("no_bus")
         since = self.clock() - ACTIVITY_WINDOW_S
-        events = log.query(since_ts=since, limit=ACTIVITY_SCAN)
+        events = log.query(since_ts=since, limit=ACTIVITY_SCAN, exclude_types=ACTIVITY_INTERNAL_TYPES)
         per: dict[str, dict[str, int]] = {}
         for ev in events:
             per.setdefault(str(ev.get("source") or "?"), {}).setdefault(str(ev.get("type") or "?"), 0)
