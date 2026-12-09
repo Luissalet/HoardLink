@@ -10,11 +10,11 @@ messages (``mailgate``), the labels of linked records (``refs``) and the notific
 ``GET /api/search?q=&apps=a,b&limit=8`` -> ``{ok, q, groups: [{app, name, tool, ms, results, error?}], took_ms}``;
 groups with hits first (best score, then most hits), apps that failed or found nothing after them.
 
-Mopple's Hoard (the family's central memory) is the first knowledge source: when it runs, one ``mopple_recall`` is asked
-in parallel with the fan-out (4 s at most) and its hits form the first group (``app: "mopple"``, ``knowledge: true``);
-each hit names the app it came from (``app``, read from its ``hoard://<app>/...`` URI). Providers that return the same
-record (same URI, or the same long id from the same app) lose their copy. Mopple not running, slow or failing only adds
-an entry to ``skipped``. ``providers`` reports how each source did.
+The central memory is the first knowledge source. Its hits form the first group (``knowledge: true``) and each hit names
+its origin app. A combined search runs the recall alongside the other sources. With ``sources: "memory"`` the page can
+show those results and then ask each entry in ``other_sources`` independently with ``sources: "apps"`` and an app id.
+Each secondary request shares a deadline between catalogue discovery and search. Stable hit keys remove repeats across
+groups and pages. ``providers`` and ``skipped`` report how the sources answered.
 
 ``passages=true`` (``GET /api/search?...&passages=1``, ``hub_search {passages: true}``) asks Mopple for
 ``granularity: "passage"``: its hits are then passages, each with the cited ``locator`` and ``chunk_uri`` and the other
@@ -23,7 +23,8 @@ change. A Mopple too old to know passages is reported in ``skipped`` with a hint
 
 Search options (``hub_search`` and both routes): ``match``, ``prefix``, ``with_title``, ``order``, ``order_by``,
 ``offset``, ``per_document``, ``kinds``, ``meta``, ``locator_prefix``, ``locator_prefix_not``, ``scope``,
-``freshness``, ``dates`` and ``matched_terms`` go to the memory, checked first as ``fam_know.recall`` checks them (400 otherwise). ``limit`` is 0 to
+``scope_mode``, ``freshness``, ``dates`` and ``matched_terms`` go to the memory after validation. The scope catalogue is
+available through ``GET /api/search/scopes`` and ``hub_search_scopes``. ``limit`` is 0 to
 500 (above 100 only with a paged option; 0 = the memory's count alone). A paged answer adds ``total``, ``has_more``,
 ``offset``, ``terms`` (words used / dropped / too short) and ``freshness`` (per app, with ``stale``). Options only the
 memory understands (types, meta, locators, scope), a page after the first and ``limit: 0`` ask the memory alone
@@ -34,9 +35,8 @@ and per type, counted by the memory in the page's own call (:meth:`SearchFacet._
 filter is counted once more without it, so the other chips keep their numbers). ``dates`` and ``matched_terms`` add
 to each memory hit ``dates`` and ``matched_terms`` / ``matched_words``. An older memory that refuses ``dates``,
 ``matched_terms`` or ``facets`` is asked once more without them (``providers.mopple.unsupported``). Every hit with a
-``hoard://`` URI carries ``open``: where it opens (:func:`open_uri.resolve`; ``open.memory_page`` when the place is
-not exact and the memory can show the item), and ``date`` when the memory gives one. The page searches with ``POST /api/search``
-(the same names in a JSON body) so that the words never travel in a request line; nothing here logs them.
+``hoard://`` URI carries ``open``: where it opens (:func:`open_uri.resolve`), and ``date`` when the memory gives one.
+The page uses ``POST /api/search`` with a desktop session and the same-origin GET route otherwise.
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ from . import open_uri
 from .facets import Facet, Request, deny_anonymous
 
 CALL_TIMEOUT_S = 6.0
+SOURCE_TIMEOUT_S = 2.0
 CATALOGUE_TTL_S = 600.0
 CATALOGUE_FAIL_TTL_S = 20.0
 MAX_TOOLS_PER_APP = 3
@@ -71,6 +72,7 @@ SCORE_KEYS = ("score", "relevance", "similarity")
 OWN_GROUPS = ("mail", "refs", "notify")
 MOPPLE_APP = "mopple"
 MOPPLE_TOOL = "mopple_recall"
+SCOPES_TOOL = "mopple_scopes"
 MOPPLE_TIMEOUT_S = 4.0
 MIN_ID_DEDUPE_LEN = 16     # an id shorter than this (a counter, a slug) is not unique enough to merge two hits on
 
@@ -91,8 +93,7 @@ def _is_search_name(name: str) -> bool:
 
 
 def _is_find_name(name: str) -> bool:
-    """Read-only finders and lists that take a text: ``find_people``, ``shipments_list(text)``, ``media_list(query)``."""
-    return name.startswith("find_") or name.endswith("_find") or name.endswith("_list") or name.endswith("_assets")
+    return name.startswith("find_") or name.endswith("_find")
 
 
 def _reaches_outside(tool: dict[str, Any]) -> bool:
@@ -114,13 +115,9 @@ def pick_search_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not name or _reaches_outside(t):
             continue
         ann = t.get("annotations") if isinstance(t.get("annotations"), dict) else None
-        if _is_search_name(name):
-            if ann is not None and (ann.get("readOnlyHint") is False or ann.get("destructiveHint") is True):
-                continue
-        elif _is_find_name(name):
-            if not (ann and ann.get("readOnlyHint") is True):     # a finder only when it says it only reads
-                continue
-        else:
+        if ann and (ann.get("readOnlyHint") is False or ann.get("destructiveHint") is True):
+            continue
+        if not (_is_search_name(name) or (_is_find_name(name) and ann and ann.get("readOnlyHint") is True)):
             continue
         schema = t.get("inputSchema") or t.get("input_schema") or {}
         props = schema.get("properties") if isinstance(schema, dict) and isinstance(schema.get("properties"), dict) else {}
@@ -333,23 +330,41 @@ def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None, *, p
     return out
 
 
+def _hit_keys(hit: dict[str, Any], app: str) -> list[tuple[str, ...]]:
+    keys = []
+    if ref := hit.get("ref"):
+        keys.append(("ref", ref))
+    where = hit.get("open") or {}
+    url = hit.get("url") or (where.get("url") if where.get("exact") else None)
+    if url:
+        keys.append(("url", url))
+    rid = str(hit.get("id") or "").rsplit("/", 1)[-1]
+    title = _fold(hit.get("title"))
+    if app and rid:
+        if len(rid) >= MIN_ID_DEDUPE_LEN:
+            keys.append(("id", app, rid))
+        elif title:
+            keys.append(("id-title", app, rid, title))
+    if app and title and hit.get("snippet"):
+        keys.append(("text", app, title, _fold(hit["snippet"])))
+    return keys
+
+
 def drop_known(groups: list[dict[str, Any]], known: list[dict[str, Any]]) -> int:
-    """Remove from the apps' own groups the hits Mopple already returned (same URI, or the same long id from the same
-    app); returns how many were dropped. The hub's own groups are left alone."""
-    uris = {h["ref"] for h in known if h.get("ref")}
-    ids = {(h.get("app"), h["id"].rsplit("/", 1)[-1]) for h in known
-           if h.get("ref") and len(h["id"].rsplit("/", 1)[-1]) >= MIN_ID_DEDUPE_LEN}
+    """Remove records already displayed in memory or an earlier secondary group."""
+    seen = {key for h in known for key in _hit_keys(h, h.get("app") or "")}
     dropped = 0
     for g in groups:
-        if g.get("own") or g.get("knowledge"):
+        if g.get("knowledge"):
             continue
         keep = []
         for r in g["results"]:
-            rid = str(r.get("id") or "")
-            if (r.get("ref") in uris and r.get("ref")) or (len(rid) >= MIN_ID_DEDUPE_LEN and (g["app"], rid) in ids):
+            keys = _hit_keys(r, g["app"])
+            if seen.intersection(keys):
                 dropped += 1
             else:
                 keep.append(r)
+                seen.update(keys)
         g["results"] = keep
     return dropped
 
@@ -359,7 +374,7 @@ def drop_known(groups: list[dict[str, Any]], known: list[dict[str, Any]]) -> int
 #: Options of the central memory's recall that ``hub_search`` forwards, checked here as ``fam_know.recall`` and the
 #: memory check them (a wrong value or a refused combination is a 400 before anything is asked).
 MEMORY_OPTIONS = ("match", "prefix", "with_title", "order", "order_by", "offset", "per_document", "meta",
-                  "locator_prefix", "locator_prefix_not", "freshness", "kinds", "scope", "dates", "matched_terms")
+                  "locator_prefix", "locator_prefix_not", "freshness", "kinds", "scope", "scope_mode", "dates", "matched_terms")
 #: What only dresses the answer (each hit's dates and matched words, the counts). An older memory that refuses one of
 #: them is asked once more without it: the hits matter more than their dressing.
 PRESENTATION_OPTIONS = ("dates", "matched_terms", "facets")
@@ -435,6 +450,7 @@ _CHECKS = {
     "order_by": fam_know._order_by,
     "kinds": _kinds,
     "scope": _scope,
+    "scope_mode": lambda v: fam_know._choice(v, "scope_mode", ("all", "sphere", "project")),
 }
 
 
@@ -456,6 +472,13 @@ def memory_options(raw: Any) -> dict[str, Any]:
         if value is not None:
             out[name] = value
     fam_know._cross_check(out)
+    mode, scope = out.get("scope_mode"), out.get("scope", {})
+    if mode == "all" and scope:
+        raise ValueError("scope_mode all cannot be combined with scope")
+    if mode in ("sphere", "project") and not scope.get("sphere"):
+        raise ValueError(f"scope_mode {mode} requires scope.sphere")
+    if mode == "project" and not scope.get("project"):
+        raise ValueError("scope_mode project requires scope.project")
     return out
 
 
@@ -581,12 +604,21 @@ class SearchFacet(Facet):
         self.mopple_timeout_s = MOPPLE_TIMEOUT_S
         self.facet_timeout_s = FACET_TIMEOUT_S
 
-    def _running_ids(self) -> Optional[set[str]]:
+    def _cached_apps(self) -> list[dict[str, Any]]:
+        cached = getattr(self.hub, "_snapshot_cache", None)
+        if cached and time.monotonic() - cached[0] < 10 and cached[1] is self.hub._snapshot_epoch:
+            return cached[2].get("apps", [])
+        return []
+
+    def _running_ids(self, *, refresh: bool = True) -> Optional[set[str]]:
         """Apps whose server answers now (from the hub's snapshot, cached a few seconds); None when unknown."""
         now = time.monotonic()
         cached = getattr(self, "_running_cache", None)
         if cached and now - cached[0] < 10:
             return cached[1]
+        if not refresh:
+            apps = self._cached_apps()
+            return {a["id"] for a in apps if a.get("state") in ("running", "foreign", "starting", "unknown")} if apps else None
         try:
             snap = self.hub.snapshot()
             ids = {a["id"] for a in snap.get("apps", []) if a.get("state") in ("running", "foreign", "starting")}
@@ -717,11 +749,10 @@ class SearchFacet(Facet):
         return args, "asked"
 
     def _mopple_call(self, args: dict[str, Any], limit: int, wanted: Optional[set[str]]) -> dict[str, Any]:
-        """One recall. When the memory refuses only what dresses the answer (:data:`PRESENTATION_OPTIONS`: an older
-        version), it is asked once more without it and the answer names what was left out (``unsupported``, ``hint``)."""
+        """Retry when an older memory rejects annotations or scope expansion, and report what was left out."""
         out = self._mopple_once(args, limit, wanted)
         refused = out.get("unsupported") or []
-        if not out["error"] or not refused or not set(refused) <= set(PRESENTATION_OPTIONS):
+        if not out["error"] or not refused or not set(refused) <= {*PRESENTATION_OPTIONS, "scope_mode"}:
             return out
         plain = {k: v for k, v in args.items() if k not in refused}
         if (limit == 0 or limit > fam_know.CLASSIC_LIMIT) and not any(name in plain for name in fam_know._PAGED):
@@ -731,6 +762,31 @@ class SearchFacet(Facet):
         if not again["error"]:
             again.update(unsupported=refused, hint=out["hint"])
         return again
+
+    def scopes(self) -> dict[str, Any]:
+        """List the memory's readable scopes without reading any item data."""
+        app = self.hub.get(MOPPLE_APP)
+        if app is None or not app.url:
+            return {"ok": True, "available": False, "memory": "absent", "scopes": []}
+        res = self.hub.call_app(MOPPLE_APP, SCOPES_TOOL, {}, caller="hub", timeout=SOURCE_TIMEOUT_S)
+        inner = _unwrap(res.get("result")) if res.get("ok") else None
+        rows = inner.get("scopes") if isinstance(inner, dict) else None
+        if not isinstance(rows, list):
+            return {"ok": True, "available": False, "memory": "unavailable", "scopes": []}
+        scopes = []
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                scope = _scope({key: row.get(key) or None for key in _SCOPE_KEYS})
+            except ValueError:
+                continue
+            if scope and scope.get("sphere"):
+                if isinstance(row.get("count"), int) and row["count"] >= 0:
+                    scopes.append({**scope, "count": row["count"]})
+                else:
+                    scopes.append(scope)
+        return {"ok": True, "available": True, "scopes": scopes}
 
     def _mopple_once(self, args: dict[str, Any], limit: int, wanted: Optional[set[str]]) -> dict[str, Any]:
         t1 = time.monotonic()
@@ -829,27 +885,38 @@ class SearchFacet(Facet):
         except Exception:  # noqa: BLE001
             return []
 
-    def _resolve(self, groups: list[dict[str, Any]]) -> None:
+    def _resolve(self, groups: list[dict[str, Any]], *, refresh: bool = True) -> None:
         """Each hit with a family URI gets ``open``: where it opens (:func:`open_uri.resolve`, one app snapshot)."""
         apps: Optional[list[dict[str, Any]]] = None
+        preview = False
         for g in groups:
             for h in g["results"]:
                 ref = h.get("ref")
                 if not isinstance(ref, str) or not ref.startswith("hoard://"):
                     continue
                 if apps is None:
-                    apps = self._open_apps()
+                    apps = self._open_apps() if refresh else self._cached_apps()
+                    if not apps:
+                        preview = True
+                        apps = [{**app.to_dict(check_icon=False), "state": "unknown"} for app in self.hub.apps]
                 where = open_uri.resolve(ref, h.get("locator") or None, apps)
+                if preview and where.get("ok") and where.get("url"):
+                    # The manifest gives the destination. A status scan is only needed before opening it.
+                    where.pop("action", None)
+                    where.pop("note", None)
                 h["open"] = {k: where[k] for k in OPEN_KEYS if k in where}
 
     # -- the search -------------------------------------------------------------------------
     def search(self, q: str, apps: Optional[list[str]] = None, limit: Any = 8, *, passages: bool = False,
-               options: Optional[dict[str, Any]] = None, facets: bool = False) -> dict[str, Any]:
+               options: Optional[dict[str, Any]] = None, facets: bool = False,
+               sources: str = "all") -> dict[str, Any]:
         t0 = time.monotonic()
         q = str(q or "").strip()
         if not q:
             return {"ok": False, "status": 400, "error": "q is required"}
         try:
+            if sources not in ("all", "memory", "apps"):
+                raise ValueError("sources must be all, memory or apps")
             opts = memory_options(options)
             if isinstance(limit, bool) or not isinstance(limit, (int, str, type(None))):
                 raise ValueError("limit must be an integer")
@@ -859,26 +926,36 @@ class SearchFacet(Facet):
             fam_know._limit(limit, limit == 0 or any(name in opts for name in fam_know._PAGED))
         except (TypeError, ValueError) as exc:
             return {"ok": False, "status": 400, "error": str(exc)}
-        memory_only = limit == 0 or bool(opts.get("offset")) or any(name in opts for name in MEMORY_ONLY_OPTIONS)
+        filtered = limit == 0 or bool(opts.get("offset")) or any(name in opts for name in MEMORY_ONLY_OPTIONS)
+        memory_only = filtered or sources == "memory"
         app_limit = max(1, min(limit, APP_LIMIT))
         wanted = {str(a).strip() for a in (apps or []) if str(a).strip()} or None
-        candidates = [] if memory_only else [a for a in self.hub.apps if a.agent_contract and (wanted is None or a.id in wanted)]
-        running = self._running_ids()
+        running = self._running_ids(refresh=sources == "all")
+        available = [a for a in self.hub.apps if a.agent_contract and a.id != MOPPLE_APP
+                     and (wanted is None or a.id in wanted)]
+        candidates = [] if memory_only else available
         skipped_down = [a for a in candidates if running is not None and a.id not in running]
         candidates = [a for a in candidates if running is None or a.id in running]
         groups: list[dict[str, Any]] = []
         skipped: list[dict[str, str]] = [{"app": a.id, "reason": "not running"} for a in skipped_down]
 
-        mopple_args, memory_state = self._mopple_args(q, limit, wanted, running, skipped, passages=bool(passages),
-                                                      options=opts)
+        mopple_args, memory_state = (None, "skipped")
+        apps_only = sources == "apps" and not filtered
+        if not apps_only:
+            mopple_args, memory_state = self._mopple_args(q, limit, wanted, running, skipped, passages=bool(passages),
+                                                          options=opts)
+        source_budget = min(self.call_timeout_s, SOURCE_TIMEOUT_S) if apps_only else self.call_timeout_s + 1.0
+        source_deadline = time.monotonic() + source_budget
         mopple_group: Optional[dict[str, Any]] = None
         providers: dict[str, Any] = {}
         m: dict[str, Any] = {}
         facet_block: Optional[dict[str, Any]] = None
+        own = {key for key in OWN_GROUPS if wanted is None or key in wanted}
 
         # 1. catalogues (parallel; cached)
         pool = ThreadPoolExecutor(max_workers=max(4, min(len(candidates) * 2 + 4, 32)), thread_name_prefix="hub-search")
         try:
+            own_fut = pool.submit(self._own, q, app_limit, own) if apps_only and own else None
             want_facets = bool(facets) and mopple_args is not None and not opts.get("offset")
             if want_facets:
                 mopple_args["facets"] = list(fam_know.FACETS)      # exact counts, in the page's own call
@@ -888,14 +965,18 @@ class SearchFacet(Facet):
                           if want_facets and mopple_args.get(narrowed_by)}
             mopple_t0 = time.monotonic()
             cat_futs = {a.id: pool.submit(self._tools_of, a.id) for a in candidates}
-            wait(list(cat_futs.values()), timeout=self.call_timeout_s + 1.0)
+            wait(list(cat_futs.values()), timeout=source_budget)
             jobs = []
             for a in candidates:
                 fut = cat_futs[a.id]
                 if not fut.done():
                     skipped.append({"app": a.id, "reason": "catalogue timeout"})
                     continue
-                picked, err = fut.result()
+                try:
+                    picked, err = fut.result()
+                except Exception as exc:  # noqa: BLE001
+                    skipped.append({"app": a.id, "reason": str(exc)[:200] or "catalogue error"})
+                    continue
                 if err:
                     skipped.append({"app": a.id, "reason": err})
                 elif not picked:
@@ -909,8 +990,12 @@ class SearchFacet(Facet):
             # 2. the searches (parallel)
             def run(a: Any, tool: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
                 t1 = time.monotonic()
-                res = self.hub.call_app(a.id, tool["name"], args, caller="hub", timeout=self.call_timeout_s)
                 g = {"app": a.id, "name": a.name, "tool": tool["name"], "ms": int((time.monotonic() - t1) * 1000), "results": []}
+                timeout = min(self.call_timeout_s, source_deadline - t1) if apps_only else self.call_timeout_s
+                if timeout <= 0:
+                    return {**g, "error": "timeout"}
+                res = self.hub.call_app(a.id, tool["name"], args, caller="hub", timeout=timeout)
+                g["ms"] = int((time.monotonic() - t1) * 1000)
                 if res.get("ok"):
                     g["results"] = normalise(res.get("result"), a.url, app_limit)
                 else:
@@ -918,7 +1003,7 @@ class SearchFacet(Facet):
                 return g
 
             futs = {pool.submit(run, a, tool, args): (a, tool) for a, tool, args in jobs}
-            wait(list(futs), timeout=self.call_timeout_s + 1.0)
+            wait(list(futs), timeout=max(0.0, source_deadline - time.monotonic()) if apps_only else source_budget)
             for fut, (a, tool) in futs.items():
                 if fut.done():
                     try:
@@ -927,7 +1012,7 @@ class SearchFacet(Facet):
                         groups.append({"app": a.id, "name": a.name, "tool": tool["name"], "ms": 0, "results": [],
                                        "error": f"{type(exc).__name__}: {exc}"})
                 else:
-                    groups.append({"app": a.id, "name": a.name, "tool": tool["name"], "ms": int(self.call_timeout_s * 1000),
+                    groups.append({"app": a.id, "name": a.name, "tool": tool["name"], "ms": int(source_budget * 1000),
                                    "results": [], "error": "timeout"})
 
             # 2b. Mopple, started with the rest: it has the same few seconds, counted from its start
@@ -970,26 +1055,31 @@ class SearchFacet(Facet):
                 facet_block = self._facet_block(mopple_args, m, beside, int((time.monotonic() - mopple_t0) * 1000))
             if m.get("unsupported") and not m.get("error"):
                 providers[MOPPLE_APP].update(unsupported=m["unsupported"], hint=m["hint"])
+            if own_fut is not None:
+                wait([own_fut], timeout=max(0.0, source_deadline - time.monotonic()))
+                if own_fut.done():
+                    groups.extend(own_fut.result())
+                else:
+                    skipped.extend({"app": key, "reason": "timeout"} for key in sorted(own))
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
         # 3. the hub's own stores
-        if not memory_only:
-            only = None
-            if wanted is not None:
-                only = {w for w in wanted if w in OWN_GROUPS}
-            groups.extend(self._own(q, app_limit, only))
+        if not memory_only and not apps_only and own:
+            groups.extend(self._own(q, app_limit, own))
 
+        self._resolve(([mopple_group] if mopple_group else []) + groups, refresh=sources == "all")
+        deduped = drop_known(groups, mopple_group["results"] if mopple_group else [])
         if mopple_group is not None:
-            providers[MOPPLE_APP]["deduped"] = drop_known(groups, mopple_group["results"])
-        if memory_state in ("up", "building"):
-            # it answered through its recall: having no search tool of the usual kind is not worth a line
-            skipped[:] = [x for x in skipped if not (x["app"] == MOPPLE_APP and x["reason"] == "no search tool")]
+            providers[MOPPLE_APP]["deduped"] = deduped
         groups.sort(key=lambda g: (0 if g["results"] else 1, 1 if g.get("error") else 0, -_best_score(g["results"]),
                                    -len(g["results"]), g["app"]))
         if mopple_group is not None:                     # Mopple's scores are on their own scale: it goes first, as it is
             groups.insert(0, mopple_group)
-        self._resolve(groups)
+        if sources != "all":
+            for group in groups:
+                for hit in group["results"]:
+                    hit["dedupe"] = _hit_keys(hit, hit.get("app") or group["app"])
         out = {"ok": True, "q": q, "groups": groups, "hits": sum(len(g["results"]) for g in groups),
                "skipped": skipped, "providers": providers, "memory": memory_state,
                "took_ms": int((time.monotonic() - t0) * 1000)}
@@ -999,6 +1089,13 @@ class SearchFacet(Facet):
             out["options"] = opts
         if memory_only:
             out["sources"] = "memory"
+        elif apps_only:
+            out["sources"] = "apps"
+        if sources == "memory" and not filtered:
+            out["other_sources"] = [{"app": a.id, "name": a.name} for a in available
+                                    if a.url and (running is None or a.id in running)]
+            out["other_sources"].extend({"app": key, "name": key} for key in OWN_GROUPS
+                                        if wanted is None or key in wanted)
         if limit == 0:
             out["count_only"] = True
         for key in ("total", "has_more", "offset"):
@@ -1026,6 +1123,7 @@ class SearchFacet(Facet):
                 limit = body.get("limit", 8)
                 passages, facets = body.get("passages") is True, body.get("facets") is True
                 q = body.get("q")
+                sources = body.get("sources", "all")
             else:
                 options = options_from_query(get)
                 apps = get("apps")
@@ -1034,17 +1132,19 @@ class SearchFacet(Facet):
                 flag = lambda name: str(get(name) or "").strip().lower() in ("1", "true", "yes", "on")  # noqa: E731
                 passages, facets = flag("passages"), flag("facets")
                 q = get("q")
+                sources = get("sources") or "all"
         except (TypeError, ValueError) as exc:
             return {"ok": False, "status": 400, "error": str(exc)}
         if isinstance(apps, str):
             apps = [x for x in apps.split(",") if x.strip()]
         if apps is not None and not isinstance(apps, list):
             return {"ok": False, "status": 400, "error": "apps must be a list of app ids"}
-        return self.search(str(q or ""), apps or None, limit, passages=passages, options=options, facets=facets)
+        return self.search(str(q or ""), apps or None, limit, passages=passages, options=options, facets=facets,
+                           sources=sources)
 
     def get(self, req: Request) -> Optional[Any]:
         if req.path != "/api/search":
-            return None
+            return (deny_anonymous(req) or self.scopes()) if req.path == "/api/search/scopes" else None
         return deny_anonymous(req) or self._from_request(req.q)
 
     def post(self, req: Request) -> Optional[Any]:
@@ -1069,6 +1169,8 @@ class SearchFacet(Facet):
                            "Use it to find where something is before opening one app.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string", "description": "What to look for."},
+                "sources": {"type": "string", "enum": ["all", "memory", "apps"],
+                            "description": "Read both, only the memory (returns the available other sources), or only the apps."},
                 "apps": {"type": "array", "items": {"type": "string"}, "description": "Only these apps (ids); omit for all. "
                                                                                        "'mail', 'refs' and 'notify' are the hub's own. "
                                                                                        "The memory keeps the hits of those origin apps only "
@@ -1097,6 +1199,9 @@ class SearchFacet(Facet):
                 "locator_prefix_not": {**string_list, "description": "Leave out passages whose locator starts with one of these (memory only)."},
                 "scope": {"description": "A sphere name or {sphere, project, world}: only that part of the memory (memory only).",
                           "anyOf": [{"type": "string"}, {"type": "object"}]},
+                "scope_mode": {"type": "string", "enum": ["all", "sphere", "project"],
+                               "description": "All scopes, every project and world of a sphere, or all worlds of a project."
+                                              " Omit to keep the exact scope or the memory's default."},
                 "freshness": {"type": "boolean", "description": "Add (or leave out) how recently each app's items reached the memory."},
                 "dates": {"type": "boolean", "description": "Add to each memory hit its dates (dates: valid_from, valid_to, recorded_from)."},
                 "matched_terms": {"type": "boolean", "description": "Add to each memory hit matched_terms (the query words found) "
@@ -1106,7 +1211,9 @@ class SearchFacet(Facet):
                                           "kinds), counted by the memory in the same call. It gives the paged answer."}},
                 "required": ["q"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
-        }]
+        }, {"name": "hub_search_scopes", "description": "List the spheres, projects and worlds available to search.",
+            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+            "annotations": {"readOnlyHint": True}}]
 
     def handlers(self) -> dict[str, Any]:
         def hub_search(a: dict[str, Any]) -> dict[str, Any]:
@@ -1120,7 +1227,7 @@ class SearchFacet(Facet):
             res = self._from_request(None, body)
             res.pop("status", None)
             return res
-        return {"hub_search": hub_search}
+        return {"hub_search": hub_search, "hub_search_scopes": lambda _args: self.scopes()}
 
 
 __all__ = ["SearchFacet", "pick_search_tools", "normalise", "normalise_item", "find_list", "mopple_hits", "drop_known",

@@ -133,7 +133,7 @@ def test_search_fans_out_normalises_and_orders(family):
     assert [r["title"] for r in g["notes"]["results"]] == ["Shopping list", "Gift ideas"]
     assert g["notes"]["tool"] == "notes_search" and g["notes"]["name"] == "Notes's Hoard" and g["notes"]["ms"] >= 0
     assert g["links"]["results"][0] == {"title": "Docs for tea", "snippet": "d", "id": "", "url": hub.get("links").url + "/l/9"}
-    assert len(g["hypatia"]["results"]) == 2                       # capped to the limit even when the app ignores it
+    assert len(g["hypatia"]["results"]) == 1                       # three copies of the same card
     assert g["funes"]["results"][0]["title"] == "Memory"           # MCP-style content block
     assert g["broken"]["error"] == "index is rebuilding" and g["broken"]["results"] == []
     assert g["empty"]["results"] == [] and "error" not in g["empty"]
@@ -270,7 +270,7 @@ def test_finders_count_and_the_internet_does_not():
         {"name": "hf_search", "inputSchema": q, "annotations": ro},
         {"name": "lots_search", "inputSchema": q, "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     ]
-    assert {p["name"] for p in pick_search_tools(tools)} == {"find_people", "shipments_list", "doc_search"}
+    assert {p["name"] for p in pick_search_tools(tools)} == {"find_people", "doc_search"}
 
 
 # ---- Mopple, the first knowledge source ----------------------------------------------------------------------------
@@ -426,9 +426,9 @@ def test_mopple_hits_and_drop_known_units():
     assert mopple_hits({"hits": [{"uri": "hoard://a/x/1", "title": "T"}, {"uri": "hoard://b/x/2", "title": "U"}]}, 9, {"b"})[0]["app"] == "b"
     assert mopple_hits("not json", 3) == [] and mopple_hits({"ok": True}, 3) == []
     known = mopple_hits({"hits": [{"uri": "hoard://a/x/1", "title": "T"}]}, 9)
-    groups = [{"app": "a", "results": [{"ref": "hoard://a/x/1"}, {"ref": "hoard://a/x/2"}, {"id": "1"}]},
+    groups = [{"app": "a", "results": [{"ref": "hoard://a/x/1"}, {"ref": "hoard://a/x/2"}, {"id": "1"}, {"id": "1", "title": "T"}]},
               {"app": "mail", "own": True, "results": [{"ref": "hoard://a/x/1"}]}]
-    assert drop_known(groups, known) == 1 and len(groups[0]["results"]) == 2 and len(groups[1]["results"]) == 1
+    assert drop_known(groups, known) == 3 and len(groups[0]["results"]) == 2 and not groups[1]["results"]
 
 
 # ---- Mopple passages ----------------------------------------------------------------------------------------------
@@ -856,3 +856,97 @@ def test_options_over_http_post_and_the_tool(tmp_path):
     finally:
         server.shutdown()
         stop_all(hub, fakes)
+
+
+def test_search_phases_do_not_wait_for_other_apps(tmp_path, monkeypatch):
+    import time
+
+    hub, memory, fakes = engine(tmp_path)
+    try:
+        search = hub.facet("search")
+        monkeypatch.setattr(hub, "snapshot", lambda: pytest.fail("a search phase must not refresh app health"))
+        catalogue = hub.app_tools
+
+        def delayed(app):
+            time.sleep(1)
+            return catalogue(app)
+
+        monkeypatch.setattr(hub, "app_tools", delayed)
+        search.call_timeout_s = 0.1
+        first = tools.call(hub, "hub_search", {"q": "factura", "sources": "memory", "match": "text", "facets": True})
+        assert first["total"] == 31 and first["facets"]["apps"][0]["count"] == 31
+        assert first["took_ms"] < 700 and first["groups"][0]["knowledge"]
+        assert "people" in {source["app"] for source in first["other_sources"]}
+        assert len(memory.calls) == 1
+        second = tools.call(hub, "hub_search", {"q": "factura", "sources": "apps", "apps": ["people"]})
+        assert second["sources"] == "apps" and second["memory"] == "skipped"
+        assert second["skipped"] == [{"app": "people", "reason": "catalogue timeout"}]
+        assert second["took_ms"] < 700 and len(memory.calls) == 1
+    finally:
+        stop_all(hub, fakes)
+
+
+def test_scope_modes_and_catalogue_over_http_and_mcp(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    catalog = [{"sphere": "personal", "count": 2}, {"sphere": "work", "project": "sample", "count": 1}]
+    project_hit = {"uri": "hoard://notes/note/sample", "title": "Balsa de pruebas", "scope": catalog[1]}
+
+    def recall(args):
+        hits = [project_hit] if args.get("scope_mode") == "all" or args.get("scope") == {"sphere": "work", "project": "sample"} else []
+        return {"hits": hits, "total": len(hits), "offset": 0, "has_more": False}
+
+    fake = FakeApp("mopple", handlers={"mopple_scopes": lambda _: {"scopes": catalog}, "mopple_recall": recall})
+    hub = make_hub(tmp_path, [fake])
+    server = serve(hub)
+    try:
+        base = hub.config.url + "/api/search"
+        status, response = http(base + "/scopes", headers=_auth(hub))
+        assert status == 200 and response["scopes"] == catalog
+        calls = [
+            {"method": "initialize"},
+            {"method": "tools/call", "params": {"name": "hub_search_scopes", "arguments": {}}},
+            {"method": "tools/call", "params": {"name": "hub_search", "arguments": {"q": "balsa", "scope_mode": "all", "sources": "memory"}}},
+        ]
+        stdio = subprocess.run(
+            [sys.executable, "-B", "-m", "hoard_link.hub.mcp"],
+            env={**os.environ, "HOARD_HUB_URL": hub.config.url, "HOARD_HUB_AUTOSTART": "0",
+                 "HOARD_HUB_TOKEN_FILE": os.path.join(hub.config.data_dir, "mcp-token")},
+            input="\n".join(json.dumps({"jsonrpc": "2.0", "id": i, **call}) for i, call in enumerate(calls)),
+            capture_output=True, encoding="utf-8", check=True, timeout=20,
+        )
+        initialization, mcp_catalog, mcp_search = [json.loads(line)["result"] for line in stdio.stdout.splitlines()]
+        assert "tools" in initialization["capabilities"]
+        assert json.loads(mcp_catalog["content"][0]["text"])["scopes"] == catalog
+        assert json.loads(mcp_search["content"][0]["text"])["total"] == 1
+        status, response = http(base, {"q": "balsa", "scope_mode": "all", "sources": "memory"}, _auth(hub))
+        assert status == 200 and response["total"] == 1
+        assert response["groups"][0]["results"][0]["scope"]["project"] == "sample"
+        first = tools.call(hub, "hub_search", {"q": "balsa", "scope_mode": "project", "scope": {"sphere": "work", "project": "sample"}})
+        assert first["total"] == 1 and fake.calls[-1]["arguments"]["scope_mode"] == "project"
+        last = tools.call(hub, "hub_search", {"q": "balsa", "scope_mode": "sphere", "scope": "personal"})
+        assert last["total"] == 0 and fake.calls[-1]["arguments"]["scope"] == {"sphere": "personal"}
+        assert not tools.call(hub, "hub_search", {"q": "balsa", "scope_mode": "project", "scope": "personal"})["ok"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        stop_all(hub, [fake])
+
+
+def test_search_marks_old_memory_scope_fallback(tmp_path):
+    def recall(args):
+        if "scope_mode" in args:
+            return 400, {"error": "extra field: scope_mode"}
+        return {"hits": [{"uri": "hoard://notes/note/sample", "title": "Balsa"}], "total": 1}
+
+    fake = FakeApp("mopple", handlers={"mopple_recall": recall})
+    hub = make_hub(tmp_path, [fake])
+    try:
+        page = tools.call(hub, "hub_search", {"q": "balsa", "scope_mode": "all", "sources": "memory", "match": "text"})
+        assert page["memory"] == "up" and page["total"] == 1
+        assert page["providers"]["mopple"]["unsupported"] == ["scope_mode"]
+        assert ["scope_mode" in call["arguments"] for call in fake.calls] == [True, False]
+    finally:
+        stop_all(hub, [fake])

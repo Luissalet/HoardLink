@@ -2,7 +2,7 @@
    One box that searches while you type (a short wait, the previous request cancelled) the central memory first and
    each app's own search after it. Documents or passages; how the words must match (any, all, exact phrase, inside a
    word, word start); relevance or newest first; origin apps (several at once) and types as chips with the memory's own
-   exact counts; the active sphere as scope; pages with «load more»; what was searched and what was dropped; how fresh
+   exact counts; all spheres or a selected sphere or project; pages with «load more»; how fresh
    each app's items are. Every result says how long ago it is from, marks the words it matched (the memory's
    matched_words), says where it opens and opens there through open_uri.js (the same code as the command palette),
    offers the memory's own page when its app cannot go to the exact place, copies its hoard:// URI or searches for
@@ -16,8 +16,8 @@
   const { el, api, toast, L } = ctx;
 
   const PAGE = 20, WAIT_MS = 300, MIN_CHARS = 2, GROUP_SHOWN = 5;
-  const MATCHES = ["any", "all", "phrase", "substring", "prefix"];
-  const DEFAULTS = { q: "", view: "documents", match: "any", order: "relevance", apps: [], kinds: [], scope: "" };
+  const MATCHES = ["text", "all", "phrase", "substring", "prefix", "any"];
+  const DEFAULTS = { q: "", view: "documents", match: "text", order: "relevance", apps: [], kinds: [], scope: "" };
 
   const S = {
     label: { es: "Buscar", en: "Search" },
@@ -27,7 +27,8 @@
     passages: { es: "Pasajes", en: "Passages" },
     view: { es: "Resultados como", en: "Results as" },
     match: { es: "Coincidencia", en: "Match" },
-    m_any: { es: "Cualquier palabra", en: "Any word" },
+    m_text: { es: "Cualquier palabra", en: "Any word" },
+    m_any: { es: "Palabras y significado", en: "Words and meaning" },
     m_all: { es: "Todas las palabras", en: "All words" },
     m_phrase: { es: "Frase exacta", en: "Exact phrase" },
     m_substring: { es: "Dentro de palabra", en: "Inside a word" },
@@ -38,6 +39,9 @@
     scope: { es: "Ámbito", en: "Scope" },
     scope_all: { es: "Todo", en: "Everything" },
     scope_sphere: { es: "Esfera", en: "Sphere" },
+    scope_personal: { es: "Personal", en: "Personal" },
+    scope_work: { es: "Trabajo", en: "Work" },
+    scope_unavailable: { es: "La memoria solo ha consultado el ámbito exacto. Actualízala para buscar también en sus proyectos y mundos.", en: "The memory searched the exact scope. Update it to also search its projects and worlds." },
     apps: { es: "Apps", en: "Apps" },
     kinds: { es: "Tipos", en: "Types" },
     clear: { es: "Quitar filtros", en: "Clear filters" },
@@ -53,6 +57,7 @@
     results: { es: "resultados", en: "results" },
     result: { es: "resultado", en: "result" },
     in_memory: { es: "en la memoria", en: "in the memory" },
+    candidates: { es: "coincidencias o parecidos en la memoria", en: "word or meaning matches in the memory" },
     in_apps: { es: "en las apps", en: "in the apps" },
     more: { es: "Cargar más", en: "Load more" },
     show_more: { es: "Mostrar más", en: "Show more" },
@@ -82,6 +87,7 @@
     sources_failed: { es: "Algunas fuentes no se han podido consultar · ver detalle", en: "Some sources could not be searched · view details" },
     no_search: { es: "Sin búsqueda propia", en: "No search of their own" },
     no_answer: { es: "no ha respondido", en: "did not answer" },
+    searching_sources: { es: "Consultando otras fuentes…", en: "Searching other sources…" },
     page: { es: "página", en: "page" },
     line: { es: "línea", en: "line" },
     fragment: { es: "fragmento", en: "fragment" },
@@ -106,6 +112,10 @@
   let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
   let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
   let memHits = [], total = null, hasMore = false, words = [], facets = null;
+  let secondary = new Map(), pendingSources = new Set(), sourceSections = new Map();
+  let memoryState = "", nextOffset = 0;
+  let scopeCatalogue = null, scopeRequest = null, globalScopeUnavailable = false;
+  let browserReadViaGet = false;
 
   // ---- state in the hash ---------------------------------------------------------------------------------------
   function fromHash() {
@@ -114,7 +124,7 @@
     const match = p.get("match");
     return {
       q: p.get("q") || "", view: p.get("view") === "passages" ? "passages" : "documents",
-      match: MATCHES.includes(match) ? match : "any", order: p.get("order") === "recent" ? "recent" : "relevance",
+      match: MATCHES.includes(match) ? match : DEFAULTS.match, order: p.get("order") === "recent" ? "recent" : "relevance",
       apps: [...new Set((p.get("app") || "").split(",").map((x) => x.trim()).filter(Boolean))],
       kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
     };
@@ -123,7 +133,7 @@
     const p = new URLSearchParams();
     if (s.q.trim()) p.set("q", s.q.trim());
     if (s.view !== "documents") p.set("view", s.view);
-    if (s.match !== "any") p.set("match", s.match);
+    if (s.match !== DEFAULTS.match) p.set("match", s.match);
     if (s.order !== "relevance") p.set("order", s.order);
     if (s.apps.length) p.set("app", s.apps.join(","));
     if (s.kinds.length) p.set("kind", s.kinds.join(","));
@@ -306,7 +316,51 @@
     label.appendChild(s);
     return label;
   }
-  function sphere() { return document.documentElement.dataset.sphere || ""; }
+  function scopeOf(value) {
+    if (!value) return null;
+    try {
+      const scope = value.startsWith("{") ? JSON.parse(value) : { sphere: value };
+      return typeof scope?.sphere === "string" ? scope : null;
+    }
+    catch (_) { return null; }
+  }
+
+  function sphereName(sphere) {
+    if (sphere === "work" || sphere === "trabajo") return t("scope_work");
+    return sphere === "personal" ? t("scope_personal") : sphere;
+  }
+
+  function scopeName(scope) {
+    return [sphereName(scope.sphere), scope.project, scope.world].filter(Boolean).join(" · ");
+  }
+
+  function scopeOptions() {
+    const options = new Map([["", t(globalScopeUnavailable ? "scope_personal" : "scope_all")]]);
+    for (const { sphere, project } of scopeCatalogue?.scopes || []) {
+      options.set(sphere, `${t("scope_sphere")} · ${sphereName(sphere)}`);
+      if (project) options.set(JSON.stringify({ sphere, project }), scopeName({ sphere, project }));
+    }
+    if (st.scope && !options.has(st.scope)) {
+      options.set(st.scope, scopeName(scopeOf(st.scope) || { sphere: st.scope }));
+    }
+    return [...options];
+  }
+
+  function loadScopes() {
+    if (scopeRequest) return;
+    scopeRequest = fetch("/api/search/scopes").then((response) => response.json()).catch(() => null).then((catalogue) => {
+      scopeCatalogue = catalogue;
+      refreshScope();
+    }).finally(() => { scopeRequest = null; });
+  }
+
+  function refreshScope() {
+    const field = controlsBox.querySelector(".sr-scope");
+    const options = scopeOptions();
+    if (options.length === field.options.length && options.every(([value, name], i) => value === field.options[i].value && name === field.options[i].text)) return;
+    field.replaceChildren(...options.map(([value, name]) => new Option(name, value)));
+    field.value = st.scope;
+  }
 
   function buildControls() {
     controlsBox.replaceChildren();
@@ -318,11 +372,7 @@
     controlsBox.appendChild(seg);
     controlsBox.appendChild(select("match", MATCHES.map((m) => [m, t("m_" + m)]), st.match, (v) => { st.match = v; run({ push: true }); }));
     controlsBox.appendChild(select("order", [["relevance", t("o_relevance")], ["recent", t("o_recent")]], st.order, (v) => { st.order = v; run({ push: true }); }));
-    const current = sphere() || st.scope;
-    if (current) {
-      const name = current.charAt(0).toUpperCase() + current.slice(1);
-      controlsBox.appendChild(select("scope", [["", t("scope_all")], [current, `${t("scope_sphere")}: ${name}`]], st.scope, (v) => { st.scope = v; run({ push: true }); }));
-    }
+    controlsBox.appendChild(select("scope", scopeOptions(), st.scope, (v) => { st.scope = v; run({ push: true }); }));
     syncControls();
   }
   function syncControls() {
@@ -331,9 +381,8 @@
     for (const b of controlsBox.querySelectorAll(".sr-seg button")) b.setAttribute("aria-pressed", String(b.dataset.view === st.view));
     const m = controlsBox.querySelector(".sr-match"); if (m) m.value = st.match;
     const o = controlsBox.querySelector(".sr-order"); if (o) o.value = st.order;
-    const sc = controlsBox.querySelector(".sr-scope");
-    if (sc) { if (st.scope && ![...sc.options].some((x) => x.value === st.scope)) buildControls(); else sc.value = st.scope; }
-    else if (st.scope) buildControls();
+    refreshScope();
+    controlsBox.querySelector(".sr-scope").value = st.scope;
   }
 
   function build() {
@@ -395,13 +444,32 @@
 
   // ---- searching -----------------------------------------------------------------------------------------------
   function body(s, offset) {
-    const b = { q: s.q.trim(), limit: PAGE, passages: s.view === "passages", order: s.order, facets: offset === 0, dates: true, matched_terms: true };
+    const b = { q: s.q.trim(), limit: PAGE, sources: "memory", passages: s.view === "passages", order: s.order, facets: offset === 0, dates: true, matched_terms: true };
     if (s.match === "prefix") { b.match = "all"; b.prefix = true; } else b.match = s.match;
     if (offset) b.offset = offset;
     if (s.apps.length) b.apps = [...s.apps];
     if (s.kinds.length) b.kinds = s.kinds;
-    if (s.scope) b.scope = { sphere: s.scope };
+    const scope = scopeOf(s.scope);
+    if (scope) {
+      b.scope = scope;
+      if (!scope.world) b.scope_mode = scope.project ? "project" : "sphere";
+    } else b.scope_mode = "all";
     return b;
+  }
+
+  async function searchRequest(args, signal) {
+    if (!browserReadViaGet && !plainBrowser()) {
+      const response = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(args), signal });
+      const result = await response.json().catch(() => null);
+      if (response.status !== 403 || result?.code !== "hub_ui_session_required") {
+        return result || { ok: false, error: `HTTP ${response.status}` };
+      }
+      browserReadViaGet = true;
+    }
+    const params = new URLSearchParams(Object.entries(args).map(([key, value]) => [key, typeof value === "object" ? JSON.stringify(value) : String(value)]));
+    if (Array.isArray(args.apps)) params.set("apps", args.apps.join(","));
+    const response = await fetch("/api/search?" + params, { signal });
+    return await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` }));
   }
 
   async function run({ push = false, append = false, force = false } = {}) {
@@ -413,18 +481,18 @@
       if (!force && key === lastKey && !push) return;
       lastKey = key;
       writeHash(push);
+      controller?.abort();
+      ++seq;
+      idle();
+      controller = new AbortController();
     }
-    controller?.abort();
-    const mine = ++seq;
-    if (q.length < (force ? 1 : MIN_CHARS)) { controller = null; idle(); return; }
-    controller = new AbortController();
-    const offset = append ? memHits.length : 0;
+    if (q.length < (force ? 1 : MIN_CHARS)) return;
+    const mine = seq, signal = controller.signal;
+    const offset = append ? nextOffset : 0;
     busy(true, append);
     let r;
     try {
-      const res = await fetch("/api/search", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body(s, offset)), signal: controller.signal });
-      try { r = await res.json(); } catch (_) { r = { ok: false, error: `HTTP ${res.status}` }; }
-      if (r && r.ok === undefined) r.ok = res.ok;
+      r = await searchRequest(body(s, offset), signal);
     } catch (e) {
       if (e?.name === "AbortError" || mine !== seq) return;
       r = { ok: false, error: String(e) };
@@ -432,7 +500,26 @@
     if (mine !== seq) return;
     busy(false, append);
     if (!r?.ok) { failed(r, append); return; }
-    if (append) appendPage(r); else render(r, s);
+    if (append) { appendPage(r, offset); return; }
+    const sources = r.other_sources || [];
+    pendingSources = new Set(sources.map((source) => source.app));
+    render(r, s);
+    for (const source of sources) loadSource(s, source, mine, signal);
+  }
+
+  async function loadSource(s, source, mine, signal) {
+    pendingSources.add(source.app);
+    let response;
+    try {
+      response = await searchRequest({ q: s.q.trim(), limit: PAGE, sources: "apps", apps: [source.app] }, signal);
+    } catch (e) {
+      if (e?.name === "AbortError" || mine !== seq) return;
+      response = { ok: false, error: String(e) };
+    }
+    if (mine !== seq) return;
+    pendingSources.delete(source.app);
+    secondary.set(source.app, { source, ...response });
+    renderOthers(s);
   }
 
   function busy(on, append) {
@@ -443,6 +530,8 @@
 
   function idle() {
     memHits = []; total = null; hasMore = false; facets = null;
+    secondary.clear(); pendingSources.clear(); sourceSections.clear();
+    nextOffset = 0; memoryState = "";
     for (const b of [chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
     moreBtn.hidden = true;
     statusLine.textContent = t("hint");
@@ -463,6 +552,8 @@
     const mem = (r.groups || []).find((g) => g.knowledge);
     memHits = mem ? [...mem.results] : [];
     total = typeof r.total === "number" ? r.total : memHits.length;
+    nextOffset = memHits.length;
+    memoryState = r.memory;
     hasMore = !!r.has_more;
     words = r.terms?.used?.length ? r.terms.used : s.q.trim().split(/\s+/);
     facets = r.facets?.ok ? r.facets : null;
@@ -475,29 +566,26 @@
     list.hidden = !memHits.length;
     memHits.forEach((h) => list.appendChild(hitRow(h, mem)));
     const firstRow = list.querySelector(".sr-hit"); if (firstRow) firstRow.tabIndex = 0;
-    renderOthers(r);
     updateMore();
-    const others = (r.groups || []).filter((g) => !g.knowledge).reduce((n, g) => n + g.results.length, 0);
-    statusLine.replaceChildren();
-    if (r.memory === "up") statusLine.appendChild(el("span", "sr-count", `${count(total)} ${t("in_memory")}`));
-    if (others) statusLine.appendChild(el("span", "", `${others} ${t("in_apps")}`));
-    if (!memHits.length && !others && r.memory !== "building") emptyState(s);
-    live.textContent = r.memory === "up" ? `${count(total)} ${t("in_memory")}` : (others ? count(others) : t("nothing"));
+    renderOthers(s);
     if (r.memory === "building") scheduleRetry(r.retry_after_s || 5);
   }
 
-  function appendPage(r) {
+  function appendPage(r, offset) {
     const mem = (r.groups || []).find((g) => g.knowledge);
     const fresh = mem ? mem.results : [];
     const seen = new Set(memHits.map((h) => h.id + "#" + (h.locator || "")));
     for (const h of fresh) {
       if (seen.has(h.id + "#" + (h.locator || ""))) continue;
+      seen.add(h.id + "#" + (h.locator || ""));
       memHits.push(h);
       list.appendChild(hitRow(h, mem));
     }
     if (typeof r.total === "number") total = r.total;
+    nextOffset = offset + fresh.length;
     hasMore = !!r.has_more && fresh.length > 0;
     updateMore();
+    renderOthers(st);
     live.textContent = `${memHits.length} ${t("of")} ${total}`;
   }
 
@@ -539,7 +627,7 @@
     appsRow.appendChild(el("span", "", t("apps")));
     for (const x of fa.apps || []) {
       const on = st.apps.includes(x.app);
-      const c = chip(appName(x.app, x.name), x.count, on, () => { st.apps = on ? st.apps.filter((a) => a !== x.app) : [...st.apps, x.app]; syncControls(); run({ push: true }); });
+      const c = chip(appName(x.app, x.name), (!st.apps.length || on) && st.match !== "any" ? x.count : null, on, () => { st.apps = on ? st.apps.filter((a) => a !== x.app) : [...st.apps, x.app]; syncControls(); run({ push: true }); });
       c.dataset.app = x.app;
       appsRow.appendChild(c);
     }
@@ -547,7 +635,7 @@
     kindsRow.appendChild(el("span", "", t("kinds")));
     for (const x of fa.kinds || []) {
       const on = st.kinds.includes(x.kind);
-      kindsRow.appendChild(chip(kindLabel(x.kind), x.count, on, () => { st.kinds = on ? st.kinds.filter((k) => k !== x.kind) : [...st.kinds, x.kind]; run({ push: true }); }));
+      kindsRow.appendChild(chip(kindLabel(x.kind), (!st.kinds.length || on) && st.match !== "any" ? x.count : null, on, () => { st.kinds = on ? st.kinds.filter((k) => k !== x.kind) : [...st.kinds, x.kind]; run({ push: true }); }));
     }
     if ((fa.apps || []).length) chipsBox.appendChild(appsRow);
     if ((fa.kinds || []).length) chipsBox.appendChild(kindsRow);
@@ -583,7 +671,13 @@
     else if (r.memory === "building") { const n = note("is-warn sr-building", t("building")); n.appendChild(el("small", "", "…")); }
     if (r.sources === "memory" && (st.kinds.length || st.scope)) note("sr-memonly", t("filters_memory"));
     for (const s of (r.skipped || []).filter((x) => x.hint)) note("is-warn", `${appName(s.app)}: ${s.hint}`);
-    if (r.memory === "up" && r.providers?.mopple?.unsupported?.length) note("is-warn sr-older", t("older_memory"));
+    const unsupported = r.providers?.mopple?.unsupported || [];
+    if (r.memory === "up" && !st.scope) {
+      globalScopeUnavailable = unsupported.includes("scope_mode");
+      refreshScope();
+    }
+    if (r.memory === "up" && unsupported.includes("scope_mode")) note("is-warn sr-old-scope", t("scope_unavailable"));
+    if (r.memory === "up" && unsupported.some((name) => name !== "scope_mode")) note("is-warn sr-older", t("older_memory"));
   }
 
   function renderFresh(r) {
@@ -625,49 +719,96 @@
     }
   }
 
-  function renderOthers(r) {
-    othersBox.replaceChildren();
-    const groups = (r.groups || []).filter((g) => !g.knowledge && g.results.length);
-    const failedGroups = (r.groups || []).filter((g) => !g.knowledge && !g.results.length && g.error);
-    if (groups.length) {
-      const head = el("h2", "sr-others-title", t("others"));
-      othersBox.appendChild(head);
+  function renderOthers(s) {
+    const seen = new Set(memHits.flatMap((hit) => (hit.dedupe || []).map((key) => JSON.stringify(key))));
+    const groups = [], failures = [], noSearch = [];
+    for (const response of secondary.values()) {
+      if (!response.ok || response.groups?.some((group) => group.error)
+          || response.skipped?.some((item) => item.reason !== "no search tool")) failures.push(response.source);
+      if (response.skipped?.some((item) => item.reason === "no search tool")) noSearch.push(appName(response.source.app, response.source.name));
+      for (const group of response.groups || []) {
+        const results = group.results.filter((hit) => {
+          const keys = (hit.dedupe || []).map((key) => JSON.stringify(key));
+          if (keys.some((key) => seen.has(key))) return false;
+          for (const key of keys) seen.add(key);
+          return true;
+        });
+        if (results.length) groups.push({ group, results });
+      }
     }
-    for (const g of groups) {
+    const shown = new Map(), sections = [];
+    for (const { group: g, results } of groups) {
+      const key = `${g.app}/${g.tool}`;
+      const previous = sourceSections.get(key);
+      if (previous?.results.length === results.length && results.every((hit, i) => hit === previous.results[i])) {
+        shown.set(key, previous);
+        sections.push(previous.node);
+        continue;
+      }
       const sec = el("section", "sr-section sr-group");
       const h = el("h2");
       if (g.own) { const glyph = el("span", "sr-glyph", { mail: "@", refs: "↔", notify: "!" }[g.app] || "·"); glyph.setAttribute("aria-hidden", "true"); h.appendChild(glyph); }
       else h.appendChild(icon(g.app));
       h.appendChild(el("span", "", g.own ? L(OWN[g.app] || S.label) : g.name));
-      h.appendChild(el("small", "", String(g.results.length)));
+      h.appendChild(el("small", "", String(results.length)));
       sec.appendChild(h);
       const box = el("div", "sr-list"); box.setAttribute("role", "list"); box.addEventListener("keydown", onListKey);
-      g.results.forEach((x, i) => { const row = hitRow(x, g); if (i >= GROUP_SHOWN) row.hidden = true; box.appendChild(row); });
+      results.forEach((x, i) => { const row = hitRow(x, g); if (i >= GROUP_SHOWN) row.hidden = true; box.appendChild(row); });
       sec.appendChild(box);
-      if (g.results.length > GROUP_SHOWN) {
-        const more = button("ghost small", `${t("show_more")} (${g.results.length - GROUP_SHOWN})`, () => { for (const row of box.children) row.hidden = false; more.remove(); });
+      if (results.length > GROUP_SHOWN) {
+        const more = button("ghost small", `${t("show_more")} (${results.length - GROUP_SHOWN})`, () => { for (const row of box.children) row.hidden = false; more.remove(); });
         sec.appendChild(more);
       }
-      othersBox.appendChild(sec);
+      shown.set(key, { results, node: sec });
+      sections.push(sec);
     }
-    const nos = (r.skipped || []).filter((s) => s.reason === "no search tool");
-    if (failedGroups.length || nos.length) {
+    sourceSections = shown;
+    const title = othersBox.querySelector(".sr-others-title") || el("h2", "sr-others-title", t("others"));
+    const nodes = sections.length ? [title, ...sections] : [];
+    if (pendingSources.size) nodes.push(el("p", "sr-status", t("searching_sources")));
+    if (failures.length || noSearch.length) {
+      const open = othersBox.querySelector(".sr-sources")?.open;
       const det = el("details", "sr-sources");
+      det.open = !!open;
       det.appendChild(el("summary", "", t("sources_failed")));
-      for (const g of failedGroups) det.appendChild(el("p", "", `${g.name || g.app}: ${t("no_answer")}`));
-      if (nos.length) det.appendChild(el("p", "", `${t("no_search")}: ${nos.map((s) => appName(s.app)).join(", ")}`));
-      othersBox.appendChild(det);
+      for (const source of failures) {
+        const line = el("p", "", `${appName(source.app, source.name)} ${t("no_answer")} `);
+        const retry = button("ghost small", t("retry"), () => {
+          retry.disabled = true;
+          loadSource(s, source, seq, controller.signal);
+        });
+        retry.disabled = pendingSources.has(source.app);
+        line.appendChild(retry);
+        det.appendChild(line);
+      }
+      if (noSearch.length) det.appendChild(el("p", "", `${t("no_search")} · ${noSearch.join(", ")}`));
+      nodes.push(det);
     }
+    const others = groups.reduce((n, group) => n + group.results.length, 0);
+    if (!memHits.length && !others && !pendingSources.size && memoryState !== "building") nodes.push(emptyState(s));
+    // Keep an already rendered group in place while other sources finish.
+    const wanted = new Set(nodes);
+    for (const node of [...othersBox.children]) if (!wanted.has(node)) node.remove();
+    let cursor = othersBox.firstChild;
+    for (const node of nodes) {
+      if (node !== cursor) othersBox.insertBefore(node, cursor);
+      else cursor = cursor.nextSibling;
+    }
+    const summary = s.match === "any" && total ? `${total} ${t("candidates")}` : `${count(total)} ${t("in_memory")}`;
+    statusLine.replaceChildren();
+    if (memoryState === "up") statusLine.appendChild(el("span", "sr-count", summary));
+    if (others) statusLine.appendChild(el("span", "", `${others} ${t("in_apps")}`));
+    live.textContent = memoryState === "up" ? summary : (others ? count(others) : "");
   }
 
   function emptyState(s) {
     const box = el("div", "sr-empty");
     box.appendChild(el("p", "", t("nothing")));
-    if (s.match !== "any") box.appendChild(button("ghost small", t("try_any"), () => { st.match = "any"; syncControls(); run({ push: true }); }));
+    if (s.match !== DEFAULTS.match) box.appendChild(button("ghost small", t("try_any"), () => { st.match = DEFAULTS.match; syncControls(); run({ push: true }); }));
     if (st.apps.length || st.kinds.length) box.appendChild(button("ghost small", t("clear"), () => { st.apps = []; st.kinds = []; run({ push: true }); }));
     const explore = el("a", "hub-text-link", t("explore")); explore.href = "#hub/apps";
     box.appendChild(explore);
-    othersBox.appendChild(box);
+    return box;
   }
 
   function hitRow(h, g) {
@@ -681,6 +822,7 @@
     row.appendChild(head);
     const meta = el("div", "sr-meta");
     if (memory) meta.appendChild(el("span", "sr-app", originLabel(h)));
+    if (h.scope?.sphere) meta.appendChild(el("span", "sr-scope-label", scopeName(h.scope)));
     if (h.kind) meta.appendChild(el("span", "sr-kind", kindLabel(h.kind)));
     if (h.date) meta.appendChild(dateTag(h.date));
     if (h.locator) { const loc = el("span", "sr-loc", "§ " + readableLocator(h.locator)); loc.title = h.locator; meta.appendChild(loc); }
@@ -700,7 +842,10 @@
     actions.appendChild(open);
     // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
     if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
-      actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open })));
+      actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => {
+        if (plainBrowser()) window.open(h.open.memory_page.url, "_blank", "noopener");
+        else window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open });
+      }));
     }
     if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
     actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
@@ -717,9 +862,22 @@
     input.focus();
   }
 
+  function plainBrowser() {
+    if (window.hoardHubSession || window.hoardWindow) return false;
+    try { return !localStorage.getItem("hub.ui.session"); }
+    catch (_) { return true; }
+  }
+
   async function openHit(h, g, row, confirmed = false) {
-    const where = h.open;
-    if (h.ref && where && window.HubOpenUri) {
+    if (h.ref && window.HubOpenUri) {
+      let where = h.open;
+      try { if (!where?.action) where = await window.HubOpenUri.resolve(h.ref, h.locator || ""); }
+      catch (error) { toast(String(error), "err"); return; }
+      h.open = where;
+      if (plainBrowser() && where.action === "open" && where.url) {
+        window.open(where.url, "_blank", "noopener");
+        return;
+      }
       const ask = window.HubOpenUri.startQuestion(where);
       if (ask && !confirmed) { confirmStart(row, ask, () => openHit(h, g, row, true)); return; }
       await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where });
@@ -754,13 +912,6 @@
     run({ force: true });
   }
 
-  ctx.bus.addEventListener("sphere", (e) => {
-    if (!root) return;
-    const id = typeof e.detail === "string" ? e.detail : sphere();
-    if (st.scope && id && id !== st.scope) { st.scope = id; buildControls(); run({ push: false }); }
-    else buildControls();
-  });
-
   H.register("search", {
     placement: "tab",
     label: S.label,
@@ -773,6 +924,7 @@
     load() {
       if (!root) return;
       if (builtLang !== ctx.lang()) { build(); lastKey = null; }
+      loadScopes();
       fromLocation();
     },
   });

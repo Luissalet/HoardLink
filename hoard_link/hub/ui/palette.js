@@ -149,6 +149,11 @@
     // The origin app; an app hosted inside another is named with its host (it is hidden from the app list).
     const origin = where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app);
     const parts = [origin];
+    if (hit.scope?.sphere) {
+      const {sphere, project, world} = hit.scope;
+      const name = sphere === 'personal' ? 'Personal' : sphere === 'work' ? tr('Trabajo', 'Work') : sphere;
+      parts.push([name, project, world].filter(Boolean).join(' · '));
+    }
     if (hit.locator) parts.push(hit.locator);
     if (hit.date) parts.push(window.HubOpenUri?.relative(hit.date) || when(hit.date));
     const exact = !!(where.ok && where.exact), unavailable = where.action === 'unavailable' || where.ok === false;
@@ -174,6 +179,20 @@
     return res;
   }
 
+  async function recallEverywhere(q, signal) {
+    const params = new URLSearchParams({q, limit: MEMORY_LIMIT, sources: 'memory', scope_mode: 'all',
+      passages: 1, facets: 1, dates: 1, matched_terms: 1});
+    const response = await fetch('/api/search?' + params, {signal});
+    const result = await response.json();
+    const group = result.groups?.find(g => g.knowledge);
+    const hits = await Promise.all((group?.results || []).map(async h => {
+      const uri = h.ref || h.id;
+      const open = h.ref && !h.open?.action ? await window.HubOpenUri.resolve(uri, h.locator, signal) : h.open;
+      return {...h, uri, open};
+    }));
+    return {...result, hits, apps: result.facets?.apps};
+  }
+
   function askMemory(text) {
     clearTimeout(memory.timer);
     memory.controller?.abort();
@@ -189,7 +208,7 @@
       const controller = new AbortController();
       memory.controller = controller;
       try {
-        const res = window.HubOpenUri ? await window.HubOpenUri.recall(text, {limit: MEMORY_LIMIT, signal: controller.signal})
+        const res = window.HubOpenUri ? await recallEverywhere(text, controller.signal)
           : {ok: false, error: 'open_uri.js not loaded'};
         if (seq !== memory.seq) return;
         if (!res.ok) Object.assign(memory, {status: 'error', error: res.error || ''});

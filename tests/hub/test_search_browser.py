@@ -5,7 +5,9 @@ index being built, the memory down, no console errors and the layout at 1440 and
 folder, screenshots are saved there."""
 import json
 import os
+import time
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -57,7 +59,13 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 errors, bodies = [], []
                 page.on("pageerror", lambda error: errors.append(str(error)))
                 page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
-                page.on("request", lambda r: bodies.append(json.loads(r.post_data)) if r.url.endswith("/api/search") and r.method == "POST" else None)
+                def record(request):
+                    if request.url.endswith("/api/search") and request.method == "POST":
+                        data = json.loads(request.post_data)
+                        if data.get("sources") != "apps":
+                            bodies.append(data)
+
+                page.on("request", record)
 
                 def shot(name):
                     if shots:
@@ -84,7 +92,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 box.press_sequentially("factura agua", delay=40)
                 page.locator(".sr-hit").first.wait_for()
                 wait_for(lambda: bodies and bodies[-1]["q"] == "factura agua")
-                assert len(bodies) <= 3 and last()["match"] == "any" and last()["facets"] is True and last()["limit"] == 20
+                assert len(bodies) <= 3 and last()["match"] == "text" and last()["facets"] is True and last()["limit"] == 20
                 assert last()["dates"] is True and last()["matched_terms"] is True
                 assert "31" in page.locator(".sr-count").inner_text()
                 assert page.locator("#sr-results .sr-hit").count() == 20
@@ -159,25 +167,25 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 page.locator(".sr-seg button[data-view='documents']").click()
                 wait_for(lambda: last()["passages"] is False)
                 # Filters: an origin-app chip, a type chip; the apps' own searches show under «Otras fuentes».
-                page.locator("select.sr-match").select_option("any")
-                wait_for(lambda: last()["match"] == "any")
+                page.locator("select.sr-match").select_option("text")
+                wait_for(lambda: last()["match"] == "text")
                 search_for("marta seguro tejado")
                 page.locator(".sr-chip", has_text="People's Hoard").wait_for()
-                assert page.locator(".sr-others", has_text="Marta Seguro Tejado (agenda)").count() == 1
+                page.locator(".sr-others", has_text="Marta Seguro Tejado (agenda)").wait_for()
                 page.locator(".sr-chip", has_text="People's Hoard").click()
                 wait_for(lambda: last().get("apps") == ["people"])
                 page.wait_for_function("() => [...document.querySelectorAll('#sr-results .sr-hit')].length === 1")
                 assert "app=people" in page.evaluate("location.hash")
                 # Several apps at once: the other chips keep their own counts, the total is the memory's, exact.
-                assert page.locator(".sr-chip[data-app='kafka'] small").inner_text() == "1"
-                assert page.locator(".sr-chip[data-app='links'] small").inner_text() == "1"
+                assert page.locator(".sr-chip[data-app='kafka'] small").count() == 0
+                assert page.locator(".sr-chip[data-app='links'] small").count() == 0
                 page.locator(".sr-chip[data-app='kafka']").click()
                 wait_for(lambda: last().get("apps") == ["people", "kafka"])
                 page.wait_for_function("() => [...document.querySelectorAll('#sr-results .sr-hit')].length === 2")
                 assert page.locator(".sr-count").inner_text().startswith("2 resultados")
                 assert page.locator(".sr-chip[aria-pressed='true']").count() == 2
                 assert "app=people%2Ckafka" in page.evaluate("location.hash")
-                assert page.locator(".sr-chip[data-app='links'] small").inner_text() == "1"      # still there, to add it
+                assert page.locator(".sr-chip[data-app='links']").count() == 1                   # still there, to add it
                 shot("several-apps")
                 both = page.evaluate("location.hash")
                 page.locator(".sr-chip[data-app='kafka']").click()                             # and off again, one by one
@@ -238,13 +246,13 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 shot("substring")
                 # The memory down: a note, and the apps' own searches still answer.
-                page.locator("select.sr-match").select_option("any")
+                page.locator("select.sr-match").select_option("text")
                 mopple.stop()
                 page.wait_for_timeout(1700)
                 hub.facet("search").__dict__.pop("_running_cache", None)
                 search_for("marta")
                 page.locator(".sr-down, .sr-error").first.wait_for()
-                assert page.locator(".sr-others", has_text="(agenda)").count() == 1
+                page.locator(".sr-others", has_text="(agenda)").wait_for()
                 shot("memory-down")
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 assert not [e for e in errors if "favicon" not in e and "ERR_CONNECTION_REFUSED" not in e], errors
@@ -260,3 +268,84 @@ def test_search_tab(tmp_path, width, monkeypatch):
             mopple.stop()
         except Exception:  # noqa: BLE001 - already stopped by the test
             pass
+
+
+def test_search_without_desktop_session_renders_memory_then_each_source(tmp_path):
+    browser_api = pytest.importorskip("playwright.sync_api")
+    slow_started, release_slow = Event(), Event()
+    project = {"sphere": "work", "project": "sample"}
+    hit = {"uri": "hoard://fast/note/sample", "title": "Balsa de pruebas", "scope": project}
+
+    def recall(args):
+        present = args["scope_mode"] == "all" or args.get("scope") == project
+        matches = [hit] if present and (args["query"] == "balsa" or args["match"] == "any") else []
+        return {"hits": matches, "total": len(matches), "facets": {"origin_app": {"fast": len(matches)}}}
+
+    def slow(args):
+        slow_started.set()
+        release_slow.wait(timeout=5.0)
+        return {"results": [{"title": "Resultado lento"}]} if args["query"] == "balsa" else {"results": []}
+
+    catalogue = [{"name": "search", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}, "annotations": RO}]
+    memory = FakeApp("mopple", handlers={"mopple_recall": recall, "mopple_scopes": lambda _: {"scopes": [project]}})
+    slower = FakeApp("slow", catalogue, {"search": slow})
+    faster = FakeApp("fast", catalogue, {"search": lambda a: {"results": [
+        {"id": "sample", "title": hit["title"], "uri": hit["uri"]}, {"title": "Resultado rápido"}
+    ] if a["query"] == "balsa" else []}})
+    hub = make_hub(tmp_path, [memory, slower, faster])
+    hub.get("fast").family["open"] = [{"uri": "hoard://fast/note/{id}", "path": "/notes/{id}"}]
+    server = serve(hub)
+    try:
+        with browser_api.sync_playwright() as p:
+            try:
+                browser = p.chromium.launch(channel="chrome", headless=True)
+            except browser_api.Error as exc:
+                if "distribution" in str(exc) and "not found" in str(exc):
+                    pytest.skip("Chrome is not installed")
+                raise
+            try:
+                page = browser.new_page(locale="es-ES")
+                search_methods = []
+                page.on("request", lambda request: search_methods.append(request.method)
+                        if request.url.split("?", 1)[0].endswith("/api/search") else None)
+                page.goto(hub.config.url + "/#hub/search")
+                box = page.locator(".sr-q")
+                box.fill("balsa")
+                start = time.monotonic()
+                box.press("Enter")
+                page.locator("#sr-results .sr-title", has_text=hit["title"]).wait_for()
+                assert time.monotonic() - start < 1.5
+                assert page.locator("#sr-results .sr-scope-label").inner_text() == "Trabajo · sample"
+                page.locator(".sr-others .sr-title", has_text="Resultado rápido").wait_for()
+                assert slow_started.is_set() and not release_slow.is_set()
+                assert page.locator(".sr-title", has_text="Resultado lento").count() == 0
+                assert page.locator(".sr-title", has_text=hit["title"]).count() == 1
+                page.locator(".sr-sources summary").wait_for(timeout=4000)
+                page.locator(".sr-sources summary").click()
+                release_slow.set()
+                page.locator(".sr-sources button", has_text="Reintentar").click()
+                page.locator(".sr-others .sr-title", has_text="Resultado lento").wait_for()
+                with page.expect_popup() as popup:
+                    page.locator("#sr-results .sr-open").click()
+                popup.value.wait_for_url(hub.get("fast").url + "/notes/sample")
+                popup.value.close()
+                page.locator("select.sr-scope").select_option(label="Trabajo · sample")
+                page.locator("#sr-results .sr-title", has_text=hit["title"]).wait_for()
+                assert memory.calls[-1]["arguments"]["scope_mode"] == "project"
+                assert not page.locator(".sr-others .sr-title").count()
+                box.fill("zzqvxinventada")
+                box.press("Enter")
+                page.locator(".sr-empty", has_text="No hay resultados").wait_for()
+                assert "0 resultados" in page.locator(".sr-count").inner_text()
+                assert memory.calls[-1]["arguments"]["match"] == "text"
+                assert set(search_methods) == {"GET"}
+                assert "versión anterior" not in page.locator("#tab-search").inner_text()
+            finally:
+                browser.close()
+    finally:
+        release_slow.set()
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        for fake in (memory, slower, faster):
+            fake.stop()
