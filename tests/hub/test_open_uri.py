@@ -2,6 +2,8 @@
 memory's page as the fallback destination, what a URI names (describe) and the «family links» script on the Hub."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from hoard_link.hub import open_uri, tools
@@ -52,6 +54,22 @@ def test_escapes_decode_once_and_encode_again():
     assert res["url"].endswith("/memory/digest/meeting-1/part%202?u=hoard%3A%2F%2Ftalos%2Fdigest%2Fmeeting-1%2Fpart%25202")
     assert resolve("hoard://talos/digest/with space", None, [rest])["code"] == "bad_uri"
     assert not resolve("hoard://talos/digest/a/../b", None, [rest])["exact"]          # no climbing out
+
+
+@pytest.mark.parametrize("item_id", ["..", "%2e%2e", ".%2E"])
+def test_parent_id_stays_at_the_app_mount(item_id):
+    owner = app("sample", url="https://sample.invalid/module", open_=[
+        {"uri": "hoard://sample/doc/{id}", "path": "/{id}/view"}])
+    where = resolve(f"hoard://sample/doc/{item_id}", apps=[owner])
+    assert not where["exact"] and where["url"] == owner["url"] + "/"
+
+
+@pytest.mark.parametrize("path", [r"/view\outside/{id}", "/with space/{id}", "/%2e%2e/{id}"])
+def test_invalid_path_stays_at_the_app_mount(path):
+    owner = app("sample", url="https://sample.invalid/module", open_=[
+        {"uri": "hoard://sample/doc/{id}", "path": path}])
+    where = resolve("hoard://sample/doc/4", apps=[owner])
+    assert not where["exact"] and where["url"] == owner["url"] + "/"
 
 
 def test_locator_pattern_picks_its_parts():
@@ -158,6 +176,24 @@ def test_patterns_of_another_app_are_ignored():
     assert not res["exact"] and res["app"] == "links"
 
 
+def test_aliases_follow_hosted_modules_and_preserve_the_original_uri():
+    host = app("host", absorbs=["first_hoard", "second_hoard"], open_=[
+        {"uri": "hoard://host/trip/{id}", "path": "/trips/#/trip/{id}"},
+        {"uri": "hoard://host/watch/{id}", "path": "/products/#/watch/{id}"},
+        {"uri": "hoard://shelves/doc/{id}", "path": "/shelf/?doc={id}"}])
+    guest = app("first", absorbed_by={"id": "host", "module": "trips"})
+    shelves = app("shelves", aliases=["stack"], absorbed_by={"id": "host", "module": "shelf"})
+    apps = [host, guest, shelves]
+    for uri, path in [("first/trip/1", "/trips/#/trip/1"), ("second/watch/2", "/products/#/watch/2"),
+                      ("shelf/doc/3", "/shelf/?doc=3"), ("stack/doc/4", "/shelf/?doc=4")]:
+        target = resolve("hoard://" + uri, apps=apps)
+        assert target["exact"] and target["app"] == "host" and target["url"] == host["url"] + path
+        assert target["uri"] == "hoard://" + uri
+    assert not resolve("hoard://first/watch/2", apps=apps)["exact"]
+    assert resolve("hoard://shelf/doc/3", apps=[*apps, app("shelf")])["app"] == "shelf"
+    assert resolve("hoard://stack/doc/3", apps=[*apps, app("rival", aliases=["stack"])])["code"] == "unknown_app"
+
+
 # ---- the facet: route, tool, opening and the memory ---------------------------------------------------------------
 
 def _recall(hits):
@@ -201,7 +237,7 @@ def test_routes_tool_and_recall(tmp_path, monkeypatch):
         first, orphan = found["hits"]
         assert first["app"] == "kafka" and first["locator"] == "p. 2" and first["date"] == "2026-11-02T10:00:00+00:00"
         assert first["open"]["exact"] and first["open"]["url"].endswith("/documents/abc?page=p.%202")
-        assert orphan["open"]["ok"] is False and orphan["open"]["note"]["en"]
+        assert orphan["open"]["reason"] == "memory_page" and orphan["open"]["url"] == orphan["open"]["memory_page"]["url"]
         assert http(base + "/api/open/recall?q=", headers=auth)[0] == 400
 
         # opening: never a real window here
@@ -268,6 +304,16 @@ def test_a_parameter_that_only_carries_the_locator_is_dropped_without_one():
     assert memory_page("hoard://a/b/1", "p:3", apps)["url"] == "http://127.0.0.1:5300/see?l=p%3A3&u=hoard%3A%2F%2Fa%2Fb%2F1"
 
 
+def test_locator_in_a_path_stays_under_the_mount():
+    memory = app("mopple", url="https://memory.invalid/module", item_page={"path": "/{locator}/?uri={uri}"})
+    page = memory_page("hoard://sample/doc/4", "..", {"mopple": memory})
+    assert page["url"] == memory["url"] + "/item?uri=hoard%3A%2F%2Fsample%2Fdoc%2F4&locator=.."
+    owner = app("sample", url="https://sample.invalid/module", open_=[
+        {"uri": "hoard://sample/doc/{id}", "locator": "part/{index}", "path": "/{index}/{id}"}])
+    where = resolve("hoard://sample/doc/4", "part/..", [owner])
+    assert not where["exact"] and where["url"] == owner["url"] + "/"
+
+
 def _card_memory(calls, cards):
     def get(a):
         calls.append(dict(a))
@@ -276,6 +322,107 @@ def _card_memory(calls, cards):
     tool = lambda name: {"name": name, "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}}  # noqa: E731
     return FakeApp("mopple", [tool("mopple_recall"), tool("mopple_get")],
                    {"mopple_get": get, "mopple_recall": lambda a: {"ok": True, "hits": []}})
+
+
+def test_only_known_items_without_a_manifest_open_in_memory(tmp_path, monkeypatch):
+    uris = [f"hoard://{origin}/item/example" for origin in ("faustus", "agora", "agents")]
+    calls = []
+    memory = _card_memory(calls, {uri: {"uri": uri} for uri in uris})
+    hub = make_hub(tmp_path, [memory])
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [app("mopple")]})
+    facet = hub.facet("open_uri")
+    shown = []
+
+    def show(url, app_id, name, mode):
+        shown.append((app_id, url))
+        return {"ok": True, "mode": mode}
+
+    monkeypatch.setattr(facet, "_show", show)
+    try:
+        for uri in uris:
+            res = facet.open(uri + "#part/2")
+            assert res["ok"] and res["reason"] == "memory_page" and res["uri_app"] == uri.split("/")[2]
+            assert res["app"] == res["opened_app"] == "mopple" and shown[-1] == ("mopple", res["url"])
+            assert res["url"] == res["opened_url"] == res["memory_page"]["url"]
+            assert res["url"].endswith("&locator=part%2F2") and "%23" not in res["url"]
+        assert calls == [{"uris": [uri]} for uri in uris]
+        assert facet.resolve("hoard://missing/item/example")["code"] == "unknown_app"
+    finally:
+        hub.close()
+        memory.stop()
+
+
+@pytest.mark.parametrize("route", ["open", "//other/open", "/a//b", "/a b", r"/a\b", "/a?b", "/a#b",
+                                   "/../x", "/%2e%2e/x", "/end\n", "/" + "a" * 200, [], None])
+def test_open_route_only_accepts_a_plain_app_path(route):
+    assert open_uri.open_route_of({"open_route": route}) is None
+    assert open_uri.open_route_of({"open_route": "/api/family/open"}) == "/api/family/open"
+
+
+def test_native_open_uses_the_hosts_bridge_over_http(tmp_path, monkeypatch):
+    bridge = FakeApp("studio")
+    hub = make_hub(tmp_path, [bridge], extra_apps=["shelves"])
+    owner = hub.get("studio")
+    owner.kind = "window-app"
+    owner.launchable = True
+    owner.family.update(open_route="/api/family/open", open=[
+        {"uri": "hoard://shelves/doc/{id}", "path": "/view/{id}?at={locator}"},
+        {"uri": "hoard://shelves/doc/{id}", "path": "/view/{id}"}])
+    hub.get("shelves").family["absorbed_by"] = {"id": "studio", "module": "shelf"}
+    state = "running"
+    monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": state} for a in hub.apps]})
+    seen = []
+    reply = (200, {"ok": True, "opened": True, "exact": True})
+
+    def receive(handler):
+        body = json.loads(handler.rfile.read(int(handler.headers["Content-Length"])))
+        seen.append((handler.path, handler.headers.get("Authorization"), body))
+        handler._json(reply[1], reply[0])
+
+    monkeypatch.setattr(bridge.server.RequestHandlerClass, "do_POST", receive)
+    for module in (open_uri, open_uri.desktop):
+        for name in ("open_window", "open_in_browser"):
+            monkeypatch.setattr(module, name, lambda *a, **k: pytest.fail("unexpected desktop action"))
+    server = serve(hub)
+    uri = "hoard://shelves/doc/41"
+    try:
+        headers = ui_headers(hub)
+        url = hub.config.url + "/api/open"
+        result = tools.call(hub, "hub_open_uri", {"uri": uri})
+        assert result["exact"] and result["app"] == "studio" and not seen
+        status, opened = http(url, {"uri": uri + "#section%202", "mode": "browser"}, headers)
+        assert status == 200 and opened["opened"] and opened["mode"] == "app" and opened["exact"]
+        assert seen == [("/api/family/open", "Bearer " + bridge.token, {"uri": uri, "locator": "section 2"})]
+        reply = (200, {"ok": True, "opened": True, "exact": False})
+        assert http(url, {"uri": uri}, headers)[1]["exact"] is False
+        assert seen[-1][2] == {"uri": uri, "locator": None}
+        assert hub.open("studio", mode="browser")["ok"] and seen[-1][2] == {}
+        state = "down"
+        started = []
+        monkeypatch.setattr(hub, "start", lambda app_id, wait: started.append((app_id, wait)) or {"ok": True})
+        assert http(url, {"uri": uri}, headers)[0] == 409 and not started
+        assert http(url, {"uri": uri, "start": True}, headers)[1]["opened"]
+        assert started == [("studio", True)] and seen[-1][2] == {"uri": uri, "locator": None}
+        state = "running"
+        for reply in [(400, {"code": "bad_uri"}), (401, {}), (503, {"code": "no-window"}),
+                      (200, {"ok": True, "opened": False}), (200, {}), (200, None)]:
+            status, failed = http(url, {"uri": uri}, headers)
+            assert status == 502 and failed["code"] == "open_failed" and not failed["opened"]
+        sent = len(seen)
+        state = "foreign"
+        assert http(url, {"uri": uri}, headers)[0] == 502 and len(seen) == sent
+        state = "running"
+        owner.family.pop("open_route")
+        assert not hub.open("studio")["ok"]
+        owner.family["open_route"] = "/api/family/open"
+        monkeypatch.setattr(hub.config, "isolated", True)
+        headless = hub.facet("open_uri").open(uri)
+        assert headless["mode"] == "headless" and not headless["opened"] and len(seen) == sent
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        bridge.stop()
 
 
 def test_the_memory_page_opens_in_the_memorys_window_and_describe_names_a_uri(tmp_path, monkeypatch):

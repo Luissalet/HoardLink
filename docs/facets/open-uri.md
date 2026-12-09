@@ -33,16 +33,21 @@ Rules:
 - An entry whose `path` uses `{locator}`, or that has `locator`, is skipped when there is no locator.
 - A value that decodes to `/`, `.` or `..` in a one-segment placeholder, or an empty, `.` or `..` segment in a
   `{name*}` placeholder, does not match: no climbing out of the app.
-- An app may only declare patterns for its own URIs (`hoard://<its id>/...`); patterns for another app are ignored.
+- Los patrones se aplican al identificador de la app, a sus alias y a los módulos alojados según las reglas siguientes.
 - Invalid entries are ignored and reported (`declared_patterns(family)` returns them with one message each).
 - A URI fragment (`hoard://x/doc/1#p3`) is used as the locator when no locator is given.
 
-### Apps hosted inside another
+### Alias y módulos alojados
 
-An app with `x-family.absorbed_by: {id, module}` that is not standalone resolves under its host: its own patterns are
-relative to `/<module>` on the host's address (`module` may be a nested path such as `legacy/funes`). The host may also
-declare patterns for the guest's URIs, relative to its own root. Without a pattern, the guest's module page on the host
-opens. The host's state decides whether it must be started.
+El identificador registrado tiene prioridad. Si falta, el Hub busca una app que declare ese alias en la lista
+`x-family.aliases` o que use ese nombre como `module` en `x-family.absorbed_by`. En último lugar busca la anfitriona
+que lo incluya en `x-family.absorbs`, donde admite nombres con el sufijo `_hoard`. Dos candidatas con la misma
+prioridad dejan el alias sin resolver.
+
+Una app alojada declara `absorbed_by: {id, module}` y funciona con el estado de su anfitriona. Sus patrones se
+aplican bajo `/<module>`, que puede contener varios segmentos. La anfitriona también puede declarar patrones para
+el identificador de la alojada desde su propia raíz. Si ninguno encaja, se prueban los patrones propios de la
+anfitriona cuyo destino está bajo ese módulo. Si tampoco encajan, se ofrece la portada del módulo.
 
 When the host runs but answers that the guest's module is switched off (`409`, or an error naming `module_disabled` /
 "module is off"), the Hub lists the guest as `down` with `hosted_off: true` (see `hub_list_apps`), and resolving one of
@@ -57,7 +62,7 @@ An app that declares nothing, or whose patterns do not fit the URI, opens on its
 the URI's app and of its host with the disk and, when one changed, resolves again with the new reading (a pattern
 declared after the Hub started is used at once; see [manifests.md](manifests.md)).
 
-### The fallback destination: the memory's own page
+### Ficha de la memoria
 
 When the answer is not the exact place (`exact: false` with `reason: no_pattern | no_match | module_off`) and the
 central memory is running, the answer also carries
@@ -67,23 +72,40 @@ central memory is running, the answer also carries
                 "app": "mopple", "app_name": "Mopple's Hoard", "state": "running"}
 ```
 
-the memory's page for that item (title, app, dates, fragments, links). It is an alternative, never a replacement:
-`url`, `app` and `action` still describe the owning app, and the pages show both («Abrir» and «Ver en la memoria»).
+Con una app de origen registrada, «Abrir» lleva a esa app y «Ver en la memoria» lleva a la ficha.
+Si el origen carece de manifiesto y alias, el Hub consulta la ficha por su URI. Si existe, «Abrir» lleva directamente
+a ella. En ese caso `reason` vale `memory_page`, `uri_app` identifica el origen y `url` coincide con
+`memory_page.url`. Un resultado de búsqueda de la propia memoria ya acredita la existencia de la ficha.
+Una URI sin app ni ficha conocida devuelve `404 unknown_app`.
 
 - The path is the one the memory declares in its manifest, `x-family.item_page.path` (`/item?uri={uri}&locator={locator}`),
   used when it starts with `/`, stays inside the app and only has `{uri}` and `{locator}`; otherwise that default.
   `{uri}` is the URI without its fragment and `{locator}` the passage locator, both percent-encoded. Without a locator
   a query parameter that only carries `{locator}` is dropped.
 - It is offered whatever the owning app's state (stopped, not startable): the memory can still show the item.
-- It is not offered for an exact place, for the memory's own URIs (its patterns already open them), or while the
-  memory is not installed or not running. The Hub does not ask the memory whether it holds the item: a hit of the
-  search, the palette or «Hoy» came from it; for any other URI the memory's page says so itself (it shows nothing
-  across scopes).
+- Para una app registrada, el enlace adicional se ofrece cuando falta un destino exacto y la memoria está en marcha.
+  Los patrones de la propia memoria ya identifican sus fichas.
 - `POST /api/open {uri, locator?, target: "memory"}` opens it in the memory's own window (`opened_url`, `opened_app`,
   `opened_app_name`, `target: "memory"`); the owning app is neither started nor opened. `409 no_memory_page` when the
   resolution offers none.
 
-## HTTP and tool
+### Apps con ventana propia
+
+La app declara en su manifiesto `"x-family": {"open_route": "/api/family/open"}`. La ruta es relativa a la dirección
+de la app, empieza por `/` y tiene hasta 200 caracteres. Admite letras ASCII, cifras y `._~/-`. El Hub descarta
+rutas con `//`, segmentos `..`, espacios, barras invertidas, consulta o fragmento.
+
+Al abrir un elemento, el Hub hace un `POST` a esa ruta con la credencial habitual de la app y un plazo de cinco
+segundos. Envía, por ejemplo, `{"uri":"hoard://archivo/documento/7","locator":"pagina/3"}`. Separa el fragmento
+de la URI y usa `null` si falta el localizador. Para un módulo alojado, el puente es el de la anfitriona. El botón
+«Abrir» de una app de escritorio que ya está en marcha envía `{}` para traer su ventana al frente.
+
+La app responde con HTTP 200 y `{"ok":true,"opened":true,"exact":true}`. Puede devolver `exact: false` si solo
+ha abierto la portada. El Hub devuelve `mode: "app"`, también cuando se solicitó `mode: "browser"`. Una respuesta
+inválida, un error del puente o la falta de respuesta se comunican como `502 open_failed` en la apertura por URI.
+En un Hub aislado, la apertura por URI devuelve `opened: false` y `mode: "headless"` sin contactar con el puente.
+
+## HTTP y herramientas
 
 Every route answers the Hub's page or a family token only; anything else gets `401` and no data (see
 [route-auth.md](route-auth.md)).
@@ -103,10 +125,9 @@ Every route answers the Hub's page or a family token only; anything else gets `4
   cannot).
 - Errors: `400 bad_uri` (not a family URI, spaces, too long) and `404 unknown_app`.
 
-`POST /api/open {uri, locator?, start?, mode?}` (the Hub's page or a family token: apps relay with their own) opens the address in the
-app's usual window, the same way the Hub opens an app (`mode: "browser"` for a browser tab). A stopped app is started
-first only with `start: true`; otherwise the answer is `409 not_running` with the resolution. An isolated Hub opens
-nothing and answers `mode: "headless"`.
+`POST /api/open {uri, locator?, start?, mode?}` abre el elemento. Las apps con `open_route` reciben la URI en su
+puente. Las demás usan su ventana habitual o una pestaña si se solicita `mode: "browser"`. Si la app requiere
+arranque, `start: true` lo autoriza. En su ausencia la respuesta es `409 not_running` con el destino resuelto.
 
 `GET /api/open/recall?q=&limit=8&passages=1` asks the central memory (`mopple_recall`, 4 s, passages by default, with
 `dates: true`, `matched_terms: true` and `facets: ["origin_app"]`) and returns each hit already resolved: `{ok, q,
@@ -209,5 +230,5 @@ No pattern yet (the home page opens, and the memory's page when it runs): `baird
 `kinect-hoard`, and the Hub itself. Types the tables above do not list for an app (for instance `kafka/series/{id}`,
 `darwin/entity/{id}` or `cicero/theme/{id}`) have no page of their own in that app.
 
-A host's patterns for a guest's URIs are read only while the guest's manifest says it lives in that host
-(`x-family.absorbed_by`, not standalone); they are relative to the host's root.
+Los patrones declarados por la anfitriona se interpretan desde su raíz. La relación entre los identificadores
+actuales, los antiguos y los módulos se describe en «Alias y módulos alojados».

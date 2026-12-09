@@ -809,10 +809,19 @@ class Hub:
         if app is None:
             return {"ok": False, "error": f"unknown app: {app_id}"}
 
+        def focus_window(target: App, state: str) -> dict[str, Any]:
+            from .open_uri import deliver_open, open_route_of
+            route = open_route_of(target.family)
+            if route is None:
+                return {"ok": False, "app": target.id, "mode": "app", "error": "app has no open_route to focus its window"}
+            return {**deliver_open(target, route, {}, state), "app": target.id}
+
         remote = self.placement.remote_app(app_id)
         if remote is not None and remote["url"]:
             # Running on the Spark: open it there (its tailnet address) instead of starting a second copy here.
-            if mode == "browser":
+            if app.kind == "window-app":
+                res = focus_window(replace(app, url=remote["url"]), remote["state"])
+            elif mode == "browser":
                 res = desktop.open_in_browser(remote["url"])
             else:
                 res = desktop.open_window(remote["url"], app.id, self.config.profiles_dir, browser=self.config.browser,
@@ -831,10 +840,8 @@ class Hub:
                 return started  # the exe opens its own window
         elif h.state == "down" and not app.launchable:
             return {"ok": False, "app": app_id, "error": "not running and cannot be started here: " + app.launch_reason}
-        if app.kind == "window-app" and h.state == "healthy" and mode == "window":
-            # Already running; its own window exists (or its tray). Focus by re-opening is not
-            # possible generically, so open the web UI as a window like everyone else.
-            pass
+        if app.kind == "window-app":
+            return focus_window(app, h.state)
         if mode == "browser":
             res = desktop.open_in_browser(app.url)
         else:
