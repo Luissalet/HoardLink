@@ -44,6 +44,8 @@
     scope_unavailable: { es: "La memoria solo ha consultado el ámbito exacto. Actualízala para buscar también en sus proyectos y mundos.", en: "The memory searched the exact scope. Update it to also search its projects and worlds." },
     apps: { es: "Apps", en: "Apps" },
     kinds: { es: "Tipos", en: "Types" },
+    filters: { es: "Filtros", en: "Filters" },
+    selected: { es: "Último resultado abierto", en: "Last opened result" },
     handoffs: { es: "Destinos", en: "Destinations" },
     handoff_loading: { es: "Consultando destinos…", en: "Finding destinations…" },
     handoff_empty: { es: "Ninguna aplicación acepta este tipo de elemento.", en: "No application accepts this item type." },
@@ -132,6 +134,7 @@
       match: MATCHES.includes(match) ? match : DEFAULTS.match, order: p.get("order") === "recent" ? "recent" : "relevance",
       apps: [...new Set((p.get("app") || "").split(",").map((x) => x.trim()).filter(Boolean))],
       kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
+      selected: p.get("selected") ? {uri: p.get("selected"), locator: p.get("locator") || ""} : null,
     };
   }
   function toHash(s) {
@@ -143,6 +146,10 @@
     if (s.apps.length) p.set("app", s.apps.join(","));
     if (s.kinds.length) p.set("kind", s.kinds.join(","));
     if (s.scope) p.set("scope", s.scope);
+    if (s.selected?.uri) {
+      p.set("selected", s.selected.uri);
+      if (s.selected.locator) p.set("locator", s.selected.locator);
+    }
     const qs = p.toString();
     return "#hub/search" + (qs ? "?" + qs : "");
   }
@@ -249,6 +256,8 @@
       .sr-box { display: grid; gap: 10px; }
       .sr-bar { display: flex; gap: 8px; align-items: center; }
       .sr-bar .sr-q { flex: 1; min-width: 0; }
+      .sr-filters { display: grid; gap: 6px; justify-items: start; }
+      .sr-filter-toggle { display: none; }
       .sr-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
       .sr-controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -296,12 +305,16 @@
       .sr-actions button { height: auto; padding: 2px 9px; font-size: var(--hub-fs-1, 12px); }
       .sr-handoffs { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-handoffs summary { cursor: pointer; width: fit-content; }
+      .sr-hit.is-selected { border-color: var(--accent-2, var(--blue)); }
       .sr-confirm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--hub-fs-1, 12px); }
       .sr-more { justify-self: center; }
       .sr-empty { color: var(--muted); display: grid; gap: 8px; justify-items: start; }
       .sr-sources { font-size: var(--hub-fs-1, 12px); color: var(--muted); }
       .sr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       @media (max-width: 600px) {
+        .sr-filter-toggle { display: inline-flex; min-height: 44px; align-items: center; }
+        .sr-filters:not(.is-open) .sr-filter-options { display: none; }
+        .sr-terms, .sr-fresh, .sr-dest { order: 1; }
         .sr-controls { gap: 6px 10px; }
         .sr-controls label { flex: 1 1 140px; }
         .sr-controls select { flex: 1; min-width: 0; }
@@ -408,8 +421,19 @@
     bar.appendChild(input);
     bar.appendChild(button("primary small", t("go"), () => { clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }));
     box.appendChild(bar);
-    controlsBox = el("div", "sr-controls"); box.appendChild(controlsBox);
-    chipsBox = el("div", "sr-chips"); box.appendChild(chipsBox);
+    const filters = el("div", "sr-filters");
+    const options = el("div", "sr-filter-options");
+    options.id = "sr-filter-options";
+    const toggle = button("ghost small sr-filter-toggle", t("filters"), () => {
+      toggle.setAttribute("aria-expanded", String(filters.classList.toggle("is-open")));
+    });
+    toggle.setAttribute("aria-expanded", "false");
+    toggle.setAttribute("aria-controls", options.id);
+    controlsBox = el("div", "sr-controls");
+    chipsBox = el("div", "sr-chips");
+    options.append(controlsBox, chipsBox);
+    filters.append(toggle, options);
+    box.appendChild(filters);
     statusLine = el("div", "sr-status");
     termsBox = el("div", "sr-status sr-terms");
     box.appendChild(statusLine); box.appendChild(termsBox);
@@ -479,13 +503,14 @@
     return await response.json().catch(() => ({ ok: false, error: `HTTP ${response.status}` }));
   }
 
-  async function run({ push = false, append = false, force = false } = {}) {
+  async function run({ push = false, append = false, force = false, restore = false } = {}) {
     clearTimeout(timer); clearTimeout(retryTimer);
     const s = { ...st, apps: [...st.apps], kinds: [...st.kinds] };
     const q = s.q.trim();
     if (!append) {
       const key = keyOf(s);
       if (!force && key === lastKey && !push) return;
+      if (!restore && key !== lastKey) st.selected = null;
       lastKey = key;
       writeHash(push);
       controller?.abort();
@@ -511,6 +536,7 @@
     const sources = r.other_sources || [];
     pendingSources = new Set(sources.map((source) => source.app));
     render(r, s);
+    if (restore && st.selected) root.querySelector(".sr-hit.is-selected")?.scrollIntoView({block: "nearest"});
     for (const source of sources) loadSource(s, source, mine, signal);
   }
 
@@ -820,6 +846,11 @@
 
   function hitRow(h, g) {
     const row = el("article", "sr-hit"); row.tabIndex = -1; row.setAttribute("role", "listitem");
+    if (h.ref) {
+      row.dataset.ref = h.ref;
+      row.dataset.locator = h.locator || "";
+      selectRow(row);
+    }
     const memory = !!g?.knowledge;
     const origin = memory ? h.app : g.app;
     const head = el("div", "sr-head");
@@ -850,6 +881,7 @@
     // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
     if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
       actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => {
+        rememberHit(h);
         if (plainBrowser()) window.open(h.open.memory_page.url, "_blank", "noopener");
         else window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open });
       }));
@@ -861,6 +893,19 @@
     row._open = () => { if (!open.disabled) openHit(h, g, row); };
     row.addEventListener("focus", () => { for (const r of root.querySelectorAll(".sr-hit.is-active")) if (r !== row) r.classList.remove("is-active"); });
     return row;
+  }
+
+  function selectRow(row) {
+    const picked = st.selected && row.dataset.ref === st.selected.uri && row.dataset.locator === st.selected.locator;
+    row.classList.toggle("is-selected", !!picked);
+    if (picked) row.setAttribute("aria-label", t("selected"));
+    else row.removeAttribute("aria-label");
+  }
+
+  function rememberHit(hit) {
+    st.selected = {uri: hit.ref, locator: hit.locator || ""};
+    writeHash(false);
+    for (const row of root.querySelectorAll(".sr-hit[data-ref]")) selectRow(row);
   }
 
   function handoffDestinations(uri) {
@@ -913,12 +958,13 @@
       catch (error) { toast(String(error), "err"); return; }
       h.open = where;
       if (plainBrowser() && where.action === "open" && where.url) {
+        rememberHit(h);
         window.open(where.url, "_blank", "noopener");
         return;
       }
       const ask = window.HubOpenUri.startQuestion(where);
       if (ask && !confirmed) { confirmStart(row, ask, () => openHit(h, g, row, true)); return; }
-      await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where });
+      if ((await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where }))?.ok) rememberHit(h);
       return;
     }
     if (h.url) { window.open(h.url, "_blank", "noopener"); return; }
@@ -944,10 +990,14 @@
   function fromLocation() {
     if (!root || !location.hash.startsWith("#hub/search")) return;
     const next = fromHash();
-    if (keyOf(next) === lastKey) return;
+    if (keyOf(next) === lastKey) {
+      st.selected = next.selected;
+      for (const row of root.querySelectorAll(".sr-hit[data-ref]")) selectRow(row);
+      return;
+    }
     st = next;
     syncControls();
-    run({ force: true });
+    run({ force: true, restore: true });
   }
 
   H.register("search", {

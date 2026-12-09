@@ -110,6 +110,14 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert "q=factura+agua" in page.evaluate("location.hash")
                 first = page.locator("#sr-results .sr-hit").first
                 assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
+                if width == 390:
+                    filters = page.get_by_role("button", name="Filtros", exact=True)
+                    assert filters.get_attribute("aria-expanded") == "false"
+                    assert page.locator("select.sr-match").is_hidden()
+                    assert first.bounding_box()["y"] < 900
+                    filters.focus()
+                    page.keyboard.press("Enter")
+                    assert filters.get_attribute("aria-expanded") == "true"
                 first.locator(".sr-handoffs summary").click()
                 first.locator(".sr-handoff-results", has_text="Importar documento").wait_for()
                 first.locator(".sr-handoffs summary").click()
@@ -171,6 +179,15 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 wait_for(lambda: shown)
                 assert shown[-1] == ("kafka", hub.get("kafka").url.rstrip("/") + "/documents/roof?page=1")
                 page.locator("#toasts .toast", has_text="Abierto en").first.wait_for()
+                selected = page.locator(".sr-hit.is-selected")
+                selected.wait_for()
+                assert selected.get_attribute("data-ref") == "hoard://kafka/document/roof"
+                assert "selected=" in page.evaluate("location.hash") and "locator=" in page.evaluate("location.hash")
+                restored = context.new_page()
+                restored.goto(ui_url(hub, "/" + page.evaluate("location.hash")))
+                restored.locator(".sr-hit.is-selected").wait_for()
+                assert restored.locator(".sr-q").input_value() == "gotera"
+                restored.close()
                 page.locator(".sr-seg button[data-view='documents']").click()
                 wait_for(lambda: last()["passages"] is False)
                 # Filters: an origin-app chip, a type chip; the apps' own searches show under «Otras fuentes».

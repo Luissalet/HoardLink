@@ -258,6 +258,8 @@ is checked before repeating an attempted step. `hub_flow_get`,
 `hub_flow_list` and `hub_flow_resume` share the data shown in Automation →
 Cross-app deliveries. The HTTP routes are `GET/POST /api/family/flows` and
 `POST /api/family/flows/resume`.
+Search can restore its last opened item from the `selected` URI and optional
+`locator` in the same address that holds the query and filters.
 
 ## Outbound mail service
 
