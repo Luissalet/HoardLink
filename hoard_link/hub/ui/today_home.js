@@ -58,7 +58,8 @@
   const pick = (table, key, fallback) => table[key] ? tr(...table[key]) : (fallback ?? key);
   const say = note => (note && typeof note === 'object') ? (note[lang()] || note.en || note.es || '') : '';
 
-  let data = null, failed = false, inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
+  const data = {blocks: {}, settings: {}, period: period(), periods: Object.keys(PERIOD_LABEL)};
+  let inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
   let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
 
   // -- time ----------------------------------------------------------------------------------------------------------
@@ -120,7 +121,7 @@
     catch (error) { toast(String(error), 'err'); return; }
     if (!res?.ok) toast(res?.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res?.note));
     else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info');
-    load(true);
+    refresh();
   }
   function openApp(app, key, confirmed = false) {
     const stopped = app.bucket ? app.bucket === 'stopped' : !['running', 'foreign', 'starting'].includes(app.state) && !app.where;
@@ -130,7 +131,7 @@
         tr(`Arrancar ${app.name}`, `Start ${app.name}`), () => openApp(app, key, true));
       return;
     }
-    Promise.resolve(window.hubOpenApplication?.(app.id)).finally(() => load(true));
+    Promise.resolve(window.hubOpenApplication?.(app.id)).finally(refresh);
   }
 
   // -- cards ----------------------------------------------------------------------------------------------------------------
@@ -176,7 +177,7 @@
       const b = button(tr(...(PERIOD_LABEL[p] || [p, p])), 'ht-period-btn', () => {
         if (p === current) return;
         try { localStorage.setItem(PERIOD_KEY, p); } catch (_) { /* private mode */ }
-        Promise.resolve(inflight).then(() => load(true));     // after a refresh already on its way, with the new period
+        refresh();
       });
       b.dataset.period = p; b.setAttribute('aria-pressed', String(p === current));
       box.append(b);
@@ -217,7 +218,7 @@
     box.onchange = async () => {
       const res = await api('/api/today/home/settings', {history: box.checked});
       toast(res?.ok ? (box.checked ? tr('El Hub apuntará lo que abras', 'The Hub will note what you open') : tr('Historial apagado y borrado', 'History turned off and cleared')) : res?.error || 'error', res?.ok ? 'ok' : 'err');
-      load(true);
+      refresh();
     };
     label.append(box, document.createTextNode(' ' + tr('Recordar lo que abro', 'Remember what I open')));
     foot.append(label);
@@ -231,7 +232,7 @@
           tr('Borrar historial', 'Clear history'), async () => {
             const res = await api('/api/today/home/history/clear', {});
             toast(res?.ok ? tr('Historial borrado', 'History cleared') : res?.error || 'error', res?.ok ? 'ok' : 'err');
-            load(true);
+            refresh();
           })));
       }
     }
@@ -306,16 +307,22 @@
     sec.setAttribute('aria-labelledby', id);
     const head = el('h3', '', tr(...TITLES[name])); head.id = id;
     sec.append(head);
-    const block = data?.blocks?.[name];
+    const block = data.blocks[name];
     const list = el('ul', 'ht-list');
-    if (!data) {
-      sec.dataset.state = failed ? 'unavailable' : 'loading';
-      sec.setAttribute('aria-busy', failed ? 'false' : 'true');
-      sec.append(el('p', 'ht-empty', failed ? pick(REASONS, 'failed') : tr('Cargando…', 'Loading…')));
+    if (!block) {
+      sec.dataset.state = 'loading';
+      sec.setAttribute('aria-busy', 'true');
+      sec.append(el('p', 'ht-empty', tr('Cargando…', 'Loading…')));
       return sec;
     }
-    sec.dataset.state = block?.state || 'unavailable';
-    if (!block || block.state === 'unavailable' || block.state === 'unsupported') {
+    sec.dataset.state = block.state;
+    if (block.stale) {
+      sec.dataset.stale = 'true';
+      sec.append(el('p', 'ht-meta', tr(`Último dato válido · ${ago(block.updated_at)}`,
+        `Last available data · ${ago(block.updated_at)}`)));
+      sec.append(el('p', 'ht-meta', pick(REASONS, block.stale_reason, pick(REASONS, 'failed'))));
+    }
+    if (block.state === 'unavailable' || block.state === 'unsupported') {
       const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
       if (name === 'memory' && block) sec.append(periodSwitch(block));
       sec.append(p);
@@ -334,24 +341,31 @@
     return sec;
   }
 
-  function render() {
+  function render(name) {
     if (!host || !host.isConnected) return;
     const focusKey = document.activeElement?.closest?.('.ht-row')?.dataset.key;
     const wasHere = host.contains(document.activeElement);
     const focusClass = wasHere ? [...(document.activeElement.classList || [])].find(c => c.startsWith('ht-')) : null;
-    host.replaceChildren();
-    host.classList.add('hub-today');
-    host.setAttribute('aria-labelledby', 'hub-today-title');
-    const head = el('div', 'hub-today-head');
-    const title = el('h2', '', greeting()); title.id = 'hub-today-title';
-    const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
-    const stamp = el('span', 'hub-today-stamp', inflight && data ? tr('Actualizando…', 'Updating…') : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '');
-    stamp.setAttribute('role', 'status');
-    const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', () => load(true));
-    head.append(title, date, el('span', 'spacer'), stamp, again);
-    const grid = el('div', 'hub-today-grid');
-    for (const name of ORDER) grid.append(card(name));
-    host.append(head, grid);
+    const existing = name && host.querySelector(`.ht-card[data-block="${name}"]`);
+    if (existing) {
+      const focused = existing.contains(document.activeElement);
+      existing.replaceWith(card(name));
+      if (!focused) return;
+    } else {
+      host.replaceChildren();
+      host.classList.add('hub-today');
+      host.setAttribute('aria-labelledby', 'hub-today-title');
+      const head = el('div', 'hub-today-head');
+      const title = el('h2', '', greeting()); title.id = 'hub-today-title';
+      const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
+      const stamp = el('span', 'hub-today-stamp', inflight ? tr('Actualizando…', 'Updating…') : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '');
+      stamp.setAttribute('role', 'status');
+      const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', refresh);
+      head.append(title, date, el('span', 'spacer'), stamp, again);
+      const grid = el('div', 'hub-today-grid');
+      for (const key of ORDER) grid.append(card(key));
+      host.append(head, grid);
+    }
     if (wasHere && !pendingConfirm) {
       const target = focusKey ? host.querySelector(`[data-key="${CSS_ESCAPE(focusKey)}"] .ht-main`) : focusClass ? host.querySelector('.' + focusClass) : null;
       target?.focus({preventScroll: true});
@@ -360,27 +374,38 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
-    inflight = (async () => {
-      render();
-      try {
-        const reply = await api('/api/today/home?period=' + encodeURIComponent(period()) + (fresh ? '&fresh=1' : ''));
-        if (reply && reply.ok) {
-          data = reply; failed = false; loadedAt = Date.now();
-          // The memory panel's first report was still on its way: ask again soon, once, without the person doing anything.
-          clearTimeout(warmTimer);
-          const attention = reply.blocks?.attention;
-          if (attention?.partial?.memory === 'warming' || attention?.memory_age_s != null) warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
-        }
-        else if (!data) failed = true;
-      } catch (_) {
-        if (!data) failed = true;
-      } finally {
-        inflight = null;
-        render();
+    const requestedPeriod = period();
+    if (data.period !== requestedPeriod) delete data.blocks.memory;
+    data.period = requestedPeriod;
+    inflight = Promise.all(ORDER.map(async name => {
+      const query = new URLSearchParams({period: requestedPeriod, block: name});
+      if (fresh) query.set('fresh', '1');
+      const reply = await api('/api/today/home?' + query).catch(() => null);
+      const incoming = reply?.blocks?.[name] || {state: 'unavailable', reason: 'failed'};
+      const previous = data.blocks[name];
+      if (incoming.state === 'unavailable' && previous && ['ok', 'empty', 'off'].includes(previous.state)) {
+        data.blocks[name] = {...previous, stale: true, stale_reason: incoming.reason};
+      } else {
+        data.blocks[name] = {...incoming, updated_at: reply?.generated_ts, stale: false};
       }
-    })();
+      if (name === 'resume' && reply?.settings) data.settings = reply.settings;
+      if (name === 'attention') {
+        clearTimeout(warmTimer);
+        if (incoming.partial?.memory === 'warming' || incoming.memory_age_s != null) {
+          warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
+        }
+      }
+      render(name);
+    })).finally(() => {
+      inflight = null;
+      loadedAt = Date.now();
+      const stamp = host?.querySelector('.hub-today-stamp');
+      if (stamp) stamp.textContent = tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`);
+    });
+    render();
     return inflight;
   }
+  function refresh() { return Promise.resolve(inflight).then(() => load(true)); }
   function visible() { return !!host && host.isConnected && !document.hidden && host.offsetParent !== null; }
   function tick() { if (visible() && Date.now() - loadedAt >= REFRESH_MS - 500 && !pendingConfirm) load(false); }
 
@@ -389,7 +414,7 @@
     mount(container) {
       host = container;
       render();
-      if (!data || Date.now() - loadedAt > REFRESH_MS) load(false);
+      if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
         timer = setInterval(tick, 5000);
         document.addEventListener('visibilitychange', tick);

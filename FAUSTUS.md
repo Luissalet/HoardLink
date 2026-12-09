@@ -236,7 +236,10 @@ running, the answer also offers the memory's own page of the item
 title and app. The palette, the Search tab and «Hoy» show each hit's time ago
 and matched words, the Search tab filters by several origin apps with the
 memory's exact counts, and «Hoy» lists what the memory recorded in the last
-24 hours or 7 days (`hub_today_home {period}`). The `hoard://` addresses
+24 hours or 7 days (`hub_today_home {period}`). Its cards load independently.
+Use `hub_today_home {period, block}` or the corresponding GET query parameter
+to read one card. The Hub page shows the time of the last good data when a
+card's source fails. The `hoard://` addresses
 written in the Agora, notifications, chats, mail and notes of the Hub, and in
 the assistant's panel of every app that serves the family links script, are
 links that open the item. Contract and the patterns each app declares:

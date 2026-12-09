@@ -4,6 +4,7 @@
 six blocks, composed in parallel. Each block has its own short deadline and fails alone (``state: "unavailable"`` with
 a ``reason``): a slow or broken source never takes the page down. The whole answer is cached for a few seconds (per
 period) and concurrent callers share one build.
+Pass ``block=<name>`` to fetch one card independently.
 
 **The memory panel's report never holds the page.** That report reads every running app (a few seconds; longer just
 after the Hub starts, while apps come up), and two blocks used to wait for it whole and answer ``timeout``. Now the
@@ -66,6 +67,7 @@ MEMORY_GROUPS = 8
 MEMORY_KINDS = 6
 #: The windows the memory block can show («últimas 24 h», «últimos 7 días»); the first is the default.
 PERIODS = ("24h", "7d")
+BLOCKS = ("attention", "memory", "freshness", "resume", "apps", "activity")
 #: How long the blocks wait for the memory panel's report before answering with what they have, and for how long
 #: the last report still counts while a new one is being read.
 KNOWLEDGE_WAIT_S = 3.5
@@ -636,7 +638,7 @@ class TodayHomeFacet(Facet):
                          apps=rows[:ACTIVITY_APPS], more_apps=max(0, len(rows) - ACTIVITY_APPS))
 
     # -- composition ------------------------------------------------------------------------------------------------------
-    def build(self, fresh: bool = False, period: str = PERIODS[0]) -> dict[str, Any]:
+    def build(self, fresh: bool = False, period: str = PERIODS[0], names=BLOCKS) -> dict[str, Any]:
         """Every block now, in parallel; a block that raises or misses its deadline is ``unavailable`` alone.
         ``fresh`` also asks the memory panel to read the apps again instead of its few-seconds-old report. ``period``
         is the window of the memory block (:data:`PERIODS`). No block waits for the report of every app longer than
@@ -645,8 +647,8 @@ class TodayHomeFacet(Facet):
         period = period if period in PERIODS else PERIODS[0]
         pool = ThreadPoolExecutor(max_workers=7, thread_name_prefix="hub-today-home")
         try:
-            apps_f = pool.submit(self._apps)
-            knowledge_f = pool.submit(self._knowledge, fresh)
+            apps_f = pool.submit(self._apps) if any(name != "activity" for name in names) else None
+            knowledge_f = pool.submit(self._knowledge, fresh) if "attention" in names else None
 
             def left() -> float:
                 return max(0.05, self.block_deadline_s - (time.monotonic() - t0))
@@ -657,14 +659,15 @@ class TodayHomeFacet(Facet):
             def knowledge() -> tuple[Optional[dict[str, Any]], dict[str, Any]]:
                 return knowledge_f.result(timeout=left())
 
-            futures = {
-                "attention": pool.submit(lambda: self._attention(knowledge, apps())),
-                "memory": pool.submit(lambda: self._memory(apps(), period)),
-                "freshness": pool.submit(lambda: self._freshness(apps(), fresh)),
-                "resume": pool.submit(lambda: self._resume(apps())),
-                "apps": pool.submit(lambda: self._apps_block(apps())),
-                "activity": pool.submit(self._activity),
+            readers = {
+                "attention": lambda: self._attention(knowledge, apps()),
+                "memory": lambda: self._memory(apps(), period),
+                "freshness": lambda: self._freshness(apps(), fresh),
+                "resume": lambda: self._resume(apps()),
+                "apps": lambda: self._apps_block(apps()),
+                "activity": self._activity,
             }
+            futures = {name: pool.submit(readers[name]) for name in names}
             blocks: dict[str, Any] = {}
             for name, fut in futures.items():
                 try:
@@ -679,8 +682,12 @@ class TodayHomeFacet(Facet):
         return {"ok": True, "generated_ts": self.clock(), "took_ms": int((time.monotonic() - t0) * 1000),
                 "settings": self.settings(), "period": period, "periods": list(PERIODS), "blocks": blocks}
 
-    def report(self, fresh: bool = False, period: Any = None) -> dict[str, Any]:
+    def report(self, fresh: bool = False, period: Any = None, block: Optional[str] = None) -> dict[str, Any]:
         period = period if period in PERIODS else PERIODS[0]
+        if block:
+            if block not in BLOCKS:
+                return {"ok": False, "status": 400, "error": "unknown Today block"}
+            return self.build(fresh, period, (block,))
         cached = self._cache.get(period)
         if cached and not fresh and time.monotonic() - cached[0] < self.cache_ttl_s:
             return {**cached[1], "cached": True}
@@ -701,7 +708,7 @@ class TodayHomeFacet(Facet):
             return None
         if req.caller() is None:
             return {"ok": False, "status": 401, "error": "a family bearer token (or the hub's own page) is required"}
-        return self.report(fresh=req.q_bool("fresh"), period=req.q("period"))
+        return self.report(fresh=req.q_bool("fresh"), period=req.q("period"), block=req.q("block"))
 
     def post(self, req: Request) -> Optional[Any]:
         if req.path not in (ROUTE + "/settings", ROUTE + "/history/clear"):
@@ -727,7 +734,8 @@ class TodayHomeFacet(Facet):
                 "fresh": {"type": "boolean", "default": False,
                           "description": "Compose it again instead of the answer cached a few seconds ago."},
                 "period": {"type": "string", "enum": list(PERIODS), "default": PERIODS[0],
-                           "description": "The window of what is new in the central memory: the last 24 hours or 7 days."}},
+                           "description": "The window of what is new in the central memory: the last 24 hours or 7 days."},
+                "block": {"type": "string", "enum": list(BLOCKS), "description": "Fetch only this card."}},
                 "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }]
@@ -737,7 +745,7 @@ class TodayHomeFacet(Facet):
             fresh = args.get("fresh")
             if isinstance(fresh, str):
                 fresh = fresh.strip().lower() in ("1", "true", "yes", "on")
-            return self.report(fresh=bool(fresh), period=args.get("period"))
+            return self.report(fresh=bool(fresh), period=args.get("period"), block=args.get("block"))
         return {TOOL_NAME: hub_today_home}
 
 
