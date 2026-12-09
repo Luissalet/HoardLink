@@ -223,3 +223,33 @@ def test_launcher_mount_requests_a_fresh_info_read(rig):
     fetch = next(line for line in body.splitlines() if b"fetch('/api/copilot/info" in line)
     assert b"fetch('/api/copilot/info?recheck=1'," in fetch and b"cache: 'no-store'" in fetch
     assert backend.discoveries == backend.probes == []
+
+
+@pytest.mark.parametrize(("base", "document", "expected"), [
+    ("http://spark-3.lan:7000", {"location": "sparks", "node": "Spark 3", "urls": {"faustus": "http://spark-3.lan:7000"}},
+     "spark:3"),
+    ("http://10.0.0.7:7000", {"location": "sparks", "node": "", "urls": {"faustus": "http://10.0.0.7:7000"}}, "spark"),
+    ("http://spark-2:7000", {}, "spark:2"),
+    ("http://10.0.0.9:7000", {}, "remote"),
+    ("http://10.0.0.9:7000", None, "remote"),
+    (BASE, None, "pc"),
+])
+def test_the_destination_uses_the_same_names_as_the_other_relays(tmp_path, monkeypatch, base, document, expected):
+    backend = Upstream()
+    asked = []
+
+    def current(hub=None, **_):
+        asked.append(hub)
+        if document is None:
+            raise OSError("synthetic silent hub")
+        return document
+
+    monkeypatch.setattr(where, "faustus_urls", backend.candidates)
+    monkeypatch.setattr(where, "current", current)
+    relay = CopilotRelay("qa", tmp_path, app_name="QA host", faustus_urls=[base], token="", env={})
+    relay._opener = backend
+    assert relay.info()["destination"] == "unknown"
+    assert relay.info(recheck=True)["destination"] == expected
+    assert relay.info()["destination"] == expected                       # a plain read keeps the published name
+    assert len(asked) == (0 if expected == "pc" else 1)                   # loopback never asks the Hub
+

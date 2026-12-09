@@ -46,14 +46,22 @@
     return fields;
   }
 
-  // ``window.hoardCopilot.onTurn(fields)`` sees each turn right before it is sent; a failing hook never stops it.
+  // ``window.hoardCopilot.onTurn(fields)`` sees each turn right before it is sent; a failing hook never stops it, and
+  // the turn waits for it at most TURN_HOOK_MS (a hook that hangs must not keep the message from being sent).
+  const TURN_HOOK_MS = 2000;
   async function announceTurn(envelope, bytes) {
     const host = window.hoardCopilot;
     if (!host || typeof host.onTurn !== 'function') return;
+    let timer = null;
     try {
       const fields = await turnFields(envelope, bytes);
-      if (fields) await host.onTurn(fields);
+      if (!fields) return;
+      const hook = Promise.resolve().then(() => host.onTurn(fields));
+      hook.catch(() => { /* reported nowhere: the hook is the app's own business */ });
+      const deadline = new Promise((resolve) => { timer = setTimeout(resolve, TURN_HOOK_MS); });
+      await Promise.race([hook, deadline]);
     } catch { /* the app's hook must never prevent the native chat from sending */ }
+    finally { if (timer !== null) clearTimeout(timer); }
   }
 
   // Which Faustus answered (``X-Hoard-Copilot-Destination`` from relays that report it): ``hoard:copilot-destination``

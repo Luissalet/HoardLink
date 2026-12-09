@@ -88,6 +88,32 @@ def test_knowledge_node_tools_preserve_arguments_and_cache(hub, tmp_path):
     assert hub.of("mopple_relate")[0]["args"]["label"] == ""
 
 
+
+def test_knowledge_node_recall_passage_options(hub, tmp_path):
+    def recall(args, _call):
+        if args.get("query") == "older owner" and "granularity" in args:
+            raise ToolError(400, "granularity: Extra inputs are not permitted")
+        return args
+
+    hub.on("mopple", "mopple_recall", recall)
+    out = run(hub.url, tmp_path / "mcp-token", """
+      const passage = await fam.knowRecall("fruit", {granularity: "passage", perDocument: 3});
+      const plain = await fam.knowRecall("fruit");
+      const bad = await Promise.all([fam.knowRecall("fruit", {granularity: "chunk"}),
+        fam.knowRecall("fruit", {perDocument: 0}), fam.knowRecall("fruit", {perDocument: 21}),
+        fam.knowRecall("fruit", {perDocument: 1.5})]);
+      const older = await fam.knowRecall("older owner", {granularity: "passage"});
+      return { passage, plain, bad, older };
+    """)
+    assert out["passage"]["result"] == {"query": "fruit", "limit": 10, "granularity": "passage", "per_document": 3}
+    assert out["plain"]["result"] == {"query": "fruit", "limit": 10}
+    assert all(r["kind"] == "client_error" for r in out["bad"])
+    older = out["older"]
+    assert older["kind"] == "tool_error" and "Extra inputs are not permitted" in older["error"]
+    assert older["unsupported"] == ["granularity"] and "update" in older["hint"]
+    assert [c["args"].get("granularity") for c in hub.of("mopple_recall")] == ["passage", None, "passage"]
+
+
 def test_knowledge_outbox_replays_between_node_and_python(hub, tmp_path, monkeypatch):
     for operation in ("remember", "silence", "restore"):
         hub.on("mopple", "mopple_" + operation, lambda args, call: args)

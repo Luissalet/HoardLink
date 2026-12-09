@@ -14,7 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { faustusCandidates, forgetPlacement } from "./placement.js";
+import { currentPlacement, faustusCandidates, faustusDestination, forgetPlacement, hubUrl } from "./placement.js";
 
 export const LAUNCHER_PATH = "/api/copilot/launcher.js";
 /** Opens Faustus's settings through the relay: usable in metadata served before any endpoint is known. */
@@ -147,13 +147,13 @@ async function readBody(req) {
   return JSON.parse(Buffer.concat(chunks).toString("utf8") || "null");
 }
 
-/** Where a published endpoint runs, as the panel names it: `pc` (loopback), `remote`, or `unknown` before any check. */
-export function copilotDestination(base) {
+/** Where a published endpoint runs, as the panel names it (the same names as the Python relays): `pc` (loopback),
+ *  `spark:N` / `spark` (a Spark, from the Hub's placement `document` or the host name), `remote`, or `unknown` before
+ *  any check. */
+export function copilotDestination(base, document = {}) {
   if (!base) return "unknown";
-  let host;
-  try { host = new URL(base).hostname.replace(/^\[|\]$/g, "").toLowerCase(); } catch { return "remote"; }
-  if (host === "localhost" || host === "localhost." || host === "::1" || /^127\./.test(host)) return "pc";
-  return "remote";
+  try { new URL(base); } catch { return "remote"; }
+  return faustusDestination(base, document);
 }
 
 const RECHECK_VALUES = new Set(["1", "true", "on", "yes", "y", "t"]);
@@ -169,6 +169,7 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
   const origin = { app_id: appId, data_space_id: space };
   let selected = null;
   let selectedUntil = 0;
+  let selectedDestination = "unknown";
   let startedCheck = 0;
   let completedCheck = 0;
 
@@ -185,12 +186,18 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
         if (response.ok && (await response.json())?.contract_version) { found = base; break; }
       } catch { /* next endpoint */ }
     }
+    let destination = copilotDestination(found);
+    if (found && destination !== "pc") {
+      // Name the Spark the Hub placed Faustus on (`spark:3`) from the same short-lived placement cache.
+      destination = copilotDestination(found, await currentPlacement(hubUrl({ env, configPath })).catch(() => ({})));
+    }
     // Checks finish in any order: only the newest started one publishes. An older success still answers its own
     // request with the current publication, if there is one.
     if (check > completedCheck) {
       completedCheck = check;
       selected = found;
       selectedUntil = found ? Date.now() + 20_000 : 0;
+      selectedDestination = destination;
     }
     if (found && selected) return selected;
     const error = new Error("Faustus copilot is unavailable on the configured endpoints");
@@ -246,7 +253,7 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
         : selected;   // the last publication, even past its recheck time: a plain read never waits
       res.json({ app_id: appId, app_name: appName || appId, data_space_id: space, panel_url: "/api/copilot/panel.js",
         server: "/", tool_server_id: appId, settings_url: base ? base + "/studio/settings" : SETTINGS_PATH,
-        destination: copilotDestination(base) });
+        destination: base && base === selected ? selectedDestination : copilotDestination(base) });
     } catch (error) { fail(res, error); }
   };
   handlers.settings = async (req, res) => {

@@ -40,6 +40,39 @@ def test_launcher_file_matches_the_python_launcher():
     assert (JS_DIR / "copilot-launcher.js").read_text(encoding="utf-8") == LAUNCHER_JS
 
 
+
+def _announce_turn_source(hook_ms: int) -> str:
+    """``announceTurn`` (and its time cap) cut out of the launcher, with a shorter cap for the test."""
+    start = LAUNCHER_JS.index("  const TURN_HOOK_MS = 2000;")
+    end = LAUNCHER_JS.index("\n  }\n", LAUNCHER_JS.index("async function announceTurn", start)) + len("\n  }\n")
+    return LAUNCHER_JS[start:end].replace("TURN_HOOK_MS = 2000", f"TURN_HOOK_MS = {hook_ms}")
+
+
+def test_a_hanging_or_failing_turn_hook_does_not_hold_the_turn():
+    out = run(f"""
+        globalThis.window = {{}};
+        const turnFields = async (envelope) => envelope.body;
+        {_announce_turn_source(80)}
+        const timed = async (onTurn) => {{
+          window.hoardCopilot = {{ onTurn }};
+          const t0 = Date.now();
+          await announceTurn({{ body: {{ message: 'hi' }} }}, null);
+          return Date.now() - t0;
+        }};
+        let seen = null;
+        const quick = await timed((fields) => {{ seen = fields.message; }});
+        const hung = await timed(() => new Promise(() => {{}}));
+        const late = await timed(() => new Promise((_, reject) => setTimeout(() => reject(new Error('late')), 200)));
+        const throws = await timed(() => {{ throw new Error('boom'); }});
+        const rejects = await timed(async () => {{ throw new Error('boom'); }});
+        await new Promise((resolve) => setTimeout(resolve, 250));      // the late rejection must not crash node
+        console.log(JSON.stringify({{ seen, quick, hung, late, throws, rejects }}));
+    """)
+    assert out["seen"] == "hi" and out["quick"] < 80
+    assert 60 <= out["hung"] < 1000 and 60 <= out["late"] < 1000
+    assert out["throws"] < 80 and out["rejects"] < 80
+
+
 @needs_real
 def test_http_multipart_preserves_boundary_substrings_and_filename_context():
     script = Path(__file__).with_name('copilot_multipart_http.mjs').read_text(encoding='utf8')
@@ -282,7 +315,7 @@ def test_info_reads_memory_rechecks_on_request_and_keeps_checks_in_order(tmp_pat
     assert out["plain"]["body"]["destination"] == "pc"
     assert out["settings"] == {"status": 302, "location": "http://127.0.0.1:7000/studio/settings",
                                "headers": {"cache-control": "no-store"}}
-    assert out["destinations"] == ["pc", "pc", "pc", "remote", "unknown"]
+    assert out["destinations"] == ["pc", "pc", "pc", "spark:2", "unknown"]
 
 
 def test_first_start_keeps_the_identity_stored_by_an_earlier_version(tmp_path):

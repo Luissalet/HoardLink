@@ -81,3 +81,32 @@ def test_the_copilot_relay_finds_faustus_on_the_spark():
     """, env={"HOARD_HUB_URL": ""})
     assert out["status"] == 200
     assert out["onSpark"].endswith("/studio/settings")             # answered by the fake Faustus the Hub placed, not the dead address
+
+
+def test_faustus_destination_matches_the_python_twin():
+    from hoard_link import where
+
+    placed = {"location": "sparks", "node": "Spark 3", "urls": {"faustus": "http://spark-3.lan:7000/"}}
+    cases = [
+        ["http://spark-3.lan:7000", placed],
+        ["http://10.0.0.7:7000", {"location": "sparks", "node": "", "urls": {"faustus": "http://10.0.0.7:7000"}}],
+        ["http://10.0.0.7:7000", {"location": "sparks", "node": "", "urls": {"faustus": "http://10.0.0.7:7000"},
+                                  "job": {"running": True}}],
+        ["http://spark-2:7000", {}], ["http://spark4.lan:7000", {}], ["http://10.0.0.9:7000", {}],
+        ["http://127.0.0.1:7000", {}], ["http://localhost:7000", {}], ["http://[::1]:7000", {}],
+    ]
+    out = run(f"""
+        import * as p from {json.dumps(PLACEMENT)};
+        import * as c from {json.dumps(COPILOT)};
+        const cases = {json.dumps(cases)};
+        console.log(JSON.stringify({{
+          placement: cases.map(([url, doc]) => p.faustusDestination(url, doc)),
+          copilot: cases.map(([url, doc]) => c.copilotDestination(url, doc)),
+          empty: [c.copilotDestination(""), c.copilotDestination(null), c.copilotDestination("not a url")],
+        }}));
+    """)
+    expected = [where.faustus_destination(url, doc) for url, doc in cases]
+    assert expected == ["spark:3", "spark", "remote", "spark:2", "spark:4", "remote", "pc", "pc", "pc"]
+    assert out["placement"] == out["copilot"] == expected
+    assert out["empty"] == ["unknown", "unknown", "remote"]
+

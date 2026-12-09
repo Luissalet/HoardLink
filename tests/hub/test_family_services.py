@@ -158,6 +158,10 @@ def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monke
                     return
                 return self.reply(data[key])
             if request["name"] == "mopple_recall":
+                if args.get("query") == "older owner" and set(args) & {"granularity", "per_document"}:
+                    refused = "; ".join(f"{name}: Extra inputs are not permitted"
+                                        for name in ("granularity", "per_document") if name in args)
+                    return self.reply({"error": refused, "code": "invalid_arguments"}, 400)
                 return self.reply(list(data.values()))
             return self.reply({"error": "unknown tool"}, 404)
 
@@ -191,6 +195,13 @@ def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monke
                 assert fam_know.recall("bóveda")["result"] == [item]
                 assert calls[:2] == [("mopple_remember", "caller", {"item": item, "idempotency_key": "proof"})] * 2
                 assert calls[-1] == ("mopple_recall", "caller", {"query": "bóveda", "limit": 10})
+                assert fam_know.recall("bóveda", granularity="passage", per_document=1)["result"] == [item]
+                assert calls[-1] == ("mopple_recall", "caller", {"query": "bóveda", "limit": 10,
+                                                                 "granularity": "passage", "per_document": 1})
+                older = fam_know.recall("older owner", granularity="passage", per_document=3)
+                assert older["kind"] == "tool_error" and not older["ok"] and "Extra inputs" in older["error"]
+                assert older["unsupported"] == ["granularity", "per_document"] and "update" in older["hint"]
+                assert fam_know.recall("older owner")["ok"]                     # without the options it still answers
                 assert list(data.values()) == [item] and family.health_block()["know"]["pending"] == 0
                 rows = {r["service"]: r for r in hub.facet("services").status()["services"]}
                 assert rows["know"]["owner"] == "mopple" and rows["know"]["available"]
@@ -199,7 +210,8 @@ def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monke
                     {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
                     {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {
                         "name": "hub_call_app", "arguments": {
-                            "app": "mopple", "tool": "mopple_recall", "arguments": {"query": "bóveda"},
+                            "app": "mopple", "tool": "mopple_recall",
+                            "arguments": {"query": "bóveda", "granularity": "passage", "per_document": 2},
                         },
                     }},
                 ]
@@ -213,6 +225,8 @@ def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monke
                 _, receipt = [json.loads(line) for line in mcp.stdout.splitlines()]
                 assert receipt["id"] == 2 and not receipt["result"]["isError"]
                 assert json.loads(receipt["result"]["content"][0]["text"])["result"] == [item]
+                assert calls[-1][0] == "mopple_recall"
+                assert calls[-1][2] == {"query": "bóveda", "granularity": "passage", "per_document": 2}
             finally:
                 for server, thread in zip(listeners, threads):
                     server.shutdown()

@@ -767,9 +767,40 @@ export const knowFact = safe(MOPPLE, (entity, attribute, value, { validFrom, evi
 });
 export const knowRelate = safe(MOPPLE, (a, b, rel, { label, ...options } = {}) =>
   writeKnow("relate", { a: knowText(a, "a"), b: knowText(b, "b"), rel: knowText(rel, "rel"), label: label ?? undefined }, options));
-export const knowRecall = safe(MOPPLE, (query, { scope, kinds, asOf, limit = 10, timeoutS } = {}) =>
-  readKnow("recall", { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
-    as_of: asOf ?? undefined, limit: limit ?? undefined }, timeoutS));
+const KNOW_GRANULARITIES = Object.freeze(["document", "passage"]);
+const KNOW_PER_DOCUMENT_MAX = 20;
+
+function knowGranularity(value) {
+  if (value == null) return undefined;
+  if (!KNOW_GRANULARITIES.includes(value)) throw new TypeError("granularity must be 'document' or 'passage'");
+  return value;
+}
+
+function knowPerDocument(value) {
+  if (value == null) return undefined;
+  if (!Number.isInteger(value) || value < 1 || value > KNOW_PER_DOCUMENT_MAX) {
+    throw new TypeError(`perDocument must be an integer from 1 to ${KNOW_PER_DOCUMENT_MAX}`);
+  }
+  return value;
+}
+
+// Name the options an older knowledge service refused, so the caller can decide (nothing is retried without them).
+function knowOlderOwner(answer, sent) {
+  if (answer.ok || answer.kind !== "tool_error" || !sent.length) return answer;
+  const low = String(answer.error || "").toLowerCase();
+  const refused = sent.filter((name) => low.includes(name));
+  if (!refused.length || !["extra", "not permitted", "unexpected", "unknown"].some((word) => low.includes(word))) return answer;
+  return { ...answer, unsupported: refused,
+    hint: `${MOPPLE} does not accept ${refused.join(", ")} (an older version): update it or call without them` };
+}
+
+export const knowRecall = safe(MOPPLE, async (query, { scope, kinds, asOf, limit = 10, granularity, perDocument, timeoutS } = {}) => {
+  const args = { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
+    as_of: asOf ?? undefined, limit: limit ?? undefined,
+    granularity: knowGranularity(granularity), per_document: knowPerDocument(perDocument) };
+  const sent = ["granularity", "per_document"].filter((name) => args[name] !== undefined);
+  return knowOlderOwner(await readKnow("recall", args, timeoutS), sent);
+});
 export const knowAsk = safe(MOPPLE, (question, { scope, timeoutS } = {}) =>
   readKnow("ask", { question: knowText(question, "question"), scope: scope ?? undefined }, timeoutS));
 export const knowAround = safe(MOPPLE, (uri, { depth = 1, timeoutS } = {}) =>

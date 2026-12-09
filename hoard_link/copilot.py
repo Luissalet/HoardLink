@@ -1,6 +1,9 @@
 """Thin family transport for the Faustus copilot HTTP/stream contract."""
 import json
+import logging
 import urllib.request
+
+_log = logging.getLogger(__name__)
 
 
 def multipart_context(body, content_type, origin, *, fields=None):
@@ -395,18 +398,30 @@ def make_copilot_router(app_id, data_dir, *, faustus_urls=None, token=None, app_
         if upstream is None:
             return Response(status_code=499)  # the browser left before Faustus answered
 
-        media_type = upstream.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        project = observe_run(target, upstream, media_type, turn, session if resume else None)
-        stream = upstream.aiter_bytes()
-        if stream_hook is not None and media_type == "text/event-stream":
-            stream = stream_hook(stream, RelayTurn(
-                request=request, app_id=app_id, route=route, method=method, resume=resume,
-                replay=bool(upstream.headers.get("x-faustus-idempotent-replay")),
-                session=(turn[0] if turn else session), project=project, status=upstream.status_code))
-        forwarded = {key: value for key, value in upstream.headers.items() if key.lower() in (
-            "content-type", RUN_HEADER, "x-faustus-idempotent-replay", "x-faustus-api-version")}
-        forwarded[DESTINATION_HEADER] = target["destination"]
-        return RelayStream(stream, upstream, client, forwarded)
+        try:
+            media_type = upstream.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            project = observe_run(target, upstream, media_type, turn, session if resume else None)
+            stream = upstream.aiter_bytes()
+            if stream_hook is not None and media_type == "text/event-stream":
+                try:
+                    stream = stream_hook(stream, RelayTurn(
+                        request=request, app_id=app_id, route=route, method=method, resume=resume,
+                        replay=bool(upstream.headers.get("x-faustus-idempotent-replay")),
+                        session=(turn[0] if turn else session), project=project, status=upstream.status_code))
+                except Exception:  # noqa: BLE001 - the app's hook must not cost the person their turn
+                    _log.exception("copilot stream_hook of %s failed; relaying the answer without it", app_id)
+            forwarded = {key: value for key, value in upstream.headers.items() if key.lower() in (
+                "content-type", RUN_HEADER, "x-faustus-idempotent-replay", "x-faustus-api-version")}
+            forwarded[DESTINATION_HEADER] = target["destination"]
+            return RelayStream(stream, upstream, client, forwarded)
+        except BaseException:
+            # Nothing owns the open answer yet: close it and its client here, then report the failure.
+            with CancelScope(shield=True):
+                try:
+                    await upstream.aclose()
+                finally:
+                    await client.aclose()
+            raise
 
     @router.get("/info")
     async def info(recheck: bool = False):
@@ -459,6 +474,7 @@ def make_copilot_router(app_id, data_dir, *, faustus_urls=None, token=None, app_
             raise HTTPException(400, "Invalid copilot transport request") from exc
 
     return router
+
 
 def has_copilot(app):
     """True when ``app`` already serves ``/api/copilot/info`` (its own relay, or ``install_copilot`` ran), looking through

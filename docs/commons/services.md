@@ -313,7 +313,7 @@ in the trailing options object in Node, using camelCase.
 | `remember(item)` | `knowRemember(item)` | Write |
 | `fact(entity, attribute, value, valid_from?, evidence?)` | `knowFact(entity, attribute, value, {validFrom, evidence})` | Write |
 | `relate(a, b, rel, label?)` | `knowRelate(a, b, rel, {label})` | Write |
-| `recall(query, scope?, kinds?, as_of?, limit=10)` | `knowRecall(query, {scope, kinds, asOf, limit})` | Read |
+| `recall(query, scope?, kinds?, as_of?, limit=10, *, granularity?, per_document?)` | `knowRecall(query, {scope, kinds, asOf, limit, granularity, perDocument})` | Read |
 | `ask(question, scope?)` | `knowAsk(question, {scope})` | Read |
 | `around(uri, depth=1)` | `knowAround(uri, {depth})` | Read |
 | `where(thing)` | `knowWhere(thing)` | Read |
@@ -323,6 +323,20 @@ in the trailing options object in Node, using camelCase.
 | `silence(uri)` | `knowSilence(uri)` | Write |
 | `restore(uri)` | `knowRestore(uri)` | Write |
 | `declare(catalog)` | `knowDeclare(catalog)` | Write |
+
+**Passage recall.** `granularity` is `"document"` (each document once, citing
+its best passage; the owner's default) or `"passage"` (the passages themselves
+are ranked). `per_document` (an integer from 1 to 20, owner default 2) caps the
+passages listed from one document in passage mode. The clients send each
+option only when the caller gives it, and refuse a bad value locally
+(`client_error`) without calling. In passage mode each hit adds `chunk_uri` and
+`also_in` (the other documents holding the same passage text) and the answer
+carries `granularity: "passage"`. The Hub forwards both options unchanged, also
+through `hub_call_app` and `POST /api/apps/mopple/call`. An older Mopple that
+does not know them refuses the call (`kind: "tool_error"`, HTTP 400, its own
+"Extra inputs are not permitted" message); the clients then add
+`unsupported: [<option>, ...]` and a `hint` to that error. They never retry
+without the options: the caller decides.
 
 Use `hoard://<app>/<kind>/<id>` for resource URIs. Scope can include `sphere`,
 `project`, and `world`. Ingest forwards an HTTP(S) URL or an absolute path

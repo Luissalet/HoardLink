@@ -69,6 +69,22 @@ export function placedUrl(appId, document) {
   return typeof url === "string" && /^https?:\/\//.test(url) ? clean(url) : "";
 }
 
+/** How the copilot panel names the Faustus at `url` (twin of where.faustus_destination): `spark:N` / `spark` when it is
+ *  the address the Hub placed Faustus on (or a `spark-N` host), `pc` on loopback, else `remote`. No address leaks. */
+export function faustusDestination(url, document = {}) {
+  let host = "";
+  try { host = new URL(url).hostname.replace(/^\[|\]$/g, "").toLowerCase(); } catch { /* not a URL */ }
+  const first = host.split(".")[0];
+  if (clean(url) && clean(url) === placedUrl("faustus", document)) {
+    const node = String(document?.node ?? "").trim().toLowerCase();
+    const match = /^spark[ -]?(\d+)$/.exec(node) || /^spark-?(\d+)$/.exec(first);
+    return match ? `spark:${match[1]}` : "spark";
+  }
+  if (host === "localhost" || host === "localhost." || host === "::1" || /^127\./.test(host)) return "pc";
+  const match = /^spark-?(\d+)$/.exec(first);
+  return match ? `spark:${match[1]}` : "remote";
+}
+
 /** `configured` followed by the address the Hub placed `appId` on. The configured addresses are tried first: an app that
  *  is off on this PC refuses at once, so the placed address costs nothing extra, and an address somebody pinned on
  *  purpose (a test Faustus, another machine) keeps winning. */

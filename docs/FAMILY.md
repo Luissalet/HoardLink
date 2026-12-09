@@ -714,12 +714,16 @@ What an app tunes without editing the vendored package:
   stored elsewhere (`installSpa` passes the token file's folder).
 * `install_copilot(..., stream_hook=, probe_head_start=, header_timeout=, panel_timeout=, launcher_js=)`:
   `stream_hook(chunks, turn)` observes or filters every streamed answer (`turn` carries the request, route, method,
-  resume/replay flags, session and the project the run started for); `probe_head_start` probes the endpoints in
+  resume/replay flags, session and the project the run started for; a hook that raises when called is logged and the
+  answer is relayed without it); `probe_head_start` probes the endpoints in
   parallel with a head start for the last good one (default: one after the other); the timeouts answer 504 (default:
   no bound); `launcher_js` serves the app's own launcher (the page bridge is still appended). The FastAPI relay names
   the endpoint in `X-Hoard-Copilot-Destination` (`pc`, `spark:3`, `remote`, `unavailable`, `connection_lost`) and
-  sends a run's resume and stop to the Faustus that started it.
-* Page hooks on `window.hoardCopilot`: `context()`, `onTurn(fields)` (right before a turn is sent), `onDestination(value)`,
+  sends a run's resume and stop to the Faustus that started it. The `destination` of `/api/copilot/info` uses the same
+  names in the three relays (FastAPI, standard library, Node): `pc` on loopback, `spark:N` / `spark` for the address the
+  Hub placed Faustus on or a `spark-N` host, else `remote`; `unknown` before any check.
+* Page hooks on `window.hoardCopilot`: `context()`, `onTurn(fields)` (right before a turn is sent; the turn waits for it
+  at most 2 s, and a hook that hangs or fails never stops it), `onDestination(value)`,
   `onChange()`, `onTurnEnd()`.
 * The page bridge reads `<meta name="hoard-bridge-namespace">` and `<meta name="hoard-bridge-source-attribute">` to name
   its preview hooks (`<ns>-preview-session`, `<ns>-preview-revision`, `<ns>:canvas-changed`, `<ns>:preview-updated`);

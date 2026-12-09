@@ -199,3 +199,42 @@ def test_concurrent_writes_and_retry_of_same_key(owner):
     assert len([call for call in owner.calls if call["args"]["idempotency_key"] == "4"]) == 1
     assert know.replay()["ok"]
     assert sorted(call["args"]["idempotency_key"] for call in owner.calls) == list("01234567")
+
+
+def test_recall_sends_passage_options_only_when_given(owner):
+    assert know.recall("example", granularity="passage", per_document=4, timeout_s=9)["result"] == {
+        "query": "example", "limit": 10, "granularity": "passage", "per_document": 4}
+    assert know.recall("example", granularity="document")["result"] == {
+        "query": "example", "limit": 10, "granularity": "document"}
+    assert know.recall("example")["result"] == {"query": "example", "limit": 10}
+    assert [call["args"].get("granularity") for call in owner.calls] == ["passage", "document", None]
+
+
+@pytest.mark.parametrize("options", [{"granularity": "chunk"}, {"granularity": ""}, {"per_document": 0},
+                                     {"per_document": 21}, {"per_document": True}, {"per_document": 2.0}])
+def test_recall_refuses_bad_passage_options_before_calling(owner, options):
+    answer = know.recall("example", **options)
+    assert answer["kind"] == "client_error" and not answer["ok"] and answer["via"] == "mopple"
+    assert owner.calls == []
+
+
+def test_an_older_owner_refusing_passage_options_is_named_not_hidden(owner):
+    def older(args, _call):
+        extra = [name for name in ("granularity", "per_document") if name in args]
+        if extra:
+            raise ToolError(400, "; ".join(f"{name}: Extra inputs are not permitted" for name in extra))
+        return [{"uri": URI}]
+
+    owner.on("mopple", "mopple_recall", older)
+    answer = know.recall("example", granularity="passage", per_document=2)
+    assert not answer["ok"] and answer["kind"] == "tool_error" and "Extra inputs are not permitted" in answer["error"]
+    assert answer["unsupported"] == ["granularity", "per_document"] and "update" in answer["hint"]
+    assert len(owner.calls) == 1                                            # no silent retry without the options
+    assert know.recall("example")["result"] == [{"uri": URI}]
+
+    def other_refusal(*_):
+        raise ToolError(400, "query: too short")
+
+    owner.on("mopple", "mopple_recall", other_refusal)
+    plain = know.recall("example", granularity="passage")
+    assert plain["kind"] == "tool_error" and "unsupported" not in plain and "hint" not in plain

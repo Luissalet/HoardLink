@@ -194,3 +194,51 @@ def test_an_app_launcher_replaces_the_shared_one_and_keeps_the_bridge(rig):
     own = client(launcher_js="/* app launcher */").get("/api/copilot/launcher.js")
     assert own.status_code == 200 and own.text == "/* app launcher */\n" + BRIDGE_JS
     assert own.headers["cache-control"] == "no-cache"
+
+
+class Stop(BaseException):
+    """Not an ``Exception``: the relay must close the answer and let it through."""
+
+
+def test_a_stream_hook_that_raises_is_logged_and_the_turn_goes_on_without_it(rig, monkeypatch, caplog):
+    upstream, document, client = rig
+    opened = []
+
+    class Tracked(REAL_ASYNC_CLIENT):
+        closed = False
+
+        async def aclose(self):
+            self.closed = True
+            await super().aclose()
+
+        async def __aexit__(self, *exc):
+            self.closed = True
+            return await super().__aexit__(*exc)
+
+    def make(**kwargs):
+        opened.append(Tracked(transport=httpx.MockTransport(upstream.handle), **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(httpx, "AsyncClient", make)
+
+    def broken(chunks, turn):
+        raise RuntimeError("hook fixture failure")
+
+    http = client(stream_hook=broken)
+    body = {"session": "s1", "message": "hi"}
+    with caplog.at_level("ERROR", logger="hoard_link.copilot"):
+        turn = http.post("/api/copilot/proxy", json={"path": "/api/chat_stream", "method": "POST", "body": body})
+    assert turn.status_code == 200 and b"secret" in turn.content and b"hola" in turn.content
+    assert any("stream_hook" in record.getMessage() for record in caplog.records)
+    assert opened and all(c.closed for c in opened)
+
+    def stopping(chunks, turn):
+        raise Stop()
+
+    opened.clear()
+    http = client(stream_hook=stopping)
+    with pytest.raises(Stop):
+        http.post("/api/copilot/proxy", json={"path": "/api/chat_stream", "method": "POST", "body": body})
+    relay_clients = [c for c in opened if c.closed]
+    assert opened and len(relay_clients) == len(opened)              # the answer's own client is closed too
+
