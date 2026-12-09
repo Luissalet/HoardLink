@@ -33,6 +33,7 @@ def _hub(tmp_path):
     hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "locator": "page:{page}", "path": "/documents/{id}?page={page}"},
                                        {"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
     hub.get("links").family["open"] = [{"uri": "hoard://links/document/article-{id}", "path": "/#/read/{id}"}]
+    hub.facet("refs").link("hoard://links/document/article-9", "hoard://kafka/document/demo", to_label="Resumen enlazado")
     hub.get("links").launchable = True
     hub.get("guest").family["absorbed_by"] = {"id": "host", "module": "guest"}
     return hub, memory, [mopple, people, kafka, host]
@@ -251,12 +252,15 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 row.locator(".sr-confirm-yes").click()
                 wait_for(lambda: started and shown[-1][0] == "links")
                 assert started == ["links"] and shown[-1][1] == hub.get("links").url.rstrip("/") + "/#/read/9"
-                # Copy the URI; related items search the title.
+                # Copy the URI; related items open recorded links and can search the title.
                 row.locator(".sr-copy").click()
                 page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
                 assert page.evaluate("navigator.clipboard.readText()") == "hoard://links/document/article-9"
                 n = len(bodies)
                 row.locator(".sr-related").click()
+                row.get_by_role("button", name="Resumen enlazado").click()
+                assert wait_for(lambda: shown[-1][1].endswith("/documents/demo"))
+                row.locator(".sr-related-title").click()
                 wait_for(lambda: len(bodies) > n and last()["q"] == "Guía para escribir cartas")
                 assert page.locator(".sr-q").input_value() == "Guía para escribir cartas"
                 # Inside a word: the first answers say the index is being built; the tab retries by itself.

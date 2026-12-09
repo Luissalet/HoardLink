@@ -260,6 +260,8 @@ Cross-app deliveries. The HTTP routes are `GET/POST /api/family/flows` and
 `POST /api/family/flows/resume`.
 Search can restore its last opened item from the `selected` URI and optional
 `locator` in the same address that holds the query and filters.
+Search's Related action opens recorded links through the same graph as
+`hub_refs` and offers a title search for further results.
 
 ## Outbound mail service
 

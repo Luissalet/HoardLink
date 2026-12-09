@@ -51,6 +51,10 @@
     handoff_empty: { es: "Ninguna aplicación acepta este tipo de elemento.", en: "No application accepts this item type." },
     handoff_failed: { es: "No se pudieron consultar los destinos.", en: "Could not check the destinations." },
     handoff_unavailable: { es: "No disponible", en: "Unavailable" },
+    links_loading: { es: "Buscando enlaces de familia…", en: "Finding family links…" },
+    links_empty: { es: "Este elemento aún no tiene enlaces de familia.", en: "This item has no family links yet." },
+    links_failed: { es: "No se pudieron consultar los enlaces.", en: "Could not read the family links." },
+    related_title: { es: "Buscar por el título", en: "Search by title" },
     clear: { es: "Quitar filtros", en: "Clear filters" },
     hint: { es: "Escribe al menos dos letras. Busca un documento, una nota, una persona o un pasaje concreto.", en: "Type at least two letters. Find a document, a note, a person or a specific passage." },
     searching: { es: "Buscando…", en: "Searching…" },
@@ -303,7 +307,8 @@
       .sr-badge.is-unavailable { border-color: var(--red); color: var(--red); }
       .sr-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
       .sr-actions button { height: auto; padding: 2px 9px; font-size: var(--hub-fs-1, 12px); }
-      .sr-handoffs { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-handoffs, .sr-links { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-links ul { padding-inline-start: 20px; }
       .sr-handoffs summary { cursor: pointer; width: fit-content; }
       .sr-hit.is-selected { border-color: var(--accent-2, var(--blue)); }
       .sr-confirm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--hub-fs-1, 12px); }
@@ -887,9 +892,17 @@
       }));
     }
     if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
-    actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
-    row.appendChild(actions);
-    if (h.ref?.startsWith("hoard://")) row.appendChild(handoffDestinations(h.ref));
+    if (h.ref?.startsWith("hoard://")) {
+      const links = el("section", "sr-links");
+      links.hidden = true;
+      const toggle = button("ghost small sr-related", t("related"), () => toggleLinks(h, toggle, links));
+      toggle.setAttribute("aria-expanded", "false");
+      actions.appendChild(toggle);
+      row.append(actions, links, handoffDestinations(h.ref));
+    } else {
+      actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
+      row.appendChild(actions);
+    }
     row._open = () => { if (!open.disabled) openHit(h, g, row); };
     row.addEventListener("focus", () => { for (const r of root.querySelectorAll(".sr-hit.is-active")) if (r !== row) r.classList.remove("is-active"); });
     return row;
@@ -943,6 +956,43 @@
     syncControls();
     run({ push: true, force: true });
     input.focus();
+  }
+
+  async function toggleLinks(hit, toggle, panel) {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (panel.hidden || panel.dataset.loading) return;
+    panel.dataset.loading = "true";
+    const status = el("p", "", t("links_loading"));
+    status.setAttribute("role", "status");
+    const byTitle = button("ghost small sr-related-title", t("related_title"), () => related(hit));
+    panel.replaceChildren(status, byTitle);
+    try {
+      const links = await api("/api/refs?" + new URLSearchParams({uri: hit.ref}));
+      if (!links?.ok) throw new Error();
+      const nodes = links.nodes.filter(node => node.uri !== links.uri);
+      if (!nodes.length) { status.textContent = t("links_empty"); return; }
+      const list = el("ul", "");
+      for (const node of nodes) {
+        const row = el("li", "");
+        const link = button("ghost small", node.label || node.uri, async () => {
+          try {
+            const where = await window.HubOpenUri.resolve(node.uri, "");
+            if (plainBrowser() && where.action === "open" && where.url) window.open(where.url, "_blank", "noopener");
+            else await window.HubOpenUri.openHit({uri: node.uri, open: where});
+          } catch (_) {
+            toast(t("links_failed"), "err");
+          }
+        });
+        row.append(link);
+        list.append(row);
+      }
+      status.replaceWith(list);
+    } catch (_) {
+      status.textContent = t("links_failed");
+    } finally {
+      delete panel.dataset.loading;
+    }
   }
 
   function plainBrowser() {
