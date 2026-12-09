@@ -9,6 +9,12 @@ messages (``mailgate``), the labels of linked records (``refs``) and the notific
 
 ``GET /api/search?q=&apps=a,b&limit=8`` -> ``{ok, q, groups: [{app, name, tool, ms, results, error?}], took_ms}``;
 groups with hits first (best score, then most hits), apps that failed or found nothing after them.
+
+Mopple's Hoard (the family's central memory) is the first knowledge source: when it runs, one ``mopple_recall`` is asked
+in parallel with the fan-out (4 s at most) and its hits form the first group (``app: "mopple"``, ``knowledge: true``);
+each hit names the app it came from (``app``, read from its ``hoard://<app>/...`` URI). Providers that return the same
+record (same URI, or the same long id from the same app) lose their copy. Mopple not running, slow or failing only adds
+an entry to ``skipped``. ``providers`` reports how each source did.
 """
 
 from __future__ import annotations
@@ -37,6 +43,10 @@ ID_KEYS = ("id", "uid", "key", "slug")
 URL_KEYS = ("url", "link", "href")
 SCORE_KEYS = ("score", "relevance", "similarity")
 OWN_GROUPS = ("mail", "refs", "notify")
+MOPPLE_APP = "mopple"
+MOPPLE_TOOL = "mopple_recall"
+MOPPLE_TIMEOUT_S = 4.0
+MIN_ID_DEDUPE_LEN = 16     # an id shorter than this (a counter, a slug) is not unique enough to merge two hits on
 
 
 def _fold(text: Any) -> str:
@@ -233,6 +243,66 @@ def _best_score(results: list[dict[str, Any]]) -> float:
     return max(scores) if scores else 0.0
 
 
+# ---- Mopple (the family's memory) -------------------------------------------------------------------
+
+def _origin_app(uri: Any, fallback: Any = "") -> str:
+    """The app a ``hoard://<app>/...`` URI belongs to; ``fallback`` when it is not one."""
+    m = re.match(r"hoard://([^/]+)/", str(uri or ""))
+    return m.group(1) if m else str(fallback or "")
+
+
+def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None) -> list[dict[str, Any]]:
+    """The hits of a ``mopple_recall`` answer as search hits ``{title, snippet, id, url, ref, app, kind, score?, scope?}``.
+    ``app`` is the app the item came from. With ``wanted`` only the hits of those apps stay."""
+    data = _unwrap(result)
+    items = data.get("hits") if isinstance(data, dict) else None
+    out: list[dict[str, Any]] = []
+    for h in items if isinstance(items, list) else []:
+        if not isinstance(h, dict):
+            continue
+        uri = str(h.get("uri") or "")
+        title = h.get("title") if isinstance(h.get("title"), str) else ""
+        snippet = h.get("snippet") if isinstance(h.get("snippet"), str) else ""
+        if not (uri or title or snippet):
+            continue
+        app = _origin_app(uri, h.get("by_app"))
+        if wanted is not None and app not in wanted:
+            continue
+        hit: dict[str, Any] = {"title": _clean(title or snippet or uri, 160), "snippet": _clean(snippet, 240), "id": uri,
+                               "url": "", "app": app, "kind": str(h.get("kind") or "")}
+        if uri.startswith("hoard://"):
+            hit["ref"] = uri
+        if isinstance(h.get("score"), (int, float)) and not isinstance(h.get("score"), bool):
+            hit["score"] = round(float(h["score"]), 4)
+        if isinstance(h.get("scope"), dict):
+            hit["scope"] = h["scope"]
+        out.append(hit)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def drop_known(groups: list[dict[str, Any]], known: list[dict[str, Any]]) -> int:
+    """Remove from the apps' own groups the hits Mopple already returned (same URI, or the same long id from the same
+    app); returns how many were dropped. The hub's own groups are left alone."""
+    uris = {h["ref"] for h in known if h.get("ref")}
+    ids = {(h.get("app"), h["id"].rsplit("/", 1)[-1]) for h in known
+           if h.get("ref") and len(h["id"].rsplit("/", 1)[-1]) >= MIN_ID_DEDUPE_LEN}
+    dropped = 0
+    for g in groups:
+        if g.get("own") or g.get("knowledge"):
+            continue
+        keep = []
+        for r in g["results"]:
+            rid = str(r.get("id") or "")
+            if (r.get("ref") in uris and r.get("ref")) or (len(rid) >= MIN_ID_DEDUPE_LEN and (g["app"], rid) in ids):
+                dropped += 1
+            else:
+                keep.append(r)
+        g["results"] = keep
+    return dropped
+
+
 # ---- the facet ---------------------------------------------------------------------------------
 
 class SearchFacet(Facet):
@@ -244,6 +314,7 @@ class SearchFacet(Facet):
         self._lock = threading.Lock()
         self._catalogue: dict[str, tuple[float, list[dict[str, Any]], str]] = {}   # app id -> (ts, picked tools, error)
         self.call_timeout_s = CALL_TIMEOUT_S
+        self.mopple_timeout_s = MOPPLE_TIMEOUT_S
 
     def _running_ids(self) -> Optional[set[str]]:
         """Apps whose server answers now (from the hub's snapshot, cached a few seconds); None when unknown."""
@@ -343,6 +414,40 @@ class SearchFacet(Facet):
             add("notify", "Notifications", _notify)
         return groups
 
+    # -- Mopple ------------------------------------------------------------------------------
+    def _mopple_args(self, q: str, limit: int, wanted: Optional[set[str]], running: Optional[set[str]],
+                     skipped: list[dict[str, str]]) -> Optional[dict[str, Any]]:
+        """The ``mopple_recall`` arguments, or None when Mopple is not to be asked (not installed, not asked for,
+        not running: the last one is reported in ``skipped``). Mopple is never started from here."""
+        app = self.hub.get(MOPPLE_APP)
+        if app is None:
+            return None
+        if wanted is not None and not (wanted - set(OWN_GROUPS)):
+            return None                                   # only the hub's own stores were asked for
+        if (running is not None and app.id not in running) or not app.url:
+            if not any(s["app"] == app.id for s in skipped):
+                skipped.append({"app": app.id, "reason": "not running"})
+            return None
+        args: dict[str, Any] = {"query": q, "limit": limit if wanted is None or len(wanted) == 1 else min(limit * 3, 50)}
+        only = sorted(wanted - set(OWN_GROUPS)) if wanted is not None else []
+        if len(only) == 1:
+            args["source_app"] = only[0]
+        return args
+
+    def _mopple_call(self, args: dict[str, Any], limit: int, wanted: Optional[set[str]]) -> dict[str, Any]:
+        t1 = time.monotonic()
+        res = self.hub.call_app(MOPPLE_APP, MOPPLE_TOOL, args, caller="hub", timeout=self.mopple_timeout_s)
+        out: dict[str, Any] = {"ms": int((time.monotonic() - t1) * 1000), "results": [], "error": ""}
+        inner = _unwrap(res.get("result")) if res.get("ok") else None
+        if not res.get("ok"):
+            out["error"] = str(res.get("error") or f"HTTP {res.get('status')}")[:200]
+        elif isinstance(inner, dict) and inner.get("ok") is False:
+            out["error"] = str(inner.get("error") or "failed")[:200]
+        else:
+            only = {w for w in wanted if w not in OWN_GROUPS} if wanted is not None else None
+            out["results"] = mopple_hits(inner, limit, only)
+        return out
+
     # -- the search -------------------------------------------------------------------------
     def search(self, q: str, apps: Optional[list[str]] = None, limit: int = 8) -> dict[str, Any]:
         t0 = time.monotonic()
@@ -358,9 +463,15 @@ class SearchFacet(Facet):
         groups: list[dict[str, Any]] = []
         skipped: list[dict[str, str]] = [{"app": a.id, "reason": "not running"} for a in skipped_down]
 
+        mopple_args = self._mopple_args(q, limit, wanted, running, skipped)
+        mopple_group: Optional[dict[str, Any]] = None
+        providers: dict[str, Any] = {}
+
         # 1. catalogues (parallel; cached)
-        pool = ThreadPoolExecutor(max_workers=max(4, min(len(candidates) * 2 + 2, 32)), thread_name_prefix="hub-search")
+        pool = ThreadPoolExecutor(max_workers=max(4, min(len(candidates) * 2 + 3, 32)), thread_name_prefix="hub-search")
         try:
+            mopple_fut = pool.submit(self._mopple_call, mopple_args, limit, wanted) if mopple_args is not None else None
+            mopple_t0 = time.monotonic()
             cat_futs = {a.id: pool.submit(self._tools_of, a.id) for a in candidates}
             wait(list(cat_futs.values()), timeout=self.call_timeout_s + 1.0)
             jobs = []
@@ -403,6 +514,25 @@ class SearchFacet(Facet):
                 else:
                     groups.append({"app": a.id, "name": a.name, "tool": tool["name"], "ms": int(self.call_timeout_s * 1000),
                                    "results": [], "error": "timeout"})
+
+            # 2b. Mopple, started with the rest: it has the same few seconds, counted from its start
+            if mopple_fut is not None:
+                wait([mopple_fut], timeout=max(0.0, self.mopple_timeout_s + 0.5 - (time.monotonic() - mopple_t0)))
+                m: dict[str, Any] = {}
+                if mopple_fut.done():
+                    try:
+                        m = mopple_fut.result()
+                    except Exception as exc:  # noqa: BLE001
+                        m = {"ms": 0, "results": [], "error": f"{type(exc).__name__}: {exc}"}
+                else:
+                    m = {"ms": int(self.mopple_timeout_s * 1000), "results": [], "error": "timeout"}
+                providers[MOPPLE_APP] = {"ok": not m["error"], "ms": m["ms"], "hits": len(m["results"]), "deduped": 0}
+                if m["error"]:
+                    providers[MOPPLE_APP]["error"] = m["error"]
+                    skipped.append({"app": MOPPLE_APP, "reason": f"{MOPPLE_TOOL}: {m['error']}"})
+                else:
+                    mopple_group = {"app": MOPPLE_APP, "name": "Mopple's Hoard", "tool": MOPPLE_TOOL, "knowledge": True,
+                                    "ms": m["ms"], "results": m["results"]}
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
 
@@ -414,10 +544,16 @@ class SearchFacet(Facet):
                 only = set()
         groups.extend(self._own(q, limit, only))
 
+        if mopple_group is not None:
+            providers[MOPPLE_APP]["deduped"] = drop_known(groups, mopple_group["results"])
+            # it answered through its recall: having no search tool of the usual kind is not worth a line
+            skipped[:] = [x for x in skipped if not (x["app"] == MOPPLE_APP and x["reason"] == "no search tool")]
         groups.sort(key=lambda g: (0 if g["results"] else 1, 1 if g.get("error") else 0, -_best_score(g["results"]),
                                    -len(g["results"]), g["app"]))
+        if mopple_group is not None:                     # Mopple's scores are on their own scale: it goes first, as it is
+            groups.insert(0, mopple_group)
         return {"ok": True, "q": q, "groups": groups, "hits": sum(len(g["results"]) for g in groups),
-                "skipped": skipped, "took_ms": int((time.monotonic() - t0) * 1000)}
+                "skipped": skipped, "providers": providers, "took_ms": int((time.monotonic() - t0) * 1000)}
 
     # -- HTTP / tools ---------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
@@ -431,7 +567,8 @@ class SearchFacet(Facet):
         return [{
             "name": "hub_search",
             "description": "Search every app and the hub's mail at once. Keywords: busca en todo, buscar, search everything, global.\n"
-                           "Asks each running app's own search tool and groups the hits by app: title, snippet, id, url. "
+                           "Asks Mopple's memory first, then each running app's own search tool, and groups the hits by app: "
+                           "title, snippet, id, url. "
                            "Use it to find where something is before opening one app.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string", "description": "What to look for."},
@@ -453,4 +590,4 @@ class SearchFacet(Facet):
         return {"hub_search": hub_search}
 
 
-__all__ = ["SearchFacet", "pick_search_tools", "normalise", "normalise_item", "find_list"]
+__all__ = ["SearchFacet", "pick_search_tools", "normalise", "normalise_item", "find_list", "mopple_hits", "drop_known"]

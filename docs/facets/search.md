@@ -20,11 +20,25 @@ One question to every app that can answer it. Module `hoard_link/hub/search.py`,
 5. The hub's own stores: `mail` (facet `mailgate`, mail and chats), `refs` (labels of linked records) and `notify`
    (notification history). Absent facets add nothing; one that raises becomes a group `error`.
 
+6. Mopple (`mopple`, the family's central memory) is the first knowledge source. If the hub knows the app and it is
+   running, one `mopple_recall {query, limit}` is sent in parallel with the calls above, with its own 4 s timeout
+   (`SearchFacet.mopple_timeout_s`). `apps` maps as far as it maps: a single app becomes `source_app`; several apps are
+   filtered on the way back; a request for the hub's own groups only (`mail`, `refs`, `notify`) does not ask Mopple.
+   Other filters (`sphere`, `kinds`, `as_of`) are not exposed by the search yet. Mopple is never started from the search.
+   Not installed: nothing is reported. Not running, failing, `ok: false` or too slow: an entry in `skipped`
+   (`{app: "mopple", reason}`) and the fan-out answers as before.
+7. Duplicates: a hit of an app's own search whose `ref` equals a URI Mopple returned, or whose `id` (16 characters or more)
+   equals the last segment of a Mopple URI of the same app, is dropped from that app's group. Shorter ids are never
+   merged, and the hub's own groups are not touched. Providers that return neither a `hoard://` URI nor a long id are
+   not deduplicated.
+
 ## HTTP and tool
 
-`GET /api/search?q=&apps=a,b&limit=8` -> `{ok, q, groups: [{app, name, tool, ms, results, error?, own?}], hits, skipped, took_ms}`.
-`apps` restricts the search (`mail`, `refs`, `notify` name the hub's own groups). Groups with hits come first (best
-score, then most hits), then empty ones, failures last. `skipped` lists apps with no search tool or no catalogue.
+`GET /api/search?q=&apps=a,b&limit=8` -> `{ok, q, groups: [{app, name, tool, ms, results, error?, own?, knowledge?}], hits, skipped, providers, took_ms}`.
+`apps` restricts the search (`mail`, `refs`, `notify` name the hub's own groups). The Mopple group (`app: "mopple"`, `knowledge: true`), when present, is always
+first; its hits are `{title, snippet, id (the URI), url, ref, app (origin app), kind, score?, scope?}`. The other
+groups follow: with hits first (best score, then most hits), then empty ones, failures last. `providers.mopple` is
+`{ok, ms, hits, deduped, error?}` and is absent when Mopple was not asked. `skipped` lists apps with no search tool or no catalogue.
 Tool `hub_search {q, apps, limit}` (read-only).
 
 ## UI

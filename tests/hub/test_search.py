@@ -8,7 +8,7 @@ import json
 import pytest
 
 from hoard_link.hub import tools
-from hoard_link.hub.search import SearchFacet, find_list, normalise, normalise_item, pick_search_tools
+from hoard_link.hub.search import SearchFacet, drop_known, find_list, mopple_hits, normalise, normalise_item, pick_search_tools
 
 from ._hub_fakes import FakeApp, RecordingNotify, http, make_hub, serve
 
@@ -266,3 +266,160 @@ def test_finders_count_and_the_internet_does_not():
         {"name": "lots_search", "inputSchema": q, "annotations": {"readOnlyHint": True, "openWorldHint": True}},
     ]
     assert {p["name"] for p in pick_search_tools(tools)} == {"find_people", "shipments_list", "doc_search"}
+
+
+# ---- Mopple, the first knowledge source ----------------------------------------------------------------------------
+
+UUID = "1f2b6847-3fdc-40c8-ae63-80e16bde53cf"
+
+
+def mopple_app(delay=0.0, answer=None):
+    """A fake Mopple: ``mopple_recall`` answers like the real one (hits with a hoard:// URI and the app they came from)."""
+    hits = [
+        {"uri": "hoard://notes/note/1", "kind": "note", "title": "Shopping list", "snippet": "milk", "score": 0.03, "by_app": "notes",
+         "scope": {"sphere": "personal", "project": None, "world": None}},
+        {"uri": f"hoard://links/link/{UUID}", "kind": "link", "title": "Docs", "snippet": "<b>read</b> it", "score": 0.02, "by_app": "links"},
+        {"uri": "hoard://mopple/skill/invoice", "kind": "skill", "title": "invoice", "score": 0.01, "by_app": "mopple"},
+    ]
+    return FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": schema(query="string", limit="integer", source_app="string"),
+                               "annotations": RO}],
+                   {"mopple_recall": answer or (lambda a: {"ok": True, "hits": hits[: a.get("limit", 10)], "pruned": 0})}, delay=delay)
+
+
+def search_family():
+    notes = FakeApp("notes", [{"name": "notes_search", "inputSchema": schema(query="string", limit="integer"), "annotations": RO}],
+                    {"notes_search": lambda a: {"results": [{"title": "Shopping list", "id": 1, "uri": "hoard://notes/note/1", "score": 0.9},
+                                                             {"title": "Only here", "id": 2, "score": 0.5}]}})
+    links = FakeApp("links", [{"name": "search_links", "inputSchema": schema(q="string")}],
+                    {"search_links": lambda a: {"links": [{"name": "Docs", "id": UUID}, {"name": "Short id", "id": "7"}]}})
+    return notes, links
+
+
+def test_mopple_answers_first_with_origin_apps_and_dedupes(tmp_path):
+    notes, links = search_family()
+    mopple = mopple_app()
+    hub = make_hub(tmp_path, [notes, links, mopple])
+    try:
+        res = hub.facet("search").search("shop", limit=5)
+        g = groups_by_app(res)
+        assert res["groups"][0]["app"] == "mopple" and res["groups"][0]["knowledge"] and res["groups"][0]["tool"] == "mopple_recall"
+        assert mopple.calls[-1]["name"] == "mopple_recall" and mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 5}
+        hits = g["mopple"]["results"]
+        assert [h["app"] for h in hits] == ["notes", "links", "mopple"]                  # the origin of each item, from its URI
+        assert hits[0] == {"title": "Shopping list", "snippet": "milk", "id": "hoard://notes/note/1", "url": "", "app": "notes",
+                           "kind": "note", "ref": "hoard://notes/note/1", "score": 0.03,
+                           "scope": {"sphere": "personal", "project": None, "world": None}}
+        assert hits[1]["snippet"] == "read it"                                             # HTML stripped
+        # the fan-out still answers, minus what Mopple returned: same URI, same long id; a short id is never merged
+        assert [r["title"] for r in g["notes"]["results"]] == ["Only here"]
+        assert [r["title"] for r in g["links"]["results"]] == ["Short id"]
+        assert res["providers"]["mopple"]["ok"] and res["providers"]["mopple"]["hits"] == 3 and res["providers"]["mopple"]["deduped"] == 2
+        assert res["hits"] == sum(len(x["results"]) for x in res["groups"]) and not res["skipped"]
+    finally:
+        hub.close()
+        for a in (notes, links, mopple):
+            a.stop()
+
+
+def test_mopple_down_is_skipped_and_the_fan_out_is_intact(tmp_path):
+    notes, links = search_family()
+    hub = make_hub(tmp_path, [notes, links], extra_apps=["mopple"])                      # known to the hub, not running
+    try:
+        res = hub.facet("search").search("shop")
+        assert "mopple" not in groups_by_app(res) and "mopple" not in res["providers"]
+        assert [s["reason"] for s in res["skipped"] if s["app"] == "mopple"] == ["not running"]      # once
+        g = groups_by_app(res)
+        assert len(g["notes"]["results"]) == 2 and len(g["links"]["results"]) == 2        # nothing deduped
+    finally:
+        hub.close()
+        notes.stop()
+        links.stop()
+    # not installed at all: no group, no skipped entry, no provider entry
+    notes, links = search_family()
+    hub = make_hub(tmp_path / "b", [notes, links]) if (tmp_path / "b").mkdir() is None else None
+    try:
+        res = hub.facet("search").search("shop")
+        assert not any(s["app"] == "mopple" for s in res["skipped"]) and res["providers"] == {}
+    finally:
+        hub.close()
+        notes.stop()
+        links.stop()
+
+
+def test_mopple_failing_or_slow_never_fails_the_search(tmp_path):
+    def boom(a):
+        raise ValueError("index is rebuilding")
+    notes, links = search_family()
+    broken = mopple_app(answer=boom)
+    hub = make_hub(tmp_path, [notes, links, broken])
+    try:
+        res = hub.facet("search").search("shop")
+        assert res["ok"] and "mopple" not in groups_by_app(res) and len(groups_by_app(res)["notes"]["results"]) == 2
+        assert res["providers"]["mopple"]["ok"] is False
+        assert any(s["app"] == "mopple" and "index is rebuilding" in s["reason"] for s in res["skipped"])
+    finally:
+        hub.close()
+        for a in (notes, links, broken):
+            a.stop()
+    # an answer that says ok:false is an error too, not an empty group
+    notes, links = search_family()
+    refused = mopple_app(answer=lambda a: {"ok": False, "error": "busy"})
+    hub = make_hub(tmp_path / "c", [notes, links, refused]) if (tmp_path / "c").mkdir() is None else None
+    try:
+        res = hub.facet("search").search("shop")
+        assert "mopple" not in groups_by_app(res) and any(s["app"] == "mopple" and "busy" in s["reason"] for s in res["skipped"])
+    finally:
+        hub.close()
+        for a in (notes, links, refused):
+            a.stop()
+
+
+def test_a_slow_mopple_times_out_without_holding_the_search(tmp_path):
+    notes, links = search_family()
+    slow = mopple_app(delay=10.0)
+    hub = make_hub(tmp_path, [notes, links, slow])
+    try:
+        search = hub.facet("search")
+        search.mopple_timeout_s = 0.6
+        res = search.search("shop")
+        assert res["ok"] and res["took_ms"] < 6000
+        assert "mopple" not in groups_by_app(res) and len(groups_by_app(res)["notes"]["results"]) == 2
+        assert res["providers"]["mopple"]["ok"] is False
+        assert any(s["app"] == "mopple" and s["reason"].startswith("mopple_recall") for s in res["skipped"])
+    finally:
+        hub.close()
+        for a in (notes, links, slow):
+            a.stop()
+
+
+def test_mopple_and_the_apps_filter(tmp_path):
+    notes, links = search_family()
+    mopple = mopple_app()
+    hub = make_hub(tmp_path, [notes, links, mopple])
+    try:
+        search = hub.facet("search")
+        res = search.search("shop", apps=["notes"])                                       # one app: Mopple is asked for it only
+        assert mopple.calls[-1]["arguments"]["source_app"] == "notes"
+        assert [h["app"] for h in groups_by_app(res)["mopple"]["results"]] == ["notes"]
+        res = search.search("shop", apps=["notes", "links"])                              # several: filtered on the way back
+        assert "source_app" not in mopple.calls[-1]["arguments"]
+        assert [h["app"] for h in groups_by_app(res)["mopple"]["results"]] == ["notes", "links"]
+        calls = len(mopple.calls)
+        res = search.search("shop", apps=["mail"])                                         # only the hub's own stores: no Mopple
+        assert len(mopple.calls) == calls and "mopple" not in res["providers"]
+    finally:
+        hub.close()
+        for a in (notes, links, mopple):
+            a.stop()
+
+
+def test_mopple_hits_and_drop_known_units():
+    assert mopple_hits({"ok": True, "hits": [{"uri": "hoard://a/x/1", "title": "T"}, "junk", {}, {"title": "No uri", "by_app": "b"}]}, 9) == [
+        {"title": "T", "snippet": "", "id": "hoard://a/x/1", "url": "", "app": "a", "kind": "", "ref": "hoard://a/x/1"},
+        {"title": "No uri", "snippet": "", "id": "", "url": "", "app": "b", "kind": ""}]
+    assert mopple_hits({"hits": [{"uri": "hoard://a/x/1", "title": "T"}, {"uri": "hoard://b/x/2", "title": "U"}]}, 9, {"b"})[0]["app"] == "b"
+    assert mopple_hits("not json", 3) == [] and mopple_hits({"ok": True}, 3) == []
+    known = mopple_hits({"hits": [{"uri": "hoard://a/x/1", "title": "T"}]}, 9)
+    groups = [{"app": "a", "results": [{"ref": "hoard://a/x/1"}, {"ref": "hoard://a/x/2"}, {"id": "1"}]},
+              {"app": "mail", "own": True, "results": [{"ref": "hoard://a/x/1"}]}]
+    assert drop_known(groups, known) == 1 and len(groups[0]["results"]) == 2 and len(groups[1]["results"]) == 1
