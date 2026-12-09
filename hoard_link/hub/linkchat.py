@@ -387,6 +387,8 @@ class LinkService:
         self._links: dict[str, Any] = {}
         self._links_lock = threading.Lock()
         self._shared_client = None
+        # Kept across Link rebuilds: a server that refuses the Hub's credentials stays backed off.
+        self._auth_backoff = None
         self._routing = None
         self._config_revision = None
         self._routes_file = None
@@ -478,8 +480,10 @@ class LinkService:
         from ..routes import routes_path
 
         if self._shared_client is None:
+            from .link_backoff import AuthBackoffTransport
             limits = httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=30.0)
-            self._shared_client = httpx.AsyncClient(transport=ChatTransport(limits), trust_env=False)
+            self._auth_backoff = AuthBackoffTransport(ChatTransport(limits))
+            self._shared_client = httpx.AsyncClient(transport=self._auth_backoff, trust_env=False)
         config = self.link_config(app)
         self._routes_file = routes_path(config.routes_file) if config.use_routes else None
         self._routes_revision = _file_revision(self._routes_file) if self._routes_file is not None else None
@@ -555,7 +559,9 @@ class LinkService:
             return self._with_gate(result)
 
     def _with_gate(self, base: dict[str, Any]) -> dict[str, Any]:
-        return {**base, "chat": {"concurrency": self.gate.limit, "active": self.gate.active, "queued": self.gate.waiting}}
+        backoff = self._auth_backoff
+        return {**base, "chat": {"concurrency": self.gate.limit, "active": self.gate.active, "queued": self.gate.waiting},
+                "credentials_rejected": backoff.rejected() if backoff is not None else []}
 
     def _status_now(self) -> dict[str, Any]:
         controls = {}

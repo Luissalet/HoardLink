@@ -37,7 +37,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from ..atomic import read_json, write_json_atomic
 from . import procs
-from .facets import Facet, Request
+from .facets import Facet, Request, deny_anonymous, deny_unless_hub
 from .isolation import passive_error
 from .knowledge_status import absorbed_host
 
@@ -64,6 +64,29 @@ REASONS: dict[str, tuple[str, str]] = {
     "port_taken": ("Otro programa ocupa su puerto.", "Another program holds its port."),
     "not_ready": ("No respondió a tiempo.", "It did not answer in time."),
     "start_failed": ("No arrancó.", "It did not start."),
+}
+
+
+#: Why an app that runs now is not in the remembered set (``not_remembered`` in the status), in both languages.
+NOT_REMEMBERED: dict[str, tuple[str, str]] = {
+    "manual_only": ("Su manifiesto pide que solo se arranque a mano (auto_start: false): no se recuerda.",
+                    "Its manifest says it only starts by hand (auto_start: false): it is not remembered."),
+    "never_builtin": ("El Hub nunca la mantiene ni la restaura: se arranca a mano.",
+                      "The Hub never keeps or restores it: it is started by hand."),
+    "not_launchable": ("El Hub no sabe arrancarla: no tiene orden de arranque.",
+                       "The Hub cannot start it: it has no launch command."),
+    "hosted": ("Vive dentro de su anfitriona: se recuerda y se restaura la anfitriona.",
+               "It lives inside its host: the host is what is remembered and restored."),
+    "placed": ("Está colocada en otra máquina.", "It is placed on another machine."),
+    "not_local": ("No corre en este PC.", "It does not run on this PC."),
+    "health_excluded": ("Su salud no se comprueba (directory_health_excluded_apps).",
+                        "Its health is not checked (directory_health_excluded_apps)."),
+    "stopped_by_hand": ("Se paró a mano y volvió a arrancar antes de la parada.",
+                        "It was stopped by hand and the process answering predates the stop."),
+    "watch_off": ("La vigilancia de apps en marcha está apagada en este Hub.",
+                  "The running-apps watch is off on this Hub."),
+    "not_seen_yet": ("Arrancó fuera del Hub y la vigilancia aún no la ha visto: se recordará en la próxima pasada.",
+                     "It started outside the Hub and the watch has not sampled it yet: the next pass remembers it."),
 }
 
 
@@ -390,18 +413,66 @@ class AppRestoreFacet(Facet):
     # -- views ---------------------------------------------------------------------------------------------------------
     def status(self) -> dict[str, Any]:
         watch = self.hub.facet("keepalive")
+        remembered = watch.remembered() if watch is not None else []
         return {"ok": True, "settings": self.settings(), "running": self._current is not None,
-                "remembered": watch.remembered() if watch is not None else [],
+                "remembered": remembered, "not_remembered": self.not_remembered(remembered),
                 "keep_alive": watch.apps() if watch is not None else [],
                 "settle_s": settle_seconds(), "concurrency": CONCURRENCY,
                 "last": self._snapshot(), "file": self.path}
 
+    def not_remembered(self, remembered: Iterable[str]) -> list[dict[str, Any]]:
+        """Every app running now that is not in the remembered set, with why: ``[{app, name, reason, text}]``."""
+        from .keepalive import NEVER, disabled_by_env
+
+        try:
+            rows = self.hub.snapshot().get("apps") or []
+        except Exception:  # noqa: BLE001 - the status never fails for this
+            return []
+        remembered = set(remembered)
+        watch = self.hub.facet("keepalive")
+        excluded = set(getattr(self.hub.config, "directory_health_excluded_apps", None) or [])
+        out = []
+        for row in rows:
+            app_id = row.get("id") if isinstance(row, dict) else None
+            if not app_id or row.get("state") != "running" or app_id in remembered or row.get("alias_of"):
+                continue
+            app = self.hub.get(app_id)
+            if app is None:
+                continue
+            if absorbed_host(app.family):
+                reason = "hosted"
+            elif app.id in NEVER:
+                reason = "never_builtin"
+            elif app.family.get("auto_start") is False:
+                reason = "manual_only"
+            elif not app.launchable:
+                reason = "not_launchable"
+            elif row.get("where") or self.hub.placement.local_block(app.id):
+                reason = "placed"
+            elif app.port is None or app.host not in ("localhost", "127.0.0.1", "::1"):
+                reason = "not_local"
+            elif app.id in excluded:
+                reason = "health_excluded"
+            elif self.hub.automation_blocked(app.id):
+                reason = "stopped_by_hand"
+            elif watch is None or getattr(self.hub.config, "isolated", False) or disabled_by_env():
+                reason = "watch_off"
+            else:
+                reason = "not_seen_yet"
+            es, en = NOT_REMEMBERED[reason]
+            out.append({"app": app.id, "name": app.name, "reason": reason, "text": {"es": es, "en": en}})
+        return sorted(out, key=lambda r: r["app"])
+
     def get(self, req: Request) -> Optional[Any]:
         if req.path == "/api/app-restore":
-            return self.status()
+            return deny_anonymous(req) or self.status()
         return None
 
     def post(self, req: Request) -> Optional[Any]:
+        if req.path in ("/api/app-restore", "/api/app-restore/settings"):
+            denied = deny_unless_hub(req)
+            if denied:
+                return denied
         if req.path == "/api/app-restore":
             wait = bool(req.body.get("wait", False))
             return self.retry_failed(wait=wait) if req.body.get("only_failed") else self.run("manual", wait=wait)
@@ -415,6 +486,7 @@ class AppRestoreFacet(Facet):
             {"name": "hub_restore_status",
              "description": "Read the last restore of local apps: which apps the Hub remembers as running, which ones the "
                             "last pass started, adopted (already running), skipped or could not start and why, with times, "
+                            "the apps running now that are not remembered and why (not_remembered: [{app, reason}]), "
                             "and the apps.restore_on_start setting. Keywords: restaurar apps, arranque, reinicio del PC, "
                             "restore apps at startup.",
              "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},

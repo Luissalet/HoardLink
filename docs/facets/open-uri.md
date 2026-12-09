@@ -43,12 +43,23 @@ relative to `/<module>` on the host's address (`module` may be a nested path suc
 declare patterns for the guest's URIs, relative to its own root. Without a pattern, the guest's module page on the host
 opens. The host's state decides whether it must be started.
 
+When the host runs but answers that the guest's module is switched off (`409`, or an error naming `module_disabled` /
+"module is off"), the Hub lists the guest as `down` with `hosted_off: true` (see `hub_list_apps`), and resolving one of
+its URIs offers the host instead of a module page that only refuses: `reason: "module_off"`, `module_off: true`,
+`exact: false`, `url` = the host's home (where the module is switched on), `app` = the host and `action` from the
+host's state (`open`, `start`, `unavailable`); the note says the module is off.
+
 ### Without a pattern
 
 An app that declares nothing, or whose patterns do not fit the URI, opens on its home page, and the answer says so
-(`exact: false`, `reason: no_pattern | no_match`, `note`).
+(`exact: false`, `reason: no_pattern | no_match`, `note`). Before answering that, the Hub compares the manifests of
+the URI's app and of its host with the disk and, when one changed, resolves again with the new reading (a pattern
+declared after the Hub started is used at once; see [manifests.md](manifests.md)).
 
 ## HTTP and tool
+
+Every route answers the Hub's page or a family token only; anything else gets `401` and no data (see
+[route-auth.md](route-auth.md)).
 
 `GET /api/open?uri=&locator=` resolves without opening anything:
 
@@ -65,7 +76,7 @@ An app that declares nothing, or whose patterns do not fit the URI, opens on its
   cannot).
 - Errors: `400 bad_uri` (not a family URI, spaces, too long) and `404 unknown_app`.
 
-`POST /api/open {uri, locator?, start?, mode?}` (the Hub's page or the Hub's bearer token) opens the address in the
+`POST /api/open {uri, locator?, start?, mode?}` (the Hub's page or a family token: apps relay with their own) opens the address in the
 app's usual window, the same way the Hub opens an app (`mode: "browser"` for a browser tab). A stopped app is started
 first only with `start: true`; otherwise the answer is `409 not_running` with the resolution. An isolated Hub opens
 nothing and answers `mode: "headless"`.

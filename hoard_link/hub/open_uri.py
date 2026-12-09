@@ -40,7 +40,7 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, unquote, urlsplit
 
 from . import desktop
-from .facets import Facet, Request
+from .facets import Facet, Request, deny_anonymous
 
 URI_RE = re.compile(r"^hoard://([a-z0-9][a-z0-9_-]{0,63})/([^#\s]+)(?:#(.*))?$")
 _PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)(\*?)\}")
@@ -309,6 +309,16 @@ def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = ()) 
         out.update(url=home, reason="no_match" if candidates else "no_pattern",
                    note=_note(f"{name} no sabe abrir este elemento directamente: se abre su portada.",
                               f"{name} cannot open this item directly: its home page opens."))
+    if owner is not guest and guest.get("hosted_off"):
+        # The host runs but the module that holds this item is switched off: open the host, where it is switched on,
+        # instead of a module page that only answers "module is off".
+        guest_name = out["guest_name"]
+        host_url = str(owner.get("url") or "")
+        out.pop("pattern", None)
+        out.update(url=join(host_url, "/") if host_url else "", exact=False, locator_used=False, reason="module_off",
+                   module_off=True,
+                   note=_note(f"El módulo {guest_name} está apagado en {name}: se abre {name} para activarlo.",
+                              f"The {guest_name} module is off in {name}: {name} opens so it can be switched on."))
     state = out["state"]
     if state in RUNNING or state == "starting":
         out["action"] = "open"
@@ -388,7 +398,14 @@ class OpenUriFacet(Facet):
         m = URI_RE.match(text)
         if m and self.hub.get(m.group(1)) is not None and self.hub.get(m.group(1)).id != m.group(1):
             text = f"hoard://{self.hub.get(m.group(1)).id}/" + text.split("/", 3)[3]     # a renamed app's old id
-        return resolve(text, locator, self._apps())
+        res = resolve(text, locator, self._apps())
+        if res.get("ok") and res.get("reason") in ("no_pattern", "no_match"):
+            # The pattern may have been declared since the manifest was read: compare it with the disk and try again.
+            check = getattr(self.hub, "check_manifests", None)
+            ids = [i for i in dict.fromkeys((res.get("uri_app"), res.get("app"))) if i]
+            if callable(check) and check(ids, reason=res["reason"]):
+                res = resolve(text, locator, self._apps())
+        return res
 
     def open(self, uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window") -> dict[str, Any]:
         """Open the resolved address in the app's own window (``mode: "browser"`` for a browser tab). A stopped app is
@@ -470,9 +487,10 @@ class OpenUriFacet(Facet):
     # -- HTTP / tools ------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
         if req.path == "/api/open":
-            return self.resolve(req.q("uri") or "", req.q("locator"))
+            return deny_anonymous(req) or self.resolve(req.q("uri") or "", req.q("locator"))
         if req.path == "/api/open/recall":
-            return self.recall(req.q("q") or "", req.q_int("limit", 8), passages=req.q_bool("passages", True))
+            return deny_anonymous(req) or self.recall(req.q("q") or "", req.q_int("limit", 8),
+                                                      passages=req.q_bool("passages", True))
         return None
 
     def post(self, req: Request) -> Optional[Any]:

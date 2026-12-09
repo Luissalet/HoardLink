@@ -53,6 +53,35 @@ def default_call_reason(caller: str) -> str:
         return "Automatic step run by the Hub"
     return f"Requested by {who} through the Hub"[:300]
 
+
+def hosted_module(app: App) -> Optional[tuple[str, str]]:
+    """``(host id, module)`` of an app that lives inside another (``x-family.absorbed_by`` without
+    ``standalone: true``); None for any other app."""
+    family = app.family if isinstance(app.family, dict) else {}
+    absorbed = family.get("absorbed_by")
+    if not isinstance(absorbed, dict) or not isinstance(absorbed.get("id"), str) or not absorbed["id"].strip():
+        return None
+    if absorbed.get("standalone", family.get("standalone")) is True:
+        return None
+    module = absorbed.get("module")
+    return absorbed["id"].strip(), module.strip() if isinstance(module, str) else ""
+
+
+MODULE_OFF_CODES = ("module_disabled", "module_off", "module is off", "module disabled")
+
+
+def module_off(health: procs.Health) -> bool:
+    """True when a host answered a hosted app's route saying that module is switched off (HTTP 409, or an error
+    body naming it): the host runs, the hosted app does not."""
+    if health.status == 409:
+        return True
+    body = health.body
+    if isinstance(body, dict) and health.status is not None and health.status >= 400:
+        text = " ".join(str(body.get(k) or "") for k in ("error", "code", "detail")).lower()
+        return any(code in text for code in MODULE_OFF_CODES)
+    return False
+
+
 class Hub:
     def __init__(self, config: Optional[HubConfig] = None, *, gpu_fn: Optional[Callable[[], list[Any]]] = None,
                  fixture_jobs=None):
@@ -138,6 +167,9 @@ class Hub:
                                 placement=self.placement.state)
         if not self.config.isolated:
             procs._protected_pids()  # warm the ancestor list once, off the request path
+        from .manifest_watch import ManifestWatch
+        # Manifests edited while the Hub runs are noticed and read again (manifest_watch.py).
+        self.manifests = ManifestWatch(self._reload_manifest, self.rescan, enabled=not self.config.isolated)
         self.rescan()
         # Facets (0.7): notifications, spheres, mail, chats, Today, references, search, jobs view, purchases.
         from . import facets as _facets
@@ -229,18 +261,16 @@ class Hub:
         value = self.config.launch_overrides
         return value if isinstance(value, dict) and value else None
 
+    def _scan_options(self) -> dict[str, Any]:
+        return {"faustus_dir": self.config.faustus_dir, "faustus_python": self.config.faustus_python,
+                "icon_dirs": self.config.icon_dirs, "exclude_ids": self.config.exclude_ids + [SERVICE, "hoardhub"],
+                "launch_overrides": None if self.config.isolated else self._launch_overrides(),
+                "fixture_root": self.fixture_root}
+
     def rescan(self) -> list[App]:
         from . import registry as _registry
         _registry._icon_cache.clear()  # a rescan must see icons added a moment ago
-        apps = scan(
-            self.config.roots,
-            faustus_dir=self.config.faustus_dir,
-            faustus_python=self.config.faustus_python,
-            icon_dirs=self.config.icon_dirs,
-            exclude_ids=self.config.exclude_ids + [SERVICE, "hoardhub"],
-            launch_overrides=None if self.config.isolated else self._launch_overrides(),
-            fixture_root=self.fixture_root,
-        )
+        apps = scan(self.config.roots, **self._scan_options())
         with self._lock:
             if self.config.isolated:
                 from .isolated_apps import isolated_catalog
@@ -248,7 +278,62 @@ class Hub:
             else:
                 self.ports.restore(apps)
             self._apps = {a.id: a for a in apps}
+        watch = getattr(self, "manifests", None)
+        if watch is not None:
+            watch.record(apps)
+        if getattr(self, "facets", None) is not None:
+            self._manifests_changed([a.id for a in apps], announce=False)
         return apps
+
+    def _reload_manifest(self, app_id: str) -> tuple[bool, str]:
+        """Read one app's manifest again and publish it in place of the old reading (``ManifestWatch``)."""
+        old = self._apps.get(app_id)
+        if old is None or not old.manifest_path:
+            return False, "unknown app"
+        if old.id == "writer":
+            # Writer picks between several folders (the source checkout wins): only a full scan decides that.
+            self.rescan()
+            return old.id in self._apps, "every root scanned again"
+        folder = os.path.dirname(os.path.abspath(old.manifest_path))
+        found = scan([folder], **self._scan_options())
+        if not found:
+            return False, "the manifest has no usable id or app block, or its app is excluded"
+        new = found[0]
+        if new.id != old.id:
+            self.rescan()
+            return True, f"the id changed to {new.id}: every root scanned again"
+        self.ports.restore([new])
+        with self._lock:
+            apps = dict(self._apps)
+            apps[new.id] = new
+            self._apps = apps          # published as a whole, like a rescan
+        self.manifests.record_one(new.id, new.manifest_path)
+        self._manifests_changed([new.id])
+        return True, ""
+
+    def _manifests_changed(self, app_ids: list[str], *, announce: bool = True) -> None:
+        """Drop what was derived from the old manifests: the snapshot, and every facet that keeps a view of them."""
+        self.invalidate_snapshot()
+        for facet in getattr(self, "facets", None) or []:
+            hook = getattr(facet, "manifests_changed", None)
+            if callable(hook):
+                try:
+                    hook(list(app_ids))
+                except Exception:  # noqa: BLE001 - one facet never keeps the others stale
+                    log.exception("facet %s could not drop its view of the manifests", getattr(facet, "id", "?"))
+        if announce:
+            self._safe_emit("hub.manifest.reloaded", {"apps": list(app_ids)})
+
+    def check_manifests(self, app_ids: Optional[list[str]] = None, *, reason: str = "request") -> list[str]:
+        """Compare the manifests of ``app_ids`` (all when None) with the disk now; the ids read again."""
+        watch = getattr(self, "manifests", None)
+        if watch is None:
+            return []
+        try:
+            return watch.check(app_ids, reason=reason)
+        except Exception:  # noqa: BLE001
+            log.exception("manifest check failed")
+            return []
 
     @property
     def apps(self) -> list[App]:
@@ -260,6 +345,9 @@ class Hub:
         return len(self._apps)
 
     def get(self, app_id: str) -> Optional[App]:
+        watch = getattr(self, "manifests", None)
+        if watch is not None and watch.due():
+            watch.maybe_check()
         apps = self._apps
         app = apps.get(app_id)
         if app is not None:
@@ -296,6 +384,15 @@ class Hub:
             "stoppable": bool(proc) and h.state == "healthy" and not proc.protected,
             "manually_stopped": self.automation_blocked(app.id),
         })
+        hosted = hosted_module(app)
+        hosted_off = hosted is not None and module_off(h)
+        if hosted_off:
+            # The host answers, but this module is switched off in it: the hosted app is not running.
+            host_id, module = hosted
+            d.update({"state": "down", "hosted_off": True, "hosted_in": host_id, "module": module,
+                      "health": {**d["health"], "state": "hosted_off",
+                                 "detail": f"module {module or app.id} is off in {host_id}"},
+                      "stoppable": False})
         remote = self.placement.remote_app(app.id)
         if remote is not None:
             # It runs on the Spark (Ejecutar en): its state is the Spark's, not this PC's empty port. Opened there, managed
@@ -304,7 +401,7 @@ class Hub:
                       "health": {**d["health"], "state": remote["state"], "detail": remote["detail"]},
                       "process": None, "stoppable": False, "launchable": False,
                       "launch_reason": f"Corre en {remote['where']}; se mueve desde «Ejecutar en»."})
-        elif procs.IS_WINDOWS:
+        elif procs.IS_WINDOWS and not hosted_off:
             self._adopt_service_process(app, h, proc)
         return d
 
@@ -330,6 +427,9 @@ class Hub:
     def snapshot(self) -> dict[str, Any]:
         """Several Hub pages, the MCP tools and the copilot all poll this; one probe serves every caller
         that asks within a moment, and concurrent callers wait for the probe already running."""
+        watch = getattr(self, "manifests", None)
+        if watch is not None and watch.due():
+            watch.maybe_check()
         lock = self.__dict__.setdefault("_snapshot_lock", threading.Lock())
         with lock:
             cached = self.__dict__.get("_snapshot_cache")
@@ -622,6 +722,8 @@ class Hub:
         app = self.get(app_id)
         if app is not None:
             app_id = app.id
+            if self.check_manifests([app_id], reason="restart"):
+                app = self.get(app_id)          # restarted with what its manifest says now
         before = None
         if production is not None and app is not None and app.family.get("module_controls"):
             try:

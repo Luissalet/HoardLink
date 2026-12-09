@@ -44,7 +44,12 @@ python -m hoard_link.hub --autostart-status
   (falls back to that interpreter). Headless is the default (`--no-window`);
   `--window` launches `--stay` instead, which opens the hub's window at
   login and keeps serving after it is closed. Under `pythonw` the hub logs
-  to `data/logs/hub.log`. Exit code 0 on success, 1 when nothing was
+  to `data/logs/hub.log`, rotated by size (10 MB x 5 backups); the HTTP
+  clients log from WARNING up (no line per outgoing request). An oversized
+  log found at start is moved aside as `hub.log.1` and compacted in the
+  background (the per-request lines dropped, the newest 20 MB kept). An
+  app's `data/logs/<app>.log` rolls (10 MB x 2 backups) just before the Hub
+  starts it again (`hoard_link/hub/hub_logging.py`). Exit code 0 on success, 1 when nothing was
   installed.
 * `--uninstall-autostart` removes that file, only if it carries the
   `rem hoard-hub autostart` marker. `--autostart-status` prints whether it
@@ -388,6 +393,14 @@ the hub side.
   `effort`, `max_tokens`, `temperature`, `timeout_s`; not read-only, not
   destructive). The stdio MCP bridge waits up to `timeout_s` + 15 s for it
   instead of its usual 90 s.
+* **Credentials rejected.** When a model server answers `401`/`403` to the
+  model catalogue check (`GET <server>/v1/models`), the Link stops asking it
+  for 30 s, doubling up to 10 min, and answers the refusal itself meanwhile;
+  any other answer ends the pause. Each episode is logged once
+  ("credentials rejected by ...") and listed in `hub_link_status` /
+  `GET /api/link/status` as `credentials_rejected: [{url, status, failures,
+  first_at, last_at, retry_in_s, suppressed, state}]`
+  (`hoard_link/hub/link_backoff.py`).
 * **Without a model.** `503 no_model` with the reasons; nothing is invented.
   Put the servers' addresses or models in `data/backend.json` (for example
   `{"capabilities": {"llm": {"url": "http://127.0.0.1:8081/v1/chat/completions", "model": "..."}}}`)

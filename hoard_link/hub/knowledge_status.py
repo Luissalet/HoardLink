@@ -36,7 +36,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
 from . import contract
-from .facets import Facet, Request
+from .facets import Facet, Request, deny_anonymous
 
 TOOL_NAME = "hub_knowledge_status"
 ROUTE = "/api/knowledge/status"
@@ -479,7 +479,8 @@ class KnowledgeStatusFacet(Facet):
             target = replace(app, url=url) if url and url != app.url else app
             host = absorbed_host(app.family)
             if host:
-                hosted.append({"id": app.id, "name": app.name, "host": host})
+                hosted.append({"id": app.id, "name": app.name, "host": host,
+                               "state": row.get("state") or "down", "module_off": bool(row.get("hosted_off"))})
             elif app.id == MOPPLE_APP:
                 mopple = (target, row)
             elif row.get("state") in RUNNING_STATES and target.url:
@@ -585,7 +586,11 @@ class KnowledgeStatusFacet(Facet):
     def get(self, req: Request) -> Optional[Any]:
         if req.path != ROUTE:
             return None
-        return self.report(fresh=req.q_bool("fresh"))
+        return deny_anonymous(req) or self.report(fresh=req.q_bool("fresh"))
+
+    def manifests_changed(self, app_ids: list[str]) -> None:
+        """A manifest was read again (hosted apps, status paths and tools may have changed): build anew next time."""
+        self._cache = None
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:

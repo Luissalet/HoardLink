@@ -12,6 +12,11 @@ from hoard_link.hub.search import SearchFacet, drop_known, find_list, mopple_hit
 
 from ._hub_fakes import FakeApp, RecordingNotify, http, make_hub, serve
 
+
+def _auth(hub):
+    """The search routes answer the hub's page or a family token only."""
+    return {"Authorization": "Bearer " + hub.token}
+
 RO = {"readOnlyHint": True}
 
 
@@ -235,10 +240,10 @@ def test_http_and_tool(family):
     hub, apps = family
     server = serve(hub)
     try:
-        status, body = http(hub.config.url + "/api/search?q=gift&apps=notes,links&limit=1")
+        status, body = http(hub.config.url + "/api/search?q=gift&apps=notes,links&limit=1", headers=_auth(hub))
         assert status == 200 and body["ok"] and {g["app"] for g in body["groups"]} == {"notes", "links"}
         assert len(next(g for g in body["groups"] if g["app"] == "notes")["results"]) == 1
-        status, body = http(hub.config.url + "/api/search")
+        status, body = http(hub.config.url + "/api/search", headers=_auth(hub))
         assert status == 400 and "q is required" in body["error"]
     finally:
         server.shutdown()
@@ -502,11 +507,11 @@ def test_passages_over_http_and_the_tool(tmp_path):
     hub = make_hub(tmp_path, [notes, links, mopple])
     server = serve(hub)
     try:
-        status, body = http(hub.config.url + "/api/search?q=shop&passages=1")
+        status, body = http(hub.config.url + "/api/search?q=shop&passages=1", headers=_auth(hub))
         assert status == 200 and body["passages"] is True
         assert body["groups"][0]["results"][0]["locator"] == "p2"
         assert mopple.calls[-1]["arguments"]["granularity"] == "passage"
-        status, body = http(hub.config.url + "/api/search?q=shop&passages=0")
+        status, body = http(hub.config.url + "/api/search?q=shop&passages=0", headers=_auth(hub))
         assert status == 200 and "passages" not in body and "granularity" not in mopple.calls[-1]["arguments"]
         tool = next(t for t in SearchFacet.tools() if t["name"] == "hub_search")
         assert tool["inputSchema"]["properties"]["passages"]["type"] == "boolean"
@@ -734,17 +739,17 @@ def test_options_over_http_post_and_the_tool(tmp_path):
     hub, memory, fakes = engine(tmp_path)
     server = serve(hub)
     try:
-        status, body = http(hub.config.url + "/api/search?q=factura%20agua&match=all&order=recent&limit=3&facets=1&kinds=document")
+        status, body = http(hub.config.url + "/api/search?q=factura%20agua&match=all&order=recent&limit=3&facets=1&kinds=document", headers=_auth(hub))
         assert status == 200 and body["total"] == 30 and len(body["groups"][0]["results"]) == 3 and body["facets"]["ok"]
         assert any(c.get("kinds") == ["document"] and c["limit"] == 3 for c in memory.calls)
-        status, body = http(hub.config.url + "/api/search?q=factura&match=fuzzy")
+        status, body = http(hub.config.url + "/api/search?q=factura&match=fuzzy", headers=_auth(hub))
         assert status == 400 and "match" in body["error"]
         status, body = http(hub.config.url + "/api/search", {"q": "factura agua", "match": "all", "prefix": True, "limit": 4,
-                                                             "offset": 4, "scope": {"sphere": "personal"}})
+                                                             "offset": 4, "scope": {"sphere": "personal"}}, _auth(hub))
         assert status == 200 and body["offset"] == 4 and body["sources"] == "memory"
         assert memory.calls[-1]["prefix"] is True and memory.calls[-1]["scope"] == {"sphere": "personal"}
         assert body["terms"]["prefixed"] == ["factura", "agua"]
-        status, body = http(hub.config.url + "/api/search", {"q": "x", "limit": 900, "match": "any"})
+        status, body = http(hub.config.url + "/api/search", {"q": "x", "limit": 900, "match": "any"}, _auth(hub))
         assert status == 400
         tool = next(t for t in SearchFacet.tools() if t["name"] == "hub_search")
         props = tool["inputSchema"]["properties"]

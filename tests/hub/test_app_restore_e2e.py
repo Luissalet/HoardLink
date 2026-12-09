@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -43,12 +45,35 @@ HTTPServer(("127.0.0.1", port), H).serve_forever()
 TOYS = ("alpha", "bravo", "charlie", "svc", "broken")
 
 
+#: The data folder of the test Hub: its token authenticates the calls (the restore routes refuse anonymous ones).
+_DATA: list[Path] = []
+
+
+def _headers():
+    for data in _DATA[-1:]:
+        try:
+            return {"Authorization": "Bearer " + (data / "mcp-token").read_text(encoding="utf-8").strip()}
+        except OSError:
+            pass
+    return {}
+
+
 def _get(url):
-    return procs.fetch_json(url, timeout=3.0)[1]
+    req = urllib.request.Request(url, headers={"Accept": "application/json", **_headers()})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=3.0) as resp:
+            return json.loads(resp.read() or b"null")
+    except urllib.error.HTTPError as exc:
+        try:
+            return json.loads(exc.read() or b"null")
+        except ValueError:
+            return None
+    except (OSError, ValueError):
+        return None
 
 
 def _post(url, body=None):
-    return procs.fetch_json_post(url, body or {}, timeout=60.0)[1]
+    return procs.fetch_json_post(url, body or {}, timeout=60.0, headers=_headers())[1]
 
 
 def _wait(pred, seconds, what):
@@ -92,6 +117,7 @@ class World:
         self.data, self.root, self.flags = base / "data", base / "apps", base / "flags"
         for folder in (self.data, self.root, self.flags):
             folder.mkdir(parents=True, exist_ok=True)
+        _DATA.append(self.data)
         (self.data / "keep-alive.json").write_text('{"apps": []}', encoding="utf-8")
         script = base / "toy_app.py"
         script.write_text(TOY, encoding="utf-8")

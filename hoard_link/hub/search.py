@@ -49,7 +49,7 @@ from typing import Any, Optional
 
 from .. import fam_know
 from . import open_uri
-from .facets import Facet, Request
+from .facets import Facet, Request, deny_anonymous
 
 CALL_TIMEOUT_S = 6.0
 CATALOGUE_TTL_S = 600.0
@@ -576,6 +576,13 @@ class SearchFacet(Facet):
         with self._lock:
             self._catalogue.clear()
 
+    def manifests_changed(self, app_ids: list[str]) -> None:
+        """A manifest was read again: forget that app's tool catalogue and the running set."""
+        with self._lock:
+            for app_id in app_ids:
+                self._catalogue.pop(app_id, None)
+        self._running_cache = None
+
     def _tools_of(self, app_id: str) -> tuple[list[dict[str, Any]], str]:
         now = time.monotonic()
         with self._lock:
@@ -1017,14 +1024,14 @@ class SearchFacet(Facet):
     def get(self, req: Request) -> Optional[Any]:
         if req.path != "/api/search":
             return None
-        return self._from_request(req.q)
+        return deny_anonymous(req) or self._from_request(req.q)
 
     def post(self, req: Request) -> Optional[Any]:
         # The page searches with POST: the words travel in the body and never in a request line that a log may keep.
         if req.path != "/api/search":
             return None
         body = req.body if isinstance(req.body, dict) else {}
-        return self._from_request(None, body)
+        return deny_anonymous(req) or self._from_request(None, body)
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:

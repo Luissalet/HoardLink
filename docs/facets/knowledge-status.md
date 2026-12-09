@@ -84,6 +84,9 @@ When `mopple` runs: `GET /api/refresh` and `GET /api/store/vectors`, in parallel
   attention, stale_after_s, hosted}`; `summary` = `{running, stopped, reading, no_block, unreachable, stages: {local, shadow,
   mopple}, publish_only, hosted, attention}`; `attention` = `[{app, name, lane?, source?, code, detail?}]`, apps that need attention first in
   `apps`.
+* The route answers the Hub's page or a family token only (`401` otherwise; see [route-auth.md](route-auth.md)).
+* `hosted` = `[{id, name, host, state, module_off}]`: `module_off` is true when the host answers that this app's module
+  is switched off (the app is then `down` in `hub_list_apps`).
 * Tool `hub_knowledge_status {fresh?}` (read-only) answers the same report.
 
 The report is cached for 5 s; `fresh` reads again. Concurrent callers share one read.

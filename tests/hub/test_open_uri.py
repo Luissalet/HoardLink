@@ -179,23 +179,26 @@ def test_routes_tool_and_recall(tmp_path, monkeypatch):
     monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "running"} for a in hub.apps]})
     server = serve(hub)
     base = hub.config.url
+    auth = {"Authorization": "Bearer " + hub.token}
     try:
-        status, res = http(base + "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc&locator=p.%202")
+        assert http(base + "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc")[0] == 401          # nobody known
+        assert http(base + "/api/open/recall?q=letter")[0] == 401
+        status, res = http(base + "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc&locator=p.%202", headers=auth)
         assert status == 200 and res["exact"] and res["url"] == kafka_app.url.rstrip("/") + "/documents/abc?page=p.%202"
-        assert http(base + "/api/open?uri=hoard%3A%2F%2Fnobody%2Fx%2F1")[0] == 404
-        assert http(base + "/api/open?uri=nope")[0] == 400
+        assert http(base + "/api/open?uri=hoard%3A%2F%2Fnobody%2Fx%2F1", headers=auth)[0] == 404
+        assert http(base + "/api/open?uri=nope", headers=auth)[0] == 400
         tool = next(t for t in OpenUriFacet.tools() if t["name"] == "hub_open_uri")
         assert tool["annotations"]["readOnlyHint"] is True and tool["inputSchema"]["required"] == ["uri"]
         assert tools.call(hub, "hub_open_uri", {"uri": "hoard://kafka/document/abc"})["exact"] is True
 
-        status, found = http(base + "/api/open/recall?q=letter")
+        status, found = http(base + "/api/open/recall?q=letter", headers=ui_headers(hub))      # the hub's page
         assert status == 200 and found["memory"] == "up" and found["passages"] is True
         assert mopple.calls[-1]["arguments"] == {"query": "letter", "limit": 8, "granularity": "passage"}
         first, orphan = found["hits"]
         assert first["app"] == "kafka" and first["locator"] == "p. 2" and first["date"] == "2026-11-02T10:00:00+00:00"
         assert first["open"]["exact"] and first["open"]["url"].endswith("/documents/abc?page=p.%202")
         assert orphan["open"]["ok"] is False and orphan["open"]["note"]["en"]
-        assert http(base + "/api/open/recall?q=")[0] == 400
+        assert http(base + "/api/open/recall?q=", headers=auth)[0] == 400
 
         # opening: never a real window here
         shown = []

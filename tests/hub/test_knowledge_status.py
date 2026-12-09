@@ -481,7 +481,8 @@ def test_absorbed_and_publish_only_apps_in_a_hub(tmp_path, toys):
         facet = hub.facet("knowledge_status")
         r = facet.report(fresh=True)
         rows = {row["id"]: row for row in r["apps"]}
-        assert "guest" not in rows and r["hosted"] == [{"id": "guest", "name": "Guest's Hoard", "host": "host"}]
+        assert "guest" not in rows and r["hosted"] == [{"id": "guest", "name": "Guest's Hoard", "host": "host",
+                                                                 "state": "down", "module_off": True}]
         assert guest.count("GET", "/api/status") == 0             # never read by the panel (only the hub's own health check)
         assert all(a["app"] != "guest" for a in r["attention"]) and r["attention"] == []
         assert rows["host"]["lanes"][0]["kind"] == "publish" and r["summary"]["publish_only"] == 1

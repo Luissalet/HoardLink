@@ -34,6 +34,9 @@ One question to every app that can answer it. Module `hoard_link/hub/search.py`,
 
 ## HTTP and tool
 
+Both routes answer the Hub's page or a family token only (`401` and no hits otherwise; see
+[route-auth.md](route-auth.md)).
+
 `GET /api/search?q=&apps=a,b&limit=8` -> `{ok, q, groups: [{app, name, tool, ms, results, error?, own?, knowledge?}], hits, skipped, providers, took_ms}`.
 `apps` restricts the search (`mail`, `refs`, `notify` name the hub's own groups). The Mopple group (`app: "mopple"`, `knowledge: true`), when present, is always
 first; its hits are `{title, snippet, id (the URI), url, ref, app (origin app), kind, score?, scope?}`. The other

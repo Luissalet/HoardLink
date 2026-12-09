@@ -466,6 +466,8 @@ def start_app(app: App, logs_dir: str, *, wait: bool = True) -> dict[str, Any]:
         return {"ok": False, "error": current.detail}
     os.makedirs(logs_dir, exist_ok=True)
     log_path = os.path.join(logs_dir, f"{app.id}.log")
+    from .hub_logging import roll_if_large
+    roll_if_large(log_path)        # between runs: the process about to start opens a fresh file
     spec = app.launch
     env = dict(os.environ)
     for key, value in spec.env.items():

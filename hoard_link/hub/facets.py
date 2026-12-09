@@ -79,6 +79,7 @@ FACET_MODULES = (
     "app_restore",
     "link_check",
     "today_home",
+    "manifest_watch",
 )
 
 # These facets can create processes independently of the app fixture launcher.
@@ -124,6 +125,28 @@ class Request:
         if v is None:
             return default
         return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+
+ANONYMOUS_ERROR = "a family bearer token (or the hub's own page) is required"
+HUB_ONLY_ERROR = "only the hub's own page or the hub token may do this"
+
+
+def deny_anonymous(req: Request) -> Optional[dict[str, Any]]:
+    """The answer for a data route called by nobody the Hub knows (no session of the Hub's page, no family token);
+    None when the caller is known. Every route that returns family data starts with it."""
+    if req.caller() is None:
+        return {"ok": False, "status": 401, "error": ANONYMOUS_ERROR}
+    return None
+
+
+def deny_unless_hub(req: Request) -> Optional[dict[str, Any]]:
+    """Like :func:`deny_anonymous`, and an app's own token is not enough either (actions of the Hub itself)."""
+    who = req.caller()
+    if who is None:
+        return {"ok": False, "status": 401, "error": ANONYMOUS_ERROR}
+    if who not in ("ui", "hub"):
+        return {"ok": False, "status": 403, "error": HUB_ONLY_ERROR}
+    return None
 
 
 class Facet:

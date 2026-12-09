@@ -195,6 +195,8 @@ class CommandRunner:
                 return {"ok": False, "command": cmd.id, "error": f"working directory not found: {cmd.cwd}"}
             os.makedirs(self.logs_dir, exist_ok=True)
             log_path = self.log_path(cmd)
+            from .hub_logging import roll_if_large
+            roll_if_large(log_path)
             env = dict(os.environ)
             env.update(cmd.env)
             env.setdefault("PYTHONUNBUFFERED", "1")

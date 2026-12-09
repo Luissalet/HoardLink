@@ -91,7 +91,9 @@ def catalogue() -> list[dict[str, Any]]:
         {
             "name": "hub_list_apps",
             "description": "List the local apps and whether each runs. Keywords: apps, list, which are open, estado, qué hay abierto.\n"
-                           "Returns id, name, purpose, url, port, state (running|starting|foreign|down), pid, memory, windows, launchable.",
+                           "Returns id, name, purpose, url, port, state (running|starting|foreign|down), pid, memory, windows, launchable; "
+                           "an app hosted inside another whose module is switched off there is down with hosted_off, "
+                           "hosted_in and module.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         },
@@ -859,6 +861,7 @@ def _compact(a: dict[str, Any]) -> dict[str, Any]:
         "state": a["state"], "pid": proc.get("pid"), "rss_mb": proc.get("rss_mb"), "uptime_s": proc.get("uptime_s"),
         "windows": len(a.get("windows") or []), "launchable": a["launchable"],
         "launch_reason": a["launch_reason"] if not a["launchable"] else "",
+        **({"hosted_off": True, "hosted_in": a.get("hosted_in"), "module": a.get("module")} if a.get("hosted_off") else {}),
     }
 
 

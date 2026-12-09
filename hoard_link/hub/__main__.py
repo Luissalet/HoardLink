@@ -180,12 +180,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         code = _autostart_command(args)
         if code is not None:
             return code
-    log_kwargs: dict = {}
-    if sys.stderr is None:  # pythonw (the login autostart): no console, log to a file
-        os.makedirs(cfg.logs_dir, exist_ok=True)
-        log_kwargs["filename"] = os.path.join(cfg.logs_dir, "hub.log")
-    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
-                        format="%(asctime)s %(levelname)s %(name)s: %(message)s", **log_kwargs)
+    from .hub_logging import configure as configure_logging
+    # pythonw (the login autostart) has no console: a rotating hub.log, with the HTTP clients' per-request lines off.
+    configure_logging(logging.DEBUG if args.verbose else logging.INFO, cfg.logs_dir, to_file=sys.stderr is None)
 
     if not cfg.isolated and _already_running(cfg.url):
         print(f"hoard-hub already running at {cfg.url}")
