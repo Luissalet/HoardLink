@@ -61,6 +61,7 @@ def launcher_text() -> str:
 GENERATED_JS = (
     ("copilot-launcher.js", "copilot_launcher.py", "LAUNCHER_JS"),
     ("related.js", "related_element.py", "RELATED_JS"),          # the <hoard-related> element
+    ("uri-links.js", "uri_links_element.py", "URI_LINKS_JS"),    # «family links»: hoardLinks.enhance and <hoard-links>
 )
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
@@ -69,7 +70,11 @@ JS_COMPANIONS = {
     "fam-related.js": ("related.js", "fam-services.js"),
     "related.js": ("fam-related.js",),
     "related_element.py": ("related.js", "fam-related.js"),
-    "fam_related.py": ("fam-related.js", "related.js"),
+    "fam_related.py": ("fam-related.js", "related.js", "fam_open.py"),
+    "fam-open.js": ("uri-links.js", "fam-services.js"),
+    "uri-links.js": ("fam-open.js",),
+    "uri_links_element.py": ("uri-links.js", "fam-open.js"),
+    "fam_open.py": ("fam-open.js", "uri-links.js", "uri_links_element.py"),
     "copilot_launcher.py": ("copilot-launcher.js",),
 }
 

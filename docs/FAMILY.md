@@ -765,6 +765,108 @@ Where it pays most (none of these apps carries it yet; the URI forms are the one
 | Hypatia | a source | `src/ui/components/notebook/SourcesPanel.tsx`, in `SourcesPanel`, under the selected source; `uri="hoard://hypatia/source/<id>"` | `hypatia/main.py`, after `fam_agenda.install_fastapi(app, agenda_provider)` |
 | Darwin | discovery | `darwin_hoard/static/app.js`, in `openDetail(id)`, at the end of the HTML built for `#detail`; `uri="hoard://darwin/source/<id>"`, `item-title` = `s.title \|\| s.repo` | `darwin_hoard/main.py`, before `install_spa(app, STATIC_DIR)` |
 
+## 19. Family links
+
+Every item the central memory keeps has a URI, `hoard://<app>/<type>/<id>` (a passage adds `#<locator>`). They show
+up as dead text in assistant answers, notes, minutes, descriptions and the Agora. «Family links» turns each one into a
+compact link «app · title» that opens the exact place in the app that owns it (the hub's `GET`/`POST /api/open`, see
+`docs/facets/open-uri.md`). The hub refuses browser calls from other origins, so the page asks its own server, which
+relays with the app's token (as «Related across the family» already does).
+
+Python (FastAPI/Starlette), one line next to the other family routes (`install_fastapi` moves its routes ahead of any
+catch-all; they stay behind the app's guard middleware):
+
+```python
+from .hoard_link import fam_open
+fam_open.install_fastapi(app)           # GET/POST /api/family/open, GET /api/family/open/describe, GET /api/family/uri-links.js
+```
+
+Node (Express), before `installSpa`:
+
+```js
+import { installOpen } from "./hoard-commons/fam-open.js";
+installOpen(app);
+```
+
+Page (any framework, no dependencies, `--hoard-*` theme variables):
+
+```html
+<script type="module" src="/api/family/uri-links.js"></script>
+<hoard-links>…any text, Markdown output or a whole conversation…</hoard-links>
+<!-- or, from code (also window.hoardLinks): -->
+<script type="module">
+  import { enhance } from "/api/family/uri-links.js";
+  enhance(document.querySelector("#answer"));      // an element or an open shadow root
+</script>
+```
+
+A session guard must let `/api/family/uri-links.js` through (`fam_open.OPEN_PUBLIC_PATHS`).
+
+Server API (`hoard_link/fam_open.py`; the Node twin `js/hoard-commons/fam-open.js` exports the same in camelCase).
+None of them raises, and each answers within its deadline:
+
+| Python | Node | Answer |
+|---|---|---|
+| `parse(uri)` | `parse(uri)` | `{uri, app, kind, id, locator}` (the hub's grammar, at most 2048 characters) or `None` |
+| `find_uris(text)` | `findUris(text)` | `[{uri, locator, start, end}]`: the URIs written in a text (trailing `.,;:!?…*~` is not part of one; needs `<app>/<type>/<id>`; the browser script finds exactly the same ones) |
+| `open_target(uri, locator=None, *, timeout_s=1.5, full=False)` | `openTarget(uri, locator, {timeoutS, full})` | `{ok, url, app, state, exact, via}` (`via: "hub"`, or `"app"`: the app's home from `GET /api/apps` when the hub cannot say); `full` adds `uri, locator, app_name, action (open\|start\|unavailable), note {es, en}, reason`. Only `http(s)` URLs. `fam_related.open_target` runs this one |
+| `open_in_app(uri, locator=None, *, start=False, mode="window", timeout_s=None)` | `openInApp(uri, locator, {start, mode, timeoutS})` | The hub's `POST /api/open` answer plus `status` (its HTTP status: 409 `code: not_running` without `start`). `reason: bad_uri` before asking anyone; `hub_unavailable` when the hub does not answer |
+| `describe(uri, *, timeout_s=1.2)` | `describe(uri, {timeoutS})` | `{ok, uri, app, kind, id, locator, title, app_name, known, reason}`: the title from the memory (`fam_know.where`, one call by URI, in a thread of its own: at most 8 at once, then `reason: busy`), cached 300 s (a miss or failure 15 s). Without the memory it still names app and type (`known: false`, `reason: not_found \| timeout \| memory_unavailable`) |
+| `apps()`, `forget()` | `apps()`, `forget()` | The hub's app list (cached 60 s); drop the caches |
+
+Routes (every answer JSON with `Cache-Control: no-store`; a malformed URI is `400 {ok: false, reason: "bad_uri"}`):
+`GET /api/family/open?uri=&locator=` → `open_target(full=True)`; `POST /api/family/open {uri, locator?, start?, mode?}` →
+`open_in_app` with the hub's status code (only a JSON `true` in `start` starts an app); `GET /api/family/open/describe?uri=`
+→ `describe`; `GET /api/family/uri-links.js` → the script (`script=False` leaves it out).
+
+What the page does:
+
+- Links every URI in the text under the root and keeps doing it for what is added later (a `MutationObserver`; a text
+  that is still growing waits `settleMs`, 400 ms by default, before its last URI is linked, so a streamed answer never
+  links half a URI; the text after a link stays in the original text node, so a renderer that keeps appending to it
+  can go on). Never inside `code`, `pre`, `kbd`, `samp`, editable fields (`input`, `textarea`, `select`,
+  `contenteditable`), other links, buttons or `[data-hoard-links="off"]`; `data-hoard-links="on"` opts a `<pre>` that
+  holds prose back in. `<a href="hoard://…">` anchors get the same behaviour. Calling `enhance` again on the same root
+  returns the same handle (`refresh()`, `disconnect()`).
+- A link shows «app · type id» at once and asks `describe` only when it comes on screen (once per URI for the whole
+  page, at most 4 at a time), then shows «App · title» (`· locator` when there is one). Only text is ever inserted.
+- Click or Enter: `GET` resolves, the cancelable event `hoard-link-open` (`detail: {uri, locator, url, exact, app,
+  appName, action, note}`) fires, then `POST` opens it in the app's usual window. No exact link: the app's home opens
+  and a polite notice says so. A stopped app: a small `alertdialog` asks before starting it (Escape cancels and gives
+  the focus back). An app that cannot start: a notice, nothing else. When the hub cannot show a window (`opened:
+  false`), the address opens in a tab (`fallback: "none"` turns that off). Ctrl/Cmd+click or middle click: a tab.
+  Only `http(s)` addresses on this machine (or this page's host) are ever opened.
+- Right click, the menu key or Shift+F10: a menu (Open, Copy link; arrow keys, Escape). Copying a selection gives
+  the original URIs (with `#locator`), not the labels. `hoard-link-copy` reports a copy from the menu.
+- Options (also attributes of `<hoard-links>`): `endpoint` (default `/api/family/open`), `lang` (`es` | `en`, default
+  the closest `lang`), `describe` (`false`: no titles), `settleMs` / `settle-ms`, `fallback` (`tab` | `none`).
+
+React views: rendering a URI string that this script has already split can confuse React's own text updates. Either
+remount the container when its text changes (`key` = the item's version) and call `enhance` on it, or render the
+links in React (`hoardLinks.find(text)` gives the spans) as `<a className="hoard-uri" href={uri} data-hoard-uri={uri}
+data-hoard-locator={locator}>…</a>` and call `enhance(container, {describe: false})` only for opening, the menu and
+copying (anchors that already carry `hoard-uri` are left as React drew them). `dangerouslySetInnerHTML` and
+non-React re-renders are safe as they are.
+
+Canonical text: `hoard_link/uri_links_element.py` (`URI_LINKS_JS`); `js/hoard-commons/uri-links.js` is its
+byte-identical copy (`tests/commons/test_fam_open.py` checks it). `scripts/sync_vendored.py` regenerates it
+(`GENERATED_JS`), and `--files fam-open.js` (or `uri-links.js`, `uri_links_element.py`, `fam_open.py`) brings the
+others along (`JS_COMPANIONS`); `fam_related.py` now needs `fam_open.py` beside it. Tests:
+`tests/commons/test_fam_open.py` (Python, Node twin, routes) and `tests/commons/test_uri_links_browser.py` (headless
+browser: detection, streaming, shadow roots, opening, start confirmation, copy, keyboard, 500 URIs).
+
+Where it pays most (read on 09-12-2026; nothing applied). An app also needs the routes on its server, and its
+vendored `hoard_link/` must include `fam_open.py` (the next sync brings it):
+
+| Where | What draws the text | Change on the page | Server |
+|---|---|---|---|
+| Every app's assistant panel (`<faustus-chat>`) | Faustus's `studio/embed/src/faustus-chat.ts`: `#renderAgent` → `renderMarkdownInto(node, text)` into `.fc-msg[data-role=agent]` inside an open shadow root, re-rendered once per frame while streaming (`#appendDelta`). Its Markdown drops non-http link targets, so URIs arrive as plain text (code spans stay code) | From the launcher, for all apps at once, no file outside the package: `hoard_link/copilot_launcher.py`, `buildPanel(sessionId)`, after `if (sessionId) element.session = sessionId;` (line 533): `import('/api/family/uri-links.js').then((links) => { if (element.shadowRoot && links && links.enhance) links.enhance(element.shadowRoot, { lang: lang() }); }).catch(() => {});` (an app without the routes gets a 404 or its SPA page, the import fails and nothing changes). `copilot-launcher.js` is regenerated from it | each app: `fam_open.install_fastapi(app)` / `installOpen(app)` |
+| Faustus chat (studio) | `studio/src/screens/rich.tsx`: `Rich` → `plain(text, key)` (line 31, already splits `@mentions`) and `RichLink` (line 156); the answer is `<Rich text={body} …>` in `screens/studio/Transcript.tsx` (line 2273) | React: in `plain()`, split with `hoardLinks.find` / the same expression and render `<a className="hoard-uri" href=… data-hoard-uri data-hoard-locator>`; `useEffect` in `Rich` → `enhance(divRef.current, {describe: false})` (or fetch `describe` in the component) | `app.py` (FastAPI, line 144): `fam_open.install_fastapi(app)`. Its `src/hoard_link/` is an older copy outside the sync roots (no `fam_know.py`, no `fam_related.py`): it must be refreshed first |
+| Hub, the Agora | `hoard_link/hub/ui/agora.js`, `msgView(m)` (line 738): the body is `el("pre", "", m.body)` | `pre.dataset.hoardLinks = "on"` there, and `enhance(<messages container>, {endpoint: "/api/open", describe: false})` (the Hub's own `/api/open` answers the same shape; its page's `fetch` already adds the UI session to POSTs). Titles need a `GET /api/open/describe` in `open_uri.py` | nothing else (the Hub is the resolver) |
+| Talos, meeting minutes | `ui/funes_hoard/audio_ui/client/src/components/Minutes.jsx`: summary `<ul>` (line 127), decisions (line 132), actions, open questions | React: give the minutes block `key={minutes.updated_at or session.id}` and `ref={(el) => el && window.hoardLinks?.enhance(el)}`, loading the script once like `FamilyRelated.jsx` loads `related.js` | `talos_hoard/runtime.py`, after `knowledge.client.related().install_fastapi(...)` (line 473): the same private package's `fam_open.install_fastapi(app)` (`importlib.import_module(knowledge.client.PACKAGE + ".fam_open")`) |
+| Hypatia, notebook notes and chat | `src/ui/components/notebook/CitedMarkdown.tsx`: `dangerouslySetInnerHTML={{ __html: renderMd(content) }}` (line 110), decorated in a `useEffect` (line 93); used by `ChatPanel.tsx` (line 247) and `StudioItemView.tsx` (notes) | in that `useEffect`, after `decorate(...)`: `window.hoardLinks?.enhance(ref.current)` (safe: React replaces the whole HTML); load the script once | `hypatia/family_related.py`, `install(app)`, next to `fam_related.install_fastapi(...)` (line 74) |
+| Mopple, the Library | `client/src/screens/Library.tsx`, `Hit` (line 172): the URI is `<code>{hit.uri}</code>` (lines 192, 201) and in "also in" (line 163) | React: render `<a className="hoard-uri" href={hit.uri} data-hoard-uri={hit.uri} data-hoard-locator={hit.locator}>{hit.title}</a>` instead of the `<code>`, and `enhance(<.mp-results>, {describe: false})` (the title is already known) | `mopple_hoard/app.py`, after `family.install_fastapi(...)` (line 134), before `install_spa(...)` |
+
 ## Copilot shared with Faustus
 
 `POST /api/link/copilot` transports `{path, method, body?, raw_body?, content_type?, headers?}`
