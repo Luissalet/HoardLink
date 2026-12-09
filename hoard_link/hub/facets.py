@@ -42,6 +42,7 @@ FACET_MODULES = (
     "fleet",
     "today",
     "search",
+    "open_uri",
     "worktrack",
     "purchases",
     "web",
@@ -75,6 +76,7 @@ FACET_MODULES = (
     "parity",
     "brainbus",
     "keepalive",
+    "app_restore",
     "link_check",
 )
 

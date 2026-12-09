@@ -1,7 +1,10 @@
-/* Hoard Hub — command palette (Ctrl/⌘ + K).
-   Two modes over one list: «Ir a» (pages, tools, apps, projects, a content search) and «Acciones» (open, start, stop,
-   restart and keep alive an app; start or stop everything; Faustus; theme and language). Tab or a leading «>» switches
-   mode. Every command runs through the paths the page already uses (hubAppAction, hubOpenApplication, hubBatch…). */
+/* Hoard Hub — command palette (Ctrl/⌘ + K, or the search field in the header).
+   Two modes over one list: «Ir a» (pages, tabs, apps, projects, the central memory while you type, a content search)
+   and «Acciones» (open, start, stop, restart and keep alive an app; start or stop everything; Faustus; theme and
+   language; the central memory panel). A leading «>» switches to actions, Backspace on an empty box goes back. Tab and
+   Shift+Tab jump between groups. Anything that stops something asks first, inside the palette. Every command runs
+   through the paths the page already uses (hubAppAction, hubOpenApplication, hubBatch…); a memory hit opens the exact
+   place in its app through «Abrir por URI» (open_uri.js), or the app's home when the app cannot go there. */
 (() => {
   'use strict';
   const $ = selector => document.querySelector(selector);
@@ -9,7 +12,8 @@
   const es = () => (localStorage.getItem('hub.lang') || navigator.language || 'en').startsWith('es');
   const tr = (spanish, english) => es() ? spanish : english;
   const fold = value => String(value || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase();
-  const RECENT_KEY = 'hub.palette.recent';
+  const RECENT_KEY = 'hub.palette.recent', RECENT_HITS_KEY = 'hub.palette.recent-hits';
+  const MEMORY_MIN = 2, MEMORY_WAIT_MS = 250, MEMORY_LIMIT = 8;
   // Theme: dark is the family's default; light is a choice kept in this browser (index.html applies it before paint).
   window.hubSetTheme = theme => {
     const next = theme === 'light' ? 'light' : 'dark';
@@ -18,10 +22,24 @@
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', next === 'light' ? '#f6f3ec' : '#1c1a14');
     window.dispatchEvent(new CustomEvent('hub:theme', {detail: {theme: next}}));
   };
-  let dialog, input, list, modeButtons, hint, items = [], active = 0, mode = 'go';
+  let dialog, input, list, modeButtons, hint, live, items = [], active = 0, mode = 'go', pending = null, moved = false;
+  // The central memory, asked while typing: one request at a time, the previous one cancelled.
+  const memory = {q: '', status: 'idle', hits: [], error: '', timer: 0, controller: null, seq: 0};
 
-  function recent() { try { return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); } catch (_) { return []; } }
-  function remember(id) { try { localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...recent().filter(x => x !== id)].slice(0, 8))); } catch (_) { /* private mode */ } }
+  // Recent commands live for this browser session only (sessionStorage), memory hits with what is needed to show them.
+  const store = () => { try { return window.sessionStorage; } catch (_) { return null; } };
+  function recent() { try { return JSON.parse(store()?.getItem(RECENT_KEY) || '[]'); } catch (_) { return []; } }
+  function recentHits() { try { return JSON.parse(store()?.getItem(RECENT_HITS_KEY) || '{}'); } catch (_) { return {}; } }
+  function remember(cmd) {
+    try {
+      const ids = [cmd.id, ...recent().filter(x => x !== cmd.id)].slice(0, 8);
+      store()?.setItem(RECENT_KEY, JSON.stringify(ids));
+      const hits = recentHits();
+      if (cmd.hit) hits[cmd.id] = cmd.hit;
+      for (const id of Object.keys(hits)) if (!ids.includes(id)) delete hits[id];
+      store()?.setItem(RECENT_HITS_KEY, JSON.stringify(hits));
+    } catch (_) { /* private mode */ }
+  }
 
   // -- commands ---------------------------------------------------------------------------------------------------
   function pages() {
@@ -59,8 +77,8 @@
       const act = (verb, title, extra = {}) => out.push({id: verb + ':' + app.id, mode: 'actions', group: tr('Aplicaciones', 'Applications'), title: title + ' ' + app.name,
         detail: state, keywords: kw, app, run: () => window.hubAppAction?.(app.id, verb), ...extra});
       if (!running && !starting && app.launchable) act('start', tr('Arrancar', 'Start'));
-      if (running || starting) act('stop', tr('Parar', 'Stop'), {danger: true});
-      if (running && app.launchable) act('restart', tr('Reiniciar', 'Restart'));
+      if (running || starting) act('stop', tr('Parar', 'Stop'), {danger: true, confirm: tr(`¿Parar ${app.name}?`, `Stop ${app.name}?`)});
+      if (running && app.launchable) act('restart', tr('Reiniciar', 'Restart'), {confirm: tr(`¿Reiniciar ${app.name}? Se para y vuelve a arrancar.`, `Restart ${app.name}? It stops and starts again.`)});
       const manualOnly = app.family?.auto_start === false || app.id === 'baird';
       if (app.keep_alive || (app.launchable && !manualOnly)) {
         out.push({id: 'keep:' + app.id, mode: 'actions', group: tr('Aplicaciones', 'Applications'),
@@ -84,12 +102,16 @@
     const out = [];
     const add = (id, title, detail, run, extra = {}) => out.push({id, mode: 'actions', group: tr('Hub', 'Hub'), title, detail, run, keywords: '', ...extra});
     add('all:start', tr('Arrancar todas las aplicaciones', 'Start all applications'), tr('Las que se pueden arrancar solas', 'The ones that can start on their own'), () => window.hubBatch?.('start'));
-    add('all:stop', tr('Parar todas las aplicaciones', 'Stop all applications'), tr('También Faustus y los servicios', 'Faustus and services too'), () => window.hubBatch?.('stop'), {danger: true});
+    add('all:stop', tr('Parar todas las aplicaciones', 'Stop all applications'), tr('También Faustus y los servicios', 'Faustus and services too'), () => window.hubBatch?.('stop'),
+      {danger: true, confirm: tr('¿Parar todas las aplicaciones, Faustus y los servicios?', 'Stop every application, Faustus and the services?')});
     add('all:rescan', tr('Volver a leer el catálogo', 'Rescan the catalogue'), tr('Busca apps nuevas en las carpetas', 'Look for new apps in the folders'), () => $('#btn-rescan')?.click());
+    add('memory:panel', tr('Abrir el panel de la memoria central', 'Open the central memory panel'), tr('De dónde lee cada app, refrescos y vectores', 'Where each app reads from, refreshes and vectors'),
+      () => { location.hash = 'hub/knowledge_status'; }, {group: tr('Memoria central', 'Central memory'), keywords: 'memoria central conocimiento mopple knowledge memory', icon: 'memory'});
     const snap = window.hubSnapshot?.(), faustus = snap?.faustus;
     if (faustus && faustus.available !== false && snap?.placement?.location !== 'sparks') {
       const on = !!(faustus.reachable || faustus.listening);
-      add('faustus:toggle', on ? tr('Parar Faustus', 'Stop Faustus') : tr('Arrancar Faustus', 'Start Faustus'), 'Faustus', () => window.hubFaustus?.(on ? 'stop' : 'start'), on ? {danger: true} : {});
+      add('faustus:toggle', on ? tr('Parar Faustus', 'Stop Faustus') : tr('Arrancar Faustus', 'Start Faustus'), 'Faustus', () => window.hubFaustus?.(on ? 'stop' : 'start'),
+        on ? {danger: true, confirm: tr('¿Parar Faustus?', 'Stop Faustus?')} : {});
     }
     const dark = document.documentElement.dataset.hubTheme !== 'light';
     add('theme', dark ? tr('Cambiar a tema claro', 'Switch to light theme') : tr('Cambiar a tema oscuro', 'Switch to dark theme'), tr('Apariencia', 'Appearance'), () => window.hubSetTheme?.(dark ? 'light' : 'dark'), {keywords: 'tema claro oscuro theme'});
@@ -113,6 +135,95 @@
     fill();
   }
 
+  // -- the central memory ----------------------------------------------------------------------------------------------
+  const appName = id => (window.hubApplications?.() || []).find(a => a.id === id)?.name || id;
+  function when(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    return isNaN(d) ? String(value).slice(0, 10) : d.toLocaleDateString(es() ? 'es-ES' : undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+  }
+
+  function hitCommand(hit, group) {
+    const where = hit.open || {};
+    // The origin app; an app hosted inside another is named with its host (it is hidden from the app list).
+    const origin = where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app);
+    const parts = [origin];
+    if (hit.locator) parts.push(hit.locator);
+    if (hit.date) parts.push(when(hit.date));
+    const exact = !!(where.ok && where.exact), unavailable = where.action === 'unavailable' || where.ok === false;
+    parts.push(unavailable ? tr('No se puede abrir', 'Cannot open') : exact ? tr('Abre el sitio exacto', 'Opens the exact place') : tr('Abre la app', 'Opens the app'));
+    if (where.action === 'start') parts.push(tr('la app está parada: se arranca antes', 'the app is stopped: it starts first'));
+    const cmd = {id: 'hit:' + hit.uri + (hit.locator ? '#' + hit.locator : ''), mode: 'go', group, title: hit.title || hit.uri,
+      detail: parts.filter(Boolean).join(' · '), snippet: hit.snippet || '', keywords: '', icon: 'memory', hit, exact, unavailable,
+      appIcon: where.app || hit.app, run: () => openHit(hit)};
+    if (where.action === 'start') {
+      cmd.confirm = tr(`${where.app_name || where.app} está parada. ¿Arrancarla y abrir el resultado?`, `${where.app_name || where.app} is stopped. Start it and open the result?`);
+      cmd.confirmLabel = tr(`Arrancar ${where.app_name || where.app} y abrir`, `Start ${where.app_name || where.app} and open`);
+    }
+    return cmd;
+  }
+
+  async function openHit(hit) {
+    const api = window.HubOpenUri, toast = window.hubToast || (() => {});
+    const say = note => note?.[es() ? 'es' : 'en'] || '';
+    if (!api) { toast(tr('Abrir por URI no está disponible', 'Open by URI is not available'), 'err'); return null; }
+    const where = hit.open || {};
+    if (where.ok === false || where.action === 'unavailable') { toast(say(where.note) || where.error || tr('No se puede abrir', 'Cannot open'), 'err'); return null; }
+    let res = null;
+    try {
+      res = await api.open(hit.uri, hit.locator, {start: where.action === 'start'});
+      if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res.note));
+      else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info', res.exact ? say(res.note) : res.url);
+    } catch (error) { toast(String(error), 'err'); }
+    window.dispatchEvent(new CustomEvent('hub:palette-opened-uri', {detail: {uri: hit.uri, locator: hit.locator || '', result: res}}));
+    return res;
+  }
+
+  function askMemory(text) {
+    clearTimeout(memory.timer);
+    memory.controller?.abort();
+    memory.controller = null;
+    if (mode !== 'go' || text.length < MEMORY_MIN) {
+      memory.seq++;
+      Object.assign(memory, {q: '', status: 'idle', hits: [], error: ''});
+      return;
+    }
+    Object.assign(memory, {q: text, status: 'loading', hits: [], error: ''});
+    const seq = ++memory.seq;
+    memory.timer = setTimeout(async () => {
+      const controller = new AbortController();
+      memory.controller = controller;
+      try {
+        const res = window.HubOpenUri ? await window.HubOpenUri.recall(text, {limit: MEMORY_LIMIT, signal: controller.signal})
+          : {ok: false, error: 'open_uri.js not loaded'};
+        if (seq !== memory.seq) return;
+        if (!res.ok) Object.assign(memory, {status: 'error', error: res.error || ''});
+        else if (res.memory === 'down') Object.assign(memory, {status: 'down', error: res.reason || ''});
+        else if (res.memory === 'error') Object.assign(memory, {status: 'error', error: res.error || ''});
+        else Object.assign(memory, {status: res.hits?.length ? 'up' : 'empty', hits: res.hits || []});
+      } catch (error) {
+        if (error?.name === 'AbortError' || seq !== memory.seq) return;
+        Object.assign(memory, {status: 'error', error: String(error)});
+      }
+      if (dialog?.open && !pending) { render(true); announce(); }
+    }, MEMORY_WAIT_MS);
+  }
+
+  function memoryNote() {
+    switch (memory.status) {
+      case 'loading': return tr('Buscando en la memoria central…', 'Searching the central memory…');
+      case 'empty': return tr('La memoria central no tiene nada con esas palabras.', 'Nothing in the central memory matches those words.');
+      case 'down': return tr('La memoria central no está en marcha. Las apps y las pestañas siguen aquí.', 'The central memory is not running. Apps and tabs are still here.');
+      case 'error': return tr('La memoria central no ha respondido. Las apps y las pestañas siguen aquí.', 'The central memory did not answer. Apps and tabs are still here.');
+      default: return '';
+    }
+  }
+
+  function announce() {
+    if (!live) return;
+    live.textContent = memory.status === 'up' ? tr(`${memory.hits.length} resultados de la memoria central`, `${memory.hits.length} results from the central memory`) : memoryNote();
+  }
+
   // -- matching ----------------------------------------------------------------------------------------------------
   function score(cmd, words) {
     if (!words.length) return 1;
@@ -125,13 +236,21 @@
     return total;
   }
 
+  function query() {
+    const raw = input.value;
+    return (raw.startsWith('>') ? raw.slice(1) : raw).trim();
+  }
+
   function compute() {
-    let raw = input.value;
-    if (raw.startsWith('>')) { if (mode !== 'actions') setMode('actions', false); raw = raw.slice(1); }
-    const query = raw.trim(), words = fold(query).split(/\s+/).filter(Boolean);
+    if (input.value.startsWith('>') && mode !== 'actions') setMode('actions', false);
+    const q = query(), words = fold(q).split(/\s+/).filter(Boolean);
     const all = [...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
     const pool = all.filter(c => c.mode === 'both' || c.mode === mode);
     const recents = recent();
+    if (!words.length && mode === 'go') {
+      const saved = recentHits();
+      for (const id of recents) if (saved[id]) pool.push(hitCommand(saved[id], tr('Memoria central', 'Central memory')));
+    }
     let ranked = pool.map(c => [score(c, words), c]).filter(([s]) => s > 0);
     if (!words.length) {
       // Empty: what you ran last, then the most useful entries of this mode.
@@ -142,41 +261,83 @@
     const blocks = new Map();
     for (const [, c] of ranked.slice(0, 40)) {
       const cmd = {...c, recent: !words.length && recents.includes(c.id)};
-      const key = cmd.recent ? ' recent' : cmd.group;
+      const key = cmd.recent ? ' recent' : cmd.group;
       if (!blocks.has(key)) blocks.set(key, []);
       blocks.get(key).push(cmd);
     }
     const out = [...blocks.values()].flat();
-    if (mode === 'go') out.push(contentSearch(query));
+    if (mode === 'go' && words.length && memory.q === q && memory.status === 'up') {
+      const group = tr('Memoria central', 'Central memory');
+      out.push(...memory.hits.map(hit => hitCommand(hit, group)).filter(c => !out.some(o => o.id === c.id)));
+    }
+    if (mode === 'go') out.push(contentSearch(q));
     return out;
   }
 
   // -- rendering -------------------------------------------------------------------------------------------------------
-  function render() {
-    items = compute();
+  const groupOf = cmd => cmd.recent ? tr('Recientes', 'Recent') : cmd.group;
+
+  function icon(cmd) {
+    const appId = cmd.app?.id || cmd.appIcon;
+    if (appId) {
+      const img = node('img'); img.alt = ''; img.width = img.height = 24; img.loading = 'lazy';
+      img.src = window.hubAppIcon ? window.hubAppIcon(appId) : '/ui/fallback-icon.svg';
+      img.onerror = () => { if (!img.src.endsWith('/ui/fallback-icon.svg')) img.src = '/ui/fallback-icon.svg'; };
+      return img;
+    }
+    const glyph = cmd.icon === 'search' ? '⌕' : cmd.icon === 'memory' ? '◈' : cmd.icon === 'confirm' ? '!' : cmd.icon === 'back' ? '←' : cmd.mode === 'actions' ? '›' : '→';
+    const span = node('span', 'hub-palette-glyph', glyph); span.setAttribute('aria-hidden', 'true');
+    return span;
+  }
+
+  function noteRow(text, kind) {
+    const row = node('li', 'hub-palette-note is-' + kind, text); row.setAttribute('role', 'presentation');
+    if (kind === 'loading') row.setAttribute('aria-busy', 'true');
+    return row;
+  }
+
+  function heading(text) {
+    const head = node('li', 'hub-palette-group', text); head.setAttribute('role', 'presentation');
+    return head;
+  }
+
+  function render(keep = false) {
+    // Late memory results keep the row the person moved to; untouched, the selection stays on the first row.
+    const previous = keep && moved ? items[active]?.id : null;
+    if (keep && !moved) active = 0;
+    items = pending ? confirmItems() : compute();
+    if (previous) { const again = items.findIndex(c => c.id === previous); if (again >= 0) active = again; }
     active = Math.min(active, Math.max(0, items.length - 1));
     list.replaceChildren();
-    let lastGroup = '';
+    list.classList.toggle('is-confirm', !!pending);
+    let lastGroup = '', memoryShown = false;
+    const memoryGroup = tr('Memoria central', 'Central memory');
+    const showMemoryNote = () => {
+      if (memoryShown || pending || mode !== 'go' || memory.status === 'idle' || memory.status === 'up' || memory.q !== query()) return;
+      if (lastGroup !== memoryGroup) list.append(heading(memoryGroup));
+      list.append(noteRow(memoryNote(), memory.status));
+      memoryShown = true; lastGroup = memoryGroup;
+    };
     items.forEach((cmd, index) => {
-      const group = cmd.recent ? tr('Recientes', 'Recent') : cmd.group;
-      if (group !== lastGroup) { const head = node('li', 'hub-palette-group', group); head.setAttribute('role', 'presentation'); list.append(head); lastGroup = group; }
-      const row = node('li', 'hub-palette-item' + (cmd.danger ? ' is-danger' : ''));
+      if (cmd.id === 'search:content') showMemoryNote();
+      const group = groupOf(cmd);
+      if (group !== lastGroup) { list.append(heading(group)); lastGroup = group; }
+      const row = node('li', 'hub-palette-item' + (cmd.danger ? ' is-danger' : '') + (cmd.hit ? ' is-hit' : '') + (cmd.hit && !cmd.exact ? ' is-inexact' : ''));
       row.id = 'hub-palette-opt-' + index; row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(index === active));
-      if (cmd.app) {
-        const img = node('img'); img.alt = ''; img.width = img.height = 24; img.loading = 'lazy';
-        img.src = window.hubAppIcon ? window.hubAppIcon(cmd.app.id) : '/ui/fallback-icon.svg';
-        img.onerror = () => { if (!img.src.endsWith('/ui/fallback-icon.svg')) img.src = '/ui/fallback-icon.svg'; };
-        row.append(img);
-      } else row.append(node('span', 'hub-palette-glyph', cmd.icon === 'search' ? '⌕' : cmd.mode === 'actions' ? '›' : '→'));
+      row.dataset.group = group;
+      row.append(icon(cmd));
       const text = node('span', 'hub-palette-text'); text.append(node('strong', '', cmd.title));
       if (cmd.detail) text.append(node('small', '', cmd.detail));
+      if (cmd.snippet) text.append(node('small', 'hub-palette-snippet', cmd.snippet));
       row.append(text);
-      if (cmd.app) row.append(node('span', 'hub-palette-state is-' + cmd.app.state, ''));
-      row.onmousemove = () => { if (active !== index) { active = index; mark(); } };
+      if (cmd.hit) row.append(node('span', 'hub-palette-badge' + (cmd.exact ? ' is-exact' : ''), cmd.unavailable ? tr('no disponible', 'unavailable') : cmd.exact ? tr('exacto', 'exact') : tr('portada', 'home')));
+      if (cmd.app) { const dot = node('span', 'hub-palette-state is-' + cmd.app.state, ''); dot.setAttribute('aria-hidden', 'true'); row.append(dot); }
+      row.onmousemove = () => { if (active !== index) { active = index; moved = true; mark(); } };
       row.onclick = () => run(index);
       list.append(row);
     });
-    if (!items.length) list.append(node('li', 'hub-palette-empty', tr('Nada coincide. Prueba otra palabra o cambia de modo con Tab.', 'Nothing matches. Try another word or switch mode with Tab.')));
+    showMemoryNote();
+    if (!items.length) list.append(node('li', 'hub-palette-empty', tr('Nada coincide. Prueba otra palabra o cambia de modo.', 'Nothing matches. Try another word or switch mode.')));
     mark();
   }
 
@@ -187,10 +348,38 @@
     current?.scrollIntoView({block: 'nearest'});
   }
 
+  // Tab / Shift+Tab: the first entry of the next / previous group.
+  function jumpGroup(step) {
+    const starts = items.map((c, i) => [groupOf(c), i]).filter(([g], i, all) => i === 0 || all[i - 1][0] !== g).map(([, i]) => i);
+    if (starts.length < 2) return;
+    const current = starts.filter(i => i <= active).length - 1;
+    active = starts[(current + step + starts.length) % starts.length];
+    mark();
+  }
+
+  // -- confirmation (inside the palette) ---------------------------------------------------------------------------
+  function confirmItems() {
+    const group = pending.confirm;
+    return [
+      {id: 'confirm:yes', group, title: pending.confirmLabel || pending.title, detail: pending.hit ? pending.title : pending.detail || '', icon: 'confirm', danger: !!pending.danger,
+        run: () => { const cmd = pending; pending = null; close(); try { cmd.run(); } catch (error) { window.hubToast?.(String(error), 'err'); } }},
+      {id: 'confirm:no', group, title: tr('Cancelar', 'Cancel'), detail: tr('Vuelve a la lista', 'Back to the list'), icon: 'back', run: () => cancelConfirm()},
+    ];
+  }
+
+  function cancelConfirm() { pending = null; active = 0; render(); input.focus(); }
+
   function run(index) {
     const cmd = items[index];
     if (!cmd) return;
-    if (!cmd.always) remember(cmd.id);
+    if (cmd.id.startsWith('confirm:')) { cmd.run(); return; }
+    if (!cmd.always) remember(cmd);
+    if (cmd.confirm) {
+      pending = cmd; active = 0; render();
+      live.textContent = cmd.confirm;
+      input.focus();
+      return;
+    }
     close();
     try { cmd.run(); } catch (error) { window.hubToast?.(String(error), 'err'); }
   }
@@ -198,7 +387,8 @@
   function setMode(next, rerender = true) {
     mode = next;
     for (const b of modeButtons) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
-    input.placeholder = mode === 'actions' ? tr('Arrancar, parar, mantener viva… (escribe una app)', 'Start, stop, keep alive… (type an app)') : tr('Ir a una página, una app o un proyecto…', 'Go to a page, an app or a project…');
+    input.placeholder = mode === 'actions' ? tr('Arrancar, parar, mantener viva… (escribe una app)', 'Start, stop, keep alive… (type an app)') : tr('Ir a una app, una pestaña o buscar en la memoria…', 'Go to an app, a tab or search the memory…');
+    if (mode !== 'go') askMemory('');
     if (rerender) { active = 0; render(); }
   }
 
@@ -207,33 +397,49 @@
     const head = node('div', 'hub-palette-head');
     const modes = node('div', 'hub-palette-modes'); modes.setAttribute('role', 'group'); modes.setAttribute('aria-label', tr('Modo', 'Mode'));
     modeButtons = [['go', tr('Ir a', 'Go to')], ['actions', tr('Acciones', 'Actions')]].map(([id, label]) => {
-      const b = node('button', '', label); b.type = 'button'; b.dataset.mode = id; b.onclick = () => { setMode(id); input.focus(); }; modes.append(b); return b;
+      const b = node('button', '', label); b.type = 'button'; b.dataset.mode = id; b.tabIndex = -1; b.onclick = () => { setMode(id); input.focus(); }; modes.append(b); return b;
     });
     input = node('input', 'hub-palette-input'); input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false;
     input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'true'); input.setAttribute('aria-controls', 'hub-palette-list'); input.setAttribute('aria-autocomplete', 'list');
-    head.append(input, modes);
+    const closer = node('button', 'hub-palette-close', '×'); closer.type = 'button'; closer.tabIndex = -1; closer.onclick = () => close();
+    head.append(input, modes, closer);
     list = node('ul', 'hub-palette-list'); list.id = 'hub-palette-list'; list.setAttribute('role', 'listbox');
     hint = node('p', 'hub-palette-hint');
-    dialog.append(head, list, hint);
+    live = node('p', 'hub-palette-live'); live.setAttribute('aria-live', 'polite'); live.setAttribute('role', 'status');
+    dialog.append(head, list, hint, live);
     document.body.append(dialog);
-    input.addEventListener('input', () => { active = 0; render(); });
-    input.addEventListener('keydown', event => {
-      if (event.key === 'ArrowDown') { event.preventDefault(); active = Math.min(items.length - 1, active + 1); mark(); }
-      else if (event.key === 'ArrowUp') { event.preventDefault(); active = Math.max(0, active - 1); mark(); }
+    input.addEventListener('input', () => { active = 0; moved = false; pending = null; askMemory(mode === 'go' && !input.value.startsWith('>') ? query() : ''); render(); });
+    // On the dialog, so the keys keep working after a click on a row moved the focus away from the box.
+    dialog.addEventListener('keydown', event => {
+      if (event.target instanceof HTMLButtonElement && event.key === 'Enter') return;          // a mode or close button
+      if (event.target !== input && event.key.length === 1 && !event.ctrlKey && !event.metaKey) input.focus();   // typing goes to the box
+      if (event.key === 'ArrowDown') { event.preventDefault(); moved = true; active = Math.min(items.length - 1, active + 1); mark(); }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); moved = true; active = Math.max(0, active - 1); mark(); }
       else if (event.key === 'Home' && event.ctrlKey) { active = 0; mark(); }
+      else if (event.key === 'End' && event.ctrlKey) { active = Math.max(0, items.length - 1); mark(); }
       else if (event.key === 'Enter') { event.preventDefault(); run(active); }
-      else if (event.key === 'Tab') { event.preventDefault(); setMode(mode === 'go' ? 'actions' : 'go'); }
+      else if (event.key === 'Tab') { event.preventDefault(); moved = true; jumpGroup(event.shiftKey ? -1 : 1); }
       else if (event.key === 'Backspace' && !input.value && mode === 'actions') { setMode('go'); }
     });
+    // Esc in a confirmation goes back to the list; otherwise it closes the palette.
+    dialog.addEventListener('cancel', event => { if (pending) { event.preventDefault(); cancelConfirm(); } });
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
-    dialog.addEventListener('close', () => document.documentElement.classList.remove('hub-palette-open'));
+    dialog.addEventListener('close', () => {
+      document.documentElement.classList.remove('hub-palette-open');
+      pending = null; clearTimeout(memory.timer); memory.controller?.abort(); memory.seq++;
+      Object.assign(memory, {q: '', status: 'idle', hits: [], error: '', controller: null});
+    });
   }
 
   function open(nextMode = 'go') {
     if (!dialog) build();
-    hint.textContent = tr('↑↓ elegir · Intro ejecutar · Tab cambia de modo · «>» acciones · Esc cerrar', '↑↓ choose · Enter run · Tab switches mode · “>” actions · Esc close');
+    dialog.setAttribute('aria-label', tr('Paleta de comandos', 'Command palette'));
+    input.setAttribute('aria-label', tr('Ir a, ejecutar o buscar en la memoria', 'Go to, run or search the memory'));
+    list.setAttribute('aria-label', tr('Resultados', 'Results'));
+    dialog.querySelector('.hub-palette-close').setAttribute('aria-label', tr('Cerrar', 'Close'));
+    hint.textContent = tr('↑↓ elegir · Intro abrir · Tab salta de grupo · «>» acciones · Esc cerrar', '↑↓ choose · Enter open · Tab jumps group · “>” actions · Esc close');
     for (const b of modeButtons) b.textContent = b.dataset.mode === 'go' ? tr('Ir a', 'Go to') : tr('Acciones', 'Actions');
-    input.value = ''; active = 0; setMode(nextMode, false); render();
+    input.value = ''; active = 0; moved = false; pending = null; live.textContent = ''; setMode(nextMode, false); render();
     if (!dialog.open) dialog.showModal();
     document.documentElement.classList.add('hub-palette-open');
     input.focus();
@@ -249,5 +455,6 @@
     }
   }, true);
 
-  window.HubPalette = {open, close, commands: () => [...pages(), ...projectCommands(), ...appCommands(), ...globalActions()].map(({run, app, ...rest}) => ({...rest, app: app?.id}))};
+  window.HubPalette = {open, close, openHit,
+    commands: () => [...pages(), ...projectCommands(), ...appCommands(), ...globalActions()].map(({run, app, ...rest}) => ({...rest, app: app?.id}))};
 })();

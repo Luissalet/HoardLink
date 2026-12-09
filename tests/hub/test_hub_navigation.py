@@ -113,10 +113,14 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 page.locator('.sr-q').wait_for()
                 page.wait_for_function('document.activeElement === document.querySelector(".sr-q")')
                 assert page.locator('.sr-q').input_value() == 'alpha'
-                # Ctrl+K opens it anywhere; Tab switches to quick actions; Esc closes it.
+                # Ctrl+K opens it anywhere; Tab jumps to the next group; ">" switches to quick actions; Esc closes it.
                 page.keyboard.press('Control+k')
                 page.locator('#hub-palette[open]').wait_for()
+                first_group = page.locator('#hub-palette [aria-selected="true"]').get_attribute('data-group')
                 page.keyboard.press('Tab')
+                assert page.locator('#hub-palette [aria-selected="true"]').get_attribute('data-group') != first_group
+                assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'go'
+                page.keyboard.type('>')
                 assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'actions'
                 page.keyboard.press('Escape')
                 page.locator('#hub-palette').wait_for(state='hidden')

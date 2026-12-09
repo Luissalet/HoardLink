@@ -1,0 +1,512 @@
+"""Open by URI: turn a family URI (``hoard://<app>/<type>/<id>``) and an optional passage locator into the address of
+that thing inside the app that owns it.
+
+The contract is opt-in. An app declares, in its manifest (``faustus-plugin.json``), how its URIs map to its own pages::
+
+    "x-family": {"open": [
+        {"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"},
+        {"uri": "hoard://links/document/article-{id}", "path": "/#/read/{id}?at={locator}"},
+        {"uri": "hoard://talos/{kind}/{rest*}", "path": "/memory?uri={uri}"}
+    ]}
+
+* ``uri`` is a pattern over the URI without its ``#fragment``. Literal text must match exactly. ``{name}`` matches one
+  path segment (no ``/``), ``{name*}`` matches the rest of the URI (one or more segments). Names are
+  ``[a-z_][a-z0-9_]*``. ``uri`` and ``locator`` are reserved names.
+* ``path`` is where that item lives, relative to the app's address. It starts with ``/``, ``#`` or ``?``. Placeholders
+  are filled with the decoded value, percent-encoded again (``{name*}`` keeps its ``/``). ``{uri}`` is the whole URI and
+  ``{locator}`` the passage locator, both encoded. A pattern whose path uses ``{locator}`` is only used when a locator
+  is given; list it before the same pattern without the locator.
+* ``locator`` (optional) is a pattern over the passage locator, such as ``page:{page}``: the entry is used only when
+  the locator matches it, and its placeholders can be used in ``path`` (``"path": "/#/doc/{id}?p={page}"``).
+* The first pattern that matches wins. Invalid patterns are ignored and reported (:func:`declared_patterns`).
+
+An app hosted inside another (``x-family.absorbed_by: {id, module}``, not standalone) resolves under its host: its own
+patterns are relative to ``/<module>`` on the host's address, the host may also declare patterns for the guest's URIs
+(relative to the host's root), and without any pattern the guest's module page on the host opens.
+
+:func:`resolve` is pure: it takes the URI, the locator and the apps as plain dicts (``id, name, url, state, launchable,
+family``) and returns where to go, whether it is the exact place (``exact``), and what the Hub must do first
+(``action``: ``open``, ``start`` when the app is stopped and can be started, ``unavailable`` otherwise).
+:class:`OpenUriFacet` serves it: ``GET /api/open?uri=&locator=``, ``POST /api/open`` (opens it in the app's usual
+window, starting the app first when ``start`` is true), ``GET /api/open/recall?q=`` (the central memory's hits, each
+already resolved) and the read-only tool ``hub_open_uri``.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from typing import Any, Callable, Iterable, Optional
+from urllib.parse import quote, unquote, urlsplit
+
+from . import desktop
+from .facets import Facet, Request
+
+URI_RE = re.compile(r"^hoard://([a-z0-9][a-z0-9_-]{0,63})/([^#\s]+)(?:#(.*))?$")
+_PLACEHOLDER = re.compile(r"\{([a-z_][a-z0-9_]*)(\*?)\}")
+_RESERVED = {"uri", "locator"}
+MAX_PATTERNS = 64
+MAX_URI = 2048
+MAX_LOCATOR = 512
+MEMORY_APP = "mopple"
+MEMORY_TOOL = "mopple_recall"
+MEMORY_TIMEOUT_S = 4.0
+DATE_KEYS = ("valid_from", "recorded_at", "updated_at", "created_at", "date")
+
+#: Stand-in for tests: how a URL is shown in an app's own window (same call the Hub uses to open an app).
+open_window: Callable[..., dict[str, Any]] = desktop.open_window
+open_in_browser: Callable[[str], dict[str, Any]] = desktop.open_in_browser
+
+RUNNING = ("running", "foreign")
+
+
+def _note(es: str, en: str) -> dict[str, str]:
+    return {"es": es, "en": en}
+
+
+# ---- patterns ---------------------------------------------------------------------------------------------------------
+
+class Pattern:
+    """One compiled ``{uri, path}`` entry of an app's ``x-family.open``."""
+
+    __slots__ = ("uri", "path", "locator", "app", "regex", "names", "rest", "loc_regex", "loc_names", "needs_locator")
+
+    def __init__(self, uri: str, path: str, locator: Optional[str] = None):
+        m = URI_RE.match(uri)
+        if not m or m.group(3) is not None:
+            raise ValueError("uri must be hoard://<app>/<...> without a fragment")
+        self.uri, self.path, self.app = uri, path, m.group(1)
+        body = uri[len("hoard://"):]
+        parts, names, rest, last = [], [], set(), 0
+        for p in _PLACEHOLDER.finditer(body):
+            name, star = p.group(1), p.group(2)
+            if name in _RESERVED:
+                raise ValueError(f"{{{name}}} is reserved and cannot appear in the uri")
+            if name in names:
+                raise ValueError(f"{{{name}}} appears twice")
+            if star and p.end() != len(body):
+                raise ValueError(f"{{{name}*}} must end the uri")
+            parts.append(re.escape(body[last:p.start()]))
+            parts.append(f"(?P<{name}>.+)" if star else f"(?P<{name}>[^/]+)")
+            names.append(name)
+            if star:
+                rest.add(name)
+            last = p.end()
+        literal = body[last:]
+        if "{" in _PLACEHOLDER.sub("", body) or "}" in _PLACEHOLDER.sub("", body):
+            raise ValueError("unbalanced braces in the uri")
+        parts.append(re.escape(literal))
+        self.regex = re.compile("^" + "".join(parts) + "$")
+        self.names, self.rest = tuple(names), frozenset(rest)
+        self.locator, self.loc_regex, self.loc_names = locator, None, ()
+        if locator is not None:
+            self.loc_regex, self.loc_names = _locator_regex(locator, set(names))
+        if not isinstance(path, str) or not path or path[0] not in "/#?":
+            raise ValueError("path must start with /, # or ?")
+        if path.startswith("//") or "://" in path or "\\" in path or any(c.isspace() for c in path):
+            raise ValueError("path must stay inside the app (no host, no backslash, no spaces)")
+        used = {p.group(1) for p in _PLACEHOLDER.finditer(path)}
+        unknown = used - set(names) - set(self.loc_names) - _RESERVED
+        if unknown:
+            raise ValueError("path uses placeholders the uri does not define: " + ", ".join(sorted(unknown)))
+        if any(p.group(2) for p in _PLACEHOLDER.finditer(path)):
+            raise ValueError("write {name} in the path, without *")
+        leftover = _PLACEHOLDER.sub("", path)
+        if "{" in leftover or "}" in leftover:
+            raise ValueError("unbalanced braces in the path")
+        self.needs_locator = "locator" in used or locator is not None
+
+    def match(self, uri_body: str, locator: str = "") -> Optional[dict[str, str]]:
+        m = self.regex.match(uri_body)
+        if not m:
+            return None
+        values = {}
+        if self.loc_regex is not None:
+            lm = self.loc_regex.match(locator or "")
+            if not lm:
+                return None
+            values.update({name: lm.group(name) for name in self.loc_names})
+        for name in self.names:
+            raw = m.group(name)
+            value = unquote(raw)
+            if name in self.rest:
+                if any(seg in ("", ".", "..") for seg in value.split("/")):
+                    return None
+            elif "/" in value or value in (".", ".."):
+                return None
+            values[name] = value
+        return values
+
+    def fill(self, values: dict[str, str], *, uri: str, locator: str) -> str:
+        def sub(p: re.Match) -> str:
+            name = p.group(1)
+            if name == "uri":
+                return quote(uri, safe="")
+            if name == "locator":
+                return quote(locator, safe="")
+            return quote(values[name], safe="/" if name in self.rest else "")
+        return _PLACEHOLDER.sub(sub, self.path)
+
+    def to_dict(self) -> dict[str, str]:
+        return {"uri": self.uri, **({"locator": self.locator} if self.locator is not None else {}), "path": self.path}
+
+
+def _locator_regex(locator: Any, taken: set[str]) -> tuple[re.Pattern, tuple[str, ...]]:
+    """A ``locator`` pattern (``page:{page}``): literal text and ``{name}`` parts, matched against the whole locator."""
+    if not isinstance(locator, str) or not locator or len(locator) > 200:
+        raise ValueError("locator must be a short pattern such as page:{page}")
+    parts, names, last = [], [], 0
+    for p in _PLACEHOLDER.finditer(locator):
+        name = p.group(1)
+        if p.group(2) or name in _RESERVED or name in taken or name in names:
+            raise ValueError(f"locator placeholder {{{name}}} must be new, without *, and not uri or locator")
+        parts += [re.escape(locator[last:p.start()]), f"(?P<{name}>.+?)"]
+        names.append(name)
+        last = p.end()
+    leftover = _PLACEHOLDER.sub("", locator)
+    if "{" in leftover or "}" in leftover:
+        raise ValueError("unbalanced braces in the locator")
+    parts.append(re.escape(locator[last:]))
+    return re.compile("^" + "".join(parts) + "$"), tuple(names)
+
+
+def declared_patterns(family: Any) -> tuple[list[Pattern], list[str]]:
+    """The valid patterns of an app's ``x-family`` block, in order, and one message per invalid entry."""
+    raw = family.get("open") if isinstance(family, dict) else None
+    if raw is None:
+        return [], []
+    if not isinstance(raw, list):
+        return [], ["x-family.open must be a list of {uri, path}"]
+    out, errors = [], []
+    for i, entry in enumerate(raw[:MAX_PATTERNS]):
+        if not isinstance(entry, dict) or not isinstance(entry.get("uri"), str) or not isinstance(entry.get("path"), str):
+            errors.append(f"open[{i}]: needs uri and path strings")
+            continue
+        try:
+            out.append(Pattern(entry["uri"], entry["path"], entry.get("locator")))
+        except ValueError as exc:
+            errors.append(f"open[{i}]: {exc}")
+    if len(raw) > MAX_PATTERNS:
+        errors.append(f"open: only the first {MAX_PATTERNS} patterns are read")
+    return out, errors
+
+
+def parse_uri(uri: Any) -> tuple[str, str, str]:
+    """``(app, body without the fragment, fragment)``; ``ValueError`` when it is not a family URI."""
+    text = str(uri or "").strip()
+    if len(text) > MAX_URI:
+        raise ValueError("uri is too long")
+    m = URI_RE.match(text)
+    if not m:
+        raise ValueError("uri must look like hoard://<app>/<type>/<id>")
+    body = text[len("hoard://"):].split("#", 1)[0]
+    return m.group(1), body, unquote(m.group(3) or "")
+
+
+def join(base: str, path: str) -> str:
+    """``path`` (``/x``, ``#/x`` or ``?x``) under ``base`` (an app's address, maybe with a path of its own)."""
+    base = base.rstrip("/")
+    return base + path if path.startswith("/") else base + "/" + path
+
+
+def _host_of(family: Any) -> Optional[tuple[str, str]]:
+    """``(host id, module)`` of an app hosted inside another and not standalone; None otherwise."""
+    if not isinstance(family, dict) or not isinstance(family.get("absorbed_by"), dict):
+        return None
+    absorbed = family["absorbed_by"]
+    host = absorbed.get("id")
+    if not isinstance(host, str) or not host.strip():
+        return None
+    if absorbed.get("standalone", family.get("standalone")) is True:
+        return None
+    module = absorbed.get("module")
+    module = module.strip().strip("/") if isinstance(module, str) else ""
+    if module and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}(?:/[A-Za-z0-9][A-Za-z0-9_-]{0,40}){0,3}", module):
+        module = ""
+    return host.strip(), module
+
+
+# ---- resolving ---------------------------------------------------------------------------------------------------------
+
+def _find(apps: dict[str, dict[str, Any]], app_id: str) -> Optional[dict[str, Any]]:
+    if app_id in apps:
+        return apps[app_id]
+    folded = app_id.casefold()
+    return next((a for k, a in apps.items() if k.casefold() == folded), None)
+
+
+def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+    """Where ``uri`` (and the passage ``locator``) opens.
+
+    ``apps``: ``[{id, name, url, state, launchable, family}]`` (the Hub's snapshot entries). Answer::
+
+        {ok, uri, locator, uri_app, app, app_name, state, launchable, action, url, exact, pattern?,
+         locator_used, hosted_in?, module?, reason, note: {es, en}}
+
+    ``app`` is the app whose window opens (the host for a hosted app). ``exact`` is true when a declared pattern
+    matched. ``action`` is ``open`` (running), ``start`` (stopped and startable: start it, then open) or
+    ``unavailable``. ``reason``: ``pattern``, ``no_pattern`` (the app declares none: its home opens) or ``no_match``
+    (none of its patterns fits this URI: its home opens). Errors: ``{ok: false, status, code, error}`` with ``code``
+    ``bad_uri`` (400) or ``unknown_app`` (404)."""
+    try:
+        uri_app, body, fragment = parse_uri(uri)
+    except ValueError as exc:
+        return {"ok": False, "status": 400, "code": "bad_uri", "error": str(exc)}
+    uri_text = str(uri).strip()
+    loc = str(locator).strip() if isinstance(locator, (str, int)) and str(locator).strip() else fragment
+    if len(loc) > MAX_LOCATOR:
+        return {"ok": False, "status": 400, "code": "bad_uri", "error": "locator is too long"}
+    by_id = {str(a.get("id")): a for a in apps if isinstance(a, dict) and a.get("id")}
+    guest = _find(by_id, uri_app)
+    if guest is None:
+        return {"ok": False, "status": 404, "code": "unknown_app", "uri_app": uri_app, "uri": uri_text,
+                "error": f"no app of the family is called {uri_app}",
+                "note": _note(f"Ninguna aplicación del Hub se llama «{uri_app}».",
+                              f"No application on the Hub is called “{uri_app}”.")}
+    owner, base, module = guest, str(guest.get("url") or ""), ""
+    candidates: list[tuple[Pattern, str]] = []
+    own, _ = declared_patterns(guest.get("family"))
+    hosted = _host_of(guest.get("family"))
+    if hosted is not None:
+        host = _find(by_id, hosted[0])
+        if host is not None:
+            owner, module = host, hosted[1]
+            host_base = str(host.get("url") or "")
+            base = join(host_base, "/" + module) if module else host_base
+            host_patterns, _ = declared_patterns(host.get("family"))
+            candidates = [(p, base) for p in own] + [(p, host_base) for p in host_patterns]
+        else:
+            candidates = [(p, base) for p in own]
+    else:
+        candidates = [(p, base) for p in own]
+    candidates = [(p, b) for p, b in candidates if p.app.casefold() == uri_app.casefold()]
+
+    out: dict[str, Any] = {"ok": True, "uri": uri_text, "locator": loc, "uri_app": str(guest.get("id")),
+                           "app": str(owner.get("id")), "app_name": str(owner.get("name") or owner.get("id")),
+                           "state": str(owner.get("state") or "down"), "launchable": bool(owner.get("launchable")),
+                           "exact": False, "locator_used": False}
+    if owner is not guest:
+        out.update(hosted_in=out["app"], module=module, guest_name=str(guest.get("name") or guest.get("id")))
+    chosen = None
+    for pattern, pattern_base in candidates:
+        if pattern.needs_locator and not loc:
+            continue
+        values = pattern.match(body, loc)
+        if values is not None:
+            chosen = (pattern, pattern_base, values)
+            break
+    name = out["app_name"]
+    if chosen is not None:
+        pattern, pattern_base, values = chosen
+        out.update(url=join(pattern_base, pattern.fill(values, uri=uri_text, locator=loc)), exact=True,
+                   pattern=pattern.to_dict(), locator_used=pattern.needs_locator, reason="pattern",
+                   note=_note(f"Abre el elemento en {name}.", f"Opens the item in {name}."))
+        if loc and not pattern.needs_locator:
+            out["note"] = _note(f"Abre el documento en {name}; la aplicación no sabe ir al pasaje.",
+                                f"Opens the document in {name}; the application cannot go to the passage.")
+    else:
+        home = join(base, "/") if base else ""
+        out.update(url=home, reason="no_match" if candidates else "no_pattern",
+                   note=_note(f"{name} no sabe abrir este elemento directamente: se abre su portada.",
+                              f"{name} cannot open this item directly: its home page opens."))
+    state = out["state"]
+    if state in RUNNING or state == "starting":
+        out["action"] = "open"
+    elif out["launchable"]:
+        out["action"] = "start"
+    else:
+        out["action"] = "unavailable"
+        out["note"] = _note(f"{name} está parada y el Hub no puede arrancarla.",
+                            f"{name} is stopped and the Hub cannot start it.")
+    if not out["url"]:
+        out["action"] = "unavailable"
+    return out
+
+
+def check_manifest(family: Any) -> dict[str, Any]:
+    """What an app's ``x-family.open`` declares: ``{patterns: [{uri, path}], errors}`` (for docs and audits)."""
+    patterns, errors = declared_patterns(family)
+    return {"patterns": [p.to_dict() for p in patterns], "errors": errors}
+
+
+# ---- the memory, resolved ----------------------------------------------------------------------------------------------
+
+def _hit_date(raw: Any) -> str:
+    if not isinstance(raw, dict):
+        return ""
+    for key in DATE_KEYS:
+        if isinstance(raw.get(key), str) and raw[key].strip():
+            return raw[key].strip()
+    source = raw.get("source")
+    if isinstance(source, dict):
+        for key in ("added_at", *DATE_KEYS):
+            if isinstance(source.get(key), str) and source[key].strip():
+                return source[key].strip()
+    return ""
+
+
+def memory_hits(answer: Any, limit: int, passages: bool) -> list[dict[str, Any]]:
+    """A ``mopple_recall`` answer as ``[{uri, title, snippet, app, kind, locator, date, score?}]``."""
+    from .search import _unwrap, mopple_hits
+    data = _unwrap(answer)
+    raw_hits = data.get("hits") if isinstance(data, dict) and isinstance(data.get("hits"), list) else []
+    dates = {str(h.get("uri") or ""): _hit_date(h) for h in raw_hits if isinstance(h, dict)}
+    out = []
+    for h in mopple_hits(data, limit, passages=passages):
+        uri = h.get("ref") or ""
+        if not uri:
+            continue
+        hit = {"uri": uri, "title": h["title"], "snippet": h["snippet"], "app": h["app"], "kind": h.get("kind") or "",
+               "locator": h.get("locator") or "", "date": dates.get(uri, "")}
+        if "score" in h:
+            hit["score"] = h["score"]
+        out.append(hit)
+    return out
+
+
+# ---- the facet ---------------------------------------------------------------------------------------------------------
+
+class OpenUriFacet(Facet):
+    id = "open_uri"
+    ui_scripts = ("open_uri.js",)
+
+    def __init__(self, hub: Any):
+        super().__init__(hub)
+        self.memory_timeout_s = MEMORY_TIMEOUT_S
+
+    def _apps(self) -> list[dict[str, Any]]:
+        try:
+            apps = self.hub.snapshot().get("apps") or []
+        except Exception:  # noqa: BLE001
+            apps = []
+        if apps:
+            return [a for a in apps if isinstance(a, dict)]
+        return [{**a.to_dict(check_icon=False), "state": "down"} for a in getattr(self.hub, "apps", [])]
+
+    def resolve(self, uri: Any, locator: Any = None) -> dict[str, Any]:
+        text = str(uri or "").strip()
+        m = URI_RE.match(text)
+        if m and self.hub.get(m.group(1)) is not None and self.hub.get(m.group(1)).id != m.group(1):
+            text = f"hoard://{self.hub.get(m.group(1)).id}/" + text.split("/", 3)[3]     # a renamed app's old id
+        return resolve(text, locator, self._apps())
+
+    def open(self, uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window") -> dict[str, Any]:
+        """Open the resolved address in the app's own window (``mode: "browser"`` for a browser tab). A stopped app is
+        only started with ``start: true``; without it the answer is ``409 not_running`` with the resolution."""
+        res = self.resolve(uri, locator)
+        if not res.get("ok"):
+            return res
+        if res["action"] == "unavailable":
+            return {**res, "ok": False, "status": 409, "code": "unavailable",
+                    "error": f"{res['app']} is not running and cannot be started here"}
+        started = None
+        if res["action"] == "start":
+            if not start:
+                return {**res, "ok": False, "status": 409, "code": "not_running",
+                        "error": f"{res['app']} is not running; send start: true to start it first"}
+            started = self.hub.start(res["app"], wait=True)
+            if not started.get("ok"):
+                return {**res, "ok": False, "status": int(started.get("status") or 409), "code": "start_failed",
+                        "error": str(started.get("error") or "the app did not start"), "started": started}
+            res = {**res, "state": "running", "action": "open"}
+        cfg = self.hub.config
+        if getattr(cfg, "isolated", False):
+            return {**res, "opened": False, "mode": "headless", **({"started": started} if started else {})}
+        app = self.hub.get(res["app"])
+        if mode == "browser":
+            shown = open_in_browser(res["url"])
+        else:
+            size = getattr(cfg, "window_size", (1280, 860))
+            shown = open_window(res["url"], res["app"], cfg.profiles_dir, browser=cfg.browser,
+                                size=(int(size[0]), int(size[1])), engine=cfg.window_engine,
+                                name=getattr(app, "name", res["app_name"]), icon=getattr(app, "icon_path", None))
+        out = {**res, "opened": bool(shown.get("ok")), "mode": shown.get("mode") or mode}
+        if started:
+            out["started"] = started
+        if not shown.get("ok"):
+            out.update(ok=False, status=502, code="open_failed", error=str(shown.get("error") or shown.get("detail") or "not opened"))
+        return out
+
+    def recall(self, q: str, limit: int = 8, passages: bool = True) -> dict[str, Any]:
+        """The central memory's hits for ``q``, each with where it opens. ``memory``: ``up``, ``down`` (not installed or
+        not running: nothing asked) or ``error``."""
+        t0 = time.monotonic()
+        q = str(q or "").strip()
+        if not q:
+            return {"ok": False, "status": 400, "error": "q is required"}
+        limit = max(1, min(int(limit or 8), 20))
+        apps = self._apps()
+        memory = next((a for a in apps if a.get("id") == MEMORY_APP), None)
+        if memory is None or memory.get("state") not in RUNNING:
+            return {"ok": True, "q": q, "memory": "down", "hits": [],
+                    "reason": "not installed" if memory is None else "not running", "took_ms": 0}
+        args: dict[str, Any] = {"query": q, "limit": limit}
+        if passages:
+            args["granularity"] = "passage"
+        res = self.hub.call_app(MEMORY_APP, MEMORY_TOOL, args, caller="hub", timeout=self.memory_timeout_s)
+        if res.get("ok") and passages:
+            from .search import _unwrap
+            inner = _unwrap(res.get("result"))
+            if isinstance(inner, dict) and inner.get("ok") is False and "granularity" in str(inner.get("error") or ""):
+                args.pop("granularity")
+                passages = False
+                res = self.hub.call_app(MEMORY_APP, MEMORY_TOOL, args, caller="hub", timeout=self.memory_timeout_s)
+        took = int((time.monotonic() - t0) * 1000)
+        if not res.get("ok"):
+            return {"ok": True, "q": q, "memory": "error", "hits": [], "took_ms": took,
+                    "error": str(res.get("error") or f"HTTP {res.get('status')}")[:200]}
+        from .search import _unwrap
+        inner = _unwrap(res.get("result"))
+        if isinstance(inner, dict) and inner.get("ok") is False:
+            return {"ok": True, "q": q, "memory": "error", "hits": [], "took_ms": took,
+                    "error": str(inner.get("error") or "failed")[:200]}
+        hits = memory_hits(inner, limit, passages)
+        for hit in hits:
+            where = resolve(hit["uri"], hit["locator"] or None, apps)
+            hit["open"] = {k: where.get(k) for k in ("ok", "url", "exact", "app", "app_name", "state", "action",
+                                                     "locator_used", "hosted_in", "guest_name", "module", "reason", "note") if k in where}
+        return {"ok": True, "q": q, "memory": "up", "passages": passages, "hits": hits, "took_ms": took}
+
+    # -- HTTP / tools ------------------------------------------------------------------------------------------------------
+    def get(self, req: Request) -> Optional[Any]:
+        if req.path == "/api/open":
+            return self.resolve(req.q("uri") or "", req.q("locator"))
+        if req.path == "/api/open/recall":
+            return self.recall(req.q("q") or "", req.q_int("limit", 8), passages=req.q_bool("passages", True))
+        return None
+
+    def post(self, req: Request) -> Optional[Any]:
+        if req.path != "/api/open":
+            return None
+        if req.caller() is None:
+            return {"ok": False, "status": 401, "error": "use the hub's page or send the hub's bearer token"}
+        body = req.body or {}
+        mode = "browser" if body.get("mode") == "browser" else "window"
+        return self.open(body.get("uri"), body.get("locator"), start=body.get("start") is True, mode=mode)
+
+    @classmethod
+    def tools(cls) -> list[dict[str, Any]]:
+        return [{
+            "name": "hub_open_uri",
+            "description": "Where a family URI opens. Keywords: abrir por URI, enlace profundo, open uri, deep link, "
+                           "hoard://.\nGiven hoard://<app>/<type>/<id> (and a passage locator from hub_search passages), "
+                           "returns the address inside the owning app (url), whether it is the exact item (exact) or "
+                           "only the app's home, the app's state and what must happen first (action: open, start, "
+                           "unavailable). Read only: it opens nothing.",
+            "inputSchema": {"type": "object", "properties": {
+                "uri": {"type": "string", "description": "A hoard://<app>/<type>/<id> URI."},
+                "locator": {"type": "string", "description": "The passage locator, when the hit is a passage."}},
+                "required": ["uri"], "additionalProperties": False},
+            "annotations": {"readOnlyHint": True},
+        }]
+
+    def handlers(self) -> dict[str, Any]:
+        def hub_open_uri(a: dict[str, Any]) -> dict[str, Any]:
+            res = self.resolve(a.get("uri"), a.get("locator"))
+            res.pop("status", None)
+            return res
+        return {"hub_open_uri": hub_open_uri}
+
+
+__all__ = ["OpenUriFacet", "Pattern", "check_manifest", "declared_patterns", "join", "memory_hits", "parse_uri",
+           "resolve"]
