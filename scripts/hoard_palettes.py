@@ -59,7 +59,14 @@ PALETTES: dict[str, tuple[str, float | None, float]] = {
     "tantalus":     ("#ec8a40", None, 0.16),
     "vitruvius":    ("#6a8ced", None, 0.208),
     "vulcan":       ("#e66d40", None, 0.16),
+    "cyrano":       ("#55c8cd", None, 0.16),
+    "hyde":         ("#af94ea", None, 0.192),
+    "nikias":       ("#64c992", None, 0.16),
+    "dorian-demo":  ("#ed759a", None, 0.176),
 }
+
+# Apps that share another app's palette (alias -> app id); emitted right after it.
+ALIASES: dict[str, str] = {"boltagon": "cyrano"}
 
 
 def hx(h: float, s: float, l: float) -> str:
@@ -201,6 +208,9 @@ def main() -> None:
     out.append(block(":root", w))
     for app_id, spec in PALETTES.items():
         out.append(block(f'html[data-hoard-app="{app_id}"]', palette(*spec)))
+        for alias, target in ALIASES.items():
+            if target == app_id:
+                out.append(block(f'html[data-hoard-app="{alias}"]', palette(*spec)))
     out.append(BASE)
     print("\n\n".join(out))
 
