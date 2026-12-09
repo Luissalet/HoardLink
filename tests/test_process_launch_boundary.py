@@ -18,10 +18,6 @@ USER_OPEN = {
     ("net.py", "open_in_browser", "webbrowser.open", "url"),
     ("hub/desktop.py", "open_folder", "os.startfile", "path"),
 }
-PENDING = {
-    # The existing start_app launch supplies CREATE_NO_WINDOW via _detached_kwargs.
-    ("hub/procs.py", "start_app", "subprocess.Popen", "cmd"),
-}
 EMBEDDED = {"launch.py": "_SPAWNER", "hub/integration_checks.py": "REMOTE_RUNNER"}
 LAUNCHERS = {
     "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call",
@@ -158,7 +154,7 @@ def _direct_launches(source, path):
 
 
 def test_process_launches_use_the_shared_boundary():
-    permitted = USER_OPEN | PENDING
+    permitted = USER_OPEN.copy()
     violations = []
     for file in sorted(SOURCE.rglob("*.py")):
         path = file.relative_to(SOURCE).as_posix()

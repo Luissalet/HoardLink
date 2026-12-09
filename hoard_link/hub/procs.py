@@ -37,7 +37,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-from .._process import run_hidden
+from .._process import popen_hidden, run_hidden
 from .registry import App
 
 HEALTH_TIMEOUT_S = 1.5
@@ -428,16 +428,14 @@ def spawn_detached(cmd: list[str], **kwargs: Any) -> subprocess.Popen:
     job object, so a tool that ends the Hub's job when it restarts the Hub does not take the apps down with it; a job
     that forbids that is answered with access denied, and the app then starts inside it as before."""
     if not IS_WINDOWS:
-        return subprocess.Popen(cmd, **kwargs)
+        return popen_hidden(cmd, **kwargs)
     flags = int(kwargs.pop("creationflags", 0))
-    flags = (flags & ~(getattr(subprocess, "CREATE_NEW_CONSOLE", 0x10) | getattr(subprocess, "DETACHED_PROCESS", 0x08))
-             | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000))
     try:
-        return subprocess.Popen(cmd, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, **kwargs)
+        return popen_hidden(cmd, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, **kwargs)
     except OSError as exc:
         if getattr(exc, "winerror", None) != ERROR_ACCESS_DENIED:
             raise
-    return subprocess.Popen(cmd, creationflags=flags, **kwargs)
+    return popen_hidden(cmd, creationflags=flags, **kwargs)
 
 
 def app_launch_env(

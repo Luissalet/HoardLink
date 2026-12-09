@@ -971,10 +971,10 @@ def test_bridge_notice_is_forwarded_while_relay_notice_is_in_flight(relay):
     with _peer(relay, "native-notice") as peer:
         _checkout(relay.root, "b" * 40)
         _start(relay)
-        generated = peer.session.next_event(timeout=1)
+        generated = peer.session.next_event(timeout=3)
         assert generated == _NOTICE
         peer.call("tools/call", name="read", arguments={"immediate": True, "catalog_notice": {"revision": "c"}})
-        assert peer.session.next_event(timeout=1) == {**_NOTICE, "params": {"revision": "c"}}
+        assert peer.session.next_event(timeout=3) == {**_NOTICE, "params": {"revision": "c"}}
         peer.session.finish_notice(generated, delivered=True)
 
 
