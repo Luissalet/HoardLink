@@ -122,6 +122,22 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 first.locator(".sr-handoffs summary").click()
                 first.locator(".sr-handoff-results", has_text="Importar documento").wait_for()
                 first.locator(".sr-handoffs summary").click()
+                if width == 390:
+                    saved = page.locator(".sr-saved")
+                    saved.locator("summary").click()
+                    saved.get_by_text("Todavía no hay búsquedas guardadas.").wait_for()
+                    saved.get_by_role("button", name="Guardar esta búsqueda").click()
+                    saved.get_by_role("link", name="factura agua").wait_for()
+                    other = context.new_page()
+                    other.goto(ui_url(hub, "/#hub/search"))
+                    other.locator(".sr-saved summary").click()
+                    other.locator(".sr-saved").get_by_role("link", name="factura agua").click()
+                    other.wait_for_function("() => document.querySelector('.sr-q')?.value === 'factura agua'")
+                    other.locator(".sr-saved summary").click()
+                    other.get_by_role("button", name="Quitar factura agua").click()
+                    other.get_by_text("Todavía no hay búsquedas guardadas.").wait_for()
+                    other.close()
+                    saved.locator("summary").click()
                 # Facet chips with their counts; the words searched.
                 chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
                 assert chip.locator("small").inner_text() == "31"

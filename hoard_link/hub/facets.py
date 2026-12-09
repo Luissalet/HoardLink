@@ -42,6 +42,7 @@ FACET_MODULES = (
     "fleet",
     "today",
     "search",
+    "saved_searches",
     "open_uri",
     "handoffs",
     "flows",

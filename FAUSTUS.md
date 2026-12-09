@@ -239,7 +239,8 @@ memory's exact counts, and «Hoy» lists what the memory recorded in the last
 24 hours or 7 days (`hub_today_home {period}`). Its cards load independently.
 Use `hub_today_home {period, block}` or the corresponding GET query parameter
 to read one card. The Hub page shows the time of the last good data when a
-card's source fails. The `hoard://` addresses
+card's source fails. The activity card counts app events and omits routine
+transport calls and heartbeats. The `hoard://` addresses
 written in the Agora, notifications, chats, mail and notes of the Hub, and in
 the assistant's panel of every app that serves the family links script, are
 links that open the item. Contract and the patterns each app declares:
@@ -265,6 +266,10 @@ Search can restore its last opened item from the `selected` URI and optional
 `locator` in the same address that holds the query and filters.
 Search's Related action opens recorded links through the same graph as
 `hub_refs` and offers a title search for further results.
+Use `hub_search_save {query, filters}` to save a query and its URL filters
+(`view`, `match`, `order`, `app`, `kind`, `scope`). `hub_search_saved` lists
+those queries and `hub_search_remove_saved {id}` removes one. These tools
+share the Saved searches list in the Hub.
 
 ## Outbound mail service
 

@@ -46,6 +46,11 @@
     kinds: { es: "Tipos", en: "Types" },
     filters: { es: "Filtros", en: "Filters" },
     selected: { es: "Último resultado abierto", en: "Last opened result" },
+    saved: { es: "Búsquedas guardadas", en: "Saved searches" },
+    save_search: { es: "Guardar esta búsqueda", en: "Save this search" },
+    remove_search: { es: "Quitar", en: "Remove" },
+    saved_empty: { es: "Todavía no hay búsquedas guardadas.", en: "There are no saved searches yet." },
+    saved_failed: { es: "No se pudieron actualizar las búsquedas guardadas.", en: "Could not update saved searches." },
     handoffs: { es: "Destinos", en: "Destinations" },
     handoff_loading: { es: "Consultando destinos…", en: "Finding destinations…" },
     handoff_empty: { es: "Ninguna aplicación acepta este tipo de elemento.", en: "No application accepts this item type." },
@@ -262,6 +267,11 @@
       .sr-bar .sr-q { flex: 1; min-width: 0; }
       .sr-filters { display: grid; gap: 6px; justify-items: start; }
       .sr-filter-toggle { display: none; }
+      .sr-quick-tools { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: start; }
+      .sr-saved summary { display: flex; align-items: center; min-height: 36px; cursor: pointer; }
+      .sr-saved-list { display: grid; gap: 4px; padding-inline-start: 20px; }
+      .sr-saved-list li { overflow-wrap: anywhere; }
+      .sr-saved-list button { margin-inline-start: 8px; }
       .sr-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
       .sr-controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -318,6 +328,7 @@
       .sr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       @media (max-width: 600px) {
         .sr-filter-toggle { display: inline-flex; min-height: 44px; align-items: center; }
+        .sr-saved summary { min-height: 44px; }
         .sr-filters:not(.is-open) .sr-filter-options { display: none; }
         .sr-terms, .sr-fresh, .sr-dest { order: 1; }
         .sr-controls { gap: 6px 10px; }
@@ -437,7 +448,9 @@
     controlsBox = el("div", "sr-controls");
     chipsBox = el("div", "sr-chips");
     options.append(controlsBox, chipsBox);
-    filters.append(toggle, options);
+    const quick = el("div", "sr-quick-tools");
+    quick.append(toggle, savedSearches(input));
+    filters.append(quick, options);
     box.appendChild(filters);
     statusLine = el("div", "sr-status");
     termsBox = el("div", "sr-status sr-terms");
@@ -457,6 +470,51 @@
     root.appendChild(box);
     buildControls();
     idle();
+  }
+
+  function savedSearches(field) {
+    const url = "/api/search/saved";
+    const details = el("details", "sr-saved");
+    const output = el("div", "sr-saved-content");
+    output.setAttribute("role", "status");
+    const save = button("ghost small", t("save_search"), () => {
+      const state = new URLSearchParams(toHash({...st, q: field.value, selected: null}).split("?")[1] || "");
+      const query = state.get("q");
+      state.delete("q");
+      if (query) update(url, {query, filters: Object.fromEntries(state)});
+    });
+    const enableSave = () => { save.disabled = !field.value.trim(); };
+    field.addEventListener("input", enableSave);
+    details.append(el("summary", "", t("saved")), save, output);
+    details.addEventListener("toggle", () => {
+      if (details.open) { enableSave(); update(url); }
+    });
+    async function update(path, params) {
+      if (output.getAttribute("aria-busy") === "true") return;
+      output.setAttribute("aria-busy", "true");
+      try {
+        if (params && !(await api(path, params))?.ok) throw new Error();
+        const answer = await api(url);
+        if (!answer?.ok) throw new Error();
+        const list = el("ul", "sr-saved-list");
+        for (const search of answer.searches) {
+          const item = el("li", "");
+          const link = el("a", "hub-text-link", search.query);
+          link.href = "#hub/search?" + new URLSearchParams({q: search.query, ...search.filters});
+          link.onclick = () => { details.open = false; };
+          const remove = button("ghost small", t("remove_search"), () => update(url + "/remove", {id: search.id}));
+          remove.setAttribute("aria-label", `${t("remove_search")} ${search.query}`);
+          item.append(link, remove);
+          list.append(item);
+        }
+        output.replaceChildren(list.children.length ? list : el("p", "", t("saved_empty")));
+      } catch (_) {
+        output.textContent = t("saved_failed");
+      } finally {
+        output.setAttribute("aria-busy", "false");
+      }
+    }
+    return details;
   }
 
   // ---- keyboard ------------------------------------------------------------------------------------------------
