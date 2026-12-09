@@ -220,7 +220,12 @@ def test_routes_tool_and_recall(tmp_path, monkeypatch):
     base = hub.config.url
     auth = {"Authorization": "Bearer " + hub.token}
     try:
-        assert http(base + "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc")[0] == 401          # nobody known
+        for route in ("/api/open", "/api/family/open"):
+            status, worker = http(base + route + "?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc&locator=p.%202")
+            assert status == 200 and worker["exact"] and worker["url"].endswith("/documents/abc?page=p.%202")
+            status, unknown = http(base + route + "?uri=hoard%3A%2F%2Fghost%2Fthing%2F1")
+            assert status == 404 and unknown["code"] == "unknown_app"
+        assert not mopple.calls
         assert http(base + "/api/open/recall?q=letter")[0] == 401
         status, res = http(base + "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc&locator=p.%202", headers=auth)
         assert status == 200 and res["exact"] and res["url"] == kafka_app.url.rstrip("/") + "/documents/abc?page=p.%202"
@@ -468,7 +473,8 @@ def test_the_memory_page_opens_in_the_memorys_window_and_describe_names_a_uri(tm
         status, d = http(base + "/api/open/describe?uri=nope", headers=auth)
         assert status == 400 and d["reason"] == "bad_uri"
         # the same routes under the names every app serves them, and the script (no data: public)
-        assert http(base + "/api/family/open?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7")[0] == 401
+        status, worker = http(base + "/api/family/open?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7")
+        assert status == 200 and worker["exact"] is False and "memory_page" not in worker
         status, res = http(base + "/api/family/open?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", headers=auth)
         assert status == 200 and res["exact"] is False and res["memory_page"]["url"] == page
         assert http(base + "/api/family/open/describe?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", headers=auth)[1]["title"] == "Marta, the adjuster"

@@ -229,7 +229,8 @@ While typing, the palette also asks the central memory and lists its passages;
 Enter opens the exact place in the owning app through Open by URI: apps declare
 `x-family.open` patterns (`{uri, path, locator?}`) and `hub_open_uri` (read only)
 returns the address, whether it is exact, and whether the app must be started
-first. When the app has no exact place for an item and the central memory is
+first. A worker can also resolve declared routes directly with `GET /api/open`
+and the `uri` and optional `locator` parameters. When the app has no exact place for an item and the central memory is
 running, the answer also offers the memory's own page of the item
 (`memory_page`); `hub_describe_uri` (read only) says what a URI names, its
 title and app. The palette, the Search tab and «Hoy» show each hit's time ago

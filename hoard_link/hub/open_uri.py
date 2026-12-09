@@ -539,14 +539,14 @@ class OpenUriFacet(Facet):
             return [a for a in apps if isinstance(a, dict)]
         return [{**a.to_dict(check_icon=False), "state": "down"} for a in getattr(self.hub, "apps", [])]
 
-    def resolve(self, uri: Any, locator: Any = None) -> dict[str, Any]:
+    def resolve(self, uri: Any, locator: Any = None, *, lookup_memory: bool = True) -> dict[str, Any]:
         text = str(uri or "").strip()
         m = URI_RE.match(text)
         if m and self.hub.get(m.group(1)) is not None and self.hub.get(m.group(1)).id != m.group(1):
             text = f"hoard://{self.hub.get(m.group(1)).id}/" + text.split("/", 3)[3]     # a renamed app's old id
         apps = self._apps()
         res = resolve(text, locator, apps)
-        if res.get("code") == "unknown_app" and self.describe(text).get("known"):
+        if lookup_memory and res.get("code") == "unknown_app" and self.describe(text).get("known"):
             return resolve(text, locator, apps, memory_hit=True)
         if res.get("ok") and res.get("reason") in ("no_pattern", "no_match"):
             # The pattern may have been declared since the manifest was read: compare it with the disk and try again.
@@ -554,6 +554,8 @@ class OpenUriFacet(Facet):
             ids = [i for i in dict.fromkeys((res.get("uri_app"), res.get("app"))) if i]
             if callable(check) and check(ids, reason=res["reason"]):
                 res = resolve(text, locator, self._apps())
+        if not lookup_memory:
+            res.pop("memory_page", None)
         return res
 
     def _show(self, url: str, app_id: str, name: str, mode: str) -> dict[str, Any]:
@@ -753,7 +755,9 @@ class OpenUriFacet(Facet):
     # -- HTTP / tools ------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
         if req.path in OPEN_PATHS:
-            return deny_anonymous(req) or self.resolve(req.q("uri") or "", req.q("locator"))
+            # Routing information comes from the same directory as /api/apps.
+            # Only identified callers can look up an item that has no registered owner.
+            return self.resolve(req.q("uri") or "", req.q("locator"), lookup_memory=req.caller() is not None)
         if req.path == "/api/open/recall":
             return deny_anonymous(req) or self.recall(req.q("q") or "", req.q_int("limit", 8),
                                                       passages=req.q_bool("passages", True))
