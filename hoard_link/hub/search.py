@@ -15,6 +15,11 @@ in parallel with the fan-out (4 s at most) and its hits form the first group (``
 each hit names the app it came from (``app``, read from its ``hoard://<app>/...`` URI). Providers that return the same
 record (same URI, or the same long id from the same app) lose their copy. Mopple not running, slow or failing only adds
 an entry to ``skipped``. ``providers`` reports how each source did.
+
+``passages=true`` (``GET /api/search?...&passages=1``, ``hub_search {passages: true}``) asks Mopple for
+``granularity: "passage"``: its hits are then passages, each with the cited ``locator`` and ``chunk_uri`` and the other
+documents that hold the same text (``also_in: [{uri, title, chunk_uri, locator, app}]``). The apps' own searches do not
+change. A Mopple too old to know passages is reported in ``skipped`` with a hint, and is not asked again without them.
 """
 
 from __future__ import annotations
@@ -251,9 +256,23 @@ def _origin_app(uri: Any, fallback: Any = "") -> str:
     return m.group(1) if m else str(fallback or "")
 
 
-def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None) -> list[dict[str, Any]]:
+def _also_in(value: Any) -> list[dict[str, Any]]:
+    """The ``also_in`` list of a passage hit, cleaned: ``[{uri, title, chunk_uri, locator, app}]``."""
+    out: list[dict[str, Any]] = []
+    for doc in value if isinstance(value, list) else []:
+        if not isinstance(doc, dict) or not isinstance(doc.get("uri"), str) or not doc["uri"]:
+            continue
+        out.append({"uri": doc["uri"], "title": _clean(doc.get("title") or "", 160) if isinstance(doc.get("title"), str) else "",
+                    "chunk_uri": doc.get("chunk_uri") if isinstance(doc.get("chunk_uri"), str) else None,
+                    "locator": doc.get("locator") if isinstance(doc.get("locator"), str) else "",
+                    "app": _origin_app(doc["uri"])})
+    return out
+
+
+def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None, *, passages: bool = False) -> list[dict[str, Any]]:
     """The hits of a ``mopple_recall`` answer as search hits ``{title, snippet, id, url, ref, app, kind, score?, scope?}``.
-    ``app`` is the app the item came from. With ``wanted`` only the hits of those apps stay."""
+    ``app`` is the app the item came from. With ``wanted`` only the hits of those apps stay. With ``passages`` (an answer
+    to ``granularity: "passage"``) each hit also carries ``locator``, ``chunk_uri`` and ``also_in``."""
     data = _unwrap(result)
     items = data.get("hits") if isinstance(data, dict) else None
     out: list[dict[str, Any]] = []
@@ -276,6 +295,10 @@ def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None) -> l
             hit["score"] = round(float(h["score"]), 4)
         if isinstance(h.get("scope"), dict):
             hit["scope"] = h["scope"]
+        if passages:
+            hit["locator"] = h.get("locator") if isinstance(h.get("locator"), str) else ""
+            hit["chunk_uri"] = h.get("chunk_uri") if isinstance(h.get("chunk_uri"), str) else None
+            hit["also_in"] = _also_in(h.get("also_in"))
         out.append(hit)
         if len(out) >= limit:
             break
@@ -416,7 +439,7 @@ class SearchFacet(Facet):
 
     # -- Mopple ------------------------------------------------------------------------------
     def _mopple_args(self, q: str, limit: int, wanted: Optional[set[str]], running: Optional[set[str]],
-                     skipped: list[dict[str, str]]) -> Optional[dict[str, Any]]:
+                     skipped: list[dict[str, str]], passages: bool = False) -> Optional[dict[str, Any]]:
         """The ``mopple_recall`` arguments, or None when Mopple is not to be asked (not installed, not asked for,
         not running: the last one is reported in ``skipped``). Mopple is never started from here."""
         app = self.hub.get(MOPPLE_APP)
@@ -432,6 +455,8 @@ class SearchFacet(Facet):
         only = sorted(wanted - set(OWN_GROUPS)) if wanted is not None else []
         if len(only) == 1:
             args["source_app"] = only[0]
+        if passages:
+            args["granularity"] = "passage"
         return args
 
     def _mopple_call(self, args: dict[str, Any], limit: int, wanted: Optional[set[str]]) -> dict[str, Any]:
@@ -445,11 +470,15 @@ class SearchFacet(Facet):
             out["error"] = str(inner.get("error") or "failed")[:200]
         else:
             only = {w for w in wanted if w not in OWN_GROUPS} if wanted is not None else None
-            out["results"] = mopple_hits(inner, limit, only)
+            out["results"] = mopple_hits(inner, limit, only, passages="granularity" in args)
+        if out["error"] and "granularity" in args and "granularity" in out["error"].lower() and any(
+                w in out["error"].lower() for w in ("extra", "not permitted", "unexpected", "unknown")):
+            out["unsupported"] = ["granularity"]
+            out["hint"] = f"{MOPPLE_APP} does not accept granularity (an older version): update it or search without passages"
         return out
 
     # -- the search -------------------------------------------------------------------------
-    def search(self, q: str, apps: Optional[list[str]] = None, limit: int = 8) -> dict[str, Any]:
+    def search(self, q: str, apps: Optional[list[str]] = None, limit: int = 8, *, passages: bool = False) -> dict[str, Any]:
         t0 = time.monotonic()
         q = str(q or "").strip()
         if not q:
@@ -463,7 +492,7 @@ class SearchFacet(Facet):
         groups: list[dict[str, Any]] = []
         skipped: list[dict[str, str]] = [{"app": a.id, "reason": "not running"} for a in skipped_down]
 
-        mopple_args = self._mopple_args(q, limit, wanted, running, skipped)
+        mopple_args = self._mopple_args(q, limit, wanted, running, skipped, passages=bool(passages))
         mopple_group: Optional[dict[str, Any]] = None
         providers: dict[str, Any] = {}
 
@@ -529,7 +558,11 @@ class SearchFacet(Facet):
                 providers[MOPPLE_APP] = {"ok": not m["error"], "ms": m["ms"], "hits": len(m["results"]), "deduped": 0}
                 if m["error"]:
                     providers[MOPPLE_APP]["error"] = m["error"]
-                    skipped.append({"app": MOPPLE_APP, "reason": f"{MOPPLE_TOOL}: {m['error']}"})
+                    entry = {"app": MOPPLE_APP, "reason": f"{MOPPLE_TOOL}: {m['error']}"}
+                    if m.get("hint"):
+                        providers[MOPPLE_APP].update(unsupported=m["unsupported"], hint=m["hint"])
+                        entry["hint"] = m["hint"]
+                    skipped.append(entry)
                 else:
                     mopple_group = {"app": MOPPLE_APP, "name": "Mopple's Hoard", "tool": MOPPLE_TOOL, "knowledge": True,
                                     "ms": m["ms"], "results": m["results"]}
@@ -552,15 +585,18 @@ class SearchFacet(Facet):
                                    -len(g["results"]), g["app"]))
         if mopple_group is not None:                     # Mopple's scores are on their own scale: it goes first, as it is
             groups.insert(0, mopple_group)
-        return {"ok": True, "q": q, "groups": groups, "hits": sum(len(g["results"]) for g in groups),
-                "skipped": skipped, "providers": providers, "took_ms": int((time.monotonic() - t0) * 1000)}
+        out = {"ok": True, "q": q, "groups": groups, "hits": sum(len(g["results"]) for g in groups),
+               "skipped": skipped, "providers": providers, "took_ms": int((time.monotonic() - t0) * 1000)}
+        if passages:
+            out["passages"] = True
+        return out
 
     # -- HTTP / tools ---------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
         if req.path != "/api/search":
             return None
         apps = [a for a in (req.q("apps") or "").split(",") if a.strip()]
-        return self.search(req.q("q") or "", apps or None, req.q_int("limit", 8))
+        return self.search(req.q("q") or "", apps or None, req.q_int("limit", 8), passages=req.q_bool("passages"))
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:
@@ -574,7 +610,11 @@ class SearchFacet(Facet):
                 "q": {"type": "string", "description": "What to look for."},
                 "apps": {"type": "array", "items": {"type": "string"}, "description": "Only these apps (ids); omit for all. "
                                                                                        "'mail', 'refs' and 'notify' are the hub's own."},
-                "limit": {"type": "integer", "default": 8, "description": "Hits per app."}},
+                "limit": {"type": "integer", "default": 8, "description": "Hits per app."},
+                "passages": {"type": "boolean", "default": False,
+                             "description": "Ask Mopple's memory for passages instead of documents: each of its hits "
+                                            "cites the passage (snippet, locator, chunk_uri) and lists the other "
+                                            "documents holding the same text (also_in)."}},
                 "required": ["q"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }]
@@ -584,7 +624,10 @@ class SearchFacet(Facet):
             apps = a.get("apps")
             if isinstance(apps, str):
                 apps = [x for x in apps.split(",") if x.strip()]
-            res = self.search(str(a.get("q") or ""), apps or None, int(a.get("limit") or 8))
+            passages = a.get("passages")
+            if isinstance(passages, str):
+                passages = passages.strip().lower() in ("1", "true", "yes", "on")
+            res = self.search(str(a.get("q") or ""), apps or None, int(a.get("limit") or 8), passages=bool(passages))
             res.pop("status", None)
             return res
         return {"hub_search": hub_search}

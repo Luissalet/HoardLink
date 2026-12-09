@@ -423,3 +423,98 @@ def test_mopple_hits_and_drop_known_units():
     groups = [{"app": "a", "results": [{"ref": "hoard://a/x/1"}, {"ref": "hoard://a/x/2"}, {"id": "1"}]},
               {"app": "mail", "own": True, "results": [{"ref": "hoard://a/x/1"}]}]
     assert drop_known(groups, known) == 1 and len(groups[0]["results"]) == 2 and len(groups[1]["results"]) == 1
+
+
+# ---- Mopple passages ----------------------------------------------------------------------------------------------
+
+PASSAGE_HITS = [
+    {"uri": "hoard://notes/note/1", "kind": "note", "title": "Shopping list", "snippet": "milk and <i>bread</i>", "score": 0.04,
+     "by_app": "notes", "locator": "p2", "chunk_uri": "hoard://notes/note/1#p2",
+     "also_in": [{"uri": f"hoard://links/link/{UUID}", "title": "Docs", "chunk_uri": f"hoard://links/link/{UUID}#c1", "locator": "c1"},
+                 "junk", {"title": "no uri"}]},
+    {"uri": "hoard://mopple/skill/invoice", "kind": "skill", "title": "invoice", "snippet": "send it", "score": 0.01,
+     "by_app": "mopple", "locator": "", "chunk_uri": None, "also_in": []},
+]
+
+
+def passage_mopple(refuse: bool = False):
+    def recall(a):
+        if a.get("granularity") is None:
+            return {"ok": True, "hits": [{"uri": "hoard://notes/note/1", "title": "Shopping list", "snippet": "milk", "locator": "p2"}]}
+        if refuse:
+            raise ValueError("granularity: Extra inputs are not permitted")
+        return {"ok": True, "hits": PASSAGE_HITS[: a.get("limit", 10)], "granularity": "passage"}
+    return mopple_app(answer=recall)
+
+
+def test_passages_ask_mopple_for_passages_and_show_the_cited_passage(tmp_path):
+    notes, links = search_family()
+    mopple = passage_mopple()
+    hub = make_hub(tmp_path, [notes, links, mopple])
+    try:
+        search = hub.facet("search")
+        res = search.search("shop", limit=5, passages=True)
+        assert res["passages"] is True
+        assert mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 5, "granularity": "passage"}
+        hits = groups_by_app(res)["mopple"]["results"]
+        assert hits[0]["snippet"] == "milk and bread" and hits[0]["locator"] == "p2"
+        assert hits[0]["chunk_uri"] == "hoard://notes/note/1#p2"
+        assert hits[0]["also_in"] == [{"uri": f"hoard://links/link/{UUID}", "title": "Docs",
+                                       "chunk_uri": f"hoard://links/link/{UUID}#c1", "locator": "c1", "app": "links"}]
+        assert hits[1]["chunk_uri"] is None and hits[1]["also_in"] == [] and hits[1]["locator"] == ""
+        # the apps' own searches are asked as always, and still lose what Mopple returned
+        assert [r["title"] for r in groups_by_app(res)["notes"]["results"]] == ["Only here"]
+        # by default nothing changes: no granularity sent, no passage fields, no passages flag
+        res = search.search("shop", limit=5)
+        assert mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 5} and "passages" not in res
+        assert set(groups_by_app(res)["mopple"]["results"][0]) == {"title", "snippet", "id", "url", "app", "kind", "ref"}
+        # with one app asked for, source_app and granularity travel together
+        search.search("shop", apps=["notes"], passages=True)
+        assert mopple.calls[-1]["arguments"] == {"query": "shop", "limit": 8, "source_app": "notes", "granularity": "passage"}
+    finally:
+        hub.close()
+        for a in (notes, links, mopple):
+            a.stop()
+
+
+def test_passages_with_an_older_mopple_are_named_not_retried(tmp_path):
+    notes, links = search_family()
+    older = passage_mopple(refuse=True)
+    hub = make_hub(tmp_path, [notes, links, older])
+    try:
+        res = hub.facet("search").search("shop", passages=True)
+        assert res["ok"] and "mopple" not in groups_by_app(res) and len(groups_by_app(res)["notes"]["results"]) == 2
+        entry = next(s for s in res["skipped"] if s["app"] == "mopple" and s["reason"].startswith("mopple_recall"))
+        assert "granularity" in entry["reason"] and "update" in entry["hint"]
+        assert res["providers"]["mopple"]["unsupported"] == ["granularity"] and not res["providers"]["mopple"]["ok"]
+        assert len(older.calls) == 1                                                       # no silent retry without passages
+        assert groups_by_app(hub.facet("search").search("shop"))["mopple"]["results"]       # without passages it answers
+    finally:
+        hub.close()
+        for a in (notes, links, older):
+            a.stop()
+
+
+def test_passages_over_http_and_the_tool(tmp_path):
+    notes, links = search_family()
+    mopple = passage_mopple()
+    hub = make_hub(tmp_path, [notes, links, mopple])
+    server = serve(hub)
+    try:
+        status, body = http(hub.config.url + "/api/search?q=shop&passages=1")
+        assert status == 200 and body["passages"] is True
+        assert body["groups"][0]["results"][0]["locator"] == "p2"
+        assert mopple.calls[-1]["arguments"]["granularity"] == "passage"
+        status, body = http(hub.config.url + "/api/search?q=shop&passages=0")
+        assert status == 200 and "passages" not in body and "granularity" not in mopple.calls[-1]["arguments"]
+        tool = next(t for t in SearchFacet.tools() if t["name"] == "hub_search")
+        assert tool["inputSchema"]["properties"]["passages"]["type"] == "boolean"
+        res = tools.call(hub, "hub_search", {"q": "shop", "passages": True})
+        assert res["ok"] and res["groups"][0]["results"][0]["also_in"][0]["app"] == "links"
+        res = tools.call(hub, "hub_search", {"q": "shop"})
+        assert "passages" not in res and "granularity" not in mopple.calls[-1]["arguments"]
+    finally:
+        server.shutdown()
+        hub.close()
+        for a in (notes, links, mopple):
+            a.stop()

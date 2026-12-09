@@ -22,11 +22,14 @@
     own_refs: { es: "Enlaces", en: "Links" },
     own_notify: { es: "Avisos", en: "Notifications" },
     hint: { es: "Busca una tarea, una aplicación, un proyecto o contenido guardado.", en: "Find a task, an application, a project or saved content." },
+    passages: { es: "Pasajes", en: "Passages" },
+    passages_tip: { es: "La memoria responde con el pasaje citado de cada documento", en: "The memory answers with the cited passage of each document" },
+    also_in: { es: "También en", en: "Also in" },
   };
   const t = (k) => L(S[k]);
   const OWN = { mail: "own_mail", refs: "own_refs", notify: "own_notify" };
   const GLYPH = { mail: "@", refs: "↔", notify: "!" };
-  let box, input, out, status, tabKey = "search", request = 0;
+  let box, input, out, status, passages, tabKey = "search", request = 0;
 
   function injectCss() {
     if (document.getElementById("css-search")) return;
@@ -43,6 +46,8 @@
       .sr-hit .sr-title { font-weight: 600; }
       .sr-hit .sr-snip { color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-hit .sr-url { color: var(--blue); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sr-hit .sr-loc, .sr-hit .sr-also { color: var(--muted); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .sr-passages { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: var(--hub-fs-1, 12px); cursor: pointer; }
       .sr-err { color: var(--red); font-size: var(--hub-fs-1, 12px); }
       .sr-skipped { margin-top: 12px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
     `;
@@ -74,7 +79,7 @@
     }
     status.textContent = t("searching");
     let r;
-    try { r = await api(`/api/search?q=${encodeURIComponent(q)}&limit=8`); }
+    try { r = await api(`/api/search?q=${encodeURIComponent(q)}&limit=8${passages?.checked ? "&passages=1" : ""}`); }
     catch (_) { r = {ok:false,error:L({es:'No se ha podido completar la búsqueda. Vuelve a intentarlo.',en:'Search could not be completed. Please try again.'})}; }
     if (revision !== request) return;
     if (!r.ok) { status.textContent = L({es:'No se ha podido consultar el contenido. Los accesos a aplicaciones y proyectos siguen disponibles.',en:'Content could not be searched. Application and project shortcuts are still available.'}); const retry=el('button','ghost',L({es:'Reintentar',en:'Retry'}));retry.onclick=run;out.appendChild(retry);return; }
@@ -93,6 +98,10 @@
         const row = el("button", "sr-hit"); row.type = "button";
         row.appendChild(el("div", "sr-title", h.title));
         if (h.snippet) row.appendChild(el("div", "sr-snip", h.snippet));
+        if (h.locator) row.appendChild(el("div", "sr-loc", `§ ${h.locator}`));
+        if (Array.isArray(h.also_in) && h.also_in.length) {
+          row.appendChild(el("div", "sr-also", `${t("also_in")}: ${h.also_in.map((d) => d.title || d.uri).join(" · ")}`));
+        }
         if (h.url) row.appendChild(el("div", "sr-url", h.url));
         row.onclick = () => openHit(g, h);
         box2.appendChild(row);
@@ -100,6 +109,7 @@
       out.appendChild(box2);
     }
     const nos = (r.skipped || []).filter((s) => s.reason === "no search tool");
+    for (const s of (r.skipped || []).filter((x) => x.hint)) out.appendChild(el("div", "sr-skipped", `${s.app}: ${s.hint}`));
     if(failed.length || nos.length) {
       const details=el('details','sr-source-status');details.appendChild(el('summary','',L({es:'Algunas fuentes no se han podido consultar · ver detalle',en:'Some sources could not be searched · view details'})));
       for(const g of failed)details.appendChild(el('p','',`${g.name || g.app}: `+(g.error==='module_disabled'?L({es:'búsqueda desactivada en esta fuente',en:'search is disabled for this source'}):t('err'))));
@@ -132,9 +142,13 @@
       input = el("input", "sr-q"); input.type = "search"; input.placeholder = t("ph"); input.setAttribute("aria-label", t("ph"));
       input.onkeydown = (e) => { if (e.key === "Enter") run(); };
       const btn = el("button", "primary small", t("go")); btn.onclick = run;
+      const toggle = el("label", "sr-passages"); toggle.title = t("passages_tip");
+      passages = el("input"); passages.type = "checkbox";
+      passages.onchange = () => { if (input.value.trim()) run(); };
+      toggle.appendChild(passages); toggle.appendChild(el("span", "", t("passages")));
       status = el("span", "hint");
       const hint = el("span", "hint", t("hint"));
-      for (const x of [input, btn, status, hint]) tools.appendChild(x);
+      for (const x of [input, btn, toggle, status, hint]) tools.appendChild(x);
       box.appendChild(tools);
       out = el("div", "sr-out"); box.appendChild(out);
     },

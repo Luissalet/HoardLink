@@ -293,6 +293,55 @@ export function capResult(data, limit = 20000) {
   return out;
 }
 
+export const FIT_KEYS = Object.freeze(["items", "results", "hits"]);
+const FIT_MARGIN = 1500; // room for the notice fitItems adds and for capResult's own margin
+const FIT_NOTICE = 600; // what the notice itself is counted as while items are kept
+
+/** Cut a list answer item by item so it fits `limit` before capResult halves it blindly, and say so (twin of
+ * hoard_link.agentkit.fit_items). `result` must be an object holding a list under one of `keys` (the first present wins);
+ * anything else, or an answer that already fits, is returned as it is. Whole items are kept in order while they fit (always
+ * at least one) and the answer gains `truncated: true`, `returned`, `total` (its own integer `total`, else start + items
+ * listed) and a `hint`. `paging: { arg, next }` names the argument that skips results and the field for its next value (null
+ * at the end); `args` are the call's arguments, read for the start; `tool` names the tool in the hint. */
+export function fitItems(result, { keys = FIT_KEYS, limit = 20000, args = null, paging = null, tool = "" } = {}) {
+  if (result === null || typeof result !== "object" || Array.isArray(result) || result.__uncapped === true) return result;
+  const key = keys.find((k) => Array.isArray(result[k]));
+  if (key === undefined || !Number.isFinite(limit) || sizeOf(result) <= limit) return result;
+  const items = result[key];
+  const raw = paging ? Number(args?.[paging.arg]) : 0;
+  const start = Number.isFinite(raw) ? Math.max(0, Math.trunc(raw)) : 0;
+  const total = Number.isInteger(result.total) ? result.total : start + items.length;
+  const budget = limit - FIT_MARGIN;
+  let used = sizeOf({ ...result, [key]: [] }) + FIT_NOTICE;
+  const kept = [];
+  for (const item of items) {
+    const n = sizeOf(item) + 1;
+    if (kept.length && used + n > budget) break;
+    kept.push(item);
+    used += n;
+  }
+  const out = { ...result, [key]: kept, truncated: true, returned: kept.length, total };
+  const capKb = Math.floor(limit / 1000);
+  if (paging) {
+    const following = start + kept.length;
+    out[paging.next] = following < total ? following : null;
+    out.hint = `Answer cut to fit ${capKb} KB: ${kept.length} of ${total} results returned (from ${start}). `
+      + `${tool ? `Call ${tool} again` : "Call again"} with the same arguments and ${paging.arg}: ${following} for the next ones, or a smaller limit.`;
+  } else {
+    out.hint = `Answer cut to fit ${capKb} KB: ${kept.length} of ${items.length} ${key} returned. Use a smaller limit or narrower filters to see the rest.`;
+  }
+  return out;
+}
+
+// A tool's `fitItems` setting as fitItems options (null: off): true, a key name, or { keys, paging }.
+function fitOptions(spec) {
+  if (!spec) return null;
+  if (spec === true) return {};
+  if (typeof spec === "string") return { keys: [spec] };
+  if (typeof spec === "object" && !Array.isArray(spec)) return { ...spec, keys: typeof spec.keys === "string" ? [spec.keys] : (spec.keys ?? FIT_KEYS) };
+  throw new TypeError("fitItems must be true, a key name or { keys, paging }");
+}
+
 const issuesOf = (error) => (Array.isArray(error?.issues) ? error.issues : []).map((i) => ({
   loc: (Array.isArray(i.path) ? i.path.join(".") : String(i.path ?? "")) || "input",
   msg: String(i.message ?? "invalid"),
@@ -314,7 +363,8 @@ export function errorBody(error) {
  * (after express.json()). `tools` is the app's list (`{ name, description, annotations, schema, timeoutMs?, run? }`); `z` (zod) or
  * `toJsonSchema(tool)` turns a tool's schema into JSON Schema; `callTool(name, args)` runs one (default: parse with `tool.schema`
  * and call `tool.run(args)`); `token` / `tokenGetter` is the Bearer token; `recordCall` is family.recordCall; results are capped
- * at `capLimit` bytes (20000) unless its name is in `uncappedTools` or its result has a `__uncapped: true` marker.
+ * at `capLimit` bytes (20000) unless its name is in `uncappedTools` or its result has a `__uncapped: true` marker. A tool with
+ * `fitItems` (opt-in: true, a key name, or { keys, paging: { arg, next } }) has a long list answer cut item by item first (fitItems).
  * The marker is removed from the response without modifying the tool's result. */
 export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = null, toJsonSchema = null, token = "", tokenGetter = null,
   instructions = "", capLimit = 20000, uncappedTools = [], recordCall = null } = {}) {
@@ -348,8 +398,11 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
     try {
       let result = await run(name, args ?? {});
       if (result === undefined || result === null || typeof result !== "object" || Array.isArray(result)) result = { result: result ?? null };
+      const limit = uncapped.has(name) ? Infinity : capLimit;
+      const fit = fitOptions(index.get(name)?.fitItems);
+      if (fit) result = fitItems(result, { ...fit, limit, args: args ?? {}, tool: name });
       ok = true;
-      return res.json(capResult(result, uncapped.has(name) ? Infinity : capLimit));
+      return res.json(capResult(result, limit));
     } catch (error) {
       const { status, body } = errorBody(error);
       failure = body.error;

@@ -238,3 +238,53 @@ def test_an_older_owner_refusing_passage_options_is_named_not_hidden(owner):
     owner.on("mopple", "mopple_recall", other_refusal)
     plain = know.recall("example", granularity="passage")
     assert plain["kind"] == "tool_error" and "unsupported" not in plain and "hint" not in plain
+
+
+def test_recall_sends_paging_and_filter_options_only_when_given(owner):
+    answer = know.recall("example", source_app="links", match="all", order="recent", offset=0)
+    assert answer["result"] == {"query": "example", "limit": 10, "source_app": "links", "match": "all",
+                                "order": "recent", "offset": 0}
+    assert know.recall("example", match="text", offset=20)["result"] == {
+        "query": "example", "limit": 10, "match": "text", "offset": 20}
+    assert know.recall("example", source_app="")["result"] == {"query": "example", "limit": 10, "source_app": ""}
+    assert know.recall("example", match=None, order=None, offset=None)["result"] == {"query": "example", "limit": 10}
+
+
+def test_recall_passes_extra_options_through_unvalidated(owner):
+    answer = know.recall("example", order="recent", options={"future_flag": True, "weights": {"text": 0.5}, "gone": None})
+    assert answer["result"] == {"query": "example", "limit": 10, "order": "recent", "future_flag": True,
+                                "weights": {"text": 0.5}}
+    assert know.recall("example", options={})["result"] == {"query": "example", "limit": 10}
+
+
+@pytest.mark.parametrize("options", [
+    {"match": "some"}, {"match": ""}, {"order": "oldest"}, {"offset": -1}, {"offset": True}, {"offset": 1.0},
+    {"offset": "2"}, {"source_app": 3}, {"options": ["future_flag"]}, {"options": {"limit": 3}},
+    {"options": {"offset": 3}}, {"options": {"query": "other"}}, {"options": {"timeout_s": 3}},
+    {"options": {"flag": object()}}, {"options": {"flag": float("nan")}}, {"options": {3: True}}])
+def test_recall_refuses_bad_paging_or_extra_options_before_calling(owner, options):
+    answer = know.recall("example", **options)
+    assert answer["kind"] == "client_error" and not answer["ok"] and answer["via"] == "mopple"
+    assert owner.calls == []
+
+
+def test_an_older_owner_refusing_paging_or_extra_options_is_named(owner):
+    def older(args, _call):
+        extra = [name for name in ("match", "order", "offset", "future_flag") if name in args]
+        if extra:
+            raise ToolError(400, "; ".join(f"{name}: Extra inputs are not permitted" for name in extra))
+        return [{"uri": URI}]
+
+    owner.on("mopple", "mopple_recall", older)
+    answer = know.recall("example", source_app="links", order="recent", offset=10, options={"future_flag": 1})
+    assert not answer["ok"] and answer["kind"] == "tool_error"
+    assert answer["unsupported"] == ["order", "offset", "future_flag"] and "update" in answer["hint"]
+    assert len(owner.calls) == 1                                            # no silent retry without the options
+    assert know.recall("example", source_app="links")["result"] == [{"uri": URI}]
+
+    def wording(*_):
+        raise ToolError(400, "query: unknown words reordered by matcher")  # option names only inside other words
+
+    owner.on("mopple", "mopple_recall", wording)
+    plain = know.recall("example", match="all", order="recent")
+    assert plain["kind"] == "tool_error" and "unsupported" not in plain

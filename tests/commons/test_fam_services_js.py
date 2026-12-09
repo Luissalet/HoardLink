@@ -114,6 +114,43 @@ def test_knowledge_node_recall_passage_options(hub, tmp_path):
     assert [c["args"].get("granularity") for c in hub.of("mopple_recall")] == ["passage", None, "passage"]
 
 
+def test_knowledge_node_recall_paging_and_extra_options(hub, tmp_path):
+    def recall(args, _call):
+        if args.get("query") == "older owner":
+            extra = [name for name in ("match", "order", "offset", "future_flag") if name in args]
+            if extra:
+                raise ToolError(400, "; ".join(f"{name}: Extra inputs are not permitted" for name in extra))
+        return args
+
+    hub.on("mopple", "mopple_recall", recall)
+    out = run(hub.url, tmp_path / "mcp-token", """
+      const paged = await fam.knowRecall("fruit", {sourceApp: "links", match: "all", order: "recent", offset: 0});
+      const extra = await fam.knowRecall("fruit", {order: "recent",
+        options: {future_flag: true, weights: {text: 0.5}, gone: null, missing: undefined}});
+      const plain = await fam.knowRecall("fruit", {match: null, order: undefined, options: {}});
+      const bad = await Promise.all([
+        fam.knowRecall("fruit", {match: "some"}), fam.knowRecall("fruit", {order: "oldest"}),
+        fam.knowRecall("fruit", {offset: -1}), fam.knowRecall("fruit", {offset: 1.5}), fam.knowRecall("fruit", {offset: "2"}),
+        fam.knowRecall("fruit", {sourceApp: 3}), fam.knowRecall("fruit", {options: ["future_flag"]}),
+        fam.knowRecall("fruit", {options: {limit: 3}}), fam.knowRecall("fruit", {options: {offset: 3}}),
+        fam.knowRecall("fruit", {options: {sourceApp: "x"}}), fam.knowRecall("fruit", {options: {flag: 1n}}),
+        fam.knowRecall("fruit", {options: {flag: () => 1}}), fam.knowRecall("fruit", {options: {flag: NaN}})]);
+      const older = await fam.knowRecall("older owner", {sourceApp: "links", order: "recent", offset: 10,
+        options: {future_flag: 1}});
+      return { paged, extra, plain, bad, older };
+    """)
+    assert out["paged"]["result"] == {"query": "fruit", "limit": 10, "source_app": "links", "match": "all",
+                                      "order": "recent", "offset": 0}
+    assert out["extra"]["result"] == {"query": "fruit", "limit": 10, "order": "recent", "future_flag": True,
+                                      "weights": {"text": 0.5}}
+    assert out["plain"]["result"] == {"query": "fruit", "limit": 10}
+    assert all(r["kind"] == "client_error" and not r["ok"] for r in out["bad"]), out["bad"]
+    older = out["older"]
+    assert older["kind"] == "tool_error" and older["unsupported"] == ["order", "offset", "future_flag"]
+    assert "update" in older["hint"]
+    assert len(hub.of("mopple_recall")) == 4                          # bad calls never left; no silent retry
+
+
 def test_knowledge_outbox_replays_between_node_and_python(hub, tmp_path, monkeypatch):
     for operation in ("remember", "silence", "restore"):
         hub.on("mopple", "mopple_" + operation, lambda args, call: args)

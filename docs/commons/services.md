@@ -313,7 +313,7 @@ in the trailing options object in Node, using camelCase.
 | `remember(item)` | `knowRemember(item)` | Write |
 | `fact(entity, attribute, value, valid_from?, evidence?)` | `knowFact(entity, attribute, value, {validFrom, evidence})` | Write |
 | `relate(a, b, rel, label?)` | `knowRelate(a, b, rel, {label})` | Write |
-| `recall(query, scope?, kinds?, as_of?, limit=10, *, granularity?, per_document?)` | `knowRecall(query, {scope, kinds, asOf, limit, granularity, perDocument})` | Read |
+| `recall(query, scope?, kinds?, as_of?, limit=10, *, source_app?, granularity?, per_document?, match?, order?, offset?, options?)` | `knowRecall(query, {scope, kinds, asOf, limit, sourceApp, granularity, perDocument, match, order, offset, options})` | Read |
 | `ask(question, scope?)` | `knowAsk(question, {scope})` | Read |
 | `around(uri, depth=1)` | `knowAround(uri, {depth})` | Read |
 | `where(thing)` | `knowWhere(thing)` | Read |
@@ -337,6 +337,41 @@ does not know them refuses the call (`kind: "tool_error"`, HTTP 400, its own
 "Extra inputs are not permitted" message); the clients then add
 `unsupported: [<option>, ...]` and a `hint` to that error. They never retry
 without the options: the caller decides.
+
+**Filters and paged recall.** All keyword-only, all sent only when given:
+
+| Option | Values (checked locally, like the service) |
+|---|---|
+| `source_app` (`sourceApp`) | a string: only the items whose `hoard://<app>/...` URI belongs to that app |
+| `match` | `"any"` (owner default), `"all"`, `"text"` |
+| `order` | `"relevance"` (owner default), `"recent"` |
+| `offset` | an integer >= 0 (booleans are refused) |
+
+Naming `match`, `order` or `offset` asks the service for the paged answer, which
+adds `total` and `has_more` (see Mopple's `docs/STORE.md`, "Paged recall"). A
+bad value is a local `client_error` and nothing is sent.
+
+**Options the client does not know yet.** `options` (a `dict` in Python, an
+object in Node) carries further `mopple_recall` arguments as they are, so a
+new service option needs no client release. The client only checks that it is
+a mapping with non-empty string keys, that every value is JSON serializable
+(finite numbers; no functions, `BigInt` or other objects), and that no key
+repeats an argument the client already names (`query`, `scope`, `kinds`,
+`as_of`, `limit`, `source_app`, `granularity`, `per_document`, `match`,
+`order`, `offset`, `timeout_s`; in Node also their camelCase spellings). A
+`None` / `null` value is left out, like a named option that is not given.
+Everything else, including whether the option exists, is the service's to
+validate: an older Mopple refuses an unknown one exactly like the named ones
+above, and the clients name it in `unsupported` (a whole-word match on the
+error text) without retrying.
+
+```python
+fam_know.recall("invoice", source_app="kafka", match="all", order="recent", offset=20, limit=20)
+fam_know.recall("invoice", options={"some_future_flag": True})
+```
+```js
+await knowRecall("invoice", { sourceApp: "kafka", match: "all", order: "recent", offset: 20, limit: 20 });
+```
 
 Use `hoard://<app>/<kind>/<id>` for resource URIs. Scope can include `sphere`,
 `project`, and `world`. Ingest forwards an HTTP(S) URL or an absolute path

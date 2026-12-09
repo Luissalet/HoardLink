@@ -162,6 +162,10 @@ def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monke
                     refused = "; ".join(f"{name}: Extra inputs are not permitted"
                                         for name in ("granularity", "per_document") if name in args)
                     return self.reply({"error": refused, "code": "invalid_arguments"}, 400)
+                paging = ("match", "order", "offset", "future_flag")
+                if args.get("query") == "older paging" and set(args) & set(paging):
+                    refused = "; ".join(f"{name}: Extra inputs are not permitted" for name in paging if name in args)
+                    return self.reply({"error": refused, "code": "invalid_arguments"}, 400)
                 return self.reply(list(data.values()))
             return self.reply({"error": "unknown tool"}, 404)
 
@@ -202,6 +206,18 @@ def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monke
                 assert older["kind"] == "tool_error" and not older["ok"] and "Extra inputs" in older["error"]
                 assert older["unsupported"] == ["granularity", "per_document"] and "update" in older["hint"]
                 assert fam_know.recall("older owner")["ok"]                     # without the options it still answers
+                paged = fam_know.recall("bóveda", source_app="caller", match="all", order="recent", offset=0,
+                                        options={"future_flag": True})
+                assert paged["result"] == [item]
+                assert calls[-1] == ("mopple_recall", "caller", {"query": "bóveda", "limit": 10, "source_app": "caller",
+                                                                 "match": "all", "order": "recent", "offset": 0,
+                                                                 "future_flag": True})
+                sent = len(calls)
+                older = fam_know.recall("older paging", order="recent", offset=5, options={"future_flag": 1})
+                assert older["kind"] == "tool_error" and "Extra inputs" in older["error"]
+                assert older["unsupported"] == ["order", "offset", "future_flag"] and "update" in older["hint"]
+                assert len(calls) == sent + 1                                    # no retry without the options
+                assert fam_know.recall("older paging", source_app="caller")["ok"]
                 assert list(data.values()) == [item] and family.health_block()["know"]["pending"] == 0
                 rows = {r["service"]: r for r in hub.facet("services").status()["services"]}
                 assert rows["know"]["owner"] == "mopple" and rows["know"]["available"]

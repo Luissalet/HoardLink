@@ -39,9 +39,22 @@ One question to every app that can answer it. Module `hoard_link/hub/search.py`,
 first; its hits are `{title, snippet, id (the URI), url, ref, app (origin app), kind, score?, scope?}`. The other
 groups follow: with hits first (best score, then most hits), then empty ones, failures last. `providers.mopple` is
 `{ok, ms, hits, deduped, error?}` and is absent when Mopple was not asked. `skipped` lists apps with no search tool or no catalogue.
-Tool `hub_search {q, apps, limit}` (read-only).
+Tool `hub_search {q, apps, limit, passages}` (read-only).
+
+### Passages
+
+`passages` (`&passages=1` over HTTP, `passages: true` in the tool; off by default) adds `granularity: "passage"` to the
+`mopple_recall` call: Mopple then ranks passages instead of documents (at most 2 per document, its default). Each hit of
+the Mopple group adds `locator` (the cited passage, `""` when none), `chunk_uri` (`null` for an item without fragments)
+and `also_in: [{uri, title, chunk_uri, locator, app}]` (other documents holding the same passage text); `snippet` is the
+passage. The answer carries `passages: true`. The apps' own searches and the deduplication are unchanged. Without
+`passages` the request and the answer are exactly as before. A Mopple too old to know passages refuses the call: the
+`skipped` entry and `providers.mopple` then carry `hint` (and `providers.mopple.unsupported: ["granularity"]`), and the
+search is not repeated without passages.
 
 ## UI
 
 Input (Enter), grouped hits with the app's icon (`/api/apps/<id>/icon`); a click opens the hit's URL, or the app when it
-has none. Failures and apps without a search of their own are listed under the hits.
+has none. Failures and apps without a search of their own are listed under the hits. A small "Pasajes" / "Passages"
+checkbox next to the button asks for passages (and repeats the search when there is a query); a passage hit shows its
+locator (`§ p2`) and an "También en" / "Also in" line with the other documents; a `hint` from `skipped` is shown as a line.

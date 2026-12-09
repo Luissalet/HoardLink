@@ -390,6 +390,8 @@ Empty                                      # a pydantic model without fields (bu
 tool_catalog(tools) -> [{name, description, annotations, inputSchema[, "x-timeout-s"]}]
 call_tool(tools, ctx, name, arguments, *, cap=True, post=None) -> dict   # UnknownTool (a KeyError), ValidationError, ValueError
 cap_result(data, limit=20_000)    uncapped()    is_uncapped()    confirm(flag, what)
+fit_items(result, *, keys=FIT_KEYS, limit=20_000, args=None, paging=None, tool="")   # FIT_KEYS = ("items", "results", "hits")
+Tool(..., fit_items=None)          # opt-in: True | "key" | {"keys": (...), "paging": ("offset", "next_offset")}
 class AppError(code, message, *, hint="", status=None, details=None)  .to_dict()  .STATUS  (subclass it)
 make_agent_router(*, tools_fn, call_fn, token_fn, instructions, app_name, error_types=(),
                   reasons=False, data_dir=None, tools=None, ctx_fn=None,                # these four: accountable agents (0.8.2)
@@ -403,6 +405,12 @@ issues_of(error) / format_issues(error)     # pydantic or fastapi validation err
 * **`cap_result`** is Kafka's: over `limit` bytes of JSON the largest top-level list is halved until it fits (one item always
   stays) and `"truncated": {reason, original_lengths, hint}` says what was cut. New: when one huge string is what is left, it is cut
   too, and a list result is returned as `{"result": [...], "truncated": ...}`. The Node `capResult` gives byte-identical output (checked).
+* **`fit_items`** (opt-in) runs before `cap_result` for a tool registered with `fit_items=...`: when a list answer under a known key
+  (`items`, `results`, `hits`, or the keys given) would not fit, it keeps whole items in order while they fit in `limit - 1500` bytes
+  (always at least one) and adds `truncated: true`, `returned`, `total` (the answer's own integer `total`, else start + items listed)
+  and a `hint`. With `paging=(arg, next_field)` it reads the start from the call's `arg` and sets `next_field` to the next value
+  (`None` at the end), and the hint says how to ask for the rest. Answers that fit, other shapes, `cap=False` and `uncapped()` are
+  untouched; tools without the setting behave exactly as before. The Node `fitItems` gives the same output (checked).
 * **`AppError`**: stable `code`, `message`, `hint`, `status` (from `STATUS` by code, 400 otherwise), `details` merged into the body.
   `class KafkaError(AppError)` keeps the app's own constructor (the nine `errors.py` shrink to a status table and a subclass).
 * **`make_agent_router`** serves `GET /api/agent/tools` (`{instructions, tools, app}`, no token) and `POST /api/agent/call`
@@ -559,6 +567,7 @@ CatalogBridge(app="kafka", service="kafka-hoard", package="kafka_hoard", default
 createGuard({ port, portGetter, allowedHosts, devOrigins, strictPorts })     checkRequest(method, headers, port, allowed, { devOrigins, strictPorts })
 hostOf  portOf  parseAllowedHosts  isAllowedHost  LOCAL_HOSTS  DEV_ORIGINS
 capResult(data, limit = 20000)    errorBody(error) -> { status, body }
+fitItems(result, { keys = FIT_KEYS, limit = 20000, args, paging: { arg, next }, tool })    FIT_KEYS
 makeAgentRoutes({ app, tools, callTool, z, toJsonSchema, token, tokenGetter, instructions, capLimit, uncappedTools, recordCall }) -> { catalog, tools, call, install(app) }
 installSpa(app, distDir, { express, apiPrefix })    installErrorHandlers(app, { log })
 runServer({ service, createApp, port, host, onShutdown, forceMs, log, exit, signals }) -> { server, port, shutdown }
@@ -576,6 +585,11 @@ gives up on a response that takes over five minutes to start) and tells whether 
 Complete exports can opt out of the result cap with `uncappedTools: ["export_history"]` on `makeAgentRoutes`, or by returning
 an object with `__uncapped: true` (including a non-enumerable property). `capResult` strips that marker from the response
 without changing the original result. Ordinary tools keep their configured cap; an export's JSON, CSV or calendar text stays complete.
+
+A tool in `tools` with `fitItems` (`true`, a key name, or `{ keys, paging: { arg: "offset", next: "next_offset" } }`) has a long list
+answer cut item by item by `fitItems` before `capResult` (same rules as the Python `fit_items`; the start is read from the raw call
+arguments). Tools without it, and tools in `uncappedTools`, are untouched. An app that wrote its own item-by-item cut (Links'
+`fitItems` in `server/agent-routes.js`) can drop it for `fitItems: { paging: { arg: "offset", next: "next_offset" } }` on the tool.
 
 ## Deviations and limits
 

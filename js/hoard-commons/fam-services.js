@@ -784,21 +784,76 @@ function knowPerDocument(value) {
   return value;
 }
 
+const KNOW_MATCHES = Object.freeze(["any", "all", "text"]);
+const KNOW_ORDERS = Object.freeze(["relevance", "recent"]);
+const KNOW_RECALL_BASE = Object.freeze(["query", "scope", "kinds", "as_of", "limit"]);
+const KNOW_RECALL_OPTIONS = Object.freeze(["source_app", "granularity", "per_document", "match", "order", "offset"]);
+// camelCase spellings of the named options, refused in `options` like their wire names.
+const KNOW_RECALL_ALIASES = Object.freeze(["asOf", "sourceApp", "perDocument", "timeoutS"]);
+
+function knowChoice(value, name, allowed) {
+  if (value == null) return undefined;
+  if (!allowed.includes(value)) throw new TypeError(`${name} must be one of ${allowed.map((v) => `'${v}'`).join(", ")}`);
+  return value;
+}
+
+function knowSourceApp(value) {
+  if (value == null) return undefined;
+  if (typeof value !== "string") throw new TypeError("sourceApp must be a string");
+  return value;
+}
+
+function knowOffset(value) {
+  if (value == null) return undefined;
+  if (!Number.isInteger(value) || value < 0) throw new TypeError("offset must be an integer >= 0");
+  return value;
+}
+
+// Pass-through recall options: checked only for shape here, validated by the knowledge service itself.
+function knowExtraOptions(options) {
+  if (options == null) return {};
+  if (!isObj(options)) throw new TypeError("options must be an object");
+  const out = {};
+  for (const [name, value] of Object.entries(options)) {
+    if (!name) throw new TypeError("options keys must be non-empty strings");
+    if (KNOW_RECALL_BASE.includes(name) || KNOW_RECALL_OPTIONS.includes(name) || KNOW_RECALL_ALIASES.includes(name)) {
+      throw new TypeError(`options cannot set ${name}: pass it as the named option`);
+    }
+    if (value == null) continue; // like a named option left out (the Python twin drops None)
+    let encoded;
+    try { encoded = stringifyKnow(value); } catch (err) {
+      throw new TypeError(`options.${name} is not JSON serializable: ${err.message}`);
+    }
+    if (encoded === undefined) throw new TypeError(`options.${name} is not JSON serializable`);
+    out[name] = value;
+  }
+  return out;
+}
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 // Name the options an older knowledge service refused, so the caller can decide (nothing is retried without them).
 function knowOlderOwner(answer, sent) {
   if (answer.ok || answer.kind !== "tool_error" || !sent.length) return answer;
   const low = String(answer.error || "").toLowerCase();
-  const refused = sent.filter((name) => low.includes(name));
+  const refused = sent.filter((name) => new RegExp(`(?<![a-z0-9_])${escapeRegExp(name.toLowerCase())}(?![a-z0-9_])`).test(low));
   if (!refused.length || !["extra", "not permitted", "unexpected", "unknown"].some((word) => low.includes(word))) return answer;
   return { ...answer, unsupported: refused,
     hint: `${MOPPLE} does not accept ${refused.join(", ")} (an older version): update it or call without them` };
 }
 
-export const knowRecall = safe(MOPPLE, async (query, { scope, kinds, asOf, limit = 10, granularity, perDocument, timeoutS } = {}) => {
+// Every option is sent only when given (the owner's defaults apply). match/order/offset ask for the paged answer
+// (adds total and has_more). `options` holds further owner options sent as they are: only checked to be JSON
+// serializable and not to repeat a named option; the knowledge service validates them.
+export const knowRecall = safe(MOPPLE, async (query, { scope, kinds, asOf, limit = 10, sourceApp, granularity, perDocument,
+  match, order, offset, options, timeoutS } = {}) => {
   const args = { query: knowText(query, "query"), scope: scope ?? undefined, kinds: kinds ?? undefined,
-    as_of: asOf ?? undefined, limit: limit ?? undefined,
-    granularity: knowGranularity(granularity), per_document: knowPerDocument(perDocument) };
-  const sent = ["granularity", "per_document"].filter((name) => args[name] !== undefined);
+    as_of: asOf ?? undefined, limit: limit ?? undefined, source_app: knowSourceApp(sourceApp),
+    granularity: knowGranularity(granularity), per_document: knowPerDocument(perDocument),
+    match: knowChoice(match, "match", KNOW_MATCHES), order: knowChoice(order, "order", KNOW_ORDERS), offset: knowOffset(offset) };
+  const extra = knowExtraOptions(options);
+  Object.assign(args, extra);
+  const sent = [...KNOW_RECALL_OPTIONS, ...Object.keys(extra)].filter((name) => args[name] != null);
   return knowOlderOwner(await readKnow("recall", args, timeoutS), sent);
 });
 export const knowAsk = safe(MOPPLE, (question, { scope, timeoutS } = {}) =>
