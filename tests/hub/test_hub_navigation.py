@@ -231,7 +231,7 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 page.goto(base + '/#hub/search')
                 page.locator('.sr-q').fill('zz-unknown-qa')
                 page.locator('.sr-q').press('Enter')
-                page.locator('.sr-out a[href="#hub/apps"]').wait_for()
+                page.locator('.sr-empty a[href="#hub/apps"]').wait_for()
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 assert not errors, errors
             finally:

@@ -246,6 +246,7 @@
   }
   function home(container) {
     decisionSummary(container, '*');
+    const today=node('section','hub-today');container.append(today);window.HubTodayHome?.mount(today);
     const overview=node('div','hub-home-status');container.append(overview);window.HubStatus?.overview(overview);
     const layout=node('div','hub-home-layout'); const attention=node('section','hub-attention');
     heading(attention,tr('Necesita tu atención','Needs your attention'),tr('Abrir bandeja','Open inbox'),'#hub/communication');
@@ -497,7 +498,7 @@
     $('#hub-navigation').classList.remove('is-open'); $('#hub-menu-toggle').setAttribute('aria-expanded', 'false');
   }
   function fromLocation() {
-    const match = /^#hub\/([a-z_]+)$/.exec(location.hash);
+    const match = /^#hub\/([a-z_]+)(?:\?.*)?$/.exec(location.hash);   // #hub/search?q=… keeps its own state
     if (/^#agora(?:-\d+|-decisions)?$/.test(location.hash)) show('agora');
     else show(match?.[1] || 'home');
     (route === 'search' ? document.querySelector('.sr-q') : $('#hub-content'))?.focus({preventScroll: true}); window.scrollTo({top: 0});

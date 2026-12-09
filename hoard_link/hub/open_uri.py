@@ -482,7 +482,12 @@ class OpenUriFacet(Facet):
             return {"ok": False, "status": 401, "error": "use the hub's page or send the hub's bearer token"}
         body = req.body or {}
         mode = "browser" if body.get("mode") == "browser" else "window"
-        return self.open(body.get("uri"), body.get("locator"), start=body.get("start") is True, mode=mode)
+        res = self.open(body.get("uri"), body.get("locator"), start=body.get("start") is True, mode=mode)
+        if res.get("ok"):
+            home = getattr(self.hub, "_facets_by_id", {}).get("today_home")   # «Hoy»: seguir donde lo dejaste
+            if home is not None:
+                home.record_open(res.get("uri"), body.get("title"), res.get("app"))
+        return res
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:

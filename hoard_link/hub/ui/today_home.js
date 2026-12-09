@@ -1,0 +1,340 @@
+/* Hoard Hub: «Hoy», the front of the Home page (facet today_home). Six cards from GET /api/today/home: what needs
+   attention, what is new in the central memory, the freshness of its refresh sources, where you left off, the
+   applications and the family activity. Each card has its own loading / empty / unavailable state, the page refreshes
+   quietly every 60 s while it is visible, every action is a link or a button (keyboard first), an item opens at its
+   exact place through «Abrir por URI», and a stopped app is only started after an inline confirmation.
+   Plain DOM, every text es + en, nothing from the data is injected as HTML. */
+(() => {
+  'use strict';
+  const H = window.HubFacets;
+  if (!H) return;
+  const {el, api, L, lang} = H.ctx;
+  const tr = (es, en) => L({es, en});
+  const CSS = '/ui/today_home.css';
+  if (!document.querySelector(`link[href="${CSS}"]`)) {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = CSS;
+    document.head.append(link);
+  }
+  const REFRESH_MS = 60000;
+  const TITLES = {
+    attention: ['Necesita atención', 'Needs attention'],
+    memory: ['Novedades en la memoria', 'New in the memory'],
+    resume: ['Seguir donde lo dejaste', 'Pick up where you left off'],
+    freshness: ['Frescura de la memoria', 'Memory freshness'],
+    apps: ['Aplicaciones', 'Applications'],
+    activity: ['Actividad de la familia · 24 h', 'Family activity · 24 h'],
+  };
+  const ORDER = ['attention', 'memory', 'resume', 'freshness', 'apps', 'activity'];
+  const EMPTY = {
+    attention: ['Nada pendiente: la memoria central y las aplicaciones que vigilas están bien.', 'Nothing pending: the central memory and the apps you watch are fine.'],
+    memory: ['No hay elementos nuevos en la memoria central.', 'There is nothing new in the central memory.'],
+    resume: ['Aún no has abierto nada desde el Hub. Lo que abras desde la paleta o desde aquí aparecerá en esta lista.', 'You have not opened anything from the Hub yet. What you open from the palette or from here shows up in this list.'],
+    freshness: ['La memoria central no tiene fuentes de refresco configuradas.', 'The central memory has no refresh sources configured.'],
+    apps: ['No hay aplicaciones en el catálogo.', 'There are no applications in the catalogue.'],
+    activity: ['Ninguna aplicación ha publicado eventos en las últimas 24 horas.', 'No application has published events in the last 24 hours.'],
+  };
+  const REASONS = {
+    memory_missing: ['La memoria central no está instalada.', 'The central memory is not installed.'],
+    memory_down: ['La memoria central no está en marcha.', 'The central memory is not running.'],
+    memory_error: ['La memoria central no ha podido contestar.', 'The central memory could not answer.'],
+    no_listing: ['La memoria central todavía no sabe listar lo último que ha registrado (falta su herramienta de recientes).', 'The central memory cannot list what it recorded last yet (its recent-items tool is missing).'],
+    no_panel: ['El panel de memoria central no está disponible.', 'The central memory panel is not available.'],
+    refresh_unreadable: ['La memoria central no ha devuelto el estado de su refresco.', 'The central memory did not return its refresh state.'],
+    no_sources: ['No se ha podido consultar ninguna fuente de avisos.', 'No warning source could be read.'],
+    no_bus: ['El bus de eventos no está disponible.', 'The event bus is not available.'],
+    timeout: ['No ha contestado a tiempo; se reintenta en el próximo refresco.', 'It did not answer in time; it is retried on the next refresh.'],
+    error: ['Ha fallado al prepararse.', 'It failed while being prepared.'],
+    failed: ['No se ha podido cargar.', 'It could not be loaded.'],
+  };
+  const pick = (table, key, fallback) => table[key] ? tr(...table[key]) : (fallback ?? key);
+  const say = note => (note && typeof note === 'object') ? (note[lang()] || note.en || note.es || '') : '';
+
+  let data = null, failed = false, inflight = null, loadedAt = 0, host = null, timer = null;
+  let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
+
+  // -- time ----------------------------------------------------------------------------------------------------------
+  const locale = () => (lang() === 'es' ? 'es-ES' : undefined);
+  function ago(value) {
+    if (value === null || value === undefined || value === '') return '';
+    const ts = typeof value === 'number' ? value * 1000 : Date.parse(value);
+    if (!isFinite(ts)) return String(value).slice(0, 16);
+    const secs = Math.round((ts - Date.now()) / 1000);
+    const rtf = new Intl.RelativeTimeFormat(locale(), {numeric: 'auto'});
+    const abs = Math.abs(secs);
+    if (abs < 60) return rtf.format(Math.round(secs), 'second');
+    if (abs < 3600) return rtf.format(Math.round(secs / 60), 'minute');
+    if (abs < 86400) return rtf.format(Math.round(secs / 3600), 'hour');
+    return rtf.format(Math.round(secs / 86400), 'day');
+  }
+  function agoSeconds(age) { return typeof age === 'number' ? ago(Date.now() / 1000 - age) : ''; }
+  function greeting() {
+    const h = new Date().getHours();
+    return h >= 6 && h < 13 ? tr('Buenos días', 'Good morning') : h >= 13 && h < 20 ? tr('Buenas tardes', 'Good afternoon') : tr('Buenas noches', 'Good evening');
+  }
+
+  // -- small builders ---------------------------------------------------------------------------------------------------
+  function toast(msg, kind, detail) { (window.hubToast || H.ctx.toast)(msg, kind, detail); }
+  function row(cls = '') { return el('li', 'ht-row ' + cls); }
+  function meta(text, cls = '') { return el('span', 'ht-meta ' + cls, text); }
+  function tag(text, cls = '') { return el('span', 'ht-tag ' + cls, text); }
+  function linkTo(text, href, cls = 'ht-main') { const a = el('a', cls, text); a.href = href; return a; }
+  function button(text, cls, onclick) { const b = el('button', cls, text); b.type = 'button'; b.onclick = onclick; return b; }
+
+  function confirmRow(key, li) {
+    if (!pendingConfirm || pendingConfirm.key !== key) return false;
+    li.classList.add('is-confirm');
+    li.setAttribute('role', 'group');
+    li.setAttribute('aria-label', pendingConfirm.text);
+    const yes = button(pendingConfirm.label, 'hub-btn ht-yes', () => { const run = pendingConfirm.run; pendingConfirm = null; render(); run(); });
+    const no = button(tr('Cancelar', 'Cancel'), 'ghost ht-no', () => { pendingConfirm = null; render(); host?.querySelector(`[data-key="${CSS_ESCAPE(key)}"] .ht-main`)?.focus(); });
+    li.append(el('span', 'ht-ask', pendingConfirm.text), yes, no);
+    li.onkeydown = event => { if (event.key === 'Escape') { event.stopPropagation(); no.click(); } };
+    queueMicrotask(() => yes.focus());
+    return true;
+  }
+  const CSS_ESCAPE = s => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/"/g, '\\"'));
+  function ask(key, text, label, run) { pendingConfirm = {key, text, label, run}; render(); }
+
+  // -- actions --------------------------------------------------------------------------------------------------------------
+  async function openItem(item, key, confirmed = false) {
+    const where = item.open || {};
+    if (!window.HubOpenUri) { toast(tr('Abrir por URI no está disponible', 'Open by URI is not available'), 'err'); return; }
+    if (where.ok === false || where.action === 'unavailable') { toast(say(where.note) || tr('No se puede abrir', 'Cannot open'), 'err'); return; }
+    const name = where.app_name || where.app || item.app;
+    if (where.action === 'start' && !confirmed) {
+      ask(key, tr(`${name} está parada. ¿Arrancarla y abrir «${item.title}»?`, `${name} is stopped. Start it and open “${item.title}”?`),
+        tr(`Arrancar ${name} y abrir`, `Start ${name} and open`), () => openItem(item, key, true));
+      return;
+    }
+    let res = null;
+    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title}); }
+    catch (error) { toast(String(error), 'err'); return; }
+    if (!res?.ok) toast(res?.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res?.note));
+    else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info');
+    load(true);
+  }
+  function openApp(app, key, confirmed = false) {
+    const stopped = app.bucket ? app.bucket === 'stopped' : !['running', 'foreign', 'starting'].includes(app.state) && !app.where;
+    if (stopped && !app.launchable) { location.hash = 'hub/apps'; window.hubFocusApplication?.(app.id); return; }
+    if (stopped && !confirmed) {
+      ask(key, tr(`${app.name} está parada. ¿Arrancarla y abrirla?`, `${app.name} is stopped. Start and open it?`),
+        tr(`Arrancar ${app.name}`, `Start ${app.name}`), () => openApp(app, key, true));
+      return;
+    }
+    Promise.resolve(window.hubOpenApplication?.(app.id)).finally(() => load(true));
+  }
+
+  // -- cards ----------------------------------------------------------------------------------------------------------------
+  function attentionCard(block, list) {
+    for (const item of block.items || []) {
+      const li = row('is-bad');
+      const label = item.kind === 'memory' && item.app === 'mopple' && item.source ? `${item.name} · ${item.source}` : item.lane ? `${item.name} · ${item.lane}` : item.name;
+      li.append(linkTo(label, item.href || '#hub/knowledge_status'), meta(say(item.text)));
+      const why = say(item.reason_text) || item.detail;
+      if (why) li.append(meta(why, 'ht-detail'));
+      list.append(li);
+    }
+    if (block.partial) list.append(el('li', 'ht-note', tr('Algunas fuentes de avisos no se han podido leer.', 'Some warning sources could not be read.')));
+  }
+  function itemRow(item, key, list, when) {
+    const li = row(); li.dataset.key = key;
+    if (!confirmRow(key, li)) {
+      const where = item.open || {};
+      const main = button(item.title || item.uri, 'ht-main ht-link', () => openItem(item, key));
+      main.title = item.uri;
+      li.append(main);
+      if (item.kind) li.append(tag(item.kind));
+      if (when) li.append(meta(when, 'ht-when'));
+      const how = where.ok === false || where.action === 'unavailable' ? tr('no se puede abrir', 'cannot open')
+        : where.action === 'start' ? tr('app parada', 'app stopped') : where.exact ? tr('sitio exacto', 'exact place') : tr('portada', 'home page');
+      li.append(tag(how, where.exact ? 'is-exact' : where.action === 'start' ? 'is-warn' : ''));
+    }
+    list.append(li);
+  }
+  function memoryCard(block, list) {
+    for (const group of block.groups || []) {
+      list.append(el('li', 'ht-group', group.name));
+      group.items.forEach((item, i) => itemRow(item, `mem:${group.app}:${i}`, list, ago(item.when)));
+      if (group.more) list.append(el('li', 'ht-note', tr(`y ${group.more} más`, `and ${group.more} more`)));
+    }
+  }
+  function resumeCard(block, list, card) {
+    if (block.state === 'off') {
+      list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
+    }
+    (block.items || []).forEach((item, i) => itemRow({...item, app: item.app}, `res:${i}`, list, `${item.app_name || item.app} · ${ago(item.ts)}`));
+    if ((block.apps || []).length) {
+      list.append(el('li', 'ht-group', tr('Aplicaciones usadas hace poco', 'Recently used applications')));
+      for (const app of block.apps) appRow(app, `rapp:${app.id}`, list, ago(app.last_ts));
+    }
+    const foot = el('div', 'ht-foot');
+    const label = el('label', 'ht-switch');
+    const box = document.createElement('input'); box.type = 'checkbox'; box.checked = data?.settings?.history !== false;
+    box.onchange = async () => {
+      const res = await api('/api/today/home/settings', {history: box.checked});
+      toast(res?.ok ? (box.checked ? tr('El Hub apuntará lo que abras', 'The Hub will note what you open') : tr('Historial apagado y borrado', 'History turned off and cleared')) : res?.error || 'error', res?.ok ? 'ok' : 'err');
+      load(true);
+    };
+    label.append(box, document.createTextNode(' ' + tr('Recordar lo que abro', 'Remember what I open')));
+    foot.append(label);
+    if ((block.items || []).length || (block.apps || []).length) {
+      const key = 'clear-history';
+      if (pendingConfirm?.key === key) {
+        const li = row(); li.dataset.key = key; confirmRow(key, li); const ul = el('ul', 'ht-list'); ul.append(li); foot.append(ul);
+      } else {
+        foot.append(button(tr('Borrar historial', 'Clear history'), 'ghost ht-clear', () => ask(key,
+          tr('¿Borrar la lista de lo abierto y de las apps usadas?', 'Clear the list of opened items and used apps?'),
+          tr('Borrar historial', 'Clear history'), async () => {
+            const res = await api('/api/today/home/history/clear', {});
+            toast(res?.ok ? tr('Historial borrado', 'History cleared') : res?.error || 'error', res?.ok ? 'ok' : 'err');
+            load(true);
+          })));
+      }
+    }
+    card.append(foot);
+  }
+  function freshnessCard(block, list) {
+    for (const s of block.sources || []) {
+      const li = row(s.late || s.failed ? 'is-bad' : '');
+      li.append(linkTo(s.name || '?', '#hub/knowledge_status'));
+      li.append(meta(s.last_ok ? tr(`último correcto ${agoSeconds(s.age_s) || ago(s.last_ok)}`, `last good ${agoSeconds(s.age_s) || ago(s.last_ok)}`) : tr('nunca ha ido bien', 'never succeeded')));
+      if (s.every_hours) li.append(meta(tr(`cada ${s.every_hours} h`, `every ${s.every_hours} h`), 'ht-when'));
+      if (s.failed) li.append(tag(tr('falló', 'failed'), 'is-bad'));
+      else if (s.late) li.append(tag(tr('atrasada', 'late'), 'is-bad'));
+      else li.append(tag(tr('al día', 'up to date'), 'is-ok'));
+      list.append(li);
+    }
+  }
+  function appRow(app, key, list, when) {
+    const li = row(); li.dataset.key = key;
+    if (!confirmRow(key, li)) {
+      const where = app.where;
+      const state = where ? tr(`en ${where}`, `on ${where}`) : ['running', 'foreign', 'starting'].includes(app.state) ? tr('en marcha', 'running') : tr('parada', 'stopped');
+      const stopped = !where && !['running', 'foreign', 'starting'].includes(app.state);
+      li.append(button(app.name, 'ht-main ht-link', () => openApp(app, key)));
+      if (when) li.append(meta(when, 'ht-when'));
+      li.append(tag(state, stopped ? '' : 'is-ok'));
+    }
+    list.append(li);
+  }
+  function appsCard(block, list, card) {
+    const c = block.counts || {};
+    const counts = el('p', 'ht-counts');
+    const chip = (n, es, en, cls) => { const a = linkTo('', '#hub/apps', 'ht-count ' + cls); a.append(el('b', '', String(n || 0)), document.createTextNode(' ' + tr(es, en))); counts.append(a); };
+    chip(c.running, 'en marcha', 'running', 'is-ok');
+    chip(c.stopped, 'paradas', 'stopped', '');
+    chip(c.elsewhere, 'en otra máquina', 'on another machine', 'is-info');
+    card.insertBefore(counts, list);
+    for (const app of block.shortcuts || []) appRow(app, `app:${app.id}`, list);
+  }
+  function activityCard(block, list) {
+    for (const a of block.apps || []) {
+      const li = row('ht-activity');
+      li.append(el('span', 'ht-main', a.name), meta(tr(`${a.total} ${a.total === 1 ? 'evento' : 'eventos'}`, `${a.total} ${a.total === 1 ? 'event' : 'events'}`), 'ht-when'));
+      const types = el('span', 'ht-types');
+      for (const t of a.types) types.append(tag(`${t.type} ×${t.count}`));
+      if (a.more_types) types.append(meta(tr(`+${a.more_types} tipos`, `+${a.more_types} types`)));
+      li.append(types);
+      list.append(li);
+    }
+    if (block.more_apps) list.append(el('li', 'ht-note', tr(`y ${block.more_apps} aplicaciones más`, `and ${block.more_apps} more applications`)));
+    if (block.capped) list.append(el('li', 'ht-note', tr('Recuento de los 2000 eventos más recientes.', 'Counts of the 2000 most recent events.')));
+  }
+  const FILL = {attention: attentionCard, memory: memoryCard, resume: resumeCard, freshness: freshnessCard, apps: appsCard, activity: activityCard};
+
+  function card(name) {
+    const sec = el('section', 'ht-card');
+    sec.dataset.block = name;
+    const id = 'ht-title-' + name;
+    sec.setAttribute('aria-labelledby', id);
+    const head = el('h3', '', tr(...TITLES[name])); head.id = id;
+    sec.append(head);
+    const block = data?.blocks?.[name];
+    const list = el('ul', 'ht-list');
+    if (!data) {
+      sec.dataset.state = failed ? 'unavailable' : 'loading';
+      sec.setAttribute('aria-busy', failed ? 'false' : 'true');
+      sec.append(el('p', 'ht-empty', failed ? pick(REASONS, 'failed') : tr('Cargando…', 'Loading…')));
+      return sec;
+    }
+    sec.dataset.state = block?.state || 'unavailable';
+    if (!block || block.state === 'unavailable' || block.state === 'unsupported') {
+      const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
+      sec.append(p);
+      if (name === 'memory' && block?.reason === 'memory_down') sec.append(linkTo(tr('Ver la memoria central', 'See the central memory'), '#hub/knowledge_status', 'ht-more'));
+      return sec;
+    }
+    const count = name === 'attention' ? (block.items || []).length : name === 'freshness' ? (block.late || 0) + (block.failed || 0) : 0;
+    if (count) head.append(el('span', 'ht-badge', String(count)));
+    sec.append(list);
+    if (block.state === 'empty' || block.state === 'off') {
+      if (block.state === 'empty') list.append(el('li', 'ht-empty', tr(...EMPTY[name])));
+    }
+    FILL[name](block, list, sec);
+    return sec;
+  }
+
+  function render() {
+    if (!host || !host.isConnected) return;
+    const focusKey = document.activeElement?.closest?.('.ht-row')?.dataset.key;
+    const wasHere = host.contains(document.activeElement);
+    const focusClass = wasHere ? [...(document.activeElement.classList || [])].find(c => c.startsWith('ht-')) : null;
+    host.replaceChildren();
+    host.classList.add('hub-today');
+    host.setAttribute('aria-labelledby', 'hub-today-title');
+    const head = el('div', 'hub-today-head');
+    const title = el('h2', '', greeting()); title.id = 'hub-today-title';
+    const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
+    const stamp = el('span', 'hub-today-stamp', inflight && data ? tr('Actualizando…', 'Updating…') : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '');
+    stamp.setAttribute('role', 'status');
+    const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', () => load(true));
+    head.append(title, date, el('span', 'spacer'), stamp, again);
+    const grid = el('div', 'hub-today-grid');
+    for (const name of ORDER) grid.append(card(name));
+    host.append(head, grid);
+    if (wasHere && !pendingConfirm) {
+      const target = focusKey ? host.querySelector(`[data-key="${CSS_ESCAPE(focusKey)}"] .ht-main`) : focusClass ? host.querySelector('.' + focusClass) : null;
+      target?.focus({preventScroll: true});
+    }
+  }
+
+  async function load(fresh = false) {
+    if (inflight) return inflight;
+    inflight = (async () => {
+      render();
+      try {
+        const reply = await api('/api/today/home' + (fresh ? '?fresh=1' : ''));
+        if (reply && reply.ok) { data = reply; failed = false; loadedAt = Date.now(); }
+        else if (!data) failed = true;
+      } catch (_) {
+        if (!data) failed = true;
+      } finally {
+        inflight = null;
+        render();
+      }
+    })();
+    return inflight;
+  }
+  function visible() { return !!host && host.isConnected && !document.hidden && host.offsetParent !== null; }
+  function tick() { if (visible() && Date.now() - loadedAt >= REFRESH_MS - 500 && !pendingConfirm) load(false); }
+
+  window.HubTodayHome = {
+    /** Mount the cards into ``container`` (the Home page rebuilds often: the last answer renders at once). */
+    mount(container) {
+      host = container;
+      render();
+      if (!data || Date.now() - loadedAt > REFRESH_MS) load(false);
+      if (!timer) {
+        timer = setInterval(tick, 5000);
+        document.addEventListener('visibilitychange', tick);
+      }
+    },
+    refresh: () => load(true),
+  };
+  // The Home page may have been drawn before this script ran: fill its empty slot.
+  const waiting = document.querySelector('#hub-landing section.hub-today:empty');
+  if (waiting) window.HubTodayHome.mount(waiting);
+  window.dispatchEvent(new CustomEvent('hub:today-home-ready'));
+})();

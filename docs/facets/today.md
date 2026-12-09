@@ -129,3 +129,36 @@ summarize?}` · `hub_ics_link` (read).
 
 `<data>/today.json`: `ics_token`, `ics: {export_path, lan_port}`, `jobs: {sphere: {id, sig, disabled_by_us?}}`,
 `last_digest: {sphere: {ts, date, title, file, sent, summary}}`. `<data>/digests/`: one file per sent digest.
+
+## The front page «Hoy» (facet `today_home`)
+
+The Home page (`#hub/home`, the Hub's default page) opens with «Hoy»: a greeting and the date (no personal data),
+then six cards that say what happened and where to carry on. `GET /api/today/home[?fresh=1]` and the read-only tool
+`hub_today_home {fresh?}` answer them (module `hoard_link/hub/today_home.py`, page `ui/today_home.js` +
+`ui/today_home.css`). The blocks are composed in parallel; each has a short deadline (4.5 s from the start of the
+build) and fails alone with `{state: "unavailable", reason}`, so a slow or broken source never takes the page down.
+The answer is cached for 5 s (`fresh=1` reads the memory panel again too). The page refreshes quietly every 60 s
+while it is visible.
+
+| block | state values | source |
+|---|---|---|
+| `attention` | ok, empty, unavailable | the central memory panel's warnings (`knowledge_status`), the apps the last restore could not bring back and that are still down (`app_restore`), the keep-alive apps that are down now (`keepalive` list against the Hub's cached snapshot; nothing is probed here) |
+| `memory` | ok, empty, unsupported, unavailable | the central memory's newest items, grouped by app (title, kind, when), each resolved with Open by URI (`exact`, `action`: open / start / unavailable). Asked through the listing tool `mopple_recent {limit: 40, order_by: "recorded_from"}`; an answer `{items \| hits: [{uri, title, kind, by_app, recorded_from}]}` is expected. While the memory does not offer that tool the block is `unsupported` (`reason: no_listing`) and the Hub does not ask again for ten minutes: `mopple_recall` needs a non-empty query and has no "everything, newest first" mode |
+| `freshness` | ok, empty, unavailable | per refresh source of the central memory: last good refresh, period, late (no good refresh for two days) or failed, from the refresh state the memory panel reads |
+| `resume` | ok, empty, off | the last items opened through `POST /api/open` (palette, Search, this page) and the apps opened through the Hub, each re-resolved |
+| `apps` | ok, empty | running / stopped / on another machine (an app placed elsewhere), with shortcuts: most used first, then the keep-alive list |
+| `activity` | ok, empty, unavailable | the family event bus of the last 24 h: counts of event types per app (the 2000 newest events at most), never the event data |
+
+Every action is a link or a button. An item opens at its exact place through `POST /api/open` (with its `title`);
+an item or an app whose app is stopped asks first, inline (Escape cancels). An app that cannot be started here
+links to the Applications page.
+
+**The record.** `<data>/today_home.json` keeps `history` (the setting, on by default), `opened` (at most 50:
+`uri`, `title` up to 160 characters, `app`, `ts`; never any text of the item) and `apps` (`{id: {count, last_ts}}`,
+at most 40). `POST /api/open` notes an item when it opened; `POST /api/apps/<id>/open` notes the app.
+
+| route | who | what |
+|---|---|---|
+| `GET /api/today/home?fresh=` | family token / the page | the six blocks, `settings`, `generated_ts`, `took_ms`, `cached` |
+| `POST /api/today/home/history/clear` | hub token / the page | empty the record |
+| `POST /api/today/home/settings {history: bool}` | hub token / the page | turn the record on or off (off also empties it) |

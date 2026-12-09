@@ -1,0 +1,73 @@
+/* «Hoy», the front of the Home page (facet today_home). Dense cards on the Hub's design system: type scale, one card
+   recipe, state told by a word and a dot, never by decoration. */
+.hub-today { margin: 0 0 24px; min-width: 0; }
+.hub-today-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
+.hub-today-head h2 { margin: 0; font-size: var(--hub-fs-4, 20px); line-height: var(--hub-lh-tight, 1.25); font-weight: 650; }
+.hub-today-date { color: var(--muted); font-size: var(--hub-fs-2, 14px); }
+.hub-today-head .spacer { flex: 1; }
+.hub-today-stamp { color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+.hub-today-refresh { min-height: 32px; }
+.hub-today-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--hub-gap, 16px); align-items: start; }
+
+.ht-card { min-width: 0; padding: 12px var(--hub-card-pad, 16px) 14px; background: var(--hub-card-bg, var(--card));
+  border: 1px solid var(--hub-card-line, var(--line)); border-radius: var(--hub-card-radius, 10px); }
+.ht-card h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: var(--hub-fs-3, 16px);
+  line-height: var(--hub-lh-tight, 1.25); font-weight: 650; }
+.ht-card[data-state="loading"] h3::after, .ht-card[data-state="unavailable"] h3::after, .ht-card[data-state="unsupported"] h3::after {
+  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--hoard-border-hover, #6a6458); }
+.ht-card[data-state="unavailable"] h3::after, .ht-card[data-state="unsupported"] h3::after { background: var(--amber, #e2b24c); }
+.ht-badge { min-width: 20px; padding: 0 6px; border-radius: 10px; background: var(--hub-danger-bg, #3a1f24); color: var(--red, #e07a6e);
+  font-size: var(--hub-fs-1, 12px); font-weight: 600; text-align: center; font-variant-numeric: tabular-nums; }
+
+.ht-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+.ht-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; padding: 5px 0; border-top: 1px solid var(--line);
+  font-size: var(--hub-fs-2, 14px); min-width: 0; }
+.ht-list > :first-child { border-top: 0; }
+.ht-main { flex: 1 1 12em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text);
+  text-decoration: none; text-align: left; }
+a.ht-main:hover, .ht-link:hover { color: var(--accent-2, var(--accent)); text-decoration: underline; }
+.ht-link { appearance: none; background: none; border: 0; padding: 0; margin: 0; height: auto; min-height: 0; font: inherit;
+  cursor: pointer; color: var(--text); }
+.ht-link:hover { background: none; }
+.ht-main:focus-visible, .ht-card a:focus-visible, .ht-card button:focus-visible, .ht-switch input:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.ht-meta { color: var(--muted); font-size: var(--hub-fs-1, 12px); min-width: 0; overflow-wrap: anywhere; }
+.ht-detail { flex-basis: 100%; }
+.ht-when { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ht-tag { padding: 0 6px; border-radius: 6px; background: var(--card-2, var(--hoard-elevated)); color: var(--muted);
+  font-size: var(--hub-fs-1, 12px); white-space: nowrap; }
+.ht-tag.is-exact, .ht-tag.is-ok { color: var(--green, #83b49a); }
+.ht-tag.is-warn { color: var(--amber, #e2b24c); }
+.ht-tag.is-bad { color: var(--red, #e07a6e); }
+.ht-row.is-bad .ht-main { color: var(--red, #e07a6e); }
+.ht-group { padding: 8px 0 2px; color: var(--muted); font-size: var(--hub-fs-1, 12px); font-weight: 600; text-transform: uppercase;
+  letter-spacing: .4px; border-top: 0; }
+.ht-note, .ht-empty { padding: 4px 0; color: var(--muted); font-size: var(--hub-fs-1, 12px); border-top: 0; }
+p.ht-empty { margin: 0; font-size: var(--hub-fs-2, 14px); }
+.ht-unavailable { color: var(--amber, #e2b24c); }
+.ht-more { display: inline-block; margin-top: 6px; font-size: var(--hub-fs-1, 12px); }
+.ht-types { display: flex; flex-wrap: wrap; gap: 4px; flex-basis: 100%; }
+.ht-row.is-confirm { gap: 6px 8px; padding: 8px 0; }
+.ht-ask { flex-basis: 100%; font-size: var(--hub-fs-2, 14px); }
+.ht-row.is-confirm button { min-height: 32px; }
+.ht-counts { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 6px; font-size: var(--hub-fs-1, 12px); }
+.ht-count { color: var(--muted); text-decoration: none; }
+.ht-count b { color: var(--text); font-size: var(--hub-fs-2, 14px); font-variant-numeric: tabular-nums; }
+.ht-count.is-ok b { color: var(--green, #83b49a); }
+.ht-count.is-info b { color: var(--blue, #7aa7d9); }
+.ht-count:hover { text-decoration: underline; }
+.ht-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid var(--line); font-size: var(--hub-fs-1, 12px); }
+.ht-foot .ht-list { flex-basis: 100%; }
+.ht-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--text); }
+.ht-switch input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.ht-clear { min-height: 28px; padding: 2px 10px; font-size: var(--hub-fs-1, 12px); }
+
+@media (max-width: 640px) {
+  .hub-today-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .ht-card { padding: 10px 12px 12px; }
+  .ht-list { max-height: none; }
+  .ht-row { padding: 8px 0; }
+  .ht-main { white-space: normal; overflow-wrap: anywhere; }
+  .hub-today-head .spacer { display: none; }
+}

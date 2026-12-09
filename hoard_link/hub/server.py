@@ -1079,6 +1079,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                     res = hub.restart(app_id)
                 elif action == "open":
                     res = hub.open(app_id, mode=str(body.get("mode") or "window"), autostart=bool(body.get("autostart", True)))
+                    if res.get("ok") and getattr(hub, "_facets_by_id", {}).get("today_home") is not None:
+                        hub._facets_by_id["today_home"].record_app(app_id)   # «Hoy»: apps usadas hace poco
                 elif action == "close-windows":
                     res = hub.close_windows(app_id)
                 elif action == "folder":
