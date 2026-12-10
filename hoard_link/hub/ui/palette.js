@@ -26,6 +26,7 @@
   };
   let dialog, input, list, modeButtons, hint, live, items = [], active = 0, mode = 'go', pending = null, moved = false;
   let savedSearches = [], savedRequest;
+  let pins = [], pinsRequest;
   // The central memory, asked while typing: one request at a time, the previous one cancelled.
   const memory = {q: '', status: 'idle', hits: [], error: '', timer: 0, controller: null, seq: 0, total: null, apps: []};
 
@@ -117,6 +118,25 @@
     const searches = answer.searches;
     if (searches.length === savedSearches.length && searches.every((search, i) => search.id === savedSearches[i].id)) return;
     savedSearches = searches;
+    if (dialog.open && mode === 'go' && !pending) render(true);
+  }
+
+  function pinnedCommands(typed) {
+    const group = tr('Fijados', 'Pinned');
+    return (typed ? pins : pins.slice(0, 5)).map(pin => {
+      const cmd = hitCommand({...pin, app: pin.app || pin.open?.app}, group);
+      return {...cmd, id: 'pin:' + cmd.id, always: true};
+    });
+  }
+
+  async function loadPins() {
+    const request = window.HubFacets.ctx.api('/api/today/home?block=resume').catch(() => null);
+    pinsRequest = request;
+    const answer = await request;
+    if (request !== pinsRequest || !answer?.ok) return;
+    const latest = answer.blocks?.resume?.pins || [];
+    if (JSON.stringify(pins) === JSON.stringify(latest)) return;
+    pins = latest;
     if (dialog.open && mode === 'go' && !pending) render(true);
   }
 
@@ -280,7 +300,8 @@
   function compute() {
     if (input.value.startsWith('>') && mode !== 'actions') setMode('actions', false);
     const q = query(), words = fold(q).split(/\s+/).filter(Boolean);
-    const all = [...savedSearchCommands(words.length > 0), ...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
+    const all = [...pinnedCommands(words.length > 0), ...savedSearchCommands(words.length > 0),
+      ...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
     const pool = all.filter(c => c.mode === 'both' || c.mode === mode);
     const recents = recent();
     if (!words.length && mode === 'go') {
@@ -290,7 +311,12 @@
     let ranked = pool.map(c => [score(c, words), c]).filter(([s]) => s > 0);
     if (!words.length) {
       // Empty: what you ran last, then the most useful entries of this mode.
-      ranked = ranked.map(([s, c]) => [recents.includes(c.id) ? 100 - recents.indexOf(c.id) : c.id.startsWith('saved:') ? 5 : c.id.startsWith('go:') ? 4 : c.id.startsWith('project:') ? 3 : c.app?.state === 'running' ? 2 : s, c]);
+      ranked = ranked.map(([s, c]) => {
+        const recentIndex = recents.indexOf(c.id);
+        const prefix = c.id.split(':', 1)[0];
+        const priority = {pin: 6, saved: 5, go: 4, project: 3}[prefix] || (c.app?.state === 'running' ? 2 : s);
+        return [recentIndex < 0 ? priority : 100 - recentIndex, c];
+      });
     }
     ranked.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
     // One block per group, in the order each group's best entry ranks, so a heading never repeats.
@@ -519,6 +545,7 @@
     document.documentElement.classList.add('hub-palette-open');
     input.focus();
     loadSavedSearches();
+    loadPins();
   }
 
   function close() { if (dialog?.open) dialog.close(); }

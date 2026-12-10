@@ -48,6 +48,7 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 - Preview a result in Search or the command palette to read its excerpt, location and dates without opening its app. Use Space on a focused Search result or Alt+Space on a memory result selected in the palette.
 - Copy a passage link from its preview to cite that location in another Hoard. Home remembers each passage opened through the Hub and can reopen it at the same place.
 - Open a saved search with its filters from Home under Pick up where you left off, or from the command palette. Saved searches are available with opening history turned off.
+- Pin a family item or passage from its preview. Home and the command palette reopen it at the saved location. Unpin it from Home. Pins remain when opening history is cleared or disabled.
 - Cross-app deliveries: under Automation, see completed steps, resume outstanding deliveries and open their results. Home links directly to outstanding and recently completed deliveries. The Hub checks the receiver's receipt before retrying. `hub_flow_begin` starts a saved delivery from an agent.
 - Destinations: choose an operation from a Search result, select a shared project and send the item with its reference and locator. The operation supplies the form's fields, and the Hub keeps the receipt and a link back to the search. Agents discover operations and projects with `hub_handoff_actions` and `hub_handoff_projects`.
 - Link Search results: choose one item in Related, find the other and use Link here. Both items show the same family link.

@@ -258,6 +258,10 @@ same passage.
 command palette and the Home resume card use that address. The resume block
 returns the five most recently saved queries independently of opening history.
 
+`hub_pin_item` stores a family URI, optional passage locator and display
+title as a shortcut. Pass `pinned: false` to remove that location. Home reads
+the list as `pins` in the `hub_today_home` resume block, independently of opening history.
+
 `hub_handoff_actions` matches a selection of family references against receivers'
 `x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
 bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.

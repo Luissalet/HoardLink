@@ -152,7 +152,7 @@
       list.append(li);
     } else if (block.partial) list.append(el('li', 'ht-note', tr('Algunas fuentes de avisos no se han podido leer.', 'Some warning sources could not be read.')));
   }
-  function itemRow(item, key, list, when) {
+  function itemRow(item, key, list, when, pinned = false) {
     const li = row(); li.dataset.key = key;
     if (!confirmRow(key, li)) {
       const where = item.open || {};
@@ -169,6 +169,18 @@
       // Its app has no exact place for it and the memory runs: the memory's own page of the item, as well.
       if (window.HubOpenUri?.memoryPage(where)) {
         li.append(button(window.HubOpenUri.memoryLabel(), 'ghost ht-memory-page', () => window.HubOpenUri.openMemory({uri: item.uri, locator: item.locator || '', title: item.title, open: where})));
+      }
+      if (pinned) {
+        const remove = button(tr('Desfijar', 'Unpin'), 'ghost ht-unpin', async () => {
+          remove.disabled = true;
+          if (await window.HubOpenUri?.setPin(item, false)) refresh();
+          else {
+            remove.disabled = false;
+            toast(tr('No se pudo quitar el elemento fijado.', 'Could not remove the pinned item.'), 'err');
+          }
+        });
+        remove.setAttribute('aria-label', tr(`Desfijar ${item.title || item.uri}`, `Unpin ${item.title || item.uri}`));
+        li.append(remove);
       }
     }
     list.append(li);
@@ -207,6 +219,13 @@
     if (block.more_groups) list.append(el('li', 'ht-note', tr(`y ${block.more_groups} aplicaciones más`, `and ${block.more_groups} more applications`)));
   }
   function resumeCard(block, list, card) {
+    if (block.pins?.length) {
+      list.append(el('li', 'ht-group', tr('Fijados', 'Pinned')));
+      for (const item of block.pins) {
+        const key = 'pin:' + JSON.stringify([item.uri, item.locator || '']);
+        itemRow(item, key, list, item.app_name, true);
+      }
+    }
     if (block.deliveries?.length) {
       list.append(el('li', 'ht-group', tr('Encargos entre apps', 'Cross-app deliveries')));
       for (const flow of block.deliveries) {

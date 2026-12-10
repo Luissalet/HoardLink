@@ -21,7 +21,7 @@
   const fold = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const WORD = /[\p{L}\p{N}_]/u;
   let linksScript = null;        // the «family links» module, imported once
-  const {el} = window.HubFacets.ctx;
+  const {el, api} = window.HubFacets.ctx;
 
   function previewButton(label, kind, action) {
     const button = el('button', kind, label);
@@ -105,6 +105,18 @@
     async describe(uri, signal) {
       return json(await fetch('/api/open/describe?' + qs({uri}), {signal}));
     },
+    async setPin(hit, pinned) {
+      try {
+        const answer = await api('/api/today/home/pins', {
+          uri: hit.uri, locator: hit.locator, title: hit.title, app: hit.app, pinned,
+        });
+        if (answer?.ok) {
+          window.HubTodayHome?.resumeChanged();
+          return true;
+        }
+      } catch (_) { /* the caller keeps the original item and reports the failure */ }
+      return false;
+    },
     /** Show the citation already returned by search, in the same scope and without reading the source app. */
     showPreview(hit, {origin, locator = hit.locator, terms, open, openMemory, onClose} = {}) {
       const dialog = el('dialog', 'hub-uri-preview');
@@ -138,14 +150,26 @@
         if (action) actions.append(previewButton(label, kind, () => { dialog.close(); action(); }));
       }
       dialog.append(head, details, excerpt, actions);
-      if (hit.uri?.startsWith('hoard://') && hit.locator) {
-        const fragment = encodeURIComponent(hit.locator).replace(/[.!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-        const address = hit.uri.split('#', 1)[0] + '#' + fragment;
+      if (hit.uri?.startsWith('hoard://')) {
         const feedback = el('p', 'hub-uri-preview-feedback');
         feedback.setAttribute('role', 'status');
-        actions.append(previewButton(tr('Copiar enlace al pasaje', 'Copy passage link'), 'ghost small', async () => {
-          feedback.textContent = await copyText(address, dialog) ? tr('Enlace copiado', 'Link copied') : address;
-        }));
+        if (hit.locator) {
+          const fragment = encodeURIComponent(hit.locator).replace(/[.!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+          const address = hit.uri.split('#', 1)[0] + '#' + fragment;
+          actions.append(previewButton(tr('Copiar enlace al pasaje', 'Copy passage link'), 'ghost small', async () => {
+            feedback.textContent = await copyText(address, dialog) ? tr('Enlace copiado', 'Link copied') : address;
+          }));
+        }
+        const pin = previewButton(hit.locator ? tr('Fijar pasaje', 'Pin passage') : tr('Fijar elemento', 'Pin item'),
+          'ghost small', async () => {
+            pin.disabled = true;
+            feedback.textContent = tr('Fijando en Inicio…', 'Pinning to Home…');
+            const ok = await this.setPin(hit, true);
+            feedback.textContent = ok ? tr('Fijado en Inicio', 'Pinned to Home')
+              : tr('No se pudo fijar. Vuelve a intentarlo.', 'Could not pin. Try again.');
+            pin.disabled = ok;
+          });
+        actions.append(pin);
         dialog.append(feedback);
       }
       dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, {once: true});
