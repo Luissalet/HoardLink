@@ -1,0 +1,430 @@
+"""Resumable errands across apps (facet ``flows``): ``hub_flow_begin``, ``hub_flow_get``, ``hub_flow_resume``.
+
+An errand («encargo») is a list of steps, each one a tool of an app run through the Hub (the same path as
+``hub_call_app``)::
+
+    hub_flow_begin({flow_id, scope?, project?, origin?, steps: [{id, app, tool, needs?: [id], arguments}]})
+
+A later step takes an earlier result with ``{"$result": "<step id>"}`` anywhere in its arguments: the Hub puts the
+confirmed result there (its ``Ref`` ``{uri, revision, locator?}`` when the receiver answers one, else the whole
+result). Each step carries a fixed ``request_id`` (``<flow_id>.<step id>``) and gets ``v: 1``, ``flow_id``,
+``request_id`` (and ``scope`` / ``project`` when the errand has them) added to its arguments unless they are there,
+so a receiver that follows the family delivery contract recognises a repeated delivery.
+
+Every step's state is written to ``<data>/flows.json`` before and after its call, so an errand survives a restart of
+the Hub, a lost answer or an app that was down:
+
+* ``waiting`` (not sent yet), ``running`` (sent, no answer recorded), ``done`` (``result``), ``pending`` (the receiver
+  answered ``{status: "pending", job_id}``), ``failed`` (``error``, ``retryable``), ``needs_confirm`` (sent once with
+  no answer, and the receiver cannot say whether it got it), ``blocked`` (a step it needs is not done).
+* ``hub_flow_resume`` runs what is left. Before sending a step again whose answer was lost (``running``) or that is
+  ``pending``, it asks the receiver ``family_delivery_get({request_id})``: ``done`` takes that result without sending
+  again, ``pending`` waits, ``missing`` sends it. A receiver without ``family_delivery_get`` is not written to twice
+  on a guess: the step stops at ``needs_confirm`` until the resume lists it in ``confirm``.
+
+The answer of the three tools is the errand: ``{ok, flow_id, state, steps: [{id, app, tool, status, request_id,
+result?, job_id?, error?}], next?, origin?, return_url?}`` where ``next`` is the first step not done and
+``return_url`` the Hub page it was started from (:mod:`today_home`'s way back), when it was given one.
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import threading
+import time
+from typing import Any, Optional
+
+from ..atomic import read_json, write_json_atomic
+from .facets import Facet, Request
+
+logger = logging.getLogger("hoard_hub.flows")
+
+FILE_NAME = "flows.json"
+KEEP = 200
+MAX_STEPS = 40
+STEP_TIMEOUT_S = 120.0
+DELIVERY_TOOL = "family_delivery_get"
+ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$")
+STATES = ("waiting", "running", "done", "pending", "failed", "needs_confirm", "blocked")
+
+
+def _unwrap(answer: Any) -> Any:
+    try:
+        from .search import _unwrap as unwrap
+        return unwrap(answer)
+    except Exception:  # noqa: BLE001
+        return answer
+
+
+def _ref_of(result: Any) -> Any:
+    """The ``Ref`` of a confirmed result (``{uri, revision, locator?}``) when it has one, else the result."""
+    if isinstance(result, dict):
+        inner = result.get("result") if isinstance(result.get("result"), dict) else result
+        if isinstance(inner.get("uri"), str) and inner["uri"].startswith("hoard://"):
+            ref = {"uri": inner["uri"], "revision": str(inner.get("revision") or "")}
+            if inner.get("locator"):
+                ref["locator"] = str(inner["locator"])
+            return ref
+    return result
+
+
+#: Errors that mean the request never reached the receiver (it is down, unknown, refused the connection, has no such
+#: tool or refused the arguments): sending it again is safe.
+NEVER_ARRIVED = ("refused", "10061", "not running", "connection_failed", "unreachable", "unknown tool", "no such tool",
+                 "not found", "unknown app", "http 400", "http 404", "http 401", "http 403", "invalid", "not permitted",
+                 "is down", "no app")
+
+
+def never_arrived(error: str) -> bool:
+    low = str(error or "").lower()
+    return any(word in low for word in NEVER_ARRIVED)
+
+
+def substitute(value: Any, results: dict[str, Any]) -> Any:
+    """``{"$result": id}`` replaced by that step's confirmed result, anywhere in ``value``."""
+    if isinstance(value, dict):
+        if set(value) == {"$result"} and isinstance(value["$result"], str):
+            return results[value["$result"]]
+        return {k: substitute(v, results) for k, v in value.items()}
+    if isinstance(value, list):
+        return [substitute(v, results) for v in value]
+    return value
+
+
+def _refs(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        if set(value) == {"$result"} and isinstance(value["$result"], str):
+            return {value["$result"]}
+        return set().union(*(_refs(v) for v in value.values())) if value else set()
+    if isinstance(value, list):
+        return set().union(*(_refs(v) for v in value)) if value else set()
+    return set()
+
+
+def validate(args: dict[str, Any]) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """``(flow, None)`` or ``(None, error)`` for a ``hub_flow_begin`` call."""
+    flow_id = str(args.get("flow_id") or "").strip()
+    if not ID_RE.match(flow_id):
+        return None, "flow_id: letters, digits, _ . : - (up to 80)"
+    raw_steps = args.get("steps")
+    if not isinstance(raw_steps, list) or not raw_steps or len(raw_steps) > MAX_STEPS:
+        return None, f"steps: a list of 1 to {MAX_STEPS} steps"
+    steps, seen = [], []
+    for i, raw in enumerate(raw_steps):
+        if not isinstance(raw, dict):
+            return None, f"steps[{i}]: an object {{id, app, tool, needs?, arguments}}"
+        sid = str(raw.get("id") or "").strip()
+        if not ID_RE.match(sid) or sid in seen:
+            return None, f"steps[{i}].id: a new id (letters, digits, _ . : -)"
+        app, tool = str(raw.get("app") or "").strip(), str(raw.get("tool") or "").strip()
+        if not app or not tool:
+            return None, f"steps[{i}]: app and tool are required"
+        arguments = raw.get("arguments") if raw.get("arguments") is not None else {}
+        if not isinstance(arguments, dict):
+            return None, f"steps[{i}].arguments: an object"
+        needs = raw.get("needs") or []
+        if not isinstance(needs, list) or not all(isinstance(n, str) for n in needs):
+            return None, f"steps[{i}].needs: a list of step ids"
+        needs = list(dict.fromkeys([*needs, *sorted(_refs(arguments))]))
+        unknown = [n for n in needs if n not in seen]
+        if unknown:
+            return None, f"steps[{i}] needs {', '.join(unknown)}: only earlier steps can be needed"
+        seen.append(sid)
+        steps.append({"id": sid, "app": app, "tool": tool, "needs": needs, "arguments": arguments,
+                      "status": "waiting", "request_id": f"{flow_id}.{sid}", "attempts": 0})
+    flow = {"flow_id": flow_id, "steps": steps, "created": time.time(), "updated": time.time()}
+    for key in ("scope", "project"):
+        if args.get(key) is not None:
+            flow[key] = args[key]
+    origin = args.get("origin")
+    if isinstance(origin, dict):
+        from .today_home import clean_origin
+        cleaned = clean_origin(origin)
+        if cleaned:
+            flow["origin"] = cleaned
+    return flow, None
+
+
+class FlowsFacet(Facet):
+    id = "flows"
+
+    def __init__(self, hub: Any):
+        super().__init__(hub)
+        self.path = os.path.join(hub.config.data_dir, FILE_NAME)
+        self.step_timeout_s = STEP_TIMEOUT_S
+        self._lock = threading.RLock()
+        self._running: set[str] = set()
+
+    # -- the store ----------------------------------------------------------------------------------------------------
+    def _load(self) -> dict[str, Any]:
+        raw = read_json(self.path, {})
+        flows = raw.get("flows") if isinstance(raw, dict) else None
+        return flows if isinstance(flows, dict) else {}
+
+    def _save(self, flow: dict[str, Any]) -> None:
+        with self._lock:
+            flows = self._load()
+            flow["updated"] = time.time()
+            flows[flow["flow_id"]] = flow
+            if len(flows) > KEEP:
+                for old in sorted(flows, key=lambda k: flows[k].get("updated") or 0)[: len(flows) - KEEP]:
+                    flows.pop(old, None)
+            write_json_atomic(self.path, {"flows": flows})
+
+    def _get(self, flow_id: str) -> Optional[dict[str, Any]]:
+        with self._lock:
+            return self._load().get(flow_id)
+
+    # -- the view -----------------------------------------------------------------------------------------------------
+    def view(self, flow: dict[str, Any]) -> dict[str, Any]:
+        steps = []
+        for s in flow["steps"]:
+            row = {k: s[k] for k in ("id", "app", "tool", "status", "request_id") if k in s}
+            for k in ("result", "job_id", "error", "retryable", "needs"):
+                if s.get(k) not in (None, [], ""):
+                    row[k] = s[k]
+            steps.append(row)
+        statuses = {s["status"] for s in flow["steps"]}
+        state = ("done" if statuses == {"done"} else "failed" if "failed" in statuses
+                 else "needs_confirm" if "needs_confirm" in statuses else "pending" if "pending" in statuses
+                 else "running" if flow["flow_id"] in self._running else "paused")
+        out: dict[str, Any] = {"ok": True, "flow_id": flow["flow_id"], "state": state, "steps": steps,
+                               "updated": flow.get("updated")}
+        nxt = next((s["id"] for s in flow["steps"] if s["status"] != "done"), None)
+        if nxt:
+            out["next"] = nxt
+        done = [s["id"] for s in flow["steps"] if s["status"] == "done"]
+        if done:
+            out["last_done"] = done[-1]
+        if flow.get("origin"):
+            base = str(getattr(self.hub.config, "url", "") or "").rstrip("/")
+            out["origin"] = flow["origin"]
+            out["return_url"] = f"{base}/{flow['origin']['hash']}" if base else flow["origin"]["hash"]
+        return out
+
+    # -- running ------------------------------------------------------------------------------------------------------
+    def _call(self, app: str, tool: str, arguments: dict[str, Any]) -> tuple[Optional[Any], Optional[str]]:
+        """``(answer, None)`` or ``(None, error)``: one tool call through the Hub."""
+        try:
+            res = self.hub.call_app(app, tool, arguments, caller="hub", timeout=self.step_timeout_s,
+                                    reason="resumable errand")
+        except Exception as exc:  # noqa: BLE001
+            return None, f"{type(exc).__name__}: {exc}"[:300]
+        if not res.get("ok"):
+            status = res.get("status")
+            prefix = f"HTTP {status}: " if isinstance(status, int) else ""
+            return None, (prefix + str(res.get("error") or res.get("code") or "failed"))[:300]
+        inner = _unwrap(res.get("result"))
+        if isinstance(inner, dict) and inner.get("ok") is False and inner.get("status") not in ("failed", "pending"):
+            # The receiver answered and refused it ({ok: false}): nothing was done, it can be sent again.
+            return None, ("refused: " + str(inner.get("error") or inner.get("code") or "failed"))[:300]
+        return inner, None
+
+    def _accepts(self, app: str, tool: str, schemas: dict[str, Any]):
+        """Which contract fields (``v``, ``flow_id``, ``request_id``, ``scope``, ``project``) the receiving tool takes:
+        the ones its schema declares, or all when it allows other properties or its catalogue cannot be read. A tool
+        that is not on the contract (a plain read) is not sent fields it would refuse."""
+        if app not in schemas:
+            try:
+                cat = self.hub.app_tools(app)
+            except Exception:  # noqa: BLE001
+                cat = None
+            schemas[app] = {t.get("name"): t.get("inputSchema") for t in (cat or {}).get("tools") or []
+                            if isinstance(t, dict)} if isinstance(cat, dict) and cat.get("ok") is not False else None
+        catalogue = schemas[app]
+        schema = catalogue.get(tool) if isinstance(catalogue, dict) else None
+        if not isinstance(schema, dict):
+            return lambda key: True
+        props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
+        open_ = schema.get("additionalProperties", True) is not False
+        return lambda key: key in props or (open_ and not props)
+
+    def _delivery(self, step: dict[str, Any]) -> tuple[str, Optional[Any]]:
+        """What the receiver says about this step's request: ``("done", result)``, ``("pending", job)``,
+        ``("missing", None)``, ``("failed", answer)`` or ``("unknown", None)`` when it cannot say."""
+        answer, error = self._call(step["app"], DELIVERY_TOOL, {"request_id": step["request_id"]})
+        if error is not None or not isinstance(answer, dict):
+            return "unknown", None
+        status = answer.get("status")
+        if status == "done":
+            return "done", answer
+        if status == "pending":
+            return "pending", answer
+        if status == "missing":
+            return "missing", None
+        if status == "failed":
+            return "failed", answer
+        return "unknown", None
+
+    def _apply(self, step: dict[str, Any], answer: Any) -> None:
+        """Record a receiver's answer on the step."""
+        status = answer.get("status") if isinstance(answer, dict) else None
+        if status == "pending":
+            step.update(status="pending", job_id=str(answer.get("job_id") or "")[:200] or None)
+        elif status == "failed":
+            step.update(status="failed", error=str(answer.get("code") or answer.get("error") or "failed")[:300],
+                        retryable=bool(answer.get("retryable")))
+        else:
+            result = answer.get("result") if isinstance(answer, dict) and status == "done" else answer
+            step.update(status="done", result=_ref_of(result), error=None, job_id=None)
+            step.pop("retryable", None)
+        step["finished"] = time.time()
+
+    def run(self, flow_id: str, confirm: Optional[list[str]] = None) -> dict[str, Any]:
+        """Run what is left of the errand, in order; a step whose needs are not done waits (``blocked``)."""
+        with self._lock:
+            if flow_id in self._running:
+                flow = self._get(flow_id)
+                return {**self.view(flow), "busy": True} if flow else {"ok": False, "status": 404, "code": "unknown_flow"}
+            flow = self._get(flow_id)
+            if flow is None:
+                return {"ok": False, "status": 404, "code": "unknown_flow", "error": f"no errand {flow_id}"}
+            self._running.add(flow_id)
+        confirm = set(confirm or [])
+        schemas: dict[str, Any] = {}
+        try:
+            for step in flow["steps"]:
+                if step["status"] == "done":
+                    continue
+                if step["status"] == "failed" and step.get("retryable") is False:
+                    continue                                    # the receiver refused it: not sent again on its own
+                by_id = {s["id"]: s for s in flow["steps"]}
+                if any(by_id[n]["status"] != "done" for n in step.get("needs") or []):
+                    step["status"] = "blocked"
+                    continue
+                if step["status"] in ("running", "pending", "needs_confirm"):
+                    said, answer = self._delivery(step)
+                    if said == "done":
+                        self._apply(step, answer)
+                        self._save(flow)
+                        continue
+                    if said == "pending":
+                        self._apply(step, answer)
+                        self._save(flow)
+                        continue
+                    if said == "failed":
+                        self._apply(step, answer)
+                        self._save(flow)
+                        continue
+                    if said == "unknown" and step["status"] != "pending" and step["id"] not in confirm:
+                        # Sent once, no answer kept, and the receiver cannot say whether it got it: never write twice
+                        # on a guess.
+                        step.update(status="needs_confirm",
+                                    error="the answer was lost and the receiver cannot say whether it got it; resume "
+                                          "with confirm: [this step] to send it again")
+                        self._save(flow)
+                        continue
+                    if said == "unknown" and step["status"] == "pending":
+                        continue                                # still working, as far as anyone can tell
+                results = {s["id"]: s.get("result") for s in flow["steps"] if s["status"] == "done"}
+                arguments = substitute(step["arguments"], results)
+                accepts = self._accepts(step["app"], step["tool"], schemas)
+                for key, value in (("v", 1), ("flow_id", flow["flow_id"]), ("request_id", step["request_id"]),
+                                   ("scope", flow.get("scope")), ("project", flow.get("project"))):
+                    if value is not None and accepts(key):
+                        arguments.setdefault(key, value)
+                step.update(status="running", attempts=int(step.get("attempts") or 0) + 1, started=time.time())
+                self._save(flow)                                 # «sent» is on disk before the call
+                answer, error = self._call(step["app"], step["tool"], arguments)
+                if error is not None and not never_arrived(error):
+                    # Sent, but no answer came back (a timeout, a cut connection): it may have been done. The next
+                    # resume asks the receiver before anything is sent again.
+                    step.update(error=error, finished=time.time())
+                elif error is not None:
+                    step.update(status="failed", error=error, retryable=True, finished=time.time())
+                else:
+                    self._apply(step, answer)
+                self._save(flow)
+            self._save(flow)
+            return self.view(flow)
+        finally:
+            with self._lock:
+                self._running.discard(flow_id)
+
+    # -- the three tools ------------------------------------------------------------------------------------------------
+    def begin(self, args: dict[str, Any]) -> dict[str, Any]:
+        flow, error = validate(args)
+        if flow is None:
+            return {"ok": False, "status": 400, "code": "bad_flow", "error": error}
+        existing = self._get(flow["flow_id"])
+        if existing is not None:
+            same = [(s["id"], s["app"], s["tool"], s["arguments"]) for s in existing["steps"]] == \
+                   [(s["id"], s["app"], s["tool"], s["arguments"]) for s in flow["steps"]]
+            if not same:
+                return {"ok": False, "status": 409, "code": "flow_mismatch",
+                        "error": "an errand with this flow_id and other steps exists: use a new flow_id"}
+            return self.run(flow["flow_id"]) if args.get("run", True) else self.view(existing)
+        self._save(flow)
+        return self.run(flow["flow_id"]) if args.get("run", True) else self.view(flow)
+
+    def get_flow(self, flow_id: Any) -> dict[str, Any]:
+        if not flow_id:
+            with self._lock:
+                flows = sorted(self._load().values(), key=lambda f: f.get("updated") or 0, reverse=True)[:20]
+            return {"ok": True, "flows": [{k: v for k, v in self.view(f).items() if k != "steps"} for f in flows]}
+        flow = self._get(str(flow_id))
+        if flow is None:
+            return {"ok": False, "status": 404, "code": "unknown_flow", "error": f"no errand {flow_id}"}
+        return self.view(flow)
+
+    def get(self, req: Request) -> Optional[Any]:
+        if req.path != "/api/flows":
+            return None
+        if req.caller() is None:
+            return {"ok": False, "status": 401, "error": "a family bearer token (or the hub's own page) is required"}
+        return self.get_flow(req.q("flow_id"))
+
+    @classmethod
+    def tools(cls) -> list[dict[str, Any]]:
+        step = {"type": "object", "properties": {
+            "id": {"type": "string"}, "app": {"type": "string"}, "tool": {"type": "string"},
+            "needs": {"type": "array", "items": {"type": "string"}},
+            "arguments": {"type": "object", "description": "The tool's arguments; {\"$result\": \"<step id>\"} takes "
+                                                           "an earlier step's confirmed result."}},
+            "required": ["id", "app", "tool"]}
+        return [{
+            "name": "hub_flow_begin",
+            "description": "Start a resumable errand across apps / empezar un encargo reanudable.\nSteps run in order "
+                           "through the Hub, each with a fixed request_id; a later step uses an earlier result with "
+                           "{\"$result\": \"<step id>\"}. Every step's state is kept on disk, so an errand cut short "
+                           "(an app down, the Hub restarted, a lost answer) goes on with hub_flow_resume without "
+                           "writing twice. Example: {\"flow_id\": \"acta-42\", \"steps\": [{\"id\": \"minutes\", "
+                           "\"app\": \"talos\", \"tool\": \"minutes_from_segments\", \"arguments\": {...}}, {\"id\": "
+                           "\"deadline\", \"app\": \"kafka\", \"tool\": \"deadline_from_agreement\", \"arguments\": "
+                           "{\"origin\": {\"$result\": \"minutes\"}}}]}. Keywords: encargo, flujo, pasos, reanudar.",
+            "inputSchema": {"type": "object", "properties": {
+                "flow_id": {"type": "string"}, "steps": {"type": "array", "items": step},
+                "scope": {"type": "object"}, "project": {"type": "object"},
+                "origin": {"type": "object", "description": "The Hub page it was started from ({view, hash, label})."},
+                "run": {"type": "boolean", "default": True, "description": "false: only keep it, run it later."}},
+                "required": ["flow_id", "steps"], "additionalProperties": False},
+        }, {
+            "name": "hub_flow_get",
+            "description": "An errand's steps and state (done, pending, failed, needs_confirm...), the first step left "
+                           "(next) and the way back to where it started; without flow_id, the latest errands. Read only.",
+            "inputSchema": {"type": "object", "properties": {"flow_id": {"type": "string"}},
+                            "additionalProperties": False},
+            "annotations": {"readOnlyHint": True},
+        }, {
+            "name": "hub_flow_resume",
+            "description": "Go on with an errand: asks each receiver family_delivery_get before repeating a step whose "
+                           "answer was lost, sends what was never sent and waits on what is pending. confirm: [step "
+                           "ids] sends again steps whose receiver cannot say whether it got them.",
+            "inputSchema": {"type": "object", "properties": {
+                "flow_id": {"type": "string"}, "confirm": {"type": "array", "items": {"type": "string"}}},
+                "required": ["flow_id"], "additionalProperties": False},
+        }]
+
+    def handlers(self) -> dict[str, Any]:
+        def strip(res: dict[str, Any]) -> dict[str, Any]:
+            if isinstance(res.get("status"), int):            # the HTTP status of an error: not part of a tool answer
+                res.pop("status")
+            return res
+        return {"hub_flow_begin": lambda a: strip(self.begin(a)),
+                "hub_flow_get": lambda a: strip(self.get_flow(a.get("flow_id"))),
+                "hub_flow_resume": lambda a: strip(self.run(str(a.get("flow_id") or ""), a.get("confirm")))}
+
+
+__all__ = ["FlowsFacet", "substitute", "validate"]

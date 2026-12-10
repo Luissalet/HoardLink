@@ -79,6 +79,7 @@ FACET_MODULES = (
     "app_restore",
     "link_check",
     "today_home",
+    "flows",
     "manifest_watch",
 )
 
