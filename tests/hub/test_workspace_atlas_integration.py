@@ -81,12 +81,15 @@ def test_workspace_facade_against_pinned_atlas_http_and_mcp(tmp_path, monkeypatc
         atlas_tools = {tool["name"]: tool for tool in atlas_catalogue["tools"]}
         assert "atlas_file_import" in atlas_tools
         assert "hub_atlas_file_import" not in hub_tools
-        for name, atlas_tool in atlas_tools.items():
-            if name == "atlas_file_import":
-                continue
-            exposed = hub_tools["hub_" + name]
-            assert exposed["inputSchema"] == atlas_tool["inputSchema"]
-            assert exposed["description"] == atlas_tool["description"]
+        # The façade mirrors the storage operations (projects, files, results, anchors); Atlas has grown many more
+        # (pins, reference sets, deliveries...), reached through hub_call_app. Every mirrored one must exist in Atlas
+        # with the same schema and description.
+        mirrored = {name[len("hub_"):] for name in hub_tools if name.startswith("hub_atlas_")}
+        assert len(mirrored) >= 18 and mirrored <= set(atlas_tools)
+        for name in sorted(mirrored):
+            exposed, atlas_tool = hub_tools["hub_" + name], atlas_tools[name]
+            assert exposed["inputSchema"] == atlas_tool["inputSchema"], name
+            assert exposed["description"] == atlas_tool["description"], name
 
         # The writer's token, not a supplied body caller, determines Atlas identity.
         status, created = _post(base, "project_create", {"name": "Synthetic project", "members": ["writer"]},
