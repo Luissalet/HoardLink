@@ -519,14 +519,17 @@
       if (output.getAttribute("aria-busy") === "true") return;
       output.setAttribute("aria-busy", "true");
       try {
-        if (params && !(await api(path, params))?.ok) throw new Error();
+        if (params) {
+          if (!(await api(path, params))?.ok) throw new Error();
+          window.HubTodayHome?.resumeChanged();
+        }
         const answer = await api(url);
         if (!answer?.ok) throw new Error();
         const list = el("ul", "sr-saved-list");
         for (const search of answer.searches) {
           const item = el("li", "");
           const link = el("a", "hub-text-link", search.query);
-          link.href = "#hub/search?" + new URLSearchParams({q: search.query, ...search.filters});
+          link.href = search.href;
           link.onclick = () => { details.open = false; };
           const remove = button("ghost small", t("remove_search"), () => update(url + "/remove", {id: search.id}));
           remove.setAttribute("aria-label", `${t("remove_search")} ${search.query}`);

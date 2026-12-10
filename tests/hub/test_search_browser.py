@@ -77,7 +77,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 def shot(name):
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)
-                        page.screenshot(path=str(shots / f"search-{width}-{name}.png"), full_page=True)
+                        page.screenshot(path=str(shots / f"search-{width}-{name}.png"), full_page=name != "preview")
 
                 def last():
                     return bodies[-1]
@@ -136,21 +136,43 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 first.locator(".sr-handoff-results", has_text="Importar documento").wait_for()
                 first.locator(".sr-handoffs summary").click()
                 if width == 390:
+                    page.locator("select.sr-order").select_option("recent")
+                    wait_for(lambda: last().get("order") == "recent")
                     saved = page.locator(".sr-saved")
                     saved.locator("summary").click()
                     saved.get_by_text("Todavía no hay búsquedas guardadas.").wait_for()
                     saved.get_by_role("button", name="Guardar esta búsqueda").click()
                     saved.get_by_role("link", name="factura agua").wait_for()
                     other = context.new_page()
-                    other.goto(ui_url(hub, "/#hub/search"))
-                    other.locator(".sr-saved summary").click()
-                    other.locator(".sr-saved").get_by_role("link", name="factura agua").click()
+                    other.goto(ui_url(hub, "/#hub/home"))
+                    resume = other.locator('.ht-card[data-block="resume"]')
+                    resume.get_by_label("Recordar lo que abro").uncheck()
+                    other.locator('.ht-card[data-block="resume"][data-state="off"]').wait_for()
+                    shortcut = resume.get_by_role("link", name="factura agua")
+                    assert "order=recent" in shortcut.get_attribute("href")
+                    if shots:
+                        shortcut.scroll_into_view_if_needed()
+                        other.screenshot(path=str(shots / "home-390-saved-search.png"))
+                    shortcut.click()
                     other.wait_for_function("() => document.querySelector('.sr-q')?.value === 'factura agua'")
+                    assert other.locator("select.sr-order").input_value() == "recent"
+                    other.evaluate("location.hash = '#hub/home'")
+                    resume.get_by_label("Recordar lo que abro").check()
+                    other.locator('.ht-card[data-block="resume"][data-state="ok"]').wait_for()
+                    other.keyboard.press("Control+k")
+                    shortcut = other.get_by_role("option", name="factura agua", exact=True)
+                    assert shortcut.get_attribute("data-group") == "Búsquedas guardadas"
+                    if shots:
+                        other.screenshot(path=str(shots / "palette-390-saved-search.png"))
+                    shortcut.click()
+                    other.wait_for_function("() => location.hash.includes('q=factura+agua') && location.hash.includes('order=recent')")
                     other.locator(".sr-saved summary").click()
                     other.get_by_role("button", name="Quitar factura agua").click()
                     other.get_by_text("Todavía no hay búsquedas guardadas.").wait_for()
                     other.close()
                     saved.locator("summary").click()
+                    page.locator("select.sr-order").select_option("relevance")
+                    wait_for(lambda: last().get("order") == "relevance")
                 # Facet chips with their counts; the words searched.
                 chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
                 assert chip.locator("small").inner_text() == "31"

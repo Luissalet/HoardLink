@@ -25,6 +25,7 @@
     window.dispatchEvent(new CustomEvent('hub:theme', {detail: {theme: next}}));
   };
   let dialog, input, list, modeButtons, hint, live, items = [], active = 0, mode = 'go', pending = null, moved = false;
+  let savedSearches = [], savedRequest;
   // The central memory, asked while typing: one request at a time, the previous one cancelled.
   const memory = {q: '', status: 'idle', hits: [], error: '', timer: 0, controller: null, seq: 0, total: null, apps: []};
 
@@ -98,6 +99,25 @@
     return (window.hubProjects?.() || []).map(space => ({id: 'project:' + space.id, mode: 'go', group: tr('Proyectos', 'Projects'),
       title: space.title, detail: space.counts?.waiting ? tr(`${space.counts.waiting} te esperan`, `${space.counts.waiting} waiting for you`) : tr('Proyecto', 'Project'),
       keywords: [space.id, space.description].join(' '), icon: 'projects', run: () => { location.href = '?space_id=' + encodeURIComponent(space.id) + '#hub/project'; }}));
+  }
+
+  function savedSearchCommands(typed) {
+    const group = tr('Búsquedas guardadas', 'Saved searches');
+    return (typed ? savedSearches : savedSearches.slice(0, 5)).map(search => ({
+      id: 'saved:' + search.id, mode: 'go', group, title: search.query, detail: '', icon: 'search',
+      run: () => { location.hash = search.href; },
+    }));
+  }
+
+  async function loadSavedSearches() {
+    const request = window.HubFacets.ctx.api('/api/search/saved').catch(() => null);
+    savedRequest = request;
+    const answer = await request;
+    if (request !== savedRequest || !answer?.ok) return;
+    const searches = answer.searches;
+    if (searches.length === savedSearches.length && searches.every((search, i) => search.id === savedSearches[i].id)) return;
+    savedSearches = searches;
+    if (dialog.open && mode === 'go' && !pending) render(true);
   }
 
   function globalActions() {
@@ -260,7 +280,7 @@
   function compute() {
     if (input.value.startsWith('>') && mode !== 'actions') setMode('actions', false);
     const q = query(), words = fold(q).split(/\s+/).filter(Boolean);
-    const all = [...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
+    const all = [...savedSearchCommands(words.length > 0), ...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
     const pool = all.filter(c => c.mode === 'both' || c.mode === mode);
     const recents = recent();
     if (!words.length && mode === 'go') {
@@ -270,7 +290,7 @@
     let ranked = pool.map(c => [score(c, words), c]).filter(([s]) => s > 0);
     if (!words.length) {
       // Empty: what you ran last, then the most useful entries of this mode.
-      ranked = ranked.map(([s, c]) => [recents.includes(c.id) ? 100 - recents.indexOf(c.id) : c.id.startsWith('go:') ? 4 : c.id.startsWith('project:') ? 3 : c.app?.state === 'running' ? 2 : s, c]);
+      ranked = ranked.map(([s, c]) => [recents.includes(c.id) ? 100 - recents.indexOf(c.id) : c.id.startsWith('saved:') ? 5 : c.id.startsWith('go:') ? 4 : c.id.startsWith('project:') ? 3 : c.app?.state === 'running' ? 2 : s, c]);
     }
     ranked.sort((a, b) => b[0] - a[0] || a[1].title.localeCompare(b[1].title));
     // One block per group, in the order each group's best entry ranks, so a heading never repeats.
@@ -498,6 +518,7 @@
     if (!dialog.open) dialog.showModal();
     document.documentElement.classList.add('hub-palette-open');
     input.focus();
+    loadSavedSearches();
   }
 
   function close() { if (dialog?.open) dialog.close(); }

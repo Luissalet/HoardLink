@@ -225,6 +225,15 @@
         list.append(li);
       }
     }
+    if (block.searches?.length) {
+      list.append(el('li', 'ht-group', tr('Búsquedas guardadas', 'Saved searches')));
+      for (const search of block.searches) {
+        const li = row('ht-saved-search');
+        li.dataset.key = 'search:' + search.id;
+        li.append(linkTo(search.query, search.href));
+        list.append(li);
+      }
+    }
     if (block.state === 'off') {
       list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
     }

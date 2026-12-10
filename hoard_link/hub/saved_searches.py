@@ -4,12 +4,20 @@ import hashlib
 import json
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 from ..sqlkit import Database
 from .facets import Facet, deny_anonymous
 
 ROUTE = "/api/search/saved"
 FILTERS = ("view", "match", "order", "app", "kind", "scope")
+
+
+def _shortcut(row):
+    search = dict(row)
+    search["filters"] = json.loads(search["filters"])
+    search["href"] = "#hub/search?" + urlencode({"q": search["query"], **search["filters"]})
+    return search
 
 
 class SavedSearchesFacet(Facet):
@@ -25,9 +33,9 @@ class SavedSearchesFacet(Facet):
     def close(self):
         self.db.close()
 
-    def list(self, _args):
-        rows = self.db.query("SELECT * FROM saved_searches ORDER BY saved_at DESC, id")
-        return {"ok": True, "searches": [{**dict(row), "filters": json.loads(row["filters"])} for row in rows]}
+    def list(self, _args, *, limit=-1):
+        rows = self.db.query("SELECT * FROM saved_searches ORDER BY saved_at DESC, id LIMIT ?", (limit,))
+        return {"ok": True, "searches": [_shortcut(row) for row in rows]}
 
     def save(self, args):
         query = args.get("query")
@@ -40,10 +48,10 @@ class SavedSearchesFacet(Facet):
         key = hashlib.sha256(json.dumps([query, encoded], ensure_ascii=False).encode()).hexdigest()
         row = self.db.one(
             "INSERT INTO saved_searches(id, query, filters, saved_at) VALUES (?, ?, ?, ?) "
-            "ON CONFLICT(id) DO UPDATE SET saved_at=excluded.saved_at RETURNING saved_at",
+            "ON CONFLICT(id) DO UPDATE SET saved_at=excluded.saved_at RETURNING id, query, filters, saved_at",
             (key, query, encoded, time.time()),
         )
-        return {"ok": True, "search": {"id": key, "query": query, "filters": filters, "saved_at": row["saved_at"]}}
+        return {"ok": True, "search": _shortcut(row)}
 
     def remove(self, args):
         key = args.get("id")

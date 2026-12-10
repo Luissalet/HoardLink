@@ -76,6 +76,7 @@ KNOWLEDGE_KEEP_S = 120.0
 WARM_DELAY_S = 4.0
 HISTORY_KEEP = 50
 HISTORY_SHOWN = 10
+SAVED_SEARCHES_SHOWN = 5
 APPS_KEEP = 40
 SHORTCUTS = 8
 ACTIVITY_WINDOW_S = 24 * 3600.0
@@ -584,6 +585,10 @@ class TodayHomeFacet(Facet):
                 result = delivery["result"]
                 delivery["result"] = {**result, "open": resolve(result["uri"], result.get("locator"), apps)}
         extras = {"deliveries": deliveries} if deliveries else {}
+        saved = self._facet("saved_searches")
+        searches = saved.list({}, limit=SAVED_SEARCHES_SHOWN)["searches"] if saved else []
+        if searches:
+            extras["searches"] = searches
         if not enabled:
             return {"state": "off", "items": [], "apps": [], **extras}
         names = {str(a.get("id")): a for a in apps}
@@ -601,7 +606,7 @@ class TodayHomeFacet(Facet):
                                 "where": app.get("where"), "launchable": bool(app.get("launchable")),
                                 "last_ts": row["last_ts"], "count": row["count"]})
         out = {"items": opened, "apps": recent_apps, **extras}
-        return _Block.ok(**out) if opened or recent_apps or deliveries else _Block.empty(**out)
+        return _Block.ok(**out) if opened or recent_apps or extras else _Block.empty(**out)
 
     def _apps_block(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         if not apps:
