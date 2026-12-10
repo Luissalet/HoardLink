@@ -148,6 +148,23 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                 palette.locator('.hub-palette-item.is-hit .hub-palette-alt').first.click()
                 wait_for(lambda: shown[-1][0] == 'mopple')
                 assert shown[-1] == ('mopple', item_page) and not started
+                # Paste an exact address and press Enter while its destination is being looked up.
+                prior = len(shown)
+                page.keyboard.press('Control+k')
+                palette.locator('input').fill('hoard://kafka/document/abc#p.%202')
+                page.keyboard.press('Enter')
+                assert wait_for(lambda: len(shown) > prior)
+                assert shown[-1] == ('kafka', hub.get('kafka').url.rstrip('/') + '/documents/abc?page=p.%202')
+                page.keyboard.press('Control+k')
+                palette.locator('input').fill('hoard://people/person/7')
+                address = palette.locator('.hub-palette-item[data-group="Dirección de familia"]')
+                assert 'Abrir dirección de familia' in address.inner_text()
+                if shots:
+                    page.screenshot(path=str(shots / f'palette-{width}-address.png'))
+                prior = len(shown)
+                address.get_by_role('button', name='Ver en la memoria').click()
+                assert wait_for(lambda: len(shown) > prior)
+                assert shown[-1] == ('mopple', item_page)
                 # A stopped app: the palette asks before starting it, then opens the exact place.
                 page.keyboard.press('Control+k')
                 page.keyboard.type('guide')

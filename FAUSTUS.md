@@ -262,6 +262,10 @@ returns the five most recently saved queries independently of opening history.
 title as a shortcut. Pass `pinned: false` to remove that location. Home reads
 the list as `pins` in the `hub_today_home` resume block, independently of opening history.
 
+The command palette also accepts a pasted family URI, with or without a passage
+fragment. It uses Open by URI to find the native destination or the central
+memory page.
+
 `hub_handoff_actions` matches a selection of family references against receivers'
 `x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
 bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.

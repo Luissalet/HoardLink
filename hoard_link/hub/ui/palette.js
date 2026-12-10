@@ -16,6 +16,9 @@
   const fold = value => String(value || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase();
   const RECENT_KEY = 'hub.palette.recent', RECENT_HITS_KEY = 'hub.palette.recent-hits';
   const MEMORY_MIN = 2, MEMORY_WAIT_MS = 250, MEMORY_LIMIT = 8;
+  const isFamilyAddress = value => value.startsWith('hoard://') && !/\s/.test(value);
+  const addressLabel = where => where.reason === 'memory_page' ? window.HubOpenUri.memoryLabel()
+    : tr('Abrir dirección de familia', 'Open family address');
   // Theme: dark is the family's default; light is a choice kept in this browser (index.html applies it before paint).
   window.hubSetTheme = theme => {
     const next = theme === 'light' ? 'light' : 'dark';
@@ -27,6 +30,7 @@
   let dialog, input, list, modeButtons, hint, live, items = [], active = 0, mode = 'go', pending = null, moved = false;
   let savedSearches = [], savedRequest;
   let pins = [], pinsRequest;
+  let queuedAddress = '';
   // The central memory, asked while typing: one request at a time, the previous one cancelled.
   const memory = {q: '', status: 'idle', hits: [], error: '', timer: 0, controller: null, seq: 0, total: null, apps: []};
 
@@ -184,7 +188,7 @@
     return isNaN(d) ? String(value).slice(0, 10) : d.toLocaleDateString(es() ? 'es-ES' : undefined, {day: 'numeric', month: 'short', year: 'numeric'});
   }
 
-  function hitCommand(hit, group) {
+  function hitCommand(hit, group, {confirmStart = true} = {}) {
     const where = hit.open || {};
     // The origin app; an app hosted inside another is named with its host (it is hidden from the app list).
     const origin = where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app);
@@ -203,8 +207,8 @@
       detail: parts.filter(Boolean).join(' · '), snippet: hit.snippet || '', keywords: '', icon: 'memory', hit, exact, unavailable,
       appIcon: where.app || hit.app, run: () => openHit(hit)};
     // Its app cannot go to the exact place and the memory runs: the memory's own page of the item, as a second way in.
-    if (window.HubOpenUri?.memoryPage(where)) cmd.memory = () => window.HubOpenUri.openMemory(hit);
-    if (where.action === 'start') {
+    if (where.reason !== 'memory_page' && window.HubOpenUri?.memoryPage(where)) cmd.memory = () => window.HubOpenUri.openMemory(hit);
+    if (where.action === 'start' && confirmStart) {
       cmd.confirm = tr(`${where.app_name || where.app} está parada. ¿Arrancarla y abrir el resultado?`, `${where.app_name || where.app} is stopped. Start it and open the result?`);
       cmd.confirmLabel = tr(`Arrancar ${where.app_name || where.app} y abrir`, `Start ${where.app_name || where.app} and open`);
     }
@@ -233,7 +237,21 @@
     return {...result, hits, apps: result.facets?.apps};
   }
 
+  async function resolveAddress(address, signal) {
+    const open = await window.HubOpenUri.resolve(address, undefined, signal);
+    if (!open?.ok || open.action === 'unavailable') {
+      return {ok: false, error: open?.note?.[es() ? 'es' : 'en']};
+    }
+    return {ok: true, hits: [{
+      uri: (open.uri || address).split('#', 1)[0],
+      locator: open.locator,
+      app: open.uri_app || open.app,
+      open,
+    }]};
+  }
+
   function askMemory(text) {
+    queuedAddress = '';
     clearTimeout(memory.timer);
     memory.controller?.abort();
     memory.controller = null;
@@ -248,7 +266,8 @@
       const controller = new AbortController();
       memory.controller = controller;
       try {
-        const res = window.HubOpenUri ? await recallEverywhere(text, controller.signal)
+        const find = isFamilyAddress(text) ? resolveAddress : recallEverywhere;
+        const res = window.HubOpenUri ? await find(text, controller.signal)
           : {ok: false, error: 'open_uri.js not loaded'};
         if (seq !== memory.seq) return;
         if (!res.ok) Object.assign(memory, {status: 'error', error: res.error || ''});
@@ -258,13 +277,24 @@
           total: typeof res.total === 'number' ? res.total : null, apps: Array.isArray(res.apps) ? res.apps : []});
       } catch (error) {
         if (error?.name === 'AbortError' || seq !== memory.seq) return;
-        Object.assign(memory, {status: 'error', error: String(error)});
+        Object.assign(memory, {status: 'error', error: isFamilyAddress(text) ? '' : String(error)});
       }
-      if (dialog?.open && !pending) { render(true); announce(); }
+      if (dialog?.open && !pending) {
+        render(true);
+        announce();
+        if (queuedAddress === text) {
+          queuedAddress = '';
+          if (memory.status === 'up') run(0);
+        }
+      }
     }, MEMORY_WAIT_MS);
   }
 
   function memoryNote() {
+    if (isFamilyAddress(memory.q)) {
+      if (memory.status === 'loading') return tr('Buscando el destino de la dirección…', 'Looking up the address…');
+      return memory.error || tr('No se pudo encontrar el destino de esta dirección.', 'Could not find a destination for this address.');
+    }
     switch (memory.status) {
       case 'loading': return tr('Buscando en la memoria central…', 'Searching the central memory…');
       case 'empty': return tr('La memoria central no tiene nada con esas palabras.', 'Nothing in the central memory matches those words.');
@@ -277,7 +307,10 @@
   function announce() {
     if (!live) return;
     const of = typeof memory.total === 'number' && memory.total > memory.hits.length ? tr(` de ${memory.total}`, ` of ${memory.total}`) : '';
-    live.textContent = memory.status === 'up' ? tr(`${memory.hits.length}${of} resultados de la memoria central`, `${memory.hits.length}${of} results from the central memory`) : memoryNote();
+    live.textContent = memory.status === 'up'
+      ? isFamilyAddress(memory.q) ? addressLabel(memory.hits[0].open)
+        : tr(`${memory.hits.length}${of} resultados de la memoria central`, `${memory.hits.length}${of} results from the central memory`)
+      : memoryNote();
   }
 
   // -- matching ----------------------------------------------------------------------------------------------------
@@ -300,6 +333,11 @@
   function compute() {
     if (input.value.startsWith('>') && mode !== 'actions') setMode('actions', false);
     const q = query(), words = fold(q).split(/\s+/).filter(Boolean);
+    if (mode === 'go' && isFamilyAddress(q)) {
+      if (memory.q !== q || memory.status !== 'up') return [];
+      const cmd = hitCommand(memory.hits[0], tr('Dirección de familia', 'Family address'), {confirmStart: false});
+      return [{...cmd, title: addressLabel(cmd.hit.open), address: true, always: true}];
+    }
     const all = [...pinnedCommands(words.length > 0), ...savedSearchCommands(words.length > 0),
       ...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
     const pool = all.filter(c => c.mode === 'both' || c.mode === mode);
@@ -373,7 +411,8 @@
     list.replaceChildren();
     list.classList.toggle('is-confirm', !!pending);
     let lastGroup = '', memoryShown = false;
-    const memoryGroup = tr('Memoria central', 'Central memory');
+    const memoryGroup = isFamilyAddress(query()) ? tr('Dirección de familia', 'Family address')
+      : tr('Memoria central', 'Central memory');
     const showMemoryNote = () => {
       if (memoryShown || pending || mode !== 'go' || memory.status === 'idle' || memory.status === 'up' || memory.q !== query()) return;
       if (lastGroup !== memoryGroup) list.append(heading(memoryGroup));
@@ -396,7 +435,7 @@
       if (cmd.snippet) { const snippet = node('small', 'hub-palette-snippet'); snippet.append(marked(cmd.snippet)); text.append(snippet); }
       row.append(text);
       const actions = node('span', 'hub-palette-item-actions');
-      if (cmd.hit && window.HubOpenUri) {
+      if (cmd.hit && !cmd.address && window.HubOpenUri) {
         const preview = node('button', 'hub-palette-preview', tr('Vista previa', 'Preview'));
         preview.type = 'button'; preview.tabIndex = -1; preview.setAttribute('aria-haspopup', 'dialog');
         preview.onclick = event => { event.stopPropagation(); previewHit(cmd); };
@@ -416,7 +455,7 @@
       list.append(row);
     });
     showMemoryNote();
-    if (!items.length) list.append(node('li', 'hub-palette-empty', tr('Nada coincide. Prueba otra palabra o cambia de modo.', 'Nothing matches. Try another word or switch mode.')));
+    if (!items.length && !memoryShown) list.append(node('li', 'hub-palette-empty', tr('Nada coincide. Prueba otra palabra o cambia de modo.', 'Nothing matches. Try another word or switch mode.')));
     mark();
   }
 
@@ -464,7 +503,7 @@
   }
 
   function previewHit(cmd) {
-    if (!cmd?.hit || !window.HubOpenUri) return false;
+    if (!cmd?.hit || cmd.address || !window.HubOpenUri) return false;
     const index = () => items.findIndex(item => item.id === cmd.id);
     window.HubOpenUri.showPreview(cmd.hit, {origin: appName(cmd.hit.app), terms: query().split(/\s+/),
       open: cmd.unavailable ? null : () => run(index()), openMemory: cmd.memory ? () => runMemory(index()) : null,
@@ -518,7 +557,12 @@
       else if (event.key === 'End' && event.ctrlKey) { active = Math.max(0, items.length - 1); mark(); }
       else if (event.key === ' ' && event.altKey && !pending && previewHit(items[active])) event.preventDefault();
       else if (event.key === 'Enter' && event.shiftKey && !pending && items[active]?.memory) { event.preventDefault(); runMemory(active); }
-      else if (event.key === 'Enter') { event.preventDefault(); run(active); }
+      else if (event.key === 'Enter') {
+        event.preventDefault();
+        if (!event.shiftKey && mode === 'go' && isFamilyAddress(query()) && memory.status === 'loading') {
+          queuedAddress = query();
+        } else run(active);
+      }
       else if (event.key === 'Tab') { event.preventDefault(); moved = true; jumpGroup(event.shiftKey ? -1 : 1); }
       else if (event.key === 'Backspace' && !input.value && mode === 'actions') { setMode('go'); }
     });
@@ -527,7 +571,7 @@
     dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
     dialog.addEventListener('close', () => {
       document.documentElement.classList.remove('hub-palette-open');
-      pending = null; clearTimeout(memory.timer); memory.controller?.abort(); memory.seq++;
+      pending = null; queuedAddress = ''; clearTimeout(memory.timer); memory.controller?.abort(); memory.seq++;
       Object.assign(memory, {q: '', status: 'idle', hits: [], error: '', controller: null, total: null, apps: []});
     });
   }
