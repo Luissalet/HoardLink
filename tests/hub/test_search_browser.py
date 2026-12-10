@@ -232,12 +232,24 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     assert address == "hoard://kafka/document/roof#page%3A1"
                     destination = page.evaluate("(uri) => window.HubOpenUri.resolve(uri)", address)
                     assert destination["locator_used"] and destination["url"].endswith("/documents/roof?page=1")
+                    with context.expect_page() as tab_info:
+                        preview.get_by_role("button", name="Abrir en otra pestaña").click()
+                    tab = tab_info.value
+                    tab.wait_for_url("**/documents/roof?page=1")
+                    assert preview.is_visible() and "q=gotera" in page.evaluate("location.hash")
+                    tab.close()
                     preview.get_by_role("button", name="Fijar pasaje").click()
                     preview.get_by_role("status").get_by_text("Fijado en Inicio").wait_for()
                     page.keyboard.press("Escape")
                 page.locator(".sr-q").focus()
                 page.keyboard.press("ArrowDown")
                 assert page.evaluate("document.activeElement.classList.contains('sr-hit')")
+                if width == 390:
+                    with context.expect_page() as tab_info:
+                        page.keyboard.press("Control+Enter")
+                    tab = tab_info.value
+                    tab.wait_for_url("**/documents/roof?page=1")
+                    tab.close()
                 page.keyboard.press("Enter")
                 wait_for(lambda: shown)
                 assert shown[-1] == ("kafka", hub.get("kafka").url.rstrip("/") + "/documents/roof?page=1")

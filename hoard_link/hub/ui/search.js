@@ -562,7 +562,11 @@
       if (next) focusRow(next); else if (e.key === "ArrowUp") input.focus();
     } else if (e.key === "Home" && e.target === row) { e.preventDefault(); focusRow(all[0]); }
     else if (e.key === "End" && e.target === row) { e.preventDefault(); focusRow(all[all.length - 1]); }
-    else if (e.key === "Enter" && e.target === row) { e.preventDefault(); row._open?.(); }
+    else if (e.key === "Enter" && e.target === row) {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) row._openTab?.();
+      else row._open?.();
+    }
     else if (e.key === " " && e.target === row && row._preview) { e.preventDefault(); row._preview(); }
   }
 
@@ -971,6 +975,11 @@
     const canOpen = !(h.open && (h.open.ok === false || h.open.action === "unavailable")) && (h.ref || h.url || !g.own || memory);
     open.disabled = !canOpen;
     actions.appendChild(open);
+    const tabUrl = window.HubOpenUri?.tabUrl(h.open);
+    if (tabUrl) {
+      row._openTab = () => { window.open(tabUrl, "_blank", "noopener"); rememberHit(h); };
+      row.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+    }
     // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
     if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
       actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => {
@@ -984,10 +993,11 @@
       row._preview = () => window.HubOpenUri?.showPreview({...h, uri: h.ref},
         {origin: memory ? originLabel(h) : g.name || origin, locator: readableLocator(h.locator),
           terms: [...words, ...st.q.split(/\s+/)], open: canOpen ? () => open.click() : null,
+          onOpenTab: () => rememberHit(h),
           openMemory: h.ref && window.HubOpenUri?.memoryPage(h.open) ? () => row.querySelector(".sr-memory-page")?.click() : null});
       const preview = button("ghost small sr-preview", t("preview"), row._preview);
       preview.setAttribute("aria-haspopup", "dialog");
-      row.setAttribute("aria-keyshortcuts", "Space");
+      row.setAttribute("aria-keyshortcuts", tabUrl ? "Space Control+Enter Meta+Enter" : "Space");
       actions.appendChild(preview);
     }
     if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await window.HubOpenUri?.copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));

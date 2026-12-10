@@ -84,6 +84,9 @@
       return page && page.url ? page : null;
     },
     memoryLabel: () => tr('Ver en la memoria', 'See in the memory'),
+    tabUrl(where) {
+      return where?.action === 'open' && where.exact ? where.url || '' : '';
+    },
     /** Opens the memory's page of a hit in the memory's own window (POST /api/open {target: "memory"}); the owning app
         is neither started nor opened. Resolves to the POST answer, or null when there is no such page. */
     async openMemory(hit, {mode = 'window'} = {}) {
@@ -118,7 +121,7 @@
       return false;
     },
     /** Show the citation already returned by search, in the same scope and without reading the source app. */
-    showPreview(hit, {origin, locator = hit.locator, terms, open, openMemory, onClose} = {}) {
+    showPreview(hit, {origin, locator = hit.locator, terms, open, openMemory, onOpenTab, onClose} = {}) {
       const dialog = el('dialog', 'hub-uri-preview');
       dialog.setAttribute('aria-labelledby', 'hub-uri-preview-title');
       const title = el('h2', '', hit.title || hit.uri);
@@ -148,6 +151,13 @@
         [this.memoryLabel(), 'ghost small', openMemory],
       ]) {
         if (action) actions.append(previewButton(label, kind, () => { dialog.close(); action(); }));
+      }
+      const tabUrl = this.tabUrl(hit.open);
+      if (tabUrl) {
+        actions.append(previewButton(tr('Abrir en otra pestaña', 'Open in new tab'), 'ghost small', () => {
+          window.open(tabUrl, '_blank', 'noopener');
+          onOpenTab?.();
+        }));
       }
       dialog.append(head, details, excerpt, actions);
       if (hit.uri?.startsWith('hoard://')) {
