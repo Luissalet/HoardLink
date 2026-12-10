@@ -543,6 +543,9 @@
       else row._open?.();
     }
     else if (e.key === " " && e.target === row && row._preview) { e.preventDefault(); row._preview(); }
+    else if (e.key === "c" && e.target === row && !e.ctrlKey && !e.metaKey && !e.altKey && row._copy) {
+      e.preventDefault(); row._copy();
+    }
   }
 
   // ---- searching -----------------------------------------------------------------------------------------------
@@ -946,6 +949,7 @@
     if (Array.isArray(h.also_in) && h.also_in.length) row.appendChild(el("div", "sr-also", `${t("also_in")}: ${h.also_in.map((d) => d.title || d.uri).join(" · ")}`));
     if (!h.ref && h.url) row.appendChild(el("div", "sr-url", h.url));
     const actions = el("div", "sr-actions");
+    const shortcuts = [];
     const open = button("primary small sr-open", t("open"), () => openHit(h, g, row));
     const canOpen = !(h.open && (h.open.ok === false || h.open.action === "unavailable")) && (h.ref || h.url || !g.own || memory);
     open.disabled = !canOpen;
@@ -953,7 +957,7 @@
     const tabUrl = window.HubOpenUri?.tabUrl(h.open);
     if (tabUrl) {
       row._openTab = () => { window.open(tabUrl, "_blank", "noopener"); rememberHit(h); };
-      row.setAttribute("aria-keyshortcuts", "Control+Enter Meta+Enter");
+      shortcuts.push("Control+Enter", "Meta+Enter");
     }
     // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
     if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
@@ -963,7 +967,7 @@
         else window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open });
       }));
     }
-    if (h.snippet || h.locator || h.dates) {
+    if (h.snippet || h.locator || h.dates || h.ref?.startsWith("hoard://")) {
       row.classList.add("has-preview");
       row._preview = () => window.HubOpenUri?.showPreview({...h, uri: h.ref},
         {origin: memory ? originLabel(h) : g.name || origin, locator: readableLocator(h.locator),
@@ -972,10 +976,19 @@
           openMemory: h.ref && window.HubOpenUri?.memoryPage(h.open) ? () => row.querySelector(".sr-memory-page")?.click() : null});
       const preview = button("ghost small sr-preview", t("preview"), row._preview);
       preview.setAttribute("aria-haspopup", "dialog");
-      row.setAttribute("aria-keyshortcuts", tabUrl ? "Space Control+Enter Meta+Enter" : "Space");
+      shortcuts.push("Space");
       actions.appendChild(preview);
     }
-    if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await window.HubOpenUri?.copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
+    if (h.ref) {
+      row._copy = async () => {
+        const opener = window.HubOpenUri;
+        const address = opener?.familyAddress(h.ref, h.locator) || h.ref;
+        toast((await opener?.copyText(address)) ? t("copied") : address, "ok");
+      };
+      shortcuts.push("C");
+      actions.appendChild(button("ghost small sr-copy", t("copy"), row._copy));
+    }
+    if (shortcuts.length) row.setAttribute("aria-keyshortcuts", shortcuts.join(" "));
     if (h.ref?.startsWith("hoard://")) {
       const links = el("section", "sr-links");
       links.hidden = true;

@@ -41,6 +41,12 @@
     finally { area.remove(); focused?.focus(); }
   }
 
+  function familyAddress(uri, locator) {
+    if (!uri?.startsWith('hoard://') || !locator) return uri;
+    const fragment = encodeURIComponent(locator).replace(/[.!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    return uri.split('#', 1)[0] + '#' + fragment;
+  }
+
   window.HubOpenUri = {
     /** {ok, url, exact, app, app_name, state, action: open|start|unavailable, note: {es, en}, ...} */
     async resolve(uri, locator, signal) {
@@ -164,13 +170,11 @@
       if (hit.uri?.startsWith('hoard://')) {
         const feedback = el('p', 'hub-uri-preview-feedback');
         feedback.setAttribute('role', 'status');
-        if (hit.locator) {
-          const fragment = encodeURIComponent(hit.locator).replace(/[.!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-          const address = hit.uri.split('#', 1)[0] + '#' + fragment;
-          actions.append(previewButton(tr('Copiar enlace al pasaje', 'Copy passage link'), 'ghost small', async () => {
-            feedback.textContent = await copyText(address, dialog) ? tr('Enlace copiado', 'Link copied') : address;
-          }));
-        }
+        const address = familyAddress(hit.uri, hit.locator);
+        const copy = hit.locator ? tr('Copiar enlace al pasaje', 'Copy passage link') : tr('Copiar enlace de familia', 'Copy family link');
+        actions.append(previewButton(copy, 'ghost small', async () => {
+          feedback.textContent = await copyText(address, dialog) ? tr('Enlace copiado', 'Link copied') : address;
+        }));
         const pin = previewButton(hit.locator ? tr('Fijar pasaje', 'Pin passage') : tr('Fijar elemento', 'Pin item'),
           'ghost small', async () => {
             pin.disabled = true;
@@ -188,6 +192,7 @@
       dialog.showModal();
     },
     copyText,
+    familyAddress,
     /** A date as time ago ("hace 3 días", "2 months ago"); '' when it is not a date. */
     relative(value) {
       if (value === null || value === undefined || value === '') return '';

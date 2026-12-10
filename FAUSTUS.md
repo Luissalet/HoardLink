@@ -253,8 +253,9 @@ links that open the item. Contract and the patterns each app declares:
 Search and the command palette show a preview with the excerpt, passage locator
 and dates already returned by the search. It reuses the result's scope and
 opens without a second request or starting the owning app.
-The preview copies a passage as a family URI with its encoded locator in the
-fragment. The resolver accepts it as `uri`. The `hub_today_home` resume block
+The preview copies a family URI, with an encoded locator in the fragment for a
+passage. Press C on a focused Search result to copy that same address. The
+resolver accepts it as `uri`. The `hub_today_home` resume block
 keeps an optional `locator` on recently opened items so Home can reopen the
 same passage.
 

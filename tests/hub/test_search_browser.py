@@ -121,6 +121,10 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert preview.locator("dl").get_by_text("Fecha", exact=True).is_visible()
                 assert not started and not shown
                 assert preview.evaluate("dialog => dialog.getBoundingClientRect().right <= innerWidth")
+                if width == 390:
+                    preview.get_by_role("button", name="Copiar enlace de familia").click()
+                    preview.get_by_role("status").get_by_text("Enlace copiado").wait_for()
+                    assert page.evaluate("navigator.clipboard.readText()") == first.get_attribute("data-ref")
                 shot("preview")
                 page.keyboard.press("Escape")
                 preview.wait_for(state="detached")
@@ -245,6 +249,9 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 page.keyboard.press("ArrowDown")
                 assert page.evaluate("document.activeElement.classList.contains('sr-hit')")
                 if width == 390:
+                    page.keyboard.press("c")
+                    page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
+                    assert page.evaluate("navigator.clipboard.readText()") == "hoard://kafka/document/roof#page%3A1"
                     with context.expect_page() as tab_info:
                         page.keyboard.press("Control+Enter")
                     tab = tab_info.value
