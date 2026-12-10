@@ -21,6 +21,14 @@
   const fold = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const WORD = /[\p{L}\p{N}_]/u;
   let linksScript = null;        // the «family links» module, imported once
+  const {el} = window.HubFacets.ctx;
+
+  function previewButton(label, kind, action) {
+    const button = el('button', kind, label);
+    button.type = 'button';
+    button.onclick = action;
+    return button;
+  }
 
   window.HubOpenUri = {
     /** {ok, url, exact, app, app_name, state, action: open|start|unavailable, note: {es, en}, ...} */
@@ -80,6 +88,43 @@
     /** {ok, uri, app, kind, id, title, app_name, known, reason}: what a URI names (GET /api/open/describe). */
     async describe(uri, signal) {
       return json(await fetch('/api/open/describe?' + qs({uri}), {signal}));
+    },
+    /** Show the citation already returned by search, in the same scope and without reading the source app. */
+    showPreview(hit, {origin, locator = hit.locator, terms, open, openMemory, onClose} = {}) {
+      const dialog = el('dialog', 'hub-uri-preview');
+      dialog.setAttribute('aria-labelledby', 'hub-uri-preview-title');
+      const title = el('h2', '', hit.title || hit.uri);
+      title.id = 'hub-uri-preview-title';
+      const close = previewButton(tr('Cerrar', 'Close'), 'ghost small', () => dialog.close());
+      close.autofocus = true;
+      const head = el('header', 'hub-uri-preview-head');
+      head.append(title, close);
+      const details = el('dl', 'hub-uri-preview-meta');
+      const dates = hit.dates || {};
+      const day = value => value ? this.absolute(typeof value === 'number' && value < 1e11 ? value * 1000 : value) : '';
+      for (const [label, value] of [
+        [tr('Origen', 'Source'), origin],
+        [tr('Ubicación', 'Location'), locator],
+        [tr('Fecha', 'Date'), day(dates.valid_from || hit.date)],
+        [tr('Vigente hasta', 'Valid until'), day(dates.valid_to)],
+        [tr('Registrado', 'Recorded'), dates.recorded_from !== dates.valid_from ? day(dates.recorded_from) : ''],
+      ]) {
+        if (value) details.append(el('dt', '', label), el('dd', '', value));
+      }
+      const excerpt = el(hit.snippet ? 'blockquote' : 'p', 'hub-uri-preview-excerpt');
+      if (hit.snippet) excerpt.append(this.markedHit(hit.snippet, hit, terms));
+      else excerpt.textContent = tr('Este resultado no trae un fragmento.', 'This result has no excerpt.');
+      const actions = el('footer', 'hub-uri-preview-actions');
+      for (const [label, kind, action] of [
+        [tr('Abrir', 'Open'), 'primary small', open],
+        [this.memoryLabel(), 'ghost small', openMemory],
+      ]) {
+        if (action) actions.append(previewButton(label, kind, () => { dialog.close(); action(); }));
+      }
+      dialog.append(head, details, excerpt, actions);
+      dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, {once: true});
+      document.body.append(dialog);
+      dialog.showModal();
     },
     /** A date as time ago ("hace 3 días", "2 months ago"); '' when it is not a date. */
     relative(value) {

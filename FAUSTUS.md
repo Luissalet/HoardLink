@@ -246,6 +246,10 @@ the assistant's panel of every app that serves the family links script, are
 links that open the item. Contract and the patterns each app declares:
 `docs/facets/open-uri.md`.
 
+Search and the command palette show a preview with the excerpt, passage locator
+and dates already returned by the search. It reuses the result's scope and
+opens without a second request or starting the owning app.
+
 `hub_handoff_actions` matches a selection of family references against receivers'
 `x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
 bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.

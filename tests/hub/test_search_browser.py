@@ -113,6 +113,17 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert "q=factura+agua" in page.evaluate("location.hash")
                 first = page.locator("#sr-results .sr-hit").first
                 assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
+                first.focus()
+                page.keyboard.press("Space")
+                preview = page.locator(".hub-uri-preview")
+                preview.wait_for()
+                assert preview.locator("blockquote mark").count() > 0
+                assert preview.locator("dl").get_by_text("Fecha", exact=True).is_visible()
+                assert not started and not shown
+                assert preview.evaluate("dialog => dialog.getBoundingClientRect().right <= innerWidth")
+                shot("preview")
+                page.keyboard.press("Escape")
+                preview.wait_for(state="detached")
                 if width == 390:
                     filters = page.get_by_role("button", name="Filtros", exact=True)
                     assert filters.get_attribute("aria-expanded") == "false"

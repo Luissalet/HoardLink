@@ -103,6 +103,7 @@
     too_short: { es: "Demasiado cortas", en: "Too short" },
     prefixed: { es: "Como inicio de palabra", en: "As word starts" },
     open: { es: "Abrir", en: "Open" },
+    preview: { es: "Vista previa", en: "Preview" },
     copy: { es: "Copiar URI", en: "Copy URI" },
     copied: { es: "URI copiada", en: "URI copied" },
     related: { es: "Ver relacionados", en: "See related" },
@@ -332,6 +333,7 @@
       .sr-hit .sr-title { font-weight: 600; margin: 0; font-size: inherit; overflow-wrap: anywhere; }
       .sr-hit .sr-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-hit .sr-snip { color: var(--muted); font-size: var(--hub-fs-1, 12px); overflow-wrap: anywhere; }
+      .sr-hit.has-preview .sr-snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .sr-hit mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
       .sr-hit .sr-also, .sr-hit .sr-url { color: var(--muted); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .sr-badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); }
@@ -567,6 +569,7 @@
     } else if (e.key === "Home" && e.target === row) { e.preventDefault(); focusRow(all[0]); }
     else if (e.key === "End" && e.target === row) { e.preventDefault(); focusRow(all[all.length - 1]); }
     else if (e.key === "Enter" && e.target === row) { e.preventDefault(); row._open?.(); }
+    else if (e.key === " " && e.target === row && row._preview) { e.preventDefault(); row._preview(); }
   }
 
   // ---- searching -----------------------------------------------------------------------------------------------
@@ -981,6 +984,17 @@
         if (plainBrowser()) window.open(h.open.memory_page.url, "_blank", "noopener");
         else window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open });
       }));
+    }
+    if (h.snippet || h.locator || h.dates) {
+      row.classList.add("has-preview");
+      row._preview = () => window.HubOpenUri?.showPreview({...h, uri: h.ref},
+        {origin: memory ? originLabel(h) : g.name || origin, locator: readableLocator(h.locator),
+          terms: [...words, ...st.q.split(/\s+/)], open: canOpen ? () => open.click() : null,
+          openMemory: h.ref && window.HubOpenUri?.memoryPage(h.open) ? () => row.querySelector(".sr-memory-page")?.click() : null});
+      const preview = button("ghost small sr-preview", t("preview"), row._preview);
+      preview.setAttribute("aria-haspopup", "dialog");
+      row.setAttribute("aria-keyshortcuts", "Space");
+      actions.appendChild(preview);
     }
     if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
     if (h.ref?.startsWith("hoard://")) {

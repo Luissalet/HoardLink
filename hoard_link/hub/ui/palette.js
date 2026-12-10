@@ -349,12 +349,20 @@
       if (cmd.detail) text.append(node('small', '', cmd.detail));
       if (cmd.snippet) { const snippet = node('small', 'hub-palette-snippet'); snippet.append(marked(cmd.snippet)); text.append(snippet); }
       row.append(text);
+      const actions = node('span', 'hub-palette-item-actions');
+      if (cmd.hit && window.HubOpenUri) {
+        const preview = node('button', 'hub-palette-preview', tr('Vista previa', 'Preview'));
+        preview.type = 'button'; preview.tabIndex = -1; preview.setAttribute('aria-haspopup', 'dialog');
+        preview.onclick = event => { event.stopPropagation(); previewHit(cmd); };
+        actions.append(preview);
+      }
       if (cmd.memory) {
         const alt = node('button', 'hub-palette-alt', window.HubOpenUri.memoryLabel()); alt.type = 'button'; alt.tabIndex = -1;
         alt.title = tr('Abre la página de este elemento en la memoria central (Mayús+Intro)', 'Opens the page of this item in the central memory (Shift+Enter)');
         alt.onclick = event => { event.stopPropagation(); runMemory(index); };
-        row.append(alt);
+        actions.append(alt);
       }
+      if (actions.children.length) row.append(actions);
       if (cmd.hit) row.append(node('span', 'hub-palette-badge' + (cmd.exact ? ' is-exact' : ''), cmd.unavailable ? tr('no disponible', 'unavailable') : cmd.exact ? tr('exacto', 'exact') : tr('portada', 'home')));
       if (cmd.app) { const dot = node('span', 'hub-palette-state is-' + cmd.app.state, ''); dot.setAttribute('aria-hidden', 'true'); row.append(dot); }
       row.onmousemove = () => { if (active !== index) { active = index; moved = true; mark(); } };
@@ -409,6 +417,15 @@
     try { cmd.run(); } catch (error) { window.hubToast?.(String(error), 'err'); }
   }
 
+  function previewHit(cmd) {
+    if (!cmd?.hit || !window.HubOpenUri) return false;
+    const index = () => items.findIndex(item => item.id === cmd.id);
+    window.HubOpenUri.showPreview(cmd.hit, {origin: appName(cmd.hit.app), terms: query().split(/\s+/),
+      open: cmd.unavailable ? null : () => run(index()), openMemory: cmd.memory ? () => runMemory(index()) : null,
+      onClose: () => { if (dialog.open) input.focus(); }});
+    return true;
+  }
+
   // The second way into a hit: the memory's own page of the item (the row's button, or Shift+Enter).
   function runMemory(index) {
     const cmd = items[index];
@@ -453,6 +470,7 @@
       else if (event.key === 'ArrowUp') { event.preventDefault(); moved = true; active = Math.max(0, active - 1); mark(); }
       else if (event.key === 'Home' && event.ctrlKey) { active = 0; mark(); }
       else if (event.key === 'End' && event.ctrlKey) { active = Math.max(0, items.length - 1); mark(); }
+      else if (event.key === ' ' && event.altKey && !pending && previewHit(items[active])) event.preventDefault();
       else if (event.key === 'Enter' && event.shiftKey && !pending && items[active]?.memory) { event.preventDefault(); runMemory(active); }
       else if (event.key === 'Enter') { event.preventDefault(); run(active); }
       else if (event.key === 'Tab') { event.preventDefault(); moved = true; jumpGroup(event.shiftKey ? -1 : 1); }
@@ -474,7 +492,7 @@
     input.setAttribute('aria-label', tr('Ir a, ejecutar o buscar en la memoria', 'Go to, run or search the memory'));
     list.setAttribute('aria-label', tr('Resultados', 'Results'));
     dialog.querySelector('.hub-palette-close').setAttribute('aria-label', tr('Cerrar', 'Close'));
-    hint.textContent = tr('↑↓ elegir · Intro abrir · Mayús+Intro ver en la memoria · Tab salta de grupo · «>» acciones · Esc cerrar', '↑↓ choose · Enter open · Shift+Enter see in the memory · Tab jumps group · “>” actions · Esc close');
+    hint.textContent = tr('↑↓ elegir · Intro abrir · Alt+Espacio vista previa · Mayús+Intro ver en la memoria · Tab salta de grupo · Esc cerrar', '↑↓ choose · Enter open · Alt+Space preview · Shift+Enter see in the memory · Tab jumps group · Esc close');
     for (const b of modeButtons) b.textContent = b.dataset.mode === 'go' ? tr('Ir a', 'Go to') : tr('Acciones', 'Actions');
     input.value = ''; active = 0; moved = false; pending = null; live.textContent = ''; setMode(nextMode, false); render();
     if (!dialog.open) dialog.showModal();

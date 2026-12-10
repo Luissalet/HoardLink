@@ -91,6 +91,14 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                 assert first.locator('.hub-palette-snippet mark').inner_text() == 'letter'
                 assert first.locator('.hub-palette-badge.is-exact').count() == 1
                 assert first.locator('.hub-palette-alt').count() == 0                                  # exact: nothing else offered
+                first.get_by_role('button', name='Vista previa').click()
+                preview = page.locator('.hub-uri-preview')
+                assert preview.locator('h2').inner_text() == 'Insurance letter'
+                assert preview.locator('dd', has_text='p. 2').is_visible()
+                assert not shown and not started
+                page.keyboard.press('Escape')
+                preview.wait_for(state='detached')
+                assert palette.locator('input').evaluate('input => input === document.activeElement')
                 carrier = rows.filter(has_text='Letter carrier')
                 if width >= 600:                                                 # the badge gives way on a phone
                     assert carrier.locator('.hub-palette-badge').inner_text() == 'portada'
