@@ -1048,6 +1048,7 @@ class Hub:
         shelf = self.facet("skills")
         if shelf is not None and tool in ("skills_list", "skill_read"):
             return shelf.proxy_read(app, tool, args)
+        app = self.reachable(app)
         if not app.url:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
         given = reason if isinstance(reason, str) and reason.strip() else args.get("reason")
@@ -1064,9 +1065,23 @@ class Hub:
         app = self.get(app_id)
         if app is None:
             return {"ok": False, "error": f"unknown app: {app_id}"}
+        app = self.reachable(app)
         if not app.url:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
         return contract.app_tools(app)
+
+    def reachable(self, app: App) -> App:
+        """``app`` with the address that reaches it now: while it runs on a Spark («Ejecutar en»), the published
+        address there instead of this PC's empty port; otherwise ``app`` itself."""
+        placement = getattr(self, "placement", None)
+        try:
+            remote = placement.remote_app(app.id) if placement is not None else None
+        except Exception:  # noqa: BLE001 - the placement state is advisory here
+            remote = None
+        if not remote or not remote.get("url"):
+            return app
+        parts = urlsplit(remote["url"])
+        return replace(app, url=f"{parts.scheme}://{parts.netloc}") if parts.scheme and parts.netloc else app
 
     def token_owner(self, token: str, claimed: str = "") -> Optional[str]:
         owner = contract.token_owner(token, self.apps, self.token, claimed)
