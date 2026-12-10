@@ -61,6 +61,8 @@ STALE_AFTER_S = 2 * 86400.0
 #: (15 apps on 12 workers: two waves), and just after the Hub starts, when apps are slow to answer, that was enough to
 #: miss the deadline of the pages that wait for it.
 MAX_WORKERS = 48
+#: An errors counter that has not grown for this long is history: the lane keeps the count, without the warning.
+ERRORS_RECENT_S = 15 * 60.0
 TEXT_LIMIT = 300
 
 INT_FIELDS = ("comparisons", "errors", "dropped", "served_by_mopple", "fallbacks", "local_only", "published", "pending",
@@ -144,8 +146,17 @@ def normalise_lane(raw: Any) -> dict[str, Any]:
     publishes = any(lane[name] is not None for name in PUBLISH_FIELDS)
     lane["kind"] = "read" if reads or not publishes else "publish"
     lane["unavailable"] = None
+    # The errors counter is cumulative: one bad read last week keeps it above zero for ever. It only warns while the
+    # current reading is not known to work; an app that says its last read went fine (reachable, and no error since
+    # its last good read) keeps the count as history (``errors_past``), without the warning.
+    last_ok = _parse_time(flat.get("last_ok") or flat.get("last_success") or flat.get("last_ok_at"))
+    last_error_at = _parse_time(flat.get("last_error_at") or flat.get("last_error_ts"))
+    recovered = (last_ok is not None and (last_error_at is None or last_ok >= last_error_at))
+    lane["read_ok"] = (lane["mopple_reachable"] is True and (lane["last_error"] is None or recovered)) or (
+        recovered and lane["mopple_reachable"] is not False)
+    lane["errors_past"] = bool((lane["errors"] or 0) > 0 and lane["read_ok"])
     attention = []
-    if (lane["errors"] or 0) > 0:
+    if (lane["errors"] or 0) > 0 and not lane["errors_past"]:
         attention.append("errors")
     if lane["mopple_reachable"] is False:
         attention.append("mopple_unreachable")
@@ -471,6 +482,9 @@ class KnowledgeStatusFacet(Facet):
         self.call_tool: Callable[..., dict[str, Any]] = contract.call_app
         self.request: Callable[..., tuple[Optional[int], Any]] = contract.app_request
         self.clock: Callable[[], float] = time.time
+        self.errors_recent_s = ERRORS_RECENT_S
+        self._errors_seen: dict[str, tuple[int, float]] = {}     # app + lane -> (errors counted, when it last grew)
+        self._errors_lock = threading.Lock()
 
     def _apps(self) -> tuple[list[tuple[Any, dict[str, Any]]], list[dict[str, Any]], Optional[tuple[Any, dict[str, Any]]],
                              list[dict[str, Any]]]:
@@ -504,9 +518,32 @@ class KnowledgeStatusFacet(Facet):
                    "error": _text(f"{type(exc).__name__}: {exc}")}
         attention = ["unreachable"] if res["state"] == "unreachable" else []
         for lane in res["lanes"]:
+            self._judge_errors(app.id, lane)
             attention += [code for code in lane["attention"] if code not in attention]
         return {"id": app.id, "name": app.name, "url": row.get("ui_url") or row.get("url") or app.url,
                 "app_state": row.get("state"), **res, "attention": attention, "ms": int((time.monotonic() - t0) * 1000)}
+
+    def _judge_errors(self, app_id: str, lane: dict[str, Any]) -> None:
+        """Tell new errors from the cumulative count. The panel remembers, per app and lane, the count it saw and when
+        it last grew: a count that has not grown for :attr:`errors_recent_s` is history (``errors_past``, no warning),
+        so one failure long ago does not keep the warning while reads work. ``errors_since`` is when it last grew."""
+        errors = lane.get("errors") or 0
+        key = f"{app_id}\x00{lane.get('lane') or ''}"
+        now = self.clock()
+        with self._errors_lock:                  # not self._lock: report() holds it while the apps are read
+            seen = self._errors_seen.get(key)
+            if errors <= 0:
+                self._errors_seen.pop(key, None)
+                return
+            if seen is None or errors > seen[0]:
+                grew_at = now
+            else:
+                grew_at = seen[1]
+            self._errors_seen[key] = (errors, grew_at)
+        lane["errors_since"] = grew_at
+        if "errors" in lane["attention"] and now - grew_at >= self.errors_recent_s:
+            lane["attention"] = [c for c in lane["attention"] if c != "errors"]
+            lane["errors_past"] = True
 
     def _mopple(self, entry: Optional[tuple[Any, dict[str, Any]]], now: float) -> dict[str, Any]:
         if entry is None:

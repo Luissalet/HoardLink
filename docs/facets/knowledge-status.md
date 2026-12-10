@@ -117,3 +117,11 @@ one and a stopped central memory), the cache, the HTTP route, the tool and the p
 Until an app puts its block in `/api/health` or `/api/status` (or in a module's), it has to declare where it is, with
 `x-family.status_tool` or `x-family.status_path` in its `faustus-plugin.json`. A declared path must be cheap and must
 not start anything: a route that wakes a stopped module is not a status route.
+
+## Past errors
+
+`errors` is a cumulative counter. A lane warns with `errors` only while its current reading is not known to work:
+an app that reports `mopple_reachable: true` with no `last_error`, or a `last_ok` later than `last_error_at`, keeps
+the count as history (`errors_past: true`, `read_ok: true`). The panel also remembers per app and lane the count it
+saw and when it last grew (`errors_since`): a count that has not grown for 15 minutes (`ERRORS_RECENT_S`) is history
+too. The table shows such a count without red and with «antiguos: la lectura actual funciona».

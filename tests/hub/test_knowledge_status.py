@@ -150,6 +150,46 @@ def test_normalise_lane_common_shape():
     assert len(normalise_lane({"backend": "local", "last_error": "x" * 900})["last_error"]) == 300
 
 
+def test_a_past_error_does_not_keep_the_warning_while_reads_work():
+    # reachable and no error text: the count is history
+    past = normalise_lane({"backend": "shadow", "errors": 3, "mopple_reachable": True})
+    assert past["attention"] == [] and past["errors"] == 3 and past["errors_past"] is True and past["read_ok"] is True
+    # an error after the last good read: still a warning; a good read after it: history
+    now = normalise_lane({"backend": "shadow", "errors": 3, "mopple_reachable": True, "last_error": "timed out",
+                          "last_ok": "2026-12-10T08:00:00Z", "last_error_at": "2026-12-10T09:00:00Z"})
+    assert now["attention"] == ["errors"] and now["errors_past"] is False
+    healed = normalise_lane({"backend": "shadow", "errors": 3, "mopple_reachable": True, "last_error": "timed out",
+                             "last_ok": "2026-12-10T10:00:00Z", "last_error_at": "2026-12-10T09:00:00Z"})
+    assert healed["attention"] == [] and healed["errors_past"] is True
+    # unreachable now: the errors warn whatever their age
+    assert normalise_lane({"errors": 3, "mopple_reachable": False})["attention"] == ["errors", "mopple_unreachable"]
+
+
+def test_the_panel_tells_new_errors_from_the_cumulative_count(tmp_path):
+    facet = KnowledgeStatusFacet.__new__(KnowledgeStatusFacet)
+    facet._errors_seen, facet._errors_lock, facet.errors_recent_s = {}, threading.Lock(), 900.0
+    clock = [1000.0]
+    facet.clock = lambda: clock[0]
+
+    def lane(errors):
+        return normalise_lane({"backend": "shadow", "errors": errors, "last_error": "read timed out"})
+    first = lane(2)
+    facet._judge_errors("kafka", first)
+    assert first["attention"] == ["errors"] and first["errors_since"] == 1000.0       # just seen: a warning
+    clock[0] += 600
+    later = lane(2)
+    facet._judge_errors("kafka", later)
+    assert later["attention"] == ["errors"]                                          # not 15 minutes yet
+    clock[0] += 400
+    quiet = lane(2)
+    facet._judge_errors("kafka", quiet)
+    assert quiet["attention"] == [] and quiet["errors_past"] is True and quiet["errors"] == 2
+    clock[0] += 10
+    grew = lane(3)
+    facet._judge_errors("kafka", grew)
+    assert grew["attention"] == ["errors"] and grew["errors_since"] == clock[0]      # a new error warns again
+
+
 def test_refresh_normalised_with_attention():
     day = 86400
     body = {"enabled": True, "running": False, "background": {"status": "error", "error": "OSError: disk"},

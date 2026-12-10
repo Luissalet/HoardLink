@@ -185,8 +185,11 @@
     if (has && lane.last_fallback_reason) back.append(sub(lane.last_fallback_reason));
     tr_.append(cell(tr('Vueltas a local', 'Fell back to local'), back, 'ks-text'));
     const errors = el('div');
-    const count = el('span', has && lane.errors ? 'ks-bad' : '', has ? num(lane.errors) : DASH);
+    // A cumulative count whose reads work now (or that has not grown for a while) is history: shown, not in red.
+    const past = has && lane.errors && lane.errors_past;
+    const count = el('span', has && lane.errors && !past ? 'ks-bad' : '', has ? num(lane.errors) : DASH);
     errors.append(count);
+    if (past) errors.append(sub(tr('antiguos: la lectura actual funciona', 'past: reading works now')));
     if (has && lane.mopple_reachable === false) errors.append(sub(tr('sin conexión con la memoria central', 'no connection to the central memory'), 'ks-bad'));
     if (has && lane.last_error) errors.append(sub(lane.last_error));
     tr_.append(cell(tr('Errores', 'Errors'), errors, 'ks-text ks-wide'));
