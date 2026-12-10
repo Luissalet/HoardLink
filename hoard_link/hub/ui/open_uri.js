@@ -32,20 +32,22 @@
       return json(await fetch('/api/open/recall?' + qs({q, limit, passages: passages ? 1 : 0}), {signal}));
     },
     /** Opens it in the app's own window; a stopped app is started first only with start: true. */
-    async open(uri, locator, {start = false, mode = 'window', title} = {}) {
+    async open(uri, locator, {start = false, mode = 'window', title, origin} = {}) {
       return json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined})}));
+        body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined,
+          origin: origin || undefined})}));
     },
     /** Opens a resolved hit ({uri, locator, open: {action, ok, note...}}) and says how it went in a toast; the one
         path the palette and the Search tab share. A stopped app is started first when the hit says action: start, so
         the caller asks before calling this. Resolves to the POST answer, or null when nothing was sent. */
-    async openHit(hit, {mode = 'window'} = {}) {
+    async openHit(hit, {mode = 'window', origin} = {}) {
       const toast = window.hubToast || (() => {});
       const where = hit?.open || {};
       if (where.ok === false || where.action === 'unavailable') { toast(say(where.note) || where.error || tr('No se puede abrir', 'Cannot open'), 'err'); return null; }
       let res = null;
       try {
-        res = await this.open(hit.uri, hit.locator, {start: where.action === 'start', mode, title: hit.title});
+        // origin: where the person came from ({view, hash, label}); «Hoy» offers the way back to it.
+        res = await this.open(hit.uri, hit.locator, {start: where.action === 'start', mode, title: hit.title, origin});
         if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res.note));
         else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info', res.exact ? say(res.note) : res.url);
       } catch (error) { toast(String(error), 'err'); }

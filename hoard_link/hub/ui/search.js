@@ -17,12 +17,14 @@
 
   const PAGE = 20, WAIT_MS = 300, MIN_CHARS = 2, GROUP_SHOWN = 5;
   const MATCHES = ["text", "all", "phrase", "substring", "prefix", "any"];
-  const DEFAULTS = { q: "", view: "documents", match: "text", order: "relevance", apps: [], kinds: [], scope: "" };
+  const DEFAULTS = { q: "", view: "documents", match: "text", order: "relevance", apps: [], kinds: [], scope: "", sel: "" };
 
   const S = {
     label: { es: "Buscar", en: "Search" },
     ph: { es: "Busca en la memoria, las apps y el correo…", en: "Search the memory, the apps and the mail…" },
     go: { es: "Buscar", en: "Search" },
+    filters: { es: "Filtros", en: "Filters" },
+    bad_address: { es: "Esa dirección no se abre: solo web (http/https) o de la familia (hoard://).", en: "That address is not opened: only web (http/https) or family (hoard://) addresses." },
     documents: { es: "Documentos", en: "Documents" },
     passages: { es: "Pasajes", en: "Passages" },
     view: { es: "Resultados como", en: "Results as" },
@@ -110,6 +112,36 @@
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
   let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
+  let filtersBox;
+  const narrow = () => { try { return window.matchMedia("(max-width: 600px)").matches; } catch (_) { return false; } };
+  // Only web addresses and family addresses are ever opened; anything else (javascript:, data:, file:...) is refused.
+  const SAFE_URL = /^(https?:\/\/|hoard:\/\/)/i;
+  function safeUrl(value) { const text = String(value || "").trim(); return SAFE_URL.test(text) ? text : ""; }
+  function openUrl(value) {
+    const url = safeUrl(value);
+    if (!url) { toast(t("bad_address"), "err"); return false; }
+    if (/^hoard:\/\//i.test(url)) {                       // a family address goes through the Hub's resolution
+      window.HubOpenUri?.openHit({ uri: url.split("#")[0], locator: url.includes("#") ? decodeURIComponent(url.split("#").slice(1).join("#")) : "" });
+      return true;
+    }
+    window.open(url, "_blank", "noopener");
+    return true;
+  }
+  // At most this many app searches at a time; the rest wait their turn (a new search drops the queue).
+  const SOURCE_CONCURRENCY = 4;
+  let sourceRunning = 0;
+  const sourceQueue = [];
+  function sourceSlot(job) {
+    sourceQueue.push(job);
+    pumpSources();
+  }
+  function pumpSources() {
+    while (sourceRunning < SOURCE_CONCURRENCY && sourceQueue.length) {
+      const job = sourceQueue.shift();
+      sourceRunning++;
+      Promise.resolve().then(job).catch(() => {}).finally(() => { sourceRunning--; pumpSources(); });
+    }
+  }
   let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
   let memHits = [], total = null, hasMore = false, words = [], facets = null;
   let secondary = new Map(), pendingSources = new Set(), sourceSections = new Map();
@@ -127,6 +159,7 @@
       match: MATCHES.includes(match) ? match : DEFAULTS.match, order: p.get("order") === "recent" ? "recent" : "relevance",
       apps: [...new Set((p.get("app") || "").split(",").map((x) => x.trim()).filter(Boolean))],
       kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
+      sel: (p.get("sel") || "").slice(0, 2048),
     };
   }
   function toHash(s) {
@@ -138,6 +171,7 @@
     if (s.apps.length) p.set("app", s.apps.join(","));
     if (s.kinds.length) p.set("kind", s.kinds.join(","));
     if (s.scope) p.set("scope", s.scope);
+    if (s.sel) p.set("sel", s.sel);                     // the result opened last: found again when coming back
     const qs = p.toString();
     return "#hub/search" + (qs ? "?" + qs : "");
   }
@@ -249,6 +283,11 @@
       .sr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
       .sr-seg button { border: 0; border-radius: 0; background: transparent; padding: 3px 10px; height: auto; color: var(--muted); }
       .sr-seg button[aria-pressed="true"] { background: var(--card-2); color: var(--text, inherit); font-weight: 600; }
+      .sr-filters { display: grid; gap: 8px; }
+      .sr-filters > summary { cursor: pointer; color: var(--muted); font-size: var(--hub-fs-1, 12px); width: max-content; }
+      .sr-filters[open] { display: grid; gap: 10px; }
+      @media (min-width: 601px) { .sr-filters[open] > summary { display: none; } }
+      @media (max-width: 600px) { .sr-dest, .sr-fresh { order: 2; } }
       .sr-chips { display: grid; gap: 6px; }
       .sr-chiprow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
       .sr-chiprow > span { color: var(--muted); font-size: var(--hub-fs-1, 12px); min-width: 42px; }
@@ -275,6 +314,7 @@
       #tab-search .sr-hit > .sr-confirm { grid-column: 1 / -1; }
       #tab-search .sr-others-title { font-size: var(--hub-fs-2, 13px); color: var(--muted); margin: 12px 0 4px; font-weight: 600; }
       #tab-search .sr-hit:hover { border-color: var(--hoard-border-hover, var(--line)); }
+      #tab-search .sr-hit.is-return { border-left: 3px solid var(--accent-2, var(--blue)); }
       #tab-search .sr-hit:focus-visible, #tab-search .sr-hit.is-active { border-color: var(--accent-2, var(--blue)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-2, #6aa) 35%, transparent); }
       .sr-hit .sr-head { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
       .sr-hit .sr-icon { width: 20px; height: 20px; border-radius: 5px; flex: none; object-fit: cover; background: var(--hoard-sunken); }
@@ -393,16 +433,22 @@
     input = el("input", "sr-q"); input.type = "search"; input.placeholder = t("ph"); input.setAttribute("aria-label", t("ph"));
     input.setAttribute("aria-controls", "sr-results"); input.autocomplete = "off";
     input.value = st.q;
-    input.oninput = () => { st.q = input.value; clearTimeout(timer); timer = setTimeout(() => run(), WAIT_MS); };
+    input.oninput = () => { st.q = input.value; st.sel = ""; clearTimeout(timer); timer = setTimeout(() => run(), WAIT_MS); };
     input.onkeydown = (e) => {
-      if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }
+      if (e.key === "Enter") { e.preventDefault(); clearTimeout(timer); if (st.q !== input.value) st.sel = ""; st.q = input.value; run({ push: true, force: true }); }
       else if (e.key === "ArrowDown") { const first = rows()[0]; if (first) { e.preventDefault(); focusRow(first); } }
     };
     bar.appendChild(input);
     bar.appendChild(button("primary small", t("go"), () => { clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }));
     box.appendChild(bar);
-    controlsBox = el("div", "sr-controls"); box.appendChild(controlsBox);
-    chipsBox = el("div", "sr-chips"); box.appendChild(chipsBox);
+    // The filters fold away on a phone (closed until asked): the first result shows right under the search box.
+    filtersBox = el("details", "sr-filters");
+    const fsum = el("summary", "sr-filters-summary", t("filters"));
+    filtersBox.appendChild(fsum);
+    filtersBox.open = !narrow();
+    controlsBox = el("div", "sr-controls"); filtersBox.appendChild(controlsBox);
+    chipsBox = el("div", "sr-chips"); filtersBox.appendChild(chipsBox);
+    box.appendChild(filtersBox);
     statusLine = el("div", "sr-status");
     termsBox = el("div", "sr-status sr-terms");
     box.appendChild(statusLine); box.appendChild(termsBox);
@@ -504,7 +550,8 @@
     const sources = r.other_sources || [];
     pendingSources = new Set(sources.map((source) => source.app));
     render(r, s);
-    for (const source of sources) loadSource(s, source, mine, signal);
+    sourceQueue.length = 0;                                 // what an earlier search still had waiting is dropped
+    for (const source of sources) sourceSlot(() => (mine === seq ? loadSource(s, source, mine, signal) : null));
   }
 
   async function loadSource(s, source, mine, signal) {
@@ -712,7 +759,9 @@
     if (!items.length) return;
     destBox.appendChild(el("h2", "", t("destinations")));
     for (const item of items.slice(0, 8)) {
-      const a = el("a", "sr-destination", item.title); a.href = item.href;
+      const href = String(item.href || "");
+      if (!href.startsWith("#") && !safeUrl(href)) continue;      // a page of the Hub, or a web address: nothing else
+      const a = el("a", "sr-destination", item.title); a.href = href;
       if (item.description) a.title = item.description;
       if (item.app_id) a.onclick = () => window.hubFocusApplication?.(item.app_id);
       destBox.appendChild(a);
@@ -775,7 +824,9 @@
         const line = el("p", "", `${appName(source.app, source.name)} ${t("no_answer")} `);
         const retry = button("ghost small", t("retry"), () => {
           retry.disabled = true;
-          loadSource(s, source, seq, controller.signal);
+          const mine = seq, signal = controller.signal;
+          pendingSources.add(source.app);
+          sourceSlot(() => (mine === seq ? loadSource(s, source, mine, signal) : null));
         });
         retry.disabled = pendingSources.has(source.app);
         line.appendChild(retry);
@@ -813,6 +864,8 @@
 
   function hitRow(h, g) {
     const row = el("article", "sr-hit"); row.tabIndex = -1; row.setAttribute("role", "listitem");
+    row.dataset.ref = String(h.ref || h.url || "").slice(0, 2048);
+    if (st.sel && row.dataset.ref === st.sel) queueMicrotask(() => restoreSelection(row));
     const memory = !!g?.knowledge;
     const origin = memory ? h.app : g.app;
     const head = el("div", "sr-head");
@@ -843,7 +896,8 @@
     // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
     if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
       actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => {
-        if (plainBrowser()) window.open(h.open.memory_page.url, "_blank", "noopener");
+        remember(h);
+        if (plainBrowser()) openUrl(h.open.memory_page.url);
         else window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open });
       }));
     }
@@ -856,7 +910,7 @@
   }
 
   function related(h) {
-    st = { ...st, q: h.title || "", apps: [], kinds: [] };
+    st = { ...st, q: h.title || "", apps: [], kinds: [], sel: "" };
     syncControls();
     run({ push: true, force: true });
     input.focus();
@@ -868,22 +922,52 @@
     catch (_) { return true; }
   }
 
+  // ---- the way back ------------------------------------------------------------------------------------------------
+  // Opening a result writes it into the hash (sel=…) next to the query and the filters, and tells the Hub where the
+  // person came from (origin: the hash and the query). Coming back (the Hub's window again, a reload, «Seguir donde lo
+  // dejaste» in Hoy) the same search runs and the row opened last is found, marked and focused.
+  let restoredFor = "";
+  function remember(h) {
+    const ref = String(h.ref || h.url || "").slice(0, 2048);
+    if (!ref) return null;
+    st.sel = ref;
+    writeHash(false);
+    return { view: "search", hash: toHash(st), label: st.q.trim().slice(0, 120) };
+  }
+  function restoreSelection(row) {
+    const key = keyOf(st) + "\u0000" + st.sel;
+    if (!row || !row.isConnected || restoredFor === key) return;
+    restoredFor = key;
+    for (const r of root.querySelectorAll(".sr-hit.is-return")) r.classList.remove("is-return");
+    row.classList.add("is-return");
+    row.hidden = false;
+    if (document.activeElement === input && input.value.trim() !== st.q.trim()) return;   // typing: leave the focus
+    focusRow(row);
+    row.scrollIntoView({ block: "center" });
+  }
+
   async function openHit(h, g, row, confirmed = false) {
+    const origin = remember(h);
+    if (row && origin) {
+      for (const r of root.querySelectorAll(".sr-hit.is-return")) r.classList.remove("is-return");
+      row.classList.add("is-return");
+      restoredFor = keyOf(st) + "\u0000" + st.sel;
+    }
     if (h.ref && window.HubOpenUri) {
       let where = h.open;
       try { if (!where?.action) where = await window.HubOpenUri.resolve(h.ref, h.locator || ""); }
       catch (error) { toast(String(error), "err"); return; }
       h.open = where;
-      if (plainBrowser() && where.action === "open" && where.url) {
-        window.open(where.url, "_blank", "noopener");
+      if (plainBrowser() && where.action === "open" && safeUrl(where.url)) {
+        openUrl(where.url);
         return;
       }
       const ask = window.HubOpenUri.startQuestion(where);
       if (ask && !confirmed) { confirmStart(row, ask, () => openHit(h, g, row, true)); return; }
-      await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where });
+      await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where, title: h.title }, { origin });
       return;
     }
-    if (h.url) { window.open(h.url, "_blank", "noopener"); return; }
+    if (h.url) { openUrl(h.url); return; }
     const appId = g?.knowledge ? h.app : g?.app;
     if (!appId || g?.own) return;
     const r = await api(`/api/apps/${encodeURIComponent(appId)}/open`, { mode: "window" });

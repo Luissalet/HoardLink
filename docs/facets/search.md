@@ -25,3 +25,11 @@ La pestaña Buscar consulta la memoria central, las aplicaciones en marcha, el c
 - `memory` indica si la memoria respondió (`up`), está parada (`down`), dio un error (`error`), está preparando el índice de subcadenas (`building` con `retry_after_s`), no está instalada (`absent`) o quedó fuera de esa consulta (`skipped`). Las opciones de presentación o ampliación de ámbito rechazadas por una versión anterior se indican en `providers.mopple.unsupported`.
 
 [Acceso a las rutas](route-auth.md) · [Apertura por URI](open-uri.md)
+
+## Safety, load and phones
+
+The tab opens only `http(s)` and `hoard://` addresses (a `hoard://` one through the Hub's resolution); anything
+else is refused with a message. App searches run at most four at a time (`SOURCE_CONCURRENCY`; a new search drops
+the queue). Below 600 px the filters fold into «Filtros» (closed) and the destinations and freshness go after the
+results, so the first result shows under the search box. Opening a result writes `sel=<uri>` into the address; a
+reload or coming back finds that row, marks it (`.is-return`) and focuses it.

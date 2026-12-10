@@ -5,6 +5,7 @@ index being built, the memory down, no console errors and the layout at 1440 and
 folder, screenshots are saved there."""
 import json
 import os
+import threading
 import time
 from pathlib import Path
 from threading import Event
@@ -106,6 +107,15 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert "q=factura+agua" in page.evaluate("location.hash")
                 first = page.locator("#sr-results .sr-hit").first
                 assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
+                filters = page.locator("details.sr-filters")
+                if width < 600:
+                    # On a phone the filters are folded: the first result is on screen without opening them.
+                    assert filters.get_attribute("open") is None
+                    top = first.bounding_box()
+                    assert top and top["y"] + 40 < 900, top
+                    shot("phone-first-result")
+                    filters.locator("summary").click()
+                assert filters.get_attribute("open") is not None
                 # Facet chips with their counts; the words searched.
                 chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
                 assert chip.locator("small").inner_text() == "31"
@@ -329,6 +339,12 @@ def test_search_without_desktop_session_renders_memory_then_each_source(tmp_path
                     page.locator("#sr-results .sr-open").click()
                 popup.value.wait_for_url(hub.get("fast").url + "/notes/sample")
                 popup.value.close()
+                # The way back: the opened row is in the address with the query; coming back finds and marks it.
+                assert "sel=hoard%3A%2F%2Ffast%2Fnote%2Fsample" in page.evaluate("location.hash")
+                page.reload()
+                page.locator("#sr-results .sr-hit.is-return .sr-title", has_text=hit["title"]).wait_for()
+                assert page.evaluate("document.activeElement.classList.contains('is-return')")
+                box = page.locator(".sr-q")
                 page.locator("select.sr-scope").select_option(label="Trabajo · sample")
                 page.locator("#sr-results .sr-title", has_text=hit["title"]).wait_for()
                 assert memory.calls[-1]["arguments"]["scope_mode"] == "project"
