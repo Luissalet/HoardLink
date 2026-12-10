@@ -68,7 +68,7 @@ def _post(console, path, body, *, caller="ui", agent=False):
 
 def test_migration_seeds_only_existing_studio(tmp_path):
     path = tmp_path / "old.db"
-    with Database(path, migrations=MIGRATIONS[:-1]) as old:
+    with Database(path, migrations=MIGRATIONS[:MIGRATIONS.index(agora_quota_floors.MIGRATION)]) as old:
         old.migrate()
         for sid in (STUDIO, "other"):
             old.insert("coordination_spaces", {"id": sid, "title": sid, "created_by": "seed", "created": 0, "updated": 0})

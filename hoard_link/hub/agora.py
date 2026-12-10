@@ -257,7 +257,7 @@ MIGRATIONS.append("""
     CREATE INDEX messages_with_mentions ON messages(id) WHERE mentions <> '[]';
 """)
 #: The last thing a task's owner wrote in the task's threads since a moment (the progress its activity is read from).
-OWNER_NOTE_SQL = ("SELECT m.id,m.created FROM messages m JOIN threads t ON t.id=m.thread_id "
+OWNER_NOTE_SQL = ("SELECT m.id,m.created FROM threads t CROSS JOIN messages m ON m.thread_id=t.id "
                   "WHERE t.task_id=? AND m.author=? AND m.created>=? ORDER BY m.id DESC LIMIT 1")
 #: A blocker stops holding its dependents back once it reaches one of these.
 DEP_CLEAR = ("approved", "done", "dropped")
