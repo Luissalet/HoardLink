@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
@@ -207,6 +208,36 @@ def test_replaced_icon_gets_revision_and_removed_icon_serves_fallback(served):
     req = urllib.request.Request(url + "/api/apps/fake/icon?available=0&revision=missing")
     with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5) as response:
         assert response.status == 200 and b"<svg" in response.read()
+
+
+def test_app_icon_thumbnail_preserves_the_original_and_revalidates_its_revision(served):
+    image = pytest.importorskip("PIL.Image")
+    hub, url = served
+    app = hub.get("fake")
+    icon = Path(app.icon_path)
+    image.new("RGBA", (512, 256), (220, 100, 40, 120)).save(icon)
+    original = icon.read_bytes()
+    route = url + "/api/apps/fake/icon"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(route, timeout=5) as response:
+        assert response.read() == original
+    thumb = route + "?size=128&revision=" + app.icon_revision
+    with opener.open(thumb, timeout=5) as response:
+        etag = response.headers["ETag"]
+        assert "immutable" in response.headers["Cache-Control"]
+        with image.open(io.BytesIO(response.read())) as resized:
+            assert resized.size == (128, 64) and resized.getpixel((0, 0))[-1] == 120
+    with pytest.raises(urllib.error.HTTPError) as unchanged:
+        opener.open(urllib.request.Request(thumb, headers={"If-None-Match": etag}), timeout=5)
+    assert unchanged.value.code == 304
+    unchanged.value.close()
+    before = icon.stat()
+    image.new("RGB", (512, 256), "blue").save(icon)
+    os.utime(icon, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+    with opener.open(route + "?size=128", timeout=5) as response:
+        assert response.headers["ETag"] != etag
+        with image.open(io.BytesIO(response.read())) as resized:
+            assert resized.getpixel((0, 0)) == (0, 0, 255)
 
 
 def test_api_apps_and_actions(served):

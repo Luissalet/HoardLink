@@ -29,6 +29,7 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 
 **Aplicaciones**
 - Las tarjetas de las apps muestran el icono, nombre, propósito, puerto y estado (en marcha, arrancando, parada, puerto ocupado), más el proceso tras el puerto (pid, memoria, tiempo en marcha, hijos).
+- El catálogo, la paleta y las demás listas del Hub comparten miniaturas en caché. El icono original sigue disponible en la misma dirección sin el parámetro `size`.
 - Las acciones incluyen Abrir ventana, Navegador, Arrancar, Parar, Reiniciar, Cerrar ventanas, Carpeta, Registro y Arrancar todo / Parar todo. El Hub comprueba la identidad del proceso que escucha o del lanzador que tiene registrado antes de pararlo. Guarda las paradas manuales entre reinicios, con la excepción de «Mantener vivas» que se indica más abajo.
 - Perfiles: conjuntos con nombre de apps, comandos externos (un ComfyUI por GPU, un llama-server) y ventanas de escritorio que se arrancan o paran a la vez, con exportación e importación en JSON.
 - `launch_overrides` permite que una máquina arranque una app de forma distinta a su manifiesto. Writer arranca con el lanzador de su copia de código fuente.
@@ -96,7 +97,7 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 
 ## Cómo ejecutarlo
 
-Hoard Link requiere Python 3.11 o superior y `httpx`. Usa el extra `[hub]` para el control de procesos y las comprobaciones de hojas de cálculo, `[desktop]` para la ventana nativa opcional o `[dev]` para las dependencias de pruebas. El shell opcional de Hoard Window usa Node y las dependencias de `shell/`.
+Hoard Link requiere Python 3.11 o superior y `httpx`. Usa el extra `[hub]` para el control de procesos, las comprobaciones de hojas de cálculo y las miniaturas de iconos, `[desktop]` para la ventana nativa opcional o `[dev]` para las dependencias de pruebas. El shell opcional de Hoard Window usa Node y las dependencias de `shell/`.
 
 ```powershell
 git clone https://github.com/Luissalet/HoardLink.git

@@ -29,6 +29,7 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 
 **Apps**
 - App cards show the icon, name, purpose, port and state (running, starting, stopped, port busy), plus the process behind the port (pid, memory, uptime, children).
+- The catalogue, command palette and other Hub views share a small cached icon. The original remains available at the same icon address without a `size` parameter.
 - Actions include Open window, Browser, Start, Stop, Restart, Close windows, Folder, Log, and Start all / Stop all. The Hub checks the listener’s identity or its tracked launcher before stopping a process. It saves manual stops across restarts, with the keep-alive exception below.
 - Profiles: named sets of apps, external commands (a ComfyUI per GPU, a llama-server) and desktop windows started or stopped together, with JSON export and import.
 - `launch_overrides` let a machine start an app differently from its manifest. Writer starts through its source checkout's desktop launcher.
@@ -100,7 +101,7 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 
 ## Run it
 
-Hoard Link requires Python 3.11 or newer and `httpx`. Use the `[hub]` extra for Hub process control and workbook checks, `[desktop]` for the optional native window, or `[dev]` for test dependencies. The optional Hoard Window shell uses Node and dependencies from `shell/`.
+Hoard Link requires Python 3.11 or newer and `httpx`. Use the `[hub]` extra for Hub process control, workbook checks and icon thumbnails, `[desktop]` for the optional native window, or `[dev]` for test dependencies. The optional Hoard Window shell uses Node and dependencies from `shell/`.
 
 ```powershell
 git clone https://github.com/Luissalet/HoardLink.git

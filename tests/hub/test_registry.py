@@ -63,8 +63,8 @@ def test_icon_revision_is_stable_until_stat_changes_or_icon_disappears(family):
 
 def test_hub_icon_url_uses_revision_without_per_refresh_nonce():
     source = (Path(__file__).resolve().parents[2] / "hoard_link" / "hub" / "ui" / "app.js").read_text(encoding="utf-8")
-    assert 'const revision = a.icon_revision || "missing";' in source
-    assert "&revision=${encodeURIComponent(revision)}`" in source
+    assert "/icon?size=128`" in source
+    assert '&revision=${encodeURIComponent(app.icon_revision || "missing")}`' in source
 
 
 def test_unresolved_and_missing_executable(family):

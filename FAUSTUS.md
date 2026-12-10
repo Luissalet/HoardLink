@@ -219,6 +219,10 @@ supervisor, including session recovery.
 
 ## Hub page and command palette
 
+Clients can request a small app icon with `GET /api/apps/<id>/icon?size=64`
+or `size=128`. The latter is shared by the Hub's cards and lists. The Hub
+revalidates thumbnails by icon revision. Omitting `size` returns the original.
+
 The Hub page groups its sidebar in three sections and puts each page's actions
 next to its title. Ctrl+K (⌘K) opens a command palette that goes to any page,
 tab, app or project, or searches all content; its quick-actions mode opens,

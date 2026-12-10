@@ -242,14 +242,13 @@
     }
   }
 
-  // Icon URL for the other views, with the snapshot's revision from the first render: the image is fetched once and
-  // syncAppIconImages has nothing to rewrite. Without a snapshot yet it falls back to the bare URL.
-  window.hubAppIcon = (id) => {
-    const base = `/api/apps/${encodeURIComponent(id)}/icon`;
-    const app = snapshot && snapshot.apps.find((a) => a.id === id);
+  // Cards and other views reuse one small, revisioned icon URL.
+  function appIconUrl(id, app) {
+    const base = `/api/apps/${encodeURIComponent(id)}/icon?size=128`;
     if (!app) return base;
-    return `${base}?available=${app.has_icon ? 1 : 0}&revision=${encodeURIComponent(app.icon_revision || "missing")}`;
-  };
+    return `${base}&available=${app.has_icon ? 1 : 0}&revision=${encodeURIComponent(app.icon_revision || "missing")}`;
+  }
+  window.hubAppIcon = id => appIconUrl(id, snapshot?.apps.find(app => app.id === id));
 
   const faustusPending = new Set();
   let batchBusy = false;
@@ -454,8 +453,7 @@
     const img = $(".icon", el);
     img.onerror=()=>{if(!img.src.endsWith('/ui/fallback-icon.svg'))img.src='/ui/fallback-icon.svg';};
     // Keep a cached fallback separate from an icon found by a later rescan.
-    const revision = a.icon_revision || "missing";
-    const src = `/api/apps/${encodeURIComponent(a.id)}/icon?available=${a.has_icon ? 1 : 0}&revision=${encodeURIComponent(revision)}`;
+    const src = appIconUrl(a.id, a);
     if (img.dataset.src !== src) { img.src = src; img.dataset.src = src; }
     $("h2", el).textContent = a.name;
     $("h2", el).title = a.id;
