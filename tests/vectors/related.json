@@ -293,7 +293,12 @@
     "snippet": "How a lease renewal works",
     "when": "2026-11-02T10:00:00Z",
     "locator": "p3",
-    "score": 0.9
+    "score": 0.9,
+    "scope": {
+     "sphere": "personal",
+     "project": null,
+     "world": null
+    }
    },
    {
     "uri": "hoard://links/link/8",
@@ -303,7 +308,12 @@
     "snippet": "deposit",
     "when": null,
     "locator": null,
-    "score": 0.7
+    "score": 0.7,
+    "scope": {
+     "sphere": "personal",
+     "project": null,
+     "world": null
+    }
    },
    {
     "uri": "hoard://talos/minutes/3",
@@ -313,7 +323,12 @@
     "snippet": "Renewal agreed",
     "when": "2026-10-01",
     "locator": null,
-    "score": 0.85
+    "score": 0.85,
+    "scope": {
+     "sphere": "personal",
+     "project": null,
+     "world": null
+    }
    },
    {
     "uri": "hoard://people/person/1",
@@ -323,7 +338,12 @@
     "snippet": "landlord",
     "when": "2026-01-01T00:00:00Z",
     "locator": null,
-    "score": 0.4
+    "score": 0.4,
+    "scope": {
+     "sphere": "personal",
+     "project": null,
+     "world": null
+    }
    }
   ]
  }

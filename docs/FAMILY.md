@@ -694,7 +694,7 @@ Page (any framework; the element has no dependencies and uses the `--hoard-*` th
 ```
 
 Routes: `GET /api/family/related?uri=&title=&text=&scope=&limit=` →
-`{ok, items: [{uri, title, app, kind, snippet, when, locator, score}], apps: [{app, name, url, icon?, count}],
+`{ok, items: [{uri, title, app, kind, snippet, when, locator, score, scope}], apps: [{app, name, url, icon?, count}],
 terms, took_ms, reason}`; `GET /api/family/related/open?uri=&locator=` → `{ok, url, app, state, exact}` (the
 app relays the hub's `GET /api/open` with its own token, because the hub refuses browser calls from other
 origins; without that route it falls back to the app's address from `GET /api/apps`, `exact: false`);
@@ -704,10 +704,20 @@ origins; without that route it falls back to the app's address from `GET /api/ap
 
 What is sent: the title plus up to 8 distinctive words of the text, at most 200 characters (the page itself
 sends at most 1500 characters of `text-from` to its own server; nothing else leaves the app). The answer leaves
-out the calling app, the item itself and every other scope (scopes are never mixed), keeps one entry per
-document and at most half of `limit` (minimum 2) per app, grouped by app. The memory gets 1.5 s; down or slow
+out the calling app and the item itself, keeps one entry per document and at most half of `limit` (minimum 2) per app, grouped by app.
+The memory gets 1.5 s; down or slow
 gives `{ok: false, reason}` within that time. Answers are kept 20 s (failures 5 s), per item *and* its title and
 excerpt (a hash of both is part of the key even when `uri` is given, so a renamed item or a new excerpt asks again).
+
+El valor de `scope` puede ser una esfera, un objeto `{sphere, project, world}` o el modo «todos»
+(`ALL_SCOPE = "all"` en Python y Node, `scope=all` o `scope=todos` por HTTP). Si se pide un ámbito
+concreto, se conservan solo las coincidencias de ese ámbito exacto. Si se omite, se usa el personal por
+defecto. El servidor de la app puede fijar el valor al instalar las rutas. En el modo «todos», la memoria
+recibe `scope_mode: "all"`, sin ámbito fijo, y el cliente conserva las coincidencias de cualquier esfera
+o proyecto. Cada resultado incluye su `scope` y el panel muestra su proyecto o, si no tiene proyecto,
+su esfera. Si la memoria no incluye ese dato, el valor de `scope` es nulo. Si una app debe seguir
+funcionando con una copia anterior del paquete, puede detectar la
+constante `ALL_SCOPE` y usar su ámbito anterior cuando la constante no exista.
 
 A memory that goes down is not seen at once: `fam_know.recall` itself keeps each good answer 30 s and, while the
 hub or the memory does not answer, hands that kept answer back (`cached: true`, `offline_kind`); `related` passes
@@ -723,7 +733,7 @@ goes to the `declined` state: it draws nothing (or its `private-label`) and offe
 `HTTPException(403 | 404 | 409 | 410 | 451)` from `scope` still works and the element reads those statuses as
 `declined` too; any other failure (500, a broken answer) stays `unavailable`, with Retry.
 
-Element attributes: `uri`, `item-title`, `text-from` (selector), `scope` (sphere name or JSON), `endpoint`
+Element attributes: `uri`, `item-title`, `text-from` (selector), `scope` ("all", "todos", sphere name or JSON), `endpoint`
 (default `/api/family/related`), `limit` (1-20, default 6), `lang` (`es` | `en`, default the page's). `title` is
 still read as the older spelling of `item-title` (used only when `item-title` is absent), but it is also HTML's
 global tooltip attribute, so new pages use `item-title`. `private-label` replaces the text shown on a private

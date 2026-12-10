@@ -182,9 +182,10 @@ def test_excludes_own_app_and_item_one_entry_per_document_grouped_by_app(hub):
     assert [i["uri"] for i in got["items"]] == ["hoard://links/link/7", "hoard://links/link/8", "hoard://links/link/9",
                                                 "hoard://talos/minutes/3"]         # links capped at 3 of 6, then talos
     first = got["items"][0]
-    assert set(first) == {"uri", "title", "app", "kind", "snippet", "when", "locator", "score"}
+    assert set(first) == {"uri", "title", "app", "kind", "snippet", "when", "locator", "score", "scope"}
     assert first == {"uri": "hoard://links/link/7", "title": "Lease guide", "app": "links", "kind": "link",
-                     "snippet": "How a lease renewal works", "when": "2026-11-02T10:00:00Z", "locator": "p3", "score": 0.9}
+                     "snippet": "How a lease renewal works", "when": "2026-11-02T10:00:00Z", "locator": "p3", "score": 0.9,
+                     "scope": PERSONAL}
     assert got["items"][3]["when"] == "2026-10-01"
     assert got["apps"] == [
         {"app": "links", "name": "Links's Hoard", "url": "http://127.0.0.1:5181", "count": 3},     # no icon unless asked
@@ -334,6 +335,10 @@ def test_route_answers_related_and_open(hub):
     body = res.json()
     assert body["ok"] and [i["uri"] for i in body["items"]] == ["hoard://links/link/7", "hoard://talos/minutes/3"]
     assert len(hub.calls[-1]["args"]["query"]) <= rel.MAX_QUERY_CHARS
+    across = client.get(rel.RELATED_PATH, params={"title": "Lease renewal 2026", "scope": "all"}).json()
+    assert any(item["scope"] == WORK for item in across["items"])
+    assert hub.calls[-1]["args"]["scope_mode"] == "all"
+    assert "scope" not in hub.calls[-1]["args"]
     assert client.get(rel.RELATED_PATH, params={"title": "x", "scope": '{"sphere": 5}'}).status_code == 400
     opened = client.get(rel.RELATED_PATH + "/open", params={"uri": "hoard://links/link/7", "locator": "p3"}).json()
     assert opened["exact"] is True and opened["url"] == "http://127.0.0.1:5181/#/links/7"
@@ -360,18 +365,22 @@ def test_element_file_matches_the_python_text():
     assert (JS_DIR / "related.js").read_text(encoding="utf-8") == RELATED_JS
 
 
-def test_node_twin_answers_like_python(hub, tmp_path):
-    hub.recall = lambda args: {"ok": True, "hits": _hits()}
+@pytest.mark.parametrize("scope, mode", [(None, None), ("todos", "all")])
+def test_node_twin_answers_like_python(hub, tmp_path, scope, mode):
+    project = {"sphere": "work", "project": "sample", "world": None}
+    hub.recall = lambda args: {"ok": True, "hits": [
+        *_hits(), hit("hoard://atlas/case/6", "Project case", scope=project),
+    ]}
     hub.open_answer = (404, {"ok": False})
-    python = rel.related(uri="hoard://kafka/document/41", title="Lease renewal 2026", text=TEXT, timeout_s=2)
+    python = rel.related(uri="hoard://kafka/document/41", title="Lease renewal 2026", text=TEXT, scope=scope, timeout_s=2)
     calls = len(hub.calls)
     script = textwrap.dedent(f"""
         import * as rel from {json.dumps((JS_DIR / "fam-related.js").resolve().as_uri())};
         import * as link from {json.dumps((ROOT / "js" / "hoard-link.js").resolve().as_uri())};
         link.configure({{ app: "kafka", dataDir: {json.dumps(str(tmp_path))}, tokenFile: {json.dumps(str(tmp_path / "mcp-token"))},
                           hub: {json.dumps(hub.url)} }});
-        const got = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", text: {json.dumps(TEXT)}, timeoutS: 2 }});
-        const again = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", text: {json.dumps(TEXT)}, timeoutS: 2 }});
+        const got = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", text: {json.dumps(TEXT)}, scope: {json.dumps(scope)}, timeoutS: 2 }});
+        const again = await rel.related({{ uri: "hoard://kafka/document/41", title: "Lease renewal 2026", text: {json.dumps(TEXT)}, scope: {json.dumps(scope)}, timeoutS: 2 }});
         const opened = await rel.openTarget("hoard://talos/minutes/3", "p1");
         const none = await rel.related({{ title: "" }});
         process.stdout.write(JSON.stringify({{ got, again: again.cached === true, opened, none }}));
@@ -384,6 +393,16 @@ def test_node_twin_answers_like_python(hub, tmp_path):
     out = json.loads(proc.stdout)
     assert {k: v for k, v in out["got"].items() if k != "took_ms"} == {k: v for k, v in python.items() if k != "took_ms"}
     assert out["again"] is True and len(hub.calls) == calls + 1
+    for call in hub.calls:
+        assert call["args"].get("scope_mode") == mode
+        assert "scope" not in call["args"]
+    scopes = {item["uri"]: item["scope"] for item in out["got"]["items"]}
+    assert scopes["hoard://links/link/7"] == PERSONAL
+    if mode == "all":
+        assert scopes["hoard://atlas/case/5"] == WORK
+        assert scopes["hoard://atlas/case/6"] == project
+    else:
+        assert "hoard://atlas/case/5" not in scopes and "hoard://atlas/case/6" not in scopes
     assert out["opened"] == {"ok": True, "url": "http://127.0.0.1:5260", "app": "talos", "state": "unknown", "exact": False,
                              "via": "app"}
     assert out["none"]["reason"] == "no_query"

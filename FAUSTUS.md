@@ -6,6 +6,10 @@ The Hub forwards optional agent and session identifiers from the worker CLI, MCP
 HTTP tool calls. Apps with a write journal record that identity and session for review and undo.
 See [the agent command reference](docs/worker-cli.md).
 
+Las apps pueden usar `fam_related.ALL_SCOPE` en «Relacionado» para consultar la memoria central en todas
+las esferas. La consulta entre ámbitos también está disponible en `hub_search` con `scope_mode: "all"`.
+Cada relacionado lleva su ámbito para que el panel muestre su proyecto o esfera.
+
 Use `hub_services_status` to see which catalogue currently serves transcription,
 speech synthesis and dictation. Boltagon is the registered owner. The Hub
 keeps the previous voice routes available during the transition. To resume

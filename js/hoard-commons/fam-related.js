@@ -30,6 +30,7 @@ export const FAIL_CACHE_S = 5;
 export const APPS_CACHE_S = 60;
 const CACHE_SIZE = 256;
 const DEFAULT_SCOPE = Object.freeze({ sphere: "personal", project: null, world: null });
+export const ALL_SCOPE = "all";
 
 export const STOPWORDS = new Set(`
 a al algo algun alguna algunas alguno algunos ante antes aqui asi aun aunque bajo bien cada casi como con contra cual
@@ -110,11 +111,12 @@ export function queryFor(title = null, text = null) {
   return { query, terms };
 }
 
-/** { sphere, project, world } from an object, a JSON object string or a sphere name; null for no scope. Throws on anything else. */
+/** { sphere, project, world } from an object, a JSON object string or a sphere name; ALL_SCOPE for all scopes, null for no scope. Throws on anything else. */
 export function normalizeScope(scope) {
   if (scope === null || scope === undefined || (typeof scope === "string" && !scope.trim())) return null;
   if (typeof scope === "string") {
     const text = scope.trim();
+    if (text === ALL_SCOPE || text === "todos") return ALL_SCOPE;
     if (text.startsWith("{")) {
       try { scope = JSON.parse(text); } catch { throw new Error("scope is not valid JSON"); }
     } else {
@@ -134,12 +136,9 @@ export function normalizeScope(scope) {
 
 const scopeArgs = (scope) => Object.fromEntries(Object.entries(scope).filter(([, v]) => v !== null));
 
-function sameScope(hitScope, wanted) {
-  if (!hitScope || typeof hitScope !== "object" || Array.isArray(hitScope)) return false;
-  try {
-    const got = normalizeScope(hitScope);
-    return got.sphere === wanted.sphere && got.project === wanted.project && got.world === wanted.world;
-  } catch { return false; }
+function hitScope(scope) {
+  if (!scope || typeof scope !== "object" || Array.isArray(scope)) return null;
+  try { return normalizeScope(scope); } catch { return null; }
 }
 
 /** The app of a hoard://<app>/... URI (lower case), else `fallback`. */
@@ -174,6 +173,7 @@ function item(hit) {
     uri, title: collapse(hit.title) || uri, app: appOf(uri, hit.by_app), kind: String(hit.kind || ""),
     snippet: cut(collapse(hit.snippet), SNIPPET_CHARS), when: when(hit),
     locator: typeof hit.locator === "string" && hit.locator ? hit.locator : null, score: score(hit.score),
+    scope: hitScope(hit.scope),
   };
 }
 
@@ -191,7 +191,8 @@ export function select(hits, { uri = null, exclude = [], scope = null, limit = D
     const it = item(hit);
     if (me && (it.uri === me || hit.chunk_uri === me || it.uri.startsWith(me + "#"))) continue;
     if (!it.app || banned.has(it.app) || seen.has(it.uri)) continue;
-    if (!sameScope(hit.scope, wanted)) continue;
+    if (wanted !== ALL_SCOPE && (!it.scope || it.scope.sphere !== wanted.sphere ||
+      it.scope.project !== wanted.project || it.scope.world !== wanted.world)) continue;
     seen.add(it.uri);
     if ((taken.get(it.app) || 0) >= cap) continue;
     taken.set(it.app, (taken.get(it.app) || 0) + 1);
@@ -296,7 +297,8 @@ export function forget() { cache.clear(); appsCache.clear(); }
 
 async function ask(query, terms, uri, scope, exclude, limit, timeoutS, started, overfetch = DEFAULT_OVERFETCH, icons = false) {
   const deadline = started + timeoutS * 1000;
-  const answer = await knowRecall(query, { scope: scope ? scopeArgs(scope) : undefined, limit: askSize(limit, overfetch),
+  const scopeOptions = scope === ALL_SCOPE ? { options: { scope_mode: ALL_SCOPE } } : { scope: scope ? scopeArgs(scope) : undefined };
+  const answer = await knowRecall(query, { ...scopeOptions, limit: askSize(limit, overfetch),
     granularity: "passage", perDocument: 1, timeoutS: Math.max(1, timeoutS) });
   if (!answer || !answer.ok) return failure(reasonOf(answer && answer.kind), started);
   const result = answer.result;

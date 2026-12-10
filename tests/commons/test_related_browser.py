@@ -18,11 +18,13 @@ BODY_TEXT = "The landlord Aurelio Montoya sent the lease renewal. " * 60
 READY = {"ok": True, "reason": None, "took_ms": 12, "terms": ["lease", "renewal", "montoya"],
          "items": [
              {"uri": "hoard://links/link/7", "title": "Lease guide", "app": "links", "kind": "link",
-              "snippet": "How a lease renewal works in Valencia…", "when": "2026-11-02T10:00:00Z", "locator": "p3", "score": 0.9},
+              "snippet": "How a lease renewal works in Valencia…", "when": "2026-11-02T10:00:00Z", "locator": "p3", "score": 0.9,
+              "scope": {"sphere": "personal"}},
              {"uri": "hoard://links/link/8", "title": "Deposit rules", "app": "links", "kind": "link",
               "snippet": "Deposit of two months", "when": None, "locator": None, "score": 0.7},
              {"uri": "hoard://talos/minutes/3", "title": "Flat meeting", "app": "talos", "kind": "minutes",
-              "snippet": "Renewal agreed with Montoya", "when": "2026-10-01", "locator": "item:2", "score": 0.6}],
+              "snippet": "Renewal agreed with Montoya", "when": "2026-10-01", "locator": "item:2", "score": 0.6,
+              "scope": {"sphere": "work", "project": "Proyecto de prueba"}}],
          "apps": [{"app": "links", "name": "Links's Hoard", "url": "http://127.0.0.1:9/links", "icon": "", "count": 2},
                   {"app": "talos", "name": "Talos's Hoard", "url": "", "icon": "", "count": 1}]}
 
@@ -120,9 +122,10 @@ def wait_state(page, state, timeout=5000):
 
 
 def test_ready_lists_items_grouped_by_app_with_marks_and_dates(browser, app):
-    page = open_page(browser, app)
+    page = open_page(browser, app, attrs='scope="todos"')
     wait_state(page, "ready")
     [query] = app.related_calls()
+    assert query["scope"] == ["todos"]
     assert query["uri"] == ["hoard://kafka/document/41"] and query["title"] == ["Lease renewal 2026"]
     assert 0 < len(query["text"][0]) <= 1500 and query["text"][0].startswith("The landlord Aurelio")
     host = page.locator("hoard-related")
@@ -130,6 +133,8 @@ def test_ready_lists_items_grouped_by_app_with_marks_and_dates(browser, app):
     assert host.locator("section").get_attribute("aria-labelledby") == "hr-title"
     assert host.locator("ul").count() == 2 and host.locator("li").count() == 3
     assert host.locator(".badge").inner_text() == "3"
+    assert host.locator(".scope").all_text_contents() == ["Personal", "Proyecto de prueba"]
+    assert host.locator("li").nth(1).locator(".scope").count() == 0
     marks = [m.lower() for m in host.locator("li").first.locator("mark").all_inner_texts()]
     assert marks == ["lease", "renewal"]
     assert host.locator("time").first.get_attribute("datetime") == "2026-11-02T10:00:00Z"

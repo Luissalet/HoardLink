@@ -21,7 +21,7 @@ Hoard Hub es el centro de control de escritorio de la familia de aplicaciones lo
 - Coordina desde el Hub el uso de memoria de GPU (`lease(vram_mb=..., gpu=[2, 3])`) y del navegador (`lane(url)`). Ambos cuentan con un modo local cuando el Hub no está disponible.
 - Incluye un lanzador explícito de servidores (`hoard_link.launch`) para ComfyUI, Ollama y comandos propios.
 - Sirve datos públicos en vivo con caché que aguanta los fallos de la fuente (`hoard_link.livefeed`).
-- Incluye clientes comunes de avisos, correo, agenda, referencias y descarga web (`fam_*`), el instalador del copiloto de Faustus (`install_spa`), el mapa de nombres de Pokémon en español e inglés, un kit de pruebas diferenciales de paridad, un comparador de fidelidad web (SSIM normalizado por punto de control y comprobaciones guionizadas) y el tema compartido.
+- Incluye clientes comunes de avisos, correo, agenda, referencias y descarga web (`fam_*`), el panel «Relacionado» con consulta en todas las esferas y el ámbito de cada coincidencia, el instalador del copiloto de Faustus (`install_spa`), el mapa de nombres de Pokémon en español e inglés, un kit de pruebas diferenciales de paridad, un comparador de fidelidad web (SSIM normalizado por punto de control y comprobaciones guionizadas) y el tema compartido.
 
 Límites: sin generación de música por sondeo, sin progreso por websocket en ComfyUI, `tts` necesita Faustus o un comando configurado, y la configuración explícita se da por buena (una dirección obsoleta aparece como `BackendError` en la primera llamada).
 
