@@ -30,6 +30,17 @@
     return button;
   }
 
+  async function copyText(text, container = document.body) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* fall back below */ }
+    const focused = document.activeElement;
+    const area = el('textarea');
+    area.value = text; area.readOnly = true; area.style.position = 'fixed'; area.style.opacity = '0';
+    container.append(area);
+    area.select();
+    try { return document.execCommand('copy'); } catch (_) { return false; }
+    finally { area.remove(); focused?.focus(); }
+  }
+
   window.HubOpenUri = {
     /** {ok, url, exact, app, app_name, state, action: open|start|unavailable, note: {es, en}, ...} */
     async resolve(uri, locator, signal) {
@@ -41,8 +52,10 @@
     },
     /** Opens it in the app's own window; a stopped app is started first only with start: true. */
     async open(uri, locator, {start = false, mode = 'window', title} = {}) {
-      return json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      const result = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined})}));
+      if (result?.ok) window.HubTodayHome?.resumeChanged();
+      return result;
     },
     /** Opens a resolved hit ({uri, locator, open: {action, ok, note...}}) and says how it went in a toast; the one
         path the palette and the Search tab share. A stopped app is started first when the hit says action: start, so
@@ -81,7 +94,10 @@
         res = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({uri: hit.uri, locator: hit.locator || undefined, target: 'memory', mode, title: hit.title || undefined})}));
         if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err');
-        else toast(tr(`Abierto en ${res.opened_app_name || 'la memoria central'}`, `Opened in ${res.opened_app_name || 'the central memory'}`), 'ok', hit.title || '');
+        else {
+          window.HubTodayHome?.resumeChanged();
+          toast(tr(`Abierto en ${res.opened_app_name || 'la memoria central'}`, `Opened in ${res.opened_app_name || 'the central memory'}`), 'ok', hit.title || '');
+        }
       } catch (error) { toast(String(error), 'err'); }
       return res;
     },
@@ -122,10 +138,21 @@
         if (action) actions.append(previewButton(label, kind, () => { dialog.close(); action(); }));
       }
       dialog.append(head, details, excerpt, actions);
+      if (hit.uri?.startsWith('hoard://') && hit.locator) {
+        const fragment = encodeURIComponent(hit.locator).replace(/[.!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+        const address = hit.uri.split('#', 1)[0] + '#' + fragment;
+        const feedback = el('p', 'hub-uri-preview-feedback');
+        feedback.setAttribute('role', 'status');
+        actions.append(previewButton(tr('Copiar enlace al pasaje', 'Copy passage link'), 'ghost small', async () => {
+          feedback.textContent = await copyText(address, dialog) ? tr('Enlace copiado', 'Link copied') : address;
+        }));
+        dialog.append(feedback);
+      }
       dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, {once: true});
       document.body.append(dialog);
       dialog.showModal();
     },
+    copyText,
     /** A date as time ago ("hace 3 días", "2 months ago"); '' when it is not a date. */
     relative(value) {
       if (value === null || value === undefined || value === '') return '';

@@ -781,7 +781,7 @@ class OpenUriFacet(Facet):
         if res.get("ok"):
             home = getattr(self.hub, "_facets_by_id", {}).get("today_home")   # «Hoy»: seguir donde lo dejaste
             if home is not None:
-                home.record_open(res.get("uri"), body.get("title"), res.get("app"))
+                home.record_open(res.get("uri"), body.get("title"), res.get("app"), locator=res.get("locator"))
         return res
 
     @classmethod

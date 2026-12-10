@@ -269,15 +269,6 @@
     return img;
   }
   function button(cls, text, onclick) { const b = el("button", cls, text); b.type = "button"; if (onclick) b.onclick = onclick; return b; }
-  async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* fall back below */ }
-    const area = el("textarea"); area.value = text; area.setAttribute("readonly", ""); area.style.position = "fixed"; area.style.opacity = "0";
-    document.body.appendChild(area); area.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
-    area.remove();
-    return ok;
-  }
 
   // ---- css -----------------------------------------------------------------------------------------------------
   function injectCss() {
@@ -996,7 +987,7 @@
       row.setAttribute("aria-keyshortcuts", "Space");
       actions.appendChild(preview);
     }
-    if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
+    if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await window.HubOpenUri?.copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
     if (h.ref?.startsWith("hoard://")) {
       const links = el("section", "sr-links");
       links.hidden = true;
@@ -1306,7 +1297,7 @@
       }
       const ask = window.HubOpenUri.startQuestion(where);
       if (ask && !confirmed) { confirmStart(row, ask, () => openHit(h, g, row, true)); return; }
-      if ((await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", open: where }))?.ok) rememberHit(h);
+      if ((await window.HubOpenUri.openHit({ uri: h.ref, locator: h.locator || "", title: h.title, open: where }))?.ok) rememberHit(h);
       return;
     }
     if (h.url) { window.open(h.url, "_blank", "noopener"); return; }

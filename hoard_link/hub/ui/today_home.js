@@ -60,7 +60,8 @@
 
   const data = {blocks: {}, settings: {}, period: period(), periods: Object.keys(PERIOD_LABEL)};
   let inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
-  let deliveriesChanged = false;
+  let resumeChanged = false;
+  const markResumeChanged = () => { resumeChanged = true; };
   let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
 
   // -- time ----------------------------------------------------------------------------------------------------------
@@ -158,6 +159,7 @@
       const main = button(item.title || item.uri, 'ht-main ht-link', () => openItem(item, key));
       main.title = item.uri;
       li.append(main);
+      if (item.locator) li.append(tag(tr('Pasaje', 'Passage') + ' · ' + item.locator));
       if (item.kind) li.append(tag(item.kind));
       if (item.change) li.append(tag(item.change === 'new' ? tr('nuevo', 'new') : tr('cambiado', 'changed'), item.change === 'new' ? 'is-new' : 'is-changed'));
       if (when) { const w = meta(when, 'ht-when'); if (item.when) w.title = window.HubOpenUri?.absolute(item.when) || item.when; li.append(w); }
@@ -393,7 +395,7 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
-    deliveriesChanged = false;
+    resumeChanged = false;
     const requestedPeriod = period();
     if (data.period !== requestedPeriod) delete data.blocks.memory;
     data.period = requestedPeriod;
@@ -434,7 +436,7 @@
     mount(container) {
       host = container;
       render();
-      if (deliveriesChanged) refresh();
+      if (resumeChanged) refresh();
       else if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
         timer = setInterval(tick, 5000);
@@ -442,7 +444,8 @@
       }
     },
     refresh: () => load(true),
-    deliveriesChanged: () => { deliveriesChanged = true; },
+    deliveriesChanged: markResumeChanged,
+    resumeChanged: markResumeChanged,
   };
   // The Home page may have been drawn before this script ran: fill its empty slot.
   const waiting = document.querySelector('#hub-landing section.hub-today:empty');

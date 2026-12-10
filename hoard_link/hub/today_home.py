@@ -27,8 +27,8 @@ the cache), a block waits for it :data:`KNOWLEDGE_WAIT_S` at most, the last repo
   panel's short read of the memory's own section), and per app its newest item in the memory and whether its imports
   are behind (``apps``, from ``mopple_recent {limit: 0, counts: false, freshness: true}``).
 * ``resume``: the items opened lately through ``POST /api/open`` (palette, this page) and the apps opened lately
-  through the Hub, from a small bounded record in the Hub's data folder (``today_home.json``: URI, title, app and
-  time only; never any text). ``POST /api/today/home/history/clear`` empties it and the setting
+  through the Hub, from a small bounded record in the Hub's data folder (``today_home.json``: URI, passage locator,
+  title, app and time). ``POST /api/today/home/history/clear`` empties it and the setting
   ``POST /api/today/home/settings {history: false}`` stops recording (and empties it).
 * ``apps``: running / stopped / on another machine, with the most used apps first as shortcuts.
 * ``activity``: the family event bus of the last 24 hours as counts of event types per app (never the event data).
@@ -47,7 +47,7 @@ from typing import Any, Callable, Optional
 from .facets import Facet, Request
 from .knowledge_status import absorbed_host
 from .open_uri import RUNNING as OPEN_RUNNING
-from .open_uri import URI_RE, resolve
+from .open_uri import URI_RE, parse_uri, resolve
 
 logger = logging.getLogger("hoard_hub.today_home")
 
@@ -181,15 +181,21 @@ class TodayHomeFacet(Facet):
 
     @staticmethod
     def _clean_entry(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
-        uri = str(raw.get("uri") or "").strip()
-        if not URI_RE.match(uri):
+        try:
+            _, body, fragment = parse_uri(raw.get("uri"))
+        except ValueError:
             return None
         try:
             ts = float(raw.get("ts") or 0)
         except (TypeError, ValueError):
             ts = 0.0
-        return {"uri": uri[:2048], "title": _clip(raw.get("title"), TITLE_MAX), "app": str(raw.get("app") or "")[:64],
-                "ts": ts}
+        locator = raw.get("locator")
+        locator = locator if isinstance(locator, str) and locator else fragment
+        entry = {"uri": f"hoard://{body}", "title": _clip(raw.get("title"), TITLE_MAX),
+                 "app": str(raw.get("app") or "")[:64], "ts": ts}
+        if locator:
+            entry["locator"] = locator
+        return entry
 
     def _save(self) -> None:
         try:
@@ -214,10 +220,10 @@ class TodayHomeFacet(Facet):
             for old in sorted(apps, key=lambda k: apps[k]["last_ts"])[: len(apps) - APPS_KEEP]:
                 apps.pop(old, None)
 
-    def record_open(self, uri: Any, title: Any = None, app: Any = None) -> bool:
-        """Note an item opened from the Hub (only URI, title, app and time). False when the setting is off."""
+    def record_open(self, uri: Any, title: Any = None, app: Any = None, *, locator: Optional[str] = None) -> bool:
+        """Note the item and any passage opened from the Hub. False when the setting is off."""
         now = self.clock()
-        entry = self._clean_entry({"uri": uri, "title": title, "app": app, "ts": now})
+        entry = self._clean_entry({"uri": uri, "locator": locator, "title": title, "app": app, "ts": now})
         if entry is None:
             return False
         with self._lock:
@@ -225,7 +231,9 @@ class TodayHomeFacet(Facet):
                 return False
             if not entry["title"]:
                 entry["title"] = next((e["title"] for e in self._store["opened"] if e["uri"] == entry["uri"]), "")
-            self._store["opened"] = [entry] + [e for e in self._store["opened"] if e["uri"] != entry["uri"]]
+            self._store["opened"] = [entry] + [
+                e for e in self._store["opened"] if (e["uri"], e.get("locator")) != (entry["uri"], entry.get("locator"))
+            ]
             del self._store["opened"][HISTORY_KEEP:]
             if entry["app"]:
                 self._touch_app(entry["app"], now)
@@ -580,7 +588,7 @@ class TodayHomeFacet(Facet):
             return {"state": "off", "items": [], "apps": [], **extras}
         names = {str(a.get("id")): a for a in apps}
         for e in opened:
-            where = resolve(e["uri"], None, apps)
+            where = resolve(e["uri"], e.get("locator"), apps)
             e["open"] = {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
                                                    "memory_page") if k in where}
             e["app_name"] = str(names.get(e["app"], {}).get("name") or where.get("app_name") or e["app"])

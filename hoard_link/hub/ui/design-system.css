@@ -190,6 +190,8 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
 .hub-uri-preview-excerpt { margin: 16px 0; padding: 12px 14px; background: var(--hoard-sunken); border-inline-start: 2px solid var(--hoard-accent-line); line-height: 1.55; }
 .hub-uri-preview-excerpt mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; }
 .hub-uri-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.hub-uri-preview-feedback { margin: 8px 0 0; color: var(--muted); font-size: var(--hub-fs-2, 13px); }
+.hub-uri-preview-feedback:empty { display: none; }
 @media (max-width: 600px) {
   .hub-palette-preview { min-height: 32px; }
   .hub-uri-preview button { min-height: 40px; }

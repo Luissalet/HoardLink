@@ -202,6 +202,15 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 wait_for(lambda: last()["passages"] is True)
                 page.locator("#sr-results .sr-loc", has_text="página 1").wait_for()
                 shot("passages")
+                if width == 390:
+                    page.locator("#sr-results .sr-hit").first.locator(".sr-preview").click()
+                    preview.get_by_role("button", name="Copiar enlace al pasaje").click()
+                    preview.get_by_role("status").get_by_text("Enlace copiado").wait_for()
+                    address = page.evaluate("navigator.clipboard.readText()")
+                    assert address == "hoard://kafka/document/roof#page%3A1"
+                    destination = page.evaluate("(uri) => window.HubOpenUri.resolve(uri)", address)
+                    assert destination["locator_used"] and destination["url"].endswith("/documents/roof?page=1")
+                    page.keyboard.press("Escape")
                 page.locator(".sr-q").focus()
                 page.keyboard.press("ArrowDown")
                 assert page.evaluate("document.activeElement.classList.contains('sr-hit')")
@@ -217,6 +226,17 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 restored.goto(ui_url(hub, "/" + page.evaluate("location.hash")))
                 restored.locator(".sr-hit.is-selected").wait_for()
                 assert restored.locator(".sr-q").input_value() == "gotera"
+                if width == 390:
+                    assert restored.evaluate("window.HubOpenUri.open('hoard://kafka/document/roof#page%3A2')")["ok"]
+                    restored.evaluate("location.hash = '#hub/home'")
+                    resume = restored.locator('.ht-card[data-block="resume"]')
+                    first_passage = resume.locator(".ht-row", has_text="Pasaje · page:1")
+                    first_passage.get_by_role("button", name="Carta del seguro del tejado").wait_for()
+                    assert resume.locator(".ht-row", has_text="Pasaje · page:2").is_visible()
+                    count_before = len(shown)
+                    first_passage.get_by_role("button", name="Carta del seguro del tejado").click()
+                    wait_for(lambda: len(shown) > count_before)
+                    assert shown[-1][1].endswith("/documents/roof?page=1")
                 restored.close()
                 page.locator(".sr-seg button[data-view='documents']").click()
                 wait_for(lambda: last()["passages"] is False)
