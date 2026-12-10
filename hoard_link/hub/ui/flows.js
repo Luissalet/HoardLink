@@ -15,7 +15,7 @@
     failed: ["Fallido", "Failed"],
     done: ["Terminado", "Done"],
   };
-  let root, loading = false;
+  let root, loadId = 0;
 
   function button(text, fn) {
     const node = el("button", "ghost small", text);
@@ -98,23 +98,28 @@
   }
 
   async function load() {
-    if (loading) return;
-    loading = true;
+    const request = ++loadId;
+    const id = new URLSearchParams(location.hash.split("?")[1]).get("flow_id");
+    const back = el("a", "hub-text-link", tr("Ver todos los encargos", "See all deliveries"));
+    back.href = "#hub/flows";
     const status = el("p", "muted", tr("Cargando encargos…", "Loading deliveries…"));
     status.setAttribute("role", "status");
     root.replaceChildren(status);
     root.setAttribute("aria-busy", "true");
     try {
-      const reply = await api(route);
+      const reply = await api(id ? route + "?" + new URLSearchParams({flow_id: id}) : route);
+      if (request !== loadId) return;
       if (!reply?.ok) throw new Error();
-      if (reply.flows.length) root.replaceChildren(...reply.flows.map(card));
+      if (id) root.replaceChildren(back, card(reply));
+      else if (reply.flows.length) root.replaceChildren(...reply.flows.map(card));
       else status.textContent = tr("Todavía no hay encargos entre aplicaciones.", "There are no cross-app deliveries yet.");
     } catch (_) {
+      if (request !== loadId) return;
       status.textContent = tr("No se pudieron cargar los encargos.", "Could not load the deliveries.");
       root.append(button(tr("Reintentar", "Retry"), load));
+      if (id) root.append(back);
     } finally {
-      loading = false;
-      root.setAttribute("aria-busy", "false");
+      if (request === loadId) root.setAttribute("aria-busy", "false");
     }
   }
 

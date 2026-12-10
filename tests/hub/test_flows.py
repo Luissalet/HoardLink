@@ -47,6 +47,9 @@ def test_flow_recovers_a_lost_receipt_and_resumes_from_the_browser(tmp_path, mon
         hub.facets[hub.facets.index(old)] = restored
         hub._facets_by_id["flows"] = restored
         assert http(hub.config.url + "/api/family/flows?flow_id=sample-delivery", headers=auth) == (200, started)
+        hub.facet("today_home").set_settings({"history": False})
+        resume = tools.call(hub, "hub_today_home", {"block": "resume"})["blocks"]["resume"]
+        assert resume["state"] == "off" and resume["deliveries"][0]["id"] == "sample-delivery"
 
         with browser_api.sync_playwright() as p:
             try:
@@ -57,7 +60,11 @@ def test_flow_recovers_a_lost_receipt_and_resumes_from_the_browser(tmp_path, mon
                 raise
             with browser:
                 page = browser.new_page(viewport={"width": 390, "height": 900}, locale="es-ES")
-                page.goto(ui_url(hub, "/#hub/flows"))
+                page.goto(ui_url(hub, "/#hub/home"))
+                shortcut = page.locator(".ht-delivery").get_by_role("link", name="sample-delivery")
+                shortcut.wait_for()
+                assert shortcut.get_attribute("href") == "#hub/flows?flow_id=sample-delivery"
+                shortcut.click()
                 card = page.locator(".hub-flow")
                 card.get_by_text("2 de 4 pasos terminados").wait_for()
                 card.get_by_role("button", name="Continuar").click()
@@ -72,6 +79,8 @@ def test_flow_recovers_a_lost_receipt_and_resumes_from_the_browser(tmp_path, mon
 
         state = tools.call(hub, "hub_flow_get", {"flow_id": args["flow_id"]})
         assert state["steps"][-1]["result"]["uri"] == "hoard://receiver/record/4"
+        resume = tools.call(hub, "hub_today_home", {"block": "resume"})["blocks"]["resume"]
+        assert resume["deliveries"][0]["status"] == "done" and resume["deliveries"][0]["completed"] == 4
         assert [w["payload"]["number"] for w in writes] == [1, 2, 3, 4]
         recovery = [c["arguments"] for c in owner.calls if c["name"] == "family_delivery_get"]
         assert recovery == [{"request_id": started["steps"][2]["request_id"]}]

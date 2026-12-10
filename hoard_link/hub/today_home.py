@@ -569,8 +569,15 @@ class TodayHomeFacet(Facet):
             enabled = bool(self._store["history"])
             opened = [dict(e) for e in self._store["opened"][:HISTORY_SHOWN]]
             used = dict(self._store["apps"])
+        flows = self._facet("flows")
+        deliveries = flows.shortcuts() if flows else []
+        for delivery in deliveries:
+            if delivery["result"]:
+                result = delivery["result"]
+                delivery["result"] = {**result, "open": resolve(result["uri"], result.get("locator"), apps)}
+        extras = {"deliveries": deliveries} if deliveries else {}
         if not enabled:
-            return {"state": "off", "items": [], "apps": []}
+            return {"state": "off", "items": [], "apps": [], **extras}
         names = {str(a.get("id")): a for a in apps}
         for e in opened:
             where = resolve(e["uri"], None, apps)
@@ -585,8 +592,8 @@ class TodayHomeFacet(Facet):
             recent_apps.append({"id": app_id, "name": app.get("name") or app_id, "state": app.get("state"),
                                 "where": app.get("where"), "launchable": bool(app.get("launchable")),
                                 "last_ts": row["last_ts"], "count": row["count"]})
-        out = {"items": opened, "apps": recent_apps}
-        return _Block.ok(**out) if opened or recent_apps else _Block.empty(**out)
+        out = {"items": opened, "apps": recent_apps, **extras}
+        return _Block.ok(**out) if opened or recent_apps or deliveries else _Block.empty(**out)
 
     def _apps_block(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         if not apps:

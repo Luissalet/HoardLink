@@ -113,6 +113,19 @@ class FlowsFacet(Facet):
         rows = self.db.query("SELECT data FROM flows ORDER BY updated DESC, id LIMIT 50")
         return {"ok": True, "flows": [self._view(json.loads(row["data"])) for row in rows]}
 
+    def shortcuts(self):
+        """Return open deliveries first, then recently completed ones, for the home page."""
+        deliveries = []
+        for flow in self.flow_list({})["flows"]:
+            steps = flow["steps"]
+            done = [step for step in steps if step["status"] == "done"]
+            failed = any(step["status"] == "failed" and not step.get("retryable") for step in steps)
+            status = "done" if len(done) == len(steps) else "failed" if failed else "pending"
+            deliveries.append({"id": flow["flow_id"], "title": flow["context"].get("title") or flow["flow_id"],
+                               "status": status, "completed": len(done), "total": len(steps),
+                               "result": done[-1].get("result") if done else None})
+        return sorted(deliveries, key=lambda flow: flow["status"] == "done")[:4]
+
     def begin(self, args):
         flow_id, scope, project = args.get("flow_id"), args.get("scope"), args.get("project")
         if not isinstance(flow_id, str) or not flow_id.strip() or not isinstance(scope, dict) or not isinstance(project, dict):

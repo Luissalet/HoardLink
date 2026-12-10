@@ -204,6 +204,24 @@
     if (block.more_groups) list.append(el('li', 'ht-note', tr(`y ${block.more_groups} aplicaciones más`, `and ${block.more_groups} more applications`)));
   }
   function resumeCard(block, list, card) {
+    if (block.deliveries?.length) {
+      list.append(el('li', 'ht-group', tr('Encargos entre apps', 'Cross-app deliveries')));
+      for (const flow of block.deliveries) {
+        const li = row('ht-delivery');
+        const key = 'flow:' + flow.id;
+        li.dataset.key = key;
+        if (!confirmRow(key, li)) {
+          li.append(linkTo(flow.title, '#hub/flows?' + new URLSearchParams({flow_id: flow.id})));
+          li.append(meta(tr(`${flow.completed} de ${flow.total} pasos`, `${flow.completed} of ${flow.total} steps`)));
+          if (flow.status === 'failed') li.append(tag(tr('Revisar encargo', 'Check delivery'), 'is-warn'));
+          if (flow.result?.open?.action === 'open') {
+            li.append(button(tr('Abrir resultado', 'Open result'), 'ghost ht-more',
+              () => openItem({...flow.result, title: flow.title}, key)));
+          }
+        }
+        list.append(li);
+      }
+    }
     if (block.state === 'off') {
       list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
     }
