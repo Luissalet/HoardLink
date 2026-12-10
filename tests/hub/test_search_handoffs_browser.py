@@ -69,6 +69,28 @@ def test_search_can_send_a_reference_and_open_its_receipt(tmp_path, monkeypatch)
                 recorded = tools.call(hub, "hub_flow_get", {"flow_id": sent[0]["flow_id"]})
                 assert recorded["context"]["filters"] == {"view": "passages"}
                 assert recorded["steps"][0]["status"] == "done"
+
+                hit.locator(".sr-preview").click()
+                preview = page.locator(".hub-uri-preview")
+                preview.get_by_role("button", name="Fijar pasaje").click()
+                preview.get_by_text("Fijado en Inicio").wait_for()
+                page.keyboard.press("Escape")
+                page.evaluate("location.hash = '#hub/home'")
+                pin = page.locator('.ht-row[data-key^="pin:"]')
+                pin.get_by_role("button", name="Enviar a otra app").click()
+                dialog = page.get_by_role("dialog", name="Enviar a otra app")
+                dialog.get_by_role("button", name="Preparar envío").click()
+                dialog.get_by_label("Nota").fill("Comparar la segunda figura")
+                dialog.get_by_role("button", name="Enviar", exact=True).click()
+                dialog.get_by_text("Envío terminado.").wait_for()
+                assert page.evaluate("location.hash") == "#hub/home"
+                assert dialog.evaluate("box => box.getBoundingClientRect().right <= innerWidth")
+                assert len(sent) == 2 and sent[1]["origin"] == sent[0]["origin"]
+                receipt = dialog.get_by_role("link", name="Ver encargo")
+                receipt.click()
+                back = page.get_by_role("link", name="Volver a Inicio")
+                back.click()
+                pin.get_by_role("button", name="Enviar a otra app").wait_for()
     finally:
         server.shutdown()
         server.server_close()

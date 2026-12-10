@@ -25,7 +25,8 @@
   }
 
   function sourceURL(flow) {
-    const {query, filters, selected} = flow.context || {};
+    const {page, query, filters, selected} = flow.context || {};
+    if (page === "home") return "#hub/home";
     if (typeof query !== "string" || !query) return "";
     const params = new URLSearchParams({q: query});
     for (const [key, value] of Object.entries(filters || {})) {
@@ -90,7 +91,8 @@
     }
     const source = sourceURL(flow);
     if (source) {
-      const a = el("a", "hub-text-link", tr("Volver a la búsqueda", "Back to search"));
+      const a = el("a", "hub-text-link", source === "#hub/home" ? tr("Volver a Inicio", "Back to Home")
+        : tr("Volver a la búsqueda", "Back to search"));
       a.href = source;
       actions.append(a);
     }

@@ -199,6 +199,13 @@ class TodayHomeFacet(Facet):
                  "app": str(raw.get("app") or "")[:64], "ts": ts}
         if locator:
             entry["locator"] = locator
+        if isinstance(raw.get("revision"), str):
+            entry["revision"] = raw["revision"]
+        if isinstance(raw.get("scope"), dict):
+            scope = {name: raw["scope"][name] for name in ("sphere", "project", "world")
+                     if isinstance(raw["scope"].get(name), str)}
+            if scope:
+                entry["scope"] = scope
         return entry
 
     def _save(self) -> bool:
@@ -797,6 +804,8 @@ class TodayHomeFacet(Facet):
             "inputSchema": {"type": "object", "properties": {
                 "uri": {"type": "string"},
                 "locator": {"type": "string"},
+                "revision": {"type": "string"},
+                "scope": {"type": "object"},
                 "title": {"type": "string"},
                 "app": {"type": "string"},
                 "pinned": {"type": "boolean", "default": True}},

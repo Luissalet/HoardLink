@@ -111,7 +111,8 @@
     async setPin(hit, pinned) {
       try {
         const answer = await api('/api/today/home/pins', {
-          uri: hit.uri, locator: hit.locator, title: hit.title, app: hit.app, pinned,
+          uri: hit.uri, locator: hit.locator, title: hit.title, app: hit.app,
+          revision: hit.revision, scope: hit.scope, pinned,
         });
         if (answer?.ok) {
           window.HubTodayHome?.resumeChanged();

@@ -261,6 +261,9 @@ returns the five most recently saved queries independently of opening history.
 `hub_pin_item` stores a family URI, optional passage locator and display
 title as a shortcut. Pass `pinned: false` to remove that location. Home reads
 the list as `pins` in the `hub_today_home` resume block, independently of opening history.
+An optional `revision` and `scope` can travel with the pin. The pinned row in
+Home opens the same destination form as Search and records `context.page: "home"`
+on the delivery so its receipt can link back.
 
 The command palette also accepts a pasted family URI, with or without a passage
 fragment. It uses Open by URI to find the native destination or the central

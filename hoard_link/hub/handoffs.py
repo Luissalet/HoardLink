@@ -47,6 +47,7 @@ def _composer(tool, defaults):
 
 class HandoffsFacet(Facet):
     id = "handoffs"
+    ui_scripts = ("handoffs.js",)
 
     def actions(self, args):
         selection = args.get("selection")

@@ -172,7 +172,7 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
 @media (prefers-reduced-motion: no-preference) { .hub-palette[open] { animation: hub-palette-in .12s ease-out; } }
 @keyframes hub-palette-in { from { opacity: 0; transform: translateY(-6px); } }
 
-.hub-uri-preview {
+.hub-uri-preview, .hub-handoff-dialog {
   box-sizing: border-box;
   width: min(600px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -180,6 +180,17 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.hub-handoff-dialog > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.hub-handoff-dialog h2 { margin: 0; font-size: var(--hub-fs-4, 18px); }
+.hub-handoff-dialog > p { margin-block: 12px; }
+.sr-handoffs { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+.sr-handoffs summary { cursor: pointer; width: fit-content; }
+.sr-handoff-list { display: grid; gap: 6px; padding-inline-start: 20px; }
+.sr-handoff-list button { margin-inline-start: 6px; }
+.sr-handoff-form { display: grid; gap: 8px; max-width: 24rem; margin-block: 8px; }
+.sr-handoff-form label { display: grid; gap: 4px; min-width: 0; }
+.sr-handoff-form button { justify-self: start; }
+.sr-handoff-result { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .hub-uri-preview-head { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
 .hub-uri-preview-head h2 { margin: 0; font-size: var(--hub-fs-4, 18px); }
 .hub-uri-preview-head button { flex: none; }
@@ -194,7 +205,7 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
 .hub-uri-preview-feedback:empty { display: none; }
 @media (max-width: 600px) {
   .hub-palette-preview { min-height: 32px; }
-  .hub-uri-preview button { min-height: 40px; }
+  .hub-uri-preview button, .hub-handoff-dialog button { min-height: 40px; }
 }
 
 /* Header: the palette field stays on one line */
