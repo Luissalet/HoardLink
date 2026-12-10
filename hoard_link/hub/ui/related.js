@@ -59,6 +59,43 @@
     }
   }
 
+  function linkForm(item, refresh) {
+    const details = el("details", "hub-related-create");
+    const form = el("form", "");
+    const label = el("label", "", tr("Dirección de familia", "Family address"));
+    const input = el("input");
+    input.type = "text";
+    input.inputMode = "url";
+    input.autocomplete = "off";
+    input.placeholder = "hoard://…";
+    input.required = true;
+    const submit = el("button", "primary small", tr("Vincular", "Link"));
+    submit.type = "submit";
+    const status = el("p", "", "");
+    status.setAttribute("role", "status");
+    label.append(input);
+    form.append(label, submit, status);
+    details.append(el("summary", "", tr("Vincular por dirección", "Link by address")), form);
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const target = input.value.trim().split("#", 1)[0];
+      submit.disabled = true;
+      status.textContent = tr("Guardando vínculo…", "Saving link…");
+      try {
+        const answer = await api("/api/refs", {from: item.uri.split("#", 1)[0], to: target, from_label: item.title});
+        if (!answer?.ok) throw new Error();
+        input.value = "";
+        status.textContent = tr("Vínculo guardado", "Link saved");
+        await refresh();
+      } catch (_) {
+        status.textContent = tr("No se pudo guardar el vínculo. Comprueba la dirección.", "Could not save the link. Check the address.");
+      } finally {
+        submit.disabled = false;
+      }
+    };
+    return details;
+  }
+
   function show(item) {
     const dialog = el("dialog", "hub-related-dialog");
     const heading = el("h2", "", title());
@@ -69,12 +106,13 @@
     close.autofocus = true;
     const panel = el("div", "hub-related-panel");
     head.append(heading, close);
-    dialog.append(head, el("p", "", item.title || item.uri), panel);
+    const refresh = () => load(panel, item.uri);
+    dialog.append(head, el("p", "", item.title || item.uri), panel, linkForm(item, refresh));
     dialog.addEventListener("close", () => dialog.remove(), {once: true});
     document.body.append(dialog);
     dialog.showModal();
-    load(panel, item.uri);
+    refresh();
   }
 
-  window.HubRelated = {load, show, title};
+  window.HubRelated = {linkForm, load, show, title};
 })();

@@ -186,6 +186,13 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
 .hub-related-list { margin: 8px 0; padding: 0; list-style: none; }
 .hub-related-list li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; padding-block: 6px; }
 .hub-related-list button { max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.hub-related-create { margin-block: 10px 0; }
+.hub-related-create summary { cursor: pointer; width: fit-content; }
+.hub-related-create form { display: grid; gap: 8px; margin-block: 8px; max-width: 26rem; }
+.hub-related-create label { display: grid; gap: 4px; min-width: 0; }
+.hub-related-create input { min-width: 0; }
+.hub-related-create button { justify-self: start; }
+.hub-related-create p:empty { display: none; }
 .sr-handoffs { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
 .sr-handoffs summary { cursor: pointer; width: fit-content; }
 .sr-handoff-list { display: grid; gap: 6px; padding-inline-start: 20px; }

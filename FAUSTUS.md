@@ -273,6 +273,8 @@ on the delivery so its receipt can link back.
 Previews and pinned items in Home reuse the same family graph as Search.
 `hub_refs` reads the links, `hub_open_uri` resolves either endpoint and
 `hub_ref_publish` registers an existing link in the central memory.
+Pasting an address under Link by address calls the same graph operation as
+`hub_ref_link`. The graph stores item addresses, without passage fragments.
 
 The command palette also accepts a pasted family URI, with or without a passage
 fragment. It uses Open by URI to find the native destination or the central

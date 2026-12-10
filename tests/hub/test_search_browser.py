@@ -297,6 +297,13 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     related = restored.get_by_role("dialog", name="Ver relacionados")
                     related.get_by_role("button", name="Referencia de prueba").click()
                     assert wait_for(lambda: shown[-1][1].endswith("/documents/demo"))
+                    related.get_by_text("Vincular por dirección").click()
+                    related.get_by_label("Dirección de familia").fill("hoard://people/person/7#note")
+                    related.get_by_role("button", name="Vincular", exact=True).click()
+                    related.get_by_text("Vínculo guardado").wait_for()
+                    related.get_by_role("button", name="hoard://people/person/7", exact=True).wait_for()
+                    reverse = hub.facet("refs").around("hoard://people/person/7")
+                    assert "hoard://kafka/document/roof" in [node["uri"] for node in reverse["nodes"]]
                     restored.keyboard.press("Escape")
                     related.wait_for(state="detached")
                     count_before = len(shown)

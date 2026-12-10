@@ -1087,13 +1087,15 @@
       renderLinkSelection();
       input.focus({preventScroll: true});
     });
-    panel.replaceChildren(contents, byTitle, choose);
+    const refresh = () => window.HubRelated.load(contents, hit.ref, async node => {
+      const where = await window.HubOpenUri.resolve(node.uri);
+      if (plainBrowser() && where.action === "open" && where.url) window.open(where.url, "_blank", "noopener");
+      else await window.HubOpenUri.openHit({uri: node.uri, title: node.label, open: where});
+    });
+    const linkForm = window.HubRelated.linkForm({uri: hit.ref, title: hit.title}, refresh);
+    panel.replaceChildren(contents, byTitle, choose, linkForm);
     try {
-      await window.HubRelated.load(contents, hit.ref, async node => {
-        const where = await window.HubOpenUri.resolve(node.uri);
-        if (plainBrowser() && where.action === "open" && where.url) window.open(where.url, "_blank", "noopener");
-        else await window.HubOpenUri.openHit({uri: node.uri, title: node.label, open: where});
-      });
+      await refresh();
     } finally {
       delete panel.dataset.loading;
     }
