@@ -62,6 +62,25 @@ An app that declares nothing, or whose patterns do not fit the URI, opens on its
 the URI's app and of its host with the disk and, when one changed, resolves again with the new reading (a pattern
 declared after the Hub started is used at once; see [manifests.md](manifests.md)).
 
+### Faustus
+
+Faustus has no manifest on the Hub, yet its addresses resolve like any app's: the snapshot's Faustus status says
+where it runs (this PC, or the Spark's published address while it runs there) and `FAUSTUS_OPEN` in `open_uri.py`
+holds its pages. `hoard://faustus/note/<id>` opens `/api/brain/family-note/<id>` (with `?locator=` when given) and
+`hoard://faustus/example/<id>` opens `/library?type=family&example=<id>`, both exact. Any other kind (`memory`,
+`document`, `concept`) opens Studio's home with `reason: no_match` and, when the central memory runs, its
+`memory_page`. Faustus is never started from here (`launchable: false`): stopped, the answer is `unavailable`.
+Tests: `tests/hub/test_open_uri_faustus.py`.
+
+### Destinations for a selection (`hub_handoff_actions`)
+
+`hub_handoff_actions({selection, check?})` reads the receivers each app declares in `x-family.handoffs`
+(`{v, tool, accepts, result_kind}`; `accepts` holds `app/kind` or a bare `kind`) and answers, for a selection of
+`hoard://` URIs or `{uri, locator?, revision?}` refs, one action per receiving tool: `{app, app_name, state, tool, v,
+accepts, result_kind, items, hosted_in?}`, running receivers first. With `check: true` it also reads the live
+catalogue of each running receiver (`available`, `input_schema`). Read only: the action runs with `hub_call_app`.
+Tests: `tests/hub/test_handoff_actions.py`.
+
 ### Ficha de la memoria
 
 When the answer is not the exact place (`exact: false` with `reason: no_pattern | no_match | module_off`) and the

@@ -112,6 +112,34 @@ def deliver_open(app: Any, route: str, payload: dict[str, Any], state: str) -> d
     return {"ok": False, "mode": "app", "error": str(error)[:200]}
 
 
+#: Faustus is not one of the Hub's apps (it has no manifest of its own), yet it owns ``hoard://faustus/...`` addresses.
+#: Its pages, as Studio serves them (``src/family_memory.py``): a brain note and a saved family example open exactly;
+#: any other kind (a memory, an indexed document, a concept) opens Studio's home, with the central memory's page.
+FAUSTUS_APP = "faustus"
+FAUSTUS_OPEN = (
+    {"uri": "hoard://faustus/note/{id}", "path": "/api/brain/family-note/{id}?locator={locator}"},
+    {"uri": "hoard://faustus/note/{id}", "path": "/api/brain/family-note/{id}"},
+    {"uri": "hoard://faustus/example/{id}", "path": "/library?type=family&example={id}"},
+)
+
+
+def faustus_entry(status: Any) -> Optional[dict[str, Any]]:
+    """Faustus as an app entry for :func:`resolve` (``id, name, url, state, launchable, family``), from the Hub's
+    Faustus status (local, or on a Spark: ``remote_url`` / ``remote_state``); None when nothing says where it is."""
+    if not isinstance(status, dict):
+        return None
+    remote = bool(status.get("where")) and bool(status.get("remote_url"))
+    url = str(status.get("remote_url") if remote else status.get("url") or "").rstrip("/")
+    if not url:
+        return None
+    if remote:
+        state = str(status.get("remote_state") or "down")
+    else:
+        state = "running" if status.get("reachable") else "down"
+    return {"id": FAUSTUS_APP, "name": "Faustus", "url": url, "state": state, "launchable": False,
+            "family": {"open": [dict(p) for p in FAUSTUS_OPEN]}}
+
+
 def _note(es: str, en: str) -> dict[str, str]:
     return {"es": es, "en": en}
 
@@ -469,6 +497,72 @@ def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = (), 
     return out
 
 
+MAX_SELECTION = 50
+
+
+def _selection_uris(selection: Any) -> list[str]:
+    """The URIs of a selection: ``[uri]`` or ``[{uri, locator?, revision?}]`` (a single item is accepted too)."""
+    items = selection if isinstance(selection, list) else [selection]
+    out = []
+    for item in items[:MAX_SELECTION]:
+        uri = item.get("uri") if isinstance(item, dict) else item
+        if isinstance(uri, str) and URI_RE.match(uri.strip()):
+            out.append(uri.strip().partition("#")[0])
+    return list(dict.fromkeys(out))
+
+
+def _accepts(token: str, uri_app: str, kind: str) -> bool:
+    """Whether a receiver's ``accepts`` entry (``app/kind`` or a bare ``kind``) takes ``hoard://uri_app/kind/...``."""
+    token = token.strip().casefold()
+    if "/" in token:
+        app, _, want = token.partition("/")
+        return app == uri_app and want == kind
+    return token == kind
+
+
+def handoff_actions(selection: Any, apps: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """Which apps can take the selected items, from their ``x-family.handoffs`` declarations
+    (``{v, tool, accepts: [app/kind | kind], result_kind}``)::
+
+        {ok, selection: [uri], actions: [{app, app_name, state, tool, v, accepts, result_kind, items: [uri],
+                                          hosted_in?}]}
+
+    One action per receiver tool, with the selected items it accepts; running receivers first. Pure: it reads the
+    apps as plain dicts (the Hub's snapshot entries)."""
+    uris = _selection_uris(selection)
+    if not uris:
+        return {"ok": False, "status": 400, "code": "bad_selection",
+                "error": "selection must hold at least one hoard://<app>/<type>/<id> URI"}
+    parsed = []
+    for uri in uris:
+        app, body, _ = parse_uri(uri)
+        kind = body.split("/", 2)[1].casefold() if body.count("/") >= 1 else ""
+        parsed.append((uri, app.casefold(), kind))
+    by_id = {str(a.get("id")): a for a in apps if isinstance(a, dict) and a.get("id")}
+    actions = []
+    for app_id, app in sorted(by_id.items()):
+        family = app.get("family")
+        rows = family.get("handoffs") if isinstance(family, dict) else None
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict) or not isinstance(row.get("tool"), str) or not isinstance(row.get("accepts"), list):
+                continue
+            accepts = [t for t in row["accepts"] if isinstance(t, str) and t.strip()]
+            items = [uri for uri, src, kind in parsed if any(_accepts(t, src, kind) for t in accepts)]
+            if not items:
+                continue
+            action = {"app": app_id, "app_name": str(app.get("name") or app_id), "state": str(app.get("state") or "down"),
+                      "tool": row["tool"], "v": row.get("v", 1), "accepts": accepts,
+                      "result_kind": str(row.get("result_kind") or ""), "items": items}
+            hosted = _host_of(family)
+            if hosted is not None:
+                action["hosted_in"] = hosted[0]
+            actions.append(action)
+    actions.sort(key=lambda a: (a["state"] not in RUNNING, a["app"], a["tool"]))
+    return {"ok": True, "selection": uris, "actions": actions}
+
+
 def check_manifest(family: Any) -> dict[str, Any]:
     """What an app's ``x-family.open`` declares: ``{patterns: [{uri, path}], errors}`` (for docs and audits)."""
     patterns, errors = declared_patterns(family)
@@ -532,12 +626,18 @@ class OpenUriFacet(Facet):
 
     def _apps(self) -> list[dict[str, Any]]:
         try:
-            apps = self.hub.snapshot().get("apps") or []
+            snap = self.hub.snapshot() or {}
         except Exception:  # noqa: BLE001
-            apps = []
-        if apps:
-            return [a for a in apps if isinstance(a, dict)]
-        return [{**a.to_dict(check_icon=False), "state": "down"} for a in getattr(self.hub, "apps", [])]
+            snap = {}
+        apps = [a for a in snap.get("apps") or [] if isinstance(a, dict)]
+        if not apps:
+            apps = [{**a.to_dict(check_icon=False), "state": "down"} for a in getattr(self.hub, "apps", [])]
+        if not any(str(a.get("id") or "").casefold() == FAUSTUS_APP for a in apps):
+            # Faustus has no manifest: the snapshot's Faustus status says where it runs (here or on a Spark).
+            entry = faustus_entry(snap.get("faustus"))
+            if entry is not None:
+                apps.append(entry)
+        return apps
 
     def resolve(self, uri: Any, locator: Any = None) -> dict[str, Any]:
         text = str(uri or "").strip()
@@ -804,7 +904,48 @@ class OpenUriFacet(Facet):
                 "uri": {"type": "string", "description": "A hoard://<app>/<type>/<id> URI."}},
                 "required": ["uri"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
+        }, {
+            "name": "hub_handoff_actions",
+            "description": "Which apps can take the selected items. Keywords: enviar a, mandar a otra app, destinos, "
+                           "handoff, send to.\nGiven a selection of hoard:// URIs (or {uri, locator, revision} refs), "
+                           "returns the receiving tools the apps declare in x-family.handoffs that accept them: "
+                           "{app, tool, v, accepts, result_kind, items, state}. With check: true each receiver's live "
+                           "catalogue is read too (available, input_schema). Read only: it sends nothing; the action "
+                           "itself runs with hub_call_app.",
+            "inputSchema": {"type": "object", "properties": {
+                "selection": {"type": "array", "description": "hoard:// URIs or {uri, locator?, revision?} objects.",
+                              "items": {"anyOf": [{"type": "string"}, {"type": "object"}]}},
+                "check": {"type": "boolean", "description": "Also read each receiver's tool catalogue (slower)."}},
+                "required": ["selection"], "additionalProperties": False},
+            "annotations": {"readOnlyHint": True},
         }]
+
+    def handoffs(self, selection: Any, *, check: bool = False) -> dict[str, Any]:
+        """:func:`handoff_actions` over the Hub's apps; with ``check`` each receiver's catalogue says whether the tool
+        is really there now (``available``) and its ``input_schema``."""
+        res = handoff_actions(selection, self._apps())
+        if not res.get("ok") or not check or not res["actions"]:
+            return res
+        from concurrent.futures import ThreadPoolExecutor
+        apps = sorted({a["app"] for a in res["actions"] if a["state"] in RUNNING})
+
+        def catalogue(app_id: str) -> tuple[str, dict[str, Any]]:
+            try:
+                return app_id, self.hub.app_tools(app_id)
+            except Exception as exc:  # noqa: BLE001
+                return app_id, {"ok": False, "error": str(exc)}
+        with ThreadPoolExecutor(max_workers=max(1, min(8, len(apps)))) as pool:
+            catalogues = dict(pool.map(catalogue, apps)) if apps else {}
+        for action in res["actions"]:
+            cat = catalogues.get(action["app"])
+            if not cat or not cat.get("ok"):
+                action["available"] = None
+                continue
+            spec = next((t for t in cat.get("tools") or [] if isinstance(t, dict) and t.get("name") == action["tool"]), None)
+            action["available"] = spec is not None
+            if spec is not None and isinstance(spec.get("inputSchema"), dict):
+                action["input_schema"] = spec["inputSchema"]
+        return res
 
     def handlers(self) -> dict[str, Any]:
         def hub_open_uri(a: dict[str, Any]) -> dict[str, Any]:
@@ -816,8 +957,15 @@ class OpenUriFacet(Facet):
             res = self.describe(a.get("uri"))
             res.pop("status", None)
             return res
-        return {"hub_open_uri": hub_open_uri, "hub_describe_uri": hub_describe_uri}
+
+        def hub_handoff_actions(a: dict[str, Any]) -> dict[str, Any]:
+            res = self.handoffs(a.get("selection"), check=a.get("check") is True)
+            res.pop("status", None)
+            return res
+        return {"hub_open_uri": hub_open_uri, "hub_describe_uri": hub_describe_uri,
+                "hub_handoff_actions": hub_handoff_actions}
 
 
-__all__ = ["OpenUriFacet", "Pattern", "check_manifest", "declared_patterns", "item_page_path", "join", "memory_hits",
+__all__ = ["OpenUriFacet", "Pattern", "check_manifest", "declared_patterns", "handoff_actions", "item_page_path",
+           "join", "memory_hits",
            "memory_page", "parse_uri", "resolve"]
