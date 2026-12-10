@@ -457,6 +457,7 @@ def normalise_vectors(body: Any) -> dict[str, Any]:
 class KnowledgeStatusFacet(Facet):
     id = "knowledge_status"
     ui_scripts = ("knowledge_status.js",)
+    ui_deferred_tab = ("knowledge_status", "Memoria central", "Central memory", 71)
 
     def __init__(self, hub: Any):
         super().__init__(hub)

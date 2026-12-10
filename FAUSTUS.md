@@ -219,6 +219,10 @@ supervisor, including session recovery.
 
 ## Hub page and command palette
 
+Facets can describe a deferred tab in `GET /api/facets` so its destination is
+available before the browser loads its script. Mail, chats, run history,
+purchases, web and the central memory panel use this mechanism.
+
 Clients can request a small app icon with `GET /api/apps/<id>/icon?size=64`
 or `size=128`. The latter is shared by the Hub's cards and lists. The Hub
 revalidates thumbnails by icon revision. Omitting `size` returns the original.

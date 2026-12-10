@@ -157,6 +157,7 @@ class Facet:
 
     id = "facet"
     ui_scripts: tuple[str, ...] = ()
+    ui_deferred_tab: tuple[str, str, str, int] | None = None
 
     def __init__(self, hub: Any):
         self.hub = hub
@@ -181,7 +182,11 @@ class Facet:
         return {}
 
     def info(self) -> dict[str, Any]:
-        return {"id": self.id, "ui_scripts": list(self.ui_scripts)}
+        data: dict[str, Any] = {"id": self.id, "ui_scripts": list(self.ui_scripts)}
+        if self.ui_deferred_tab:
+            tab_id, spanish, english, order = self.ui_deferred_tab
+            data["deferred_tab"] = {"id": tab_id, "label": {"es": spanish, "en": english}, "order": order}
+        return data
 
 
 def _facet_class(module: Any) -> Optional[type]:

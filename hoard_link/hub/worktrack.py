@@ -72,6 +72,7 @@ def _progress(value: Any) -> Optional[float]:
 class WorkFacet(Facet):
     id = "worktrack"
     ui_scripts = ("work.js",)
+    ui_deferred_tab = ("work", "Trabajos", "Work", 70)
 
     def __init__(self, hub: Any, *, now: Callable[[], float] = time.time):
         super().__init__(hub)
