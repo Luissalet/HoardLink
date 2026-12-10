@@ -51,6 +51,8 @@ def test_search_can_send_a_reference_and_open_its_receipt(tmp_path, monkeypatch)
                 project = hit.get_by_label("Proyecto compartido")
                 page.wait_for_function("() => document.querySelector('.sr-handoff-form select')?.value === 'sample'")
                 assert project.input_value() == "sample"
+                assert project.evaluate("(item) => item.dispatchEvent(new KeyboardEvent("
+                                        "'keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}))")
                 hit.get_by_label("Nota").fill("Revisar el gráfico")
                 hit.get_by_role("button", name="Enviar", exact=True).click()
                 hit.get_by_text("Envío terminado.").wait_for()

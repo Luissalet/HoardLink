@@ -558,7 +558,7 @@
   }
   function onListKey(e) {
     const row = e.target.closest?.(".sr-hit");
-    if (!row) return;
+    if (!row || e.target.closest("input, select, textarea")) return;
     const all = rows(), i = all.indexOf(row);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
