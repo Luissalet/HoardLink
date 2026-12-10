@@ -40,7 +40,7 @@
     resume: ['Aún no has abierto nada desde el Hub. Lo que abras desde la paleta o desde aquí aparecerá en esta lista.', 'You have not opened anything from the Hub yet. What you open from the palette or from here shows up in this list.'],
     freshness: ['La memoria central no tiene fuentes de refresco configuradas.', 'The central memory has no refresh sources configured.'],
     apps: ['No hay aplicaciones en el catálogo.', 'There are no applications in the catalogue.'],
-    activity: ['Ninguna aplicación ha publicado eventos en las últimas 24 horas.', 'No application has published events in the last 24 hours.'],
+    activity: ['Ninguna aplicación ha registrado cambios en tus cosas en las últimas 24 horas.', 'No application recorded changes to your things in the last 24 hours.'],
   };
   const REASONS = {
     memory_missing: ['La memoria central no está instalada.', 'The central memory is not installed.'],
@@ -58,7 +58,7 @@
   const pick = (table, key, fallback) => table[key] ? tr(...table[key]) : (fallback ?? key);
   const say = note => (note && typeof note === 'object') ? (note[lang()] || note.en || note.es || '') : '';
 
-  let data = null, failed = false, inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
+  let data = null, failed = false, lastFailed = false, inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
   let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
 
   // -- time ----------------------------------------------------------------------------------------------------------
@@ -148,6 +148,7 @@
       li.setAttribute('aria-busy', 'true');
       list.append(li);
     } else if (block.partial) list.append(el('li', 'ht-note', tr('Algunas fuentes de avisos no se han podido leer.', 'Some warning sources could not be read.')));
+    if (typeof block.memory_age_s === 'number') list.append(el('li', 'ht-note ht-stale-note', tr(`Avisos de la memoria de ${agoSeconds(block.memory_age_s)}; se está leyendo de nuevo.`, `Memory warnings from ${agoSeconds(block.memory_age_s)}; being read again.`)));
   }
   function itemRow(item, key, list, when) {
     const li = row(); li.dataset.key = key;
@@ -206,7 +207,18 @@
     if (block.state === 'off') {
       list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
     }
-    (block.items || []).forEach((item, i) => itemRow({...item, app: item.app}, `res:${i}`, list, `${item.app_name || item.app} · ${ago(item.ts)}`));
+    (block.items || []).forEach((item, i) => {
+      itemRow({...item, app: item.app}, `res:${i}`, list, `${item.app_name || item.app} · ${ago(item.ts)}`);
+      // Opened from a Hub page (a search): the way back to it, with its query, filters and the row.
+      const back = item.origin;
+      const li = list.lastElementChild;
+      if (back && typeof back.hash === 'string' && back.hash.startsWith('#hub/') && li && !li.classList.contains('is-confirm')) {
+        const text = back.view === 'search'
+          ? tr(`Volver a la búsqueda «${back.label || '…'}»`, `Back to the search “${back.label || '…'}”`)
+          : tr('Volver a donde estaba', 'Back to where it was');
+        li.append(linkTo('← ' + text, back.hash, 'ht-back'));
+      }
+    });
     if ((block.apps || []).length) {
       list.append(el('li', 'ht-group', tr('Aplicaciones usadas hace poco', 'Recently used applications')));
       for (const app of block.apps) appRow(app, `rapp:${app.id}`, list, ago(app.last_ts));
@@ -296,6 +308,14 @@
     }
     if (block.more_apps) list.append(el('li', 'ht-note', tr(`y ${block.more_apps} aplicaciones más`, `and ${block.more_apps} more applications`)));
     if (block.capped) list.append(el('li', 'ht-note', tr('Recuento de los 2000 eventos más recientes.', 'Counts of the 2000 most recent events.')));
+    // The plumbing (tool calls, fetches, progress ticks) is counted apart, below what happened to your things.
+    const inner = block.internal;
+    if (inner?.total) {
+      const n = inner.total.toLocaleString(locale());
+      const li = el('li', 'ht-note ht-internal', tr(`Además, ${n} llamadas internas entre aplicaciones`, `Also ${n} internal calls between applications`));
+      if ((inner.types || []).length) li.title = inner.types.map(t => `${t.type} ×${t.count}`).join(' · ');
+      list.append(li);
+    }
   }
   const FILL = {attention: attentionCard, memory: memoryCard, resume: resumeCard, freshness: freshnessCard, apps: appsCard, activity: activityCard};
 
@@ -306,7 +326,7 @@
     sec.setAttribute('aria-labelledby', id);
     const head = el('h3', '', tr(...TITLES[name])); head.id = id;
     sec.append(head);
-    const block = data?.blocks?.[name];
+    let block = data?.blocks?.[name];
     const list = el('ul', 'ht-list');
     if (!data) {
       sec.dataset.state = failed ? 'unavailable' : 'loading';
@@ -315,12 +335,25 @@
       return sec;
     }
     sec.dataset.state = block?.state || 'unavailable';
-    if (!block || block.state === 'unavailable' || block.state === 'unsupported') {
+    // The source fails now but the card has an earlier good answer: draw that one, saying clearly how old it is and why.
+    const stale = block?.state === 'unavailable' && block.stale && block.last && ['ok', 'empty'].includes(block.last.state);
+    if (!block || (block.state === 'unavailable' && !stale) || block.state === 'unsupported') {
       const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
       if (name === 'memory' && block) sec.append(periodSwitch(block));
       sec.append(p);
       if (name === 'memory' && block?.reason === 'memory_down') sec.append(linkTo(tr('Ver la memoria central', 'See the central memory'), '#hub/knowledge_status', 'ht-more'));
       return sec;
+    }
+    if (stale) {
+      sec.dataset.stale = 'true';
+      const note = el('p', 'ht-stale');
+      note.setAttribute('role', 'status');
+      note.append(el('b', '', tr(`Sin actualizar · dato de ${ago(block.updated_at)}`, `Not updated · data from ${ago(block.updated_at)}`)),
+        document.createTextNode(' · ' + pick(REASONS, block.reason || 'failed', tr('No disponible.', 'Not available.'))));
+      if (block.updated_at) note.title = new Date(block.updated_at * 1000).toLocaleString(locale());
+      sec.append(note);
+      if (name === 'memory' && block.reason === 'memory_down') note.append(document.createTextNode(' '), linkTo(tr('Ver la memoria central', 'See the central memory'), '#hub/knowledge_status', 'ht-more'));
+      block = block.last;
     }
     const count = name === 'attention' ? (block.items || []).length : name === 'freshness' ? (block.late || 0) + (block.failed || 0) + (block.apps_late || 0) : 0;
     if (count) head.append(el('span', 'ht-badge', String(count)));
@@ -345,7 +378,9 @@
     const head = el('div', 'hub-today-head');
     const title = el('h2', '', greeting()); title.id = 'hub-today-title';
     const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
-    const stamp = el('span', 'hub-today-stamp', inflight && data ? tr('Actualizando…', 'Updating…') : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '');
+    const stamp = el('span', 'hub-today-stamp' + (lastFailed && data ? ' is-stale' : ''), inflight && data ? tr('Actualizando…', 'Updating…')
+      : lastFailed && data ? tr(`El Hub no ha contestado · datos de ${ago(loadedAt / 1000)}`, `The Hub did not answer · data from ${ago(loadedAt / 1000)}`)
+      : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '');
     stamp.setAttribute('role', 'status');
     const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', () => load(true));
     head.append(title, date, el('span', 'spacer'), stamp, again);
@@ -364,6 +399,7 @@
       render();
       try {
         const reply = await api('/api/today/home?period=' + encodeURIComponent(period()) + (fresh ? '&fresh=1' : ''));
+        lastFailed = !(reply && reply.ok);
         if (reply && reply.ok) {
           data = reply; failed = false; loadedAt = Date.now();
           // The memory panel's first report was still on its way: ask again soon, once, without the person doing anything.
@@ -373,6 +409,7 @@
         }
         else if (!data) failed = true;
       } catch (_) {
+        lastFailed = true;
         if (!data) failed = true;
       } finally {
         inflight = null;

@@ -52,6 +52,8 @@ logger = logging.getLogger("hoard_hub.today_home")
 
 ROUTE = "/api/today/home"
 TOOL_NAME = "hub_today_home"
+RETURN_ROUTE = "/api/today/return"
+RETURN_TOOL = "hub_return_point"
 FILE_NAME = "today_home.json"
 MEMORY_APP = "mopple"
 RECENT_TOOL = "mopple_recent"
@@ -72,6 +74,8 @@ KNOWLEDGE_WAIT_S = 3.5
 KNOWLEDGE_KEEP_S = 120.0
 #: A Hub that runs its scheduler reads the report once, this long after it starts, so the first page finds it ready.
 WARM_DELAY_S = 4.0
+#: How long a card keeps its last good answer to show (marked as old) while its source is slow or down.
+LAST_GOOD_KEEP_S = 24 * 3600.0
 HISTORY_KEEP = 50
 HISTORY_SHOWN = 10
 APPS_KEEP = 40
@@ -100,6 +104,35 @@ CODES: dict[str, tuple[str, str]] = {
     "restore_failed": ("No se pudo levantar al iniciar el Hub", "Could not be brought back when the Hub started"),
     "keepalive_down": ("Debería estar siempre en marcha y está caída", "Should always be running and is down"),
 }
+
+
+#: Event types that record the plumbing (tool calls, fetches, progress ticks, usage reports), not something that
+#: happened to the person's things: «Actividad» counts them apart, below the facts.
+INTERNAL_EXACT = frozenset({"agent.call", "hub.call", "web.fetch", "hub.link.chat", "mcp.call", "tool.call"})
+INTERNAL_SUFFIXES = (".progress", ".queued", ".heartbeat", ".ping", ".usage.reported", ".usage", ".tick", ".call",
+                     ".polled", ".probe", ".lock.acquired", ".lock.released", ".lock.renewed")
+
+
+def internal_event(event_type: str) -> bool:
+    t = str(event_type or "").strip().lower()
+    return t in INTERNAL_EXACT or t.endswith(INTERNAL_SUFFIXES)
+
+
+#: The Hub pages an opened item can come back to, and how long the way back is kept.
+ORIGIN_VIEWS = ("search", "today", "palette", "chat", "agora")
+ORIGIN_HASH_MAX = 1200
+
+
+def clean_origin(raw: Any) -> Optional[dict[str, str]]:
+    """Where an item was opened from, as the page sends it: ``{view, hash, label}``. ``hash`` is one of the Hub's own
+    page addresses (``#hub/...``: never a URL), ``label`` the query or the page's name. None when it is not usable."""
+    if not isinstance(raw, dict):
+        return None
+    hash_ = str(raw.get("hash") or "").strip()
+    if not hash_.startswith("#hub/") or len(hash_) > ORIGIN_HASH_MAX or any(c.isspace() for c in hash_):
+        return None
+    view = str(raw.get("view") or "").strip()
+    return {"view": view if view in ORIGIN_VIEWS else "page", "hash": hash_, "label": _clip(raw.get("label"), 120)}
 
 
 def _text(code: str) -> dict[str, str]:
@@ -158,6 +191,8 @@ class TodayHomeFacet(Facet):
         self._kn_report: Optional[tuple[float, dict[str, Any]]] = None    # (monotonic time, the panel's report)
         self._kn_done: Optional[threading.Event] = None                   # set when the read in flight ends
         self._warm_timer: Optional[threading.Timer] = None
+        self.last_good_keep_s = LAST_GOOD_KEEP_S
+        self._last_good: dict[str, tuple[float, dict[str, Any]]] = {}     # block (memory: per period) -> (time, answer)
         self.path = os.path.join(hub.config.data_dir, FILE_NAME)
         self._store = self._load()
 
@@ -185,8 +220,12 @@ class TodayHomeFacet(Facet):
             ts = float(raw.get("ts") or 0)
         except (TypeError, ValueError):
             ts = 0.0
-        return {"uri": uri[:2048], "title": _clip(raw.get("title"), TITLE_MAX), "app": str(raw.get("app") or "")[:64],
-                "ts": ts}
+        entry = {"uri": uri[:2048], "title": _clip(raw.get("title"), TITLE_MAX), "app": str(raw.get("app") or "")[:64],
+                 "ts": ts}
+        origin = clean_origin(raw.get("origin"))
+        if origin:
+            entry["origin"] = origin
+        return entry
 
     def _save(self) -> None:
         try:
@@ -211,17 +250,21 @@ class TodayHomeFacet(Facet):
             for old in sorted(apps, key=lambda k: apps[k]["last_ts"])[: len(apps) - APPS_KEEP]:
                 apps.pop(old, None)
 
-    def record_open(self, uri: Any, title: Any = None, app: Any = None) -> bool:
-        """Note an item opened from the Hub (only URI, title, app and time). False when the setting is off."""
+    def record_open(self, uri: Any, title: Any = None, app: Any = None, origin: Any = None) -> bool:
+        """Note an item opened from the Hub (only URI, title, app and time, and where it was opened from: the Hub
+        page's address and its query, :func:`clean_origin`). False when the setting is off."""
         now = self.clock()
-        entry = self._clean_entry({"uri": uri, "title": title, "app": app, "ts": now})
+        entry = self._clean_entry({"uri": uri, "title": title, "app": app, "ts": now, "origin": origin})
         if entry is None:
             return False
         with self._lock:
             if not self._store["history"]:
                 return False
-            if not entry["title"]:
-                entry["title"] = next((e["title"] for e in self._store["opened"] if e["uri"] == entry["uri"]), "")
+            earlier = next((e for e in self._store["opened"] if e["uri"] == entry["uri"]), None)
+            if not entry["title"] and earlier:
+                entry["title"] = earlier["title"]
+            if "origin" not in entry and earlier and earlier.get("origin"):
+                entry["origin"] = earlier["origin"]          # opened again from Hoy: the way back stays
             self._store["opened"] = [entry] + [e for e in self._store["opened"] if e["uri"] != entry["uri"]]
             del self._store["opened"][HISTORY_KEEP:]
             if entry["app"]:
@@ -229,6 +272,19 @@ class TodayHomeFacet(Facet):
             self._save()
         self._cache.clear()
         return True
+
+    def return_point(self, uri: Any = None) -> dict[str, Any]:
+        """The way back to where an item was opened from: for ``uri`` (any locator or fragment ignored), or the last
+        item opened with one. ``{ok, found, uri, title, app, ts, origin: {view, hash, label}, url}`` where ``url`` is
+        the Hub page that restores the query, the filters and the row (``found: false`` when there is none)."""
+        want = str(uri or "").strip().partition("#")[0]
+        with self._lock:
+            rows = [dict(e) for e in self._store["opened"] if e.get("origin")]
+        row = next((e for e in rows if e["uri"] == want), None) if want else (rows[0] if rows else None)
+        if row is None:
+            return {"ok": True, "found": False, **({"uri": want} if want else {})}
+        base = str(getattr(self.hub.config, "url", "") or "").rstrip("/")
+        return {"ok": True, "found": True, **row, "url": f"{base}/{row['origin']['hash']}" if base else row["origin"]["hash"]}
 
     def record_app(self, app_id: Any) -> bool:
         """Note an app opened from the Hub. False when the setting is off."""
@@ -283,6 +339,17 @@ class TodayHomeFacet(Facet):
         if apps:
             return [a for a in apps if isinstance(a, dict)]
         return [{**a.to_dict(check_icon=False), "state": "down"} for a in getattr(self.hub, "apps", [])]
+
+    def _open_apps(self, apps: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The entries «Abrir por URI» resolves against: the apps plus Faustus and the Hub's own spaces (Ágora, the
+        agents' knowledge). The page's own app list when the facet is not there."""
+        facet = self._facet("open_uri")
+        if facet is not None and callable(getattr(facet, "_apps", None)):
+            try:
+                return facet._apps()
+            except Exception:  # noqa: BLE001
+                logger.debug("today_home: open_uri apps failed", exc_info=True)
+        return apps
 
     def start(self) -> None:
         """Read the memory panel's report once, shortly after the Hub starts, off the request path: the first page
@@ -457,6 +524,7 @@ class TodayHomeFacet(Facet):
                    and isinstance(g.get("count"), int)] if answer.get("group_by") == "app" else []
         for g in counted:                                   # the memory's own order: most items first
             group_of(g["key"])["count"] = g["count"]
+        open_apps: Optional[list[dict[str, Any]]] = None
         for hit in raw:
             if not isinstance(hit, dict):
                 continue
@@ -472,7 +540,9 @@ class TodayHomeFacet(Facet):
                 group["count"] += 1
             if len(group["items"]) >= MEMORY_PER_APP:
                 continue
-            where = resolve(uri, None, apps)
+            if open_apps is None:
+                open_apps = self._open_apps(apps)
+            where = resolve(uri, None, open_apps)
             item = {"uri": uri, "title": _clip(hit.get("title") or uri, TITLE_MAX), "kind": _clip(hit.get("kind"), 40),
                     "when": when,
                     "open": {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
@@ -569,8 +639,9 @@ class TodayHomeFacet(Facet):
         if not enabled:
             return {"state": "off", "items": [], "apps": []}
         names = {str(a.get("id")): a for a in apps}
+        open_apps = self._open_apps(apps) if opened else apps
         for e in opened:
-            where = resolve(e["uri"], None, apps)
+            where = resolve(e["uri"], None, open_apps)
             e["open"] = {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
                                                    "memory_page") if k in where}
             e["app_name"] = str(names.get(e["app"], {}).get("name") or where.get("app_name") or e["app"])
@@ -617,23 +688,73 @@ class TodayHomeFacet(Facet):
         if log is None:
             return _Block.unavailable("no_bus")
         since = self.clock() - ACTIVITY_WINDOW_S
-        events = log.query(since_ts=since, limit=ACTIVITY_SCAN)
         per: dict[str, dict[str, int]] = {}
-        for ev in events:
-            per.setdefault(str(ev.get("source") or "?"), {}).setdefault(str(ev.get("type") or "?"), 0)
-            per[str(ev.get("source") or "?")][str(ev.get("type") or "?")] += 1
+        capped = False
+        if callable(getattr(log, "counts", None)):          # the whole window, counted by the bus itself
+            for row in log.counts(since_ts=since):
+                per.setdefault(str(row.get("source") or "?"), {})[str(row.get("type") or "?")] = int(row.get("count") or 0)
+        else:
+            events = log.query(since_ts=since, limit=ACTIVITY_SCAN)
+            capped = len(events) >= ACTIVITY_SCAN
+            for ev in events:
+                types = per.setdefault(str(ev.get("source") or "?"), {})
+                types[str(ev.get("type") or "?")] = types.get(str(ev.get("type") or "?"), 0) + 1
         if not per:
             return _Block.empty(window_s=ACTIVITY_WINDOW_S, total=0)
         names = {"hub": "Hub", **{str(a.get("id")): str(a.get("name") or a.get("id")) for a in self._apps()}}
         rows = []
+        internal_types: dict[str, int] = {}
+        internal_apps = set()
+        total = 0
         for source, types in per.items():
-            ordered = sorted(types.items(), key=lambda kv: (-kv[1], kv[0]))
-            rows.append({"app": source, "name": names.get(source, source), "total": sum(types.values()),
+            facts = {t: c for t, c in types.items() if not internal_event(t)}
+            for t, c in types.items():
+                total += c
+                if t not in facts:
+                    internal_types[t] = internal_types.get(t, 0) + c
+                    internal_apps.add(source)
+            if not facts:
+                continue
+            ordered = sorted(facts.items(), key=lambda kv: (-kv[1], kv[0]))
+            rows.append({"app": source, "name": names.get(source, source), "total": sum(facts.values()),
                          "types": [{"type": t, "count": c} for t, c in ordered[:ACTIVITY_TYPES]],
                          "more_types": max(0, len(ordered) - ACTIVITY_TYPES)})
         rows.sort(key=lambda r: (-r["total"], r["app"]))
-        return _Block.ok(window_s=ACTIVITY_WINDOW_S, total=len(events), capped=len(events) >= ACTIVITY_SCAN,
-                         apps=rows[:ACTIVITY_APPS], more_apps=max(0, len(rows) - ACTIVITY_APPS))
+        inner = sorted(internal_types.items(), key=lambda kv: (-kv[1], kv[0]))
+        out = {"window_s": ACTIVITY_WINDOW_S, "total": total, "capped": capped,
+               "facts": sum(r["total"] for r in rows), "apps": rows[:ACTIVITY_APPS],
+               "more_apps": max(0, len(rows) - ACTIVITY_APPS),
+               "internal": {"total": sum(internal_types.values()), "apps": len(internal_apps),
+                            "types": [{"type": t, "count": c} for t, c in inner[:ACTIVITY_TYPES]]}}
+        return _Block.ok(**out) if rows else _Block.empty(**out)
+
+    # -- the last good answer of each card ------------------------------------------------------------------------------------
+    def _keep_last_good(self, blocks: dict[str, Any], period: str) -> None:
+        """Each card keeps its last good answer. A block that answered (``ok`` / ``empty``) gets ``updated_at`` (epoch
+        seconds) and is remembered; a block that fails now (``unavailable``) keeps its own ``state`` and ``reason`` -
+        the truth about the source right now - and, when an answer from the last :attr:`last_good_keep_s` exists, adds
+        ``stale: true``, ``updated_at`` and ``age_s`` of that answer and the answer itself under ``last``. The page
+        draws ``last`` with a clear «sin actualizar desde…» line and the reason next to it: never old data without
+        saying so. The memory block is remembered per period."""
+        now = self.clock()
+        with self._lock:
+            for name, block in list(blocks.items()):
+                if not isinstance(block, dict):
+                    continue
+                key = f"{name}:{period}" if name == "memory" else name
+                state = block.get("state")
+                if state in ("ok", "empty"):
+                    block["updated_at"] = now
+                    self._last_good[key] = (now, block)
+                elif state == "unavailable":
+                    kept = self._last_good.get(key)
+                    if kept is None:
+                        continue
+                    if now - kept[0] > self.last_good_keep_s:
+                        self._last_good.pop(key, None)
+                        continue
+                    blocks[name] = {**block, "stale": True, "updated_at": kept[0], "age_s": int(max(0.0, now - kept[0])),
+                                    "last": kept[1]}
 
     # -- composition ------------------------------------------------------------------------------------------------------
     def build(self, fresh: bool = False, period: str = PERIODS[0]) -> dict[str, Any]:
@@ -676,6 +797,7 @@ class TodayHomeFacet(Facet):
                     blocks[name] = _Block.unavailable("error", error=_clip(f"{type(exc).__name__}: {exc}", 200))
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
+        self._keep_last_good(blocks, period)
         return {"ok": True, "generated_ts": self.clock(), "took_ms": int((time.monotonic() - t0) * 1000),
                 "settings": self.settings(), "period": period, "periods": list(PERIODS), "blocks": blocks}
 
@@ -697,10 +819,12 @@ class TodayHomeFacet(Facet):
 
     # -- HTTP / tools -----------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
-        if req.path != ROUTE:
+        if req.path not in (ROUTE, RETURN_ROUTE):
             return None
         if req.caller() is None:
             return {"ok": False, "status": 401, "error": "a family bearer token (or the hub's own page) is required"}
+        if req.path == RETURN_ROUTE:
+            return self.return_point(req.q("uri"))
         return self.report(fresh=req.q_bool("fresh"), period=req.q("period"))
 
     def post(self, req: Request) -> Optional[Any]:
@@ -730,6 +854,18 @@ class TodayHomeFacet(Facet):
                            "description": "The window of what is new in the central memory: the last 24 hours or 7 days."}},
                 "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
+        }, {
+            "name": RETURN_TOOL,
+            "description": "The way back to where an item was opened from in the Hub / volver al punto de partida.\n"
+                           "Given a hoard:// URI (or nothing: the last item opened), returns the Hub page it was "
+                           "opened from with its query, filters and row (origin: {view, hash, label}, url: the Hub "
+                           "address that restores them), so an app or an agent can send the person back. "
+                           "found: false when the item was not opened from a Hub page. Read only. "
+                           "Example: {\"uri\": \"hoard://kafka/document/41\"}. Keywords: volver, de dónde venía.",
+            "inputSchema": {"type": "object", "properties": {
+                "uri": {"type": "string", "description": "The item's hoard:// URI; leave out for the last one opened."}},
+                "additionalProperties": False},
+            "annotations": {"readOnlyHint": True},
         }]
 
     def handlers(self) -> dict[str, Any]:
@@ -738,7 +874,7 @@ class TodayHomeFacet(Facet):
             if isinstance(fresh, str):
                 fresh = fresh.strip().lower() in ("1", "true", "yes", "on")
             return self.report(fresh=bool(fresh), period=args.get("period"))
-        return {TOOL_NAME: hub_today_home}
+        return {TOOL_NAME: hub_today_home, RETURN_TOOL: lambda args: self.return_point(args.get("uri"))}
 
 
 __all__ = ["CODES", "PERIODS", "TodayHomeFacet"]

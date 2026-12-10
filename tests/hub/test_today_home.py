@@ -137,6 +137,9 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
     hub.events.emit("hub.app.started", {"app": "kafka", "secret": "never shown"}, source="hub")
     hub.events.emit("kafka.document.added", {"title": "private title"}, source="kafka")
     hub.events.emit("kafka.document.added", {"title": "another"}, source="kafka")
+    for _ in range(5):                                       # plumbing: counted apart, never above the facts
+        hub.events.emit("agent.call", {"tool": "kafka_search"}, source="kafka")
+    hub.events.emit("links.job.progress", {"pct": 10}, source="links")
     try:
         home = hub.facet("today_home")
         out = home.report(fresh=True)
@@ -185,6 +188,9 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         act = b["activity"]
         assert act["state"] == "ok" and act["apps"][0]["app"] == "kafka" and act["apps"][0]["total"] == 2
         assert act["apps"][0]["types"] == [{"type": "kafka.document.added", "count": 2}]
+        assert "links" not in [a["app"] for a in act["apps"]]                    # only progress ticks: no row
+        assert act["internal"]["total"] >= 6 and act["internal"]["types"][0] == {"type": "agent.call", "count": 5}
+        assert act["facts"] == sum(a["total"] for a in act["apps"]) and act["total"] >= act["facts"] + 6
         assert "never shown" not in json.dumps(out) and "private title" not in json.dumps(out)
 
         assert b["resume"]["state"] == "empty"
@@ -220,9 +226,47 @@ def test_memory_without_listing_down_and_failing_blocks_alone(tmp_path, monkeypa
         t0 = time.monotonic()
         b = home.report(fresh=True)["blocks"]
         assert time.monotonic() - t0 < 2.0
-        assert b["activity"] == {"state": "unavailable", "reason": "timeout"}
+        assert (b["activity"]["state"], b["activity"]["reason"]) == ("unavailable", "timeout")
         assert b["apps"]["state"] == "unavailable" and b["apps"]["reason"] == "error" and "ZeroDivision" in b["apps"]["error"]
         assert b["resume"]["state"] == "empty" and b["memory"]["reason"] == "memory_down"
+        # ... and each keeps its last good answer, marked as old, next to the reason it failed now.
+        assert b["apps"]["stale"] is True and b["apps"]["last"]["state"] == "ok" and b["apps"]["last"]["counts"]["total"] >= 1
+        assert b["activity"]["stale"] is True and b["activity"]["last"]["state"] in ("ok", "empty")
+        assert b["apps"]["updated_at"] == b["apps"]["last"]["updated_at"] and b["apps"]["age_s"] >= 0
+        assert "stale" not in b["resume"] and isinstance(b["resume"]["updated_at"], float)
+    finally:
+        hub.close()
+        memory.stop()
+
+
+def test_each_card_keeps_its_last_good_answer_with_its_age(tmp_path, monkeypatch):
+    """A source that fails after answering: the block says it fails now (state, reason) and carries the last good
+    answer with when it was made; past the keep window, or with nothing earlier, only the failure."""
+    memory = _memory()
+    hub = make_hub(tmp_path, [memory], extra_apps=["kafka", "links"])
+    _states(monkeypatch, hub, {})
+    _refresh_reader(hub, monkeypatch)
+    try:
+        home = hub.facet("today_home")
+        now = [1_800_000_000.0]
+        home.clock = lambda: now[0]
+        good = home.report(fresh=True)["blocks"]
+        assert good["memory"]["state"] == "ok" and good["memory"]["updated_at"] == now[0] and "stale" not in good["memory"]
+        now[0] += 12 * 60                                     # twelve minutes later the memory is down
+        _states(monkeypatch, hub, {"mopple": "down"})
+        b = home.report(fresh=True)["blocks"]["memory"]
+        assert (b["state"], b["reason"], b["stale"], b["age_s"]) == ("unavailable", "memory_down", True, 720)
+        assert b["updated_at"] == now[0] - 720 and b["last"]["groups"][0]["app"] == "kafka"
+        # the other period never answered: nothing to keep
+        week = home.report(fresh=True, period="7d")["blocks"]["memory"]
+        assert week == {"state": "unavailable", "reason": "memory_down"}
+        # back up: fresh data again, no mark
+        _states(monkeypatch, hub, {})
+        assert "stale" not in home.report(fresh=True)["blocks"]["memory"]
+        # past the keep window the old answer is dropped
+        _states(monkeypatch, hub, {"mopple": "down"})
+        now[0] += home.last_good_keep_s + 1
+        assert home.report(fresh=True)["blocks"]["memory"] == {"state": "unavailable", "reason": "memory_down"}
     finally:
         hub.close()
         memory.stop()
@@ -533,7 +577,14 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 _states(monkeypatch, hub, {"links": "down", "writer": "down", "people": "down", "mopple": "down"})
                 page.locator(".hub-today-refresh").click()
                 page.locator('.ht-card[data-block="memory"][data-state="unavailable"]').wait_for()
-                assert "no está en marcha" in page.locator('.ht-card[data-block="memory"]').inner_text()
+                down = page.locator('.ht-card[data-block="memory"]')
+                assert "no está en marcha" in down.inner_text()
+                # ... and it keeps its last good answer, saying how old it is, next to the reason.
+                assert down.get_attribute("data-stale") == "true"
+                stale_note = down.locator(".ht-stale").inner_text()
+                assert stale_note.startswith("Sin actualizar · dato de ") and "no está en marcha" in stale_note
+                assert down.locator(".ht-row", has_text="Insurance letter").count() == 1
+                shot("stale")
                 assert page.locator('.ht-card[data-block="apps"][data-state="ok"]').count() == 1
                 assert errors == []
             finally:
@@ -543,4 +594,43 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
         server.server_close()
         hub.close()
         memory.stop()
+        kafka.stop()
+
+
+def test_the_way_back_to_where_an_item_was_opened(tmp_path, monkeypatch):
+    """Opening from a Hub page keeps where it came from (the page's address with its query, filters and row): «Hoy»
+    and hub_return_point give the way back; anything that is not a Hub page address is dropped."""
+    kafka = FakeApp("kafka")
+    hub = make_hub(tmp_path, [kafka])
+    hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
+    _states(monkeypatch, hub, {})
+    monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: {"ok": True, "mode": "window"})
+    server = serve(hub)
+    try:
+        home, headers = hub.facet("today_home"), ui_headers(hub)
+        origin = {"view": "search", "hash": "#hub/search?q=factura+agua&app=kafka&sel=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc",
+                  "label": "factura agua"}
+        status, _ = http(hub.config.url + "/api/open", {"uri": "hoard://kafka/document/abc", "title": "Water bill",
+                                                        "origin": origin}, headers)
+        assert status == 200
+        item = home.report(fresh=True)["blocks"]["resume"]["items"][0]
+        assert item["origin"] == origin
+        back = tools.call(hub, "hub_return_point", {"uri": "hoard://kafka/document/abc#p.2"})
+        assert back["found"] and back["origin"]["hash"] == origin["hash"] and back["url"] == hub.config.url.rstrip("/") + "/" + origin["hash"]
+        assert tools.call(hub, "hub_return_point", {})["uri"] == "hoard://kafka/document/abc"
+        assert http(hub.config.url + "/api/today/return?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc")[0] == 401
+        assert http(hub.config.url + "/api/today/return?uri=hoard%3A%2F%2Fkafka%2Fdocument%2Fabc", headers=headers)[1]["found"]
+        # opened again from Hoy (no origin): the way back stays
+        home.record_open("hoard://kafka/document/abc", None, "kafka")
+        assert home._store["opened"][0]["origin"] == origin
+        # only the Hub's own page addresses are kept
+        for bad in ({"hash": "javascript:alert(1)"}, {"hash": "https://example.invalid/"}, {"hash": "#hub/x y"}, "nope"):
+            home.record_open("hoard://kafka/document/zz", "x", "kafka", bad)
+            assert "origin" not in home._store["opened"][0]
+        assert tools.call(hub, "hub_return_point", {"uri": "hoard://kafka/document/none"}) == {
+            "ok": True, "found": False, "uri": "hoard://kafka/document/none"}
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
         kafka.stop()

@@ -87,3 +87,12 @@ p.ht-empty { margin: 0; font-size: var(--hub-fs-2, 14px); }
   .ht-period-btn { min-height: 44px; padding: 2px 16px; }
   .ht-memory-page { min-height: 32px; }
 }
+
+/* A card that keeps its last good answer while its source is slow or down: say so, plainly, above the old data. */
+.ht-stale { margin: 0 0 8px; padding: 6px 8px; border-radius: 6px; border-left: 3px solid var(--amber, #e2b24c);
+  background: var(--card-2, var(--hoard-elevated)); color: var(--text); font-size: var(--hub-fs-1, 12px); line-height: 1.4; }
+.ht-stale b { color: var(--amber, #e2b24c); font-weight: 600; }
+.ht-card[data-stale="true"] .ht-list { opacity: .72; }
+.hub-today-stamp.is-stale { color: var(--amber, #e2b24c); }
+.ht-back { flex-basis: 100%; color: var(--accent-2, var(--accent)); font-size: var(--hub-fs-1, 12px); text-decoration: none; }
+.ht-back:hover, .ht-back:focus-visible { text-decoration: underline; }

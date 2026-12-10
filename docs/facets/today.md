@@ -184,3 +184,27 @@ at most 40). `POST /api/open` notes an item when it opened; `POST /api/apps/<id>
 | `GET /api/today/home?fresh=&period=` | family token / the page | the six blocks, `settings`, `period`, `periods`, `generated_ts`, `took_ms`, `cached` |
 | `POST /api/today/home/history/clear` | hub token / the page | empty the record |
 | `POST /api/today/home/settings {history: bool}` | hub token / the page | turn the record on or off (off also empties it) |
+
+## Last good answer of each card
+
+Every block that answers (`ok` / `empty`) carries `updated_at` (epoch seconds) and is remembered for
+`LAST_GOOD_KEEP_S` (a day; the memory block per period). When its source is slow or down the block keeps its own
+`state: "unavailable"` and `reason` (the truth about the source now) and adds `stale: true`, `updated_at`, `age_s`
+and the remembered answer under `last`. The page draws `last` under a «Sin actualizar · dato de hace 12 minutos ·
+<reason>» line (`.ht-stale`, the card marked `data-stale="true"`); with nothing remembered the card says only why
+it is unavailable. When the page itself cannot reach the Hub the header says «El Hub no ha contestado · datos de
+hace…». Tests: `test_each_card_keeps_its_last_good_answer_with_its_age` and the browser test of `test_today_home.py`.
+
+## Activity: facts first
+
+`activity` counts the whole 24 h window from the bus itself (`EventLog.counts`, no 2000-event cap). Plumbing
+(`agent.call`, `hub.call`, `web.fetch`, `hub.link.chat`, `*.progress`, `*.queued`, `*.usage.reported`, locks…) is
+left out of the rows and counted apart in `internal: {total, apps, types}`; the rows hold what happened to the
+person's things (`facts`). The card shows the rows and one line «Además, N llamadas internas entre aplicaciones».
+
+## The way back
+
+`POST /api/open` accepts `origin: {view, hash, label}` (only the Hub's own `#hub/...` addresses are kept). The
+record of «Seguir donde lo dejaste» keeps it, the card links back («Volver a la búsqueda «…»»), and
+`GET /api/today/return?uri=` / `hub_return_point {uri?}` answer `{found, origin, url}`: the Hub address that runs
+the same search with the same filters and marks the row opened last (`sel=` in the search address).

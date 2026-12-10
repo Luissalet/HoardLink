@@ -263,6 +263,14 @@ class EventLog:
                 "by_type": [{"type": t, "count": int(c)} for t, c in by_type],
                 "by_source": [{"source": s, "count": int(c)} for s, c in by_source], "last_id": self.last_id}
 
+    def counts(self, since_ts: Optional[float] = None, limit: int = 2000) -> list[dict[str, Any]]:
+        """Counts of events per (source, type) since ``since_ts``, most first: the whole window, never the data."""
+        where, params = ("WHERE ts >= ?", (float(since_ts),)) if since_ts else ("", ())
+        with self._lock:
+            rows = self._db.execute(f"SELECT source, type, COUNT(*) FROM events {where} GROUP BY source, type "
+                                    f"ORDER BY 3 DESC LIMIT ?", (*params, max(1, int(limit)))).fetchall()
+        return [{"source": s, "type": t, "count": int(c)} for s, t, c in rows]
+
     def follow(self, after_id: int, timeout: float = 25.0) -> list[dict[str, Any]]:
         """Block up to ``timeout`` seconds for events with id > ``after_id``."""
         deadline = time.monotonic() + max(0.0, timeout)
