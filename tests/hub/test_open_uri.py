@@ -345,7 +345,9 @@ def test_only_known_items_without_a_manifest_open_in_memory(tmp_path, monkeypatc
             assert res["app"] == res["opened_app"] == "mopple" and shown[-1] == ("mopple", res["url"])
             assert res["url"] == res["opened_url"] == res["memory_page"]["url"]
             assert res["url"].endswith("&locator=part%2F2") and "%23" not in res["url"]
-        assert calls == [{"uris": [uri]} for uri in uris]
+        # Faustus (absent here) is asked through the memory, in every scope; the Hub's own spaces (Ágora, the agents'
+        # knowledge) own their addresses and open the memory's page without asking it.
+        assert calls == [{"uris": [uris[0]], "scope_mode": "all"}]
         assert facet.resolve("hoard://missing/item/example")["code"] == "unknown_app"
     finally:
         hub.close()
@@ -459,7 +461,7 @@ def test_the_memory_page_opens_in_the_memorys_window_and_describe_names_a_uri(tm
         assert status == 200 and d == {"ok": True, "uri": "hoard://people/person/7", "app": "people", "kind": "person", "id": "7",
                                        "locator": "p.2", "title": "Marta, the adjuster", "app_name": "People's Hoard",
                                        "known": True, "reason": None, "item_kind": "person"}
-        assert calls == [{"uris": ["hoard://people/person/7"]}]
+        assert calls == [{"uris": ["hoard://people/person/7"], "scope_mode": "all"}]
         again = http(base + "/api/open/describe?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7", headers=ui_headers(hub))[1]
         assert again["cached"] is True and again["title"] == "Marta, the adjuster" and again["locator"] is None and len(calls) == 1
         # the memory does not hold it: the app and the type are still named

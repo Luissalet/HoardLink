@@ -44,6 +44,7 @@ owner it is an alternative destination. For a known item without an owner it is 
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 import time
@@ -138,6 +139,39 @@ def faustus_entry(status: Any) -> Optional[dict[str, Any]]:
         state = "running" if status.get("reachable") else "down"
     return {"id": FAUSTUS_APP, "name": "Faustus", "url": url, "state": state, "launchable": False,
             "family": {"open": [dict(p) for p in FAUSTUS_OPEN]}}
+
+
+#: Spaces that own ``hoard://<space>/...`` addresses without being an app of their own. They live in the Hub:
+#: «agora» is the Hub's Ágora (a thread and the decision taken in it open at ``#agora-<id>``); «agents» is the agents'
+#: own knowledge (their memory and protocols, imported by the central memory), which has no page anywhere but the
+#: memory's. What a space cannot open exactly (an agents' note, a production decision) opens the memory's page of the
+#: item (``prefer_memory_page``: the item itself), and the Ágora when the memory is not running.
+HUB_SPACES: dict[str, dict[str, Any]] = {
+    "agora": {"name": "Ágora", "home": "/#hub/agora", "prefer_memory_page": True, "open": (
+        {"uri": "hoard://agora/decision/thread-{id}", "path": "/#agora-{id}"},
+        {"uri": "hoard://agora/thread/{id}", "path": "/#agora-{id}"},
+        {"uri": "hoard://agora/thread-{id}", "path": "/#agora-{id}"},
+    )},
+    "agents": {"name": "Agentes", "home": "/#hub/agora", "open": (), "prefer_memory_page": True},
+}
+
+
+def space_entries(hub_url: Any, present: Iterable[str] = ()) -> list[dict[str, Any]]:
+    """The Hub's own spaces (:data:`HUB_SPACES`) as app entries for :func:`resolve`, served by the Hub at ``hub_url``
+    (always running: it is answering). A space that a real app already claims is left out."""
+    url = str(hub_url or "").rstrip("/")
+    if not url:
+        return []
+    taken = {str(p).casefold() for p in present}
+    out = []
+    for space_id, spec in HUB_SPACES.items():
+        if space_id in taken:
+            continue
+        out.append({"id": space_id, "name": spec["name"], "url": url, "state": "running", "launchable": False,
+                    "home": spec["home"], "hub_space": True,
+                    **({"prefer_memory_page": True} if spec.get("prefer_memory_page") else {}),
+                    "family": {"open": [dict(p) for p in spec["open"]]}})
+    return out
 
 
 def _note(es: str, en: str) -> dict[str, str]:
@@ -465,7 +499,8 @@ def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = (), 
             out["note"] = _note(f"Abre el documento en {name}; la aplicación no sabe ir al pasaje.",
                                 f"Opens the document in {name}; the application cannot go to the passage.")
     else:
-        home = join(base, "/") if base else ""
+        home_path = str(guest.get("home") or "/") if owner is guest else "/"
+        home = join(base, home_path) if base else ""
         out.update(url=home, reason="no_match" if candidates else "no_pattern",
                    note=_note(f"{name} no sabe abrir este elemento directamente: se abre su portada.",
                               f"{name} cannot open this item directly: its home page opens."))
@@ -494,6 +529,12 @@ def resolve(uri: Any, locator: Any = None, apps: Iterable[dict[str, Any]] = (), 
         page = memory_page(f"hoard://{body}", loc, by_id)
         if page is not None:
             out["memory_page"] = page
+            if guest.get("prefer_memory_page"):
+                # A space whose items only exist in the memory: its page is the item's exact place.
+                return {**page, "ok": True, "uri": uri_text, "uri_app": out["uri_app"], "locator": loc,
+                        "action": "open", "launchable": False, "exact": True, "locator_used": bool(loc),
+                        "reason": "memory_page", "memory_page": page, "space": out["uri_app"],
+                        "note": _note("Abre la ficha del elemento en la memoria.", "Opens the item's memory page.")}
     return out
 
 
@@ -509,6 +550,25 @@ def _selection_uris(selection: Any) -> list[str]:
         if isinstance(uri, str) and URI_RE.match(uri.strip()):
             out.append(uri.strip().partition("#")[0])
     return list(dict.fromkeys(out))
+
+
+def handoff_selection(args: Any) -> Any:
+    """The selection of a ``hub_handoff_actions`` call: ``selection``, or ``uris`` (the obvious spelling), or both
+    merged. One string is a list of one; a string holding a JSON list (a client that encoded it twice) is read."""
+    if not isinstance(args, dict):
+        return args
+    picked: list[Any] = []
+    for key in ("selection", "uris"):
+        value = args.get(key)
+        if isinstance(value, str) and value.strip().startswith("["):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                pass
+        if value is None:
+            continue
+        picked.extend(value if isinstance(value, list) else [value])
+    return picked
 
 
 def _accepts(token: str, uri_app: str, kind: str) -> bool:
@@ -532,7 +592,8 @@ def handoff_actions(selection: Any, apps: Iterable[dict[str, Any]]) -> dict[str,
     uris = _selection_uris(selection)
     if not uris:
         return {"ok": False, "status": 400, "code": "bad_selection",
-                "error": "selection must hold at least one hoard://<app>/<type>/<id> URI"}
+                "error": "selection (or uris) must hold at least one hoard://<app>/<type>/<id> URI, "
+                         "e.g. {\"uris\": [\"hoard://links/link/1\"]}"}
     parsed = []
     for uri in uris:
         app, body, _ = parse_uri(uri)
@@ -637,6 +698,9 @@ class OpenUriFacet(Facet):
             entry = faustus_entry(snap.get("faustus"))
             if entry is not None:
                 apps.append(entry)
+        # The Hub's own spaces (Ágora, the agents' knowledge) own their addresses too.
+        hub_url = getattr(getattr(self.hub, "config", None), "url", "")
+        apps.extend(space_entries(hub_url, (str(a.get("id") or "") for a in apps)))
         return apps
 
     def resolve(self, uri: Any, locator: Any = None) -> dict[str, Any]:
@@ -801,8 +865,14 @@ class OpenUriFacet(Facet):
         if not self._describe_slots.acquire(blocking=False):
             return "busy", None
         try:
-            res = self.hub.call_app(MEMORY_APP, CARD_TOOL, {"uris": [uri]}, caller="hub",
+            # Every scope: a copied link names the item, not the sphere or project it was filed under (an Ágora
+            # decision lives in a work project; without this the memory answers "not found" and the link fails).
+            res = self.hub.call_app(MEMORY_APP, CARD_TOOL, {"uris": [uri], "scope_mode": "all"}, caller="hub",
                                     timeout=self.describe_timeout_s)
+            low = (str(res.get("error") or "") + " " + str(res.get("body") or res.get("detail") or "")).lower()
+            if not res.get("ok") and "scope_mode" in low:              # an older memory: one exact scope only
+                res = self.hub.call_app(MEMORY_APP, CARD_TOOL, {"uris": [uri]}, caller="hub",
+                                        timeout=self.describe_timeout_s)
         finally:
             self._describe_slots.release()
         from .search import _unwrap
@@ -877,7 +947,7 @@ class OpenUriFacet(Facet):
         if res.get("ok"):
             home = getattr(self.hub, "_facets_by_id", {}).get("today_home")   # «Hoy»: seguir donde lo dejaste
             if home is not None:
-                home.record_open(res.get("uri"), body.get("title"), res.get("app"))
+                home.record_open(res.get("uri"), body.get("title"), res.get("app"), body.get("origin"))
         return res
 
     @classmethod
@@ -907,16 +977,23 @@ class OpenUriFacet(Facet):
         }, {
             "name": "hub_handoff_actions",
             "description": "Which apps can take the selected items. Keywords: enviar a, mandar a otra app, destinos, "
-                           "handoff, send to.\nGiven a selection of hoard:// URIs (or {uri, locator, revision} refs), "
-                           "returns the receiving tools the apps declare in x-family.handoffs that accept them: "
+                           "handoff, send to.\nGiven the selected items as hoard:// URIs (or {uri, locator, revision} "
+                           "refs), returns the receiving tools the apps declare in x-family.handoffs that accept them: "
                            "{app, tool, v, accepts, result_kind, items, state}. With check: true each receiver's live "
                            "catalogue is read too (available, input_schema). Read only: it sends nothing; the action "
-                           "itself runs with hub_call_app.",
+                           "itself runs with hub_call_app.\nExamples: {\"selection\": [\"hoard://links/link/1\"]}, "
+                           "{\"uris\": [\"hoard://people/reminder/7\", \"hoard://dantzig/plan/3\"], \"check\": true}, "
+                           "{\"selection\": [{\"uri\": \"hoard://kafka/document/9\", \"locator\": \"page:2\"}]}. "
+                           "selection and uris are the same list (one string is taken as a list of one).",
             "inputSchema": {"type": "object", "properties": {
-                "selection": {"type": "array", "description": "hoard:// URIs or {uri, locator?, revision?} objects.",
-                              "items": {"anyOf": [{"type": "string"}, {"type": "object"}]}},
+                "selection": {"description": "The items: hoard:// URIs or {uri, locator?, revision?} objects. "
+                                             "Example: [\"hoard://links/link/1\"].",
+                              "anyOf": [{"type": "array", "items": {"anyOf": [{"type": "string"}, {"type": "object"}]}},
+                                        {"type": "string"}, {"type": "object"}]},
+                "uris": {"description": "The same as selection, as a plain list of hoard:// URIs.",
+                         "anyOf": [{"type": "array", "items": {"type": "string"}}, {"type": "string"}]},
                 "check": {"type": "boolean", "description": "Also read each receiver's tool catalogue (slower)."}},
-                "required": ["selection"], "additionalProperties": False},
+                "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }]
 
@@ -959,7 +1036,7 @@ class OpenUriFacet(Facet):
             return res
 
         def hub_handoff_actions(a: dict[str, Any]) -> dict[str, Any]:
-            res = self.handoffs(a.get("selection"), check=a.get("check") is True)
+            res = self.handoffs(handoff_selection(a), check=a.get("check") is True)
             res.pop("status", None)
             return res
         return {"hub_open_uri": hub_open_uri, "hub_describe_uri": hub_describe_uri,

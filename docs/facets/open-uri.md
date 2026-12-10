@@ -251,3 +251,28 @@ No pattern yet (the home page opens, and the memory's page when it runs): `baird
 
 Los patrones declarados por la anfitriona se interpretan desde su raíz. La relación entre los identificadores
 actuales, los antiguos y los módulos se describe en «Alias y módulos alojados».
+
+### The Hub's own spaces (`agora`, `agents`)
+
+Like Faustus, two spaces with no app of their own own addresses (`HUB_SPACES` in `open_uri.py`), served by the Hub:
+`hoard://agora/decision/thread-<id>`, `hoard://agora/thread/<id>` and `hoard://agora/thread-<id>` open the Ágora
+thread (`<hub>/#agora-<id>`, `reason: pattern`, exact). What a space cannot open exactly (an agents' note
+`hoard://agents/note/<sha>`, a production decision `hoard://agora/decision/production-<n>`) opens the central
+memory's page of the item (`reason: memory_page`, `exact: true`, `space`), and the Ágora (`/#hub/agora`) when the
+memory is not running. A real app with the same id keeps its addresses. Tests: `tests/hub/test_open_uri_spaces.py`.
+
+A copied link to a memory item with no owner (no app, no space) is described with `mopple_get {uris, scope_mode:
+"all"}`: an item filed under a work project is found too, so the link opens the same memory page as from a result
+(before, only the personal scope was asked and the link failed with `unknown_app`).
+
+`hub_handoff_actions` takes `selection` or `uris` (a list, one string, or a JSON list in a string), e.g.
+`{"uris": ["hoard://links/link/1"]}`; a selection no receiver accepts is `{ok: true, actions: []}`, an empty one is
+`bad_selection` with an example in the error.
+
+### «Related» opens through the Hub
+
+`<hoard-related>` asks `GET <endpoint>/open` (now with the Hub's `action`), lets the page take over
+(`hoard-related-open`, detail `{url, exact, action, item}`), asks inline before starting a stopped app, says when
+the app cannot be started, and has the Hub open it with `POST <endpoint>/open {uri, locator?, start}` (Python
+`fam_related.install_fastapi`, Node `installRelated`): the app's window or its bridge, like Buscar and the palette.
+Only when an older app has no POST route does a running destination open in a browser tab.

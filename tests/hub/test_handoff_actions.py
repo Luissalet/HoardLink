@@ -47,3 +47,27 @@ def test_check_reads_the_live_catalogue():
     assert by_tool[("gamerhoard", "attach_game_replay")]["input_schema"] == {"type": "object"}
     assert by_tool[("gamerhoard", "agenda_apply_change")]["available"] is False
     assert by_tool[("hermes", "agenda_apply_change")]["available"] is None     # not running: not asked
+
+
+def test_the_tool_takes_selection_or_uris_and_explains_both():
+    class Hub:
+        apps = []
+        def snapshot(self):
+            return {"apps": APPS}
+    facet = OpenUriFacet.__new__(OpenUriFacet)
+    facet.hub = Hub()
+    call = facet.handlers()["hub_handoff_actions"]
+    want = [("gamerhoard", "agenda_apply_change"), ("hermes", "agenda_apply_change")]
+    for args in ({"selection": ["hoard://people/reminder/7"]}, {"uris": ["hoard://people/reminder/7"]},
+                 {"uris": "hoard://people/reminder/7"}, {"uris": '["hoard://people/reminder/7"]'}):
+        res = call(args)
+        assert res["ok"] and [(a["app"], a["tool"]) for a in res["actions"]] == want, args
+    # the call that failed live: a link nobody declares to receive is an empty list, not a bad selection
+    assert call({"uris": ["hoard://links/link/1"]}) == {"ok": True, "selection": ["hoard://links/link/1"], "actions": []}
+    bad = call({"uris": []})
+    assert bad["code"] == "bad_selection" and "uris" in bad["error"] and "hoard://links/link/1" in bad["error"]
+    spec = next(t for t in OpenUriFacet.tools() if t["name"] == "hub_handoff_actions")
+    assert '{"uris": [' in spec["description"] and '{"selection": [' in spec["description"]
+    assert set(spec["inputSchema"]["properties"]) == {"selection", "uris", "check"}
+    # one of the two is needed; no top-level anyOf (model clients refuse it), the handler says what is missing
+    assert "required" not in spec["inputSchema"] and "anyOf" not in spec["inputSchema"]
