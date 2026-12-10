@@ -11,6 +11,7 @@
 import fs from "node:fs";
 import { status as familyStatus } from "../hoard-link.js";
 import { knowRecall } from "./fam-services.js";
+import { openInApp, openTarget as openTargetFull, START_TIMEOUT_S } from "./fam-open.js";
 import { createHash } from "node:crypto";
 
 export const RELATED_PATH = "/api/family/related";
@@ -369,6 +370,17 @@ export async function openTarget(uri, locator = null, { timeoutS = 1.5 } = {}) {
   }
 }
 
+async function relatedJsonBody(req) {
+  if (req.body && typeof req.body === "object" && !Buffer.isBuffer(req.body)) return req.body;
+  if (req.readableEnded || req.complete) return null;
+  return new Promise((resolve) => {
+    let size = 0; const chunks = [];
+    req.on("data", (c) => { size += c.length; if (size <= 16384) chunks.push(c); });
+    req.on("end", () => { if (size > 16384) return resolve(null); try { resolve(JSON.parse(Buffer.concat(chunks).toString("utf8"))); } catch { resolve(null); } });
+    req.on("error", () => resolve(null));
+  });
+}
+
 /** The <hoard-related> element's script (the browser file next to this module). */
 export const relatedScript = () => fs.readFileSync(new URL("./related.js", import.meta.url), "utf8");
 
@@ -392,7 +404,20 @@ export function installRelated(app, { path = RELATED_PATH, scope = undefined, ex
   });
   app.get(path + OPEN_SUFFIX, async (req, res) => {
     const q = req.query || {};
-    res.set("Cache-Control", "no-store").json(await openTarget(one(q.uri), one(q.locator) || null, { timeoutS }));
+    // with the Hub's action (open | start | unavailable), app_name and note: the element asks before starting an app
+    const full = await openTargetFull(one(q.uri), one(q.locator) || null, { timeoutS, full: true });
+    res.set("Cache-Control", "no-store").json(full && full.reason === "bad_uri" ? { ...full, ok: false } : full);
+  });
+  // The Hub opens it, as Buscar and the palette do: its window, the app's bridge, a start only with start: true.
+  if (typeof app.post === "function") app.post(path + OPEN_SUFFIX, async (req, res) => {
+    const payload = await relatedJsonBody(req);
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return res.set("Cache-Control", "no-store").status(400).json({ ok: false, reason: "bad_request" });
+    }
+    const start = payload.start === true;
+    const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: payload.mode === "browser" ? "browser" : "window",
+      timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3) });
+    res.set("Cache-Control", "no-store").status(Number(body.status) || 200).json(body);
   });
   if (script) {
     app.get(SCRIPT_PATH, (req, res) => {

@@ -68,6 +68,18 @@ class App:
                     return self._send(status, body)
                 return self._send(404, {"error": "not found"})
 
+            def do_POST(self):  # noqa: N802
+                url = urlsplit(self.path)
+                size = int(self.headers.get("Content-Length") or 0)
+                payload = json.loads(self.rfile.read(size) or b"null")
+                if url.path == "/api/family/related/open" and outer.post is not None:
+                    outer.posts.append(payload)
+                    status, body = outer.post(payload)
+                    return self._send(status, body)
+                return self._send(404, {"error": "not found"})
+
+        self.post = None
+        self.posts: list[dict] = []
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
@@ -77,7 +89,12 @@ class App:
         return [q for path, q in self.requests if path == "/api/family/related"]
 
 
-def page_html(*, attrs="", html_attrs="", offset=0):
+def page_html(*, attrs="", html_attrs="", offset=0, take_over=True):
+    cancel = "e.preventDefault()" if take_over else ""
+    return _page_html(attrs=attrs, html_attrs=html_attrs, offset=offset).replace("e.preventDefault()", cancel)
+
+
+def _page_html(*, attrs="", html_attrs="", offset=0):
     return f"""<!doctype html><html lang="es" data-hoard-app="kafka" {html_attrs}><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Fixture</title>
 <style>body{{margin:0;padding:16px;background:#171919;color:#e1eaec;font-family:sans-serif}}</style></head>
@@ -263,6 +280,55 @@ def test_exact_place_and_fallbacks_when_opening(browser, app):
     page.wait_for_function("document.querySelector('hoard-related').shadowRoot.querySelector('.status').textContent.length > 12")
     assert host.locator(".status").inner_text() == "No se pudo abrir ese elemento."
     assert page.evaluate("window.opened") is None
+    page.close()
+
+
+def test_opening_goes_through_the_hub_and_asks_before_starting(browser, app):
+    """Like Buscar and the palette: the Hub opens it (POST), a stopped app is started only after the person says so,
+    one that cannot be started is named, and no browser tab is opened behind the Hub's back."""
+    app.page = page_html(take_over=False)
+    page = browser.new_page(viewport={"width": 900, "height": 800})
+    page.add_init_script("window.tabs = []; window.open = (u) => { window.tabs.push(u); return null; };")
+    page.goto(app.url)
+    wait_state(page, "ready")
+    host = page.locator("hoard-related")
+    status = host.locator(".status")
+    # running: the Hub opens it in the app's window
+    app.post = lambda p: (200, {"ok": True, "opened": True, "exact": True, "mode": "window"})
+    host.locator(".group a").first.click()
+    page.wait_for_function("window.opened")
+    deadline = time.monotonic() + 5
+    while len(app.posts) < 1 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert app.posts == [{"uri": "hoard://links/link/7", "start": False, "locator": "p3"}]
+    assert page.evaluate("window.tabs") == [] and page.evaluate("window.opened.action") == "open"
+    # stopped and startable: the panel asks; cancel sends nothing, «Arrancar y abrir» sends start: true
+    app.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/x", "app": "talos", "app_name": "Talos's Hoard",
+                                "state": "down", "exact": True, "action": "start"})
+    host.locator(".group a").nth(2).click()
+    status.locator(".ask").wait_for()
+    assert "Talos's Hoard está parada" in status.inner_text()
+    host.locator(".ask-no").click()
+    status.locator(".ask").wait_for(state="detached")
+    assert len(app.posts) == 1
+    host.locator(".group a").nth(2).click()
+    host.locator(".ask-yes").click()
+    deadline = time.monotonic() + 5
+    while len(app.posts) < 2 and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert app.posts[-1]["start"] is True and app.posts[-1]["uri"] == "hoard://talos/minutes/3"
+    # cannot be started here: it says so and sends nothing
+    app.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/x", "app": "talos", "app_name": "Talos's Hoard",
+                                "state": "down", "exact": True, "action": "unavailable"})
+    host.locator(".group a").nth(2).click()
+    page.wait_for_function("document.querySelector('hoard-related').shadowRoot.querySelector('.status').textContent.includes('no se puede arrancar')")
+    assert len(app.posts) == 2
+    # an older app without the POST route: a running destination still opens, in a tab
+    app.post = None
+    app.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/links", "app": "links", "state": "running", "exact": False})
+    host.locator(".group a").nth(1).click()
+    page.wait_for_function("window.tabs.length === 1")
+    assert page.evaluate("window.tabs") == ["http://127.0.0.1:9/links"]
     page.close()
 
 
