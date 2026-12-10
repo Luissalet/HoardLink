@@ -168,6 +168,9 @@
       }
       dialog.append(head, details, excerpt, actions);
       if (hit.uri?.startsWith('hoard://')) {
+        if (window.HubRelated) {
+          actions.append(previewButton(window.HubRelated.title(), 'ghost small', () => window.HubRelated.show(hit)));
+        }
         const feedback = el('p', 'hub-uri-preview-feedback');
         feedback.setAttribute('role', 'status');
         const address = familyAddress(hit.uri, hit.locator);

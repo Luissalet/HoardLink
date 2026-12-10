@@ -57,7 +57,7 @@ def normalize_rel(rel: Any) -> str:
 
 class RefsFacet(Facet):
     id = "refs"
-    ui_scripts = ("refs.js",)
+    ui_scripts = ("related.js", "refs.js")
 
     def __init__(self, hub: Any):
         super().__init__(hub)

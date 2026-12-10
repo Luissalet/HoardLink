@@ -51,18 +51,12 @@
     remove_search: { es: "Quitar", en: "Remove" },
     saved_empty: { es: "Todavía no hay búsquedas guardadas.", en: "There are no saved searches yet." },
     saved_failed: { es: "No se pudieron actualizar las búsquedas guardadas.", en: "Could not update saved searches." },
-    links_loading: { es: "Buscando enlaces de familia…", en: "Finding family links…" },
-    links_empty: { es: "Este elemento aún no tiene enlaces de familia.", en: "This item has no family links yet." },
-    links_failed: { es: "No se pudieron consultar los enlaces.", en: "Could not read the family links." },
     related_title: { es: "Buscar por el título", en: "Search by title" },
     link_choose: { es: "Elegir para vincular", en: "Choose for linking" },
     link_target: { es: "Vincular aquí", en: "Link here" },
     link_source: { es: "Seleccionado para vincular", en: "Selected for linking" },
     link_created: { es: "Elementos vinculados", en: "Items linked" },
     link_failed: { es: "No se pudo crear el vínculo.", en: "Could not create the link." },
-    publish_link: { es: "Publicar vínculo en la memoria", en: "Publish link to memory" },
-    link_published: { es: "Vínculo publicado", en: "Link published" },
-    publish_failed: { es: "La memoria no pudo guardar el vínculo.", en: "The memory could not save the link." },
     clear: { es: "Quitar filtros", en: "Clear filters" },
     hint: { es: "Escribe al menos dos letras. Busca un documento, una nota, una persona o un pasaje concreto.", en: "Type at least two letters. Find a document, a note, a person or a specific passage." },
     searching: { es: "Buscando…", en: "Searching…" },
@@ -1086,53 +1080,20 @@
     toggle.setAttribute("aria-expanded", String(!panel.hidden));
     if (panel.hidden || panel.dataset.loading) return;
     panel.dataset.loading = "true";
-    const status = el("p", "", t("links_loading"));
-    status.setAttribute("role", "status");
+    const contents = el("div", "sr-related-contents");
     const byTitle = button("ghost small sr-related-title", t("related_title"), () => related(hit));
     const choose = button("ghost small", t("link_choose"), () => {
       linkSource = {ref: hit.ref, title: hit.title};
       renderLinkSelection();
       input.focus({preventScroll: true});
     });
-    panel.replaceChildren(status, byTitle, choose);
+    panel.replaceChildren(contents, byTitle, choose);
     try {
-      const links = await api("/api/refs?" + new URLSearchParams({uri: hit.ref}));
-      if (!links?.ok) throw new Error();
-      const nodes = links.nodes.filter(node => node.uri !== links.uri);
-      if (!nodes.length) { status.textContent = t("links_empty"); return; }
-      const list = el("ul", "");
-      const byURI = new Map(nodes.map(node => [node.uri, node]));
-      for (const edge of links.edges) {
-        const node = byURI.get(edge.from === links.uri ? edge.to : edge.from);
-        if (!node) continue;
-        const row = el("li", "");
-        const link = button("ghost small", node.label || node.uri, async () => {
-          try {
-            const where = await window.HubOpenUri.resolve(node.uri, "");
-            if (plainBrowser() && where.action === "open" && where.url) window.open(where.url, "_blank", "noopener");
-            else await window.HubOpenUri.openHit({uri: node.uri, open: where});
-          } catch (_) {
-            toast(t("links_failed"), "err");
-          }
-        });
-        const publish = button("ghost small", t("publish_link"), async () => {
-          publish.disabled = true;
-          try {
-            const answer = await api("/api/refs/publish", {id: edge.id});
-            if (!answer?.ok) throw new Error();
-            publish.textContent = t("link_published");
-            toast(t("link_published"), "ok");
-          } catch (_) {
-            toast(t("publish_failed"), "err");
-            publish.disabled = false;
-          }
-        });
-        row.append(link, publish);
-        list.append(row);
-      }
-      status.replaceWith(list);
-    } catch (_) {
-      status.textContent = t("links_failed");
+      await window.HubRelated.load(contents, hit.ref, async node => {
+        const where = await window.HubOpenUri.resolve(node.uri);
+        if (plainBrowser() && where.action === "open" && where.url) window.open(where.url, "_blank", "noopener");
+        else await window.HubOpenUri.openHit({uri: node.uri, title: node.label, open: where});
+      });
     } finally {
       delete panel.dataset.loading;
     }

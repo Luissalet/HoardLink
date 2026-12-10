@@ -171,6 +171,7 @@
         li.append(button(window.HubOpenUri.memoryLabel(), 'ghost ht-memory-page', () => window.HubOpenUri.openMemory({uri: item.uri, locator: item.locator || '', title: item.title, open: where})));
       }
       if (pinned) {
+        li.append(button(window.HubRelated.title(), 'ghost ht-related', () => window.HubRelated.show(item)));
         li.append(button(tr('Enviar a otra app', 'Send to another app'), 'ghost ht-handoff',
           () => window.HubHandoffs.openFromHome(item)));
         const remove = button(tr('Desfijar', 'Unpin'), 'ghost ht-unpin', async () => {

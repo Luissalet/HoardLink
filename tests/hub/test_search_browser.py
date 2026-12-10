@@ -46,6 +46,9 @@ def test_search_tab(tmp_path, width, monkeypatch):
     browser_api = pytest.importorskip("playwright.sync_api")
     shots = Path(os.environ["HUB_SEARCH_SHOTS"]) if os.environ.get("HUB_SEARCH_SHOTS") else None
     hub, memory, fakes = _hub(tmp_path)
+    if width == 390:
+        hub.facet("refs").link("hoard://kafka/document/roof", "hoard://kafka/document/demo",
+                               to_label="Referencia de prueba")
     mopple = fakes[0]
     shown, started = [], []
     monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: shown.append((app_id, url)) or {"ok": True, "mode": "window"})
@@ -236,6 +239,12 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     assert address == "hoard://kafka/document/roof#page%3A1"
                     destination = page.evaluate("(uri) => window.HubOpenUri.resolve(uri)", address)
                     assert destination["locator_used"] and destination["url"].endswith("/documents/roof?page=1")
+                    preview.get_by_role("button", name="Ver relacionados").click()
+                    related = page.get_by_role("dialog", name="Ver relacionados")
+                    related.get_by_role("button", name="Referencia de prueba").wait_for()
+                    page.keyboard.press("Escape")
+                    related.wait_for(state="detached")
+                    assert preview.is_visible()
                     with context.expect_page() as tab_info:
                         preview.get_by_role("button", name="Abrir en otra pestaña").click()
                     tab = tab_info.value
@@ -284,11 +293,18 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     restored.locator('.ht-card[data-block="resume"][data-state="off"]').wait_for()
                     pin = resume.locator('.ht-row[data-key^="pin:"]', has_text="Pasaje · page:1")
                     assert pin.get_by_role("button", name="Carta del seguro del tejado", exact=True).is_visible()
+                    pin.get_by_role("button", name="Ver relacionados").click()
+                    related = restored.get_by_role("dialog", name="Ver relacionados")
+                    related.get_by_role("button", name="Referencia de prueba").click()
+                    assert wait_for(lambda: shown[-1][1].endswith("/documents/demo"))
+                    restored.keyboard.press("Escape")
+                    related.wait_for(state="detached")
+                    count_before = len(shown)
                     restored.keyboard.press("Control+k")
                     command = restored.locator('.hub-palette-item[data-group="Fijados"]')
                     assert "Carta del seguro del tejado" in command.inner_text()
                     command.locator(".hub-palette-text").click()
-                    wait_for(lambda: len(shown) >= count_before + 2)
+                    wait_for(lambda: len(shown) > count_before)
                     assert shown[-1][1].endswith("/documents/roof?page=1")
                     pin.get_by_role("button", name="Desfijar Carta del seguro del tejado").click()
                     pin.wait_for(state="detached")

@@ -172,7 +172,7 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
 @media (prefers-reduced-motion: no-preference) { .hub-palette[open] { animation: hub-palette-in .12s ease-out; } }
 @keyframes hub-palette-in { from { opacity: 0; transform: translateY(-6px); } }
 
-.hub-uri-preview, .hub-handoff-dialog {
+.hub-uri-preview, .hub-handoff-dialog, .hub-related-dialog {
   box-sizing: border-box;
   width: min(600px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -180,9 +180,12 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
   overflow: auto;
   overflow-wrap: anywhere;
 }
-.hub-handoff-dialog > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
-.hub-handoff-dialog h2 { margin: 0; font-size: var(--hub-fs-4, 18px); }
-.hub-handoff-dialog > p { margin-block: 12px; }
+.hub-handoff-dialog > header, .hub-related-dialog > header { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.hub-handoff-dialog h2, .hub-related-dialog h2 { margin: 0; font-size: var(--hub-fs-4, 18px); }
+.hub-handoff-dialog > p, .hub-related-dialog > p { margin-block: 12px; }
+.hub-related-list { margin: 8px 0; padding: 0; list-style: none; }
+.hub-related-list li { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 6px; padding-block: 6px; }
+.hub-related-list button { max-width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .sr-handoffs { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
 .sr-handoffs summary { cursor: pointer; width: fit-content; }
 .sr-handoff-list { display: grid; gap: 6px; padding-inline-start: 20px; }
@@ -205,7 +208,7 @@ html.hub-palette-open .hoard-copilot-toggle { visibility: hidden; }   /* the ass
 .hub-uri-preview-feedback:empty { display: none; }
 @media (max-width: 600px) {
   .hub-palette-preview { min-height: 32px; }
-  .hub-uri-preview button, .hub-handoff-dialog button { min-height: 40px; }
+  .hub-uri-preview button, .hub-handoff-dialog button, .hub-related-dialog button { min-height: 40px; }
 }
 
 /* Header: the palette field stays on one line */
