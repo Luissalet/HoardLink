@@ -78,6 +78,7 @@
         try {
           const result = await api(route + "/resume", {flow_id: flow.flow_id});
           if (!result?.ok) throw new Error();
+          window.HubTodayHome?.deliveriesChanged?.();
           box.replaceWith(card(result));
         } catch (_) {
           toast(tr("No se pudo continuar el encargo.", "Could not resume the delivery."), "err");

@@ -1152,6 +1152,7 @@
       try {
         const reply = await api("/api/family/flows", request);
         if (!reply?.ok) throw new Error();
+        window.HubTodayHome?.deliveriesChanged?.();
         const step = reply.steps[0];
         const view = el("a", "hub-text-link", t("handoff_flow"));
         view.href = "#hub/flows?" + new URLSearchParams({flow_id: reply.flow_id});

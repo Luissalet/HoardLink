@@ -76,6 +76,8 @@ def test_flow_recovers_a_lost_receipt_and_resumes_from_the_browser(tmp_path, mon
                 assert "q=sample+idea&match=all&selected=" in back.get_attribute("href")
                 back.click()
                 page.wait_for_function("() => document.querySelector('.sr-q')?.value === 'sample idea'")
+                page.evaluate("location.hash = '#hub/home'")
+                page.locator(".ht-delivery", has_text="4 de 4 pasos").wait_for()
 
         state = tools.call(hub, "hub_flow_get", {"flow_id": args["flow_id"]})
         assert state["steps"][-1]["result"]["uri"] == "hoard://receiver/record/4"

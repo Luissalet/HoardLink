@@ -60,6 +60,7 @@
 
   const data = {blocks: {}, settings: {}, period: period(), periods: Object.keys(PERIOD_LABEL)};
   let inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
+  let deliveriesChanged = false;
   let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
 
   // -- time ----------------------------------------------------------------------------------------------------------
@@ -392,6 +393,7 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
+    deliveriesChanged = false;
     const requestedPeriod = period();
     if (data.period !== requestedPeriod) delete data.blocks.memory;
     data.period = requestedPeriod;
@@ -432,13 +434,15 @@
     mount(container) {
       host = container;
       render();
-      if (Date.now() - loadedAt > REFRESH_MS) load(false);
+      if (deliveriesChanged) refresh();
+      else if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
         timer = setInterval(tick, 5000);
         document.addEventListener('visibilitychange', tick);
       }
     },
     refresh: () => load(true),
+    deliveriesChanged: () => { deliveriesChanged = true; },
   };
   // The Home page may have been drawn before this script ran: fill its empty slot.
   const waiting = document.querySelector('#hub-landing section.hub-today:empty');
