@@ -19,14 +19,15 @@ from ._search_memory_fake import FakeMemory, memory_schema
 RO = {"readOnlyHint": True}
 
 
-def _hub(tmp_path):
+def _hub(tmp_path, extra_fakes=()):
     memory = FakeMemory(retry_after_s=1)
     mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}],
                      {"mopple_recall": memory.recall, "mopple_relate": lambda _args: {"ok": True}})
     people = FakeApp("people", [{"name": "people_search", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}, "annotations": RO}],
                      {"people_search": lambda a: {"results": [{"title": f"{a['query'].title()} (agenda)", "id": "p7"}] if "marta" in a["query"].lower() else []}})
     kafka, host = FakeApp("kafka"), FakeApp("host")
-    hub = make_hub(tmp_path, [mopple, people, kafka, host], extra_apps=["links", "guest"])
+    fakes = [mopple, people, kafka, host, *extra_fakes]
+    hub = make_hub(tmp_path, fakes, extra_apps=["links", "guest"])
     people.tools.append({"name": "receive_document", "title": "Importar documento", "inputSchema": {"type": "object"}})
     hub.get("people").family["handoffs"] = [
         {"tool": "receive_document", "v": 1, "accepts": ["kafka/document"], "result_kind": "record"},
@@ -37,7 +38,7 @@ def _hub(tmp_path):
     hub.facet("refs").link("hoard://links/document/article-9", "hoard://kafka/document/demo", to_label="Resumen enlazado")
     hub.get("links").launchable = True
     hub.get("guest").family["absorbed_by"] = {"id": "host", "module": "guest"}
-    return hub, memory, [mopple, people, kafka, host]
+    return hub, memory, fakes
 
 
 @pytest.mark.parametrize("width", [1440, 390])

@@ -309,6 +309,12 @@ def mopple_hits(result: Any, limit: int, wanted: Optional[set[str]] = None, *, p
                                "url": "", "app": app, "kind": str(h.get("kind") or "")}
         if uri.startswith("hoard://"):
             hit["ref"] = uri
+            source = h.get("source")
+            revision = h.get("revision")
+            if revision is None and isinstance(source, dict):
+                revision = source.get("revision")
+            if isinstance(revision, (str, int)) and not isinstance(revision, bool):
+                hit["revision"] = str(revision)
         if isinstance(h.get("score"), (int, float)) and not isinstance(h.get("score"), bool):
             hit["score"] = round(float(h["score"]), 4)
         if isinstance(h.get("scope"), dict):

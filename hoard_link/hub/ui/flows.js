@@ -56,7 +56,7 @@
 
   function card(flow) {
     const box = el("section", "card hub-flow");
-    const heading = el("h3", "", flow.flow_id);
+    const heading = el("h3", "", flow.context?.title || flow.flow_id);
     const steps = el("ol", "hub-flow-steps");
     heading.style.overflowWrap = "anywhere";
     const finished = flow.steps.filter(step => step.status === "done").length;

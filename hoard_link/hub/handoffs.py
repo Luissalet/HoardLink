@@ -1,7 +1,7 @@
 """Discover the family operations that can receive an item selection."""
 
 from concurrent.futures import ThreadPoolExecutor
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from .core import hosted_module
 from .facets import Facet, deny_anonymous
@@ -24,6 +24,25 @@ def _types(selection):
         kind = unquote(body.split("/", 2)[1]).casefold()
         kinds.append({kind, f"{app}/{kind}"})
     return kinds
+
+
+def _composer(tool, defaults):
+    schema = tool["inputSchema"].get("properties", {}).get("payload")
+    if not isinstance(schema, dict) or schema.get("type") != "object":
+        return None
+    fields = []
+    required = schema.get("required", [])
+    for name, spec in schema.get("properties", {}).items():
+        if name in defaults:
+            continue
+        kind = spec.get("type") if isinstance(spec, dict) else None
+        if kind not in ("string", "integer", "number", "boolean"):
+            if name in required:
+                return None
+            continue
+        fields.append({"name": name, "required": name in required,
+                       **{key: spec[key] for key in ("type", "title", "format", "enum", "default") if key in spec}})
+    return {"fields": fields, "defaults": defaults}
 
 
 class HandoffsFacet(Facet):
@@ -60,7 +79,8 @@ class HandoffsFacet(Facet):
                                        if isinstance(entry["label"].get(lang), str)}
                 if host and host is not app:
                     action["host"] = host.id
-                by_host.setdefault(host.id if host else "", []).append(action)
+                defaults = entry.get("search_payload")
+                by_host.setdefault(host.id if host else "", []).append((action, defaults if isinstance(defaults, dict) else {}))
         if not by_host:
             return {"ok": True, "actions": [], "unavailable": []}
 
@@ -68,10 +88,14 @@ class HandoffsFacet(Facet):
             catalog = self.hub.app_tools(host) if host else {}
             tools = {item["name"]: item for item in catalog.get("tools", []) if isinstance(item, dict) and "name" in item}
             found, unavailable = [], []
-            for action in by_host[host]:
+            for action, defaults in by_host[host]:
                 tool = tools.get(action["tool"])
                 if tool and isinstance(tool.get("inputSchema"), dict):
-                    found.append({**action, "title": tool.get("title") or ""})
+                    published = {**action, "title": tool.get("title") or ""}
+                    composer = _composer(tool, defaults)
+                    if composer is not None:
+                        published["composer"] = composer
+                    found.append(published)
                 else:
                     unavailable.append({**action, "reason": "catalogue_unavailable" if not catalog.get("ok") else "tool_missing"})
             return found, unavailable
@@ -83,9 +107,32 @@ class HandoffsFacet(Facet):
                 unavailable.extend(missing)
         return {"ok": True, "actions": actions, "unavailable": unavailable}
 
+    def projects(self, _args):
+        from .search import _unwrap
+
+        answer = self.hub.call_app("atlas", "atlas_projects", {"state": "active"}, timeout=3.0)
+        body = _unwrap(answer.get("result")) if answer.get("ok") else None
+        if not isinstance(body, dict) or not isinstance(body.get("projects"), list):
+            return {"ok": False, "status": 503, "error": "shared projects are unavailable"}
+        projects = []
+        for row in body["projects"]:
+            if not isinstance(row, dict) or not row.get("id"):
+                continue
+            key = str(row["id"])
+            ref = {"uri": f"hoard://atlas/project/{quote(key, safe='')}"}
+            if row.get("revision") is not None:
+                ref["revision"] = str(row["revision"])
+            projects.append({"id": key, "name": row.get("name") or key, "sphere": row.get("sphere"), "ref": ref})
+        return {"ok": True, "projects": projects}
+
     def get(self, req):
         if req.path == ROUTE:
-            return deny_anonymous(req) or self.actions({"selection": [
+            denied = deny_anonymous(req)
+            if denied:
+                return denied
+            if req.q_bool("projects"):
+                return self.projects({})
+            return self.actions({"selection": [
                 {"uri": uri} for uri in req.query.get("uri", [])
             ]})
         return None
@@ -100,7 +147,12 @@ class HandoffsFacet(Facet):
                 "scope": {"type": "object"}, "project": REF_SCHEMA,
             }, "required": ["selection"]},
             "annotations": {"readOnlyHint": True},
+        }, {
+            "name": "hub_handoff_projects",
+            "description": "List active shared projects with the family references accepted by deliveries.",
+            "inputSchema": {"type": "object"},
+            "annotations": {"readOnlyHint": True},
         }]
 
     def handlers(self):
-        return {TOOL: self.actions}
+        return {TOOL: self.actions, "hub_handoff_projects": self.projects}

@@ -251,6 +251,12 @@ links that open the item. Contract and the patterns each app declares:
 bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.
 The Hub checks the live catalogue of the app or its host. The Search result's
 Destinations section uses the same discovery through `GET /api/family/handoffs?uri=…`.
+When the tool declares an object schema for `payload`, Search can prepare
+a delivery with its scalar fields. Use optional `search_payload` in the
+handoff declaration for compound values. Its placeholders are `$origin`
+(reference, locator and available revision), `$project`, `$title` and
+`$excerpt` (the visible snippet). The Hub lists the projects with
+`hub_handoff_projects` or `GET /api/family/handoffs?projects=1`.
 
 Use `hub_flow_begin` with `flow_id`, `scope`, an Atlas project reference and
 `steps: [{id, app, tool, needs?, arguments}]` to start a saved delivery.
