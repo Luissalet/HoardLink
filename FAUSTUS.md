@@ -275,6 +275,9 @@ Search can restore its last opened item from the `selected` URI and optional
 `locator` in the same address that holds the query and filters.
 Search's Related action opens recorded links through the same graph as
 `hub_refs` and offers a title search for further results.
+Choose an item in Related, then use Link here on another result. The page
+keeps the first selection across queries and records the link through the same
+operation as `hub_ref_link`.
 Use `hub_ref_publish {id}` or `POST /api/refs/publish` to publish a recorded
 link to the central memory. It sends both URIs and the relation type with
 an idempotency key. Labels and notes stay in the Hub.

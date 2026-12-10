@@ -73,6 +73,11 @@
     links_empty: { es: "Este elemento aún no tiene enlaces de familia.", en: "This item has no family links yet." },
     links_failed: { es: "No se pudieron consultar los enlaces.", en: "Could not read the family links." },
     related_title: { es: "Buscar por el título", en: "Search by title" },
+    link_choose: { es: "Elegir para vincular", en: "Choose for linking" },
+    link_target: { es: "Vincular aquí", en: "Link here" },
+    link_source: { es: "Seleccionado para vincular", en: "Selected for linking" },
+    link_created: { es: "Elementos vinculados", en: "Items linked" },
+    link_failed: { es: "No se pudo crear el vínculo.", en: "Could not create the link." },
     publish_link: { es: "Publicar vínculo en la memoria", en: "Publish link to memory" },
     link_published: { es: "Vínculo publicado", en: "Link published" },
     publish_failed: { es: "La memoria no pudo guardar el vínculo.", en: "The memory could not save the link." },
@@ -141,6 +146,7 @@
   };
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
+  let linkSource = null, linkBanner = null;
   let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
   let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
   let memHits = [], total = null, hasMore = false, words = [], facets = null;
@@ -335,6 +341,8 @@
       .sr-actions button { height: auto; padding: 2px 9px; font-size: var(--hub-fs-1, 12px); }
       .sr-handoffs, .sr-links { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-links ul { padding-inline-start: 20px; }
+      .sr-link-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+      .sr-link-selection[hidden], .sr-link-target[hidden] { display: none; }
       .sr-handoffs summary { cursor: pointer; width: fit-content; }
       .sr-handoff-list { display: grid; gap: 6px; padding-inline-start: 20px; }
       .sr-handoff-list button { margin-inline-start: 6px; }
@@ -459,6 +467,9 @@
     bar.appendChild(input);
     bar.appendChild(button("primary small", t("go"), () => { clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }));
     box.appendChild(bar);
+    linkBanner = el("div", "sr-link-selection");
+    box.append(linkBanner);
+    renderLinkSelection();
     const filters = el("div", "sr-filters");
     const options = el("div", "sr-filter-options");
     options.id = "sr-filter-options";
@@ -977,7 +988,11 @@
       links.hidden = true;
       const toggle = button("ghost small sr-related", t("related"), () => toggleLinks(h, toggle, links));
       toggle.setAttribute("aria-expanded", "false");
-      actions.appendChild(toggle);
+      const target = button("ghost small sr-link-target", t("link_target"),
+        () => createResultLink(h, target, toggle, links));
+      target.dataset.ref = h.ref;
+      updateLinkTarget(target);
+      actions.append(toggle, target);
       row.append(actions, links, handoffDestinations(h, row));
     } else {
       actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
@@ -1160,15 +1175,60 @@
     input.focus();
   }
 
-  async function toggleLinks(hit, toggle, panel) {
-    panel.hidden = !panel.hidden;
+  function updateLinkTarget(control) {
+    control.hidden = !linkSource || control.dataset.ref === linkSource.ref;
+  }
+
+  function renderLinkSelection() {
+    linkBanner.hidden = !linkSource;
+    linkBanner.replaceChildren();
+    if (linkSource) {
+      const label = el("span", "", `${t("link_source")} · ${linkSource.title}`);
+      label.setAttribute("role", "status");
+      linkBanner.append(label, button("ghost small", t("cancel"), () => {
+        linkSource = null;
+        renderLinkSelection();
+        input.focus();
+      }));
+    }
+    for (const control of root.querySelectorAll(".sr-link-target")) updateLinkTarget(control);
+  }
+
+  async function createResultLink(hit, control, toggle, panel) {
+    const source = linkSource;
+    if (!source || control.disabled) return;
+    control.disabled = true;
+    try {
+      const result = await api("/api/refs", {from: source.ref, to: hit.ref, from_label: source.title, to_label: hit.title});
+      if (!result?.ok) throw new Error();
+      if (linkSource === source) linkSource = null;
+      renderLinkSelection();
+      toast(t("link_created"), "ok");
+      if (toggle.isConnected) {
+        await toggleLinks(hit, toggle, panel, true);
+        toggle.focus({preventScroll: true});
+      }
+    } catch (_) {
+      toast(t("link_failed"), "err");
+    } finally {
+      control.disabled = false;
+    }
+  }
+
+  async function toggleLinks(hit, toggle, panel, show = false) {
+    panel.hidden = !show && !panel.hidden;
     toggle.setAttribute("aria-expanded", String(!panel.hidden));
     if (panel.hidden || panel.dataset.loading) return;
     panel.dataset.loading = "true";
     const status = el("p", "", t("links_loading"));
     status.setAttribute("role", "status");
     const byTitle = button("ghost small sr-related-title", t("related_title"), () => related(hit));
-    panel.replaceChildren(status, byTitle);
+    const choose = button("ghost small", t("link_choose"), () => {
+      linkSource = {ref: hit.ref, title: hit.title};
+      renderLinkSelection();
+      input.focus({preventScroll: true});
+    });
+    panel.replaceChildren(status, byTitle, choose);
     try {
       const links = await api("/api/refs?" + new URLSearchParams({uri: hit.ref}));
       if (!links?.ok) throw new Error();

@@ -283,9 +283,20 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 published = [c["arguments"] for c in mopple.calls if c["name"] == "mopple_relate"]
                 assert len(published) == 1 and published[0]["a"] == "hoard://links/document/article-9"
                 assert published[0]["b"] == "hoard://kafka/document/demo" and "idempotency_key" in published[0]
+                if width == 390:
+                    row.get_by_role("button", name="Elegir para vincular").click()
                 row.locator(".sr-related-title").click()
                 wait_for(lambda: len(bodies) > n and last()["q"] == "Guía para escribir cartas")
                 assert page.locator(".sr-q").input_value() == "Guía para escribir cartas"
+                if width == 390:
+                    search_for("gotera")
+                    page.locator(".sr-link-selection", has_text="Guía para escribir cartas").wait_for()
+                    target = page.locator('#sr-results .sr-hit[data-ref="hoard://kafka/document/roof"]')
+                    target.get_by_role("button", name="Vincular aquí").click()
+                    target.get_by_role("button", name="Guía para escribir cartas").wait_for()
+                    assert page.locator(".sr-link-selection").is_hidden()
+                    graph = hub.facet("refs").around("hoard://links/document/article-9")
+                    assert any(node["uri"] == "hoard://kafka/document/roof" for node in graph["nodes"])
                 # Inside a word: the first answers say the index is being built; the tab retries by itself.
                 memory.building = 2
                 search_for("agente")
