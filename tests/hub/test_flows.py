@@ -3,11 +3,13 @@ on disk, a cut-short errand resumed without sending twice, and a lost answer ask
 from __future__ import annotations
 
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 
 from hoard_link.hub import tools
 from hoard_link.hub.flows import FlowsFacet, validate
 
-from ._hub_fakes import FakeApp, make_hub
+from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers
 
 RO = {"type": "object"}
 
@@ -154,3 +156,122 @@ def test_the_same_flow_id_with_other_steps_is_a_conflict(tmp_path):
         assert tools.call(hub, "hub_flow_begin", {"flow_id": "f1", "steps": steps, "run": False})["ok"]
     finally:
         hub.close()
+
+
+def test_custom_receipt_survives_restart_and_old_store(tmp_path):
+    receiver = Receiver("hermes", "track", "shipment")
+    hub = make_hub(tmp_path, [receiver.app])
+    try:
+        step = {"id": "order", "app": "hermes", "tool": "track", "arguments": {"request_id": "custom"}}
+        receiver.app.handlers["track"] = lambda args: (500, {"error": "invalid after write"})
+        result = tools.call(hub, "hub_flow_begin", {"flow_id": "f", "steps": [step]})
+        assert result["steps"][0]["request_id"] == "custom"
+        assert result["state"] == "paused" and not result.get("busy")
+        receiver.deliver({"request_id": "custom"})
+        path = tmp_path / "hubdata" / "flows.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["flows"]["f"]["steps"][0]["request_id"] = "f.order"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        restored = FlowsFacet(hub).run("f")
+        assert restored["state"] == "done" and restored["completed"] == 1
+        assert len(receiver.sends("track")) == 1
+        assert receiver.sends("family_delivery_get")[0]["arguments"] == {"request_id": "custom"}
+    finally:
+        hub.close()
+        receiver.app.stop()
+
+
+def test_concurrent_begin_and_stale_confirm_do_not_reset_or_repeat_a_step(tmp_path):
+    entered, finish = threading.Event(), threading.Event()
+    receiver = Receiver("hermes", "track", "shipment")
+    hub = make_hub(tmp_path, [receiver.app])
+    facet = hub.facet("flows")
+    args = {"flow_id": "f", "scope": {"sphere": "demo"}, "steps": [
+        {"id": "a", "app": "hermes", "tool": "track"},
+        {"id": "b", "app": "hermes", "tool": "track", "needs": ["a"]}]}
+
+    def deliver(req):
+        entered.set()
+        finish.wait(5)
+        return receiver.deliver(req)
+
+    receiver.app.handlers["track"] = deliver
+    try:
+        with ThreadPoolExecutor() as pool:
+            job = pool.submit(facet.begin, args)
+            assert entered.wait(5)
+            try:
+                assert facet.begin(args)["busy"]
+                assert facet.begin({**args, "scope": {}})["code"] == "flow_mismatch"
+                assert facet.begin({**args, "project": {"uri": "hoard://atlas/project/z"}})["code"] == "flow_mismatch"
+                changed = [args["steps"][0], {**args["steps"][1], "needs": []}]
+                assert facet.begin({**args, "steps": changed})["code"] == "flow_mismatch"
+                current = facet.get_flow("f")
+                assert current["busy"] and current["state"] == "running"
+            finally:
+                finish.set()
+            assert job.result()["state"] == "done"
+        assert facet.run("f", ["a"], current["updated"])["changed"]
+        assert len(receiver.sends("track")) == 2
+    finally:
+        hub.close()
+        receiver.app.stop()
+
+
+def test_wrong_receipt_and_stale_confirmation_never_trigger_resend(tmp_path):
+    receiver = Receiver("hermes", "track", "shipment")
+    hub = make_hub(tmp_path, [receiver.app])
+    server = serve(hub)
+    try:
+        receiver.app.handlers["track"] = lambda _: {"status": "done", "request_id": "other"}
+        receiver.app.handlers["family_delivery_get"] = lambda _: {"status": "missing", "request_id": "other"}
+        args = {"flow_id": "f", "steps": [{"id": "a", "app": "hermes", "tool": "track"}]}
+        before = tools.call(hub, "hub_flow_begin", args)
+        url = hub.config.url + "/api/flows/resume"
+        assert http(url, {"flow_id": "f"})[0] == 401
+        assert http(url, {"flow_id": "f"}, {"Authorization": "Bearer " + receiver.app.token})[0] == 403
+        headers = ui_headers(hub)
+        assert http(url, {"flow_id": "f", "confirm": "a"}, headers)[0] == 400
+        status, after = http(url, {"flow_id": "f"}, headers)
+        assert status == 200 and after["state"] == "needs_confirm"
+        stale = {"flow_id": "f", "confirm": ["a"], "expected_updated": before["updated"]}
+        assert http(url, stale, headers)[1]["changed"]
+        assert len(receiver.sends("track")) == 1
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        receiver.app.stop()
+
+
+def test_recent_completions_do_not_bury_or_evict_unfinished_work(tmp_path, monkeypatch):
+    monkeypatch.setattr("hoard_link.hub.flows.KEEP", 2)
+    receiver = Receiver("hermes", "track", "shipment")
+    hub = make_hub(tmp_path, [receiver.app])
+    try:
+        for flow_id in ("waiting", "older", "new"):
+            tools.call(hub, "hub_flow_begin", {"flow_id": flow_id, "run": flow_id != "waiting",
+                                               "steps": [{"id": "a", "app": "hermes", "tool": "track"}]})
+        assert [f["flow_id"] for f in tools.call(hub, "hub_flow_get", {})["flows"]] == ["new", "waiting"]
+        pending = tools.call(hub, "hub_flow_get", {"limit": 1, "unfinished": True})
+        assert pending["total"] == 1 and pending["flows"][0]["flow_id"] == "waiting"
+        assert pending["flows"][0]["apps"] == ["hermes"]
+        assert pending["flows"][0]["completed"] == 0 and pending["flows"][0]["total"] == 1
+    finally:
+        hub.close()
+        receiver.app.stop()
+
+
+def test_missing_receipt_cannot_disprove_a_write_sent_without_a_key(tmp_path):
+    receiver = Receiver("writers", "draft", "chapter")
+    hub = make_hub(tmp_path, [receiver.app])
+    try:
+        receiver.app.handlers["draft"] = lambda _: (500, {"error": "lost"})
+        receiver.app.tools[0]["inputSchema"] = {"type": "object", "additionalProperties": False}
+        tools.call(hub, "hub_flow_begin", {"flow_id": "f", "steps": [{"id": "a", "app": "writers", "tool": "draft"}]})
+        result = tools.call(hub, "hub_flow_resume", {"flow_id": "f"})
+        assert result["state"] == "needs_confirm"
+        assert len(receiver.sends("draft")) == 1 and not receiver.sends("family_delivery_get")
+    finally:
+        hub.close()
+        receiver.app.stop()

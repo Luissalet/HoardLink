@@ -1,7 +1,8 @@
 # Resumable errands (facet `flows`)
 
 `hub_flow_begin`, `hub_flow_get` and `hub_flow_resume` run an errand («encargo»): steps across apps, in order,
-through the Hub (the same path as `hub_call_app`), with every step's state on disk (`data/flows.json`, the last 200).
+through the Hub (the same path as `hub_call_app`), with every step's state on disk (`data/flows.json`, up to 200,
+evicting completed errands first and skipping those currently executing).
 
 ```json
 {"flow_id": "ensayo-reunion", "scope": {"sphere": "work", "project": "demo"},
@@ -15,7 +16,7 @@ through the Hub (the same path as `hub_call_app`), with every step's state on di
 * `{"$result": "<step id>"}` anywhere in the arguments is replaced by that step's confirmed result: its `Ref`
   (`{uri, revision, locator?}`) when the receiver answers one, else the whole result. A step that uses another
   needs it (`needs` is filled in); only earlier steps can be needed.
-* Each step's `request_id` is fixed: `<flow_id>.<step id>`. The Hub adds `v: 1`, `flow_id`, `request_id`, `scope`
+* Each step's `request_id` is fixed, using the supplied string or `<flow_id>.<step id>`. The Hub adds `v: 1`, `flow_id`, `request_id`, `scope`
   and `project` to the arguments unless they are there, so a receiver on the family delivery contract
   (SIGUIENTE-HUB «Contrato común») recognises a repeated delivery.
 * States: `waiting`, `running` (sent, no answer kept), `done` (`result`), `pending` (`job_id`), `failed` (`error`,
@@ -28,13 +29,22 @@ through the Hub (the same path as `hub_call_app`), with every step's state on di
 * The answer: `{ok, flow_id, state, steps, next?, last_done?, origin?, return_url?}`; `hub_flow_get` without
   `flow_id` lists the latest errands. `GET /api/flows[?flow_id=]` is the same for the Hub page or a family token.
 
-Tests: `tests/hub/test_flows.py` (an errand cut after the second of four steps goes on without sending twice; a
-lost answer asked back; an unanswerable receiver stops at `needs_confirm`).
+## Today and recovery
 
-## Still to do
+Today shows up to three unfinished errands first. Show all includes completed errands. Expand an errand
+to inspect its steps, open a result with its locator, or return to its saved Hub page. Reading progress
+does not start any apps. An app that needs starting asks before opening. If the destination cannot open
+the exact item and the Hub has a memory page, the result opens there.
 
-* Receivers: `family_delivery_get` and the idempotent `request_id` handling live in each app (E01–E45 of
-  SIGUIENTE-HUB); until a receiver has them, a lost answer to it stops at `needs_confirm`.
-* The Hub page has no errand view yet: Hoy and Buscar could list open errands (`hub_flow_get`) with «continuar»
-  on the first step left and the `return_url`.
-* Launchers receiving `{uri, locator, action, exact, memory_page}` (piece 4) is still per app.
+`hub_flow_get({unfinished: true, limit: 20})` and `GET /api/flows?unfinished=1&limit=20` filter before
+limiting (1–200, default 20). Summaries have `apps`, `completed`, `total`, `updated` and optional `busy`.
+The outer `total` counts matching errands. Omit the filter to include completed work.
+
+`POST /api/flows/resume` (Hub page or Hub token) and `hub_flow_resume` take
+`{flow_id, expected_updated?, confirm?}`. Pass the last observed `updated` value to avoid replaying a stale
+action. A changed version returns `changed: true` and an active execution returns `busy: true`, both without
+sending anything. Retrying a begin with a different project, scope, step or dependency returns `flow_mismatch`.
+
+A server error or mismatched receipt leaves the step unconfirmed. When the original tool accepted no
+request id, a missing receipt cannot establish that the call failed. Check the destination before confirming
+an individual resend. Receivers implement their own receipt storage and deduplication.

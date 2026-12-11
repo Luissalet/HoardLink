@@ -2,6 +2,12 @@
 
 ## Calls across apps
 
+Use `hub_flow_begin` to chain app tools and store progress. To pick up unfinished errands,
+call `hub_flow_get` with `unfinished: true`, inspect a `flow_id`, then use `hub_flow_resume`
+with that id and the observed `updated` as `expected_updated`. Today shows the same steps,
+results and link back. A lost answer may require checking the receiving app before a resend.
+See [cross-app errands](docs/facets/flows.md).
+
 The Hub forwards optional agent and session identifiers from the worker CLI, MCP and shared
 HTTP tool calls. Apps with a write journal record that identity and session for review and undo.
 See [the agent command reference](docs/worker-cli.md).

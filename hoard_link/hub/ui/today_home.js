@@ -386,7 +386,9 @@
     head.append(title, date, el('span', 'spacer'), stamp, again);
     const grid = el('div', 'hub-today-grid');
     for (const name of ORDER) grid.append(card(name));
-    host.append(head, grid);
+    host.append(head);
+    window.HubFlows?.mount(host);
+    host.append(grid);
     if (wasHere && !pendingConfirm) {
       const target = focusKey ? host.querySelector(`[data-key="${CSS_ESCAPE(focusKey)}"] .ht-main`) : focusClass ? host.querySelector('.' + focusClass) : null;
       target?.focus({preventScroll: true});
@@ -395,6 +397,7 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
+    window.HubFlows?.refresh();
     inflight = (async () => {
       render();
       try {

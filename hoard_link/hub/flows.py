@@ -37,7 +37,7 @@ import time
 from typing import Any, Optional
 
 from ..atomic import read_json, write_json_atomic
-from .facets import Facet, Request
+from .facets import Facet, Request, deny_unless_hub
 
 logger = logging.getLogger("hoard_hub.flows")
 
@@ -132,8 +132,11 @@ def validate(args: dict[str, Any]) -> tuple[Optional[dict[str, Any]], Optional[s
         if unknown:
             return None, f"steps[{i}] needs {', '.join(unknown)}: only earlier steps can be needed"
         seen.append(sid)
+        request_id = arguments.get("request_id", f"{flow_id}.{sid}")
+        if not isinstance(request_id, str) or not request_id.strip():
+            return None, f"steps[{i}].arguments.request_id: a non-empty string"
         steps.append({"id": sid, "app": app, "tool": tool, "needs": needs, "arguments": arguments,
-                      "status": "waiting", "request_id": f"{flow_id}.{sid}", "attempts": 0})
+                      "status": "waiting", "request_id": request_id, "attempts": 0})
     flow = {"flow_id": flow_id, "steps": steps, "created": time.time(), "updated": time.time()}
     for key in ("scope", "project"):
         if args.get(key) is not None:
@@ -149,6 +152,7 @@ def validate(args: dict[str, Any]) -> tuple[Optional[dict[str, Any]], Optional[s
 
 class FlowsFacet(Facet):
     id = "flows"
+    ui_scripts = ("flows.js",)
 
     def __init__(self, hub: Any):
         super().__init__(hub)
@@ -161,7 +165,15 @@ class FlowsFacet(Facet):
     def _load(self) -> dict[str, Any]:
         raw = read_json(self.path, {})
         flows = raw.get("flows") if isinstance(raw, dict) else None
-        return flows if isinstance(flows, dict) else {}
+        if not isinstance(flows, dict):
+            return {}
+        # Older stores recorded the generated id even when the caller supplied a different one.
+        for flow in flows.values():
+            for step in flow["steps"]:
+                sent = step["arguments"].get("request_id")
+                if isinstance(sent, str) and sent.strip():
+                    step["request_id"] = sent
+        return flows
 
     def _save(self, flow: dict[str, Any]) -> None:
         with self._lock:
@@ -169,7 +181,10 @@ class FlowsFacet(Facet):
             flow["updated"] = time.time()
             flows[flow["flow_id"]] = flow
             if len(flows) > KEEP:
-                for old in sorted(flows, key=lambda k: flows[k].get("updated") or 0)[: len(flows) - KEEP]:
+                candidates = [k for k in flows if k != flow["flow_id"] and k not in self._running]
+                def priority(k):
+                    return (any(s["status"] != "done" for s in flows[k]["steps"]), flows[k].get("updated") or 0)
+                for old in sorted(candidates, key=priority)[: len(flows) - KEEP]:
                     flows.pop(old, None)
             write_json_atomic(self.path, {"flows": flows})
 
@@ -182,20 +197,24 @@ class FlowsFacet(Facet):
         steps = []
         for s in flow["steps"]:
             row = {k: s[k] for k in ("id", "app", "tool", "status", "request_id") if k in s}
-            for k in ("result", "job_id", "error", "retryable", "needs"):
+            for k in ("result", "job_id", "error", "retryable", "needs", "attempts"):
                 if s.get(k) not in (None, [], ""):
                     row[k] = s[k]
             steps.append(row)
         statuses = {s["status"] for s in flow["steps"]}
         state = ("done" if statuses == {"done"} else "failed" if "failed" in statuses
                  else "needs_confirm" if "needs_confirm" in statuses else "pending" if "pending" in statuses
-                 else "running" if flow["flow_id"] in self._running else "paused")
+                 else "paused")
         out: dict[str, Any] = {"ok": True, "flow_id": flow["flow_id"], "state": state, "steps": steps,
-                               "updated": flow.get("updated")}
+                               "updated": flow.get("updated"), "total": len(steps),
+                               "apps": list(dict.fromkeys(s["app"] for s in steps))}
+        if flow["flow_id"] in self._running:
+            out.update(state="running", busy=True)
         nxt = next((s["id"] for s in flow["steps"] if s["status"] != "done"), None)
         if nxt:
             out["next"] = nxt
         done = [s["id"] for s in flow["steps"] if s["status"] == "done"]
+        out["completed"] = len(done)
         if done:
             out["last_done"] = done[-1]
         if flow.get("origin"):
@@ -215,6 +234,11 @@ class FlowsFacet(Facet):
         if not res.get("ok"):
             status = res.get("status")
             prefix = f"HTTP {status}: " if isinstance(status, int) else ""
+            if res.get("outcome_unknown") or res.get("submission_unknown"):
+                return None, "delivery outcome unknown"
+            if isinstance(status, int) and status >= 500:
+                # A server error can describe a failure *after* a write, even "not found" or "invalid".
+                return None, prefix + "delivery outcome unknown"
             return None, (prefix + str(res.get("error") or res.get("code") or "failed"))[:300]
         inner = _unwrap(res.get("result"))
         if isinstance(inner, dict) and inner.get("ok") is False and inner.get("status") not in ("failed", "pending"):
@@ -244,8 +268,11 @@ class FlowsFacet(Facet):
     def _delivery(self, step: dict[str, Any]) -> tuple[str, Optional[Any]]:
         """What the receiver says about this step's request: ``("done", result)``, ``("pending", job)``,
         ``("missing", None)``, ``("failed", answer)`` or ``("unknown", None)`` when it cannot say."""
+        if step.get("sent_request_id") is False:
+            return "unknown", None
         answer, error = self._call(step["app"], DELIVERY_TOOL, {"request_id": step["request_id"]})
-        if error is not None or not isinstance(answer, dict):
+        if (error is not None or not isinstance(answer, dict)
+                or answer.get("request_id", step["request_id"]) != step["request_id"]):
             return "unknown", None
         status = answer.get("status")
         if status == "done":
@@ -261,6 +288,8 @@ class FlowsFacet(Facet):
     def _apply(self, step: dict[str, Any], answer: Any) -> None:
         """Record a receiver's answer on the step."""
         status = answer.get("status") if isinstance(answer, dict) else None
+        for field in ("job_id", "error", "retryable"):
+            step.pop(field, None)
         if status == "pending":
             step.update(status="pending", job_id=str(answer.get("job_id") or "")[:200] or None)
         elif status == "failed":
@@ -272,8 +301,10 @@ class FlowsFacet(Facet):
             step.pop("retryable", None)
         step["finished"] = time.time()
 
-    def run(self, flow_id: str, confirm: Optional[list[str]] = None) -> dict[str, Any]:
+    def run(self, flow_id: str, confirm: Optional[list[str]] = None, expected_updated=None) -> dict[str, Any]:
         """Run what is left of the errand, in order; a step whose needs are not done waits (``blocked``)."""
+        if confirm is not None and (not isinstance(confirm, list) or not all(isinstance(s, str) for s in confirm)):
+            return {"ok": False, "status": 400, "code": "bad_confirm", "error": "confirm must list step ids"}
         with self._lock:
             if flow_id in self._running:
                 flow = self._get(flow_id)
@@ -281,6 +312,8 @@ class FlowsFacet(Facet):
             flow = self._get(flow_id)
             if flow is None:
                 return {"ok": False, "status": 404, "code": "unknown_flow", "error": f"no errand {flow_id}"}
+            if expected_updated is not None and expected_updated != flow.get("updated"):
+                return {**self.view(flow), "changed": True}
             self._running.add(flow_id)
         confirm = set(confirm or [])
         schemas: dict[str, Any] = {}
@@ -325,9 +358,15 @@ class FlowsFacet(Facet):
                                    ("scope", flow.get("scope")), ("project", flow.get("project"))):
                     if value is not None and accepts(key):
                         arguments.setdefault(key, value)
-                step.update(status="running", attempts=int(step.get("attempts") or 0) + 1, started=time.time())
+                for field in ("job_id", "error", "retryable", "finished"):
+                    step.pop(field, None)
+                step.update(status="running", attempts=int(step.get("attempts") or 0) + 1, started=time.time(),
+                            sent_request_id=arguments.get("request_id") == step["request_id"])
                 self._save(flow)                                 # «sent» is on disk before the call
                 answer, error = self._call(step["app"], step["tool"], arguments)
+                if (isinstance(answer, dict) and answer.get("status") in ("done", "failed", "pending")
+                        and answer.get("request_id", step["request_id"]) != step["request_id"]):
+                    error = "receipt for a different request"
                 if error is not None and not never_arrived(error):
                     # Sent, but no answer came back (a timeout, a cut connection): it may have been done. The next
                     # resume asks the receiver before anything is sent again.
@@ -338,32 +377,42 @@ class FlowsFacet(Facet):
                     self._apply(step, answer)
                 self._save(flow)
             self._save(flow)
-            return self.view(flow)
         finally:
             with self._lock:
                 self._running.discard(flow_id)
+        return self.view(flow)
 
     # -- the three tools ------------------------------------------------------------------------------------------------
     def begin(self, args: dict[str, Any]) -> dict[str, Any]:
         flow, error = validate(args)
         if flow is None:
             return {"ok": False, "status": 400, "code": "bad_flow", "error": error}
-        existing = self._get(flow["flow_id"])
-        if existing is not None:
-            same = [(s["id"], s["app"], s["tool"], s["arguments"]) for s in existing["steps"]] == \
-                   [(s["id"], s["app"], s["tool"], s["arguments"]) for s in flow["steps"]]
-            if not same:
+        # Reserve the id atomically, but never hold the store lock across an app call.
+        with self._lock:
+            existing = self._get(flow["flow_id"])
+            if existing is None:
+                self._save(flow)
+            elif self._definition(existing) != self._definition(flow):
                 return {"ok": False, "status": 409, "code": "flow_mismatch",
-                        "error": "an errand with this flow_id and other steps exists: use a new flow_id"}
-            return self.run(flow["flow_id"]) if args.get("run", True) else self.view(existing)
-        self._save(flow)
-        return self.run(flow["flow_id"]) if args.get("run", True) else self.view(flow)
+                        "error": "an errand with this flow_id and another definition exists: use a new flow_id"}
+            if not args.get("run", True):
+                return self.view(existing or flow)
+        return self.run(flow["flow_id"])
 
-    def get_flow(self, flow_id: Any) -> dict[str, Any]:
+    @staticmethod
+    def _definition(flow):
+        return (flow.get("scope"), flow.get("project"),
+                [(s["id"], s["app"], s["tool"], s["arguments"], set(s["needs"])) for s in flow["steps"]])
+
+    def get_flow(self, flow_id: Any, *, unfinished: bool = False, limit: int = 20) -> dict[str, Any]:
         if not flow_id:
             with self._lock:
-                flows = sorted(self._load().values(), key=lambda f: f.get("updated") or 0, reverse=True)[:20]
-            return {"ok": True, "flows": [{k: v for k, v in self.view(f).items() if k != "steps"} for f in flows]}
+                flows = sorted(self._load().values(), key=lambda f: f.get("updated") or 0, reverse=True)
+            if unfinished:
+                flows = [f for f in flows if any(s["status"] != "done" for s in f["steps"])]
+            count = max(1, min(KEEP, limit)) if type(limit) is int else 20
+            return {"ok": True, "total": len(flows),
+                    "flows": [{k: v for k, v in self.view(f).items() if k != "steps"} for f in flows[:count]]}
         flow = self._get(str(flow_id))
         if flow is None:
             return {"ok": False, "status": 404, "code": "unknown_flow", "error": f"no errand {flow_id}"}
@@ -374,7 +423,15 @@ class FlowsFacet(Facet):
             return None
         if req.caller() is None:
             return {"ok": False, "status": 401, "error": "a family bearer token (or the hub's own page) is required"}
-        return self.get_flow(req.q("flow_id"))
+        return self.get_flow(req.q("flow_id"), unfinished=req.q_bool("unfinished"), limit=req.q_int("limit", 20))
+
+    def post(self, req: Request) -> Optional[Any]:
+        if req.path != "/api/flows/resume":
+            return None
+        denied = deny_unless_hub(req)
+        if denied:
+            return denied
+        return self.run(str(req.body.get("flow_id") or ""), req.body.get("confirm"), req.body.get("expected_updated"))
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:
@@ -403,17 +460,22 @@ class FlowsFacet(Facet):
         }, {
             "name": "hub_flow_get",
             "description": "An errand's steps and state (done, pending, failed, needs_confirm...), the first step left "
-                           "(next) and the way back to where it started; without flow_id, the latest errands. Read only.",
-            "inputSchema": {"type": "object", "properties": {"flow_id": {"type": "string"}},
+                           "(next) and the way back to where it started. Without flow_id, list recent errands with "
+                           "apps and progress (completed/total). unfinished=true filters before limit. Read only.",
+            "inputSchema": {"type": "object", "properties": {"flow_id": {"type": "string"},
+                            "unfinished": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1,
+                                                                         "maximum": KEEP, "default": 20}},
                             "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }, {
             "name": "hub_flow_resume",
             "description": "Go on with an errand: asks each receiver family_delivery_get before repeating a step whose "
                            "answer was lost, sends what was never sent and waits on what is pending. confirm: [step "
-                           "ids] sends again steps whose receiver cannot say whether it got them.",
+                           "ids] sends again steps whose receiver cannot say whether it got them. Pass the last updated "
+                           "as expected_updated to only resume that version; changed=true means refresh before retrying.",
             "inputSchema": {"type": "object", "properties": {
-                "flow_id": {"type": "string"}, "confirm": {"type": "array", "items": {"type": "string"}}},
+                "flow_id": {"type": "string"}, "confirm": {"type": "array", "items": {"type": "string"}},
+                "expected_updated": {"type": "number"}},
                 "required": ["flow_id"], "additionalProperties": False},
         }]
 
@@ -423,8 +485,10 @@ class FlowsFacet(Facet):
                 res.pop("status")
             return res
         return {"hub_flow_begin": lambda a: strip(self.begin(a)),
-                "hub_flow_get": lambda a: strip(self.get_flow(a.get("flow_id"))),
-                "hub_flow_resume": lambda a: strip(self.run(str(a.get("flow_id") or ""), a.get("confirm")))}
+                "hub_flow_get": lambda a: strip(self.get_flow(a.get("flow_id"), unfinished=a.get("unfinished") is True,
+                                                             limit=a.get("limit", 20))),
+                "hub_flow_resume": lambda a: strip(self.run(str(a.get("flow_id") or ""), a.get("confirm"),
+                                                           a.get("expected_updated")))}
 
 
 __all__ = ["FlowsFacet", "substitute", "validate"]
