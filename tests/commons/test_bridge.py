@@ -222,6 +222,29 @@ def test_autostart_switch(app, data_dir, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ catalogue and calls
 
+async def test_stdio_pool_closes_and_keeps_each_calls_credentials_and_timeout(app, data_dir):
+    b = make(app)
+    await b.tools()
+    async with b._stdio_lifespan(None):
+        client = b._session_client.get()
+        assert client is not None
+        seen = []
+
+        async def record(request):
+            seen.append((request.headers.get("cookie"), request.extensions["timeout"]["read"]))
+
+        client.event_hooks["request"].append(record)
+        client.cookies.set("session", "previous")
+        assert (await b.call("echo")).body == {"echo": {}}
+        app.token = "t" * 40
+        (data_dir / "mcp-token").write_text(app.token)
+        assert (await b.call("slow", {"seconds": 0.01})).body == {"late": True}
+        assert seen == [(None, b.default_timeout), (None, 0.3)]
+        assert app.token_hits == [f"Bearer {TOKEN}", f"Bearer {app.token}"]
+        assert not client.is_closed
+    assert client.is_closed and b._session_client.get() is None
+
+
 async def test_list_and_call(app, data_dir):
     b = make(app)
     tools = await b.tools()
