@@ -43,6 +43,8 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, Union
@@ -195,12 +197,19 @@ def _parse(raw: bytes) -> Any:
         return None
 
 
-async def _post_httpx(url: str, payload: Any, headers: Mapping[str, str], timeout: float) -> tuple[int, Any, str]:
+async def _post_httpx(url: str, payload: Any, headers: Mapping[str, str], timeout: float, client: Any = None) -> tuple[int, Any, str]:
     import httpx
 
     try:
-        async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=min(10.0, timeout)), trust_env=False) as client:
-            response = await client.post(url, json=payload, headers=dict(headers))
+        limits = httpx.Timeout(timeout, connect=min(10.0, timeout))
+        if client is None:
+            async with httpx.AsyncClient(timeout=limits, trust_env=False) as once:
+                response = await once.post(url, json=payload, headers=dict(headers))
+        else:
+            # Share sockets, never credentials, cookies or the preceding tool's timeout.
+            request = client.build_request("POST", url, json=payload, headers=dict(headers), timeout=limits)
+            request.headers.pop("cookie", None)
+            response = await client.send(request)
     except (httpx.ConnectError, httpx.ConnectTimeout) as error:
         raise _ConnectFailed(str(error)) from error
     except httpx.TimeoutException as error:
@@ -234,12 +243,12 @@ def _post_urllib_blocking(url: str, payload: Any, headers: Mapping[str, str], ti
         raise _NoAnswer(f"{type(error).__name__}: {error}") from error
 
 
-async def _post(url: str, payload: Any, headers: Mapping[str, str], timeout: float) -> tuple[int, Any, str]:
+async def _post(url: str, payload: Any, headers: Mapping[str, str], timeout: float, client: Any = None) -> tuple[int, Any, str]:
     try:
         import httpx  # noqa: F401
     except ImportError:
         return await asyncio.to_thread(_post_urllib_blocking, url, payload, headers, timeout)
-    return await _post_httpx(url, payload, headers, timeout)
+    return await _post_httpx(url, payload, headers, timeout, client)
 
 
 def _get_blocking(url: str, timeout: float) -> Any:
@@ -324,6 +333,22 @@ class CatalogBridge:
         self._catalog: list[dict[str, Any]] = []
         self._fetched_at: Optional[float] = None
         self._refresh_lock: Optional[asyncio.Lock] = None
+        self._session_client: ContextVar[Any] = ContextVar("bridge_session_client", default=None)
+
+    @asynccontextmanager
+    async def _stdio_lifespan(self, server: Any):
+        """One pool per running server, separate from the prefetch loop and direct calls."""
+        try:
+            import httpx
+        except ImportError:
+            yield None
+            return
+        async with httpx.AsyncClient(trust_env=False) as client:
+            token = self._session_client.set(client)
+            try:
+                yield None
+            finally:
+                self._session_client.reset(token)
 
     # ----- where things are
     @property
@@ -539,7 +564,7 @@ class CatalogBridge:
             if who.get("X-Agent-Id"):
                 payload["caller"] = who["X-Agent-Id"]            # apps that predate the headers still log who called
             status, body, raw = await _post(f"{self.base_url}/api/agent/call", payload,
-                                            {"Authorization": f"Bearer {token}", **who}, timeout)
+                                            {"Authorization": f"Bearer {token}", **who}, timeout, self._session_client.get())
         except _ConnectFailed:
             if retry and await asyncio.to_thread(self.start_app):
                 return await self._call(name, arguments, progress, retry=False)
@@ -677,7 +702,8 @@ class CatalogBridge:
                 async def get_prompt(self, name: str, arguments: Optional[dict[str, Any]] = None, *args: Any, **kwargs: Any) -> Any:
                     return await skill_prompt(name)
 
-        return Server(name=self.service, instructions=self.instructions or None)
+        options = {"lifespan": self._stdio_lifespan} if version == 1 else {}
+        return Server(name=self.service, instructions=self.instructions or None, **options)
 
     def run_bridge(self) -> None:
         """Entry point: check the URL is local, make sure the app is up (autostart), read the catalogue, serve over stdio.
