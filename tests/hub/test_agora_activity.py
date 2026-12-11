@@ -111,6 +111,24 @@ def test_observed_running_is_agent_scope_not_task_progress(ag):
     assert ag._task_activity(task, observed={"state": "waiting"})["state"] == "waiting"
 
 
+def test_landmarks_identify_equal_time_revisions_beyond_page_one(ag):
+    task = claimed(ag)
+    tid = task["id"]
+    for n, verdict in enumerate(("changes", "approve"), 1):
+        ag.task_submit({"task_id": tid, "agent": "builder", "summary": f"Candidate {n}", "commits": [str(n) * 8]})
+        ag.task_review({"task_id": tid, "agent": "reviewer", "verdict": verdict, "body": "Evidence",
+                        "expected_submission_revision": n})
+    first = ag.timeline({"task_id": tid, "limit": 1})
+    marks = first["landmarks"]
+    assert first["submission_revision"] == 2 and first["has_more"]
+    assert [(m["kind"], m["revision"]) for m in marks] == [
+        ("approve", 2), ("submission", 2), ("changes", 1), ("submission", 1)]
+    for m in marks:
+        page = ag.timeline({"task_id": tid, "after_id": m["event_id"] - 1, "limit": 1})
+        assert page["events"][0]["id"] == m["event_id"]
+        assert "landmarks" not in page
+
+
 def test_timeline_enriches_checkpoints_with_stable_ids_and_associated_debates(ag):
     task = claimed(ag)
     ag.checkpoint({"agent": "builder", "task_id": task["id"], "expected_revision": 0,
@@ -223,6 +241,7 @@ def test_http_cli_and_real_stdio_mcp_share_new_contracts(tmp_path):
         base = hub.config.url.rstrip("/")
         status, page = http(base + f"/api/agora/timeline?task_id={task['id']}&limit=2")
         assert status == 200 and page["has_more"]
+        assert page["landmarks"][0]["kind"] == "checkpoint"
         assert http(base + f"/api/agora/activity?task_id={task['id']}")[1]["activity"]["state"] == "recent"
         assert http(base + f"/api/agora/timeline?task_id={task['id']}&after_id=-1")[1]["ok"] is False
         root = Path(__file__).resolve().parents[2]
@@ -246,7 +265,9 @@ def test_http_cli_and_real_stdio_mcp_share_new_contracts(tmp_path):
             assert descriptor["annotations"]["readOnlyHint"] is True
             assert descriptor["inputSchema"]["additionalProperties"] is False
         assert json.loads(replies[3]["result"]["content"][0]["text"])["activity"]["state"] == "recent"
-        events = json.loads(replies[4]["result"]["content"][0]["text"])["events"]
+        timeline = json.loads(replies[4]["result"]["content"][0]["text"])
+        assert timeline["landmarks"] == page["landmarks"]
+        events = timeline["events"]
         assert any(e["event_kind"] == "checkpoint" for e in events)
         future = ag.clock() + 61
         ag.clock = lambda: future
@@ -314,6 +335,12 @@ def test_real_browser_progress_paging_recovery_and_review_draft(tmp_path, width,
                 assert page.locator(".ag-checkpoint").count() == 1
                 assert page.locator(".ag-checkpoint-history").count() == 1
                 more = page.get_by_role("button", name="Cargar más actividad" if language == "es" else "Load more activity")
+                picker = page.locator(".ag-landmarks select")
+                picker.select_option(index=1)
+                preview = page.locator(".ag-landmark-preview")
+                preview.get_by_text("First reproducible evidence", exact=True).wait_for()
+                preview.locator("button").click()
+                assert more.count() == 1
                 more.click()
                 page.get_by_text("Chronology evidence 109", exact=True).wait_for()
                 assert more.count() == 0
@@ -327,6 +354,10 @@ def test_real_browser_progress_paging_recovery_and_review_draft(tmp_path, width,
                 assert draft.input_value() == "Review draft stays while progress refreshes"
                 assert page.locator(".ag-checkpoint-history").count() == 2
                 assert "r2" in page.locator(".ag-checkpoint h4").inner_text()
+                picker.select_option(index=1)
+                preview.get_by_text("Recovered after a new test", exact=True).wait_for()
+                assert draft.input_value() == "Review draft stays while progress refreshes"
+                preview.locator("button").click()
                 assert page.get_by_text("Chronology evidence 109", exact=True).count() == 1
                 debate = ag.thread_open({"agent": "reviewer", "title": "Cross review", "task_id": task["id"], "body": "Late associated debate"})["thread"]
                 page.evaluate("async () => {await window.fixtureFacet.tick()}")

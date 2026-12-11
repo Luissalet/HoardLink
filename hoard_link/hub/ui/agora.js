@@ -128,6 +128,11 @@
     bound_off: { es: "Asignación quitada", en: "Assignment removed" },
     ago_s: { es: "hace unos segundos", en: "moments ago" },
     no_workspace_lease: { es: "El checkpoint no garantiza exclusividad de la carpeta de trabajo.", en: "A checkpoint does not guarantee exclusive access to the workspace." },
+    landmarks: { es: "Ir a un hito", en: "Jump to a milestone" },
+    milestoneChanges: { es: "Cambios solicitados", en: "Changes requested" },
+    milestoneApproval: { es: "Aprobación", en: "Approval" },
+    milestoneEscalation: { es: "Consulta", en: "Escalation" },
+    returnIndex: { es: "Volver al índice", en: "Back to index" },
     chronology: { es: "Cronología de la tarea", en: "Task chronology" },
     more_events: { es: "Cargar más actividad", en: "Load more activity" },
     activity_error: { es: "No se ha podido cargar la actividad. Puedes volver a intentarlo.", en: "Activity could not be loaded. You can retry." },
@@ -876,10 +881,52 @@
   }
 
   function timelineEvent(event, task, seen) {
+    const node = eventNode(event, task, seen);
+    node.dataset.eventId = event.event_id;
+    return node;
+  }
+
+  function eventNode(event, task, seen) {
     if (event.event_kind !== "checkpoint") return msgView(event, seen);
     const wrap = el("div", "ag-event");
     wrap.appendChild(el("small", "", `${authorName(event.author)} · ${fmtWhen(event.created)}`));
     wrap.appendChild(checkpointView(event.checkpoint, true));
+    return wrap;
+  }
+
+  function landmarkIndex(task, marks, seen) {
+    const wrap = el("section", "ag-landmarks");
+    const picker = el("select", "");
+    picker.style.maxWidth = "100%";
+    picker.setAttribute("aria-label", t("landmarks"));
+    picker.add(new Option(t("landmarks") + " (" + marks.length + ")", ""));
+    const labels = { checkpoint: "checkpoint_record", submission: "submission", changes: "milestoneChanges",
+      approve: "milestoneApproval", resolution: "resolution", escalation: "milestoneEscalation" };
+    for (const mark of marks) {
+      const revision = mark.revision ? " r" + mark.revision : "";
+      const title = t(labels[mark.kind]) + revision + " · " + authorName(mark.author) + " · #" + mark.event_id;
+      picker.add(new Option(title, String(mark.event_id)));
+    }
+    const preview = el("div", "ag-landmark-preview");
+    preview.setAttribute("aria-live", "polite");
+    let request = 0;
+    picker.onchange = async () => {
+      const id = Number(picker.value), epoch = ++request;
+      preview.replaceChildren();
+      if (!id) return;
+      // Seek by durable message id, without expanding intervening pages or recreating the composer.
+      try {
+        const r = await api(`/api/agora/timeline?task_id=${task.id}&after_id=${id - 1}&limit=1`);
+        if (!wrap.isConnected || epoch !== request) return;
+        const event = r?.events?.[0];
+        if (!r?.ok || r.task_id !== task.id || event?.event_id !== id) { toast(t("activity_error"), "err"); return; }
+        const back = el("button", "small ghost", t("returnIndex"));
+        back.onclick = () => { picker.value = ""; preview.replaceChildren(); picker.focus(); };
+        preview.append(timelineEvent(event, task, seen), back);
+        window.HubOpenUri?.links?.(preview);
+      } catch (e) { if (wrap.isConnected && epoch === request) toast(t("activity_error"), "err"); }
+    };
+    wrap.append(picker, preview);
     return wrap;
   }
 
@@ -914,6 +961,7 @@
       lockStatus && [lockStatus.owner, lockStatus.missing, lockStatus.conflicts, lockStatus.owner_changed]]);
     if (detailBox.dataset.sig === sig && detailBox.dataset.key === `${current.type}-${current.id}`) return;
     // Read the controls after the request: edits made during the fetch also survive.
+    const previousMark = detailBox.dataset.key === selectionKey && detailBox.querySelector(".ag-landmarks select")?.value;
     const previousComposer = detailBox.dataset.key === selectionKey ? detailBox.querySelector('.ag-compose') : null;
     const keep = previousComposer?.querySelector('textarea');
     const draft = keep?.value || '', focused = keep && document.activeElement === keep;
@@ -952,6 +1000,15 @@
     const seen = detailBox.dataset.seen ? Number(detailBox.dataset.seen) : null;
     if (r.timeline && task) {
       detailBox.appendChild(el("h4", "", t("chronology")));
+      if (r.timeline.landmarks?.length) {
+        const index = landmarkIndex(task, r.timeline.landmarks, seen);
+        detailBox.appendChild(index);
+        if (previousMark) {
+          const picker = index.querySelector("select");
+          picker.value = previousMark;
+          if (picker.value) picker.onchange();
+        }
+      }
       let page = timelinePages.at(-1);
       for (const part of timelinePages) for (const event of part.events) msgs.appendChild(timelineEvent(event, task, seen));
       detailBox.dataset.timelineAfter = String(page.next_after_id);

@@ -31,6 +31,12 @@ Following a handover, `hub_order_attempt` lets the current owner or coordinator 
 attempt with a reason. The receipt records both agents, the outcome and GPU time, and includes an undo token.
 See [studio admission](docs/STUDIO-ADMISSION.md).
 
+## Task chronology
+
+Use `hub_agora_timeline` with `task_id` for the latest submission revision and the index of events
+in `landmarks`. Open a specific message with `after_id` set to its event ID minus one and `limit` set to one.
+The index references historical messages. Check current task state before acting on a review.
+
 ## Production decisions
 
 Home brings each decision awaiting the person into view. Orders and draft passes load independently of the

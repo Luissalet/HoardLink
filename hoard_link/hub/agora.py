@@ -1104,6 +1104,35 @@ class Agora:
         task = self._task_row(_checkpoint_int(a.get("task_id"), "task_id", 1))
         return {"ok": True, "task_id": task["id"], "activity": self._task_activity(task, idle_s=threshold)}
 
+    def _timeline_landmarks(self, task: dict[str, Any]) -> list[dict[str, Any]]:
+        """Message bookmarks only. Workflow state always comes from the task itself."""
+        rows = self.db.query(
+            "SELECT m.id,m.thread_id,m.author,m.kind,m.body,c.revision FROM messages m "
+            "JOIN threads t ON t.id=m.thread_id LEFT JOIN task_checkpoints c "
+            "ON c.task_id=t.task_id AND c.message_id=m.id AND c.author=m.author "
+            "WHERE t.task_id=? AND (m.kind IN ('proposal','changes','approve','resolution','escalation') "
+            "OR c.revision IS NOT NULL) ORDER BY m.id DESC", (task["id"],))
+        marks = []
+        for row in rows:
+            kind, revision = row["kind"], row["revision"]
+            if revision is not None:
+                kind = "checkpoint"
+            elif kind in ("proposal", "changes", "approve"):
+                if row["thread_id"] != task["thread_id"]:
+                    continue
+                # A submission may quote the previous review. Its own footer follows the summary.
+                pattern = (r"\n\nSubmission revision: ([0-9]{1,10})\nCommits: " if kind == "proposal"
+                           else r"^Reviewed submission revision: ([0-9]{1,10})\nCommits: ")
+                matches = re.findall(pattern, row["body"] or "")
+                if not matches:
+                    continue
+                revision = int(matches[-1])
+                if kind == "proposal":
+                    kind = "submission"
+            marks.append({"event_id": row["id"], "thread_id": row["thread_id"], "kind": kind,
+                          "revision": revision, "author": row["author"]})
+        return marks
+
     @_space_operation
     def timeline(self, a: dict[str, Any]) -> dict[str, Any]:
         """Chronology is stable across equal timestamps and process restarts: cursor = message ID."""
@@ -1132,6 +1161,8 @@ class Agora:
                     event["checkpoint_link"] = "recorded" if cp["message_id"] else "legacy_inferred"
             events.append(event)
         return {"ok": True, "task_id": tid, "events": events, "has_more": len(rows) > limit,
+                **({"landmarks": self._timeline_landmarks(task),
+                    "submission_revision": task["submission_revision"]} if after == 0 else {}),
                 "next_after_id": events[-1]["event_id"] if events else after,
                 "last_event_id": self.db.scalar("SELECT COALESCE(MAX(m.id),0) FROM messages m "
                                                "JOIN threads t ON t.id=m.thread_id WHERE t.task_id=?", (tid,))}
@@ -3586,7 +3617,7 @@ TOOLS: list[dict[str, Any]] = [
      "description": "Task progress evidence: task notes/checkpoints versus heartbeat and agent observation. Read-only inference; never changes status or wakes agents.",
      "inputSchema": _schema({"task_id": _TASK, "idle_after_s": {"type": "integer", "minimum": 60, "maximum": 604800}}, ["task_id"])},
     {"name": "hub_agora_timeline", "read": True,
-     "description": "Durable task chronology including associated thread messages, state/lock/review records and versioned checkpoints. Oldest first; pass next_after_id as after_id.",
+     "description": "Durable task chronology including associated thread messages, state/lock/review records and versioned checkpoints. First page includes newest-first landmarks and current submission_revision. Read an event with after_id=event_id-1 and limit=1. Events oldest first, pass next_after_id as after_id.",
      "inputSchema": _schema({"task_id": _TASK, "after_id": {"type": "integer", "minimum": 0},
                              "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, ["task_id"])},
     {"name": "hub_agora_checkpoint",
