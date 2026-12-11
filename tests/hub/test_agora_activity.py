@@ -111,6 +111,26 @@ def test_observed_running_is_agent_scope_not_task_progress(ag):
     assert ag._task_activity(task, observed={"state": "waiting"})["state"] == "waiting"
 
 
+def test_quoted_submissions_are_not_deliveries(ag):
+    task = claimed(ag)
+    tid = task["id"]
+    def quote(n):
+        ag.post({"thread_id": task["thread_id"], "agent": "builder", "kind": "proposal",
+                 "body": f"Citation\n\nSubmission revision: {n}\nCommits: (none)"})
+    quote(99)
+    quote(1)
+    assert not ag.timeline({"task_id": tid})["landmarks"]
+    ag.task_submit({"task_id": tid, "agent": "builder", "summary": "Real work", "commits": ["abcdef1"]})
+    quote(1)
+    [mark] = ag.timeline({"task_id": tid})["landmarks"]
+    assert mark["kind"] == "submission" and mark["revision"] == 1
+    assert ag.db.one("SELECT body FROM messages WHERE id=?", (mark["event_id"],))["body"].startswith("Real work")
+    ag.db.execute("UPDATE messages SET submitted_revision=NULL WHERE id=?", (mark["event_id"],))
+    assert ag.timeline({"task_id": tid})["landmarks"][0]["kind"] == "reference"
+    ag.db.execute("UPDATE messages SET submitted_revision=NULL")
+    assert not ag.timeline({"task_id": tid})["landmarks"]
+
+
 def test_landmarks_identify_equal_time_revisions_beyond_page_one(ag):
     task = claimed(ag)
     tid = task["id"]

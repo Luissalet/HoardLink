@@ -252,6 +252,8 @@ MIGRATIONS.append(agora_orders.DECISION_NOTICE_MIGRATION)
 MIGRATIONS.append(order_gate_readiness.MIGRATION)
 MIGRATIONS.append(agora_orders.DELIVERY_MIGRATION)
 MIGRATIONS.append(agora_quota_floors.MIGRATION)
+# NULL identifies messages predating recorded submission links. A free proposal has zero.
+MIGRATIONS.append("ALTER TABLE messages ADD COLUMN submitted_revision INTEGER;")
 #: The last thing a task's owner wrote in the task's threads since a moment (the progress its activity is read from).
 OWNER_NOTE_SQL = ("SELECT m.id,m.created FROM messages m JOIN threads t ON t.id=m.thread_id "
                   "WHERE t.task_id=? AND m.author=? AND m.created>=? ORDER BY m.id DESC LIMIT 1")
@@ -1107,12 +1109,13 @@ class Agora:
     def _timeline_landmarks(self, task: dict[str, Any]) -> list[dict[str, Any]]:
         """Message bookmarks only. Workflow state always comes from the task itself."""
         rows = self.db.query(
-            "SELECT m.id,m.thread_id,m.author,m.kind,m.body,c.revision FROM messages m "
+            "SELECT m.id,m.thread_id,m.author,m.kind,m.body,m.submitted_revision,c.revision FROM messages m "
             "JOIN threads t ON t.id=m.thread_id LEFT JOIN task_checkpoints c "
             "ON c.task_id=t.task_id AND c.message_id=m.id AND c.author=m.author "
             "WHERE t.task_id=? AND (m.kind IN ('proposal','changes','approve','resolution','escalation') "
             "OR c.revision IS NOT NULL) ORDER BY m.id DESC", (task["id"],))
         marks = []
+        legacy = {}
         for row in rows:
             kind, revision = row["kind"], row["revision"]
             if revision is not None:
@@ -1120,18 +1123,30 @@ class Agora:
             elif kind in ("proposal", "changes", "approve"):
                 if row["thread_id"] != task["thread_id"]:
                     continue
-                # A submission may quote the previous review. Its own footer follows the summary.
-                pattern = (r"\n\nSubmission revision: ([0-9]{1,10})\nCommits: " if kind == "proposal"
-                           else r"^Reviewed submission revision: ([0-9]{1,10})\nCommits: ")
-                matches = re.findall(pattern, row["body"] or "")
-                if not matches:
-                    continue
-                revision = int(matches[-1])
                 if kind == "proposal":
-                    kind = "submission"
+                    revision = row["submitted_revision"]
+                    if revision is None:
+                        # Old summaries may be quoted. Only offer a unique reference within the task's range.
+                        hits = re.findall(r"\n\nSubmission revision: ([0-9]{1,10})\nCommits: ", row["body"] or "")
+                        if not hits:
+                            continue
+                        revision = int(hits[-1])
+                        legacy[revision] = legacy.get(revision, 0) + 1
+                        kind = "reference"
+                    else:
+                        kind = "submission"
+                else:
+                    vote = re.match(r"Reviewed submission revision: ([0-9]{1,10})\nCommits: ", row["body"] or "")
+                    if not vote:
+                        continue
+                    revision = int(vote[1])
+                if not 1 <= revision <= task["submission_revision"]:
+                    continue
             marks.append({"event_id": row["id"], "thread_id": row["thread_id"], "kind": kind,
                           "revision": revision, "author": row["author"]})
-        return marks
+        confirmed = {m["revision"] for m in marks if m["kind"] == "submission"}
+        return [m for m in marks if m["kind"] != "reference" or
+                (legacy[m["revision"]] == 1 and m["revision"] not in confirmed)]
 
     @_space_operation
     def timeline(self, a: dict[str, Any]) -> dict[str, Any]:
@@ -1246,9 +1261,11 @@ class Agora:
         return {"ok": True, "task_id": task_id, "checkpoints": items, "has_more": len(rows) > limit,
                 "next_after_revision": items[-1]["revision"] if items else after}
 
-    def _msg(self, thread_id: int, author: str, kind: str, body: str, mentions: Optional[list[str]] = None) -> int:
+    def _msg(self, thread_id: int, author: str, kind: str, body: str, mentions: Optional[list[str]] = None,
+             *, submitted_revision: int = 0) -> int:
         now = self.clock()
         mid = self.db.insert("messages", {"thread_id": thread_id, "author": author, "kind": kind, "body": body,
+                                          "submitted_revision": submitted_revision,
                                           "mentions": _j(mentions), "created": now})
         self.db.execute("UPDATE threads SET updated=? WHERE id=?", (now, thread_id))
         if kind != "production_decision":
@@ -2385,7 +2402,7 @@ class Agora:
             if stale_note:
                 self._system(task, stale_note, agent)
             self._msg(int(task["thread_id"]), agent, "proposal", summary + details,
-                      [reviewer] if reviewer else [])
+                      [reviewer] if reviewer else [], submitted_revision=revision)
         self._bump("agora.task.review", {"task_id": task["id"], "agent": agent, "reviewer": reviewer,
                                           "submission_revision": revision, "commits": task["commits"],
                                           "blocks": len(blocks or [])})

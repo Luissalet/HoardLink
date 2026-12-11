@@ -16,8 +16,9 @@ Chronology uses durable message IDs. Existing task system messages already recor
 
 The first timeline page provides `submission_revision` and a newest-first index called `landmarks`.
 Each bookmark identifies the message, thread, author, kind and relevant revision when available.
-Submission and vote labels are derived from message headers and are navigation aids, not authorization
-or proof of current approval. Checkpoint bookmarks require the recorded message reference.
+Only messages linked by the submission transaction are labelled as submissions. A unique older header
+within the recorded revision range is a historical reference. Votes come from typed review messages.
+Read the task itself to determine current approval. Checkpoint bookmarks require the recorded message reference.
 Selecting a bookmark fetches the event by ID without paging through the thread or replacing the draft.
 
 ## API and transport contract

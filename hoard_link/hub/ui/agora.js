@@ -129,6 +129,7 @@
     ago_s: { es: "hace unos segundos", en: "moments ago" },
     no_workspace_lease: { es: "El checkpoint no garantiza exclusividad de la carpeta de trabajo.", en: "A checkpoint does not guarantee exclusive access to the workspace." },
     landmarks: { es: "Ir a un hito", en: "Jump to a milestone" },
+    milestoneReference: { es: "Referencia histórica", en: "Historical reference" },
     milestoneChanges: { es: "Cambios solicitados", en: "Changes requested" },
     milestoneApproval: { es: "Aprobación", en: "Approval" },
     milestoneEscalation: { es: "Consulta", en: "Escalation" },
@@ -900,7 +901,7 @@
     picker.style.maxWidth = "100%";
     picker.setAttribute("aria-label", t("landmarks"));
     picker.add(new Option(t("landmarks") + " (" + marks.length + ")", ""));
-    const labels = { checkpoint: "checkpoint_record", submission: "submission", changes: "milestoneChanges",
+    const labels = { reference: "milestoneReference", checkpoint: "checkpoint_record", submission: "submission", changes: "milestoneChanges",
       approve: "milestoneApproval", resolution: "resolution", escalation: "milestoneEscalation" };
     for (const mark of marks) {
       const revision = mark.revision ? " r" + mark.revision : "";
