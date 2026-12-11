@@ -6,6 +6,8 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from hoard_link.hub import tools
 from hoard_link.hub.flows import FlowsFacet, validate
 
@@ -272,6 +274,35 @@ def test_missing_receipt_cannot_disprove_a_write_sent_without_a_key(tmp_path):
         result = tools.call(hub, "hub_flow_resume", {"flow_id": "f"})
         assert result["state"] == "needs_confirm"
         assert len(receiver.sends("draft")) == 1 and not receiver.sends("family_delivery_get")
+    finally:
+        hub.close()
+        receiver.app.stop()
+
+
+@pytest.mark.parametrize("case", ["outcome_unknown", "submission_unknown", "no_receipt_id", "legacy", "confirmed_missing"])
+def test_only_a_matching_missing_receipt_for_a_sent_key_can_authorize_replay(tmp_path, case):
+    receiver = Receiver("writers", "draft", "chapter")
+    hub = make_hub(tmp_path, [receiver.app])
+    try:
+        if case in ("outcome_unknown", "submission_unknown"):
+            receiver.app.handlers["draft"] = lambda _: {"ok": False, case: True, "error": "answer lost"}
+            receiver.app.handlers["family_delivery_get"] = lambda _: (500, {"error": "offline"})
+        else:
+            receiver.app.handlers["draft"] = lambda _: (500, {"error": "lost"})
+        if case == "no_receipt_id":
+            receiver.app.handlers["family_delivery_get"] = lambda _: {"status": "missing"}
+        if case == "legacy":
+            receiver.app.tools[0]["inputSchema"] = {"type": "object", "additionalProperties": False}
+        tools.call(hub, "hub_flow_begin", {"flow_id": "f", "steps": [{"id": "a", "app": "writers", "tool": "draft"}]})
+        if case == "legacy":
+            path = tmp_path / "hubdata" / "flows.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            del data["flows"]["f"]["steps"][0]["sent_request_id"]
+            path.write_text(json.dumps(data), encoding="utf-8")
+        receiver.app.handlers["draft"] = receiver.deliver
+        result = tools.call(hub, "hub_flow_resume", {"flow_id": "f"})
+        assert result["state"] == ("done" if case == "confirmed_missing" else "needs_confirm")
+        assert len(receiver.sends("draft")) == (2 if case == "confirmed_missing" else 1)
     finally:
         hub.close()
         receiver.app.stop()

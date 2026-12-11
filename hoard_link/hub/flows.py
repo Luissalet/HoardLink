@@ -241,6 +241,8 @@ class FlowsFacet(Facet):
                 return None, prefix + "delivery outcome unknown"
             return None, (prefix + str(res.get("error") or res.get("code") or "failed"))[:300]
         inner = _unwrap(res.get("result"))
+        if isinstance(inner, dict) and (inner.get("outcome_unknown") or inner.get("submission_unknown")):
+            return None, "delivery outcome unknown"
         if isinstance(inner, dict) and inner.get("ok") is False and inner.get("status") not in ("failed", "pending"):
             # The receiver answered and refused it ({ok: false}): nothing was done, it can be sent again.
             return None, ("refused: " + str(inner.get("error") or inner.get("code") or "failed"))[:300]
@@ -271,8 +273,7 @@ class FlowsFacet(Facet):
         if step.get("sent_request_id") is False:
             return "unknown", None
         answer, error = self._call(step["app"], DELIVERY_TOOL, {"request_id": step["request_id"]})
-        if (error is not None or not isinstance(answer, dict)
-                or answer.get("request_id", step["request_id"]) != step["request_id"]):
+        if error is not None or not isinstance(answer, dict) or answer.get("request_id") != step["request_id"]:
             return "unknown", None
         status = answer.get("status")
         if status == "done":
@@ -280,6 +281,9 @@ class FlowsFacet(Facet):
         if status == "pending":
             return "pending", answer
         if status == "missing":
+            # Old stores lacked the flag. Only an explicit argument proves the original tool got the key.
+            if not step.get("sent_request_id", step["arguments"].get("request_id") == step["request_id"]):
+                return "unknown", None
             return "missing", None
         if status == "failed":
             return "failed", answer
