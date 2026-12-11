@@ -97,6 +97,33 @@ def test_declared_vite_layout_and_real_http_match(demo):
     assert stale["fingerprint"] != row["fingerprint"]
 
 
+def test_express_launcher_matches_only_exact_injection_and_current_assets(demo):
+    tag = b'<script type="module" src="/api/copilot/launcher.js"></script>'
+    entry = demo.output / "index.html"
+    installed = demo.served / "index.html"
+    body = INDEX.replace(b"</html>", b"<body>Studio</BODY></html>")
+    rendered = body.replace(b"</BODY>", tag + b"</BODY>")
+    write(entry, body)
+    write(installed, rendered)
+    assert _status(demo.app)["reason"] == "mismatch"
+
+    for file in ("express.js", "copilot.js"):
+        write(demo.repo / "server/hoard-commons" / file, b"")
+    row = _status(demo.app)
+    assert row["state"] == "current"
+    assert row["served_entry_sha256"] == sha256(rendered).hexdigest()
+    for wrong in (body + tag, rendered.replace(tag, tag + tag),
+                  rendered.replace(b"launcher", b"alternate"), rendered.replace(b"Studio", b"Earlier")):
+        write(installed, wrong)
+        assert _status(demo.app)["reason"] == "mismatch"
+
+    write(entry, INDEX)
+    write(installed, INDEX + tag)
+    assert _status(demo.app)["state"] == "current"
+    write(demo.served / "assets/app.js", b"old")
+    assert _status(demo.app)["reason"] == "mismatch"
+
+
 def test_console_requires_matching_served_html_as_well_as_assets(demo):
     commit(demo.repo, {
         ".gitignore": b"/apps/agora/dist/\n",

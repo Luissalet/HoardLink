@@ -20,6 +20,11 @@ response have distinct results.
   `/agora/`. The inputs include the console sources and the shared production
   decision files it imports. The check compares the complete HTML response
   after applying the same URL and browser-session markup as the console.
+- Applications shipping the common Express and Copilot adapters in
+  `server/hoard-commons` may serve the exact entry or the result of the common
+  launcher injection. This inserts one fixed local module tag before the last
+  closing body tag, or at the end if absent. The response hash still covers
+  the actual bytes served. Checks on all assets linked by the build still apply.
 - Faustus declares `static/studio` in its Vite configuration. The Hub checks
   `/static/studio/studio.js` on its configured local service.
 - Other registered applications can declare their output in the

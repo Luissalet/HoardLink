@@ -204,6 +204,24 @@ def _read_url(base: str, route: str) -> bytes:
     return content
 
 
+def _entry_matches(app: AppUI, build: Build, expected: bytes, served: bytes) -> bool:
+    if served == expected:
+        return True
+    # Express installSpa may inject the common launcher at response time. Reproduce
+    # that one transformation on the trusted entry, never strip markup from HTTP.
+    tag = b'<script type="module" src="/api/copilot/launcher.js"></script>'
+    if (len(served) != len(expected) + len(tag) or not build.entry.lower().endswith(".html")
+            or b"/api/copilot/launcher.js" in expected or app.root is None):
+        return False
+    common = app.root / "server" / "hoard-commons"
+    if not all((common / name).is_file() for name in ("express.js", "copilot.js")):
+        return False
+    at = expected.lower().rfind(b"</body>")
+    if at < 0:
+        at = len(expected)
+    return served == expected[:at] + tag + expected[at:]
+
+
 def _runtime(app: AppUI, build: Build, body: bytes, assets: dict[str, str],
              contents: dict[str, bytes]) -> tuple[str, str | None]:
     state, served_hash = "unreachable", None
@@ -211,7 +229,8 @@ def _runtime(app: AppUI, build: Build, body: bytes, assets: dict[str, str],
         try:
             served = _read_url(url, build.route)
             served_hash = sha256(served).hexdigest()
-            if served == body and all(_read_url(url, route) == contents[path] for path, route in assets.items()):
+            if _entry_matches(app, build, body, served) and all(
+                    _read_url(url, route) == contents[path] for path, route in assets.items()):
                 return "matched", served_hash
             state = "mismatch"
         except (OSError, ValueError):
