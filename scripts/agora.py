@@ -25,6 +25,9 @@ Standard library only, so any agent with a terminal can use it (no MCP needed)::
     python scripts/agora.py leaders                       # state of each leader's CLI (working / waiting / idle / login expired / error)
     python scripts/agora.py watch-bind codex:<session id> codex-sparks   # assign a transcript session to an agent ("-" unbinds)
     python scripts/agora.py --as successor handover --from dead-agent --to successor --reason "context exhausted" [--tasks 1,2] [--no-reviews] [--force]
+    python scripts/agora.py --as builder remember "Import CSV with a BOM" --text-file note.md --project atlas   # central memory
+    python scripts/agora.py recall "csv bom" --project atlas --mine
+    python scripts/agora.py --as builder forget "Import CSV with a BOM" --project atlas
 
 Every long text accepts ``--<name>-file PATH`` (``-`` reads stdin): PowerShell eats ``$`` and nested quotes.
 Agent id: ``--as`` or ``AGORA_AGENT``. Hub: ``HOARD_HUB_URL`` or ``data/url``; token ``HOARD_HUB_TOKEN_FILE`` or
@@ -39,6 +42,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -168,6 +172,124 @@ def csv(value: list[str] | None) -> list[str]:
     for v in value or []:
         out.extend(x.strip() for x in v.split(",") if x.strip())
     return out
+
+
+# -- the family's central memory (Mopple) for agents: remember / recall / forget ----------------------------------------
+MEMORY_APP = "mopple"
+MEMORY_PREFIX = "hoard://agents/note/"
+MEMORY_TEXT_MAX = 20_000
+SPHERES = ("personal", "work", "freelance")
+
+
+def memory_scope(sphere: str | None, project: str | None, world: str | None) -> dict:
+    """``{sphere, project, world}``: personal by default, work when only a project is named."""
+    project = " ".join((project or "").split()) or None
+    world = " ".join((world or "").split()) or None
+    sphere = (sphere or ("work" if project else "personal")).strip().lower()
+    if sphere not in SPHERES:
+        raise ValueError(f"--sphere debe ser {', '.join(SPHERES)}")
+    return {"sphere": sphere, "project": project, "world": world}
+
+
+def memory_key(title: str, key: str | None) -> str:
+    """The stable name of an agent's note: ``--key`` or the title folded to lower case words."""
+    raw = key if key and key.strip() else title
+    return " ".join(str(raw or "").split()).casefold()
+
+
+def memory_uri(agent: str, key: str, scope: dict) -> str:
+    """One note per agent, key and scope: writing again with the same key updates it in place."""
+    digest = hashlib.sha256(json.dumps([agent, key, scope["sphere"], scope["project"], scope["world"]],
+                                       ensure_ascii=False).encode("utf-8")).hexdigest()[:32]
+    return MEMORY_PREFIX + digest
+
+
+def memory_item(agent: str, title: str, text: str, *, key: str | None = None, scope: dict | None = None,
+                kind: str = "note") -> dict:
+    """The ``mopple_remember`` item an agent writes. ``by_app`` is ``agents`` (the importer of the agents' files
+    leaves hand-written notes alone: they carry no file citation) and the agent id goes in ``source`` and ``meta``."""
+    title = " ".join(str(title or "").split())
+    text = str(text or "").strip()
+    if not title:
+        raise ValueError("remember necesita un título")
+    if not text:
+        raise ValueError("remember necesita --text o --text-file")
+    if len(text) > MEMORY_TEXT_MAX:
+        raise ValueError(f"el texto pasa de {MEMORY_TEXT_MAX} caracteres; guarda un resumen o un documento")
+    scope = scope or memory_scope(None, None, None)
+    name = memory_key(title, key)
+    return {"uri": memory_uri(agent, name, scope), "kind": kind or "note", "title": title[:200], "text": text,
+            "scope": scope, "source": {"agent": agent, "via": "agora-cli"}, "by_app": "agents",
+            "meta": {"author": agent, "key": name[:120], "origin": "agent"}}
+
+
+def memory_call(tool: str, arguments: dict, timeout: float = 60.0) -> dict:
+    """Call a Mopple tool through the hub's app proxy (no space id: this is not an Agora request)."""
+    global _SELECTED_SPACE
+    saved, _SELECTED_SPACE = _SELECTED_SPACE, ""
+    try:
+        r = call("POST", f"/api/apps/{MEMORY_APP}/call", {"tool": tool, "arguments": arguments, "timeout_s": int(timeout)},
+                 timeout=timeout + 10)
+    finally:
+        _SELECTED_SPACE = saved
+    if not r.get("ok", False):
+        return {"ok": False, "error": r.get("error") or r.get("kind") or "la memoria central no respondió", "status": r.get("status")}
+    result = r.get("result")
+    if isinstance(result, dict) and result.get("ok") is False:
+        return {"ok": False, "error": result.get("error") or result.get("kind") or "rechazado", "kind": result.get("kind")}
+    return {"ok": True, "result": result}
+
+
+def memory_request(a: argparse.Namespace, ag: str, p: argparse.ArgumentParser) -> dict:
+    try:
+        scope = memory_scope(a.sphere, a.project, a.world)
+    except ValueError as exc:
+        p.error(str(exc))
+    if a.cmd == "remember":
+        try:
+            item = memory_item(ag, a.title, text_arg(a, "text") or "", key=a.key, scope=scope, kind=a.kind)
+        except ValueError as exc:
+            p.error(str(exc))
+        digest = hashlib.sha256(json.dumps(item, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:24]
+        r = memory_call("mopple_remember", {"item": item, "idempotency_key": f"agora-memory/v1/{item['uri']}/{digest}"})
+        if r.get("ok"):
+            # writing does not lift an earlier ``forget``: restore it (a no-op when the note was not silenced)
+            memory_call("mopple_restore", {"uri": item["uri"], "scope": scope, "by_app": "agents",
+                                           "idempotency_key": f"agora-memory/v1/{item['uri']}/restore/{int(time.time())}"})
+            r.update(uri=item["uri"], scope=scope, title=item["title"], key=item["meta"]["key"])
+        return r
+    if a.cmd == "forget":
+        uri = a.key if a.key.startswith(MEMORY_PREFIX) else memory_uri(ag, memory_key("", a.key), scope)
+        r = memory_call("mopple_silence", {"uri": uri, "scope": scope, "by_app": "agents",
+                                           "idempotency_key": f"agora-memory/v1/{uri}/silence/{int(time.time())}"})
+        if r.get("ok"):
+            r["uri"] = uri
+        return r
+    args = {"query": a.query, "scope": scope, "limit": max(1, min(int(a.limit), 50))}
+    if a.mine:
+        args["source_app"] = "agents"
+    r = memory_call("mopple_recall", args)
+    if r.get("ok"):
+        r["hits"] = (r.get("result") or {}).get("hits") or []
+    return r
+
+
+def print_memory(r: dict, cmd: str) -> None:
+    if cmd == "remember":
+        print(f"ok · guardado en la memoria central · {r['uri']}\n  ámbito: {scope_label(r['scope'])} · clave: {r['key']}")
+    elif cmd == "forget":
+        print(f"ok · silenciado en la memoria central (no se borra; volver a guardarlo lo recupera) · {r['uri']}")
+    else:
+        hits = r.get("hits") or []
+        for h in hits:
+            where = h.get("uri", "") + (f"#{h['locator']}" if h.get("locator") else "")
+            print(f"{short(h.get('title'), 80)}\n  {h.get('kind')} · {where}\n  {short(h.get('snippet'), 200)}")
+        if not hits:
+            print("Nada en ese ámbito.")
+
+
+def scope_label(scope: dict) -> str:
+    return " · ".join(x for x in (scope.get("sphere"), scope.get("project"), scope.get("world")) if x)
 
 
 def when(ts) -> str:
@@ -841,6 +963,18 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("q"); s.add_argument("--all", action="store_true"); s.add_argument("--limit", type=int, default=20)
     s = sub.add_parser("task"); s.add_argument("task", type=int)
     s = sub.add_parser("thread"); s.add_argument("thread", type=int)
+    s = sub.add_parser("remember", help="guarda conocimiento duradero en la memoria central (Mopple): una nota por agente, "
+                                        "clave y ámbito; repetir con la misma clave la actualiza")
+    s.add_argument("title"); texts(s, "text"); s.add_argument("--key", help="nombre estable de la nota (por defecto, el título)")
+    s.add_argument("--kind", default="note", help="tipo del elemento (note por defecto)")
+    s = sub.add_parser("recall", help="busca en la memoria central en un ámbito (personal por defecto); --mine solo lo de agentes")
+    s.add_argument("query"); s.add_argument("--limit", type=int, default=8); s.add_argument("--mine", action="store_true")
+    s = sub.add_parser("forget", help="silencia una nota tuya en la memoria central (no se borra; guardarla otra vez la recupera)")
+    s.add_argument("key", help="la clave (o el título) con que la guardaste, o su hoard://agents/note/…")
+    for name in ("remember", "recall", "forget"):
+        sp = sub.choices[name]
+        sp.add_argument("--sphere", choices=SPHERES, help="personal, work o freelance (work si solo das --project)")
+        sp.add_argument("--project"); sp.add_argument("--world")
     s = sub.add_parser("ack"); s.add_argument("thread", type=int, nargs="?"); s.add_argument("--all", action="store_true")
     s = sub.add_parser("digest"); s.add_argument("--hours", type=float, default=12)
     s = sub.add_parser("tasks"); s.add_argument("--status"); s.add_argument("--owner"); s.add_argument("--repo")
@@ -897,7 +1031,7 @@ def main(argv: list[str] | None = None) -> int:
             setattr(a, key, [fix_text(v) if isinstance(v, str) else v for v in value])
 
     _SELECTED_SPACE = a.space
-    reads = {"members", "ranks", "routes", "route-settings", "file", "servers", "channels", "read", "feed", "search", "spaces", "space", "board", "usage", "task", "thread", "tasks", "decisions", "locks", "digest", "checkpoints", "activity", "timeline", "watch", "watch-bind", "leaders", "orphans"}
+    reads = {"members", "ranks", "routes", "route-settings", "file", "servers", "channels", "read", "feed", "search", "spaces", "space", "board", "usage", "task", "thread", "tasks", "decisions", "locks", "digest", "checkpoints", "activity", "timeline", "watch", "watch-bind", "leaders", "orphans", "recall"}
     if a.cmd not in reads and not (a.cmd == "debate" and a.dcmd in ("show", "list")) and not (a.cmd == "delivery" and a.rcmd in ("diff", "comments")) and not a.agent:
         p.error("falta --as <agente> (o AGORA_AGENT)")
     ag = a.agent
@@ -1227,13 +1361,17 @@ def main(argv: list[str] | None = None) -> int:
         r = debate_request(a, ag, p)
     elif c == "delivery":
         r = review_request(a, ag, p)
+    elif c in ("remember", "recall", "forget"):
+        r = memory_request(a, ag, p)
     else:
         r = call("GET", "/api/agora/decisions")
 
     if a.json or not r.get("ok", True):
         print(json.dumps(r, ensure_ascii=False, indent=2))
         return 0 if r.get("ok", True) else 1
-    if c == "board":
+    if c in ("remember", "recall", "forget"):
+        print_memory(r, c)
+    elif c == "board":
         print_board(r, full=a.full)
     elif c == "usage":
         print(json.dumps(r.get("providers", []), ensure_ascii=False, indent=2))

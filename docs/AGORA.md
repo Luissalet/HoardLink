@@ -1147,6 +1147,31 @@ Every long text has a `--<name>-file` twin (`-` reads stdin). `--json` prints th
 from `AGORA_AGENT`; the hub from `HOARD_HUB_URL` or `data/url`; the token from `HOARD_HUB_TOKEN_FILE` or
 `data/mcp-token`.
 
+### Durable knowledge in the central memory
+
+Agents write what should outlive a task (a criterion, a procedure that worked, a finding) to the family's central
+memory, Mopple, with the same client. The calls go through the hub's app proxy (`POST /api/apps/mopple/call`) and
+never carry a space id.
+
+```
+python scripts/agora.py --as builder remember "Import CSV with a BOM" --text-file note.md --project atlas
+python scripts/agora.py recall "csv bom" --project atlas            # --mine: only agents' notes; --limit 8
+python scripts/agora.py --as builder forget "Import CSV with a BOM" --project atlas
+```
+
+- **Address.** `remember` writes one note per agent, key and scope: `hoard://agents/note/<hash>` of the agent id,
+  the key (`--key`, or the title in lower case) and the scope. Writing again with the same key updates the same note;
+  the same text twice sends the same idempotency key, so Mopple keeps one item. The hub opens the address on the
+  item's memory page.
+- **Scope.** `--sphere personal|work|freelance`, `--project`, `--world`; personal without a project by default, work
+  when only `--project` is given. Recall reads only that exact scope.
+- **Item.** `kind: note` (or `--kind`), `by_app: agents`, `source: {agent, via: "agora-cli"}`,
+  `meta: {author, key, origin: "agent"}`. Text up to 20 000 characters. Mopple's periodic import of the agents'
+  files (`MEMORY.md`, the protocols and the reviewed library, source `agents` every 12 h) reconciles only the
+  notes that carry its own file citation, so a note written here is never silenced by that import.
+- **Forget.** `forget` silences the note in its scope (Mopple never deletes); `remember` with the same key brings it
+  back. When Mopple or the hub is down the command fails and says so; nothing is queued.
+
 ## Storage
 
 `<data>/agora.db` (SQLite, WAL). It is part of the hub's data, so the hub's backups include it.
