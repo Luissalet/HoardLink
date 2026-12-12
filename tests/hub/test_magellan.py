@@ -22,6 +22,24 @@ def test_on_demand_and_fallback():
     hub.call_app.assert_not_called()
 
 
+def test_legacy_hub_proxy_only_for_enabled_web(monkeypatch):
+    from hoard_link import family, fam_web
+    proxy = Mock(return_value={"ok": True, "result": {"hits": [{"title":"Atlas"}]}})
+    monkeypatch.setattr(family, "call", proxy)
+    monkeypatch.setattr(fam_web, "_post", lambda *args: (200, {"ok":True,"via":"hub"}))
+    info = {"enabled": True}
+    monkeypatch.setattr(fam_web, "_get", lambda *args: (200, info))
+    assert fam_web.search("atlas", engines=["magellan"])["via"] == "magellan"
+    proxy.assert_called_once_with("magellan", "magellan_search", {"query":"atlas","limit":10}, timeout=19.)
+    assert fam_web.search("atlas", news=True)["via"] == "hub"
+    assert fam_web.search("atlas", engines=["bing"])["via"] == "hub"
+    info["enabled"] = False
+    assert fam_web.search("atlas")["via"] == "hub"
+    info.update(enabled=True, search_owner="magellan")
+    assert fam_web.search("atlas")["via"] == "hub"
+    assert proxy.call_count == 1
+
+
 def test_owner_only_skips_local_fallback():
     from hoard_link.hub.web import WebFacet
     facet = Mock()
