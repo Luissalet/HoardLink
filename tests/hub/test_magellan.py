@@ -20,3 +20,16 @@ def test_on_demand_and_fallback():
     hub.call_app.reset_mock()
     assert magellan.search(hub, "reader", "term", 3, 5) is None
     hub.call_app.assert_not_called()
+
+
+def test_owner_only_skips_local_fallback():
+    from hoard_link.hub.web import WebFacet
+    facet = Mock()
+    facet.hub.get.return_value = None
+    facet._caller_name.return_value = "client"
+    WebFacet.search(facet, "client", False, {"query": "map", "engines": ["magellan"]})
+    facet.web_search.return_value.search.assert_not_called()
+    facet.web_search.return_value.search.return_value = ([], {})
+    facet.web_search.return_value.available_engines.return_value = ["ddg"]
+    WebFacet.search(facet, "client", False, {"query": "map"})
+    facet.web_search.return_value.search.assert_called_once()

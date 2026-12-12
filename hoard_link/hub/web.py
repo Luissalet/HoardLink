@@ -678,6 +678,8 @@ class WebFacet(Facet):
             if not isinstance(engines, list) or not all(isinstance(e, str) for e in engines):
                 raise _Bad("engines: a list of engine names")
             unknown = [e for e in engines if e not in DEFAULT_ENGINES]
+            if engines == ["magellan"] and not body.get("news"):
+                unknown = []
             if unknown:
                 raise _Bad(f"unknown engine(s): {', '.join(unknown)} (use {', '.join(DEFAULT_ENGINES)})")
         news = bool(body.get("news"))
@@ -687,11 +689,13 @@ class WebFacet(Facet):
         owner = None
         try:
             from . import magellan
-            if not news and not engines:
+            if not news and (not engines or engines == ["magellan"]):
                 owner = magellan.search(self.hub, caller, query, limit, int(days or 0))
             if owner:
                 hits, errors = owner["hits"], owner.get("errors", {})
                 engines = owner.get("engines") or ["magellan"]
+            elif engines == ["magellan"]:
+                hits, errors = [], {"magellan": "no usable results or service unavailable"}
             else:
                 hits, errors = ws.search(query, limit, freshness_days=int(days) if days else None, engines=engines or None, news=news)
         except Exception as exc:  # noqa: BLE001
@@ -931,7 +935,8 @@ class WebFacet(Facet):
                 "inputSchema": {"type": "object", "properties": {
                     "query": {"type": "string"}, "limit": {"type": "integer", "default": 10},
                     "freshness_days": {"type": "integer", "description": "Only results from the last N days."},
-                    "engines": {"type": "array", "items": {"type": "string", "enum": list(DEFAULT_ENGINES)}},
+                    "engines": {"type": "array", "items": {"type": "string", "enum": [*DEFAULT_ENGINES, "magellan"]},
+                                "description": "Use magellan alone to suppress local fallback for web searches."},
                     "news": {"type": "boolean", "default": False, "description": "Search the news engines."}},
                     "required": ["query"], "additionalProperties": False},
                 "annotations": {"readOnlyHint": True, "openWorldHint": True},
