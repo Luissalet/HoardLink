@@ -48,3 +48,18 @@ sending anything. Retrying a begin with a different project, scope, step or depe
 A server error or mismatched receipt leaves the step unconfirmed. When the original tool accepted no
 request id, a missing receipt cannot establish that the call failed. Check the destination before confirming
 an individual resend. Receivers implement their own receipt storage and deduplication.
+
+## Receivers
+
+A step resumes without asking for confirmation when its receiver answers `family_delivery_get`. On 13-12-2026 the
+running apps that take a `request_id` and answer it were: atlas, cicero, coase, cookhoard, daguerre, dantzig, darwin,
+galton, gamerhoard, hermes, homehoard, hyde, hypatia, jobhunter, kafka, ledger, links, maxwell, mercator, mopple,
+nightingale, nikias, people, phidias, pygmalion and talos. Dantzig's tools reach the proxy through its shared route
+(`/api/agent/tools`, `/api/agent/call`); Mopple answers for `mopple_link_revision` and
+`mopple_record_procedure_example`. Tools that take a `request_id` without a receipt lookup yet: heron's CAD tools (also
+through vulcan) and the timeline edits of prospero and lumiere; their steps stop at `needs_confirm` after a lost answer.
+
+Checked live on the running Hub: three two-step errands (dantzig then mopple, mopple then dantzig, and hermes running
+on a Spark then mopple), each cut after the first write with the Hub's record left as `running` and no answer kept.
+`hub_flow_resume` asked `family_delivery_get`, took the first step as done (attempts 1), sent the second once, and a
+second resume sent nothing; each receiver held one receipt and one record. The test data was removed afterwards.
