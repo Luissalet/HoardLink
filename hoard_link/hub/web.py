@@ -684,8 +684,16 @@ class WebFacet(Facet):
         caller = self._caller_name(who, admin, body)
         ws = self.web_search()
         started = time.monotonic()
+        owner = None
         try:
-            hits, errors = ws.search(query, limit, freshness_days=int(days) if days else None, engines=engines or None, news=news)
+            from . import magellan
+            if not news and not engines:
+                owner = magellan.search(self.hub, caller, query, limit, int(days or 0))
+            if owner:
+                hits, errors = owner["hits"], owner.get("errors", {})
+                engines = owner.get("engines") or ["magellan"]
+            else:
+                hits, errors = ws.search(query, limit, freshness_days=int(days) if days else None, engines=engines or None, news=news)
         except Exception as exc:  # noqa: BLE001
             hits, errors = [], {"search": f"{type(exc).__name__}: {exc}"[:200]}
         ms = int((time.monotonic() - started) * 1000)
@@ -698,6 +706,8 @@ class WebFacet(Facet):
             logger.debug("web search audit failed", exc_info=True)
         out: dict[str, Any] = {"ok": bool(hits) or not errors, "query": query, "hits": hits, "errors": errors,
                                "engines": list(used), "ms": ms}
+        if owner:
+            out.update(via="magellan", cached=bool(owner.get("cached")), at=owner.get("at"))
         if not out["ok"]:
             out["error"] = "; ".join(f"{k}: {v}" for k, v in errors.items())[:300]
         return Reply(out)
@@ -819,6 +829,8 @@ class WebFacet(Facet):
         f = self.fetcher()
         ok, why = self.browser_state()
         hosts = self.hosts()
+        from . import magellan
+        out["search_owner"] = "magellan" if magellan.available(self.hub) else "hub"
         out.update({"browser": {"mode": self._browser_mode, "available": ok, "reason": why, "profile_dir": self.profile_dir,
                                 "human_window_open": self._human.is_set()},
                     "cache": f.cache_stats(), "engines": self.web_search().available_engines(),

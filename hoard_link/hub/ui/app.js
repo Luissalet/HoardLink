@@ -167,6 +167,11 @@
       let el = existing.get(a.id);
       if (!el) { el = tpl.content.firstElementChild.cloneNode(true); el.dataset.id = a.id; localize(el); bindCard(el); }
       updateCard(el, a);
+      const research = $(".act-research", el);
+      if (research) {
+        research.hidden = !snapshot.apps.some(item => item.id === "magellan");
+        research.textContent = lang === "es" ? "Investigar" : "Research";
+      }
       order.push(el);
       existing.delete(a.id);
     }
@@ -582,6 +587,25 @@
     $(".act-keepalive", el).onclick = () => keepAlive(id(), !app()?.keep_alive);
     $(".act-folder", el).onclick = () => api(`/api/apps/${encodeURIComponent(id())}/folder`, {}).then((r) => { if (!r.ok) toast(r.error, "err"); });
     $(".act-log", el).onclick = () => openLog(id());
+    if (id() !== "magellan") {
+      const search = document.createElement("button");
+      search.className = "act-research ghost";
+      search.onclick = async () => {
+        const owner = snapshot.apps.find(a => a.id === "magellan");
+        if (!owner) return toast("Magellan unavailable", "err");
+        const tab = window.open("about:blank", "_blank");
+        if (tab) tab.opener = null;
+        try {
+          const res = await api("/api/apps/magellan/start", {});
+          if (!res.ok) throw new Error(res.error);
+          const target = new URL(owner.url);
+          target.searchParams.set("scope", id());
+          if (tab) tab.location.href = target.href;
+          else window.location.assign(target.href);
+        } catch (e) { tab?.close(); toast(String(e), "err"); }
+      };
+      $(".act-detail", el).before(search);
+    }
     $(".act-detail", el).onclick = () => { const a = app(); $("#detail-title").textContent = a.name; $("#detail-body").textContent = JSON.stringify(a, null, 2); $("#detail-dialog").showModal(); };
   }
 
