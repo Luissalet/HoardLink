@@ -20,9 +20,16 @@ _ORDER_CONFLICTS = (
 )
 
 
-def describe(path):
+def describe(path, hub=None):
+    """The catalogue entry for the named route; with ``hub``, an app tool named with its app's prefix
+    (``darwin_find``) answers too, as a short entry that says which app runs it."""
     name = path.removeprefix(PREFIX)
-    return next((tool for tool in tools.all_tools() if tool["name"] == name), None)
+    tool = next((tool for tool in tools.all_tools() if tool["name"] == name), None)
+    if tool is None and hub is not None and (owner := tools.owner_app(hub, name)):
+        tool = {"name": name, "app": owner, "routed": "hub_call_app",
+                "description": f"Tool of the {owner} app; the hub sends it there as hub_call_app would. "
+                               f"hub_app_tools with app={owner} shows its schema."}
+    return tool
 
 
 def capture(hub, context, app, tool, arguments, invoke):

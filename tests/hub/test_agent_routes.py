@@ -49,3 +49,34 @@ def test_status_alias_keeps_legacy_app_status_shape(served):
     status, via_agent = _http(url + "/api/agent/tools/hub_app_status", {"app": "fake"}, headers)
     assert status == 200 and via_agent["result"]["state"] == current["state"] == original["state"]
     assert _http(url + "/api/apps/missing/status")[0] == 404
+
+
+def test_app_tools_named_with_their_prefix_route_to_the_owning_app(served, monkeypatch):
+    hub, url = served
+    headers = {"Authorization": f"Bearer {hub.token}"}
+    calls = []
+
+    def fake_call_app(app_id, tool, arguments=None, **kw):
+        calls.append((app_id, tool, arguments, kw.get("caller"), kw.get("reason")))
+        return {"ok": True, "result": {"echo": arguments}}
+
+    monkeypatch.setattr(hub, "call_app", fake_call_app)
+    assert tools.owner_app(hub, "fake_search") == "fake"
+    assert tools.owner_app(hub, "hub_fake_search") is None
+    assert tools.owner_app(hub, "fake_") is None and tools.owner_app(hub, "nobody_search") is None
+
+    # The named route describes it and runs it as hub_call_app would.
+    status, spec = _http(url + "/api/agent/tools/fake_search", headers=headers)
+    assert status == 200 and spec["app"] == "fake" and spec["routed"] == "hub_call_app"
+    status, res = _http(url + "/api/agent/tools/fake_search", {"q": "x", "reason": "test the prefix route"}, headers)
+    assert status == 200 and res["ok"] and res["result"]["result"] == {"echo": {"q": "x", "reason": "test the prefix route"}}
+    # So does the generic call endpoint.
+    status, res = _http(url + "/api/agent/call", {"tool": "fake_list", "arguments": {}}, headers)
+    assert status == 200 and res["ok"]
+    assert [(c[0], c[1], c[3]) for c in calls] == [("fake", "fake_search", "hub-tool"), ("fake", "fake_list", "hub-tool")]
+    assert calls[0][4] == "test the prefix route"
+
+    # Names without a known app's prefix stay unknown.
+    assert _http(url + "/api/agent/tools/nobody_search", headers=headers)[0] == 404
+    assert _http(url + "/api/agent/tools/nobody_search", {}, headers)[0] == 404
+    assert tools.call(hub, "nobody_search", {}) == {"ok": False, "error": "unknown tool: nobody_search"}

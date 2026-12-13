@@ -883,6 +883,22 @@ def all_tools() -> list[dict[str, Any]]:
     return out
 
 
+def owner_app(hub: Hub, name: str) -> str | None:
+    """The app whose id prefixes a tool name the hub does not own (``darwin_find`` -> ``darwin``), or None.
+
+    Hub tools (``hub_*``) never route. The longest matching id wins, and a dash in an id matches an underscore.
+    Tools without their app's prefix (``family_delivery_get``) still need hub_call_app with the app named."""
+    name = str(name or "").lower()
+    if not name or name.startswith("hub_"):
+        return None
+    best: tuple[str, int] | None = None
+    for app in getattr(hub, "apps", None) or []:
+        key = str(getattr(app, "id", "") or "").lower().replace("-", "_") + "_"
+        if len(key) > 1 and name.startswith(key) and len(name) > len(key) and (best is None or len(key) > best[1]):
+            best = (app.id, len(key))
+    return best[0] if best else None
+
+
 def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = None, session: str = "") -> Any:
     from . import facets as _facets
     from .agora_quota_floors import ACTOR_BOUND_TOOLS
@@ -899,9 +915,18 @@ def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = 
                     "hub_repos", "hub_repo", "hub_repos_refresh", "hub_repo_fetch", "hub_repo_push_command",
                     "hub_dojo", "hub_family_audit", "hub_comfy_profile_register", "hub_comfy_profile_unregister"):
             return passive_error()
-    fn = _facets.handlers(getattr(hub, "facets", [])).get(name) or handlers(hub, agent=agent or "", session=session).get(name)
+    fn = _facets.handlers(getattr(hub, "facets", [])).get(name)
     if fn is None:
-        return {"ok": False, "error": f"unknown tool: {name}"}
+        own = handlers(hub, agent=agent or "", session=session)
+        fn = own.get(name)
+    if fn is None:
+        owner = owner_app(hub, name)
+        if owner is None:
+            return {"ok": False, "error": f"unknown tool: {name}"}
+        args = arguments if isinstance(arguments, dict) else {}
+        # ``darwin_find`` called on the hub goes to Darwin, exactly as hub_call_app would send it.
+        return own["hub_call_app"]({"app": owner, "tool": name, "arguments": args,
+                                    **({"reason": args["reason"]} if isinstance(args.get("reason"), str) else {})})
     try:
         return fn(arguments or {})
     except Exception as exc:  # noqa: BLE001
