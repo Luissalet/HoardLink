@@ -365,7 +365,8 @@ class _Peer:
         worker = threading.Thread(target=listen, daemon=True)
         worker.start()
         try:
-            assert started.wait(3) and not errors
+            # The same budget as the stream's own connect timeout: 3 s was missed under the full parallel run.
+            assert started.wait(8) and not errors
             yield messages
         finally:
             self.close()

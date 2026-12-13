@@ -18,7 +18,10 @@ from hoard_link.hub.server import make_server
 
 # The five-second browser poll can just miss expiry of the directory sample.
 # A later poll requests the background refresh and the next one sees its result.
-ICON_POLL_TIMEOUT_MS = 17_000
+# That is three polls (about 15 s) when nothing else runs; in the full parallel run the page and the Hub share the
+# machine with five other workers, and 17 s was missed now and then. The ceiling only bounds a failure: each step
+# still returns as soon as the icon shows.
+ICON_POLL_TIMEOUT_MS = 30_000
 
 
 def _png(color: tuple[int, int, int]) -> bytes:
