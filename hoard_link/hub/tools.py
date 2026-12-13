@@ -113,8 +113,8 @@ def catalogue() -> list[dict[str, Any]]:
         },
         {
             "name": "hub_stop_app",
-            "description": "Stop an app's server and close its windows. An agent's stop is temporary: the app stays "
-                           "remembered as running, automatic starts wait 30 minutes and a Hub restart brings it back "
+            "description": "Stop an app's server and close its windows. An agent's stop is temporary.\nThe app stays "
+                           "remembered as running. Automatic starts wait 30 minutes by default and a Hub restart brings it back "
                            "(only the person's stop from the Hub page holds). Keywords: stop, kill, parar, cerrar, "
                            "detener, apagar.",
             "inputSchema": {"type": "object", "properties": {"app": _APP_ID}, "required": ["app"], "additionalProperties": False},
