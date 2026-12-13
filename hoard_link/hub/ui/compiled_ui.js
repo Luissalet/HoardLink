@@ -17,10 +17,11 @@
     fields.append(el('dt', '', label), desc);
   }
 
-  function appRow(app) {
+  function appRow(app, module = false) {
+    const key = module ? app.app + app.route : app.app;
     const row = el('li', 'compiled-ui-row');
     const header = el('div', 'compiled-ui-row-head');
-    const title = el('h2', '', app.name);
+    const title = el('h2', '', module ? app.name + ' · ' + app.route : app.name);
     const state = el('span', 'compiled-ui-state', L(app.label));
     state.dataset.state = app.state;
     header.append(title, state);
@@ -40,8 +41,8 @@
     }
     if (app.output || app.fingerprint || app.source_commit) {
       const details = el('details', 'compiled-ui-details');
-      details.open = expanded.has(app.app);
-      details.ontoggle = () => details.open ? expanded.add(app.app) : expanded.delete(app.app);
+      details.open = expanded.has(key);
+      details.ontoggle = () => details.open ? expanded.add(key) : expanded.delete(key);
       details.append(el('summary', '', tr('Datos de la compilación', 'Build details')));
       const fields = el('dl');
       addField(fields, tr('Carpeta compilada', 'Build folder'), app.output, true);
@@ -71,7 +72,9 @@
     else notice.textContent = '';
     if (data?.ok) {
       const apps = [...data.apps].sort((a, b) => priority[a.state] - priority[b.state] || a.name.localeCompare(b.name, lang()));
-      list.replaceChildren(...apps.map(appRow));
+      list.replaceChildren(...apps.flatMap(app => app.modules
+        ? app.modules.map(item => appRow(item, true))
+        : [appRow(app)]));
     }
   }
 

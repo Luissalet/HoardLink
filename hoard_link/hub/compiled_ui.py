@@ -34,6 +34,7 @@ _SOURCE_INPUTS = ("src", "public", "app", "index.html", "package.json", "package
                   "yarn.lock", "tsconfig.json", "postcss.config.js", "tailwind.config.js")
 _REF = re.compile(r"[0-9a-fA-F]{7,64}")
 _MAX_ASSET = 32 * 1024 * 1024
+_INSERT_ANCHORS = {"head_start": b"<head>", "body_start": b"<body>", "body_end": b"</body>"}
 
 STATES = {
     "no_compiled_ui": {"es": "Sin interfaz compilada", "en": "No compiled interface"},
@@ -65,6 +66,7 @@ class Build:
     route: str = "/"
     method: str = "manifest"
     asset_base: str = "/"
+    html_inserts: tuple[tuple[str, int, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -98,24 +100,42 @@ def _vite_value(config: str, key: str, default: str) -> tuple[str, bool]:
     raise ValueError("dynamic Vite setting")
 
 
+def _html_inserts(data: dict, entry: str) -> tuple[tuple[str, int, str], ...]:
+    inserts = data.get("html_inserts", {})
+    if not isinstance(inserts, dict) or (inserts and not entry.lower().endswith(".html")):
+        raise ValueError("invalid HTML inserts")
+    result = []
+    for location, spec in inserts.items():
+        if (location not in _INSERT_ANCHORS or not isinstance(spec, dict) or
+                type(spec.get("bytes")) is not int or not 0 < spec["bytes"] <= _MAX_ASSET or
+                not isinstance(spec.get("sha256"), str) or not re.fullmatch("[0-9a-f]{64}", spec["sha256"])):
+            raise ValueError("invalid HTML insert")
+        result.append((location, spec["bytes"], spec["sha256"]))
+    return tuple(result)
+
+
+def _declared_build(root: Path, data: dict) -> Build:
+    output, inputs = data["output"], data["sources"]
+    entry, route = data.get("entry", "index.html"), data.get("route", "/")
+    asset_base = data.get("asset_base", "/")
+    if (not isinstance(inputs, list) or not inputs or
+            not all(isinstance(p, str) and p for p in [output, entry, route, asset_base, *inputs]) or
+            any(not path.startswith("/") or urlsplit(path).netloc for path in (route, asset_base)) or
+            not asset_base.endswith("/")):
+        raise ValueError("invalid declaration")
+    folder = _within(root, output)
+    _within(folder, entry)
+    return Build(folder.relative_to(root).as_posix(),
+                 tuple(_within(root, p).relative_to(root).as_posix() for p in inputs), entry, route,
+                 asset_base=asset_base, html_inserts=_html_inserts(data, entry))
+
+
 def _detect(app: AppUI) -> Build | None:
     root = app.root
     if root is None or app.declaration is False:
         return None
     if isinstance(app.declaration, dict):
-        data = app.declaration
-        output, inputs = data["output"], data["sources"]
-        entry, route = data.get("entry", "index.html"), data.get("route", "/")
-        asset_base = data.get("asset_base", "/")
-        if (not isinstance(inputs, list) or not inputs or
-                not all(isinstance(p, str) and p for p in [output, entry, route, asset_base, *inputs]) or
-                any(not path.startswith("/") or urlsplit(path).netloc for path in (route, asset_base)) or
-                not asset_base.endswith("/")):
-            raise ValueError("invalid declaration")
-        _within(_within(root, output), entry)
-        return Build(_within(root, output).relative_to(root).as_posix(),
-                     tuple(_within(root, p).relative_to(root).as_posix() for p in inputs), entry, route,
-                     asset_base=asset_base)
+        return _declared_build(root, app.declaration)
     if app.id == "hoardhub" and (root / "apps/agora/vite.config.ts").is_file():
         return Build("apps/agora/dist", CONSOLE_INPUTS, route="/agora/", method="hub_console", asset_base="/agora/")
     if app.id == "faustus" and (root / "vite.config.ts").is_file():
@@ -149,6 +169,29 @@ def _detect(app: AppUI) -> Build | None:
     return None
 
 
+def _builds(app: AppUI) -> list[Build]:
+    if not isinstance(app.declaration, list):
+        build = _detect(app)
+        return [build] if build else []
+    if not app.declaration or not app.root:
+        raise ValueError("missing modules or checkout")
+    builds = []
+    for spec in app.declaration:
+        if not isinstance(spec, dict) or not spec.get("route") or not spec.get("asset_base"):
+            raise ValueError("modules require explicit routes and asset bases")
+        build = _declared_build(app.root, spec)
+        if any(Path(p).anchor or ".." in Path(p).parts for p in (spec["output"], build.entry, *spec["sources"])):
+            raise ValueError("module paths must be relative")
+        for path in (build.route, build.asset_base):
+            if (not re.fullmatch(r"/[A-Za-z0-9._~/-]*", path) or "//" in path or
+                    any(part in (".", "..") for part in path.split("/"))):
+                raise ValueError("invalid module path")
+        if any(other.route == build.route or Path(other.output) == Path(build.output) for other in builds):
+            raise ValueError("duplicate module")
+        builds.append(build)
+    return builds
+
+
 class _EntryLinks(HTMLParser):
     def __init__(self, body: bytes):
         super().__init__()
@@ -164,7 +207,7 @@ class _EntryLinks(HTMLParser):
             self.assets.add(attr["href"])
 
 
-def _entry_assets(build: Build, body: bytes) -> dict[str, str]:
+def _entry_assets(build: Build, body: bytes, *, module: bool = False) -> dict[str, str]:
     if not build.entry.lower().endswith(".html"):
         return {}
     paths = {}
@@ -178,6 +221,8 @@ def _entry_assets(build: Build, body: bytes) -> dict[str, str]:
             relative, served_path = path[len(prefix):], parts.path
         elif not path.startswith("/"):
             relative, served_path = path.removeprefix("./"), urljoin(build.route, parts.path)
+        elif module and path.startswith(build.route):
+            raise ValueError("module link outside its declared asset base")
         else:
             continue
         paths[relative] = served_path + (f"?{parts.query}" if parts.query else "")
@@ -205,6 +250,25 @@ def _read_url(base: str, route: str) -> bytes:
 
 
 def _entry_matches(app: AppUI, build: Build, expected: bytes, served: bytes) -> bool:
+    if build.html_inserts:
+        # Locate every boundary in the trusted local document, never in the response.
+        positions = []
+        for location, size, digest in build.html_inserts:
+            tag = _INSERT_ANCHORS[location]
+            if expected.count(tag) != 1:
+                return False
+            at = expected.index(tag) + (0 if location == "body_end" else len(tag))
+            positions.append((at, size, digest))
+        local = remote = 0
+        for at, size, digest in sorted(positions):
+            if not served.startswith(expected[local:at], remote):
+                return False
+            remote += at - local
+            block = served[remote:remote + size]
+            if len(block) != size or sha256(block).hexdigest() != digest:
+                return False
+            local, remote = at, remote + size
+        return expected[local:] == served[remote:]
     if served == expected:
         return True
     # Express installSpa may inject the common launcher at response time. Reproduce
@@ -241,6 +305,7 @@ def _runtime(app: AppUI, build: Build, body: bytes, assets: dict[str, str],
 
 def _row(app: AppUI, build: Build | None = None) -> dict:
     return {"app": app.id, "name": app.name, "output": build.output if build else None,
+            "route": build.route if build else None,
             "detection": build.method if build else None, "source_commit": None, "source_at": None,
             "built_at": None, "fingerprint": None, "behind_by": None, "behind_since": None,
             "served": "unverified", "served_entry_sha256": None, "build_commit": None, "basis": None}
@@ -300,6 +365,8 @@ def _inspect(app: AppUI, build: Build) -> dict:
     row = _row(app, build)
     try:
         if not _ignored(root, build):
+            if isinstance(app.declaration, list):
+                return _state(row, "unverified", "dynamic_config")
             return _state(row, "no_compiled_ui")
         history = _history(root, build)
         if not history:
@@ -318,7 +385,10 @@ def _inspect(app: AppUI, build: Build) -> dict:
             from .agora_console import render_console_index
 
             expected_entry = render_console_index(body)
-        assets = _entry_assets(build, expected_entry)
+        module = isinstance(app.declaration, list)
+        assets = _entry_assets(build, expected_entry, module=module)
+        if module and build.entry.lower().endswith(".html") and not assets:
+            return _state(row, "unverified", "dynamic_config")
         contents = {name: _read_file(_within(folder, name)) for name in sorted(assets)}
         after = entry.stat()
         if (after.st_ino, after.st_mtime_ns, after.st_size) != (before.st_ino, before.st_mtime_ns, before.st_size):
@@ -352,11 +422,16 @@ def _inspect(app: AppUI, build: Build) -> dict:
 
 def _status(app: AppUI) -> dict:
     try:
-        build = _detect(app)
+        builds = _builds(app)
     except (OSError, TypeError, KeyError, ValueError):
         return _state(_row(app), "unverified", "dynamic_config")
-    if build:
-        return _inspect(app, build)
+    if isinstance(app.declaration, list):
+        modules = [_inspect(app, build) for build in builds]
+        # Expose one application in the existing API. Its details identify the limiting module.
+        priority = ("behind", "missing", "unverified", "current")
+        return {**min(modules, key=lambda row: priority.index(row["state"])), "modules": modules}
+    if builds:
+        return _inspect(app, builds[0])
     return _state(_row(app), "no_compiled_ui" if app.declaration is False else "not_declared")
 
 
@@ -366,6 +441,39 @@ def _changes(root: Path, ref: str, inputs: tuple[str, ...]) -> bool:
     res = git(root, "diff-tree", "--root", "--first-parent", "-m", "-r", "--no-commit-id", "--name-only",
               f"{ref}^{{commit}}", "--", *inputs, check=False)
     return not res.returncode and bool(res.stdout)
+
+
+def _delivery_issue(app: AppUI, refs: list[str], commits: list[str], verified: bool) -> dict | None:
+    try:
+        builds = _builds(app)
+    except (OSError, TypeError, KeyError, ValueError):
+        if isinstance(app.declaration, list):
+            return _state(_row(app), "unverified", "dynamic_config")
+        return None  # An unresolved automatic layout cannot identify a delivery's UI inputs.
+    required = {}
+    try:
+        for build in builds:
+            touched = {ref for ref in dict.fromkeys([*refs, *commits]) if _changes(app.root, ref, build.inputs)}
+            if touched:
+                integrated = touched.intersection(commits)
+                required[build] = integrated if verified and integrated else touched
+        if not required:
+            return None
+        # A frontend delivery must leave the entire declared installation current.
+        # Only require ancestry for commits that affect this particular bundle.
+        for build in builds:
+            status = _inspect(app, build)
+            if status["state"] == "no_compiled_ui":
+                continue
+            if status["state"] != "current":
+                return status
+            revision = status["build_commit"] or "HEAD"
+            for ref in required.get(build, ()):
+                if not ancestor(app.root, resolve_commit(app.root, ref), revision):
+                    return _state(status, "unverified", "not_integrated")
+    except (OSError, IntegrationError, TimeoutExpired, ValueError):
+        return _state(_row(app), "unverified", "no_checkout")
+    return None
 
 
 class CompiledUIFacet(Facet):
@@ -445,30 +553,13 @@ class CompiledUIFacet(Facet):
             if repo is None:
                 continue
             refs = (task.get("commits_by_repo") or {}).get(repo, submitted)
-            try:
-                build = _detect(app)
-            except (OSError, TypeError, KeyError, ValueError):
-                continue  # An unresolved build layout cannot identify the delivery's UI inputs.
-            if not build:
+            status = _delivery_issue(app, refs, commits, verified)
+            if status is None:
                 continue
-            try:
-                touched = {ref for ref in dict.fromkeys([*refs, *commits]) if _changes(app.root, ref, build.inputs)}
-                delivered = [ref for ref in refs if ref in touched]
-                integrated = [ref for ref in commits if ref in touched]
-                if not (delivered or integrated) or not _ignored(app.root, build):
-                    continue
-                required = integrated if verified and integrated else list(dict.fromkeys([*delivered, *integrated]))
-                status = _inspect(app, build)
-                if status["state"] == "current":
-                    revision = status["build_commit"] or "HEAD"
-                    if all(ancestor(app.root, resolve_commit(app.root, ref), revision) for ref in required):
-                        continue
-                    status = _state(status, "unverified", "not_integrated")
-            except (OSError, IntegrationError, TimeoutExpired, ValueError):
-                status = _state(_row(app), "unverified", "no_checkout")
             if status["detail"] is None:
                 status = _state(status, "unverified", "no_checkout")
-            es = f"{app.name}. {status['detail']['es']} Recompila y recarga la interfaz en una ventana de mantenimiento."
-            en = f"{app.name}. {status['detail']['en']} Rebuild and reload the interface in a maintenance window."
+            name = app.name + (" " + status["route"] if isinstance(app.declaration, list) and status["route"] else "")
+            es = f"{name}. {status['detail']['es']} Recompila y recarga la interfaz en una ventana de mantenimiento."
+            en = f"{name}. {status['detail']['en']} Rebuild and reload the interface in a maintenance window."
             raise AgoraError(f"{es} / {en}", 409, error_code="compiled_ui_not_current",
                              message_es=es, message_en=en, compiled_ui=status)

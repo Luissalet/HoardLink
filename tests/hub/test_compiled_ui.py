@@ -282,3 +282,124 @@ def test_nested_web_build_uses_the_config_directory(tmp_path):
     assert build.output == "apps/web/dist"
     assert build.method == "apps/web/vite.config.js"
     assert "apps/web/src" in build.inputs
+
+
+@pytest.fixture
+def modules(demo):
+    declarations = []
+    write(demo.served / "index.html", b"<html>Choose a module</html>")
+    demo.shared = commit(demo.repo, {
+        "shared/header.js": b"shared",
+        "editor/src/main.js": b"editor",
+        ".gitignore": b"/product/static/\n/editor/dist/\n",
+    }, INITIAL + 1)
+    for name, output, source in (("draw", "product/static", "client"), ("edit", "editor/dist", "editor")):
+        route = f"/{name}/"
+        head = f'<script data-module="{name}" src="/shell.js"></script>'.encode()
+        inserts = {"head_start": head, "body_start": b"<nav>Home</nav>", "body_end": b"<script>boot()</script>"}
+        declarations.append({
+            "output": output, "sources": [source, "shared"], "route": route, "asset_base": route,
+            "html_inserts": {k: {"bytes": len(v), "sha256": sha256(v).hexdigest()} for k, v in inserts.items()},
+        })
+        body = (f'<html><head><script src="{route}assets/app.js"></script>'
+                '<link rel="stylesheet" href="./assets/app.css"></head><body>Studio</body></html>').encode()
+        installed = (body.replace(b"<head>", b"<head>" + head)
+                     .replace(b"<body>", b"<body>" + inserts["body_start"])
+                     .replace(b"</body>", inserts["body_end"] + b"</body>"))
+        for folder, html in ((demo.repo / output, body), (demo.served / name, installed)):
+            write(folder / "index.html", html)
+            os.utime(folder / "index.html", (INITIAL + 10, INITIAL + 10))
+            write(folder / "assets/app.js", name.encode())
+            write(folder / "assets/app.css", b"body{}")
+    demo.app = AppUI("demo", "Demo", demo.repo, (demo.url,), declarations)
+    demo.facet = CompiledUIFacet(None)
+    demo.facet.apps = lambda: [demo.app]
+    demo.agora = SimpleNamespace(repo_lookup=lambda _: demo.repo)
+    return demo
+
+
+def test_module_routes_share_one_status_and_guard_the_entire_installation(modules):
+    d = modules
+    status = d.facet.handlers()["hub_compiled_ui_status"]({"app": "demo"})
+    assert len(status["apps"]) == 1
+    row = status["apps"][0]
+    assert row["state"] == "current"
+    assert [(m["route"], m["served"]) for m in row["modules"]] == [("/draw/", "matched"), ("/edit/", "matched")]
+    assert len({m["fingerprint"] for m in row["modules"]}) == 2
+    assert row["modules"][1]["served_entry_sha256"] == sha256((d.served / "edit/index.html").read_bytes()).hexdigest()
+    d.facet.require_current(d.agora, {"repo": "Demo"}, [d.shared])
+
+    # A change in one bundle must not give an all-clear when the other serves stale bytes.
+    for name in ("app.js", "app.css"):
+        asset = d.served / "edit/assets" / name
+        original = asset.read_bytes()
+        write(asset, original + b"!")
+        row = _status(d.app)
+        assert row["state"] == "unverified" and row["reason"] == "mismatch"
+        assert row["modules"][0]["state"] == "current" and row["route"] == "/edit/"
+        with pytest.raises(AgoraError) as error:
+            d.facet.require_current(d.agora, {"repo": "Demo"}, [d.original])
+        assert error.value.status == 409 and error.value.extra["compiled_ui"]["route"] == "/edit/"
+        write(asset, original)
+    (d.repo / "editor/dist/index.html").unlink()
+    assert _status(d.app)["state"] == "missing"
+
+
+def test_each_module_uses_its_own_git_coverage_and_shared_inputs(modules):
+    d = modules
+    change = commit(d.repo, {"editor/src/main.js": b"new editor"}, INITIAL + 20)
+    row = _status(d.app)
+    assert [m["state"] for m in row["modules"]] == ["current", "behind"]
+    assert row["route"] == "/edit/" and row["behind_by"] == 1
+    with pytest.raises(AgoraError) as error:
+        d.facet.require_current(d.agora, {"repo": "Demo"}, [change])
+    assert error.value.extra["compiled_ui"]["reason"] == "behind"
+    backend = commit(d.repo, {"server.py": b"server"}, INITIAL + 25)
+    d.facet.require_current(d.agora, {"repo": "Demo"}, [backend])
+    for folder, revision in ((d.output, d.shared), (d.repo / "editor/dist", change)):
+        write(folder / RECEIPT, json.dumps({
+            "source_commit": revision, "entry_sha256": sha256((folder / "index.html").read_bytes()).hexdigest(),
+        }).encode())
+    d.facet.require_current(d.agora, {"repo": "Demo"}, [d.shared, change])
+    commit(d.repo, {"shared/header.js": b"new header"}, INITIAL + 40)
+    assert [m["state"] for m in _status(d.app)["modules"]] == ["behind", "behind"]
+
+
+def test_server_inserts_are_required_at_exact_boundaries(modules):
+    d = modules
+    entry = d.served / "edit/index.html"
+    body = entry.read_bytes()
+    for altered in (body.replace(b"Home", b"H0me"), body.replace(b"boot()", b""),
+                    body.replace(b"Studio", b"Stvdio"), body.replace(b"shell.js", b"other.js"),
+                    body.replace(b"<nav>Home</nav>Studio", b"Studio<nav>Home</nav>"),
+                    (d.repo / "editor/dist/index.html").read_bytes(), body + b"!"):
+        write(entry, altered)
+        assert _status(d.app)["reason"] == "mismatch"
+
+
+def test_bad_module_declarations_fail_closed(modules):
+    d = modules
+    first, second = d.app.declaration
+    for spec in ([], [first, first], [first, None], [first, {**second, "output": "../outside"}],
+                 [first, {**second, "sources": ["../outside"]}],
+                 [first, {**second, "entry": "../outside.html"}],
+                 [first, {**second, "asset_base": "//wrong/"}],
+                 [first, {**second, "html_inserts": {"unknown": {}}}],
+                 [first, {**second, "html_inserts": {"head_start": {"bytes": -1, "sha256": "a" * 64}}}],
+                 *([first, {**second, "route": path}] for path in
+                   ("//elsewhere/", "/../edit/", "/%2fother/", "/edit\\x/", "/edit/#app", "/edit/?a"))):
+        d.app = AppUI("demo", "Demo", d.repo, (d.url,), spec)
+        assert _status(d.app)["reason"] == "dynamic_config"
+        with pytest.raises(AgoraError) as error:
+            d.facet.require_current(d.agora, {"repo": "Demo"}, [d.shared])
+        assert error.value.status == 409
+
+
+def test_wrong_module_asset_base_cannot_hide_a_stale_bundle(modules):
+    d = modules
+    d.app.declaration[1]["asset_base"] = "/wrong/"
+    write(d.served / "edit/assets/app.js", b"stale")
+    assert _status(d.app)["state"] != "current"
+    with pytest.raises(AgoraError) as error:
+        d.facet.require_current(d.agora, {"repo": "Demo"}, [d.shared])
+    assert error.value.extra["compiled_ui"]["route"] == "/edit/"

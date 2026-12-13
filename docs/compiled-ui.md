@@ -55,6 +55,53 @@ response have distinct results.
   only available as a native desktop bundle, the Hub can still report the
   files in its checkout without verifying the installed response.
 
+## Applications with multiple builds
+
+When the application root serves a module picker, declare each compiled entry
+separately. Set `x-family.compiled_ui` to a nonempty array. Each build has
+its own output directory and HTTP route. Include shared build inputs in every
+module that consumes them.
+
+```json
+[
+  {
+    "output": "client/dist",
+    "sources": ["client", "shared"],
+    "route": "/draw/",
+    "asset_base": "/draw/"
+  },
+  {
+    "output": "editor/dist",
+    "sources": ["editor", "shared"],
+    "route": "/edit/",
+    "asset_base": "/edit/"
+  }
+]
+```
+
+Declare both URL paths explicitly, without queries, fragments or parent
+segments. A module HTML entry must link at least one asset from its build.
+Relative links resolve against the entry route. Absolute links under the
+module route must be covered by its asset base. Both entries must be ignored
+by Git, as in the single-build check.
+
+For HTML that receives fixed markup at runtime, the optional `html_inserts`
+object pins each insertion by its UTF-8 byte length (`bytes`) and lowercase
+SHA-256 digest (`sha256`). Use `head_start` immediately after `<head>`,
+`body_start` immediately after `<body>`, or `body_end` immediately before
+`</body>`. Derive the signatures from the server renderer. Each configured
+tag must occur exactly once in the local entry. The Hub checks the original
+bytes between the expected insertions, the inserted bytes and the complete
+remainder. An absent, moved or modified block fails the check. Linked build
+assets are read from the original entry.
+
+The panel shows each module separately. The API and agent tool return one
+app record with a `modules` array. The top-level fields describe the first
+module in the most urgent state, ordered by `behind`, `missing`, `unverified`
+and `current`. Ágora requires every module to be current for a UI delivery.
+Each build receipt needs to cover only the delivered commits that changed
+its inputs. A malformed module list fails verification.
+
 ## How the Hub compares revisions
 
 The integration builder publishes `hoard-ui-build.json` beside the entry
