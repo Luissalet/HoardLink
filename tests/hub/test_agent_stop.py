@@ -153,3 +153,49 @@ def test_hold_setting_is_read_from_the_environment(monkeypatch):
     assert core.agent_stop_hold_seconds() == core.AGENT_STOP_HOLD_S
     monkeypatch.delenv("HOARD_HUB_AGENT_STOP_HOLD_S")
     assert core.agent_stop_hold_seconds() == 1800.0
+
+
+@pytest.mark.parametrize("by", ["person", "agent"])
+def test_restore_never_releases_a_new_stop(real_hub, monkeypatch, by):
+    factory, running, data = real_hub
+    hub = factory()
+    hub.start("a")
+    hub.stop("a", by="agent")
+    running.discard("a")
+    monkeypatch.setenv("HOARD_HUB_AGENT_STOP_HOLD_S", "0")
+
+    def during_restore(*_args, **_kwargs):
+        monkeypatch.setenv("HOARD_HUB_AGENT_STOP_HOLD_S", "90")
+        hub.stop("a", by=by)
+        return {"ok": True}
+
+    monkeypatch.setattr(hub.facet("app_restore"), "run", during_restore)
+    hub.facet("keepalive").release_agent_stops()
+    assert hub.stopped_by("a") == by
+    assert saved_stops(data)["stopped"] == ["a"]
+
+
+def test_stop_all_keeps_the_agent_origin_for_services(real_hub, monkeypatch):
+    factory, _, _ = real_hub
+    hub = factory()
+    monkeypatch.setattr(hub.faustus_runtime, "available", lambda: True)
+    monkeypatch.setattr(hub.faustus_runtime, "cancel_start", lambda: None)
+    monkeypatch.setattr(hub.faustus_runtime, "run", lambda *_: {"ok": True})
+    monkeypatch.setattr(hub.launcher, "services", lambda: [SimpleNamespace(id="fixture")])
+    monkeypatch.setattr(hub.launcher, "statuses", lambda: [{"id": "fixture", "state": "running"}])
+    monkeypatch.setattr(hub.launcher, "stop", lambda *_: {"ok": True})
+    assert hub.stop_all(by="agent")["ok"]
+    assert hub.stopped_by("faustus") == hub.stopped_by("service:fixture") == "agent"
+
+
+def test_profile_tool_leaves_the_person_stop_intact(real_hub, monkeypatch):
+    from hoard_link.hub import tools
+    factory, _, _ = real_hub
+    hub = factory()
+    monkeypatch.setattr(hub, "profiles", lambda: {"work": SimpleNamespace(members=["a", "b"], commands=[])})
+    hub.start("a")
+    hub.stop("b")
+    assert tools.handlers(hub)["hub_profile_stop"]({"name": "work"})["ok"]
+    assert hub.stopped_by("a") == hub.stopped_by("profile:work") == "agent"
+    assert hub.stopped_by("b") == "person"
+    assert hub.facet("keepalive").remembered() == ["a"]

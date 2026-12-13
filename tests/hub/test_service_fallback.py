@@ -29,6 +29,11 @@ def hub(tmp_path, monkeypatch):
         calls.append((app.id, tool))
         return answers.get(app.id, {"ok": True, "app": app.id, "tool": tool, "status": 200, "result": {"dim": 384}})
 
+    def health(app):
+        code = answers.get(app.id, {}).get("status", 200)
+        return procs.Health("healthy" if app.port in listening else "down", code)
+
+    monkeypatch.setattr(procs, "health", health)
     monkeypatch.setattr(contract, "call_app", call_app)
     h = Hub(HubConfig(data_dir=str(tmp_path / "data"), roots=[], icon_dirs=[], faustus_urls=[], jobs_enabled=False),
             gpu_fn=lambda: [])
@@ -83,3 +88,19 @@ def test_other_tools_and_apps_are_untouched(hub):
     hub.hub.call_app("kafka", "doc_extract", {})
     assert hub.calls == [("borges", "library_search"), ("kafka", "doc_extract")]
     assert hub.hub.service_served_by("kafka") is None
+
+
+def test_shared_host_port_is_not_evidence_of_a_running_module(hub):
+    hub.listening.update({8766: 1, 8767: 2})
+    hub.answers["borges"] = {"status": 409}
+    assert hub.hub.service_served_by("borges") == "borges-embed"
+    hub.answers["borges"] = {"status": 200}
+    assert hub.hub.service_served_by("borges", owner_running=False) == "borges-embed"
+
+
+def test_unhealthy_or_unrelated_listener_does_not_count_as_a_fallback(hub, monkeypatch):
+    hub.listening.update({8767: 2})
+    hub.answers["borges-embed"] = {"status": 503}
+    assert hub.hub.service_served_by("borges") is None
+    monkeypatch.setattr(procs, "health", lambda app: procs.Health("foreign", 200, "other"))
+    assert hub.hub.service_served_by("borges") is None

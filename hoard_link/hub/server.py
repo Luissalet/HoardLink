@@ -668,7 +668,9 @@ class _HubHandler(BaseHTTPRequestHandler):
                 if app is None:
                     return self._json({"ok": False, "error": "unknown app"}, 404)
                 row = self.server.directory.status(app)
-                served_by = hub.service_served_by(app.id) if row.get("state") != "running" else None
+                # /status describes the owner itself. Only the family availability probe uses the fallback.
+                served_by = (hub.service_served_by(app.id, owner_running=False)
+                             if len(parts) == 4 and row.get("state") != "running" else None)
                 if served_by:
                     # The family clients ask this to know whether the service answers: its always-on fallback does.
                     row = {**row, "state": "running", "owner_state": row.get("state"), "served_by": served_by}
@@ -953,7 +955,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                     res = hub.service_start(sid, gpu=body.get("gpu"), wait_s=float(body.get("wait_s") or 0),
                                             lease_id=body.get("lease_id"), work_lease_id=body.get("work_lease_id"))
                 else:
-                    res = hub.service_stop(sid, expected_pid=body.get("expected_pid"))
+                    res = hub.service_stop(sid, expected_pid=body.get("expected_pid"),
+                                           by="person" if self._ui_proof() else "agent")
                 return self._json(res, 200 if res.get("ok") else 409)
             if path == "/api/rules":
                 res = hub.rules.add(body)
@@ -997,7 +1000,8 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/apps/rescan":
                 return self._json({"ok": True, "apps": [a.to_dict() for a in hub.rescan()]})
             if path in ("/api/faustus/start", "/api/faustus/stop"):
-                res = hub.faustus_start() if path.endswith("/start") else hub.faustus_stop()
+                res = hub.faustus_start() if path.endswith("/start") else hub.faustus_stop(
+                    by="person" if self._ui_proof() else "agent")
                 return self._json(res, 200 if res.get("ok") else 409)
             if path == "/api/placement/switch":
                 if hub.config.isolated:
@@ -1035,7 +1039,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 name = unquote(parts[3])
                 if name not in hub.profiles():
                     return self._json({"ok": False, "error": f"unknown profile: {name}"}, 404)
-                res = hub.profile_start(name, startup=body.get("startup") is True) if parts[4] == "start" else hub.profile_stop(name)
+                res = hub.profile_start(name, startup=body.get("startup") is True) if parts[4] == "start" else hub.profile_stop(
+                    name, by="person" if self._ui_proof() else "agent")
                 return self._json(res, 200 if res.get("ok") else 409)
             if len(parts) == 5 and parts[1] == "api" and parts[2] in ("rules", "jobs"):
                 coll = hub.rules if parts[2] == "rules" else hub.jobs

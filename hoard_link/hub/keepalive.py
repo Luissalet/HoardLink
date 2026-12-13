@@ -240,18 +240,18 @@ class KeepAliveFacet(Facet):
     def release_agent_stops(self) -> list[str]:
         """Bring back the remembered apps an agent stopped once that stop's hold has run out (one restore pass, one
         try each: a failure is in the restore report and is not retried every minute). Returns the apps it tried."""
-        expired_fn = getattr(self.hub, "expired_agent_stops", None)
-        expired = expired_fn() if callable(expired_fn) else []
+        snapshot = getattr(self.hub, "expired_agent_stop_snapshot", None)
+        expired = snapshot() if callable(snapshot) else {}
         if not expired:
             return []
         remembered = set(self.remembered())
-        wanted = [app_id for app_id in expired if app_id in remembered]
+        wanted = sorted(app_id for app_id in expired if app_id in remembered)
         restore = self.hub.facet("app_restore")
         if wanted and restore is not None:
             res = restore.run("agent-stop-expired", only=wanted, wait=True)
             if res.get("already_running"):
                 return []          # a pass is under way; the next look tries again
-        self.hub._manual_stop(expired, False)
+        self.hub._manual_stop(list(expired), False, expired=expired)
         if wanted:
             logger.info("agent stops ran out; brought back: %s", ", ".join(wanted))
         return wanted

@@ -557,8 +557,13 @@ class Hub:
 
     def expired_agent_stops(self) -> list[str]:
         """Apps stopped by an agent whose hold has run out: the keep-alive watch brings them back."""
+        return sorted(self.expired_agent_stop_snapshot())
+
+    def expired_agent_stop_snapshot(self) -> dict[str, Optional[float]]:
+        """A restore can outlive a stop. Match the timestamp and origin again when it finishes."""
         with self._lock:
-            return sorted(app_id for app_id in self._manual_stops if self._agent_hold_over(app_id))
+            return {key: self._manual_stop_since.get(key) for key in self._manual_stops
+                    if self._agent_hold_over(key)}
 
     def manual_stop_since(self, target: str) -> Optional[float]:
         """When ``target`` (or its alias) was last stopped by hand, or None when it is not."""
@@ -568,7 +573,8 @@ class Hub:
         times = [t for t in times if t is not None]
         return max(times) if times else None
 
-    def _manual_stop(self, targets: list[str], stopped: bool = True, *, by: str = STOP_BY_PERSON) -> None:
+    def _manual_stop(self, targets: list[str], stopped: bool = True, *, by: str = STOP_BY_PERSON,
+                     expired: Optional[dict[str, Optional[float]]] = None) -> None:
         """Record (or clear) a stop on purpose. ``by="agent"`` keeps the apps remembered as running and holds
         automatic starts only for a while (see :data:`STOP_BY_AGENT`); a person's stop is never downgraded by a
         later agent stop."""
@@ -591,6 +597,13 @@ class Hub:
                     else:
                         self._manual_stop_by.pop(target, None)
                         forget.append(target)
+            elif expired is not None:
+                # Match exact keys. An equivalent ID may now carry a separate stop by the person.
+                stale = [key for key in targets if key in expired and self._agent_hold_over(key)
+                         and self._manual_stop_since.get(key) == expired[key]]
+                if not stale:
+                    return
+                self._manual_stops.difference_update(stale)
             else:
                 self._manual_stops.difference_update(app_id for target in targets for app_id in equivalent_ids(target))
             self._manual_stop_since = {k: v for k, v in self._manual_stop_since.items() if k in self._manual_stops}
@@ -658,9 +671,10 @@ class Hub:
                 res["pid"] = self._running_pid(app)
             if res.get("ok"):
                 with self._lock:
-                    if automatic and any(a in self._manual_stops and self._agent_hold_over(a)
-                                         for a in equivalent_ids(app_id)):
-                        self._manual_stop([app_id], False)   # an agent's stop that ran out ends with this start
+                    if automatic:
+                        expired = self.expired_agent_stop_snapshot()
+                        if expired:
+                            self._manual_stop(list(equivalent_ids(app_id)), False, expired=expired)
                     watch = self.facet("keepalive")
                     if watch is not None and not self.automation_blocked(app_id):
                         watch.record_running(app_id)
@@ -984,11 +998,12 @@ class Hub:
                 targets = ([a.id for a in apps] + ["faustus"] + ["profile:" + name for name in self.profiles()] +
                            ["service:" + svc.id for svc in self.launcher.services()])
                 self._manual_stop(targets, by=by) if by == STOP_BY_AGENT else self._manual_stop(targets)
-                faustus = self.faustus_stop() if self.faustus_runtime.available() else {"ok": True, "skipped": True}
+                origin = {"by": by} if by == STOP_BY_AGENT else {}
+                faustus = self.faustus_stop(**origin) if self.faustus_runtime.available() else {"ok": True, "skipped": True}
                 with ThreadPoolExecutor(max_workers=8) as pool:
                     results = list(pool.map(lambda a: self.stop(a.id, by=by) if by == STOP_BY_AGENT else self.stop(a.id), apps))
                 commands = [self.commands.stop(c) for p in self.profiles().values() for c in p.commands]
-                services = [self.service_stop(s["id"]) for s in self.launcher.statuses()
+                services = [self.service_stop(s["id"], **origin) for s in self.launcher.statuses()
                             if s.get("stoppable") or s.get("state") in ("running", "starting")]
                 all_results = results + commands + services + [faustus]
                 return {"ok": all(r.get("ok") for r in all_results), "results": results,
@@ -1080,15 +1095,15 @@ class Hub:
                 "apps": app_res, "commands": cmd_res, "desktop": desk_res,
                 "unknown": unknown, **({"error": "unknown apps: " + ", ".join(unknown)} if unknown else {})}
 
-    def profile_stop(self, name: str) -> dict[str, Any]:
+    def profile_stop(self, name: str, *, by: str = STOP_BY_PERSON) -> dict[str, Any]:
         if self.config.isolated:
             return passive_error()
         p = self.profiles().get(name)
         if p is None:
             return {"ok": False, "error": f"unknown profile: {name}", "profiles": list(self.profiles())}
-        self._manual_stop(["profile:" + name])
+        self._manual_stop(["profile:" + name], by=by)
         cmd_res = [self.commands.stop(c) for c in p.commands]
-        app_res = [self.stop(a) for a in p.members if self.get(a) is not None]
+        app_res = [self.stop(a, by=by) for a in p.members if self.get(a) is not None]
         results = cmd_res + app_res
         errors = [r.get("error") for r in results if not r.get("ok")]
         return {"ok": not errors, "profile": name, "apps": app_res, "commands": cmd_res,
@@ -1142,17 +1157,25 @@ class Hub:
             return None
         return (app.port in listeners) if listeners else None
 
-    def service_served_by(self, app_id: str) -> Optional[str]:
-        """For the owner of a service with a fallback: the fallback's id while the owner does not listen and the
-        fallback does (the service is available even though the owner app is down), else None."""
+    def service_served_by(self, app_id: str, *, owner_running: Optional[bool] = None) -> Optional[str]:
+        """Report a healthy fallback even if the owner's host port is shared with a disabled module."""
         from ..service_contracts import OWNERS
 
         app = self.get(app_id)
-        if app is None:
+        if app is None or owner_running:
             return None
+
+        def healthy(candidate: App) -> bool:
+            if self._listening(candidate) is False:
+                return False
+            sample = procs.health(candidate)
+            return sample.state == "healthy" and sample.status is not None and 200 <= sample.status < 300
+
         for service, owner in OWNERS.items():
             fallback = self.service_fallback_app(service) if owner == app.id else None
-            if fallback is not None and self._listening(app) is False and self._listening(fallback):
+            if fallback is None or (owner_running is None and healthy(app)):
+                continue
+            if healthy(fallback):
                 return fallback.id
         return None
 
@@ -1371,15 +1394,15 @@ class Hub:
                 self._safe_emit("hub.faustus.started", {"port": res.get("port")})
             return res
 
-    def faustus_stop(self) -> dict[str, Any]:
+    def faustus_stop(self, *, by: str = STOP_BY_PERSON) -> dict[str, Any]:
         if self.config.isolated:
             return passive_error()
-        self._manual_stop(["faustus"])
+        self._manual_stop(["faustus"], by=by)
         self.faustus_runtime.cancel_start()
         with self._lock:
             lock = self._start_locks.setdefault("faustus", threading.RLock())
         with lock:
-            self._manual_stop(["faustus"])
+            self._manual_stop(["faustus"], by=by)
             res = self.faustus_runtime.run("stop-all")
             self._faustus_cache = (0.0, {})
             if res.get("ok"):
@@ -1432,7 +1455,7 @@ class Hub:
                 pass
         return res
 
-    def service_stop(self, service_id: str, *, expected_pid: int | None = None) -> dict[str, Any]:
+    def service_stop(self, service_id: str, *, expected_pid: int | None = None, by: str = STOP_BY_PERSON) -> dict[str, Any]:
         if self.config.isolated:
             return passive_error()
         with self.launcher._lock:
@@ -1444,7 +1467,7 @@ class Hub:
                 if not owned or owned["pid"] != expected_pid:
                     return {"ok": False, "service": service_id,
                             "error": "The original service process has changed / El proceso original del servicio ha cambiado"}
-            self._manual_stop(["service:" + service_id])
+            self._manual_stop(["service:" + service_id], by=by)
             res = self.launcher.stop(str(service_id or ""))
         if res.get("ok"):
             if service_id == "comfyui" or service_id.startswith(("comfyui@", "comfyui:")):

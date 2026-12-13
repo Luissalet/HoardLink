@@ -175,6 +175,8 @@ def run_one(hub: Any, action: dict[str, Any], ctx: dict[str, Any], *, caller: st
         if kind in ("profile_start", "profile_stop"):
             fn = hub.profile_start if kind == "profile_start" else hub.profile_stop
             kwargs = {"automatic": True} if automatic and kind == "profile_start" else {}
+            if kind == "profile_stop":
+                kwargs = {"by": "agent"}
             res = fn(str(render(action.get("name") or "", ctx)), **kwargs)
             return {"kind": kind, "name": action.get("name"), "ok": bool(res.get("ok")), "result": res}
         return {"kind": kind, "ok": False, "error": f"unknown action kind: {kind}"}
