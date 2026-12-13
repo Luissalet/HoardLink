@@ -1135,7 +1135,8 @@ class Hub:
 
     def service_fallback_app(self, service: str) -> Optional[App]:
         """The app that serves ``service`` when its owner does not (``x-family.service_fallback``), or None."""
-        return next((a for a in self.apps if a.family.get("service_fallback") == service), None)
+        return next((a for a in self.apps
+                     if (getattr(a, "family", None) or {}).get("service_fallback") == service), None)
 
     def _service_with_fallback(self, app_id: str, tool: str) -> Optional[str]:
         from ..service_contracts import OWNERS, SERVICE_TOOLS
