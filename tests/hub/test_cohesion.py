@@ -13,6 +13,7 @@ def test_embeddings_ready_does_not_mean_library_import_is_ready(monkeypatch):
     def catalogue(app, timeout):
         return {"ok": True, "tools": [{"name": t} for t in sorted(expected[app.name])]}
     monkeypatch.setattr(services.contract, "app_tools", catalogue)
+    monkeypatch.setattr(services.procs, "listening_pids", lambda: {1: 1})   # the fake owners all "listen" on port 1
     hub = SimpleNamespace(get=apps.get, apps=[], facet=lambda k: None)
     facet = services.ServicesFacet(hub)
     result = facet.status()

@@ -122,6 +122,25 @@ def test_slow_voice_catalogue_is_retried_and_available_fallback_wins(monkeypatch
     assert found["owner"] == "funes" and found["registered_owner"] == "boltagon"
 
 
+def test_a_local_owner_with_nothing_listening_is_down_not_timed_out(monkeypatch):
+    apps = {"borges": SimpleNamespace(id="borges", name="Borges", url="http://127.0.0.1:59871/compat/borges", port=59871),
+            "kafka": SimpleNamespace(id="kafka", name="Kafka", url="http://127.0.0.1:59872", port=59872)}
+    asked = []
+
+    def catalogue(app, timeout):
+        asked.append(app.id)
+        return {"ok": True, "tools": [{"name": n} for n in services.SERVICE_TOOLS["docs"]]}
+
+    monkeypatch.setattr(services.contract, "app_tools", catalogue)
+    monkeypatch.setattr(services.procs, "listening_pids", lambda: {59872: 4242})
+    facet = services.ServicesFacet(SimpleNamespace(get=apps.get, facet=lambda key: None))
+    rows = {r["service"]: r for r in facet.status()["services"]}
+    assert rows["embed"]["state"] == "down" and "59871" in rows["embed"]["error"] and not rows["embed"]["available"]
+    assert rows["docs"]["state"] == "ready" and rows["docs"]["available"]
+    assert "borges" not in asked and "kafka" in asked
+    assert facet.status() is facet.status()   # nothing timed out, so the answer is cached
+
+
 def test_knowledge_client_over_real_hub_replays_lost_owner_reply(tmp_path, monkeypatch):
     """The owner commits once even if the first response cannot reach the client."""
     data = {}

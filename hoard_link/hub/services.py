@@ -5,13 +5,31 @@ from concurrent.futures import ThreadPoolExecutor
 import threading
 import time
 from collections import defaultdict
-from typing import Any
+from typing import Any, Optional
+from urllib.parse import urlsplit
 
-from . import contract
+from . import contract, procs
 from .facets import Facet, Request
 from ..service_contracts import SERVICE_TOOLS, SERVICES, VOICE_CATALOGUE_TIMEOUT_S, service_owners
 
 # Names are contract names, not ports: the registry resolves each owner.
+
+LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+def _closed_port(app: Any, listeners: Optional[dict[int, int]]) -> Optional[int]:
+    """The port of a local owner nothing listens on, or None. On Windows a connection to a closed loopback port takes
+    about two seconds to be refused, as long as the catalogue timeout, so a stopped owner would read as «timed out»."""
+    if listeners is None:
+        return None
+    try:
+        parsed = urlsplit(str(getattr(app, "url", "") or ""))
+        port = parsed.port or getattr(app, "port", None)
+    except ValueError:
+        return None
+    if parsed.hostname not in LOOPBACK or not isinstance(port, int):
+        return None
+    return None if port in listeners else port
 
 
 class ServicesFacet(Facet):
@@ -23,6 +41,7 @@ class ServicesFacet(Facet):
         self._lock = threading.Lock()
         self._cached: dict[str, Any] | None = None
         self._at = 0.0
+        self._listeners: Optional[dict[int, int]] = None
         from .mediaflow import MediaFlow
         self.mediaflow = MediaFlow(hub)
 
@@ -70,6 +89,9 @@ class ServicesFacet(Facet):
         row["owner"] = getattr(app, "id", owner)
         if getattr(self.hub, "automation_blocked", lambda _: False)(row["owner"]):
             return {**row, "state": "stopped", "error": "owner is manually stopped"}
+        closed = _closed_port(app, self._listeners)
+        if closed is not None:
+            return {**row, "state": "down", "error": f"not running: nothing listens on port {closed}"}
         try:
             catalog = contract.app_tools(app, timeout=VOICE_CATALOGUE_TIMEOUT_S)
         except TimeoutError as exc:
@@ -88,6 +110,10 @@ class ServicesFacet(Facet):
         with self._lock:
             if not refresh and self._cached is not None and time.monotonic() - self._at < 15:
                 return self._cached
+            try:
+                self._listeners = procs.listening_pids()
+            except Exception:  # noqa: BLE001 - without the table every owner is probed over HTTP
+                self._listeners = None
             with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
                 rows = list(pool.map(self._probe, SERVICES))
             stt = next(row for row in rows if row["service"] == "stt")
