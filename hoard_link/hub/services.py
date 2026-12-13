@@ -66,7 +66,9 @@ class ServicesFacet(Facet):
                     "error": result.get("error") or ("" if ready else "no connected sending account")}
         first = None
         seen = set()
-        for candidate in service_owners(key):
+        # The always-on app that serves the service while its owner is down (x-family.service_fallback) comes last.
+        fallbacks = [a.id for a in getattr(self.hub, "apps", []) if (getattr(a, "family", None) or {}).get("service_fallback") == key]
+        for candidate in (*service_owners(key), *fallbacks):
             app = self.hub.get(candidate)
             resolved = getattr(app, "id", candidate)
             if resolved in seen:

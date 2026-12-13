@@ -168,6 +168,8 @@ def run_one(hub: Any, action: dict[str, Any], ctx: dict[str, Any], *, caller: st
         if kind in ("start_app", "stop_app", "restart_app"):
             fn = {"start_app": hub.start, "stop_app": hub.stop, "restart_app": hub.restart}[kind]
             kwargs = {"automatic": True} if automatic and kind != "stop_app" else {}
+            if kind == "stop_app":
+                kwargs = {"by": "agent"}          # a rule is automation: the app stays remembered as running
             res = fn(str(render(action.get("app") or "", ctx)), **kwargs)
             return {"kind": kind, "app": action.get("app"), "ok": bool(res.get("ok")), "result": res}
         if kind in ("profile_start", "profile_stop"):

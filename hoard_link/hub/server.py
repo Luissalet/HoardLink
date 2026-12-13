@@ -667,7 +667,12 @@ class _HubHandler(BaseHTTPRequestHandler):
                 app = hub.get(parts[3])
                 if app is None:
                     return self._json({"ok": False, "error": "unknown app"}, 404)
-                return self._json(self.server.directory.status(app))
+                row = self.server.directory.status(app)
+                served_by = hub.service_served_by(app.id) if row.get("state") != "running" else None
+                if served_by:
+                    # The family clients ask this to know whether the service answers: its always-on fallback does.
+                    row = {**row, "state": "running", "owner_state": row.get("state"), "served_by": served_by}
+                return self._json(row)
             if self._mcp_relay():
                 return None
             if path == "/":
@@ -1002,7 +1007,7 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/apps/start-all":
                 return self._json(hub.start_all())
             if path == "/api/apps/stop-all":
-                return self._json(hub.stop_all())
+                return self._json(hub.stop_all() if self._ui_proof() else hub.stop_all(by="agent"))
             parts = path.split("/")
             if path == "/api/autostart":
                 res = profile_editor.startup(hub, body)
@@ -1087,7 +1092,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 if action == "start":
                     res = hub.start(app_id, wait=bool(body.get("wait", True)))
                 elif action == "stop":
-                    res = hub.stop(app_id)
+                    # The page (with its session) is the person; a bearer-token caller is an agent or a script.
+                    res = hub.stop(app_id) if self._ui_proof() else hub.stop(app_id, by="agent")
                 elif action == "restart":
                     res = hub.restart(app_id)
                 elif action == "open":

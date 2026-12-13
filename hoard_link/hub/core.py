@@ -37,6 +37,21 @@ from .voice_identity import VOICE_APP_ALIASES, equivalent_ids
 
 BACKENDS_CACHE_S = 8.0
 FAUSTUS_CACHE_S = 6.0
+#: Who stopped an app. The person's stop (the Hub page, the tray) holds until the person starts it again and the
+#: app leaves the remembered running set. Any other stop (an agent's tool call, a script with the bearer token, a
+#: rule, the stop half of a restart) keeps the app remembered and only holds automatic starts for
+#: ``HOARD_HUB_AGENT_STOP_HOLD_S`` (30 min by default) or until the Hub restarts; then the app comes back by itself.
+STOP_BY_PERSON = "person"
+STOP_BY_AGENT = "agent"
+AGENT_STOP_HOLD_S = 1800.0
+
+
+def agent_stop_hold_seconds() -> float:
+    try:
+        return max(0.0, float(os.environ.get("HOARD_HUB_AGENT_STOP_HOLD_S", AGENT_STOP_HOLD_S)))
+    except ValueError:
+        return AGENT_STOP_HOLD_S
+
 
 log = logging.getLogger(__name__)
 
@@ -115,6 +130,7 @@ class Hub:
         # When each manual stop was made (an older file has no times: its write time stands in, which is never
         # earlier than the stop itself).
         self._manual_stop_since: dict[str, float] = {}
+        self._manual_stop_by: dict[str, str] = {}      # only agent stops are listed; a missing entry is the person's
         try:
             stops_path = os.path.join(self.config.data_dir, "manual-stops.json")
             with open(stops_path, encoding="utf-8") as fh:
@@ -124,6 +140,14 @@ class Hub:
             fallback = os.path.getmtime(stops_path)
             self._manual_stop_since = {app_id: float(since[app_id]) if isinstance(since.get(app_id), (int, float))
                                        else fallback for app_id in self._manual_stops}
+            by = saved.get("by") if isinstance(saved.get("by"), dict) else {}
+            # A stop made by an agent, a tool or a restart only holds while the Hub that took it runs: a Hub that
+            # starts brings those apps back (only the person's own stops outlive a Hub restart).
+            agent_stops = {app_id for app_id in self._manual_stops if by.get(app_id) == STOP_BY_AGENT}
+            self._manual_stops -= agent_stops
+            self._manual_stop_since = {k: v for k, v in self._manual_stop_since.items() if k in self._manual_stops}
+            if agent_stops:
+                log.info("stops made by agents released at start: %s", ", ".join(sorted(agent_stops)))
         except (OSError, ValueError, TypeError, AttributeError):
             pass
         self.faustus_runtime = FaustusRuntime(self.config)
@@ -511,8 +535,30 @@ class Hub:
     # -- actions --------------------------------------------------------------
     def automation_blocked(self, target: str) -> bool:
         with self._lock:
-            return self._stopping_all.is_set() or any(app_id in self._manual_stops
+            return self._stopping_all.is_set() or any(app_id in self._manual_stops and not self._agent_hold_over(app_id)
                                                       for app_id in equivalent_ids(target))
+
+    def _agent_hold_over(self, app_id: str) -> bool:
+        """True for an agent's stop whose hold has run out (the person's stops never run out)."""
+        if getattr(self, "_manual_stop_by", {}).get(app_id) != STOP_BY_AGENT:
+            return False
+        since = getattr(self, "_manual_stop_since", {}).get(app_id)
+        return since is None or time.time() - since >= agent_stop_hold_seconds()
+
+    def stopped_by(self, target: str) -> Optional[str]:
+        """``"person"`` or ``"agent"`` for an app stopped on purpose (and still held), else None."""
+        with self._lock:
+            held = [app_id for app_id in equivalent_ids(target)
+                    if app_id in self._manual_stops and not self._agent_hold_over(app_id)]
+            if not held:
+                return None
+            by = getattr(self, "_manual_stop_by", {})
+            return STOP_BY_PERSON if any(by.get(app_id) != STOP_BY_AGENT for app_id in held) else STOP_BY_AGENT
+
+    def expired_agent_stops(self) -> list[str]:
+        """Apps stopped by an agent whose hold has run out: the keep-alive watch brings them back."""
+        with self._lock:
+            return sorted(app_id for app_id in self._manual_stops if self._agent_hold_over(app_id))
 
     def manual_stop_since(self, target: str) -> Optional[float]:
         """When ``target`` (or its alias) was last stopped by hand, or None when it is not."""
@@ -522,25 +568,42 @@ class Hub:
         times = [t for t in times if t is not None]
         return max(times) if times else None
 
-    def _manual_stop(self, targets: list[str], stopped: bool = True) -> None:
+    def _manual_stop(self, targets: list[str], stopped: bool = True, *, by: str = STOP_BY_PERSON) -> None:
+        """Record (or clear) a stop on purpose. ``by="agent"`` keeps the apps remembered as running and holds
+        automatic starts only for a while (see :data:`STOP_BY_AGENT`); a person's stop is never downgraded by a
+        later agent stop."""
         with self._lock:
             if not hasattr(self, "_manual_stop_since"):
                 self._manual_stop_since = {}
+            if not hasattr(self, "_manual_stop_by"):
+                self._manual_stop_by = {}
+            forget: list[str] = []
             if stopped:
-                self._manual_stops.update(targets)
                 now = time.time()
-                self._manual_stop_since.update((target, now) for target in targets)
+                for target in targets:
+                    person_held = target in self._manual_stops and self._manual_stop_by.get(target) != STOP_BY_AGENT
+                    if by == STOP_BY_AGENT and person_held:
+                        continue                       # the person's stop stands
+                    self._manual_stops.add(target)
+                    self._manual_stop_since[target] = now
+                    if by == STOP_BY_AGENT:
+                        self._manual_stop_by[target] = STOP_BY_AGENT
+                    else:
+                        self._manual_stop_by.pop(target, None)
+                        forget.append(target)
             else:
                 self._manual_stops.difference_update(app_id for target in targets for app_id in equivalent_ids(target))
             self._manual_stop_since = {k: v for k, v in self._manual_stop_since.items() if k in self._manual_stops}
+            self._manual_stop_by = {k: v for k, v in self._manual_stop_by.items() if k in self._manual_stops}
             path = os.path.join(self.config.data_dir, "manual-stops.json")
             tmp = path + ".tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
                 json.dump({"stopped": sorted(self._manual_stops),
-                           "since": {k: round(v, 3) for k, v in sorted(self._manual_stop_since.items())}}, fh)
+                           "since": {k: round(v, 3) for k, v in sorted(self._manual_stop_since.items())},
+                           "by": dict(sorted(self._manual_stop_by.items()))}, fh)
             os.replace(tmp, path)
-            if stopped and (watch := self.facet("keepalive")) is not None:
-                watch.record_stopped(targets)
+            if forget and (watch := self.facet("keepalive")) is not None:
+                watch.record_stopped(forget)
 
     def start(self, app_id: str, wait: bool = True, *, automatic: bool = False) -> dict[str, Any]:
         if self.config.isolated:
@@ -595,6 +658,9 @@ class Hub:
                 res["pid"] = self._running_pid(app)
             if res.get("ok"):
                 with self._lock:
+                    if automatic and any(a in self._manual_stops and self._agent_hold_over(a)
+                                         for a in equivalent_ids(app_id)):
+                        self._manual_stop([app_id], False)   # an agent's stop that ran out ends with this start
                     watch = self.facet("keepalive")
                     if watch is not None and not self.automation_blocked(app_id):
                         watch.record_running(app_id)
@@ -663,20 +729,29 @@ class Hub:
             time.sleep(0.5)
         return {"ok": True, "pid": pid, "ready": False, "detail": f"not ready after {timeout:.0f}s (still starting?)"}
 
-    def stop(self, app_id: str) -> dict[str, Any]:
+    def stop(self, app_id: str, *, by: str = STOP_BY_PERSON) -> dict[str, Any]:
+        """Stop an app on purpose. ``by`` says who: the person (the page, the tray) or an agent (a tool call, a
+        script with the bearer token, a rule, a restart): see :data:`STOP_BY_AGENT`."""
         if self.config.isolated:
             return passive_error()
         app = self.get(app_id)
         if app is None:
             return {"ok": False, "error": f"unknown app: {app_id}"}
         app_id = app.id
+        by = STOP_BY_AGENT if by == STOP_BY_AGENT else STOP_BY_PERSON
         # Record intent before probing/killing: a queued recovery rule must not undo it.
-        self._manual_stop([app_id])
+        record = (lambda: self._manual_stop([app_id], by=by)) if by == STOP_BY_AGENT else (lambda: self._manual_stop([app_id]))
+        record()
         with self._lock:
             lock = self._start_locks.setdefault(app_id, threading.RLock())
         with lock:
-            self._manual_stop([app_id])
-            return self._stop_app(app)
+            record()
+            self._stopping_by = {**getattr(self, "_stopping_by", {}), app_id: by}   # named in hub.app.stopped
+            try:
+                res = self._stop_app(app)
+            finally:
+                self._stopping_by = {k: v for k, v in self._stopping_by.items() if k != app_id}
+            return res
 
     def _stop_app(self, app: App) -> dict[str, Any]:
         app_id = app.id
@@ -711,7 +786,8 @@ class Hub:
                 self._inflight.pop(app_id, None)
                 self._spawned.pop(app_id, None)
                 self._spawned_created.pop(app_id, None)
-            self._safe_emit("hub.app.stopped", {"app": app_id, "pid": proc.pid})
+            by = getattr(self, "_stopping_by", {}).get(app_id)
+            self._safe_emit("hub.app.stopped", {"app": app_id, "pid": proc.pid, **({"by": by} if by else {})})
         return res
 
     def restart(self, app_id: str, *, automatic: bool = False) -> dict[str, Any]:
@@ -766,7 +842,8 @@ class Hub:
                 started = self.start(app_id, automatic=True)
                 started["stopped"] = stopped
                 return started
-        stopped = self.stop(app_id)
+        # The stop half of a restart is never the person stopping the app: it stays remembered as running.
+        stopped = self.stop(app_id, by=STOP_BY_AGENT)
         if not stopped.get("ok"):
             return stopped
         time.sleep(0.5)
@@ -897,19 +974,19 @@ class Hub:
                    if self.faustus_runtime.available() and not self.placement.local_block("faustus") else {"ok": True, "skipped": True})
         return {"ok": all(r.get("ok") for r in results) and faustus["ok"], "results": results, "faustus": faustus}
 
-    def stop_all(self) -> dict[str, Any]:
+    def stop_all(self, *, by: str = STOP_BY_PERSON) -> dict[str, Any]:
         if self.config.isolated:
             return passive_error()
         with self._stop_all_lock:
             self._stopping_all.set()
             try:
                 apps = self.apps
-                self._manual_stop([a.id for a in apps] + ["faustus"] +
-                                  ["profile:" + name for name in self.profiles()] +
-                                  ["service:" + svc.id for svc in self.launcher.services()])
+                targets = ([a.id for a in apps] + ["faustus"] + ["profile:" + name for name in self.profiles()] +
+                           ["service:" + svc.id for svc in self.launcher.services()])
+                self._manual_stop(targets, by=by) if by == STOP_BY_AGENT else self._manual_stop(targets)
                 faustus = self.faustus_stop() if self.faustus_runtime.available() else {"ok": True, "skipped": True}
                 with ThreadPoolExecutor(max_workers=8) as pool:
-                    results = list(pool.map(lambda a: self.stop(a.id), apps))
+                    results = list(pool.map(lambda a: self.stop(a.id, by=by) if by == STOP_BY_AGENT else self.stop(a.id), apps))
                 commands = [self.commands.stop(c) for p in self.profiles().values() for c in p.commands]
                 services = [self.service_stop(s["id"]) for s in self.launcher.statuses()
                             if s.get("stoppable") or s.get("state") in ("running", "starting")]
@@ -1024,12 +1101,77 @@ class Hub:
         """Route common voice tools, preserving explicit calls to other tools."""
         service = voice_routing.requested_service(app_id, tool)
         context = {"caller": caller, "timeout": timeout, "reason": reason, "agent": agent, "session": session}
+        fallback_service = self._service_with_fallback(app_id, tool)
+        if fallback_service is not None:
+            return self._call_with_fallback(fallback_service, app_id, tool, arguments, context)
         if service is not None:
             return voice_routing.call(
                 self, service, app_id, tool, arguments if isinstance(arguments, dict) else {}, caller,
                 lambda owner, name, args: self._call_app_direct(owner, name, args, **context),
             )
         return self._call_app_direct(app_id, tool, arguments, **context)
+
+    # -- family services with an always-on fallback -------------------------------------------------------------
+    # A family service whose owner lives inside a desktop app (``embed``: Borges inside Writer) can have a windowless
+    # app that serves the same tools with the same model (manifest ``x-family.service_fallback: "<service>"``). Its
+    # tools go to the owner while the owner answers and to the fallback otherwise, so the service never depends on a
+    # window being open. Only read-only tools are listed in such a service, so trying the fallback after an owner that
+    # failed to answer never does the work twice.
+
+    def service_fallback_app(self, service: str) -> Optional[App]:
+        """The app that serves ``service`` when its owner does not (``x-family.service_fallback``), or None."""
+        return next((a for a in self.apps if a.family.get("service_fallback") == service), None)
+
+    def _service_with_fallback(self, app_id: str, tool: str) -> Optional[str]:
+        from ..service_contracts import OWNERS, SERVICE_TOOLS
+
+        app = self.get(app_id)
+        target = app.id if app is not None else app_id
+        for service, owner in OWNERS.items():
+            if owner == target and tool in SERVICE_TOOLS.get(service, ()) and self.service_fallback_app(service) is not None:
+                return service
+        return None
+
+    def _listening(self, app: Optional[App]) -> Optional[bool]:
+        """Whether something listens on ``app``'s local port now (None when that cannot be told)."""
+        if app is None or app.port is None:
+            return None
+        try:
+            listeners = procs.listening_pids()
+        except Exception:  # noqa: BLE001 - unknown, not down
+            return None
+        return (app.port in listeners) if listeners else None
+
+    def service_served_by(self, app_id: str) -> Optional[str]:
+        """For the owner of a service with a fallback: the fallback's id while the owner does not listen and the
+        fallback does (the service is available even though the owner app is down), else None."""
+        from ..service_contracts import OWNERS
+
+        app = self.get(app_id)
+        if app is None:
+            return None
+        for service, owner in OWNERS.items():
+            fallback = self.service_fallback_app(service) if owner == app.id else None
+            if fallback is not None and self._listening(app) is False and self._listening(fallback):
+                return fallback.id
+        return None
+
+    def _call_with_fallback(self, service: str, app_id: str, tool: str, arguments: Optional[dict[str, Any]],
+                            context: dict[str, Any]) -> dict[str, Any]:
+        owner = self.get(app_id)
+        fallback = self.service_fallback_app(service)
+        if owner is not None and self._listening(owner) is not False:
+            res = self._call_app_direct(owner.id, tool, arguments, **context)
+            failed_to_serve = not res.get("ok") and (res.get("status") is None or res.get("status") in (404, 409, 502, 503)
+                                                     or any(c in str(res.get("error") or "").lower() for c in MODULE_OFF_CODES))
+            if res.get("ok") or not failed_to_serve or fallback is None:
+                return {**res, "service_owner": owner.id}
+        if fallback is None:
+            return self._call_app_direct(app_id, tool, arguments, **context)
+        if self._listening(fallback) is False and fallback.launchable and not self.automation_blocked(fallback.id):
+            self.start(fallback.id, wait=True, automatic=True)     # kept alive anyway; this covers the first call
+        res = self._call_app_direct(fallback.id, tool, arguments, **context)
+        return {**res, "service_owner": fallback.id, "service_fallback_for": app_id}
 
     def _call_app_direct(self, app_id: str, tool: str, arguments: Optional[dict[str, Any]] = None, *,
                          caller: str = "hub", timeout: float = 120.0, reason: Optional[str] = None,

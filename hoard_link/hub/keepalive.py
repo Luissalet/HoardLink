@@ -12,8 +12,12 @@ they fall, looking every minute.
   add or remove apps.
 * An app whose manifest says ``auto_start: false`` and the apps in
   :data:`NEVER` are never kept alive: they start only when the person asks.
-* A manual stop persists across Hub restarts. The app stays stopped until
-  someone explicitly starts it again.
+* A manual stop by the person (the Hub page) persists across Hub restarts. The
+  app stays stopped until someone explicitly starts it again. A stop by an
+  agent, a tool, a rule or a restart keeps the app remembered, holds automatic
+  starts for a while (``HOARD_HUB_AGENT_STOP_HOLD_S``) and is released when the
+  Hub starts; once its hold runs out the watch brings the app back
+  (:meth:`KeepAliveFacet.release_agent_stops`).
 * The Hub remembers the local apps that were running (``running-apps.json``):
   an app joins when it is started or seen answering and leaves only when it
   is stopped on purpose; an app that falls on its own stays. The serving Hub
@@ -233,6 +237,25 @@ class KeepAliveFacet(Facet):
             self.hub._manual_stop(unblocked, False)
         self._update_running(started, revision=revision)
 
+    def release_agent_stops(self) -> list[str]:
+        """Bring back the remembered apps an agent stopped once that stop's hold has run out (one restore pass, one
+        try each: a failure is in the restore report and is not retried every minute). Returns the apps it tried."""
+        expired_fn = getattr(self.hub, "expired_agent_stops", None)
+        expired = expired_fn() if callable(expired_fn) else []
+        if not expired:
+            return []
+        remembered = set(self.remembered())
+        wanted = [app_id for app_id in expired if app_id in remembered]
+        restore = self.hub.facet("app_restore")
+        if wanted and restore is not None:
+            res = restore.run("agent-stop-expired", only=wanted, wait=True)
+            if res.get("already_running"):
+                return []          # a pass is under way; the next look tries again
+        self.hub._manual_stop(expired, False)
+        if wanted:
+            logger.info("agent stops ran out; brought back: %s", ", ".join(wanted))
+        return wanted
+
     # -- the watch -----------------------------------------------------------------------------------------------
     @property
     def serving(self) -> bool:
@@ -279,6 +302,7 @@ class KeepAliveFacet(Facet):
             try:
                 self.check()
                 self._observe_running()
+                self.release_agent_stops()
             except Exception:  # noqa: BLE001
                 logger.exception("keep-alive pass failed")
 
