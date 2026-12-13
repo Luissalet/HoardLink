@@ -24,6 +24,9 @@ def test_family_tokens_never_follow_a_redirect_to_another_service(client):
     target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
     class Redirect(Target):
         def do_GET(self):
+            # Read the body first: closing a socket with unread bytes resets the connection on Windows, and under load
+            # the client then saw the reset instead of the 302 (status None).
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             self.send_response(302)
             self.send_header("Location", f"http://127.0.0.1:{target.server_port}/elsewhere")
             self.send_header("Content-Length", "0")

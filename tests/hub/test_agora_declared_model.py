@@ -153,7 +153,10 @@ def test_hub_agent_cards_show_declared_model_and_preserve_verified_values(tmp_pa
             browser_api.expect(line).to_contain_text("external-model · high")
             browser_api.expect(line).to_contain_text("Declarado por el agente" if language == "es" else "Declared by the agent")
             assert line.get_attribute("title")
-            line.scroll_into_view_if_needed()
+            # In one step inside the page: the board re-renders on its own refresh, and a located element could be
+            # replaced between finding it and scrolling to it ("Element is not attached to the DOM").
+            page.evaluate("s => document.querySelector(s).scrollIntoView({block: 'nearest'})",
+                          '.ag-agent [data-model-source="declared"]')
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             page.screenshot(path=str(tmp_path / f"declared-{width}.png"))
             # The renderer keeps verified session values ahead of the self-report.

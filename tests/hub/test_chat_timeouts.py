@@ -21,7 +21,10 @@ def private_hub(tmp_path, delayed_backend, monkeypatch):
                        faustus_urls=[], link_chat_concurrency=1)
     hub = Hub(config)
     hub.link.close()
-    hub.link = LinkService(config, link_factory=lambda _: tcp_link(delayed_backend))
+    # Built here, not on the first call: a cold client loads its TLS setup (about half a second on Windows) and that
+    # landed inside the first test's one-second budget, so whichever test ran first could time out.
+    link = tcp_link(delayed_backend)
+    hub.link = LinkService(config, link_factory=lambda _: link)
     server = make_server(hub, port=0)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     token = tmp_path / "token"

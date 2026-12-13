@@ -249,13 +249,26 @@ class _HubHandler(BaseHTTPRequestHandler):
         """Refuse cross-site calls from a browser; everything else is local."""
         site = (self.headers.get("Sec-Fetch-Site") or "").lower()
         mode = (self.headers.get("Sec-Fetch-Mode") or "").lower()
-        if site == "cross-site" and mode != "navigate":
-            self._json({"ok": False, "error": "cross-site requests are refused"}, 403)
-            return False
-        if self.command == "POST" and site == "cross-site":
+        if site == "cross-site" and (mode != "navigate" or self.command == "POST"):
+            self._discard_body()
             self._json({"ok": False, "error": "cross-site requests are refused"}, 403)
             return False
         return True
+
+    def _discard_body(self) -> None:
+        """Read the body of a request refused before its body was read. Closing a socket with unread bytes resets the
+        connection on Windows, and the client then loses the refusal (ConnectionAbortedError instead of the 403)."""
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if 0 < length <= MAX_BODY:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                self.close_connection = True
+        elif length:
+            self.close_connection = True
 
     def _bearer(self) -> str:
         auth = self.headers.get("Authorization") or ""
@@ -799,7 +812,7 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path.startswith(agent_routes.PREFIX):
                 if not self._agent_ok():
                     return None
-                tool = agent_routes.describe(path)
+                tool = agent_routes.describe(path, hub)
                 return self._json(tool if tool else {"ok": False, "error": "unknown tool"}, 200 if tool else 404)
             if len(parts) >= 4 and parts[1] == "api" and parts[2] == "apps":
                 app = hub.get(parts[3])
@@ -894,7 +907,7 @@ class _HubHandler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": str(exc)}, 413)
         try:
             if path.startswith(agent_routes.PREFIX):
-                tool = agent_routes.describe(path)
+                tool = agent_routes.describe(path, hub)
                 if tool is None:
                     return self._json({"ok": False, "error": "unknown tool"}, 404)
                 result, status = self._invoke_agent(tool["name"], body, self._agent_identity(tool=tool["name"]))
