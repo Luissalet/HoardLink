@@ -668,10 +668,16 @@ class TodayFacet(Facet):
         return [r for r in live if r["ts"] >= recent and not (sphere and r["app"] and not self._app_allowed(sphere, r["app"]))]
 
     def _cassandra_open(self) -> Optional[list[dict[str, Any]]]:
-        now = self.clock()
-        cached = getattr(self, "_cass_cache", None)
-        if cached and now - cached[0] < 60:
-            return cached[1]
+        # One reader asks; the others wait for its answer instead of asking again.
+        with self.__dict__.setdefault("_cass_lock", threading.Lock()):
+            cached = getattr(self, "_cass_cache", None)
+            if cached and self.clock() - cached[0] < 60:
+                return cached[1]
+            out = self._cassandra_read()
+            self._cass_cache = (self.clock(), out)
+            return out
+
+    def _cassandra_read(self) -> Optional[list[dict[str, Any]]]:
         out: Optional[list[dict[str, Any]]] = None
         try:
             app = self.hub.get("cassandra") if hasattr(self.hub, "get") else None
@@ -695,13 +701,12 @@ class TodayFacet(Facet):
                     out.sort(key=lambda r: -r["ts"])
         except Exception:  # noqa: BLE001
             out = None
-        self._cass_cache = (now, out)
         return out
 
     def _running(self, app_id: str) -> bool:
         try:
             app = self.hub.get(app_id)
-            st = self.hub.app_status(app) if app is not None else {}
+            st = self.hub.app_status(app, windows={}) if app is not None else {}
             return str((st or {}).get("state") or "") == "running"
         except Exception:  # noqa: BLE001
             return False

@@ -34,11 +34,13 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
+import time
 from typing import Any, Callable, Optional
 
 from .._process import popen_hidden
 from ..net import open_in_browser as open_browser_tab
-from .procs import _psutil, proc_info, terminate_tree
+from .procs import _psutil, parent_pid, proc_info, terminate_tree
 
 _WINDOWS_CANDIDATES = {
     "edge": [
@@ -156,6 +158,7 @@ def open_window(
         proc = popen_hidden(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"could not open the window: {exc}"}
+    _forget_window_owner(proc.pid)
     return {"ok": True, "mode": "app-window", "pid": proc.pid, "browser": exe, "profile": profile}
 
 
@@ -238,6 +241,35 @@ def _prepare_profile(profile: str) -> None:
         pass
 
 
+#: Which app's window each process is (``None`` = not one of ours). A process never changes its name or its command
+#: line, and reading them from every browser process on each poll took most of a core on a busy PC, so the answer is
+#: kept per process and read again after a while (a process id can be given to another program).
+_WINDOW_OWNER_TTL_S = 600.0
+_window_owner: dict[tuple[str, int], tuple[float, Optional[str]]] = {}
+_window_owner_lock = threading.Lock()
+
+
+def _forget_window_owner(pid: int) -> None:
+    """``pid`` has just been given to a window of ours: drop what was known of an earlier process with that id."""
+    with _window_owner_lock:
+        for key in [key for key in _window_owner if key[1] == pid]:
+            del _window_owner[key]
+
+
+def _window_app(p: Any, needle: str) -> Optional[str]:
+    """The app whose profile folder ``p`` was started with, or None."""
+    # Command lines are expensive to read (very much so on Windows):
+    # only browsers can carry our profile flag, so look at those alone.
+    name = (p.name() or "").lower()
+    if not any(b in name for b in _BROWSER_NAMES):
+        return None
+    for arg in p.cmdline() or []:
+        a = str(arg).lower()
+        if a.startswith("--user-data-dir=") and a[len("--user-data-dir="):].startswith(needle):
+            return a[len("--user-data-dir=") + len(needle):].split("\\")[0].split("/")[0]
+    return None
+
+
 def list_windows(profiles_root: str) -> dict[str, list[dict[str, Any]]]:
     """``{app_id: [process, ...]}`` for every Chromium process whose command
     line carries one of the hub's profile folders. Only the root of each
@@ -249,26 +281,30 @@ def list_windows(profiles_root: str) -> dict[str, list[dict[str, Any]]]:
     root = os.path.abspath(profiles_root).lower().rstrip("\\/")
     needle = root + ("\\" if sys.platform.startswith("win") else "/")
     found: list[tuple[str, Any]] = []
-    for p in ps.process_iter(["pid", "name"]):
-        # Command lines are expensive to read (very much so on Windows):
-        # only browsers can carry our profile flag, so look at those alone.
-        name = (p.info.get("name") or "").lower()
-        if not any(b in name for b in _BROWSER_NAMES):
-            continue
-        try:
-            cmd = p.cmdline() or []
-        except Exception:  # noqa: BLE001
-            continue
-        for arg in cmd:
-            a = str(arg).lower()
-            if a.startswith("--user-data-dir=") and a[len("--user-data-dir="):].startswith(needle):
-                app_id = a[len("--user-data-dir=") + len(needle):].split("\\")[0].split("/")[0]
-                found.append((app_id, p))
-                break
+    with _window_owner_lock:      # one sweep at a time: a second caller finds the answers already there
+        now, known = time.monotonic(), {}
+        for p in ps.process_iter():
+            key = (needle, p.pid)
+            hit = _window_owner.get(key)
+            if hit is None or now >= hit[0]:
+                try:
+                    app_id = _window_app(p, needle)
+                except Exception:  # noqa: BLE001 - gone, or not ours to read
+                    app_id = None
+                # Spread out, so the whole table is never read again in one go.
+                hit = (now + _WINDOW_OWNER_TTL_S * (0.5 + (p.pid // 4 % 64) / 128), app_id)
+            elif hit[1] is not None and not p.is_running():
+                continue
+            known[key] = hit
+            if hit[1] is not None:
+                found.append((hit[1], p))
+        for key in [key for key in _window_owner if key[0] == needle and key not in known]:
+            del _window_owner[key]
+        _window_owner.update(known)
     pids = {p.pid for _, p in found}
     for app_id, p in found:
         try:
-            if p.ppid() in pids:
+            if parent_pid(p) in pids:
                 continue  # a renderer/gpu child of a window we already list
         except Exception:  # noqa: BLE001
             pass

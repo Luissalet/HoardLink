@@ -93,7 +93,7 @@ def _post(url: str, body: dict[str, Any], token: str, timeout: float,
                                  headers={"Content-Type": "application/json", "Accept": "application/json",
                                           "User-Agent": "hoard-hub", **({"Authorization": "Bearer " + token} if token else {}),
                                           **(extra_headers or {})})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), procs._LazyHTTPSHandler(), NoRedirect())
     try:
         with opener.open(req, timeout=timeout) as resp:
             raw, status = resp.read(), resp.status
@@ -117,7 +117,7 @@ def _get(url: str, token: str, timeout: float) -> tuple[Optional[int], Any]:
     import urllib.request
     req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "hoard-hub",
                                                **({"Authorization": "Bearer " + token} if token else {})})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), procs._LazyHTTPSHandler(), NoRedirect())
     try:
         with opener.open(req, timeout=timeout) as resp:
             raw, status = resp.read(), resp.status
@@ -151,7 +151,7 @@ def app_request(app: App, method: str, path: str, body: Optional[dict[str, Any]]
     headers = {"Accept": "application/json", "User-Agent": "hoard-hub", **({"Content-Type": "application/json"} if data is not None else {}),
                **({"Authorization": "Bearer " + token} if token else {})}
     req = urllib.request.Request(app.url + path, data=data, method=method.upper(), headers=headers)
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), procs._LazyHTTPSHandler(), NoRedirect())
     try:
         with opener.open(req, timeout=timeout) as resp:
             raw, status = resp.read(), resp.status

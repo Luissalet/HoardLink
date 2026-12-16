@@ -254,12 +254,56 @@ def _listening_pids_cli() -> dict[int, int]:
     return out
 
 
-# Static facts of a process (name, exe, command line, cwd) never change for one (pid, start time), and the
-# child count moves slowly; reading them is the expensive part on Windows, where children() walks every
-# process. The hub page polls every few seconds, so they are reused for a short while.
-_STATIC_TTL_S = 15.0
+# Static facts of a process (name, exe, command line, cwd) never change for one (pid, start time) and are
+# expensive to read on Windows: they are read once. The child count moves slowly and needs the parent of every
+# process of the machine, so one table of parents serves every app for a short while.
+_STATIC_TTL_S = 600.0
 _static_cache: dict[tuple[int, float], tuple[float, dict[str, Any]]] = {}
 _static_lock = threading.Lock()
+_PARENTS_TTL_S = 10.0
+_parents: tuple[float, dict[int, list[int]], dict[int, int]] = (0.0, {}, {})
+_parents_lock = threading.Lock()
+
+
+def _children_table(ps: Any) -> Optional[dict[int, list[int]]]:
+    """``{parent pid: [child pid, ...]}`` of the machine, a few seconds old at most; None when psutil cannot say."""
+    return _process_tree(ps)[1] if getattr(ps, "_ppid_map", None) is not None else None
+
+
+def parent_pid(process: Any) -> Optional[int]:
+    """The parent of a psutil process, from the shared table when it is there (each ``ppid()`` lists every process)."""
+    ps = _psutil()
+    if ps is not None and getattr(ps, "_ppid_map", None) is not None:
+        known = _process_tree(ps)[2].get(process.pid)
+        if known is not None:
+            return known
+    return process.ppid()
+
+
+def _process_tree(ps: Any) -> tuple[float, dict[int, list[int]], dict[int, int]]:
+    global _parents
+    with _parents_lock:
+        if not _parents[1] or time.monotonic() - _parents[0] > _PARENTS_TTL_S:
+            parent_of = dict(ps._ppid_map())
+            table: dict[int, list[int]] = {}
+            for child, parent in parent_of.items():
+                if child != parent:
+                    table.setdefault(parent, []).append(child)
+            _parents = (time.monotonic(), table, parent_of)
+        return _parents
+
+
+def _count_descendants(ps: Any, process: Any) -> int:
+    table = _children_table(ps)
+    if table is None:
+        return len(process.children(recursive=True))
+    seen, queue = {process.pid}, list(table.get(process.pid, ()))
+    while queue:
+        pid = queue.pop()
+        if pid not in seen:
+            seen.add(pid)
+            queue.extend(table.get(pid, ()))
+    return len(seen) - 1
 
 
 def proc_info(pid: int, ports: Optional[list[int]] = None) -> ProcInfo:
@@ -277,9 +321,8 @@ def proc_info(pid: int, ports: Optional[list[int]] = None) -> ProcInfo:
             with _static_lock:
                 hit = _static_cache.get(key)
             if hit is None or now - hit[0] > _STATIC_TTL_S:
-                facts: dict[str, Any] = {"name": p.name(), "exe": "", "cmdline": "", "cwd": "", "children": 0}
-                for attr, read in (("exe", p.exe), ("cmdline", lambda: " ".join(p.cmdline())), ("cwd", p.cwd),
-                                   ("children", lambda: len(p.children(recursive=True)))):
+                facts: dict[str, Any] = {"name": p.name(), "exe": "", "cmdline": "", "cwd": ""}
+                for attr, read in (("exe", p.exe), ("cmdline", lambda: " ".join(p.cmdline())), ("cwd", p.cwd)):
                     try:
                         facts[attr] = read()
                     except Exception:  # noqa: BLE001
@@ -290,8 +333,8 @@ def proc_info(pid: int, ports: Optional[list[int]] = None) -> ProcInfo:
                     _static_cache[key] = (now, facts)
             else:
                 facts = hit[1]
-            info.name, info.exe, info.cmdline, info.cwd, info.children = (
-                facts["name"], facts["exe"], facts["cmdline"], facts["cwd"], facts["children"])
+            info.name, info.exe, info.cmdline, info.cwd = facts["name"], facts["exe"], facts["cmdline"], facts["cwd"]
+            info.children = _count_descendants(ps, p)
     except Exception:  # noqa: BLE001
         pass
     return info
