@@ -37,6 +37,7 @@ from .._process import is_native_runner, run_hidden
 from .. import notify_channels as nc
 from ..notify_channels import (  # noqa: F401 - re-exported: the hub's tests and tools import them from here
     HTTP_TIMEOUT_S, POWERSHELL_APP_ID, TOAST_TIMEOUT_S, build_toast_ps1, clean_url, http_json as _http_json, scrub as _scrub, xml_escape)
+from .config import system_language
 from .facets import Facet, Request
 
 logger = logging.getLogger("hoard_hub.notify")
@@ -464,8 +465,7 @@ class NotifyFacet(Facet):
         lang = str(getattr(self.hub.config, "language", "auto") or "auto").lower()[:2]
         if lang in ("es", "en"):
             return lang
-        env = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
-        return "es" if env.startswith("es") else "en"
+        return system_language()
 
     def _is_windows(self) -> bool:
         return str(self.platform).startswith("win")

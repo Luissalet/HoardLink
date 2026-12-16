@@ -221,7 +221,7 @@ y la espera entre consultas aumenta hasta 10 minutos.
 ## Apps kept alive
 
 The Hub keeps a list of apps that live as long as it does (`data/keep-alive.json`,
-by default Darwin, Links, Talos and Kafka). The serving Hub starts them when it
+by default Darwin, Links, Talos, Kafka and Mopple). The serving Hub starts them when it
 comes up and checks them every minute, starting again any that fell, with a
 growing wait after failed starts. A manual stop persists across Hub restarts
 until someone explicitly starts the app. Apps whose manifest says
@@ -229,6 +229,11 @@ until someone explicitly starts the app. Apps whose manifest says
 whether it was stopped by hand; `hub_keep_alive_set` adds (`keep: true`) or
 removes an app. `GET/POST /api/keep-alive` is the same over HTTP, and each start
 is published as a `hub.keepalive.started` event.
+
+`hub_watchdog` says whether the Windows task that starts the Hub again when the
+Hub itself falls is set, and what it saw last; `install` and `uninstall` change
+it, only when the person asks. `hub_disks` lists the free space of every fixed
+drive and which ones are nearly full: check it before a big download or a build.
 
 A profile launched at login stays paused if the profile or an app eligible
 for automatic startup was manually stopped. An explicit profile start can

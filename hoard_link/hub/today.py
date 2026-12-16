@@ -36,6 +36,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .. import fam_agenda
+from .config import system_language
 from . import procs
 from .contract import _get, read_token
 from .facets import Facet, Reply, Request
@@ -234,18 +235,7 @@ def _job_days(raw: Any) -> Optional[list[str]]:
 
 
 def _locale_is_english() -> bool:
-    import locale
-    candidates = [os.environ.get(k, "") for k in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG")]
-    try:
-        candidates.append(locale.getlocale()[0] or "")
-    except Exception:  # noqa: BLE001
-        pass
-    for c in candidates:
-        c = (c or "").strip().lower()
-        if c in ("", "c", "posix", "c.utf-8"):
-            continue
-        return c.startswith("en")
-    return False                          # on doubt: Spanish (the owner is Spanish)
+    return system_language() == "en"      # on doubt: Spanish (the owner is Spanish)
 
 
 def _parse_day(value: Any, today: date, default: Optional[date] = None) -> Optional[date]:

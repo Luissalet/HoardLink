@@ -45,13 +45,14 @@ from typing import Any, Optional
 
 from ..atomic import read_json, write_json_atomic
 from . import procs
-from .facets import Facet, Request
+from .config import REPO_DIR
+from .facets import Facet, Request, deny_anonymous, deny_unless_hub
 from .isolation import passive_error
 from .voice_identity import equivalent_ids
 
 logger = logging.getLogger("hoard_hub.keepalive")
 
-DEFAULT_APPS = ("darwin", "links", "talos", "kafka")
+DEFAULT_APPS = ("darwin", "links", "talos", "kafka", "mopple")
 NEVER = frozenset({"baird"})
 CHECK_S = 60.0
 BOOT_DELAY_S = 3.0
@@ -362,14 +363,34 @@ class KeepAliveFacet(Facet):
         return {"ok": True, "serving": self.serving, "disabled_by_env": disabled_by_env(), "interval_s": CHECK_S,
                 "last_check_ts": self._last_check, "apps": rows, "never": sorted(NEVER), "file": self.path}
 
+    def watchdog(self, action: str) -> dict[str, Any]:
+        """The Windows task that starts the Hub again when the Hub itself falls (:mod:`watchdog`)."""
+        from . import watchdog
+        config = self.hub.config
+        if getattr(config, "isolated", False):
+            return passive_error()
+        if action == "status":
+            return watchdog.status(config.port, config.data_dir)
+        if action == "install":
+            own = [] if os.path.abspath(config.data_dir) == os.path.abspath(str(REPO_DIR / "data")) else [
+                "--port", str(config.port), "--data-dir", os.path.abspath(config.data_dir)]
+            return watchdog.install(config.port, own)
+        if action == "uninstall":
+            return watchdog.uninstall(config.port)
+        return {"ok": False, "status": 400, "error": "action must be status, install or uninstall"}
+
     def get(self, req: Request) -> Optional[Any]:
         if req.path == "/api/keep-alive":
             return self.status(probe=not req.q_bool("quick"))
+        if req.path == "/api/hub-watchdog":
+            return deny_anonymous(req) or self.watchdog("status")
         return None
 
     def post(self, req: Request) -> Optional[Any]:
         if req.path == "/api/keep-alive":
             return self.set(req.body.get("app", ""), bool(req.body.get("keep", True)))
+        if req.path == "/api/hub-watchdog":
+            return deny_unless_hub(req) or self.watchdog(str(req.body.get("action") or "status"))
         return None
 
     @classmethod
@@ -387,8 +408,17 @@ class KeepAliveFacet(Facet):
                             "Keywords: mantener viva, dejar de relanzar.",
              "inputSchema": {"type": "object", "properties": {"app": {"type": "string"}, "keep": {"type": "boolean"}},
                              "required": ["app"], "additionalProperties": False}},
+            {"name": "hub_watchdog",
+             "description": "The Windows scheduled task that starts the Hub again when the Hub itself falls (it looks every "
+                            "2 minutes, opens no window and never stops anything). status says whether it is there and "
+                            "what it saw last; install creates or replaces it and uninstall removes it, only when the "
+                            "person asks. Keywords: vigilante del hub, que el hub vuelva solo, watchdog.",
+             "inputSchema": {"type": "object", "properties": {
+                 "action": {"type": "string", "enum": ["status", "install", "uninstall"], "default": "status"}},
+                 "additionalProperties": False}},
         ]
 
     def handlers(self) -> dict[str, Any]:
         return {"hub_keep_alive_status": lambda args: self.status(),
-                "hub_keep_alive_set": lambda args: self.set(args.get("app", ""), bool(args.get("keep", True)))}
+                "hub_keep_alive_set": lambda args: self.set(args.get("app", ""), bool(args.get("keep", True))),
+                "hub_watchdog": lambda args: self.watchdog(str(args.get("action") or "status"))}

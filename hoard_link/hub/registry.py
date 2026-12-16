@@ -423,8 +423,11 @@ def read_manifest(
                 launch_reason='Stdio MCP tools; connect through Faustus. No web service to start.',family={'agent_contract':False,'transport':'stdio'},
                 knowledge=knowledge,knowledge_errors=knowledge_errors)
         return None
-    if int(raw.get("schema") or 1) > 1:
-        return None
+    try:
+        if int(raw.get("schema") or 1) > 1:
+            return None
+    except (TypeError, ValueError):
+        return None                     # one app's unreadable manifest must not keep the Hub from starting
 
     defaults = {str(k): str(v) for k, v in (raw.get("defaults") or {}).items()}
     extra = _hub_values(folder, faustus_dir, faustus_python)

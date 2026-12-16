@@ -24,6 +24,9 @@ python -m hoard_link.hub [--port N] [--roots "A;B"] [--data-dir DIR]
 python -m hoard_link.hub --install-autostart [--profile NAME] [--no-window | --window] [--port/--data-dir/--roots]
 python -m hoard_link.hub --uninstall-autostart
 python -m hoard_link.hub --autostart-status
+python -m hoard_link.hub --install-watchdog [--port/--data-dir/--roots]
+python -m hoard_link.hub --uninstall-watchdog
+python -m hoard_link.hub --watchdog-status
 ```
 
 * `--profile NAME` starts that profile once the hub listens (in the
@@ -57,6 +60,23 @@ python -m hoard_link.hub --autostart-status
 * Linux/macOS: the three commands only print a message (install exits 1
   and prints the command line to put in a systemd user unit or a launchd
   agent). Nothing is written.
+
+### When the Hub itself falls
+
+`--install-watchdog` (Windows; also `hub_watchdog` and `POST /api/hub-watchdog` with `action`) creates the scheduled
+task `Hoard Hub Watchdog`, or replaces it when it is there. At logon and every 2 minutes it runs `pythonw -m
+hoard_link.hub.watchdog`, which has no console: it asks `GET /api/health`, and when nothing listens on the port it
+starts the Hub headless and waits for it. A Hub that holds its port without answering is left alone, and a start that
+has not been seen to work is given 2 minutes before another try. Closing the Hub's own window (`exit_with_window`)
+counts as the person's decision until the next logon or manual start. The last look and the last starts are in
+`data/watchdog.json`; each start adds a line to `data/logs/watchdog.log`. Elsewhere use a systemd user unit with
+`Restart=always`.
+
+### Disks
+
+The Hub looks at the fixed drives every 10 minutes (`hub_disks`, `GET /api/disks`). A drive is `low` under 25 GB or
+10 % of its size, whichever is smaller, and `critical` under 6 GB or 3 %. Each step down is notified once
+(`hub.disk.low`), and the drive shows among what needs attention on the home page while it lasts.
 
 ### Recovery during an application identity change
 

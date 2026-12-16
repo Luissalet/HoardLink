@@ -42,6 +42,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, Callable, Optional
 from urllib.parse import quote
 
+from .config import system_language
 from .facets import Facet, Reply, Request
 from .isolation import passive_error
 
@@ -70,8 +71,7 @@ def _lang(hub: Any) -> str:
     lang = str(getattr(getattr(hub, "config", None), "language", "auto") or "auto").lower()
     if lang in ("es", "en"):
         return lang
-    env = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
-    return "en" if env.startswith("en") else "es"
+    return system_language()
 
 
 def order_key(ref: Any) -> str:

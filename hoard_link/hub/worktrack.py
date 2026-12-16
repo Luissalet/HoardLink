@@ -29,6 +29,7 @@ from typing import Any, Callable, Optional
 
 from hoard_link.atomic import write_text_atomic
 
+from .config import system_language
 from .agora import AgoraError
 from .events import SOFT_ALIASES, canonicalize, normalize_type
 from .facets import Facet, Request
@@ -47,8 +48,7 @@ def _lang(hub: Any) -> str:
     lang = str(getattr(getattr(hub, "config", None), "language", "auto") or "auto").lower()
     if lang in ("es", "en"):
         return lang
-    env = (os.environ.get("LC_ALL") or os.environ.get("LANG") or "").lower()
-    return "en" if env.startswith("en") else "es"
+    return system_language()
 
 
 def _num(value: Any) -> Optional[float]:

@@ -33,7 +33,7 @@ from . import DEFAULT_PORT, HUB_VERSION, SERVICE
 from .config import HubConfig
 from .core import Hub
 from .isolation import LinuxJobs, enter_linux_service, service_cgroup
-from . import autostart, desktop, procs, ui_session
+from . import autostart, desktop, procs, ui_session, watchdog
 from .server import make_server
 
 
@@ -72,6 +72,25 @@ def _start_profile_remote(url: str, name: str) -> dict:
     from urllib.parse import quote
     status, body = procs.fetch_json_post(url.rstrip("/") + f"/api/profiles/{quote(name, safe='')}/start", {"startup": True})
     return body if isinstance(body, dict) else {"ok": False, "error": f"HTTP {status}"}
+
+
+def _watchdog_command(args: argparse.Namespace) -> Optional[int]:
+    """Handle --install/--uninstall-watchdog and --watchdog-status."""
+    if not (args.install_watchdog or args.uninstall_watchdog or args.watchdog_status):
+        return None
+    env = dict(os.environ)
+    for key, value in (("HOARD_HUB_PORT", args.port), ("HOARD_HUB_DATA_DIR", args.data_dir)):
+        if value:
+            env[key] = str(value)
+    cfg = HubConfig.load(env=env)
+    if args.install_watchdog:
+        res = watchdog.install(cfg.port, watchdog.extra_args(args.port, args.data_dir, args.roots))
+    elif args.uninstall_watchdog:
+        res = watchdog.uninstall(cfg.port)
+    else:
+        res = watchdog.status(cfg.port, cfg.data_dir)
+    print(watchdog.describe(res))
+    return 0 if res.get("ok") else 1
 
 
 def _autostart_command(args: argparse.Namespace) -> Optional[int]:
@@ -124,6 +143,10 @@ def main(argv: Optional[list[str]] = None) -> int:
                         help="Windows: start the hub at login (Startup folder); with --profile, --no-window/--window")
     parser.add_argument("--uninstall-autostart", action="store_true", help="remove the login autostart")
     parser.add_argument("--autostart-status", action="store_true", help="show whether the login autostart is set")
+    parser.add_argument("--install-watchdog", action="store_true",
+                        help="Windows: a scheduled task that starts the hub again when it falls (no window)")
+    parser.add_argument("--uninstall-watchdog", action="store_true", help="remove that task")
+    parser.add_argument("--watchdog-status", action="store_true", help="show whether the task is set and what it saw last")
     parser.add_argument("--window", action="store_true",
                         help="with --install-autostart: open the hub window at login (default: headless)")
     parser.add_argument("--isolated-unit", help=argparse.SUPPRESS)
@@ -178,6 +201,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             return 2
     else:
         code = _autostart_command(args)
+        if code is None:
+            code = _watchdog_command(args)
         if code is not None:
             return code
     from .hub_logging import configure as configure_logging
@@ -203,6 +228,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         hub.close()
         return 2
     hub.write_url_file()
+    watchdog.clear_closed(cfg.data_dir)
     thread = threading.Thread(target=server.serve_forever, name="hoard-hub-http", daemon=True)
     thread.start()
     if not cfg.isolated:
@@ -235,6 +261,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                                   min_size=(720, 480))
             webview.start()
             if not args.stay and cfg.exit_with_window:
+                watchdog.mark_closed(cfg.data_dir)
                 server.shutdown()
                 return 0
         except Exception as exc:  # noqa: BLE001
@@ -253,6 +280,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                     # The window may have been re-opened from the tray/other launch; give it a moment.
                     time.sleep(1.0)
                     if not desktop.list_windows(cfg.profiles_dir).get("_hub"):
+                        watchdog.mark_closed(cfg.data_dir)
                         server.shutdown()
                         return 0
             while True:

@@ -164,6 +164,12 @@ import it relatively (`from .hoard_link import family`). Node apps copy
 scripts/sync_vendored.py`** in this repository refreshes every copy in the
 sibling folders (`--install <ids>` vendors it where missing, `--dry-run`
 shows what would change); `VENDORED.txt` records the version.
+**`python scripts/rollout_vendored.py`** does it for the whole family in one
+order: an app whose copy has uncommitted changes is skipped, the new copy is
+imported with the app's own interpreter, only the copied paths are committed,
+and `--restart` brings back the apps that were running and reverts the ones
+that do not come back. `--dry-run` shows the plan, `--undo [ID]` takes a
+roll-out back with one revert per app (receipts in `data/rollouts/`).
 `hub_family_audit` reports which app lags. The vendored `hoard-link.js` is
 the Node client for everything on this page, including the models (section
 10): `chat()` and `linkStatus()` arrived in 0.6, so a Node app that wants

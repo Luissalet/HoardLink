@@ -280,7 +280,7 @@ def test_build_ics_is_valid_rfc5545():
 # ---- language ------------------------------------------------------------------------------
 
 def test_language_resolution(env, monkeypatch):
-    import locale
+    from hoard_link.hub import config
     f = env.facet
     assert f.lang() == "es"                                           # config says es
     env.hub.config.language = "en"
@@ -288,7 +288,11 @@ def test_language_resolution(env, monkeypatch):
     env.hub.config.language = "auto"
     for k in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
         monkeypatch.delenv(k, raising=False)
-    monkeypatch.setattr(locale, "getlocale", lambda *a: (None, None))
+    monkeypatch.setattr(config, "_windows_languages", lambda: ["es-ES", "en-US"])
+    assert f.lang() == "es"
+    monkeypatch.setattr(config, "_windows_languages", lambda: ["en-GB", "es-ES"])
+    assert f.lang() == "en"
+    monkeypatch.setattr(config, "_windows_languages", lambda: [])
     assert f.lang() == "es"                                           # on doubt: Spanish
     monkeypatch.setenv("LANG", "en_US.UTF-8")
     assert f.lang() == "en"

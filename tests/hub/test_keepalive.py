@@ -58,7 +58,7 @@ def make(tmp_path, *extra):
 
 def test_default_list_without_file(tmp_path):
     _, facet = make(tmp_path)
-    assert facet.apps() == ["darwin", "links", "talos", "kafka"]
+    assert facet.apps() == ["darwin", "links", "talos", "kafka", "mopple"]
 
 
 def test_boot_starts_down_apps_and_preserves_previous_manual_stops(tmp_path, health):
@@ -114,7 +114,7 @@ def test_set_persists_and_refuses_manual_only_apps(tmp_path, health):
     assert facet.set("people", True)["ok"]
     assert facet.set("darwin", False)["ok"]
     saved = json.loads((tmp_path / "keep-alive.json").read_text(encoding="utf-8"))
-    assert saved == {"apps": ["links", "talos", "kafka", "people"]}
+    assert saved == {"apps": ["links", "talos", "kafka", "mopple", "people"]}
     assert KeepAliveFacet(hub).apps() == saved["apps"]
     for refused in ("baird", "tool", "nope"):
         res = facet.set(refused, True)
@@ -138,10 +138,10 @@ def test_watch_only_runs_when_served_and_env_turns_it_off(tmp_path, monkeypatch)
 def test_http_and_mcp_surface(tmp_path, health):
     hub, facet = make(tmp_path)
     req = SimpleNamespace(path="/api/keep-alive", q_bool=lambda k, d=False: False, body={"app": "kafka", "keep": False})
-    assert [r["id"] for r in facet.get(req)["apps"]] == ["darwin", "links", "talos", "kafka"]
-    assert facet.post(req)["apps"] == ["darwin", "links", "talos"]
+    assert [r["id"] for r in facet.get(req)["apps"]] == ["darwin", "links", "talos", "kafka", "mopple"]
+    assert facet.post(req)["apps"] == ["darwin", "links", "talos", "mopple"]
     names = {t["name"] for t in tools.all_tools()}
-    assert {"hub_keep_alive_status", "hub_keep_alive_set"} <= names
+    assert {"hub_keep_alive_status", "hub_keep_alive_set", "hub_watchdog"} <= names
     assert facet.handlers()["hub_keep_alive_set"]({"app": "kafka"})["apps"][-1] == "kafka"
 
 

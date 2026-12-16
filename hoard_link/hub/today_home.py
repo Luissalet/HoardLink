@@ -45,6 +45,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional
 
+from .disks import size_text
 from .facets import Facet, Request
 from .knowledge_status import absorbed_host
 from .open_uri import RUNNING as OPEN_RUNNING
@@ -108,6 +109,8 @@ CODES: dict[str, tuple[str, str]] = {
     "vectors_error": ("El relleno de vectores ha fallado", "The vector filler failed"),
     "restore_failed": ("No se pudo levantar al iniciar el Hub", "Could not be brought back when the Hub started"),
     "keepalive_down": ("Debería estar siempre en marcha y está caída", "Should always be running and is down"),
+    "disk_low": ("Disco casi lleno", "Disk nearly full"),
+    "disk_critical": ("Disco lleno: las aplicaciones pueden dejar de guardar", "Disk full: applications may stop saving"),
 }
 
 
@@ -514,7 +517,16 @@ class TodayHomeFacet(Facet):
                 items.append({"kind": "keepalive", "code": "keepalive_down", "app": app_id,
                               "name": row.get("name") or app_id, "text": _text("keepalive_down"), "href": "#hub/apps",
                               "launchable": bool(row.get("launchable"))})
-        if len(sources) == 3:
+        disks = self._facet("disks")
+        for row in reversed(disks.low() if disks is not None else []):
+            code = f"disk_{row['level']}"
+            items.insert(0, {"kind": "disk", "code": code, "app": None, "text": _text(code), "href": "#hub/home",
+                             "name": row["drive"],
+                             "reason_text": {lang: (f"Quedan {size_text(row['free'], lang)} de {size_text(row['total'], lang)}"
+                                                    if lang == "es" else f"{size_text(row['free'], lang)} left of "
+                                                                         f"{size_text(row['total'], lang)}")
+                                             for lang in ("es", "en")}})
+        if len(sources) == 3 and not items:
             return _Block.unavailable("no_sources", sources=sources)
         out = {"items": items, "count": len(items), **({"partial": sources} if sources else {}),
                **({"memory_age_s": info["age_s"]} if info.get("stale") else {})}

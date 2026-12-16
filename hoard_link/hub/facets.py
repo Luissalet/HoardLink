@@ -79,6 +79,7 @@ FACET_MODULES = (
     "parity",
     "brainbus",
     "keepalive",
+    "disks",
     "app_restore",
     "link_check",
     "today_home",

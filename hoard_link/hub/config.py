@@ -79,6 +79,43 @@ def _read_config(path, fallback):
     return raw
 
 
+def system_language() -> str:
+    """``es`` or ``en`` for a Hub whose ``language`` is ``auto``: the environment when it says so, else the person's
+    preferred language in Windows (the list in Settings, then the language of the interface), which sets no LANG."""
+    names = [os.environ.get(key, "") for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG")]
+    if not any(_spoken(name) for name in names):
+        names = _windows_languages()
+    for name in names:
+        if spoken := _spoken(name):
+            return "en" if spoken.startswith("en") else "es"
+    return "es"
+
+
+def _spoken(name: str) -> str:
+    """A locale name that names a language: ``C`` and ``POSIX`` do not."""
+    name = str(name or "").strip().lower()
+    return "" if name.split(".")[0] in ("", "c", "posix") else name
+
+
+def _windows_languages() -> list[str]:
+    if os.name != "nt":
+        return []
+    names: list[str] = []
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International\User Profile") as key:
+            names += [str(name) for name in winreg.QueryValueEx(key, "Languages")[0]]
+    except (OSError, ImportError, TypeError):
+        pass
+    try:
+        import ctypes
+        import locale
+        names.append(locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultUILanguage(), ""))
+    except (OSError, AttributeError):
+        pass
+    return names
+
+
 def _split_paths(raw: str) -> list[str]:
     return [p.strip() for p in raw.replace(";", os.pathsep).split(os.pathsep) if p.strip()]
 

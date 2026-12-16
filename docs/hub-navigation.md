@@ -99,7 +99,7 @@ Ctrl+K (⌘K) o el campo «Buscar o ejecutar…» de la cabecera abren la paleta
 
 ## Mantener vivas
 
-Las apps de la lista de mantener vivas (por defecto Darwin, Links, Talos y Kafka) se arrancan con el Hub y se vuelven a arrancar si caen. Se marcan desde **Gestionar → Mantener viva** en la tarjeta, desde la paleta o con `hub_keep_alive_set`; la tarjeta muestra un ↻. Una parada manual se respeta mientras el Hub siga en marcha. Las apps que piden arranque manual (`auto_start: false`) no se ofrecen.
+Las apps de la lista de mantener vivas (por defecto Darwin, Links, Talos, Kafka y Mopple) se arrancan con el Hub y se vuelven a arrancar si caen. Se marcan desde **Gestionar → Mantener viva** en la tarjeta, desde la paleta o con `hub_keep_alive_set`; la tarjeta muestra un ↻. Una parada manual se respeta mientras el Hub siga en marcha. Las apps que piden arranque manual (`auto_start: false`) no se ofrecen.
 
 Bajo **Grupos de arranque**, Aplicaciones muestra una línea discreta de **Restaurar las aplicaciones al iniciar**: el conmutador guarda `apps.restore_on_start` en `hub.json`, el texto resume el último restaurado (arrancadas, ya en marcha, omitidas, fallidas y duración), **Detalle** lista cada app con su motivo y **Reintentar las que fallaron** aparece solo cuando hay fallos. Lee y escribe `/api/app-restore`.
 
