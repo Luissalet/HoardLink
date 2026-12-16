@@ -187,7 +187,7 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         # Actividad: counts of types per app, never the event data.
         act = b["activity"]
         assert act["state"] == "ok" and act["apps"][0]["app"] == "kafka" and act["apps"][0]["total"] == 2
-        assert act["total"] == 3
+        assert act["facts"] == 3
         assert act["apps"][0]["types"] == [{"type": "kafka.document.added", "count": 2}]
         assert "links" not in [a["app"] for a in act["apps"]]                    # only progress ticks: no row
         assert act["internal"]["total"] >= 6 and act["internal"]["types"][0] == {"type": "agent.call", "count": 5}
@@ -542,7 +542,7 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                     page.locator(".hub-today-stamp", has_text="Actualizado").wait_for()
                     page.locator(".hub-today-refresh").click()
                     page.locator('.ht-card[data-block="memory"][data-stale="true"]').wait_for()
-                    assert "Último dato válido" in memory_card.inner_text() and "Insurance letter" in memory_card.inner_text()
+                    assert "Sin actualizar" in memory_card.inner_text() and "Insurance letter" in memory_card.inner_text()
                     page.unroute("**/api/today/home?**", fail_memory)
                 # Seven days: more items, the count beyond what is listed, and an item whose app has no place for it
                 # offers the memory's own page.
