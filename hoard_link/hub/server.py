@@ -15,7 +15,7 @@ GET  /                         the UI
 GET  /api/health               {service, version, ...}
 GET  /api/apps                 full snapshot (apps + states + faustus)
 GET  /api/apps/<id>            one app
-GET  /api/apps/<id>/icon       its icon
+GET  /api/apps/<id>/icon       its icon (?size=64 or 128 for a thumbnail)
 GET  /api/apps/<id>/log        last lines of its log
 POST /api/apps/<id>/start|stop|restart|open|close-windows|folder
 POST /api/apps/start-all | stop-all | rescan
@@ -71,6 +71,7 @@ POST /api/repos/<name>/folder  open its folder in the file manager
 from __future__ import annotations
 
 import email.utils
+import io
 import json
 import logging
 import mimetypes
@@ -80,6 +81,7 @@ import select
 import socket
 import threading
 import time
+from functools import lru_cache
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Optional
@@ -106,6 +108,27 @@ from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
 logger = logging.getLogger("hoard_hub")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+
+
+@lru_cache(maxsize=256)
+def _icon_thumbnail(path: str, revision: str, size: int) -> Optional[bytes]:
+    """Keep the rendered image until the source revision changes."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return None
+    try:
+        with Image.open(path) as source:
+            if max(source.size) <= size:
+                return None
+            transparent = "A" in source.getbands() or "transparency" in source.info
+            image = source.convert("RGBA" if transparent else "RGB")
+            image.thumbnail((size, size), Image.Resampling.LANCZOS)
+            output = io.BytesIO()
+            image.save(output, format="PNG")
+            return output.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
 #: The family's shared theme (hoard_link/ui/hoard-theme.css), served as /ui/hoard-theme.css.
 THEME_CSS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "hoard-theme.css")
 MAX_BODY = 256 * 1024
@@ -230,6 +253,31 @@ class _HubHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _app_icon(self, app, query: dict[str, list[str]]) -> None:
+        requested = query.get("size", [""])[0]
+        if requested in ("64", "128"):
+            revision = app.icon_revision
+            path = app.icon_path
+            data = _icon_thumbnail(path, revision, int(requested)) if path and revision else None
+            if data:
+                etag = f'"{revision}-{requested}"'
+                versioned = query.get("revision") == [revision]
+                cache = "public, max-age=31536000, immutable" if versioned else "no-cache"
+                accepted = [value.strip().removeprefix("W/") for value in self.headers.get("If-None-Match", "").split(",")]
+                fresh = etag not in accepted and "*" not in accepted
+                self.send_response(200 if fresh else 304)
+                self.send_header("Cache-Control", cache)
+                self.send_header("ETag", etag)
+                if fresh:
+                    self.send_header("Content-Type", "image/png")
+                    self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                if fresh and self.command != "HEAD":
+                    self.wfile.write(data)
+                return
+        path = app.icon_path
+        return self._file(path if path and os.path.isfile(path) else os.path.join(UI_DIR, "fallback-icon.svg"), cache=True)
 
     def _read_body(self, limit: int = MAX_BODY) -> dict[str, Any]:
         length = int(self.headers.get("Content-Length") or 0)
@@ -827,10 +875,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                     return self._json({"ok": False, "error": "unknown app"}, 404)
                 sub = parts[4] if len(parts) > 4 else ""
                 if sub == "icon":
-                    icon_path = app.icon_path      # read once: a snapshot on another thread may reset it meanwhile
-                    if icon_path and os.path.isfile(icon_path):
-                        return self._file(icon_path, cache=True)
-                    return self._file(os.path.join(UI_DIR, "fallback-icon.svg"), cache=True)
+                    return self._app_icon(app, query)
                 if sub == "log":
                     n = int(query.get("lines", ["80"])[0])
                     return self._json(hub.log_tail(app.id, max(1, min(n, 2000))))

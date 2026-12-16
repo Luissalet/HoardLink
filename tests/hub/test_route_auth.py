@@ -6,14 +6,13 @@ import pytest
 
 from ._hub_fakes import http, make_hub, serve, ui_headers
 
-#: route -> (method, body, who may call it: "family" = the Hub's page or any family token, "hub" = the Hub's page or
-#: the Hub's own token). The table in docs/facets/route-auth.md mirrors this one.
+#: "family" = the Hub's page or any family token, "hub" = the Hub's page or token, "directory" = declared routes.
 ROUTES = [
-    ("GET", "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2F1", None, "family"),
+    ("GET", "/api/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2F1", None, "directory"),
     ("POST", "/api/open", {"uri": "hoard://kafka/document/1"}, "family"),
     ("GET", "/api/open/recall?q=letter", None, "family"),
     ("GET", "/api/open/describe?uri=hoard%3A%2F%2Fkafka%2Fdocument%2F1", None, "family"),
-    ("GET", "/api/family/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2F1", None, "family"),
+    ("GET", "/api/family/open?uri=hoard%3A%2F%2Fkafka%2Fdocument%2F1", None, "directory"),
     ("POST", "/api/family/open", {"uri": "hoard://kafka/document/1"}, "family"),
     ("GET", "/api/family/open/describe?uri=hoard%3A%2F%2Fkafka%2Fdocument%2F1", None, "family"),
     ("GET", "/api/today/home", None, "family"),
@@ -47,12 +46,15 @@ def _call(hub, method, path, body, headers=None):
 
 
 @pytest.mark.parametrize("method,path,body,who", ROUTES, ids=[f"{m} {p.split('?')[0]}" for m, p, _b, _w in ROUTES])
-def test_anonymous_callers_get_nothing(served, method, path, body, who):
+def test_anonymous_callers_get_only_directory_routes(served, method, path, body, who):
     restore = served.facet("app_restore")
     settings_before = restore.settings()
     status, reply = _call(served, method, path, body or {})
-    assert status in (401, 403), (path, status, reply)
-    assert reply["ok"] is False and set(reply) <= {"ok", "error", "code"}     # no data in the refusal
+    if who == "directory":
+        assert status == 200 and reply["app"] == "kafka" and "memory_page" not in reply
+    else:
+        assert status in (401, 403), (path, status, reply)
+        assert reply["ok"] is False and set(reply) <= {"ok", "error", "code"}
     # another site's page reading is refused; a write that claims to be the Hub's page without its session too
     # (the cross-site guard answers a cross-site POST before reading its body, which may reset the connection)
     forged = ({"Sec-Fetch-Site": "cross-site", "Origin": "http://evil.example"} if method == "GET"

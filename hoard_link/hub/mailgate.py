@@ -635,6 +635,7 @@ def allowed_spheres(hub: Any, store: MailStore, caller: Optional[str]) -> Option
 class MailGate(Facet):
     id = "mailgate"
     ui_scripts = ("mail.js",)
+    ui_deferred_tab = ("mailgate", "Correo", "Mail", 40)
 
     def __init__(self, hub: Any, *, runner: Optional[Callable[..., Any]] = None, clock: Callable[[], float] = time.time):
         super().__init__(hub)
@@ -1385,6 +1386,3 @@ class MailGate(Facet):
         return {"hub_mail_accounts": lambda _: self.mail_accounts(), "hub_mail_compose": self.compose_mail,
                 "hub_mail_status": status, "hub_mail_search": search, "hub_mail_get": get_, "hub_mail_attention": attention,
                 "hub_mail_unclaimed": unclaimed, "hub_mail_fetch": fetch}
-
-    def info(self) -> dict[str, Any]:
-        return {"id": self.id, "ui_scripts": list(self.ui_scripts)}

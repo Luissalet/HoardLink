@@ -1,5 +1,5 @@
 // Hoard Hub — facet loader (0.7).
-// Asks /api/facets which UI scripts the facets ship, loads them in order, and gives them one small API:
+// Asks /api/facets which UI scripts to load at startup or on the first visit to a tab.
 //   HubFacets.register(id, {placement: "tab"|"top"|"header", label: {es, en}, mount(container, ctx), load(ctx), order})
 // A "tab" facet gets a button in the family panel and a body next to Events/Rules/…; a "top" facet a section
 // above the family panel (Today); a "header" facet a slot in the top bar (the sphere selector).
@@ -30,6 +30,7 @@
     return d.toLocaleString(lang() === "es" ? "es-ES" : undefined, { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
   }
   const registry = [];
+  const pendingDefinitions = new Map(), scriptLoads = new Map();
   let focused = null;
   const remember = event => {const facet=registry.find(f=>f._root?.contains(event.target) || f._btn?.contains(event.target));if(facet)focused=facet;};
   document.addEventListener('pointerdown',remember,true);
@@ -42,7 +43,13 @@
   const ctx = { $, el, api, toast, lang, L, fmtWhen, changedFields, bus: new EventTarget() };
   window.HubFacets = {
     ctx,
-    register(id, spec) { registry.push({ id, ...spec }); },
+    register(id, spec) {
+      const tab = pendingDefinitions.get(id);
+      if (tab) {
+        Object.assign(tab, spec);
+        pendingDefinitions.delete(id);
+      } else registry.push({id, ...spec});
+    },
     async copilotContext() {
       const active = !$('#family-panel')?.hidden && registry.find(f => f._btn?.classList.contains('on'));
       const candidates = registry.filter(f => f === active && !$('#family-body')?.hidden || ['top','header'].includes(f.placement) && !f._root?.hidden);
@@ -59,6 +66,54 @@
     },
   };
 
+  function loadScript(name) {
+    if (!scriptLoads.has(name)) {
+      const promise = new Promise((resolve, reject) => {
+        const tag = document.createElement("script");
+        tag.src = `/ui/${name}`;
+        tag.async = false;
+        tag.onload = resolve;
+        tag.onerror = () => {
+          scriptLoads.delete(name);
+          tag.remove();
+          reject(new Error(`Could not load ${name}`));
+        };
+        document.body.appendChild(tag);
+      });
+      scriptLoads.set(name, promise);
+    }
+    return scriptLoads.get(name);
+  }
+
+  async function loadDeferredTab(f) {
+    if (f._loading || !f._scripts) return;
+    f._loading = true;
+    const box = f._root;
+    const status = el("p", "muted", L({es: "Cargando pestaña…", en: "Loading tab…"}));
+    status.setAttribute("role", "status");
+    box.replaceChildren(status);
+    box.setAttribute("aria-busy", "true");
+    try {
+      await Promise.all(f._scripts.map(loadScript));
+      if (pendingDefinitions.has(f.id)) throw new Error("Missing tab registration");
+      box.replaceChildren();
+      f.mount?.(box, ctx);
+      delete f._scripts;
+    } catch (_) {
+      if (pendingDefinitions.has(f.id)) f._scripts.forEach(name => scriptLoads.delete(name));
+      status.textContent = L({es: "No se pudo cargar la pestaña.", en: "Could not load the tab."});
+      const retry = el("button", "ghost small", L({es: "Reintentar", en: "Retry"}));
+      retry.type = "button";
+      retry.onclick = () => loadDeferredTab(f);
+      box.replaceChildren(status, retry);
+      return;
+    } finally {
+      box.removeAttribute("aria-busy");
+      f._loading = false;
+    }
+    if (!box.hidden && !$("#family-panel")?.hidden) f.load?.(ctx);
+  }
+
   function mountTab(f) {
     const tabs = $("#family-tabs"); const body = $("#family-body");
     if (!tabs || !body) return;
@@ -69,13 +124,14 @@
     const box = el("div", "tab-body facet-body"); box.id = `tab-${f.id}`; box.hidden = true;
     f._root = box;
     body.appendChild(box);
-    f.mount && f.mount(box, ctx);
+    if (!f._scripts) f.mount?.(box, ctx);
     f._select = ({ openPanel = true } = {}) => {
       if (window.hubShowTab) window.hubShowTab(f.id, { openPanel });
       document.querySelectorAll("#family-tabs .tab").forEach((x) => x.classList.toggle("on", x.dataset.tab === f.id));
       document.querySelectorAll("#family-body .tab-body").forEach((x) => { x.hidden = x.id !== `tab-${f.id}`; });
       try { localStorage.setItem("hub.ftab", f.id); } catch (e) { /* ignore */ }
-      f.load && f.load(ctx);
+      if (!f._scripts) f.load?.(ctx);
+      else if (openPanel) loadDeferredTab(f);
     };
     btn.onclick = () => f._select();
     f._btn = btn; f._label = b;
@@ -102,13 +158,16 @@
     let info;
     try { info = await api("/api/facets"); } catch (e) { window.dispatchEvent(new Event('hub:facets-ready')); return; }
     if (!info || !info.ok) { window.dispatchEvent(new Event('hub:facets-ready')); return; }
-    const scripts = [];
-    for (const f of info.facets || []) for (const s of f.ui_scripts || []) if (!scripts.includes(s)) scripts.push(s);
-    // Download every facet script at once; async=false keeps their execution in list order.
-    await Promise.all(scripts.map((s) => new Promise((resolve) => {
-      const tag = document.createElement("script"); tag.src = `/ui/${s}`; tag.async = false;
-      tag.onload = resolve; tag.onerror = resolve; document.body.appendChild(tag);
-    })));
+    const scripts = new Set();
+    for (const f of info.facets || []) {
+      if (f.deferred_tab) {
+        const tab = {...f.deferred_tab, placement: "tab", _scripts: f.ui_scripts};
+        pendingDefinitions.set(tab.id, tab);
+        registry.push(tab);
+      } else for (const name of f.ui_scripts || []) scripts.add(name);
+    }
+    // Load startup scripts concurrently, with their original execution order.
+    await Promise.allSettled([...scripts].map(loadScript));
     registry.sort((a, b) => (a.order || 50) - (b.order || 50));
     for (const f of registry) {
       try {

@@ -4,6 +4,7 @@
 six blocks, composed in parallel. Each block has its own short deadline and fails alone (``state: "unavailable"`` with
 a ``reason``): a slow or broken source never takes the page down. The whole answer is cached for a few seconds (per
 period) and concurrent callers share one build.
+Pass ``block=<name>`` to fetch one card independently.
 
 **The memory panel's report never holds the page.** That report reads every running app (a few seconds; longer just
 after the Hub starts, while apps come up), and two blocks used to wait for it whole and answer ``timeout``. Now the
@@ -26,9 +27,10 @@ the cache), a block waits for it :data:`KNOWLEDGE_WAIT_S` at most, the last repo
   panel's short read of the memory's own section), and per app its newest item in the memory and whether its imports
   are behind (``apps``, from ``mopple_recent {limit: 0, counts: false, freshness: true}``).
 * ``resume``: the items opened lately through ``POST /api/open`` (palette, this page) and the apps opened lately
-  through the Hub, from a small bounded record in the Hub's data folder (``today_home.json``: URI, title, app and
-  time only; never any text). ``POST /api/today/home/history/clear`` empties it and the setting
-  ``POST /api/today/home/settings {history: false}`` stops recording (and empties it).
+  through the Hub, from a small bounded record in the Hub's data folder (``today_home.json``: URI, passage locator,
+  title, app and time). ``POST /api/today/home/history/clear`` empties it and the setting
+  ``POST /api/today/home/settings {history: false}`` stops recording (and empties it). Pins are explicit
+  shortcuts kept independently of that history.
 * ``apps``: running / stopped / on another machine, with the most used apps first as shortcuts.
 * ``activity``: the family event bus of the last 24 hours as counts of event types per app (never the event data).
 """
@@ -46,7 +48,7 @@ from typing import Any, Callable, Optional
 from .facets import Facet, Request
 from .knowledge_status import absorbed_host
 from .open_uri import RUNNING as OPEN_RUNNING
-from .open_uri import URI_RE, resolve
+from .open_uri import URI_RE, parse_uri, resolve
 
 logger = logging.getLogger("hoard_hub.today_home")
 
@@ -68,6 +70,7 @@ MEMORY_GROUPS = 8
 MEMORY_KINDS = 6
 #: The windows the memory block can show («últimas 24 h», «últimos 7 días»); the first is the default.
 PERIODS = ("24h", "7d")
+BLOCKS = ("attention", "memory", "freshness", "resume", "apps", "activity")
 #: How long the blocks wait for the memory panel's report before answering with what they have, and for how long
 #: the last report still counts while a new one is being read.
 KNOWLEDGE_WAIT_S = 3.5
@@ -78,10 +81,12 @@ WARM_DELAY_S = 4.0
 LAST_GOOD_KEEP_S = 24 * 3600.0
 HISTORY_KEEP = 50
 HISTORY_SHOWN = 10
+SAVED_SEARCHES_SHOWN = 5
 APPS_KEEP = 40
 SHORTCUTS = 8
 ACTIVITY_WINDOW_S = 24 * 3600.0
 ACTIVITY_SCAN = 2000
+ACTIVITY_INTERNAL_TYPES = ("hub.call", "agent.call", "web.fetch", "agora.agent.heartbeat", "agora.usage.reported")
 ACTIVITY_APPS = 8
 ACTIVITY_TYPES = 4
 TITLE_MAX = 160
@@ -205,29 +210,43 @@ class TodayHomeFacet(Facet):
             raw = {}
         raw = raw if isinstance(raw, dict) else {}
         opened = [self._clean_entry(e) for e in raw.get("opened") or [] if isinstance(e, dict)]
+        pins = [self._clean_entry(e) for e in raw.get("pins") or [] if isinstance(e, dict)]
         apps = raw.get("apps") if isinstance(raw.get("apps"), dict) else {}
         return {"history": raw.get("history") is not False,
                 "opened": [e for e in opened if e][:HISTORY_KEEP],
+                "pins": [e for e in pins if e],
                 "apps": {str(k): {"count": int(v.get("count") or 0), "last_ts": float(v.get("last_ts") or 0)}
                          for k, v in apps.items() if isinstance(v, dict)}}
 
     @staticmethod
     def _clean_entry(raw: dict[str, Any]) -> Optional[dict[str, Any]]:
-        uri = str(raw.get("uri") or "").strip()
-        if not URI_RE.match(uri):
+        try:
+            _, body, fragment = parse_uri(raw.get("uri"))
+        except ValueError:
             return None
         try:
             ts = float(raw.get("ts") or 0)
         except (TypeError, ValueError):
             ts = 0.0
-        entry = {"uri": uri[:2048], "title": _clip(raw.get("title"), TITLE_MAX), "app": str(raw.get("app") or "")[:64],
-                 "ts": ts}
+        locator = raw.get("locator")
+        locator = locator if isinstance(locator, str) and locator else fragment
+        entry = {"uri": f"hoard://{body}", "title": _clip(raw.get("title"), TITLE_MAX),
+                 "app": str(raw.get("app") or "")[:64], "ts": ts}
+        if locator:
+            entry["locator"] = locator
+        if isinstance(raw.get("revision"), str):
+            entry["revision"] = raw["revision"]
+        if isinstance(raw.get("scope"), dict):
+            scope = {name: raw["scope"][name] for name in ("sphere", "project", "world")
+                     if isinstance(raw["scope"].get(name), str)}
+            if scope:
+                entry["scope"] = scope
         origin = clean_origin(raw.get("origin"))
         if origin:
             entry["origin"] = origin
         return entry
 
-    def _save(self) -> None:
+    def _save(self) -> bool:
         try:
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             tmp = self.path + ".tmp"
@@ -236,6 +255,31 @@ class TodayHomeFacet(Facet):
             os.replace(tmp, self.path)
         except OSError:
             logger.warning("%s could not be written", self.path, exc_info=True)
+            return False
+        return True
+
+    @staticmethod
+    def _place(entry: dict[str, Any]) -> tuple[str, Optional[str]]:
+        return entry["uri"], entry.get("locator")
+
+    def set_pin(self, body: dict[str, Any]) -> dict[str, Any]:
+        entry = self._clean_entry({**body, "ts": self.clock()})
+        if entry is None:
+            return {"ok": False, "status": 400, "error": "a family URI is required"}
+        pinned = body.get("pinned") is not False
+        place = self._place(entry)
+        with self._lock:
+            previous = self._store["pins"]
+            matching = next((pin for pin in previous if self._place(pin) == place), None)
+            if bool(matching) == pinned:
+                return {"ok": True, "pinned": pinned}
+            pins = [pin for pin in previous if self._place(pin) != place]
+            self._store["pins"] = [entry, *pins] if pinned else pins
+            if not self._save():
+                self._store["pins"] = previous
+                return {"ok": False, "status": 500, "error": "could not save pins"}
+        self._cache.clear()
+        return {"ok": True, "pinned": pinned}
 
     def history_enabled(self) -> bool:
         with self._lock:
@@ -250,22 +294,26 @@ class TodayHomeFacet(Facet):
             for old in sorted(apps, key=lambda k: apps[k]["last_ts"])[: len(apps) - APPS_KEEP]:
                 apps.pop(old, None)
 
-    def record_open(self, uri: Any, title: Any = None, app: Any = None, origin: Any = None) -> bool:
-        """Note an item opened from the Hub (only URI, title, app and time, and where it was opened from: the Hub
-        page's address and its query, :func:`clean_origin`). False when the setting is off."""
+    def record_open(self, uri: Any, title: Any = None, app: Any = None, origin: Any = None, *,
+                    locator: Optional[str] = None) -> bool:
+        """Note an item opened from the Hub (its URI and passage, title, app and time, and where it was opened from:
+        the Hub page's address and its query, :func:`clean_origin`). False when the setting is off."""
         now = self.clock()
-        entry = self._clean_entry({"uri": uri, "title": title, "app": app, "ts": now, "origin": origin})
+        entry = self._clean_entry({"uri": uri, "locator": locator, "title": title, "app": app, "ts": now,
+                                   "origin": origin})
         if entry is None:
             return False
         with self._lock:
             if not self._store["history"]:
                 return False
-            earlier = next((e for e in self._store["opened"] if e["uri"] == entry["uri"]), None)
-            if not entry["title"] and earlier:
-                entry["title"] = earlier["title"]
-            if "origin" not in entry and earlier and earlier.get("origin"):
-                entry["origin"] = earlier["origin"]          # opened again from Hoy: the way back stays
-            self._store["opened"] = [entry] + [e for e in self._store["opened"] if e["uri"] != entry["uri"]]
+            same = [e for e in self._store["opened"] if e["uri"] == entry["uri"]]
+            if not entry["title"]:
+                entry["title"] = next((e["title"] for e in same if e["title"]), "")
+            if "origin" not in entry:                       # opened again from Hoy: the way back stays
+                back = next((e["origin"] for e in same if e.get("origin")), None)
+                if back:
+                    entry["origin"] = back
+            self._store["opened"] = [entry] + [e for e in self._store["opened"] if self._place(e) != self._place(entry)]
             del self._store["opened"][HISTORY_KEEP:]
             if entry["app"]:
                 self._touch_app(entry["app"], now)
@@ -636,15 +684,23 @@ class TodayHomeFacet(Facet):
             enabled = bool(self._store["history"])
             opened = [dict(e) for e in self._store["opened"][:HISTORY_SHOWN]]
             used = dict(self._store["apps"])
-        if not enabled:
-            return {"state": "off", "items": [], "apps": []}
+            pins = [dict(e) for e in self._store["pins"]]
+        open_apps = self._open_apps(apps) if opened or pins else apps
+        extras: dict[str, Any] = {}
+        saved = self._facet("saved_searches")
+        searches = saved.list({}, limit=SAVED_SEARCHES_SHOWN)["searches"] if saved else []
+        if searches:
+            extras["searches"] = searches
         names = {str(a.get("id")): a for a in apps}
-        open_apps = self._open_apps(apps) if opened else apps
-        for e in opened:
-            where = resolve(e["uri"], None, open_apps)
+        for e in pins + opened:
+            where = resolve(e["uri"], e.get("locator"), open_apps)
             e["open"] = {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
-                                                   "memory_page") if k in where}
+                                                   "memory_page", "hosted_in", "guest_name") if k in where}
             e["app_name"] = str(names.get(e["app"], {}).get("name") or where.get("app_name") or e["app"])
+        if pins:
+            extras["pins"] = pins
+        if not enabled:
+            return {"state": "off", "items": [], "apps": [], **extras}
         recent_apps = []
         for app_id, row in sorted(used.items(), key=lambda kv: -kv[1]["last_ts"])[:6]:
             app = names.get(app_id)
@@ -653,8 +709,8 @@ class TodayHomeFacet(Facet):
             recent_apps.append({"id": app_id, "name": app.get("name") or app_id, "state": app.get("state"),
                                 "where": app.get("where"), "launchable": bool(app.get("launchable")),
                                 "last_ts": row["last_ts"], "count": row["count"]})
-        out = {"items": opened, "apps": recent_apps}
-        return _Block.ok(**out) if opened or recent_apps else _Block.empty(**out)
+        out = {"items": opened, "apps": recent_apps, **extras}
+        return _Block.ok(**out) if opened or recent_apps or extras else _Block.empty(**out)
 
     def _apps_block(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         if not apps:
@@ -757,7 +813,7 @@ class TodayHomeFacet(Facet):
                                     "last": kept[1]}
 
     # -- composition ------------------------------------------------------------------------------------------------------
-    def build(self, fresh: bool = False, period: str = PERIODS[0]) -> dict[str, Any]:
+    def build(self, fresh: bool = False, period: str = PERIODS[0], names=BLOCKS) -> dict[str, Any]:
         """Every block now, in parallel; a block that raises or misses its deadline is ``unavailable`` alone.
         ``fresh`` also asks the memory panel to read the apps again instead of its few-seconds-old report. ``period``
         is the window of the memory block (:data:`PERIODS`). No block waits for the report of every app longer than
@@ -766,8 +822,8 @@ class TodayHomeFacet(Facet):
         period = period if period in PERIODS else PERIODS[0]
         pool = ThreadPoolExecutor(max_workers=7, thread_name_prefix="hub-today-home")
         try:
-            apps_f = pool.submit(self._apps)
-            knowledge_f = pool.submit(self._knowledge, fresh)
+            apps_f = pool.submit(self._apps) if any(name != "activity" for name in names) else None
+            knowledge_f = pool.submit(self._knowledge, fresh) if "attention" in names else None
 
             def left() -> float:
                 return max(0.05, self.block_deadline_s - (time.monotonic() - t0))
@@ -778,14 +834,15 @@ class TodayHomeFacet(Facet):
             def knowledge() -> tuple[Optional[dict[str, Any]], dict[str, Any]]:
                 return knowledge_f.result(timeout=left())
 
-            futures = {
-                "attention": pool.submit(lambda: self._attention(knowledge, apps())),
-                "memory": pool.submit(lambda: self._memory(apps(), period)),
-                "freshness": pool.submit(lambda: self._freshness(apps(), fresh)),
-                "resume": pool.submit(lambda: self._resume(apps())),
-                "apps": pool.submit(lambda: self._apps_block(apps())),
-                "activity": pool.submit(self._activity),
+            readers = {
+                "attention": lambda: self._attention(knowledge, apps()),
+                "memory": lambda: self._memory(apps(), period),
+                "freshness": lambda: self._freshness(apps(), fresh),
+                "resume": lambda: self._resume(apps()),
+                "apps": lambda: self._apps_block(apps()),
+                "activity": self._activity,
             }
+            futures = {name: pool.submit(readers[name]) for name in names}
             blocks: dict[str, Any] = {}
             for name, fut in futures.items():
                 try:
@@ -801,8 +858,12 @@ class TodayHomeFacet(Facet):
         return {"ok": True, "generated_ts": self.clock(), "took_ms": int((time.monotonic() - t0) * 1000),
                 "settings": self.settings(), "period": period, "periods": list(PERIODS), "blocks": blocks}
 
-    def report(self, fresh: bool = False, period: Any = None) -> dict[str, Any]:
+    def report(self, fresh: bool = False, period: Any = None, block: Optional[str] = None) -> dict[str, Any]:
         period = period if period in PERIODS else PERIODS[0]
+        if block:
+            if block not in BLOCKS:
+                return {"ok": False, "status": 400, "error": "unknown Today block"}
+            return self.build(fresh, period, (block,))
         cached = self._cache.get(period)
         if cached and not fresh and time.monotonic() - cached[0] < self.cache_ttl_s:
             return {**cached[1], "cached": True}
@@ -825,9 +886,11 @@ class TodayHomeFacet(Facet):
             return {"ok": False, "status": 401, "error": "a family bearer token (or the hub's own page) is required"}
         if req.path == RETURN_ROUTE:
             return self.return_point(req.q("uri"))
-        return self.report(fresh=req.q_bool("fresh"), period=req.q("period"))
+        return self.report(fresh=req.q_bool("fresh"), period=req.q("period"), block=req.q("block"))
 
     def post(self, req: Request) -> Optional[Any]:
+        if req.path == ROUTE + "/pins":
+            return self.set_pin(req.body or {})
         if req.path not in (ROUTE + "/settings", ROUTE + "/history/clear"):
             return None
         if req.caller() not in ("ui", "hub"):
@@ -851,7 +914,8 @@ class TodayHomeFacet(Facet):
                 "fresh": {"type": "boolean", "default": False,
                           "description": "Compose it again instead of the answer cached a few seconds ago."},
                 "period": {"type": "string", "enum": list(PERIODS), "default": PERIODS[0],
-                           "description": "The window of what is new in the central memory: the last 24 hours or 7 days."}},
+                           "description": "The window of what is new in the central memory: the last 24 hours or 7 days."},
+                "block": {"type": "string", "enum": list(BLOCKS), "description": "Fetch only this card."}},
                 "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }, {
@@ -866,6 +930,20 @@ class TodayHomeFacet(Facet):
                 "uri": {"type": "string", "description": "The item's hoard:// URI; leave out for the last one opened."}},
                 "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
+        }, {
+            "name": "hub_pin_item",
+            "description": "Pin a family item or passage to the Hub's Home and command palette, or remove it. "
+                           "Keywords: fijar, favorito, marcador, bookmark, unpin.",
+            "inputSchema": {"type": "object", "properties": {
+                "uri": {"type": "string"},
+                "locator": {"type": "string"},
+                "revision": {"type": "string"},
+                "scope": {"type": "object"},
+                "title": {"type": "string"},
+                "app": {"type": "string"},
+                "pinned": {"type": "boolean", "default": True}},
+                "required": ["uri"]},
+            "annotations": {"idempotentHint": True},
         }]
 
     def handlers(self) -> dict[str, Any]:
@@ -873,8 +951,9 @@ class TodayHomeFacet(Facet):
             fresh = args.get("fresh")
             if isinstance(fresh, str):
                 fresh = fresh.strip().lower() in ("1", "true", "yes", "on")
-            return self.report(fresh=bool(fresh), period=args.get("period"))
-        return {TOOL_NAME: hub_today_home, RETURN_TOOL: lambda args: self.return_point(args.get("uri"))}
+            return self.report(fresh=bool(fresh), period=args.get("period"), block=args.get("block"))
+        return {TOOL_NAME: hub_today_home, RETURN_TOOL: lambda args: self.return_point(args.get("uri")),
+                "hub_pin_item": self.set_pin}
 
 
 __all__ = ["CODES", "PERIODS", "TodayHomeFacet"]

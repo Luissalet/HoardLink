@@ -21,6 +21,31 @@
   const fold = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const WORD = /[\p{L}\p{N}_]/u;
   let linksScript = null;        // the «family links» module, imported once
+  const {el, api} = window.HubFacets.ctx;
+
+  function previewButton(label, kind, action) {
+    const button = el('button', kind, label);
+    button.type = 'button';
+    button.onclick = action;
+    return button;
+  }
+
+  async function copyText(text, container = document.body) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* fall back below */ }
+    const focused = document.activeElement;
+    const area = el('textarea');
+    area.value = text; area.readOnly = true; area.style.position = 'fixed'; area.style.opacity = '0';
+    container.append(area);
+    area.select();
+    try { return document.execCommand('copy'); } catch (_) { return false; }
+    finally { area.remove(); focused?.focus(); }
+  }
+
+  function familyAddress(uri, locator) {
+    if (!uri?.startsWith('hoard://') || !locator) return uri;
+    const fragment = encodeURIComponent(locator).replace(/[.!'()*~]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+    return uri.split('#', 1)[0] + '#' + fragment;
+  }
 
   window.HubOpenUri = {
     /** {ok, url, exact, app, app_name, state, action: open|start|unavailable, note: {es, en}, ...} */
@@ -33,9 +58,11 @@
     },
     /** Opens it in the app's own window; a stopped app is started first only with start: true. */
     async open(uri, locator, {start = false, mode = 'window', title, origin} = {}) {
-      return json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      const result = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined,
           origin: origin || undefined})}));
+      if (result?.ok) window.HubTodayHome?.resumeChanged?.();
+      return result;
     },
     /** Opens a resolved hit ({uri, locator, open: {action, ok, note...}}) and says how it went in a toast; the one
         path the palette and the Search tab share. A stopped app is started first when the hit says action: start, so
@@ -65,6 +92,9 @@
       return page && page.url ? page : null;
     },
     memoryLabel: () => tr('Ver en la memoria', 'See in the memory'),
+    tabUrl(where) {
+      return where?.action === 'open' && where.exact ? where.url || '' : '';
+    },
     /** Opens the memory's page of a hit in the memory's own window (POST /api/open {target: "memory"}); the owning app
         is neither started nor opened. Resolves to the POST answer, or null when there is no such page. */
     async openMemory(hit, {mode = 'window'} = {}) {
@@ -75,7 +105,10 @@
         res = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({uri: hit.uri, locator: hit.locator || undefined, target: 'memory', mode, title: hit.title || undefined})}));
         if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err');
-        else toast(tr(`Abierto en ${res.opened_app_name || 'la memoria central'}`, `Opened in ${res.opened_app_name || 'the central memory'}`), 'ok', hit.title || '');
+        else {
+          window.HubTodayHome?.resumeChanged();
+          toast(tr(`Abierto en ${res.opened_app_name || 'la memoria central'}`, `Opened in ${res.opened_app_name || 'the central memory'}`), 'ok', hit.title || '');
+        }
       } catch (error) { toast(String(error), 'err'); }
       return res;
     },
@@ -83,6 +116,88 @@
     async describe(uri, signal) {
       return json(await fetch('/api/open/describe?' + qs({uri}), {signal}));
     },
+    async setPin(hit, pinned) {
+      try {
+        const answer = await api('/api/today/home/pins', {
+          uri: hit.uri, locator: hit.locator, title: hit.title, app: hit.app,
+          revision: hit.revision, scope: hit.scope, pinned,
+        });
+        if (answer?.ok) {
+          window.HubTodayHome?.resumeChanged();
+          return true;
+        }
+      } catch (_) { /* the caller keeps the original item and reports the failure */ }
+      return false;
+    },
+    /** Show the citation already returned by search, in the same scope and without reading the source app. */
+    showPreview(hit, {origin, locator = hit.locator, terms, open, openMemory, onOpenTab, onClose} = {}) {
+      const dialog = el('dialog', 'hub-uri-preview');
+      dialog.setAttribute('aria-labelledby', 'hub-uri-preview-title');
+      const title = el('h2', '', hit.title || hit.uri);
+      title.id = 'hub-uri-preview-title';
+      const close = previewButton(tr('Cerrar', 'Close'), 'ghost small', () => dialog.close());
+      close.autofocus = true;
+      const head = el('header', 'hub-uri-preview-head');
+      head.append(title, close);
+      const details = el('dl', 'hub-uri-preview-meta');
+      const dates = hit.dates || {};
+      const day = value => value ? this.absolute(typeof value === 'number' && value < 1e11 ? value * 1000 : value) : '';
+      for (const [label, value] of [
+        [tr('Origen', 'Source'), origin],
+        [tr('Ubicación', 'Location'), locator],
+        [tr('Fecha', 'Date'), day(dates.valid_from || hit.date)],
+        [tr('Vigente hasta', 'Valid until'), day(dates.valid_to)],
+        [tr('Registrado', 'Recorded'), dates.recorded_from !== dates.valid_from ? day(dates.recorded_from) : ''],
+      ]) {
+        if (value) details.append(el('dt', '', label), el('dd', '', value));
+      }
+      const excerpt = el(hit.snippet ? 'blockquote' : 'p', 'hub-uri-preview-excerpt');
+      if (hit.snippet) excerpt.append(this.markedHit(hit.snippet, hit, terms));
+      else excerpt.textContent = tr('Este resultado no trae un fragmento.', 'This result has no excerpt.');
+      const actions = el('footer', 'hub-uri-preview-actions');
+      for (const [label, kind, action] of [
+        [tr('Abrir', 'Open'), 'primary small', open],
+        [this.memoryLabel(), 'ghost small', openMemory],
+      ]) {
+        if (action) actions.append(previewButton(label, kind, () => { dialog.close(); action(); }));
+      }
+      const tabUrl = this.tabUrl(hit.open);
+      if (tabUrl) {
+        actions.append(previewButton(tr('Abrir en otra pestaña', 'Open in new tab'), 'ghost small', () => {
+          window.open(tabUrl, '_blank', 'noopener');
+          onOpenTab?.();
+        }));
+      }
+      dialog.append(head, details, excerpt, actions);
+      if (hit.uri?.startsWith('hoard://')) {
+        if (window.HubRelated) {
+          actions.append(previewButton(window.HubRelated.title(), 'ghost small', () => window.HubRelated.show(hit)));
+        }
+        const feedback = el('p', 'hub-uri-preview-feedback');
+        feedback.setAttribute('role', 'status');
+        const address = familyAddress(hit.uri, hit.locator);
+        const copy = hit.locator ? tr('Copiar enlace al pasaje', 'Copy passage link') : tr('Copiar enlace de familia', 'Copy family link');
+        actions.append(previewButton(copy, 'ghost small', async () => {
+          feedback.textContent = await copyText(address, dialog) ? tr('Enlace copiado', 'Link copied') : address;
+        }));
+        const pin = previewButton(hit.locator ? tr('Fijar pasaje', 'Pin passage') : tr('Fijar elemento', 'Pin item'),
+          'ghost small', async () => {
+            pin.disabled = true;
+            feedback.textContent = tr('Fijando en Inicio…', 'Pinning to Home…');
+            const ok = await this.setPin(hit, true);
+            feedback.textContent = ok ? tr('Fijado en Inicio', 'Pinned to Home')
+              : tr('No se pudo fijar. Vuelve a intentarlo.', 'Could not pin. Try again.');
+            pin.disabled = ok;
+          });
+        actions.append(pin);
+        dialog.append(feedback);
+      }
+      dialog.addEventListener('close', () => { dialog.remove(); onClose?.(); }, {once: true});
+      document.body.append(dialog);
+      dialog.showModal();
+    },
+    copyText,
+    familyAddress,
     /** A date as time ago ("hace 3 días", "2 months ago"); '' when it is not a date. */
     relative(value) {
       if (value === null || value === undefined || value === '') return '';

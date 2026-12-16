@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoard Hub</title>
-<link rel="icon" href="/ui/hub-icon.png" type="image/png">
+<link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
 <meta name="theme-color" content="#1c1a14">
 <script src="/ui/browser-session.js"></script>
 <script>try{if(localStorage.getItem('hub.theme')==='light'){document.documentElement.dataset.hubTheme='light';document.querySelector('meta[name="theme-color"]').content='#f6f3ec';}}catch(e){}</script>
@@ -204,7 +204,7 @@
 <template id="card-tpl">
   <article class="card">
     <div class="card-head">
-      <img class="icon" src="/ui/fallback-icon.svg" alt="" width="40" height="40">
+      <img class="icon" src="/ui/fallback-icon.svg" alt="" width="40" height="40" loading="lazy" decoding="async">
       <div class="title">
         <h2></h2>
         <p class="purpose"></p>

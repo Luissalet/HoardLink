@@ -152,7 +152,7 @@ def test_dark_identity_and_quick_reply_before_slow_board(tmp_path, monkeypatch, 
             assert colors['bg']=='rgb(28, 26, 20)'
             assert colors['accent']=='#e2b24c'
             assert contrast(colors['fg'],colors['bg']) >= 4.5
-            assert page.locator('link[rel="icon"]').get_attribute('href')=='/ui/hub-icon.png'
+            assert page.locator('link[rel="icon"]').get_attribute('href')=='/ui/hub-icon-128.png'
             canonical=(Path(__file__).parents[2]/'app-icon.png').read_bytes()
             assert page.request.get(hub.config.url+'/ui/hub-icon.png').body()==canonical
             assert page.locator('.hub-home-link img').evaluate('(e)=>e.complete && e.naturalWidth>0')

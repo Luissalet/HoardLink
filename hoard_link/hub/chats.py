@@ -158,6 +158,7 @@ def _retry_after(headers: dict[str, str], default: float = 60.0) -> float:
 class ChatSources(Facet):
     id = "chats"
     ui_scripts = ("chats.js",)
+    ui_deferred_tab = ("chats", "Chats", "Chats", 45)
 
     def __init__(self, hub: Any, *, clock: Callable[[], float] = time.time):
         super().__init__(hub)

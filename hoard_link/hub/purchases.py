@@ -166,6 +166,7 @@ def quick_add_url(base: str, purchase: dict[str, Any]) -> str:
 class PurchasesFacet(Facet):
     id = "purchases"
     ui_scripts = ("purchases.js",)
+    ui_deferred_tab = ("purchases", "Compras", "Purchases", 80)
     background_enrich = True        # tests turn the periodic look-up off
 
     def __init__(self, hub: Any):

@@ -246,6 +246,14 @@ supervisor, including session recovery.
 
 ## Hub page and command palette
 
+Facets can describe a deferred tab in `GET /api/facets` so its destination is
+available before the browser loads its script. Mail, chats, run history,
+purchases, web and the central memory panel use this mechanism.
+
+Clients can request a small app icon with `GET /api/apps/<id>/icon?size=64`
+or `size=128`. The latter is shared by the Hub's cards and lists. The Hub
+revalidates thumbnails by icon revision. Omitting `size` returns the original.
+
 The Hub page groups its sidebar in three sections and puts each page's actions
 next to its title. Ctrl+K (⌘K) opens a command palette that goes to any page,
 tab, app or project, or searches all content; its quick-actions mode opens,
@@ -256,17 +264,94 @@ While typing, the palette also asks the central memory and lists its passages;
 Enter opens the exact place in the owning app through Open by URI: apps declare
 `x-family.open` patterns (`{uri, path, locator?}`) and `hub_open_uri` (read only)
 returns the address, whether it is exact, and whether the app must be started
-first. When the app has no exact place for an item and the central memory is
+first. A worker can also resolve declared routes directly with `GET /api/open`
+and the `uri` and optional `locator` parameters. When the app has no exact place for an item and the central memory is
 running, the answer also offers the memory's own page of the item
 (`memory_page`); `hub_describe_uri` (read only) says what a URI names, its
 title and app. The palette, the Search tab and «Hoy» show each hit's time ago
 and matched words, the Search tab filters by several origin apps with the
 memory's exact counts, and «Hoy» lists what the memory recorded in the last
-24 hours or 7 days (`hub_today_home {period}`). The `hoard://` addresses
+24 hours or 7 days (`hub_today_home {period}`). Its cards load independently.
+Use `hub_today_home {period, block}` or the corresponding GET query parameter
+to read one card. The Hub page shows the time of the last good data when a
+card's source fails. The activity card counts app events and omits routine
+transport calls and heartbeats. The `hoard://` addresses
 written in the Agora, notifications, chats, mail and notes of the Hub, and in
 the assistant's panel of every app that serves the family links script, are
 links that open the item. Contract and the patterns each app declares:
 `docs/facets/open-uri.md`.
+
+Search and the command palette show a preview with the excerpt, passage locator
+and dates already returned by the search. It reuses the result's scope and
+opens without a second request or starting the owning app.
+The preview copies a family URI, with an encoded locator in the fragment for a
+passage. Press C on a focused Search result to copy that same address. The
+resolver accepts it as `uri`. The `hub_today_home` resume block
+keeps an optional `locator` on recently opened items so Home can reopen the
+same passage.
+
+`hub_search_saved` returns the search's `href` with its saved filters. The
+command palette and the Home resume card use that address. The resume block
+returns the five most recently saved queries independently of opening history.
+
+`hub_pin_item` stores a family URI, optional passage locator and display
+title as a shortcut. Pass `pinned: false` to remove that location. Home reads
+the list as `pins` in the `hub_today_home` resume block, independently of opening history.
+An optional `revision` and `scope` can travel with the pin. The pinned row in
+Home opens the same destination form as Search and records `context.page: "home"`
+on the delivery so its receipt can link back.
+
+Previews and pinned items in Home reuse the same family graph as Search.
+`hub_refs` reads the links, `hub_open_uri` resolves either endpoint and
+`hub_ref_publish` registers an existing link in the central memory.
+Pasting an address under Link by address calls the same graph operation as
+`hub_ref_link`. The graph stores item addresses, without passage fragments.
+
+The command palette also accepts a pasted family URI, with or without a passage
+fragment. It uses Open by URI to find the native destination or the central
+memory page.
+When the resolver reports an exact, ready destination, a preview can open its
+`url` in a browser tab. Ctrl+Enter (⌘Enter) opens the same tab from a focused Search result.
+
+`hub_handoff_actions` matches a selection of family references against receivers'
+`x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
+bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.
+The Hub checks the live catalogue of the app or its host. The Search result's
+Destinations section uses the same discovery through `GET /api/family/handoffs?uri=…`.
+When the tool declares an object schema for `payload`, Search can prepare
+a delivery with its scalar fields. Use optional `search_payload` in the
+handoff declaration for compound values. Its placeholders are `$origin`
+(reference, locator and available revision), `$project`, `$title` and
+`$excerpt` (the visible snippet). The Hub lists the projects with
+`hub_handoff_projects` or `GET /api/family/handoffs?projects=1`.
+
+Use `hub_flow_begin` with `flow_id`, `scope`, an Atlas project reference and
+`steps: [{id, app, tool, needs?, arguments}]` to start a saved delivery.
+An argument or payload value of `{"$result": "step-id"}` uses that step's
+confirmed reference. Optional `context: {query, filters, selected}` restores
+the originating search. Receivers accept the version 1 delivery envelope and
+return the same `request_id` in receipts. On resume, `family_delivery_get`
+is checked before repeating an attempted step. `hub_flow_get`,
+`hub_flow_list` and `hub_flow_resume` share the data shown in Automation →
+Cross-app deliveries. The HTTP routes are `GET/POST /api/family/flows` and
+`POST /api/family/flows/resume`.
+The Home resume block includes outstanding and recently completed deliveries
+even when opening history is disabled. A delivery link uses
+`#hub/flows?flow_id=…`.
+Search can restore its last opened item from the `selected` URI and optional
+`locator` in the same address that holds the query and filters.
+Search's Related action opens recorded links through the same graph as
+`hub_refs` and offers a title search for further results.
+Choose an item in Related, then use Link here on another result. The page
+keeps the first selection across queries and records the link through the same
+operation as `hub_ref_link`.
+Use `hub_ref_publish {id}` or `POST /api/refs/publish` to publish a recorded
+link to the central memory. It sends both URIs and the relation type with
+an idempotency key. Labels and notes stay in the Hub.
+Use `hub_search_save {query, filters}` to save a query and its URL filters
+(`view`, `match`, `order`, `app`, `kind`, `scope`). `hub_search_saved` lists
+those queries and `hub_search_remove_saved {id}` removes one. These tools
+share the Saved searches list in the Hub.
 
 ## Outbound mail service
 

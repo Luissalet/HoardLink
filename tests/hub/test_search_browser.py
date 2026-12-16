@@ -20,19 +20,26 @@ from ._search_memory_fake import FakeMemory, memory_schema
 RO = {"readOnlyHint": True}
 
 
-def _hub(tmp_path):
+def _hub(tmp_path, extra_fakes=()):
     memory = FakeMemory(retry_after_s=1)
-    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}], {"mopple_recall": memory.recall})
+    mopple = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}],
+                     {"mopple_recall": memory.recall, "mopple_relate": lambda _args: {"ok": True}})
     people = FakeApp("people", [{"name": "people_search", "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}}}, "annotations": RO}],
                      {"people_search": lambda a: {"results": [{"title": f"{a['query'].title()} (agenda)", "id": "p7"}] if "marta" in a["query"].lower() else []}})
     kafka, host = FakeApp("kafka"), FakeApp("host")
-    hub = make_hub(tmp_path, [mopple, people, kafka, host], extra_apps=["links", "guest"])
+    fakes = [mopple, people, kafka, host, *extra_fakes]
+    hub = make_hub(tmp_path, fakes, extra_apps=["links", "guest"])
+    people.tools.append({"name": "receive_document", "title": "Importar documento", "inputSchema": {"type": "object"}})
+    hub.get("people").family["handoffs"] = [
+        {"tool": "receive_document", "v": 1, "accepts": ["kafka/document"], "result_kind": "record"},
+    ]
     hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "locator": "page:{page}", "path": "/documents/{id}?page={page}"},
                                        {"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
     hub.get("links").family["open"] = [{"uri": "hoard://links/document/article-{id}", "path": "/#/read/{id}"}]
+    hub.facet("refs").link("hoard://links/document/article-9", "hoard://kafka/document/demo", to_label="Resumen enlazado")
     hub.get("links").launchable = True
     hub.get("guest").family["absorbed_by"] = {"id": "host", "module": "guest"}
-    return hub, memory, [mopple, people, kafka, host]
+    return hub, memory, fakes
 
 
 @pytest.mark.parametrize("width", [1440, 390])
@@ -40,6 +47,9 @@ def test_search_tab(tmp_path, width, monkeypatch):
     browser_api = pytest.importorskip("playwright.sync_api")
     shots = Path(os.environ["HUB_SEARCH_SHOTS"]) if os.environ.get("HUB_SEARCH_SHOTS") else None
     hub, memory, fakes = _hub(tmp_path)
+    if width == 390:
+        hub.facet("refs").link("hoard://kafka/document/roof", "hoard://kafka/document/demo",
+                               to_label="Referencia de prueba")
     mopple = fakes[0]
     shown, started = [], []
     monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: shown.append((app_id, url)) or {"ok": True, "mode": "window"})
@@ -71,7 +81,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 def shot(name):
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)
-                        page.screenshot(path=str(shots / f"search-{width}-{name}.png"), full_page=True)
+                        page.screenshot(path=str(shots / f"search-{width}-{name}.png"), full_page=name != "preview")
 
                 def last():
                     return bodies[-1]
@@ -107,6 +117,23 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert "q=factura+agua" in page.evaluate("location.hash")
                 first = page.locator("#sr-results .sr-hit").first
                 assert "Kafka's Hoard" in first.inner_text() and "exacto" in first.inner_text()
+                first.focus()
+                page.keyboard.press("Space")
+                preview = page.locator(".hub-uri-preview")
+                preview.wait_for()
+                assert preview.locator("blockquote mark").count() > 0
+                assert preview.locator("dl").get_by_text("Fecha", exact=True).is_visible()
+                assert not started and not shown
+                assert preview.evaluate("dialog => dialog.getBoundingClientRect().right <= innerWidth")
+                if width == 390:
+                    preview.get_by_role("button", name="Copiar enlace de familia").click()
+                    preview.get_by_role("status").get_by_text("Enlace copiado").wait_for()
+                    assert page.evaluate("navigator.clipboard.readText()") == first.get_attribute("data-ref")
+                shot("preview")
+                page.keyboard.press("Escape")
+                preview.wait_for(state="detached")
+                if width == 390:
+                    assert page.locator("select.sr-match").is_hidden()
                 filters = page.locator("details.sr-filters")
                 if width < 600:
                     # On a phone the filters are folded: the first result is on screen without opening them.
@@ -116,6 +143,47 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     shot("phone-first-result")
                     filters.locator("summary").click()
                 assert filters.get_attribute("open") is not None
+                first.locator(".sr-handoffs summary").click()
+                first.locator(".sr-handoff-results", has_text="Importar documento").wait_for()
+                first.locator(".sr-handoffs summary").click()
+                if width == 390:
+                    page.locator("select.sr-order").select_option("recent")
+                    wait_for(lambda: last().get("order") == "recent")
+                    saved = page.locator(".sr-saved")
+                    saved.locator("summary").click()
+                    saved.get_by_text("Todavía no hay búsquedas guardadas.").wait_for()
+                    saved.get_by_role("button", name="Guardar esta búsqueda").click()
+                    saved.get_by_role("link", name="factura agua").wait_for()
+                    other = context.new_page()
+                    other.goto(ui_url(hub, "/#hub/home"))
+                    resume = other.locator('.ht-card[data-block="resume"]')
+                    resume.get_by_label("Recordar lo que abro").uncheck()
+                    other.locator('.ht-card[data-block="resume"][data-state="off"]').wait_for()
+                    shortcut = resume.get_by_role("link", name="factura agua")
+                    assert "order=recent" in shortcut.get_attribute("href")
+                    if shots:
+                        shortcut.scroll_into_view_if_needed()
+                        other.screenshot(path=str(shots / "home-390-saved-search.png"))
+                    shortcut.click()
+                    other.wait_for_function("() => document.querySelector('.sr-q')?.value === 'factura agua'")
+                    assert other.locator("select.sr-order").input_value() == "recent"
+                    other.evaluate("location.hash = '#hub/home'")
+                    resume.get_by_label("Recordar lo que abro").check()
+                    other.locator('.ht-card[data-block="resume"][data-state="ok"]').wait_for()
+                    other.keyboard.press("Control+k")
+                    shortcut = other.get_by_role("option", name="factura agua", exact=True)
+                    assert shortcut.get_attribute("data-group") == "Búsquedas guardadas"
+                    if shots:
+                        other.screenshot(path=str(shots / "palette-390-saved-search.png"))
+                    shortcut.click()
+                    other.wait_for_function("() => location.hash.includes('q=factura+agua') && location.hash.includes('order=recent')")
+                    other.locator(".sr-saved summary").click()
+                    other.get_by_role("button", name="Quitar factura agua").click()
+                    other.get_by_text("Todavía no hay búsquedas guardadas.").wait_for()
+                    other.close()
+                    saved.locator("summary").click()
+                    page.locator("select.sr-order").select_option("relevance")
+                    wait_for(lambda: last().get("order") == "relevance")
                 # Facet chips with their counts; the words searched.
                 chip = page.locator(".sr-chip", has_text="Kafka's Hoard")
                 assert chip.locator("small").inner_text() == "31"
@@ -167,13 +235,92 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 wait_for(lambda: last()["passages"] is True)
                 page.locator("#sr-results .sr-loc", has_text="página 1").wait_for()
                 shot("passages")
+                if width == 390:
+                    page.locator("#sr-results .sr-hit").first.locator(".sr-preview").click()
+                    preview.get_by_role("button", name="Copiar enlace al pasaje").click()
+                    preview.get_by_role("status").get_by_text("Enlace copiado").wait_for()
+                    address = page.evaluate("navigator.clipboard.readText()")
+                    assert address == "hoard://kafka/document/roof#page%3A1"
+                    destination = page.evaluate("(uri) => window.HubOpenUri.resolve(uri)", address)
+                    assert destination["locator_used"] and destination["url"].endswith("/documents/roof?page=1")
+                    preview.get_by_role("button", name="Ver relacionados").click()
+                    related = page.get_by_role("dialog", name="Ver relacionados")
+                    related.get_by_role("button", name="Referencia de prueba").wait_for()
+                    page.keyboard.press("Escape")
+                    related.wait_for(state="detached")
+                    assert preview.is_visible()
+                    with context.expect_page() as tab_info:
+                        preview.get_by_role("button", name="Abrir en otra pestaña").click()
+                    tab = tab_info.value
+                    tab.wait_for_url("**/documents/roof?page=1")
+                    assert preview.is_visible() and "q=gotera" in page.evaluate("location.hash")
+                    tab.close()
+                    preview.get_by_role("button", name="Fijar pasaje").click()
+                    preview.get_by_role("status").get_by_text("Fijado en Inicio").wait_for()
+                    page.keyboard.press("Escape")
                 page.locator(".sr-q").focus()
                 page.keyboard.press("ArrowDown")
                 assert page.evaluate("document.activeElement.classList.contains('sr-hit')")
+                if width == 390:
+                    page.keyboard.press("c")
+                    page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
+                    assert page.evaluate("navigator.clipboard.readText()") == "hoard://kafka/document/roof#page%3A1"
+                    with context.expect_page() as tab_info:
+                        page.keyboard.press("Control+Enter")
+                    tab = tab_info.value
+                    tab.wait_for_url("**/documents/roof?page=1")
+                    tab.close()
                 page.keyboard.press("Enter")
                 wait_for(lambda: shown)
                 assert shown[-1] == ("kafka", hub.get("kafka").url.rstrip("/") + "/documents/roof?page=1")
                 page.locator("#toasts .toast", has_text="Abierto en").first.wait_for()
+                selected = page.locator(".sr-hit.is-selected")
+                selected.wait_for()
+                assert selected.get_attribute("data-ref") == "hoard://kafka/document/roof"
+                assert "selected=" in page.evaluate("location.hash") and "locator=" in page.evaluate("location.hash")
+                restored = context.new_page()
+                restored.goto(ui_url(hub, "/" + page.evaluate("location.hash")))
+                restored.locator(".sr-hit.is-selected").wait_for()
+                assert restored.locator(".sr-q").input_value() == "gotera"
+                if width == 390:
+                    assert restored.evaluate("window.HubOpenUri.open('hoard://kafka/document/roof#page%3A2')")["ok"]
+                    restored.evaluate("location.hash = '#hub/home'")
+                    resume = restored.locator('.ht-card[data-block="resume"]')
+                    first_passage = resume.locator('.ht-row[data-key^="res:"]', has_text="Pasaje · page:1")
+                    first_passage.get_by_role("button", name="Carta del seguro del tejado").wait_for()
+                    assert resume.locator(".ht-row", has_text="Pasaje · page:2").is_visible()
+                    count_before = len(shown)
+                    first_passage.get_by_role("button", name="Carta del seguro del tejado").click()
+                    wait_for(lambda: len(shown) > count_before)
+                    assert shown[-1][1].endswith("/documents/roof?page=1")
+                    resume.get_by_label("Recordar lo que abro").uncheck()
+                    restored.locator('.ht-card[data-block="resume"][data-state="off"]').wait_for()
+                    pin = resume.locator('.ht-row[data-key^="pin:"]', has_text="Pasaje · page:1")
+                    assert pin.get_by_role("button", name="Carta del seguro del tejado", exact=True).is_visible()
+                    pin.get_by_role("button", name="Ver relacionados").click()
+                    related = restored.get_by_role("dialog", name="Ver relacionados")
+                    related.get_by_role("button", name="Referencia de prueba").click()
+                    assert wait_for(lambda: shown[-1][1].endswith("/documents/demo"))
+                    related.get_by_text("Vincular por dirección").click()
+                    related.get_by_label("Dirección de familia").fill("hoard://people/person/7#note")
+                    related.get_by_role("button", name="Vincular", exact=True).click()
+                    related.get_by_text("Vínculo guardado").wait_for()
+                    related.get_by_role("button", name="hoard://people/person/7", exact=True).wait_for()
+                    reverse = hub.facet("refs").around("hoard://people/person/7")
+                    assert "hoard://kafka/document/roof" in [node["uri"] for node in reverse["nodes"]]
+                    restored.keyboard.press("Escape")
+                    related.wait_for(state="detached")
+                    count_before = len(shown)
+                    restored.keyboard.press("Control+k")
+                    command = restored.locator('.hub-palette-item[data-group="Fijados"]')
+                    assert "Carta del seguro del tejado" in command.inner_text()
+                    command.locator(".hub-palette-text").click()
+                    wait_for(lambda: len(shown) > count_before)
+                    assert shown[-1][1].endswith("/documents/roof?page=1")
+                    pin.get_by_role("button", name="Desfijar Carta del seguro del tejado").click()
+                    pin.wait_for(state="detached")
+                    resume.get_by_label("Recordar lo que abro").check()
+                restored.close()
                 page.locator(".sr-seg button[data-view='documents']").click()
                 wait_for(lambda: last()["passages"] is False)
                 # Filters: an origin-app chip, a type chip; the apps' own searches show under «Otras fuentes».
@@ -237,14 +384,33 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 row.locator(".sr-confirm-yes").click()
                 wait_for(lambda: started and shown[-1][0] == "links")
                 assert started == ["links"] and shown[-1][1] == hub.get("links").url.rstrip("/") + "/#/read/9"
-                # Copy the URI; related items search the title.
+                # Copy the URI; related items open recorded links and can search the title.
                 row.locator(".sr-copy").click()
                 page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
                 assert page.evaluate("navigator.clipboard.readText()") == "hoard://links/document/article-9"
                 n = len(bodies)
                 row.locator(".sr-related").click()
+                row.get_by_role("button", name="Resumen enlazado").click()
+                assert wait_for(lambda: shown[-1][1].endswith("/documents/demo"))
+                row.get_by_role("button", name="Publicar vínculo en la memoria").click()
+                row.get_by_role("button", name="Vínculo publicado").wait_for()
+                published = [c["arguments"] for c in mopple.calls if c["name"] == "mopple_relate"]
+                assert len(published) == 1 and published[0]["a"] == "hoard://links/document/article-9"
+                assert published[0]["b"] == "hoard://kafka/document/demo" and "idempotency_key" in published[0]
+                if width == 390:
+                    row.get_by_role("button", name="Elegir para vincular").click()
+                row.locator(".sr-related-title").click()
                 wait_for(lambda: len(bodies) > n and last()["q"] == "Guía para escribir cartas")
                 assert page.locator(".sr-q").input_value() == "Guía para escribir cartas"
+                if width == 390:
+                    search_for("gotera")
+                    page.locator(".sr-link-selection", has_text="Guía para escribir cartas").wait_for()
+                    target = page.locator('#sr-results .sr-hit[data-ref="hoard://kafka/document/roof"]')
+                    target.get_by_role("button", name="Vincular aquí").click()
+                    target.get_by_role("button", name="Guía para escribir cartas").wait_for()
+                    assert page.locator(".sr-link-selection").is_hidden()
+                    graph = hub.facet("refs").around("hoard://links/document/article-9")
+                    assert any(node["uri"] == "hoard://kafka/document/roof" for node in graph["nodes"])
                 # Inside a word: the first answers say the index is being built; the tab retries by itself.
                 memory.building = 2
                 search_for("agente")

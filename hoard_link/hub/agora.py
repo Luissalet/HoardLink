@@ -254,8 +254,12 @@ MIGRATIONS.append(agora_orders.DELIVERY_MIGRATION)
 MIGRATIONS.append(agora_quota_floors.MIGRATION)
 # NULL identifies messages predating recorded submission links. A free proposal has zero.
 MIGRATIONS.append("ALTER TABLE messages ADD COLUMN submitted_revision INTEGER;")
+MIGRATIONS.append("""
+    CREATE INDEX IF NOT EXISTS messages_author_thread ON messages(author, thread_id);
+    CREATE INDEX IF NOT EXISTS messages_with_mentions ON messages(id) WHERE mentions <> '[]';
+""")
 #: The last thing a task's owner wrote in the task's threads since a moment (the progress its activity is read from).
-OWNER_NOTE_SQL = ("SELECT m.id,m.created FROM messages m JOIN threads t ON t.id=m.thread_id "
+OWNER_NOTE_SQL = ("SELECT m.id,m.created FROM threads t CROSS JOIN messages m ON m.thread_id=t.id "
                   "WHERE t.task_id=? AND m.author=? AND m.created>=? ORDER BY m.id DESC LIMIT 1")
 #: A blocker stops holding its dependents back once it reaches one of these.
 DEP_CLEAR = ("approved", "done", "dropped")
@@ -3448,9 +3452,10 @@ class Agora:
         since = int(a.get("since_id") or self.space_store.read_upto(self.space_id, agent))
         limit = max(1, min(int(a.get("limit") or 100), 500))
         msgs = []
+        # Walk the cursor in message order so SQLite can stop at LIMIT instead of sorting every unread post.
         rows = self.db.query(
             "SELECT m.*, t.title AS thread_title, t.kind AS thread_kind, t.status AS thread_status, t.task_id AS task_id, "
-            "t.created_by AS thread_by, k.owner AS task_owner FROM messages m JOIN threads t ON t.id=m.thread_id "
+            "t.created_by AS thread_by, k.owner AS task_owner FROM messages m CROSS JOIN threads t ON t.id=m.thread_id "
             "LEFT JOIN tasks k ON k.id=t.task_id WHERE m.id>? AND m.author<>? AND t.space_id=? ORDER BY m.id LIMIT ?",
             (since, agent, self.space_id, limit))
         took_part = {r["thread_id"] for r in self.db.query("SELECT DISTINCT thread_id FROM messages WHERE author=?", (agent,))}
@@ -3476,8 +3481,9 @@ class Agora:
         pending = []
         for r in self.db.query(
                 "SELECT m.*, t.title AS thread_title, t.kind AS thread_kind, t.task_id AS task_id FROM messages m "
-                "JOIN threads t ON t.id=m.thread_id LEFT JOIN acks k ON k.agent=? AND k.thread_id=m.thread_id "
-                "WHERE m.author<>? AND m.mentions LIKE ? AND m.id>COALESCE(k.upto, 0) AND t.space_id=? ORDER BY m.id LIMIT 200",
+                "CROSS JOIN threads t ON t.id=m.thread_id LEFT JOIN acks k ON k.agent=? AND k.thread_id=m.thread_id "
+                "WHERE m.mentions<>'[]' AND m.author<>? AND m.mentions LIKE ? "
+                "AND m.id>COALESCE(k.upto, 0) AND t.space_id=? ORDER BY m.id LIMIT 200",
                 (agent, agent, f'%"{agent}"%', self.space_id)):
             d = dict(r)
             d["mentions"] = _l(d.get("mentions"))

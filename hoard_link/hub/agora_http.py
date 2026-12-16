@@ -81,7 +81,7 @@ class AgoraWorkPool:
 
 class AgoraHTTP:
     def __init__(self):
-        self._ordinary = AgoraWorkPool("request", workers=8, capacity=32)
+        self._ordinary = AgoraWorkPool("request", workers=8, capacity=64)
         self._console = AgoraWorkPool("overview", workers=3, capacity=8)
         self._snapshots = AgoraWorkPool("snapshot-read", workers=2, capacity=8)
         self._inbox = AgoraWorkPool("inbox", workers=24, capacity=24)

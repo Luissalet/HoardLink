@@ -11,6 +11,10 @@ result). Each step carries a fixed ``request_id`` (``<flow_id>.<step id>``) and 
 ``request_id`` (and ``scope`` / ``project`` when the errand has them) added to its arguments unless they are there,
 so a receiver that follows the family delivery contract recognises a repeated delivery.
 
+An errand may carry a ``title`` for the person. The page starts one from «Enviar a…» (:mod:`handoffs`) with ``POST
+/api/flows``; ``POST /api/flows/discard`` (tool ``hub_flow_discard``) takes an errand off the list, finished or not:
+what its steps already did in the apps stays done.
+
 Every step's state is written to ``<data>/flows.json`` before and after its call, so an errand survives a restart of
 the Hub, a lost answer or an app that was down:
 
@@ -138,6 +142,9 @@ def validate(args: dict[str, Any]) -> tuple[Optional[dict[str, Any]], Optional[s
         steps.append({"id": sid, "app": app, "tool": tool, "needs": needs, "arguments": arguments,
                       "status": "waiting", "request_id": request_id, "attempts": 0})
     flow = {"flow_id": flow_id, "steps": steps, "created": time.time(), "updated": time.time()}
+    title = " ".join(str(args.get("title") or "").split())[:200]
+    if title:
+        flow["title"] = title
     for key in ("scope", "project"):
         if args.get(key) is not None:
             flow[key] = args[key]
@@ -208,6 +215,8 @@ class FlowsFacet(Facet):
         out: dict[str, Any] = {"ok": True, "flow_id": flow["flow_id"], "state": state, "steps": steps,
                                "updated": flow.get("updated"), "total": len(steps),
                                "apps": list(dict.fromkeys(s["app"] for s in steps))}
+        if flow.get("title"):
+            out["title"] = flow["title"]
         if flow["flow_id"] in self._running:
             out.update(state="running", busy=True)
         nxt = next((s["id"] for s in flow["steps"] if s["status"] != "done"), None)
@@ -422,6 +431,18 @@ class FlowsFacet(Facet):
             return {"ok": False, "status": 404, "code": "unknown_flow", "error": f"no errand {flow_id}"}
         return self.view(flow)
 
+    def discard(self, flow_id: Any) -> dict[str, Any]:
+        """Take an errand off the list. Nothing is undone in the apps; one that is running now is not touched."""
+        flow_id = str(flow_id or "")
+        with self._lock:
+            if flow_id in self._running:
+                return {"ok": False, "status": 409, "code": "busy", "error": "the errand is running now"}
+            flows = self._load()
+            if flows.pop(flow_id, None) is None:
+                return {"ok": False, "status": 404, "code": "unknown_flow", "error": f"no errand {flow_id}"}
+            write_json_atomic(self.path, {"flows": flows})
+        return {"ok": True, "flow_id": flow_id, "discarded": True}
+
     def get(self, req: Request) -> Optional[Any]:
         if req.path != "/api/flows":
             return None
@@ -430,11 +451,15 @@ class FlowsFacet(Facet):
         return self.get_flow(req.q("flow_id"), unfinished=req.q_bool("unfinished"), limit=req.q_int("limit", 20))
 
     def post(self, req: Request) -> Optional[Any]:
-        if req.path != "/api/flows/resume":
+        if req.path not in ("/api/flows", "/api/flows/resume", "/api/flows/discard"):
             return None
         denied = deny_unless_hub(req)
         if denied:
             return denied
+        if req.path == "/api/flows":
+            return self.begin(req.body or {})
+        if req.path == "/api/flows/discard":
+            return self.discard((req.body or {}).get("flow_id"))
         return self.run(str(req.body.get("flow_id") or ""), req.body.get("confirm"), req.body.get("expected_updated"))
 
     @classmethod
@@ -457,6 +482,7 @@ class FlowsFacet(Facet):
                            "{\"origin\": {\"$result\": \"minutes\"}}}]}. Keywords: encargo, flujo, pasos, reanudar.",
             "inputSchema": {"type": "object", "properties": {
                 "flow_id": {"type": "string"}, "steps": {"type": "array", "items": step},
+                "title": {"type": "string", "description": "What the person reads in the list of errands."},
                 "scope": {"type": "object"}, "project": {"type": "object"},
                 "origin": {"type": "object", "description": "The Hub page it was started from ({view, hash, label})."},
                 "run": {"type": "boolean", "default": True, "description": "false: only keep it, run it later."}},
@@ -481,6 +507,12 @@ class FlowsFacet(Facet):
                 "flow_id": {"type": "string"}, "confirm": {"type": "array", "items": {"type": "string"}},
                 "expected_updated": {"type": "number"}},
                 "required": ["flow_id"], "additionalProperties": False},
+        }, {
+            "name": "hub_flow_discard",
+            "description": "Take an errand off the list, finished or not / quitar un encargo de la lista. What its steps "
+                           "already did in the apps stays done. An errand that is running now answers busy.",
+            "inputSchema": {"type": "object", "properties": {"flow_id": {"type": "string"}},
+                            "required": ["flow_id"], "additionalProperties": False},
         }]
 
     def handlers(self) -> dict[str, Any]:
@@ -491,6 +523,7 @@ class FlowsFacet(Facet):
         return {"hub_flow_begin": lambda a: strip(self.begin(a)),
                 "hub_flow_get": lambda a: strip(self.get_flow(a.get("flow_id"), unfinished=a.get("unfinished") is True,
                                                              limit=a.get("limit", 20))),
+                "hub_flow_discard": lambda a: strip(self.discard(a.get("flow_id"))),
                 "hub_flow_resume": lambda a: strip(self.run(str(a.get("flow_id") or ""), a.get("confirm"),
                                                            a.get("expected_updated")))}
 

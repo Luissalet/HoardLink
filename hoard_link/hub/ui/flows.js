@@ -1,4 +1,5 @@
-/* Hoy · errands shared by the Hub and Faustus. Only an explicit action contacts a receiver. */
+/* «Encargos entre apps»: the errands shared by the Hub and Faustus, as a panel of Hoy (the unfinished ones) and as
+   their own tab (#hub/flows, every errand; ?flow_id= opens one). Only an explicit action contacts a receiver. */
 (() => {
   'use strict';
   const {el, api, L, toast, fmtWhen, bus} = window.HubFacets.ctx;
@@ -106,6 +107,15 @@
     } finally { busy = false; draw(); }
   }
 
+  async function discard(id) {
+    const result = await api('/api/flows/discard', {flow_id: id}).catch(() => null);
+    if (!result?.ok) { toast(tr('No se pudo quitar el encargo.', 'Could not remove the errand.'), 'err'); return; }
+    ++revision;
+    flows = flows.filter(f => f.flow_id !== id);
+    if (selected?.flow_id === id) selected = null;
+    draw();
+  }
+
   function detail(f) {
     const body = el('div', 'hf-detail');
     const list = el('ol', 'hf-steps');
@@ -144,6 +154,9 @@
       back.href = f.origin.hash;
       actions.append(back);
     }
+    if (!f.busy) actions.append(button(tr('Quitar de la lista', 'Remove from list'), () => f.state === 'done' ? discard(f.flow_id) : ask(
+      tr('¿Quitar este encargo sin terminarlo? Lo que ya hicieron las aplicaciones se queda.', 'Remove this errand without finishing it? What the apps already did stays.'),
+      tr('Sí, quitar', 'Yes, remove'), () => discard(f.flow_id)), 'ghost small hf-discard'));
     body.append(actions);
     if (notice) {
       const note = el('p', 'ht-meta', notice);
@@ -165,6 +178,8 @@
   function draw() {
     const focus = panel.contains(document.activeElement) ? document.activeElement.dataset.flow : null;
     panel.replaceChildren();
+    const inTab = !!tab && tab.contains(panel);
+    if (tabEmpty) tabEmpty.hidden = !!flows.length || stale || !inTab;
     panel.hidden = !flows.length && !stale;
     panel.classList.toggle('ht-card', !panel.hidden);
     if (panel.hidden) return;
@@ -174,7 +189,7 @@
     const countLabel = pending.length === 1 ? '1 pendiente' : pending.length + ' pendientes';
     head.append(title, el('span', 'ht-meta', tr(countLabel, pending.length + ' unfinished')));
     const compact = pending.slice(0, 3);
-    if (flows.length > compact.length) {
+    if (flows.length > compact.length && !inTab) {
       const more = button(expanded ? tr('Ver menos', 'Show less') : tr('Ver todos', 'Show all') + ' (' + flows.length + ')',
         () => { expanded = !expanded; draw(); });
       more.setAttribute('aria-expanded', String(expanded));
@@ -182,7 +197,7 @@
     }
     panel.append(head);
     if (stale) panel.append(el('p', 'ht-meta', message()), button(tr('Reintentar', 'Retry'), refresh));
-    const visible = expanded ? [...pending, ...flows.filter(f => !unfinished(f))] : compact;
+    const visible = expanded || inTab ? [...pending, ...flows.filter(f => !unfinished(f))] : compact;
     if (selected && !visible.some(f => f.flow_id === selected.flow_id)) visible.unshift(selected);
     for (const f of visible) {
       const active = selected?.flow_id === f.flow_id;
@@ -191,7 +206,7 @@
       summary.dataset.flow = f.flow_id;
       summary.setAttribute('aria-expanded', String(active));
       const info = el('span', 'hf-info');
-      info.append(el('strong', '', f.flow_id), el('span', 'ht-meta', f.apps.join(' → ')));
+      info.append(el('strong', '', f.title || f.flow_id), el('span', 'ht-meta', f.apps.join(' → ')));
       const progress = el('progress');
       progress.max = f.total;
       progress.value = f.completed;
@@ -207,11 +222,43 @@
       if (focus === f.flow_id) summary.focus({preventScroll: true});
     }
   }
+  // One panel, in Hoy or in its own tab: whichever is on screen holds it.
+  let tab = null, tabEmpty = null, homeHost = null;
+  const onTab = () => location.hash.startsWith('#hub/flows');
   window.HubFlows = {mount(host) {
+    homeHost = host;
+    if (onTab()) return;
     if (!panel.parentElement) refresh();
     host.append(panel);
   }, refresh};
+  window.HubFacets.register('flows', {
+    placement: 'tab', label: {es: 'Encargos entre apps', en: 'Cross-app errands'}, order: 22,
+    mount(container) {
+      tab = container;
+      tabEmpty = el('p', 'muted hf-empty', tr('Todavía no hay encargos entre aplicaciones. Empieza uno con «Enviar a…» desde un resultado de Buscar.',
+        'There are no cross-app errands yet. Start one with “Send to…” from a Search result.'));
+      tabEmpty.hidden = true;
+      container.append(tabEmpty);
+    },
+    load() {
+      if (!tab || !onTab()) return;
+      tab.append(panel);
+      draw();
+      const id = new URLSearchParams(location.hash.split('?')[1]).get('flow_id');
+      refresh().then(() => { draw(); if (id && selected?.flow_id !== id) return select(id); });
+    },
+  });
+  window.addEventListener('hashchange', () => {
+    if (onTab() || !tab?.contains(panel)) return;
+    const head = homeHost?.isConnected && homeHost.querySelector('.hub-today-head');
+    if (head) { head.after(panel); draw(); }
+    else panel.remove();
+  });
   const home = document.querySelector('#hub-landing .hub-today-head');
   if (home) { home.after(panel); refresh(); }
-  bus.addEventListener('lang', draw);
+  bus.addEventListener('lang', () => {
+    if (tabEmpty) tabEmpty.textContent = tr('Todavía no hay encargos entre aplicaciones. Empieza uno con «Enviar a…» desde un resultado de Buscar.',
+      'There are no cross-app errands yet. Start one with “Send to…” from a Search result.');
+    draw();
+  });
 })();

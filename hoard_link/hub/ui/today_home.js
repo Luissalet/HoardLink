@@ -58,7 +58,10 @@
   const pick = (table, key, fallback) => table[key] ? tr(...table[key]) : (fallback ?? key);
   const say = note => (note && typeof note === 'object') ? (note[lang()] || note.en || note.es || '') : '';
 
-  let data = null, failed = false, lastFailed = false, inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
+  const data = {blocks: {}, settings: {}, period: period(), periods: Object.keys(PERIOD_LABEL)};
+  let lastFailed = false, inflight = null, loadedAt = 0, host = null, timer = null, warmTimer = 0;
+  let resumeChanged = false;
+  const markResumeChanged = () => { resumeChanged = true; };
   let pendingConfirm = null;   // {key, text, label, run} for the one inline confirmation shown
 
   // -- time ----------------------------------------------------------------------------------------------------------
@@ -116,11 +119,11 @@
       return;
     }
     let res = null;
-    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title}); }
+    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title, origin: item.origin || {view: 'today', hash: '#hub/home', label: ''}}); }
     catch (error) { toast(String(error), 'err'); return; }
     if (!res?.ok) toast(res?.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res?.note));
     else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info');
-    load(true);
+    refresh();
   }
   function openApp(app, key, confirmed = false) {
     const stopped = app.bucket ? app.bucket === 'stopped' : !['running', 'foreign', 'starting'].includes(app.state) && !app.where;
@@ -130,7 +133,7 @@
         tr(`Arrancar ${app.name}`, `Start ${app.name}`), () => openApp(app, key, true));
       return;
     }
-    Promise.resolve(window.hubOpenApplication?.(app.id)).finally(() => load(true));
+    Promise.resolve(window.hubOpenApplication?.(app.id)).finally(refresh);
   }
 
   // -- cards ----------------------------------------------------------------------------------------------------------------
@@ -150,13 +153,14 @@
     } else if (block.partial) list.append(el('li', 'ht-note', tr('Algunas fuentes de avisos no se han podido leer.', 'Some warning sources could not be read.')));
     if (typeof block.memory_age_s === 'number') list.append(el('li', 'ht-note ht-stale-note', tr(`Avisos de la memoria de ${agoSeconds(block.memory_age_s)}; se está leyendo de nuevo.`, `Memory warnings from ${agoSeconds(block.memory_age_s)}; being read again.`)));
   }
-  function itemRow(item, key, list, when) {
+  function itemRow(item, key, list, when, pinned = false) {
     const li = row(); li.dataset.key = key;
     if (!confirmRow(key, li)) {
       const where = item.open || {};
       const main = button(item.title || item.uri, 'ht-main ht-link', () => openItem(item, key));
       main.title = item.uri;
       li.append(main);
+      if (item.locator) li.append(tag(tr('Pasaje', 'Passage') + ' · ' + item.locator));
       if (item.kind) li.append(tag(item.kind));
       if (item.change) li.append(tag(item.change === 'new' ? tr('nuevo', 'new') : tr('cambiado', 'changed'), item.change === 'new' ? 'is-new' : 'is-changed'));
       if (when) { const w = meta(when, 'ht-when'); if (item.when) w.title = window.HubOpenUri?.absolute(item.when) || item.when; li.append(w); }
@@ -166,6 +170,22 @@
       // Its app has no exact place for it and the memory runs: the memory's own page of the item, as well.
       if (window.HubOpenUri?.memoryPage(where)) {
         li.append(button(window.HubOpenUri.memoryLabel(), 'ghost ht-memory-page', () => window.HubOpenUri.openMemory({uri: item.uri, locator: item.locator || '', title: item.title, open: where})));
+      }
+      if (window.HubHandoffs && (pinned || key.startsWith('res:'))) {
+        li.append(button(window.HubHandoffs.title(), 'ghost ht-handoff', () => window.HubHandoffs.openFromHome(item)));
+      }
+      if (pinned) {
+        if (window.HubRelated) li.append(button(window.HubRelated.title(), 'ghost ht-related', () => window.HubRelated.show(item)));
+        const remove = button(tr('Desfijar', 'Unpin'), 'ghost ht-unpin', async () => {
+          remove.disabled = true;
+          if (await window.HubOpenUri?.setPin(item, false)) refresh();
+          else {
+            remove.disabled = false;
+            toast(tr('No se pudo quitar el elemento fijado.', 'Could not remove the pinned item.'), 'err');
+          }
+        });
+        remove.setAttribute('aria-label', tr(`Desfijar ${item.title || item.uri}`, `Unpin ${item.title || item.uri}`));
+        li.append(remove);
       }
     }
     list.append(li);
@@ -177,7 +197,7 @@
       const b = button(tr(...(PERIOD_LABEL[p] || [p, p])), 'ht-period-btn', () => {
         if (p === current) return;
         try { localStorage.setItem(PERIOD_KEY, p); } catch (_) { /* private mode */ }
-        Promise.resolve(inflight).then(() => load(true));     // after a refresh already on its way, with the new period
+        refresh();
       });
       b.dataset.period = p; b.setAttribute('aria-pressed', String(p === current));
       box.append(b);
@@ -204,6 +224,40 @@
     if (block.more_groups) list.append(el('li', 'ht-note', tr(`y ${block.more_groups} aplicaciones más`, `and ${block.more_groups} more applications`)));
   }
   function resumeCard(block, list, card) {
+    if (block.pins?.length) {
+      list.append(el('li', 'ht-group', tr('Fijados', 'Pinned')));
+      for (const item of block.pins) {
+        const key = 'pin:' + JSON.stringify([item.uri, item.locator || '']);
+        itemRow(item, key, list, item.app_name, true);
+      }
+    }
+    if (block.deliveries?.length) {
+      list.append(el('li', 'ht-group', tr('Encargos entre apps', 'Cross-app deliveries')));
+      for (const flow of block.deliveries) {
+        const li = row('ht-delivery');
+        const key = 'flow:' + flow.id;
+        li.dataset.key = key;
+        if (!confirmRow(key, li)) {
+          li.append(linkTo(flow.title, '#hub/flows?' + new URLSearchParams({flow_id: flow.id})));
+          li.append(meta(tr(`${flow.completed} de ${flow.total} pasos`, `${flow.completed} of ${flow.total} steps`)));
+          if (flow.status === 'failed') li.append(tag(tr('Revisar encargo', 'Check delivery'), 'is-warn'));
+          if (flow.result?.open?.action === 'open') {
+            li.append(button(tr('Abrir resultado', 'Open result'), 'ghost ht-more',
+              () => openItem({...flow.result, title: flow.title}, key)));
+          }
+        }
+        list.append(li);
+      }
+    }
+    if (block.searches?.length) {
+      list.append(el('li', 'ht-group', tr('Búsquedas guardadas', 'Saved searches')));
+      for (const search of block.searches) {
+        const li = row('ht-saved-search');
+        li.dataset.key = 'search:' + search.id;
+        li.append(linkTo(search.query, search.href));
+        list.append(li);
+      }
+    }
     if (block.state === 'off') {
       list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
     }
@@ -229,7 +283,7 @@
     box.onchange = async () => {
       const res = await api('/api/today/home/settings', {history: box.checked});
       toast(res?.ok ? (box.checked ? tr('El Hub apuntará lo que abras', 'The Hub will note what you open') : tr('Historial apagado y borrado', 'History turned off and cleared')) : res?.error || 'error', res?.ok ? 'ok' : 'err');
-      load(true);
+      refresh();
     };
     label.append(box, document.createTextNode(' ' + tr('Recordar lo que abro', 'Remember what I open')));
     foot.append(label);
@@ -243,7 +297,7 @@
           tr('Borrar historial', 'Clear history'), async () => {
             const res = await api('/api/today/home/history/clear', {});
             toast(res?.ok ? tr('Historial borrado', 'History cleared') : res?.error || 'error', res?.ok ? 'ok' : 'err');
-            load(true);
+            refresh();
           })));
       }
     }
@@ -326,18 +380,18 @@
     sec.setAttribute('aria-labelledby', id);
     const head = el('h3', '', tr(...TITLES[name])); head.id = id;
     sec.append(head);
-    let block = data?.blocks?.[name];
+    let block = data.blocks[name];
     const list = el('ul', 'ht-list');
-    if (!data) {
-      sec.dataset.state = failed ? 'unavailable' : 'loading';
-      sec.setAttribute('aria-busy', failed ? 'false' : 'true');
-      sec.append(el('p', 'ht-empty', failed ? pick(REASONS, 'failed') : tr('Cargando…', 'Loading…')));
+    if (!block) {
+      sec.dataset.state = 'loading';
+      sec.setAttribute('aria-busy', 'true');
+      sec.append(el('p', 'ht-empty', tr('Cargando…', 'Loading…')));
       return sec;
     }
-    sec.dataset.state = block?.state || 'unavailable';
+    sec.dataset.state = block.state || 'unavailable';
     // The source fails now but the card has an earlier good answer: draw that one, saying clearly how old it is and why.
-    const stale = block?.state === 'unavailable' && block.stale && block.last && ['ok', 'empty'].includes(block.last.state);
-    if (!block || (block.state === 'unavailable' && !stale) || block.state === 'unsupported') {
+    const stale = block.state === 'unavailable' && block.stale && block.last && ['ok', 'empty', 'off'].includes(block.last.state);
+    if ((block.state === 'unavailable' && !stale) || block.state === 'unsupported') {
       const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
       if (name === 'memory' && block) sec.append(periodSwitch(block));
       sec.append(p);
@@ -367,28 +421,42 @@
     return sec;
   }
 
-  function render() {
+  function drawStamp(stamp) {
+    if (!stamp) return;
+    const failed = lastFailed && !inflight;
+    stamp.classList.toggle('is-stale', failed);
+    stamp.textContent = inflight ? (loadedAt ? tr('Actualizando…', 'Updating…') : '')
+      : failed ? (loadedAt ? tr(`El Hub no ha contestado · datos de ${ago(loadedAt / 1000)}`, `The Hub did not answer · data from ${ago(loadedAt / 1000)}`) : tr('El Hub no ha contestado', 'The Hub did not answer'))
+      : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '';
+  }
+  function render(name) {
     if (!host || !host.isConnected) return;
     const focusKey = document.activeElement?.closest?.('.ht-row')?.dataset.key;
     const wasHere = host.contains(document.activeElement);
     const focusClass = wasHere ? [...(document.activeElement.classList || [])].find(c => c.startsWith('ht-')) : null;
-    host.replaceChildren();
-    host.classList.add('hub-today');
-    host.setAttribute('aria-labelledby', 'hub-today-title');
-    const head = el('div', 'hub-today-head');
-    const title = el('h2', '', greeting()); title.id = 'hub-today-title';
-    const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
-    const stamp = el('span', 'hub-today-stamp' + (lastFailed && data ? ' is-stale' : ''), inflight && data ? tr('Actualizando…', 'Updating…')
-      : lastFailed && data ? tr(`El Hub no ha contestado · datos de ${ago(loadedAt / 1000)}`, `The Hub did not answer · data from ${ago(loadedAt / 1000)}`)
-      : loadedAt ? tr(`Actualizado ${ago(loadedAt / 1000)}`, `Updated ${ago(loadedAt / 1000)}`) : '');
-    stamp.setAttribute('role', 'status');
-    const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', () => load(true));
-    head.append(title, date, el('span', 'spacer'), stamp, again);
-    const grid = el('div', 'hub-today-grid');
-    for (const name of ORDER) grid.append(card(name));
-    host.append(head);
-    window.HubFlows?.mount(host);
-    host.append(grid);
+    const existing = name && host.querySelector(`.ht-card[data-block="${name}"]`);
+    if (existing) {
+      const focused = existing.contains(document.activeElement);
+      existing.replaceWith(card(name));
+      if (!focused) return;
+    } else {
+      host.replaceChildren();
+      host.classList.add('hub-today');
+      host.setAttribute('aria-labelledby', 'hub-today-title');
+      const head = el('div', 'hub-today-head');
+      const title = el('h2', '', greeting()); title.id = 'hub-today-title';
+      const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
+      const stamp = el('span', 'hub-today-stamp');
+      stamp.setAttribute('role', 'status');
+      drawStamp(stamp);
+      const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', refresh);
+      head.append(title, date, el('span', 'spacer'), stamp, again);
+      const grid = el('div', 'hub-today-grid');
+      for (const key of ORDER) grid.append(card(key));
+      host.append(head);
+      window.HubFlows?.mount(host);
+      host.append(grid);
+    }
     if (wasHere && !pendingConfirm) {
       const target = focusKey ? host.querySelector(`[data-key="${CSS_ESCAPE(focusKey)}"] .ht-main`) : focusClass ? host.querySelector('.' + focusClass) : null;
       target?.focus({preventScroll: true});
@@ -398,29 +466,43 @@
   async function load(fresh = false) {
     if (inflight) return inflight;
     window.HubFlows?.refresh();
-    inflight = (async () => {
-      render();
-      try {
-        const reply = await api('/api/today/home?period=' + encodeURIComponent(period()) + (fresh ? '&fresh=1' : ''));
-        lastFailed = !(reply && reply.ok);
-        if (reply && reply.ok) {
-          data = reply; failed = false; loadedAt = Date.now();
-          // The memory panel's first report was still on its way: ask again soon, once, without the person doing anything.
-          clearTimeout(warmTimer);
-          const attention = reply.blocks?.attention;
-          if (attention?.partial?.memory === 'warming' || attention?.memory_age_s != null) warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
-        }
-        else if (!data) failed = true;
-      } catch (_) {
-        lastFailed = true;
-        if (!data) failed = true;
-      } finally {
-        inflight = null;
-        render();
+    resumeChanged = false;
+    const requestedPeriod = period();
+    if (data.period !== requestedPeriod) delete data.blocks.memory;
+    data.period = requestedPeriod;
+    let answered = 0;
+    inflight = Promise.all(ORDER.map(async name => {
+      const query = new URLSearchParams({period: requestedPeriod, block: name});
+      if (fresh) query.set('fresh', '1');
+      const reply = await api('/api/today/home?' + query).catch(() => null);
+      if (reply?.ok) answered += 1;
+      const incoming = reply?.blocks?.[name] || {state: 'unavailable', reason: 'failed'};
+      const before = data.blocks[name];
+      const last = before?.last || before;
+      if (incoming.state === 'unavailable' && !incoming.last && last && ['ok', 'empty', 'off'].includes(last.state)) {
+        // The Hub did not answer (or forgot): the card keeps what it was showing, with its age and the reason.
+        data.blocks[name] = {...incoming, stale: true, last, updated_at: before.updated_at};
+      } else {
+        data.blocks[name] = {...incoming, updated_at: incoming.updated_at ?? reply?.generated_ts};
       }
-    })();
+      if (name === 'resume' && reply?.settings) data.settings = reply.settings;
+      if (name === 'attention') {
+        clearTimeout(warmTimer);
+        if (incoming.partial?.memory === 'warming' || incoming.memory_age_s != null) {
+          warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
+        }
+      }
+      render(name);
+    })).finally(() => {
+      inflight = null;
+      lastFailed = !answered;
+      if (answered) loadedAt = Date.now();
+      drawStamp(host?.querySelector('.hub-today-stamp'));
+    });
+    render();
     return inflight;
   }
+  function refresh() { return Promise.resolve(inflight).then(() => load(true)); }
   function visible() { return !!host && host.isConnected && !document.hidden && host.offsetParent !== null; }
   function tick() { if (visible() && Date.now() - loadedAt >= REFRESH_MS - 500 && !pendingConfirm) load(false); }
 
@@ -429,13 +511,16 @@
     mount(container) {
       host = container;
       render();
-      if (!data || Date.now() - loadedAt > REFRESH_MS) load(false);
+      if (resumeChanged) refresh();
+      else if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
         timer = setInterval(tick, 5000);
         document.addEventListener('visibilitychange', tick);
       }
     },
     refresh: () => load(true),
+    deliveriesChanged: markResumeChanged,
+    resumeChanged: markResumeChanged,
   };
   // The Home page may have been drawn before this script ran: fill its empty slot.
   const waiting = document.querySelector('#hub-landing section.hub-today:empty');

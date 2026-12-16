@@ -46,6 +46,18 @@
     scope_unavailable: { es: "La memoria solo ha consultado el ámbito exacto. Actualízala para buscar también en sus proyectos y mundos.", en: "The memory searched the exact scope. Update it to also search its projects and worlds." },
     apps: { es: "Apps", en: "Apps" },
     kinds: { es: "Tipos", en: "Types" },
+    filters: { es: "Filtros", en: "Filters" },
+    saved: { es: "Búsquedas guardadas", en: "Saved searches" },
+    save_search: { es: "Guardar esta búsqueda", en: "Save this search" },
+    remove_search: { es: "Quitar", en: "Remove" },
+    saved_empty: { es: "Todavía no hay búsquedas guardadas.", en: "There are no saved searches yet." },
+    saved_failed: { es: "No se pudieron actualizar las búsquedas guardadas.", en: "Could not update saved searches." },
+    related_title: { es: "Buscar por el título", en: "Search by title" },
+    link_choose: { es: "Elegir para vincular", en: "Choose for linking" },
+    link_target: { es: "Vincular aquí", en: "Link here" },
+    link_source: { es: "Seleccionado para vincular", en: "Selected for linking" },
+    link_created: { es: "Elementos vinculados", en: "Items linked" },
+    link_failed: { es: "No se pudo crear el vínculo.", en: "Could not create the link." },
     clear: { es: "Quitar filtros", en: "Clear filters" },
     hint: { es: "Escribe al menos dos letras. Busca un documento, una nota, una persona o un pasaje concreto.", en: "Type at least two letters. Find a document, a note, a person or a specific passage." },
     searching: { es: "Buscando…", en: "Searching…" },
@@ -68,6 +80,7 @@
     too_short: { es: "Demasiado cortas", en: "Too short" },
     prefixed: { es: "Como inicio de palabra", en: "As word starts" },
     open: { es: "Abrir", en: "Open" },
+    preview: { es: "Vista previa", en: "Preview" },
     copy: { es: "Copiar URI", en: "Copy URI" },
     copied: { es: "URI copiada", en: "URI copied" },
     related: { es: "Ver relacionados", en: "See related" },
@@ -111,6 +124,7 @@
   };
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
+  let linkSource = null, linkBanner = null;
   let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
   let filtersBox;
   const narrow = () => { try { return window.matchMedia("(max-width: 600px)").matches; } catch (_) { return false; } };
@@ -159,7 +173,7 @@
       match: MATCHES.includes(match) ? match : DEFAULTS.match, order: p.get("order") === "recent" ? "recent" : "relevance",
       apps: [...new Set((p.get("app") || "").split(",").map((x) => x.trim()).filter(Boolean))],
       kinds: (p.get("kind") || "").split(",").map((x) => x.trim()).filter(Boolean), scope: p.get("scope") || "",
-      sel: (p.get("sel") || "").slice(0, 2048),
+      sel: p.get("sel") || (p.get("selected") ? p.get("selected") + (p.get("locator") ? "#" + p.get("locator") : "") : ""),
     };
   }
   function toHash(s) {
@@ -259,15 +273,6 @@
     return img;
   }
   function button(cls, text, onclick) { const b = el("button", cls, text); b.type = "button"; if (onclick) b.onclick = onclick; return b; }
-  async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); return true; } catch (_) { /* fall back below */ }
-    const area = el("textarea"); area.value = text; area.setAttribute("readonly", ""); area.style.position = "fixed"; area.style.opacity = "0";
-    document.body.appendChild(area); area.select();
-    let ok = false;
-    try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
-    area.remove();
-    return ok;
-  }
 
   // ---- css -----------------------------------------------------------------------------------------------------
   function injectCss() {
@@ -278,6 +283,13 @@
       .sr-box { display: grid; gap: 10px; }
       .sr-bar { display: flex; gap: 8px; align-items: center; }
       .sr-bar .sr-q { flex: 1; min-width: 0; }
+      .sr-quick-tools { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: start; justify-content: space-between; }
+      .sr-quick-tools > .sr-filters { flex: 1 1 320px; min-width: 0; }
+      .sr-quick-tools > .sr-filters:not([open]) { flex: 0 0 auto; }
+      .sr-saved summary { display: flex; align-items: center; min-height: 36px; cursor: pointer; }
+      .sr-saved-list { display: grid; gap: 4px; padding-inline-start: 20px; }
+      .sr-saved-list li { overflow-wrap: anywhere; }
+      .sr-saved-list button { margin-inline-start: 8px; }
       .sr-controls { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; }
       .sr-controls label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
@@ -322,6 +334,7 @@
       .sr-hit .sr-title { font-weight: 600; margin: 0; font-size: inherit; overflow-wrap: anywhere; }
       .sr-hit .sr-meta { display: flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
       .sr-hit .sr-snip { color: var(--muted); font-size: var(--hub-fs-1, 12px); overflow-wrap: anywhere; }
+      .sr-hit.has-preview .sr-snip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
       .sr-hit mark { background: color-mix(in srgb, var(--amber, #fc0) 40%, transparent); color: inherit; border-radius: 2px; padding: 0 1px; }
       .sr-hit .sr-also, .sr-hit .sr-url { color: var(--muted); font-size: var(--hub-fs-1, 12px); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .sr-badge { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); }
@@ -329,12 +342,18 @@
       .sr-badge.is-unavailable { border-color: var(--red); color: var(--red); }
       .sr-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
       .sr-actions button { height: auto; padding: 2px 9px; font-size: var(--hub-fs-1, 12px); }
+      .sr-links { grid-column: 1 / -1; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+      .sr-links ul { padding-inline-start: 20px; }
+      .sr-link-selection { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+      .sr-link-selection[hidden], .sr-link-target[hidden] { display: none; }
       .sr-confirm { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: var(--hub-fs-1, 12px); }
       .sr-more { justify-self: center; }
       .sr-empty { color: var(--muted); display: grid; gap: 8px; justify-items: start; }
       .sr-sources { font-size: var(--hub-fs-1, 12px); color: var(--muted); }
       .sr-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
       @media (max-width: 600px) {
+        .sr-filters > summary { display: flex; align-items: center; min-height: 44px; }
+        .sr-saved summary { min-height: 44px; }
         .sr-controls { gap: 6px 10px; }
         .sr-controls label { flex: 1 1 140px; }
         .sr-controls select { flex: 1; min-width: 0; }
@@ -441,14 +460,18 @@
     bar.appendChild(input);
     bar.appendChild(button("primary small", t("go"), () => { clearTimeout(timer); st.q = input.value; run({ push: true, force: true }); }));
     box.appendChild(bar);
+    linkBanner = el("div", "sr-link-selection");
+    box.append(linkBanner);
+    renderLinkSelection();
     // The filters fold away on a phone (closed until asked): the first result shows right under the search box.
     filtersBox = el("details", "sr-filters");
-    const fsum = el("summary", "sr-filters-summary", t("filters"));
-    filtersBox.appendChild(fsum);
+    filtersBox.appendChild(el("summary", "sr-filters-summary", t("filters")));
     filtersBox.open = !narrow();
     controlsBox = el("div", "sr-controls"); filtersBox.appendChild(controlsBox);
     chipsBox = el("div", "sr-chips"); filtersBox.appendChild(chipsBox);
-    box.appendChild(filtersBox);
+    const quick = el("div", "sr-quick-tools");
+    quick.append(filtersBox, savedSearches(input));
+    box.appendChild(quick);
     statusLine = el("div", "sr-status");
     termsBox = el("div", "sr-status sr-terms");
     box.appendChild(statusLine); box.appendChild(termsBox);
@@ -469,6 +492,54 @@
     idle();
   }
 
+  function savedSearches(field) {
+    const url = "/api/search/saved";
+    const details = el("details", "sr-saved");
+    const output = el("div", "sr-saved-content");
+    output.setAttribute("role", "status");
+    const save = button("ghost small", t("save_search"), () => {
+      const state = new URLSearchParams(toHash({...st, q: field.value, sel: ""}).split("?")[1] || "");
+      const query = state.get("q");
+      state.delete("q");
+      if (query) update(url, {query, filters: Object.fromEntries(state)});
+    });
+    const enableSave = () => { save.disabled = !field.value.trim(); };
+    field.addEventListener("input", enableSave);
+    details.append(el("summary", "", t("saved")), save, output);
+    details.addEventListener("toggle", () => {
+      if (details.open) { enableSave(); update(url); }
+    });
+    async function update(path, params) {
+      if (output.getAttribute("aria-busy") === "true") return;
+      output.setAttribute("aria-busy", "true");
+      try {
+        if (params) {
+          if (!(await api(path, params))?.ok) throw new Error();
+          window.HubTodayHome?.resumeChanged();
+        }
+        const answer = await api(url);
+        if (!answer?.ok) throw new Error();
+        const list = el("ul", "sr-saved-list");
+        for (const search of answer.searches) {
+          const item = el("li", "");
+          const link = el("a", "hub-text-link", search.query);
+          link.href = search.href;
+          link.onclick = () => { details.open = false; };
+          const remove = button("ghost small", t("remove_search"), () => update(url + "/remove", {id: search.id}));
+          remove.setAttribute("aria-label", `${t("remove_search")} ${search.query}`);
+          item.append(link, remove);
+          list.append(item);
+        }
+        output.replaceChildren(list.children.length ? list : el("p", "", t("saved_empty")));
+      } catch (_) {
+        output.textContent = t("saved_failed");
+      } finally {
+        output.setAttribute("aria-busy", "false");
+      }
+    }
+    return details;
+  }
+
   // ---- keyboard ------------------------------------------------------------------------------------------------
   const rows = () => [...root.querySelectorAll(".sr-hit")].filter((r) => r.offsetParent !== null);
   function focusRow(row) {
@@ -477,7 +548,7 @@
   }
   function onListKey(e) {
     const row = e.target.closest?.(".sr-hit");
-    if (!row) return;
+    if (!row || e.target.closest("input, select, textarea")) return;
     const all = rows(), i = all.indexOf(row);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -485,7 +556,15 @@
       if (next) focusRow(next); else if (e.key === "ArrowUp") input.focus();
     } else if (e.key === "Home" && e.target === row) { e.preventDefault(); focusRow(all[0]); }
     else if (e.key === "End" && e.target === row) { e.preventDefault(); focusRow(all[all.length - 1]); }
-    else if (e.key === "Enter" && e.target === row) { e.preventDefault(); row._open?.(); }
+    else if (e.key === "Enter" && e.target === row) {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) row._openTab?.();
+      else row._open?.();
+    }
+    else if (e.key === " " && e.target === row && row._preview) { e.preventDefault(); row._preview(); }
+    else if (e.key === "c" && e.target === row && !e.ctrlKey && !e.metaKey && !e.altKey && row._copy) {
+      e.preventDefault(); row._copy();
+    }
   }
 
   // ---- searching -----------------------------------------------------------------------------------------------
@@ -862,10 +941,17 @@
     return box;
   }
 
+  /** A result's address and passage: two passages of one document are two places. */
+  const placeOf = (h) => {
+    const ref = String(h.ref || h.url || "");
+    return (ref && h.locator ? `${ref}#${h.locator}` : ref).slice(0, 2048);
+  };
+
   function hitRow(h, g) {
     const row = el("article", "sr-hit"); row.tabIndex = -1; row.setAttribute("role", "listitem");
     row.dataset.ref = String(h.ref || h.url || "").slice(0, 2048);
-    if (st.sel && row.dataset.ref === st.sel) queueMicrotask(() => restoreSelection(row));
+    row.dataset.place = placeOf(h);
+    if (st.sel && row.dataset.place === st.sel) queueMicrotask(() => restoreSelection(row));
     const memory = !!g?.knowledge;
     const origin = memory ? h.app : g.app;
     const head = el("div", "sr-head");
@@ -889,10 +975,16 @@
     if (Array.isArray(h.also_in) && h.also_in.length) row.appendChild(el("div", "sr-also", `${t("also_in")}: ${h.also_in.map((d) => d.title || d.uri).join(" · ")}`));
     if (!h.ref && h.url) row.appendChild(el("div", "sr-url", h.url));
     const actions = el("div", "sr-actions");
+    const shortcuts = [];
     const open = button("primary small sr-open", t("open"), () => openHit(h, g, row));
     const canOpen = !(h.open && (h.open.ok === false || h.open.action === "unavailable")) && (h.ref || h.url || !g.own || memory);
     open.disabled = !canOpen;
     actions.appendChild(open);
+    const tabUrl = window.HubOpenUri?.tabUrl(h.open);
+    if (tabUrl) {
+      row._openTab = () => { openUrl(tabUrl); markOpened(h); };
+      shortcuts.push("Control+Enter", "Meta+Enter");
+    }
     // No exact place in its app and the memory runs: its own page of the item, next to the app's window.
     if (h.ref && window.HubOpenUri?.memoryPage(h.open)) {
       actions.appendChild(button("ghost small sr-memory-page", window.HubOpenUri.memoryLabel(), () => {
@@ -901,12 +993,56 @@
         else window.HubOpenUri.openMemory({ uri: h.ref, locator: h.locator || "", title: h.title, open: h.open });
       }));
     }
-    if (h.ref) actions.appendChild(button("ghost small sr-copy", t("copy"), async () => { toast((await copyText(h.ref)) ? t("copied") : h.ref, "ok"); }));
-    actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
-    row.appendChild(actions);
+    if (h.snippet || h.locator || h.dates || h.ref?.startsWith("hoard://")) {
+      row.classList.add("has-preview");
+      row._preview = () => window.HubOpenUri?.showPreview({...h, uri: h.ref},
+        {origin: memory ? originLabel(h) : g.name || origin, locator: readableLocator(h.locator),
+          terms: [...words, ...st.q.split(/\s+/)], open: canOpen ? () => open.click() : null,
+          onOpenTab: () => markOpened(h),
+          openMemory: h.ref && window.HubOpenUri?.memoryPage(h.open) ? () => row.querySelector(".sr-memory-page")?.click() : null});
+      const preview = button("ghost small sr-preview", t("preview"), row._preview);
+      preview.setAttribute("aria-haspopup", "dialog");
+      shortcuts.push("Space");
+      actions.appendChild(preview);
+    }
+    if (h.ref) {
+      row._copy = async () => {
+        const opener = window.HubOpenUri;
+        const address = opener?.familyAddress(h.ref, h.locator) || h.ref;
+        toast((await opener?.copyText(address)) ? t("copied") : address, "ok");
+      };
+      shortcuts.push("C");
+      actions.appendChild(button("ghost small sr-copy", t("copy"), row._copy));
+    }
+    if (shortcuts.length) row.setAttribute("aria-keyshortcuts", shortcuts.join(" "));
+    if (h.ref?.startsWith("hoard://")) {
+      const links = el("section", "sr-links");
+      links.hidden = true;
+      const toggle = button("ghost small sr-related", t("related"), () => toggleLinks(h, toggle, links));
+      toggle.setAttribute("aria-expanded", "false");
+      const target = button("ghost small sr-link-target", t("link_target"),
+        () => createResultLink(h, target, toggle, links));
+      target.dataset.ref = h.ref;
+      updateLinkTarget(target);
+      actions.append(toggle, target);
+      row.append(actions, links, handoffDestinations(h, row));
+    } else {
+      actions.appendChild(button("ghost small sr-related", t("related"), () => related(h)));
+      row.appendChild(actions);
+    }
     row._open = () => { if (!open.disabled) openHit(h, g, row); };
     row.addEventListener("focus", () => { for (const r of root.querySelectorAll(".sr-hit.is-active")) if (r !== row) r.classList.remove("is-active"); });
     return row;
+  }
+
+
+  function handoffDestinations(hit, row) {
+    if (!window.HubHandoffs) return "";                    // a page opened before the Hub loaded this version
+    return window.HubHandoffs.details(hit, {
+      scope: scopeOf(st.scope),
+      origin: () => ({ view: "search", hash: toHash({ ...st, sel: placeOf(hit) }), label: st.q.trim().slice(0, 120) }),
+      openResult: (ref) => openHit({ ref: ref.uri, locator: ref.locator }, null, row),
+    });
   }
 
   function related(h) {
@@ -914,6 +1050,72 @@
     syncControls();
     run({ push: true, force: true });
     input.focus();
+  }
+
+  function updateLinkTarget(control) {
+    control.hidden = !linkSource || control.dataset.ref === linkSource.ref;
+  }
+
+  function renderLinkSelection() {
+    linkBanner.hidden = !linkSource;
+    linkBanner.replaceChildren();
+    if (linkSource) {
+      const label = el("span", "", `${t("link_source")} · ${linkSource.title}`);
+      label.setAttribute("role", "status");
+      linkBanner.append(label, button("ghost small", t("cancel"), () => {
+        linkSource = null;
+        renderLinkSelection();
+        input.focus();
+      }));
+    }
+    for (const control of root.querySelectorAll(".sr-link-target")) updateLinkTarget(control);
+  }
+
+  async function createResultLink(hit, control, toggle, panel) {
+    const source = linkSource;
+    if (!source || control.disabled) return;
+    control.disabled = true;
+    try {
+      const result = await api("/api/refs", {from: source.ref, to: hit.ref, from_label: source.title, to_label: hit.title});
+      if (!result?.ok) throw new Error();
+      if (linkSource === source) linkSource = null;
+      renderLinkSelection();
+      toast(t("link_created"), "ok");
+      if (toggle.isConnected) {
+        await toggleLinks(hit, toggle, panel, true);
+        toggle.focus({preventScroll: true});
+      }
+    } catch (_) {
+      toast(t("link_failed"), "err");
+    } finally {
+      control.disabled = false;
+    }
+  }
+
+  async function toggleLinks(hit, toggle, panel, show = false) {
+    panel.hidden = !show && !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (panel.hidden || panel.dataset.loading) return;
+    panel.dataset.loading = "true";
+    const contents = el("div", "sr-related-contents");
+    const byTitle = button("ghost small sr-related-title", t("related_title"), () => related(hit));
+    const choose = button("ghost small", t("link_choose"), () => {
+      linkSource = {ref: hit.ref, title: hit.title};
+      renderLinkSelection();
+      input.focus({preventScroll: true});
+    });
+    const refresh = () => window.HubRelated.load(contents, hit.ref, async node => {
+      const where = await window.HubOpenUri.resolve(node.uri);
+      if (plainBrowser() && where.action === "open" && where.url) openUrl(where.url);
+      else await window.HubOpenUri.openHit({uri: node.uri, title: node.label, open: where});
+    });
+    const linkForm = window.HubRelated.linkForm({uri: hit.ref, title: hit.title}, refresh);
+    panel.replaceChildren(contents, byTitle, choose, linkForm);
+    try {
+      await refresh();
+    } finally {
+      delete panel.dataset.loading;
+    }
   }
 
   function plainBrowser() {
@@ -928,11 +1130,19 @@
   // dejaste» in Hoy) the same search runs and the row opened last is found, marked and focused.
   let restoredFor = "";
   function remember(h) {
-    const ref = String(h.ref || h.url || "").slice(0, 2048);
-    if (!ref) return null;
-    st.sel = ref;
+    const place = placeOf(h);
+    if (!place) return null;
+    st.sel = place;
     writeHash(false);
     return { view: "search", hash: toHash(st), label: st.q.trim().slice(0, 120) };
+  }
+  /** Remember it and leave its row marked as the one opened last. */
+  function markOpened(h) {
+    const origin = remember(h);
+    if (!origin) return null;
+    restoredFor = keyOf(st) + "\u0000" + st.sel;
+    for (const r of root.querySelectorAll(".sr-hit")) r.classList.toggle("is-return", r.dataset.place === st.sel);
+    return origin;
   }
   function restoreSelection(row) {
     const key = keyOf(st) + "\u0000" + st.sel;
@@ -947,12 +1157,7 @@
   }
 
   async function openHit(h, g, row, confirmed = false) {
-    const origin = remember(h);
-    if (row && origin) {
-      for (const r of root.querySelectorAll(".sr-hit.is-return")) r.classList.remove("is-return");
-      row.classList.add("is-return");
-      restoredFor = keyOf(st) + "\u0000" + st.sel;
-    }
+    const origin = h.ref && g === null ? null : markOpened(h);      // the result of an errand is not a row of the list
     if (h.ref && window.HubOpenUri) {
       let where = h.open;
       try { if (!where?.action) where = await window.HubOpenUri.resolve(h.ref, h.locator || ""); }
@@ -990,7 +1195,12 @@
   function fromLocation() {
     if (!root || !location.hash.startsWith("#hub/search")) return;
     const next = fromHash();
-    if (keyOf(next) === lastKey) return;
+    if (keyOf(next) === lastKey) {
+      st.sel = next.sel;
+      const row = st.sel && [...root.querySelectorAll(".sr-hit")].find((r) => r.dataset.place === st.sel);
+      if (row) restoreSelection(row);
+      return;
+    }
     st = next;
     syncControls();
     run({ force: true });

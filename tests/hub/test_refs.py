@@ -22,6 +22,26 @@ def hub(tmp_path):
     h.close()
 
 
+def test_publish_an_existing_link_to_memory_is_idempotent(tmp_path):
+    memory = FakeApp("mopple", handlers={"mopple_relate": lambda _args: {"ok": True}})
+    hub = make_hub(tmp_path, [memory])
+    server = serve(hub)
+    auth = {"Authorization": f"Bearer {hub.token}"}
+    try:
+        edge = hub.facet("refs").link(LEDGER, KAFKA, "source", note="sample local note")["edge"]
+        status, published = http(hub.config.url + "/api/refs/publish", {"id": edge["id"]}, auth)
+        assert status == 200 and published["published"]
+        assert tools.call(hub, "hub_ref_publish", {"id": edge["id"]}) == published
+        args = [call["arguments"] for call in memory.calls]
+        assert args[0] == args[1] == {"a": LEDGER, "b": KAFKA, "rel": "source",
+                                     "idempotency_key": args[0]["idempotency_key"]}
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        memory.stop()
+
+
 def test_uri_validation_and_normalisation():
     assert normalize_uri("hoard://ledger/tx/12") == LEDGER
     assert normalize_uri("hoard://ledger/tx/a b".replace(" ", "%20")) == "hoard://ledger/tx/a%20b"
@@ -139,7 +159,7 @@ def test_http_ownership_rules_and_reads(tmp_path):
 
 def test_tools(hub):
     names = {t["name"]: t for t in RefsFacet.tools()}
-    assert set(names) == {"hub_refs", "hub_ref_link"}
+    assert set(names) == {"hub_refs", "hub_ref_link", "hub_ref_publish"}
     assert names["hub_refs"]["annotations"]["readOnlyHint"] is True
     for t in names.values():
         assert len(t["description"].splitlines()[0]) <= 110

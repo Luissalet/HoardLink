@@ -369,6 +369,7 @@ def _write_unique(folder: str, name: str, data: bytes, sha: str) -> str:
 class WebFacet(Facet):
     id = "web"
     ui_scripts = ("web.js",)
+    ui_deferred_tab = ("web", "Web", "Web", 80)
 
     #: Extra ``Fetcher`` arguments (tests: ``pin``, ``retries``, ``transport``, ``browser``). Copied per instance.
     fetcher_options: dict[str, Any] = {}

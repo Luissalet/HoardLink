@@ -218,7 +218,7 @@ class EventLog:
 
     def query(self, *, since_id: int = 0, type: Optional[str] = None, source: Optional[str] = None,
               since_ts: Optional[float] = None, until_ts: Optional[float] = None, text: Optional[str] = None,
-              limit: int = 100, newest_first: bool = True) -> list[dict[str, Any]]:
+              limit: int = 100, newest_first: bool = True, exclude_types: tuple[str, ...] = ()) -> list[dict[str, Any]]:
         where, params = ["1=1"], []
         if since_id:
             where.append("id > ?"); params.append(int(since_id))
@@ -234,6 +234,9 @@ class EventLog:
             cond, extra = _type_sql(type)
             if cond:
                 where.append(cond); params += extra
+        if exclude_types:
+            where.append("type NOT IN (" + ", ".join("?" for _ in exclude_types) + ")")
+            params.extend(exclude_types)
         limit = max(1, min(int(limit or 100), 2000))
         order = "DESC" if newest_first and not since_id else "ASC"
         sql = f"SELECT id, ts, type, source, data FROM events WHERE {' AND '.join(where)} ORDER BY id {order} LIMIT ?"

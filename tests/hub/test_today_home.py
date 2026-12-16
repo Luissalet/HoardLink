@@ -140,6 +140,8 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
     for _ in range(5):                                       # plumbing: counted apart, never above the facts
         hub.events.emit("agent.call", {"tool": "kafka_search"}, source="kafka")
     hub.events.emit("links.job.progress", {"pct": 10}, source="links")
+    hub.events.emit("hub.call", {"tool": "sample"}, source="hub")
+    hub.events.emit("agora.agent.heartbeat", {"agent": "sample"}, source="hub")
     try:
         home = hub.facet("today_home")
         out = home.report(fresh=True)
@@ -187,6 +189,7 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         # Actividad: counts of types per app, never the event data.
         act = b["activity"]
         assert act["state"] == "ok" and act["apps"][0]["app"] == "kafka" and act["apps"][0]["total"] == 2
+        assert act["total"] == 3
         assert act["apps"][0]["types"] == [{"type": "kafka.document.added", "count": 2}]
         assert "links" not in [a["app"] for a in act["apps"]]                    # only progress ticks: no row
         assert act["internal"]["total"] >= 6 and act["internal"]["types"][0] == {"type": "agent.call", "count": 5}
@@ -462,7 +465,14 @@ def test_route_needs_a_caller_and_tool_is_read_only(tmp_path, monkeypatch):
 @pytest.mark.parametrize("width", [1440, 390])
 def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
     browser_api = pytest.importorskip("playwright.sync_api")
-    memory, kafka = _memory(), FakeApp("kafka")
+    release_memory = threading.Event()
+
+    def recent(args):
+        if width == 390 and args.get("since") == "24h":
+            release_memory.wait(3)
+        return _recent(args)
+
+    memory, kafka = _memory(recent=recent), FakeApp("kafka")
     hub = make_hub(tmp_path, [memory, kafka], extra_apps=["links", "writer", "people"])
     hub.get("kafka").family["open"] = [{"uri": "hoard://kafka/document/{id}", "path": "/documents/{id}"}]
     hub.get("links").launchable = True
@@ -489,6 +499,10 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
                 page.goto(ui_url(hub, "/#hub/home"))
                 cards = page.locator(".hub-today .ht-card")
+                if width == 390:
+                    page.locator('.ht-card[data-block="apps"][data-state="ok"]').wait_for()
+                    assert page.locator('.ht-card[data-block="memory"]').get_attribute("data-state") == "loading"
+                    release_memory.set()
                 page.locator('.ht-card[data-block="memory"][data-state="ok"]').wait_for()
                 assert cards.count() == 6
                 assert page.locator("#hub-today-title").inner_text() in ("Buenos días", "Buenas tardes", "Buenas noches")
@@ -511,6 +525,7 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 assert memory_card.locator(".ht-row", has_text="Water bill").locator(".ht-tag.is-changed").inner_text() == "cambiado"
                 assert memory_card.locator(".ht-memory-page").count() == 1          # only the item whose app declares no place (Links)
                 fresh_card = page.locator('.ht-card[data-block="freshness"]')
+                fresh_card.locator(".ht-app-fresh").first.wait_for()
                 assert "atrasada" in fresh_card.inner_text()
                 # ... and the last write of each app, with the one whose import failed marked.
                 assert "última escritura por aplicación" in fresh_card.inner_text().lower()      # a group heading (shown in capitals)
@@ -518,6 +533,19 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 assert late.count() == 1 and "Links" in late.inner_text() and "importación fallida" in late.inner_text()
                 assert "último dato hace" in fresh_card.locator(".ht-app-fresh", has_text="Kafka's Hoard").inner_text()
                 shot("24h")
+                if width == 390:
+                    def fail_memory(route):
+                        if "block=memory" in route.request.url:
+                            route.fulfill(json={"ok": False})
+                        else:
+                            route.continue_()
+
+                    page.route("**/api/today/home?**", fail_memory)
+                    page.locator(".hub-today-stamp", has_text="Actualizado").wait_for()
+                    page.locator(".hub-today-refresh").click()
+                    page.locator('.ht-card[data-block="memory"][data-stale="true"]').wait_for()
+                    assert "Último dato válido" in memory_card.inner_text() and "Insurance letter" in memory_card.inner_text()
+                    page.unroute("**/api/today/home?**", fail_memory)
                 # Seven days: more items, the count beyond what is listed, and an item whose app has no place for it
                 # offers the memory's own page.
                 memory_card.locator('.ht-period-btn[data-period="7d"]').click()
