@@ -26,6 +26,9 @@ class _Process:
         self.reads += 1
         return self._cmd
 
+    def create_time(self):
+        return float(self.pid)
+
     def is_running(self):
         return self.alive
 
@@ -43,6 +46,8 @@ def _machine(monkeypatch, processes):
     ps = SimpleNamespace(process_iter=lambda attrs=None: list(processes), _ppid_map=ppid_map)
     monkeypatch.setattr(desktop, "_psutil", lambda: ps)
     monkeypatch.setattr(procs, "_psutil", lambda: ps)
+    for module in (desktop, procs):
+        monkeypatch.setattr(module, "recent_process_rows", lambda: None)
     monkeypatch.setattr(desktop, "_window_owner", {})
     monkeypatch.setattr(procs, "_parents", (0.0, {}, {}))
     monkeypatch.setattr(desktop, "proc_info", lambda pid: procs.ProcInfo(pid=pid))
@@ -58,7 +63,7 @@ def test_windows_are_found_without_reading_every_browser_again(monkeypatch):
     _machine(monkeypatch, table)
     for _ in range(4):
         assert {app: [w["pid"] for w in rows] for app, rows in desktop.list_windows(ROOT).items()} == {"links": [10]}
-    assert [p.reads for p in table] == [1] * 32 + [0]
+    assert [p.reads for p in table] == [1, 0] + [1] * 30 + [0]      # nor the helpers of a browser, ever
 
     late = _Process(200, "msedge.exe", ["msedge.exe", f"--user-data-dir={ROOT}{SEP}kafka"])
     table.append(late)
@@ -80,6 +85,15 @@ def test_one_table_of_parents_counts_the_children_of_every_app(monkeypatch):
     ps, tables = _machine(monkeypatch, table)
     assert [procs._count_descendants(ps, p) for p in table] == [2, 1, 0, 0]
     assert len(tables) == 1
+
+
+def test_one_snapshot_names_every_process_and_its_parent():
+    rows = procs.process_rows()
+    if os.name != "nt":
+        assert rows is None
+        return
+    me = procs._psutil().Process(os.getpid())
+    assert rows[me.pid] == (me.ppid(), me.name()) and len(rows) > 20
 
 
 def test_the_real_count_of_this_process_matches_psutil():

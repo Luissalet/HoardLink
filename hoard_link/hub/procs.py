@@ -265,6 +265,66 @@ _parents: tuple[float, dict[int, list[int]], dict[int, int]] = (0.0, {}, {})
 _parents_lock = threading.Lock()
 
 
+def process_rows() -> Optional[dict[int, tuple[int, str]]]:
+    """``{pid: (parent pid, program)}`` of every process from one system snapshot; None off Windows or when it fails.
+    Asking psutil for the name of each one opens every process, seconds of work on a PC with hundreds of them."""
+    if not IS_WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class Entry(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD),
+                    ("cntThreads", wintypes.DWORD), ("th32ParentProcessID", wintypes.DWORD),
+                    ("pcPriClassBase", wintypes.LONG), ("dwFlags", wintypes.DWORD), ("szExeFile", wintypes.WCHAR * 260)]
+
+    try:
+        api = ctypes.WinDLL("kernel32", use_last_error=True)
+        api.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        api.CreateToolhelp32Snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+        for step in (api.Process32FirstW, api.Process32NextW):
+            step.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        api.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = api.CreateToolhelp32Snapshot(0x2, 0)            # TH32CS_SNAPPROCESS
+        if handle in (None, wintypes.HANDLE(-1).value):
+            return None
+        rows: dict[int, tuple[int, str]] = {}
+        try:
+            entry = Entry()
+            entry.dwSize = ctypes.sizeof(Entry)
+            more = api.Process32FirstW(handle, ctypes.byref(entry))
+            while more:
+                rows[entry.th32ProcessID] = (entry.th32ParentProcessID, entry.szExeFile)
+                more = api.Process32NextW(handle, ctypes.byref(entry))
+        finally:
+            api.CloseHandle(handle)
+        return rows or None
+    except (OSError, AttributeError, ValueError):
+        return None
+
+
+_ROWS_TTL_S = 3.0
+_rows: tuple[float, Optional[dict[int, tuple[int, str]]]] = (0.0, None)
+_rows_lock = threading.Lock()
+
+
+def recent_process_rows() -> Optional[dict[int, tuple[int, str]]]:
+    """:func:`process_rows`, one snapshot for every caller of the same moment."""
+    global _rows
+    with _rows_lock:
+        if _rows[1] is None or time.monotonic() - _rows[0] > _ROWS_TTL_S:
+            _rows = (time.monotonic(), process_rows())
+        return _rows[1]
+
+
+def forget_process_rows() -> None:
+    """The next reader takes a new snapshot: a process that must be seen has just been started."""
+    global _rows
+    with _rows_lock:
+        _rows = (0.0, None)
+
+
 def _children_table(ps: Any) -> Optional[dict[int, list[int]]]:
     """``{parent pid: [child pid, ...]}`` of the machine, a few seconds old at most; None when psutil cannot say."""
     return _process_tree(ps)[1] if getattr(ps, "_ppid_map", None) is not None else None
@@ -284,7 +344,8 @@ def _process_tree(ps: Any) -> tuple[float, dict[int, list[int]], dict[int, int]]
     global _parents
     with _parents_lock:
         if not _parents[1] or time.monotonic() - _parents[0] > _PARENTS_TTL_S:
-            parent_of = dict(ps._ppid_map())
+            rows = recent_process_rows()
+            parent_of = {pid: row[0] for pid, row in rows.items()} if rows else dict(ps._ppid_map())
             table: dict[int, list[int]] = {}
             for child, parent in parent_of.items():
                 if child != parent:

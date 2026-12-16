@@ -29,6 +29,7 @@ every app at once.
 from __future__ import annotations
 
 import base64
+import functools
 import json
 import os
 import shutil
@@ -40,7 +41,7 @@ from typing import Any, Callable, Optional
 
 from .._process import popen_hidden
 from ..net import open_in_browser as open_browser_tab
-from .procs import _psutil, parent_pid, proc_info, terminate_tree
+from .procs import _psutil, forget_process_rows, parent_pid, proc_info, recent_process_rows, terminate_tree
 
 _WINDOWS_CANDIDATES = {
     "edge": [
@@ -251,17 +252,36 @@ _window_owner_lock = threading.Lock()
 
 def _forget_window_owner(pid: int) -> None:
     """``pid`` has just been given to a window of ours: drop what was known of an earlier process with that id."""
+    forget_process_rows()
     with _window_owner_lock:
         for key in [key for key in _window_owner if key[1] == pid]:
             del _window_owner[key]
 
 
-def _window_app(p: Any, needle: str) -> Optional[str]:
+def _browser_name(name: Optional[str]) -> bool:
+    return any(b in (name or "").lower() for b in _BROWSER_NAMES)
+
+
+def _browsers(ps: Any) -> dict[int, Callable[[], Any]]:
+    """Every browser process of the machine, by id, opened only when something is asked of it."""
+    rows = recent_process_rows()
+    if rows is None:
+        return {p.pid: (lambda p=p: p) for p in ps.process_iter() if _browser_name(p.name())}
+    return {pid: functools.lru_cache(1)(lambda pid=pid: ps.Process(pid)) for pid, (_parent, name) in rows.items()
+            if _browser_name(name)}
+
+
+def _browser_child(p: Any, browsers: dict[int, Callable[[], Any]]) -> bool:
+    """A renderer or helper: its parent is an older browser process. A window of ours is the root of its tree."""
+    parent = browsers.get(parent_pid(p) or 0)
+    return parent is not None and parent().create_time() <= p.create_time()
+
+
+def _window_app(p: Any, needle: str, browsers: dict[int, Callable[[], Any]]) -> Optional[str]:
     """The app whose profile folder ``p`` was started with, or None."""
-    # Command lines are expensive to read (very much so on Windows):
-    # only browsers can carry our profile flag, so look at those alone.
-    name = (p.name() or "").lower()
-    if not any(b in name for b in _BROWSER_NAMES):
+    # Command lines are expensive to read (very much so on Windows): only browsers can carry our profile flag, and a
+    # browser has dozens of helpers, so look at the roots alone.
+    if _browser_child(p, browsers):
         return None
     for arg in p.cmdline() or []:
         a = str(arg).lower()
@@ -283,21 +303,21 @@ def list_windows(profiles_root: str) -> dict[str, list[dict[str, Any]]]:
     found: list[tuple[str, Any]] = []
     with _window_owner_lock:      # one sweep at a time: a second caller finds the answers already there
         now, known = time.monotonic(), {}
-        for p in ps.process_iter():
-            key = (needle, p.pid)
+        browsers = _browsers(ps)
+        for pid, process in browsers.items():
+            key = (needle, pid)
             hit = _window_owner.get(key)
-            if hit is None or now >= hit[0]:
-                try:
-                    app_id = _window_app(p, needle)
-                except Exception:  # noqa: BLE001 - gone, or not ours to read
-                    app_id = None
-                # Spread out, so the whole table is never read again in one go.
-                hit = (now + _WINDOW_OWNER_TTL_S * (0.5 + (p.pid // 4 % 64) / 128), app_id)
-            elif hit[1] is not None and not p.is_running():
-                continue
+            try:
+                if hit is None or now >= hit[0]:
+                    # Spread out, so the whole table is never read again in one go.
+                    hit = (now + _WINDOW_OWNER_TTL_S * (0.5 + (pid // 4 % 64) / 128), _window_app(process(), needle, browsers))
+                if hit[1] is not None:
+                    if not process().is_running():
+                        continue
+                    found.append((hit[1], process()))
+            except Exception:  # noqa: BLE001 - gone, or not ours to read
+                hit = (now + _WINDOW_OWNER_TTL_S / 10, None)
             known[key] = hit
-            if hit[1] is not None:
-                found.append((hit[1], p))
         for key in [key for key in _window_owner if key[0] == needle and key not in known]:
             del _window_owner[key]
         _window_owner.update(known)
@@ -319,7 +339,7 @@ def close_windows(app_id: str, profiles_root: str) -> dict[str, Any]:
     closed: list[int] = []
     errors: list[str] = []
     for w in wins:
-        res = terminate_tree(int(w["pid"]), grace_s=3.0)
+        res = terminate_tree(int(w["pid"]), grace_s=3.0, created_at=w.get("created_at"))
         if res.get("ok"):
             closed.append(int(w["pid"]))
         else:
