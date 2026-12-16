@@ -258,7 +258,16 @@ MIGRATIONS.append("""
     CREATE INDEX IF NOT EXISTS messages_author_thread ON messages(author, thread_id);
     CREATE INDEX IF NOT EXISTS messages_with_mentions ON messages(id) WHERE mentions <> '[]';
 """)
+# An inbox read without touching the messages themselves: the unread of one space, thread by thread, and the mentions
+# of one agent. Both walked every message of every space, half a second each with everything else waiting.
+MIGRATIONS.append("""
+    CREATE INDEX IF NOT EXISTS messages_unread ON messages(thread_id, id, author);
+    CREATE INDEX IF NOT EXISTS messages_mentioning ON messages(id, author, thread_id, mentions) WHERE mentions <> '[]';
+    CREATE INDEX IF NOT EXISTS threads_space ON threads(space_id, id);
+""")
 #: The last thing a task's owner wrote in the task's threads since a moment (the progress its activity is read from).
+#: Reviews listed by an inbox; its ``counts.reviews`` says how many wait in all.
+INBOX_REVIEWS = 50
 OWNER_NOTE_SQL = ("SELECT m.id,m.created FROM threads t CROSS JOIN messages m ON m.thread_id=t.id "
                   "WHERE t.task_id=? AND m.author=? AND m.created>=? ORDER BY m.id DESC LIMIT 1")
 #: A blocker stops holding its dependents back once it reaches one of these.
@@ -1019,7 +1028,46 @@ class Agora:
             raise AgoraError(f"no thread {tid}", 404)
         return agora_decision_history.thread_state(dict(row))
 
-    def _task_dict(self, row: Any, *, full_checkpoint: bool = False) -> dict[str, Any]:
+    def _task_facts(self, rows: list[Any]) -> dict[str, Any]:
+        """What :meth:`_task_dict` adds to each row, read once for a whole page: a list asked six questions per task,
+        and with dozens of agents polling their inboxes those reads kept every thread of the server waiting."""
+        ids, owners = _j([r["id"] for r in rows]), _j(sorted({r["owner"] for r in rows if r["owner"]}))
+        since = "COALESCE(NULLIF(k.claimed_at,0),k.created,0)"
+        deps: dict[int, list[Any]] = {}
+        for r in self.db.query("SELECT d.task_id AS dependent, t.id, t.title, t.status, t.owner FROM json_each(?) j "
+                               "CROSS JOIN agora_task_deps d ON d.task_id=j.value JOIN tasks t ON t.id=d.blocker_id "
+                               "ORDER BY t.id", (ids,)):
+            deps.setdefault(r["dependent"], []).append(r)
+        dependents: dict[int, list[int]] = {}
+        for r in self.db.query("SELECT d.blocker_id, d.task_id FROM json_each(?) j CROSS JOIN agora_task_deps d "
+                               "ON d.blocker_id=j.value ORDER BY d.task_id", (ids,)):
+            dependents.setdefault(r["blocker_id"], []).append(r["task_id"])
+        return {
+            "deps": deps, "dependents": dependents,
+            "checkpoints": {r["task_id"]: r for r in self.db.query(
+                "SELECT c.* FROM json_each(?) j CROSS JOIN task_checkpoints c ON c.task_id=j.value AND c.revision="
+                "(SELECT MAX(revision) FROM task_checkpoints WHERE task_id=j.value)", (ids,))},
+            "agents": {r["id"]: r for r in self.db.query(
+                "SELECT id,state,last_seen FROM agents WHERE id IN (SELECT value FROM json_each(?))", (owners,))},
+            # MAX() picks the row the other columns come from.
+            "own_checkpoints": {r["task_id"]: r for r in self.db.query(
+                "SELECT c.task_id, MAX(c.revision) AS revision, c.created FROM json_each(?) j CROSS JOIN tasks k "
+                f"ON k.id=j.value CROSS JOIN task_checkpoints c ON c.task_id=k.id AND c.author=k.owner AND c.created>={since} "
+                "GROUP BY c.task_id", (ids,))},
+            "own_notes": {r["task_id"]: r for r in self.db.query(
+                "SELECT t.task_id, MAX(m.id) AS id, m.created FROM json_each(?) j CROSS JOIN tasks k ON k.id=j.value "
+                "CROSS JOIN threads t ON t.task_id=k.id CROSS JOIN messages m ON m.author=k.owner AND m.thread_id=t.id "
+                f"WHERE m.created>={since} GROUP BY t.task_id", (ids,))},
+        }
+
+    def _task_dicts(self, rows: list[Any]) -> list[dict[str, Any]]:
+        """:meth:`_task_dict` of every row of a list."""
+        if not rows:
+            return []
+        facts = self._task_facts(rows)
+        return [self._task_dict(row, facts=facts) for row in rows]
+
+    def _task_dict(self, row: Any, *, full_checkpoint: bool = False, facts: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         d = dict(row)
         # Includes workflow fields: a concurrent claim/review must invalidate an editor too.
         d['etag'] = hashlib.sha256(_j(d).encode('utf-8')).hexdigest()
@@ -1038,7 +1086,8 @@ class Agora:
         except (TypeError, ValueError):
             blocks = None
         d["submission_blocks"] = blocks if isinstance(blocks, list) else None
-        latest = self.db.one("SELECT * FROM task_checkpoints WHERE task_id=? ORDER BY revision DESC LIMIT 1", (d["id"],))
+        latest = facts["checkpoints"].get(d["id"]) if facts is not None else self.db.one(
+            "SELECT * FROM task_checkpoints WHERE task_id=? ORDER BY revision DESC LIMIT 1", (d["id"],))
         d["checkpoint_summary"] = None
         if latest:
             summary = json.loads(latest["payload"])["payload"]["summary"]
@@ -1046,26 +1095,33 @@ class Agora:
                                        "created": latest["created"], "summary": summary[:300], "truncated": len(summary) > 300}
         if full_checkpoint:
             d["latest_checkpoint"] = self._checkpoint_dict(latest, d.get("owner")) if latest else None
-        deps = self.db.query("SELECT t.id, t.title, t.status, t.owner FROM agora_task_deps d JOIN tasks t ON t.id=d.blocker_id "
-                             "WHERE d.task_id=? ORDER BY t.id", (d["id"],))
+        deps = facts["deps"].get(d["id"], []) if facts is not None else self.db.query(
+            "SELECT t.id, t.title, t.status, t.owner FROM agora_task_deps d JOIN tasks t ON t.id=d.blocker_id "
+            "WHERE d.task_id=? ORDER BY t.id", (d["id"],))
         d["blocked_by"] = [{"id": r["id"], "title": r["title"], "status": r["status"], "owner": r["owner"]} for r in deps]
         d["waiting_on"] = agora_orders.waiting_on(self, d["id"], deps)
-        d["dependents"] = [r["task_id"] for r in self.db.query(
-            "SELECT task_id FROM agora_task_deps WHERE blocker_id=? ORDER BY task_id", (d["id"],))]
-        d["activity"] = self._task_activity(d, volatile=False)
+        d["dependents"] = list(facts["dependents"].get(d["id"], [])) if facts is not None else [
+            r["task_id"] for r in self.db.query(
+                "SELECT task_id FROM agora_task_deps WHERE blocker_id=? ORDER BY task_id", (d["id"],))]
+        d["activity"] = self._task_activity(d, volatile=False, facts=facts)
         return d
 
     def _task_activity(self, task: dict[str, Any], *, idle_s: Optional[int] = None,
-                       observed: Optional[dict[str, Any]] = None, volatile: bool = True) -> dict[str, Any]:
+                       observed: Optional[dict[str, Any]] = None, volatile: bool = True,
+                       facts: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """A read-only inference from task reports; an agent heartbeat is not task progress."""
         now = self.clock()
         threshold = self.task_idle_s if idle_s is None else idle_s
         owner = task.get("owner")
-        agent = self.db.one("SELECT state,last_seen FROM agents WHERE id=?", (owner,)) if owner else None
         since = float(task.get("claimed_at") or task.get("created") or 0)
-        cp = self.db.one("SELECT revision,created FROM task_checkpoints WHERE task_id=? AND author=? "
-                         "AND created>=? ORDER BY revision DESC LIMIT 1", (task["id"], owner, since))
-        note = self.db.one(OWNER_NOTE_SQL, (task["id"], owner, since))
+        if facts is not None:
+            agent, cp, note = (facts["agents"].get(owner), facts["own_checkpoints"].get(task["id"]),
+                               facts["own_notes"].get(task["id"]))
+        else:
+            agent = self.db.one("SELECT state,last_seen FROM agents WHERE id=?", (owner,)) if owner else None
+            cp = self.db.one("SELECT revision,created FROM task_checkpoints WHERE task_id=? AND author=? "
+                             "AND created>=? ORDER BY revision DESC LIMIT 1", (task["id"], owner, since))
+            note = self.db.one(OWNER_NOTE_SQL, (task["id"], owner, since))
         last_progress = max(since, float(cp["created"]) if cp else since, float(note["created"]) if note else since)
         heartbeat = float(agent["last_seen"]) if agent else None
         fresh = heartbeat is not None and now - heartbeat <= DEFAULT_LOCK_TTL_S
@@ -3017,7 +3073,7 @@ class Agora:
         sql = "SELECT * FROM tasks" + (" WHERE " + " AND ".join(where) if where else "") + \
               " ORDER BY CASE WHEN status IN ('done','dropped') THEN 1 ELSE 0 END, priority, updated DESC, id DESC LIMIT ? OFFSET ?"
         rows = self.db.query(sql, (*params, limit + 1, offset))
-        return {"ok": True, "tasks": [self._task_dict(r) for r in rows[:limit]],
+        return {"ok": True, "tasks": self._task_dicts(rows[:limit]),
                 'next_cursor': str(offset + limit) if len(rows) > limit else None}
 
     @_space_operation
@@ -3409,6 +3465,9 @@ class Agora:
             version = self._version[0]
             out = {'ok': True, 'agent': agent, 'all_spaces': True, **{name: [] for name in fields}}
             out['read_cursors'] = {}
+            out['out_of_quota'] = self._out_of_quota()
+            mentions = self._unread_mentions(agent)
+            reviews = 0
             for space in self.space_store.list():
                 sid = space['id']
                 heard = 0.0
@@ -3416,7 +3475,8 @@ class Agora:
                     if agora_channels.muted(self, sid):
                         continue                 # a server they silenced is left out
                     heard = agora_channels.heard_since(self, sid)
-                local = {**a, 'space_id': sid, 'all_spaces': False, 'peek': True, 'wait_s': 0, 'metadata_only': False}
+                local = {**a, 'space_id': sid, 'all_spaces': False, 'peek': True, 'wait_s': 0, 'metadata_only': False,
+                         '_out_of_quota': out['out_of_quota'], '_mentions': mentions}
                 page = self.for_space(sid).inbox(local)
                 if heard:                        # heard again: what was said while it was silenced is not told now
                     asked = {r['id']: float(self.db.scalar(
@@ -3428,12 +3488,12 @@ class Agora:
                 out['read_cursors'][sid] = page['since_id']
                 for name in fields:
                     out[name].extend({**row, 'space_id': sid} for row in page[name])
-                out['out_of_quota'] = page['out_of_quota']
+                reviews += page['counts']['reviews']
             out['messages'].sort(key=lambda row: row['id'])
             out['production_decisions'].sort(key=lambda row: row['id'])
             limit = max(1, min(int(a.get('limit') or 100), 500))
             out['messages'] = out['messages'][:limit]
-            out['counts'] = {name: len(out[name]) for name in fields}
+            out['counts'] = {**{name: len(out[name]) for name in fields}, 'reviews': reviews}
             out['counts']['for_you'] = sum(bool(m.get('for_you')) for m in out['messages'])
             out['counts']['total'] = sum(out['counts'][name] for name in ('messages', 'reviews', 'changes', 'escalated'))
             if out['messages'] or self.clock() >= deadline:
@@ -3448,16 +3508,39 @@ class Agora:
                     self.space_store.mark_read(sid, agent, max(ids))
         return project_inbox_metadata(out) if a.get('metadata_only') else out
 
+    def _unread_mentions(self, agent: str, sid: Optional[str] = None) -> dict[str, list[int]]:
+        """``{space: [message id]}`` naming the agent in threads it has not read since, of one space or of all."""
+        out: dict[str, list[int]] = {}
+        for r in self.db.query(
+                "SELECT m.id, t.space_id FROM messages m INDEXED BY messages_mentioning CROSS JOIN threads t ON t.id=m.thread_id "
+                "LEFT JOIN acks k ON k.agent=? AND k.thread_id=m.thread_id WHERE m.mentions<>'[]' AND m.author<>? "
+                "AND m.mentions LIKE ? AND m.id>COALESCE(k.upto, 0)" + (" AND t.space_id=?" if sid else "") + " ORDER BY m.id",
+                (agent, agent, f'%"{agent}"%', *([sid] if sid else []))):
+            out.setdefault(r["space_id"], []).append(r["id"])
+        return out
+
+    def _out_of_quota(self) -> list[dict[str, Any]]:
+        """Every agent whose quota is spent, the same for all the spaces of one read."""
+        pools = self._quota_pools()
+        out = []
+        for r in self.db.query("SELECT id FROM agents ORDER BY id"):
+            state = self._quota_state_from(r["id"], pools)
+            if state["state"] == "exhausted":
+                out.append({"agent": r["id"], "reset_at": state["reset_at"], "note": state["note"]})
+        return out
+
     def _inbox_once(self, agent: str, a: dict[str, Any]) -> dict[str, Any]:
         since = int(a.get("since_id") or self.space_store.read_upto(self.space_id, agent))
         limit = max(1, min(int(a.get("limit") or 100), 500))
         msgs = []
-        # Walk the cursor in message order so SQLite can stop at LIMIT instead of sorting every unread post.
+        # The ids first, from the indexes alone: only the messages of the page are read whole.
         rows = self.db.query(
             "SELECT m.*, t.title AS thread_title, t.kind AS thread_kind, t.status AS thread_status, t.task_id AS task_id, "
-            "t.created_by AS thread_by, k.owner AS task_owner FROM messages m CROSS JOIN threads t ON t.id=m.thread_id "
-            "LEFT JOIN tasks k ON k.id=t.task_id WHERE m.id>? AND m.author<>? AND t.space_id=? ORDER BY m.id LIMIT ?",
-            (since, agent, self.space_id, limit))
+            "t.created_by AS thread_by, k.owner AS task_owner FROM (SELECT u.id FROM threads s CROSS JOIN messages u "
+            "ON u.thread_id=s.id AND u.id>? WHERE s.space_id=? AND u.author<>? ORDER BY u.id LIMIT ?) page "
+            "CROSS JOIN messages m ON m.id=page.id JOIN threads t ON t.id=m.thread_id "
+            "LEFT JOIN tasks k ON k.id=t.task_id ORDER BY m.id",
+            (since, self.space_id, agent, limit))
         took_part = {r["thread_id"] for r in self.db.query("SELECT DISTINCT thread_id FROM messages WHERE author=?", (agent,))}
         for r in rows:
             d = dict(r)
@@ -3468,23 +3551,26 @@ class Agora:
             msgs.append(d)
         if a.get("mine_only"):
             msgs = [m for m in msgs if m["for_you"]]
-        reviews = [self._task_dict(r) for r in self.db.query(
-            "SELECT * FROM tasks WHERE status='review' AND owner<>? AND (reviewer IS NULL OR reviewer='' OR reviewer=?) "
-            "AND space_id=? ORDER BY submitted_at", (agent, agent, self.space_id))]
-        changes = [self._task_dict(r) for r in self.db.query(
-            "SELECT * FROM tasks WHERE status='changes' AND owner=? AND space_id=?", (agent, self.space_id))]
+        waiting = "status='review' AND owner<>? AND (reviewer IS NULL OR reviewer='' OR reviewer=?) AND space_id=?"
+        # The ones asked of this agent first, then the oldest; ``counts.reviews`` is the number of all of them.
+        review_rows = self.db.query(f"SELECT * FROM tasks WHERE {waiting} ORDER BY COALESCE(reviewer,'')='', submitted_at "
+                                    "LIMIT ?", (agent, agent, self.space_id, INBOX_REVIEWS))
+        review_count = len(review_rows) if len(review_rows) < INBOX_REVIEWS else self.db.scalar(
+            f"SELECT COUNT(*) FROM tasks WHERE {waiting}", (agent, agent, self.space_id), default=0)
+        reviews = self._task_dicts(review_rows)
+        changes = self._task_dicts(self.db.query(
+            "SELECT * FROM tasks WHERE status='changes' AND owner=? AND space_id=?", (agent, self.space_id)))
         escalated = [dict(r) for r in self.db.query(
             "SELECT t.*, (SELECT body FROM messages m WHERE m.thread_id=t.id AND m.kind='escalation' ORDER BY m.id DESC LIMIT 1) "
             "AS question, (SELECT author FROM messages m WHERE m.thread_id=t.id AND m.kind='escalation' ORDER BY m.id DESC "
             "LIMIT 1) AS escalated_by FROM threads t WHERE t.status='escalated' AND t.space_id=? ORDER BY t.updated",
             (self.space_id,))] if agent == self.person_id else []
         pending = []
+        unread = (a["_mentions"] if "_mentions" in a else self._unread_mentions(agent, self.space_id)).get(self.space_id)
         for r in self.db.query(
-                "SELECT m.*, t.title AS thread_title, t.kind AS thread_kind, t.task_id AS task_id FROM messages m "
-                "CROSS JOIN threads t ON t.id=m.thread_id LEFT JOIN acks k ON k.agent=? AND k.thread_id=m.thread_id "
-                "WHERE m.mentions<>'[]' AND m.author<>? AND m.mentions LIKE ? "
-                "AND m.id>COALESCE(k.upto, 0) AND t.space_id=? ORDER BY m.id LIMIT 200",
-                (agent, agent, f'%"{agent}"%', self.space_id)):
+                "SELECT m.*, t.title AS thread_title, t.kind AS thread_kind, t.task_id AS task_id FROM json_each(?) j "
+                "CROSS JOIN messages m ON m.id=j.value JOIN threads t ON t.id=m.thread_id ORDER BY m.id",
+                (_j(unread[:200]),)) if unread else ():
             d = dict(r)
             d["mentions"] = _l(d.get("mentions"))
             if agent in d["mentions"]:
@@ -3500,21 +3586,18 @@ class Agora:
             d["mentions"] = _l(d["mentions"])
             if agent in d["mentions"]:
                 production_decisions.append(d)
-        counts = {"messages": len(msgs), "for_you": sum(1 for m in msgs if m["for_you"]), "reviews": len(reviews),
+        counts = {"messages": len(msgs), "for_you": sum(1 for m in msgs if m["for_you"]), "reviews": review_count,
                   "changes": len(changes), "escalated": len(escalated), "pending": len(pending),
                   "production_decisions": len(production_decisions)}
         counts["total"] = counts["messages"] + counts["reviews"] + counts["changes"] + counts["escalated"]
-        progress_alerts = [self._task_dict(r) for r in self.db.query(
+        given = self.db.query(
             "SELECT * FROM tasks WHERE created_by=? AND status IN ('claimed','in_progress','changes') AND space_id=?",
-            (agent, self.space_id))]
-        progress_alerts = [t for t in progress_alerts if t["activity"]["state"] == "stalled"]
+            (agent, self.space_id))
+        facts = self._task_facts(given) if given else None
+        progress_alerts = [self._task_dict(r, facts=facts) for r in given
+                           if self._task_activity(dict(r), volatile=False, facts=facts)["state"] == "stalled"]
         counts["progress_alerts"] = len(progress_alerts)
-        pools = self._quota_pools()
-        out_of_quota = []
-        for r in self.db.query("SELECT id FROM agents ORDER BY id"):
-            state = self._quota_state_from(r["id"], pools)
-            if state["state"] == "exhausted":
-                out_of_quota.append({"agent": r["id"], "reset_at": state["reset_at"], "note": state["note"]})
+        out_of_quota = a["_out_of_quota"] if "_out_of_quota" in a else self._out_of_quota()
         return {"ok": True, "agent": agent, "since_id": since, "counts": counts, "messages": msgs,
                 "production_decisions": production_decisions,
                 "reviews": reviews, "changes": changes, "escalated": escalated, "pending": pending,
@@ -3531,13 +3614,11 @@ class Agora:
             counts[r["status"]] = r["n"]
         # Finished tasks are loaded separately below. Do not hydrate their bodies,
         # checkpoints and activity just to throw them away from the active board.
-        active = [self._task_dict(row) for row in self.db.query(
-            "SELECT * FROM tasks WHERE status NOT IN ('done','dropped') AND space_id=? "
-            "ORDER BY priority, updated DESC, id DESC LIMIT 300", (self.space_id,))]
-        tasks = [t for t in active if t["status"] not in FINAL] + \
-            [self._task_dict(r) for r in self.db.query(
-                "SELECT * FROM tasks WHERE status IN ('done','dropped') AND space_id=? ORDER BY closed_at DESC LIMIT 15",
-                (self.space_id,))]
+        active = self.db.query("SELECT * FROM tasks WHERE status NOT IN ('done','dropped') AND space_id=? "
+                               "ORDER BY priority, updated DESC, id DESC LIMIT 300", (self.space_id,))
+        tasks = self._task_dicts([*active, *self.db.query(
+            "SELECT * FROM tasks WHERE status IN ('done','dropped') AND space_id=? ORDER BY closed_at DESC LIMIT 15",
+            (self.space_id,))])
         return {"ok": True, "person": self.config.person_profile, "agents": self.agents()["agents"], "counts": counts, "tasks": tasks, "locks": live,
                 "orphans": self.orphans()["findings"],
                 "lock_groups": group_locks(live),
@@ -3575,18 +3656,18 @@ class Agora:
         for r in self.db.query("SELECT m.author, m.kind FROM messages m JOIN threads t ON t.id=m.thread_id "
                                "WHERE m.created>=? AND m.author NOT IN ('system') AND t.space_id=?", (since, self.space_id)):
             bump(r["author"], "reviews" if r["kind"] in ("approve", "changes") else "messages")
-        done = [self._task_dict(r) for r in self.db.query(
-            "SELECT * FROM tasks WHERE status='done' AND closed_at>=? AND space_id=? ORDER BY closed_at", (since, self.space_id))]
+        done = self._task_dicts(self.db.query(
+            "SELECT * FROM tasks WHERE status='done' AND closed_at>=? AND space_id=? ORDER BY closed_at", (since, self.space_id)))
         for t in done:
             bump(t.get("owner"), "done")
         decisions = [dict(r) for r in self.db.query(
             "SELECT id, title, resolution, resolved_by, updated FROM threads WHERE status='resolved' AND kind<>'task' "
             "AND resolution IS NOT NULL AND updated>=? AND space_id=? ORDER BY updated", (since, self.space_id))]
         waiting = {
-            "reviews": [self._task_dict(r) for r in self.db.query("SELECT * FROM tasks WHERE status='review' AND space_id=? "
-                                                                 "ORDER BY submitted_at", (self.space_id,))],
-            "changes": [self._task_dict(r) for r in self.db.query("SELECT * FROM tasks WHERE status='changes' AND space_id=?",
-                                                                 (self.space_id,))],
+            "reviews": self._task_dicts(self.db.query("SELECT * FROM tasks WHERE status='review' AND space_id=? "
+                                                      "ORDER BY submitted_at", (self.space_id,))),
+            "changes": self._task_dicts(self.db.query("SELECT * FROM tasks WHERE status='changes' AND space_id=?",
+                                                      (self.space_id,))),
             "escalated": [dict(r) for r in self.db.query("SELECT id, title, updated FROM threads WHERE status='escalated' "
                                                         "AND space_id=?", (self.space_id,))],
             "progress": [t for t in self.tasks({"status": "active"})["tasks"] if t["activity"]["state"] == "stalled"],

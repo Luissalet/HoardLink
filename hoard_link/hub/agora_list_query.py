@@ -164,8 +164,10 @@ def tasks(ag, args, where, params):
     rows = ag.db.query(f"SELECT {select} FROM tasks WHERE {condition} ORDER BY id DESC LIMIT ?",
                        (*params, limit + 1))
 
+    facts = ag._task_facts(rows) if needs_full_row and rows else None
+
     def project(row):
-        task = ag._task_dict(row) if needs_full_row else row
+        task = ag._task_dict(row, facts=facts) if needs_full_row else row
         return {field: task[field] for field in fields}
 
     items, cursor = _page(rows, limit, project)
