@@ -41,7 +41,12 @@
     unit: ["Unidad", "Unit"], currency: ["Moneda", "Currency"], start: ["Empieza", "Starts"], end: ["Termina", "Ends"],
     due: ["Fecha", "Due"], key: ["Clave", "Key"], state: ["Estado", "State"], source: ["Origen", "Source"], target: ["Destino", "Target"],
     original: ["Original", "Original"], excerpt: ["Fragmento", "Excerpt"], quantity: ["Cantidad", "Quantity"], claim: ["Hipótesis", "Claim"]};
-  const fieldName = f => FIELD[f.name] ? L({es: FIELD[f.name][0], en: FIELD[f.name][1]}) : (f.title || f.name.replaceAll("_", " "));
+  // A title the app wrote wins; one that only repeats the field's name (the usual generated one) does not.
+  const fieldName = f => {
+    const plain = f.name.replaceAll("_", " ");
+    if (f.title && f.title.toLowerCase() !== plain.toLowerCase()) return f.title;
+    return FIELD[f.name] ? L({es: FIELD[f.name][0], en: FIELD[f.name][1]}) : (f.title || plain);
+  };
 
   function button(cls, text, action) {
     const node = el("button", cls, text);
@@ -170,9 +175,12 @@
       const scope = {sphere: project?.sphere || preferred?.sphere || "personal"};
       if (project) scope.project = project.id;
       else if (preferred?.project) scope.project = preferred.project;
-      request ||= {flow_id: "envio-" + crypto.randomUUID(), title: `${marks.$title || origin.uri} → ${action.app_name}`,
+      const flow = "envio-" + crypto.randomUUID();
+      // A declared receiver follows the delivery contract: it gets every field of it, also when its schema is brief.
+      request ||= {flow_id: flow, title: `${marks.$title || origin.uri} → ${action.app_name}`,
         scope, project: ref, origin: options.origin?.() || undefined,
-        steps: [{id: action.tool, app: action.app, tool: action.tool, arguments: {origin, payload}}]};
+        steps: [{id: action.tool, app: action.app, tool: action.tool,
+          arguments: {v: 1, flow_id: flow, request_id: `${flow}.${action.tool}`, origin, scope, project: ref, payload}}]};
       submit.disabled = true;
       status.textContent = t("sending");
       try {

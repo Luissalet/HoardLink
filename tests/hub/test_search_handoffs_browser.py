@@ -47,15 +47,15 @@ def test_search_can_send_a_reference_and_open_its_receipt(tmp_path, monkeypatch)
                 page.goto(ui_url(hub, "/#hub/search?q=gotera&view=passages"))
                 hit = page.locator("#sr-results .sr-hit").first
                 hit.locator(".sr-handoffs summary").click()
-                hit.get_by_role("button", name="Preparar envío").click()
+                hit.locator(".sr-handoff-go", has_text="Importar documento").click()
                 project = hit.get_by_label("Proyecto compartido")
-                page.wait_for_function("() => document.querySelector('.sr-handoff-form select')?.value === 'sample'")
-                assert project.input_value() == "sample"
+                project.locator("option", has_text="Proyecto de prueba").wait_for(state="attached")
+                project.select_option("sample")
                 assert project.evaluate("(item) => item.dispatchEvent(new KeyboardEvent("
                                         "'keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}))")
                 hit.get_by_label("Nota").fill("Revisar el gráfico")
                 hit.get_by_role("button", name="Enviar", exact=True).click()
-                hit.get_by_text("Envío terminado.").wait_for()
+                hit.get_by_text("Enviado.").wait_for()
                 hit.get_by_role("button", name="Abrir resultado").click()
                 assert wait_for(lambda: opened)
                 assert opened[-1].endswith("/documents/received")
@@ -67,7 +67,8 @@ def test_search_can_send_a_reference_and_open_its_receipt(tmp_path, monkeypatch)
                 assert sent[0]["scope"] == {"project": "sample", "sphere": "work"}
                 assert sent[0]["payload"] == {"source": sent[0]["origin"], "caption": "Revisar el gráfico"}
                 recorded = tools.call(hub, "hub_flow_get", {"flow_id": sent[0]["flow_id"]})
-                assert recorded["context"]["filters"] == {"view": "passages"}
+                assert recorded["origin"]["view"] == "search" and "view=passages" in recorded["origin"]["hash"]
+                assert recorded["title"].endswith("→ People's Hoard")
                 assert recorded["steps"][0]["status"] == "done"
 
                 hit.locator(".sr-preview").click()
@@ -77,20 +78,32 @@ def test_search_can_send_a_reference_and_open_its_receipt(tmp_path, monkeypatch)
                 page.keyboard.press("Escape")
                 page.evaluate("location.hash = '#hub/home'")
                 pin = page.locator('.ht-row[data-key^="pin:"]')
-                pin.get_by_role("button", name="Enviar a otra app").click()
-                dialog = page.get_by_role("dialog", name="Enviar a otra app")
-                dialog.get_by_role("button", name="Preparar envío").click()
+                pin.get_by_role("button", name="Enviar a…").click()
+                dialog = page.get_by_role("dialog", name="Enviar a…")
+                dialog.locator(".sr-handoff-go", has_text="Importar documento").click()
                 dialog.get_by_label("Nota").fill("Comparar la segunda figura")
                 dialog.get_by_role("button", name="Enviar", exact=True).click()
-                dialog.get_by_text("Envío terminado.").wait_for()
+                dialog.get_by_text("Enviado.").wait_for()
                 assert page.evaluate("location.hash") == "#hub/home"
                 assert dialog.evaluate("box => box.getBoundingClientRect().right <= innerWidth")
                 assert len(sent) == 2 and sent[1]["origin"] == sent[0]["origin"]
                 receipt = dialog.get_by_role("link", name="Ver encargo")
                 receipt.click()
-                back = page.get_by_role("link", name="Volver a Inicio")
-                back.click()
-                pin.get_by_role("button", name="Enviar a otra app").wait_for()
+                # The errand opens in its own tab, and from there the way back to where it was sent from.
+                errand = page.locator("#tab-flows .hf-detail")
+                errand.get_by_role("button", name="Abrir resultado").wait_for()
+                errand.get_by_role("link", name="Volver al origen").click()
+                pin.get_by_role("button", name="Enviar a…").wait_for()
+                page.evaluate("location.hash = '#hub/flows'")
+                panel = page.locator("#tab-flows .hf-panel")
+                panel.locator(".hf-summary").nth(1).wait_for()
+                assert panel.locator(".hf-summary").count() == 2
+                if not panel.locator(".hf-detail").count():      # the errand read before may still be open
+                    panel.locator(".hf-summary").first.click()
+                panel.get_by_role("button", name="Quitar de la lista").click()
+                assert wait_for(lambda: panel.locator(".hf-summary").count() == 1)
+                assert len(tools.call(hub, "hub_flow_get", {})["flows"]) == 1
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     finally:
         server.shutdown()
         server.server_close()

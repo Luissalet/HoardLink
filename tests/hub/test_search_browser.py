@@ -274,13 +274,13 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 wait_for(lambda: shown)
                 assert shown[-1] == ("kafka", hub.get("kafka").url.rstrip("/") + "/documents/roof?page=1")
                 page.locator("#toasts .toast", has_text="Abierto en").first.wait_for()
-                selected = page.locator(".sr-hit.is-selected")
+                selected = page.locator(".sr-hit.is-return")
                 selected.wait_for()
                 assert selected.get_attribute("data-ref") == "hoard://kafka/document/roof"
-                assert "selected=" in page.evaluate("location.hash") and "locator=" in page.evaluate("location.hash")
+                assert "sel=hoard%3A%2F%2Fkafka%2Fdocument%2Froof%23page%3A1" in page.evaluate("location.hash")
                 restored = context.new_page()
                 restored.goto(ui_url(hub, "/" + page.evaluate("location.hash")))
-                restored.locator(".sr-hit.is-selected").wait_for()
+                restored.locator(".sr-hit.is-return").wait_for()
                 assert restored.locator(".sr-q").input_value() == "gotera"
                 if width == 390:
                     assert restored.evaluate("window.HubOpenUri.open('hoard://kafka/document/roof#page%3A2')")["ok"]
@@ -493,7 +493,7 @@ def test_search_without_desktop_session_renders_memory_then_each_source(tmp_path
                 assert time.monotonic() - start < 1.5
                 assert page.locator("#sr-results .sr-scope-label").inner_text() == "Trabajo · sample"
                 page.locator(".sr-others .sr-title", has_text="Resultado rápido").wait_for()
-                assert slow_started.is_set() and not release_slow.is_set()
+                assert slow_started.wait(5) and not release_slow.is_set()
                 assert page.locator(".sr-title", has_text="Resultado lento").count() == 0
                 assert page.locator(".sr-title", has_text=hit["title"]).count() == 1
                 page.locator(".sr-sources summary").wait_for(timeout=4000)

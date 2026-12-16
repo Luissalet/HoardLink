@@ -297,9 +297,9 @@ returns the five most recently saved queries independently of opening history.
 `hub_pin_item` stores a family URI, optional passage locator and display
 title as a shortcut. Pass `pinned: false` to remove that location. Home reads
 the list as `pins` in the `hub_today_home` resume block, independently of opening history.
-An optional `revision` and `scope` can travel with the pin. The pinned row in
-Home opens the same destination form as Search and records `context.page: "home"`
-on the delivery so its receipt can link back.
+An optional `revision` and `scope` can travel with the pin. A pinned row and a
+recently opened one in Home have the same "Send to..." form as Search, and the
+errand keeps Home as its way back.
 
 Previews and pinned items in Home reuse the same family graph as Search.
 `hub_refs` reads the links, `hub_open_uri` resolves either endpoint and
@@ -316,30 +316,30 @@ When the resolver reports an exact, ready destination, a preview can open its
 `hub_handoff_actions` matches a selection of family references against receivers'
 `x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
 bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.
-The Hub checks the live catalogue of the app or its host. The Search result's
-Destinations section uses the same discovery through `GET /api/family/handoffs?uri=…`.
-When the tool declares an object schema for `payload`, Search can prepare
-a delivery with its scalar fields. Use optional `search_payload` in the
-handoff declaration for compound values. Its placeholders are `$origin`
-(reference, locator and available revision), `$project`, `$title` and
-`$excerpt` (the visible snippet). The Hub lists the projects with
-`hub_handoff_projects` or `GET /api/family/handoffs?projects=1`.
+Pass `check: true` to compare them with each receiver's live catalogue.
+`hub_handoff_form {uri}` (`GET /api/family/handoffs?uri=…`) returns what each
+receiver needs to take one item: `actions`, each with `composer.fields` (name,
+type, required, example) read from the tool's `payload` schema, and `unavailable`
+with the reason (`stopped`, `tool_missing`, `catalogue_unavailable`). "Send to..."
+in Search and Home draws that form with what the item says of itself already
+filled in. References and quotations are sent as the item, lists of words as one
+line and any other compound value as JSON from the example. An optional
+`search_payload` in the declaration fixes values that are then not asked. Its
+placeholders are `$origin` (reference, locator and revision), `$title`,
+`$excerpt` and `$url`. `hub_handoff_projects` lists the shared projects. The
+project is optional; without one the item itself goes as `project`.
 
-Use `hub_flow_begin` with `flow_id`, `scope`, an Atlas project reference and
-`steps: [{id, app, tool, needs?, arguments}]` to start a saved delivery.
-An argument or payload value of `{"$result": "step-id"}` uses that step's
-confirmed reference. Optional `context: {query, filters, selected}` restores
-the originating search. Receivers accept the version 1 delivery envelope and
-return the same `request_id` in receipts. On resume, `family_delivery_get`
-is checked before repeating an attempted step. `hub_flow_get`,
-`hub_flow_list` and `hub_flow_resume` share the data shown in Automation →
-Cross-app deliveries. The HTTP routes are `GET/POST /api/family/flows` and
-`POST /api/family/flows/resume`.
-The Home resume block includes outstanding and recently completed deliveries
-even when opening history is disabled. A delivery link uses
-`#hub/flows?flow_id=…`.
-Search can restore its last opened item from the `selected` URI and optional
-`locator` in the same address that holds the query and filters.
+Use `hub_flow_begin` with `flow_id`, `steps: [{id, app, tool, needs?, arguments}]`
+and optional `title`, `scope`, `project` and `origin` to start a saved errand.
+A value of `{"$result": "step-id"}` uses that step's confirmed reference.
+`origin: {view, hash, label}` is the Hub page it came from. On resume,
+`family_delivery_get` is checked before repeating an attempted step.
+`hub_flow_get`, `hub_flow_resume` and `hub_flow_discard` share the data shown in
+Automation → Cross-app errands (`#hub/flows`, `#hub/flows?flow_id=…`) and, for the
+unfinished ones, in Home. The HTTP routes are `GET/POST /api/flows`,
+`POST /api/flows/resume` and `POST /api/flows/discard`.
+Search restores its last opened row from `sel` (the item's address, with the
+passage locator as its fragment) in the same address that holds the query and filters.
 Search's Related action opens recorded links through the same graph as
 `hub_refs` and offers a title search for further results.
 Choose an item in Related, then use Link here on another result. The page

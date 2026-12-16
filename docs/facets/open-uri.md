@@ -81,6 +81,12 @@ accepts, result_kind, items, hosted_in?}`, running receivers first. With `check:
 catalogue of each running receiver (`available`, `input_schema`). Read only: the action runs with `hub_call_app`.
 Tests: `tests/hub/test_handoff_actions.py`.
 
+"Send to..." on the page asks `GET /api/family/handoffs?uri=` (`hub_handoff_form {uri}`, module `hub/handoffs.py`): the
+same receivers, checked against their live catalogue, each with the fields of its `payload`
+(`composer: {fields: [{name, type, required, example?, enum?, default?}], defaults}`), plus `unavailable` with the
+reason. `type` is a scalar, `ref` / `refs` / `quote` / `quotes` (the item itself), `words` (a list of strings) or
+`json`. Tests: `tests/hub/test_handoffs.py`, `tests/hub/test_search_handoffs_browser.py`.
+
 ### Ficha de la memoria
 
 When the answer is not the exact place (`exact: false` with `reason: no_pattern | no_match | module_off`) and the
