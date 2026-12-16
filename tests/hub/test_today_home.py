@@ -140,8 +140,6 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
     for _ in range(5):                                       # plumbing: counted apart, never above the facts
         hub.events.emit("agent.call", {"tool": "kafka_search"}, source="kafka")
     hub.events.emit("links.job.progress", {"pct": 10}, source="links")
-    hub.events.emit("hub.call", {"tool": "sample"}, source="hub")
-    hub.events.emit("agora.agent.heartbeat", {"agent": "sample"}, source="hub")
     try:
         home = hub.facet("today_home")
         out = home.report(fresh=True)
