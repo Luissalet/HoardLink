@@ -23,7 +23,7 @@
     b.onclick = run;
     return b;
   };
-  let flows = [], selected = null, expanded = false, stale = false, loading = false;
+  let flows = [], selected = null, expanded = false, stale = false, loading = false, read = false;
   let revision = 0, detailRequest = 0, busy = false, notice = '', confirmation = null;
   const unfinished = f => f.state !== 'done';
   const message = () => tr('No se pudieron actualizar los encargos.', 'Could not refresh errands.');
@@ -61,6 +61,7 @@
       if (version !== revision) return;
       flows = answer.flows;
       stale = false;
+      read = true;
       const current = flows.find(f => f.flow_id === selected?.flow_id);
       if (current && !confirmation && (current.updated !== selected.updated || current.busy !== selected.busy))
         await select(current.flow_id);
@@ -179,7 +180,7 @@
     const focus = panel.contains(document.activeElement) ? document.activeElement.dataset.flow : null;
     panel.replaceChildren();
     const inTab = !!tab && tab.contains(panel);
-    if (tabEmpty) tabEmpty.hidden = !!flows.length || stale || !inTab;
+    if (tabEmpty) tabEmpty.hidden = !read || !!flows.length || stale || !inTab;      // «none» is only said once they were read
     panel.hidden = !flows.length && !stale;
     panel.classList.toggle('ht-card', !panel.hidden);
     if (panel.hidden) return;
