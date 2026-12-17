@@ -67,7 +67,9 @@ class ServicesFacet(Facet):
         first = None
         seen = set()
         # The always-on app that serves the service while its owner is down (x-family.service_fallback) comes last.
-        fallbacks = [a.id for a in getattr(self.hub, "apps", []) if (getattr(a, "family", None) or {}).get("service_fallback") == key]
+        fallbacks = [] if key == "embed" else [
+            a.id for a in getattr(self.hub, "apps", []) if (getattr(a, "family", None) or {}).get("service_fallback") == key
+        ]
         for candidate in (*service_owners(key), *fallbacks):
             app = self.hub.get(candidate)
             resolved = getattr(app, "id", candidate)
@@ -117,9 +119,12 @@ class ServicesFacet(Facet):
             except Exception:  # noqa: BLE001 - without the table every owner is probed over HTTP
                 self._listeners = None
             with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
+                # Library import still belongs to Writer even when Mopple supplies the vectors.
+                library = pool.submit(self._app_probe, "library", "borges", (), self.hub.get("borges"))
                 rows = list(pool.map(self._probe, SERVICES))
             stt = next(row for row in rows if row["service"] == "stt")
             catalogues = defaultdict(set)
+            catalogues["borges"].update(library.result().get("catalogue_tools", []))
             for row in rows:
                 catalogues[row["owner"]].update(row.pop("catalogue_tools", []))
             requirements = {"links": ("media_download", "media_status"), stt["owner"]: SERVICE_TOOLS["stt"],

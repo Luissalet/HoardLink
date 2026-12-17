@@ -1,4 +1,4 @@
-"""A family service whose owner lives inside a desktop app (embed: Borges inside Writer) keeps answering through its
+"""A family service whose owner lives inside a desktop app keeps answering through its
 always-on fallback app (x-family.service_fallback) while the owner is down, and goes back to the owner when it is up."""
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ def hub(tmp_path, monkeypatch):
     monkeypatch.setattr(contract, "call_app", call_app)
     h = Hub(HubConfig(data_dir=str(tmp_path / "data"), roots=[], icon_dirs=[], faustus_urls=[], jobs_enabled=False),
             gpu_fn=lambda: [])
-    h._apps = {"borges": _app("borges", 8766), "borges-embed": _app("borges-embed", 8767, {"service_fallback": "embed"}),
-               "kafka": _app("kafka", 5200)}
+    h._apps = {"kafka": _app("kafka", 8766), "ocr-worker": _app("ocr-worker", 8767, {"service_fallback": "docs"}),
+               "links": _app("links", 5200)}
     h.reachable = lambda app: app
     started: list[str] = []
     h.start = lambda app_id, wait=True, *, automatic=False: (started.append(app_id), listening.update({8767: 2}),
@@ -49,58 +49,58 @@ def hub(tmp_path, monkeypatch):
 
 def test_owner_down_goes_to_the_fallback(hub):
     hub.listening.update({8767: 2})
-    res = hub.hub.call_app("borges", "embed_texts", {"texts": ["a"]})
-    assert res["ok"] and res["service_owner"] == "borges-embed" and res["service_fallback_for"] == "borges"
-    assert hub.calls == [("borges-embed", "embed_texts")]
-    assert hub.hub.service_served_by("borges") == "borges-embed"
+    res = hub.hub.call_app("kafka", "doc_extract", {"path": "example.pdf"})
+    assert res["ok"] and res["service_owner"] == "ocr-worker" and res["service_fallback_for"] == "kafka"
+    assert hub.calls == [("ocr-worker", "doc_extract")]
+    assert hub.hub.service_served_by("kafka") == "ocr-worker"
 
 
 def test_owner_up_answers_itself(hub):
     hub.listening.update({8766: 1, 8767: 2})
-    res = hub.hub.call_app("borges", "embed_status", {})
-    assert res["ok"] and res["service_owner"] == "borges" and hub.calls == [("borges", "embed_status")]
-    assert hub.hub.service_served_by("borges") is None
+    res = hub.hub.call_app("kafka", "ocr_status", {})
+    assert res["ok"] and res["service_owner"] == "kafka" and hub.calls == [("kafka", "ocr_status")]
+    assert hub.hub.service_served_by("kafka") is None
 
 
 def test_owner_listening_but_its_module_off_falls_back(hub):
     hub.listening.update({8766: 1, 8767: 2})
-    hub.answers["borges"] = {"ok": False, "status": 409, "error": "Module is off"}
-    res = hub.hub.call_app("borges", "embed_texts", {"texts": ["a"]})
-    assert res["ok"] and res["service_owner"] == "borges-embed"
-    assert hub.calls == [("borges", "embed_texts"), ("borges-embed", "embed_texts")]
+    hub.answers["kafka"] = {"ok": False, "status": 409, "error": "Module is off"}
+    res = hub.hub.call_app("kafka", "doc_extract", {"path": "example.pdf"})
+    assert res["ok"] and res["service_owner"] == "ocr-worker"
+    assert hub.calls == [("kafka", "doc_extract"), ("ocr-worker", "doc_extract")]
 
 
 def test_a_real_tool_error_from_the_owner_is_not_retried(hub):
     hub.listening.update({8766: 1, 8767: 2})
-    hub.answers["borges"] = {"ok": False, "status": 400, "error": "too_many_texts"}
-    res = hub.hub.call_app("borges", "embed_texts", {"texts": ["a"]})
-    assert not res["ok"] and hub.calls == [("borges", "embed_texts")]
+    hub.answers["kafka"] = {"ok": False, "status": 400, "error": "bad_document"}
+    res = hub.hub.call_app("kafka", "doc_extract", {"path": "example.pdf"})
+    assert not res["ok"] and hub.calls == [("kafka", "doc_extract")]
 
 
 def test_a_stopped_fallback_is_started_for_the_first_call(hub):
-    res = hub.hub.call_app("borges", "embed_texts", {"texts": ["a"]})
-    assert res["ok"] and hub.started == ["borges-embed"] and res["service_owner"] == "borges-embed"
+    res = hub.hub.call_app("kafka", "doc_extract", {"path": "example.pdf"})
+    assert res["ok"] and hub.started == ["ocr-worker"] and res["service_owner"] == "ocr-worker"
 
 
 def test_other_tools_and_apps_are_untouched(hub):
     hub.listening.update({8767: 2})
-    hub.hub.call_app("borges", "library_search", {"query": "x"})
-    hub.hub.call_app("kafka", "doc_extract", {})
-    assert hub.calls == [("borges", "library_search"), ("kafka", "doc_extract")]
-    assert hub.hub.service_served_by("kafka") is None
+    hub.hub.call_app("kafka", "document_info", {"query": "x"})
+    hub.hub.call_app("links", "media_download", {})
+    assert hub.calls == [("kafka", "document_info"), ("links", "media_download")]
+    assert hub.hub.service_served_by("links") is None
 
 
 def test_shared_host_port_is_not_evidence_of_a_running_module(hub):
     hub.listening.update({8766: 1, 8767: 2})
-    hub.answers["borges"] = {"status": 409}
-    assert hub.hub.service_served_by("borges") == "borges-embed"
-    hub.answers["borges"] = {"status": 200}
-    assert hub.hub.service_served_by("borges", owner_running=False) == "borges-embed"
+    hub.answers["kafka"] = {"status": 409}
+    assert hub.hub.service_served_by("kafka") == "ocr-worker"
+    hub.answers["kafka"] = {"status": 200}
+    assert hub.hub.service_served_by("kafka", owner_running=False) == "ocr-worker"
 
 
 def test_unhealthy_or_unrelated_listener_does_not_count_as_a_fallback(hub, monkeypatch):
     hub.listening.update({8767: 2})
-    hub.answers["borges-embed"] = {"status": 503}
-    assert hub.hub.service_served_by("borges") is None
+    hub.answers["ocr-worker"] = {"status": 503}
+    assert hub.hub.service_served_by("kafka") is None
     monkeypatch.setattr(procs, "health", lambda app: procs.Health("foreign", 200, "other"))
-    assert hub.hub.service_served_by("borges") is None
+    assert hub.hub.service_served_by("kafka") is None

@@ -89,7 +89,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .. import _chat_timing
 from ..agent_journal import clean_identity
-from ..service_contracts import VOICE_ALIASES
+from ..service_contracts import LEGACY_EMBED_IDS, OWNERS, SERVICE_TOOLS, VOICE_ALIASES
 from . import HUB_VERSION, SERVICE
 from .core import Hub
 from .agora_http import AgoraBusy, AgoraHTTP
@@ -713,6 +713,19 @@ class _HubHandler(BaseHTTPRequestHandler):
             parts = path.split("/")
             if parts[1:3] == ["api", "apps"] and (len(parts) == 4 or (len(parts) == 5 and parts[4] == "status")):
                 app = hub.get(parts[3])
+                # Legacy SDKs probe GET /api/apps/<id> before calling the embedding service.
+                # The launcher's list and /status always report the actual process.
+                if len(parts) == 4 and parts[3] in LEGACY_EMBED_IDS:
+                    owner = hub.get(OWNERS["embed"])
+                    if owner is not None:
+                        provider = self.server.directory.status(owner)
+                        if app is None:
+                            return self._json({"id": parts[3], "served_by": owner.id, "state": provider["state"],
+                                               "status_stale": provider.get("status_stale", False)})
+                        row = self.server.directory.status(app)
+                        if row.get("state") != "running" and provider.get("state") == "running":
+                            return self._json({**row, "state": "running", "owner_state": row.get("state"), "served_by": owner.id})
+                        return self._json(row)
                 if app is None:
                     return self._json({"ok": False, "error": "unknown app"}, 404)
                 row = self.server.directory.status(app)
@@ -871,17 +884,17 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._json(tool if tool else {"ok": False, "error": "unknown tool"}, 200 if tool else 404)
             if len(parts) >= 4 and parts[1] == "api" and parts[2] == "apps":
                 app = hub.get(parts[3])
+                sub = parts[4] if len(parts) > 4 else ""
+                if sub == "tools" and (app is not None or parts[3] in LEGACY_EMBED_IDS):
+                    res = hub.app_tools(app.id if app else parts[3])
+                    return self._json(res, 200 if res.get("ok") else 502)
                 if app is None:
                     return self._json({"ok": False, "error": "unknown app"}, 404)
-                sub = parts[4] if len(parts) > 4 else ""
                 if sub == "icon":
                     return self._app_icon(app, query)
                 if sub == "log":
                     n = int(query.get("lines", ["80"])[0])
                     return self._json(hub.log_tail(app.id, max(1, min(n, 2000))))
-                if sub == "tools":
-                    res = hub.app_tools(app.id)
-                    return self._json(res, 200 if res.get("ok") else 502)
             return self._json({"ok": False, "error": "not found"}, 404)
         except Exception as exc:  # noqa: BLE001
             if _client_disconnected(exc):
@@ -1115,8 +1128,9 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._json(res, 200 if res.get("ok", True) else 400)
             if len(parts) == 5 and parts[1] == "api" and parts[2] == "apps":
                 app_id, action = parts[3], parts[4]
-                name = str(body.get("tool") or body.get("name") or "") if action == "call" else ""
-                if hub.get(app_id) is None and voice_routing.requested_service(app_id, name) is None:
+                name = str(body.get("tool") or body.get("name") or "").strip() if action == "call" else ""
+                legacy_embed = app_id in LEGACY_EMBED_IDS and name in SERVICE_TOOLS["embed"]
+                if hub.get(app_id) is None and not legacy_embed and voice_routing.requested_service(app_id, name) is None:
                     return self._json({"ok": False, "error": "unknown app"}, 404)
                 if action == "call":
                     who = self._family_ok()

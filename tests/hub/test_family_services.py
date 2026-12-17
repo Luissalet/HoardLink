@@ -58,7 +58,7 @@ def test_voice_app_alias_uses_one_catalogue_entry_and_start_lock(tmp_path, monke
 
 
 def test_owner_catalogues_and_missing_services_do_not_start_models(monkeypatch):
-    owners = {owner for _, owner, _ in services.SERVICES} - {"borges", "hub"}
+    owners = {owner for _, owner, _ in services.SERVICES} - {"hub"}
     apps = {owner: SimpleNamespace(id=owner, name=owner.title(), url="http://fixture.invalid") for owner in owners | {"funes", "prospero"}}
     expected = defaultdict(set)
     for key, owner, required in services.SERVICES:
@@ -84,7 +84,7 @@ def test_owner_catalogues_and_missing_services_do_not_start_models(monkeypatch):
         "dictation_session_turn", "dictation_session_fix", "dictation_session_cancel", "dictation_session_undo",
     ]
     assert rows["tts"]["state"] == "incompatible" and rows["tts"]["missing_tools"] == ["voice_tts"]
-    assert rows["embed"]["state"] == "missing"
+    assert rows["embed"]["available"] and rows["embed"]["owner"] == "mopple"
     assert rows["know"]["available"] and rows["know"]["owner"] == "mopple"
     assert rows["storage"]["available"] and rows["storage"]["owner"] == "atlas"
     assert rows["mail"]["available"] and rows["mail"]["owner"] == "hub"
@@ -123,7 +123,7 @@ def test_slow_voice_catalogue_is_retried_and_available_fallback_wins(monkeypatch
 
 
 def test_a_local_owner_with_nothing_listening_is_down_not_timed_out(monkeypatch):
-    apps = {"borges": SimpleNamespace(id="borges", name="Borges", url="http://127.0.0.1:59871/compat/borges", port=59871),
+    apps = {"mopple": SimpleNamespace(id="mopple", name="Mopple", url="http://127.0.0.1:59871", port=59871),
             "kafka": SimpleNamespace(id="kafka", name="Kafka", url="http://127.0.0.1:59872", port=59872)}
     asked = []
 
@@ -137,7 +137,7 @@ def test_a_local_owner_with_nothing_listening_is_down_not_timed_out(monkeypatch)
     rows = {r["service"]: r for r in facet.status()["services"]}
     assert rows["embed"]["state"] == "down" and "59871" in rows["embed"]["error"] and not rows["embed"]["available"]
     assert rows["docs"]["state"] == "ready" and rows["docs"]["available"]
-    assert "borges" not in asked and "kafka" in asked
+    assert "mopple" not in asked and "kafka" in asked
     assert facet.status() is facet.status()   # nothing timed out, so the answer is cached
 
 

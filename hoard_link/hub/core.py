@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 import time
 from typing import Any, Callable, Optional
 
+from ..service_contracts import LEGACY_EMBED_IDS, OWNERS, SERVICE_TOOLS
 from . import HUB_VERSION, SERVICE
 from .config import HubConfig
 from .browser_lanes import LaneArbiter
@@ -1113,9 +1114,14 @@ class Hub:
     def call_app(self, app_id: str, tool: str, arguments: Optional[dict[str, Any]] = None, *,
                  caller: str = "hub", timeout: float = 120.0, reason: Optional[str] = None,
                  agent: Optional[str] = None, session: Optional[str] = None) -> dict[str, Any]:
-        """Route common voice tools, preserving explicit calls to other tools."""
-        service = voice_routing.requested_service(app_id, tool)
+        """Route shared tools while preserving explicit calls to unrelated app tools."""
         context = {"caller": caller, "timeout": timeout, "reason": reason, "agent": agent, "session": session}
+        tool = str(tool or "").strip()
+        if app_id in LEGACY_EMBED_IDS and tool in SERVICE_TOOLS["embed"]:
+            owner = OWNERS["embed"]
+            res = self._call_app_direct(owner, tool, arguments, **context)
+            return {**res, "service_owner": owner}
+        service = voice_routing.requested_service(app_id, tool)
         fallback_service = self._service_with_fallback(app_id, tool)
         if fallback_service is not None:
             return self._call_with_fallback(fallback_service, app_id, tool, arguments, context)
@@ -1127,7 +1133,7 @@ class Hub:
         return self._call_app_direct(app_id, tool, arguments, **context)
 
     # -- family services with an always-on fallback -------------------------------------------------------------
-    # A family service whose owner lives inside a desktop app (``embed``: Borges inside Writer) can have a windowless
+    # A family service whose owner lives inside a desktop app can have a windowless
     # app that serves the same tools with the same model (manifest ``x-family.service_fallback: "<service>"``). Its
     # tools go to the owner while the owner answers and to the fallback otherwise, so the service never depends on a
     # window being open. Only read-only tools are listed in such a service, so trying the fallback after an owner that
@@ -1135,12 +1141,12 @@ class Hub:
 
     def service_fallback_app(self, service: str) -> Optional[App]:
         """The app that serves ``service`` when its owner does not (``x-family.service_fallback``), or None."""
+        if service == "embed":
+            return None  # An old fallback manifest must never change the model behind an index.
         return next((a for a in self.apps
                      if (getattr(a, "family", None) or {}).get("service_fallback") == service), None)
 
     def _service_with_fallback(self, app_id: str, tool: str) -> Optional[str]:
-        from ..service_contracts import OWNERS, SERVICE_TOOLS
-
         app = self.get(app_id)
         target = app.id if app is not None else app_id
         for service, owner in OWNERS.items():
@@ -1160,8 +1166,6 @@ class Hub:
 
     def service_served_by(self, app_id: str, *, owner_running: Optional[bool] = None) -> Optional[str]:
         """Report a healthy fallback even if the owner's host port is shared with a disabled module."""
-        from ..service_contracts import OWNERS
-
         app = self.get(app_id)
         if app is None or owner_running:
             return None
@@ -1229,6 +1233,14 @@ class Hub:
 
     def app_tools(self, app_id: str) -> dict[str, Any]:
         app = self.get(app_id)
+        if app is None and app_id in LEGACY_EMBED_IDS:
+            # Service-only aliases must never expose unrelated tools or launch controls.
+            owner = OWNERS["embed"]
+            catalog = self.app_tools(owner)
+            if not catalog.get("ok"):
+                return catalog
+            return {**catalog, "app": app_id, "service_owner": owner, "instructions": "",
+                    "tools": [t for t in catalog["tools"] if isinstance(t, dict) and t.get("name") in SERVICE_TOOLS["embed"]]}
         if app is None:
             return {"ok": False, "error": f"unknown app: {app_id}"}
         app = self.reachable(app)

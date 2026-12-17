@@ -7,6 +7,7 @@ from ._hub_fakes import make_hub, http, serve
 
 def test_embeddings_ready_does_not_mean_library_import_is_ready(monkeypatch):
     apps = {owner: SimpleNamespace(name=owner, url="http://127.0.0.1:1") for _, owner, _ in services.SERVICES}
+    apps["borges"] = SimpleNamespace(name="borges", url="http://127.0.0.1:1")
     expected = {owner: set() for owner in apps}
     for _, owner, required in services.SERVICES:
         expected[owner].update(required)

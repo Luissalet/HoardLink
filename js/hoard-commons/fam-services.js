@@ -36,7 +36,7 @@ const CACHE_MS = 30000;
 const UNAVAILABLE = new Set(["hub_down", "app_down", "app_missing", "tool_missing"]);
 const DONE_STATES = ["done", "error", "cancelled", "interrupted", "failed"];
 const ACTIVE_DOWNLOAD = ["queued", "downloading", "processing"];
-const { media: LINKS, docs: KAFKA, embed: BORGES, know: MOPPLE } = OWNERS;
+const { media: LINKS, docs: KAFKA, embed: EMBED_OWNER, know: MOPPLE } = OWNERS;
 const previousOwners = serviceContract.previous_owners || {};
 const { stt: FUNES = OWNERS.stt, tts: PROSPERO = OWNERS.tts } = previousOwners;
 
@@ -523,14 +523,14 @@ export const docsOcrStatus = safe(KAFKA, (jobId = "", { waitS = 0, timeoutS = 30
   return kafka("ocr_status", cleanArgs({ job_id: jobId, wait_s: jobId ? w : null }), Math.max(Number(timeoutS), w + HUB_MARGIN_S));
 });
 
-// ---- embeddings (Borges) -----------------------------------------------------------------------------------------------------------
+// ---- embeddings (Mopple) -----------------------------------------------------------------------------------------------------------
 
-export const embedStatus = safe(BORGES, async ({ timeoutS = 30 } = {}) => {
-  const r = await callTool(BORGES, "embed_status", {}, { timeoutS });
-  if (!r.ok) return publicError(r, BORGES);
+export const embedStatus = safe(EMBED_OWNER, async ({ timeoutS = 30 } = {}) => {
+  const r = await callTool(EMBED_OWNER, "embed_status", {}, { timeoutS });
+  if (!r.ok) return publicError(r, EMBED_OWNER);
   const data = isObj(r.data) ? { ...r.data } : {};
   if (data.ready === undefined) data.ready = String(data.state || "") === "ready";
-  return { ok: true, ...data, via: BORGES };
+  return { ok: true, ...data, via: EMBED_OWNER };
 });
 
 function validVectors(vectors, count) {
@@ -553,38 +553,38 @@ function unit(v) {
   return n ? v.map((x) => x / n) : v;
 }
 
-/** Vectors for `texts` from Borges's embedder, in batches. Options: kind ("document"|"query"), normalize (true), batch (64), timeoutS (120 per batch).
- *  Returns { ok, model, dim, vectors, via: "borges" }; `model` and `dim` identify the vector space (store them with the vectors). */
-export const embedTexts = safe(BORGES, async (texts, { kind = "document", normalize = true, batch = 64, timeoutS = 120 } = {}) => {
-  if (!Array.isArray(texts)) return { ok: false, error: "texts must be a list of strings", via: BORGES, kind: "client_error" };
+/** Vectors for `texts` from Mopple's embedder, in batches. Options: kind ("document"|"query"), normalize (true), batch (64), timeoutS (120 per batch).
+ *  Returns { ok, model, dim, vectors, via: "mopple" }; `model` and `dim` identify the vector space (store them with the vectors). */
+export const embedTexts = safe(EMBED_OWNER, async (texts, { kind = "document", normalize = true, batch = 64, timeoutS = 120 } = {}) => {
+  if (!Array.isArray(texts)) return { ok: false, error: "texts must be a list of strings", via: EMBED_OWNER, kind: "client_error" };
   const items = texts.map(String);
   const mode = String(kind || "document").trim().toLowerCase();
-  if (!["document", "query"].includes(mode)) return { ok: false, error: `kind must be document or query, not ${JSON.stringify(kind)}`, via: BORGES, kind: "client_error" };
-  if (!items.length) return { ok: true, model: "", dim: 0, vectors: [], via: BORGES };
+  if (!["document", "query"].includes(mode)) return { ok: false, error: `kind must be document or query, not ${JSON.stringify(kind)}`, via: EMBED_OWNER, kind: "client_error" };
+  if (!items.length) return { ok: true, model: "", dim: 0, vectors: [], via: EMBED_OWNER };
   const size = Math.max(1, Math.min(Math.trunc(batch) || 64, 512));
   const vectors = [];
   let model = "", dim = 0;
   for (let i = 0; i < items.length; i += size) {
     const part = items.slice(i, i + size);
-    const r = await callTool(BORGES, "embed_texts", { texts: part, kind: mode, normalize: Boolean(normalize) }, { timeoutS: Number(timeoutS) });
+    const r = await callTool(EMBED_OWNER, "embed_texts", { texts: part, kind: mode, normalize: Boolean(normalize) }, { timeoutS: Number(timeoutS) });
     if (!r.ok) {
-      const out = publicError(r, BORGES);
+      const out = publicError(r, EMBED_OWNER);
       if (i) out.error = `${out.error} (after ${i} of ${items.length} texts)`;
       return out;
     }
     const data = isObj(r.data) ? r.data : {};
     let got = validVectors(data.vectors, part.length);
-    if (!got) return { ok: false, error: "Borges returned a wrong number or shape of vectors", via: BORGES, kind: "tool_error" };
+    if (!got) return { ok: false, error: "Mopple returned a wrong number or shape of vectors", via: EMBED_OWNER, kind: "tool_error" };
     const thisModel = String(data.model || "");
-    if (i && (thisModel !== model || got[0].length !== dim)) return { ok: false, error: `the embedding model changed during the call (${JSON.stringify(model)} -> ${JSON.stringify(thisModel)}); try again`, via: BORGES, kind: "tool_error" };
+    if (i && (thisModel !== model || got[0].length !== dim)) return { ok: false, error: `the embedding model changed during the call (${JSON.stringify(model)} -> ${JSON.stringify(thisModel)}); try again`, via: EMBED_OWNER, kind: "tool_error" };
     model = thisModel; dim = got[0].length;
     if (normalize && data.normalized === false) got = got.map(unit);
     vectors.push(...got);
   }
-  return { ok: true, model, dim, vectors, via: BORGES };
+  return { ok: true, model, dim, vectors, via: EMBED_OWNER };
 });
 
-export const embedQuery = safe(BORGES, async (text, { normalize = true, timeoutS = 60 } = {}) => {
+export const embedQuery = safe(EMBED_OWNER, async (text, { normalize = true, timeoutS = 60 } = {}) => {
   const res = await embedTexts([String(text ?? "")], { kind: "query", normalize, timeoutS });
   return res.ok ? { ok: true, model: res.model, dim: res.dim, vector: res.vectors[0], via: res.via } : res;
 });

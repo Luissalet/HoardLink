@@ -37,7 +37,7 @@ def run(hub_url: str, token_file: Path, body: str, timeout: float = 90.0):
 @pytest.fixture
 def hub(tmp_path):
     h = FakeHub()
-    for app in ("links", "funes", "prospero", "kafka", "borges"):
+    for app in ("links", "funes", "prospero", "kafka", "mopple"):
         h.app(app)
     (tmp_path / "mcp-token").write_text(TOKEN, encoding="utf-8")
     yield h
@@ -380,8 +380,8 @@ def test_documents_pdf_ops_extract_and_ocr(hub, tmp_path):
 def test_embeddings_batches_and_model_drift(hub, tmp_path):
     def embed(args, call):
         return {"model": "bge-small", "dim": 2, "vectors": [[3.0, 4.0] if t else [0.0, 1.0] for t in args["texts"]], "normalized": False}
-    hub.on("borges", "embed_texts", embed)
-    hub.on("borges", "embed_status", {"backend": "fastembed", "model": "bge-small", "dim": 2, "state": "ready"})
+    hub.on("mopple", "embed_texts", embed)
+    hub.on("mopple", "embed_status", {"backend": "fastembed", "model": "bge-small", "dim": 2, "state": "ready"})
     out = run(hub.url, tmp_path / "mcp-token", """
       return { many: await fam.embedTexts(['a', 'b', 'c'], { batch: 2 }), query: await fam.embedQuery('q'), status: await fam.embedStatus(),
                bad: await fam.embedTexts(['a'], { kind: 'x' }), empty: await fam.embedTexts([]) };
@@ -390,10 +390,10 @@ def test_embeddings_batches_and_model_drift(hub, tmp_path):
     assert out["many"]["vectors"][0] == pytest.approx([0.6, 0.8])                       # unit length even though the hub said normalized: false
     assert [len(c["args"]["texts"]) for c in hub.of("embed_texts")[:2]] == [2, 1]
     assert out["query"]["vector"] == pytest.approx([0.6, 0.8]) and hub.of("embed_texts")[2]["args"]["kind"] == "query"
-    assert out["status"] == {"ok": True, "backend": "fastembed", "model": "bge-small", "dim": 2, "state": "ready", "ready": True, "via": "borges"}
+    assert out["status"] == {"ok": True, "backend": "fastembed", "model": "bge-small", "dim": 2, "state": "ready", "ready": True, "via": "mopple"}
     assert out["bad"]["kind"] == "client_error" and out["empty"]["vectors"] == []
 
-    hub.on("borges", "embed_texts", sequence(lambda a, c: {"model": "m1", "dim": 2, "vectors": [[1, 0]] * len(a["texts"])}, lambda a, c: {"model": "m2", "dim": 2, "vectors": [[1, 0]] * len(a["texts"])}))
+    hub.on("mopple", "embed_texts", sequence(lambda a, c: {"model": "m1", "dim": 2, "vectors": [[1, 0]] * len(a["texts"])}, lambda a, c: {"model": "m2", "dim": 2, "vectors": [[1, 0]] * len(a["texts"])}))
     drift = run(hub.url, tmp_path / "mcp-token", "return await fam.embedTexts(['a', 'b', 'c'], { batch: 2 });")
     assert drift["ok"] is False and "changed during the call" in drift["error"]
 
@@ -402,7 +402,7 @@ def test_errors_hub_down_app_down_missing_tool_and_auth(hub, tmp_path):
     down = run(f"http://127.0.0.1:{free_port()}", tmp_path / "mcp-token", """
       return [await fam.mediaDownload('https://x.test/v'), await fam.transcribe('/a.wav'), await fam.speak('hola'), await fam.pdfInfo('/a.pdf'), await fam.embedTexts(['a'])];
     """)
-    assert [r["error"] for r in down] == ["hub unreachable"] * 5 and [r["via"] for r in down] == ["links", "funes", "prospero", "kafka", "borges"]
+    assert [r["error"] for r in down] == ["hub unreachable"] * 5 and [r["via"] for r in down] == ["links", "funes", "prospero", "kafka", "mopple"]
     assert all(r["kind"] == "hub_down" for r in down)
     hub.set_state("kafka", "stopped")
     out = run(hub.url, tmp_path / "mcp-token", """

@@ -13,7 +13,7 @@ call exactly these tools, and the migration table at the end says which app swit
 | Natural dictation and structured fields | `boltagon` (Boltagon's Hoard, Python) | `boltagon_hoard.client.DictationClient` | `boltagon-client.js` from the app |
 | Text to speech | `boltagon` | `fam_media.speak`, `speak_bytes` | `speak` |
 | PDF operations, extraction, OCR | `kafka` (Kafka's Hoard, Python) | `fam_docs.*` | `pdf*`, `imagesToPdf`, `imagesCompress`, `docsExtract`, `docsOcr*` |
-| Text embeddings | `borges` (Borges's Hoard, Python) | `fam_embed.status`, `embed_texts`, `embed_query` | `embedStatus`, `embedTexts`, `embedQuery` |
+| Text embeddings | `mopple` (Mopple's Hoard, Python) | `fam_embed.status`, `embed_texts`, `embed_query` | `embedStatus`, `embedTexts`, `embedQuery` |
 | Knowledge | `mopple` (Mopple's Hoard, Python) | `fam_know.*` | `knowRemember`, `knowRecall`, `knowReplay`, and the other `know*` functions below |
 | Outbound mail and remote drafts | `hub` (mail gateway, accounts in Faustus) | `fam_mail.send_status`, `fam_mail.send` | `mailStatus`, `mailSend` |
 
@@ -278,19 +278,23 @@ Result: the `read_any` shape plus `ok`, `via` (`"kafka"` | `"local"`), `pages_oc
 `hoard_link.docs.readers_lite.read_any(name, bytes)` on the file (<= 200 MB; everything but OCR; a scan comes back `needs_ocr: True` with the note
 `"OCR was not run: Kafka's Hoard is not available"`). `ocr_image` and `ocr_pdf` have no local fallback (the engine is Kafka's).
 
-## 6. Text embeddings: owner `borges` (Borges's Hoard)
+## 6. Text embeddings: owner `mopple` (Mopple's Hoard)
 
-Code: `borges/embedder.py` (`Embedder.embed_documents` / `embed_query`, `FastembedEmbedder`, `make_embedder`; backends `fastembed`, `fake` for tests, `none`),
-`borges/agent_tools.py` (`Tool(...)`), `borges/services.py`. Library search (`library_search` and friends) already exists and is **not** part of this contract.
+The Hub sends embedding calls addressed to `borges` or `borges-embed` to Mopple as well.
+The response identifies the provider in `service_owner`. This routing remains available without the old
+service manifest or a running Writer window. Library tools such as `library_search` keep their own address.
+The legacy availability check at `GET /api/apps/borges` can report `served_by: "mopple"` while the library
+is down. Use `GET /api/apps/borges/status` for the library process.
 
 | Tool | Arguments | Result |
 |---|---|---|
-| `embed_texts` | `texts` (list of 1..512 strings, each cut to the model's limit), `kind` (`document` | `query`, default `document`: `embed_documents` or `embed_query` per text), `normalize` (true) | `{model, dim, vectors: [[float]], normalized: bool}`; vectors in the order of `texts`. When the model is still loading or downloading the tool waits for `ensure_loaded()` up to 100 s, then 503 `embedder_loading`. 400 `embeddings_disabled` when the backend is `none`; 400 `too_many_texts`. |
-| `embed_status` | - | `Embedder.status()` plus `ready`: `{backend, model, dim, state: disabled|loading|downloading|ready|error, error, load_seconds, ready}` |
+| `embed_texts` | `texts` (list of strings), `kind` (`document` or `query`), `normalize` (true) | `{model, dim, vectors: [[float]], normalized: bool}` in input order |
+| `embed_query` | `text`, `normalize` (true) | `{model, dim, vector: [float], normalized: bool}` |
+| `embed_status` | None | `{backend, model, dim, state, ready}` |
 
 **Vector spaces.** Two models give incomparable vectors. `model` and `dim` identify the space: a caller stores both next to its vectors and re-embeds when they change
 (`embed_status()` tells before indexing). The client refuses a call where the model changes between batches (never a mix), and the Link fallback answers with
-`via: "local"` and **its own** `model` (it is a different model: an app that indexed with Borges must not mix them).
+`via: "local"` and **its own** `model`. Keep existing indexes separate until they have been rebuilt with the active model.
 
 Client behaviour: `embed_texts(texts, kind="document", normalize=True, batch=64, timeout_s=120, local_fallback=True, link=None)` sends batches of `batch` (<= 512) and
 checks count and shape; `embed_query(text)` is `kind="query"` of one. Fallback (only when the *first* batch finds nobody: `hub_down`, `app_down`, `app_missing`, `tool_missing`): `link.embed(texts)` of a `hoard_link.Link`,
@@ -533,7 +537,7 @@ keeps (or falls back to) its own code, so a caller can adopt its client first an
 | **Kafka** | its PDF workshop and OCR become the owner side | adds `doc_extract`, `ocr_image`, `ocr_pdf`, `ocr_status` (section 5); its own pipeline calls the same functions in-process |
 | **Funes** | adds `transcribe_file` / `transcribe_status` / `transcribe_cancel` (section 3) and moves its whisper loader to `hoard_link.media.stt.Transcriber` | |
 | **Links** | adds the media tool arguments and `media_info`, `media_subtitles`, `media_audio_for_asr` (section 2) | |
-| **Borges** | adds `embed_texts`, `embed_status` (section 6) | |
+| **Mopple** | serves `embed_texts`, `embed_query`, `embed_status` (section 6) | |
 | **Prospero** | adds `engine` and `speed` to `voice_tts` (section 4) | |
 
 ## 9. Owner checklist (what to build, where, how to test)
@@ -544,7 +548,7 @@ keeps (or falls back to) its own code, so a caller can adopt its client first an
   fake `Transcriber` (`model_factory`).
 * **Prospero** (`family_api.py:TtsBody`, `family_tools.py:tts`, `mcp_server.py:voice_tts`): `engine`, `speed`; `tests/test_family.py` has `FakeTTS`.
 * **Kafka** (`agent_tools.py`, `ocr.py`, `readers.py`): `doc_extract`, `ocr_image`, `ocr_pdf`, `ocr_status`, one in-memory job table shared by the last three; `Ocr(factory=...)` for tests.
-* **Borges** (`agent_tools.py`, `embedder.py`): `embed_texts`, `embed_status`; `FakeEmbedder` for tests.
+* **Mopple** (`mopple_hoard/tools`, `mopple_hoard/embed`): `embed_texts`, `embed_query`, `embed_status`.
 * Every new tool: in the owner's `/api/agent/tools` with the description style of its app (English first line + Spanish synonyms line), routed by `/api/agent/call`, `readOnlyHint` /
   `idempotentHint` set (`transcribe_file`, `doc_extract`, `ocr_*`, `embed_*` are read-only toward the person's data; `media_download`, `transcribe_cancel` are not).
 * The client tests (`tests/commons/test_fam_{media,docs,embed}.py`, `test_fam_services_js.py`) run against a fake hub (`tests/commons/fam_hub.py`) that mimics the table in section 1; an

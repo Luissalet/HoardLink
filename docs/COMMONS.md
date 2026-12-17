@@ -24,7 +24,7 @@ Two shapes:
 | Natural dictation and structured fields | — | Boltagon's Hoard | Python and JS clients in the owner |
 | Text to speech | — | Prospero's Hoard | `fam_media.speak` |
 | PDF operations, document extraction, OCR | `hoard_link.docs.*` (light readers) | Kafka's Hoard | `fam_docs` |
-| Text embeddings | `hoard_link.docs.vecmath` | Borges's Hoard | `fam_embed` |
+| Text embeddings | `hoard_link.docs.vecmath` | Mopple's Hoard | `fam_embed` |
 | Mail, notifications, agenda, references | — | hub facets | `fam_mail`, `fam_notify`, `fam_agenda`, `fam_refs` |
 
 ## Rules for code in the commons
