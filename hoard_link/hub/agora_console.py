@@ -2393,6 +2393,7 @@ class AgoraConsoleFacet(Facet):
             if not picked:
                 if provider == "faustus":
                     try:
+                        agora_faustus.validate_worker_apps(self.hub, args.get("file_scope"))
                         with _STARTING_LOCK:
                             agora_faustus.launch_service(self.hub)
                     except agora_faustus.WorkerLaunchError as exc:
@@ -2444,10 +2445,9 @@ class AgoraConsoleFacet(Facet):
             if vitruvius_receipt_agent:
                 scope["vitruvius_receipt_agent"] = vitruvius_receipt_agent
             try:
+                apps = agora_faustus.validate_worker_apps(self.hub, scope.get("declared_paths"))
                 with _STARTING_LOCK:
                     faustus_target = agora_faustus.launch_service(self.hub)
-                declared = scope.get("declared_paths")
-                apps = declared.get("apps", {}) if isinstance(declared, dict) else {}
                 agora_faustus.worker_order(self, scope.get("task_id"), apps)
             except agora_faustus.WorkerLaunchError as exc:
                 return exc.reply(args.get("lang"))

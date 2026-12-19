@@ -1276,6 +1276,8 @@ def test_faustus_worker_mcp_order_and_registration(tmp_path, monkeypatch, with_r
     facet.hub.app_tools = app_tools
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts" / "faustus_run.py").write_text("# fixture", encoding="utf-8")
+    src = tmp_path / "src"
+    src.mkdir()
     catalog = {**facet._provider_cache, "faustus": {"state": "available", "current_model": "fixture", "catalog": [
         {"id": "fixture", "model_id": "fixture", "endpoint_id": "fixture", "efforts": []},
     ]}}
@@ -1351,6 +1353,9 @@ def test_faustus_worker_mcp_order_and_registration(tmp_path, monkeypatch, with_r
                     "app_project_create", "app_project_get", "app_project_preview",
                     *[f"fixture_tool_{i}" for i in range(tool_count)]]
         app_scope = {"apps": {"nightingale": ["data_ingest"], "writer": ["wh_document_new"], "vitruvius": frontend}}
+        supported = {app: {name: (set(), set()) for name in tools} for app, tools in app_scope["apps"].items()}
+        supported["vitruvius"][patch] = (set(), set())
+        (src / "worker_app_scope.py").write_text(f"_SUPPORTED = {supported!r}\n", encoding="utf-8")
         rejected = tool("create", **options, task_id=standalone["id"], file_scope=app_scope)
         assert not rejected["ok"] and rejected["code"] == "worker_order_job_required"
         assert "hub_agora_plan_set" in rejected["error_i18n"]["es"]

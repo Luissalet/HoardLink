@@ -7,10 +7,12 @@ the credential from the Faustus installation supplying the catalog.
 """
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import ntpath
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -50,16 +52,17 @@ DECLARED_PATHS = {
 
 
 class WorkerLaunchError(ValueError):
-    def __init__(self, code: str, es: str, en: str, status: int = 409):
+    def __init__(self, code: str, es: str, en: str, status: int = 409, *, details: dict | None = None):
         self.code = code
         self.status = status
         self.messages = {"es": es, "en": en}
+        self.details = details or {}
         super().__init__(f"{en} / {es}")
 
     def reply(self, lang: str | None) -> dict:
         return {"ok": False, "status": self.status, "code": self.code,
                 "error": self.messages[lang] if lang in ("es", "en") else str(self),
-                "error_i18n": self.messages}
+                "error_i18n": self.messages, **self.details}
 
 
 def worker_data(console: Any, agent: str) -> Path:
@@ -189,6 +192,70 @@ def proposed_files(console: Any, task_id: int | None) -> dict:
     return {"read_files": sorted(files), "read_paths": sorted(folders), "asset_folders": sorted(suggestions)}
 
 
+def _declared_apps(declared: Any) -> dict[str, list[str]]:
+    apps = declared.get("apps", {}) if isinstance(declared, dict) else {}
+    if (not isinstance(apps, dict) or len(apps) > 8
+            or any(not isinstance(app, str) or not 1 <= len(app) <= 64
+                   or not isinstance(tools, list) or not 1 <= len(tools) <= MAX_APP_TOOLS
+                   or any(not isinstance(tool, str) or not 1 <= len(tool) <= 100 for tool in tools)
+                   for app, tools in apps.items())):
+        raise WorkerLaunchError("invalid_worker_app_scope",
+                                "Declara los identificadores exactos de aplicaciones y herramientas.",
+                                "Declare exact app and tool IDs.", status=400)
+    return apps
+
+
+def _app_catalog(root: Path) -> dict[str, list[str]]:
+    path = root / "src" / "worker_app_scope.py"
+    source = ast.parse(path.read_text(encoding="utf-8"))
+    data = next((ast.literal_eval(node.value) for node in source.body
+                 if isinstance(node, ast.Assign) and any(
+                     isinstance(target, ast.Name) and target.id == "_SUPPORTED" for target in node.targets)), None)
+    if (not isinstance(data, dict) or not data
+            or any(not isinstance(app, str) or not isinstance(tools, dict) or not tools
+                   or any(not isinstance(tool, str) for tool in tools) for app, tools in data.items())):
+        raise ValueError("Invalid worker app catalog")
+    return {app: sorted(tools) for app, tools in data.items()}
+
+
+def validate_worker_apps(hub: Any, declared: Any) -> dict[str, list[str]]:
+    """Check app IDs against the same local installation that runs the child."""
+    apps = _declared_apps(declared)
+    if not apps:
+        return apps
+    try:
+        root, _ = hub.faustus_runtime.installation()
+        catalog = _app_catalog(Path(root)) if root is not None else {}
+    except (AttributeError, OSError, SyntaxError, ValueError):
+        catalog = {}
+    if not catalog:
+        raise WorkerLaunchError("worker_app_catalog_unavailable",
+                                "No se puede leer el catálogo de herramientas del trabajador.",
+                                "The worker app tool catalog could not be read.")
+    for app, tools in apps.items():
+        if app not in catalog:
+            supported = ", ".join(sorted(catalog))
+            requested = ", ".join(repr(tool) for tool in tools)
+            raise WorkerLaunchError(
+                "unsupported_worker_app",
+                f"Aplicación {app!r} no admitida con las herramientas {requested}. Aplicaciones admitidas: {supported}.",
+                f"Unsupported app {app!r} with tools {requested}. Supported apps: {supported}.",
+                status=400, details={"app": app, "requested_tools": tools, "supported_apps": catalog},
+            )
+        allowed = catalog[app]
+        rejected = list(dict.fromkeys(tool for tool in tools if tool not in allowed))
+        if rejected:
+            requested = ", ".join(repr(tool) for tool in rejected)
+            supported = ", ".join(allowed)
+            raise WorkerLaunchError(
+                "unsupported_worker_app_tool",
+                f"Herramientas no admitidas para {app!r}: {requested}. Herramientas admitidas: {supported}.",
+                f"Unsupported tools for {app!r}: {requested}. Supported tools: {supported}.",
+                status=400, details={"app": app, "unsupported_tools": rejected, "supported_tools": allowed},
+            )
+    return apps
+
+
 def file_scope(workspace: str, declared: Any = None, proposal: dict | None = None) -> dict:
     roots = _declared_paths(declared)
     proposal = proposal or {}
@@ -202,13 +269,7 @@ def file_scope(workspace: str, declared: Any = None, proposal: dict | None = Non
             raise ValueError("read_budget must be a non-negative integer. "
                              "/ read_budget debe ser un número entero igual o mayor que cero.")
         scope["read_budget"] = budget
-    apps = declared.get("apps", {})
-    if (not isinstance(apps, dict) or len(apps) > 8
-            or any(not isinstance(app, str) or not 1 <= len(app) <= 64
-                   or not isinstance(tools, list) or not 1 <= len(tools) <= MAX_APP_TOOLS
-                   or any(not isinstance(tool, str) or not 1 <= len(tool) <= 100 for tool in tools)
-                   for app, tools in apps.items())):
-        raise ValueError("Declare exact app and tool IDs. / Declara los identificadores exactos de aplicaciones y herramientas.")
+    apps = _declared_apps(declared)
     if apps:
         scope["apps"] = apps
     return scope
@@ -600,6 +661,25 @@ def reactivate_apprentice_binding(console: Any, base: str, session: str) -> None
         raise RuntimeError("Faustus could not reactivate the apprentice chat binding.")
 
 
+def _startup_error(path: Path, offset: int) -> str:
+    """Find a diagnostic written by this launch in a bounded log tail."""
+    try:
+        with path.open("rb") as log:
+            log.seek(0, os.SEEK_END)
+            start = max(offset, log.tell() - 64 * 1024)
+            log.seek(start)
+            if start > offset:
+                log.readline()
+            lines = log.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        line = line.strip()
+        if re.match(r"^(?:[\w.]*(?:Error|Exception)|SystemExit|KeyboardInterrupt):|^(?:ERROR|CRITICAL|FATAL)\b", line):
+            return "".join(char for char in line if char.isprintable())
+    return ""
+
+
 def start_pc(console: Any, agent: str, root: Path, python: str, endpoint: str, model: str, *,
              file_scope: dict, api_key: str = "", resume: bool = False) -> dict:
     data = worker_data(console, agent)
@@ -640,7 +720,9 @@ def start_pc(console: Any, agent: str, root: Path, python: str, endpoint: str, m
                "--agora-file-scope", json.dumps(file_scope)]
     if console.space_id == STUDIO:
         command.extend(["--agora-studio", agent])
-    with (data / "server.log").open("a", encoding="utf-8") as log:
+    log_path = data / "server.log"
+    with log_path.open("a", encoding="utf-8") as log:
+        log_offset = log.tell()
         process = launch_worker(console.hub.config, command, cwd=str(root), env=env, log=log)
     from . import procs
     from .contract import _get
@@ -651,8 +733,14 @@ def start_pc(console: Any, agent: str, root: Path, python: str, endpoint: str, m
     try:
         deadline = time.monotonic() + 120
         while time.monotonic() < deadline:
-            if process.poll() is not None:
-                raise RuntimeError(f"PC Faustus exited during startup ({process.returncode}); see {data / 'server.log'}")
+            if (returncode := process.poll()) is not None:
+                error = _startup_error(log_path, log_offset)
+                if api_key:
+                    error = error.replace(api_key, "[redacted]")
+                detail = f"PC Faustus exited during startup ({returncode})"
+                if error:
+                    detail += f". {error[:360]}"
+                raise RuntimeError(f"{detail}; see {log_path}")
             status, body = _get(base + "/api/health", "", 1.0)
             if status == 200 and isinstance(body, dict) and body.get("service") == "faustus":
                 status, servers = console._faustus_session_request("GET", "/api/mcp/servers", base_url=base)
