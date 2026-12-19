@@ -157,6 +157,8 @@ body #hub-content .tab-body { padding:14px 16px; border-radius:10px; }
 .hub-bar { display:flex; height:7px; border-radius:4px; background:var(--card-2); overflow:hidden; }
 .hub-bar .u { background:var(--blue); }
 .hub-bar .r { background:var(--violet); opacity:.7; }
+.hub-gpu-detail { grid-column:2 / -1; display:grid; gap:3px; overflow-wrap:anywhere; color:var(--text); line-height:1.35; }
+.hub-gpu-free { color:var(--muted); }
 .hub-gpu-num { font-family:var(--mono); font-size:var(--hub-fs-1, 12px); white-space:nowrap; }
 
 /* ---- launcher ------------------------------------------------------------------------------------------- */

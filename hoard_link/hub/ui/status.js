@@ -71,6 +71,20 @@
   }
 
   // ---- header status bar ------------------------------------------------------------------------------------
+  // The driver already counts allocations made within a lease.
+  function gpuUsage(x) {
+    const extra = Math.max(0, Math.min(x.total_mb - x.used_mb,
+      (x.base_used_mb || 0) + (x.reserved_mb || 0) - x.used_mb));
+    const available = x.available_mb == null ? '' : tr(`${gb(x.available_mb)} GiB disponibles`, `${gb(x.available_mb)} GiB available`);
+    const labels = (gpu.leases || []).filter(l => l.gpu === x.index).map(l => {
+      const owner = apps.find(a => a.id === l.owner)?.name || l.owner;
+      const purpose = {'resident speech recognition': tr('dictado', 'dictation'),
+        'resident voice synthesis': tr('síntesis de voz', 'speech synthesis')}[l.purpose] || l.purpose;
+      return [owner, purpose, `${gb(l.vram_mb)} GiB`].filter(Boolean).join(' · ');
+    });
+    const title = [`GPU ${x.index} · ${gb(x.used_mb)} / ${gb(x.total_mb)} GiB`, available, ...labels].filter(Boolean).join('\n');
+    return {extra, available, labels, title};
+  }
   function statusbar() {
     const bar = document.getElementById('hub-statusbar'); if (!bar) return;
     bar.replaceChildren();
@@ -90,10 +104,10 @@
     if (c.attention) hoards.append(node('span', 'hub-sb-warn', `${c.attention} ⚠`));
     bar.append(fz, hoards);
     if (gpu?.gpus?.length) {
-      const g = node('a', 'hub-sb-item hub-sb-link hub-sb-gpu'); g.href = '#hub/system'; g.title = gpu.gpus.map(x => `GPU ${x.index}: ${gb(x.used_mb)} / ${gb(x.total_mb)} GB`).join('\n');
+      const g = node('a', 'hub-sb-item hub-sb-link hub-sb-gpu'); g.href = '#hub/system'; g.title = gpu.gpus.map(x => gpuUsage(x).title).join('\n');
       g.append(node('strong', '', 'GPU'));
       for (const x of gpu.gpus) {
-        const meter = node('span', 'hub-mini-meter'); const fill = node('span'); fill.style.height = Math.min(100, (x.used_mb + (x.reserved_mb || 0)) / x.total_mb * 100) + '%'; meter.append(fill); g.append(meter);
+        const meter = node('span', 'hub-mini-meter'); const fill = node('span'); fill.style.height = Math.min(100, (x.used_mb + gpuUsage(x).extra) / x.total_mb * 100) + '%'; meter.append(fill); g.append(meter);
       }
       const used = gpu.gpus.reduce((s, x) => s + x.used_mb, 0), total = gpu.gpus.reduce((s, x) => s + x.total_mb, 0);
       g.append(node('span', 'hub-sb-text', `${gb(used)}/${gb(total)} GB`));
@@ -142,13 +156,22 @@
     const bars = node('div', 'hub-gpu-bars');
     for (const x of gpu?.gpus || []) {
       const row = node('a', 'hub-gpu-bar'); row.href = '#hub/system';
-      const pct = Math.min(100, x.used_mb / x.total_mb * 100), res = Math.max(0, Math.min(100 - pct, (x.reserved_mb || 0) / x.total_mb * 100));
+      const {extra, available, labels, title} = gpuUsage(x);
+      row.title = title;
+      const pct = Math.min(100, x.used_mb / x.total_mb * 100), res = extra / x.total_mb * 100;
       const track = node('span', 'hub-bar'); const u = node('span', 'u'); u.style.width = pct + '%'; const r = node('span', 'r'); r.style.width = res + '%'; track.append(u, r);
-      row.append(node('b', '', String(x.index)), track, node('span', 'hub-gpu-num', `${gb(x.used_mb)}/${gb(x.total_mb)}`));
+      row.append(node('b', '', String(x.index)), track, node('span', 'hub-gpu-num', `${gb(x.used_mb)}/${gb(x.total_mb)} GiB`));
+      if (labels.length) {
+        const detail = node('span', 'hub-gpu-detail');
+        detail.append(node('span', 'hub-gpu-free', available));
+        for (const label of labels) detail.append(node('span', '', label));
+        row.append(detail);
+      }
       bars.append(row);
     }
     if (gpu && !(gpu.gpus || []).length) bars.append(node('p', 'hub-tile-sub', tr('Sin GPU NVIDIA detectada.', 'No NVIDIA GPU detected.')));
     gz.append(bars);
+    if (leases) gz.append(node('p', 'hub-tile-sub', tr('Azul: en uso · Morado: reserva sin usar', 'Blue: in use · Purple: unused reservation')));
     box.append(fz, hz, gz);
   }
 
