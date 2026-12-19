@@ -9,6 +9,7 @@ import textwrap
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -211,7 +212,7 @@ def test_kill_tree_by_pid_forced():
                          start_new_session=not proc.IS_WIN)
     time.sleep(0.4)
     try:
-        assert proc.kill_tree(p.pid, grace_s=0.5) is True or p.poll() is not None
+        assert proc.kill_tree(p.pid, created_at=proc.process_created(p.pid), grace_s=0.5) is True or p.poll() is not None
     finally:
         p.kill()
         p.wait()
@@ -227,54 +228,42 @@ def test_request_stop_posix_is_polite():
     assert p.wait(timeout=10) == 0 and p.stdout.read().strip() == "saved"
 
 
-def test_kill_tree_windows_uses_taskkill_tree(monkeypatch):
-    calls: list[list[str]] = []
+def _fake_windows_stop(monkeypatch, pid):
+    calls = []
     state = {"alive": True}
 
-    class Fake:
-        pid = 4242
+    def terminate(handle):
+        calls.append(("force", handle))
+        state["alive"] = False
 
-        def poll(self):
-            return None if state["alive"] else 1
+    def request(command, **kwargs):
+        calls.append(("polite", command))
+        return subprocess.CompletedProcess(command, 0, b"", b"")
 
-        def kill(self):
-            pass
-
-    def fake_run(cmd, **kw):
-        calls.append(cmd)
-        if "/F" in cmd:
-            state["alive"] = False
-        return subprocess.CompletedProcess(cmd, 0, b"", b"")
-
+    processes = SimpleNamespace(
+        pid=lambda handle: handle,
+        alive=lambda handle: state["alive"],
+        created=lambda handle: 116_444_736_010_000_000,
+        parents=dict,
+        terminate=terminate,
+    )
+    child = SimpleNamespace(pid=pid, _handle=pid, poll=lambda: None if state["alive"] else 1)
     monkeypatch.setattr(proc, "IS_WIN", True)
-    monkeypatch.setattr(proc.subprocess, "run", fake_run)
-    assert proc.kill_tree(Fake(), grace_s=0.2) is True
-    assert calls[0] == ["taskkill", "/PID", "4242", "/T"]
-    assert calls[1] == ["taskkill", "/PID", "4242", "/T", "/F"]
+    monkeypatch.setattr(proc, "_WindowsProcesses", lambda: processes)
+    monkeypatch.setattr(proc, "run_hidden", request)
+    return child, calls
+
+
+def test_kill_tree_windows_uses_taskkill_tree(monkeypatch):
+    child, calls = _fake_windows_stop(monkeypatch, 4242)
+    assert proc.kill_tree(child, grace_s=0.01) is True
+    assert calls == [("polite", ["taskkill", "/PID", "4242"]), ("force", 4242)]
 
 
 def test_kill_tree_windows_zero_grace_goes_straight_to_force(monkeypatch):
-    calls: list[list[str]] = []
-    state = {"alive": True}
-
-    class Fake:
-        pid = 7
-
-        def poll(self):
-            return None if state["alive"] else 0
-
-        def kill(self):
-            pass
-
-    def fake_run(cmd, **kw):
-        calls.append(cmd)
-        state["alive"] = False
-        return subprocess.CompletedProcess(cmd, 0, b"", b"")
-
-    monkeypatch.setattr(proc, "IS_WIN", True)
-    monkeypatch.setattr(proc.subprocess, "run", fake_run)
-    assert proc.kill_tree(Fake(), grace_s=0) is True
-    assert calls == [["taskkill", "/PID", "7", "/T", "/F"]]
+    child, calls = _fake_windows_stop(monkeypatch, 7)
+    assert proc.kill_tree(child, grace_s=0) is True
+    assert calls == [("force", 7)]
 
 
 def test_windows_creation_flags(monkeypatch):

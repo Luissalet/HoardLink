@@ -679,7 +679,7 @@ def _cleanup_tracked_fake_apps(root: Path) -> None:
             if (Path(process.cwd()).resolve() != root.resolve()
                     or "fake_pkg" not in process.cmdline()):
                 continue
-            proc.kill_tree(pid, grace_s=0)
+            proc.kill_tree(pid, created_at=created, grace_s=0)
         except psutil.NoSuchProcess:
             bridge._children.pop(key, None)
         else:
@@ -803,7 +803,7 @@ def test_stdio_host_exit_does_not_take_down_autostarted_app(fake_package, faustu
                 if (abs(current.create_time() - server_created) <= 0.01
                         and Path(current.cwd()).resolve() == fake_package.resolve()
                         and "fake_pkg" in current.cmdline()):
-                    proc.kill_tree(server_pid, grace_s=0)
+                    proc.kill_tree(server_pid, created_at=server_created, grace_s=0)
             except psutil.Error:
                 pass
 

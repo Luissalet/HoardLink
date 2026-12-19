@@ -215,6 +215,7 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
 
   async function relay(res, req, route, { method = "GET", body = undefined, contentType = "application/json", headers = {} } = {}) {
     const base = await locate();
+    const publication = completedCheck;
     const controller = new AbortController();
     res.on("close", () => { if (!res.writableFinished) controller.abort(); });
     let upstream;
@@ -222,8 +223,10 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
       upstream = await transport(base + route, { method, body, signal: controller.signal,
         headers: { ...auth, ...headers, "Content-Type": contentType } });
     } catch (cause) {
-      if (selected === base) selected = null;
-      forgetPlacement();
+      if (selected === base && completedCheck === publication) {
+        selected = null;
+        forgetPlacement();
+      }
       const error = new Error("Faustus copilot connection failed", { cause });
       error.status = 503;
       throw error;

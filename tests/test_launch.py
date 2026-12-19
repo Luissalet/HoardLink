@@ -270,7 +270,7 @@ def test_a_server_outlives_the_app_that_started_it(home, tmp_path):
     parent = subprocess.Popen([sys.executable, "-c", code], stdout=subprocess.PIPE, text=True, env=env, cwd=str(tmp_path))
     try:
         assert parent.stdout.readline().strip() == "True"
-        launch._kill_tree(parent.pid, grace_s=2)
+        assert launch._kill_tree(parent.pid, grace_s=2, created_at=launch.process_created(parent.pid))
         parent.wait(15)
         ln = Launcher()
         st = ln.status(ln.get("cmd:web"))
@@ -314,7 +314,12 @@ def test_owned_server_runs_its_stop_command_before_removing_supervisor(home, mon
     order = []
     monkeypatch.setattr(ln, "_owned", lambda sid: owner if "kill" not in order else None)
     monkeypatch.setattr(ln, "_run_stop_script", lambda svc: order.append("stop command") or {"ok": True})
-    monkeypatch.setattr(launch, "_kill_tree", lambda pid: order.append("kill"))
+    def stop(pid, *, created_at):
+        assert (pid, created_at) == (123, 1)
+        order.append("kill")
+        return True
+
+    monkeypatch.setattr(launch, "_kill_tree", stop)
     assert ln.stop("cmd:web")["ok"]
     assert order == ["stop command", "kill"] and not ln._state()
 

@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 from .._process import popen_hidden, run_hidden
 from ..atomic import read_json
 from ..mail_helper import INSTALLATION_FILE
+from ..proc import kill_tree, pid_alive
 from . import placement_remote as pr
 
 APPS = ("faustus", "hermes", "prometheus")
@@ -555,31 +556,33 @@ class Placement:
                   f" rm -rf {STACK}/node && mv {STACK}/node.tmp {STACK}/node; {STACK}/node/bin/node -v", timeout=900)
 
     @staticmethod
-    def _bridge_pid(faustus_dir: Path) -> Optional[int]:
+    def _bridge_identity(faustus_dir: Path) -> tuple[Optional[int], Optional[float]]:
+        rec = read_json(faustus_dir / "data" / "whatsapp" / "bridge.json", {})
         try:
-            rec = json.loads((faustus_dir / "data" / "whatsapp" / "bridge.json").read_text(encoding="utf-8"))
-            return int(rec["pid"]) if rec.get("pid") else None
-        except (OSError, ValueError, KeyError, TypeError):
-            return None
+            pid = int(rec.get("pid") or 0)
+        except (AttributeError, ValueError, TypeError):
+            return None, None
+        created = rec.get("spawned_at")
+        if type(created) not in (int, float) or not 0 < created < float('inf'):
+            created = None
+        return (pid, created) if pid > 0 else (None, None)
+
+    @staticmethod
+    def _bridge_pid(faustus_dir: Path) -> Optional[int]:
+        return Placement._bridge_identity(faustus_dir)[0]
 
     def _stop_local_whatsapp(self, faustus_dir: Path) -> None:
-        """The WhatsApp bridge outlives Faustus (detached on purpose). Its session must run in one place only — two
-        copies break its encryption keys — so it stops here before its data travels."""
-        pid = self._bridge_pid(faustus_dir)
-        if not pid:
+        """Stop the verified local bridge before moving its session and encryption keys."""
+        pid, created = self._bridge_identity(faustus_dir)
+        if pid is None:
             return
-        try:
-            if os.name == "nt":
-                seen = run_hidden(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True,
-                                      text=True, creationflags=_flags()).stdout.lower()
-                if "node" not in seen:
-                    return                      # the pid was reused by something else
-                run_hidden(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, creationflags=_flags())
-            else:
-                os.kill(pid, 9)
-            self._log("WhatsApp: puente parado en el PC (su sesión viaja con Faustus)")
-        except Exception:  # noqa: BLE001 - gone already, or not ours
-            return
+        if os.name != "nt" and created is None:
+            if not pid_alive(pid):
+                return
+            raise PlacementError("no se pudo verificar la identidad del puente local de WhatsApp")
+        if not kill_tree(pid, created_at=created, grace_s=0):
+            raise PlacementError("no se pudo verificar o parar el puente local de WhatsApp")
+        self._log("WhatsApp: puente parado en el PC (su sesión viaja con Faustus)")
 
     def _ensure_node(self) -> list[str]:
         """Services survive logout (linger), Prometheus reaches every Spark (itself included) with the key the Sparks share,

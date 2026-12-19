@@ -227,6 +227,7 @@ def test_detached_helper_runs_a_short_lived_child(tmp_path):
     log = tmp_path / "child.log"
     pid = launch.spawn_orphan([sys.executable, "-c", "print('detached child ready')"], str(tmp_path),
                               dict(os.environ), log)
+    created_at = proc.process_created(pid)
     try:
         deadline = time.monotonic() + 10
         while proc.pid_alive(pid) and time.monotonic() < deadline:
@@ -235,7 +236,7 @@ def test_detached_helper_runs_a_short_lived_child(tmp_path):
         assert log.read_text(encoding="utf-8").strip() == "detached child ready"
     finally:
         if proc.pid_alive(pid):
-            proc.kill_tree(pid, grace_s=0)
+            proc.kill_tree(pid, created_at=created_at, grace_s=0)
 
 
 def test_placement_upload_includes_the_standalone_process_helper(tmp_path, monkeypatch):

@@ -80,7 +80,7 @@ export function faustusDestination(url, document = {}) {
     const match = /^spark[ -]?(\d+)$/.exec(node) || /^spark-?(\d+)$/.exec(first);
     return match ? `spark:${match[1]}` : "spark";
   }
-  if (host === "localhost" || host === "localhost." || host === "::1" || /^127\./.test(host)) return "pc";
+  if (host === "localhost" || host === "localhost." || host === "::1" || /^127(?:\.\d{1,3}){3}$/.test(host)) return "pc";
   const match = /^spark-?(\d+)$/.exec(first);
   return match ? `spark:${match[1]}` : "remote";
 }

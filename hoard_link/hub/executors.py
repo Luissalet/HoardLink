@@ -29,7 +29,8 @@ import time
 import uuid
 from typing import Any, Optional
 
-from .._process import popen_hidden, run_hidden
+from .._process import popen_hidden
+from ..proc import kill_tree
 from .facets import Facet, Request
 
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$")
@@ -41,21 +42,6 @@ READ_LIMIT = 200_000
 
 def _flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
-
-
-def kill_tree(proc: subprocess.Popen) -> None:
-    """End the process and everything it started."""
-    try:
-        if os.name == "nt":
-            run_hidden(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True, creationflags=_flags())
-        else:
-            import signal
-            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-    except Exception:  # noqa: BLE001 - already gone
-        try:
-            proc.kill()
-        except Exception:  # noqa: BLE001
-            pass
 
 
 class ExecutorsFacet(Facet):
@@ -154,7 +140,7 @@ class ExecutorsFacet(Facet):
             elif time.monotonic() >= deadline:
                 status = "timeout"
             if status:
-                kill_tree(proc)
+                kill_tree(proc, grace_s=0)
                 break
             time.sleep(0.2)
         try:
