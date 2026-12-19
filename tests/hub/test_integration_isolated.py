@@ -53,11 +53,12 @@ PYTHON_FOCAL = """
 import os
 from pathlib import Path
 
-def test_isolated(tmp_path):
+def test_isolated(tmp_path, request):
     import tempfile
     assert Path(tempfile.gettempdir()).resolve() in tmp_path.resolve().parents
     checkout = Path.cwd()
     data = Path(os.environ["TEMP"]).parent
+    assert Path(request.config.option.xmlpath).parent == data.parent
     assert checkout.name in ("baseline", "candidate")
     assert data not in checkout.parents
     assert Path.home() == data / "home"
@@ -195,6 +196,8 @@ def test_published_focals_use_temporary_worktrees_and_data(tmp_path, monkeypatch
         receipt = tools["hub_integration_status"]({"id": receipt_id})["receipt"]
         assert receipt["state"] == ("regressions" if new_failure else "checked"), receipt
         evidence = receipt["test_evidence"]
+        archive = tmp_path / "station" / "integration" / receipt_id
+        assert len(list(archive.glob("contract-*.xml"))) == 6
         assert (evidence["mode"], evidence["commit"], evidence["machine"]) == ("isolated", published, "local")
         for stage, revision in (("baseline", base), ("published", published)):
             assert {run["runner"] for run in evidence[stage]} == {"pytest", "node"}

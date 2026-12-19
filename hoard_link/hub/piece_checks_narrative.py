@@ -75,10 +75,13 @@ def check_narrative(path, requirements, report, *, source=None, continuity=None)
 
     if source is None and requirements.get("source_path"):
         source = Path(requirements["source_path"]).expanduser()
-        if requirements.get("_scope") is not None and not in_scope(source, requirements["_scope"]):
+        scope = requirements.get("_scope")
+        if scope is not None and not in_scope(source, scope):
             # A confined worker's manuscript is read only inside its scope; the disk is not asked about the rest.
             raise ValueError("The manuscript is outside the declared scope. / El manuscrito está fuera del ámbito declarado.")
         source = source.resolve(strict=True)
+        if scope is not None and not in_scope(source, scope):
+            raise ValueError("The manuscript is outside the declared scope. / El manuscrito está fuera del ámbito declarado.")
     expected = _text(_manuscript(source)) if source else None
     mismatch = []
     if expected is not None and text != expected:

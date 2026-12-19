@@ -174,6 +174,7 @@ after integration. Files with known failures are included in later comparisons w
 records failures observed on the new mainline, so repaired or removed failures drop out. The receipt includes
 the elapsed seconds per group, aggregate results, the baseline commit and the post-merge result. Node executes
 each selected file with `node --test` and records cases by file, suite and name using the runner's JUnit report.
+Isolated runners write JUnit reports in temporary storage. The Hub archives each report with the receipt.
 
 The default lane excludes `inference`, `live_model` and `gpu` markers and any inference file in the map.
 Pass `inference: true` to run that lane explicitly after arranging the model/GPU resources required by the tests.

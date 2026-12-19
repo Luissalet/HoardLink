@@ -184,7 +184,7 @@ def _narrative(tmp_path, source_text="Inés volvió."):
     return pdf
 
 
-def test_a_narrative_source_path_outside_the_scope_is_refused_the_same_whether_it_exists_or_not(tmp_path, spied_disk):
+def test_a_narrative_source_path_outside_the_scope_is_refused_the_same_whether_it_exists_or_not(tmp_path, spied_disk, monkeypatch):
     _, secret = _folders(tmp_path)
     present, absent = secret / "story.txt", secret / "gone.txt"
     present.write_text("Inés volvió.", encoding="utf-8")
@@ -207,4 +207,10 @@ def test_a_narrative_source_path_outside_the_scope_is_refused_the_same_whether_i
     # Not confined, the manuscript is compared as before.
     plain = facet.validate({"path": str(pdf), "profile": "narrative", "requirements": {"source_path": str(present)}})
     assert _check(plain, "source-text")["verdict"] == "pass"
+
+    # Model a directory junction without requiring symlink privileges on Windows.
+    resolve = Path.resolve
+    monkeypatch.setattr(Path, "resolve", lambda path, *a, **kw:
+                        present if path == inside else resolve(path, *a, **kw))
+    assert "scope" in _check(validate(inside), "inspection")["detail"]
 

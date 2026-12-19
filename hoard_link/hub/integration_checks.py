@@ -18,7 +18,7 @@ from pathlib import Path, PurePosixPath
 
 from .. import _process
 from .._process import run_hidden
-from ..atomic import read_json
+from ..atomic import read_json, write_bytes_atomic
 from .integration_git import IntegrationError, diff_bytes, git, test_path, test_runner
 
 
@@ -364,10 +364,13 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
                 paths.update({"hub-data": data / "hub", "test-data": data})
             else:
                 paths["hub-data"] = report.with_suffix(".data")
-            completed = local_tests(repo, work, files, report, lane, basetemp, timeout=timeout, **options)
+            runner_report = Path(folder) / "report.xml" if isolated else report
+            completed = local_tests(repo, work, files, runner_report, lane, basetemp, timeout=timeout, **options)
+            raw = runner_report.read_bytes() if runner_report.exists() else b""
         exit_code = completed.returncode
-        raw = report.read_bytes() if report.exists() else b""
         output = completed.stdout.decode("utf-8", "replace")
+    if isolated and raw:
+        write_bytes_atomic(report, raw.encode("utf-8") if isinstance(raw, str) else raw)
     result = report_result(exit_code, raw, output, paths=paths, empty_ok=empty_ok, node_file=node_file)
     if isolated:
         result["execution"] = {"runner": runner, "commit": ref, "cwd": str(paths["checkout"]),
