@@ -478,6 +478,88 @@ def test_unrecorded_persistent_worker_is_stopped(tmp_path):
     assert "worker" not in facet._processes
 
 
+def test_service_worker_uses_task_worktree_and_recovers_ambiguous_start(tmp_path, monkeypatch):
+    from hoard_link.hub.worker_service import adapter
+
+    facet = _facet(tmp_path)
+    directories = {name: tmp_path / name for name in ("worktree", "inbox", "output")}
+    for directory in directories.values():
+        directory.mkdir()
+    workspace = directories["worktree"]
+    operations = []
+    start_input = {}
+    channel_ready = False
+    resume = False
+
+    class Client:
+        def request(self, action, identity, *, request_id=None):
+            operations.append((action, identity.copy()))
+            if action == "start":
+                with facet._db() as db:
+                    row = db.execute("SELECT * FROM workers WHERE state='starting'").fetchone()
+                intent = Path(row["log_path"]).with_suffix(".service.json")
+                assert json.loads(intent.read_text())["identity"]["input_id"] == request_id
+                assert row["agora_task_id"] == 17 and Path(row["launch_cwd"]) == workspace
+                if resume:
+                    assert identity["worktree_id"] == start_input["worktree_id"]
+                    assert identity["job_id"] == start_input["job_id"]
+                    assert identity["input_id"] != start_input["input_id"]
+                    return {"pid": 492, "running": True}
+                start_input.update(identity)
+                raise OSError("lost start reply")
+            assert identity == {key: start_input[key] for key in ("job_id", "input_id")}
+            if not channel_ready:
+                raise OSError("pipe offline")
+            return {"pid": 491, "running": True, "code": None} if action == "status" else {"stop_requested": True}
+
+    bridge = adapter.HubWorkerService({
+        "inbox": str(directories["inbox"]), "providers": {"codex": {}},
+        "worktrees": {"slot": {"path": str(workspace), "output": str(directories["output"]),
+                               "job_id": "service-job", "agora_task_id": 17, "agora_space": facet.space_id,
+                               "providers": ["codex"]}},
+    }, Client())
+    monkeypatch.setattr(adapter, "configured", lambda: bridge)
+    monkeypatch.setattr("hoard_link.hub.agora_console.agora_worker_processes.started_at", lambda pid: None)
+    monkeypatch.setattr("hoard_link.hub.agora_console.threading.Thread", lambda **kw: SimpleNamespace(start=lambda: None))
+
+    args = {"leader_id": "codex", "task": "Write a synthetic receipt", "task_id": 17,
+            "model": "codex-model-from-cli", "effort": "low"}
+    tool = facet.handlers()["hub_agora_console_worker"]
+    assert tool({**args, "task_id": 18})["status"] == 409 and not operations
+    started = tool(args)
+    assert started["ok"] and started["worker"]["state"] == "unknown"
+    worker_id = started["worker"]["id"]
+    staged = json.loads((directories["inbox"] / (start_input["input_id"] + ".json")).read_text())
+    argv = staged["arguments"]
+    assert argv[argv.index("--cd") + 1] == "{workspace}" and "--worktree" not in argv
+    for action in ("stop", "continue"):
+        error = tool({"action": action, "worker_id": worker_id})
+        assert error["status"] == 409 and error["code"] == "worker_service_unavailable"
+        assert set(error["error_i18n"]) == {"es", "en"}
+
+    facet._processes.clear()
+    with facet._db() as db:
+        row = db.execute("SELECT * FROM workers WHERE id=?", (worker_id,)).fetchone()
+    facet._recover_worker(row)
+    channel_ready = True
+    process = facet._processes[worker_id]
+    assert process.poll() is None and process.pid == 491
+    stopped = tool({"action": "stop", "worker_id": worker_id})
+    assert stopped["ok"] and stopped["state"] == "stopping"
+    assert sum(action == "start" for action, _ in operations) == 1
+
+    (workspace / ".git").write_text("gitdir: ../metadata", encoding="utf-8")
+    session_id = "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"
+    facet._processes.clear()
+    with facet._db() as db:
+        db.execute("UPDATE workers SET state='completed',verification='{}',session_id=? WHERE id=?",
+                   (session_id, worker_id))
+    resume = True
+    continued = tool({"action": "continue", "worker_id": worker_id})
+    assert continued["ok"] and continued["session_id"] == session_id
+    assert continued["worker_id"] == worker_id and facet._processes[worker_id].pid == 492
+
+
 def test_external_worker_registration_requires_real_receipt_and_tracks_lifecycle(tmp_path):
     facet = _facet(tmp_path)
     incomplete = facet.worker({"action": "register", "worker_id": "child-1", "leader_id": "codex"})

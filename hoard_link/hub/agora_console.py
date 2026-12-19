@@ -37,6 +37,7 @@ from . import agora_auto_review, agora_liveness, agora_quota_floors, agora_ranks
 from . import agora_worker_credentials
 from .agora_worker_launch import WorkerProcess, launch_worker
 from . import work_admission
+from .worker_service import adapter as worker_service
 from .agora import Agora, AgoraError, FINAL
 from .agora_capacity import codex_executable, codex_observation
 from .agora_leader_state import build_leader_states, resolve_paths
@@ -91,6 +92,8 @@ WORKER_RESTART_ISSUES = {
     "invalid_receipt": ("El registro del proceso no es válido.", "The process receipt is invalid."),
     "legacy_identity_unverified": ("El registro antiguo no permite comprobar la identidad.",
                                    "The legacy receipt does not establish the process identity."),
+    "worker_service_unavailable": ("No se pudo confirmar el estado del servicio de trabajadores.",
+                                   "The worker service status could not be confirmed."),
     "process_unavailable": ("No se pudo consultar la identidad del proceso.",
                             "The process identity could not be read."),
     "worker_job_unavailable": ("No se pudo verificar el grupo de procesos del trabajador.",
@@ -851,7 +854,7 @@ class AgoraConsoleFacet(Facet):
         return workers
 
     def _orphan_process(self, row: Any) -> Optional[dict[str, Any]]:
-        if row["state"] == "starting":
+        if row["state"] == "starting" or worker_service.MARKER in row["model_source"]:
             return None
         managed = self._processes.get(row["id"])
         if (row["state"] in ACTIVE_WORKER_STATES and managed is not None
@@ -913,6 +916,9 @@ class AgoraConsoleFacet(Facet):
             for row in rows:
                 if row["id"] in self._processes:
                     continue
+                if worker_service.MARKER in row["model_source"]:
+                    self._service_worker_unavailable(db, row)
+                    continue
                 process, issue = agora_worker_processes.identify(row, directory)
                 if process is not None and row["worker_job"]:
                     try:
@@ -973,7 +979,7 @@ class AgoraConsoleFacet(Facet):
         with self._db_lock, self._db() as db:
             pending = db.execute("SELECT 1 FROM workers WHERE state='unknown' AND outcome LIKE 'hub_restart%' LIMIT 1").fetchone()
             adopted = [(worker_id, process) for worker_id, process in self._processes.items()
-                       if isinstance(process, agora_worker_processes.AdoptedWorker)]
+                       if isinstance(process, (agora_worker_processes.AdoptedWorker, worker_service.ManagedProcess))]
             replacing = [row["id"] for row in db.execute("SELECT id,replacement FROM workers WHERE replacement<>'{}'")
                          if json.loads(row["replacement"]).get("state") == "waiting_for_worker"]
         for worker_id, process in adopted:
@@ -997,7 +1003,29 @@ class AgoraConsoleFacet(Facet):
                     logger.exception("worker restart reconciliation failed for %s", row["id"])
             self._recovery_stop.wait(5)
 
+    def _worker_service(self):
+        return worker_service.configured()
+
     def _recover_worker(self, row: Any) -> None:
+        if worker_service.MARKER in row["model_source"]:
+            directory = Path(self.hub.config.data_dir).resolve() / "agora-console" / "workers"
+            try:
+                bridge = self._worker_service()
+                if bridge is None:
+                    return
+                process = bridge.recover(row, directory)
+            except (OSError, ValueError, KeyError):
+                return
+            with self._db_lock, self._db() as db:
+                if row["id"] in self._processes:
+                    return
+                current = db.execute("SELECT state,log_path FROM workers WHERE id=?", (row["id"],)).fetchone()
+                if current is None or current["state"] != "unknown" or current["log_path"] != row["log_path"]:
+                    return
+                self._processes[row["id"]] = process
+            threading.Thread(target=self._monitor_worker, args=(row["id"], process, process.paths[1]),
+                             daemon=True, name=f"agora-worker-{row['id'][:8]}").start()
+            return
         if json.loads(row["verification"] or "{}").get("restart_issue"):
             from . import procs
             if procs.pid_running(row["pid"]):
@@ -2517,8 +2545,22 @@ class AgoraConsoleFacet(Facet):
             if not by_person and agora and agora_ranks.level(agora, actor) < agora_ranks.LEVEL[retained_rank]:
                 return {"ok": False, "status": 403, "error": "The apprentice's rank exceeds the caller's."}
             rank = rank_asked if by_person and rank_asked else retained_rank
-        executable = self._codex_executable() if leader_id == "codex" else None
-        claude_executable = shutil.which("claude") if leader_id == "claude" else None
+        bridge = None
+        service_worktree = None
+        if leader_id in ("codex", "claude") and benchmark_prompt is None:
+            try:
+                bridge = self._worker_service()
+                if bridge is not None:
+                    task_id = args.get("task_id")
+                    if type(task_id) is not int or task_id <= 0:
+                        return {"ok": False, "status": 400,
+                                "error": "A linked task is required. / Indica la tarea vinculada."}
+                    service_worktree, work_dir = bridge.task_worktree(self.space_id, task_id, leader_id)
+            except (OSError, ValueError, KeyError):
+                return {"ok": False, "status": 409,
+                        "error": "The task has no available registered worktree. / La hoja autorizada de la tarea no está disponible."}
+        executable = self._codex_executable() if leader_id == "codex" and bridge is None else None
+        claude_executable = shutil.which("claude") if leader_id == "claude" and bridge is None else None
         cursor_runtime = Path(r"E:\Development\IA\Agents\cursor\runtime\dist-package")
         cursor_runner = cursor_runtime / "node.exe"
         cursor_entry = cursor_runtime / "index.js"
@@ -2532,8 +2574,8 @@ class AgoraConsoleFacet(Facet):
                     faustus_script = Path(faustus_installation[0]) / "scripts" / "faustus_run.py"
             except Exception:  # noqa: BLE001
                 faustus_installation = (None, None)
-        runner_available = (bool(executable) if leader_id == "codex" else
-                            bool(claude_executable) if leader_id == "claude" else
+        runner_available = (bool(executable or bridge) if leader_id == "codex" else
+                            bool(claude_executable or bridge) if leader_id == "claude" else
                             (cursor_runner.is_file() and cursor_entry.is_file()) if leader_id == "cursor" else
                             bool(faustus_script and faustus_script.is_file()))
         offered = (row or {}).get("efforts") or []
@@ -2568,7 +2610,8 @@ class AgoraConsoleFacet(Facet):
             self._record("worker", worker_id, state, detail)
             return {"ok": True, "worker": next(w for w in self._worker_rows() if w["id"] == worker_id),
                     "warning": detail}
-        work_dir = Path(__file__).resolve().parents[2]
+        if bridge is None:
+            work_dir = Path(__file__).resolve().parents[2]
         worker_dir = Path(self.hub.config.data_dir).resolve() / "agora-console" / "workers"
         worker_dir.mkdir(parents=True, exist_ok=True)
         log_path = worker_dir / f"{worker_id}.jsonl"
@@ -2581,7 +2624,9 @@ class AgoraConsoleFacet(Facet):
                   "At the start, use `E:\\Development\\IA\\agora.cmd "
                   f"--space {self.space_id} --as {agent_id} hb \"child task {worker_id}\"`, then read inbox and board. Without MCP, call Hub tools with `E:\\Development\\IA\\Hoards\\Faustusables\\Hoard Hub\\hub.cmd` by its absolute path from any folder. Read `E:\\Development\\IA\\CRITERIOS.md` "
                   "before `E:\\Development\\IA\\MEMORY.md`, then read the repository's AGENTS.md. ")
-        if leader_id == "claude":
+        if bridge is not None:
+            prompt += "Your current directory is the authorised isolated worktree for this task. "
+        elif leader_id == "claude":
             prompt += "Your session starts in a folder that is not a repository; make an isolated worktree of the task repository. "
         prompt += "Work only in an isolated worktree and follow repository skills. "
         if template == "review":
@@ -2625,14 +2670,20 @@ class AgoraConsoleFacet(Facet):
             from .skill_bench import TEMPLATE
 
             prompt, template = benchmark_prompt, TEMPLATE
-        if leader_id != "faustus":
+        # A registered service runs in its own account with its own grants.
+        # Never mint a local worker token that would not reach the child.
+        if bridge is not None:
+            process_env, digest = {}, ""
+        elif leader_id != "faustus":
             process_env, digest = self._worker_launch_env(worker_id, agent_id, leader_id)
         if leader_id == "codex":
             command = [executable, "exec", "--json", "--model", model, "--config", f'model_reasoning_effort="{effort}"',
                        "--config", 'approval_policy="never"', "--sandbox", "danger-full-access",
-                       "--worktree", "--cd", str(work_dir),
-                       "--output-last-message", str(result_path), prompt]
-            model_source = "installed Codex CLI catalog + independent `codex exec --worktree` session"
+                       "--cd", str(work_dir), "--output-last-message", str(result_path), prompt]
+            if bridge is None:
+                command.insert(command.index("--cd"), "--worktree")
+            model_source = ("registered Codex worktree" if bridge is not None else
+                            "installed Codex CLI catalog + independent `codex exec --worktree` session")
             worker_cwd = work_dir
             session_id = ""
         elif leader_id == "cursor":
@@ -2656,7 +2707,9 @@ class AgoraConsoleFacet(Facet):
                 command.extend(["--effort", effort])
             command.extend(["--", prompt])
             model_source = "aliases of the installed Claude Code CLI + independent `claude --print` session"
-            if benchmark_prompt is None:
+            if bridge is not None:
+                worker_cwd = work_dir
+            elif benchmark_prompt is None:
                 worker_cwd = self._neutral_worker_dir(work_dir, worker_dir)
             else:
                 from .skill_bench import clean_worker
@@ -2751,12 +2804,17 @@ class AgoraConsoleFacet(Facet):
         launching_at = time.time()
         with self._worker_credentials_lock:
             try:
-                with open(log_path, "a", encoding="utf-8") as log:
-                    process = launch_worker(self.hub.config, command, cwd=str(worker_cwd), env=process_env, log=log)
-                if digest and not self._give_worker_rank(agent_id, rank, self.person_id if by_person else actor):
-                    process.terminate()
-                    raise OSError("Worker rank unavailable")
-            except OSError as exc:
+                if bridge is not None:
+                    process = bridge.prepare(worker_id, leader_id, command, work_dir, log_path, result_path,
+                                             worktree_id=service_worktree)
+                    model_source += f"; {worker_service.MARKER}"
+                else:
+                    with open(log_path, "a", encoding="utf-8") as log:
+                        process = launch_worker(self.hub.config, command, cwd=str(worker_cwd), env=process_env, log=log)
+                    if digest and not self._give_worker_rank(agent_id, rank, self.person_id if by_person else actor):
+                        process.terminate()
+                        raise OSError("Worker rank unavailable")
+            except (OSError, ValueError) as exc:
                 runtime = self._faustus_runtimes.pop(worker_id, None)
                 if runtime:
                     from .agora_faustus import stop_pc
@@ -2768,15 +2826,18 @@ class AgoraConsoleFacet(Facet):
                     if leader_id == "faustus":
                         self._track_faustus_start(db, worker_id, scope.get("task_id"), actor, launching_at)
                 return {"ok": False, "status": 503, "error": f"Could not start {leader_id.title()} worker: {type(exc).__name__}"}
+            worker_state = "starting" if bridge is not None else "running"
             with self._record_worker_launch(worker_id, process) as db:
                 db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,pid,log_path,session_id,model_source,"
-                           "created_at,updated_at,process_started_at,launched_by,worker_job) VALUES(?,?,?,?,?,?,'running',?,?,?,?,?,?,?,?,?)",
-                           (worker_id, leader_id, agent_id, model, effort, task, process.pid, str(log_path), session_id,
-                            model_source, now, time.time(), agora_worker_processes.started_at(process.pid), actor,
+                           "created_at,updated_at,process_started_at,launched_by,worker_job) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (worker_id, leader_id, agent_id, model, effort, task, worker_state, process.pid, str(log_path), session_id,
+                            model_source, now, time.time(), agora_worker_processes.started_at(process.pid) if process.pid else None, actor,
                             getattr(process, "job_name", "")))
+                if bridge is not None:
+                    db.execute("UPDATE workers SET agora_task_id=? WHERE id=?", (task_id, worker_id))
                 if template:
                     db.execute("UPDATE workers SET template=? WHERE id=?", (template, worker_id))
-                if leader_id == "claude":
+                if leader_id == "claude" or bridge is not None:
                     db.execute("UPDATE workers SET launch_cwd=? WHERE id=?", (str(worker_cwd), worker_id))
                 if leader_id == "faustus":
                     self._track_faustus_start(db, worker_id, scope.get("task_id"), actor, launching_at)
@@ -2791,7 +2852,11 @@ class AgoraConsoleFacet(Facet):
                                 json.dumps(runtime.get("file_scope") or {}), json.dumps(scope.get("related_task_ids", [])), worker_id))
                 if digest:
                     agora_worker_credentials.record(db, worker_id, digest)
-            self._record("worker", worker_id, "running", f"{leader_id.title()} child process {process.pid}; model={model}; effort={effort}")
+            if bridge is not None:
+                process.begin()
+                self._service_worker_observation(worker_id, process, process.pid is not None)
+                worker_state = "running" if process.pid else "unknown"
+            self._record("worker", worker_id, worker_state, f"{leader_id.title()} child process {process.pid}; model={model}; effort={effort}")
             if not digest:
                 self._give_worker_rank(agent_id, rank, self.person_id if by_person else actor)
         if by_person and rank_asked:
@@ -3146,7 +3211,7 @@ class AgoraConsoleFacet(Facet):
     def _worker_restart_error(row: Any) -> Optional[dict[str, Any]]:
         issue = json.loads(row["verification"] or "{}").get("restart_issue")
         if issue:
-            es, en = WORKER_RESTART_ISSUES[issue]
+            es, en = WORKER_RESTART_ISSUES.get(issue, WORKER_RESTART_ISSUES["process_unavailable"])
             return {"ok": False, "status": 409, "code": issue, "error": f"{en} / {es}",
                     "error_i18n": {"es": es, "en": en}}
         return None
@@ -3187,8 +3252,9 @@ class AgoraConsoleFacet(Facet):
         if not session:
             return self._resume_unavailable(row, "missing_session")
         original_root = Path(__file__).resolve().parents[2]
+        service_managed = worker_service.MARKER in row["model_source"]
         if leader == "codex":
-            cwd = self._worker_workspace(leader, session)
+            cwd = row["launch_cwd"] if service_managed else self._worker_workspace(leader, session)
             if not cwd:
                 return self._resume_unavailable(row, "missing_session")
             if not (Path(cwd) / ".git").is_file():
@@ -3202,7 +3268,8 @@ class AgoraConsoleFacet(Facet):
             claude_config = os.environ.get("CLAUDE_CONFIG_DIR")
             projects = (Path(claude_config) / "projects" if claude_config and not os.environ.get("HOARD_LEADER_CLAUDE_PROJECTS")
                         else resolve_paths()["claude_projects"])
-            if not re.fullmatch(r"[0-9a-f-]{36}", session) or not any(projects.glob(f"*/{session}.jsonl")):
+            if not re.fullmatch(r"[0-9a-f-]{36}", session) or (
+                    not service_managed and not any(projects.glob(f"*/{session}.jsonl"))):
                 return self._resume_unavailable(row, "missing_session")
             cwd = row["launch_cwd"] or row["workspace"] or str(self._neutral_worker_dir(original_root, log_path.parent))
             if not Path(cwd).is_dir():
@@ -3226,32 +3293,50 @@ class AgoraConsoleFacet(Facet):
                        "--workspace", str(cwd), "--resume", session, "--trust", "--force", "--", prompt]
         else:
             return self._resume_unavailable(row, "missing_receipt")
-        process_env, digest = self._worker_launch_env(row["id"], row["agent_id"], leader)
+        process_env, digest = ({}, "") if service_managed else self._worker_launch_env(row["id"], row["agent_id"], leader)
         with self._worker_credentials_lock:
             try:
-                if not executable:
-                    raise FileNotFoundError(f"{leader.title()} runner unavailable")
-                with log_path.open("w", encoding="utf-8") as log:
-                    process = launch_worker(self.hub.config, command, cwd=str(cwd), env=process_env, log=log)
+                if service_managed:
+                    bridge = self._worker_service()
+                    if bridge is None:
+                        raise OSError("worker_service_disabled")
+                    worktree_id = bridge.recorded_worktree(row["log_path"])
+                    if row["agora_task_id"]:
+                        registered, workspace = bridge.task_worktree(self.space_id, row["agora_task_id"], leader)
+                        if (registered, workspace) != (worktree_id, Path(cwd)):
+                            raise OSError("worker_service_task_worktree_changed")
+                    process = bridge.prepare(row["id"], leader, command, cwd, log_path, result_path, worktree_id=worktree_id)
+                else:
+                    if not executable:
+                        raise FileNotFoundError(f"{leader.title()} runner unavailable")
+                    with log_path.open("w", encoding="utf-8") as log:
+                        process = launch_worker(self.hub.config, command, cwd=str(cwd), env=process_env, log=log)
             except (OSError, ValueError) as exc:
                 with self._db_lock, self._db() as db:
                     db.execute("UPDATE workers SET state=?,updated_at=? WHERE id=?", (row["state"], time.time(), row["id"]))
                 return {"ok": False, "status": 503, "error": f"Could not start the original runner. / No se pudo iniciar el ejecutor original. ({type(exc).__name__})"}
             detail = "Se ha solicitado continuar el turno. / A follow-up turn was requested."
             with self._record_worker_launch(row["id"], process) as db:
-                db.execute("UPDATE workers SET state='running',pid=?,log_path=?,workspace=?,detail=?,outcome='unverified',"
+                db.execute("UPDATE workers SET state=?,pid=?,log_path=?,workspace=?,detail=?,outcome='unverified',"
                            "process_exit_code=NULL,process_started_at=?,worker_job=?,updated_at=? WHERE id=?",
-                           (process.pid, str(log_path), str(cwd), detail, agora_worker_processes.started_at(process.pid),
+                           ("starting" if service_managed else "running", process.pid, str(log_path), str(cwd), detail,
+                            agora_worker_processes.started_at(process.pid) if process.pid else None,
                                 getattr(process, "job_name", ""), time.time(), row["id"]))
-                agora_worker_credentials.record(db, row["id"], digest)
-        return self._resumed_worker(row, process, result_path, detail)
+                if not service_managed:
+                    agora_worker_credentials.record(db, row["id"], digest)
+        if service_managed:
+            process.begin()
+            self._service_worker_observation(row["id"], process, process.pid is not None)
+        state = "unknown" if process.pid is None else "running"
+        return self._resumed_worker(row, process, result_path, detail, state=state)
 
-    def _resumed_worker(self, row: Any, process: WorkerProcess, result_path: Path, detail: str) -> dict[str, Any]:
+    def _resumed_worker(self, row: Any, process: WorkerProcess | worker_service.ManagedProcess, result_path: Path, detail: str,
+                        *, state: str = "running") -> dict[str, Any]:
         worker_id = row["id"]
-        self._record("worker", worker_id, "running", detail)
+        self._record("worker", worker_id, state, detail)
         threading.Thread(target=self._monitor_worker, args=(worker_id, process, result_path), daemon=True,
                          name=f"agora-worker-{worker_id[:8]}").start()
-        return {"ok": True, "worker_id": worker_id, "session_id": row["session_id"], "state": "running",
+        return {"ok": True, "worker_id": worker_id, "session_id": row["session_id"], "state": state,
                 "undo": {"tool": "hub_agora_console_worker", "arguments": {"action": "stop", "worker_id": worker_id,
                                                                               "space_id": self.space_id}}}
 
@@ -3681,11 +3766,47 @@ class AgoraConsoleFacet(Facet):
                         time.time(), approval_mode, json.dumps(launch_scope), worker_id))
         return self._resumed_worker(row, process, result_path, detail)
 
+    def _service_worker_unavailable(self, db, row):
+        outcome = "hub_restart_stopping" if row["state"] == "stopping" or row["outcome"] == "hub_restart_stopping" else "hub_restart"
+        verification = json.loads(row["verification"] or "{}")
+        verification.setdefault("issues", [])
+        verification["restart_issue"] = "worker_service_unavailable"
+        detail = self._delivery_detail(verification, *WORKER_RESTART_ISSUES["worker_service_unavailable"])
+        db.execute("UPDATE workers SET state='unknown',outcome=?,detail=?,verification=?,updated_at=? WHERE id=?",
+                   (outcome, detail, json.dumps(verification), time.time(), row["id"]))
+
+    def _service_worker_observation(self, worker_id, process, available):
+        with self._db_lock, self._db() as db:
+            row = db.execute("SELECT * FROM workers WHERE id=?", (worker_id,)).fetchone()
+            if row is None or row["log_path"] != str(process.paths[0]):
+                return
+            if not available:
+                if row["state"] != "unknown":
+                    self._service_worker_unavailable(db, row)
+                return
+            if row["state"] not in ("starting", "unknown"):
+                return
+            verification = json.loads(row["verification"] or "{}")
+            verification.setdefault("issues", [])
+            verification.pop("restart_issue", None)
+            state = "stopping" if row["outcome"] == "hub_restart_stopping" else "running"
+            detail = self._delivery_detail(verification, "El servicio ha confirmado el estado del trabajo.",
+                                           "The worker service confirmed the run status.")
+            started = agora_worker_processes.started_at(process.pid) if process.pid else None
+            db.execute("UPDATE workers SET state=?,pid=?,process_started_at=?,detail=?,verification=?,"
+                       "outcome='unverified',updated_at=? WHERE id=?",
+                       (state, process.pid, started, detail, json.dumps(verification), time.time(), worker_id))
+
     def _monitor_worker(self, worker_id: str,
-                        process: WorkerProcess | agora_worker_processes.AdoptedWorker, result_path: Path) -> None:
-        adopted = isinstance(process, agora_worker_processes.AdoptedWorker)
+                        process: WorkerProcess | worker_service.ManagedProcess | agora_worker_processes.AdoptedWorker, result_path: Path) -> None:
+        adopted = isinstance(process, (agora_worker_processes.AdoptedWorker, worker_service.ManagedProcess))
         try:
-            code = process.wait(self._recovery_stop) if adopted else process.wait()
+            if isinstance(process, worker_service.ManagedProcess):
+                def observe(available):
+                    self._service_worker_observation(worker_id, process, available)
+                code = process.wait(self._recovery_stop, observe)
+            else:
+                code = process.wait(self._recovery_stop) if adopted else process.wait()
             cut_at = time.time()
             if adopted and self._recovery_stop.is_set():
                 return
@@ -3699,7 +3820,10 @@ class AgoraConsoleFacet(Facet):
             session_id, stream_result, workspace = self._read_runner_receipt(log_path)
             if leader != "faustus":
                 worker["session_id"] = session_id or worker["session_id"]
-            worker["workspace"] = workspace or worker["workspace"]
+            if isinstance(process, worker_service.ManagedProcess):
+                worker["workspace"] = worker["launch_cwd"]
+            else:
+                worker["workspace"] = workspace or worker["workspace"]
             if not worker["workspace"] and worker["session_id"]:
                 worker["workspace"] = self._worker_workspace(leader, worker["session_id"])
             result = result_path.read_text(encoding="utf-8")[:20000] if result_path.is_file() else stream_result[:20000]
@@ -3785,7 +3909,7 @@ class AgoraConsoleFacet(Facet):
                     return
             if state == "failed":
                 self._forget_rank_of_absent(worker["agent_id"])
-            if leader == "claude":
+            if leader == "claude" and not isinstance(process, worker_service.ManagedProcess):
                 self._retire_claude_worktree(worker, verification)
         except Exception:  # noqa: BLE001
             logger.exception("worker monitor failed for %s", worker_id)
@@ -4033,10 +4157,13 @@ class AgoraConsoleFacet(Facet):
             logger.exception("Could not record the stopped worker's delivery status for %s", worker["id"])
 
     def _stop_worker(self, worker_id: str) -> dict[str, Any]:
+        error = None
         with self._db_lock, self._db() as db:
             worker = db.execute("SELECT * FROM workers WHERE id=?", (worker_id,)).fetchone()
             if worker is not None:
-                if error := self._worker_restart_error(worker):
+                process = self._processes.get(worker_id)
+                error = self._worker_restart_error(worker)
+                if error and not isinstance(process, worker_service.ManagedProcess):
                     return error
                 if self._orphan_process(worker):
                     return {"ok": False, "status": 409, "error": "Confirm the orphan process to stop it. / Confirma el proceso huérfano para detenerlo."}
@@ -4099,11 +4226,14 @@ class AgoraConsoleFacet(Facet):
             row = db.execute("SELECT state FROM workers WHERE id=?", (worker_id,)).fetchone()
             if row is None:
                 return {"ok": False, "status": 404, "error": "unknown worker"}
-            if process is None or row["state"] not in ACTIVE_WORKER_STATES:
+            managed = isinstance(process, worker_service.ManagedProcess)
+            if process is None or (row["state"] not in ACTIVE_WORKER_STATES and not (managed and row["state"] == "unknown")):
                 return {"ok": False, "status": 409, "error": f"worker is {row['state']} or is not managed by this Hub process"}
             try:
                 process.terminate()
             except OSError:
+                if managed and error:
+                    return error
                 return {"ok": False, "status": 409, "error": "Could not stop the worker. / No se ha podido detener al trabajador."}
             db.execute("UPDATE workers SET state='stopping' WHERE id=?", (worker_id,))
         self._record("worker", worker_id, "stopping", "Stop requested by the Hub operator.")
@@ -4523,7 +4653,7 @@ class AgoraConsoleFacet(Facet):
                  "confirm_process": {"type": "object", "properties": {"pid": {"type": "integer"}, "started_at": {"type": "number"}},
                                      "required": ["pid", "started_at"], "additionalProperties": False},
                  "message": {"type": "string", "maxLength": 4000, "description": "Follow-up instruction for continue or replace."},
-                 "task_id": {"type": "integer", "minimum": 1, "description": "Linked task for a Faustus worker or file suggestions, order job for the check template, or task to transfer with replace."},
+                 "task_id": {"type": "integer", "minimum": 1, "description": "Linked task for a Faustus or service worker or file suggestions, order job for the check template, or task to transfer with replace."},
                  "related_task_ids": {"type": "array", "maxItems": agora_faustus.MAX_RELATED_TASK_IDS,
                                       "items": {"type": "integer", "minimum": 1},
                                       "description": "With create for Faustus: explicit active jobs of the same order and space as task_id. Grants coordination threads only."},

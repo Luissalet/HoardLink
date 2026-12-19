@@ -1,0 +1,8 @@
+{
+  "fixture": true,
+  "installation_id": "0123456789abcdef0123456789abcdef",
+  "hub_sid": "S-1-5-21-100-200-300-1001",
+  "hub_url": "http://127.0.0.1:54167",
+  "hub_data_dir": "C:\\WorkerLab\\pilot-data\\0123456789abcdef0123456789abcdef",
+  "python": "C:\\Python313\\python.exe"
+}

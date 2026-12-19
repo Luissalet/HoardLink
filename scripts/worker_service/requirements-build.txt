@@ -1,0 +1,3 @@
+cryptography>=46,<50
+pywin32>=306,<400
+pyinstaller>=6,<8
