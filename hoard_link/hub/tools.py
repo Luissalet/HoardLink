@@ -902,10 +902,13 @@ def owner_app(hub: Hub, name: str) -> str | None:
     return best[0] if best else None
 
 
-def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = None, session: str = "") -> Any:
+def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = None, session: str = "",
+         hub_operator: bool = False) -> Any:
     from . import facets as _facets
     from .agora_quota_floors import ACTOR_BOUND_TOOLS
 
+    if name == "hub_lifecycle" and not hub_operator:
+        return {"ok": False, "status": 403, "error": _facets.HUB_ONLY_ERROR}
     if agent is not None and name in ACTOR_BOUND_TOOLS:
         if not agent:
             return {"ok": False, "status": 403,

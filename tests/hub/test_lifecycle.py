@@ -9,6 +9,8 @@ from hoard_link import _hubclient
 from hoard_link.hub import lifecycle, mcp, watchdog
 from hoard_link.hub.keepalive import KeepAliveFacet
 from hoard_link.hub.agora_console import AgoraConsoleFacet
+from hoard_link.hub.hub_app_calls import HubAppCallsFacet
+from hoard_link.hub import tools
 
 
 @pytest.fixture
@@ -53,6 +55,16 @@ def test_existing_post_blocks_shutdown(hub):
     assert not control.admit_post()
     control.finish_post()
     assert control.wait() == "restart"
+
+
+def test_automations_and_app_proxy_cannot_stop_server(hub):
+    hub.get = lambda name: None
+    args = {"action": "stop", "hub_operator": True}
+    assert tools.call(hub, "hub_lifecycle", args)["status"] == 403
+    req = SimpleNamespace(path="/api/apps/hoardhub/call", caller=lambda: "darwin",
+                          body={"tool": "hub_lifecycle", "arguments": args})
+    assert HubAppCallsFacet(hub).post(req).status == 403
+    assert hub.lifecycle.action is None
 
 
 def test_other_space_turn():

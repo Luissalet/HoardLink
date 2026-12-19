@@ -58,6 +58,8 @@ def invoke(hub, name, arguments, **identity):
     ok = not (isinstance(result, dict) and result.get("ok") is False)
     if ok:
         status = 200
+    elif name == "hub_lifecycle" and result.get("status") in (403, 409):
+        status = result["status"]
     elif result.get("code") == "worker_name_in_use" or (
         result.get("status") == 409 and (result.get("error_code") or result.get("code")) in _ORDER_CONFLICTS
     ):

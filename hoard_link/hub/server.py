@@ -641,6 +641,10 @@ class _HubHandler(BaseHTTPRequestHandler):
         self._json({"ok": False, "code": "agora_busy", "error": "The Agora is busy. Try again shortly."}, 503)
 
     def _invoke_agent(self, name, args, identity):
+        # Only the Hub bearer routes call this method. The app proxy, rules
+        # and receipt replay cannot pass an operator flag in tool arguments.
+        if name == "hub_lifecycle":
+            identity = {**identity, "hub_operator": True}
         if name == app_catalogue.NAME:
             args = app_catalogue.request_arguments(args, self.headers.get(app_catalogue.SCOPE_HEADER))
         if name == agora_orders.ORDER_TOOL:
