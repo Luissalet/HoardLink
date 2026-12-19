@@ -1,6 +1,6 @@
 """Named HTTP entry points for the Hub's existing agent tool contract."""
 
-from . import tools
+from . import agora_worker_credentials, tools
 from .link_check import TOOL_NAME as LINK_CHECK_TOOL
 from .order_receipts import CALL, CONTEXT
 
@@ -43,8 +43,23 @@ def capture(hub, context, app, tool, arguments, invoke):
     return facet.capture(scope, app, tool, arguments, invoke)
 
 
-def invoke(hub, name, arguments, **identity):
+def invoke(hub, name, arguments, *, worker=None, **identity):
+    if worker is None:
+        return _invoke(hub, name, arguments, worker=None, **identity)
+    scope = agora_worker_credentials.current_worker.set(worker)
+    try:
+        return _invoke(hub, name, arguments, worker=worker, **identity)
+    finally:
+        agora_worker_credentials.current_worker.reset(scope)
+
+
+def _invoke(hub, name, arguments, *, worker, **identity):
     context = arguments.get(CONTEXT)
+    if worker is not None:
+        try:
+            context = worker.bind_context(context)
+        except agora_worker_credentials.ScopeError as exc:
+            return {"ok": False, "tool": name, "result": {"ok": False, "status": 403, "error": str(exc)}}, 403
     meta = {}
     if context is not None and name not in (CALL, LINK_CHECK_TOOL):
         arguments = {key: value for key, value in arguments.items() if key != CONTEXT}
@@ -60,6 +75,8 @@ def invoke(hub, name, arguments, **identity):
         status = 200
     elif name == "hub_lifecycle" and result.get("status") in (403, 409):
         status = result["status"]
+    elif worker is not None and result.get("status") == 403:
+        status = 403
     elif result.get("code") == "worker_name_in_use" or (
         result.get("status") == 409 and (result.get("error_code") or result.get("code")) in _ORDER_CONFLICTS
     ):

@@ -30,7 +30,8 @@ Standard library only, so any agent with a terminal can use it (no MCP needed)::
     python scripts/agora.py --as builder forget "Import CSV with a BOM" --project atlas
 
 Every long text accepts ``--<name>-file PATH`` (``-`` reads stdin): PowerShell eats ``$`` and nested quotes.
-Agent id: ``--as`` or ``AGORA_AGENT``. Hub: ``HOARD_HUB_URL`` or ``data/url``; token ``HOARD_HUB_TOKEN_FILE`` or
+Agent id: ``--as`` or ``AGORA_AGENT``. Hub: ``HOARD_HUB_URL`` or ``data/url``.
+Console workers use ``HOARD_AGORA_WORKER_TOKEN``. Other clients use ``HOARD_HUB_TOKEN_FILE`` or
 ``data/mcp-token`` next to this repository. ``--json`` prints the raw answer.
 
 Quota snapshots are read with ``usage`` and reported with ``usage-report --data-file snapshot.json``. The JSON file
@@ -55,6 +56,8 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 DATA = Path(os.environ.get("HOARD_HUB_DATA_DIR") or REPO / "data")
+WORKER_TOKEN_ENV = "HOARD_AGORA_WORKER_TOKEN"
+WORKER_ID_ENV = "HOARD_AGORA_WORKER_ID"
 
 try:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[attr-defined]
@@ -73,7 +76,16 @@ def _url() -> str:
         return "http://127.0.0.1:8810"
 
 
+def _worker_session() -> bool:
+    return WORKER_ID_ENV in os.environ or WORKER_TOKEN_ENV in os.environ
+
+
 def _token() -> str:
+    if _worker_session():
+        token = os.environ.get(WORKER_TOKEN_ENV, "")
+        if not token.strip():
+            raise ValueError(f"El trabajador necesita {WORKER_TOKEN_ENV}. / A worker requires {WORKER_TOKEN_ENV}.")
+        return token
     path = os.environ.get("HOARD_HUB_TOKEN_FILE") or str(DATA / "mcp-token")
     try:
         return Path(path).read_text(encoding="utf-8").strip()
@@ -82,6 +94,18 @@ def _token() -> str:
 
 
 _SELECTED_SPACE = ""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _opener():
+    handlers = [urllib.request.ProxyHandler({})]
+    if _worker_session():
+        handlers.append(_NoRedirect())
+    return urllib.request.build_opener(*handlers)
 
 
 def call(method: str, path: str, body: dict | None = None, timeout: float = 150.0) -> dict:
@@ -93,9 +117,8 @@ def call(method: str, path: str, body: dict | None = None, timeout: float = 150.
     data = json.dumps(body or {}, allow_nan=False).encode("utf-8") if method == "POST" else None
     req = urllib.request.Request(_url() + path, data=data, method=method, headers={
         "Content-Type": "application/json", "Authorization": "Bearer " + _token(), "User-Agent": "hoard-agora-cli"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=timeout) as resp:
+        with _opener().open(req, timeout=timeout) as resp:
             return json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as exc:
         try:
@@ -113,9 +136,8 @@ def fetch_file(file_id: str, out: str | None) -> dict:
     """Save a file a message carries: to ``out`` (a file, or a folder) or to this folder under its own name."""
     req = urllib.request.Request(_url() + "/api/agora/file/" + urllib.parse.quote(file_id.strip().lower(), safe=""),
                                  headers={"Authorization": "Bearer " + _token(), "User-Agent": "hoard-agora-cli"})
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with opener.open(req, timeout=120) as resp:
+        with _opener().open(req, timeout=120) as resp:
             blob = resp.read()
             shown = resp.headers.get("Content-Disposition") or ""
     except urllib.error.HTTPError as exc:
@@ -1024,6 +1046,12 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("task", type=int); d.add_argument("--refresh", action="store_true")
     d.add_argument("--cached", action="store_true", help="solo la guardada, sin llamar al modelo")
     a = p.parse_args(argv)
+    if _worker_session():
+        try:
+            _token()
+        except ValueError as exc:
+            print(exc, file=sys.stderr)
+            return 1
     for key, value in list(vars(a).items()):
         if isinstance(value, str) and not key.endswith("_file"):
             setattr(a, key, fix_text(value))

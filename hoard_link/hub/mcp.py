@@ -8,6 +8,7 @@ starts one headless (``--no-window``) unless ``HOARD_HUB_AUTOSTART=0``.
 
 Environment: ``HOARD_HUB_URL`` (default ``http://127.0.0.1:8810``),
 ``HOARD_HUB_TOKEN_FILE``, ``HOARD_HUB_DATA_DIR``, ``HOARD_HUB_AUTOSTART``.
+Console workers use ``HOARD_AGORA_WORKER_TOKEN``.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from .._hubclient import NoRedirect
 from ..bridge import agent_headers
 from . import DEFAULT_PORT, HUB_VERSION, SERVICE, app_catalogue
 from .agora_orders import ORDER_TOOL, WORKER_ORDER_TASK_ENV, WORKER_ORDER_TASK_HEADER
+from .agora_worker_credentials import TOKEN_ENV as WORKER_TOKEN_ENV, worker_token
 from .knowledge import TIMEOUT_S as KNOWLEDGE_SCAN_TIMEOUT, TOOL_NAME as KNOWLEDGE_SCAN_TOOL
 from .link_check import TOOL_NAME as LINK_CHECK_TOOL
 from .link_probes import EXCLUDED_PORTS
@@ -43,6 +45,9 @@ def _url() -> str:
 
 
 def _token() -> str:
+    scoped_token = worker_token()
+    if scoped_token is not None:
+        return scoped_token
     path = os.environ.get("HOARD_HUB_TOKEN_FILE") or os.path.join(_data_dir(), "mcp-token")
     try:
         with open(path, "r", encoding="utf-8") as fh:
@@ -74,7 +79,7 @@ def _request(method: str, path: str, body: Optional[dict[str, Any]] = None, time
             headers[WORKER_ORDER_TASK_HEADER] = task_scope
     req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
     handlers = [urllib.request.ProxyHandler({})]
-    if passive:
+    if passive or WORKER_TOKEN_ENV in os.environ:
         handlers.append(NoRedirect())
     opener = urllib.request.build_opener(*handlers)
     try:
@@ -139,9 +144,16 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": msg_id, "result": {"tools": _discoverable_tools()}}
     if method == "tools/call":
+        try:
+            scoped_token = worker_token()
+        except ValueError as exc:
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text({"ok": False, "error": str(exc)}), "isError": True}}
         name = str(params.get("name") or "")
         args = dict(params.get("arguments") or {})
         lifecycle = name == "hub_lifecycle"
+        if scoped_token is not None and name in ("hub_lifecycle", "hub_watchdog"):
+            return {"jsonrpc": "2.0", "id": msg_id, "result": {
+                **_text({"ok": False, "status": 403, "error": "Hub operator required"}), "isError": True}}
         action = args.get("action", "status")
         if lifecycle and action == "status":
             status, state = _request("GET", "/api/hub-lifecycle", timeout=2, passive=True)
@@ -205,7 +217,11 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
                                          if key in body}}
         is_error = status >= 400 or (passive and status >= 300)
         if status == 401:
-            result = {"ok": False, "error": "hub refused the token: check HOARD_HUB_TOKEN_FILE / data/mcp-token"}
+            if scoped_token is not None:
+                error = "The Hub refused the worker credential. / El Hub ha rechazado la credencial del trabajador."
+            else:
+                error = "hub refused the token: check HOARD_HUB_TOKEN_FILE / data/mcp-token"
+            result = {"ok": False, "error": error}
         return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text(result), "isError": is_error}}
     if msg_id is None:
         return None

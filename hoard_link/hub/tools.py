@@ -909,10 +909,17 @@ def owner_app(hub: Hub, name: str) -> str | None:
 def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = None, session: str = "",
          hub_operator: bool = False) -> Any:
     from . import facets as _facets
+    from . import agora_worker_credentials
     from .agora_quota_floors import ACTOR_BOUND_TOOLS
 
     if name == "hub_lifecycle" and not hub_operator:
         return {"ok": False, "status": 403, "error": _facets.HUB_ONLY_ERROR}
+    if worker := agora_worker_credentials.current_worker.get():
+        try:
+            arguments = worker.tool_arguments(hub, name, arguments or {})
+        except agora_worker_credentials.ScopeError as exc:
+            return {"ok": False, "status": 403, "error": str(exc)}
+        agent, session = worker.agent_id, worker.worker_id
     if agent is not None and name in ACTOR_BOUND_TOOLS:
         if not agent:
             return {"ok": False, "status": 403,

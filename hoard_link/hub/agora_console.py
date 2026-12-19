@@ -34,6 +34,7 @@ from urllib.parse import quote, urlencode, urlsplit
 from .._process import run_hidden
 from . import agora_faustus
 from . import agora_auto_review, agora_liveness, agora_quota_floors, agora_ranks, agora_worker_processes, agora_worker_profiles
+from . import agora_worker_credentials
 from .agora_worker_launch import WorkerProcess, launch_worker
 from . import work_admission
 from .agora import Agora, AgoraError, FINAL
@@ -133,6 +134,7 @@ class AgoraConsoleFacet(Facet):
         self._space_views: dict[str, Any] = {}
         self._space_views_lock = threading.RLock()
         self._db_lock = threading.RLock()
+        self._worker_credentials_lock = threading.RLock()
         self._overview_snapshots = OverviewSnapshots()
         self._provider_lock = threading.Lock()
         self._native_preference_lock = threading.Lock()
@@ -318,6 +320,7 @@ class AgoraConsoleFacet(Facet):
                     leader_id TEXT NOT NULL, model TEXT NOT NULL, rank TEXT NOT NULL,
                     updated_by TEXT NOT NULL, updated_at REAL NOT NULL, PRIMARY KEY(leader_id, model));
             """)
+            db.executescript(agora_worker_credentials.SCHEMA)
             columns = {row[1] for row in db.execute("PRAGMA table_info(workers)")}
             if "agent_id" not in columns:
                 db.execute("ALTER TABLE workers ADD COLUMN agent_id TEXT NOT NULL DEFAULT ''")
@@ -1266,7 +1269,7 @@ class AgoraConsoleFacet(Facet):
                 result = run_hidden(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
                                         text=True, cwd=(str(cursor_workspace) if leader_id == "cursor" else
                                                        str(work_dir) if use_saved_cwd else None),
-                                        timeout=1800, check=False, env=self._runner_env(),
+                                        timeout=1800, check=False, env=self._service_runner_env(),
                                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
             observer_done.set()
             observer.join(timeout=1)
@@ -1807,8 +1810,8 @@ class AgoraConsoleFacet(Facet):
         import hashlib
         return leader_id + '-agora-' + hashlib.sha256(self.space_id.encode()).hexdigest()[:12]
 
-    def _runner_env(self):
-        """Keep subsequent CLI reads and writes in this Hub and space."""
+    def _service_runner_env(self):
+        """Supply the existing Hub connection to service runners."""
         env = dict(os.environ, AGORA_SPACE=self.space_id)
         for key, field in (('HOARD_HUB_URL','url'), ('HOARD_HUB_DATA_DIR','data_dir'),
                            ('HOARD_HUB_TOKEN_FILE','token_file')):
@@ -1817,8 +1820,16 @@ class AgoraConsoleFacet(Facet):
                 env[key] = str(value)
         return env
 
+    def _worker_launch_env(self, worker_id: str, agent_id: str, provider: str) -> tuple[dict[str, str], str]:
+        identity = agora_worker_credentials.WorkerIdentity(worker_id, agent_id, self.space_id)
+        return agora_worker_credentials.environment(self.hub, identity, provider)
+
+    def resolve_worker_credential(self, token: str) -> agora_worker_credentials.WorkerIdentity | None:
+        with self._worker_credentials_lock:
+            return agora_worker_credentials.resolve(self.hub.config.data_dir, token)
+
     def _faustus_runner_env(self) -> dict[str, str]:
-        env = self._runner_env()
+        env = self._service_runner_env()
         env.pop("FAUSTUS_API_TOKEN", None)
         owner_token = os.environ.get("FAUSTUS_OWNER_API_TOKEN", "").strip()
         if owner_token:
@@ -2609,6 +2620,8 @@ class AgoraConsoleFacet(Facet):
             from .skill_bench import TEMPLATE
 
             prompt, template = benchmark_prompt, TEMPLATE
+        if leader_id != "faustus":
+            process_env, digest = self._worker_launch_env(worker_id, agent_id, leader_id)
         if leader_id == "codex":
             command = [executable, "exec", "--json", "--model", model, "--config", f'model_reasoning_effort="{effort}"',
                        "--config", 'approval_policy="never"', "--sandbox", "danger-full-access",
@@ -2617,7 +2630,6 @@ class AgoraConsoleFacet(Facet):
             model_source = "installed Codex CLI catalog + independent `codex exec --worktree` session"
             worker_cwd = work_dir
             session_id = ""
-            process_env = self._runner_env()
         elif leader_id == "cursor":
             command = [str(cursor_runner), str(cursor_entry), "--print", "--output-format", "stream-json",
                        "--model", model, "--workspace", str(work_dir),
@@ -2625,7 +2637,6 @@ class AgoraConsoleFacet(Facet):
             model_source = "installed managed Cursor Agent `models` catalog + independent `--worktree` session"
             worker_cwd = work_dir
             session_id = ""
-            process_env = self._runner_env()
         elif leader_id == "claude":
             # A headless session of its own, under its own session id so it is found again. It starts in a folder that
             # is no repository (starting in the Hub's own made the program add a worktree of the Hub that nobody used)
@@ -2640,7 +2651,6 @@ class AgoraConsoleFacet(Facet):
                 command.extend(["--effort", effort])
             command.extend(["--", prompt])
             model_source = "aliases of the installed Claude Code CLI + independent `claude --print` session"
-            process_env = self._runner_env()
             if benchmark_prompt is None:
                 worker_cwd = self._neutral_worker_dir(work_dir, worker_dir)
             else:
@@ -2731,47 +2741,54 @@ class AgoraConsoleFacet(Facet):
             if faustus_session.get("runtime"):
                 model_source += " + dedicated PC runtime using the placed Sparks endpoint"
             worker_cwd = root
-            process_env = self._faustus_runner_env()
+            # The native runtime has a separate session-authentication contract.
+            process_env, digest = self._faustus_runner_env(), ""
         launching_at = time.time()
-        try:
-            with open(log_path, "a", encoding="utf-8") as log:
-                process = launch_worker(self.hub.config, command, cwd=str(worker_cwd), env=process_env, log=log)
-        except OSError as exc:
-            runtime = self._faustus_runtimes.pop(worker_id, None)
-            if runtime:
-                from .agora_faustus import stop_pc
-                stop_pc(runtime)
-            with self._db_lock, self._db() as db:
-                db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,detail,session_id,created_at,updated_at) VALUES(?,?,?,?,?,?,'failed',?,?,?,?)",
-                           (worker_id, leader_id, agent_id, model, effort, task,
-                            f"Could not start {leader_id.title()} worker: {type(exc).__name__}.", session_id, now, time.time()))
+        with self._worker_credentials_lock:
+            try:
+                with open(log_path, "a", encoding="utf-8") as log:
+                    process = launch_worker(self.hub.config, command, cwd=str(worker_cwd), env=process_env, log=log)
+                if digest and not self._give_worker_rank(agent_id, rank, self.person_id if by_person else actor):
+                    process.terminate()
+                    raise OSError("Worker rank unavailable")
+            except OSError as exc:
+                runtime = self._faustus_runtimes.pop(worker_id, None)
+                if runtime:
+                    from .agora_faustus import stop_pc
+                    stop_pc(runtime)
+                with self._db_lock, self._db() as db:
+                    db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,detail,session_id,created_at,updated_at) VALUES(?,?,?,?,?,?,'failed',?,?,?,?)",
+                               (worker_id, leader_id, agent_id, model, effort, task,
+                                f"Could not start {leader_id.title()} worker: {type(exc).__name__}.", session_id, now, time.time()))
+                    if leader_id == "faustus":
+                        self._track_faustus_start(db, worker_id, scope.get("task_id"), actor, launching_at)
+                return {"ok": False, "status": 503, "error": f"Could not start {leader_id.title()} worker: {type(exc).__name__}"}
+            with self._record_worker_launch(worker_id, process) as db:
+                db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,pid,log_path,session_id,model_source,"
+                           "created_at,updated_at,process_started_at,launched_by,worker_job) VALUES(?,?,?,?,?,?,'running',?,?,?,?,?,?,?,?,?)",
+                           (worker_id, leader_id, agent_id, model, effort, task, process.pid, str(log_path), session_id,
+                            model_source, now, time.time(), agora_worker_processes.started_at(process.pid), actor,
+                            getattr(process, "job_name", "")))
+                if template:
+                    db.execute("UPDATE workers SET template=? WHERE id=?", (template, worker_id))
+                if leader_id == "claude":
+                    db.execute("UPDATE workers SET launch_cwd=? WHERE id=?", (str(worker_cwd), worker_id))
                 if leader_id == "faustus":
                     self._track_faustus_start(db, worker_id, scope.get("task_id"), actor, launching_at)
-            return {"ok": False, "status": 503, "error": f"Could not start {leader_id.title()} worker: {type(exc).__name__}"}
-        with self._record_worker_launch(worker_id, process) as db:
-            db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,pid,log_path,session_id,model_source,"
-                       "created_at,updated_at,process_started_at,launched_by,worker_job) VALUES(?,?,?,?,?,?,'running',?,?,?,?,?,?,?,?,?)",
-                       (worker_id, leader_id, agent_id, model, effort, task, process.pid, str(log_path), session_id,
-                        model_source, now, time.time(), agora_worker_processes.started_at(process.pid), actor,
-                        getattr(process, "job_name", "")))
-            if template:
-                db.execute("UPDATE workers SET template=? WHERE id=?", (template, worker_id))
-            if leader_id == "claude":
-                db.execute("UPDATE workers SET launch_cwd=? WHERE id=?", (str(worker_cwd), worker_id))
-            if leader_id == "faustus":
-                self._track_faustus_start(db, worker_id, scope.get("task_id"), actor, launching_at)
-                runtime = faustus_session.get("runtime") or {}
-                resume_command = command.copy()
-                resume_command[resume_command.index("-p") + 1] = ""
-                db.execute("UPDATE workers SET faustus_url=?,workspace=?,runtime_endpoint=?,runtime_pid=?,"
-                           "runtime_started_at=?,runtime_job=?,launch_command=?,launch_cwd=?,tool_approval_mode=?,worker_file_scope=?,"
-                           "related_task_ids=? WHERE id=?",
-                           (base_url, workspace, runtime.get("endpoint", ""), runtime.get("pid"), runtime.get("created_at"),
-                            runtime.get("job_name", ""), json.dumps(resume_command), str(worker_cwd), runtime.get("tool_approval_mode", ""),
-                            json.dumps(runtime.get("file_scope") or {}), json.dumps(scope.get("related_task_ids", [])), worker_id))
-        self._record("worker", worker_id, "running", f"{leader_id.title()} child process {process.pid}; model={model}; effort={effort}")
-        # Its rank is written once the session exists: one that never started leaves none behind under its name.
-        self._give_worker_rank(agent_id, rank, self.person_id if by_person else actor)
+                    runtime = faustus_session.get("runtime") or {}
+                    resume_command = command.copy()
+                    resume_command[resume_command.index("-p") + 1] = ""
+                    db.execute("UPDATE workers SET faustus_url=?,workspace=?,runtime_endpoint=?,runtime_pid=?,"
+                               "runtime_started_at=?,runtime_job=?,launch_command=?,launch_cwd=?,tool_approval_mode=?,worker_file_scope=?,"
+                               "related_task_ids=? WHERE id=?",
+                               (base_url, workspace, runtime.get("endpoint", ""), runtime.get("pid"), runtime.get("created_at"),
+                                runtime.get("job_name", ""), json.dumps(resume_command), str(worker_cwd), runtime.get("tool_approval_mode", ""),
+                                json.dumps(runtime.get("file_scope") or {}), json.dumps(scope.get("related_task_ids", [])), worker_id))
+                if digest:
+                    agora_worker_credentials.record(db, worker_id, digest)
+            self._record("worker", worker_id, "running", f"{leader_id.title()} child process {process.pid}; model={model}; effort={effort}")
+            if not digest:
+                self._give_worker_rank(agent_id, rank, self.person_id if by_person else actor)
         if by_person and rank_asked:
             self._remember_model_rank(leader_id, model, rank, self.person_id)    # what the person starts this model as, here
         if named:
@@ -3204,21 +3221,24 @@ class AgoraConsoleFacet(Facet):
                        "--workspace", str(cwd), "--resume", session, "--trust", "--force", "--", prompt]
         else:
             return self._resume_unavailable(row, "missing_receipt")
-        try:
-            if not executable:
-                raise FileNotFoundError(f"{leader.title()} runner unavailable")
-            with log_path.open("w", encoding="utf-8") as log:
-                process = launch_worker(self.hub.config, command, cwd=str(cwd), env=self._runner_env(), log=log)
-        except (OSError, ValueError) as exc:
-            with self._db_lock, self._db() as db:
-                db.execute("UPDATE workers SET state=?,updated_at=? WHERE id=?", (row["state"], time.time(), row["id"]))
-            return {"ok": False, "status": 503, "error": f"Could not start the original runner. / No se pudo iniciar el ejecutor original. ({type(exc).__name__})"}
-        detail = "Se ha solicitado continuar el turno. / A follow-up turn was requested."
-        with self._record_worker_launch(row["id"], process) as db:
-            db.execute("UPDATE workers SET state='running',pid=?,log_path=?,workspace=?,detail=?,outcome='unverified',"
-                       "process_exit_code=NULL,process_started_at=?,worker_job=?,updated_at=? WHERE id=?",
-                       (process.pid, str(log_path), str(cwd), detail, agora_worker_processes.started_at(process.pid),
-                            getattr(process, "job_name", ""), time.time(), row["id"]))
+        process_env, digest = self._worker_launch_env(row["id"], row["agent_id"], leader)
+        with self._worker_credentials_lock:
+            try:
+                if not executable:
+                    raise FileNotFoundError(f"{leader.title()} runner unavailable")
+                with log_path.open("w", encoding="utf-8") as log:
+                    process = launch_worker(self.hub.config, command, cwd=str(cwd), env=process_env, log=log)
+            except (OSError, ValueError) as exc:
+                with self._db_lock, self._db() as db:
+                    db.execute("UPDATE workers SET state=?,updated_at=? WHERE id=?", (row["state"], time.time(), row["id"]))
+                return {"ok": False, "status": 503, "error": f"Could not start the original runner. / No se pudo iniciar el ejecutor original. ({type(exc).__name__})"}
+            detail = "Se ha solicitado continuar el turno. / A follow-up turn was requested."
+            with self._record_worker_launch(row["id"], process) as db:
+                db.execute("UPDATE workers SET state='running',pid=?,log_path=?,workspace=?,detail=?,outcome='unverified',"
+                           "process_exit_code=NULL,process_started_at=?,worker_job=?,updated_at=? WHERE id=?",
+                           (process.pid, str(log_path), str(cwd), detail, agora_worker_processes.started_at(process.pid),
+                                getattr(process, "job_name", ""), time.time(), row["id"]))
+                agora_worker_credentials.record(db, row["id"], digest)
         return self._resumed_worker(row, process, result_path, detail)
 
     def _resumed_worker(self, row: Any, process: WorkerProcess, result_path: Path, detail: str) -> dict[str, Any]:
@@ -4181,15 +4201,17 @@ class AgoraConsoleFacet(Facet):
         except Exception:  # noqa: BLE001 - tidying up never fails the monitor
             logger.exception("could not forget the rank of %s", agent_id)
 
-    def _give_worker_rank(self, agent_id: str, rank: str, actor: str) -> None:
+    def _give_worker_rank(self, agent_id: str, rank: str, actor: str) -> bool:
         agora = self._agora()
-        if agora is None:
-            return
+        if not isinstance(agora, Agora):
+            return True
         try:
             with agora.db.tx():      # also when it is the usual rank: a name used before starts again without the old one
                 agora_ranks.set_rank(agora, agent_id, rank, actor, self.space_id)
-        except Exception:  # noqa: BLE001 - a session still starts when its rank could not be written
+        except Exception:  # noqa: BLE001
             logger.exception("could not write the rank of %s", agent_id)
+            return False
+        return True
 
     @staticmethod
     def _person_page(req: Request) -> bool:

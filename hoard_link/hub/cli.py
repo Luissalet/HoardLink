@@ -15,6 +15,7 @@ from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_ope
 from ..agent_journal import clean_identity
 from ..bridge import agent_headers
 from .agora_quota_floors import ACTOR_BOUND_TOOLS
+from .agora_worker_credentials import worker_token
 from .config import HubConfig
 from .order_receipts import CONTEXT, request_context
 
@@ -33,6 +34,11 @@ class _NoRedirect(HTTPRedirectHandler):
 
 class Client:
     def __init__(self, *, hub_url=None, data_dir=None, token_file=None):
+        scoped_token = worker_token()
+        if scoped_token is not None:
+            hub_url = hub_url or os.environ.get("HOARD_HUB_URL")
+            if not hub_url:
+                raise ValueError("A worker requires HOARD_HUB_URL / El trabajador requiere HOARD_HUB_URL")
         if hub_url is None:
             selected_dir = data_dir if data_dir is not None else os.environ.get("HOARD_HUB_DATA_DIR")
             if selected_dir:
@@ -50,7 +56,7 @@ class Client:
                 or parsed.query or parsed.fragment or any(char.isspace() for char in hub_url)):
             raise ValueError("Use an HTTP(S) Hub URL without credentials, query or fragment / Usa una URL HTTP(S) del Hub sin credenciales, consulta ni fragmento")
         self.url = hub_url.rstrip("/")
-        self.token = _read_setting(Path(token_file)) if token_file else ""
+        self.token = scoped_token if scoped_token is not None else (_read_setting(Path(token_file)) if token_file else "")
         self.opener = build_opener(ProxyHandler({}), _NoRedirect())
 
     def request(self, path, body=None, *, timeout=90, fallback_agent=""):

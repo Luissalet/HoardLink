@@ -930,6 +930,31 @@ For console worker and quota-floor tools, MCP and named HTTP tool calls use the 
 argument when its environment supplies no identity. The shared bearer still uses declared identities.
 Existing shared-endpoint console clients retain their named calls, as do `agora --as` clients.
 
+Independent console CLI workers start with an allowlisted environment. It carries operating system
+paths, profile directories, temporary directories, locale, and the Hub and Agora session settings
+written by the launcher. Each provider can also inherit its own login settings.
+
+| Provider | Profile setting | Authentication variables |
+| --- | --- | --- |
+| Codex | `CODEX_HOME` | `CODEX_API_KEY`, `OPENAI_API_KEY` |
+| Claude | `CLAUDE_CONFIG_DIR` | `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN` |
+| Cursor | `CURSOR_CONFIG_DIR` | `CURSOR_API_KEY` |
+
+The launcher adds `HOARD_AGORA_WORKER_ID` and an individual credential in `HOARD_AGORA_WORKER_TOKEN`.
+The Agora CLI, Hub CLI and MCP bridge return a credential error if a worker session lacks its token.
+The stored digest binds the worker ID, agent and space to the launch receipt. This credential supports
+the regular agent catalogue, application discovery and tool calls, and Agora coordination in the
+worker's space. The Hub forwards the verified agent and session to application calls. The operator
+connection manages ranks, quota floors, worker creation and other workers' lifecycle, and pool reports.
+Host executors and rules and scheduled Hub jobs that run under the service identity also use the operator connection.
+A benchmark worker can call the tool selected for its own run and record the result through the
+existing receipt tool. Stopping or finishing the worker revokes its credential. Continuing a CLI
+session issues a fresh one.
+
+The worker and service still share the Windows account. Files that account can read, including the
+service bearer and session directories, require separate Windows accounts and ACLs for isolation.
+The application-managed worker runtime retains its separate session-authentication contract.
+
 - Warnings, never blocks: `post` / `thread_open` with mentions, `handover` to an agent and `task_submit` with a reviewer
   answer `quota_warnings` when that agent is out of quota or low; the terminal prints them as «AVISO DE CUOTA».
 - `agents` / `board` carry `quota` per agent (the terminal shows «⛔ sin cuota hasta …» or «⚠ cuota baja»; the Hub's page

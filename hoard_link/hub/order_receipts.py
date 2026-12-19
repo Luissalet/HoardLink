@@ -159,6 +159,23 @@ class OrderReceiptsFacet(Facet):
             meta["receipt_error"] = "Tool finished but the reply could not be saved"
         return reply, meta
 
+    def worker_benchmark_arguments(self, worker, args):
+        from .agora_worker_credentials import ScopeError
+
+        with self.db() as db:
+            run = db.execute("SELECT baseline FROM benchmarks WHERE id=? AND state='running'",
+                             (worker.worker_id,)).fetchone()
+        baseline = json.loads(run["baseline"]) if run is not None else {}
+        tool, app = args.get("tool"), args.get("app") or ""
+        if (not isinstance(tool, str) or args.get("run_id") != worker.worker_id or baseline.get("space_id") != worker.space_id
+                or baseline.get("tool") != tool or baseline.get("app", "") != app):
+            raise ScopeError("Use the worker's own benchmark tool. / Usa la herramienta de la prueba asignada.")
+        if not app and tool.startswith("hub_agora_") and isinstance(args.get("arguments", {}), dict):
+            arguments = worker.bind(args.get("arguments", {}))
+            worker.authorize(tool.removeprefix("hub_agora_"), arguments)
+            return {**args, "arguments": arguments}
+        return args
+
     def call(self, args):
         from . import tools
 
@@ -244,13 +261,25 @@ class OrderReceiptsFacet(Facet):
         return {"ok": True, "draft": {**dict(row), "receipts": json.loads(row["receipts"])}}
 
     def undo(self, args):
+        from .agora_worker_credentials import current_worker
+
         token, draft_id = args.get("token"), args.get("draft_id")
         if bool(token) == bool(draft_id):
             raise ValueError("Supply one receipt undo token or one draft id")
+        worker = current_worker.get()
         with self.db() as db:
             if token:
-                changed = db.execute("DELETE FROM receipts WHERE undo=?", (token,)).rowcount
+                if worker is None:
+                    changed = db.execute("DELETE FROM receipts WHERE undo=?", (token,)).rowcount
+                else:
+                    changed = db.execute("DELETE FROM receipts WHERE undo=? AND space_id=?",
+                                         (token, worker.space_id)).rowcount
             else:
+                if worker is not None:
+                    draft = db.execute("SELECT order_id FROM drafts WHERE id=?", (draft_id,)).fetchone()
+                    if draft is None:
+                        return {"ok": False, "error": "Unknown or already undone reference"}
+                    self.order({"order_id": draft["order_id"], "space_id": worker.space_id})
                 changed = db.execute("DELETE FROM drafts WHERE id=?", (draft_id,)).rowcount
         return {"ok": bool(changed), **({"error": "Unknown or already undone reference"} if not changed else {})}
 

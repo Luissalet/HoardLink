@@ -99,7 +99,7 @@ from .directory import AppDirectory
 from .hub_app_calls import HUB_IDS
 from . import desktop, tools, autostart, profile_editor, portable_profiles
 from .isolation import passive_error
-from . import agent_routes, agora_orders, app_catalogue, stream_gateway, ui_session, voice_routing
+from . import agent_routes, agora_orders, agora_worker_credentials, app_catalogue, stream_gateway, ui_session, voice_routing
 from .browser_lanes import LaneError
 from .lease import LeaseError
 from .rules import example_rules
@@ -308,12 +308,37 @@ class _HubHandler(BaseHTTPRequestHandler):
 
     def _guard(self) -> bool:
         """Refuse cross-site calls from a browser; everything else is local."""
+        self._worker_identity = None
         site = (self.headers.get("Sec-Fetch-Site") or "").lower()
         mode = (self.headers.get("Sec-Fetch-Mode") or "").lower()
         if site == "cross-site" and (mode != "navigate" or self.command == "POST"):
             self._discard_body()
             self._json({"ok": False, "error": "cross-site requests are refused"}, 403)
             return False
+        token = self._bearer()
+        if token.startswith(agora_worker_credentials.PREFIX):
+            console = self.hub.facet("agora_console")
+            worker = console.resolve_worker_credential(token) if console is not None else None
+            if worker is None:
+                self._discard_body()
+                self.close_connection = True
+                self._json({"ok": False, "error": "Invalid worker credential. / Credencial de trabajador inválida."}, 401)
+                return False
+            path = urlsplit(self.path).path.rstrip("/")
+            parts = path.split("/")
+            app_route = parts[:3] == ["", "api", "apps"] and (
+                self.command in ("GET", "HEAD") and (
+                    len(parts) in (3, 4) or (len(parts) == 5 and parts[4] in ("tools", "status", "icon", "log")))
+                or self.command == "POST" and len(parts) == 5 and parts[4] in (
+                    "call", "start", "stop", "restart", "open", "close-windows"))
+            allowed = (path in ("/api/health", "/api/agent/call", "/api/agent/tools")
+                       or path.startswith(("/api/agora/", agent_routes.PREFIX)) or app_route)
+            if not allowed or self.headers.get("X-Agent-Id", "") not in ("", worker.agent_id):
+                self._discard_body()
+                self.close_connection = True
+                self._json({"ok": False, "error": "Use the worker's own identity and agent routes. / Usa la identidad del trabajador y las rutas de agente."}, 403)
+                return False
+            self._worker_identity = worker
         return True
 
     def _discard_body(self) -> None:
@@ -338,6 +363,8 @@ class _HubHandler(BaseHTTPRequestHandler):
     def _family_caller(self) -> Optional[str]:
         """Who is calling a family route: an app id (its own token), "hub"
         (the hub's token), "ui" (the hub's own page, no token), else None."""
+        if worker := getattr(self, "_worker_identity", None):
+            return worker.agent_id
         token = self._bearer()
         if token:
             claimed = str(self.headers.get("X-Hoard-App") or "").strip()
@@ -442,6 +469,8 @@ class _HubHandler(BaseHTTPRequestHandler):
             return
 
     def _agent_ok(self) -> bool:
+        if getattr(self, "_worker_identity", None) is not None:
+            return True
         auth = self.headers.get("Authorization") or ""
         token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         if not token or token != self.hub.token:
@@ -642,16 +671,21 @@ class _HubHandler(BaseHTTPRequestHandler):
     def _agora_busy(self):
         self._json({"ok": False, "code": "agora_busy", "error": "The Agora is busy. Try again shortly."}, 503)
 
-    def _invoke_agent(self, name, args, identity):
-        # Only the Hub bearer routes call this method. The app proxy, rules
-        # and receipt replay cannot pass an operator flag in tool arguments.
-        if name == "hub_lifecycle":
+    def _invoke_agent(self, name, args, identity, envelope=None):
+        worker = getattr(self, "_worker_identity", None)
+        if worker is not None:
+            try:
+                worker.check_claims(envelope or {})
+            except agora_worker_credentials.ScopeError as exc:
+                return {"ok": False, "tool": name, "result": {"ok": False, "status": 403, "error": str(exc)}}, 403
+            identity = {"agent": worker.agent_id, "session": worker.worker_id}
+        elif name == "hub_lifecycle":
             identity = {**identity, "hub_operator": True}
         if name == app_catalogue.NAME:
             args = app_catalogue.request_arguments(args, self.headers.get(app_catalogue.SCOPE_HEADER))
         if name == agora_orders.ORDER_TOOL:
             args = agora_orders.order_read_arguments(args, self.headers.get(agora_orders.WORKER_ORDER_TASK_HEADER))
-        invoke = lambda: agent_routes.invoke(self.hub, name, args, **identity)
+        invoke = lambda: agent_routes.invoke(self.hub, name, args, worker=worker, **identity)
         if not name.startswith("hub_agora_"):
             return invoke()
         operation = name
@@ -663,8 +697,21 @@ class _HubHandler(BaseHTTPRequestHandler):
         """Let the facets answer; True when one did."""
         from . import facets as _facets
 
+        if (worker := getattr(self, "_worker_identity", None)) and path.startswith("/api/agora/"):
+            try:
+                for key in ("agent", "actor", "space_id"):
+                    for value in query.get(key, ()):
+                        worker.bind({key: value})
+                query = {**query, "agent": [worker.agent_id], "space_id": [worker.space_id]}
+                if method == "POST":
+                    body = worker.bind(body)
+                worker.authorize(path.removeprefix("/api/agora/"), body, write=method == "POST")
+            except agora_worker_credentials.ScopeError as exc:
+                self._json({"ok": False, "status": 403, "error": str(exc)}, 403)
+                return True
+
         def agent() -> bool:
-            return bool(self._bearer()) and self._bearer() == self.hub.token
+            return bool(worker and path.startswith("/api/agora/")) or (bool(self._bearer()) and self._bearer() == self.hub.token)
 
         req = _facets.Request(method=method, path=path, query=query, body=body, caller=self._family_caller,
                               agent=agent, headers=self.headers)
@@ -1055,7 +1102,13 @@ class _HubHandler(BaseHTTPRequestHandler):
                 tool = agent_routes.describe(path, hub)
                 if tool is None:
                     return self._json({"ok": False, "error": "unknown tool"}, 404)
-                result, status = self._invoke_agent(tool["name"], body, self._agent_identity(tool=tool["name"]))
+                result, status = self._invoke_agent(tool["name"], body, self._agent_identity(tool=tool["name"]), envelope=body)
+                return self._json(result, status)
+            worker = getattr(self, "_worker_identity", None)
+            if worker and path in HUB_APP_CALLS:
+                name = str(body.get("tool") or body.get("name") or "")
+                args = body.get("arguments") or body.get("args") or {}
+                result, status = self._invoke_agent(name, args if isinstance(args, dict) else {}, {}, envelope=body)
                 return self._json(result, status)
             if self._facet("POST", path, parse_qs(urlsplit(self.path).query), body):
                 return None
@@ -1065,7 +1118,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                 name = str(body.get("tool") or body.get("name") or "")
                 args = body.get("arguments") or body.get("args") or {}
                 result, status = self._invoke_agent(name, args if isinstance(args, dict) else {},
-                                                    self._agent_identity(body, tool=name))
+                                                    self._agent_identity(body, tool=name), envelope=body)
                 return self._json(result, status)
             if path in ("/api/lease/request", "/api/lease/renew", "/api/lease/release",
                         "/api/lease/bind-process", "/api/lease/reserve-service"):
@@ -1227,14 +1280,23 @@ class _HubHandler(BaseHTTPRequestHandler):
                         timeout = 120.0
                     reason = body.get("reason")
                     args = args if isinstance(args, dict) else {}
+                    context = body.get(agent_routes.CONTEXT)
+                    agent = self.headers.get("X-Agent-Id") or (body.get("agent") if isinstance(body.get("agent"), str) else None)
+                    session = self.headers.get("X-Agent-Session") or (body.get("session") if isinstance(body.get("session"), str) else None)
+                    if worker:
+                        try:
+                            worker.check_claims(body)
+                            context = worker.bind_context(context)
+                        except agora_worker_credentials.ScopeError as exc:
+                            return self._json({"ok": False, "status": 403, "error": str(exc)}, 403)
+                        agent, session = worker.agent_id, worker.worker_id
                     def call():
                         return agent_routes.capture(
-                            hub, body.get(agent_routes.CONTEXT), app_id, name, args,
+                            hub, context, app_id, name, args,
                             lambda: hub.call_app(
                                 app_id, name, args, caller=who, timeout=max(1.0, min(timeout, 900.0)),
                                 reason=reason if isinstance(reason, str) else None,
-                                agent=self.headers.get("X-Agent-Id") or (body.get("agent") if isinstance(body.get("agent"), str) else None),
-                                session=self.headers.get("X-Agent-Session") or (body.get("session") if isinstance(body.get("session"), str) else None),
+                                agent=agent, session=session,
                             ))
 
                     res, meta = self._trace_app_call(who, app_id, name, call)
