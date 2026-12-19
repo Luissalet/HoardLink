@@ -876,6 +876,19 @@ class AgoraConsoleFacet(Facet):
         with self._db_lock, self._db() as db:
             return [dict(row) for row in db.execute("SELECT leader_id,session_id,model,effort,state,detail,updated_at FROM leader_sessions")]
 
+    def busy_for_shutdown(self) -> bool:
+        """A restart interrupts even an old turn, in any open workspace."""
+        with self._space_views_lock:
+            views = (self, *self._space_views.values())
+        for view in views:
+            with view._db_lock, view._db() as db:
+                if db.execute("SELECT 1 FROM leader_turns WHERE state='working' LIMIT 1").fetchone():
+                    return True
+                if db.execute("SELECT 1 FROM workers WHERE state IN "
+                              "('starting','running','paused','stopping') LIMIT 1").fetchone():
+                    return True
+        return False
+
     def _active_console_turns(self, now: Optional[float] = None) -> set[str]:
         """Return leaders with a recent provider turn still recorded as executing."""
         cutoff = (time.time() if now is None else now) - CONSOLE_TURN_ACTIVE_S

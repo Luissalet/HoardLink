@@ -198,11 +198,6 @@ class _HubHandler(BaseHTTPRequestHandler):
         if getattr(self.server, "draining", False):
             self.close_connection = True
             return False
-        control = getattr(self.hub, "lifecycle", None)
-        if control and control.action and self.command == "POST":
-            self.close_connection = True
-            self._json({"ok": False, "error": "Hub closing"}, 503)
-            return False
         return True
 
     # -- plumbing -----------------------------------------------------------
@@ -922,6 +917,18 @@ class _HubHandler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
 
     def do_POST(self) -> None:  # noqa: N802
+        control = getattr(self.hub, "lifecycle", None)
+        if control is None:
+            return self._post_request()
+        if not control.admit_post():
+            self.close_connection = True
+            return self._json({"ok": False, "error": "Hub closing"}, 503)
+        try:
+            return self._post_request()
+        finally:
+            control.finish_post()
+
+    def _post_request(self):
         if not self._guard():
             return
         url = urlsplit(self.path)

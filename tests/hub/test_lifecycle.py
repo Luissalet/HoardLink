@@ -1,3 +1,6 @@
+import sqlite3
+import threading
+from contextlib import closing
 from types import SimpleNamespace
 
 import pytest
@@ -5,6 +8,7 @@ import pytest
 from hoard_link import _hubclient
 from hoard_link.hub import lifecycle, mcp, watchdog
 from hoard_link.hub.keepalive import KeepAliveFacet
+from hoard_link.hub.agora_console import AgoraConsoleFacet
 
 
 @pytest.fixture
@@ -38,6 +42,31 @@ def test_restart(hub):
     assert not watchdog.closed_by_person(hub.config.data_dir)
     del hub.lifecycle
     assert not lifecycle.operate(hub, "stop")["ok"]
+
+
+def test_existing_post_blocks_shutdown(hub):
+    control = hub.lifecycle
+    assert control.admit_post() and control.admit_post()
+    assert control.request("restart")["blockers"] == ["http"]
+    control.finish_post()
+    assert control.request("restart")["ok"]
+    assert not control.admit_post()
+    control.finish_post()
+    assert control.wait() == "restart"
+
+
+def test_other_space_turn():
+    def view(db):
+        db.executescript("CREATE TABLE leader_turns(state); CREATE TABLE workers(state);")
+        return SimpleNamespace(_db_lock=threading.Lock(), _db=lambda: db)
+
+    with closing(sqlite3.connect(":memory:")) as root, closing(sqlite3.connect(":memory:")) as other:
+        console = view(root)
+        console._space_views_lock = threading.Lock()
+        console._space_views = {"example": view(other)}
+        assert not AgoraConsoleFacet.busy_for_shutdown(console)
+        other.execute("INSERT INTO leader_turns VALUES ('working')")
+        assert AgoraConsoleFacet.busy_for_shutdown(console)
 
 
 @pytest.mark.parametrize("who,code", [(None, 401), ("darwin", 403)])

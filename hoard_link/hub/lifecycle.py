@@ -15,7 +15,7 @@ def blockers(hub):
     if executor and any(r["status"] == "running" for r in executor.runs()["runs"]):
         busy.append("executors")
     console = hub.facet("agora_console")
-    if console and console._active_console_turns():
+    if console and console.busy_for_shutdown():
         busy.append("agora_console")
     restore = hub.facet("app_restore")
     if restore and restore._run_lock.locked():
@@ -38,6 +38,18 @@ class Lifecycle:
         self.ready = threading.Event()
         self.action = None
         self.error = None
+        self.posts = 0
+
+    def admit_post(self):
+        with self.lock:
+            if self.action:
+                return False
+            self.posts += 1
+            return True
+
+    def finish_post(self):
+        with self.lock:
+            self.posts -= 1
 
     def request(self, action):
         if action not in ("status", "start", "restart", "stop"):
@@ -49,7 +61,7 @@ class Lifecycle:
                 return result
             if self.action:
                 return dict(result, ok=False, status=409, error="Hub already closing")
-            busy = blockers(self.hub)
+            busy = ["http"] if self.posts > 1 else blockers(self.hub)
             if busy:
                 return dict(result, ok=False, status=409, blockers=busy, error="Hub busy - " + ", ".join(busy))
             self.action = action
@@ -64,7 +76,7 @@ class Lifecycle:
             with self.lock:
                 self.ready.clear()
                 try:
-                    busy = blockers(self.hub)
+                    busy = ["http"] if self.posts else blockers(self.hub)
                     if not busy:
                         if self.action == "stop":
                             watchdog.mark_closed(self.hub.config.data_dir)
