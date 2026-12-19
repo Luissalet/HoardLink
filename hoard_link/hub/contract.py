@@ -104,7 +104,11 @@ def _post(url: str, body: dict[str, Any], token: str, timeout: float,
             raw = b""
         status = exc.code
     except Exception as exc:  # noqa: BLE001
-        return None, {"error": f"{type(exc).__name__}: {exc}"}
+        error = {"error": f"{type(exc).__name__}: {exc}"}
+        cause = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+        if isinstance(cause, TimeoutError):
+            error["transport"] = "timeout"
+        return None, error
     try:
         return status, json.loads(raw.decode("utf-8", "replace")) if raw else None
     except ValueError:
@@ -226,16 +230,28 @@ def call_app(app: App, tool: str, arguments: Optional[dict[str, Any]] = None, *,
         payload["session"] = session_id
         if session_id.isascii():
             headers["X-Agent-Session"] = session_id
+    from .. import trace
+    trace_header = trace.current_header() if trace.loopback(app.url) else None
+    if trace_header:
+        headers[trace.HEADER] = trace_header
     status, body = _post(app.url + "/api/agent/call", payload, token, timeout, headers)
     contract = "shared"
     if not shared_only and status == 404 and _missing_route(body):
         # No shared route: the per-tool shape of the first six apps.
         contract = "per-tool"
-        status, body = _post(app.url + f"/api/agent/{tool}", args, token, timeout)
+        path = app.url + f"/api/agent/{tool}"
+        if trace_header:
+            status, body = _post(path, args, token, timeout, {trace.HEADER: trace_header})
+        else:
+            status, body = _post(path, args, token, timeout)
     ms = int((time.monotonic() - t0) * 1000)
     if status is None:
-        return {"ok": False, "app": app.id, "tool": tool, "status": None, "contract": contract, "ms": ms,
-                "error": (body or {}).get("error", "not reachable") if isinstance(body, dict) else "not reachable"}
+        failure = body if isinstance(body, dict) else {}
+        result = {"ok": False, "app": app.id, "tool": tool, "status": None, "contract": contract, "ms": ms,
+                  "error": failure.get("error", "not reachable")}
+        if failure.get("transport") == "timeout":
+            result["transport"] = "timeout"
+        return result
     ok = 200 <= status < 300
     out: dict[str, Any] = {"ok": ok, "app": app.id, "tool": tool, "status": status, "contract": contract, "ms": ms}
     if ok:

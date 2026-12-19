@@ -10,6 +10,7 @@ import json
 import logging
 import os
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import replace
 from ipaddress import ip_address
 import secrets
@@ -20,6 +21,7 @@ import time
 from typing import Any, Callable, Optional
 
 from ..service_contracts import LEGACY_EMBED_IDS, OWNERS, SERVICE_TOOLS
+from .. import trace
 from . import HUB_VERSION, SERVICE
 from .config import HubConfig
 from .browser_lanes import LaneArbiter
@@ -107,6 +109,7 @@ class Hub:
         self.fixture_root = fixture_root
         self.fixture_jobs = fixture_jobs
         self._apps: dict[str, App] = {}
+        self._trace_catalogues: dict[str, tuple[str, str, frozenset[str]]] = {}
         self._snapshot_epoch = object()
         self._lock = threading.RLock()
         # Starts in flight: app id -> (pid, spawned at). A start that is not
@@ -174,7 +177,8 @@ class Hub:
         self.commands = CommandRunner(os.path.join(self.config.data_dir, "commands.json"), self.config.logs_dir)
         # The family's nervous system: the event log every app writes to,
         # rules that react to it, jobs on a clock, and the backup store.
-        self.events = EventLog(self.config.events_file, keep=int(self.config.events_keep or 20000))
+        self.events = EventLog(self.config.events_file, keep=int(self.config.events_keep or 20000),
+                               trace_settings=self.config.trace, trace_tools=self._trace_tools)
         self.leases.on_event = self._lease_event
         self.lanes.on_event = self._lane_event
         runner = lambda acts, ctx, caller: _actions.run_all(self, acts, ctx, caller=caller)  # noqa: E731
@@ -201,6 +205,7 @@ class Hub:
         from . import facets as _facets
         self.facets = _facets.load_all(self)
         if not self.config.isolated:
+            self.events.start_trace_retention()
             if self.config.jobs_enabled:
                 self.jobs.start()
             _facets.start_all(self.facets)
@@ -227,7 +232,7 @@ class Hub:
         except Exception:  # noqa: BLE001
             pass
 
-    def emit(self, type: str, data: Optional[dict[str, Any]] = None, *, source: str = "hub") -> dict[str, Any]:
+    def emit(self, type: str, data: Optional[dict[str, Any]] = None, *, source: str = "hub") -> Optional[dict[str, Any]]:
         return self.events.emit(type, data, source=source)
 
     def close(self) -> None:
@@ -304,6 +309,7 @@ class Hub:
             else:
                 self.ports.restore(apps)
             self._apps = {a.id: a for a in apps}
+            self._trace_catalogues.clear()
         watch = getattr(self, "manifests", None)
         if watch is not None:
             watch.record(apps)
@@ -333,6 +339,7 @@ class Hub:
             apps = dict(self._apps)
             apps[new.id] = new
             self._apps = apps          # published as a whole, like a rescan
+            self._trace_catalogues.pop(app_id, None)
         self.manifests.record_one(new.id, new.manifest_path)
         self._manifests_changed([new.id])
         return True, ""
@@ -1243,12 +1250,32 @@ class Hub:
         given = reason if isinstance(reason, str) and reason.strip() else args.get("reason")
         if not (isinstance(given, str) and given.strip()) and caller != "hub-tool":
             given = default_call_reason(agent if agent and agent != caller else caller)
-        res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
-                                reason=given if isinstance(given, str) else None,
-                                agent=agent or caller, session=session)
+        trace_allowed = not trace.current_header() or self.events.trace_enabled(caller, app_id)
+        with nullcontext() if trace_allowed else trace.incoming(None):
+            res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
+                                    reason=given if isinstance(given, str) else None,
+                                    agent=agent or caller, session=session)
         self._safe_emit("hub.call", {"app": app_id, "tool": tool, "ok": res.get("ok"), "ms": res.get("ms"),
                                      "caller": caller, "contract": res.get("contract"), "error": res.get("error")})
         return res
+
+    def _trace_tools(self, app_id: str) -> Optional[frozenset[str]]:
+        """Read only registered manifests and catalogues already seen by app_tools."""
+        with self._lock:
+            app = self._apps.get(app_id) or self._apps.get(VOICE_APP_ALIASES.get(app_id))
+            if app is None:
+                return None
+            cached = self._trace_catalogues.get(app.id)
+        check = app.family.get("link_check")
+        check = check if isinstance(check, dict) else {}
+        names = check.get("tools")
+        tools = {name for name in names if trace.is_name(name)} if isinstance(names, list) else set()
+        health = check.get("health_tool")
+        if trace.is_name(health):
+            tools.add(health)
+        if cached is not None and cached[:2] == (app.url, app.token_file):
+            tools.update(cached[2])
+        return frozenset(tools)
 
     def app_tools(self, app_id: str) -> dict[str, Any]:
         app = self.get(app_id)
@@ -1265,7 +1292,15 @@ class Hub:
         app = self.reachable(app)
         if not app.url:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
-        return contract.app_tools(app)
+        result = contract.app_tools(app)
+        rows = result.get("tools")
+        if result.get("ok") and isinstance(rows, list):
+            names = frozenset(row["name"] for row in rows[:2000]
+                              if isinstance(row, dict) and trace.is_name(row.get("name")))
+            with self._lock:
+                if self._apps.get(app.id) is app:
+                    self._trace_catalogues[app.id] = (app.url, app.token_file, names)
+        return result
 
     def reachable(self, app: App) -> App:
         """``app`` with the address that reaches it now: while it runs on a Spark («Ejecutar en»), the published

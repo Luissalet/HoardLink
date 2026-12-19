@@ -19,13 +19,20 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+from queue import Empty, Full, Queue
 import sqlite3
 import threading
 import time
 from typing import Any, Callable, Iterable, Optional
 
+from .. import trace
+from .trace_catalog import TraceCatalog, canonical_app
+
 MAX_DATA_BYTES = 16 * 1024
-DEFAULT_KEEP = 20000        # rows kept after a prune
+DEFAULT_KEEP = 20000        # non-trace rows kept after a prune
+TRACE_TTL = 24 * 60 * 60
+TRACE_PER_MINUTE = 120
+TRACE_QUEUE_CAPACITY = 256
 _TYPE_OK = set("abcdefghijklmnopqrstuvwxyz0123456789._-")
 
 
@@ -128,7 +135,9 @@ def _type_sql(pattern: str) -> tuple[str, list[Any]]:
 
 
 class EventLog:
-    def __init__(self, path: Optional[str], *, keep: int = DEFAULT_KEEP, now: Callable[[], float] = time.time):
+    def __init__(self, path: Optional[str], *, keep: int = DEFAULT_KEEP, now: Callable[[], float] = time.time,
+                 trace_settings: Optional[dict[str, Any]] = None,
+                 trace_tools: Optional[Callable[[str], Optional[Iterable[str]]]] = None):
         self.path = path or ":memory:"
         self.keep = keep
         self._now = now
@@ -145,46 +154,202 @@ class EventLog:
         )
         self._db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS events_type ON events(type)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS events_trace_ts ON events(ts) WHERE type = 'trace.span'")
         self._db.commit()
-        row = self._db.execute("SELECT MAX(id) FROM events").fetchone()
-        self.last_id = int(row[0] or 0)
+        row = self._db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'events'").fetchone()
+        self.last_id = int(row[0]) if row else 0
         self._writes_since_prune = 0
+        settings = trace_settings if isinstance(trace_settings, dict) else {}
+        disabled = settings.get("disabled_apps")
+        self._trace_disabled = {canonical_app(app) for app in disabled if trace.is_name(app)} if isinstance(disabled, list) else set()
+        self._trace_catalog = TraceCatalog(settings, trace_tools)
+        self._trace_queue = Queue(maxsize=TRACE_QUEUE_CAPACITY)
+        self._trace_queue_lock = threading.Lock()
+        self._trace_queue_stopped = threading.Event()
+        self._trace_writer = None
+        self._trace_dropped = 0
+        rate = settings.get("sample_rate", 1.0)
+        self._trace_rate = rate if type(rate) in (int, float) and 0 <= rate <= 1 else 1.0
+        limit = settings.get("max_per_minute", TRACE_PER_MINUTE)
+        self._trace_limit = min(max(0, limit), 6000) if type(limit) is int else TRACE_PER_MINUTE
+        self._trace_on = settings.get("enabled", True) is not False and self._trace_rate > 0 and self._trace_limit > 0
+        self._trace_minute = None
+        self._trace_counts: dict[str, int] = {}
+        self._trace_expiry = 0
+        self._closed = False
+        self._trace_janitor = None
+        self._expire_trace_locked()
 
     # -- writing ------------------------------------------------------------
     def emit(self, type: str, data: Optional[dict[str, Any]] = None, *, source: str = "hub",
-             ts: Optional[float] = None) -> dict[str, Any]:
+             ts: Optional[float] = None) -> Optional[dict[str, Any]]:
         etype = normalize_type(type)
         if not etype:
             raise ValueError("event type is required (e.g. 'links.watch.new')")
         if data is not None and not isinstance(data, dict):
             raise ValueError("event data must be an object")
         etype, data = canonicalize(etype, data)
-        payload = json.dumps(data or {}, ensure_ascii=False, default=str)
+        if etype == trace.EVENT_TYPE:
+            events = self.emit_trace_spans([data], source=source)
+            return events[0] if events else None
+        payload = json.dumps(data, ensure_ascii=False, default=str)
         if len(payload.encode("utf-8")) > MAX_DATA_BYTES:
             raise ValueError(f"event data too large (> {MAX_DATA_BYTES} bytes): send ids, not contents")
         src = str(source or "hub").strip()[:60] or "hub"
         when = float(ts) if ts else self._now()
+        return self._append([(etype, src, when, data, payload)])[0]
+
+    def trace_enabled(self, caller: str, callee: str) -> bool:
+        return (self._trace_on and canonical_app(caller) not in self._trace_disabled
+                and canonical_app(callee) not in self._trace_disabled)
+
+    def emit_trace_spans(self, spans, *, source: str) -> list[dict[str, Any]]:
+        """Validate a bounded batch before any of its records reach SQLite."""
+        if not isinstance(spans, list) or not 1 <= len(spans) <= trace.BATCH_LIMIT or not trace.is_name(source):
+            raise ValueError("invalid trace span batch")
+        entries = []
+        now = self._now()
+        for span in spans:
+            trace.validate(span)
+            origin = canonical_app(source)
+            if origin != "hub" and canonical_app(span["caller"]) != origin:
+                raise ValueError("trace caller must match the authenticated app")
+            if self.trace_enabled(span["caller"], span["callee"]):
+                sanitized = self._trace_catalog.normalize(span, hub_origin=origin == "hub")
+                entries.append((trace.EVENT_TYPE, origin, now, sanitized, json.dumps(sanitized, ensure_ascii=False)))
+        return self._append(entries, tracing=True)
+
+    @property
+    def trace_queue_dropped(self) -> int:
+        with self._trace_queue_lock:
+            return self._trace_dropped
+
+    def enqueue_trace_span(self, span) -> bool:
+        """Queue one proxy span without touching the database or subscribers."""
+        with self._trace_queue_lock:
+            if self._trace_queue_stopped.is_set():
+                self._trace_dropped += 1
+                return False
+            if self._trace_writer is None:
+                writer = threading.Thread(target=self._write_queued_traces, name="hub-trace-writer", daemon=True)
+                try:
+                    writer.start()
+                except RuntimeError:
+                    self._trace_dropped += 1
+                    return False
+                self._trace_writer = writer
+            try:
+                self._trace_queue.put_nowait(span)
+            except Full:
+                self._trace_dropped += 1
+                return False
+        return True
+
+    def _write_queued_traces(self) -> None:
+        queue = self._trace_queue
+        while not self._trace_queue_stopped.is_set():
+            try:
+                batch = [queue.get(timeout=0.1)]
+            except Empty:
+                continue
+            for _ in range(trace.BATCH_LIMIT - 1):
+                try:
+                    batch.append(queue.get_nowait())
+                except Empty:
+                    break
+            try:
+                if self._trace_queue_stopped.is_set():
+                    with self._trace_queue_lock:
+                        self._trace_dropped += len(batch)
+                else:
+                    self.emit_trace_spans(batch, source="hub")
+            except Exception:  # noqa: BLE001 - telemetry never stops the worker
+                with self._trace_queue_lock:
+                    self._trace_dropped += len(batch)
+            finally:
+                for _ in batch:
+                    queue.task_done()
+
+    def _sample_trace_locked(self, data, when) -> bool:
+        caller = data["caller"]
+        if not self.trace_enabled(caller, data["callee"]):
+            return False
+        if int(data["trace_id"][:8], 16) >= self._trace_rate * 2**32:
+            return False
+        minute = int(when // 60)
+        if minute != self._trace_minute:
+            self._trace_minute = minute
+            self._trace_counts.clear()
+        key = caller.casefold()
+        count = self._trace_counts.get(key, 0)
+        if count >= self._trace_limit:
+            return False
+        self._trace_counts[key] = count + 1
+        return True
+
+    def _append(self, entries, *, tracing=False):
+        events = []
         with self._cv:
-            cur = self._db.execute("INSERT INTO events (ts, type, source, data) VALUES (?, ?, ?, ?)",
-                                   (when, etype, src, payload))
-            self._db.commit()
-            self.last_id = int(cur.lastrowid)
-            event = {"id": self.last_id, "ts": when, "type": etype, "source": src, "data": data or {}}
-            self._writes_since_prune += 1
-            if self._writes_since_prune >= 500:
-                self._prune_locked()
+            self._expire_trace_locked()
+            with self._db:
+                for etype, source, when, data, payload in entries:
+                    if tracing and not self._sample_trace_locked(data, when):
+                        continue
+                    cur = self._db.execute("INSERT INTO events (ts, type, source, data) VALUES (?, ?, ?, ?)",
+                                           (when, etype, source, payload))
+                    events.append({"id": int(cur.lastrowid), "ts": when, "type": etype, "source": source, "data": data})
+            if not events:
+                return events
+            self.last_id = events[-1]["id"]
+            if tracing:
+                self._trace_expiry = min(self._trace_expiry, events[0]["ts"] + TRACE_TTL)
+            else:
+                self._writes_since_prune += len(events)
+                if self._writes_since_prune >= 500:
+                    self._prune_locked()
             listeners = list(self._listeners)
             self._cv.notify_all()
-        for fn in listeners:
-            try:
-                fn(event)
-            except Exception:  # noqa: BLE001
-                pass
-        return event
+        for event in events:
+            for fn in listeners:
+                try:
+                    fn(event)
+                except Exception:  # noqa: BLE001
+                    pass
+        return events
+
+    def _expire_trace_locked(self) -> None:
+        now = self._now()
+        if now < self._trace_expiry:
+            return
+        with self._db:
+            self._db.execute("DELETE FROM events WHERE type = 'trace.span' AND ts <= ?", (now - TRACE_TTL,))
+            row = self._db.execute("SELECT MIN(ts) FROM events WHERE type = 'trace.span'").fetchone()
+        self._trace_expiry = float("inf") if row[0] is None else row[0] + TRACE_TTL
+
+    def start_trace_retention(self) -> None:
+        """Expire traces even when the running Hub has no event readers."""
+        with self._cv:
+            if self._closed or self._trace_janitor is not None:
+                return
+            self._trace_janitor = threading.Thread(target=self._retain_trace, name="hub-trace-retention", daemon=True)
+            self._trace_janitor.start()
+
+    def _retain_trace(self) -> None:
+        with self._cv:
+            while not self._closed:
+                try:
+                    self._expire_trace_locked()
+                    delay = min(60, self._trace_expiry - self._now())
+                except sqlite3.Error:
+                    delay = 60
+                self._cv.wait(timeout=max(0, delay))
 
     def _prune_locked(self) -> None:
         self._writes_since_prune = 0
-        self._db.execute("DELETE FROM events WHERE id <= (SELECT MAX(id) FROM events) - ?", (int(self.keep),))
+        self._expire_trace_locked()
+        self._db.execute("DELETE FROM events WHERE type != 'trace.span' AND id <= "
+                         "(SELECT id FROM events WHERE type != 'trace.span' ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                         (max(0, int(self.keep)),))
         self._db.commit()
 
     def prune(self, keep: Optional[int] = None) -> int:
@@ -208,6 +373,25 @@ class EventLog:
         return off
 
     # -- reading ------------------------------------------------------------
+    def trace_window(self, seconds: int) -> tuple[float, list[dict[str, Any]]]:
+        """Read trace metadata for the full interval, newest receipts first."""
+        with self._lock:
+            self._expire_trace_locked()
+            now = self._now()
+            rows = self._db.execute(
+                "SELECT data FROM events WHERE type = 'trace.span' AND ts BETWEEN ? AND ? "
+                "ORDER BY ts DESC, id DESC", (now - seconds, now),
+            ).fetchall()
+        spans = []
+        for (data,) in rows:
+            try:
+                span = json.loads(data)
+                trace.validate(span)
+            except ValueError:
+                continue
+            spans.append(span)
+        return now, spans
+
     @staticmethod
     def _row(r: tuple[Any, ...]) -> dict[str, Any]:
         try:
@@ -241,6 +425,7 @@ class EventLog:
         order = "DESC" if newest_first and not since_id else "ASC"
         sql = f"SELECT id, ts, type, source, data FROM events WHERE {' AND '.join(where)} ORDER BY id {order} LIMIT ?"
         with self._lock:
+            self._expire_trace_locked()
             rows = self._db.execute(sql, (*params, limit * (4 if type else 1))).fetchall()   # the SQL filter also lets through rows an alias renamed
         out = [self._row(r) for r in rows]
         if type:
@@ -249,22 +434,26 @@ class EventLog:
 
     def get(self, event_id: int) -> Optional[dict[str, Any]]:
         with self._lock:
+            self._expire_trace_locked()
             r = self._db.execute("SELECT id, ts, type, source, data FROM events WHERE id = ?", (int(event_id),)).fetchone()
         return self._row(r) if r else None
 
     def count(self) -> int:
         with self._lock:
+            self._expire_trace_locked()
             return int(self._db.execute("SELECT COUNT(*) FROM events").fetchone()[0])
 
     def stats(self, since_ts: Optional[float] = None) -> dict[str, Any]:
         where, params = ("WHERE ts >= ?", (float(since_ts),)) if since_ts else ("", ())
         with self._lock:
+            self._expire_trace_locked()
             by_type = self._db.execute(f"SELECT type, COUNT(*) FROM events {where} GROUP BY type ORDER BY 2 DESC LIMIT 50", params).fetchall()
             by_source = self._db.execute(f"SELECT source, COUNT(*) FROM events {where} GROUP BY source ORDER BY 2 DESC", params).fetchall()
             total = self._db.execute(f"SELECT COUNT(*), MIN(ts), MAX(ts) FROM events {where}", params).fetchone()
         return {"total": int(total[0] or 0), "first_ts": total[1], "last_ts": total[2],
                 "by_type": [{"type": t, "count": int(c)} for t, c in by_type],
-                "by_source": [{"source": s, "count": int(c)} for s, c in by_source], "last_id": self.last_id}
+                "by_source": [{"source": s, "count": int(c)} for s, c in by_source], "last_id": self.last_id,
+                "trace_queue_dropped": self.trace_queue_dropped}
 
     def counts(self, since_ts: Optional[float] = None, limit: int = 2000) -> list[dict[str, Any]]:
         """Counts of events per (source, type) since ``since_ts``, most first: the whole window, never the data."""
@@ -278,25 +467,41 @@ class EventLog:
         """Block up to ``timeout`` seconds for events with id > ``after_id``."""
         deadline = time.monotonic() + max(0.0, timeout)
         with self._cv:
-            while self.last_id <= after_id:
+            while not self._closed and self.last_id <= after_id:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
                     return []
                 self._cv.wait(remaining)
-        return self.query(since_id=after_id, limit=500, newest_first=False)
+            if self._closed:
+                return []
+            return self.query(since_id=after_id, limit=500, newest_first=False)
 
     def close(self) -> None:
-        with self._lock:
+        with self._trace_queue_lock:
+            self._trace_queue_stopped.set()
+            while True:
+                try:
+                    self._trace_queue.get_nowait()
+                except Empty:
+                    break
+                self._trace_queue.task_done()
+                self._trace_dropped += 1
+        with self._cv:
+            self._closed = True
+            self._cv.notify_all()
             try:
                 self._db.close()
             except Exception:  # noqa: BLE001
                 pass
+        if self._trace_janitor is not None:
+            self._trace_janitor.join()
 
 
 def event_types_help() -> list[dict[str, str]]:
     """The conventions, for the UI and the docs (not enforced)."""
     return [
         {"type": "agent.call", "who": "every app", "data": "tool, ok, ms, caller, session — one per /api/agent/call"},
+        {"type": "trace.span", "who": "hub and apps", "data": "hoard.trace/v1 metadata — retained for 24 h"},
         {"type": "agent.write", "who": "apps with the agent journal", "data": "journal_id, tool, ok, agent, session, reason, undoable, objects — one per agent write (ids only)"},
         {"type": "agent.undo", "who": "apps with the agent journal", "data": "session, agent, undone, conflicts, not_undoable, complete, reason — after a session was undone"},
         {"type": "<app>.<thing>.<verb>", "who": "the app", "data": "ids only: links.watch.new {watch, title, url}"},

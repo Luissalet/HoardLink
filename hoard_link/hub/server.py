@@ -90,6 +90,8 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .. import _chat_timing
 from ..agent_journal import clean_identity
 from ..service_contracts import LEGACY_EMBED_IDS, OWNERS, SERVICE_TOOLS, VOICE_ALIASES
+from .. import trace
+from ..service_contracts import PREVIOUS_OWNERS
 from . import HUB_VERSION, SERVICE
 from .core import Hub
 from .agora_http import AgoraBusy, AgoraHTTP
@@ -102,7 +104,7 @@ from .browser_lanes import LaneError
 from .lease import LeaseError
 from .rules import example_rules
 from .jobs import example_jobs
-from .events import event_types_help
+from .events import canonical_type, event_types_help
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
@@ -929,6 +931,38 @@ class _HubHandler(BaseHTTPRequestHandler):
             logger.exception("GET %s failed", path)
             return self._json({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, 500)
 
+    def _trace_app_call(self, caller, app_id, operation, invoke):
+        recorder = getattr(self.hub, "events", None)
+        enabled = getattr(recorder, "trace_enabled", None)
+        if enabled is None or not enabled(caller, app_id):
+            return invoke()
+        current = None
+        try:
+            with trace.incoming(self.headers.get(trace.HEADER)):
+                with trace.measure(caller, app_id, operation, kind="call") as current:
+                    result, metadata = invoke()
+                    owner = result.get("service_owner")
+                    destination = owner or result.get("app")
+                    if trace.is_name(destination):
+                        current.callee = destination
+                    service = voice_routing.requested_service(app_id, operation)
+                    fallback = (result.get("contract") == "per-tool"
+                                or owner is not None and PREVIOUS_OWNERS.get(service) == owner)
+                    if result.get("transport") == "timeout" or result.get("status") in (408, 504):
+                        current.outcome = "timeout"
+                    elif not result.get("ok"):
+                        current.outcome = "error"
+                    elif fallback:
+                        current.outcome = "fallback"
+                        current.detail["fallback"] = True
+                    return result, metadata
+        finally:
+            if current is not None:
+                try:
+                    recorder.enqueue_trace_span(current.record())
+                except Exception:  # noqa: BLE001 - a trace failure cannot change the proxy result
+                    pass
+
     def do_POST(self) -> None:  # noqa: N802
         control = getattr(self.hub, "lifecycle", None)
         if control is None:
@@ -1031,15 +1065,19 @@ class _HubHandler(BaseHTTPRequestHandler):
                 if who is None:
                     return None
                 return self._lane_post(path.rsplit("/", 1)[1], body, who)
-            if path == "/api/events":
+            if path in ("/api/events", trace.BATCH_PATH):
                 who = self._family_ok()
                 if who is None:
                     return None
-                source = str(body.get("source") or who)
-                if who not in ("hub", "ui") and source != who:
-                    source = who  # an app may only speak for itself
                 try:
-                    ev = hub.events.emit(str(body.get("type") or ""), body.get("data") or {}, source=source)
+                    if path == trace.BATCH_PATH:
+                        records = hub.events.emit_trace_spans(body.get("spans"), source=who)
+                        return self._json({"ok": True, "accepted": len(records)})
+                    etype = str(body.get("type") or "")
+                    source = str(body.get("source") or who)
+                    if who not in ("hub", "ui") or canonical_type(etype) == trace.EVENT_TYPE:
+                        source = who
+                    ev = hub.events.emit(etype, body.get("data") or {}, source=source)
                 except ValueError as exc:
                     return self._json({"ok": False, "error": str(exc)}, 400)
                 return self._json({"ok": True, "event": ev})
@@ -1179,14 +1217,17 @@ class _HubHandler(BaseHTTPRequestHandler):
                         timeout = 120.0
                     reason = body.get("reason")
                     args = args if isinstance(args, dict) else {}
-                    res, meta = agent_routes.capture(
-                        hub, body.get(agent_routes.CONTEXT), app_id, name, args,
-                        lambda: hub.call_app(
-                            app_id, name, args, caller=who, timeout=max(1.0, min(timeout, 900.0)),
-                            reason=reason if isinstance(reason, str) else None,
-                            agent=self.headers.get("X-Agent-Id") or (body.get("agent") if isinstance(body.get("agent"), str) else None),
-                            session=self.headers.get("X-Agent-Session") or (body.get("session") if isinstance(body.get("session"), str) else None),
-                        ))
+                    def call():
+                        return agent_routes.capture(
+                            hub, body.get(agent_routes.CONTEXT), app_id, name, args,
+                            lambda: hub.call_app(
+                                app_id, name, args, caller=who, timeout=max(1.0, min(timeout, 900.0)),
+                                reason=reason if isinstance(reason, str) else None,
+                                agent=self.headers.get("X-Agent-Id") or (body.get("agent") if isinstance(body.get("agent"), str) else None),
+                                session=self.headers.get("X-Agent-Session") or (body.get("session") if isinstance(body.get("session"), str) else None),
+                            ))
+
+                    res, meta = self._trace_app_call(who, app_id, name, call)
                     res = {**res, **meta}
                     return self._json(res, 200 if res.get("ok") else (int(res.get("status") or 502) if res.get("status") else 502))
                 if action == "start":

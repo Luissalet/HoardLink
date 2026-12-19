@@ -84,6 +84,7 @@ FACET_MODULES = (
     "link_check",
     "today_home",
     "manifest_watch",
+    "trace_graph",
 )
 
 # These facets can create processes independently of the app fixture launcher.

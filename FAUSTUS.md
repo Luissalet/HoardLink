@@ -1,5 +1,11 @@
 # Hoard Hub and Hoard Link
 
+## Traza local · Local trace
+
+Consulta `hub_events` con el tipo `trace.span` para ver quién llamó a qué app, la operación, el resultado y la duración. Las apps Python pueden aportar etapas con `hoard_link.trace.span`. See [the common trace contract](docs/commons/trace.md) for propagation, sampling and privacy.
+
+En **Sistema → Quién llama a quién** se ven llamadas, p50/p95 y errores por conexión. `hub_trace_graph` ofrece la misma lectura del bus en ventanas de 5, 15 o 60 minutos. Con `caller` y `callee` devuelve también hasta cinco trazas de esa conexión.
+
 ## Calls across apps
 
 Use `hub_flow_begin` to chain app tools and store progress. To pick up unfinished errands,
@@ -361,6 +367,8 @@ share the Saved searches list in the Hub.
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.
+
+The shared JavaScript client propagates a call trace to the local Hub. Apps can render one trace's timings, routes and outcomes with the browser module in `js/hoard-commons/trace-view.js`. See [the common trace viewer](docs/TRACE_VIEW.md).
 
 
 ## Family MCP through the Hub link

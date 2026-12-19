@@ -29,10 +29,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { randomUUID } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
 export const FAMILY_VERSION = "0.8.2";
 const DEFAULT_URL = "http://127.0.0.1:8810";
+export const TRACE_HEADER = "X-Hoard-Trace";
+const ROOT_PARENT = "0".repeat(32);
+const traceContext = new AsyncLocalStorage();
 
 const state = { app: "", tokenFile: "", hub: null, enabled: true, sent: 0, dropped: 0, lastError: "" };
 let configuredDataDir = "";
@@ -92,11 +97,50 @@ function headers() {
     ...(tok ? { Authorization: `Bearer ${tok}`, ...(state.app ? { "X-Hoard-App": state.app } : {}) } : {}) };
 }
 
-async function post(p, body, timeoutMs) {
+/** Bind an incoming trace header to this operation and its asynchronous calls. */
+export function withTrace(header, work) {
+  const valid = typeof header === "string" && header.length === 65 &&
+    /^[0-9a-f]{32}\/[0-9a-f]{32}$/.test(header) && !header.startsWith(ROOT_PARENT);
+  return traceContext.run(valid ? header : undefined, work);
+}
+
+function traceHeader(base) {
+  if (["0", "false", "no", "off"].includes((process.env.HOARD_TRACE ?? "1").trim().toLowerCase())) return;
+  let url;
+  try { url = new URL(base); } catch { return; }
+  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return;
+  if (url.hostname !== "localhost" && url.hostname !== "[::1]" && !/^127(?:\.\d{1,3}){3}$/.test(url.hostname)) return;
+  return traceContext.getStore() ?? `${randomUUID().replaceAll("-", "")}/${ROOT_PARENT}`;
+}
+
+async function post(p, body, timeoutMs, traceCall = false) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
   try {
-    const res = await fetch(findHubUrl() + p, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: ctl.signal });
+    const base = findHubUrl();
+    const url = base + p;
+    const trace = traceCall && traceHeader(base);
+    const request = { method: "POST", headers: headers(), body: JSON.stringify(body), signal: ctl.signal };
+    if (trace) {
+      request.headers[TRACE_HEADER] = trace;
+      request.redirect = "manual";
+    }
+    let res = await fetch(url, request);
+    if (trace && [301, 302, 303, 307, 308].includes(res.status) && res.headers.has("Location")) {
+      // Keep the original fetch redirect behavior without forwarding the trace to a redirected host.
+      const target = new URL(res.headers.get("Location"), url);
+      if (target.protocol !== "http:" && target.protocol !== "https:") throw new TypeError("Unsupported redirect protocol");
+      const follow = { ...request, headers: { ...request.headers }, redirect: "follow" };
+      delete follow.headers[TRACE_HEADER];
+      if (target.origin !== new URL(url).origin) delete follow.headers.Authorization;
+      if ([301, 302, 303].includes(res.status)) {
+        follow.method = "GET";
+        delete follow.headers["Content-Type"];
+        delete follow.body;
+      }
+      await res.body?.cancel();
+      res = await fetch(target, follow);
+    }
     let data = null;
     try { data = await res.json(); } catch { data = null; }
     return { status: res.status, data };
@@ -122,7 +166,7 @@ export function emit(type, data = {}, { block = false, timeoutMs = 3000 } = {}) 
 
 /** Call a tool of another app through the hub. Same shape as the hub's proxy. */
 export async function call(app, tool, args = {}, { timeoutMs = 120000 } = {}) {
-  const { status: st, data } = await post(`/api/apps/${encodeURIComponent(app)}/call`, { tool, arguments: args || {}, timeout_s: timeoutMs / 1000 }, timeoutMs + 5000);
+  const { status: st, data } = await post(`/api/apps/${encodeURIComponent(app)}/call`, { tool, arguments: args || {}, timeout_s: timeoutMs / 1000 }, timeoutMs + 5000, true);
   if (st === null) return { ok: false, app, tool, status: null, error: `hub not reachable at ${findHubUrl()}` };
   if (data && typeof data === "object") {
     if (data.status === undefined) data.status = st;
