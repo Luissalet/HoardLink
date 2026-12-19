@@ -289,6 +289,7 @@ with tempfile.TemporaryDirectory(prefix="hoard-tests-") as temp:
             override = {k: str(data / rel) for k, rel in (setup["dirs"] | setup["files"]).items()}
             override.update(setup["flags"])
             test_env.update(override)
+            basetemp = pathlib.Path(test_env["TEMP"]) / "pytest"
         args = [a.replace("REPORT", str(report)) if a == "REPORT" or a.startswith("--test-reporter-destination=")
                 else str(basetemp) if a == "PYTEST_TEMP" else a for a in p["args"]]
         if p["runner"] == "node":
@@ -347,6 +348,8 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
             if isolated:
                 data = Path(folder) / "data"
                 options["env"], override = isolated_env(data, directories)
+                basetemp = Path(options["env"]["TEMP"]) / "pytest"
+                paths["pytest-temp"] = basetemp
                 paths.update({"hub-data": data / "hub", "test-data": data})
             else:
                 paths["hub-data"] = report.with_suffix(".data")

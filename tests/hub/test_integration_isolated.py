@@ -18,7 +18,9 @@ PYTHON_FOCAL = """
 import os
 from pathlib import Path
 
-def test_isolated():
+def test_isolated(tmp_path):
+    import tempfile
+    assert Path(tempfile.gettempdir()).resolve() in tmp_path.resolve().parents
     checkout = Path.cwd()
     data = Path(os.environ["TEMP"]).parent
     assert checkout.name in ("baseline", "candidate")
