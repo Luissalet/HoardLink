@@ -104,6 +104,40 @@ def test_exclusively_locked_sqlite_is_visible(tmp_path, monkeypatch):
     assert skipped == [{"path": "sample.db", "kind": "sqlite", "why": "locked by the app (in use)"}]
 
 
+def test_full_snapshots_of_one_source_keep_the_requested_history(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    store = BackupStore(str(tmp_path / "backups"))
+    ids = []
+    for i in range(3):
+        (source / "doc").write_text(str(i))
+        ids.append(store.snapshot({"sample": str(source)}, full=True)["snapshot"])
+    assert store.prune(keep=14)["kept"] == 3
+    assert all(store.verify(sid)["ok"] for sid in ids)
+
+
+def test_custom_sqlite_suffix_preserves_committed_wal_and_limits_restored_size(tmp_path):
+    source = tmp_path / "source"
+    source.mkdir()
+    store = BackupStore(str(tmp_path / "backups"), max_sqlite_mb=1)
+    with closing(sqlite3.connect(source / "session.data")) as db:
+        db.execute("PRAGMA journal_mode=WAL")
+        db.execute("PRAGMA wal_autocheckpoint=0")
+        db.execute("CREATE TABLE sample(body)")
+        db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        db.execute("INSERT INTO sample VALUES (42)")
+        db.commit()
+        sid = store.snapshot({"sample": str(source)}, full=True)["snapshot"]
+        dest = tmp_path / "copy"
+        assert store.restore(sid, "sample", dest=str(dest))["ok"]
+        with closing(sqlite3.connect(dest / "session.data")) as restored:
+            assert restored.execute("SELECT body FROM sample").fetchall() == [(42,)]
+        db.execute("INSERT INTO sample VALUES (zeroblob(2097152))")
+        db.commit()
+        omitted = store.snapshot({"sample": str(source)}, full=True)
+        assert not omitted["ok"] and omitted["sqlite_omitted"] == 1
+
+
 def test_prune_keeps_complete_snapshots_and_latest_per_app(tmp_path):
     sources = {}
     for app in ("hub", "a", "b"):
@@ -141,6 +175,10 @@ def test_prune_keeps_ambiguous_history_and_stops_before_touching_an_unreadable_m
     broken.write_text("{", encoding="utf-8")
     assert not store.prune(keep=1)["ok"]
     assert (folder / f"{sid}.json").exists()
+    for invalid in ("{}", '{"apps":null}', '{"apps":{"hub":{"files":[{"sha":"bad"}]}}}'):
+        broken.write_text(invalid, encoding="utf-8")
+        assert not store.prune(keep=1)["ok"]
+        assert broken.exists() and (folder / f"{sid}.json").exists()
     broken.unlink()
     assert store.prune(keep=1)["ok"] and history.exists()
 

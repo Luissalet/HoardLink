@@ -10,4 +10,4 @@ Una copia completa cubre todo el inventario con todos los orígenes presentes, s
 
 Las herramientas MCP correspondientes son `hub_backup_run`, `hub_backup_status`, `hub_backup_verify`, `hub_backup_restore` y `hub_backup_prune`. La interfaz HTTP usa `/api/backups`. Verificar una instantánea comprueba la integridad de sus objetos guardados e indica por separado las bases SQLite omitidas.
 
-La memoria central siempre forma parte de **Mantener vivas**. El Hub sigue respetando su parada manual y las condiciones normales de arranque. Consulta [los avisos de la portada](today.md#avisos-de-operación-en-la-portada).
+La selección de **Mantener vivas** es independiente de las copias. Consulta [los avisos de la portada](today.md#avisos-de-operación-en-la-portada).

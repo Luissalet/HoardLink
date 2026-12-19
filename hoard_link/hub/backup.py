@@ -60,7 +60,7 @@ DEFAULT_MAX_SQLITE_MB = 8192
 DEFAULT_KEEP = 14
 CHUNK = 1 << 20
 SQLITE_BUSY_TIMEOUT_S = 30.0
-INDEX_VERSION = 2
+INDEX_VERSION = 3
 
 
 def _stamp(ts: float) -> str:
@@ -169,7 +169,17 @@ class BackupStore:
     @staticmethod
     def _summary(name: str, m: dict[str, Any]) -> dict[str, Any]:
         totals = m.get("totals", {}) or {}
-        apps = m.get("apps") or {}
+        apps = m["apps"]
+        if not isinstance(apps, dict):
+            raise TypeError("Invalid snapshot inventory")
+        for entry in apps.values():
+            records = entry.get("files", [])
+            if not isinstance(records, list) or any(
+                not isinstance(record.get("sha"), str) or len(record["sha"]) != 64
+                or any(c not in "0123456789abcdef" for c in record["sha"])
+                for record in records
+            ):
+                raise TypeError("Invalid snapshot file list")
         present = {app: entry for app, entry in apps.items() if not entry.get("missing")}
         omissions = {}
         for app, entry in present.items():
@@ -199,7 +209,7 @@ class BackupStore:
     @staticmethod
     def is_full(summary: dict[str, Any], sources: Iterable[str] = ()) -> bool:
         expected = set(sources)
-        return len(summary["apps"]) > 1 and (summary["scope"] == "full" or (
+        return bool(summary["apps"]) and (summary["scope"] == "full" or (
             summary["scope"] == "legacy" and len(expected) > 1 and expected <= set(summary["apps"])
         ))
 
@@ -388,8 +398,8 @@ class BackupStore:
             error = None
             try:
                 st = os.stat(full_path)
-                if sqlite or st.st_size > self.max_file_bytes:
-                    sqlite = _is_sqlite(full_path)
+                # The WAL can hold committed pages even for a small file with a custom suffix.
+                sqlite = _is_sqlite(full_path)
                 limit = self.max_sqlite_bytes if sqlite else self.max_file_bytes
                 if st.st_size > limit:
                     skip = {"why": f"> {limit // (1024 * 1024)} MB", "bytes": st.st_size}
@@ -398,7 +408,11 @@ class BackupStore:
                     os.close(fd)
                     try:
                         _sqlite_consistent_copy(full_path, tmp)
-                        sha, size, new = self._store_file(tmp)
+                        actual = os.path.getsize(tmp)
+                        if actual > limit:
+                            skip = {"why": f"> {limit // (1024 * 1024)} MB", "bytes": actual}
+                        else:
+                            sha, size, new = self._store_file(tmp)
                     finally:
                         Path(tmp).unlink(missing_ok=True)
                 else:
