@@ -8,9 +8,10 @@ import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from subprocess import TimeoutExpired
+from tempfile import TemporaryDirectory
 from threading import Condition, Lock
 from types import SimpleNamespace
 from uuid import uuid4
@@ -36,8 +37,9 @@ INTEGRATION_TOKEN = object()
 
 def submission_tests(summary, *, scoped=False):
     matches = re.findall(r"^Test-Paths:[ \t]*([^\r\n]+)", summary or "", flags=re.MULTILINE)
-    # A space after a .py path is a separator, while spaces within a path are preserved.
-    paths = (item.strip() for line in matches for item in re.split(r",|(?<=\.py)[ \t]+", line))
+    # Preserve spaces within paths and continue to accept whitespace between test files.
+    paths = (item.strip() for line in matches
+             for item in re.split(r",|(?<=\.py)[ \t]+|(?<=\.test\.js)[ \t]+|(?<=\.test\.mjs)[ \t]+", line))
     return list(dict.fromkeys((path if scoped else repo_git.test_path(path)) for path in paths if path))
 
 
@@ -112,17 +114,26 @@ def submission_summary(agora, task):
 def extra_tests(args):
     provided = args.get("test_paths", [])
     if not isinstance(provided, list):
-        raise repo_git.IntegrationError("test_paths must be a list of tracked pytest files")
+        raise repo_git.IntegrationError("test_paths must be a list of tracked test files")
     return list(dict.fromkeys(repo_git.test_path(file) for file in provided))
 
 
-def delivery_contract(repo, branch, commits, files, *, require_tests=True):
+def delivery_contract(repo, branch, commits, files, *, require_tests=True, published_on=None):
     if require_tests and not files:
-        raise repo_git.IntegrationError("Add Test-Paths with the path of a tracked pytest file")
-    tip = repo_git.branch_tip(repo, branch)
+        raise repo_git.IntegrationError("Add Test-Paths with the path of a tracked test file")
     if not commits or any(not re.fullmatch(r"[0-9a-fA-F]{7,64}", item) for item in commits):
         raise repo_git.IntegrationError("The delivery needs commit hashes")
     resolved = [repo_git.resolve_commit(repo, commit) for commit in commits]
+    if published_on and (not branch or repo_git.git(
+            repo, "show-ref", "--verify", "--quiet", "refs/heads/" + branch, check=False).returncode == 1):
+        # A reviewed single-repository branch can be gone after integration. The submitted
+        # commits must form a single history with one tip already in the target.
+        tip = next((ref for ref in reversed(resolved)
+                    if all(other == ref or repo_git.ancestor(repo, other, ref) for other in resolved)), None)
+        if not tip or not repo_git.ancestor(repo, tip, published_on):
+            raise repo_git.IntegrationError("The submitted commits have no single tip on the main branch")
+    else:
+        tip = repo_git.branch_tip(repo, branch)
     if tip not in resolved or not all(repo_git.ancestor(repo, commit, tip) for commit in resolved):
         raise repo_git.IntegrationError(f"{repo.name}: restore {branch} to the submitted head and check its commits")
     if missing := set(files) - repo_git.tracked(repo, tip):
@@ -264,9 +275,14 @@ class IntegrationFacet(Facet):
         extra = extra_tests(args)
         live = args.get("live_test") or submission_live_test(summary, repo_name, repositories)
         live_file = repo_git.test_path(live.split("::", 1)[0]) if live else None
+        if live_file and live != live_file and repo_git.test_runner(live_file) == "node":
+            raise repo_git.IntegrationError("Select a whole Node test file for the post-merge check")
         test_paths = list(dict.fromkeys(declared + extra))
+        historical = (not args.get("merge") and not repositories and task["status"] == "approved"
+                      and task.get("reviewed_submission_revision") == task["submission_revision"]
+                      and set(commits) == set(task.get("reviewed_commits") or []))
         head = delivery_contract(repo, task["branch"], commits, test_paths + ([live_file] if live else []),
-                                 require_tests=False)
+                                 require_tests=False, published_on=base if historical else None)
         published = None
         if repo_git.ancestor(repo, head, base):
             if args.get("merge"):
@@ -290,7 +306,7 @@ class IntegrationFacet(Facet):
             files = checks.tests_for(delta, tracked, set(test_paths) | known_files | ({live_file} if live else set()),
                                      config)
         except repo_git.IntegrationError as exc:
-            raise repo_git.IntegrationError(f"{repo_name}: {exc}. Pass tracked pytest files in "
+            raise repo_git.IntegrationError(f"{repo_name}: {exc}. Pass tracked test files in "
                                             "test_paths or test_paths_by_repo.") from exc
         if live and live_file not in files["contract"]:
             raise repo_git.IntegrationError(f"{repo_name}: choose a live test outside the inference lane")
@@ -448,14 +464,20 @@ class IntegrationFacet(Facet):
         for root_index, (root, files) in enumerate(sorted(groups.items())):
             for start in range(0, len(files), checks.BATCH_SIZE):
                 batch_index = start // checks.BATCH_SIZE
-                batch = [item for item in files[start:start + checks.BATCH_SIZE]
-                         if (work / item.split("::", 1)[0]).is_file()]
+                batch = []
+                for item in files[start:start + checks.BATCH_SIZE]:
+                    test = work / item.split("::", 1)[0]
+                    if test.is_symlink() or not test.resolve().is_relative_to(work.resolve()):
+                        raise repo_git.IntegrationError(f"Test path leaves the checkout or is a symbolic link: {item}")
+                    if test.is_file():
+                        batch.append(item)
                 report = self._record_path(receipt).parent / f"{lane}-{ref}-{root_index}-{batch_index}.xml"
                 key = f"{root} [{batch_index + 1}]" if len(files) > checks.BATCH_SIZE else root
                 try:
                     started = time.monotonic()
                     results[key] = checks.suite(self.hub, repo, work, batch, report, lane, base=base, ref=ref,
                                                 remote=remote, empty_ok=empty_ok or len(groups) > 1 or not batch,
+                                                isolated=bool(receipt["plan"].get("published_commit")),
                                                 timeout=timeout)
                     results[key]["elapsed_seconds"] = round(time.monotonic() - started, 3)
                 except TimeoutExpired as exc:
@@ -590,32 +612,43 @@ class IntegrationFacet(Facet):
             slot = test_slot(checks.SUITE_LOCK, update, cancelled) if not remote else test_slot(
                 self.root / "remote-slot.json", update, cancelled)
             published = plan.get("published_commit")
-            with slot, repo_git.worktree(repo, folder / "candidate", published or base) as candidate:
+            scratch = TemporaryDirectory(prefix="hoard-published-") if published else nullcontext(folder)
+            with slot, scratch as checkout_dir, repo_git.worktree(
+                    repo, Path(checkout_dir) / "candidate", published or base) as candidate:
                 merged = published or repo_git.merge_candidate(candidate, head)
                 receipt["merge_commit"] = merged
                 tests = plan["tests"]["contract"]
                 update("testing_main")
-                with repo_git.worktree(repo, folder / "baseline", base) as baseline:
+                with repo_git.worktree(repo, Path(checkout_dir) / "baseline", base) as baseline:
                     main = self._run_checks(repo, baseline, tests, receipt,
                                             base=base, ref=base, remote=remote, empty_ok=True)
                 update("testing_candidate")
                 proposed = self._run_checks(repo, candidate, tests, receipt, base=base, ref=merged, remote=remote)
                 receipt["comparison"] = comparison = checks.compare(main, proposed)
+                if published:
+                    receipt["test_evidence"] = {"receipt_id": run, "revision": receipt["revision"],
+                                                "mode": "isolated", "commit": published, "machine": receipt["machine"],
+                                                "baseline": [row["execution"] for row in main["roots"].values()
+                                                             if "execution" in row],
+                                                "published": [row["execution"] for row in proposed["roots"].values()
+                                                              if "execution" in row]}
                 baseline = self._measured_baseline(plan)
                 reds, main_reds = {}, {}
                 if baseline:
                     reds = focal_failures(proposed, plan["declared_tests"], baseline)
                     main_reds = focal_failures(main, plan["declared_tests"], baseline)
                     receipt["closure_baseline"] = closure_report(baseline["repo"], reds)
+                    if published:
+                        receipt["closure_baseline"]["evidence"] = receipt["test_evidence"]
                     for key, (known, _) in reds.items():
                         comparison["known"].pop(key, None)
                         comparison["new"].pop(key, None)
                         comparison["known" if known else "new"][key] = proposed["failures"][key]
                 if runner_failed(main, main_reds) or runner_failed(proposed, reds):
-                    raise repo_git.IntegrationError("Open the comparison to check the pytest collection or setup "
+                    raise repo_git.IntegrationError("Open the comparison to check the test runner's collection or setup "
                                                     "error, then fix the test environment and retry.")
                 if proposed["counts"]["passed"] + proposed["counts"]["failed"] == 0:
-                    raise repo_git.IntegrationError("No contract test ran. Select a pytest file outside the inference lane.")
+                    raise repo_git.IntegrationError("No contract test ran. Select a test file outside the inference lane.")
                 if args.get("inference"):
                     update("testing_inference")
                     receipt["inference"] = {
@@ -841,7 +874,7 @@ class IntegrationFacet(Facet):
 
     def check_closure(self, agora, task, commits):
         """Use a Hub-run result for the exact content and revision being closed."""
-        if not commits or not task["submission_revision"] or not self.suite_baseline.read():
+        if not commits or not task["submission_revision"]:
             return []
         paths = submission_tests(submission_summary(agora, task), scoped=True)
         if not paths:
@@ -852,6 +885,8 @@ class IntegrationFacet(Facet):
             if (row.get("space_id"), row.get("task_id"), row.get("revision")) == (
                     agora.space_id, task["id"], task["submission_revision"]):
                 receipts.extend(row.get("repositories", [row]))
+        if not self.suite_baseline.read() and not any(row["plan"].get("published_commit") for row in receipts):
+            return []
         groups = task["commits_by_repo"]
         if not groups and len(task["commits"]) == 1 and task["repo"]:
             groups = {task["repo"]: task["commits"]}
@@ -874,7 +909,9 @@ class IntegrationFacet(Facet):
                 selected = [(file, scoped) for file, scoped in selected if scoped or file in tracked]
             declared = [file for file, _ in selected]
             baseline = self._measured_baseline({"repo": repo.name, "repo_ref": name, "declared_tests": declared})
-            if not baseline:
+            published_run = any(row["plan"]["repo_ref"].casefold() == name.casefold()
+                                and row["plan"].get("published_commit") for row in receipts)
+            if not baseline and not published_run:
                 continue
             revisions = set()
             for ref in commits:
@@ -892,22 +929,36 @@ class IntegrationFacet(Facet):
                         or not set(declared) <= set(plan["tests"]["contract"])
                         or not candidate or not row.get("merge_commit")):
                     continue
+                evidence = row.get("test_evidence")
+                if plan.get("published_commit"):
+                    if row["state"] not in ("checked", "regressions", "failed") or not evidence:
+                        continue
+                    executed = {file for run in evidence["published"] for file in run["files"]}
+                    if not set(declared) <= executed:
+                        continue
+                elif not baseline:
+                    continue
                 tree = repo_git.git(repo, "rev-parse", "--verify", row["merge_commit"] + "^{tree}", check=False)
                 if not tree.returncode and trees == {tree.stdout.decode("ascii").strip()}:
-                    reds = focal_failures(candidate, declared, baseline)
+                    measured = baseline or {"repo": name, "failures": []}
+                    reds = focal_failures(candidate, declared, measured)
+                    if not baseline:
+                        reds = {key: (key in row["comparison"]["known"], node) for key, (_, node) in reds.items()}
                     invalid = runner_failed(candidate, reds)
                     if live := row.get("live"):
-                        live_reds = focal_failures(live, declared, baseline)
+                        live_reds = focal_failures(live, declared, measured)
                         invalid = invalid or runner_failed(live, live_reds)
                         reds.update(live_reds)
-                    report = closure_report(baseline["repo"], reds)
-                    if invalid or not (
+                    report = closure_report(measured["repo"], reds)
+                    if evidence:
+                        report["evidence"] = evidence
+                    if invalid or (evidence and row["state"] == "failed") or not (
                             candidate["counts"]["passed"] + candidate["counts"]["failed"]):
                         report["missing"] = True
                     reports.append(report)
                     break
             else:
-                reports.append({"repo": baseline["repo"], "new": [], "known": [], "missing": True})
+                reports.append({"repo": baseline["repo"] if baseline else name, "new": [], "known": [], "missing": True})
         return reports
 
     def reconcile(self, args):
@@ -1119,7 +1170,7 @@ class IntegrationFacet(Facet):
         delivery = {"task_id": {"type": "integer"}, "revision": {"type": "integer"},
                     "space_id": text, "agent": text, "repo": text,
                     "test_paths": {"type": "array", "items": text,
-                                   "description": "Add tracked pytest files to the submission and affected tests."},
+                                   "description": "Add tracked pytest or Node test files. Añade pruebas de pytest o Node."},
                     "test_paths_by_repo": {"type": "object", "additionalProperties": {"type": "array", "items": text}}}
         delivery.update(live_test=text, live_tests={"type": "object", "additionalProperties": text},
                         spark_repo=text, spark_repos={"type": "object", "additionalProperties": text})
@@ -1133,8 +1184,8 @@ class IntegrationFacet(Facet):
                 for key, description, props, required, read in [
                     ("plan", "Find affected tests. Ver pruebas afectadas.", delivery,
                      ["task_id", "revision", "agent"], True),
-                    ("run", "Check a delivery, including one already on main, or integrate it. "
-                     "Comprobar una entrega, también la ya fusionada, o integrarla.", write,
+                    ("run", "Check a delivery, isolate tests for a published merge, or integrate it. "
+                     "Comprobar una entrega, aislar las pruebas de una fusión publicada o integrarla.", write,
                      ["task_id", "revision", "agent"], False),
                     ("status", "Read an integration receipt. Ver un recibo de integración.", {"id": text}, ["id"], True),
                     ("suite_failures", "Read measured test failures by repository. Ver los fallos de pruebas por repositorio.",

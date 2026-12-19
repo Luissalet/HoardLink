@@ -55,14 +55,23 @@ def tracked(repo, commit):
     return set(paths(git(repo, "ls-tree", "-r", "--name-only", "-z", commit).stdout))
 
 
+def test_runner(path):
+    if path.endswith((".test.js", ".test.mjs")):
+        return "node"
+    if path.endswith(".py"):
+        return "pytest"
+    return None
+
+
 def test_path(value):
     if not isinstance(value, str):
         raise IntegrationError("A test path must be a string")
     path = PurePosixPath(value)
-    if (path.as_posix() != value or path.is_absolute()
+    if (path.as_posix() != value or path.is_absolute() or "\0" in value
             or any(part in (".", "..") or ":" in part or "\\" in part for part in path.parts)
-            or path.suffix != ".py"):
-        raise IntegrationError(f"Invalid pytest path: {value}")
+            or not test_runner(value)):
+        label = "pytest" if value.endswith(".py") else "test"
+        raise IntegrationError(f"Invalid {label} path: {value}")
     return path.as_posix()
 
 

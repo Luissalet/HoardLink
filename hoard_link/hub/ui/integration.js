@@ -176,6 +176,24 @@
       commit.append(el("code", "", receipt.merge_commit.slice(0, 12)));
       content.push(commit);
     }
+    if (receipt.test_evidence?.mode === "isolated") {
+      const evidence = receipt.test_evidence;
+      const details = el("details");
+      details.append(el("summary", "", t(ctx, "Pruebas en carpetas temporales", "Checks in temporary folders")));
+      details.append(el("p", "muted", `#${evidence.receipt_id} · ${evidence.machine}`));
+      for (const [runs, label] of [
+        [evidence.baseline, t(ctx, "Antes de integrar", "Before integration")],
+        [evidence.published, t(ctx, "Versión integrada", "Integrated version")],
+      ]) {
+        for (const run of runs) {
+          details.append(el("h4", "", `${label} · ${run.runner} · ${run.commit.slice(0, 12)}`));
+          const paths = el("p", "muted", `${run.cwd} · ${run.files.join(", ")}`);
+          paths.style.overflowWrap = "anywhere";
+          details.append(paths);
+        }
+      }
+      content.push(details);
+    }
     if (receipt.events.some(event => event.state === "restored_checkout" && event.parked?.length)) {
       content.push(el("p", "", t(ctx, "Cambios locales restaurados", "Local changes restored")));
     }

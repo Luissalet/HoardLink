@@ -2672,6 +2672,14 @@ class Agora:
             known = [f"{row['repo']} ({', '.join(row['known'])})" for row in baseline if row["known"]]
             if known:
                 text += "\n\nFallos conocidos de la línea base / Known baseline failures: " + "; ".join(known)
+            checked = []
+            for row in baseline:
+                if evidence := row.get("evidence"):
+                    runners = ", ".join(sorted({run["runner"] for run in evidence["published"]}))
+                    checked.append(f"{row['repo']} · {evidence['commit']} · r{evidence['revision']} · "
+                                   f"{runners} · {evidence['machine']} · {evidence['receipt_id']}")
+            if checked:
+                text += "\n\nPruebas focales aisladas / Isolated focused tests:\n" + "\n".join(checked)
             self._msg(int(task["thread_id"]), agent, "resolution", text)
             self.db.execute("UPDATE threads SET status='resolved', resolution=?, resolved_by=?, updated=? WHERE id=?",
                             (result or "done", agent, now, task["thread_id"]))

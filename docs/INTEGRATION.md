@@ -7,7 +7,7 @@ post-merge check passes. The results and pending reloads appear in System → In
 ## Prepare a delivery
 
 Use a named local branch and submit its tip and any other commits for review. For a production job that delivers
-`code_branch`, or an Agora task labelled `integration`, put the relevant tracked pytest files in the submission
+`code_branch`, or an Agora task labelled `integration`, put the relevant tracked test files in the submission
 summary. Include existing tests that cover the delivery, even when their contents are unchanged.
 For a single repository, include the repository in the task or submission. For several repositories, use the
 same branch name in each registered repository and include every branch tip in the submission.
@@ -19,8 +19,8 @@ Live-Test: tests/hub/test_integration.py::test_integrate_and_undo_exact_approved
 ```
 
 Agora returns incomplete integration submissions to the worker before publishing a review request. The station
-reads `Test-Paths` from the submitted revision, including after handover. The line accepts pytest files
-separated by commas or whitespace following each `.py` path. Use commas in new submissions. The integrator can
+reads `Test-Paths` from the submitted revision, including after handover. It accepts repository-relative
+pytest files (`.py`) and Node test files (`.test.js`, `.test.mjs`). Use commas between files. The integrator can
 add existing tests with `test_paths` or `test_paths_by_repo`. Each file must be tracked in the delivered commit.
 Historic deliveries without declarations use the affected tests if the station can infer them.
 For a multirepository task, prefix each path with the registered repository name, for example
@@ -37,8 +37,9 @@ Use the usual Hub agent interface or `hub.cmd tool <name> --args-file <file>`. P
 `revision`, your `agent` identity and `space_id`. For an old task without a repository, the station looks for a
 registered repository whose local delivery branch tip appears in the submitted hashes. In a multirepository
 plan, `repo` selects a repository to inspect. A run processes every repository in order, with `repo` first
-when supplied. Set `live_tests` to an object keyed by registered repository name with the focused pytest node for
-each repository. This also works for a single repository. Use `spark_repos` to specify remote checkouts.
+when supplied. Set `live_tests` to an object keyed by registered repository name. Use a pytest node ID or a
+whole Node test file for each repository. This also works for a single repository. Use `spark_repos` to
+specify remote checkouts.
 
 | Tool | Operation |
 |---|---|
@@ -68,10 +69,17 @@ being closed. A collection failure or missing verification leaves the task open.
 A delivery that main already contains, merged by hand or before the station loaded, is checked with
 `hub_integration_run` and `merge: false`. The plan's `published_commit` is the first commit on main's
 first-parent history that contains the submitted tip, and `base` is the mainline commit before it. The station
-tests that exact tree against that base in isolated worktrees, so later commits on main and uncommitted changes
-in the registered checkout do not affect the result. The receipt shows the checked published commit. Close the task
-with Agora `done` and that commit: known failures in the declared tests are reported, a new one leaves the task
-open. The submitted branch must still exist, and `merge: true` still refuses a delivery already on main.
+tests that exact tree against that base in disposable worktrees outside the registered checkout. Each process
+receives a temporary home, app data, Hub data, catalog roots, Faustus directory and system temp folder. The
+station disables Hub auto-start and uses a disconnected Hub URL. This operation is limited to comparing the
+test results from the disposable checkouts.
+
+The receipt's `test_evidence` records the compared commits, runner, machine, files, temporary working
+directories and environment overrides. Worktrees and test data are removed when their checks finish.
+Close the task with Agora `done` and the checked commit. The closing message cites the isolated check and
+receipt ID, known failures are reported, and a new focal failure leaves the task open. For an approved single-repository delivery,
+the branch can be gone if its exact reviewed commits have a single tip on main. This read-only check never
+recreates a branch. A merge still requires the submitted branch and refuses a delivery already on main.
 
 Runs that share a target checkout wait in submission order and recompute their plans against the current mainline
 when their turn starts. After moving the registered checkout, the station checks its local dependencies before
@@ -141,8 +149,9 @@ the Hub is running the earlier version. Agent tools return the same information 
 
 ## Test selection and baseline
 
-The station always selects changed `test_*.py` files and those named in the delivery. It adds tests named after a
-changed module. For non-obvious dependencies, place a `.hoard-integration.json` map on the main branch:
+The station always selects changed `test_*.py`, `*.test.js` and `*.test.mjs` files and those named in the
+delivery. It adds tests named after a changed module. For non-obvious dependencies, place a
+`.hoard-integration.json` map on the main branch:
 
 ```json
 {
@@ -163,18 +172,19 @@ normalizes Python object addresses and the checkout, pytest and isolated Hub dat
 A changed signature is a new failure. Each repository and runner retains its own baseline
 after integration. Files with known failures are included in later comparisons while tracked. The new baseline
 records failures observed on the new mainline, so repaired or removed failures drop out. The receipt includes
-the elapsed seconds per group, aggregate results, the baseline commit and the post-merge result.
+the elapsed seconds per group, aggregate results, the baseline commit and the post-merge result. Node executes
+each selected file with `node --test` and records cases by file, suite and name using the runner's JUnit report.
 
 The default lane excludes `inference`, `live_model` and `gpu` markers and any inference file in the map.
 Pass `inference: true` to run that lane explicitly after arranging the model/GPU resources required by the tests.
-The station runs focused pytest files with one local suite slot shared across its Hub instances.
+The station runs focused tests with one local suite slot shared across its Hub instances.
 `contract_timeout_seconds` is a positive integer from the repository's committed mainline. It defaults to
-300 seconds and applies to each pytest process for the baseline, candidate and post-merge case, locally or over
+300 seconds and applies to each runner process for the baseline, candidate and post-merge case, locally or over
 SSH. The explicit inference lane keeps its own 300-second process limit. The station starts test subprocesses
 with independent Agora and Hub connection settings.
 
 To use a Spark, set `spark_repo` to an existing checkout on the Hub's configured SSH node. The checkout must
-already have the main commit and its pytest environment. The runner tests in a temporary remote worktree, sends the
+already have the main commit and the runner for the selected tests. The runner uses a temporary worktree, sends the
 proposed diff via SSH, and removes that worktree when finished. Local and Spark comparisons report their own runner.
 
 ## Preserving changes

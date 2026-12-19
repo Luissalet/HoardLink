@@ -151,7 +151,8 @@ def focal_failures(result, declared, baseline):
     reds = {}
     for key, failure in result["failures"].items():
         file = failure.get("file")
-        prefix = next((root + "/" for root in result.get("roots", {}) if key.startswith(root + "/")), "")
+        prefix = max((root + "/" for root in result.get("roots", {}) if key.startswith(root + "/")),
+                     key=len, default="")
         node = key.removeprefix(prefix)
         if file in declared or (not file and any(
                 node.startswith(Path(path).with_suffix("").as_posix().replace("/", ".") + separator)
