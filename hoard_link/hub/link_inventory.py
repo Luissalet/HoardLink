@@ -82,7 +82,7 @@ INVENTORY = (
     Link("6.2", "Faustus Studio (navegador)", "Ágora del Hub", "GET/POST /api/agora/x/… reenviado con el token del Hub", "no:studio_session", "C"),
     Link("6.3", "Faustus", "Hub (arrancar apps, dock, conectores)", "POST /api/apps/<id>/start, /api/apps/<id>/icon, /api/mcp/apps/<id>", "relay", "C"),
     Link("6.4", "Faustus", "Hub (esferas, paneles, servicios)", "src/hoard_hub.py:41 (8810), panel_sources.py, family_services.py", "spheres", "C"),
-    Link("6.5", "Faustus (Dojo)", "Hub (/api/agent/call) y al revés hub_dojo", "exámenes y notas del Dojo", "dojo_count", "C"),
+    Link("6.5", "Faustus (Dojo)", "Hub (/api/agent/call) y al revés hub_dojo / hub_dojo_read", "exámenes y notas del Dojo", "dojo_count", "C"),
     Link("6.6", "Hub", "Faustus (arrancar, parar, estado)", "FaustusRuntime, hub_faustus_status/start/stop", "faustus", "R"),
     Link("6.7", "Hub", "Faustus (trabajadores confinados)", "hub_agora_console_worker → agora_faustus.prepare/start_pc: ámbito de ficheros y de apps, carpeta privada, modo auto", "console_orphans", "R"),
     Link("6.8", "Hub", "Faustus (chat y modelos)", "hub_link_chat, hub_chat_*", "backend_cache:text", "C"),

@@ -27,8 +27,8 @@ publicado, mientras `/products/` sigue siendo la ruta de su interfaz.
 `evidence.location` vale `remote`
 y el texto añade «en otra máquina». En el PC, `manually_stopped` indica
 una parada manual y `no_listener` indica que el puerto registrado carece
-de escucha. Ambos conservan `state: stopped`. Una parada en la Spark
-se comunica como fallo de la comprobación remota.
+de escucha. Ambos conservan `state: stopped`. La comprobación general de Faustus en la Spark comunica una parada como
+fallo de la comprobación remota.
 
 Para los destinos en marcha se pueden consultar las rutas GET de salud,
 catálogo y capacidades del copiloto de Faustus. El comprobador llama a
@@ -48,7 +48,8 @@ Estas sondas solo leen catálogos.
 - `cached` y `recorded_receipt` usan observaciones previas. La consola busca procesos huérfanos en los espacios cargados.
 - Las filas de correo `2.1`, `2.13` y `4.5.mail` reutilizan la última pasada correcta de `mail.db` y la comparan con el intervalo. Si todavía falta una pasada al arrancar, la fila confirma que se pudo leer el estado de la pasarela y muestra «Sin pasada desde el arranque (hace N s)». Superado el plazo inicial y el intervalo, la ausencia de pasada cuenta como fallo.
 - Kafka y People muestran la última lectura ordinaria de la pasarela y su resultado. Si aún falta esa lectura, un acuse persistido de una reclamación o un vigilante de correo puede acreditar una lectura anterior. Hermes usa los acuses de flota. La identificación de llamantes muestra si existen sus declaraciones y la última identificación correcta que ha observado este proceso del Hub.
-- La cuota publica las horas de registro y medida y su vigencia por proveedor. El Dojo publica el recuento observado en la última operación habitual `hub_dojo list` de la colocación activa. Hasta el primer listado válido, falta ese recuento.
+- La cuota publica las horas de registro y medida y su vigencia por proveedor.
+- La fila `6.5` llama a `hub_dojo_read` con `summary` en la instalación activa. La sonda solo registra el recuento de exámenes. Una parada confirmada en cualquiera de las colocaciones se muestra como «parado» y un error de la lectura se muestra como «no responde».
 - Las copias de correo se comparan con los bytes actuales y con el historial publicado de cada archivo canónico. Una coincidencia anterior responde con el número de versiones de diferencia. `versions_behind_N` cuenta las copias a esa distancia. Solo quedan en rojo los bytes que no coinciden con ninguna versión de un historial completo.
 - El puente al Cerebro combina la salud de Faustus con los recuentos de la cola. Los relevos de producción se verifican en su orden correspondiente.
 
@@ -145,7 +146,8 @@ Production handoffs are checked through their own orders.
 
 - Mail rows `2.1`, `2.13` and `4.5.mail` read the last successful pass from `mail.db`. If a pass is still due after startup, the gateway state responds with “No pass since startup (N s ago)”. Once the initial delay and interval have elapsed, the missing pass is a failure.
 - Kafka and People show their latest ordinary gateway read and its outcome. A stored claim or fleet mail watcher can provide evidence of an earlier read. Hermes uses fleet receipts. Caller identification shows whether registry declarations exist and the last successful identification observed by the current Hub process.
-- Quota evidence contains measurement timestamps and freshness by provider. Dojo evidence contains the exam count from the latest ordinary `hub_dojo list` call to the active placement, once one has been observed.
+- Quota evidence contains measurement timestamps and freshness by provider.
+- Row `6.5` calls `hub_dojo_read` with `summary` at the active installation. The probe records only the exam count. A confirmed stop on either placement shows as “stopped” and a failed read shows as “not responding”.
 - A vendored mail copy matching an older published revision responds with its version lag. `versions_behind_N` counts copies with that lag. A copy is marked as a failure when its bytes match no revision in a complete history.
 
 Each registry ID gets a catalogue row (`1.2.app.<id>`) and a proxy row

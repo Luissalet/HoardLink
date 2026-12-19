@@ -79,6 +79,7 @@ def hub(tmp_path, monkeypatch):
     faustus.mkdir()
     monkeypatch.setenv("FAUSTUS_DIR", str(faustus))
     monkeypatch.setenv("HOARD_HUB_DATA_DIR", str(base))
+    monkeypatch.setattr(dojo, "build_opener", forbidden)
     return HubDouble(base)
 
 
@@ -357,6 +358,16 @@ def test_run_is_private_passive_and_writes_only_its_history(hub, monkeypatch):
         forbidden()
 
     monkeypatch.setattr(link_probes, "_request_app", transport)
+    hub.config.person_profile = {"id": "operator"}
+    hub.token = "fixture-token"
+
+    class DojoOpener:
+        def open(self, request, timeout):
+            assert request.full_url == "http://127.0.0.1:7000/api/dojo/summary"
+            assert request.get_method() == "GET"
+            return io.StringIO('{"exams": 0}')
+
+    monkeypatch.setattr(dojo, "build_opener", lambda *_: DojoOpener())
 
     def proxy_catalogue(url, token, timeout):
         assert url in {"http://127.0.0.1:5203/api/agent/tools", "http://127.0.0.1:5189/api/agent/tools"}
@@ -378,6 +389,7 @@ def test_run_is_private_passive_and_writes_only_its_history(hub, monkeypatch):
         assert rows["3.2"]["evidence"]["metrics"]["enabled"] == 1
         assert rows["3.3"]["evidence"]["called"] == "faustus GET /api/health + Hub Brain queue counts"
         assert rows["3.6"]["evidence"]["scope"] == "prerequisites"
+        assert rows["6.5"]["evidence"]["metrics"] == {"exams": 0}
         assert rows["1.7"]["status"] == "responde"
         assert rows["1.16"]["evidence"]["metrics"] == {"declared": 1, "described": 1}
         assert metadata_calls and set(metadata_calls) == {("atlas", False)}
@@ -958,7 +970,7 @@ def test_literal_mail_rows_see_previous_process_receipt_twenty_seconds_after_res
     assert gate._store is None and not (data / "mail.db").exists()
 
 
-def test_literal_reader_caller_dojo_and_quota_rows_read_only_operational_metadata(hub, tmp_path, monkeypatch):
+def test_literal_reader_caller_and_quota_rows_read_only_operational_metadata(hub, tmp_path, monkeypatch):
     hub.token = "fixture-hub-token"
     hub.token_owner = {"fixture-helper-token": "kafka"}.get
     hub.config.person_profile = {"id": "fixture-operator"}
@@ -993,20 +1005,6 @@ def test_literal_reader_caller_dojo_and_quota_rows_read_only_operational_metadat
         handler.headers = {"Authorization": "Bearer fixture-helper-token"}
         assert handler._mail_helper_caller() == 200 and gate.last_caller_at == 1020
 
-        class Response(io.StringIO):
-            pass
-
-        class Opener:
-            def open(self, request, timeout):
-                assert request.full_url == "http://127.0.0.1:7000/api/dojo"
-                assert request.get_method() == "GET"
-                return Response(json.dumps({"exams": [{"title": PRIVATE}, {"title": PRIVATE}]}))
-
-        monkeypatch.setattr(dojo.where, "reachable", lambda urls: urls[0])
-        monkeypatch.setattr(dojo, "build_opener", lambda *_: Opener())
-        assert len(dojo.call(hub, {"operation": "list"}, "fixture-agent")["exams"]) == 2
-        monkeypatch.setattr(dojo, "build_opener", forbidden)
-
         with closing_quota_db(hub) as db:
             db.executemany("INSERT INTO agora_usage_pools VALUES (?, ?, ?, ?, ?)", [
                 ("codex", 1019, PRIVATE, PRIVATE, json.dumps([{"label": PRIVATE, "measurement": "measured",
@@ -1016,16 +1014,15 @@ def test_literal_reader_caller_dojo_and_quota_rows_read_only_operational_metadat
                                                               "reset_at": "1970-01-01T00:16:40+00:00"}])),
             ])
             db.set_authorizer(quota_metadata_only)
-            monkeypatch.setattr(link_probes, "_listener_ports", lambda: {7000})
+            monkeypatch.setattr(link_probes, "_listener_ports", forbidden)
             monkeypatch.setattr(link_probes, "_request_app", forbidden)
-            rows, _ = run_inventory_rows(hub, monkeypatch, {"2.2", "2.6", "2.10", "6.5", "7.3"})
+            rows, _ = run_inventory_rows(hub, monkeypatch, {"2.2", "2.6", "2.10", "7.3"})
             assert rows["2.2"]["state"] == RESPONDS
             assert rows["2.2"]["evidence"]["metrics"] == {"last_scan_at": 1020, "messages_returned": 1}
             assert rows["2.6"]["state"] == FAILED and rows["2.6"]["evidence"]["outcome"] == "mail_reader_scan_failed"
             assert rows["2.10"]["evidence"]["metrics"] == {
                 "installation_exists": True, "registry_exists": True, "last_used_at": 1020,
             }
-            assert rows["6.5"]["evidence"]["metrics"]["exams"] == 2
             quota = rows["7.3"]["evidence"]
             assert quota["outcome"] == "quota_measured"
             assert quota["metrics"]["codex_fresh"] and quota["metrics"]["codex_measured_at"] == 1019
@@ -1034,6 +1031,99 @@ def test_literal_reader_caller_dojo_and_quota_rows_read_only_operational_metadat
             assert PRIVATE not in json.dumps(rows)
     finally:
         gate.close()
+
+
+@pytest.mark.parametrize(("placement", "base"), [
+    ("pc", "http://127.0.0.1:59741"),
+    ("remote", "https://fixture.invalid:8443"),
+])
+def test_dojo_row_calls_the_dedicated_read_and_reports_only_count(hub, monkeypatch, placement, base):
+    hub.config.faustus_urls = ["http://127.0.0.1:59741"]
+    if placement == "remote":
+        hub.manually_stopped.add("faustus")
+        hub.placement_state = {
+            "location": "sparks", "node": {"name": "fixture"}, "urls": {"faustus": base},
+        }
+        hub.placement._remote_health = {
+            "checked": time.time(), "ok": True,
+            "apps": {"faustus": {"service": "active", "healthy": True}},
+        }
+    hub.config.person_profile = {"id": "operator"}
+    hub.token = "fixture-token"
+    calls = []
+
+    class Opener:
+        def open(self, request, timeout):
+            assert 0 < timeout <= link_check.PROBE_TIMEOUT_S
+            assert request.get_header("Authorization") == "Bearer fixture-token"
+            assert request.get_header("X-agent-id") == "hub-link-check"
+            calls.append((request.get_method(), request.full_url, request.data))
+            return io.StringIO(json.dumps({"exams": 2, "unrequested": PRIVATE}))
+
+    monkeypatch.setattr(dojo, "build_opener", lambda *_: Opener())
+    monkeypatch.setattr(dojo.where, "reachable", forbidden)
+    monkeypatch.setattr(link_probes, "_listener_ports", lambda: {59741})
+    monkeypatch.setattr(link_probes, "_request_app", forbidden)
+    rows, _ = run_inventory_rows(hub, monkeypatch, {"6.5"})
+    row = rows["6.5"]
+    assert row["state"] == RESPONDS
+    assert row["evidence"]["outcome"] == "dojo_summary"
+    assert row["evidence"]["location"] == placement
+    assert row["evidence"]["metrics"] == {"exams": 2}
+    assert "hub_dojo_read summary" in row["evidence"]["called"]
+    assert PRIVATE not in json.dumps(row)
+    assert calls == [("GET", base + "/api/dojo/summary", None)]
+
+
+@pytest.mark.parametrize(("body", "expected"), [
+    (None, "no_http_response"),
+    (404, "http_error"),
+    ({"exams": True}, "unexpected_response"),
+    ({"exams": -1}, "unexpected_response"),
+    ({"ok": False, "exams": 2}, "no_http_response"),
+    ({"exams": []}, "unexpected_response"),
+])
+def test_dojo_probe_reports_failed_transport_or_invalid_count(hub, monkeypatch, body, expected):
+    hub.config.faustus_urls = ["http://127.0.0.1:59741"]
+    hub.config.person_profile = {"id": "operator"}
+    hub.token = "fixture-token"
+
+    class Opener:
+        def open(self, request, timeout):
+            if body is None:
+                raise OSError("fixture failure")
+            if body == 404:
+                raise urllib.error.HTTPError(request.full_url, 404, "legacy", {}, io.BytesIO())
+            return io.StringIO(json.dumps(body))
+
+    monkeypatch.setattr(dojo, "build_opener", lambda *_: Opener())
+    probes = LinkProbes(hub, listeners=lambda: {59741})
+    report = probes.dojo_count(now_deadline())
+    assert (report.state, report.outcome) == (FAILED, expected)
+
+
+def test_dojo_probe_honours_stops_and_exclusions_without_contact(hub, monkeypatch):
+    hub.config.faustus_urls = ["http://127.0.0.1:59741"]
+    monkeypatch.setattr(dojo, "build_opener", forbidden)
+    probes = LinkProbes(hub, listeners=lambda: set())
+    report = probes.dojo_count(now_deadline())
+    assert (report.state, report.outcome) == (STOPPED, "no_listener")
+    hub.manually_stopped.add("faustus")
+    report = probes.dojo_count(now_deadline())
+    assert (report.state, report.outcome) == (STOPPED, "manually_stopped")
+    excluded = LinkProbes(hub, excluded={"faustus"}, listeners=forbidden)
+    assert excluded.dojo_count(now_deadline()).outcome == "operator_excluded"
+
+    hub.placement_state = {
+        "location": "sparks", "node": {"name": "fixture"},
+        "urls": {"faustus": "https://fixture.invalid"},
+    }
+    hub.placement._remote_health = {
+        "checked": time.time(), "ok": True,
+        "apps": {"faustus": {"service": "inactive", "healthy": False}},
+    }
+    report = probes.dojo_count(now_deadline())
+    assert (report.state, report.outcome) == (STOPPED, "no_running_service")
 
 
 def closing_quota_db(hub):
