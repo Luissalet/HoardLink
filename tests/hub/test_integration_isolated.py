@@ -1,4 +1,5 @@
 import shlex
+import site
 import shutil
 from hoard_link._process import run_hidden
 import sys
@@ -12,6 +13,27 @@ from hoard_link.hub import integration_checks as checks
 from hoard_link.hub import integration_git as git
 from hoard_link.hub.agora import Agora, AgoraError
 from hoard_link.hub.integration import IntegrationFacet, submission_tests
+
+
+@pytest.mark.skipif(sys.platform != "win32" or not site.ENABLE_USER_SITE, reason="Windows user site")
+def test_isolated_pywin32_paths_without_running_startup_hooks(tmp_path):
+    packages = tmp_path / "packages"
+    lib = packages / "win32" / "lib"
+    lib.mkdir(parents=True)
+    (lib / "example_extension.py").write_text("value = 42", encoding="utf-8")
+    (packages / "pywin32.pth").write_text(
+        "import os; os.environ['UNEXPECTED_HOOK']='1'\n", encoding="utf-8")
+    test = tmp_path / "test_example.py"
+    test.write_text("import os, example_extension\ndef test_extension():\n"
+                    "    assert example_extension.value == 42\n"
+                    "    assert 'UNEXPECTED_HOOK' not in os.environ\n", encoding="utf-8")
+    env, _ = checks.isolated_env(tmp_path / "data", checks.ISOLATED_DIRS)
+    # The fixture user site stands in for the actual dependency directory.
+    env["PYTHONPATH"] = site.getusersitepackages()
+    result = run_hidden([sys.executable, "-c", checks.PYTEST_WITH_USER_SITE, str(packages),
+                         ".".join(map(str, sys.version_info[:2])), "-q", str(test)],
+                        cwd=tmp_path, env=env, capture_output=True, timeout=60)
+    assert result.returncode == 0, (result.stdout, result.stderr)
 
 
 PYTHON_FOCAL = """

@@ -44,10 +44,15 @@ ISOLATED_FILES = {"HOARD_HUB_TOKEN_FILE": "hub/mcp-token"}
 # Keep access to installed test libraries when Python normally finds them through
 # the account's site-packages, without activating the account's .pth files.
 PYTEST_WITH_USER_SITE = """
-import runpy, site, sys
+import os, runpy, site, sys
 directory, version = sys.argv[1:3]
 if site.ENABLE_USER_SITE and ".".join(map(str, sys.version_info[:2])) == version:
     sys.path.append(directory)
+    # Redirecting APPDATA hides pywin32's normal .pth paths. Restore only
+    # its extension directories, without executing user-site startup hooks.
+    if sys.platform == "win32" and os.path.isfile(os.path.join(directory, "pywin32.pth")):
+        win32 = os.path.join(directory, "win32")
+        sys.path.extend([win32, os.path.join(win32, "lib")])
 sys.argv[1:3] = []
 runpy.run_module("pytest", run_name="__main__", alter_sys=True)
 """
