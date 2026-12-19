@@ -1,5 +1,8 @@
 # Hoard Hub
 
+En Aplicaciones puedes reiniciar o detener el servidor sin ventana cuando esté libre. La herramienta MCP
+local `hub_lifecycle` ofrece `status`, `start`, `restart` y `stop`. El vigilante respeta una parada voluntaria.
+
 Hoard Hub es el centro de control de escritorio de la familia de aplicaciones locales Hoard. Incluye Hoard Link (`hoard_link`), una biblioteca de Python que las aplicaciones pueden incorporar para localizar y utilizar modelos de IA locales.
 
 [English](README.md)

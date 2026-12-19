@@ -141,6 +141,23 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
     if method == "tools/call":
         name = str(params.get("name") or "")
         args = dict(params.get("arguments") or {})
+        lifecycle = name == "hub_lifecycle"
+        action = args.get("action", "status")
+        if lifecycle and action == "status":
+            status, state = _request("GET", "/api/hub-lifecycle", timeout=2, passive=True)
+            if status is None:
+                state = {"ok": True, "state": "unreachable", "available": False}
+            return {"jsonrpc": "2.0", "id": msg_id,
+                    "result": {**_text(state), "isError": bool(status and status >= 400)}}
+        if lifecycle and not _hub_up():
+            if action != "start":
+                result = {"ok": False, "state": "unreachable", "available": False, "error": "Hub unreachable"}
+                return {"jsonrpc": "2.0", "id": msg_id,
+                        "result": {**_text(result), "isError": True}}
+            from hoard_link._hubclient import ensure_hub
+            if not ensure_hub(_url(), explicit=True):
+                return {"jsonrpc": "2.0", "id": msg_id, "result": {
+                    **_text({"ok": False, "error": "Hub could not start"}), "isError": True}}
         passive = name in (LINK_CHECK_TOOL, KNOWLEDGE_SCAN_TOOL)
         context = None if passive else request_context()
         if context is not None:
@@ -157,7 +174,7 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
                 error = "The link checker requires a running Hub / El comprobador requiere un Hub en marcha"
             return {"jsonrpc": "2.0", "id": msg_id, "result": {
                 **_text({"ok": False, "error": error}), "isError": True}}
-        if not passive and not _ensure_hub():
+        if not lifecycle and not passive and not _ensure_hub():
             return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text({"ok": False, "error": f"hub not reachable at {_url()} and could not be started"}), "isError": True}}
         wait = 90.0
         if name == "hub_link_chat":   # a model call may legitimately take minutes

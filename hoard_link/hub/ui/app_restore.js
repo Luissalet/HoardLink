@@ -79,6 +79,8 @@
   }
 
   function labels() {
+    restart.textContent = t("Reiniciar Hub", "Restart Hub");
+    stop.textContent = t("Detener Hub", "Stop Hub");
     toggleText.textContent = t("Restaurar las aplicaciones al iniciar", "Restore apps at startup");
     toggle.title = t("Al arrancar, el Hub vuelve a poner en marcha las aplicaciones que tenías abiertas.",
       "When it starts, the Hub brings back the apps you had running.");
@@ -87,7 +89,36 @@
     if (last) render(last);
   }
 
-  let toggleText, detailsSummary;
+  let toggleText, detailsSummary, restart, stop;
+  async function changeServer(action) {
+    const path = "/api/hub-lifecycle";
+    const restarting = action === "restart";
+    if (!window.confirm(restarting ? t("¿Reiniciar el servidor del Hub?", "Restart the Hub server?")
+      : t("¿Detener el Hub hasta que lo inicies de nuevo o vuelvas a entrar en Windows?",
+          "Stop the Hub until you start it again or sign back in to Windows?"))) return;
+    restart.disabled = stop.disabled = true;
+    try {
+      const r = await api(path, { action });
+      if (!r?.ok) throw new Error(r?.error || t("Sin respuesta", "No response"));
+      toast(restarting ? t("Reiniciando el Hub…", "Restarting Hub…") : t("Deteniendo el Hub…", "Stopping Hub…"));
+      for (let i = 0; i < 45; i++) {
+        await new Promise(resolve => setTimeout(resolve, 1000));
+        let next;
+        try { next = await api(path); } catch { next = null; }
+        if (next?.generation && next.generation !== r.generation) return location.reload();
+        if (next?.last_error) throw new Error(next.last_error);
+        if (!restarting && !next?.ok && i > 1) {
+          root.replaceChildren(el("strong", "", t("Hub sin conexión. Ábrelo para volver a conectar.",
+            "Hub offline. Open it again to reconnect.")));
+          return;
+        }
+      }
+      throw new Error(t("No se pudo confirmar el cambio.", "Could not confirm the change."));
+    } catch (error) {
+      toast(error.message, "err");
+      restart.disabled = stop.disabled = false;
+    }
+  }
   function mount() {
     const apps = document.getElementById("hub-apps");
     if (!apps || root) return;
@@ -103,7 +134,15 @@
     detailsSummary = el("summary");
     list = el("ul");
     details.append(detailsSummary, list);
-    root.append(label, summary, retry, details);
+    restart = el("button", "ghost");
+    stop = el("button", "ghost");
+    restart.id = "hub-restart";
+    stop.id = "hub-stop";
+    restart.hidden = stop.hidden = true;
+    restart.onclick = () => changeServer("restart");
+    stop.onclick = () => changeServer("stop");
+    root.append(label, summary, retry, restart, stop, details);
+    api("/api/hub-lifecycle").then(r => { restart.hidden = stop.hidden = !r?.available; }).catch(() => {});
     const anchor = apps.querySelector(".hub-startup-groups") || document.getElementById("hub-app-toolbar");
     if (anchor) anchor.after(root); else apps.prepend(root);
     toggle.onchange = async () => {

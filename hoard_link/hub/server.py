@@ -158,6 +158,7 @@ class _HubServer(ThreadingHTTPServer):
         self.directory.start()
 
     def shutdown(self):
+        self.draining = True
         super().shutdown()
         self._close_workers()
 
@@ -188,6 +189,21 @@ class _HubHandler(BaseHTTPRequestHandler):
     server_version = f"hoard-hub/{HUB_VERSION}"
     protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        # A browser can reuse HTTP/1.1 connections after the listener has stopped.
+        # Never route a new request to a server whose database is closing.
+        if getattr(self.server, "draining", False):
+            self.close_connection = True
+            return False
+        control = getattr(self.hub, "lifecycle", None)
+        if control and control.action and self.command == "POST":
+            self.close_connection = True
+            self._json({"ok": False, "error": "Hub closing"}, 503)
+            return False
+        return True
 
     # -- plumbing -----------------------------------------------------------
     def log_message(self, fmt: str, *args: Any) -> None:  # quieter than the default

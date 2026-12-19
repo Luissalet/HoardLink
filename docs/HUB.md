@@ -1,5 +1,19 @@
 # Hoard Hub reference
 
+## Server controls
+
+In Applications, confirm **Restart Hub** or **Stop Hub**. Only the headless server offers these controls.
+The Hub session or its own bearer token can read `GET /api/hub-lifecycle` and post
+`{"action":"restart"}` or `{"action":"stop"}` there. Busy servers refuse the request.
+An acknowledgement means the request was accepted. Check for a new `generation`
+after a restart, or inspect `last_error` if new work prevented shutdown.
+Restart keeps the port, data directory and app roots. Normal startup settings still apply.
+
+The local stdio MCP tool `hub_lifecycle` accepts the same actions. Its `status` action never
+launches the server. Use `start` with local autostart enabled or open the Hub manually after
+a stop. The watchdog respects a voluntary stop until the next boot or explicit launch.
+An unreachable server cannot accept HTTP calls.
+
 The overview lives in the [README](../README.md#what-hoard-hub-does)
 ([español](../README.es.md#qué-hace-hoard-hub)). This page
 is the reference for the parts that need more than a paragraph.

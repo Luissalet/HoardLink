@@ -228,6 +228,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         hub.close()
         return 2
     hub.write_url_file()
+    if args.no_window and not cfg.isolated:
+        from .lifecycle import Lifecycle
+        hub.lifecycle = Lifecycle(hub)
     watchdog.clear_closed(cfg.data_dir)
     thread = threading.Thread(target=server.serve_forever, name="hoard-hub-http", daemon=True)
     thread.start()
@@ -241,15 +244,22 @@ def main(argv: Optional[list[str]] = None) -> int:
         threading.Thread(target=_start_profile, args=(hub, args.profile), name="hoard-hub-profile", daemon=True).start()
 
     if args.no_window:
+        control = getattr(hub, "lifecycle", None)
+        action = None
         try:
-            while True:
-                time.sleep(3600)
+            if control is not None:
+                action = control.wait()
+            else:
+                while True:
+                    time.sleep(3600)
         except KeyboardInterrupt:
             pass
         finally:
             server.shutdown()
-            server.server_close()
             hub.close()
+            server.server_close()
+        if action == "restart":
+            watchdog._spawn(watchdog.extra_args(cfg.port, cfg.data_dir, args.roots))
         return 0
 
     use_native = (args.native or desktop.hub_window_native_available()) and not args.browser

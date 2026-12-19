@@ -44,7 +44,7 @@ from collections.abc import Iterable
 from typing import Any, Optional
 
 from ..atomic import read_json, write_json_atomic
-from . import procs
+from . import lifecycle, procs
 from .config import REPO_DIR
 from .facets import Facet, Request, deny_anonymous, deny_unless_hub
 from .isolation import passive_error
@@ -380,6 +380,8 @@ class KeepAliveFacet(Facet):
         return {"ok": False, "status": 400, "error": "action must be status, install or uninstall"}
 
     def get(self, req: Request) -> Optional[Any]:
+        if req.path == "/api/hub-lifecycle":
+            return deny_unless_hub(req) or lifecycle.operate(self.hub, "status")
         if req.path == "/api/keep-alive":
             return self.status(probe=not req.q_bool("quick"))
         if req.path == "/api/hub-watchdog":
@@ -387,6 +389,8 @@ class KeepAliveFacet(Facet):
         return None
 
     def post(self, req: Request) -> Optional[Any]:
+        if req.path == "/api/hub-lifecycle":
+            return deny_unless_hub(req) or lifecycle.operate(self.hub, req.body.get("action"))
         if req.path == "/api/keep-alive":
             return self.set(req.body.get("app", ""), bool(req.body.get("keep", True)))
         if req.path == "/api/hub-watchdog":
@@ -408,6 +412,13 @@ class KeepAliveFacet(Facet):
                             "Keywords: mantener viva, dejar de relanzar.",
              "inputSchema": {"type": "object", "properties": {"app": {"type": "string"}, "keep": {"type": "boolean"}},
                              "required": ["app"], "additionalProperties": False}},
+            {"name": "hub_lifecycle",
+             "description": "Check the Hub without waking it, explicitly start it from local stdio, restart or "
+                            "stop the headless Hub when idle. Only stop or restart when requested. "
+                            "Check status again for a new generation after restart. Iniciar, reiniciar o parar el Hub.",
+             "inputSchema": {"type": "object", "properties": {
+                 "action": {"type": "string", "enum": ["status", "start", "restart", "stop"], "default": "status"}},
+                 "additionalProperties": False}},
             {"name": "hub_watchdog",
              "description": "The Windows scheduled task that starts the Hub again when the Hub itself falls (it looks every "
                             "2 minutes, opens no window and never stops anything). status says whether it is there and "
@@ -421,4 +432,5 @@ class KeepAliveFacet(Facet):
     def handlers(self) -> dict[str, Any]:
         return {"hub_keep_alive_status": lambda args: self.status(),
                 "hub_keep_alive_set": lambda args: self.set(args.get("app", ""), bool(args.get("keep", True))),
+                "hub_lifecycle": lambda args: lifecycle.operate(self.hub, args.get("action", "status")),
                 "hub_watchdog": lambda args: self.watchdog(str(args.get("action") or "status"))}

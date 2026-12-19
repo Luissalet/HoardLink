@@ -1,5 +1,8 @@
 # Hoard Hub
 
+The Applications page can restart or stop the headless server when idle. The local MCP tool
+`hub_lifecycle` also provides `status`, `start`, `restart` and `stop`. See [server controls](docs/HUB.md#server-controls).
+
 Hoard Hub is the desktop control centre for the Hoard family of local apps. It includes Hoard Link (`hoard_link`), a Python library that apps can vendor to find and call local AI models.
 
 [Español](README.es.md)
