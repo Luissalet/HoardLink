@@ -169,7 +169,7 @@ class HubConfig:
     resources: dict[str, Any] = field(default_factory=dict)  # cooperative CPU/RAM/IO budgets; GPU uses lease
     fleet: dict[str, Any] = field(default_factory=dict)  # expected_apps, autostart, notifications, enabled
     profiles: dict[str, Any] = field(default_factory=dict)   # name -> {apps, commands, desktop}
-    backup: dict[str, Any] = field(default_factory=dict)     # {dir, exclude: [...], max_file_mb, keep, include_hub}
+    backup: dict[str, Any] = field(default_factory=dict)     # {dir, exclude: [...], max_file_mb, max_sqlite_mb, keep, include_hub}
     events_keep: int = 20000       # non-trace rows kept in events.db after a prune
     trace: dict[str, Any] = field(default_factory=dict)  # enabled, disabled_apps, sample_rate, max_per_minute, catalog
     jobs_enabled: bool = True      # the scheduler thread (rules always run)

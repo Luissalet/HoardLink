@@ -503,7 +503,8 @@ def catalogue() -> list[dict[str, Any]]:
         {
             "name": "hub_backup_run",
             "description": "Back up every app's data folder (deduplicated snapshot). Keywords: copia de seguridad, backup, guardar todo.\n"
-                           "apps: ids to include (default all + the hub). SQLite files are copied consistently even while in use.",
+                           "apps: ids to include (default all + the hub). SQLite databases have a separate size limit. "
+                           "An omitted database is reported in sqlite_omitted and turns ok false.",
             "inputSchema": {"type": "object", "properties": {"apps": {"type": "array", "items": {"type": "string"}},
                                                             "label": {"type": "string"}}, "additionalProperties": False},
         },
@@ -529,7 +530,8 @@ def catalogue() -> list[dict[str, Any]]:
         },
         {
             "name": "hub_backup_prune",
-            "description": "Keep the last N snapshots and delete unreferenced files from the store. Keywords: limpiar copias antiguas.",
+            "description": "Keep the last N complete snapshots and the latest snapshot per app before deleting unreferenced files. "
+                           "Keywords: limpiar copias antiguas.",
             "inputSchema": {"type": "object", "properties": {"keep": {"type": "integer", "default": 14}}, "additionalProperties": False},
         },
         {

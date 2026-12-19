@@ -328,7 +328,7 @@ class Scheduler:
 
 def example_jobs() -> list[dict[str, Any]]:
     return [
-        {"name": "Nightly backup", "at": "04:00", "then": [{"kind": "hub", "tool": "hub_backup_run", "args": {}}],
+        {"name": "Nightly backup", "at": "04:00", "then": [{"kind": "hub", "tool": "hub_backup_run", "args": {"label": "nightly"}}],
          "note": "A deduplicated snapshot of every app's data folder."},
         {"name": "Prune old backups", "at": "04:30", "days": ["sun"],
          "then": [{"kind": "hub", "tool": "hub_backup_prune", "args": {"keep": 14}}]},

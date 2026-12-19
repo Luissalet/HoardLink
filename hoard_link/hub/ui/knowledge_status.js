@@ -28,6 +28,7 @@
     refresh_failed: ['Refresco fallido', 'Refresh failed'],
     refresh_conflict: ['Refresco en conflicto', 'Refresh in conflict'],
     refresh_stale: ['Sin refrescar en más de 2 días', 'Not refreshed for more than 2 days'],
+    refresh_long: ['Refresco con más de 2 h de retraso', 'Refresh is more than 2 hours overdue'],
     refresh_error: ['El refresco periódico ha fallado', 'The periodic refresh failed'],
     refresh_problems: ['El plan de refresco tiene entradas no válidas', 'The refresh plan has invalid entries'],
     vectors_error: ['El relleno de vectores ha fallado', 'The vector filler failed'],

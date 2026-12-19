@@ -412,14 +412,18 @@ def normalise_refresh(body: Any, now: float) -> dict[str, Any]:
         ok_at = _parse_time(last_ok)
         age = round(now - ok_at) if ok_at is not None else None
         attention = []
+        interval = _float(raw.get("every_hours"))
         if status in ("conflict", "partial"):
             attention.append("refresh_conflict")
         elif ok is False:
             attention.append("refresh_failed")
         if age is None or age > STALE_AFTER_S:
             attention.append("refresh_stale")
+        if (body.get("enabled") and raw.get("due") and ok_at is not None
+                and interval and interval > 0 and now - ok_at > (interval + 2) * 3600):
+            attention.append("refresh_long")
         sources.append({
-            "name": _text(raw.get("name")) or "?", "every_hours": _float(raw.get("every_hours")),
+            "name": _text(raw.get("name")) or "?", "every_hours": interval,
             "due": bool(raw.get("due")), "last_run_at": _text(run.get("finished") or run.get("started")),
             "last_ok": last_ok, "ok": ok, "status": status or None, "stage": _text(run.get("stage")),
             "seconds": _float(run.get("seconds")), "error": _text(run.get("error")) if ok is False else None,
@@ -428,6 +432,11 @@ def normalise_refresh(body: Any, now: float) -> dict[str, Any]:
     background = body.get("background") if isinstance(body.get("background"), dict) else None
     problems = [p for p in body.get("problems") or [] if p] if isinstance(body.get("problems"), list) else []
     attention = []
+    started = _parse_time(body.get("started_at"))
+    if started is None and background and background.get("status") == "running":
+        started = _parse_time(background.get("last_wake"))
+    if body.get("running") and started is not None and now - started > 2 * 3600:
+        attention.append("refresh_long")
     if background and str(background.get("status") or "") == "error":
         attention.append("refresh_error")
     if problems:

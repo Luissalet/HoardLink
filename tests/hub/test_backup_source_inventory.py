@@ -1,9 +1,14 @@
 """A broken shared source is visible without hiding unrelated backup history."""
-from pathlib import Path
+from contextlib import closing
 import json
+from pathlib import Path
+import sqlite3
 import pytest
 from hoard_link.hub import tools
+from hoard_link.hub.config import HubConfig
+from hoard_link.hub.core import Hub
 from ._hub_fakes import make_hub, serve, http
+from .conftest import free_port, write_manifest
 
 
 @pytest.fixture
@@ -103,3 +108,27 @@ def test_default_destination_is_also_checked_against_current_shared_storage(hub,
     config.write_text(json.dumps({'root': str(current)}), encoding='utf-8')
     blocked = hub.backup_restore(snapshot, 'atlas-files')
     assert not blocked['ok'] and not current.exists()
+
+
+def test_full_scope_and_sqlite_limit_are_wired_into_hub_backups(tmp_path):
+    root = tmp_path / "apps"
+    folder = write_manifest(root / "Sample", "sample", free_port())
+    data = folder / "data"
+    data.mkdir(exist_ok=True)
+    with closing(sqlite3.connect(data / "sample.sqlite")) as db:
+        db.execute("CREATE TABLE sample (body)")
+        db.execute("INSERT INTO sample VALUES (zeroblob(2097152))")
+        db.commit()
+    cfg = HubConfig(port=free_port(), data_dir=str(tmp_path / "hub-data"), roots=[str(root)], icon_dirs=[],
+                    faustus_urls=[], jobs_enabled=False, backup={"max_file_mb": 1, "max_sqlite_mb": 1})
+    hub = Hub(cfg, gpu_fn=lambda: [])
+    try:
+        full = tools.call(hub, "hub_backup_run", {"label": "nightly"})
+        assert full["scope"] == "full" and full["sqlite_omitted"] == 1 and not full["ok"]
+        limited = tools.call(hub, "hub_backup_status", {})
+        assert limited["max_sqlite_mb"] == 1 and limited["snapshots"][-1]["scope"] == "full"
+        selected = tools.call(hub, "hub_backup_run", {"apps": ["sample"], "label": "nightly"})
+        assert selected["scope"] == "apps"
+        assert not hub.backups.is_full(hub.backups.list_snapshots()[-1], {"sample", "hub"})
+    finally:
+        hub.close()

@@ -29,7 +29,7 @@ from .lease import LeaseArbiter
 from .profiles import CommandRunner, Profile, parse as parse_profiles
 from .registry import App, scan
 from . import actions as _actions, audit as _audit, contract, desktop, procs, voice_routing
-from .backup import BackupStore
+from .backup import DEFAULT_MAX_FILE_MB, DEFAULT_MAX_SQLITE_MB, BackupStore
 from .events import EventLog
 from .jobs import Scheduler
 from .isolation import passive_error
@@ -186,7 +186,9 @@ class Hub:
         self.jobs = Scheduler(self.config.jobs_file, runner, events=self.events, enabled=not self.config.isolated)
         bk = self.config.backup or {}
         self.backups = BackupStore(self.config.backup_dir, exclude=list(bk.get("exclude") or []),
-                                   max_file_mb=float(bk.get("max_file_mb") or 512))
+                                   max_file_mb=float(bk.get("max_file_mb") or DEFAULT_MAX_FILE_MB),
+                                   max_sqlite_mb=float(bk.get("max_sqlite_mb") or DEFAULT_MAX_SQLITE_MB),
+                                   full_sources=self.backup_sources)
         # The Repos facet: reads the family's git repositories, never changes one. Nothing is scanned until
         # someone asks (the page, a tool, a job); the last snapshot is only loaded from data/repos.json.
         self.repos = RepoMonitor(self.config.data_dir, self._repo_settings, lambda: self.apps,
@@ -1343,11 +1345,13 @@ class Hub:
         unknown = [a for a in (apps or []) if a not in sources]
         if unknown:
             return {"ok": False, "error": "unknown apps: " + ", ".join(unknown)}
-        res = self.backups.snapshot(sources, label=label)
+        res = self.backups.snapshot(sources, label=label, full=not apps)
         if res.get("ok") or res.get("snapshot"):
             self._safe_emit("hub.backup.done" if res.get("ok") else "hub.backup.failed",
                             {"snapshot": res.get("snapshot"), "apps": sorted(sources), "files": res.get("totals", {}).get("files"),
-                             "new_bytes": res.get("totals", {}).get("new_bytes"), "errors": res.get("totals", {}).get("errors")})
+                             "new_bytes": res.get("totals", {}).get("new_bytes"),
+                             "errors": res.get("totals", {}).get("errors"),
+                             "sqlite_omitted": res.get("sqlite_omitted", 0)})
         return res
 
     def backup_restore(self, snapshot: str, app_id: str, *, dest: Optional[str] = None, in_place: bool = False) -> dict[str, Any]:

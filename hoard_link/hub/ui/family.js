@@ -9,7 +9,7 @@
       f_emit_test: "Emit test event", f_new_rule: "New rule", f_new_job: "Schedule an action", f_templates: "Templates",
       f_rules_hint: "When an event matches, run actions. Templates below.",
       f_jobs_hint: "Actions on a clock: every 6h, or daily at 04:00.",
-      f_backup_now: "Back up now", f_verify: "Verify latest", f_prune: "Prune (keep 14)", f_audit_run: "Run audit",
+      f_backup_now: "Back up now", f_verify: "Verify latest", f_prune: "Prune (keep 14 full backups)", f_audit_run: "Run audit",
       f_save: "Save", edit: "Edit", run: "Run", remove: "Remove", enable: "Enable", disable: "Disable", use: "Use", install_defaults: "Install the recommended rules",
       restore: "Restore", verify: "Verify", detail: "Detail",
       no_events: "No events yet. Apps post to /api/events; the hub emits hub.* itself.",
@@ -21,6 +21,7 @@
       backup_summary: (s) => `${s.snapshots} snapshot${s.snapshots === 1 ? "" : "s"} · ${fmtBytes(s.store_bytes)} in store · ${s.objects} files${s.last ? " · last " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Atlas shared files are unavailable for backup. Check its storage configuration." : `${issue.source}: ${issue.error}`,
       backup_running: "backing up…", backup_done: (r) => `snapshot ${r.snapshot}: ${r.totals.files} files, ${fmtBytes(r.totals.new_bytes)} new`,
+      backup_incomplete: (n) => `SQLite databases omitted: ${n}`,
       restored: (r) => `restored ${r.files} files to ${r.dest}`, verified: (r) => r.ok ? `verified ${r.objects_checked} files` : `PROBLEM: ${r.corrupt.length} corrupt, ${r.missing.length} missing`,
       pruned: (r) => `dropped ${r.dropped_snapshots.length} snapshots, freed ${fmtBytes(r.bytes_freed)}`,
       audit_summary: (s) => `${s.apps} apps · ${s.running} running · shared contract ${s.shared_contract.length} · per-tool ${s.per_tool_contract.length} · no events ${s.no_events.length} · ${fmtBytes(s.data_bytes)} of data`,
@@ -45,7 +46,7 @@
       f_emit_test: "Emitir evento de prueba", f_new_rule: "Nueva regla", f_new_job: "Programar una acción", f_templates: "Plantillas",
       f_rules_hint: "Cuando llega un evento que encaja, se ejecutan acciones. Plantillas abajo.",
       f_jobs_hint: "Acciones con reloj: cada 6h, o a diario a las 04:00.",
-      f_backup_now: "Copiar ahora", f_verify: "Verificar la última", f_prune: "Limpiar (conservar 14)", f_audit_run: "Auditar",
+      f_backup_now: "Copiar ahora", f_verify: "Verificar la última", f_prune: "Limpiar (conservar 14 completas)", f_audit_run: "Auditar",
       f_save: "Guardar", edit: "Editar", run: "Ejecutar", remove: "Quitar", enable: "Activar", disable: "Desactivar", use: "Usar", install_defaults: "Instalar las reglas recomendadas",
       restore: "Restaurar", verify: "Verificar", detail: "Detalle",
       no_events: "Aún no hay eventos. Las apps hacen POST a /api/events; el hub emite los hub.* por su cuenta.",
@@ -57,6 +58,7 @@
       backup_summary: (s) => `${s.snapshots} copia${s.snapshots === 1 ? "" : "s"} · ${fmtBytes(s.store_bytes)} en el almacén · ${s.objects} ficheros${s.last ? " · última " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Los archivos compartidos de Atlas no están disponibles para la copia. Revisa su configuración de almacenamiento." : `${issue.source}: ${issue.error}`,
       backup_running: "copiando…", backup_done: (r) => `copia ${r.snapshot}: ${r.totals.files} ficheros, ${fmtBytes(r.totals.new_bytes)} nuevos`,
+      backup_incomplete: (n) => `Bases SQLite omitidas: ${n}`,
       restored: (r) => `restaurados ${r.files} ficheros en ${r.dest}`, verified: (r) => r.ok ? `verificados ${r.objects_checked} ficheros` : `PROBLEMA: ${r.corrupt.length} corruptos, ${r.missing.length} ausentes`,
       pruned: (r) => `borradas ${r.dropped_snapshots.length} copias, liberados ${fmtBytes(r.bytes_freed)}`,
       audit_summary: (s) => `${s.apps} apps · ${s.running} en marcha · contrato compartido ${s.shared_contract.length} · por herramienta ${s.per_tool_contract.length} · sin eventos ${s.no_events.length} · ${fmtBytes(s.data_bytes)} de datos`,
@@ -329,11 +331,12 @@
       const left = el("div");
       left.appendChild(el("div", "r-name", `${s.id}${s.label ? " · " + s.label : ""}`));
       left.appendChild(el("div", "r-then", `${fmtTs(s.ts)} · ${s.files} files · ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} new) · ${s.skipped} skipped · ${s.apps.join(", ")}`));
+      if (s.sqlite_omitted) left.appendChild(el("div", "hint", t("backup_incomplete", s.sqlite_omitted)));
       card.appendChild(left);
       const acts = el("div", "r-actions");
       const b = (label, cls, fn) => { const x = el("button", cls, label); x.onclick = fn; acts.appendChild(x); };
       b(t("detail"), "small ghost", async () => { const d = await api(`/api/backups/${encodeURIComponent(s.id)}`); $("#detail-title").textContent = s.id; $("#detail-body").textContent = JSON.stringify(d.snapshot, null, 1); $("#detail-dialog").showModal(); });
-      b(t("verify"), "small ghost", async () => { const v = await api("/api/backups/verify", { snapshot: s.id }); toast(t("verified", v), v.ok ? "ok" : "err"); });
+      b(t("verify"), "small ghost", () => verifyBackup(s.id));
       const sel = el("select", "small"); for (const a of s.apps) { const o = el("option", "", a); o.value = a; sel.appendChild(o); }
       acts.appendChild(sel);
       b(t("restore"), "small ghost", async () => { const a = sel.value; if (!confirm(t("confirm_restore", s.id, a))) return; const v = await api("/api/backups/restore", { snapshot: s.id, app: a }); toast(v.ok ? t("restored", v) : v.error, v.ok ? "ok" : "err"); });
@@ -341,8 +344,23 @@
     }
     $("#backups-badge").textContent = r.snapshots.length ? String(r.snapshots.length) : "";
   }
-  $("#backup-run").onclick = async () => { const btn = $("#backup-run"); btn.disabled = true; toast(t("backup_running")); const r = await api("/api/backups/run", {}); btn.disabled = false; const error = r.source_errors?.length ? r.source_errors.map((issue) => t("backup_source_error", issue)).join(" ") : (r.error || (r.errors || []).join("; ")); toast(r.ok ? t("backup_done", r) : error, r.ok ? "ok" : "err"); loadBackups(); };
-  $("#backup-verify").onclick = async () => { const v = await api("/api/backups/verify", {}); toast(v.ok ? t("verified", v) : (v.error || t("verified", v)), v.ok ? "ok" : "err"); };
+  $("#backup-run").onclick = async () => {
+    const btn = $("#backup-run"); btn.disabled = true;
+    toast(t("backup_running"));
+    const r = await api("/api/backups/run", {});
+    btn.disabled = false;
+    const error = r.source_errors?.length ? r.source_errors.map((issue) => t("backup_source_error", issue)).join(" ") : (r.error || (r.errors || []).join("; "));
+    if (r.sqlite_omitted) toast(t("backup_incomplete", r.sqlite_omitted), error ? "err" : "info", error);
+    else toast(r.ok ? t("backup_done", r) : error, r.ok ? "ok" : "err");
+    loadBackups();
+  };
+  async function verifyBackup(snapshot) {
+    const v = await api("/api/backups/verify", { snapshot });
+    const message = v.error || t("verified", v);
+    if (v.ok && v.sqlite_omitted) toast(t("backup_incomplete", v.sqlite_omitted), "info", message);
+    else toast(message, v.ok ? "ok" : "err");
+  }
+  $("#backup-verify").onclick = () => verifyBackup();
   $("#backup-prune").onclick = async () => { const v = await api("/api/backups/prune", { keep: 14 }); toast(v.ok ? t("pruned", v) : v.error, v.ok ? "ok" : "err"); loadBackups(); };
 
   // ---- audit ----------------------------------------------------------------------------------------------

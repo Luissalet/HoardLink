@@ -208,3 +208,9 @@ person's things (`facts`). The card shows the rows and one line «Además, N lla
 record of «Seguir donde lo dejaste» keeps it, the card links back («Volver a la búsqueda «…»»), and
 `GET /api/today/return?uri=` / `hub_return_point {uri?}` answer `{found, origin, url}`: the Hub address that runs
 the same search with the same filters and marks the row opened last (`sel=` in the search address).
+
+### Avisos de operación en la portada
+
+La tarjeta **Necesita atención** indica si una unidad de datos o de copias tiene menos de 50 GB libres o menos del 10 %, si el almacén comparte unidad con los datos, si han pasado más de 30 horas desde la última copia completa o si el último intento de copiar todo el inventario omitió alguna base SQLite. También avisa si un refresco lleva más de dos horas en marcha o se retrasa más de dos horas respecto al intervalo de su fuente.
+
+El Hub comprueba el disco y las copias en segundo plano cada diez minutos. Con el planificador activo, registra una notificación en el centro de avisos del Hub la primera vez que detecta cada incidencia durante la sesión. Los avisos también se consultan por `GET /api/today/home` y `hub_today_home`, dentro de `blocks.attention.items`. Consulta [Copias de seguridad](backup.md).

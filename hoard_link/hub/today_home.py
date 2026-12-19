@@ -50,6 +50,7 @@ from .facets import Facet, Request
 from .knowledge_status import absorbed_host
 from .open_uri import RUNNING as OPEN_RUNNING
 from .open_uri import URI_RE, parse_uri, resolve
+from .ops_watch import OpsWatch
 
 logger = logging.getLogger("hoard_hub.today_home")
 
@@ -106,6 +107,10 @@ CODES: dict[str, tuple[str, str]] = {
     "refresh_stale": ("Sin refrescar en más de 2 días", "Not refreshed for more than 2 days"),
     "refresh_error": ("El refresco periódico ha fallado", "The periodic refresh failed"),
     "refresh_problems": ("El plan de refresco tiene entradas no válidas", "The refresh plan has invalid entries"),
+    "refresh_long": ("Refresco de la memoria con más de 2 h de retraso", "Memory refresh is more than 2 hours overdue"),
+    "backup_stale": ("No hay una copia completa de las últimas 30 h", "No complete backup in the last 30 hours"),
+    "backup_incomplete": ("La última copia de todo el inventario omitió bases SQLite", "The latest full backup omitted SQLite databases"),
+    "backup_same_disk": ("El almacén de copias comparte unidad con los datos", "The backup store shares a volume with app data"),
     "vectors_error": ("El relleno de vectores ha fallado", "The vector filler failed"),
     "restore_failed": ("No se pudo levantar al iniciar el Hub", "Could not be brought back when the Hub started"),
     "keepalive_down": ("Debería estar siempre en marcha y está caída", "Should always be running and is down"),
@@ -201,6 +206,8 @@ class TodayHomeFacet(Facet):
         self._warm_timer: Optional[threading.Timer] = None
         self.last_good_keep_s = LAST_GOOD_KEEP_S
         self._last_good: dict[str, tuple[float, dict[str, Any]]] = {}     # block (memory: per period) -> (time, answer)
+
+        self._ops = OpsWatch(hub, lambda: self.clock(), self._notify_ops)
         self.path = os.path.join(hub.config.data_dir, FILE_NAME)
         self._store = self._load()
 
@@ -406,15 +413,27 @@ class TodayHomeFacet(Facet):
         """Read the memory panel's report once, shortly after the Hub starts, off the request path: the first page
         then finds it ready instead of waiting for every app to answer. Only a Hub that runs its scheduler (a
         long-lived one) does it."""
-        if not getattr(self.hub.config, "jobs_enabled", False) or self._facet("knowledge_status") is None:
+        if not getattr(self.hub.config, "jobs_enabled", False):
+            return
+        self._ops.start()
+        if self._facet("knowledge_status") is None:
             return
         self._warm_timer = threading.Timer(self.warm_delay_s, self.warm)
         self._warm_timer.daemon = True
         self._warm_timer.start()
 
     def close(self) -> None:
+        self._ops.close()
         if self._warm_timer is not None:
             self._warm_timer.cancel()
+
+    def _notify_ops(self, warning: dict[str, Any]) -> None:
+        notify = self._facet("notify")
+        if notify is not None:
+            lang = getattr(self.hub.config, "language", "es")
+            text = _text(warning["code"])
+            notify.send(text.get(lang, text["es"]), warning.get("volume") or "",
+                        group="operations", channels_override=[])
 
     def warm(self) -> None:
         """Start reading the memory panel's report in the background (one read at a time); returns at once."""
@@ -469,11 +488,10 @@ class TodayHomeFacet(Facet):
     # -- blocks ---------------------------------------------------------------------------------------------------------
     def _attention(self, knowledge: Callable[[], tuple[Optional[dict[str, Any]], dict[str, Any]]],
                    apps: list[dict[str, Any]]) -> dict[str, Any]:
-        """The warnings of three sources. The memory panel's report may still be on its way (just after the Hub
-        starts): the block then answers with the other two and says so (``partial: {memory: "warming"}``) instead of
-        failing whole; the page asks again by itself."""
+        """Gather warnings from the memory, app watchers and operational checks while the memory report warms."""
         items: list[dict[str, Any]] = []
         sources: dict[str, str] = {}
+        self._ops.start()
         by_id = {str(a.get("id")): a for a in apps}
         info: dict[str, Any] = {}
         try:
@@ -526,6 +544,24 @@ class TodayHomeFacet(Facet):
                                                     if lang == "es" else f"{size_text(row['free'], lang)} left of "
                                                                          f"{size_text(row['total'], lang)}")
                                              for lang in ("es", "en")}})
+
+        for warning in self._ops.warnings:
+            code = warning["code"]
+            if code == "disk_low":
+                name = str(warning["volume"])
+                if any(i["kind"] == "disk" and i["name"].rstrip("/\\") == name.rstrip("/\\") for i in items):
+                    continue
+                href = "#hub/resources"
+                free = warning["free_bytes"] / 10**9
+                reason_text = {"es": f"{free:.1f} GB libres", "en": f"{free:.1f} GB free"}
+            else:
+                name = "Hub"
+                href = "#hub/backups"
+                omitted = warning.get("sqlite_omitted")
+                reason_text = ({"es": f"Bases omitidas: {omitted}", "en": f"Databases omitted: {omitted}"}
+                               if omitted else None)
+            items.append({"kind": "operations", "app": None, "name": name, "code": code, "text": _text(code),
+                          "reason_text": reason_text, "href": href})
         if len(sources) == 3 and not items:
             return _Block.unavailable("no_sources", sources=sources)
         out = {"items": items, "count": len(items), **({"partial": sources} if sources else {}),

@@ -15,8 +15,9 @@ while the app writes. Their ``-wal`` / ``-shm`` sidecars are skipped.
 
 What is skipped by default: ``logs/``, ``profiles/`` (browser profiles),
 cache folders (``cache``, ``.cache``, ``caches``, ``*_cache``, ``*-cache``, ``__pycache__``; a file whose
-name merely contains "cache", such as ``cache_utils.py``, is kept), temporary files, anything over
-``max_file_mb`` (models and renders belong to their own backup), and
+name merely contains "cache", such as ``cache_utils.py``, is kept), temporary files,
+virtual environments, downloaded models, files over ``max_file_mb`` (or
+``max_sqlite_mb`` for SQLite databases), and
 what ``backup.exclude`` in ``hub.json`` adds. Every skip is counted and
 listed by reason so "why is X not in the backup?" is answered by the
 manifest, not by guessing.
@@ -26,7 +27,8 @@ manifest, not by guessing.
 in-place restore is allowed only when the app is not running, and the
 live folder is moved to ``data.before-restore-<stamp>`` first. **Verify**
 re-hashes every object a snapshot references. **Prune** keeps the last N
-snapshots and deletes objects nothing references any more.
+complete snapshots and the latest usable snapshot for each app, then deletes
+objects no retained manifest references.
 """
 
 from __future__ import annotations
@@ -41,6 +43,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
 DEFAULT_EXCLUDE = ["logs", "logs/**", "profiles", "profiles/**", "*.log", "*.tmp", "*.part", "*-wal", "*-shm",
@@ -48,11 +51,16 @@ DEFAULT_EXCLUDE = ["logs", "logs/**", "profiles", "profiles/**", "*.log", "*.tmp
                    # cache FOLDERS only: "*cache*" also dropped source files such as transformers/cache_utils.py,
                    # so a restored environment came back broken
                    "cache", ".cache", "caches", "*_cache", "*-cache",
+                   ".venv", "venv", "site-packages", "*.whl", "legacy-material", "models--*",
+                   *[folder + ext for folder in ("models/*", "*/models/*") for ext in (".safetensors", ".gguf", ".onnx")],
                    "*.lock", "url", "commands.json", "leases.json"]
 SQLITE_EXT = (".db", ".sqlite", ".sqlite3", ".db3")
 DEFAULT_MAX_FILE_MB = 512
+DEFAULT_MAX_SQLITE_MB = 8192
 DEFAULT_KEEP = 14
 CHUNK = 1 << 20
+SQLITE_BUSY_TIMEOUT_S = 30.0
+INDEX_VERSION = 2
 
 
 def _stamp(ts: float) -> str:
@@ -85,21 +93,29 @@ def _sha256_file(path: str) -> tuple[str, int]:
 
 
 def _is_sqlite(path: str) -> bool:
-    if not path.lower().endswith(SQLITE_EXT):
-        return False
-    try:
-        with open(path, "rb") as fh:
-            return fh.read(16) == b"SQLite format 3\x00"
-    except OSError:
-        return False
+    with open(path, "rb") as fh:
+        return fh.read(16) == b"SQLite format 3\x00"
 
 
 def _sqlite_consistent_copy(path: str, dest: str) -> None:
-    src = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=30.0)
+    blocked_since = None
+
+    def progress(status: int, remaining: int, total: int) -> None:
+        nonlocal blocked_since
+        if status not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            blocked_since = None
+            return
+        now = time.monotonic()
+        if blocked_since is None:
+            blocked_since = now
+        elif now - blocked_since >= SQLITE_BUSY_TIMEOUT_S:
+            raise TimeoutError("SQLite backup is locked")
+
+    src = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=SQLITE_BUSY_TIMEOUT_S)
     try:
         dst = sqlite3.connect(dest)
         try:
-            src.backup(dst)
+            src.backup(dst, pages=1024, progress=progress, sleep=0.1)
         finally:
             dst.close()
     finally:
@@ -108,13 +124,16 @@ def _sqlite_consistent_copy(path: str, dest: str) -> None:
 
 class BackupStore:
     def __init__(self, root: str, *, exclude: Optional[list[str]] = None, max_file_mb: float = DEFAULT_MAX_FILE_MB,
-                 now: Callable[[], float] = time.time, background: bool = True):
+                 max_sqlite_mb: float = DEFAULT_MAX_SQLITE_MB, now: Callable[[], float] = time.time,
+                 background: bool = True, full_sources: Optional[Callable[[], Iterable[str]]] = None):
         self.root = os.path.abspath(root)
         self.objects_dir = os.path.join(self.root, "objects")
         self.snapshots_dir = os.path.join(self.root, "snapshots")
         self.exclude = list(DEFAULT_EXCLUDE) + [str(p) for p in (exclude or [])]
         self.max_file_bytes = int(float(max_file_mb) * 1024 * 1024)
+        self.max_sqlite_bytes = int(float(max_sqlite_mb) * 1024 * 1024)
         self._now = now
+        self._full_sources = full_sources
         self._lock = threading.Lock()
         self.busy: Optional[str] = None
         # Manifests can weigh 100+ MB each; summaries are parsed once per file
@@ -150,20 +169,53 @@ class BackupStore:
     @staticmethod
     def _summary(name: str, m: dict[str, Any]) -> dict[str, Any]:
         totals = m.get("totals", {}) or {}
-        return {"id": m.get("id", name[:-5]), "ts": m.get("ts"), "apps": sorted((m.get("apps") or {}).keys()),
+        apps = m.get("apps") or {}
+        present = {app: entry for app, entry in apps.items() if not entry.get("missing")}
+        omissions = {}
+        for app, entry in present.items():
+            count = (entry.get("totals") or {}).get("sqlite_omitted")
+            # Old manifests did not record the file type of a size/lock skip.
+            omissions[app] = count if count is not None else sum(
+                item["path"].lower().endswith(SQLITE_EXT)
+                and (item.get("why", "").startswith("> ") or item.get("why") == "locked by the app (in use)")
+                for item in entry.get("skipped") or [] if item.get("path")
+            )
+        omitted = totals.get("sqlite_omitted", sum(omissions.values()))
+        scope = m.get("scope")
+        if scope is None and len(apps) > 1 and "hub" in apps:
+            if m.get("label") == "nightly":
+                scope = "full"
+            else:
+                # The old format did not distinguish a full run from a selection including the Hub.
+                scope = "legacy"
+        return {"id": name[:-5], "ts": m.get("ts"), "apps": sorted(apps),
+                "present_apps": sorted(present),
+                "usable_apps": sorted(app for app, entry in present.items() if not omissions[app] and not entry.get("errors")),
                 "files": totals.get("files", 0), "bytes": totals.get("bytes", 0),
                 "new_bytes": totals.get("new_bytes", 0), "skipped": totals.get("skipped", 0),
-                "label": m.get("label", ""), "ok": m.get("ok", True)}
+                "label": m.get("label", ""), "scope": scope or "apps", "sqlite_omitted": omitted,
+                "ok": m.get("ok", True) and not omitted}
+
+    @staticmethod
+    def is_full(summary: dict[str, Any], sources: Iterable[str] = ()) -> bool:
+        expected = set(sources)
+        return len(summary["apps"]) > 1 and (summary["scope"] == "full" or (
+            summary["scope"] == "legacy" and len(expected) > 1 and expected <= set(summary["apps"])
+        ))
+
+    @staticmethod
+    def covers_sources(summary: dict[str, Any]) -> bool:
+        return summary["ok"] and summary["present_apps"] == summary["apps"]
 
     def _load_index(self) -> dict[str, Any]:
         if self._index is None:
             try:
                 with open(self._index_path, "r", encoding="utf-8") as fh:
                     data = json.load(fh)
-                self._index = data if isinstance(data, dict) and data.get("version") == 1 else {}
+                self._index = data if isinstance(data, dict) and data.get("version") == INDEX_VERSION else {}
             except (OSError, ValueError):
                 self._index = {}
-            self._index.setdefault("version", 1)
+            self._index.setdefault("version", INDEX_VERSION)
             self._index.setdefault("entries", {})
         return self._index
 
@@ -192,7 +244,10 @@ class BackupStore:
                         m = json.load(fh)
                 except (OSError, ValueError):
                     continue
-                summary = self._summary(name, m)
+                try:
+                    summary = self._summary(name, m)
+                except (AttributeError, KeyError, TypeError):
+                    continue
                 entries[name] = {"key": key, "summary": summary}
                 changed = True
                 out.append(dict(summary))
@@ -208,7 +263,7 @@ class BackupStore:
                     os.replace(tmp, self._index_path)
                 except OSError:
                     pass
-        return out
+        return sorted(out, key=lambda s: (s["ts"] or 0, s["id"]))
 
     def load_snapshot(self, snapshot_id: str) -> Optional[dict[str, Any]]:
         if not snapshot_id or "/" in snapshot_id or "\\" in snapshot_id:
@@ -216,123 +271,183 @@ class BackupStore:
         path = os.path.join(self.snapshots_dir, snapshot_id + ".json")
         try:
             with open(path, "r", encoding="utf-8") as fh:
-                return json.load(fh)
-        except (OSError, ValueError):
+                manifest = json.load(fh)
+            if not isinstance(manifest, dict):
+                return None
+            totals = manifest.get("totals")
+            if isinstance(totals, dict) and "sqlite_omitted" not in totals:
+                summary = self._summary(snapshot_id + ".json", manifest)
+                totals["sqlite_omitted"] = summary["sqlite_omitted"]
+                manifest["ok"] = summary["ok"]
+            return manifest
+        except (OSError, ValueError, AttributeError, KeyError, TypeError):
             return None
 
     def latest(self) -> Optional[str]:
         snaps = self.list_snapshots()
         return snaps[-1]["id"] if snaps else None
 
-    def snapshot(self, sources: dict[str, str], *, label: str = "", progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
-        """Back up ``sources`` (app id -> data folder). Returns the manifest summary."""
+    def snapshot(self, sources: dict[str, str], *, label: str = "", full: bool = False,
+                 progress: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
+        """Back up the sources. The caller knows whether they are the entire inventory."""
         with self._lock:
             if self.busy:
                 return {"ok": False, "error": f"a backup is already running: {self.busy}"}
             self.busy = "snapshot"
         try:
-            return self._snapshot(sources, label=label, progress=progress)
+            return self._snapshot(sources, label=label, full=full, progress=progress)
         finally:
             with self._lock:
                 self.busy = None
                 # Keep the last figures on screen but mark them stale: the next read recounts.
                 self._store_cache = (0.0, *self._store_cache[1:]) if self._store_cache else None
 
-    def _snapshot(self, sources: dict[str, str], *, label: str, progress: Optional[Callable[[str], None]]) -> dict[str, Any]:
+    def _scan_sources(self, roots: dict[Path, list[str]], apps: dict[str, Any]):
+        """Walk outermost roots once, yielding each file with its paths in the owning sources."""
+        ancestors = {parent for folder in roots for parent in folder.parents}
+        store = Path(self.root).resolve()
+        pending: dict[Path, dict[str, str]] = {}
+        visited: set[Path] = set()
+
+        def walk_error(exc: OSError) -> None:
+            for app in pending.pop(Path(exc.filename), {}):
+                apps[app]["errors"].append(str(exc))
+
+        for folder in sorted(roots):
+            if any(parent in roots for parent in folder.parents):
+                continue
+            pending[folder] = dict.fromkeys(roots[folder], "")
+            for directory, dirs, names in os.walk(folder, onerror=walk_error):
+                current = Path(directory)
+                owners = pending.pop(current)
+                if current in roots:
+                    visited.add(current)
+                    owners.update(dict.fromkeys(roots[current], ""))
+                if current.is_relative_to(store):
+                    dirs[:] = []
+                    for app, prefix in owners.items():
+                        apps[app]["skipped"].append({"path": (prefix or ".") + "/", "why": "backup store"})
+                    continue
+                keep_dirs = []
+                for name in sorted(dirs):
+                    child = current / name
+                    child_owners = {}
+                    for app, prefix in owners.items():
+                        rel = f"{prefix}/{name}" if prefix else name
+                        why = "backup store" if child == store else _excluded(rel, self.exclude)
+                        if why:
+                            apps[app]["skipped"].append({"path": rel + "/", "why": why})
+                        else:
+                            child_owners[app] = rel
+                    if child != store and (child_owners or child in roots or child in ancestors):
+                        pending[child] = child_owners
+                        keep_dirs.append(name)
+                dirs[:] = keep_dirs
+                for name in sorted(names):
+                    paths = {}
+                    for app, prefix in owners.items():
+                        rel = f"{prefix}/{name}" if prefix else name
+                        why = _excluded(rel, self.exclude)
+                        if why:
+                            apps[app]["skipped"].append({"path": rel, "why": why})
+                        else:
+                            paths[app] = rel
+                    if paths:
+                        yield str(current / name), paths
+        for folder in roots.keys() - visited:
+            for app in roots[folder]:
+                apps[app]["errors"].append("source could not be walked")
+
+    def _snapshot(self, sources: dict[str, str], *, label: str, full: bool,
+                  progress: Optional[Callable[[str], None]]) -> dict[str, Any]:
         ts = self._now()
-        sid = _stamp(ts)
+        stamp = sid = _stamp(ts)
         os.makedirs(self.snapshots_dir, exist_ok=True)
         os.makedirs(self.objects_dir, exist_ok=True)
-        manifest: dict[str, Any] = {"id": sid, "ts": ts, "label": label, "apps": {}, "totals": {}, "ok": True}
-        t_files = t_bytes = t_new = t_new_bytes = t_skipped = 0
-        errors: list[str] = []
+        sequence = 0
+        while os.path.exists(os.path.join(self.snapshots_dir, sid + ".json")):
+            sequence += 1
+            sid = f"{stamp}-{sequence:04d}"
+        scope = "full" if full else "apps"
+        apps: dict[str, Any] = {}
+        roots: dict[Path, list[str]] = {}
         for app_id, folder in sorted(sources.items()):
             if progress:
                 progress(app_id)
             entry: dict[str, Any] = {"folder": folder, "files": [], "skipped": [], "errors": []}
-            if not folder or not os.path.isdir(folder):
+            apps[app_id] = entry
+            if folder and os.path.isdir(folder):
+                roots.setdefault(Path(folder).resolve(), []).append(app_id)
+            else:
                 entry["missing"] = True
-                manifest["apps"][app_id] = entry
+
+        t_files = t_bytes = t_new = t_new_bytes = sqlite_omitted = 0
+        for full_path, paths in self._scan_sources(roots, apps):
+            sqlite = full_path.lower().endswith(SQLITE_EXT)
+            skip = None
+            error = None
+            try:
+                st = os.stat(full_path)
+                if sqlite or st.st_size > self.max_file_bytes:
+                    sqlite = _is_sqlite(full_path)
+                limit = self.max_sqlite_bytes if sqlite else self.max_file_bytes
+                if st.st_size > limit:
+                    skip = {"why": f"> {limit // (1024 * 1024)} MB", "bytes": st.st_size}
+                elif sqlite:
+                    fd, tmp = tempfile.mkstemp(prefix="hoard-bk-", suffix=".db")
+                    os.close(fd)
+                    try:
+                        _sqlite_consistent_copy(full_path, tmp)
+                        sha, size, new = self._store_file(tmp)
+                    finally:
+                        Path(tmp).unlink(missing_ok=True)
+                else:
+                    sha, size, new = self._store_file(full_path)
+            except (PermissionError, TimeoutError):
+                skip = {"why": "locked by the app (in use)"}
+            except (OSError, sqlite3.Error) as exc:
+                error = f"{type(exc).__name__}: {exc}"
+                if sqlite:
+                    skip = {"why": "SQLite backup failed"}
+
+            if skip or error:
+                sqlite_omitted += int(sqlite)
+                for app, rel in paths.items():
+                    entry = apps[app]
+                    if error:
+                        entry["errors"].append(f"{rel}: {error}")
+                    if skip:
+                        entry["skipped"].append({"path": rel, "kind": "sqlite" if sqlite else "file", **skip})
                 continue
-            for root, dirs, names in os.walk(folder):
-                # Never walk into the store itself when it lives under a source (the hub's own data/).
-                if os.path.abspath(root) == self.root or os.path.abspath(root).startswith(self.root + os.sep):
-                    dirs[:] = []
-                    if os.path.abspath(root) == self.root:
-                        entry["skipped"].append({"path": os.path.relpath(root, folder).replace(os.sep, "/") + "/", "why": "backup store"})
-                    continue
-                rel_root = os.path.relpath(root, folder)
-                rel_root = "" if rel_root == "." else rel_root
-                # Prune excluded folders early (browser profiles are huge).
-                keep_dirs = []
-                for d in sorted(dirs):
-                    rel_d = os.path.join(rel_root, d) if rel_root else d
-                    why = _excluded(rel_d, self.exclude)
-                    if why:
-                        entry["skipped"].append({"path": rel_d.replace(os.sep, "/") + "/", "why": why})
-                    else:
-                        keep_dirs.append(d)
-                dirs[:] = keep_dirs
-                for name in sorted(names):
-                    rel = os.path.join(rel_root, name) if rel_root else name
-                    full = os.path.join(root, name)
-                    why = _excluded(rel, self.exclude)
-                    if why:
-                        entry["skipped"].append({"path": rel.replace(os.sep, "/"), "why": why}); continue
-                    try:
-                        st = os.stat(full)
-                    except OSError as exc:
-                        entry["errors"].append(f"{rel}: {exc}"); continue
-                    if st.st_size > self.max_file_bytes:
-                        entry["skipped"].append({"path": rel.replace(os.sep, "/"), "why": f"> {self.max_file_bytes // (1024*1024)} MB",
-                                                 "bytes": st.st_size}); continue
-                    try:
-                        if _is_sqlite(full):
-                            fd, tmp = tempfile.mkstemp(prefix="hoard-bk-", suffix=".db")
-                            os.close(fd)
-                            try:
-                                _sqlite_consistent_copy(full, tmp)
-                                sha, size, new = self._store_file(tmp)
-                            finally:
-                                try:
-                                    os.remove(tmp)
-                                except OSError:
-                                    pass
-                            kind = "sqlite"
-                        else:
-                            sha, size, new = self._store_file(full)
-                            kind = "file"
-                    except PermissionError:
-                        # Held exclusively by the app (a DuckDB file, a Windows lock):
-                        # not an error of the backup, a fact about the app. A rule
-                        # "backup when the app stops" catches it later.
-                        entry["skipped"].append({"path": rel.replace(os.sep, "/"), "why": "locked by the app (in use)",
-                                                 "bytes": st.st_size}); continue
-                    except Exception as exc:  # noqa: BLE001
-                        entry["errors"].append(f"{rel}: {type(exc).__name__}: {exc}"); continue
-                    entry["files"].append({"path": rel.replace(os.sep, "/"), "sha": sha, "bytes": size,
-                                           "mtime": st.st_mtime, "kind": kind})
-                    t_files += 1
-                    t_bytes += size
-                    if new:
-                        t_new += 1
-                        t_new_bytes += size
+
+            for app, rel in paths.items():
+                apps[app]["files"].append({"path": rel, "sha": sha, "bytes": size, "mtime": st.st_mtime,
+                                          "kind": "sqlite" if sqlite else "file"})
+            t_files += 1
+            t_bytes += size
+            if new:
+                t_new += 1
+                t_new_bytes += size
+
+        errors = []
+        for app, entry in apps.items():
             entry["totals"] = {"files": len(entry["files"]), "bytes": sum(f["bytes"] for f in entry["files"]),
-                               "skipped": len(entry["skipped"]), "errors": len(entry["errors"])}
-            t_skipped += len(entry["skipped"])
-            errors += [f"{app_id}: {e}" for e in entry["errors"]]
-            manifest["apps"][app_id] = entry
-        manifest["totals"] = {"apps": len(sources), "files": t_files, "bytes": t_bytes, "new_files": t_new,
-                              "new_bytes": t_new_bytes, "skipped": t_skipped, "errors": len(errors),
-                              "seconds": round(self._now() - ts, 2)}
-        manifest["ok"] = not errors
+                               "skipped": len(entry["skipped"]), "errors": len(entry["errors"]),
+                               "sqlite_omitted": sum(f.get("kind") == "sqlite" for f in entry["skipped"])}
+            errors.extend(f"{app}: {error}" for error in entry["errors"])
+        totals = {"apps": len(sources), "files": t_files, "bytes": t_bytes, "new_files": t_new,
+                  "new_bytes": t_new_bytes, "skipped": sum(len(e["skipped"]) for e in apps.values()),
+                  "errors": len(errors), "sqlite_omitted": sqlite_omitted, "seconds": round(self._now() - ts, 2)}
+        manifest = {"id": sid, "ts": ts, "label": label, "scope": scope, "apps": apps, "totals": totals,
+                    "ok": not errors and not sqlite_omitted}
         path = os.path.join(self.snapshots_dir, sid + ".json")
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as fh:
             json.dump(manifest, fh, ensure_ascii=False, indent=1)
         os.replace(tmp, path)
-        return {"ok": manifest["ok"], "snapshot": sid, "ts": ts, "label": label, "totals": manifest["totals"],
-                "apps": {k: v.get("totals", {"missing": True}) for k, v in manifest["apps"].items()},
+        return {"ok": manifest["ok"], "snapshot": sid, "ts": ts, "label": label, "scope": scope, "totals": totals,
+                "sqlite_omitted": sqlite_omitted, "apps": {k: {"missing": True} if v.get("missing") else v["totals"]
+                                                         for k, v in apps.items()},
                 "errors": errors[:20], "root": self.root}
 
     # -- restore --------------------------------------------------------------
@@ -413,6 +528,7 @@ class BackupStore:
                 if got != sha:
                     bad.append(f"{app_id}/{f['path']}")
         return {"ok": not bad and not missing, "snapshot": sid, "objects_checked": checked,
+                "sqlite_omitted": (m.get("totals") or {}).get("sqlite_omitted", 0),
                 "corrupt": bad[:20], "missing": missing[:20]}
 
     def prune(self, keep: int = DEFAULT_KEEP) -> dict[str, Any]:
@@ -423,18 +539,55 @@ class BackupStore:
         try:
             snaps = self.list_snapshots()
             keep = max(1, int(keep))
-            drop = snaps[:-keep] if len(snaps) > keep else []
-            for s in drop:
+            expected: set[str] = set()
+            if self._full_sources is not None and any(s["scope"] == "legacy" for s in snaps):
                 try:
-                    os.remove(os.path.join(self.snapshots_dir, s["id"] + ".json"))
-                except OSError:
-                    pass
+                    expected.update(self._full_sources())
+                except ValueError:
+                    pass  # An unreadable source inventory cannot establish the scope of old runs.
+            full = [s for s in snaps if self.is_full(s, expected)]
+            kept = {s["id"] for s in [s for s in full if self.covers_sources(s)][-keep:]}
+            kept.update(s["id"] for s in full[-1:])
+            latest_by_app: dict[str, str] = {}
+            usable_by_app: dict[str, str] = {}
+            for s in snaps:
+                # Ambiguous historical family manifests could be old full runs.
+                if s["scope"] == "legacy" and not self.is_full(s, expected):
+                    kept.add(s["id"])
+                latest_by_app.update(dict.fromkeys(s["present_apps"], s["id"]))
+                usable_by_app.update(dict.fromkeys(s["usable_apps"], s["id"]))
+            kept.update(latest_by_app.values())
+            kept.update(usable_by_app.values())
+
+            try:
+                manifests = {name[:-5] for name in os.listdir(self.snapshots_dir) if name.endswith(".json")}
+            except FileNotFoundError:
+                if os.path.isdir(self.objects_dir):
+                    return {"ok": False, "error": "prune stopped: snapshot directory is missing"}
+                manifests = set()
+            except OSError as exc:
+                return {"ok": False, "error": f"prune stopped: {exc}"}
+            if manifests != {s["id"] for s in snaps}:
+                return {"ok": False, "error": "prune stopped: unreadable snapshot manifest"}
             referenced: set[str] = set()
-            for s in self.list_snapshots():
-                m = self.load_snapshot(s["id"]) or {}
-                for entry in (m.get("apps") or {}).values():
-                    for f in entry.get("files") or []:
-                        referenced.add(f["sha"])
+            for sid in kept:
+                m = self.load_snapshot(sid)
+                if not isinstance(m, dict) or not isinstance(m.get("apps"), dict):
+                    return {"ok": False, "error": f"prune stopped: unreadable snapshot {sid}"}
+                try:
+                    referenced.update(f["sha"] for e in m["apps"].values() for f in e.get("files") or [])
+                except (AttributeError, KeyError, TypeError):
+                    return {"ok": False, "error": f"prune stopped: invalid file records in snapshot {sid}"}
+            dropped = []
+            for s in snaps:
+                sid = s["id"]
+                if sid in kept:
+                    continue
+                try:
+                    os.remove(os.path.join(self.snapshots_dir, sid + ".json"))
+                except OSError as exc:
+                    return {"ok": False, "dropped_snapshots": dropped, "error": str(exc)}
+                dropped.append(sid)
             removed, freed = 0, 0
             if os.path.isdir(self.objects_dir):
                 for sub in os.listdir(self.objects_dir):
@@ -445,12 +598,13 @@ class BackupStore:
                         if name.endswith(".tmp") or name not in referenced:
                             p = os.path.join(d, name)
                             try:
-                                freed += os.path.getsize(p)
+                                size = os.path.getsize(p)
                                 os.remove(p)
+                                freed += size
                                 removed += 1
                             except OSError:
                                 pass
-            return {"ok": True, "dropped_snapshots": [s["id"] for s in drop], "kept": min(len(snaps), keep),
+            return {"ok": True, "dropped_snapshots": dropped, "kept": len(kept),
                     "objects_removed": removed, "bytes_freed": freed}
         finally:
             with self._lock:
@@ -522,7 +676,8 @@ class BackupStore:
         size, count = self._store_totals()
         last = snaps[-1] if snaps else None
         return {"root": self.root, "snapshots": len(snaps), "objects": count, "store_bytes": size,
-                "last": last, "busy": self.busy, "exclude": self.exclude, "max_file_mb": self.max_file_bytes // (1024 * 1024)}
+                "last": last, "busy": self.busy, "exclude": self.exclude,
+                "max_file_mb": self.max_file_bytes / CHUNK, "max_sqlite_mb": self.max_sqlite_bytes / CHUNK}
 
     def diff(self, a: str, b: str, app_id: Optional[str] = None) -> dict[str, Any]:
         ma, mb = self.load_snapshot(a), self.load_snapshot(b)

@@ -8,15 +8,18 @@ from __future__ import annotations
 import calendar
 import json
 import os
+import sqlite3
 import threading
 import time
+from contextlib import closing
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from hoard_link.hub import open_uri, tools
+from hoard_link.hub import mcp, open_uri, ops_watch, tools
 from hoard_link.hub.facets import catalogue
-from hoard_link.hub.today_home import HISTORY_KEEP, PERIODS, RECENT_TOOL, TodayHomeFacet
+from hoard_link.hub.today_home import HISTORY_KEEP, MEMORY_APP, PERIODS, RECENT_TOOL, TodayHomeFacet
 
 from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, ui_url, wait_for
 
@@ -340,7 +343,8 @@ def test_the_memory_panels_report_never_holds_the_page(tmp_path, monkeypatch):
         assert time.monotonic() - t0 < home.block_deadline_s and slow.is_set()      # the report (10 s) held nobody
         b = first["blocks"]
         assert b["attention"]["state"] == "ok" and b["attention"]["partial"] == {"memory": "warming"}
-        assert [(i["kind"], i["app"]) for i in b["attention"]["items"]] == [("keepalive", "writer")]     # its other sources
+        assert [(i["kind"], i["app"]) for i in b["attention"]["items"]
+                if i["kind"] != "operations"] == [("keepalive", "writer")]
         assert b["freshness"]["state"] == "ok" and b["freshness"]["late"] == 2 and len(b["freshness"]["apps"]) == 3
         assert "timeout" not in json.dumps(first["blocks"])
         assert home.report()["cached"] is False              # an answer still waiting for the report is not kept
@@ -460,6 +464,74 @@ def test_route_needs_a_caller_and_tool_is_read_only(tmp_path, monkeypatch):
         hub.close()
 
 
+def test_operations_alerts_over_http_and_mcp(tmp_path, monkeypatch):
+    memory = _memory()
+    hub = make_hub(tmp_path, [memory])
+    _states(monkeypatch, hub, {})
+    _refresh_reader(hub, monkeypatch, {
+        "enabled": True, "running": True,
+        "background": {"status": "running", "last_wake": "2026-12-09T07:59:59Z"},
+    })
+    home = hub.facet("today_home")
+    now = hub.facet("knowledge_status").clock()
+    home.clock = lambda: now
+    store = hub.backups
+    store._now = lambda: now - 31 * 3600
+    origins = hub.backup_source_inventory()["sources"]
+    assert store.snapshot(origins, full=True)["ok"]
+    with closing(sqlite3.connect(Path(origins[MEMORY_APP]) / "synthetic.db")) as db:
+        db.execute("CREATE TABLE sample (body)")
+        db.execute("INSERT INTO sample VALUES (zeroblob(2097152))")
+        db.commit()
+    store.max_sqlite_bytes = 1 << 20
+    store._now = lambda: now - 120
+    assert store.snapshot(origins, full=True)["sqlite_omitted"] == 1
+    store.max_sqlite_bytes = 3 << 20
+    store._now = lambda: now
+    assert store.snapshot({MEMORY_APP: origins[MEMORY_APP]}, label="nightly")["ok"]
+    monkeypatch.setattr(ops_watch.shutil, "disk_usage", lambda _: SimpleNamespace(total=10**12, free=9 * 10**10))
+    home._ops.check()
+    server = serve(hub)
+    try:
+        status, response = http(f"{hub.config.url}/api/today/home?fresh=1", headers=ui_headers(hub))
+        assert status == 200 and response["ok"]
+        expected = {"disk_low", "backup_stale", "backup_incomplete", "backup_same_disk", "refresh_long"}
+        items = response["blocks"]["attention"]["items"]
+        assert expected <= {i["code"] for i in items}
+        incomplete = next(i for i in items if i["code"] == "backup_incomplete")
+        assert incomplete["href"] == "#hub/backups" and incomplete["reason_text"]["es"] == "Bases omitidas: 1"
+        monkeypatch.setattr(mcp, "_url", lambda: hub.config.url)
+        monkeypatch.setattr(mcp, "_token", lambda: Path(hub.config.token_file).read_text(encoding="utf-8").strip())
+        monkeypatch.setattr(mcp, "_ensure_hub", lambda: True)
+        tool = mcp.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                           "params": {"name": "hub_today_home", "arguments": {"fresh": True}}})["result"]
+        assert not tool["isError"]
+        result = json.loads(tool["content"][0]["text"])
+        assert expected <= {i["code"] for i in result["blocks"]["attention"]["items"]}
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        memory.stop()
+
+
+def test_operations_notifies_once_per_episode(monkeypatch):
+    seen = []
+    current = [{"code": "backup_stale"}]
+    monkeypatch.setattr(ops_watch, "backup_warnings", lambda *args: current.copy())
+    hub = SimpleNamespace(backup_source_inventory=lambda: {}, backups=None, facet=lambda _: None,
+                          config=SimpleNamespace(jobs_enabled=True, isolated=False))
+    watch = ops_watch.OpsWatch(hub, lambda: 0, seen.append)
+    watch.check()
+    watch.check()
+    assert seen == current
+    current.clear()
+    watch.check()
+    current.append({"code": "backup_stale"})
+    watch.check()
+    assert seen == current * 2
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
     browser_api = pytest.importorskip("playwright.sync_api")
@@ -476,6 +548,8 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
     hub.get("links").launchable = True
     _states(monkeypatch, hub, {"links": "down", "writer": "down", "people": "down"})
     _refresh_reader(hub, monkeypatch)
+    home = hub.facet("today_home")
+    home._ops.check()
     monkeypatch.setattr(hub.facet("keepalive"), "apps", lambda: ["writer"])
     shots = Path(os.environ["HUB_FIN_SHOTS"]) if os.environ.get("HUB_FIN_SHOTS") else None
     shown, started = [], []
@@ -562,7 +636,10 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 shown.clear()
                 memory_card.locator('.ht-period-btn[data-period="24h"]').click()
                 memory_card.locator(".ht-row", has_text="Marta, the adjuster").wait_for(state="detached")
-                assert "Writer" in page.locator('.ht-card[data-block="attention"]').inner_text()
+                attention = page.locator('.ht-card[data-block="attention"]')
+                assert "Writer" in attention.inner_text()
+                assert "El almacén de copias comparte unidad con los datos" in attention.inner_text()
+                assert "No hay una copia completa de las últimas 30 h" in attention.inner_text()
                 # what was opened in the memory is also «where you left off»
                 page.locator('.ht-card[data-block="resume"] .ht-main', has_text="Marta, the adjuster").wait_for()
                 if width < 600:
