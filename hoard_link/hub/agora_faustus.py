@@ -701,7 +701,7 @@ def start_pc(console: Any, agent: str, root: Path, python: str, endpoint: str, m
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
-    env = console._runner_env()
+    env = console._service_runner_env()
     env.pop(SCOPE_ENV, None)
     env[WORKER_ORDER_TASK_ENV] = str(production["task_id"]) if production else "0"
     if file_scope.get("apps"):
