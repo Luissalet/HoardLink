@@ -12,6 +12,7 @@ import subprocess
 from time import monotonic
 from uuid import uuid4
 
+from ..._process import popen_hidden
 from ..agora_capacity import CodexCapacityError, build_usage_report
 from .protocol import ProtocolError
 from .runtime import checked_path
@@ -91,7 +92,7 @@ class AppServer:
 @contextmanager
 def app_server(executable, worktree):
     flags = subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS
-    with subprocess.Popen([str(executable), "app-server", "--listen", "stdio://"], cwd=worktree,
+    with popen_hidden([str(executable), "app-server", "--listen", "stdio://"], cwd=worktree,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                           creationflags=flags) as process:
         try:

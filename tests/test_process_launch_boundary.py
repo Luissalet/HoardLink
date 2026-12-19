@@ -153,6 +153,14 @@ def _direct_launches(source, path):
             yield (path, parent.name if parent else "", name, command), node.lineno
 
 
+def test_service_console_probe_rejects_an_ordinary_interpreter(monkeypatch):
+    from hoard_link import _process
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(_process.subprocess, "run", lambda *a, **k: pytest.fail("unexpected launch"))
+    with pytest.raises(OSError, match="bundled worker service"):
+        _process.run_service_console_probe("fixture")
+
+
 def test_process_launches_use_the_shared_boundary():
     permitted = USER_OPEN.copy()
     violations = []

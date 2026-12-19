@@ -10,6 +10,7 @@ import sys
 from time import monotonic, sleep
 from uuid import uuid4
 
+from ..._process import run_hidden
 from .protocol import ProtocolError
 from .runtime import checked_path
 
@@ -106,7 +107,7 @@ def acl_worker(sid, job, runtime, descendant):
         return
     exe = checked_path(Path(sys.executable).resolve(), directory=False)
     args = [str(exe), "acl-worker", "--service-sid", sid, "--job-sid", job, "--runtime-sid", runtime]
-    child = subprocess.run([*args, "--descendant"], stdin=subprocess.DEVNULL, capture_output=True,
+    child = run_hidden([*args, "--descendant"], stdin=subprocess.DEVNULL, capture_output=True,
                            check=True, timeout=12, creationflags=subprocess.CREATE_NO_WINDOW |
                            subprocess.BELOW_NORMAL_PRIORITY_CLASS)
     print(json.dumps({"initial": observed, "descendant": json.loads(child.stdout)}), flush=True)

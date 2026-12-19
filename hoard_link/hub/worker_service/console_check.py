@@ -6,11 +6,11 @@ import ctypes as c
 from ctypes import wintypes as w
 import json
 from pathlib import Path
-import subprocess
 import sys
 from time import monotonic, sleep
 from uuid import uuid4
 
+from ..._process import run_service_console_probe
 from .protocol import ProtocolError
 from .runtime import checked_path
 
@@ -71,11 +71,7 @@ def console_parent_report(sid):
     if exe.name != "HoardAgoraPilotCtl.exe":
         raise ProtocolError("native_console_canary_requires_bundled_controller")
     # The validated parent already lives in the service's invisible Session 0 station and a private Job.
-    result = subprocess.run(
-        [str(exe), "console-check", "--child", "--service-sid", sid], capture_output=True, check=True,
-        stdin=subprocess.DEVNULL, timeout=8,
-        creationflags=subprocess.CREATE_NEW_CONSOLE | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
-    )
+    result = run_service_console_probe(sid)
     child = json.loads(result.stdout)
     print(json.dumps(validate_report(parent, child, sid)), flush=True)
 
