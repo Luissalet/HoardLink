@@ -162,6 +162,12 @@ def isolated_dirs(work):
 
 def isolated_env(data, directories):
     env = {key: value for key, value in os.environ.items() if key.upper() in SYSTEM_ENV}
+    # Playwright's browser binaries are installed alongside Python tools.
+    # Continue to put the browser profile and all application data in data.
+    if sys.platform == "win32" and os.environ.get("LOCALAPPDATA"):
+        browsers = Path(os.environ["LOCALAPPDATA"]) / "ms-playwright"
+        if browsers.is_dir() and browsers.resolve() == browsers.absolute():
+            env["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers)
     for relative in set(directories.values()):
         (data / relative).mkdir(parents=True, exist_ok=True)
     override = {key: str(data / rel) for key, rel in (directories | ISOLATED_FILES).items()} | ISOLATED_FLAGS

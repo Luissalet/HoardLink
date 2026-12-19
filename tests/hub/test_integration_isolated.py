@@ -15,6 +15,19 @@ from hoard_link.hub.agora import Agora, AgoraError
 from hoard_link.hub.integration import IntegrationFacet, submission_tests
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows browser installation")
+def test_isolated_browser_binaries_and_separate_profile(tmp_path, monkeypatch):
+    profile = tmp_path / "profile"
+    binaries = profile / "ms-playwright"
+    binaries.mkdir(parents=True)
+    monkeypatch.setenv("LOCALAPPDATA", str(profile))
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(profile))
+    env, _ = checks.isolated_env(tmp_path / "data", checks.ISOLATED_DIRS)
+    assert Path(env["PLAYWRIGHT_BROWSERS_PATH"]) == binaries
+    assert Path(env["LOCALAPPDATA"]).is_relative_to(tmp_path / "data")
+    assert Path(env["USERPROFILE"]).is_relative_to(tmp_path / "data")
+
+
 @pytest.mark.skipif(sys.platform != "win32" or not site.ENABLE_USER_SITE, reason="Windows user site")
 def test_isolated_pywin32_paths_without_running_startup_hooks(tmp_path):
     packages = tmp_path / "packages"
