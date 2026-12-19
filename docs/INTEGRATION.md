@@ -181,7 +181,9 @@ Pass `inference: true` to run that lane explicitly after arranging the model/GPU
 The station runs focused tests with one local suite slot shared across its Hub instances.
 `contract_timeout_seconds` is a positive integer from the repository's committed mainline. It defaults to
 300 seconds and applies to each runner process for the baseline, candidate and post-merge case, locally or over
-SSH. The explicit inference lane keeps its own 300-second process limit. The station starts test subprocesses
+SSH. Historical comparisons read this time limit from the current mainline commit for both runs.
+The historical base still determines the test mapping and inference exclusions.
+The explicit inference lane keeps its own 300-second process limit. The station starts test subprocesses
 with independent Agora and Hub connection settings.
 
 To use a Spark, set `spark_repo` to an existing checkout on the Hub's configured SSH node. The checkout must

@@ -575,7 +575,9 @@ def test_check_published_delivery_for_manual_closure(delivery, tmp_path, monkeyp
             previous = commit(repo, "Advance main before integration", "other.txt")
             published = git.merge_candidate(repo, head)
         write(repo, path, "def test_later(): assert False, 'later regression'\n")
-        current = commit(repo, "Advance main after integration", path)
+        write(repo, checks.CONFIG, '{"contract_timeout_seconds": 600, "inference": ["tests/test_feature.py"]}')
+        current = commit(repo, "Advance main after integration", path, checks.CONFIG)
+        write(repo, checks.CONFIG, '{"contract_timeout_seconds": 1}')
         write(repo, path, "def test_uncommitted(): assert False\n")
         closure = {**args, "commits": [published], "result": "Checked the published tree."}
         with pytest.raises(AgoraError) as missing:
@@ -591,6 +593,8 @@ def test_check_published_delivery_for_manual_closure(delivery, tmp_path, monkeyp
         assert receipt["state"] == ("regressions" if new_failure else "checked"), receipt
         assert receipt["merge_commit"] == published == receipt["plan"]["published_commit"]
         assert receipt["plan"]["base"] == previous
+        assert receipt["plan"]["contract_timeout_seconds"] == 600
+        assert path in receipt["plan"]["tests"]["contract"]
         assert receipt["closure_baseline"]["known"] == ["tests.test_feature::test_known"]
         assert receipt["closure_baseline"]["new"] == (["tests.test_feature::test_new"] if new_failure else [])
         assert git.git_text(repo, "rev-parse", "HEAD") == current

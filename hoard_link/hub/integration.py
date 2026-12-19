@@ -265,7 +265,7 @@ class IntegrationFacet(Facet):
         target = repo_git.git_text(repo, "symbolic-ref", "--short", "HEAD")
         if target not in ("main", "master"):
             raise repo_git.IntegrationError("The registered repository must have its main or master branch checked out")
-        base = repo_git.git_text(repo, "rev-parse", "HEAD")
+        mainline = base = repo_git.git_text(repo, "rev-parse", "HEAD")
         paths = submission_tests(summary, scoped=True)
         if repositories:
             declared = declared_repository_tests(repo, repo_git.branch_tip(repo, task["branch"]),
@@ -295,6 +295,9 @@ class IntegrationFacet(Facet):
         fork = base if published else repo_git.git_text(repo, "merge-base", base, head)
         delta = repo_git.changed(repo, fork, tested)
         config = checks.config_at(repo, base)
+        # A published comparison keeps its original test selection. Only the
+        # process time budget follows the current committed runner settings.
+        timing = checks.config_at(repo, mainline) if published else config
         # A submission cannot disable main's configured contract files or silently move them into inference.
         tracked = repo_git.tracked(repo, tested) | repo_git.tracked(repo, base)
         machine = "spark" if args.get("spark_repo") else "local"
@@ -317,7 +320,7 @@ class IntegrationFacet(Facet):
                           "submission_and_integrator" if declared and extra else
                           "submission" if declared else "integrator" if extra else "affected"),
                       "baseline_files": sorted(known_files),
-                      "contract_timeout_seconds": checks.contract_timeout(config),
+                      "contract_timeout_seconds": checks.contract_timeout(timing),
                       "test_roots": checks.test_roots(files["contract"] + files["inference"], tracked)}
 
     def _deliveries(self, agora, task, args, *, inspect=False):
