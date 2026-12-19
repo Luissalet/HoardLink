@@ -310,6 +310,15 @@ def frontend_patch_scope(hub: Any, scope: dict, *, studio: bool) -> tuple[dict, 
                 "en": f"This launch already grants {MAX_APP_TOOLS} Vitruvius tools. The worker was created without {patch}. "
                       "Free a slot in the scope and create another worker to use it.",
             }
+        # An optional Studio grant needs support on both sides. A newer
+        # Vitruvius may offer the patch before the worker can accept it.
+        try:
+            validate_worker_apps(hub, {"apps": {"vitruvius": [patch]}})
+        except WorkerLaunchError:
+            return scope, {
+                "es": f"Faustus no confirma el soporte de {patch}. Se conservan las herramientas declaradas.",
+                "en": f"Faustus could not confirm support for {patch}. The declared tools are unchanged.",
+            }
         tools = [*tools, patch]
 
     apps = {**apps, "vitruvius": tools} if tools else {app: grant for app, grant in apps.items() if app != "vitruvius"}

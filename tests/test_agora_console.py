@@ -1224,7 +1224,7 @@ def test_faustus_worker_mcp_loses_service_after_health_check(tmp_path, monkeypat
         ["app_project_edit_source", "app_project_patch"], None, "Free a slot", id="full-with-source-edit",
     ),
 ])
-def test_frontend_patch_scope_preserves_explicit_grants(tools, catalogue, expected, message):
+def test_frontend_patch_scope_preserves_explicit_grants(tmp_path, tools, catalogue, expected, message):
     from hoard_link.hub import agora_faustus
 
     probes = []
@@ -1235,7 +1235,11 @@ def test_frontend_patch_scope_preserves_explicit_grants(tools, catalogue, expect
 
     declared = {"apps": {"vitruvius": tools, "writer": ["wh_document_open"]}}
     before = json.dumps(declared)
-    hub = SimpleNamespace(app_tools=app_tools)
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src/worker_app_scope.py").write_text(
+        "_SUPPORTED = {'vitruvius': {'app_project_patch': (set(), set())}}", encoding="utf-8")
+    hub = SimpleNamespace(app_tools=app_tools,
+                          faustus_runtime=SimpleNamespace(installation=lambda: (tmp_path, None)))
     scope = agora_faustus.file_scope("fixture", declared)
     resolved, warning = agora_faustus.frontend_patch_scope(hub, scope, studio=True)
     assert resolved["apps"].get("vitruvius", []) == (tools if expected is None else expected)

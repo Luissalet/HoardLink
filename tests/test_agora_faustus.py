@@ -97,6 +97,19 @@ def worker_app_catalog(tmp_path):
     return path
 
 
+def test_newer_vitruvius_does_not_break_worker_grants(tmp_path, worker_app_catalog):
+    worker_app_catalog.write_text(
+        "_SUPPORTED = {'vitruvius': {'app_project_update': (set(), set())}}", encoding="utf-8")
+    hub = SimpleNamespace(faustus_runtime=SimpleNamespace(installation=lambda: (tmp_path, None)),
+                          app_tools=lambda app: {"ok": True, "tools": [{"name": "app_project_patch"}]})
+    declared = {"apps": {"vitruvius": ["app_project_update"]}, "read_budget": 7}
+    scope = agora_faustus.file_scope("fixture", declared)
+    resolved, warning = agora_faustus.frontend_patch_scope(hub, scope, studio=True)
+    assert resolved == scope and resolved["read_budget"] == 7
+    assert agora_faustus.validate_worker_apps(hub, resolved) == declared["apps"]
+    assert "Faustus" in warning["en"] and "app_project_patch" in warning["es"]
+
+
 @pytest.mark.parametrize(("apps", "lang", "code", "details"), [
     ({"nightingale": ["data_ingest", "data_profile", "data_query", "data_transform", "data_export"],
       "writer": ["wh_document_save"]}, "es", "unsupported_worker_app_tool",
