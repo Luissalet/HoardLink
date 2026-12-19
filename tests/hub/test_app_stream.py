@@ -1,8 +1,9 @@
-"""Drive the real Hub HTTP handler and a voice double over in-memory socket pairs."""
+"""Drive the real Hub HTTP handler with a voice double."""
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
+from dataclasses import replace
 import http.client
-from http.server import BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import logging
 import socket
@@ -13,9 +14,12 @@ from types import SimpleNamespace
 import pytest
 
 from hoard_link.hub import stream_gateway
+from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 from hoard_link.hub.registry import read_manifest
-from hoard_link.hub.server import _HubHandler
+from hoard_link.hub.server import _HubHandler, make_server
+
+from .conftest import free_port
 
 JOB = "a" * 32
 VERSION = "cyrano.voice/v0"
@@ -509,3 +513,105 @@ def test_downstream_backpressure_respects_deadline(rig, monkeypatch):
         assert rig.double.cancelled.wait(2)
     rig.double.pairs.close()
     assert rig.traces[0][1]["outcome"] == "timeout"
+
+
+def test_voice_operations_on_the_hub_http_listener(tmp_path, record_property):
+    calls = []
+    routes = {
+        ("POST", "/api/voice/speak"): {"job_id": JOB},
+        ("GET", VOICE_URL + "/stream"): [{"type": "start", "job_id": JOB}, {"type": "end", "state": "succeeded"}],
+        ("DELETE", VOICE_URL): {"job_id": JOB, "state": "cancelled"},
+        ("POST", "/api/dictation/understand"): {"raw_transcript": "texto de prueba"},
+    }
+
+    class Voice(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def reply(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            calls.append((self.command, self.path, body))
+            if self.headers.get("Authorization") != f"Bearer {TOKEN_APP}":
+                return self.send_error(401)
+            response = routes.get((self.command, self.path))
+            if response is None:
+                return self.send_error(404)
+            ndjson = isinstance(response, list)
+            data = "".join(json.dumps(event) + "\n" for event in response) if ndjson else json.dumps(response)
+            payload = data.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson" if ndjson else "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_POST = do_GET = do_DELETE = reply
+
+    def start(stack, server):
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        stack.callback(thread.join, 5)
+        stack.callback(server.shutdown)
+
+    with ExitStack() as stack:
+        voice = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Voice))
+        start(stack, voice)
+        config = HubConfig.load(env={"HOARD_HUB_PORT": str(free_port()),
+                                     "HOARD_HUB_DATA_DIR": str(tmp_path / "hub"),
+                                     "FAUSTUS_DIR": str(tmp_path / "faustus")})
+        assert config.isolated
+        hub = Hub(config)
+        stack.callback(hub.close)
+        hub._apps = {"boltagon": _manifest(tmp_path, "boltagon", voice.server_port, TOKEN_APP)}
+        server = stack.enter_context(make_server(hub))
+        start(stack, server)
+
+        def request(method, route, body=None, *, token=hub.token):
+            headers = {"Content-Type": "application/json"}
+            if token:
+                headers["Authorization"] = f"Bearer {token}"
+            with closing(http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=4)) as connection:
+                connection.request(method, route, body=None if body is None else json.dumps(body), headers=headers)
+                with connection.getresponse() as response:
+                    return response.status, dict(response.getheaders()), response.read()
+
+        # Use the actual server and relay with the temporary registry only. The Hub
+        # itself and its directory retain their native passive isolation policy.
+        server.RequestHandlerClass.hub = SimpleNamespace(
+            config=replace(config), get=hub.get, token_owner=hub.token_owner,
+            automation_blocked=hub.automation_blocked, events=hub.events,
+        )
+        for app_id in ("cyrano", "boltagon"):
+            route = f"/api/apps/{app_id}/stream/"
+            speak = request("POST", route + "voice/speak", {"text": "Frase de prueba"})
+            job_id = json.loads(speak[2])["job_id"]
+            stream = request("GET", route + f"voice/jobs/{job_id}/stream")
+            cancel = request("DELETE", route + f"voice/jobs/{job_id}/cancel")
+            dictation = request("POST", route + "dictation/understand", {"audio": {"data_base64": "AAA="}})
+            assert [reply[0] for reply in (speak, stream, cancel, dictation)] == [200, 200, 200, 200]
+            assert stream[1]["Content-Type"].partition(";")[0] == "application/x-ndjson"
+            assert [json.loads(line) for line in stream[2].splitlines()] == routes[("GET", VOICE_URL + "/stream")]
+            assert json.loads(cancel[2]) == routes[("DELETE", VOICE_URL)]
+            assert json.loads(dictation[2]) == routes[("POST", "/api/dictation/understand")]
+            record_property(f"{app_id}_http_statuses", "speak=200 stream=200 cancel=200 dictation=200")
+        assert [(method, path) for method, path, _ in calls] == list(routes) * 2
+
+        stream_route = HUB_ROUTE + f"voice/jobs/{JOB}/stream"
+        cancel_route = HUB_ROUTE + f"voice/jobs/{JOB}/cancel"
+        assert request("GET", stream_route, token="")[0] == 401
+        assert request("DELETE", cancel_route, token="")[0] == 401
+        for method, route, allow in (("GET", cancel_route, "DELETE, POST"),
+                                     ("DELETE", stream_route, "GET, POST"),
+                                     ("HEAD", stream_route, "GET, POST"),
+                                     ("GET", HUB_ROUTE + "voice/speak", "POST")):
+            status, headers, _ = request(method, route)
+            assert (status, headers.get("Allow")) == (405, allow)
+        assert len(calls) == 8
+
+        server.RequestHandlerClass.hub = hub
+        for method, suffix, body in (("POST", "voice/speak", {"text": "Frase de prueba"}),
+                                     ("GET", f"voice/jobs/{JOB}/stream", None),
+                                     ("DELETE", f"voice/jobs/{JOB}/cancel", None)):
+            status, _, payload = request(method, HUB_ROUTE + suffix, body)
+            assert (status, json.loads(payload).get("code")) == (409, "isolated_hub")
+        assert len(calls) == 8

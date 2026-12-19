@@ -2,14 +2,14 @@
 
 ## Castellano
 
-Usa el origen del Hub accesible desde tu cliente por el enlace existente. Cada operación es un `POST` bajo `/api/apps/boltagon/stream/` con `Authorization: Bearer <token de familia>`. El Hub resuelve el proveedor registrado. Acepta `cyrano` durante la transición y prefiere la instancia registrada como `boltagon` si existen ambas. Un `404` con `code: "unknown_app"` indica que falta el registro. El campo `error` contiene `"unknown app"` para los clientes que comprueban ese texto.
+Usa el origen del Hub accesible desde tu cliente por el enlace existente. Envía las operaciones bajo `/api/apps/boltagon/stream/` con `Authorization: Bearer <token de familia>`. Los clientes existentes pueden seguir enviando las cuatro como `POST`. El Hub resuelve el proveedor registrado. Acepta `cyrano` durante la transición y prefiere la instancia registrada como `boltagon` si existen ambas. Un `404` con `code: "unknown_app"` indica que falta el registro. El campo `error` contiene `"unknown app"` para los clientes que comprueban ese texto.
 
-| Ruta tras `/stream/` | Cuerpo del POST | Respuesta de la aplicación |
-| --- | --- | --- |
-| `voice/speak` | JSON `{"version":"cyrano.voice/v0","text":"Hola","lang":"es-ES","wait":false}` | Recibo con `job_id`, estado y `undo_token`. |
-| `voice/jobs/<job_id>/stream` | Vacío | `application/x-ndjson` con `start`, `audio` y `end`. |
-| `voice/jobs/<job_id>/cancel` | Vacío | Estado del trabajo después de pedir la cancelación. |
-| `dictation/understand` | JSON `{"version":"cyrano.dictation/v0","audio":{"mime_type":"audio/wav","data_base64":"..."}}` | Resultado de dictado, con el esquema y el contexto opcionales que acepte la app. |
+| Método | Ruta tras `/stream/` | Cuerpo | Respuesta de la aplicación |
+| --- | --- | --- | --- |
+| `POST` | `voice/speak` | JSON `{"version":"cyrano.voice/v0","text":"Hola","lang":"es-ES","wait":false}` | Recibo con `job_id`, estado y `undo_token`. |
+| `GET` | `voice/jobs/<job_id>/stream` | Vacío | `application/x-ndjson` con `start`, `audio` y `end`. |
+| `DELETE` | `voice/jobs/<job_id>/cancel` | Vacío | Estado del trabajo después de pedir la cancelación. |
+| `POST` | `dictation/understand` | JSON `{"version":"cyrano.dictation/v0","audio":{"mime_type":"audio/wav","data_base64":"..."}}` | Resultado de dictado, con el esquema y el contexto opcionales que acepte la app. |
 
 El Hub reenvía los cuerpos y estados válidos de la aplicación. El recibo conserva los enlaces relativos de Boltagon. Construye la URL del flujo o de cancelación en el Hub a partir de `job_id` y usa el mismo token de familia. Consume NDJSON por líneas. Un bloque HTTP puede contener parte de una línea o varias líneas. Lee hasta `end` y comprueba su estado. Cuando se interrumpe la conexión, el Hub corta la lectura y pide `DELETE` del trabajo si la ruta declara esa cancelación. Si cancela el propio cliente tras recibir el identificador, también puede llamar a la ruta explícita. Cerrar la subida de dictado corta el transporte. El contrato de dictado actual no proporciona un identificador de trabajo para cancelar el reconocimiento ya iniciado.
 
@@ -19,14 +19,14 @@ El encabezado `X-Hoard-Trace` acepta `<trace_id>/<parent_span>` del contrato `ho
 
 ## English
 
-Use the Hub origin reachable through the existing connection. Send all four operations as `POST` under `/api/apps/boltagon/stream/` with `Authorization: Bearer <family token>`. The Hub resolves the registered provider and accepts `cyrano` during the transition. When both IDs are registered, the gateway uses `boltagon`. `404` with `code: "unknown_app"` and `error: "unknown app"` identifies a missing registration.
+Use the Hub origin reachable through the existing connection. Send requests under `/api/apps/boltagon/stream/` with `Authorization: Bearer <family token>`. Existing clients can still send all four operations as `POST`. The Hub resolves the registered provider and accepts `cyrano` during the transition. When both IDs are registered, the gateway uses `boltagon`. `404` with `code: "unknown_app"` and `error: "unknown app"` identifies a missing registration.
 
-| Path after `/stream/` | POST body | Application response |
-| --- | --- | --- |
-| `voice/speak` | JSON `{"version":"cyrano.voice/v0","text":"Hello","lang":"en","wait":false}` | Voice job receipt with `job_id`, state and `undo_token`. |
-| `voice/jobs/<job_id>/stream` | Empty | `application/x-ndjson` with `start`, `audio` and `end`. |
-| `voice/jobs/<job_id>/cancel` | Empty | Job state after requesting cancellation. |
-| `dictation/understand` | JSON `{"version":"cyrano.dictation/v0","audio":{"mime_type":"audio/wav","data_base64":"..."}}` | Dictation result using the application's optional schema and context. |
+| Method | Path after `/stream/` | Body | Application response |
+| --- | --- | --- | --- |
+| `POST` | `voice/speak` | JSON `{"version":"cyrano.voice/v0","text":"Hello","lang":"en","wait":false}` | Voice job receipt with `job_id`, state and `undo_token`. |
+| `GET` | `voice/jobs/<job_id>/stream` | Empty | `application/x-ndjson` with `start`, `audio` and `end`. |
+| `DELETE` | `voice/jobs/<job_id>/cancel` | Empty | Job state after requesting cancellation. |
+| `POST` | `dictation/understand` | JSON `{"version":"cyrano.dictation/v0","audio":{"mime_type":"audio/wav","data_base64":"..."}}` | Dictation result using the application's optional schema and context. |
 
 The gateway forwards valid application bodies and statuses. Job links in the receipt remain app-relative. Use `job_id` to build the Hub stream and cancellation URLs with the same family token. Read NDJSON by line and require an `end` event with the expected state. HTTP blocks need not align with NDJSON lines. When a client disconnects, the Hub closes the upstream connection and calls `DELETE` for a job on a route with declared cancellation. Clients with the job ID can also use the explicit route. Closing a dictation upload closes the transport. The dictation contract has no job ID for stopping recognition that has already started.
 
