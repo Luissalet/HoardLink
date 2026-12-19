@@ -3516,7 +3516,7 @@ class AgoraConsoleFacet(Facet):
         if notice := self._interrupted_worker_notice(row, args.get("lang")):
             prompt = notice + "\n\n" + prompt
         same_model = leader == row["parent_id"] and not args.get("model")
-        scope = {}
+        scope = {"task_id": task["id"]} if leader in ("codex", "claude") else {}
         receipt_agent = ""
         if leader == "faustus" and row["worker_file_scope"] and row["tool_approval_mode"]:
             previous = json.loads(row["worker_file_scope"])
@@ -3545,7 +3545,10 @@ class AgoraConsoleFacet(Facet):
         except Exception:
             self._finish_replacement(worker_id, replacement, "failed", "Replacement could not start. / No se pudo iniciar el relevo.")
             raise
-        if (launched.get("worker") or {}).get("state") not in ("running", "completed", "incomplete"):
+        target = launched.get("worker") or {}
+        awaiting_confirmation = (launched.get("ok") and target.get("state") == "unknown"
+                                 and target.get("id") == replacement["worker_id"])
+        if not awaiting_confirmation and target.get("state") not in ("running", "completed", "incomplete"):
             detail = launched.get("error") or launched.get("warning") or "Replacement could not start. / No se pudo iniciar el relevo."
             self._finish_replacement(worker_id, replacement, "failed", detail)
             if launched.get("code") in ("quota_below_floor", "related_task_order_required", "related_task_outside_order"):

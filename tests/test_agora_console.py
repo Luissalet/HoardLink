@@ -2958,8 +2958,9 @@ def test_completed_codex_worker_resumes_exact_session_with_follow_up(tmp_path, m
     assert len(launches) == 1
 
 
-@pytest.mark.parametrize("provider", ["codex", "faustus"])
-def test_missing_worker_session_offers_replacement_with_context_and_lock_handover(tmp_path, monkeypatch, provider):
+@pytest.mark.parametrize("provider", ["codex", "claude", "faustus"])
+@pytest.mark.parametrize("launch_state", ["running", "unknown"])
+def test_missing_worker_session_offers_replacement_with_context_and_lock_handover(tmp_path, monkeypatch, provider, launch_state):
     facet = _facet(tmp_path)
     store = _with_real_agora(facet, tmp_path)
     original, caller = f"{provider}-fixture", "codex-reviewer"
@@ -2985,8 +2986,8 @@ def test_missing_worker_session_offers_replacement_with_context_and_lock_handove
         started.append((args, actor, worker_id))
         with facet._db() as db:
             db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,created_at,updated_at) "
-                       "VALUES(?,'codex','codex-new','model','low',?,'running',1,1)", (worker_id, args["task"]))
-        return {"ok": True, "worker": {"state": "running"}}
+                       "VALUES(?,'codex','codex-new','model','low',?,?,1,1)", (worker_id, args["task"], launch_state))
+        return {"ok": True, "worker": {"id": worker_id, "state": launch_state}}
 
     monkeypatch.setattr(facet, "_create_worker", launch)
     monkeypatch.setattr(facet, "_start_replacement_handoff", lambda *_: None)
@@ -2995,6 +2996,7 @@ def test_missing_worker_session_offers_replacement_with_context_and_lock_handove
     assert first["ok"] and first["handover"]["state"] == "waiting_for_worker"
     assert facet.worker(options, caller)["worker_id"] == first["worker_id"]
     assert len(started) == 1 and started[0][1] == caller
+    assert started[0][0]["task_id"] == task["id"]
     assert started[0][0].get("file_scope", {}) == declared
     prompt = started[0][0]["task"]
     assert all(text in prompt for text in ("Previous assignment", "Previous result", options["message"], f"#{task['id']}"))
