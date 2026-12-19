@@ -84,6 +84,7 @@ SIGN_IN_REFUSED_TTL_S = 15 * 60
 NO_EFFORT_LEADERS = ("claude", "faustus")
 IDLE_WORKER_STATES = ("completed", "failed", "incomplete", "stopped", "unknown")
 ACTIVE_WORKER_STATES = ("running", "paused", "stopping")
+INTERRUPTED_WORKER_STATES = ("stopped", "failed")
 WORKER_RESTART_ISSUES = {
     "pid_reused": ("La hora de arranque del PID no coincide.", "The PID start time does not match."),
     "command_mismatch": ("La orden del proceso no coincide.", "The process command does not match."),
@@ -101,6 +102,9 @@ RESUME_ISSUES = {
     "missing_workspace": "The original workspace is missing. / No se encuentra la carpeta de trabajo original.",
     "missing_receipt": "The receipt does not identify the original session. / El recibo no identifica la sesión original.",
 }
+# Faustus caps a replay at 5,000 events. An exact run lookup without a listing
+# cannot establish completeness if it reaches the cap.
+_FAUSTUS_LEDGER_REPLAY_LIMIT = 5000
 #: Names of sessions being started right now, on any server: taken until their session is on record or gave up.
 _STARTING_NAMES: dict[str, str] = {}
 _STARTING_LOCK = threading.Lock()
@@ -335,6 +339,7 @@ class AgoraConsoleFacet(Facet):
                                       ("verification", "TEXT NOT NULL DEFAULT ''"),
                                       ("resume_issue", "TEXT NOT NULL DEFAULT ''"),
                                       ("replacement", "TEXT NOT NULL DEFAULT '{}'"),
+                                      ("interrupted_turn", "TEXT NOT NULL DEFAULT ''"),
                                       ("agora_start_at", "REAL"), ("agora_task_id", "INTEGER"),
                                       ("related_task_ids", "TEXT NOT NULL DEFAULT '[]'"),
                                       ("agora_start_state", "TEXT NOT NULL DEFAULT ''")):
@@ -3267,6 +3272,106 @@ class AgoraConsoleFacet(Facet):
                 raise
             self._processes[worker_id] = process
 
+    def _interrupted_worker_counts(self, worker: dict[str, Any], *, run_id: str = "") -> Optional[dict[str, int]]:
+        try:
+            return self._read_turn_counts(worker, run_id=run_id)
+        except Exception:  # A partial ledger response must not interrupt cancellation or the monitor.
+            logger.warning("Turn ledger unavailable for worker %s", worker.get("id", ""))
+            return None
+
+    def _read_turn_counts(self, worker: dict[str, Any], *, run_id: str) -> Optional[dict[str, int]]:
+        session_id, base_url = worker["session_id"], worker["faustus_url"]
+        if not session_id or not base_url:
+            return None
+        path = "/api/runs/" + quote(session_id, safe="") + "/ledger"
+        expected_events = None
+        if not run_id:
+            status, listing = self._faustus_session_request("GET", path + "?limit=1", base_url=base_url)
+            if status != 200 or not isinstance(listing, dict) or listing.get("session_id") != session_id:
+                return None
+            runs = listing.get("runs")
+            if not isinstance(runs, list) or not runs or not isinstance(runs[0], dict):
+                return None
+            run_id = runs[0].get("run_id")
+            expected_events = runs[0].get("events")
+            if started := worker.get("process_started_at"):
+                try:
+                    first_at = datetime.fromisoformat(runs[0]["first_at"]).timestamp()
+                except (KeyError, TypeError, ValueError):
+                    return None
+                if first_at < started:
+                    return None
+        if not isinstance(run_id, str) or not run_id:
+            return None
+        status, body = self._faustus_session_request(
+            "GET", path + "?" + urlencode({"run_id": run_id}), base_url=base_url)
+        replay = body.get("replay") if status == 200 and isinstance(body, dict) else None
+        if not isinstance(replay, dict) or replay.get("session_id") != session_id or replay.get("run_id") != run_id:
+            return None
+        event_count = replay.get("event_count")
+        if type(event_count) is not int or event_count <= 0:
+            return None
+        if ((expected_events is not None and event_count != expected_events)
+                or (expected_events is None and event_count >= _FAUSTUS_LEDGER_REPLAY_LIMIT)):
+            return None
+        calls = replay.get("calls")
+        if not isinstance(calls, list):
+            return None
+        counts: dict[str, int] = {}
+        for call in calls:
+            if not isinstance(call, dict) or not isinstance(call.get("attempts"), list):
+                return None
+            if not call["attempts"]:
+                continue
+            tool = call.get("tool")
+            if not isinstance(tool, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", tool):
+                return None
+            counts[tool] = counts.get(tool, 0) + 1
+        return counts
+
+    def _interrupted_worker_notice(self, row: Any, lang: Any) -> str:
+        if row["parent_id"] != "faustus" or row["state"] not in INTERRUPTED_WORKER_STATES:
+            return ""
+        raw = row["interrupted_turn"]
+        try:
+            saved = json.loads(raw) if raw else {}
+        except (ValueError, TypeError, RecursionError):
+            saved = {}
+        if not isinstance(saved, dict):
+            saved = {}
+        cut_at, counts = saved.get("cut_at"), saved.get("counts")
+        if type(cut_at) not in (int, float) or not 0 < cut_at <= time.time():
+            counts = None
+            with self._db_lock, self._db() as db:
+                event = db.execute(
+                    "SELECT created_at FROM activity WHERE kind='worker' AND subject=? AND state=? ORDER BY id DESC LIMIT 1",
+                    (row["id"], row["state"]),
+                ).fetchone()
+            cut_at = event["created_at"] if event else None
+            if not raw:
+                counts = self._interrupted_worker_counts(dict(row))
+        if not isinstance(counts, dict) or not all(
+            re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}", tool) and type(n) is int and 0 < n <= _FAUSTUS_LEDGER_REPLAY_LIMIT
+            for tool, n in counts.items()
+        ):
+            counts = None
+        try:
+            when = datetime.fromtimestamp(cut_at, timezone.utc).isoformat(timespec="seconds") if cut_at is not None else ""
+        except (ValueError, TypeError, OverflowError, OSError):
+            when, counts = "", None
+        calls = ", ".join(f"{tool}: {count}" for tool, count in sorted((counts or {}).items()))
+        if lang == "en":
+            evidence = (f"Calls by tool: {calls}" if calls else
+                        "Execution ledger unavailable" if counts is None else "No tool calls recorded")
+            time_note = f" at {when}" if when else " (time unavailable)"
+            return (f"The previous turn was interrupted{time_note}. {evidence}. "
+                    "If you do not remember a result, say you do not remember it; do not deny it.")
+        evidence = (f"Llamadas por herramienta: {calls}" if calls else
+                    "Registro de ejecución no disponible" if counts is None else "Sin llamadas registradas")
+        time_note = f" a las {when}" if when else " (hora sin registrar)"
+        return (f"El turno anterior se cortó{time_note}. {evidence}. "
+                "Al retomar, si no recuerdas un resultado, di que no lo recuerdas; no lo niegues.")
+
     def _replace_worker(self, args: dict[str, Any], actor: str, message: str) -> dict[str, Any]:
         worker_id = str(args.get("worker_id") or "")
         agora = self._agora()
@@ -3323,6 +3428,8 @@ class AgoraConsoleFacet(Facet):
         )
         if message:
             prompt += "\n\nFollow-up from the console:\n" + message
+        if notice := self._interrupted_worker_notice(row, args.get("lang")):
+            prompt = notice + "\n\n" + prompt
         same_model = leader == row["parent_id"] and not args.get("model")
         scope = {}
         receipt_agent = ""
@@ -3567,7 +3674,7 @@ class AgoraConsoleFacet(Facet):
             db.execute("UPDATE workers SET state='running',pid=?,log_path=?,faustus_url=?,workspace=?,detail=?,"
                        "runtime_pid=?,runtime_started_at=?,runtime_job=?,launch_command=?,launch_cwd=?,worker_job=?,"
                        "outcome='unverified',process_exit_code=NULL,process_started_at=?,updated_at=?,"
-                       "tool_approval_mode=?,worker_file_scope=? WHERE id=?",
+                       "tool_approval_mode=?,worker_file_scope=?,interrupted_turn='' WHERE id=?",
                        (process.pid, str(log_path), base_url, workspace, detail, runtime.get("pid"), runtime.get("created_at"),
                         runtime.get("job_name", ""), json.dumps(resume_command), cwd, getattr(process, "job_name", ""),
                         agora_worker_processes.started_at(process.pid),
@@ -3579,6 +3686,7 @@ class AgoraConsoleFacet(Facet):
         adopted = isinstance(process, agora_worker_processes.AdoptedWorker)
         try:
             code = process.wait(self._recovery_stop) if adopted else process.wait()
+            cut_at = time.time()
             if adopted and self._recovery_stop.is_set():
                 return
             with self._db_lock, self._db() as db:
@@ -3659,6 +3767,11 @@ class AgoraConsoleFacet(Facet):
                            (state, result or worker["result"], detail, worker["session_id"], worker["workspace"], code, outcome,
                             metrics["tool_success_count"], metrics["tool_failure_count"], metrics["provider_error"],
                             json.dumps(verification), resume_issue, time.time(), worker_id))
+            if leader == "faustus" and state in INTERRUPTED_WORKER_STATES and not benchmark:
+                counts = self._interrupted_worker_counts(worker)
+                with self._db_lock, self._db() as db:
+                    db.execute("UPDATE workers SET interrupted_turn=? WHERE id=? AND state=? AND session_id=?",
+                               (json.dumps({"cut_at": cut_at, "counts": counts}), worker_id, state, worker["session_id"]))
             self._record("worker", worker_id, state, detail)
             if benchmark:
                 receipts = self.hub.facet("order_receipts")
@@ -3954,6 +4067,10 @@ class AgoraConsoleFacet(Facet):
                 {"scope": "work"}, base_url=base_url, expected_run_id=run_id)
             if status != 200 or not isinstance(stopped, dict) or not stopped.get("stopped"):
                 return {"ok": False, "status": 409, "error": "Faustus has not confirmed that the worker turn stopped", "stop": stopped}
+            state = "stopping" if worker_id in self._processes else "stopped"
+            cut_at = time.time()
+            counts = (self._interrupted_worker_counts({**worker, "faustus_url": base_url}, run_id=run_id)
+                      if state == "stopped" else None)
             with self._db_lock, self._db() as db:
                 process = self._processes.get(worker_id)
                 if process is not None and getattr(process, "job_name", ""):
@@ -3964,11 +4081,12 @@ class AgoraConsoleFacet(Facet):
                                 "error": "Could not stop the worker process group. / No se ha podido detener el grupo de procesos."}
                 state = "stopping" if process is not None else "stopped"
                 updated = db.execute("UPDATE workers SET state=?,detail='Faustus confirmed cancellation of the worker turn.',updated_at=? WHERE id=? AND state IN ('running','paused','unknown','stopping')",
-                                     (state, time.time(), worker_id)).rowcount
+                                     (state, cut_at, worker_id)).rowcount
                 current = db.execute("SELECT state FROM workers WHERE id=?", (worker_id,)).fetchone()
                 state = current["state"]
                 if state == "stopped" and updated:
-                    db.execute("UPDATE workers SET outcome='cancelled' WHERE id=?", (worker_id,))
+                    db.execute("UPDATE workers SET outcome='cancelled',interrupted_turn=? WHERE id=?",
+                               (json.dumps({"cut_at": cut_at, "counts": counts}), worker_id))
                     self._adopt_worker_runtime(worker)
                     self._close_worker_runtime(worker_id)
             if state == "stopped" and updated:

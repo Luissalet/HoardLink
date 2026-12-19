@@ -2928,6 +2928,153 @@ def test_missing_worker_session_offers_replacement_with_context_and_lock_handove
     assert finished["state"] == "transferred" and finished["undo_handover"]["arguments"]["to_agent"] == original
 
 
+def _worker_with_faustus_session(facet, tmp_path, state):
+    agent = "faustus-fixture"
+    command = ["python", "faustus_run.py", "-p", "", "--url", "http://127.0.0.1:9",
+               "--session", "original", "--project-id", "fixture", "--agent-id", agent]
+    with facet._db() as db:
+        db.execute("INSERT INTO workers(id,parent_id,agent_id,model,effort,task,state,created_at,updated_at,"
+                   "session_id,faustus_url,launch_command,launch_cwd,log_path,process_started_at) "
+                   "VALUES('worker','faustus',?,'model','','task',?,1,1,'original',?,?,?,?,1)",
+                   (agent, state, command[5], json.dumps(command), str(tmp_path), str(tmp_path / "worker.jsonl")))
+    return agent
+
+
+@pytest.mark.parametrize("ledger_available,lang", [(True, "es"), (False, "en"), (None, "en")])
+def test_stopped_faustus_worker_new_session_has_an_interruption_notice(tmp_path, monkeypatch, ledger_available, lang):
+    from datetime import datetime, timezone
+
+    facet = _facet(tmp_path)
+    store = _with_real_agora(facet, tmp_path)
+    facet.hub.facets = [facet]
+    agent = _worker_with_faustus_session(facet, tmp_path, "running")
+    store.heartbeat({"agent": agent, "state": "working"})
+    task = store.task_add({"agent": agent, "title": "Cut turn fixture"})["task"]
+    store.task_claim({"agent": agent, "task_id": task["id"]})
+    requests = []
+    old_runtime_closed = False
+
+    def request(method, path, *args, **kwargs):
+        requests.append(path)
+        assert kwargs["base_url"] == "http://127.0.0.1:9"
+        if path == "/api/chat/activity":
+            return 200, {"runs": {} if old_runtime_closed else {"original": "cut-run"}}
+        if path == "/api/chat/stop/original":
+            assert method == "POST" and kwargs["expected_run_id"] == "cut-run"
+            return 200, {"stopped": True}
+        if path == "/api/sessions":
+            return 200, []
+        assert path == "/api/runs/original/ledger?run_id=cut-run" and method == "GET"
+        assert not old_runtime_closed
+        if ledger_available is None:
+            from http.client import IncompleteRead
+            raise IncompleteRead(b"truncated")
+        if not ledger_available:
+            return 503, None
+        return 200, {"replay": {"session_id": "original", "run_id": "cut-run", "event_count": 11, "calls": [
+            {"tool": "hub_call_app", "attempts": [{}]},
+            {"tool": "hub_call_app", "attempts": [{}, {}]},
+            {"tool": "read_file", "attempts": [{"status": "failed"}]},
+            {"tool": "not_dispatched", "attempts": []},
+        ]}}
+
+    def close(_worker):
+        nonlocal old_runtime_closed
+        old_runtime_closed = True
+
+    monkeypatch.setattr(facet, "_faustus_session_request", request)
+    monkeypatch.setattr(facet, "_close_worker_runtime", close)
+    monkeypatch.setattr(threading, "Thread", lambda **_kw: SimpleNamespace(start=lambda: None))
+
+    def worker(action, **args):
+        return call(facet.hub, "hub_agora_console_worker",
+                    {"action": action, "worker_id": "worker", "actor": agent, **args}, agent=agent)
+
+    before_stop = time.time()
+    assert worker("stop")["state"] == "stopped"
+    with facet._db() as db:
+        row = db.execute("SELECT interrupted_turn FROM workers WHERE id='worker'").fetchone()
+    cut_at = json.loads(row["interrupted_turn"])["cut_at"]
+    assert before_stop <= cut_at <= time.time()
+    continued = worker("continue")
+    assert continued.get("code") == "worker_session_unavailable", continued
+
+    started = []
+    monkeypatch.setattr(facet, "_create_worker", lambda args, actor, worker_id, vitruvius_receipt_agent: (
+        started.append(args) or {"ok": True, "worker": {"state": "running"}}))
+    monkeypatch.setattr(facet, "_start_replacement_handoff", lambda *_: None)
+    result = worker("replace", task_id=task["id"], lang=lang)
+    assert result["ok"], result
+    first_line = started[0]["task"].splitlines()[0]
+    assert datetime.fromtimestamp(cut_at, timezone.utc).isoformat(timespec="seconds") in first_line
+    if ledger_available:
+        assert "El turno anterior se cortó" in first_line
+        assert "hub_call_app: 2, read_file: 1" in first_line and "not_dispatched" not in first_line
+        assert "si no recuerdas un resultado, di que no lo recuerdas; no lo niegues" in first_line
+    else:
+        assert "The previous turn was interrupted" in first_line
+        assert "Execution ledger unavailable" in first_line and "hub_call_app" not in first_line
+    assert sum("/ledger" in path for path in requests) == 1
+
+
+@pytest.mark.parametrize("saved", ["{", "[]", '{"cut_at":1e300}', '{"cut_at":1,"counts":{"x":-1}}'])
+def test_invalid_interruption_data_degrades_to_a_notice(tmp_path, saved):
+    facet = _facet(tmp_path)
+    row = {"id": "test", "state": "failed", "parent_id": "faustus", "interrupted_turn": saved}
+    notice = facet._interrupted_worker_notice(row, "en")
+    assert "Execution ledger unavailable" in notice
+
+
+def test_completed_faustus_worker_continues_without_an_interruption_notice(tmp_path, monkeypatch):
+    facet = _facet(tmp_path)
+    _worker_with_faustus_session(facet, tmp_path, "completed")
+    responses = {"/api/chat/activity": {"runs": {}}, "/api/sessions": [{"id": "original"}]}
+    monkeypatch.setattr(facet, "_faustus_session_request", lambda method, path, **kw: (200, responses[path]))
+    launches = []
+    monkeypatch.setattr("hoard_link.hub.agora_console.launch_worker",
+                        lambda config, cmd, **kw: launches.append(cmd) or SimpleNamespace(pid=123))
+    monkeypatch.setattr(facet, "_resumed_worker", lambda row, *_args: {"ok": True, "session_id": row["session_id"]})
+    answer = facet.worker({"action": "continue", "worker_id": "worker", "message": "Next fixture turn"})
+    assert answer == {"ok": True, "session_id": "original"}
+    prompt = launches[0][3]
+    assert "Next fixture turn" in prompt
+    assert "previous turn was interrupted" not in prompt and "turno anterior se cortó" not in prompt
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_failed_faustus_worker_records_its_attempts_before_closing_the_runtime(tmp_path, monkeypatch, partial):
+    facet = _facet(tmp_path)
+    _worker_with_faustus_session(facet, tmp_path, "running")
+    path = "/api/runs/original/ledger"
+    responses = {
+        path + "?limit=1": {"session_id": "original", "runs": [
+            {"run_id": "cut", "first_at": "2026-11-27T00:00:00Z", "events": 9},
+        ]},
+        path + "?run_id=cut": {"replay": {"session_id": "original", "run_id": "cut", "event_count": 9,
+                                         "calls": [{"tool": "hub_call_app", "attempts": [{}]}]}},
+    }
+    process = SimpleNamespace(wait=lambda: 1)
+    facet._processes["worker"] = process
+    steps = []
+    def request(method, path, **kw):
+        assert not steps
+        if partial:
+            from http.client import IncompleteRead
+            raise IncompleteRead(b"partial")
+        return 200, responses[path]
+    monkeypatch.setattr(facet, "_faustus_session_request", request)
+    monkeypatch.setattr(facet, "_close_worker_runtime", lambda worker: steps.append(worker))
+    monkeypatch.setattr(facet, "_verify_worker_delivery", lambda worker: {"issues": []})
+    monkeypatch.setattr(facet, "_post_worker_status", lambda *_args: None)
+    monkeypatch.setattr(facet, "_forget_rank_of_absent", lambda _agent: None)
+    facet._monitor_worker("worker", process, tmp_path / "absent-result.txt")
+    with facet._db() as db:
+        row = db.execute("SELECT state,interrupted_turn FROM workers WHERE id='worker'").fetchone()
+    assert row["state"] == "failed" and steps == ["worker"]
+    snapshot = json.loads(row["interrupted_turn"])
+    assert snapshot["cut_at"] > 1 and snapshot["counts"] == (None if partial else {"hub_call_app": 1})
+
+
 def test_recovery_adopts_only_the_recorded_runtime_process(tmp_path, monkeypatch):
     from hoard_link.hub import procs
     facet = _facet(tmp_path)

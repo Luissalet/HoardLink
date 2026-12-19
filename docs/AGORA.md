@@ -433,6 +433,15 @@ An unavailable original session returns `worker_session_unavailable` with the re
 same details panel, or call `action: replace` with `worker_id`, `task_id` and the optional follow-up message. The
 replacement receives the previous report, assignment and task thread. The selected task and its active locks move
 after the replacement checks in, preserving the review and its revision. Worker details show the handover state.
+When a stopped or failed Faustus worker needs a new session, its replacement's first message includes the
+recorded interruption time in UTC and the prior turn's attempted calls by tool from the execution ledger.
+The console records the counts before closing the worker runtime. If the ledger is unavailable, the message says so.
+It also asks the replacement to say when it does not remember a result.
+
+Si un trabajador de Faustus parado o con fallo necesita una sesión nueva, el primer mensaje del relevo indica
+la hora UTC del corte y las llamadas del turno anterior por herramienta cuando se pueden comprobar en el registro
+de ejecución. Si el registro no está disponible, el mensaje lo indica y recuerda que diga si no recuerda un resultado.
+
 The response includes the stop request. After transfer, the handover receipt also includes the reverse handover
 request, subject to the usual Agora rules. The API can choose another provider and model for the replacement.
 After a Hub restart, the console resumes monitoring a live worker when the PID and process start time match its
