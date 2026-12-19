@@ -244,7 +244,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         threading.Thread(target=_start_profile, args=(hub, args.profile), name="hoard-hub-profile", daemon=True).start()
 
     if args.no_window:
-        control = getattr(hub, "lifecycle", None)
+        control = None if cfg.isolated else hub.lifecycle
         action = None
         try:
             if control is not None:
