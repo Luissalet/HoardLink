@@ -328,6 +328,8 @@ with tempfile.TemporaryDirectory(prefix="hoard-tests-") as temp:
             python = next((str(repo / v / "bin/python") for v in (".venv", "venv")
                            if (repo / v / "bin/python").is_file()), sys.executable)
             if setup:
+                if setup.get("faustus_project") and python != sys.executable:
+                    test_env["FAUSTUS_PROJECT_PYTHON"] = override["FAUSTUS_PROJECT_PYTHON"] = python
                 version = ".".join(map(str, sys.version_info[:2]))
                 args = ["-c", setup["pytest_bootstrap"], site.getusersitepackages(), version, *args[2:]]
             command = [python, *args]
@@ -354,6 +356,9 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
     node_file = files[0] if runner == "node" else None
     if isolated:
         directories, file_paths = isolated_paths(repo, work, runner)
+        # A test workspace without its own venv needs pytest in its child
+        # interpreter even when the host user site is hidden by the profile.
+        faustus_project = runner == "pytest" and repo.name.casefold() == "faustus"
     override = {}
     if remote:
         delta = diff_bytes(repo, base, ref) if base != ref else b""
@@ -363,6 +368,7 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
         if isolated:
             payload["isolation"] = {"system": sorted(SYSTEM_ENV), "dirs": directories,
                                     "files": file_paths, "flags": ISOLATED_FLAGS,
+                                    "faustus_project": faustus_project,
                                     "pytest_bootstrap": PYTEST_WITH_USER_SITE}
         script = Path(_process.__file__).read_text(encoding="utf-8") + "\n" + REMOTE_RUNNER
         result = json.loads(hub.placement._ssh("python3 -c " + shlex.quote(script),
@@ -379,6 +385,8 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
             if isolated:
                 data = Path(folder) / "data"
                 options["env"], override = isolated_env(data, directories, file_paths)
+                if faustus_project and (python := app_python(repo)):
+                    options["env"]["FAUSTUS_PROJECT_PYTHON"] = override["FAUSTUS_PROJECT_PYTHON"] = str(python)
                 basetemp = Path(options["env"]["TEMP"]) / "pytest"
                 paths["pytest-temp"] = basetemp
                 paths.update({"hub-data": data / "hub", "test-data": data})

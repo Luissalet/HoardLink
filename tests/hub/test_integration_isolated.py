@@ -37,6 +37,31 @@ def test_nested_hub_uses_its_own_catalog_and_token(tmp_path, monkeypatch):
     assert not private.exists()
 
 
+@pytest.mark.parametrize("name,has_venv,expected", [("Faustus", True, True), ("faustus", False, False),
+                                                    ("Other", True, False)])
+def test_isolated_nested_python_uses_faustus_test_environment(tmp_path, monkeypatch, name, has_venv, expected):
+    repo = tmp_path / name
+    work = tmp_path / "candidate"
+    work.mkdir()
+    python = repo / "venv" / "Scripts" / "python.exe"
+    if has_venv:
+        python.parent.mkdir(parents=True)
+        python.touch()
+    key = "FAUSTUS_PROJECT_PYTHON"
+    monkeypatch.setenv(key, "outside")
+    seen = {}
+
+    def run(repo, work, files, report, *args, env, **kwargs):
+        seen.update(env)
+        report.write_text('<testsuite><testcase classname="sample" name="test_child"/></testsuite>', encoding="utf-8")
+        return SimpleNamespace(returncode=0, stdout=b"")
+
+    monkeypatch.setattr(checks, "local_tests", run)
+    result = checks.suite(None, repo, work, ["test_child.py"], tmp_path / "report.xml", "contract",
+                          remote=None, base="base", ref="published", isolated=True)
+    assert seen.get(key) == result["execution"]["environment"].get(key) == (str(python) if expected else None)
+
+
 def test_explicit_paths_remain_for_external_node_and_legacy_suites(tmp_path):
     for repo, work, runner in [(tmp_path, REPO_DIR, "pytest"), (REPO_DIR, REPO_DIR, "node"),
                                 (REPO_DIR, tmp_path, "pytest")]:
