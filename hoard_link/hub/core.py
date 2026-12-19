@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from ipaddress import ip_address
 import secrets
+import socket
 import threading
 from urllib.parse import urlsplit
 import time
@@ -832,6 +833,24 @@ class Hub:
                                                  "en": "The modules could not be restored after the restart."}}
         return result
 
+    @staticmethod
+    def _can_restart(app: Optional[App], stopped: dict[str, Any]) -> bool:
+        """A slow descendant need not keep a stopped server offline."""
+        if stopped.get("ok"):
+            return True
+        pid = stopped.get("pid")
+        if (not app or not app.port or not stopped.get("remaining")
+                or not pid or pid not in stopped.get("stopped", ()) or procs.pid_running(pid)):
+            return False
+        if app.host not in ("127.0.0.1", "localhost", "::1"):
+            return False
+        try:
+            with socket.socket(socket.AF_INET6 if app.host == "::1" else socket.AF_INET) as probe:
+                probe.bind((app.host, app.port))
+        except OSError:
+            return False
+        return True
+
     def _restart(self, app_id: str, *, automatic: bool = False) -> dict[str, Any]:
         if automatic:
             app = self.get(app_id)
@@ -852,14 +871,14 @@ class Hub:
                     return {"ok": True, "app": app_id, "skipped": True, "busy": busy,
                             "reason": "work in progress; not restarted automatically"}
                 stopped = self._stop_app(app)
-                if not stopped.get("ok"):
+                if not self._can_restart(app, stopped):
                     return stopped
                 started = self.start(app_id, automatic=True)
                 started["stopped"] = stopped
                 return started
         # The stop half of a restart is never the person stopping the app: it stays remembered as running.
         stopped = self.stop(app_id, by=STOP_BY_AGENT)
-        if not stopped.get("ok"):
+        if not self._can_restart(self.get(app_id), stopped):
             return stopped
         time.sleep(0.5)
         started = self.start(app_id, automatic=automatic)
