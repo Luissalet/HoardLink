@@ -142,6 +142,15 @@ class ScopeTests(unittest.TestCase):
         self.assertEqual(set(owned), {worker.identity, test.identity})
         self.assertEqual([proc.pid for proc in owned[test.identity]], [12, 11, 10])
 
+    def test_profile_named_exec_is_not_a_worker(self):
+        hub = Process(10, 1, 1, "pythonw.exe")
+        child = Process(11, 10, 2, "codex.exe")
+        processes = {10: hub, 11: child}
+        for args in (["codex.exe", "--profile", "exec"], ["codex.exe", "login", "--profile", "exec"]):
+            with self.subTest(args=args):
+                scope = Scope(hub_ids=[hub.identity])
+                self.assertEqual(scope.resolve(processes, lambda _: args), {})
+
     def test_a_hub_worker_does_not_authorize_its_launcher_siblings(self):
         hub = Process(10, 1, 1, "python.exe")
         relay = Process(20, 10, 2, "cmd.exe")

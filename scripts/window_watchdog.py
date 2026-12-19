@@ -204,7 +204,7 @@ class Scope:
             elif proc.name.casefold() == "codex.exe" and self.hub_ids:
                 chain = tuple(ancestry(proc, snapshot))
                 chains[proc.pid] = chain
-                if any(parent.identity in self.hub_ids for parent in chain[1:]) and "exec" in command(proc)[1:]:
+                if any(parent.identity in self.hub_ids for parent in chain[1:]) and tuple(command(proc)[1:2]) == ("exec",):
                     roots[proc.pid] = chain
 
         owned = {}
