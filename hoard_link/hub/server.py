@@ -468,12 +468,14 @@ class _HubHandler(BaseHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 
-    def _agent_ok(self) -> bool:
+    def _agent_ok(self, *, unread_body=False) -> bool:
         if getattr(self, "_worker_identity", None) is not None:
             return True
         auth = self.headers.get("Authorization") or ""
         token = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
         if not token or token != self.hub.token:
+            if unread_body:
+                self._discard_body()
             self._json({"ok": False, "error": "bearer token required (data/mcp-token)"}, 401)
             return False
         return True
@@ -1075,7 +1077,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         try:
             limit = MAX_BODY
             if path == "/api/agent/call" or path.startswith(agent_routes.PREFIX):
-                if not self._agent_ok():
+                if not self._agent_ok(unread_body=True):
                     self.close_connection = True
                     return None
                 limit = PROXY_MAX_BODY
