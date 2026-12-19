@@ -58,6 +58,19 @@ def test_isolated_browser_binaries_and_separate_profile(tmp_path, monkeypatch):
     assert Path(env["USERPROFILE"]).is_relative_to(tmp_path / "data")
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows known folders")
+def test_isolated_chrome_has_a_local_folder_even_without_installed_browsers(tmp_path, monkeypatch):
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "outside"))
+    dirs = {**checks.ISOLATED_DIRS, "USERPROFILE": "test-profile"}
+    env, recorded = checks.isolated_env(tmp_path / "data", dirs)
+    local = Path(env["USERPROFILE"]) / "AppData" / "Local"
+    assert local == tmp_path / "data" / "test-profile" / "AppData" / "Local"
+    assert local.is_dir() and not list(local.iterdir())
+    assert recorded["LOCALAPPDATA"] == env["LOCALAPPDATA"] == str(tmp_path / "data" / dirs["LOCALAPPDATA"])
+    assert not (tmp_path / "outside").exists()
+
+
 @pytest.mark.skipif(sys.platform != "win32" or not site.ENABLE_USER_SITE, reason="Windows user site")
 def test_isolated_pywin32_paths_without_running_startup_hooks(tmp_path):
     packages = tmp_path / "packages"

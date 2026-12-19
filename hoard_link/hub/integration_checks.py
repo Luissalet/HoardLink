@@ -186,6 +186,9 @@ def isolated_env(data, directories, file_paths=ISOLATED_FILES):
             env["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers)
     for relative in set(directories.values()):
         (data / relative).mkdir(parents=True, exist_ok=True)
+    if sys.platform == "win32" and "USERPROFILE" in directories:
+        # Chrome resolves Windows' known folder even with an explicit Playwright profile.
+        (data / directories["USERPROFILE"] / "AppData" / "Local").mkdir(parents=True, exist_ok=True)
     override = {key: str(data / rel) for key, rel in (directories | file_paths).items()} | ISOLATED_FLAGS
     return env | override, override
 
