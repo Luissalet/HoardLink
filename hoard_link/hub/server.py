@@ -711,7 +711,17 @@ class _HubHandler(BaseHTTPRequestHandler):
         route = stream_gateway.match(url.path)
         if route is None:
             return False
-        stream_gateway.handle(self, route, url)
+        # do_POST already holds a slot throughout the relay.
+        control = None if self.command == "POST" else getattr(self.hub, "lifecycle", None)
+        if control is not None and not control.admit_post():
+            self.close_connection = True
+            self._json({"ok": False, "error": "Hub closing"}, 503)
+            return True
+        try:
+            stream_gateway.handle(self, route, url)
+        finally:
+            if control is not None:
+                control.finish_post()
         return True
 
     def do_HEAD(self) -> None:  # noqa: N802

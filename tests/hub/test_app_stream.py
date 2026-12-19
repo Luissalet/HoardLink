@@ -21,6 +21,29 @@ from hoard_link.hub.server import _HubHandler, make_server
 
 from .conftest import free_port
 
+
+@pytest.mark.parametrize("method, suffix", [("GET", "stream"), ("DELETE", "cancel")])
+def test_native_relay_holds_lifecycle_slot_even_on_disconnect(method, suffix, monkeypatch):
+    calls = []
+    control = SimpleNamespace(admit_post=lambda: calls.append("admit") is None,
+                              finish_post=lambda: calls.append("finish"))
+    handler = SimpleNamespace(command=method, hub=SimpleNamespace(lifecycle=control),
+                              _json=lambda data, status: calls.append(status))
+    url = SimpleNamespace(path=f"/api/apps/cyrano/stream/voice/jobs/{JOB}/{suffix}")
+
+    def disconnect(*args):
+        calls.append("relay")
+        raise BrokenPipeError
+
+    monkeypatch.setattr(stream_gateway, "handle", disconnect)
+    with pytest.raises(BrokenPipeError):
+        _HubHandler._stream_relay(handler, url)
+    assert calls == ["admit", "relay", "finish"]
+    control.admit_post = lambda: False
+    assert _HubHandler._stream_relay(handler, url)
+    assert handler.close_connection and calls == ["admit", "relay", "finish", 503]
+
+
 JOB = "a" * 32
 VERSION = "cyrano.voice/v0"
 TRACE = "b" * 32 + "/" + "c" * 32
