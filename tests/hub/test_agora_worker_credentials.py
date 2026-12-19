@@ -74,9 +74,9 @@ def worker_hub(tmp_path, monkeypatch):
     try:
         with monkeypatch.context() as environment:
             fixture_keys = {"PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "PYTEST_CURRENT_TEST"}
-            for name in set(os.environ):
-                if name.upper() not in fixture_keys:
-                    environment.delenv(name)
+            # Keep the native environment intact. Restoring an empty value on Windows
+            # can otherwise remove a Git setting needed by subsequent subprocesses.
+            environment.setattr(os, "environ", {k: v for k, v in os.environ.items() if k.upper() in fixture_keys})
             environment.setenv("FAUSTUS_OWNER_API_TOKEN", "synthetic-owner-only")
             environment.setenv("HOARD_HUB_TOKEN_FILE", hub.config.token_file)
             environment.setenv("B2_FAKE_SECRET_TOKEN", "synthetic-separate-secret")
