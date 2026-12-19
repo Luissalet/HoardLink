@@ -13,6 +13,36 @@ from hoard_link.hub import integration_checks as checks
 from hoard_link.hub import integration_git as git
 from hoard_link.hub.agora import Agora, AgoraError
 from hoard_link.hub.integration import IntegrationFacet, submission_tests
+from hoard_link.hub.config import HubConfig, REPO_DIR
+
+
+def test_nested_hub_uses_its_own_catalog_and_token(tmp_path, monkeypatch):
+    private = tmp_path / "outside"
+    monkeypatch.setenv("HOARD_HUB_ROOTS", str(private))
+    monkeypatch.setenv("HOARD_HUB_TOKEN_FILE", str(private / "token"))
+    env, recorded = checks.isolated_env(tmp_path / "outer", *checks.isolated_paths(REPO_DIR, REPO_DIR, "pytest"))
+    assert not ({"HOARD_HUB_ROOTS", "HOARD_HUB_TOKEN_FILE"} & (env.keys() | recorded.keys()))
+    outer = HubConfig.load(env=env)
+    assert outer.isolated and outer.roots == []
+    assert Path(outer.token_file) == tmp_path / "outer" / "hub" / "mcp-token"
+    inner = Path(env["TEMP"]) / "pytest" / "profile"
+    data = inner / "hub"
+    data.mkdir(parents=True)
+    write_json_atomic(data / "hub.json", {"roots": [str(inner / "apps")]})
+    nested = HubConfig.load(env={**env, "HOARD_HUB_DATA_DIR": str(data),
+                                 "FAUSTUS_DIR": str(inner / "faustus"), "HOARD_HUB_PORT": "50310"})
+    assert nested.validate_isolation() == inner.resolve()
+    assert nested.roots == [str(inner / "apps")]
+    assert Path(nested.token_file) == data / "mcp-token"
+    assert not private.exists()
+
+
+def test_explicit_paths_remain_for_external_node_and_legacy_suites(tmp_path):
+    for repo, work, runner in [(tmp_path, REPO_DIR, "pytest"), (REPO_DIR, REPO_DIR, "node"),
+                                (REPO_DIR, tmp_path, "pytest")]:
+        directories, files = checks.isolated_paths(repo, work, runner)
+        assert directories["HOARD_HUB_ROOTS"] == "roots"
+        assert files["HOARD_HUB_TOKEN_FILE"] == "hub/mcp-token"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows browser installation")

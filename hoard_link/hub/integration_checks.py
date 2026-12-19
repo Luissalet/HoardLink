@@ -19,6 +19,7 @@ from pathlib import Path, PurePosixPath
 from .. import _process
 from .._process import run_hidden
 from ..atomic import read_json, write_bytes_atomic
+from .config import REPO_DIR
 from .integration_git import IntegrationError, diff_bytes, git, test_path, test_runner
 
 
@@ -160,7 +161,22 @@ def isolated_dirs(work):
     return dirs
 
 
-def isolated_env(data, directories):
+def isolated_paths(repo, work, runner):
+    directories = isolated_dirs(work)
+    # A nested Hub validates every supplied path against its own temporary
+    # directory. Let it derive the empty catalog and token from its own profile.
+    # Keep explicit paths for other projects, Node and pre-isolation checkouts.
+    if runner == "pytest" and repo.resolve() == REPO_DIR:
+        config = work / "hoard_link" / "hub" / "config.py"
+        if config.is_file() and config.resolve().is_relative_to(work.resolve()):
+            source = config.read_text(encoding="utf-8")
+            if "HOARD_HUB_ISOLATED_CATALOG" in source and "cfg.roots = []" in source:
+                directories.pop("HOARD_HUB_ROOTS")
+                return directories, {}
+    return directories, ISOLATED_FILES
+
+
+def isolated_env(data, directories, file_paths=ISOLATED_FILES):
     env = {key: value for key, value in os.environ.items() if key.upper() in SYSTEM_ENV}
     # Playwright's browser binaries are installed alongside Python tools.
     # Continue to put the browser profile and all application data in data.
@@ -170,7 +186,7 @@ def isolated_env(data, directories):
             env["PLAYWRIGHT_BROWSERS_PATH"] = str(browsers)
     for relative in set(directories.values()):
         (data / relative).mkdir(parents=True, exist_ok=True)
-    override = {key: str(data / rel) for key, rel in (directories | ISOLATED_FILES).items()} | ISOLATED_FLAGS
+    override = {key: str(data / rel) for key, rel in (directories | file_paths).items()} | ISOLATED_FLAGS
     return env | override, override
 
 
@@ -333,7 +349,8 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
         return {"counts": {"passed": 0, "failed": 0, "skipped": 0}, "failures": {}}
     runner = test_runner(files[0].split("::", 1)[0])
     node_file = files[0] if runner == "node" else None
-    directories = isolated_dirs(work) if isolated else {}
+    if isolated:
+        directories, file_paths = isolated_paths(repo, work, runner)
     override = {}
     if remote:
         delta = diff_bytes(repo, base, ref) if base != ref else b""
@@ -342,7 +359,7 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
                    "args": args, "timeout": timeout, "runner": runner, "excluded": EXCLUDED_ENV}
         if isolated:
             payload["isolation"] = {"system": sorted(SYSTEM_ENV), "dirs": directories,
-                                    "files": ISOLATED_FILES, "flags": ISOLATED_FLAGS,
+                                    "files": file_paths, "flags": ISOLATED_FLAGS,
                                     "pytest_bootstrap": PYTEST_WITH_USER_SITE}
         script = Path(_process.__file__).read_text(encoding="utf-8") + "\n" + REMOTE_RUNNER
         result = json.loads(hub.placement._ssh("python3 -c " + shlex.quote(script),
@@ -358,7 +375,7 @@ def suite(hub, repo, work, files, report, lane, *, remote, base, ref, empty_ok=F
             options = {}
             if isolated:
                 data = Path(folder) / "data"
-                options["env"], override = isolated_env(data, directories)
+                options["env"], override = isolated_env(data, directories, file_paths)
                 basetemp = Path(options["env"]["TEMP"]) / "pytest"
                 paths["pytest-temp"] = basetemp
                 paths.update({"hub-data": data / "hub", "test-data": data})
