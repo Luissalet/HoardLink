@@ -15,7 +15,7 @@ in a folder of its own, a second copy of the app is opened on it (without a wind
 thing is exported and saved apart, or proposed as changes on the live thing to keep one by one.
 
 ``GET /api/desk`` · ``POST /api/desk/place|project|order|hide|undo|title`` · ``GET /api/desk/timeline?days=&until=`` ·
-``GET /api/desk/at?day=`` · ``GET /api/desk/versions?uri=`` · ``POST /api/desk/recover {uri, day, as}`` ·
+``GET /api/desk/changes?since=&until=`` · ``GET /api/desk/at?day=`` · ``GET /api/desk/versions?uri=`` · ``POST /api/desk/recover {uri, day, as}`` ·
 ``GET /api/desk/recover?id=`` · ``POST /api/desk/recover/open {id}`` · ``GET /api/desk/ideas`` · ``POST /api/desk/idea {id, accept}`` ·
 ``GET /api/desk/look?uri=`` (the first page of a document) · ``POST /api/desk/due {id, action}`` (a dated item: done, tomorrow, undo)
 """
@@ -85,7 +85,7 @@ def fold(text: Any) -> str:
 
 
 def seconds(value: Any) -> float:
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) or re.fullmatch(r"\d{9,11}(\.\d+)?", str(value)):
         return float(value)
     try:
         when = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
@@ -267,6 +267,12 @@ class DeskFacet(Facet):
             if row and s["usable_apps"]:
                 row["copy"] = True
         return {"ok": True, "since": self._since(), "days": list(table.values())}
+
+    def changes(self, since: float, until: float, limit: int = 2000) -> dict[str, Any]:
+        """Each change of each thing between two moments, oldest first; when there are more than ``limit``, the latest."""
+        rows = self.db.query("SELECT h.ts, h.uri, h.app, h.kind, h.type, h.title, h.gone, NOT EXISTS (SELECT 1 FROM history b WHERE b.uri=h.uri AND b.id<h.id) AS new "
+                             "FROM history h WHERE h.ts>=? AND h.ts<=? ORDER BY h.ts DESC LIMIT ?", (float(since), float(until), max(1, min(5000, int(limit)))))
+        return {"ok": True, "changes": [{**dict(r), "gone": bool(r["gone"]), "new": bool(r["new"])} for r in reversed(rows)]}
 
     def versions(self, uri: str) -> dict[str, Any]:
         rows = self.db.query("SELECT * FROM history WHERE uri=? ORDER BY ts DESC LIMIT 60", (uri,))
@@ -753,6 +759,9 @@ class DeskFacet(Facet):
             return self.desk()
         if req.path == "/api/desk/timeline":
             return self.timeline(req.q_int("days", 21), str(req.q("until", "") or ""))
+        if req.path == "/api/desk/changes":
+            until = seconds(req.q("until", "")) or time.time()
+            return self.changes(seconds(req.q("since", "")) or until - 86400, until, req.q_int("limit", 2000))
         if req.path == "/api/desk/at":
             return self.at(str(req.q("day", "") or ""))
         if req.path == "/api/desk/versions":

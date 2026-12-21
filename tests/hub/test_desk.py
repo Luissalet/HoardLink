@@ -55,6 +55,17 @@ def test_order_and_hidden_things(family):  # noqa: F811
     assert desk.desk()["hidden"] == [] and desk.desk()["quiet"] == []
 
 
+def test_changes_between_two_moments(family):  # noqa: F811
+    old = (datetime.now().astimezone() - timedelta(days=3)).replace(hour=12)
+    reader, hub, desk = _desk(family, updated=old.isoformat())
+    reader.put("article", "1", "Café con leche", "Uno y más", updated=(old + timedelta(days=2)).isoformat())
+    hub.facet("materials").refresh("reader")
+    assert wait_for(lambda: len(desk.changes(0, 2e12)["changes"]) == 3, 8)
+    first, last = old.timestamp() - 60, (old + timedelta(days=2)).timestamp() + 60
+    assert [(c["uri"], c["title"], c["new"]) for c in desk.changes(first, last)["changes"] if c["uri"] == A] == [(A, "Café", True), (A, "Café con leche", False)]
+    assert [c["title"] for c in desk.changes(last - 120, last)["changes"]] == ["Café con leche"] and len(desk.changes(0, 2e12, limit=1)["changes"]) == 1
+
+
 def test_the_past_keeps_each_state_and_what_is_gone(family):  # noqa: F811
     old = (datetime.now().astimezone() - timedelta(days=3)).replace(hour=12)
     reader, hub, desk = _desk(family, updated=old.isoformat())
