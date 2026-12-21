@@ -514,6 +514,8 @@ def event_types_help() -> list[dict[str, str]]:
         {"type": "agent.write", "who": "apps with the agent journal", "data": "journal_id, tool, ok, agent, session, reason, undoable, objects — one per agent write (ids only)"},
         {"type": "agent.undo", "who": "apps with the agent journal", "data": "session, agent, undone, conflicts, not_undoable, complete, reason — after a session was undone"},
         {"type": "<app>.<thing>.<verb>", "who": "the app", "data": "ids only: links.watch.new {watch, title, url}"},
+        {"type": "night.ready", "who": "faustus", "data": "night, count, pieces [{id, title, kind}], questions — once, when the night turn ends with something to look at"},
+        {"type": "night.piece.ready", "who": "faustus", "data": "piece, title, kind — something ordered for now is finished"},
         {"type": "hub.app.started|stopped", "who": "hub", "data": "app, pid"},
         {"type": "<app>.job.queued|started|progress|done|failed|cancelled", "who": "the app",
          "data": "job_id, title, kind, progress (0..1), gpu, eta_s, url, error — what the Work tab follows; legacy names are aliased"},

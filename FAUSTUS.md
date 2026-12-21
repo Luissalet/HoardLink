@@ -221,7 +221,7 @@ Si el módulo de una app alojada está apagado, figura como `down` con `hosted_o
 Si un servidor de modelos rechaza las credenciales, el enlace indica `credentials_rejected`
 y la espera entre consultas aumenta hasta 10 minutos.
 
-[Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
+[Turno de noche](docs/facets/night.md) · [Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
 [Permisos de las rutas](docs/facets/route-auth.md)
 
 ## Apps kept alive
