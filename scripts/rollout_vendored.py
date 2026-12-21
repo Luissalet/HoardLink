@@ -215,7 +215,7 @@ class HubApps:
 
 
 def receipts(data: Path) -> list[Path]:
-    return sorted((data / "rollouts").glob("*.json"))
+    return sorted((data / "rollouts").glob("*.json"), key=lambda path: path.stem)
 
 
 def save(data: Path, receipt: dict[str, Any]) -> None:
@@ -231,7 +231,12 @@ def roll_out(roots: list[str], data: Path, wanted: Optional[list[str]] = None, *
              look: Optional[Callable[[Path], tuple[Optional[dict[str, Any]], str]]] = None,
              say: Callable[[str], None] = print) -> dict[str, Any]:
     source = git(REPO, "rev-parse", "--short", "HEAD") if (REPO / ".git").exists() else ""
-    receipt: dict[str, Any] = {"id": time.strftime("%Y%m%d-%H%M%S"), "source": source, "version": sync._version(), "apps": []}
+    ident = stamp = time.strftime("%Y%m%d-%H%M%S")
+    turn = 1
+    while (data / "rollouts" / f"{ident}.json").exists():     # two in one second: the first one's way back is kept
+        turn += 1
+        ident = f"{stamp}-{turn}"
+    receipt: dict[str, Any] = {"id": ident, "source": source, "version": sync._version(), "apps": []}
     if not dry:
         # The Node commons generated from Python sources must be current before they are handed out.
         sync.regenerate_js(None, False)
