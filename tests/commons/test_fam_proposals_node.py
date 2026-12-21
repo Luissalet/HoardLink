@@ -162,6 +162,13 @@ const tests = {
     assert.equal(app.title("a"), "Inicio");
     assert.equal((await hit(`GET ${base}/:pid`, { params: { pid: "zz" } })).code, 404);
     assert.ok(String((await hit("GET /api/family/proposals.js")).body).includes("hoard-proposal"));
+    const was = (await hit(`GET ${base}/document`, { query: { uri: URI, whole: "1" } })).body.document;
+    app.patch("c", { title: "Otro" }); app.db.run("DELETE FROM slides WHERE id = 'd'");
+    const back = (await hit(`POST ${base}/document`, { body: { uri: URI, document: was, request: "Volver" } })).body.proposal;
+    assert.equal(back.status, "ready"); assert.equal(back.counts.pending, 2);
+    await hit(`POST ${base}/:pid/decide`, { params: { pid: back.id }, body: { keep: "all" } });
+    assert.deepEqual((await hit(`GET ${base}/document`, { query: { uri: URI, whole: "1" } })).body.document, was);
+    assert.equal((await hit(`POST ${base}/document`, { body: { uri: URI, document: was, request: "Volver" } })).body.empty, true);
     const plain = makeAgentRoutes({ app: "demo", tools: app.tools, token: "t".repeat(40) }); plain.install(web);
     const no = await call("slide_update", { slide_id: "a", title: "X" }, { "x-hoard-mode": "propose" });
     assert.equal(no.code, 409); assert.equal(no.body.code, "proposals_unsupported"); assert.equal(app.title("a"), "Inicio");

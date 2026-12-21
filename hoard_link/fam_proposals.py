@@ -565,9 +565,9 @@ class Proposals:
             raise
         return MISSING if doc is None else _plain(doc)
 
-    def read(self, uri: str, path: str = "", *, offset: int = 0, limit: int = 200) -> dict[str, Any]:
+    def read(self, uri: str, path: str = "", *, offset: int = 0, limit: int = 200, whole: bool = False) -> dict[str, Any]:
         """The thing as its changes address it. Without ``path``, its tables (lists whose rows have an id), a few places and,
-        if it is short, the document; with the ``path`` of a table, a page of its rows; with any other, the value there."""
+        if it is short or with ``whole``, the document; with the ``path`` of a table, a page of its rows; with any other, the value there."""
         kind, ident = self._kind_of(uri)
         doc = self.document(uri)
         if doc is MISSING:
@@ -579,7 +579,7 @@ class Proposals:
         parts = split_path(path)
         if not parts:
             tables = tables_in(doc)
-            if is_items(doc) or len(json.dumps(doc, ensure_ascii=False, default=str)) > DOCUMENT_CHARS:
+            if not whole and (is_items(doc) or len(json.dumps(doc, ensure_ascii=False, default=str)) > DOCUMENT_CHARS):
                 return {**out, "tables": tables, "places": _places(doc)}
             return {**out, "tables": tables, "places": _places(doc), "document": doc}
         value = walk(doc, parts)
@@ -700,6 +700,21 @@ class Proposals:
             if changes:
                 self._add(pid, changes)
         return self.get(pid, check=False)
+
+    def toward(self, uri: str, document: Any, request: str, *, title: str = "", agent: str = "") -> dict[str, Any]:
+        """Propose what turns the thing as it is now into ``document`` (the same thing read by :meth:`document` at another
+        moment, for example in a backup): one change per difference, ready to decide. Nothing to change opens none."""
+        kind, ident = self._kind_of(uri)
+        uri, after = _uri(self.app, kind.name, ident), _plain(document)
+        with self._lock:
+            base = self.document(uri)
+            steps = [] if base is MISSING else diff(base, after)
+            if base is not MISSING and not steps:
+                return {"ok": True, "empty": True, "proposal": None}
+            pid = self.open(uri, request, title=title, agent=agent, bind=False)["id"]
+            with self.db.tx():
+                self._fold(pid, {uri: steps}, {uri: base}, {uri: after}, "")
+            return self.ready(pid)
 
     def add(self, pid: str, changes: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         """Add changes written by hand: ``{path, after | op: "delete" | op: "insert", quote?, reason, depends_on?, ref?}``.
@@ -1886,9 +1901,13 @@ def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals
         return await asyncio.to_thread(answer, lambda proposals: proposals.get(request.path_params["pid"]))
 
     async def document(request: Any) -> Any:
+        if request.method == "POST":
+            body = await body_of(request)
+            return await asyncio.to_thread(answer, lambda proposals: proposals.toward(
+                str(body.get("uri") or ""), body.get("document"), str(body.get("request") or ""), title=str(body.get("title") or ""), agent=str(body.get("agent") or "")))
         q = request.query_params
         offset, limit = (int(v) if (v := q.get(k) or "").isdigit() else d for k, d in (("offset", 0), ("limit", 200)))
-        return await asyncio.to_thread(answer, lambda proposals: proposals.read(q.get("uri") or "", q.get("path") or "", offset=offset, limit=limit))
+        return await asyncio.to_thread(answer, lambda proposals: proposals.read(q.get("uri") or "", q.get("path") or "", offset=offset, limit=limit, whole=q.get("whole") == "1"))
 
     async def act(request: Any) -> Any:
         pid, verb, body = request.path_params["pid"], request.path_params["verb"], await body_of(request)
@@ -1917,8 +1936,8 @@ def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals
     routes = getattr(getattr(app, "router", None), "routes", None)
     count = len(routes) if isinstance(routes, list) else 0
     app.add_route(path, index, methods=["GET", "POST"], include_in_schema=False)
+    app.add_route(path + "/document", document, methods=["GET", "POST"], include_in_schema=False)
     app.add_route(path + "/blob/{sha}", blob, methods=["GET"], include_in_schema=False)
-    app.add_route(path + "/document", document, methods=["GET"], include_in_schema=False)
     app.add_route(path + "/{pid}", one, methods=["GET"], include_in_schema=False)
     app.add_route(path + "/{pid}/{verb}", act, methods=["POST"], include_in_schema=False)
     if script:

@@ -70,6 +70,8 @@ A change:
 | `POST …/<id>/changes` `{changes}` · `/ready` `{summary?}` · `/withdraw` | add, hand over, withdraw |
 | `POST …/<id>/decide` `{keep?, discard?}` | each a list of ids or numbers, or `"all"` |
 | `POST …/<id>/undo` `{changes?}` | without `changes`, the last decision |
+| `GET /api/family/proposals/document?uri=&whole=1` | the thing as the app reads it (`load`), without a proposal |
+| `POST /api/family/proposals/document` `{uri, document, request, title?, agent?}` | propose what turns the thing into that document (the same thing read at another moment, as in a backup): one change per difference, ready to decide; `{empty: true}` when nothing differs |
 | `GET /api/family/proposals/blob/<sha256>?mime=` | the content of a proposed file |
 | `GET /api/family/proposals.js` | the web element |
 

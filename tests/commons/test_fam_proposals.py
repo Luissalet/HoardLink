@@ -570,6 +570,13 @@ def test_the_whole_contract_over_http(web, app):
     assert web.post(f"/api/family/proposals/{pid}/nada", json={}).status_code == 404
     assert web.get("/api/family/proposals/zz").json()["code"] == "not_found"
     assert "hoard-proposal" in web.get("/api/family/proposals.js").text
+    was = web.get("/api/family/proposals/document", params={"whole": 1, "uri": URI}).json()["document"]
+    assert was["title"] == "Trimestre" and web.get("/api/family/proposals/document", params={"whole": 1, "uri": "hoard://demo/deck/no"}).status_code == 404
+    app.db.execute("UPDATE decks SET title = 'Otro'")
+    back = web.post("/api/family/proposals/document", json={"uri": URI, "document": was, "request": "Volver"}).json()
+    assert back["proposal"]["status"] == "ready" and back["proposal"]["counts"]["pending"] == 1
+    web.post(f"/api/family/proposals/{back['proposal']['id']}/decide", json={"keep": "all"})
+    assert app.load("d1")["title"] == "Trimestre"
     assert web.get("/api/family/proposals/blob/" + "0" * 64).status_code == 404
     direct = web.post("/api/family/proposals", json={"uri": URI, "request": "A mano", "changes": [{"path": "title", "after": "T"}]}).json()
     assert direct["counts"]["pending"] == 1
@@ -689,3 +696,19 @@ def test_what_the_page_paints():
     painted, diff = run_js("proposals.js", [{"fn": "segments", "args": ["Sube un 12 % hoy.", [first]]}, {"fn": "words", "args": ["Sube un 12 % hoy", "Sube un 9 % hoy"]}])
     assert [(p["type"], p["text"]) for p in painted] == [("same", "Sube "), ("del", "un 12 %"), ("ins", "un 9 %"), ("same", " hoy.")]
     assert [(p["type"], p["text"]) for p in diff] == [("same", "Sube un "), ("del", "12"), ("ins", "9"), ("same", " % hoy")]
+
+
+# ------------------------------------------------------------------------------------------------ back to another moment
+
+def test_toward_proposes_only_the_differences_and_keeping_them_restores_the_thing(app, p):
+    before = p.document(URI)
+    app.patch("b", title="Ventas del trimestre", notes=NOTES.replace("12 %", "9 %"))
+    app.delete("d")
+    app.add("d1", {"id": "z", "title": "Anexo"}, "a")
+    made = p.toward(URI, json.loads(json.dumps(before)), "Volver a como estaba el 18/12")
+    found = p.get(made["proposal"]["id"])
+    assert found["status"] == "ready" and app.load("d1") != before
+    assert {(c["op"], c["path"]) for c in found["changes"]} == {("set", "slides/b/title"), ("set", "slides/b/notes"), ("insert", "slides/d"), ("delete", "slides/z")}
+    p.decide(made["proposal"]["id"], keep="all")
+    assert p.document(URI) == before
+    assert p.toward(URI, before, "Otra vez") == {"ok": True, "empty": True, "proposal": None}
