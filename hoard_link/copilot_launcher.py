@@ -938,6 +938,28 @@ LAUNCHER_JS = r"""
     attach(body, title);
   }
 
+  // A bar stuck to the bottom of the page (a phone's tabs) keeps its buttons: the toggle rests on top of it.
+  // The page can still place it with ``--hoard-copilot-bottom`` on its root element.
+  function restAboveBar(toggle) {
+    const root = document.documentElement;
+    if (root.style.getPropertyValue('--hoard-copilot-bottom') && !root.hasAttribute('data-hoard-copilot-lifted')) return;
+    root.style.removeProperty('--hoard-copilot-bottom');
+    root.removeAttribute('data-hoard-copilot-lifted');
+    const box = toggle.getBoundingClientRect();
+    if (!box.width) return;
+    const under = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2).find((node) => !layer.contains(node));
+    let bar = null; let stuck = false; let scrolls = document.scrollingElement.scrollHeight > window.innerHeight + 1;
+    for (let node = under; node && node !== document.body && node !== root; node = node.parentElement) {
+      const rect = node.getBoundingClientRect(); const style = getComputedStyle(node);
+      if (/fixed|sticky/.test(style.position)) stuck = true;
+      if (!stuck && /auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) scrolls = true;
+      if (rect.bottom >= window.innerHeight - 8 && rect.height < 120 && rect.width > window.innerWidth * .6) bar = rect;
+    }
+    if (!bar || (scrolls && !stuck)) return;
+    root.style.setProperty('--hoard-copilot-bottom', Math.round(window.innerHeight - bar.top + 10) + 'px');
+    root.setAttribute('data-hoard-copilot-lifted', '');
+  }
+
   function start() {
     if (document.querySelector('.hoard-copilot-toggle, faustus-chat')) return;
     addStyles();
@@ -957,6 +979,11 @@ LAUNCHER_JS = r"""
       else open(toggle, mountContainer());
     });
     layer.appendChild(toggle);
+    let resting = 0;
+    const rest = () => { clearTimeout(resting); resting = setTimeout(() => restAboveBar(toggle), 200); };
+    for (const name of ['resize', 'popstate', 'hashchange', 'load']) window.addEventListener(name, rest);
+    new ResizeObserver(rest).observe(document.body);
+    rest(); setTimeout(rest, 1500);                          // the page draws its bar after its data arrives
     const modalObserver = new MutationObserver(placeLayer);
     modalObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['open'] });
     placeLayer();
