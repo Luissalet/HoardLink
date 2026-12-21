@@ -158,6 +158,7 @@ class Registry:
         self.accepts: list[tuple[str, dict[str, Any]]] = []
         self.delivers: dict[str, list[dict[str, Any]]] = {}
         self.declared: dict[str, dict[str, Any]] = {}
+        self._ways: dict[tuple[Holder, int], Optional[tuple[str, float]]] = {}
         for app in apps:
             app_id, family = str(app.get("id") or ""), app.get("family") or {}
             if not app_id:
@@ -197,7 +198,16 @@ class Registry:
 
     # -- one step ---------------------------------------------------------------------------------------------------------
     def enters(self, held: Holder, app: str, entry: dict[str, Any]) -> Optional[tuple[str, float]]:
-        """How ``held`` goes into an ``accepts`` entry: ``(format or "@", extra cost)``, or None."""
+        """How ``held`` goes into an ``accepts`` entry: ``(format or "@", extra cost)``, or None. The declarations do not
+        change while this registry lives, so each answer is worked out once."""
+        key = (held, id(entry))
+        if key not in self._ways:
+            if len(self._ways) > 60_000:
+                self._ways.clear()
+            self._ways[key] = self._enters(held, app, entry)
+        return self._ways[key]
+
+    def _enters(self, held: Holder, app: str, entry: dict[str, Any]) -> Optional[tuple[str, float]]:
         content = _needed(entry["args"]) & CONTENT_MARKS or marks_in(entry["args"]) & CONTENT_MARKS
         named = held.thing and any(k in (f"{held.app}/{held.kind}", held.kind) for k in entry["kinds"])
         if not content:                                                  # by its address: the receiver reads it

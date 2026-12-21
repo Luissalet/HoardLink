@@ -97,6 +97,7 @@ FACET_MODULES = (
     "night",
     "manifest_watch",
     "trace_graph",
+    "shortcuts",
 )
 
 # These facets can create processes independently of the app fixture launcher.

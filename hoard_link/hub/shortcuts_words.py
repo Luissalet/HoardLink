@@ -1,0 +1,500 @@
+"""A shortcut from a sentence: «cuando grabe una reunión, transcríbela y avísame» → its document, ready to look at.
+
+The language model writes it when it answers: it is given what the installed apps hold, take and give, and its answer is
+checked against that. Without it, :class:`Reader` takes the sentence apart: when (a time, something said on the bus, a
+kind of thing, a button), with which things, and each thing to do, matched against the steps that are possible from what
+is in hand at that point (:meth:`shortcuts_look.Looker.options`). No app is named here: the words come from their
+declarations and from :data:`ALSO`, how people call each type of material.
+
+What could not be placed is given back in ``missing``, in the person's own words, instead of being guessed.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Optional
+
+from .. import fam_materials as fm
+from .shortcuts_model import EVENTS, Words, tidy
+
+MODEL_WAIT_S = 60.0
+#: How people call each type, in both languages.
+ALSO: dict[str, str] = {
+    "text": "texto escrito nota text note writing", "document": "documento papel pdf archivo fichero document paper file", "deck": "presentacion diapositivas powerpoint slides presentation deck",
+    "table": "tabla hoja excel csv datos spreadsheet table", "image": "foto imagen dibujo captura picture photo image", "audio": "audio sonido grabacion podcast escuchar oir leeme leelo leer voz listen read aloud sound recording",
+    "video": "video clip animacion pelicula grabacion", "mesh": "pieza figura modelo 3d stl maqueta escultura imprimir model print piece figure", "print": "gcode laminado sliced",
+    "page": "pagina articulo web lectura page article", "link": "enlace direccion url link address", "quote": "cita pasaje subrayado quote highlight", "design": "diseno pantalla silueta design",
+    "style": "paleta colores tema palette style", "character": "personaje character", "place": "lugar viaje mapa ruta place trip map", "task": "tarea compromiso pendiente task commitment promise",
+    "deadline": "plazo fecha cita recordatorio agenda calendario vencimiento deadline date reminder calendar", "contact": "persona contacto cliente contact person", "expense": "gasto factura recibo pago movimiento ticket expense invoice receipt payment",
+    "product": "producto pedido envio compra paquete product order parcel", "item": "objeto cosa casa item object", "recipe": "receta recetario cocina recipe cookbook", "game": "juego partida game", "card": "tarjetas repasar estudiar examen asignatura cards study exam",
+}
+#: What people say of the events of the bus: ``(words, event)``. The first that fits wins.
+_EVENT_WORDS = (
+    (r"vuelva a haber|vuelve a haber|reposici|restock|de nuevo en stock|haya stock|back in stock", "tantalus.event.restock"),
+    (r"baj\w+ de precio|baj\w+ el precio|price drop|gets? cheaper", "tantalus.event.price_drop"),
+    (r"se agot|sells? out|sold out", "tantalus.event.sold_out"),
+    (r"entreg\w+ (un |el )?(paquete|envio|pedido)|lleg\w* (un |el )?(paquete|envio|pedido)|parcel (is delivered|arrives)|delivered", "phileas.shipment.delivered"),
+    (r"(llegue|llega|entre|reciba|recibo) (un |el )?(correo|mail|email)|(a |new )?(mail|email) arrives|get an? (e-?mail)", "mail.received"),
+    (r"fall\w+ un pago|payment fails", "ledger.payment.failed"),
+    (r"(cambi|sub)\w+ (el precio de )?una suscripcion|subscription (price )?changes", "ledger.subscription.price"),
+    (r"suscripcion nueva|nueva suscripcion|new subscription", "ledger.subscription.new"),
+    (r"toque (un )?mantenimiento|maintenance is due", "homehoard.maintenance.due"),
+    (r"(una |alguna )?app (se )?(caiga|tenga problemas|falle)|an app (fails|goes down|has problems)", "cassandra.incident.opened"),
+    (r"acab\w+ (el )?turno de noche|night (turn|shift) ends", "night.ready"),
+    (r"fall\w+ una copia|backup fails", "hub.backup.failed"),
+    (r"cambi\w+ de modo|change the mode|mode changes", "hub.mode.changed"),
+)
+#: An event said better as something that happens to a thing, when an app keeps such things: then there is something in hand.
+_AS_THING = {"phileas.shipment.delivered": ("shipment", {"field": "thing.summary", "op": "contains", "value": "entregado, delivered"})}
+_PATH = re.compile(r"(?:[A-Za-z]:\\|~/|/)[^\s,;«»\"]+(?: [A-ZÁÉÍÓÚÑ][^\s,;«»\"]*)*")
+_EXTENSION = re.compile(r"\b(pdf|docx|word|epub|pptx|powerpoint|mp3|wav|m4a|mp4|stl|3mf|glb|obj|csv|xlsx|excel|markdown|png|jpe?g|ics|srt)\b")
+_NAMED_FORMAT = {"word": "docx", "powerpoint": "pptx", "excel": "xlsx", "markdown": "md"}
+_DAYS = {"lunes": "mon", "martes": "tue", "miercoles": "wed", "jueves": "thu", "viernes": "fri", "sabado": "sat", "domingo": "sun",
+         "monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu", "friday": "fri", "saturday": "sat", "sunday": "sun"}
+_TRIGGER = r"cuando|cada vez que|siempre que|si|al|en cuanto|when|whenever|every time|if|as soon as"
+#: How an order starts, for a sentence with no comma: «si cambia un capítulo apunta el plazo».
+_DO = (r"(?:apunt|convi[er]|cre|resum|transcrib|traduc|prepar|avis|orden|imprim|public|archiv|anot|genera|busc|revis|orden|corrig)[a-z]*(?:me|lo|la|los|las|melo|mela)?|"
+       r"(?:haz|pon|deja|manda|envia|pasa|saca|lee|guarda|anade|mete|abre|dime|dimelo|lleva|junta|llama|sube|entra|cambia)(?:me|lo|la|los|las|melo|mela)?|"
+       r"make|turn|read|tell|save|send|add|put|create|write|summari[sz]e|transcribe|translate|open|print|note")
+_HOUR = r"(?:a las?|at|sobre las?)\s+\d{1,2}(?:[:.h]\d{2})?\s*(?:am\b|pm\b|horas\b|h\b|de la manana|de la tarde|de la noche|del mediodia)?"
+_DAY = r"(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)"
+_CLOCK = (rf"\b(?:(?:cada|every)\s+\d{{1,3}}\s*(?:minutos?|min|horas?|h|dias?|minutes?|hours?|days?)\b|de lunes a viernes|monday to friday|entre semana|(?:los |at |on )?(?:fines? de semana|weekends?|weekdays)|"
+          rf"(?:cada|todos los|todas las|los|every|each|on)\s+{_DAY}(?:(?:\s*,\s*|\s+y\s+|\s+and\s+){_DAY})*|(?:cada|todos los|todas las|every|each)\s+(?:dia|dias|noche|noches|manana|mananas|tarde|tardes|semana|semanas|hora|day|night|morning|evening|week|hour)\b|"
+          rf"\bdaily\b|por las? (?:manana|tarde|noche)s?\b|una vez a la semana|once a week|{_HOUR})")
+_ASK_FIRST = re.compile(r"\b(pregunt\w*(me)?( antes| primero)?|propon\w*|pide(me)? permiso|(sin hacerlo|antes de hacerlo)|ask me( first| before)?|propose( it)?|let me decide|dejame decidir|que yo decida)\b")
+_STOP = set("""a al algo alguna alguno alguien and antes aquello aqui as at cada como con cosas cuando cuanto da dame de del desde el ella ello en entonces es esa ese eso esta este esto every for from ha haga hagas
+ haz hazme hazlo hacer he i if in into is it item la las le lo los luego make me mi mis my new nueva nuevo nuevas nuevos o of on or para pasa pasala pasalo pero por que quiero se si sin sobre su sus tenga tengo that the them then this to todo
+ todos todas tu un una unas uno unos us vez veces want when whenever which with y ya yo haya hayan guarde guardo guardado guardada entre entra llegue llega aparezca termine acabe terminar acabar save saved arrives added gets una""".split())
+
+
+def fold(text: Any) -> str:
+    return fm._fold(text)
+
+
+def words_of(text: Any) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]+", fold(text)) if len(w) > 1 and w not in _STOP]
+
+
+def stem(word: str) -> str:
+    """Enough of a word to match its plural, its gender and most of its forms."""
+    if len(word) <= 4:
+        return word.rstrip("s") if len(word) > 3 else word
+    word = re.sub(r"(ciones|cion|tions?)$", "c", word)
+    return re.sub(r"(mente|andola|andolo|iendola|iendolo|ando|iendo|arlas?|arlos?|erlas?|erlos?|irlas?|irlos?|elas?|elos?|alas?|alos?|elo|ela|ar|er|ir|ing|ed|es|as|os|a|e|o|s)$", "", word) or word
+
+
+def overlap(asked: list[str], offered: str) -> float:
+    """How many of the words asked are in the offer, the longer ones worth more."""
+    have = {stem(w) for w in words_of(offered)}
+    return sum(1.0 + min(0.5, len(w) / 20) for w in dict.fromkeys(asked) if stem(w) in have or any(len(stem(w)) > 4 and h.startswith(stem(w)[:6]) for h in have))
+
+
+class Reader:
+    def __init__(self, facet: Any):
+        self.facet, self.look = facet, facet.look
+        self._folders: list[str] = []
+
+    # -- the way in -----------------------------------------------------------------------------------------------------------
+    def write(self, text: str, lang: str = "es", *, model: bool = True) -> dict[str, Any]:
+        """``{ok, doc, how: "model" | "words", missing}``."""
+        text = " ".join(str(text or "").split())[:1500]
+        if len(text) < 4:
+            return {"ok": False, "status": 400, "error": "Escribe qué quieres que haga / write what it should do"}
+        got = self._by_model(text, lang) if model else None
+        if got is None:
+            got = {**self.read(text, lang), "how": "words"}
+        doc = tidy(got["doc"])
+        doc["on"] = False
+        doc["asked"] = text
+        return {"ok": True, "doc": doc, "how": got["how"], "missing": got["missing"]}
+
+    # -- without a model ----------------------------------------------------------------------------------------------------------
+    def read(self, text: str, lang: str = "es") -> dict[str, Any]:
+        folders = _PATH.findall(text)
+        for n, path in enumerate(folders):                               # a path has the dots and bars a sentence is cut by
+            text = text.replace(path, f"ruta{n}x", 1)
+        self._folders = folders
+        plain = fold(text)
+        missing: list[str] = []
+        doc: dict[str, Any] = {"when": {}, "only": [], "steps": [], "result": "do"}
+        quoted = re.findall(r"[«\"“']([^»\"”']{2,80})[»\"”']", text)
+        if _ASK_FIRST.search(plain):
+            doc["result"] = "propose"
+        head, rest = self._split(" ".join(_ASK_FIRST.sub(" ", plain).split()))
+        self._when(head, rest, doc, quoted)
+        clauses = [c for c in re.split(r"\s*(?:[,;.:]|\by (?:luego|despues|tambien|ademas)\b|\band (?:then|also)\b|\b(?:luego|despues|then)\b|\by\b|\band\b)\s*", rest) if c.strip()]
+        for clause in clauses:
+            raw = clause
+            clause = " ".join(re.sub(r"\b(pero|but|por favor|please|que)\b", " ", clause).split())
+            if not clause or _ASK_FIRST.fullmatch(clause) or not words_of(_ASK_FIRST.sub(" ", clause)):
+                continue
+            if self._about_things(clause, doc):
+                continue
+            step = self._step(clause, raw, text, doc)
+            if step == "said":
+                continue
+            if step is None:
+                missing.append(self._own_words(raw, text, False))
+                continue
+            step["id"] = f"s{len(doc['steps']) + 1}"
+            doc["steps"].append(step)
+        self._order(doc)
+        doc["name"] = self._name(doc, lang)
+        return {"doc": doc, "missing": missing}
+
+    @staticmethod
+    def _split(plain: str) -> tuple[str, str]:
+        """The part that says when, and the part that says what to do."""
+        each = re.search(r"^(.*?)\b(cada|every|each) (?!vez|time|dia|noche|manana|tarde|semana|hora|lunes|martes|miercoles|jueves|viernes|sabado|domingo|day|night|week|hour|\d)(\w+(?: \w+)?) (que|i|we) (\w+)(.*)$", plain)
+        if each:                                                         # «transcribe cada vídeo que grabe»
+            return f"cuando {each[5]} {each[3]}", f"{each[1].strip()} {each[6].strip(' ,;')}".strip()
+        lead = re.search(rf"(?:^|[,;.] *|\b(?:y|and|pero|but) )(?:quiero que |i want (?:you )?to |que )?({_TRIGGER})\b", plain)
+        if lead:
+            start, after = lead.start(1), plain[lead.end(1):]
+            stop = re.search(r"[,:;]|\bentonces\b|\bthen\b", after)
+            verb = re.search(rf"(?<!\bse )(?<!\bme )(?<!\bla )(?<!\bel )(?<!\buna )(?<!\bun )\b(?:{_DO})\b", after[8:])
+            cut = min([m for m in (stop.start() if stop else None, verb.start() + 8 if verb else None) if m is not None], default=len(after))
+            rest = plain[:start].rstrip(" ,;.") + " , " + after[cut:].lstrip(" ,:;")
+            return f"{lead[1]}{after[:cut]}".strip(), rest.strip(" ,")
+        spans = [m for m in re.finditer(_CLOCK, plain)]
+        if spans:
+            rest, at = [], 0
+            for m in spans:
+                rest.append(plain[at:m.start()])
+                at = m.end()
+            return " ".join(m[0].strip() for m in spans), " ".join("".join([*rest, plain[at:]]).split()).strip(" ,;:")
+        button = re.match(r"^((?:un |una |a )?(?:boton|button|atajo|shortcut)(?: que| para| to| that)?)\s+(.*)$", plain)
+        return (button[1], button[2]) if button else ("", plain)
+
+    def _when(self, head: str, rest: str, doc: dict[str, Any], quoted: list[str]) -> None:
+        clock = self._clock(head)
+        if clock:
+            doc["when"] = {"on": "time", **clock}
+            things = self._things(rest)
+            if things:
+                doc["with"] = things
+            return
+        if not head or re.search(r"\b(boton|button|atajo|shortcut)\b|(cuando|when) (te )?(lo )?(pida|diga|i ask|pulse|toque)", head):
+            doc["when"] = {"on": "button"}
+            kind = self._kind(rest if not head else rest, first=True)
+            if kind:
+                doc["with"] = {"from": "selected", **kind}
+            return
+        for pattern, event in _EVENT_WORDS:
+            if re.search(pattern, head):
+                kept, cond = _AS_THING.get(event, ("", None))
+                holder = next(((a, k, t) for (a, k), t in self.look.materials.registry().kinds.items() if k == kept), None) if kept and self.look.materials else None
+                if holder and doc["steps"] == [] and re.search(r"\w", re.sub(r"\b(avis\w*|dimelo|tell me|let me know)\b", "", rest)):
+                    doc["when"] = {"on": "thing", "app": holder[0], "kind": holder[1], "type": holder[2]["type"], "change": "changed"}
+                    doc["only"] = [dict(cond)]
+                    return
+                doc["when"] = {"on": "event", "type": event}
+                self._saying(head, doc, quoted, "event.data.title")
+                return
+        kind = self._kind(head, elsewhere=rest)
+        if kind:
+            change = "changed" if re.search(r"\b(cambi|modific|edit|actualiz|retoc|corrij|reescrib|chang|updat)", head) else "new"
+            doc["when"] = {"on": "thing", **kind, "change": change}
+            self._saying(head, doc, quoted, "thing.title", kind)
+            return
+        best = max(((overlap(words_of(head), es + " " + en + " " + name.replace(".", " ")), name) for name, (es, en) in EVENTS.items()), default=(0.0, ""))
+        if best[0] >= 2.0:
+            doc["when"] = {"on": "event", "type": best[1]}
+        else:
+            doc["when"] = {"on": "button"}
+
+    def _saying(self, head: str, doc: dict[str, Any], quoted: list[str], field: str, kind: Optional[dict[str, str]] = None) -> None:
+        said = re.search(r"\b(?:con la palabra|que (?:diga|ponga|contenga|lleve|se llame|incluya|mencione)|llamad[oa]s?|titulad[oa]s?|sobre|que hablen? de|containing|called|named|about|that says?)\s+[«\"“']?([a-z0-9 ]{3,60})", head)
+        value = next((q for q in quoted if fold(q) in head), None) or (said[1].strip() if said else "")
+        value = re.sub(r"\s+(en|in|a|de|of)\s+\S+$", "", value) if value and value not in quoted else value
+        if not value and kind and kind.get("kind"):
+            # «cuando guarde una receta en Links»: a recipe is not a kind of Links, so it is what the page has to be about.
+            label = Words(self.look.materials.registry()).kind(kind.get("app", ""), kind["kind"], kind.get("type", ""), "es") if self.look.materials else ""
+            own = {stem(w) for w in words_of(label + " " + ALSO.get(fm.split_type(kind["type"])[0], "") if fm.is_type(kind.get("type")) else label)} | {stem(w) for w in words_of(self.facet.words().app(kind.get("app")))}
+            noun = re.search(r"\b(?:un|una|el|la|a|an|the)\s+(?:nuev[oa]\s+|new\s+)?([a-z]{4,})", head)
+            if noun and stem(noun[1]) not in own and not any(h.startswith(stem(noun[1])[:5]) for h in own):
+                value = noun[1]
+        if value:
+            doc["only"] = [{"field": field, "op": "contains", "value": value}]
+
+    @staticmethod
+    def _clock(head: str) -> Optional[dict[str, Any]]:
+        every = re.search(r"\b(?:cada|every)\s+(\d{1,3})\s*(minutos?|min|horas?|h|dias?|minutes?|hours?|days?)\b", head)
+        if every:
+            unit = every[2][0] if not every[2].startswith("min") else "m"
+            return {"every": f"{int(every[1])}{ {'h': 'h', 'd': 'd', 'm': 'm'}[unit] }"}
+        if re.search(r"\b(cada|every) (hora|hour)\b", head):
+            return {"every": "1h"}
+        days = [code for name, code in _DAYS.items() if re.search(rf"\b{name}s?\b", head)]
+        if re.search(r"lunes a viernes|laborables|entre semana|weekdays|monday to friday", head):
+            days = ["weekdays"]
+        elif re.search(r"fines? de semana|weekends?", head):
+            days = ["sat", "sun"]
+        daily = re.search(r"\b(cada|todos los|todas las|every|each) (dia|dias|noche|noches|manana|mananas|tarde|tardes|day|night|morning|evening)\b|\bdaily\b|\bdiario\b|\bcada dia\b", head)
+        weekly = re.search(r"\b(cada|una vez a la|every|once a) (semana|week)\b", head)
+        hour = re.search(r"\b(?:a las?|at|sobre las?)\s+(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm|de la manana|de la tarde|de la noche|del mediodia)?", head) or re.search(r"\b(\d{1,2}):(\d{2})\b()", head)
+        if not (days or daily or weekly or hour):
+            return None
+        if hour:
+            h, m, part = int(hour[1]), int(hour[2] or 0), hour[3] or ""
+            if part in ("pm", "de la tarde", "de la noche") and h < 12:
+                h += 12
+            elif not part and h < 12 and re.search(r"\b(noche|noches|night|evening|tarde|tardes)\b", head):
+                h += 12
+        else:
+            h, m = (22, 0) if re.search(r"noche|night", head) else (8, 30) if re.search(r"manana|morning", head) else (18, 0) if days or weekly or re.search(r"tarde|evening", head) else (9, 0)
+        out: dict[str, Any] = {"at": f"{h % 24:02d}:{m:02d}"}
+        if weekly and not days:
+            days = ["fri"]
+        if days:
+            out["days"] = list(dict.fromkeys(days))
+        return out
+
+    # .. which things
+    def _kind(self, text: str, first: bool = False, elsewhere: str = "") -> Optional[dict[str, str]]:
+        """The kind of thing a piece of text speaks of: ``{app, kind, type}``, or only ``{type}`` when no app is meant. The apps named in
+        ``elsewhere`` are where it goes, not where it comes from. What the things there are called counts too: if the invoices are among
+        the documents of an app, «una factura» is one of those."""
+        if self.look.materials is None:
+            return None
+        reg, words = self.look.materials.registry(), words_of(text)
+        if first:                                                       # «convertir una foto en figura 3D»: what goes in is said first
+            words = words_of(re.split(r"\b(?:en|a|into|to|para|como|as)\b", re.sub(r"^(?:que |para |to )?\S+ ", "", text, count=1))[0]) or words[:3]
+        if not words:
+            return None
+        counts = {(r["app"], r["kind"]): r["n"] for r in self.look.materials.rows("SELECT app, kind, count(*) AS n FROM things GROUP BY app, kind")}
+        named = {a for a in reg.names if any(stem(w) == stem(p) for p in words_of(self.facet.words().app(a)) + [fold(a)] for w in words)}
+        there = {a for a in reg.names if any(stem(w) == stem(p) for p in words_of(self.facet.words().app(a)) + [fold(a)] for w in words_of(elsewhere))} - named
+        titled: dict[tuple[str, str], int] = {}
+        noun = re.search(r"\b(?:un|una|el|la|los|las|a|an|the|my|mis)\s+(?:nuev[oa]s?\s+|new\s+)?([a-z]{5,})", text)
+        if noun and not first:
+            for r in self.look.materials.rows("SELECT app, kind, count(*) AS n FROM things WHERE folded LIKE ? GROUP BY app, kind", (f"%{stem(noun[1])}%",)):
+                titled[(r["app"], r["kind"])] = r["n"]
+        best: tuple[float, float, Optional[tuple[str, str]]] = (0.0, 0.0, None)
+        for (app, kind), thing in reg.kinds.items():
+            base = fm.split_type(thing["type"])[0]
+            label = overlap(words, f"{thing['label']['es']} {thing['label']['en']} {kind}")
+            score = 1.5 * label + 0.8 * overlap(words, ALSO.get(base, "")) + (2.5 if app in named else 0.0) - (3.0 if named and app not in named or app in there else 0.0)
+            score += min(1.8, 0.6 * (titled.get((app, kind), 0) + 1 if titled.get((app, kind)) else 0)) if not label else 0.0
+            if score > 0 and (label or app in named or titled.get((app, kind)) or overlap(words, ALSO.get(base, ""))):
+                best = max(best, (round(score, 3), min(counts.get((app, kind), 0), 500) / 500 + (0.01 if label else 0), (app, kind)), key=lambda b: b[:2])
+        if best[2] is None or best[0] < 0.8:
+            return None
+        app, kind = best[2]
+        thing = reg.kinds[(app, kind)]
+        base = fm.split_type(thing["type"])[0]
+        others = [k for k, t in reg.kinds.items() if fm.split_type(t["type"])[0] == base]
+        if app not in named and len(others) > 1 and not titled.get((app, kind)) and not overlap(words, f"{thing['label']['es']} {thing['label']['en']}"):
+            return {"type": base}                                        # «una foto»: any picture, of any app
+        return {"app": app, "kind": kind, "type": thing["type"]}
+
+    def _things(self, rest: str) -> Optional[dict[str, Any]]:
+        """The things a clock works on: «lo que haya guardado en Links esta semana», «los capítulos que he cambiado»."""
+        since = "7d" if re.search(r"semana|week", rest) else "30d" if re.search(r"\bmes\b|month", rest) else "1d" if re.search(r"\bhoy\b|today|del dia|\bayer\b|yesterday", rest) else "last"
+        about = re.search(r"\b(lo que|los|las|mis|todo lo que|todos los|todas las|what|the|my|everything|all)\b(.*)$", rest)
+        if not about:
+            return None
+        piece = re.split(r"[,;:]| y | and ", about[2])[0]
+        kind = self._kind(piece) or self._kind(rest)
+        if not kind:
+            return None
+        together = bool(re.search(r"\b(junt|reun|un solo|una sola|resum|recopil|together|digest|summar|combine)", rest))
+        return {"from": "things", **kind, "since": since, "limit": 10, "as": "together" if together else "each"}
+
+    def _about_things(self, clause: str, doc: dict[str, Any]) -> bool:
+        """A clause that only says which things («junta lo que he guardado en Links») and nothing to do with them."""
+        spec = doc.get("with")
+        if not spec or spec.get("from") != "things":
+            return False
+        return bool(re.search(r"^\s*(junta\w*|reune\w*|recopila\w*|coge\w*|mira\w*|toma\w*|gather|take|collect|put together|combine)\b", clause)) and not re.search(r"\b(haz|hazme|convierte|make|turn)\b", clause)
+
+    # .. what to do
+    def _step(self, clause: str, raw: str, text: str, doc: dict[str, Any]) -> Any:
+        if re.search(r"\b(avis\w*|dimelo|notific\w*|recuerdame|tell me|let me know|notify|remind)\b", clause) and not re.search(r"\bavisa a\b", clause):
+            return {"do": "notify", "title": "${result.title}"} if not any(s["do"] == "notify" for s in doc["steps"]) else "said"
+        if re.search(r"\b(bandeja|tray)\b", clause):
+            return {"do": "tray"}
+        mode = re.search(r"\b(?:modo|mode)\s+(?:de\s+)?([a-z]+)|\b([a-z]+) mode\b", clause)
+        if mode:
+            wanted = mode[1] or mode[2]
+            found = next((m for m in self.facet.modes() if fold(m["id"]) == wanted or any(fold(n).startswith(wanted[:6]) for n in m["name"].values())), None)
+            if found:
+                return {"do": "hub", "tool": "hub_mode_set", "args": {"mode": found["id"]}}
+        if re.search(r"\bfaustus\b", clause):
+            task = re.sub(r"^.*?\bfaustus\b\s*(?:que\s+|to\s+)?", "", raw).strip() or raw
+            return {"do": "faustus", "text": self._own_words(task, text), "at": "tonight" if re.search(r"esta noche|tonight", clause) else "now"}
+        if re.search(r"\b(copia de seguridad|backup)\b", clause):
+            return {"do": "hub", "tool": "hub_backup_run", "args": {}}
+        folder = re.search(r"\bruta(\d+)x\b", clause)
+        if folder and int(folder[1]) < len(self._folders):
+            return {"do": "save", "folder": self._folders[int(folder[1])]}
+        after = doc["steps"][-1]["id"] if doc["steps"] else ""
+        found = self.look.options(doc, after)
+        groups = {g["id"]: g["options"] for g in found["groups"]}
+        told = {stem(w) for w in words_of(" ".join((found.get("holds") or {}).get("label", {}).values()))}
+        asked = [w for w in words_of(clause) if stem(w) not in told] or words_of(clause)
+        adding = bool(re.search(r"\b(anad\w*|mete\w*|ponl\w* en|incluy\w*|adjunt\w*|add|attach|put (it|them) in)\b", clause))
+        textual = str((found.get("holds") or {}).get("type") or "").split("/")[0] in ("text", "page", "document", "quote")
+        reading = textual and bool(re.search(r"\b(audio|podcast)\b", clause)) or bool(re.search(r"\b(leeme\w*|leemelo|lee\w*lo|leelo|leer\w* en voz|en voz alta|escuch\w*|read (it|them)( aloud)?|listen)\b", clause))
+        transcribe = bool(re.search(r"\btranscri", clause))
+        ranked = []
+        for group in ("make", "add"):
+            for option in groups.get(group, []):
+                target = option["type"]
+                score = overlap(asked, " ".join([option["title"]["es"], option["title"]["en"]])) * 1.6 + overlap(asked, f"{option['detail']['es']} {option['detail']['en']}") * 0.7 \
+                    + overlap(asked, ALSO.get(target, "")) + (2.5 if any(stem(w) in {stem(x) for x in words_of(self.facet.words().app(option["app"])) + [fold(option["app"])]} for w in asked) else 0.0)
+                detail = fold(f"{option['detail']['es']} {option['detail']['en']}")
+                score += 3.0 if reading and target == "audio" and ("voz alta" in detail or "aloud" in detail) else 0.0
+                offered = {stem(w) for w in words_of(f"{option['title']['es']} {option['title']['en']} {detail}")}
+                score += 0.6 * sum(1 for w in asked if stem(w) in offered) / max(1, len(asked))
+                score += 3.0 if transcribe and "transcri" in fold(option["detail"]["es"]) else 0.0
+                if option.get("outside") and not re.search(r"\b(public\w*|envia\w*|manda\w*|publish|send|post)\b", clause):
+                    continue
+                score -= 0.35 * (len(option["step"]["chain"]) - 1) + ((0.0 if adding else 1.4) if group == "add" else 0.0) + 0.003 * min(len(ranked), 60)
+                ranked.append((round(score, 3), -len(ranked), option))
+        named = _EXTENSION.search(clause)
+        if named:
+            step = self._as_format(doc, _NAMED_FORMAT.get(named[1], named[1]))
+            if step:
+                ranked.append((2.2, 0, {"step": step}))
+        best = max(ranked, default=(0.0, 0, None), key=lambda r: r[:2])
+        if re.search(r"\b(resum\w*|traduc\w*|corrig\w*|reescrib\w*|guion|summar\w*|translat\w*|rewrite|proofread|script)\b", clause) and best[0] < 3.0 and "write" in groups:
+            return {"do": "write", "text": self._own_words(raw, text)}
+        if best[2] is not None and best[0] >= 0.85:
+            return dict(best[2]["step"])
+        if re.search(r"\b(abre\w*|abrir\w*|open)\b", clause):
+            app = next((a.id for a in self.facet.hub.apps if any(stem(w) == stem(p) for p in words_of(self.facet.words().app(a.id)) for w in asked)), "")
+            return {"do": "start_app", "app": app} if app else {"do": "open"}
+        return None
+
+    def _as_format(self, doc: dict[str, Any], extension: str) -> Optional[dict[str, Any]]:
+        """«a PDF»: what is in hand saved as that, or the shortest way to it."""
+        wanted, holder = fm.type_of_file("x." + extension), self._holder_before(doc)
+        if holder is None or self.look.materials is None:
+            return None
+        route = next((r for r in self.look.materials.registry().routes(holder, wanted, status=self.look.status(), trust=self.look.materials.trust(), limit=2) if not r.blocked), None)
+        return {"do": "make", "to": wanted, "chain": [s.id for s in route.steps], **({"export": route.export} if route.export else {})} if route else None
+
+    @staticmethod
+    def _own_words(piece: str, text: str, capital: bool = True) -> str:
+        """The clause as the person wrote it, with its accents and capitals."""
+        plain = fold(text)
+        at = plain.find(piece) if len(plain) == len(text) else -1
+        found = text[at:at + len(piece)] if at >= 0 else piece
+        return (found[:1].upper() if capital else found[:1]) + found[1:]
+
+    @staticmethod
+    def _order(doc: dict[str, Any]) -> None:
+        """Telling the person comes last, whatever the order it was said in."""
+        last = [s for s in doc["steps"] if s["do"] in ("notify",)]
+        doc["steps"] = [s for s in doc["steps"] if s not in last] + last
+
+    def _name(self, doc: dict[str, Any], lang: str) -> str:
+        words = self.facet.words()
+        made = next((words.step(s, lang)["text"] for s in doc["steps"] if s["do"] not in ("if", "notify")), "") or (words.step(doc["steps"][0], lang)["text"] if doc["steps"] else "")
+        first = made.split(", y luego")[0].split(", then")[0]
+        name = first if len(first) <= 60 else first[:58].rsplit(" ", 1)[0]
+        return name.rstrip(" ,.;:") or ("Atajo nuevo" if lang == "es" else "New shortcut")
+
+    # -- with the model ---------------------------------------------------------------------------------------------------------------
+    def brief(self) -> str:
+        """What the installed apps hold and can do, one line each."""
+        lines = []
+        if self.look.materials is not None:
+            reg = self.look.materials.registry()
+            lines.append("THINGS (app/kind | type | name):")
+            lines += [f"{a}/{k} | {t['type']} | {t['label']['es']}" for (a, k), t in sorted(reg.kinds.items())]
+            lines.append("CAN DO (id | takes → gives | what it does). «+ app/kind» adds to an existing thing:")
+            for app, e in reg.accepts:
+                if not e["outside"]:
+                    gives = "+ " + f"{app}/{e['into']}" if e["into"] else ", ".join(f"{app}/{g['kind']}" if g.get("kind") else g["type"] for g in e["gives"])
+                    lines.append(f"{app}:{e['id']} | {','.join([*e['types'], *e['kinds']])[:90]} → {gives} | {e['does']['es'][:90]}")
+            for app, rows in reg.delivers.items():
+                lines += [f"{app}:{e['id']} | {','.join(app + '/' + k for k in e['from'])} → {', '.join(app + '/' + g['kind'] if g.get('kind') else g['type'] for g in e['gives'])} | {e['does']['es'][:90]}" for e in rows if not e["outside"]]
+        lines.append("EVENTS (id | when):")
+        lines += [f"{e['type']} | cuando {e['label']['es']}" for e in self.look.catalogue()["events"] if e["known"]]
+        lines.append("MODES: " + ", ".join(m["id"] for m in self.facet.modes()))
+        return "\n".join(lines)
+
+    def _by_model(self, text: str, lang: str) -> Optional[dict[str, Any]]:
+        link = getattr(self.facet.hub, "link", None)
+        if link is None:
+            return None
+        system = f"""You turn a person's request into an automation, as JSON. Use only the ids listed below; never invent one.
+Shape: {{"name": short name in {'Spanish' if lang == 'es' else 'English'},
+ "when": {{"on":"thing","app":..,"kind":..,"change":"new"|"changed"}} | {{"on":"event","type":event id}} | {{"on":"time","at":"HH:MM","days":["mon".."sun"|"weekdays"]}} | {{"on":"time","every":"6h"}} | {{"on":"button"}},
+ "with": null | {{"from":"things","app":..,"kind":..,"since":"last"|"1d"|"7d"|"30d","as":"each"|"together","limit":10}} (for time and event) | {{"from":"selected","type":material type or "app","kind"}} (a button used on a thing),
+ "only": [{{"field":"thing.title"|"thing.summary"|"event.data.<name>","op":"contains"|"lacks"|"is"|"over"|"under","value":..}}],
+ "steps": [{{"do":"make","chain":[ids of CAN DO, in order],"export":"document/pdf" only to save as a format}} | {{"do":"make","chain":[one id with +],"into":{{"latest":"app/kind"}}}} | {{"do":"write","text":what the language model has to write from it}} |
+   {{"do":"notify","title":"${{result.title}}"}} | {{"do":"tray"}} | {{"do":"open"}} | {{"do":"faustus","text":task,"at":"now"|"tonight"}} | {{"do":"hub","tool":"hub_mode_set","args":{{"mode":id}}}} | {{"do":"if","all":[conditions on result.title]}}],
+ "result": "do", or "propose" when the person wants to be asked first,
+ "missing": [parts of the request that nothing here can do, in the person's words]}}
+Each step takes what the previous one gives. Do not add steps that were not asked for. "today" or "this week" on a schedule is "since".
+
+{self.brief()}"""
+        status, answer = link.chat("hub-shortcuts", {"messages": [{"role": "system", "content": system}, {"role": "user", "content": text}], "json": True, "max_tokens": 1500, "effort": "low", "timeout_s": MODEL_WAIT_S, "idle_timeout_s": 30})
+        found = answer.get("json") if status == 200 and answer.get("ok") else None
+        if found is None and status == 200:
+            try:
+                found = json.loads(re.search(r"\{.*\}", str(answer.get("text") or ""), re.S)[0])
+            except (TypeError, ValueError):
+                found = None
+        return self.ground(found, text, lang) if isinstance(found, dict) and isinstance(found.get("steps"), list) else None
+
+    def ground(self, found: dict[str, Any], text: str, lang: str) -> Optional[dict[str, Any]]:
+        """The model's answer against what is really there: what does not exist is dropped and said."""
+        missing = [str(m) for m in found.get("missing") or [] if m][:6]
+        doc = tidy({k: found.get(k) for k in ("name", "when", "with", "only", "result", "steps") if found.get(k)})
+        reg = self.look.materials.registry() if self.look.materials else None
+        for part in (doc["when"], doc.get("with") or {}):
+            if part.get("kind") and reg is not None:
+                known = reg.kinds.get((str(part.get("app") or ""), str(part["kind"]).split("/")[-1]))
+                if known is None and "/" in str(part["kind"]):
+                    known = reg.kinds.get(tuple(str(part["kind"]).split("/", 1)))
+                    part["app"] = str(part["kind"]).split("/", 1)[0]
+                if known is None:
+                    return None
+                part.update(kind=str(part["kind"]).split("/")[-1], type=known["type"])
+            if part.get("type") and part.get("on") != "event" and not fm.is_type(part["type"]):
+                return None
+        if doc["when"].get("on") not in ("thing", "event", "time", "button"):
+            return None
+        steps, doc["steps"] = doc["steps"], []
+        for step in steps:
+            if step.get("do") == "make":
+                into = step.get("into")
+                if isinstance(into, str) and fm.parse_uri(into) is None:
+                    step["into"] = {"latest": into}
+                chain = [str(c) for c in step.get("chain") or []]
+                step["chain"] = chain
+                last = chain[-1].split(":", 1) if chain else ["", ""]
+                entry = next((e for a, e in (reg.accepts if reg else []) if a == last[0] and e["id"] == last[-1].split("#")[0]), None) or \
+                    next((e for e in (reg.delivers.get(last[0], ()) if reg else ()) if e["id"] == last[-1].split("#")[0]), None)
+                if chain and entry is None:
+                    missing.append(" ".join(chain))
+                    continue
+                if entry is not None and not step.get("to"):
+                    give = entry["gives"][0] if entry["gives"] else {}
+                    step["to"] = step.get("export") or (f"{last[0]}/{give['kind']}" if give.get("kind") else give.get("type") or "")
+                elif not chain and step.get("export"):
+                    step["to"] = step["export"]
+                if self.look.after(self._holder_before(doc), step) is None:
+                    said = Words(reg).step(step, lang)["text"] if reg else str(step)
+                    missing.append(said)
+                    continue
+            doc["steps"].append(step)
+        if not doc["steps"]:
+            return None
+        if not doc["name"]:
+            doc["name"] = self._name(doc, lang)
+        return {"doc": doc, "missing": missing, "how": "model"}
+
+    def _holder_before(self, doc: dict[str, Any]) -> Any:
+        holder = self.look._start(doc)
+        for step in doc["steps"]:
+            holder = self.look.after(holder, step)
+        return holder
+
+
+__all__ = ["Reader", "ALSO", "overlap", "words_of", "stem"]

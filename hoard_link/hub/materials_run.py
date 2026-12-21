@@ -159,7 +159,8 @@ class Runner:
                           "arguments": {"export": route.export, "from": previous}})
         title, lang = " ".join(str(args.get("title") or "").split())[:200], self.lang(args)
         meta = {"start": start, "to": wanted or shown["to"], "route": route.id, "into": into, "title": title, "args": given, "lang": lang,
-                "project": args.get("project"), "replaces": replaces, "offers": offers, "by": by, "time": shown["time"], "does": shown["does"]}
+                "project": args.get("project"), "replaces": replaces, "offers": offers, "by": by, "time": shown["time"], "does": shown["does"],
+                **({"propose": True} if args.get("propose") is True else {})}
         if start.get("traits"):
             meta["reads"] = fw.reads_for(route.export or shown["to_type"], args.get("reads") or (route.steps[0].entry.get("reads") if route.steps else None))
         flow_id = f"mat-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
@@ -345,6 +346,8 @@ class Runner:
         for key, value in (("v", 1), ("flow_id", flow["flow_id"]), ("request_id", step["request_id"])):
             if key in props:
                 sent.setdefault(key, value)
+        if meta.get("propose") and entry["into"]:                        # the change waits inside the thing until the person keeps it
+            sent["_mode"] = "propose"
         mark(phase="sent", sent_request_id=sent.get("request_id") == step["request_id"], asks=None)
         answer, error = self.flows._call(step["app"], step["tool"], sent, timeout=TOOL_TIMEOUT_S[entry["time"]],
                                          reason=f"{entry['does']['es']}: {held.get('title') or ''}"[:200], session=flow["flow_id"])
@@ -624,6 +627,8 @@ class Runner:
         notify = self.hub.facet("notify")
         if notify is None or time.time() - (flow.get("created") or time.time()) < TELL_AFTER_S:
             return
+        if str(flow["material"].get("by") or "").startswith("shortcut:"):
+            return                                                       # its shortcut says it
         es = self.lang(flow["material"]) == "es"
         body = {"failed": ("No ha salido: " if es else "It did not come out: ") + str(shown.get("error") or ""),
                 "needs_input": "Falta un dato para seguir" if es else "One detail is missing to go on",

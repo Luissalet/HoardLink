@@ -29,6 +29,7 @@ which serves ``GET /api/family/things``, ``/api/family/things/preview``, ``/api/
 from __future__ import annotations
 
 import csv
+import functools
 import hashlib
 import inspect
 import json
@@ -168,7 +169,12 @@ VOCABULARY_JSON = json.dumps({
 def split_type(value: Any) -> tuple[str, str]:
     """``("mesh", "stl")`` of ``"mesh/stl"``, ``("mesh", "")`` of ``"mesh"``; ValueError when it is not in the
     vocabulary (an unknown format of a known type is kept: formats grow, types do not)."""
-    text = str(value or "").strip().lower()
+    return _split_type(str(value or ""))
+
+
+@functools.lru_cache(maxsize=4096)
+def _split_type(value: str) -> tuple[str, str]:
+    text = value.strip().lower()
     kind, _, fmt = text.partition("/")
     if kind not in TYPES or not re.fullmatch(r"[a-z0-9][a-z0-9+._-]{0,30}|", fmt):
         raise ValueError(f"unknown material: {value!r}")
@@ -183,6 +189,7 @@ def is_type(value: Any) -> bool:
         return False
 
 
+@functools.lru_cache(maxsize=16384)
 def fits(have: str, want: str) -> bool:
     """Whether a material ``have`` can go where ``want`` is asked, as it is or by kinship (``deck/pdf`` where
     ``document/pdf`` is asked). ``mesh`` takes any mesh; a ``have`` with no format only fits a ``want`` with none."""

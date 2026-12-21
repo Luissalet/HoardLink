@@ -1,0 +1,357 @@
+"""The shortcuts facet: rules and jobs read and written back, what starts one, its runs, the past, and a sentence made into one."""
+
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from hoard_link.hub import tools
+from hoard_link.hub.jobs import example_jobs
+from hoard_link.hub.rules import example_rules
+from hoard_link.hub.shortcuts_model import clock, first_unmet, from_job, from_rule, to_job, to_rule
+
+from ._hub_fakes import http, serve, ui_headers, wait_for
+from .test_materials import DOES, READER, _label, _slides, family  # noqa: F401
+
+PODCAST = {"things": [{"kind": "episode", "type": "audio", "label": _label("Episodio"), "formats": ["audio/mp3"]}],
+           "accepts": [{"type": ["text/markdown", "text/plain"], "tool": "read_aloud", "args": {"text": "$text", "title": "$title?"}, "gives": {"kind": "episode", "id": "id"},
+                        "does": {"es": "Lee el texto en voz alta", "en": "Reads the text aloud"}}]}
+AGENDA = {"things": [{"kind": "date", "type": "deadline", "label": _label("Plazo"), "formats": ["deadline/json"]}],
+          "accepts": [{"type": "text", "tool": "date_add", "args": {"text": "$text"}, "gives": {"kind": "date", "id": "id"}, "does": {"es": "Apunta el plazo", "en": "Notes the deadline"}}]}
+
+
+def _iso(ago_h: float = 0.0) -> str:
+    return (datetime.now(timezone.utc) - timedelta(hours=ago_h)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _run(hub, run_id, state="done"):
+    facet = hub.facet("shortcuts")
+
+    def there():
+        facet.runner.look_at_parked()
+        run = facet.runner.wait(run_id, 0.2)
+        return run if run and run["state"] == state else None
+    found = wait_for(there, timeout=12)
+    assert found, facet.store.run(run_id)
+    return facet.runner.view(found)
+
+
+def _podcast(add):
+    app = add("podcast", PODCAST)
+
+    def read(args):
+        n = str(len(app.things) + 1)
+        app.put("episode", n, args.get("title") or "Sin título", args["text"], updated=_iso())
+        return {"id": n}
+    app.handlers = {"read_aloud": read}
+    return app
+
+
+TO_DECK = {"do": "make", "to": "slides/deck", "chain": ["slides:deck_from_markdown"]}
+
+
+# ---- the document -------------------------------------------------------------------------------------------------------------
+
+def test_every_rule_and_job_comes_back_as_it_was():
+    for rule in example_rules():
+        back = to_rule(from_rule(rule), rule)
+        assert back is not None, rule["id"]
+        for key in ("name", "when", "then"):
+            assert back[key] == rule[key], (rule["id"], key)
+        assert back["enabled"] == rule.get("enabled", True) and back["cooldown_s"] == rule.get("cooldown_s", 5)
+    for i, job in enumerate(example_jobs()):
+        job = {"id": f"j{i}", "enabled": True, **job}
+        back = to_job(from_job(job), job)
+        assert back["then"] == job["then"] and back["at"] == job.get("at") and back["every"] == job.get("every") and back["days"] == job.get("days")
+
+
+def test_conditions_and_clocks():
+    ctx = {"thing": {"title": "Factura de la LUZ, enero"}, "event": {"data": {"price": "1.284,50 €"}}}
+    assert first_unmet([{"field": "thing.title", "op": "contains", "value": "recibo, factura"}], ctx) is None
+    assert first_unmet([{"field": "thing.title", "op": "lacks", "value": "luz"}], ctx)
+    assert first_unmet([{"field": "event.data.price", "op": "over", "value": 1000}, {"field": "event.data.price", "op": "under", "value": "1.300"}], ctx) is None
+    assert first_unmet([{"field": "thing.project", "op": "exists"}], ctx)
+    assert clock({"at": "18:00", "days": ["fri"]}, "es") == "Los viernes a las 18:00" and clock({"at": "1:30", "days": ["weekdays"]}, "es") == "De lunes a viernes a la 1:30"
+    assert clock({"every": "6h"}, "es") == "Cada 6 horas" and clock({"every": "1d"}, "en") == "Every day" and clock({"at": "08:30"}, "en") == "Every day at 8:30"
+
+
+def test_a_rule_is_edited_in_its_place_and_moves_when_it_has_to(family):
+    add, new_hub = family
+    add("reader", READER), _slides(add)
+    hub = new_hub()
+    hub.rules.add({"id": "rule-x", "name": "Avisa", "when": {"type": "a.b", "where": {"kind": "page"}, "odd": 1}, "then": [{"kind": "hub", "tool": "hub_notify", "args": {"title": "x"}, "extra": 2}], "cooldown_s": 7})
+    hub.rules.rules[0]["runs"] = 41
+    facet = hub.facet("shortcuts")
+    doc = tools.call(hub, "hub_shortcuts", {"id": "rule-x"})["shortcut"]["doc"]
+    assert doc["only"] == [{"field": "event.data.kind", "op": "is", "value": "page"}]
+    doc["name"], doc["places"] = "Avísame", ["palette"]
+    res = facet.save(doc)
+    rule = hub.rules.get("rule-x")
+    assert res["ok"] and not res.get("moved") and rule["name"] == "Avísame" and rule["runs"] == 41
+    assert rule["when"] == {"type": "a.b", "where": {"kind": "page"}, "odd": 1} and rule["then"][0]["extra"] == 2
+    assert facet.view(facet.get_doc("rule-x"))["places"] == ["palette"]
+
+    doc["only"].append({"field": "event.data.title", "op": "contains", "value": "café"})      # a rule cannot say this
+    moved = facet.save(doc)
+    assert moved["moved"] is True and hub.rules.get("rule-x") is None and moved["shortcut"]["runs"] == 41 and moved["shortcut"]["was"] == "rules"
+    back = facet.put_back(moved["shortcut"]["id"])
+    assert back["ok"] and hub.rules.get("rule-x")["runs"] == 41 and hub.rules.get("rule-x")["when"]["odd"] == 1 and facet._docs() == []
+
+    gone = facet.remove("rule-x")
+    assert hub.rules.get("rule-x") is None and facet.restore(gone["removed"])["ok"] and hub.rules.get("rule-x")["runs"] == 41
+    job = hub.jobs.add({"name": "Copia", "at": "04:00", "then": [{"kind": "hub", "tool": "hub_backup_run", "args": {}}]})["job"]
+    assert facet.switch(job["id"], False)["shortcut"]["on"] is False and hub.jobs.get(job["id"])["enabled"] is False
+
+
+# ---- what starts one ----------------------------------------------------------------------------------------------------------------
+
+def test_a_new_thing_runs_it_once_it_settles_and_not_what_it_made(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "old", "Viejo", "x", updated=_iso(100))
+    hub = new_hub()
+    facet, materials = hub.facet("shortcuts"), hub.facet("materials")
+    materials.refresh_all()
+    made = facet.save({"name": "A diapositivas", "on": True, "when": {"on": "thing", "app": "reader", "kind": "article"}, "only": [{"field": "thing.title", "op": "lacks", "value": "borrador"}],
+                       "steps": [TO_DECK, {"do": "notify", "title": "Lista: ${result.title}"}]})
+    assert made["ok"], made
+    heard = []
+    materials.on_change(heard.extend)
+
+    def arrives():
+        heard.clear()
+        materials.refresh("reader", full=True)
+        materials.refresh("slides", full=True)
+        facet.on_things(list(heard))
+    reader.put("article", "1", "Café", "# Café", updated=_iso())
+    reader.put("article", "2", "Borrador", "x", updated=_iso())
+    arrives()
+    facet.tick()
+    assert facet.store.runs() == []                                       # still settling
+    reader.put("article", "1", "Café", "# Café con leche", updated=_iso())
+    arrives()
+    facet.tick(time.time() + 30)
+    runs = facet.store.runs()
+    assert [r["trigger"]["title"] for r in runs] == ["Café"]
+    run = _run(hub, runs[0]["id"])
+    assert run["held"]["uri"] == "hoard://slides/deck/1" and slides.calls[0][1]["markdown"] == "# Café con leche"
+    assert [n["title"] for n in hub.facet("notify").history(limit=5)] == ["Lista: Café"]
+    assert facet.view(facet.get_doc(made["shortcut"]["id"]))["runs"] == 1
+    assert hub.events.query(type="shortcut.ran")[0]["data"]["result"] == "hoard://slides/deck/1"
+
+    facet.save({"name": "En redondo", "on": True, "when": {"on": "thing", "app": "slides", "kind": "deck"}, "steps": [{"do": "tray"}]})
+    facet.store.write("DELETE FROM seen WHERE uri LIKE 'hoard://slides/%'")
+    slides.things[("deck", "1")]["updated"] = _iso()
+    arrives()
+    facet.on_things([materials._plain_row(r) for r in materials.rows("SELECT * FROM things WHERE app='slides'")])
+    facet.tick(time.time() + 30)
+    other = next(r for r in facet.store.runs() if r["name"]["es"] == "En redondo")
+    assert _run(hub, other["id"])["state"] == "done" and other["chain"][0] == made["shortcut"]["id"]      # another may, and it knows whom it comes from
+
+
+def test_an_event_with_its_limits(family):
+    add, new_hub = family
+    hub = new_hub()
+    facet = hub.facet("shortcuts")
+    made = facet.save({"name": "Hay", "on": True, "when": {"on": "event", "type": "shop.back"}, "only": [{"field": "event.data.price", "op": "under", "value": 50}], "cooldown_s": 0,
+                       "steps": [{"do": "event", "type": "shop.back", "data": {"title": "otra vez", "price": 1}}, {"do": "notify", "title": "${event.data.title}"}]})["shortcut"]
+    facet.on_event(hub.events.emit("shop.back", {"title": "Caro", "price": 90}, source="shop"))
+    first = hub.events.emit("shop.back", {"title": "Barato", "price": "19,90 €"}, source="shop")
+    facet.on_event(first)
+    run = _run(hub, facet.store.runs()[0]["id"])
+    assert run["trigger"]["title"] == "Barato" and len(facet.store.runs()) == 1
+    for event in hub.events.query(type="shop.back"):
+        if event["data"]["title"] == "otra vez":
+            facet.on_event(event)                                          # its own event does not start it again
+    assert len(facet.store.runs()) == 1
+    for n in range(14):
+        facet.on_event(hub.events.emit("shop.back", {"title": f"n{n}", "price": 2}, source="shop"))
+    waiting = facet.store.runs(states=("waiting",))
+    assert len(waiting) == 3 and {r["batch"] for r in waiting} == {f"burst-{made['id']}"}
+    assert facet.waiting()[0]["actions"] == ["keep", "discard"]
+    assert facet.decide({"batch": waiting[0]["batch"], "shortcut": made["id"], "decision": "discard"})["decided"] == 3
+
+
+def test_the_same_failure_makes_it_rest(family):
+    add, new_hub = family
+    hub = new_hub()
+    facet = hub.facet("shortcuts")
+    made = facet.save({"name": "Falla", "on": True, "when": {"on": "event", "type": "x.y"}, "steps": [{"do": "procedure", "procedure": "p1"}]})["shortcut"]
+    for _ in range(3):
+        facet.on_event(hub.events.emit("x.y", {"title": "t"}, source="x"))
+        _run(hub, facet.store.runs()[0]["id"], "failed")
+    shown = facet.view(facet.get_doc(made["id"]))
+    assert shown["resting"]["error"] and len([n for n in hub.facet("notify").history(limit=20) if n["title"] == "Falla"]) == 2
+    facet.on_event(hub.events.emit("x.y", {"title": "t"}, source="x"))
+    assert facet.store.runs()[0]["state"] == "queued" and facet.store.runs()[0]["after"] > time.time() + 200
+    again = facet.decide({"run": facet.store.runs(states=("failed",))[0]["id"], "decision": "skip"})
+    assert again["ok"] and _run(hub, again["run"]["id"])["state"] == "done"
+
+
+# ---- a yes, a trial, the past ----------------------------------------------------------------------------------------------------------
+
+def test_a_proposal_waits_for_a_yes(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "1", "Café", "# Café", updated=_iso())
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    facet = hub.facet("shortcuts")
+    ident = facet.save({"name": "Propón", "when": {"on": "button"}, "with": {"from": "selected", "app": "reader", "kind": "article", "type": "page"}, "steps": [TO_DECK, {"do": "tray"}], "result": "propose",
+                        "places": ["palette"], "on": True})["shortcut"]["id"]
+    asked = facet.run({"id": "propón"})
+    assert asked["needs"] == "thing" and asked["recent"][0]["held"]["title"] == "Café"
+    run = _run(hub, facet.run({"id": ident, "uri": "hoard://reader/article/1"})["run"]["id"], "waiting")
+    assert slides.calls == [] and run["next"]["es"] == "Lo hace; Lo deja en la bandeja"
+    assert facet.decide({"run": run["id"], "decision": "discard"})["run"]["state"] == "discarded"
+    assert facet.decide({"run": run["id"], "decision": "undo"})["run"]["state"] == "waiting"
+    facet.decide({"run": run["id"], "decision": "keep"})
+    assert _run(hub, run["id"])["held"]["uri"] == "hoard://slides/deck/1" and hub.facet("tray").items()["items"][0]["uri"] == "hoard://slides/deck/1"
+    assert facet.decide({"run": run["id"], "decision": "keep"})["status"] == 409
+    names = [b["name"]["es"] for b in facet.buttons("palette", uri="hoard://reader/article/1")["buttons"]]
+    assert names == ["Propón"] and facet.buttons("palette")["buttons"] == [] and facet.buttons("palette", uri="hoard://slides/deck/1")["buttons"] == []
+
+
+def test_look_before_and_after_trying_it(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "1", "Café", "# Café\n\nTexto", updated=_iso(5), created=_iso(5))
+    reader.put("article", "2", "Té", "# Té", updated=_iso(50), created=_iso(50))
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    facet = hub.facet("shortcuts")
+    doc = {"name": "", "when": {"on": "thing", "app": "reader", "kind": "article"}, "steps": [TO_DECK, {"do": "make", "to": "document/pdf", "export": "document/pdf", "chain": []}, {"do": "notify", "title": "Va ${result.title}"}]}
+    seen = facet.look.preview(doc)
+    assert [i["held"]["title"] for i in seen["inputs"]] == ["Café", "Té"] and seen["steps"][0]["how"] == "try" and seen["steps"][0]["handed"].startswith("# Café") and slides.calls == []
+    assert seen["steps"][2]["says"]["title"] == "Va Café" and seen["steps"][1]["expects"]["type"] == "document/pdf"
+    tried = facet.attempt({"doc": doc, "upto": "s1"})
+    assert _run(hub, tried["run"]["id"])["held"]["uri"] == "hoard://slides/deck/1" and len(slides.calls) == 1
+    seen = facet.look.preview(doc)
+    assert seen["steps"][0]["how"] == "before" and seen["steps"][0]["out"]["uri"] == "hoard://slides/deck/1" and seen["steps"][1]["how"] == "live" and seen["steps"][1]["out"]["name"].endswith(".pdf")
+    assert facet.list()["shortcuts"] == [] and hub.events.query(type="shortcut.ran") == []         # a trial is not a run of its own
+
+    tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/2", "to": "deck"})              # by hand: it is known too
+    past = facet.look.past(doc, 7)
+    assert past["total"] == 2 and past["says"]["es"] == "Habría corrido 2 veces en la última semana"
+    assert [r["held"]["title"] for r in past["runs"]] == ["Café", "Té"] and past["runs"][1]["already"]["uri"] == "hoard://slides/deck/2" and past["runs"][0]["tells"] == ["Va Café"]
+    assert facet.look.past({**doc, "only": [{"field": "thing.title", "op": "contains", "value": "te"}]}, 7)["left"]["only"] == 1
+    assert facet.look.past({"when": {"on": "time", "at": "00:00"}, "steps": [{"do": "notify", "title": "x"}]}, 7)["total"] == 7
+
+    more = facet.look.options(doc, "s1")
+    assert more["holds"]["label"]["es"] == "Presentación" and [o["step"]["export"] for g in more["groups"] if g["id"] == "save" for o in g["options"]] == ["deck/pptx", "document/pdf", "text/markdown"]
+    wrong = facet.save({**doc, "on": True, "steps": [{"do": "make", "to": "slides/deck", "chain": ["slides:nothing"]}, {"do": "notify"}, {"do": "write"}]})
+    assert wrong["ok"] is False and wrong["problems"][0]["at"] == "s3"
+
+
+def test_the_clock_puts_things_together_with_the_model(family, monkeypatch):
+    add, new_hub = family
+    reader, podcast = add("reader", READER), _podcast(add)
+    for n, title in enumerate(("Uno", "Dos")):
+        reader.put("article", str(n), title, f"# {title}\n\n## Dentro\n\nTexto {n}", updated=_iso(30 - n), created=_iso(30 - n))
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    asked = []
+    monkeypatch.setattr(hub.link, "chat", lambda app, body: (asked.append(body), (200, {"ok": True, "text": "Esta semana: uno y dos."}))[1])
+    facet = hub.facet("shortcuts")
+    at = datetime.now() - timedelta(minutes=1)
+    ident = facet.save({"name": "La semana", "on": True, "when": {"on": "time", "at": at.strftime("%H:%M")}, "with": {"from": "things", "app": "reader", "kind": "article", "since": "7d", "as": "together"},
+                        "steps": [{"do": "write", "text": "Resume"}, {"do": "make", "to": "podcast/episode", "chain": ["podcast:read_aloud"]}]})["shortcut"]["id"]
+    facet.tick()
+    assert facet.store.runs() == []                                       # switched on after its time: tomorrow
+    facet._touch(ident, lambda d: d.update(on_since=time.time() - 90000))
+    facet.tick()
+    facet.tick()
+    assert len(facet.store.runs()) == 1
+    run = _run(hub, facet.store.runs()[0]["id"])
+    given = asked[0]["messages"][1]["content"]
+    assert given.startswith("Resume\n\n---\n\n# La semana, ") and given.index("## Uno") < given.index("## Dos") and "### Dentro" in given
+    assert podcast.calls[0][1]["text"] == "Esta semana: uno y dos." and run["held"]["app"] == "podcast"
+
+
+def test_it_goes_on_after_a_restart(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "1", "Café", "# Café", updated=_iso())
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    facet = hub.facet("shortcuts")
+    doc = facet.save({"name": "Dos", "when": {"on": "button"}, "steps": [{"do": "tool", "app": "slides", "tool": "deck_from_markdown", "args": {"markdown": "x"}}, {"do": "tray"}]})["shortcut"]["doc"]
+    lost = facet.runner.new(facet.get_doc(doc["id"]), {"kind": "button"}, None, by="person", state="held")
+    lost.update(state="running")
+    lost["steps"][0].update(state="running", sent=True)
+    facet.store.put_run(lost)
+    facet.runner.start()
+    shown = facet.runner.view(facet.store.run(lost["id"]))
+    assert shown["state"] == "confirm" and slides.calls == []
+    facet.decide({"run": lost["id"], "decision": "again"})
+    assert _run(hub, lost["id"])["held"]["uri"] == "hoard://slides/deck/1" and slides.calls[0][1]["markdown"] == "x"
+
+
+# ---- a sentence --------------------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def written(family):
+    add, new_hub = family
+    reader = add("reader", READER)
+    _slides(add), _podcast(add), add("agenda", AGENDA)
+    reader.put("article", "1", "Café", "# Café", updated=_iso())
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    return hub
+
+
+@pytest.mark.parametrize("text, when, steps, result", [
+    ("Cuando guarde un artículo, hazme una presentación y avísame", {"on": "thing", "app": "reader", "kind": "article"}, ["slides:deck_from_markdown", "notify"], "do"),
+    ("cada viernes a las 6 de la tarde junta los artículos de la semana y léemelos en voz alta", {"on": "time", "at": "18:00", "days": ["fri"]}, ["podcast:read_aloud"], "do"),
+    ("Cuando vuelva a haber stock de algo que vigilo, avísame", {"on": "event", "type": "tantalus.event.restock"}, ["notify"], "do"),
+    ("si cambia un artículo apunta el plazo, pero pregúntame antes", {"on": "thing", "app": "reader", "kind": "article", "change": "changed"}, ["agenda:date_add"], "propose"),
+    ("every day at 7:30 read my articles aloud and tell me", {"on": "time", "at": "07:30"}, ["podcast:read_aloud", "notify"], "do"),
+])
+def test_a_sentence_becomes_one(written, text, when, steps, result):
+    got = written.facet("shortcuts").write(text, model=False)
+    doc = got["doc"]
+    assert got["how"] == "words" and doc["on"] is False and doc["result"] == result and not got["missing"], got
+    assert {k: doc["when"].get(k) for k in when} == when
+    assert [(s.get("chain") or [s["do"]])[-1] for s in doc["steps"]] == steps
+    assert got["problems"] == []
+
+
+def test_a_sentence_with_words_to_look_for_and_something_impossible(written):
+    facet = written.facet("shortcuts")
+    got = facet.write("cuando guarde un artículo que diga «receta», hazme una presentación y riega las plantas", model=False)
+    assert got["doc"]["only"] == [{"field": "thing.title", "op": "contains", "value": "receta"}] and got["missing"] == ["riega las plantas"]
+
+
+def test_the_model_is_checked_against_what_there_is(written, monkeypatch):
+    facet = written.facet("shortcuts")
+    said = {"name": "Audio diario", "when": {"on": "time", "at": "09:00"}, "with": {"from": "things", "app": "reader", "kind": "article", "since": "1d", "as": "each"},
+            "steps": [{"do": "make", "chain": ["podcast:read_aloud"]}, {"do": "make", "chain": ["podcast:fly"]}], "result": "do", "missing": []}
+    monkeypatch.setattr(written.link, "chat", lambda app, body: (200, {"ok": True, "json": said, "text": json.dumps(said)}))
+    got = facet.write("cada mañana a las nueve, los artículos de ayer en audio")
+    assert got["how"] == "model" and [s["to"] for s in got["doc"]["steps"]] == ["podcast/episode"] and got["missing"] == ["podcast:fly"] and got["problems"] == []
+    monkeypatch.setattr(written.link, "chat", lambda app, body: (503, {"ok": False, "error": "unavailable"}))
+    assert facet.write("cuando guarde un artículo, hazme una presentación")["how"] == "words"
+
+
+def test_the_gallery_the_page_and_the_routes(written):
+    facet = written.facet("shortcuts")
+    items = facet.gallery()
+    assert len(items) == 10 and all(i["on"] is False for i in items) and all(i["lacks"] for i in items if i["id"] == "g-sell")
+    server = serve(written)
+    try:
+        base, headers = written.config.url, ui_headers(written)
+        assert http(base + "/api/shortcuts")[0] == 401
+        saved = http(base + "/api/shortcuts/save", {"doc": {"name": "Uno", "when": {"on": "button"}, "steps": [{"do": "notify", "title": "Hola"}], "places": ["home", "phone"], "on": True}}, headers)[1]["shortcut"]
+        listed = http(base + "/api/shortcuts", headers=headers)[1]
+        assert [s["name"]["es"] for s in listed["shortcuts"]] == ["Uno"] and http(base + f"/api/shortcuts?version={listed['version']}", headers=headers)[1]["same"] is True
+        run = http(base + "/api/shortcuts/run", {"id": saved["id"]}, headers)[1]["run"]
+        assert http(base + f"/api/shortcuts/run?id={run['id']}&wait=5", headers=headers)[1]["run"]["state"] == "done"
+        assert http(base + "/api/shortcuts/buttons?place=home", headers=headers)[1]["buttons"][0]["path"] == f"/s/{saved['id']}"
+        cat = http(base + "/api/shortcuts/catalogue", headers=headers)[1]
+        assert cat["things"][0]["n"] == 1 and any(e["type"] == "tantalus.event.restock" for e in cat["events"]) is False      # nobody here sells anything
+    finally:
+        server.shutdown()
+    assert tools.call(written, "hub_shortcut_run", {"id": "uno"})["run"]["state"] == "done"

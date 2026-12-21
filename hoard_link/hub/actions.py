@@ -164,7 +164,7 @@ def run_one(hub: Any, action: dict[str, Any], ctx: dict[str, Any], *, caller: st
                 data = {"value": data}
             via = ctx.get("rule", {}).get("id") if isinstance(ctx.get("rule"), dict) else None
             if via:
-                data = {**data, "_via_rule": via}
+                data = {**data, "_via_rule": via, **({"_via": list(ctx["via"])} if ctx.get("via") else {})}
             ev = hub.events.emit(str(action.get("type")), data, source=str(action.get("source") or "hub"))
             return {"kind": kind, "ok": True, "event_id": ev["id"], "type": ev["type"]}
         if kind == "brain":
