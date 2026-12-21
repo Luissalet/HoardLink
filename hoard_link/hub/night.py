@@ -43,12 +43,23 @@ class NightFacet(Facet):
         super().__init__(hub)
         self._path = os.path.join(hub.config.data_dir, "night.json")
         self._lock = threading.Lock()
+        self._known = (0.0, "")
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
 
     # -- Faustus -----------------------------------------------------------------
+    def _base(self) -> str:
+        """Where Faustus is. Its health probe is short and a Faustus at work can miss it, so an address that answered
+        in the last two minutes is still asked."""
+        found = _url(self.hub)
+        if found:
+            self._known = (time.monotonic(), found)
+        elif (self.hub.placement.state().get("job") or {}).get("running") or time.monotonic() - self._known[0] > 120:
+            return ""
+        return self._known[1]
+
     def _ask(self, method: str, path: str, body: Any = None, timeout: float = 30.0) -> tuple[Optional[int], bytes, str]:
         """``(status, body, content type)``; status None when Faustus does not answer."""
-        base = _url(self.hub)
+        base = self._base()
         if not base:
             return None, b"", ""
         request = urllib.request.Request(base + THERE + path, method=method, headers={

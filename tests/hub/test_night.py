@@ -50,6 +50,14 @@ def faustus():
     server.server_close()
 
 
+def test_a_busy_faustus_that_misses_its_health_probe_is_still_asked(facet, faustus, monkeypatch):
+    assert facet.deliveries()["pieces"]
+    monkeypatch.setattr(night, "_url", lambda hub: "")
+    assert not facet.deliveries().get("saved")
+    facet.where["job"] = {"running": True}
+    assert facet.deliveries()["saved"]
+
+
 @pytest.fixture
 def facet(tmp_path, faustus):
     where = {"location": "sparks", "urls": {"faustus": faustus.url}}
