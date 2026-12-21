@@ -20,3 +20,15 @@ data-*/
 .playwright-mcp/
 .hoard-integration.json
 .impeccable/
+
+# Local notes, run output and databases: never published
+OBJETIVOS.md
+PENDIENTES.md
+.env
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+.agora/
+node_modules/

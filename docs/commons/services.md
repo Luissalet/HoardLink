@@ -693,7 +693,6 @@ instances in the same process, so later jobs use CPU instead of retrying a broke
 native runtime. Memory pressure does not disable CUDA, and explicit `cuda` remains
 an explicit choice. Restart after installing the missing libraries to retry automatic GPU use.
 
-Windows validation and known limitations: [validation record](windows-validation.md).
 
 ### Shared live storage (Atlas)
 

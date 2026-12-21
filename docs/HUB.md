@@ -497,7 +497,7 @@ fragment (`phileas`). `data/hub.json`:
   "roots": [],                 // more folders whose children are repositories
   "extra": [],                 // repositories anywhere else
   "exclude": ["scratch"],      // folder names or absolute paths to leave out
-  "faustus_dir": "D:/LocalAI/faustus",   // default: the hub's faustus_dir
+  "faustus_dir": "C:/Faustus",   // default: the hub's faustus_dir
   "portfolio_dir": "…/portfolio-react",
   "stray_prefixes": ["claude/"],
   "default_branches": ["main", "master"],

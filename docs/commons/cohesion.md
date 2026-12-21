@@ -107,7 +107,7 @@ La integración real Atlas–Hub comprueba el mismo archivo entre dos consumidor
 clientes Python/Node, cambios de revisión, reutilización e invalidación, rechazo
 de identidad falsificada y restauración que conserva la edición en uso. Todo
 en carpetas aisladas con datos sintéticos; no equivale a probar todos los flujos
-reales de todos los Hoards. Registro: [validación de Atlas](atlas-validation.md).
+reales de todos los Hoards.
 
 Un Hoard adicional para orquestación, scraping genérico, memoria genérica o tareas
 duplicaría Hub, Reach, Funes/Borges/Dorian o las agendas ya existentes.
@@ -126,4 +126,3 @@ El inventario no lee bases privadas, documentos ni tokens para volcarlos.
 arranca nada. Sus señales de código solo indican archivo/línea: hay que leerlas
 antes de llamar duplicación a una alternativa legítima.
 
-Validación y límites de este cambio: [registro de pruebas](cohesion-validation.md).

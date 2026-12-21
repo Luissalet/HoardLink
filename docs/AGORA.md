@@ -527,7 +527,7 @@ Write with `hub_agora_checkpoint` / `POST /api/agora/checkpoint`:
   "expected_revision": 0,
   "payload": {
     "summary": "Implementation ready; resume with the integration check",
-    "workspace": "D:/LocalAI/candidates/example",
+    "workspace": "C:/work/candidates/example",
     "branch": "checkpoint-work",
     "base_head": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
     "head": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

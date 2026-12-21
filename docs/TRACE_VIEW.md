@@ -48,6 +48,4 @@ The root uses a fresh 32-digit lowercase hexadecimal trace ID and 32 zeroes for 
 python scripts/sync_vendored.py --roots "<raíz con los árboles aislados autorizados>" --apps cookhoard jobhunter ledger links people --files hoard-link.js trace-view.js trace-view.css --check
 ```
 
-**Repositorios que requieren comprobación previa.** El [inventario histórico](commons/cohesion-inventory-2026-10-04.json) registra cambios locales de `server/hoard-commons/fam-services.js` en CookHoard, JobHunter's Hoard, Ledger's Hoard, Links Hoard y People's Hoard. Un refresco general vuelve a escribir ese archivo cuando difiere del canónico. La lista de archivos del paso 3 lo deja fuera. El inventario es histórico. El estado actual de los tres destinos de T3 se debe comprobar en los árboles de esos repositorios antes de la sincronización.
-
 En los consumidores Python, el script solo actualiza el paquete Python. La tarea que adopte el visor en una aplicación de ese tipo debe servir explícitamente los dos recursos web canónicos.
