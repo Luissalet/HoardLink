@@ -183,14 +183,18 @@ function cached(key, ms, make) {
 const forget = (part) => { for (const key of [...cache.keys()]) if (key.includes(part)) cache.delete(key); };
 
 /** The preview of a thing with every address ready for this page. Its own app answers first; else the Hub. */
-export function previewOf(uri) {
-  return cached('preview ' + uri, 20000, async () => {
+export function previewOf(uri, { revision = '', at = '' } = {}) {
+  const old = (revision ? '&revision=' + q(revision) : '') + (at ? '&at=' + q(at) : '');      // an earlier version: the app's own, or the one the Hub kept
+  return cached('preview ' + uri + old, 20000, async () => {
     await ready;
     const parsed = parse(uri);
     if (parsed && parsed.app === info.app && info.things) {
-      try { return await ask('things/preview?uri=' + q(uri), { base: FAMILY }); } catch (error) { if (error.status === 404) throw error; }
+      try {
+        const data = await ask('things/preview?uri=' + q(uri) + old, { base: FAMILY });
+        if (!old || data.asked || (revision && String(data.revision || '') === revision)) return data;
+      } catch (error) { if (error.status === 404 && !old) throw error; }
     }
-    return prefixed(await ask('/api/things/preview?uri=' + q(uri)));
+    return prefixed(await ask('/api/things/preview?uri=' + q(uri) + old));
   });
 }
 function prefixed(data) {
@@ -908,6 +912,37 @@ class HoardPreview extends HTMLElement {
 }
 if (!customElements.get('hoard-preview')) customElements.define('hoard-preview', HoardPreview);
 
+/** <hoard-compare before="hoard://…?revision=…" after="hoard://…">: two versions, one against the other (docs/commons/compare.md).
+ *  .data = {before, after} takes them in the hand: texts, blocks, previews or objects. What it does is in compare-view.js. */
+class HoardCompare extends HTMLElement {
+  static get observedAttributes() { return ['before', 'after', 'view', 'choose', 'bare', 'before-label', 'after-label']; }
+  #data = null; #view = null; #due = 0;
+  connectedCallback() { if (!this.style.display) this.style.display = 'block'; this.#go(); }
+  disconnectedCallback() { this.#view?.stop(); this.#view = null; }
+  attributeChangedCallback(name, before, after) { if (before === after || !this.isConnected) return; if (name === 'before' || name === 'after') this.#data = null; this.#go(); }
+  set data(value) { this.#data = value; if (this.isConnected) this.#go(); }
+  get data() { return this.#data; }
+  get result() { return this.#view?.result || null; }
+  get merged() { return this.#view ? this.#view.merged : null; }
+  next() { return this.#view?.next(); }
+  previous() { return this.#view?.previous(); }
+  go(id) { return this.#view?.go(id); }
+  keep(ids) { return this.#view?.keep(ids); }
+  discard(ids) { return this.#view?.discard(ids); }
+  key(event) { return this.#view?.key(event); }
+  #go() {
+    clearTimeout(this.#due);
+    this.#due = setTimeout(async () => {
+      const [before, after] = [this.getAttribute('before'), this.getAttribute('after')]; const both2 = this.#data || (before || after ? { before, after } : null); if (!both2) return;
+      const { CompareView } = await comparing(); if (!this.isConnected) return; this.#view ||= new CompareView(this); this.#view.show(both2.before, both2.after);
+    });
+  }
+}
+const comparing = () => import(new URL('compare-view.js', import.meta.url).href);
+if (!customElements.get('hoard-compare')) customElements.define('hoard-compare', HoardCompare);
+/** compare(before, after, {title, labels, choose, onChoose, from, view}): the two in a window over the page. */
+const compareWindow = (before, after, options) => comparing().then((m) => m.openWindow(before, after, options)).catch(complain);
+
 // ------------------------------------------------------------------------------------------------------------ what is selected
 
 const g = window.hoardGestures && typeof window.hoardGestures === 'object' ? window.hoardGestures : {};
@@ -1524,9 +1559,9 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 
 // ------------------------------------------------------------------------------------------------------------ start
 
-/** What another module of the family draws with (world.js): the same nodes, look, windows and way to the Hub. */
-export const kit = { el, icon, ask, lang, both, shade, windowed, appName, loadNames, mark, openThing, convert };
-const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+/** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
+export const kit = { el, icon, ask, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
+const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export default g;
 async function start() {

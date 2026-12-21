@@ -113,13 +113,14 @@ def test_a_hub_that_is_down_is_said_in_one_answer(tmp_path, monkeypatch):
 
 
 def test_the_node_copies_are_the_same_files():
-    for name in ("gestures.js", "hoard-theme.css", *("fonts/" + f for f in fam_gestures.FONTS)):
+    for name in ("gestures.js", "compare.js", "compare-view.js", "hoard-theme.css", *("fonts/" + f for f in fam_gestures.FONTS)):
         assert (COMMONS / name).read_bytes() == (ROOT / "hoard_link" / "ui" / name).read_bytes(), name
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
 def test_the_node_twin_says_the_same(tmp_path):
-    subprocess.run(["node", "--check", str(COMMONS / "gestures.js")], check=True)
+    for name in ("gestures.js", "compare.js", "compare-view.js"):
+        subprocess.run(["node", "--check", str(COMMONS / name)], check=True)
     source = (COMMONS / "fam-gestures.js").read_text(encoding="utf-8")
     for name in ("GET_ALLOWED", "POST_ALLOWED", "FILES"):
         node = re.search(rf"{name} = /\^?(.*?)\$?/;", source).group(1).replace("\\/", "/")
@@ -136,7 +137,7 @@ def test_the_node_twin_says_the_same(tmp_path):
         html: injectGestures(injectGestures("<body>a</body>")), about: describe({ id: "x", "x-family": { open: [{ uri: "u", path: "p" }, { uri: "u", path: "p", locator: "l" }] } }), open: GESTURES_PUBLIC_PATHS }));"""
     (tmp_path / "t.mjs").write_text(script)
     out = json.loads(subprocess.run(["node", "t.mjs"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout)
-    assert out["first"]["installed"] and out["again"] == out["first"] and len(out["routes"]) == 9
+    assert out["first"]["installed"] and out["again"] == out["first"] and len(out["routes"]) == 9 + len(fam_gestures.COMPARE_PATHS)
     assert out["html"] == '<body>a<script type="module" src="/api/family/gestures.js"></script></body>'
     assert out["about"] == fam_gestures.describe({"id": "x", "x-family": {"open": [{"uri": "u", "path": "p"}]}})
     assert out["open"] == list(fam_gestures.GESTURES_PUBLIC_PATHS)
