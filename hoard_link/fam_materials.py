@@ -157,6 +157,7 @@ NEEDS = ("model", "gpu", "internet")
 BLOCKS = ("image", "gallery", "text", "code", "table", "audio", "video", "mesh", "document", "colors", "facts", "link", "place")
 MAX_TEXT, MAX_ROWS, MAX_IMAGES, MAX_PEAKS, MAX_FACTS = 6000, 50, 24, 400, 12
 MAX_THINGS, DEFAULT_THINGS = 500, 100
+MAX_ALL = 20_000                  # ``all=1``: the search index of the Hub asks once a day for everything there is
 
 #: The vocabulary as the Node twin and the pages read it (``js/hoard-commons/family-materials.json``, generated).
 VOCABULARY_JSON = json.dumps({
@@ -1016,7 +1017,7 @@ class Provider:
 
     async def things(self, params: dict[str, str]) -> tuple[int, dict[str, Any]]:
         try:
-            limit = max(1, min(MAX_THINGS, int(params.get("limit") or DEFAULT_THINGS)))
+            limit = max(1, min(MAX_ALL if params.get("all") == "1" else MAX_THINGS, int(params.get("limit") or DEFAULT_THINGS)))
         except ValueError:
             limit = DEFAULT_THINGS
         head = {"ok": True, "v": VERSION, "app": self.app}

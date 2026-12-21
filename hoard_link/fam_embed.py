@@ -103,6 +103,8 @@ def embed_texts(texts: Sequence[str], *, kind: str = "document", normalize: bool
     ``"document"`` or ``"query"`` (models with asymmetric prefixes embed them differently); ``normalize`` returns unit-length vectors.
 
     Returns ``{ok, model, dim, vectors: [[float]...], via}``, one vector per text in order; ``model`` and ``dim`` identify the vector space.
+    ``model="hub"`` asks the Hub's own small encoder instead (:mod:`hoard_link.encoder`, ``via: "hub"``): 384 numbers, a few milliseconds a
+    sentence, no other app needed. It is the one for anything new; without it the answer is in the space the stored vectors are already in.
     When Mopple cannot be reached and ``local_fallback`` is set, ``link.embed`` (a :class:`hoard_link.Link`, default one for this app; needs
     ``httpx``) answers instead with ``via: "local"`` and its own ``model`` (``kind`` is ignored there: no prefixes). A failure after the
     first batch is an error, never a mix of two models."""

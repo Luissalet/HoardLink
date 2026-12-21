@@ -379,7 +379,7 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
       const found = await one(ref);
       return found ? send(res, 200, { ...head, things: [found], more: false }) : send(res, 404, { ok: false, reason: "not_found" });
     }
-    const limit = Math.max(1, Math.min(MAX_THINGS, Number.parseInt(first(q.limit), 10) || DEFAULT_THINGS));
+    const limit = Math.max(1, Math.min(first(q.all) === "1" ? 20000 : MAX_THINGS, Number.parseInt(first(q.limit), 10) || DEFAULT_THINGS));
     const since = iso(first(q.since));
     let wanted = first(q.kind).split(",").filter(Boolean);
     wanted = wanted.length ? wanted : null;
