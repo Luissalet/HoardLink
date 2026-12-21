@@ -70,6 +70,7 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 
 /* Desk */
 #mz{position:fixed;inset:0}
+#vivo{position:fixed;inset:var(--barra) 0 var(--est)}#vivo[hidden]{display:none}
 .mz-cen{position:absolute;inset:0 var(--der) 0 var(--izq);background:var(--hoard-base);overflow:hidden}
 .mz-herr{position:absolute;inset:var(--barra) 0 auto;height:40px;display:flex;align-items:center;gap:10px;padding:0 12px;z-index:9;border-bottom:1px solid var(--hoard-linea)}
 .mz-herr .h-seg,.mz-herr .h-sel{height:26px}.mz-herr .h-seg>button{font-size:var(--hoard-f1)}.mz-herr .h-sel{width:auto;font-size:var(--hoard-f1)}

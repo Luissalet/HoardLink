@@ -46,6 +46,7 @@ The family layer (0.4): events, calls between apps, rules, jobs, backups
 GET  /api/events               ?since_id&type&source&since&until&text&limit
 GET  /api/events/stream        Server-Sent Events, ?since_id (long-lived), ?plain=1 without the event: line
 GET  /api/events/stats         counts by type/source
+GET  /map                      the living map (live_map.py); its data under /api/map, and as it changes in /api/map/stream
 POST /api/events               (family token or the UI) {type, data, source?}
 GET  /api/apps/<id>/tools      the app's own tool catalogue
 POST /api/apps/<id>/call       (family token or the UI) {tool, arguments} → run it with that app's token
@@ -185,7 +186,7 @@ class _HubServer(ThreadingHTTPServer):
     def __init__(self, address, handler, hub):
         super().__init__(address, handler)
         self.agora_work = AgoraHTTP()
-        self.directory = AppDirectory(hub)
+        self.directory = hub.directory = AppDirectory(hub)
         self.directory.start()
         self.sent_once = fam_offline.Once(os.path.join(hub.config.data_dir, "sent-once.jsonl"))
 
@@ -506,6 +507,26 @@ class _HubHandler(BaseHTTPRequestHandler):
                     self.wfile.write(f"id: {ev['id']}\n{named}data: {payload}\n\n".encode("utf-8"))
                     last = max(last, int(ev["id"]))
                 self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+
+    def _map_stream(self) -> None:
+        """The living map as it changes (``live_map.LiveMapFacet.stream``)."""
+        facet = self.hub.facet("live_map")
+        if facet is None or self._family_caller() is None:
+            return self._json({"ok": False, "error": "no map here"}, 404 if facet is None else 401)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+
+        def write(chunk: bytes) -> None:
+            self.wfile.write(chunk)
+            self.wfile.flush()
+        try:
+            facet.stream(write)
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
 
@@ -871,6 +892,10 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._file(os.path.join(UI_DIR, "index.html"))
             if path == "/programs":
                 return self._file(os.path.join(UI_DIR, "programs.html"))
+            if path == "/map":
+                return self._file(os.path.join(UI_DIR, "map.html"))
+            if path == "/api/map/stream":
+                return self._map_stream()
             if path == "/api/copilot/info":
                 if hub.config.isolated or hub.config.isolated_catalog:
                     return self._json({"ok": False, "code": "isolated_catalog"}, 503)

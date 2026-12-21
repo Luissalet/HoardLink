@@ -1,0 +1,135 @@
+/* The living map. The windows are HTML placed by map_house.js; the glass and the light are painted behind by map_light.js.
+   Without WebGL (.sin-gl) each window paints its own plain light. Loads after hoard-theme.css. */
+:where(.mapa) :where(button,canvas,h1,h2,h3,p,a,b,i,small,span,time,ul,li,table,td,header,main,aside,section,article,div){margin:0;min-width:0;min-height:0;letter-spacing:normal;text-transform:none}
+:where(.mapa) :where(button,h1,h2,h3,a,small,td,time){font:inherit;line-height:inherit;color:inherit}
+.mapa{position:fixed;inset:0;overflow:hidden;background:#111110;color:var(--hoard-tinta);display:grid;grid-template:"cab cab" 40px "casa lado" minmax(0,1fr) "horas horas" auto/minmax(0,1fr) auto;user-select:none;--sombra:0 1px 2px rgba(0,0,0,.55)}
+[data-theme=light] .mapa{background:#bcbdbb;--sombra:none}
+.mapa.dentro{position:absolute}
+.mapa>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
+.mapa>*:not(canvas){position:relative;z-index:1}
+.solo-lector{position:absolute!important;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+.m-cab{grid-area:cab;display:flex;align-items:center;gap:12px;padding:0 8px 0 14px;min-width:0}
+.m-cab h1{margin:0;font:600 var(--hoard-f2)/20px var(--hoard-sans)}
+.m-cab .casa-a{display:flex;color:var(--hoard-tinta);padding:6px 2px}.m-cab .casa-a svg{width:17px;height:17px}
+.m-cab .m-di{margin:0;flex:1;min-width:0;color:var(--hoard-tinta-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-cab .h-btn svg{width:16px;height:16px}
+
+.m-casa{grid-area:casa;margin:4px 14px 6px 14px;min-width:0;min-height:0}
+.ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.mapa [hidden]{display:none!important}
+.ala{position:absolute;margin:0;font-weight:400;font-size:var(--hoard-f0);line-height:16px;color:var(--hoard-tinta-3);padding-left:4px;overflow:hidden;white-space:nowrap;pointer-events:none}
+.v{position:absolute;contain:strict;container-type:size;overflow:hidden;border-radius:2px;color:var(--hoard-tinta-3)}
+.v-abre{position:absolute;inset:0;width:100%;height:100%;border:0;background:none;padding:0;cursor:pointer;z-index:1}
+.v-abre:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:-2px;border-radius:2px}
+.v-t{position:absolute;inset:0;padding:7px 9px;display:flex;flex-direction:column;pointer-events:none;text-shadow:var(--sombra)}
+.v-t b{display:flex;gap:6px;align-items:center;font-weight:500;font-size:var(--hoard-f2);line-height:18px;color:var(--hoard-tinta-2);white-space:nowrap;min-width:0}
+.v-t b>span:first-child{overflow:hidden;text-overflow:ellipsis}
+.v-t b .h-ins{height:16px;padding:0 5px;margin-left:auto}
+.v-t .q,.v-t .q2{font-size:var(--hoard-f1);line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-t .q2{color:inherit;opacity:.86;font-size:var(--hoard-f0)}
+.v[data-e=off]{color:#8b8a86}.v[data-e=off] .v-t b{color:#8b8a86;font-weight:400}
+[data-theme=light] .v[data-e=off],[data-theme=light] .v[data-e=off] .v-t b{color:#5b5c5a}
+.v.luz{color:#dedad0}.v.luz .v-t b{color:#fff;font-weight:600}
+[data-theme=light] .v.luz{color:#33332f}[data-theme=light] .v.luz .v-t b{color:#111}
+.v .mal{color:var(--hoard-peligro-tinta)}
+.v:has(.v-abre:hover) .v-t b{color:var(--hoard-tinta)}
+.v-p{position:absolute;left:0;bottom:0;height:2px;background:var(--hoard-acento);width:0;transition:width var(--hoard-t3) linear}
+.balda{position:absolute;left:9px;right:4px;bottom:8px;display:flex;align-items:flex-end;gap:6px;height:var(--alto,40px);overflow:hidden;pointer-events:none;opacity:.5;transition:opacity .5s}
+[data-theme=light] .balda{opacity:.66}
+.v.luz .balda,.v:has(.v-abre:hover) .balda,.v.abierta .balda{opacity:1}
+.v[data-e=off] .balda{opacity:.16}.v.llena .balda{opacity:0}
+.balda hoard-preview{flex:none;display:block;border-radius:2px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.45)}
+@container (max-height:66px){.balda{display:none}}
+@container (max-height:44px){.v-t{padding:0 8px;justify-content:center}.v-t .q,.v-t .q2{display:none}}
+.v-t .mas{font-style:normal}
+@container (max-width:150px){.v-t .mas{display:none}}
+@container (max-width:98px){.v-t{padding-left:7px;padding-right:3px}.v-t .q,.v-t .q2,.v-t .h-ins,.balda{display:none}}
+@container (max-width:98px) and (max-height:44px){.v-t{padding:0 5px}.v-t b{font-size:var(--hoard-f0)}}
+@container (max-width:98px) and (min-height:120px){.v-t b{writing-mode:vertical-rl;align-self:flex-start;line-height:20px}}
+@container (max-width:66px) and (min-height:74px){.v-t{padding:7px 4px}.v-t b{writing-mode:vertical-rl;align-self:flex-start;line-height:20px;font-size:var(--hoard-f1)}}
+.v-t .fila{display:flex;gap:8px;font-size:var(--hoard-f1);line-height:19px;white-space:nowrap}
+.v-t .fila>span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis}.v-t .fila>small{font-size:var(--hoard-f0);color:inherit;opacity:.8;flex:none}
+.v-t .lista{margin-top:7px;overflow:hidden;display:flex;flex-direction:column}
+.medidor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:center;font-size:var(--hoard-f0);line-height:14px;margin-top:5px}
+.medidor .h-prog{height:4px}
+.reparto{display:flex;height:3px;margin-top:8px;gap:2px;max-width:420px}
+.reparto i{display:block;background:var(--hoard-tinta-3);opacity:.6;border-radius:1px}.reparto i:first-child{opacity:1}.luz .reparto i:first-child{background:var(--hoard-acento)}
+
+/* An open window: the app at work, its things and who it talks to; or one thing, whole. */
+.v.abierta{contain:strict;color:var(--hoard-tinta-2)}.v.abierta>.v-t,.v.abierta>.balda,.v.abierta>.v-abre{display:none}
+.v-d{position:absolute;inset:0;display:flex;flex-direction:column;user-select:text;opacity:0;transition:opacity var(--hoard-t2)}
+.v.abierta .v-d{opacity:1}.v-d[hidden]{display:none}
+.v-d>header{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px 0 14px;flex:none}
+.v-d>header h2{margin:0;font:600 var(--hoard-f3)/22px var(--hoard-sans);color:var(--hoard-tinta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.v-d>header .est{color:var(--hoard-tinta-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.v-c{flex:1;min-height:0;display:grid;grid-template-columns:minmax(230px,34%) minmax(0,1fr)}
+.v-c>div{overflow:auto;padding:2px 14px 16px;scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent;min-width:0}
+.v-d h3{margin:12px 0 5px;font:600 var(--hoard-f2)/20px var(--hoard-sans);color:var(--hoard-tinta)}.v-d h3 small{font-weight:400;color:var(--hoard-tinta-3);margin-left:6px;font-size:var(--hoard-f1)}
+.hace{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:6px 0;border-top:1px solid var(--hoard-linea-suave)}
+.hace b{font-weight:500;color:var(--hoard-tinta);overflow:hidden;text-overflow:ellipsis}.hace small{color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}.hace .h-prog{grid-column:1/-1;margin-top:5px}
+.hace .mal{color:var(--hoard-peligro-tinta)}.hace .bot{grid-column:1/-1;display:flex;gap:6px;margin-top:6px}
+.hace .bajo{grid-column:1/-1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cosas{display:flex;flex-wrap:wrap;gap:14px 16px;align-items:flex-end;padding-top:6px}
+.cosas button{border:0;background:none;padding:0;text-align:left;cursor:pointer;color:var(--hoard-tinta-2);max-width:370px;border-radius:3px}
+.cosas hoard-preview{display:block;border-radius:2px;overflow:hidden;box-shadow:0 1px 5px rgba(0,0,0,.42)}
+.cosas button:hover hoard-preview{box-shadow:0 0 0 1px var(--hoard-filo-vivo),0 1px 5px rgba(0,0,0,.42)}.cosas button:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:3px}
+.cosas span{display:block;margin-top:6px;font-size:var(--hoard-f1);line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cosas small{display:block;font-size:var(--hoard-f0);line-height:15px;color:var(--hoard-tinta-3)}
+.una{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,27%);flex:1;min-height:0}
+.una .ver{padding:0 4px 14px 14px;min-height:0;display:flex}.una .ver hoard-preview{flex:1;min-width:0;height:100%;border-radius:2px;overflow:hidden}
+.una .ficha{overflow:auto;padding:0 14px 14px;scrollbar-width:thin}
+.linaje{list-style:none;margin:0;padding:0}.linaje button{display:flex;gap:8px;width:100%;border:0;background:none;padding:4px 0;text-align:left;cursor:pointer;color:var(--hoard-tinta-2);align-items:center;min-width:0}
+.linaje button span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.linaje button small{color:var(--hoard-tinta-3);font-size:var(--hoard-f0);flex:none}.linaje button:hover{color:var(--hoard-tinta)}.linaje li li{padding-left:12px}.linaje ul{list-style:none;margin:0;padding:0}
+.barras{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 12px;align-items:center;font-size:var(--hoard-f1)}.barras .h-prog{height:6px}.barras b{font-weight:500;color:var(--hoard-tinta)}.barras small{text-align:right;color:var(--hoard-tinta-3)}
+
+/* What waits, what is on its way, what fails. Only there when there is something. */
+.m-lado{grid-area:lado;width:276px;margin:4px 14px 6px 0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent}
+.m-lado:empty{display:none}
+.m-lado h2{margin:0 0 4px;display:flex;align-items:center;gap:8px;font:600 var(--hoard-f2)/20px var(--hoard-sans)}.m-lado section+section{margin-top:18px}
+.it{position:relative;display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 10px;width:100%;padding:7px 0;border:0;border-top:1px solid rgba(255,255,255,.07);background:none;text-align:left;color:var(--hoard-tinta-2)}
+[data-theme=light] .it{border-color:rgba(0,0,0,.12)}
+.it>i{grid-row:1/4;width:44px;height:32px;border-radius:2px;overflow:hidden;background:var(--hoard-alza);display:block;align-self:start;margin-top:2px}.it>i>*{display:block;width:100%;height:100%}.it>i img{width:100%;height:100%;object-fit:cover;display:block}.it>i:empty{display:flex;align-items:center;justify-content:center}
+.it .t{font-family:inherit;font-size:var(--hoard-f2);font-weight:500;color:var(--hoard-tinta);line-height:17px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;border:0;background:none;padding:0;text-align:left;cursor:pointer}
+.it .t:hover{text-decoration:underline;text-underline-offset:3px}
+.it small{font-size:var(--hoard-f1);line-height:17px;color:var(--hoard-tinta-3);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.it .h-prog{grid-column:2;margin-top:5px}.it.sin{grid-template-columns:minmax(0,1fr)}.it.sin .h-prog,.it.sin .bot{grid-column:1}
+.it .bot{grid-column:2;display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.it.mal small{color:var(--hoard-peligro-tinta)}
+
+/* Time. Folded it is the day in a strip; unfolded, a timetable: one line per app and the light that goes between them. */
+.m-horas{grid-area:horas;margin:0 14px 10px;height:var(--alto-horas,104px);transition:height var(--hoard-t3) var(--hoard-curva);min-height:0}
+.m-horas canvas{position:absolute;inset:28px 0 0 0;width:100%;height:calc(100% - 28px);cursor:ew-resize;touch-action:none;font-size:var(--hoard-f0)}
+.m-horas .hb{position:absolute;left:0;right:0;top:0;height:28px;display:flex;align-items:center;gap:8px}
+.m-horas .hb time{font-weight:600;min-width:104px}.m-horas .hb .h-seg{height:24px}.m-horas .hb .crece{flex:1}
+.m-horas .aguja{position:absolute;left:0;top:28px;bottom:17px;width:2px;margin-left:-1px;background:var(--hoard-acento);pointer-events:none}
+.m-horas .aguja::before{content:"";position:absolute;left:-3.5px;top:-3px;width:9px;height:6px;border-radius:1px;background:var(--hoard-acento)}
+.mapa.ayer .m-horas .hb time{color:var(--hoard-acento-tinta)}
+.m-pista{position:absolute;z-index:9!important;pointer-events:none;padding:6px 10px;border-radius:var(--hoard-r3);font-size:var(--hoard-f1);line-height:17px;max-width:320px}
+.m-pista b{display:block;font-weight:600}
+
+/* The things that travel, on top of the glass. */
+.viaja{position:absolute!important;z-index:5!important;left:0;top:0;width:40px;height:28px;border-radius:2px;overflow:hidden;box-shadow:0 5px 14px rgba(0,0,0,.6);pointer-events:none;background:var(--hoard-papel-2)}
+.viaja hoard-preview{display:block;width:100%;height:100%}
+
+.mapa.horario .m-casa,.mapa.horario .m-lado{visibility:hidden}.mapa.horario .m-horas{z-index:3}
+
+/* Plain light, without WebGL. */
+.sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,221,168,calc(.44*var(--l,0))),transparent 72%),#212120;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:background-color .3s}
+.sin-gl .v[data-e=off]{background-color:#191918}
+[data-theme=light] .sin-gl .v,[data-theme=light].sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,246,224,var(--l,0)),transparent 78%),#dcdddb}[data-theme=light] .sin-gl .v[data-e=off]{background-color:#cbccca}
+
+/* A screen that stays on, read from afar. */
+.mapa.lejos{cursor:none;grid-template-rows:auto minmax(0,1fr) auto;--hoard-f0:max(15.5px,1.45vh);--hoard-f1:max(16.5px,1.55vh);--hoard-f2:max(18.5px,1.74vh);--hoard-f3:max(21px,2vh)}.mapa.lejos .m-cab{min-height:64px;padding:0 20px}.mapa.lejos .m-cab .casa-a,.mapa.lejos .m-cab h1{display:none}
+.mapa.lejos.mano{cursor:auto}.mapa.lejos .m-cab .h-btn,.mapa.lejos .m-horas .hb{opacity:0;transition:opacity var(--hoard-t2)}.mapa.lejos.mano .m-cab .h-btn,.mapa.lejos.mano .m-horas .hb,.mapa.lejos .m-horas .hb:focus-within,.mapa.lejos .m-cab .h-btn:focus-visible{opacity:1}
+.mapa.lejos .m-horas .hb{top:-40px;height:36px;padding:0 6px;background:var(--hoard-alza);border-radius:var(--hoard-r2);z-index:2}
+.mapa.lejos .m-cab .m-di{font-size:max(23px,2.2vh);line-height:1.3;color:var(--hoard-tinta);white-space:normal}.mapa.lejos .v-t b,.mapa.lejos .v-t .q,.mapa.lejos .v-t .q2,.mapa.lejos .v-t .fila{line-height:1.3}.mapa.lejos .ala{line-height:max(20px,1.86vh)}.mapa.lejos .m-lado{width:max(330px,18vw)}.mapa.lejos:not(.mano) .m-lado .bot{display:none}.mapa.lejos .m-horas{height:78px}.mapa.lejos .m-horas canvas{inset:0;height:100%}.mapa.lejos .m-horas .aguja{top:0}.mapa.lejos .it .t,.mapa.lejos .it small,.mapa.lejos .m-lado h2{line-height:1.3}
+
+@media (max-width:1040px){.m-lado{width:224px}}
+/* A phone: the same floors, one under another, and no glass. */
+@media (max-width:760px){
+  .mapa.dentro .m-cab{min-height:0;padding:10px 14px;position:static!important}.mapa.dentro .m-cab .h-btn{display:none}
+  .mapa{display:flex;flex-direction:column;overflow:auto;user-select:auto}.m-cab{order:0;flex:none}.m-lado{order:1;flex:none}.m-casa{order:2;flex:none}.m-horas{order:3;flex:none}.m-cab h1{flex:1}.m-cab .h-btn-i{width:40px;height:40px}.mapa>canvas{display:none}.m-cab{position:sticky!important;top:0;z-index:4!important;background:var(--hoard-canto);min-height:48px;flex-wrap:wrap;padding:6px 6px 6px 14px;gap:4px 10px}.m-cab .m-di{order:9;flex-basis:100%;white-space:normal;padding-bottom:4px}
+  .m-casa{margin:8px 12px;height:auto!important}.m-casa .piso{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-bottom:12px}.m-casa .ala{position:static;grid-column:1/-1}.v{position:relative;height:46px;left:auto!important;top:auto!important;width:auto!important}.v.luz,.v.dice{height:76px}.v[data-app=faustus],.v[data-app=hub],.v[data-app=agora],.v[data-app=model]{grid-column:1/-1;height:60px}.v[data-app=faustus].luz,.v[data-app=agora].luz{height:118px}.v[data-app=model]{height:84px}
+  .v.abierta{position:fixed;inset:0!important;height:auto;z-index:30;background:var(--hoard-base)!important;border-radius:0}.v-d>header{min-height:52px}.v-c,.una{display:block;overflow:auto}.v-c>div,.una .ficha{overflow:visible}.una .ver{height:46vh;padding:0 14px 8px}
+  .m-lado{width:auto;margin:8px 14px;overflow:visible}.m-horas{margin:8px 12px 20px;height:112px}.it .bot .h-btn{height:40px}
+}
+@media (prefers-reduced-motion:reduce){.balda,.v-d,.m-horas{transition:none}}

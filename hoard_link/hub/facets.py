@@ -100,6 +100,7 @@ FACET_MODULES = (
     "app_restore",
     "link_check",
     "today_home",
+    "live_map",
     "night",
     "faults",
     "yearbook",

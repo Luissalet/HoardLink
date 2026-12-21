@@ -1,0 +1,233 @@
+"""The living map: what an event says about who asked whom, the picture of the family now and at any moment, why something has not
+come out, and the walls and windows the page draws with it."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+
+import pytest
+
+from hoard_link.hub import tools
+from hoard_link.hub.events import EventLog
+from hoard_link.hub.live_map_moves import HOUSE, Dedupe, Past, fold, moves_of
+
+from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, wait_for
+from .test_materials import READER, _slides, family  # noqa: F401 - the fixture
+
+UI = Path(__file__).resolve().parents[2] / "hoard_link" / "hub" / "ui"
+INSIDE = {"tantalus": "hermes"}
+
+
+def home(app_id):
+    return ("", "") if app_id in ("nobody", "") else (INSIDE[app_id], app_id) if app_id in INSIDE else (app_id, "")
+
+
+def moves(kind, data=None, source="hub", ts=1000.0):
+    return moves_of({"type": kind, "source": source, "ts": ts, "data": data or {}}, home)
+
+
+# ---- what an event says ---------------------------------------------------------------------------------------------------
+
+def test_a_call_a_page_and_a_turn_say_who_and_for_whom():
+    one, = moves("hub.call", {"caller": "kafka", "app": "ledger", "tool": "tx_find", "ok": False, "ms": 250, "error": "closed"})
+    assert (one["k"], one["a"], one["b"], one["w"], one["ok"], one["d"], one["e"]) == ("call", "kafka", "ledger", "tx_find", 0, .25, "closed")
+    page, = moves("web.fetch", {"caller": "tantalus", "host": "example.org", "ok": True})
+    assert (page["k"], page["a"], page["b"], page["via"]) == ("web", "hermes", "web", "tantalus")
+    turn, = moves("faustus.turn.completed", {"session_id": "s1", "model": "big", "input_tokens": 900, "output_tokens": 100, "origin": {"kind": "app", "name": "hermes", "label": "Mirar"}})
+    assert (turn["k"], turn["a"], turn["b"], turn["tok"], turn["x"]) == ("turn", "hermes", "faustus", 1000, "Mirar")
+    whose = [moves("faustus.turn.completed", {"origin": o})[0]["a"] for o in ({"kind": "person"}, {"kind": "agent", "name": "nobody"}, {"kind": "night", "name": "nobody"}, {})]
+    assert whose == ["you", "agora", "faustus", "faustus"]
+    assert [moves("hub.call", {"caller": who, "app": "ledger"})[0]["a"] for who in ("nobody", "", "ui", "hub")] == ["agora", "hub", "you", "hub"]          # a name nobody knows is an agent
+
+
+def test_a_conversion_goes_from_one_window_to_the_other_and_keeps_its_name():
+    made, = moves("materials.converted", {"from": "hoard://writer/chapter/1", "app": "cicero", "title": "La lámpara → deck", "result": "hoard://cicero/deck/4"})
+    assert (made["k"], made["a"], made["b"], made["x"], made["u"]) == ("made", "writer", "cicero", "La lámpara", "hoard://cicero/deck/4")
+    stuck, = moves("materials.failed", {"state": "needs_input", "title": "Una cosa"})
+    assert (stuck["k"], stuck["b"], stuck["ok"]) == ("wait", "you", 1)
+    assert moves("vulcan.job.progress", {"job_id": "1"}, "vulcan") == [] and moves("vulcan.job.failed", {"title": "Render"}, "vulcan")[0]["ok"] == 0
+
+
+def test_the_three_records_of_one_call_count_once():
+    same = Dedupe()
+    first = moves("hub.call", {"caller": "kafka", "app": "ledger", "tool": "tx_find"})[0]
+    assert same.fresh(first) and not same.fresh({**first, "t": 1000.4, "span": 1}) and same.fresh({**first, "t": 1100.0, "span": 1})
+    folded = fold([{**first, "t": 1.0}, {**first, "t": 2.0}, {**first, "b": "mopple"}])
+    assert [(m["b"], m["n"]) for m in folded] == [("ledger", 2), ("mopple", 1)]
+
+
+# ---- the past ------------------------------------------------------------------------------------------------------------------
+
+def test_the_past_is_read_from_the_bus_and_from_what_changed(tmp_path):
+    clock = [1_800_000_030.0]
+    log = EventLog(str(tmp_path / "events.db"), now=lambda: clock[0])
+    log.emit("hub.app.started", {"app": "ledger", "by": "ui"}, source="hub")
+    clock[0] += 60
+    for ok in (True, False):
+        log.emit("hub.call", {"caller": "kafka", "app": "ledger", "tool": "tx_find", "ok": ok, "ms": 500}, source="hub")
+    log.emit("materials.converted", {"from": "hoard://writer/chapter/1", "app": "cicero", "title": "Una → deck", "result": "hoard://cicero/deck/4"}, source="hub")
+    clock[0] += 120
+    log.emit("hub.app.stopped", {"app": "ledger", "by": "ui"}, source="hub")
+    changed = [{"ts": clock[0], "uri": "hoard://writer/chapter/1", "app": "writer", "type": "text", "title": "La lámpara", "gone": False, "new": True}]
+    past = Past(log, home, lambda since, until: changed, now=lambda: clock[0])
+    day = past.day(clock[0] - 600, clock[0] + 1)
+    row = next(r for r in day["rows"] if day["kinds"][r[1]] == "call")
+    assert (day["places"][row[2]], day["places"][row[3]], row[4], row[5], row[6]) == ("kafka", "ledger", 2, 1.0, 1)
+    assert [(m["k"], m["b"], m["x"]) for m in day["marks"] if m["k"] in ("made", "thing")] == [("made", "cicero", "Una"), ("thing", "writer", "La lámpara")]
+    assert day["open"]["ledger"] == "off" and [(c["app"], c["state"]) for c in day["changes"]] == [("ledger", "on"), ("ledger", "off")]
+    assert past.totals(clock[0] - 600, clock[0] + 1, kind="call")[0]["bad"] == 1
+
+
+# ---- the picture ------------------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def house(tmp_path):
+    gate = threading.Event()
+    slow = FakeApp("links", [{"name": "search"}], {"search": lambda a: gate.wait(10) and {"ok": True} or {"ok": True}})
+    closed = FakeApp("ledger", [{"name": "tx_find"}], {"tx_find": lambda a: (_ for _ in ()).throw(ValueError("no"))})
+    unplanned = FakeApp("weaver")
+    hub = make_hub(tmp_path, [slow, closed, unplanned], ["kafka", "neveropened"])
+    yield hub, gate
+    gate.set()
+    hub.close()
+    for app in (slow, closed, unplanned):
+        app.stop()
+
+
+def test_a_call_that_takes_a_while_lights_its_window_and_who_waits(house):
+    hub, gate = house
+    facet = hub.facet("live_map")
+    asked = threading.Thread(target=lambda: hub.call_app("links", "search", {}, caller="kafka"), daemon=True)
+    asked.start()
+    shot = wait_for(lambda: next((s for s in [facet.build(wait=1)] if s["places"]["links"]["work"]), None), 8, .1)
+    work = shot["places"]["links"]["work"][0]
+    assert (work["k"], work["for"], work["tool"]) == ("call", "kafka", "search") and work["text"]["es"]
+    assert any(f["a"] == "kafka" and f["b"] == "links" for f in shot["flows"]) and "Links" in shot["say"]["es"]
+    gate.set()
+    asked.join(8)
+    assert wait_for(lambda: not facet.build()["places"]["links"]["work"], 5, .1)
+
+
+def test_an_app_nobody_planned_gets_a_window_that_stays(house):
+    hub, _gate = house
+    facet = hub.facet("live_map")
+
+    def wing(app):
+        return [w["id"] for f in facet.build(wait=1)["floors"] for w in f if app in w["apps"]]
+    assert wait_for(lambda: wing("weaver"), 8, .1) == ["code"] and wing("neveropened") == []          # a manifest nobody has opened takes no room
+    assert json.loads((Path(hub.config.data_dir) / "map.json").read_text(encoding="utf-8"))["placed"] == {"weaver": "code"}
+    planned = [a for floor in HOUSE for wing in floor for a in wing[-1]]
+    assert len(planned) == len(set(planned))
+
+
+def test_what_fails_again_and_again_is_said_with_who_asks(house):
+    hub, _gate = house
+    facet = hub.facet("live_map")
+    for _ in range(4):
+        hub.call_app("ledger", "tx_find", {}, caller="kafka")
+    wrong = wait_for(lambda: next((t for t in facet.build(wait=1)["trouble"] if t["app"] == "ledger"), None), 8, .1)
+    assert wrong["callers"] == ["kafka"] and wrong["n"] >= 3 and "Kafka" in wrong["text"]["es"] and "Kafka" in wrong["text"]["en"]
+    why = http_free(hub, "/api/map/why", app="ledger")
+    assert why["ok"] and why["trouble"][0]["app"] == "ledger" and "Kafka" in why["text"]["es"]
+
+
+def http_free(hub, path, **query):
+    from hoard_link.hub.facets import Request, dispatch
+    return dispatch(hub.facets, Request(method="GET", path=path, query={k: [str(v)] for k, v in query.items()}, body={}, caller=lambda: "ui", agent=lambda: True, headers={}))
+
+
+def test_who_uses_the_model_and_a_turn_that_goes_on(house):
+    hub, _gate = house
+    facet = hub.facet("live_map")
+    hub.events.emit("faustus.turn.completed", {"session_id": "a", "model": "big", "input_tokens": 900, "output_tokens": 100, "origin": {"kind": "app", "name": "kafka"}}, source="faustus")
+    hub.events.emit("faustus.turn.completed", {"session_id": "b", "model": "big", "input_tokens": 2900, "output_tokens": 100, "origin": {"kind": "person"}}, source="faustus")
+    hub.events.emit("faustus.turn.started", {"session_id": "c", "model": "big", "origin": {"kind": "app", "name": "kafka", "label": "Leer un papel"}}, source="faustus")
+    shot = wait_for(lambda: next((s for s in [facet.build(wait=1)] if s["turns"] and s["model"]["use"]["hour"]), None), 8, .1)
+    assert [(u["who"], u["tok"]) for u in shot["model"]["use"]["hour"]] == [("you", 3000), ("kafka", 1000)]
+    assert [(t["who"], t["x"]) for t in shot["turns"]] == [("kafka", "Leer un papel")] and shot["say"]["es"].startswith("Faustus atiende a Kafka")
+    hub.events.emit("faustus.turn.completed", {"session_id": "c", "model": "big", "origin": {"kind": "app", "name": "kafka"}}, source="faustus")
+    assert wait_for(lambda: not facet.build()["turns"], 5, .1)
+
+
+def test_a_conversion_shows_on_its_way_and_where_it_came_from(family):  # noqa: F811
+    add, new_hub = family
+    reader = add("reader", READER)
+    reader.put("article", "1", "Café", "# Uno")
+    _slides(add)
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    made = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "deck"})
+    assert made["ok"], made
+    facet = hub.facet("live_map")
+    row = wait_for(lambda: next((w for w in facet.build(wait=1)["way"] if w["state"] == "done"), None), 10, .1)
+    assert row["path"] == ["reader", "slides"] and "→" not in row["x"] and row["why"]["es"].startswith("Hecho en")
+    assert any(m["k"] == "made" and (m["a"], m["b"]) == ("reader", "slides") for m in facet.past.moves(time.time() - 600, time.time() + 1))
+    assert http_free(hub, "/api/map/why", uri=row["u"])["way"] and tools.call(hub, "hub_map", {"about": "cafe"})["way"][0]["id"] == row["id"]
+
+
+def test_the_tool_answers_now_one_app_and_an_earlier_moment(house):
+    hub, _gate = house
+    hub.events.emit("hub.app.started", {"app": "kafka", "by": "ui"}, source="hub")
+    now = tools.call(hub, "hub_map", {})
+    assert now["ok"] and now["say"]["es"] and "floors" not in now
+    assert tools.call(hub, "hub_map", {"about": "ledger"})["ok"]
+    then = tools.call(hub, "hub_map", {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "minutes": 30})
+    assert then["ok"] and [m["b"] for m in then["marks"]] == ["kafka"]
+    assert tools.call(hub, "hub_map", {"about": "no-such-thing-at-all"})["text"]["en"].startswith("Nothing of it")
+
+
+# ---- the page ---------------------------------------------------------------------------------------------------------------------
+
+def test_the_page_its_stream_and_the_day_over_http(house):
+    import urllib.request
+    hub, _gate = house
+    server = serve(hub)
+    try:
+        base, headers = hub.config.url, ui_headers(hub)
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(base + "/map", timeout=10) as page:
+            assert b"/ui/map.js" in page.read()
+        assert http(base + "/api/map", headers=headers)[1]["ok"] and http(base + "/api/map/day?step=300", headers=headers)[1]["step"] == 300
+        with opener.open(urllib.request.Request(base + "/api/map/stream", headers=headers), timeout=10) as stream:
+            assert stream.readline() == b"event: all\n"
+            first = json.loads(stream.readline().removeprefix(b"data: "))
+            assert first["places"]["links"]["name"] and stream.readline() == b"\n"
+            hub.call_app("ledger", "tx_find", {}, caller="kafka")
+            seen = b""
+            while b"event: moves" not in seen:
+                seen = stream.readline()
+            assert any(m["a"] == "kafka" and m["b"] == "ledger" for m in json.loads(stream.readline().removeprefix(b"data: ")))
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_windows_keep_their_place_and_light_goes_along_the_walls(tmp_path):
+    (tmp_path / "house.mjs").write_text((UI / "map_house.js").read_text(encoding="utf-8"), encoding="utf-8")
+    plan = [[{"id": w[0], "name": {}, "apps": list(w[-1])} for w in floor] for floor in HOUSE]
+    (tmp_path / "check.mjs").write_text("""
+import assert from 'node:assert';
+import {layout, length, next, stretch, way} from './house.mjs';
+const floors = %s, cellar = ['model', 'pc', 'spark1', 'spark2'], ids = floors.flatMap(f => f.flatMap(w => w.apps)).concat(cellar, ['faustus', 'hub', 'agora']);
+for (const [W, H] of [[1100, 720], [1600, 900], [900, 560], [3300, 1700]]) for (const [focus, z] of [[null, 0], ['vulcan', 1], ['writer', .4], ['faustus', 1], ['model', 1], ['pc', .5]]) {
+  const L = layout({floors, cellar, W, H, focus, z}), rects = ids.map(id => [id, L.rects[id]]);
+  for (const [id, r] of rects) { assert(r, id); assert(r.w > 10 && r.h > 8, `${id} ${focus} ${W}x${H}: ${r.w}x${r.h}`); assert(r.x >= 0 && r.y >= 0 && r.x + r.w <= W + 1 && r.y + r.h <= H + 1, `${id} out of the house`); }
+  for (const [a, p] of rects) for (const [b, q] of rects) if (a < b) assert(p.x + p.w <= q.x + .5 || q.x + q.w <= p.x + .5 || p.y + p.h <= q.y + .5 || q.y + q.h <= p.y + .5, `${a} over ${b} with ${focus} at ${z}`);
+  if (focus && z === 1) { const o = L.rects[focus]; for (const [id, r] of rects) assert(id === focus || r.w * r.h < o.w * o.h, `${id} larger than the open one`); }
+  for (const [a, b] of [['writer', 'cicero'], ['kafka', 'ledger'], ['hermes', 'web'], ['faustus', 'model'], ['vulcan', 'pc'], ['hyde', 'you'], ['links', 'talos']]) {
+    const p = way(L, a, b); assert(p.length > 1, `${a} to ${b}`); p.forEach((q, i) => i && assert(Math.abs(q[0] - p[i - 1][0]) < .6 || Math.abs(q[1] - p[i - 1][1]) < .6, `${a} to ${b} cuts a corner`));
+    const whole = stretch(p, 0, length(p), 0, 1); assert(Math.abs(whole.reduce((s, q) => s + Math.hypot(q.bx - q.ax, q.by - q.ay), 0) - length(p)) < 1);
+  }
+}
+const calm = layout({floors, cellar, W: 1100, H: 720}); assert.equal(next(calm, 'writer', 'ArrowRight'), 'cicero'); for (const id of ids) for (const key of ['ArrowRight', 'ArrowDown']) { const to = next(calm, id, key); assert(to === null || to !== id); }
+""" % json.dumps(plan), encoding="utf-8")
+    done = subprocess.run(["node", str(tmp_path / "check.mjs")], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr[-1500:]
+    for name in ("map.js", "map_inside.js", "map_time.js", "map_light.js"):
+        assert subprocess.run(["node", "--check", "--input-type=module"], input=(UI / name).read_text(encoding="utf-8"), capture_output=True, text=True, timeout=30).returncode == 0, name

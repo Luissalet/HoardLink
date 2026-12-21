@@ -1294,10 +1294,16 @@ class Hub:
         if not (isinstance(given, str) and given.strip()) and caller != "hub-tool":
             given = default_call_reason(agent if agent and agent != caller else caller)
         trace_allowed = not trace.current_header() or self.events.trace_enabled(caller, app_id)
-        with nullcontext() if trace_allowed else trace.incoming(None):
-            res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
-                                    reason=given if isinstance(given, str) else None,
-                                    agent=agent or caller, session=session)
+        live_map = self.facet("live_map")
+        going = live_map.call_began(app_id, tool, caller) if live_map is not None else 0
+        try:
+            with nullcontext() if trace_allowed else trace.incoming(None):
+                res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
+                                        reason=given if isinstance(given, str) else None,
+                                        agent=agent or caller, session=session)
+        finally:
+            if live_map is not None:
+                live_map.call_ended(going)
         if stalled is not None:
             stalled.record(app, tool, args, caller, res)
         self._safe_emit("hub.call", {"app": app_id, "tool": tool, "ok": res.get("ok"), "ms": res.get("ms"),

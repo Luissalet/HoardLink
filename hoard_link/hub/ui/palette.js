@@ -40,6 +40,7 @@
     const add = (id, title, section, keywords = '') => out.push({id: 'go:' + id, mode: 'go', group: tr('Ir a', 'Go to'), title, detail: section,
       keywords, icon: 'arrow', run: () => { location.hash = 'hub/' + id; }});
     out.push({id: 'go:mesa', mode: 'go', group: tr('Ir a', 'Go to'), title: tr('Mesa', 'Desk'), detail: '', keywords: 'inicio portada home cosas things', icon: 'arrow', run: () => { location.hash = 'mesa'; }});
+    out.push({id: 'go:map', mode: 'go', group: tr('Ir a', 'Go to'), title: tr('Mapa', 'Map'), detail: '', keywords: 'que esta haciendo todo quien usa el modelo actividad casa ahora map live activity', icon: 'arrow', run: () => { location.hash = 'map'; }});
     const words = {home: 'inicio pendientes portada home', projects: 'agora proyectos espacios', apps: 'hoards catalogo aplicaciones', summaries: 'avisos bandeja inbox', today: 'calendario hoy agenda', help: 'configuracion ayuda settings', resources: 'gpu reservas carriles sistema'};
     for (const page of window.hubPages?.() || []) add(page.id, page.title, page.title === page.section ? '' : page.section, (words[page.id] || '') + ' ' + page.id);
     return out;
