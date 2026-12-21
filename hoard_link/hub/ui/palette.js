@@ -339,7 +339,7 @@
       return [{...cmd, title: addressLabel(cmd.hit.open), address: true, always: true}];
     }
     const all = [...pinnedCommands(words.length > 0), ...savedSearchCommands(words.length > 0),
-      ...pages(), ...projectCommands(), ...appCommands(), ...globalActions()];
+      ...pages(), ...projectCommands(), ...appCommands(), ...globalActions(), ...(window.HubPaletteSources || []).flatMap(source => source())];
     const pool = all.filter(c => c.mode === 'both' || c.mode === mode);
     const recents = recent();
     if (!words.length && mode === 'go') {

@@ -552,6 +552,9 @@ class Hub:
 
     # -- actions --------------------------------------------------------------
     def automation_blocked(self, target: str) -> bool:
+        modes = self.facet("modes")
+        if modes is not None and any(modes.sleeping(app_id) for app_id in equivalent_ids(target)):
+            return True                                # the active mode lets it sleep: only an explicit start wakes it
         with self._lock:
             return self._stopping_all.is_set() or any(app_id in self._manual_stops and not self._agent_hold_over(app_id)
                                                       for app_id in equivalent_ids(target))
