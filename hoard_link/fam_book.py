@@ -194,9 +194,9 @@ def _run(job: dict, isolate: bool, timeout: float) -> dict:
         return _typst(job)
     path = Path(job["work"]) / "job.json"
     path.write_text(json.dumps(job), encoding="utf-8")
-    flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
+    from ._process import run_hidden
     try:
-        done = subprocess.run([sys.executable, str(HERE / "fam_book.py"), "--job", str(path)], capture_output=True, timeout=timeout, check=False, **flags)
+        done = run_hidden([sys.executable, str(HERE / "fam_book.py"), "--job", str(path)], capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
         raise BookError(f"the book took more than {timeout:.0f} s") from exc
     lines = done.stdout.decode("utf-8", "replace").strip().splitlines()
