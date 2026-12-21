@@ -12,7 +12,8 @@ Three gestures, the same in every app, and one theme. The code is `hoard_link/ui
 * **Tray**: the bottom edge. What is left there is the same in every window and survives a reload, because the Hub keeps it. Drag to it,
   from it, and onto anything that can take what you drag.
 
-On touch, a long press opens the look with its actions below; the tray stays folded.
+On touch, a long press opens the look with its actions below; the tray stays folded, above the app's bar of destinations when it has one
+(`--hoard-tray-bottom` on `:root` moves it by hand).
 
 ## Bring it to an app
 

@@ -1362,11 +1362,20 @@ let channel = null; try { channel = new BroadcastChannel('hoard-tray'); channel.
 function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
 function flash() { trayOpen = true; drawTray(); clearTimeout(glow); glow = setTimeout(() => { if (!trayBox?.matches(':hover,:focus-within') && !dragging) tray.close(); }, 2600); }
 const heldThing = (item) => ({ ...(item.uri ? asThing({ uri: item.uri, title: item.title, type: item.type }) : { title: item.title || '', type: item.type || '', app: '', text: item.text, url: item.url, path: item.path }), tray: item.id, ...(item.preview ? { preview: prefixed(item.preview) } : {}) });
+/** On a phone the folded tray stands on the app's own bar of destinations, not over it. */
+function above() {
+  if (!coarse()) return '';
+  for (const node of doc.elementsFromPoint(Math.min(60, innerWidth / 4), innerHeight - 6)) {
+    if (node === host || !node.closest) continue; const bar = node.closest('nav,footer,[role=navigation],[role=toolbar],[role=tablist]'); const r = bar && bar.getBoundingClientRect();
+    if (r && r.height < 120 && r.bottom >= innerHeight - 2 && r.width > innerWidth * 0.7) return Math.round(innerHeight - r.top) + 'px';
+  }
+  return '';
+}
 function drawTray() {
   const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging);
   if (!wanted) { trayBox?.remove(); trayBox = null; toasts?.style.removeProperty('--sube'); return; }
   layer(); if (!trayBox) { trayBox = el('div.bandeja.h-suelto', { role: 'region', 'aria-label': t('tray') }); raiz.append(trayBox); wireTray(trayBox); }
-  const open = trayOpen || Boolean(dragging); trayBox.classList.toggle('abierta', open); toasts.style.setProperty('--sube', open ? '92px' : '26px');
+  const open = trayOpen || Boolean(dragging); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
   if (!open) { trayBox.replaceChildren(el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length)))); return; }
   const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.id, n])); const pieces = held.map((item) => had.get(item.id) || piece(item));
   trayBox.replaceChildren(el('div.cosas', null, pieces.length ? pieces : el('div.suelta', null, icon('tray'), t('drop'))), el('div.lado', null, el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('fold'), 'aria-label': t('fold'), onclick: () => tray.close() }, icon('down')), held.length ? el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('clear'), 'aria-label': t('clear'), onclick: () => tray.clear() }, icon('trash')) : null));

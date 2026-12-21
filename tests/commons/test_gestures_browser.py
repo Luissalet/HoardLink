@@ -11,7 +11,7 @@ from hoard_link import fam_gestures                                             
 from hoard_link.copilot_launcher import LAUNCHER_JS                               # noqa: E402
 
 ROWS = [("hoard://demo/paper/1", "text", "La casa"), ("hoard://demo/paper/2", "table", "Las cuentas"), ("hoard://other/deck/3", "deck", "El consejo")]
-PAGE = ('<!doctype html><html lang="es"><head><title>Demo</title></head><body><input id="field"><ul>' + "".join(
+PAGE = ('<!doctype html><html lang="es"><head><title>Demo</title><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><input id="field"><ul>' + "".join(
     f'<li tabindex="0" data-hoard-thing="{u}" data-hoard-type="{t}">{n}</li>' for u, t, n in ROWS)
     + '</ul><script>window.hoardGestures={actions:[{id:"pay",title:{es:"Marcar pagado",en:"Mark as paid"},keywords:"abonar",when:t=>t.length>0,run:t=>{window.paid=t.map(x=>x.id)}}]}</script>'
       '<script type="module" src="/api/copilot/launcher.js"></script><script type="module" src="/api/family/gestures.js"></script></body></html>')
@@ -24,8 +24,10 @@ BLOCKS = {"text": [{"as": "text", "text": "# La casa\n\nUna frase **importante**
 class World:
     """What the page asks for, and what it was told."""
 
-    def __init__(self, page):
-        self.asked, self.tray, self.page = [], [], page
+    def __init__(self, page, *, before=None, tray=()):
+        self.asked, self.tray, self.page = [], list(tray), page
+        if before:
+            before(page)
         page.route("http://demo.test/**", self.answer)
         page.goto("http://demo.test/")
         page.wait_for_function("window.hoardGestures && window.hoardGestures.ready && document.querySelector('hoard-gestures')")
@@ -139,6 +141,26 @@ def test_the_tray_keeps_what_is_dropped_on_it(world):
     page.mouse.up()
     page.locator("hoard-gestures .pz").wait_for()
     assert world.asked[-1] == ("/api/tray/add", {"items": [{"uri": ROWS[1][0], "title": "Las cuentas", "type": "table"}]})
+
+
+def test_on_a_phone_a_long_press_looks_and_the_tray_stands_on_the_app_bar(world):
+    from playwright.sync_api import expect
+    context = world.page.context.browser.new_context(viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True, locale="es-ES")
+    world.tray = [{"id": "0", "uri": ROWS[0][0], "title": "La casa", "type": "text"}]
+    phone = World(context.new_page(), before=lambda page: page.add_init_script(
+        "addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<nav style=\"position:fixed;inset:auto 0 0;height:60px\">Hoy</nav>'))"), tray=world.tray)
+    page = phone.page
+    expect(page.locator("hoard-gestures .asa")).to_be_visible()
+    box = page.locator("hoard-gestures .bandeja").bounding_box()
+    assert round(box["y"] + box["height"]) == 740
+    spot = page.locator("li >> nth=0").bounding_box()
+    cdp = context.new_cdp_session(page)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": spot["x"] + 40, "y": spot["y"] + 8}]})
+    page.wait_for_timeout(700)
+    cdp.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.locator("hoard-gestures dialog .acc button", has_text="Convertir en").tap()
+    page.locator("hoard-gestures [role=option]", has_text="Presentación").wait_for()
+    context.close()
 
 
 def test_a_thing_dragged_from_another_window_goes_where_it_is_dropped(world):
