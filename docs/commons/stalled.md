@@ -17,6 +17,8 @@ Whoever asks without a person typing names itself with `origin` in `POST /api/ho
 - `key`: what repeats, equal on every call: no dates, no counters. When the earlier conversation for the same key found
   nothing, it comes back empty (`"reused": true`) instead of a new one.
 - An app's copilot panel sends nothing new: its turns carry `hoard_context` and count as the person's.
+- An app that says nothing is recognised only by guesswork: it takes nine equal failures instead of three, and its
+  conversations stay among the person's, because a button may be behind them. An app that asks on its own sends `origin`.
 
 The same request failing the same way three times in a row is answered at once, with no model run, as a normal turn
 (HTTP 200):
