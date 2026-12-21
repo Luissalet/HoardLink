@@ -356,6 +356,7 @@ export class Proposals {
     Object.assign(this, { app, dataDir, sandbox, emitFn: emit, clock, kinds: new Map(), toolIndex: new Map() });
     this.store = null; this.timer = null; this.queue = Promise.resolve();
     this.rehearse = () => false; this.things = null; this.translate = null; this.says = null; this.callFn = null;
+    this.extra = [];                                   // other common tools that come with these (fam-inlays.js)
   }
 
   // ---- wiring
@@ -1236,12 +1237,14 @@ export class Proposals {
   catalog() {
     const kinds = [...this.kinds.keys()].map((k) => `hoard://${this.app}/${k}/<id>`).join(", ");
     return Object.entries(COMMON_TOOLS).map(([name, t]) => ({ name, description: t.description.replace("{kinds}", kinds), inputSchema: t.inputSchema, "x-common": "proposals",
-      annotations: { readOnlyHint: t.readOnly, destructiveHint: false, idempotentHint: t.readOnly, openWorldHint: false } }));
+      annotations: { readOnlyHint: t.readOnly, destructiveHint: false, idempotentHint: t.readOnly, openWorldHint: false } })).concat(this.extra.flatMap((one) => one.catalog()));
   }
 
-  hasTool(name) { return Object.hasOwn(COMMON_TOOLS, name); }
+  hasTool(name) { return Object.hasOwn(COMMON_TOOLS, name) || this.extra.some((one) => one.hasTool(name)); }
 
   async callTool(name, args = {}, { agent = "", session = "" } = {}) {
+    const other = this.extra.find((one) => one.hasTool(name));
+    if (other) return other.callTool(name, args);
     const pid = String(args.proposal ?? "");
     if (name === "proposal_document") return this.read(args.uri, args.path ?? "", { offset: args.offset ?? 0, limit: args.limit ?? 200 });
     if (!["proposal_open", "proposal_list"].includes(name) && !pid) throw fail("invalid_arguments", "Say which proposal.", { hint: "proposal_list gives the ids." });

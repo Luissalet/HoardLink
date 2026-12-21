@@ -36,7 +36,7 @@ const TEXT = {
     convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', tonightQ: (q) => `Esta noche: ${q}`,
     askQ: (q) => `Preguntar a Faustus: ${q}`, copy: 'Copiar la dirección', save: (f) => `Guardar como ${f}`, actions: 'Hacer', goto: 'Ir a', found: 'Encontrado', recent: 'Lo último',
     placeholder: 'Convertir, mover, preguntar…', placeholderAll: 'Buscar o hacer', things: (n) => `${n} cosas`, none: 'Nada con esas palabras', space: 'Espacio', enter: 'Intro',
-    what: 'Qué es', app: 'App', changed: 'Cambiada', project: 'Proyecto', from: 'Viene de', loading: 'Cargando', noPreview: 'Sin vista previa',
+    what: 'Qué es', app: 'App', changed: 'Cambiada', project: 'Proyecto', from: 'Viene de', within: 'Incrustado en', loading: 'Cargando', noPreview: 'Sin vista previa',
     offline: 'El Hub no responde', gone: 'Ya no existe', failed: 'No se pudo', drop: 'Suelta aquí', clear: 'Vaciar', remove: 'Quitar de la bandeja', fold: 'Plegar',
     left: 'En la bandeja', dropHere: (a) => `Soltar en ${a}`, noRoute: (a) => `${a} no puede recibir esto`, choose: 'Qué hago con esto', working: 'En marcha', done: 'Hecho', undo: 'Deshacer',
     copied: 'Dirección copiada', queued: 'Se hará esta noche', confirm: 'Falta un dato', lost: 'No se sabe si se hizo', repeat: 'Repetir', answer: 'Continuar', back: 'Volver', own: (a) => `Comandos de ${a}`, yes: 'Sí', cancel: 'Cancelar',
@@ -48,7 +48,7 @@ const TEXT = {
     convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', tonightQ: (q) => `Tonight: ${q}`,
     askQ: (q) => `Ask Faustus: ${q}`, copy: 'Copy the address', save: (f) => `Save as ${f}`, actions: 'Do', goto: 'Go to', found: 'Found', recent: 'Latest',
     placeholder: 'Turn into, move, ask…', placeholderAll: 'Search or do', things: (n) => `${n} things`, none: 'Nothing with those words', space: 'Space', enter: 'Enter',
-    what: 'What it is', app: 'App', changed: 'Changed', project: 'Project', from: 'Comes from', loading: 'Loading', noPreview: 'No preview',
+    what: 'What it is', app: 'App', changed: 'Changed', project: 'Project', from: 'Comes from', within: 'Embedded in', loading: 'Loading', noPreview: 'No preview',
     offline: 'The Hub is not answering', gone: 'It no longer exists', failed: 'It could not be done', drop: 'Drop here', clear: 'Empty', remove: 'Take out of the tray', fold: 'Fold',
     left: 'In the tray', dropHere: (a) => `Drop in ${a}`, noRoute: (a) => `${a} cannot take this`, choose: 'What to do with this', working: 'Working', done: 'Done', undo: 'Undo',
     copied: 'Address copied', queued: 'It will be done tonight', confirm: 'One detail is missing', lost: 'Nobody knows whether it was done', repeat: 'Repeat', answer: 'Continue', back: 'Back', own: (a) => `${a} commands`, yes: 'Yes', cancel: 'Cancel',
@@ -616,6 +616,7 @@ function paintLarge(raiz, data, b) {
     default: box.append(el('div.espera', null, t('noPreview')));
   }
   clean.play = () => box.play && (box.play(), true);
+  clean.angle = () => box.angle?.();
   return clean;
 }
 
@@ -627,7 +628,7 @@ export function paint(container, data, { small = false, block = null, onratio = 
   const b = block === null ? mainOf(data) : (data.blocks || [])[block];
   const clean = small ? paintSmall(raiz, data || {}, b, { ratio: onratio }) : paintLarge(raiz, data || {}, b);
   const stop = () => { (typeof clean === 'function' ? [clean] : clean).forEach((f) => f()); raiz.replaceChildren(); };
-  stop.play = clean.play;
+  stop.play = clean.play; stop.angle = clean.angle;
   return stop;
 }
 
@@ -872,6 +873,8 @@ function meshView(box, b) {
   const size = new ResizeObserver(fit); size.observe(canvas);
   loadMesh(b).then((mesh) => {
     if (gone) return; scene = new Scene(canvas); scene.load(mesh); wait.remove(); box.append(lines);
+    if (Array.isArray(b.view)) { [scene.yaw, scene.pitch] = b.view; scene.zoom = b.view[2] || 1; scene.pan = [b.view[3] || 0, b.view[4] || 0]; }      // the angle someone chose
+    box.angle = () => [scene.yaw, scene.pitch, scene.zoom, ...scene.pan];
     const button = el('button.h-btn.cotas', { type: 'button', 'aria-pressed': String(showDims), onclick: () => { showDims = !showDims; store.set('dims', showDims); button.setAttribute('aria-pressed', String(showDims)); render(); } }, t('dims'));
     if (b.size_mm || (b.format || '') === 'stl') box.append(button);
     box.append(el('div.h-seg.vistas', null, [['perspective', -0.95, 0.5], ['front', -Math.PI / 2, 0], ['top', -Math.PI / 2, 1.5607], ['side', 0, 0]].map(([key, y, p]) => el('button', { type: 'button', onclick: () => turn(y, p) }, t(key)))));
@@ -1218,6 +1221,7 @@ export function preview(what, options = {}) {
         row(t('what'), both(one?.type_label) || typeName(type)), ...facts.map((f) => row(both(f.label), both(f.value))),
         row(t('app'), thing.app ? el('span', { style: 'display:inline-flex;align-items:center;gap:6px' }, mark(thing.app), appName(thing.app)) : ''), row(t('changed'), one?.updated ? when(one.updated) : ''),
         row(t('project'), one?.project?.title), row(t('from'), from ? from.title || appName((parse(from.uri) || {}).app) : ''),
+        ...(one?.embedded_in?.length ? [el('h3', null, t('within')), ...one.embedded_in.slice(0, 6).map((x) => el('button.h-fila', { type: 'button', title: x.title, onclick: leaveTo(() => openThing({ uri: x.uri, title: x.title, app: x.app })) }, mark(x.app), el('span.h-crece', null, x.title), el('small', null, appName(x.app))))] : []),
         ...(routes.length ? [el('h3', null, t('convert')), ...destinations(routes).slice(0, 9).map((r) => el('button.h-fila', { type: 'button', title: [both(r.does), pathOf(r)].filter(Boolean).join('. '), onclick: () => take(r, [thing]) }, icon(r.to), el('span.h-crece', null, labelOf(r)), el('small', null, timeOf(r))))] : [])].filter(Boolean));
     };
     paintCard();
@@ -1582,6 +1586,7 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 export const kit = { el, icon, ask, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
 const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
+export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 export default g;
 async function start() {
   await Promise.all([ready, styled]); if (g.off === true || root.dataset.hoardGestures === 'off') return;

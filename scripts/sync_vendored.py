@@ -71,6 +71,7 @@ GENERATED_JS = (
     ("family-materials.json", "fam_materials.py", "VOCABULARY_JSON"),   # the vocabulary of materials
     ("proposals.js", "proposals_element.py", "PROPOSALS_JS"),    # <hoard-proposal> and the marks of proposed changes
     ("proposal-tools.json", "proposals_element.py", "PROPOSAL_TOOLS_JSON"),   # the common proposal_* tools
+    ("embed-tools.json", "embed_tools.py", "EMBED_TOOLS_JSON"),   # the common embed_* tools
 )
 #: Node commons that are plain copies of files of the Python package: ``js/hoard-commons/<name>`` <- ``hoard_link/<path>``.
 COPIED_JS = {
@@ -79,6 +80,7 @@ COPIED_JS = {
     "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "fast.js": "ui/fast.js",
+    "embed.js": "ui/embed.js",
     "hoard-theme.css": "ui/hoard-theme.css",
     "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",
     "fonts/literata.woff2": "ui/fonts/literata.woff2",
@@ -121,6 +123,10 @@ JS_COMPANIONS = {
     "compare.js": GESTURES,
     "compare-view.js": GESTURES,
     "fam_compare.py": GESTURES,
+    "fam_inlays.py": ("ui/embed.js", "embed.js", "fam-inlays.js", "embed-tools.json", "fam_materials.py", "atomic.py", *GESTURES),
+    "fam-inlays.js": ("embed.js", "embed-tools.json", *GESTURES),
+    "ui/embed.js": ("embed.js",),
+    "embed.js": ("ui/embed.js",),
     "fam_materials.py": ("materials.js", "family-materials.json"),
     "dates.py": ("tz.py", "_data/zones.json"),
     "tz.py": ("_data/zones.json",),

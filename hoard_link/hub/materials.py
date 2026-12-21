@@ -450,6 +450,10 @@ class MaterialsFacet(Facet):
             return {"ok": False, "status": 404, "error": "no app has that thing", "reason": "not_found"}
         out = self._shown([row])[0]
         out["made"] = [self.made_row(m) for m in self.made("m.source_uri=? AND m.whole=1 AND m.replaced_by IS NULL", (row["uri"],))]
+        embeds = self.hub.facet("embeds")
+        if embeds is not None:                                           # the documents that show it, and what it shows
+            around = embeds.around(row["uri"])
+            out["embedded_in"], out["embeds"] = around["in"], around["holds"]
         return {"ok": True, "thing": out}
 
     # -- previews and files --------------------------------------------------------------------------------------------------------
@@ -717,7 +721,8 @@ class MaterialsFacet(Facet):
                 "source": {"uri": m["source_uri"] or None, "path": m["source_path"] or None, "title": m["now_title"] or m["source_title"]},
                 "made_with": m["source_rev"], "now": (m["now_rev"] or m["source_rev"]) if m["source_uri"] else file_revision(m["source_path"]) or m["source_rev"],
                 "outdated": self._late(m), "edited": bool(m["result_rev"] and m["result_now"] and m["result_now"] != m["result_rev"]), "route": m["route"],
-                "into": m["into_uri"] or None, "can_redo": bool(m["route"]) and not m["into_uri"] and bool(m["source_uri"] or m["source_path"]), "made_at": fm.iso(m["ts"])}
+                "into": m["into_uri"] or None, **({"embed": {k: v for k, v in json.loads(m["options"] or "{}").items() if k in ("part", "mode")}} if m["route"] == "embed" else {}),
+                "can_redo": bool(m["route"]) and not m["into_uri"] and bool(m["source_uri"] or m["source_path"]), "made_at": fm.iso(m["ts"])}
 
     def stale(self, *, uri: str = "") -> dict[str, Any]:
         """The results whose origin has changed since they were made."""

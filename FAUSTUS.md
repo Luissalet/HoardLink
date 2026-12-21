@@ -321,6 +321,12 @@ stopped ones; `hub_proposal_get`, `hub_proposal_decide {keep, discard}` and
 without proposals answers 409 `proposals_unsupported` and changes nothing.
 Contract: `docs/commons/proposals.md`.
 
+## Embeds
+
+`hub_embeds {uri}` says where a thing is embedded and what a document has inside, with its part, live or fixed, and whether the original has changed
+since. To embed a thing, the app of the document has `embed_make {uri, part, mode, host}`, which gives the line to write in its text, and `embed_check {host}`.
+Contract: `docs/commons/embeds.md`.
+
 `hub_search_saved` returns the search's `href` with its saved filters. The
 command palette and the Home resume card use that address. The resume block
 returns the five most recently saved queries independently of opening history.

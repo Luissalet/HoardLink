@@ -16,14 +16,14 @@ export const FAST_PATH = "/api/family/fast.js";
 export const THEME_PATH = "/api/family/theme.css";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
-export const COMPARE_PATHS = Object.freeze({ "/api/family/compare.js": "compare.js", "/api/family/compare-view.js": "compare-view.js" });
+export const COMPARE_PATHS = Object.freeze({ "/api/family/compare.js": "compare.js", "/api/family/compare-view.js": "compare-view.js", "/api/family/embed.js": "embed.js" });
 export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
 export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, FAST_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name)]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
-export const GET_ALLOWED = /^\/api\/(apps|open|find|(things|materials|tray|night|proposals|world|capture)(\/.*)?)$/;
+export const GET_ALLOWED = /^\/api\/(apps|open|find|(things|materials|embeds|tray|night|proposals|world|capture)(\/.*)?)$/;
 export const POST_ALLOWED = /^\/api\/(search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;

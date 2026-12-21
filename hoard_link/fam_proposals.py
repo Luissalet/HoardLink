@@ -459,6 +459,7 @@ class Proposals:
         self._undoing: Any = None
         self._translate: Optional[Callable[[Any, str, dict], Any]] = None
         self._says: Optional[Callable[[str, dict], str]] = None
+        self.extra: list[Any] = []                         # other common tools that come with these (``fam_inlays``)
 
     # ------------------------------------------------------------------ wiring
     @property
@@ -1681,13 +1682,16 @@ class Proposals:
         kinds = ", ".join(f"hoard://{self.app}/{k}/<id>" for k in self.kinds)
         return [{"name": name, "description": text.replace("{kinds}", kinds), "inputSchema": schema, "x-common": "proposals",
                  "annotations": {"readOnlyHint": read, "destructiveHint": False, "idempotentHint": read, "openWorldHint": False}}
-                for name, (text, read, schema) in COMMON_TOOLS.items()]
+                for name, (text, read, schema) in COMMON_TOOLS.items()] + [t for one in self.extra for t in one.catalog()]
 
     def has_tool(self, name: str) -> bool:
-        return name in COMMON_TOOLS
+        return name in COMMON_TOOLS or any(one.has_tool(name) for one in self.extra)
 
     def call_tool(self, name: str, arguments: Mapping[str, Any], *, agent: str = "", session: str = "") -> dict[str, Any]:
         a = dict(arguments or {})
+        for one in self.extra:
+            if one.has_tool(name):
+                return one.call_tool(name, a)
         pid = str(a.get("proposal") or "")
         if name == "proposal_document":
             return self.read(str(a.get("uri") or ""), str(a.get("path") or ""), offset=int(a.get("offset") or 0), limit=int(a.get("limit") or 200))
