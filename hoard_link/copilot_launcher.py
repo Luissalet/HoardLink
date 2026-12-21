@@ -291,7 +291,8 @@ LAUNCHER_JS = r"""
     while (focus && focus.shadowRoot && focus.shadowRoot.activeElement) focus = focus.shadowRoot.activeElement;
     if (layer.parentNode !== parent) {
       if (typeof layer.hidePopover === 'function' && layer.matches(':popover-open')) layer.hidePopover();
-      if (typeof parent.moveBefore === 'function') parent.moveBefore(layer, null);
+      // Only a connected node can be moved: a page that redrew the dialog it was in leaves it out of the document.
+      if (layer.isConnected && typeof parent.moveBefore === 'function') parent.moveBefore(layer, null);
       else parent.appendChild(layer);
     }
     if (typeof layer.showPopover === 'function' && !layer.matches(':popover-open')) layer.showPopover();

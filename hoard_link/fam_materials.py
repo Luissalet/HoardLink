@@ -832,9 +832,9 @@ def _ffmpeg_peaks(path: str, buckets: int) -> Optional[tuple[float, list[float]]
     command = command or ([exe] if exe else None)
     if not command:
         return None
-    flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
-    done = subprocess.run([*command, "-v", "error", "-i", path, "-ac", "1", "-ar", "2000", "-f", "s16le", "-"], stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30, **flags)
+    from ._process import run_hidden
+    done = run_hidden([*command, "-v", "error", "-i", path, "-ac", "1", "-ar", "2000", "-f", "s16le", "-"], stdin=subprocess.DEVNULL,
+                      stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30)
     samples = array.array("h")
     samples.frombytes(done.stdout[:len(done.stdout) // 2 * 2])
     return (len(samples) / 2000.0, _peaks(samples, buckets, 32768.0)) if samples else None

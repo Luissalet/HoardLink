@@ -25,11 +25,12 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Optional
 
+from ._process import run_hidden
+
 __all__ = ["private_network", "publish", "withdraw", "home_address", "home_name", "home_hosts", "is_home_peer", "HomeListener"]
 
 STATUS_TIMEOUT_S = 6.0
 SERVE_TIMEOUT_S = 25.0
-_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
 
 Runner = Callable[[list[str], float], tuple[int, str]]
@@ -51,8 +52,8 @@ def _run(args: list[str], timeout: float) -> tuple[int, str]:
     if not client:
         return 127, ""
     try:
-        done = subprocess.run([client, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              timeout=timeout, creationflags=_NO_WINDOW)
+        done = run_hidden([client, *args], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          timeout=timeout)
     except subprocess.TimeoutExpired as exc:           # `serve` waits when HTTPS is not enabled yet: its text says where
         return 124, (exc.stdout or b"").decode("utf-8", "replace")
     except OSError as exc:
