@@ -319,6 +319,13 @@ class App:
         for library in LIBRARIES[LIBRARIES.index(self.library):]:
             started = time.monotonic()
             why = self._alone() if library == "alone" else self._spawn(library)
+            if why is not None and library == "hub" and self.spec.get("base_python") and not self.saved.get("launcher"):
+                # The short way to the environment's interpreter did not work here: through its own python.exe, then.
+                self._save(launcher=True)
+                again = self._spawn(library)
+                if again is not None:
+                    self._save(launcher=False)
+                why = again
             if why is None:
                 self.loads += 1
                 self.load_ms = round((time.monotonic() - started) * 1000)
@@ -350,7 +357,7 @@ class App:
         for key in [k for k, v in spec["env"].items() if v is None]:
             env.pop(key, None)
         python = spec["python"]
-        if spec.get("base_python"):             # Windows: a venv's python.exe only starts the real one; go straight to it
+        if spec.get("base_python") and not self.saved.get("launcher"):      # Windows: a venv's python.exe only starts the real one; go straight to it
             env["__PYVENV_LAUNCHER__"], python = python, spec["base_python"]
         command = [python, *spec["flags"], os.path.join(HERE, "host_worker.py")]
         roll(self.log_path)

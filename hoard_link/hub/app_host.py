@@ -142,27 +142,30 @@ class AppHostFacet(Facet):
             roll_if_large(log)
             env = {k: v for k, v in os.environ.items() if k.upper() not in ("HOARD_HUB_TOKEN", "HOARD_HUB_TOKEN_FILE")}
             python = sys.executable
-            base = base_python(python)
-            if base:
-                env["__PYVENV_LAUNCHER__"], python = python, base
-            elif os.path.basename(python).lower() == "pythonw.exe" and os.path.isfile(python[:-5] + ".exe"):
+            if os.path.basename(python).lower() == "pythonw.exe" and os.path.isfile(python[:-5] + ".exe"):
                 python = python[:-5] + ".exe"
-            try:
-                with open(log, "ab") as out:
-                    procs.spawn_detached([python, str(HERE / "host_front.py"), "--port", str(self.port), "--folder", self.folder],
-                                         cwd=self.folder, env=env, stdin=procs.subprocess.DEVNULL, stdout=out,
-                                         stderr=procs.subprocess.STDOUT, close_fds=True, **procs._detached_kwargs(service=True))
-            except OSError as exc:
-                logger.warning("the app host could not start: %s", exc)
-                return False
+            base = base_python(python)
+            ways = [([python], env)]
+            if base:                        # one process instead of the two a virtual environment starts on Windows
+                ways.insert(0, ([base], {**env, "__PYVENV_LAUNCHER__": python}))
             with self._lock:
                 self._opened.clear()
-            deadline = time.monotonic() + 15
-            while time.monotonic() < deadline:
-                if self._front() is not None:
-                    return True
-                time.sleep(0.1)
-            logger.warning("the app host does not answer on port %s", self.port)
+            for start, variables in ways:
+                try:
+                    with open(log, "ab") as out:
+                        front = procs.spawn_detached(
+                            [*start, str(HERE / "host_front.py"), "--port", str(self.port), "--folder", self.folder],
+                            cwd=self.folder, env=variables, stdin=procs.subprocess.DEVNULL, stdout=out,
+                            stderr=procs.subprocess.STDOUT, close_fds=True, **procs._detached_kwargs(service=True))
+                except OSError as exc:
+                    logger.warning("the app host could not start: %s", exc)
+                    continue
+                deadline = time.monotonic() + 15
+                while time.monotonic() < deadline and front.poll() is None:
+                    if self._front() is not None:
+                        return True
+                    time.sleep(0.1)
+            logger.warning("the app host does not answer on port %s: see %s", self.port, log)
             return False
 
     def status(self, fresh: bool = False) -> Optional[dict[str, Any]]:
