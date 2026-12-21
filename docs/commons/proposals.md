@@ -216,7 +216,9 @@ is; the marks of one thing never show on another:
 ```
 
 `data-proposal-path="*"` shows every change of that thing in one element. With `brief`, the panel lists only the changes that
-no element of the page shows in its place, and its Next button (J) goes through the others.
+no element of the page shows in its place, and its Next button (J) goes through the others; the changes of other things stay folded
+under one line while the page has something of its own to show. Listen to `hoard-proposal-select` to open the thing of the change that
+Next reached.
 
 `hoardProposals.describe = (value, change) => string | Node | null` says how the app's own values read (a figure, a new item); where it
 says nothing for both sides the change keeps its word by word comparison. The elements carry their styles as constructed sheets, so a page

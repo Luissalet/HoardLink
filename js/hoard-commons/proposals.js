@@ -12,7 +12,7 @@
 //
 // <hoard-proposal uri|proposal>: who, what was asked, how many are left and each change with its before and after. It
 // takes no room when there is nothing; with the attribute `brief` it lists only the changes no element of the page shows in
-// its place, and a button goes through the others. <hoard-proposal-text>: a text with what goes struck through and what comes beside
+// its place, those of other things folded, and a button goes through the others. <hoard-proposal-text>: a text with what goes struck through and what comes beside
 // it, each passage with its buttons; it owns its content, so a framework only sets its attributes. watch(): for editors,
 // fields, cards and tables; the change shows in a note beside the element. All of them share one store per address
 // (hoardProposals.store(uri)), so a decision in one place shows everywhere.
@@ -31,7 +31,7 @@ const TEXT = {
   es: {
     title: 'Cambios propuestos', by: (a) => `Propuesta de ${a}`, left: (n, t) => (n === 1 ? `Queda 1 de ${t}` : `Quedan ${n} de ${t}`),
     none: (t) => (t === 1 ? 'El cambio está decidido' : `Los ${t} cambios están decididos`), working: 'Sigue añadiendo cambios',
-    keep: 'Conservar', discard: 'Descartar', keepAll: 'Conservar todo', discardAll: 'Descartar todo', undo: 'Deshacer',
+    keep: 'Conservar', discard: 'Descartar', keepAll: 'Conservar todo', discardAll: 'Descartar todo', undo: 'Deshacer', elsewhere: (n) => `En otros sitios: ${n}`,
     kept: 'Conservado', discarded: 'Descartado', stale: 'Caducado', now: 'Ahora', newItem: 'Se añade', gone: 'Se quita', empty: 'vacío', first: 'al principio',
     behind: 'detrás de', moves: 'Cambia de sitio', runs: 'Se hará al conservarlo', next: 'Siguiente', previous: 'Anterior', close: 'Cerrar', and: (n) => `y ${n} más`,
     why: { changed: 'Lo cambiaste después de la propuesta', gone: 'Ya no existe', ambiguous: 'El texto aparece en varios sitios', already: 'Ya está así',
@@ -41,7 +41,7 @@ const TEXT = {
   en: {
     title: 'Proposed changes', by: (a) => `Proposed by ${a}`, left: (n, t) => `${n} of ${t} left`,
     none: (t) => (t === 1 ? 'The change is decided' : `All ${t} changes are decided`), working: 'Still adding changes',
-    keep: 'Keep', discard: 'Discard', keepAll: 'Keep all', discardAll: 'Discard all', undo: 'Undo',
+    keep: 'Keep', discard: 'Discard', keepAll: 'Keep all', discardAll: 'Discard all', undo: 'Undo', elsewhere: (n) => `Elsewhere: ${n}`,
     kept: 'Kept', discarded: 'Discarded', stale: 'Out of date', now: 'Now', newItem: 'Added', gone: 'Removed', empty: 'empty', first: 'first',
     behind: 'after', moves: 'Moves', runs: 'Runs when you keep it', next: 'Next', previous: 'Previous', close: 'Close', and: (n) => `and ${n} more`,
     why: { changed: 'You changed it after the proposal', gone: 'It no longer exists', ambiguous: 'The text is in several places', already: 'It is already so',
@@ -422,6 +422,18 @@ li .why{margin:0 0 6px;max-width:72ch}
 li>.row>button.plain:first-child{margin-left:-8px}
 li.done{padding-top:3px;padding-bottom:3px}
 li.done .where .go{font-weight:400;color:var(--ink-2)}
+summary{cursor:pointer;min-height:26px;display:flex;align-items:center;gap:7px;color:var(--ink-2);list-style:none}
+summary::before{content:"";width:5px;height:5px;margin:0 2px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+details[open]>summary::before{transform:rotate(45deg)}
+summary:focus-visible{outline:2px solid var(--lit);outline-offset:1px}
+:host([brief]){container-type:inline-size}
+:host([brief]) section{padding:0 0 4px}
+:host([brief]) .asked{margin:0 0 4px}
+:host([brief]) ol{max-height:min(38vh,360px);overflow:auto}
+:host([brief]) li{display:grid;grid-template-columns:minmax(120px,24%) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:4px 0 4px 8px}
+:host([brief]) li .value{margin:0;max-height:6.2em}
+:host([brief]) li .why{grid-column:2/-1;margin:0}
+@container (max-width:560px){:host([brief]) li{grid-template-columns:minmax(0,1fr) auto}:host([brief]) li .value,:host([brief]) li .why{grid-column:1/-1}:host([brief]) li>.row{grid-column:2;grid-row:1}}
 `;
 
 /** Keep and discard (the chosen change has the lit one, with its keys), or undo once it is decided. */
@@ -495,7 +507,7 @@ class Panel extends Base {
     const listed = brief ? p.changes.filter((x) => WAITING.has(x.status) && !placed.includes(x)) : p.changes;
     return h('section', { 'aria-label': t.title },
       h('header', {},
-        h('h2', {}, p.agent ? t.by(p.agent) : t.title),
+        h('h2', {}, p.agent ? t.by(p.agent[0].toUpperCase() + p.agent.slice(1)) : t.title),
         h('span', { class: 'row' },
           h('span', { class: 'meta', role: 'status' }, p.status === 'open' ? `${t.working}. ` : '', c.pending ? t.left(c.pending, c.total) : t.none(c.total)),
           placed.length ? h('button', { type: 'button', 'data-key': `${p.id}next`, class: 'plain', onclick: () => s.step(1) }, t.next, h('kbd', {}, 'J')) : null,
@@ -504,10 +516,24 @@ class Panel extends Base {
           ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, disabled: s.busy, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null)),
       p.summary || p.request ? h('p', { class: 'asked' }, p.summary || p.request) : null,
       problem(s, t),
-      listed.length ? h('ol', {}, ...listed.map((x) => this.item(s, x, t))) : null);
+      ...this.lists(s, p, listed, placed, t));
   }
 
-  item(s, change, t) {
+  /** What the page does not show in place. Changes of other things than this page's stay folded while there is something to look at here. */
+  lists(s, p, listed, placed, t) {
+    const all = (rows) => h('ol', {}, ...rows.map((x, i) => this.item(s, x, t, rows[i - 1]?.reason === x.reason)));
+    if (!listed.length) return [];
+    const uri = this.getAttribute('uri');
+    const other = this.hasAttribute('brief') && uri ? listed.filter((x) => (x.uri || p.uri) !== uri) : [];
+    const here = listed.filter((x) => !other.includes(x));
+    if (!other.length || !(placed.length || here.length)) return [all(listed)];
+    this.unfolded ??= new Set();
+    const more = h('details', { ontoggle: () => (more.open ? this.unfolded.add(p.id) : this.unfolded.delete(p.id)) }, h('summary', { 'data-key': `${p.id}more` }, t.elsewhere(other.length)), all(other));
+    more.open = this.unfolded.has(p.id) || other.some((x) => x.id === s.current);
+    return [here.length ? all(here) : null, more];
+  }
+
+  item(s, change, t, sameReason = false) {
     const waits = WAITING.has(change.status);
     const state = { kept: t.kept, discarded: t.discarded, stale: t.stale }[change.status];
     const tag = change.op === 'insert' ? t.newItem : change.op === 'delete' ? t.gone : '';
@@ -518,8 +544,8 @@ class Panel extends Base {
       waits ? body(change, t) : null,
       change.status === 'stale' ? h('p', { class: 'why' }, t.why[change.stale_reason] ?? t.stale,
         change.current !== null && change.stale_reason === 'changed' ? `. ${t.now}: ${lines(change.current, t).join(' ').slice(0, 200)}` : '') : null,
-      waits && change.reason ? h('p', { class: 'why' }, change.reason) : null,
-      waits ? buttons(s, change, t) : null);
+      waits ? buttons(s, change, t) : null,
+      waits && change.reason && !sameReason ? h('p', { class: 'why' }, change.reason) : null);
   }
 }
 
