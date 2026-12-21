@@ -1,0 +1,27 @@
+/* The day: the hour, what expires, what has an hour today, what waits. */
+export default {
+  name: {es: 'El día', en: 'The day'}, every: 120, events: ['hub.summary.changed', 'hub.notify.*', '*.deadline.*', 'kafka.*', 'hub.today.*'],
+  load: async ctx => ({...await ctx.api('/api/screens/feed?view=dia'), today: new Date().toDateString()}),
+  paint(root, data, ctx) {
+    const {el, tr, when} = ctx;
+    const now = el('p', 'cifra', ctx.clock(new Date())); now.dataset.ambClock = '1'; now.style.fontSize = 'calc(84 * var(--u))'; now.style.fontWeight = '400';
+    const today = el('p', 'gris', new Date().toLocaleDateString(ctx.lang === 'es' ? 'es-ES' : 'en-GB', {weekday: 'long', day: 'numeric', month: 'long'}));
+    const due = data.due.map((line, n) => {
+      const row = el('div', '', el('p', 'dos', el('b', '', line.title)), el('p', 'menor aviso', line.until ? [when(line.until, 'left'), tr(', hasta ', ', until '), when(line.until)] : line.app));
+      row.dataset.ambLeast = 1 + n; return row;
+    });
+    const events = data.events.map((e, n) => {
+      const row = el('div', '', el('span', e.at && !e.tomorrow ? '' : 'tenue', e.tomorrow ? tr('mañana', 'tomorrow') : e.at ? ctx.clock(new Date(e.at * 1000)) : tr('hoy', 'today')), el('span', 'dos', e.title));
+      row.dataset.ambLeast = 4 + n; return row;
+    });
+    const rest = data.rest.map((line, n) => { const row = el('p', 'gris una', line.title); row.dataset.ambLeast = 11 + n; return row; });
+    const more = data.more ? el('p', 'menor tenue', tr(`y ${data.more} más en el resumen`, `and ${data.more} more in the summary`)) : null;
+    if (more) more.dataset.ambLeast = 30;
+    const quiet = !due.length && !events.length && !rest.length ? el('p', 'gris', tr('Nada vence ni espera hoy', 'Nothing expires or waits today')) : null;
+    const head = el('div', 'pila', now, today);
+    root.append(el('div', 'ancho', html(ctx) === 'flat' ? el('div', 'pila', head, group(el, due)) : head,
+      el('div', 'pila', ...(html(ctx) === 'flat' ? [] : [group(el, due)]), group(el, events, ' tabla'), group(el, rest), more, quiet)));
+  },
+};
+const html = () => document.documentElement.dataset.shape;
+const group = (el, rows, cls = '') => (rows.length ? el('div', 'grupo' + cls, rows) : null);

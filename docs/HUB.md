@@ -659,6 +659,7 @@ Their settings live next to the others in the hub's data folder:
 | `notify.json`, `notify.db` | notifications | Notifications tab (channels, test buttons) |
 | `notice-rules.json` | summaries | Inbox → Summary → What interrupts |
 | `modes.json` | modes | the mode selector → Edit modes… |
+| `screens.json` | screens | System → Screens |
 | `mail.json`, `mail.db`, `mail/attachments/` | mail gateway | Mail tab (off by default; turn it on there) |
 | `chats.json` | chat sources | Chats tab (add Slack / Microsoft 365, device-code login) |
 | `today.json`, `digests/` | Today | Today section (send the digest now, calendar link, export folder, LAN port) |

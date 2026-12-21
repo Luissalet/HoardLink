@@ -1,0 +1,65 @@
+/* Ambient views: read from two metres away, on all day, drawn without a GPU.
+   --u is one minute of arc in this monitor at its reading distance, so a size here is an angle and not a number of pixels:
+   14u the smallest text, 20u the usual one, 44u and more the figure that is read first. The frame sets it and the colours,
+   which go down at night. No blur, no transition and nothing that repaints by itself. */
+@font-face { font-family: "Radio Canada"; font-weight: 300 700; font-display: swap; src: url("/api/family/fonts/radio-canada.woff2") format("woff2"); }
+@font-face { font-family: "Literata"; font-weight: 200 900; font-display: swap; src: url("/api/family/fonts/literata.woff2") format("woff2"); }
+
+:root {
+  color-scheme: dark;
+  --u: 2px;
+  --amb-fondo: #0c0c0c; --amb-pozo: #1d1d1c; --amb-linea: #2e2e2c;
+  --amb-tinta: #bebcb6; --amb-tinta-2: #9a9893; --amb-tinta-3: #7c7a76;
+  --amb-acento: #cfa14a; --amb-mal: #d0705f; --amb-foto: 1;
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; overflow: hidden; background: var(--amb-fondo); }
+body { font-family: "Radio Canada", system-ui, sans-serif; font-size: calc(20 * var(--u)); line-height: 1.24; font-weight: 450; color: var(--amb-tinta);
+  font-variant-numeric: tabular-nums; cursor: default; user-select: none; }
+#view { position: absolute; left: 0; top: 0; overflow: hidden; }
+html[data-off] #view, html[data-off] #state { visibility: hidden; }
+b, strong { font-weight: 600; }
+
+.fila { display: flex; gap: calc(16 * var(--u)); align-items: baseline; }
+.crece { flex: 1 1 0; min-width: 0; }
+.dos { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.una { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.menor { font-size: calc(14 * var(--u)); color: var(--amb-tinta-2); }
+.tenue { color: var(--amb-tinta-3); }
+.gris { color: var(--amb-tinta-2); }
+.aviso { color: var(--amb-acento); }
+.mal { color: var(--amb-mal); }
+.cifra { font-size: calc(46 * var(--u)); line-height: 1; font-weight: 500; letter-spacing: -.01em; }
+.pila { display: grid; align-content: start; gap: calc(11 * var(--u)); }
+.pila > * { min-width: 0; }
+.grupo { display: grid; gap: calc(11 * var(--u)); padding-top: calc(20 * var(--u)); }
+.pila > .grupo:first-child { padding-top: 0; }
+/* Rows whose first word lines up: an hour, a day. */
+.tabla { grid-template-columns: auto minmax(0, 1fr); column-gap: calc(16 * var(--u)); }
+.tabla > div { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: baseline; }
+.ancho { display: grid; height: 100%; gap: calc(26 * var(--u)); }
+html[data-shape="flat"] .ancho { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+html[data-shape="tall"] .ancho { grid-template-rows: auto minmax(0, 1fr); }
+html[data-shape="flat"] .ancho.del-reves > :first-child { order: 2; }
+
+/* A bar is as thick as it has to be to compare two of them from afar. */
+.barra { height: calc(8 * var(--u)); background: var(--amb-pozo); overflow: hidden; }
+.barra > i { display: block; height: 100%; width: calc(100% * var(--v, 0)); background: var(--amb-tinta-3); }
+.barra.en-marcha > i { background: var(--amb-acento); }
+.barra.mal > i { background: var(--amb-mal); }
+
+.foto { display: block; width: 100%; height: 100%; object-fit: contain; object-position: left top; filter: brightness(var(--brillo, .8)); }
+.lee { font-family: "Literata", Georgia, serif; line-height: 1.5; font-weight: 380; }
+table { border-collapse: collapse; width: 100%; }
+td, th { text-align: left; padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(4 * var(--u)) 0; vertical-align: top; font-weight: 450; }
+th { color: var(--amb-tinta-3); font-size: calc(14 * var(--u)); }
+td.num { text-align: right; }
+
+#state { position: absolute; right: calc(12 * var(--u)); bottom: calc(8 * var(--u)); font-size: calc(14 * var(--u)); color: var(--amb-tinta-3); background: var(--amb-fondo); }
+/* The bar is used up close, with the mouse: here the sizes are those of any window. */
+#bar { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 4px; align-items: center; padding: 6px; font-size: 13px; background: #262625; border: 1px solid #3a3a38; border-radius: 7px; }
+#bar[hidden] { display: none; }
+#bar b { padding: 0 8px 0 6px; font-weight: 600; color: #ecebe8; }
+#bar button { font: inherit; height: 28px; padding: 0 10px; border: 0; border-radius: 5px; background: none; color: #c2c1bd; }
+#bar button:hover { background: #353533; color: #ecebe8; }
+#bar button:focus-visible { outline: 2px solid #ecb84f; }

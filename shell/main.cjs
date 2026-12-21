@@ -14,6 +14,9 @@
 //       [--hoard-icon=<png>] [--user-data-dir=<dir>] [--hoard-size=WxH]
 //       [--hoard-relaunch=<base64url of the command a taskbar pin runs>]
 
+// The ambient views of the monitors are another program that shares this folder and its Electron.
+if (process.argv.some((a) => a.startsWith('--hoard-panels='))) return void require('./panels.cjs');
+
 const { app, BaseWindow, WebContentsView, Menu, Tray, dialog, nativeImage, ipcMain, shell, nativeTheme, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');

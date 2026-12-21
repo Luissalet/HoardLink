@@ -49,6 +49,15 @@ What the window does:
   `dragstart` handler after `preventDefault()`, drags a local file as a real
   file, so chats, mail and Explorer accept the drop.
 
+## Ambient views
+
+`panels.cjs` is a second program in the same folder, started by the Hub as
+`electron . --hoard-panels=<hub url> --user-data-dir=<data>/profiles/_panels`.
+It draws the views of [Screens](../docs/facets/screens.md), one frameless
+window for each, without focus, taskbar button or GPU, where the Hub says. It
+ends when there is nothing to draw or the Hub is gone. Its log is
+`hoard-panels.log` in that profile.
+
 ## Testing the Hub window
 
 For an isolated checkout, set `HOARD_WINDOW_TEST_ELECTRON` to the installed

@@ -403,6 +403,16 @@ What the person carries from one app to another, drawn at the bottom edge of eve
 result they will want to take elsewhere; `hub_tray_remove {id | uri}` takes one thing out and `hub_tray_undo` brings back what left last.
 Every page also has the same look (Space), the same palette (Ctrl K) and drag and drop: `docs/commons/gestures.md`.
 
+## Screens
+
+What lives on each monitor. `hub_screens` says it, with what waits for a monitor that is off; read it before moving anything.
+`hub_screens_show {monitor, what, as?, area?, save?}` puts one thing on one monitor now, and `clear: true` empties it. The person points at a monitor
+in their words («arriba derecha», «vertical izquierda», «principal» or its name); when several match, the answer lists them. `what` is `mesa`, `mapa`, `faustus`,
+`dia`, `sparks`, `camara`, `negro`, an app, a `hoard://` address or `programa:<exe>`; `as: "ambient"` is read from afar and stays under the windows.
+`hub_screens_place {mode?, force?, dry_run?}` puts everything of a mode in its place. A window the person moved by hand stays unless `force`: use it only when they ask
+for everything back. `undo: true` returns to how it was, `dark` turns the views off, `identify` writes each monitor's name on it.
+`hub_screens_save {now: true}` keeps how everything is. See `docs/facets/screens.md`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.

@@ -44,6 +44,7 @@ FACET_MODULES = (
     "agenda",
     "summaries",
     "modes",
+    "screens",
     "search",
     "saved_searches",
     "proposals",
@@ -108,7 +109,7 @@ FACET_MODULES = (
 _PROCESS_FACETS = frozenset({
     "app_host",
     "agent_sessions", "agora_console", "compiled_ui", "executors", "eyes", "integration",
-    "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "web",
+    "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "screens", "web",
 })
 
 
