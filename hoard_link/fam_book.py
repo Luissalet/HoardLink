@@ -20,6 +20,11 @@ that keeps running does not keep the memory.
 
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__" and not sys.flags.safe_path:
+    sys.path.pop(0)      # run as a file, this folder would hide standard modules behind its own (types.py, text.py…)
+
 import hashlib
 import importlib.util
 import json
@@ -27,7 +32,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Iterator, Optional
@@ -117,6 +121,8 @@ def normalize(book: dict) -> dict:
             if block["t"] == "p" and block.get("c") is None:
                 block["c"] = ""
             block.setdefault("id", f"{chapter['id']}-{m}")
+            if block["id"] in (book.get("adjust") or {}):
+                block["adjust"] = book["adjust"][block["id"]]
     return book
 
 
@@ -194,9 +200,12 @@ def _run(job: dict, isolate: bool, timeout: float) -> dict:
         return _typst(job)
     path = Path(job["work"]) / "job.json"
     path.write_text(json.dumps(job), encoding="utf-8")
-    from ._process import run_hidden
     try:
-        done = run_hidden([sys.executable, str(HERE / "fam_book.py"), "--job", str(path)], capture_output=True, timeout=timeout, check=False)
+        from ._process import run_hidden as run
+    except ImportError:          # run as a file, outside the package
+        run = subprocess.run
+    try:
+        done = run([sys.executable, "-P", str(HERE / "fam_book.py"), "--job", str(path)], capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:
         raise BookError(f"the book took more than {timeout:.0f} s") from exc
     lines = done.stdout.decode("utf-8", "replace").strip().splitlines()

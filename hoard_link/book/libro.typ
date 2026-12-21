@@ -276,10 +276,8 @@
   block(width: 100%, height: d.block-h, place(bottom + center, dy: -4 * d.L, block(width: 58%, { set par(justify: false, first-line-indent: 0pt); set align(center); set text(size: d.em * 0.92, hyphenate: false); inline(d, if c == true { own } else { c }) })))
 }
 
-#let render(book) = {
-  let d = settle(book)
-  set document(title: get(book, "title", default: ""), author: get(book, "author", default: ()))
-  show: set-page.with(d, book)
+// The text settings of the whole book, footnotes included.
+#let dressed(d, body) = {
   show: set-text.with(d)
   show heading: it => it.body
   show heading: set text(weight: 400, size: d.em)
@@ -293,6 +291,18 @@
     let n = counter(footnote).at(it.note.location()).first()
     pad(top: if n == 1 { 0pt } else { 0pt }, { super(typographic: true, str(n)); h(0.35em); it.note.body })
   }
+  body
+}
+
+// The measures the proofreader needs to know what is text and what is furniture.
+#let geometry-of(d) = (width: d.W / 1pt, height: d.H / 1pt, slug: d.slug / 1pt, top: d.top * 72 / 25.4, inside: d.inside * 72 / 25.4, measure: d.block-w / 1pt,
+  lines: d.lines, leading: d.leading, size: d.size, indent: d.indent * d.size)
+
+#let render(book) = {
+  let d = settle(book)
+  set document(title: get(book, "title", default: ""), author: get(book, "author", default: ()))
+  show: set-page.with(d, book)
+  show: dressed.with(d)
   let toc = get(get(book, "front", default: (:)), "contents", default: "front")
   front(d, book)
   if toc == "front" { contents(d, book); pagebreak(weak: true) }
@@ -309,5 +319,17 @@
   if toc == "back" { pagebreak(weak: true); silent; contents(d, book) }
   colophon(d, book)
   // Where every paragraph landed, for the preview and the proof marks.
-  context [#metadata((pages: here().page(), places: query(<at>).map(m => { let p = m.location().position(); (m.value.id, m.value.kind, p.page, calc.round(p.x / 1pt, digits: 2), calc.round(p.y / 1pt, digits: 2)) }))) <info>]
+  context [#metadata((pages: here().page(), geometry: geometry-of(d), ends: query(<closing>).map(m => { let p = m.location().position(); (m.value.id, "end", p.page, calc.round(p.x / 1pt, digits: 2), calc.round(p.y / 1pt, digits: 2)) }), places: query(<at>).map(m => { let p = m.location().position(); (m.value.id, m.value.kind, p.page, calc.round(p.x / 1pt, digits: 2), calc.round(p.y / 1pt, digits: 2)) }))) <info>]
+}
+
+// Paragraphs on their own, each at the measure of the book: what a paragraph
+// would look like with another setting, without setting the book again.
+#let render-galley(book, items) = {
+  let d = settle(book)
+  set page(width: d.block-w + 40pt, height: 400 * d.L, margin: 20pt)
+  show: dressed.with(d)
+  for (i, it) in items.enumerate() {
+    if i > 0 { pagebreak() }
+    if get(it, "first", default: false) { opening(d, it.block) } else { paragraph(d, it.block, flush: get(it, "flush", default: false)) }
+  }
 }

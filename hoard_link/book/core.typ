@@ -35,7 +35,6 @@
   // Print black is black ink alone; a screen file uses plain black too.
   d.insert("ink", if get(print, "black", default: "k") == "k" { cmyk(0%, 0%, 0%, 100%) } else { luma(0) })
   d.insert("soft", if get(print, "black", default: "k") == "k" { cmyk(0%, 0%, 0%, 62%) } else { luma(38%) })
-  d.insert("adjust", get(book, "adjust", default: (:)))
   d.insert("notes", get(o, "notes", default: "foot"))
   d
 }
@@ -46,9 +45,9 @@
   set text(font: (d.font, "Literata", "Source Serif 4"), size: d.em, lang: d.lang, fill: d.ink, hyphenate: true,
     top-edge: d.L * ascent, bottom-edge: -d.L * (1 - ascent),
     number-type: if d.onum { "old-style" } else { "lining" }, overhang: true,
-    costs: (hyphenation: 90%, runt: 220%, widow: 100%, orphan: 100%))
+    costs: (hyphenation: 50%, runt: 220%, widow: 100%, orphan: 100%))
   set par(justify: true, leading: 0pt, spacing: 0pt, linebreaks: "optimized",
-    justification-limits: (spacing: (min: 78%, max: 135%), tracking: (min: -0.008em, max: 0.014em)))
+    justification-limits: (spacing: (min: 78%, max: 135%), tracking: (min: -0.01em, max: 0.018em)))
   set block(spacing: 0pt, above: 0pt, below: 0pt)
   body
 }
@@ -188,18 +187,18 @@
 // ---------------------------------------------------------------- paragraphs
 #let mark(id, kind: "p") = if id != none [#metadata((id: id, kind: kind)) <at>]
 
-#let tuned(d, id, body) = {
-  let a = if id == none { none } else { d.adjust.at(id, default: none) }
+#let tuned(b, body) = {
+  let a = get(b, "adjust")
   if a == none { return body }
   set text(tracking: get(a, "tracking", default: 0) * 1em) if get(a, "tracking") != none
   set text(hyphenate: false) if get(a, "hyphenate") == false
-  set text(costs: (hyphenation: get(a, "hyphenation", default: 90) * 1%)) if get(a, "hyphenation") != none
+  set text(costs: (hyphenation: get(a, "hyphenation", default: 50) * 1%)) if get(a, "hyphenation") != none
   set par(linebreaks: "simple") if get(a, "simple") == true
   body
 }
 
 #let paragraph(d, b, flush: false) = {
-  let body = tuned(d, get(b, "id"), { mark(get(b, "id")); inline(d, b.c) })
+  let body = tuned(b, { mark(get(b, "id")); inline(d, b.c) })
   set align(right) if get(b, "align") == "right"
   set align(center) if get(b, "align") == "center"
   let indent = if flush or get(b, "align") != none { 0pt } else { d.indent * d.em }
@@ -229,7 +228,7 @@
   let lead = ts.at(0)
   let can-drop = d.drop-cap > 1 and not get(lead, "solid", default: false) and lead.text.match(regex("^[«“¿¡\"]?\p{L}")) != none
   if not can-drop {
-    return tuned(d, get(b, "id"), par(first-line-indent: (amount: 0pt, all: true), { mark(get(b, "id")); joined(opening-words(d, ts, n)) }))
+    return tuned(b, par(first-line-indent: (amount: 0pt, all: true), { mark(get(b, "id")); joined(opening-words(d, ts, n)) }))
   }
   let k = d.drop-cap
   let hang = lead.text.match(regex("^[«“¿¡]"))
@@ -238,7 +237,7 @@
   let rest = letters.clusters().slice(1).join()
   let t0 = if rest == none { () } else { ((..lead, text: rest, body: (lead.wrap)(rest)),) }
   let ts = opening-words(d, t0 + ts.slice(1), if n == 0 { 0 } else { n })
-  tuned(d, get(b, "id"), layout(size => {
+  tuned(b, layout(size => {
     let em = 100pt
     let ratio = measure(text(size: em, top-edge: "cap-height", bottom-edge: "baseline", "H")).height / em
     let tall = (k - 1) * d.L + ratio * d.em

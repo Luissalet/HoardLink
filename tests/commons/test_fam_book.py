@@ -93,6 +93,33 @@ def test_the_spine_grows_with_the_pages(tmp_path):
     assert thick["width"] == pytest.approx(2 * 135 + thick["spine"])
 
 
+def test_it_runs_from_an_apps_copy_whose_modules_share_names_with_the_library(tmp_path):
+    import json
+    import shutil
+    import subprocess
+    import sys
+    copy = tmp_path / "app" / "hoard_link"
+    copy.mkdir(parents=True)
+    shutil.copy2(fam_book.HERE / "fam_book.py", copy)
+    shutil.copytree(fam_book.BOOK, copy / "book")
+    for name in ("types.py", "enum.py", "text.py"):
+        (copy / name).write_text("raise ImportError('the copy hides the library')\n", encoding="utf-8")
+    (tmp_path / "b.json").write_text(json.dumps(_novel(1)), encoding="utf-8")
+    done = subprocess.run([sys.executable, str(copy / "fam_book.py"), str(tmp_path / "b.json"), str(tmp_path / "b.pdf")], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout)["pages"] > 5
+
+
+def test_a_paragraph_can_be_nudged_a_line_shorter_or_longer(tmp_path):
+    book = _novel(1)
+    long = book["chapters"][0]["blocks"][4]
+    long["id"] = "largo"
+    plain = fam_book.render(book, tmp_path / "a.pdf")["places"]
+    wide = fam_book.render({**book, "adjust": {"largo": {"tracking": 0.05}}}, tmp_path / "b.pdf")["places"]
+    where = lambda places: [(p["page"], p["y"]) for p in places.values()]  # noqa: E731
+    assert where(wide) != where(plain)
+
+
 def test_markdown_becomes_blocks():
     blocks = fam_book.from_markdown("# Uno\n\nHola **a** *b*[^1].\n\n***\n\n> Cita\n\n1. a\n2. b\n\n| x | y |\n|---|--:|\n| 1 | 2 |\n\n"
                                     "```verse\nuno\n\ndos\n```\n\n![pie](f.jpg){fit=page}\n\n[^1]: Nota *al pie*.\n")
