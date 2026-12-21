@@ -52,6 +52,8 @@ class World:
             self.asked.append((path, body))
             if path == "/api/tray/add":
                 self.tray += [{"id": str(len(self.tray)), **item} for item in body["items"]]
+            if path == "/api/materials/convert" and body.get("to") == "card" and not body.get("args"):
+                return send({"ok": True, "id": None, "state": "needs_input", "route": "r9", "asks": [{"arg": "deck", "label": {"es": "Mazo", "en": "Deck"}, "required": True}]})
             if path == "/api/materials/convert":
                 return send({"ok": True, "id": "m1", "state": "running", "title": "La casa → Presentación"})
             return send({"ok": True, "items": self.tray, "groups": []})
@@ -112,6 +114,15 @@ def test_the_palette_finds_by_words_in_both_languages_and_runs(world):
     page.keyboard.type("abonar")
     page.keyboard.press("Enter")
     assert page.evaluate("window.paid") == ["1"]
+
+
+def test_a_conversion_asks_for_what_only_the_person_knows(world):
+    page = world.page
+    page.evaluate("u => { hoardGestures.convert(u, {to: 'card'}) }", ROWS[0][0])
+    page.get_by_label("Mazo").fill("Historia")
+    page.keyboard.press("Enter")
+    page.locator("hoard-gestures .h-toast", has_text="Abrir").wait_for()
+    assert world.asked[-1][1] == {"uri": ROWS[0][0], "to": "card", "route": "r9", "args": {"deck": "Historia"}, "lang": "es"}
 
 
 def test_the_tray_keeps_what_is_dropped_on_it(world):

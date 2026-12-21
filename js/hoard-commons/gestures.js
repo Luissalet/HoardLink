@@ -39,7 +39,7 @@ const TEXT = {
     what: 'Qué es', app: 'App', changed: 'Cambiada', project: 'Proyecto', from: 'Viene de', loading: 'Cargando', noPreview: 'Sin vista previa',
     offline: 'El Hub no responde', gone: 'Ya no existe', failed: 'No se pudo', drop: 'Suelta aquí', clear: 'Vaciar', remove: 'Quitar de la bandeja', fold: 'Plegar',
     left: 'En la bandeja', dropHere: (a) => `Soltar en ${a}`, noRoute: (a) => `${a} no puede recibir esto`, choose: 'Qué hago con esto', working: 'En marcha', done: 'Hecho', undo: 'Deshacer',
-    copied: 'Dirección copiada', queued: 'Se hará esta noche', confirm: 'Falta tu respuesta', answer: 'Continuar', back: 'Volver', own: (a) => `Comandos de ${a}`, yes: 'Sí', cancel: 'Cancelar',
+    copied: 'Dirección copiada', queued: 'Se hará esta noche', confirm: 'Falta un dato', lost: 'No se sabe si se hizo', repeat: 'Repetir', answer: 'Continuar', back: 'Volver', own: (a) => `Comandos de ${a}`, yes: 'Sí', cancel: 'Cancelar',
     seconds: 'segundos', minutes: 'minutos', hours: 'horas', perspective: 'Perspectiva', front: 'Alzado', top: 'Planta', side: 'Perfil', dims: 'Cotas', play: 'Escuchar', pause: 'Pausa',
     rows: (n) => `${n} filas`, pages: (n) => (n === 1 ? '1 página' : `${n} páginas`), of: (a, b) => `${a} de ${b}`, visit: 'Abrir la página', unselect: 'Sin selección',
   },
@@ -51,7 +51,7 @@ const TEXT = {
     what: 'What it is', app: 'App', changed: 'Changed', project: 'Project', from: 'Comes from', loading: 'Loading', noPreview: 'No preview',
     offline: 'The Hub is not answering', gone: 'It no longer exists', failed: 'It could not be done', drop: 'Drop here', clear: 'Empty', remove: 'Take out of the tray', fold: 'Fold',
     left: 'In the tray', dropHere: (a) => `Drop in ${a}`, noRoute: (a) => `${a} cannot take this`, choose: 'What to do with this', working: 'Working', done: 'Done', undo: 'Undo',
-    copied: 'Address copied', queued: 'It will be done tonight', confirm: 'Your answer is needed', answer: 'Continue', back: 'Back', own: (a) => `${a} commands`, yes: 'Yes', cancel: 'Cancel',
+    copied: 'Address copied', queued: 'It will be done tonight', confirm: 'One detail is missing', lost: 'Nobody knows whether it was done', repeat: 'Repeat', answer: 'Continue', back: 'Back', own: (a) => `${a} commands`, yes: 'Yes', cancel: 'Cancel',
     seconds: 'seconds', minutes: 'minutes', hours: 'hours', perspective: 'Perspective', front: 'Front', top: 'Top', side: 'Side', dims: 'Sizes', play: 'Play', pause: 'Pause',
     rows: (n) => `${n} rows`, pages: (n) => (n === 1 ? '1 page' : `${n} pages`), of: (a, b) => `${a} of ${b}`, visit: 'Open the page', unselect: 'Nothing selected',
   },
@@ -1062,11 +1062,13 @@ function follow(id, title) {
       let job;
       try { job = await ask('/api/materials/convert?id=' + q(id)); } catch (error) { if (error.status === 404) failed(error); else { wait = Math.min(8000, wait * 1.5); setTimeout(look, wait); } return; }
       const name = job.title || title || t('working'); const steps = job.steps || []; const step = steps.find((s) => s.state === 'running');
-      if (job.state === 'running') {
+      if (job.state === 'running' || job.state === 'waiting') {
         note.update({ text: step ? `${name}. ${both(step.does)}` : name, progress: Math.max(0.04, Math.min(0.97, ((job.done || 0) + (step?.progress || 0.35)) / Math.max(1, job.total || 1))), ms: 0 });
         wait = Math.min(4000, wait * 1.15); setTimeout(look, wait); return;
       }
-      if (job.state === 'needs_confirm' || job.state === 'needs_input') { forgetJob(); note.update({ text: `${name}. ${t('confirm')}`, ms: 0, actions: [{ title: t('open'), run: () => openApp('hub') }] }); resolve(job); return; }
+      const again = (body) => ask('/api/materials/convert/resume', { method: 'POST', body: { id, ...body } }).then(() => remember(id, title)).then(resolve, complain);
+      if (job.state === 'needs_input') { forgetJob(); const form = () => { note.close(); answer(name, job, (args) => again({ args })); }; note.update({ text: `${name}. ${t('confirm')}`, ms: 0, actions: [{ title: t('answer'), run: form }] }); if (!windows.length && !doc.hidden) form(); return; }
+      if (job.state === 'needs_confirm') { forgetJob(); note.update({ text: `${name}. ${t('lost')}`, ms: 0, actions: [{ title: t('repeat'), run: () => again({ confirm: true }) }] }); return; }
       if (job.state !== 'done') { failed(new Failure(both(job.error) || both(steps.find((s) => s.state === 'failed')?.error) || t('failed')), name); return; }
       forgetJob(); const result = job.result || {}; const thing = result.uri ? asThing({ uri: result.uri, title: result.title, type: result.type }) : null;
       forget('/things'); forget('preview '); dispatch('hoard-converted', { job, result });
@@ -1086,11 +1088,14 @@ export async function convert(things, { to, route, into, args, title } = {}) {
   for (const thing of list) {
     try {
       const job = await ask('/api/materials/convert', { method: 'POST', body: { ...sourceOf(thing), ...(to ? { to } : {}), ...(route ? { route } : {}), ...(into ? { into } : {}), ...(args ? { args } : {}), ...(title ? { title } : {}), lang: lang() } });
+      if (job.state === 'needs_input' && !job.id) { answer(thing.title, job, (more) => convert([thing], { to, route: job.route || route, into, title, args: { ...(args || {}), ...more } })); out.push(null); continue; }
       out.push(remember(job.id, job.title || thing.title));
     } catch (error) { complain(error); out.push(null); }
   }
   return Promise.all(out);
 }
+/** What only the person knows: a short form, and on with it. */
+const answer = (title, job, submit) => palette({ things: [], form: { to_label: title, does: job.steps?.find((s) => s.state === 'failed')?.does || '', asks: job.asks || [], submit } });
 /** tonight(things, 'what to do'): the night shift takes it. */
 export async function tonight(things, instruction = '') {
   const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && x.uri);
@@ -1285,7 +1290,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
   };
   const showForm = (route) => {
     const fields = (route.asks || []).map((a) => el('label.h-dato', null, el('span', null, both(a.label) || a.arg), a.options ? el('select.h-sel', { name: a.arg }, a.options.map((o) => el('option', { value: String(o.value ?? o) }, both(o.label ?? o)))) : el('input.h-campo', { name: a.arg, type: a.type === 'number' ? 'number' : 'text', required: Boolean(a.required) })));
-    const f = el('form.pide', { onsubmit: (e) => { e.preventDefault(); const args = Object.fromEntries([...new FormData(f)].filter(([, v]) => v !== '')); act(() => convert(on, { route: route.id, to: route.to, args, ...(into ? { into } : {}) })); } }, el('b', null, labelOf(route)), el('span.t2', null, both(route.does)), ...fields, el('div.h-pie', null, el('button.h-btn', { type: 'button', onclick: () => (form ? box.close() : back()) }, form ? t('cancel') : t('back')), el('button.h-btn.h-btn-1', { type: 'submit' }, t('answer'))));
+    const f = el('form.pide', { onsubmit: (e) => { e.preventDefault(); const args = Object.fromEntries([...new FormData(f)].filter(([, v]) => v !== '')); act(() => (route.submit ? route.submit(args) : convert(on, { route: route.id, to: route.to, args, ...(into ? { into } : {}) }))); } }, el('b', null, labelOf(route)), both(route.does) ? el('span.t2', null, both(route.does)) : null, ...fields, el('div.h-pie', null, el('button.h-btn', { type: 'button', onclick: () => (form ? box.close() : back()) }, form ? t('cancel') : t('back')), el('button.h-btn.h-btn-1', { type: 'submit' }, t('answer'))));
     input.hidden = true; listing.replaceWith(f); asking = f; f.querySelector('.h-campo,.h-sel')?.focus();
   };
   const nameOf = (f) => { const [a, b] = f.split('/'); return b ? b.toUpperCase() : typeName(a); };
