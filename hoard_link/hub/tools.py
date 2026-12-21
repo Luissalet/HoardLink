@@ -530,7 +530,7 @@ def catalogue() -> list[dict[str, Any]]:
         },
         {
             "name": "hub_backup_prune",
-            "description": "Keep the last N complete snapshots and the latest snapshot per app before deleting unreferenced files. "
+            "description": "Keep the last N complete snapshots and the latest snapshot per app before deleting unreferenced files.\n"
                            "Keywords: limpiar copias antiguas.",
             "inputSchema": {"type": "object", "properties": {"keep": {"type": "integer", "default": 14}}, "additionalProperties": False},
         },

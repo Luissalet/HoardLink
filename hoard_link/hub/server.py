@@ -148,10 +148,35 @@ def _client_disconnected(exc: BaseException) -> bool:
             or getattr(exc, "errno", None) in (errno.EPIPE, errno.ECONNRESET, errno.ECONNABORTED))
 
 
+def _accepts(address) -> bool:
+    try:
+        with socket.create_connection(address[:2], timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 class _HubServer(ThreadingHTTPServer):
     # A short burst of simultaneous worker heartbeats must not fill the TCP listen queue.
     request_queue_size = 128
     daemon_threads = True
+    # On Windows SO_REUSEADDR lets a second Hub listen on the port of a running one, so the port is held exclusively.
+    allow_reuse_address = os.name != "nt"
+    BIND_WAIT_S = 10.0
+
+    def server_bind(self):
+        if os.name != "nt":
+            return super().server_bind()
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        deadline = time.monotonic() + self.BIND_WAIT_S
+        while True:
+            try:
+                return super().server_bind()
+            except OSError:
+                # A Hub that is restarting may still be closing its last connections; a live one is final.
+                if time.monotonic() >= deadline or _accepts(self.server_address):
+                    raise
+                time.sleep(0.25)
 
     def __init__(self, address, handler, hub):
         super().__init__(address, handler)

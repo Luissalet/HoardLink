@@ -36,6 +36,7 @@ from xml.sax.saxutils import escape
 from . import DEFAULT_PORT, SERVICE, autostart, procs
 from .._process import run_hidden
 from ..atomic import read_json, write_json_atomic
+from ..net import can_listen
 from .config import REPO_DIR, HubConfig
 
 TASK_NAME = "Hoard Hub Watchdog"
@@ -64,11 +65,13 @@ def _answers(url: str) -> bool:
 
 
 def _listening(port: int) -> bool:
+    """Whether some process holds the port. A refused connection is not enough to say no: Windows also refuses when
+    the listen queue of a saturated Hub is full, so the port itself is asked."""
     try:
         with socket.create_connection(("127.0.0.1", port), timeout=3.0):
             return True
     except OSError:
-        return False
+        return not can_listen(port)
 
 
 def mark_closed(data_dir: str) -> None:
