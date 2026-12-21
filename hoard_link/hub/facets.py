@@ -55,6 +55,7 @@ FACET_MODULES = (
     "world",
     "find",
     "embeds",
+    "orders",
     "worktrack",
     "purchases",
     "web",

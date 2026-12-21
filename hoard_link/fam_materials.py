@@ -472,6 +472,8 @@ def _entry(row: Any, side: str, kinds: dict[str, dict[str, Any]]) -> tuple[Optio
         bad.append(f"needs can hold {', '.join(NEEDS)}")
     entry["outside"] = row.get("outside") is True
     entry["reads"] = [p for p in _list(row.get("reads")) if isinstance(p, str)]      # parts of a character it shows (fam_world)
+    if isinstance(row.get("says"), str) and row["says"].strip():
+        entry["says"] = row["says"].strip()                              # the argument that takes the person's own words
     entry["asks"] = []
     for a in _list(row.get("asks")):
         label = _both(a.get("label")) if isinstance(a, dict) else None
@@ -529,7 +531,7 @@ def check_tools(declaration: dict[str, Any], tools: Iterable[dict[str, Any]]) ->
             schema = tool.get("inputSchema") if isinstance(tool.get("inputSchema"), dict) else {}
             props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
             asked = {a["arg"].split(".")[0] for a in entry["asks"]} if name == entry["tool"] else set()
-            for key in [*args, *asked]:
+            for key in [*args, *asked, *([entry["says"]] if entry.get("says") and name == entry["tool"] else [])]:
                 if props and key not in props:
                     bad.append(f"{entry['side']} {entry['id']}: {name} takes no argument {key}")
             for key in schema.get("required") or []:

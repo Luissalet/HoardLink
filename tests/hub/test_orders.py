@@ -1,0 +1,351 @@
+"""Orders: a sentence becomes pieces of several apps, made on their own, checked and decided one by one."""
+
+from __future__ import annotations
+
+import threading
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+import pytest
+from PIL import Image, ImageDraw
+
+from hoard_link import fam_materials as fm
+from hoard_link.hub import tools
+from hoard_link.hub.order_checks import mesh_colours, share
+from hoard_link.hub.order_words import details_in, merge, read
+
+from ._hub_fakes import http, serve, ui_headers, wait_for
+from .test_materials import App, _label, family  # noqa: F401 - the fixture
+
+
+def _does(es, en):
+    return {"es": es, "en": en}
+
+
+NOVEL = {"things": [{"kind": "character", "type": "character", "label": _label("Personaje"), "formats": ["character/json", "text/markdown"]},
+                    {"kind": "chapter", "type": "text", "label": _label("Capítulo"), "formats": ["text/markdown"]},
+                    {"kind": "note", "type": "text", "label": _label("Nota"), "formats": ["text/markdown"]}],
+         "accepts": [{"type": "text", "tool": "note_add", "args": {"text": "$text"}, "gives": {"kind": "note", "id": "id"}, "does": _does("Guarda una nota", "Saves a note")}]}
+STUDIO = {"things": [{"kind": "actor", "type": "character", "label": _label("Actor"), "formats": ["character/json"]},
+                     {"kind": "picture", "type": "image", "label": _label("Lámina"), "formats": ["image/png"]},
+                     {"kind": "cut", "type": "data", "label": _label("Montaje"), "formats": ["data/json"]},
+                     {"kind": "film", "type": "video", "label": _label("Película"), "formats": ["video/mp4"]}],
+          "accepts": [{"type": "character/json", "tool": "actor_import", "args": {"card": "$json"}, "gives": {"kind": "actor", "id": "id"}, "does": _does("Recibe un personaje", "Receives a character")},
+                      {"type": ["image/png"], "tool": "picture_import", "args": {"path": "$path"}, "gives": {"kind": "picture", "id": "id"}, "does": _does("Guarda la imagen", "Saves the picture")},
+                      {"type": "text", "tool": "cut_new", "args": {"script": "$text", "title": "$title?"}, "gives": {"kind": "cut", "id": "id"}, "does": _does("Empieza un montaje con el guion", "Starts a cut from the script")},
+                      {"type": "text", "tool": "film_quick", "args": {"script": "$text"}, "gives": {"kind": "film", "id": "id"}, "does": _does("Rueda un vídeo corto del texto", "Shoots a short video of the text"),
+                       "time": "minutes", "needs": ["gpu"]},
+                      {"type": "image", "into": "cut", "tool": "cut_add", "args": {"cut": "$into", "path": "$path"}, "does": _does("Añade la imagen al montaje", "Adds the picture to the cut")}],
+          "delivers": [{"kind": "actor", "tool": "actor_draw", "args": {"actor": "$id"}, "gives": {"kind": "picture", "id": "id"}, "does": _does("Dibuja al personaje", "Draws the character"), "time": "minutes",
+                        "needs": ["gpu"], "says": "prompt"},
+                       {"kind": "cut", "tool": "cut_render", "args": {"cut": "$id"}, "gives": {"kind": "film", "id": "id"}, "does": _does("Monta el vídeo", "Edits the video"), "time": "minutes", "needs": ["gpu"]}]}
+FORGE = {"things": [{"kind": "model", "type": "mesh", "label": _label("Modelo"), "formats": ["mesh/stl"]}, {"kind": "statue", "type": "mesh", "label": _label("Estatua"), "formats": ["mesh/3mf"]}],
+         "accepts": [{"type": "image", "tool": "sculpt", "args": {"path": "$path"}, "gives": {"kind": "model", "id": "id"}, "does": _does("Esculpe un modelo a partir de la imagen", "Sculpts a model from the picture"),
+                      "time": "minutes", "needs": ["gpu"], "quality": "guess"}],
+         "delivers": [{"kind": "model", "tool": "render", "args": {"model": "$id"}, "gives": {"type": "image/png", "path": "path"}, "does": _does("Saca un render del modelo", "Renders the model")},
+                      {"kind": "model", "tool": "statue_make", "args": {"model": "$id"}, "gives": {"kind": "statue", "id": "id"}, "does": _does("Prepara la figura para imprimir", "Prepares the figure to print"),
+                       "asks": [{"arg": "size_mm", "label": _does("Alto en mm", "Height in mm"), "required": True, "default": 80}]}]}
+
+STL = ("solid s\n" + "".join(f"facet normal 0 0 0\nouter loop\n{''.join(f'vertex {x} {y} {z}' + chr(10) for x, y, z in tri)}endloop\nendfacet\n" for tri in (
+    ((0, 0, 0), (0, 9, 0), (9, 0, 0)), ((0, 0, 0), (9, 0, 0), (0, 0, 9)), ((0, 0, 0), (0, 0, 9), (0, 9, 0)), ((9, 0, 0), (0, 9, 0), (0, 0, 9)))) + "endsolid s\n")
+
+
+class Maker(App):
+    """An app whose things are files on disk."""
+
+    def make(self, kind, title, path, **more):
+        n = str(len(self.things) + 1)
+        self.things[(kind, n)] = {"title": title, "body": "", "file": str(path), "updated": fm.iso(time.time()), "revision": f"r{n}", **more}
+        return {"id": n}
+
+    def _material(self, ref, type_):
+        t = self.things.get((ref.kind, ref.id))
+        return fm.file(t["file"]) if t and t.get("file") else super()._material(ref, type_)
+
+    def _preview(self, ref):
+        t = self.things.get((ref.kind, ref.id))
+        return [fm.image(t["file"])] if t and str(t.get("file")).endswith(".png") else super()._preview(ref)
+
+
+def _portrait(path, words):
+    """A picture that shows what it is told: the dress takes the colour that is asked for."""
+    picture = Image.new("RGB", (320, 480), (235, 230, 220))
+    draw = ImageDraw.Draw(picture)
+    draw.ellipse((120, 40, 200, 130), fill=(210, 170, 140))
+    draw.polygon([(160, 130), (80, 430), (240, 430)], fill=(190, 20, 30) if "rojo" in words else (30, 60, 180) if "azul" in words else (120, 120, 118))
+    picture.save(path)
+
+
+@pytest.fixture
+def house(family, tmp_path, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("tests.hub.test_materials.App", Maker)
+    add, new_hub = family
+    files = tmp_path / "files"
+    files.mkdir()
+    novel = add("novel", NOVEL)
+    novel.put("character", "1", "Odila Brenn", '{"name": "Odila Brenn", "appearance": "capa corta"}')
+    studio, forge = add("studio", STUDIO), add("forge", FORGE)
+    told = []
+
+    def file(name):
+        return files / f"{len(list(files.iterdir()))}-{name}"
+
+    def draw(a):
+        told.append(a.get("prompt", ""))
+        path = file("p.png")
+        _portrait(path, told[-1])
+        return studio.make("picture", "Odila", path)
+
+    def shoot(a):
+        path = file("v.mp4")
+        path.write_bytes(b"not a video")
+        return studio.make("film", "Vídeo", path)
+    studio.handlers = {"actor_import": lambda a: studio.make("actor", a["card"]["name"], ""), "picture_import": lambda a: studio.make("picture", "x", a["path"]), "actor_draw": draw,
+                       "cut_new": lambda a: studio.make("cut", a.get("title") or "", ""), "cut_add": lambda a: {"ok": True}, "cut_render": shoot, "film_quick": shoot}
+
+    def mesh(kind):
+        def run(a):
+            path = file("m.stl")
+            path.write_text(STL)
+            return forge.make(kind, "Modelo", path)
+        return run
+
+    def render(a):
+        path = file("r.png")
+        _portrait(path, told[-1] if told else "")
+        return {"path": str(path)}
+    forge.handlers = {"sculpt": mesh("model"), "statue_make": mesh("statue"), "render": render}
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    return {"hub": hub, "new_hub": new_hub, "novel": novel, "studio": studio, "forge": forge, "told": told, "add": add}
+
+
+def _until(hub, key, *states, seconds=30):
+    def seen():
+        found = hub.facet("orders").view(key)["order"]
+        return found if found["state"] in states else None
+    out = wait_for(seen, seconds)
+    assert out, [(p["id"], p["title"], p["state"], p["error"]) for p in hub.facet("orders").view(key)["order"]["pieces"]]
+    return out
+
+
+def _piece(order, name):
+    return next(p for p in order["pieces"] if p["name"]["es"] == name)
+
+
+ORDER = "haced el arte de este personaje con el vestido rojo, su modelo 3D, un render y una figura para imprimir a partir de ese modelo"
+
+
+# ---- reading --------------------------------------------------------------------------------------------------------------------
+
+def test_a_sentence_is_split_into_what_comes_out_and_of_what():
+    character = {"type": "character", "title": "Odila"}
+    got = read("haced el arte de este personaje, la escena en vídeo, sus modelos 3D, un render y una figura para imprimir a partir de esos modelos", [character])
+    assert [w.noun.es for w in got.wants] == ["Arte", "Vídeo", "Modelo 3D", "Render", "Figura"]
+    assert [[r.get("want") for r in w.refs if "want" in r] for w in got.wants] == [[], [], [], [2], [2]]
+    assert got.wants[4].printable and got.wants[1].refs[0]["soft"] is True
+    got = read("Make the art of this character with a red dress, its 3D model, a render and a printable figure from that model", [character])
+    assert [w.to for w in got.wants] == ["image", "mesh", "image", "mesh"] and got.lang == "en" and got.details[0]["colour"] == "red" and got.wants[3].refs == [{"want": 1, "strong": True}]
+    got = read("saca el acta de esta reunión y una presentación de 8 diapositivas a partir del acta", [{"type": "audio", "title": "Reunión"}])
+    assert [w.to for w in got.wants] == ["text", "deck"] and got.wants[1].refs == [{"want": 0, "strong": True}] and got.params == {"slides": 8}
+
+
+def test_measures_formats_one_for_each_and_what_goes_in_what():
+    parts = [{"type": "mesh"}, {"type": "mesh"}]
+    got = read("una foto y la ficha de cada una de estas piezas", parts)
+    assert all(w.each for w in got.wants) and [w.to for w in got.wants] == ["image", "product"]
+    got = read("haz un libro de este viaje en PDF con las fotos del álbum", [{"type": "place"}, {"type": "image"}])
+    assert [w.to for w in got.wants] == ["document/pdf"] and len(got.wants[0].refs) == 2
+    got = read("una canción para el tráiler y el tráiler de este capítulo", [{"type": "text"}])
+    assert [w.noun.es for w in got.wants] == ["Música", "Tráiler"] and {"want": 0, "strong": False} in got.wants[1].refs
+    assert read("una maqueta de 15 cm de este mapa", [{"type": "image"}]).params == {"size_mm": 150.0}
+    assert read("un informe y unas diapositivas").params == {}
+    assert [d["text"] for d in details_in("con el vestido rojo y sin sombrero")] == ["vestido rojo", "sin sombrero"]
+
+
+def test_what_a_model_understood_is_added():
+    base = read("lo de siempre para Odila", [{"type": "character"}])
+    assert base.wants == []
+    got = merge(base, {"pieces": [{"type": "image", "name": "Retrato"}, {"type": "mesh", "name": "Busto", "from_pieces": [0], "printable": True}, {"type": "spaceship", "name": "x"}], "keep": ["capa corta"]})
+    assert [w.to for w in got.wants] == ["image", "mesh"] and got.wants[1].refs == [{"want": 0, "strong": True}] and got.wants[1].printable and got.details == [{"text": "capa corta"}]
+
+
+# ---- the plan --------------------------------------------------------------------------------------------------------------------------
+
+def test_the_plan_comes_from_what_the_apps_declare(house):
+    got = tools.call(house["hub"], "hub_order_plan", {"words": ORDER, "things": ["hoard://novel/character/1"]})
+    assert [(p["name"]["es"], [s["tool"] for s in p["steps"]]) for p in got["pieces"]] == [
+        ("Arte", ["actor_import", "actor_draw"]), ("Modelo 3D", ["sculpt"]), ("Render", ["render"]), ("Figura", ["statue_make"])]
+    art, model, render, figure = got["pieces"]
+    assert model["after"] == [art["id"]] and render["after"] == figure["after"] == [model["id"]] and art["says"] and not model["says"]
+    assert [q["value"] for q in got["questions"]] == [80] and got["title"] == "Odila Brenn: arte, modelo 3D, render y figura" and got["took_ms"] < 1500
+    without = tools.call(house["hub"], "hub_order_plan", {"words": ORDER, "things": ["hoard://novel/character/1"], "drop": [model["id"]]})
+    assert [p["name"]["es"] for p in without["pieces"]] == ["Arte"]
+    sized = tools.call(house["hub"], "hub_order_plan", {"words": "una figura de 12 cm para imprimir de este personaje", "things": ["hoard://novel/character/1"]})
+    assert sized["questions"] == [] and sized["pieces"][-1]["args"] == {"size_mm": 120.0}
+    assert [(p["type"], p["implicit"]) for p in sized["pieces"]] == [("image", True), ("mesh", False)]                      # what is worth seeing on the way is a piece too
+
+
+def test_a_new_app_takes_part_by_itself(house):
+    asked = {"words": "haz un tapiz de este personaje", "things": ["hoard://novel/character/1"]}
+    assert tools.call(house["hub"], "hub_order_plan", asked)["unclear"] is True
+    house["add"]("loom", {"things": [{"kind": "tapestry", "type": "design", "label": {"es": "Tapiz", "en": "Tapestry"}, "formats": ["image/png"]}],
+                          "accepts": [{"type": "text", "tool": "weave", "args": {"text": "$text"}, "gives": {"kind": "tapestry", "id": "id"}, "does": _does("Teje un tapiz", "Weaves a tapestry")}]})
+    house["hub"].rescan()
+    house["hub"].facet("materials").read_ports()
+    got = tools.call(house["hub"], "hub_order_plan", asked)
+    assert [(p["name"]["es"], p["app"]) for p in got["pieces"]] == [("Tapiz", "loom")]
+
+
+def test_what_is_missing_is_asked_with_the_likeliest_answer(house):
+    house["novel"].put("chapter", "7", "La tormenta", "Llueve.", updated="2026-12-20T10:00:00Z")
+    house["novel"].put("chapter", "8", "El mapa", "Sube.", updated="2026-12-21T10:00:00Z")
+    house["hub"].facet("materials").refresh("novel", full=True)
+    got = tools.call(house["hub"], "hub_order_plan", {"words": "haz el vídeo de este capítulo"})
+    assert [q["label"]["es"] for q in got["questions"]] == ["¿Qué capítulo?"] and got["questions"][0]["value"] == "hoard://novel/chapter/8" and len(got["questions"][0]["options"]) >= 2
+    other = tools.call(house["hub"], "hub_order_plan", {"words": "haz el vídeo de este capítulo", "answers": {got["questions"][0]["id"]: "hoard://novel/chapter/7"}})
+    assert other["things"][0]["title"] == "La tormenta" and other["pieces"][0]["title"] == "Vídeo de La tormenta"
+    named = tools.call(house["hub"], "hub_order_plan", {"words": "el retrato de Odila Brenn"})
+    assert named["things"][0]["uri"] == "hoard://novel/character/1" and named["pieces"][0]["title"] == "Retrato de Odila Brenn"
+
+
+def test_what_goes_in_a_piece_is_put_in_it(house):
+    house["novel"].put("chapter", "7", "La tormenta", "Llueve.")
+    house["hub"].facet("materials").refresh("novel", full=True)
+    got = tools.call(house["hub"], "hub_order_plan", {"words": "el arte de este personaje y el vídeo de este capítulo", "things": ["hoard://novel/character/1", "hoard://novel/chapter/7"]})
+    film = next(p for p in got["pieces"] if p["name"]["es"] == "Vídeo")
+    art = next(p for p in got["pieces"] if p["name"]["es"] == "Arte")
+    assert [s["tool"] for s in film["steps"]] == ["cut_new", "cut_add", "cut_render"] and film["adds"][0]["from"] == {"piece": art["id"]} and film["after"] == [art["id"]]
+
+
+# ---- made on its own ------------------------------------------------------------------------------------------------------------------------
+
+def test_an_order_makes_itself_and_not_like_that_goes_where_it_is_heard(house):
+    hub = house["hub"]
+    begun = tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})
+    assert begun["ok"] and begun["order"]["state"] == "working"
+    order = _until(hub, begun["order"]["id"], "deciding")
+    assert [p["state"] for p in order["pieces"]] == ["ready"] * 4 and "vestido rojo" in house["told"][0]
+    art, figure = _piece(order, "Arte"), _piece(order, "Figura")
+    assert art["checks"]["ok"] is True and any("vestido rojo: está" in n["es"] for n in art["checks"]["notes"])
+    assert dict(house["forge"].calls)["statue_make"] == {"model": "1", "size_mm": 80} and figure["hears"]["piece"] == art["id"]
+    assert len(hub.facet("orders").waiting()) == 4 and tools.call(hub, "hub_orders", {})["ready"] == 4
+    kept = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [_piece(order, "Render")["id"]], "decision": "keep"})
+    assert kept["order"]["kept"] == 1
+
+    said = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [figure["id"]], "decision": "change", "note": "más vieja y con el vestido azul"})
+    assert said["on"] == [art["id"]] and len(said["also"]) == 3                        # the model, the render and the figure come from it
+    order = _until(hub, order["id"], "deciding")
+    assert len(house["told"]) == 2 and "más vieja" in house["told"][1] and [d["text"] for d in order["details"]] == ["vestido azul"]
+    assert _piece(order, "Arte")["version"] == 2 and _piece(order, "Arte")["versions"][0]["result"]["uri"].startswith("hoard://studio/picture/")
+    assert _piece(order, "Arte")["result"]["uri"] != _piece(order, "Arte")["versions"][0]["result"]["uri"]
+
+    back = tools.call(hub, "hub_order_undo", {"undo": said["undo"]})["order"]
+    assert _piece(back, "Render")["state"] == "kept" and _piece(back, "Arte")["result"]["uri"] == art["result"]["uri"] and [d["text"] for d in back["details"]] == ["vestido rojo"]
+    gone = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [_piece(back, "Modelo 3D")["id"]], "decision": "discard"})
+    assert [(p["name"]["es"], p["state"]) for p in gone["order"]["pieces"]] == [("Arte", "ready"), ("Modelo 3D", "discarded"), ("Render", "kept"), ("Figura", "discarded")]
+
+
+def test_a_weak_piece_is_made_again_before_it_is_shown(house):
+    drawn, good = [], house["studio"].handlers["actor_draw"]
+
+    def first_blank(a):
+        drawn.append(a["prompt"])
+        got = good(a)
+        if len(drawn) == 1:
+            Image.new("RGB", (320, 480), "white").save(house["studio"].things[("picture", got["id"])]["file"])
+        elif len(drawn) == 2:
+            _portrait(house["studio"].things[("picture", got["id"])]["file"], "")         # the dress is not red
+        return got
+    house["studio"].handlers["actor_draw"] = first_blank
+    begun = tools.call(house["hub"], "hub_order_start", {"words": "el retrato de Odila Brenn con el vestido rojo"})
+    order = _until(house["hub"], begun["order"]["id"], "deciding")
+    piece = order["pieces"][0]
+    assert len(drawn) >= 2 and piece["checks"]["ok"] is True and all(v["weak"] for v in piece["versions"]) and "blanco" in piece["versions"][-1]["note"]
+
+
+def test_a_tool_that_fails_is_said_and_another_way_is_taken(house):
+    def broken(_a):
+        return {"ok": False, "error": "no hay memoria en la gráfica"}
+    house["forge"].handlers["sculpt"] = broken
+    begun = tools.call(house["hub"], "hub_order_start", {"words": "el modelo 3D y un render de Odila Brenn"})
+    order = _until(house["hub"], begun["order"]["id"], "deciding", "stopped")
+    model = _piece(order, "Modelo 3D")
+    assert model["state"] == "stopped" and "no hay memoria" in model["error"]["es"] and _piece(order, "Render")["stuck"] is True
+    assert [w["actions"] for w in house["hub"].facet("orders").waiting() if w["stopped"]] == [["again"]]
+    house["add"]("kiln", {"accepts": [{"type": "image", "tool": "bake", "args": {"path": "$path"}, "gives": {"type": "mesh/stl", "path": "path"}, "does": _does("Hace un modelo 3D", "Makes a 3D model"),
+                                       "time": "hours", "quality": "guess"}]}, {"bake": lambda a: {"path": house["forge"].handlers["statue_make"](a) and house["forge"].things[("statue", str(len(house["forge"].things)))]["file"]}})
+    house["hub"].rescan()
+    house["hub"].facet("materials").read_ports()
+    again = tools.call(house["hub"], "hub_order_decide", {"id": order["id"], "pieces": [model["id"]], "decision": "again"})
+    assert again["ok"]
+    order = _until(house["hub"], order["id"], "deciding", "stopped")
+    assert _piece(order, "Modelo 3D")["state"] == "ready" and _piece(order, "Modelo 3D")["result"]["type"] == "mesh/stl"
+
+
+def test_an_order_goes_on_after_the_hub_was_closed(house):
+    asked, let = threading.Event(), threading.Event()
+    sculpt = house["forge"].handlers["sculpt"]
+
+    def slow(a):
+        asked.set()
+        let.wait(20)
+        return sculpt(a)
+    house["forge"].handlers["sculpt"] = slow
+    begun = tools.call(house["hub"], "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})
+    assert asked.wait(20)
+    house["hub"].close()
+    let.set()
+    hub = house["new_hub"]()
+    hub.facet("materials").runner.go_on()
+    hub.facet("orders").crew.wake()
+    order = _until(hub, begun["order"]["id"], "deciding", seconds=40)
+    assert [p["state"] for p in order["pieces"]] == ["ready"] * 4 and len(house["told"]) == 1                 # the portrait is not drawn twice
+
+
+def test_paused_and_another_day(house):
+    hub = house["hub"]
+    begun = tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})
+    key = begun["order"]["id"]
+    assert tools.call(hub, "hub_order_pause", {"id": key})["order"]["state"] == "paused"
+    wait_for(lambda: hub.facet("orders").crew.busy() == 0, 15)
+    made = tools.call(hub, "hub_order", {"id": key})["order"]["made"]
+    assert made < 4
+    tools.call(hub, "hub_order_pause", {"id": key, "paused": False})
+    assert _until(hub, key, "deciding")["made"] == 4
+
+
+def test_the_page_reads_orders_previews_and_files(house):
+    hub = house["hub"]
+    server = serve(hub)
+    try:
+        headers, base = ui_headers(hub), hub.config.url
+        assert http(base + "/api/orders")[0] == 401
+        status, begun = http(base + "/api/orders", {"words": "el modelo 3D y un render de Odila Brenn"}, headers=headers)
+        assert status == 200, begun
+        order = _until(hub, begun["order"]["id"], "deciding")
+        render = _piece(order, "Render")
+        status, seen = http(base + render["result"]["preview"], headers=headers)
+        assert status == 200 and seen["blocks"][0]["as"] == "image" and seen["blocks"][0]["src"].startswith("/api/orders/asset?")
+        assert render["result"]["file"].startswith("/api/orders/file?")
+        status, shown = http(base + f"/api/orders/one?id={quote(order['id'])}", headers=headers)
+        assert status == 200 and shown["order"]["pieces"][0]["result"]["preview"].startswith("/api/orders/preview?")
+        assert [k["id"] for k in http(base + "/api/orders/kinds", headers=headers)[1]["kinds"]][:2] == ["figure", "trailer"]
+        assert http(base + "/api/orders/waiting", headers=headers)[1]["count"] >= 2
+        assert http(base + "/api/orders", {"words": "hola"}, headers=headers)[0] == 409
+    finally:
+        server.shutdown()
+
+
+# ---- looking at colours -------------------------------------------------------------------------------------------------------------------------
+
+def test_colours_are_measured_in_pictures_and_models(tmp_path):
+    _portrait(tmp_path / "a.png", "rojo")
+    with Image.open(tmp_path / "a.png") as picture:
+        assert share(picture, "red") > 0.1 and share(picture, "blue") == 0
+    import zipfile
+    with zipfile.ZipFile(tmp_path / "m.3mf", "w") as box:
+        box.writestr("3D/3dmodel.model", '<model><resources><basematerials id="1"><base name="a" displaycolor="#C01420FF"/></basematerials></resources></model>')
+    assert mesh_colours(str(tmp_path / "m.3mf")) == [(192, 20, 32)]
+    assert Path(tmp_path / "m.3mf").exists()

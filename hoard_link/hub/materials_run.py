@@ -27,6 +27,7 @@ from urllib.parse import quote
 
 from .. import fam_materials as fm
 from .. import fam_world as fw
+from .order_plan import words_arg
 
 logger = logging.getLogger("hoard_hub.materials")
 
@@ -88,7 +89,8 @@ class Runner:
     def convert(self, args: dict[str, Any], *, replaces: Optional[int] = None, by: str = "hub", offers: Optional[int] = None) -> dict[str, Any]:
         """Start a conversion: ``{uri | path | text | url | json, to | route, into?, title?, args?, project?, lang?}``. A ``uri`` may carry
         the moment of the story (``#at:``). ``replaces`` leaves the older result out; ``offers`` puts the new one beside it. A loose
-        material may say the thing it came from (``origin: {uri, title?}``), and its receiver gets that address."""
+        material may say the thing it came from (``origin: {uri, title?}``), and its receiver gets that address. ``say`` is what the
+        person says about the result: it goes in the argument each tool has for words (:func:`order_plan.words_arg`)."""
         facet, reg = self.facet, self.facet.registry()
         if self.flows is None:
             return {"ok": False, "status": 503, "error": "errands are not available"}
@@ -145,6 +147,9 @@ class Runner:
             if step.entry["into"] and (spot is None or (spot.app, spot.kind) != (step.app, step.entry["into"])):
                 return {"ok": False, "status": 400, "reason": "needs_into", "error": f"into: the {step.app}/{step.entry['into']} that receives it is required"}
         shown = reg.describe(route, facet.status)
+        say = str(args.get("say") or "").strip()[:4000]
+        if say:
+            given = {**{a["arg"]: say for s in route.steps for a in s.entry["asks"] if a["arg"] == words_arg(s.entry)}, **given}
         missing = [{**a, "app": s.app} for s in route.steps for a in s.entry["asks"] if a["required"] and given.get(a["arg"]) in (None, "") and a.get("default") is None]
         if missing:
             return {"ok": True, "id": None, "state": "needs_input", "asks": missing, "route": route.id, "to": wanted or shown["to"],
@@ -160,7 +165,7 @@ class Runner:
         title, lang = " ".join(str(args.get("title") or "").split())[:200], self.lang(args)
         meta = {"start": start, "to": wanted or shown["to"], "route": route.id, "into": into, "title": title, "args": given, "lang": lang,
                 "project": args.get("project"), "replaces": replaces, "offers": offers, "by": by, "time": shown["time"], "does": shown["does"],
-                **({"propose": True} if args.get("propose") is True else {})}
+                **({"propose": True} if args.get("propose") is True else {}), **({"say": say} if say else {})}
         if start.get("traits"):
             meta["reads"] = fw.reads_for(route.export or shown["to_type"], args.get("reads") or (route.steps[0].entry.get("reads") if route.steps else None))
         flow_id = f"mat-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
@@ -343,6 +348,9 @@ class Runner:
         for key, value in answers.items():                               # an argument the tool declares, given by name
             if key in props and key not in asked and key not in entry["args"] and value not in (None, ""):
                 sent.setdefault(key, value)
+        told = words_arg(entry, props) if meta.get("say") else None
+        if told and fm.pick(sent, told) in (None, ""):
+            put(sent, told, meta["say"])
         for key, value in (("v", 1), ("flow_id", flow["flow_id"]), ("request_id", step["request_id"])):
             if key in props:
                 sent.setdefault(key, value)
