@@ -3,6 +3,7 @@ import json
 import os
 import shutil
 import subprocess
+import sysconfig
 import sys
 import tarfile
 import textwrap
@@ -93,6 +94,9 @@ def make_delivery(root):
                                 ' "different-platform; sys_platform == \'never\'"]\n')
     run([npm, "install", "--offline", "--no-audit", "--no-fund"], repo)
     venv.EnvBuilder(with_pip=True, system_site_packages=True).create(repo / ".venv")
+    # The checks run pytest with this environment: it sees the packages of the one running these tests.
+    site = next((repo / ".venv").rglob("site-packages"))
+    (site / "outer.pth").write_text(sysconfig.get_path("purelib") + "\n", encoding="utf-8")
     python = str(checks.app_python(repo))
     run([python, "-m", "pip", "install", "-r", "requirements.txt"], repo)
     base = commit(repo, "Add baseline dependency versions", ".gitignore", "tests", "package.json",

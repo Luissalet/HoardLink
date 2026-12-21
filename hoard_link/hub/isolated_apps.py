@@ -201,7 +201,7 @@ class IsolatedApps:
         executable = cwd / spec.executable
         if not executable.is_file() and (resolved := shutil.which(spec.executable)):
             executable = Path(resolved)
-        executable = executable.resolve()
+        named, executable = executable, executable.resolve()
         interpreter = Path(sys.executable).resolve()
         python_executables = {interpreter}
         if os.name == "nt" and interpreter.name.lower() in {"python.exe", "pythonw.exe"}:
@@ -231,6 +231,9 @@ class IsolatedApps:
             from .windows_job import WindowsJobs
 
             self._jobs = WindowsJobs()
+        # A virtual environment's python is a link outside Windows: following it would lose its packages.
+        if executable in python_executables:
+            executable = named
         return self._jobs.launch([str(executable), *spec.argv], cwd=str(cwd), env=env, log=log)
 
     def _launch(self, ident, row):

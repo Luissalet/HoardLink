@@ -64,12 +64,20 @@ class SocketHTTPConnection(http.client.HTTPConnection):
         raise AssertionError("A test attempted to open a socket outside the pair")
 
 
+def _tcp_pair():
+    """Two connected TCP sockets. socket.socketpair() gives Unix ones on Linux, which refuse the server's TCP options."""
+    with socket.create_server(("127.0.0.1", 0)) as listener:
+        client = socket.create_connection(listener.getsockname())
+        server, _ = listener.accept()
+    return server, client
+
+
 class SocketPairServers:
     def __init__(self):
         self.workers = []
 
     def connect(self, handler, *, timeout=4):
-        server, client = socket.socketpair()
+        server, client = _tcp_pair()
 
         def serve():
             with server:

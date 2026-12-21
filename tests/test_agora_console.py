@@ -582,6 +582,7 @@ def test_external_worker_registration_requires_real_receipt_and_tracks_lifecycle
 
 def test_cursor_catalog_is_discovered_from_installed_cli_model_output(tmp_path, monkeypatch):
     facet = _facet(tmp_path)
+    monkeypatch.setattr(Path, "is_file", lambda path: path.name in {"node.exe", "index.js"})
     monkeypatch.setattr("hoard_link.hub.agora_console.subprocess.run", lambda *a, **k: SimpleNamespace(
         returncode=0, stdout="Available models\nauto - Auto\ngpt-5.6-luna-low - GPT 5.6 Luna Low\nclaude-sonnet-5-high - Claude Sonnet High\ngpt-5.3-codex-fast - GPT Codex Fast\n"))
 
@@ -1782,7 +1783,7 @@ def test_cursor_group_leader_passes_explicit_worktree_name_before_prompt(tmp_pat
                    (turn_id, "cursor", "902", prompt, "cursor-model", "low"))
     original_is_file = Path.is_file
     def is_file(path):
-        if str(path).lower().endswith((r"cursor\runtime\dist-package\node.exe",
+        if str(path).lower().replace("/", "\\").endswith((r"cursor\runtime\dist-package\node.exe",
                                        r"cursor\runtime\dist-package\index.js")):
             return True
         return original_is_file(path)
@@ -1838,7 +1839,7 @@ def test_cursor_group_leader_resumes_with_autonomous_cli_mode(tmp_path, monkeypa
     }) + "\n", encoding="utf-8")
     original_is_file = Path.is_file
     def is_file(path):
-        if str(path).lower().endswith((r"cursor\runtime\dist-package\node.exe",
+        if str(path).lower().replace("/", "\\").endswith((r"cursor\runtime\dist-package\node.exe",
                                        r"cursor\runtime\dist-package\index.js")):
             return True
         return original_is_file(path)
@@ -1877,7 +1878,7 @@ def test_cursor_resume_refuses_workspace_outside_its_managed_worktrees(tmp_path,
                    "VALUES('cursor','cursor-session','cursor-model','low','idle',?,1)", (str(tmp_path),))
     original_is_file = Path.is_file
     def is_file(path):
-        if str(path).lower().endswith((r"cursor\runtime\dist-package\node.exe",
+        if str(path).lower().replace("/", "\\").endswith((r"cursor\runtime\dist-package\node.exe",
                                        r"cursor\runtime\dist-package\index.js")):
             return True
         return original_is_file(path)
@@ -1897,7 +1898,7 @@ def test_cursor_child_worker_passes_explicit_worktree_name_before_prompt(tmp_pat
     facet = _facet(tmp_path)
     original_is_file = Path.is_file
     def is_file(path):
-        if str(path).lower().endswith((r"cursor\runtime\dist-package\node.exe",
+        if str(path).lower().replace("/", "\\").endswith((r"cursor\runtime\dist-package\node.exe",
                                        r"cursor\runtime\dist-package\index.js")):
             return True
         return original_is_file(path)

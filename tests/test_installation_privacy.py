@@ -26,7 +26,7 @@ _PROFILE_FIXTURES = {
     "tests/vectors/paths.json": {"account name"},
 }
 _SLUG_FIXTURES = {"c--users-alice-desktop-modelos", "c-users-alice-desktop-faustus"}
-_TAILNET_FIXTURES = {"example", "tail1", "tail1234", "tailnet", "x"}
+_TAILNET_FIXTURES = {"example", "tail1", "tail1234", "tail12ab34", "tailnet", "x"}
 
 
 def _findings(path: str, content: str):
