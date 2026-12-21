@@ -266,7 +266,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pide{padding:12px 14px 14px;border-top:1px solid var(--hoard-linea);display:flex;flex-direction:column;gap:8px}
 .avisos{position:fixed;z-index:85;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--sube,0px));display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
 .h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta);animation:entra var(--hoard-t3) var(--hoard-curva)}
-.h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}
+.h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}.h-toast[role=alert] .corta{white-space:normal;max-width:460px;padding:5px 0}
 .avisos.dentro{bottom:3px}.avisos.dentro>.h-toast:not(:last-child){display:none}
 @keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,0px);transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
@@ -1016,7 +1016,7 @@ export function toast(text, { actions = [], progress = null, ms = 5200, bad = fa
   const node = el('div.h-toast.h-suelto', bad ? { role: 'alert' } : null); let timer = 0;
   const handle = {
     update({ text: words = text, actions: list = [], progress: value = null, ms: wait = 5200, bad: wrong = false }) {
-      text = words;
+      text = words; if (wrong) node.setAttribute('role', 'alert'); else node.removeAttribute('role');
       node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta', { title: words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words), value !== null ? el('div.h-prog', { style: `--v:${value}` }) : null,
         ...list.map((a) => el('button.h-btn' + (a.quiet ? '.h-btn-0' : '') + '.h-btn-s', { type: 'button', onclick: () => { if (a.stay !== true) handle.close(); a.run(); } }, both(a.title))),
         el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', 'aria-label': t('close'), style: 'width:24px', onclick: () => handle.close() }, icon('x'))].filter(Boolean));
@@ -1057,7 +1057,7 @@ function follow(id, title) {
   const done = new Promise((resolve) => {
     const failed = (error, name) => {
       forgetJob(); resolve(null);
-      note.update({ text: [name || title, error.message].filter(Boolean).join(': '), bad: true, ms: 9000, actions: error.status === 404 ? [] : [{ title: { es: 'Seguir', en: 'Resume' }, run: () => ask('/api/materials/convert/resume', { method: 'POST', body: { id } }).then(() => remember(id, title), complain) }] });
+      note.update({ text: [name || title, String(error.message || '').replace(/^HTTP \d+: /, '')].filter(Boolean).join(': '), bad: true, ms: 15000, actions: error.status === 404 ? [] : [{ title: { es: 'Seguir', en: 'Resume' }, run: () => ask('/api/materials/convert/resume', { method: 'POST', body: { id } }).then(() => remember(id, title), complain) }] });
     };
     const look = async () => {
       let job;
