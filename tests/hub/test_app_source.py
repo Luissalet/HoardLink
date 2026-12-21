@@ -8,6 +8,9 @@ import pytest
 
 from hoard_link.hub.app_source import AppSourceFacet
 from hoard_link.hub.facets import Request
+from hoard_link.hub.server import MAX_BODY
+
+from ._hub_fakes import http, make_hub, serve
 
 
 def git(repo, *args, data=None):
@@ -83,3 +86,22 @@ def test_archive_is_the_last_commit(app):
     assert reply.headers["X-App-Commit"] == git(repo, "rev-parse", "HEAD")
     assert ask(facet, "/api/app-source/nobody")["status"] == 404
     assert ask(facet, "/api/app-source/demo", agent=False)["status"] == 403
+
+
+def test_a_patch_with_the_compiled_page_in_it_gets_through(tmp_path):
+    hub = make_hub(tmp_path, extra_apps=["demo"])
+    repo = tmp_path / "apps" / "Demo's Hoard"
+    (repo / "page.txt").write_text("one\n", newline="\n")
+    for args in (["init", "-q", "-b", "main"], ["config", "user.name", "Somebody"], ["config", "user.email", "somebody@example.org"],
+                 ["add", "page.txt"], ["commit", "-qm", "Start"]):
+        git(repo, *args)
+    asked = {"branch": "test-users/big", "patch": patch_for(repo, "x" * (MAX_BODY + 100) + "\n"), "message": "Bring the page along"}
+    server = serve(hub)
+    url = hub.config.url.rstrip("/") + "/api/app-source/demo/branch"
+    try:
+        status, made = http(url, asked, headers={"Authorization": f"Bearer {hub.token}"})
+        assert status == 200 and made["ok"], made
+        assert made["files"] == ["page.txt"] and "test-users/big" in git(repo, "branch", "--list")
+    finally:
+        server.shutdown()
+        hub.close()

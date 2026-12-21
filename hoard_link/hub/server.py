@@ -108,6 +108,7 @@ from .events import canonical_type, event_types_help
 from .. import fam_gestures
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
 from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CAPTURE_SHARE
+from .app_source import MAX_BODY as SOURCE_MAX_BODY, ROUTE_RE as SOURCE_ROUTE
 from .tray import FILE_ROUTE as TRAY_FILE, MAX_BODY as TRAY_MAX_BODY
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
@@ -1157,6 +1158,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     return self._json({"ok": False, "error": "send the hub's bearer token or use the hub's page"}, 401)
                 limit = AGORA_BIG_BODIES.get(path, TRAY_MAX_BODY)
+            elif SOURCE_ROUTE.match(path) and self._family_caller() is not None:
+                limit = SOURCE_MAX_BODY
             body = self._read_body(limit)
         except ValueError as exc:
             return self._json({"ok": False, "error": str(exc)}, 413)

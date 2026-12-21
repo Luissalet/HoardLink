@@ -25,6 +25,7 @@ from .repos import git_env
 
 BRANCH_RE = re.compile(r"^[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]{0,80}$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{7,64}$")
+MAX_BODY = 16 * 1024 * 1024  # a patch brings along the compiled page of an app that keeps it in its repository
 ROUTE_RE = re.compile(r"^/api/app-source/([\w-]+)(/branch(?:/remove)?)?$")
 
 

@@ -15,3 +15,5 @@ author of the commit it sits on.
 ## Tools
 
 `hub_app_branch` and `hub_app_branch_remove`, the same two operations.
+
+A patch may be up to 16 MB: when an app keeps its compiled page in its repository, the patch brings it along, so the branch works as it is.
