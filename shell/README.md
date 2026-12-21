@@ -32,6 +32,10 @@ What the window does:
   (`--user-data-dir`, the hub passes `data/profiles/<id>`), its own taskbar
   group and icon; launching it again focuses the open window. Size,
   position, maximised state and zoom are remembered per app.
+- **Notification area** (Hub only) — closing the Hub window hides it next to
+  the clock, with the Hub still running. Click the icon to bring it back;
+  right-click, **Cerrar Hoard Hub** stops the Hub, asking first when there is
+  work under way. The other apps close as usual.
 - **Taskbar pin** (Windows) — every window can be pinned. The pin keeps the
   app's name and icon and brings back the right thing: the Hub's pin opens
   the Hub (starting it when it is not running); an app's pin asks the Hub to

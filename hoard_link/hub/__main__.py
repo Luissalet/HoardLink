@@ -12,9 +12,10 @@
 
 The window is native (pywebview) when that package is installed, else a
 Chromium ``--app`` window, else a browser tab. With ``exit_with_window``
-(the default) the hub stops when its own window is closed; the apps it
-started keep running, on purpose — the hub is a remote control, not a
-parent. A second launch of the desktop Hub opens another window on the
+(the default) the hub stops when its own window ends: closing the Hoard
+Window leaves it in the notification area, and "Cerrar Hoard Hub" there
+ends it. The apps it started keep running, on purpose — the hub is a
+remote control, not a parent. A second launch of the desktop Hub opens another window on the
 running one. A Hub with its own port and data is headless.
 """
 
@@ -53,6 +54,21 @@ def _open_own_window(cfg: HubConfig, mode: str) -> Optional[int]:
                               engine=cfg.window_engine, name="Hoard Hub", icon=icon,
                               browser_url=lambda: ui_session.launch_url(cfg.url, cfg.data_dir))
     return res.get("pid") if res.get("ok") and res.get("mode") == "app-window" else None
+
+
+def _stop_with_window(hub: Hub, cfg: HubConfig, pid: int) -> None:
+    ps = procs._psutil()
+    if ps is None:
+        return
+    try:
+        ps.Process(pid).wait()
+    except Exception:  # noqa: BLE001
+        pass
+    # A launch that only focused the window already open ends at once: follow the process that shows it.
+    while True:
+        time.sleep(1.0)
+        if not desktop.list_windows(cfg.profiles_dir).get("_hub"):
+            return hub.lifecycle.window_closed()
 
 
 def _start_profile(hub: Hub, name: str) -> dict:
@@ -228,7 +244,7 @@ def main(argv: Optional[list[str]] = None) -> int:
         hub.close()
         return 2
     hub.write_url_file()
-    if args.no_window and not cfg.isolated:
+    if not cfg.isolated:
         from .lifecycle import Lifecycle
         hub.lifecycle = Lifecycle(hub)
     watchdog.clear_closed(cfg.data_dir)
@@ -243,7 +259,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     if args.profile:
         threading.Thread(target=_start_profile, args=(hub, args.profile), name="hoard-hub-profile", daemon=True).start()
 
-    if args.no_window:
+    def serve() -> int:
         control = None if cfg.isolated else hub.lifecycle
         action = None
         try:
@@ -262,6 +278,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             watchdog._spawn(watchdog.extra_args(cfg.port, cfg.data_dir, args.roots))
         return 0
 
+    if args.no_window:
+        return serve()
+
     use_native = (args.native or desktop.hub_window_native_available()) and not args.browser
     if use_native:
         try:
@@ -279,24 +298,9 @@ def main(argv: Optional[list[str]] = None) -> int:
             use_native = False
     if not use_native:
         pid = _open_own_window(cfg, "browser" if args.browser else "window")
-        try:
-            if pid and not args.stay and cfg.exit_with_window:
-                ps = procs._psutil()
-                if ps is not None:
-                    try:
-                        ps.Process(pid).wait()
-                    except Exception:  # noqa: BLE001
-                        pass
-                    # The window may have been re-opened from the tray/other launch; give it a moment.
-                    time.sleep(1.0)
-                    if not desktop.list_windows(cfg.profiles_dir).get("_hub"):
-                        watchdog.mark_closed(cfg.data_dir)
-                        server.shutdown()
-                        return 0
-            while True:
-                time.sleep(3600)
-        except KeyboardInterrupt:
-            pass
+        if pid and not args.stay and cfg.exit_with_window:
+            threading.Thread(target=_stop_with_window, args=(hub, cfg, pid), name="hoard-hub-window", daemon=True).start()
+        return serve()
     server.shutdown()
     return 0
 

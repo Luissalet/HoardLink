@@ -14,7 +14,7 @@
 //       [--hoard-icon=<png>] [--user-data-dir=<dir>] [--hoard-size=WxH]
 //       [--hoard-relaunch=<base64url of the command a taskbar pin runs>]
 
-const { app, BaseWindow, WebContentsView, Menu, nativeImage, ipcMain, shell, nativeTheme, screen } = require('electron');
+const { app, BaseWindow, WebContentsView, Menu, Tray, dialog, nativeImage, ipcMain, shell, nativeTheme, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -59,6 +59,8 @@ if (!app.requestSingleInstanceLock({ appId })) {
 let win = null;
 let bar = null;
 let view = null;
+let tray = null;
+let quitting = false;
 let colours = { bg: '#17191a', fg: '#eeeae2', muted: '#babcb6', accent: '#d5b575' };
 const origin = (() => { try { return new URL(appUrl).origin; } catch { return ''; } })();
 const hubLaunch = appId === '_hub' && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(origin)
@@ -76,10 +78,11 @@ function isHubPage(url) {
   } catch { return false; }
 }
 
+// The launcher gives the Hub <data>/profiles/_hub. A direct shell launch uses the repository default.
+const hubData = path.basename(dataDir) === '_hub' && path.basename(path.dirname(dataDir)) === 'profiles'
+  ? path.resolve(dataDir, '..', '..') : path.resolve(__dirname, '..', 'data');
+
 async function hubTicket() {
-  // The launcher gives the Hub <data>/profiles/_hub. A direct shell launch uses the repository default.
-  const hubData = path.basename(dataDir) === '_hub' && path.basename(path.dirname(dataDir)) === 'profiles'
-    ? path.resolve(dataDir, '..', '..') : path.resolve(__dirname, '..', 'data');
   try {
     const key = (await fs.promises.readFile(path.join(hubData, 'hub-ui-launch-token'), 'utf8')).trim();
     const response = await fetch(hubLaunch, {
@@ -121,6 +124,83 @@ function openHome() {
   // Moving between Hub fragments can keep the current document and preload.
   refreshHubSession();
   view.webContents.loadURL(appUrl);
+}
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+  refreshHubSession();
+}
+
+// The Hub lives in the notification area: closing its window hides it there,
+// and "Cerrar Hoard Hub" stops the Hub itself.
+const BUSY = {
+  integration: 'una integración', executors: 'ejecuciones', agora_console: 'agentes del Ágora', app_restore: 'apps arrancando',
+  jobs: 'tareas', chat: 'un chat con un modelo', http: 'peticiones',
+};
+
+async function hubLifecycle(body) {
+  const key = (await fs.promises.readFile(path.join(hubData, 'mcp-token'), 'utf8')).trim();
+  const response = await fetch(new URL('/api/hub-lifecycle', origin), {
+    method: body ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
+    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: body && JSON.stringify(body),
+  });
+  return response.json();
+}
+
+async function hubAnswers() {
+  try {
+    await fetch(new URL('/api/health', origin), { signal: AbortSignal.timeout(3000) });
+    return true;
+  } catch (err) { return err.name === 'TimeoutError'; }
+}
+
+function quit() {
+  quitting = true;
+  app.quit();
+}
+
+let closing = false;
+async function closeHub() {
+  if (closing) return;
+  closing = true;
+  try {
+    if (!await hubAnswers()) return quit();
+    let result = await hubLifecycle({ action: 'stop' });
+    if (!result.ok && result.blockers) {
+      // GPU reservations are kept on disk and the apps holding them go on without the Hub.
+      const what = result.blockers.filter((b) => b !== 'gpu').map((b) => BUSY[b] || b).join(', ');
+      const { response } = !what ? { response: 0 } : await dialog.showMessageBox({
+        type: 'question', title: appName, message: 'El Hub tiene trabajo en marcha', detail: `En curso: ${what}.`,
+        buttons: ['Cerrar de todos modos', 'Cancelar'], defaultId: 1, cancelId: 1, noLink: true,
+      });
+      if (response !== 0) return;
+      result = await hubLifecycle({ action: 'stop', force: true });
+    }
+    if (!result.ok) throw new Error(result.error || 'El Hub no ha aceptado el cierre');
+    for (let i = 0; i < 40; i += 1) {
+      await new Promise((done) => { setTimeout(done, 500); });
+      if (!await hubAnswers()) return quit();
+    }
+    throw new Error('El Hub sigue respondiendo');
+  } catch (err) {
+    log('close-hub', String(err));
+    dialog.showErrorBox(appName, `No se ha podido cerrar el Hub. ${err.message || err}`);
+  } finally { closing = false; }
+}
+
+function createTray(icon) {
+  if (!hubLaunch || !icon || icon.isEmpty()) return;
+  tray = new Tray(icon.resize({ width: 32, height: 32, quality: 'best' }));
+  tray.setToolTip(appName);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: `Abrir ${appName}`, click: showWindow },
+    { type: 'separator' },
+    { label: `Cerrar ${appName}`, click: closeHub },
+  ]));
+  tray.on('click', showWindow);
 }
 
 function log(...parts) {
@@ -303,6 +383,7 @@ function create() {
   });
 
   makePinnable(icon);
+  createTray(icon);
 
   bar = new WebContentsView({
     webPreferences: { preload: path.join(__dirname, 'preload-bar.cjs'), contextIsolation: true, sandbox: true, backgroundThrottling: false },
@@ -387,7 +468,11 @@ function create() {
   win.on('resize', () => { layout(); });
   win.on('maximize', layout);
   win.on('unmaximize', layout);
-  win.on('close', saveState);
+  win.on('close', (e) => {
+    saveState();
+    if (tray && !quitting) { e.preventDefault(); win.hide(); }
+  });
+  win.on('query-session-end', () => { quitting = true; });
   win.on('closed', () => { win = null; app.quit(); });
   if (st.maximized) win.maximize();
   win.show();
@@ -418,12 +503,9 @@ ipcMain.on('hoard:home', openHome);
 ipcMain.on('hoard:reload', () => { if (view) view.webContents.reload(); });
 
 app.on('second-instance', () => {
-  if (!win) return;
-  if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
-  refreshHubSession();
+  showWindow();
 });
+app.on('before-quit', () => { quitting = true; });
 
 app.whenReady().then(() => {
   log('start', { url: appUrl, id: appId, electron: process.versions.electron, gpu: app.getGPUFeatureStatus() });

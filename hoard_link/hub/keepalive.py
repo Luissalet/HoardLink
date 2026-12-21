@@ -390,7 +390,8 @@ class KeepAliveFacet(Facet):
 
     def post(self, req: Request) -> Optional[Any]:
         if req.path == "/api/hub-lifecycle":
-            return deny_unless_hub(req) or lifecycle.operate(self.hub, req.body.get("action"))
+            return deny_unless_hub(req) or lifecycle.operate(self.hub, req.body.get("action"),
+                                                              force=req.body.get("force") is True)
         if req.path == "/api/keep-alive":
             return self.set(req.body.get("app", ""), bool(req.body.get("keep", True)))
         if req.path == "/api/hub-watchdog":

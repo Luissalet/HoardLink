@@ -1,4 +1,4 @@
-"""Cooperative shutdown of the current headless server only."""
+"""Cooperative shutdown of the current server, headless or with its own window."""
 import logging
 import threading
 import uuid
@@ -39,6 +39,7 @@ class Lifecycle:
         self.action = None
         self.error = None
         self.posts = 0
+        self.force = False
 
     def admit_post(self):
         with self.lock:
@@ -51,7 +52,14 @@ class Lifecycle:
         with self.lock:
             self.posts -= 1
 
-    def request(self, action):
+    def window_closed(self):
+        """The Hub's own window process ended: stop now, whatever is running."""
+        with self.lock:
+            self.action, self.force = "stop", True
+            self.ready.set()
+
+    def request(self, action, force=False):
+        """``force`` is the person's answer to "there is work running, close anyway?"."""
         if action not in ("status", "start", "restart", "stop"):
             return {"ok": False, "status": 400, "error": "Unknown Hub action"}
         with self.lock:
@@ -61,10 +69,11 @@ class Lifecycle:
                 return result
             if self.action:
                 return dict(result, ok=False, status=409, error="Hub already closing")
-            busy = ["http"] if self.posts > 1 else blockers(self.hub)
+            busy = [] if force else ["http"] if self.posts > 1 else blockers(self.hub)
             if busy:
                 return dict(result, ok=False, status=409, blockers=busy, error="Hub busy - " + ", ".join(busy))
             self.action = action
+            self.force = bool(force)
             self.error = None
             # Let the caller receive the acknowledgement before the HTTP loop ends.
             threading.Timer(0.6, self.ready.set).start()
@@ -76,7 +85,7 @@ class Lifecycle:
             with self.lock:
                 self.ready.clear()
                 try:
-                    busy = ["http"] if self.posts else blockers(self.hub)
+                    busy = [] if self.force else ["http"] if self.posts else blockers(self.hub)
                     if not busy:
                         if self.action == "stop":
                             watchdog.mark_closed(self.hub.config.data_dir)
@@ -88,9 +97,9 @@ class Lifecycle:
                 self.action = None
 
 
-def operate(hub, action):
+def operate(hub, action, force=False):
     control = getattr(hub, "lifecycle", None)
     if control is None:
         return {"ok": action in ("status", "start"), "available": False, "state": "running",
-                "error": "Lifecycle control requires a non-isolated headless Hub"}
-    return control.request(action)
+                "error": "Lifecycle control requires a non-isolated Hub"}
+    return control.request(action, force)

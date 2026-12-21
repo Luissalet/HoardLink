@@ -37,6 +37,21 @@ def test_busy_and_stop(hub):
     assert watchdog.closed_by_person(hub.config.data_dir)
 
 
+def test_the_person_can_close_a_busy_hub(hub):
+    hub.facet("integration").active["task"] = "run"
+    assert not lifecycle.operate(hub, "stop")["ok"]
+    assert lifecycle.operate(hub, "stop", force=True)["ok"]
+    assert hub.lifecycle.wait() == "stop"
+    assert watchdog.closed_by_person(hub.config.data_dir)
+
+
+def test_the_hub_stops_when_its_window_ends(hub):
+    hub.facet("integration").active["task"] = "run"
+    hub.lifecycle.window_closed()
+    assert hub.lifecycle.wait() == "stop"
+    assert watchdog.closed_by_person(hub.config.data_dir)
+
+
 def test_restart(hub):
     assert lifecycle.operate(hub, "stop-other-app")["status"] == 400
     assert lifecycle.operate(hub, "restart")["ok"]
