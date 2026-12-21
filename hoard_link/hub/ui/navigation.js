@@ -29,13 +29,13 @@
     return svg;
   }
   const groups = [
-    {id: 'home', label: ['Inicio', 'Home'], description: ['Tus pendientes y el trabajo que quieres continuar.', 'Open an app, continue a project or check shared work.']},
-    {id: 'pending_decisions', label: ['Tus decisiones pendientes', 'Your pending decisions']},
+    {id: 'home', label: ['Resumen', 'Overview'], description: ['Cómo está la máquina y qué espera por ti.', 'How the machine is and what waits for you.']},
+    {id: 'pending_decisions', label: ['Por decidir', 'To decide']},
     {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
-    {id: 'projects', label: ['Proyectos', 'Projects'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
+    {id: 'projects', label: ['Ágora', 'Agora'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
-    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'notify', 'mailgate', 'chats', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
-    {id: 'automation', label: ['Automatización', 'Automation'], facets: ['jobs', 'rules', 'work', 'flows', 'purchases'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
+    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
+    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'jobs', facets: ['jobs', 'rules', 'work', 'flows'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
@@ -107,74 +107,93 @@
     window.HubFacets.ctx.bus.dispatchEvent(new CustomEvent('select-space', {detail: {space_id: space.id}}));
     rememberProject(space.id); show('project'); $('#hub-content').focus({preventScroll: true}); window.scrollTo({top: 0});
   }
+  // The left column belongs to the section chosen on top (shell.js): its screens, grouped, and what can be picked inside.
+  const COLUMNS = {
+    orders: [[null, ['orders', 'pending_decisions']]],
+    projects: [[null, ['projects']]],
+    communication: [[null, ['summaries', 'today', 'notify', 'mailgate', 'chats', 'purchases']], [['Encontrar', 'Find'], ['search', 'refs']]],
+    apps: [[null, ['apps']]],
+    automation: [[null, ['jobs', 'rules', 'flows', 'work']]],
+    system: [[['Máquina', 'Machine'], ['home', 'resources', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
+      [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
+  };
+  const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Todas', 'All'],
+    today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
+  const hasPage = id => ['home', 'projects', 'apps', 'help', 'today', 'pending_decisions', 'resources'].includes(id) || facetButtons().some(b => b.dataset.tab === id);
+  const pageLabel = id => PAGE_LABEL[id] ? labels(PAGE_LABEL[id]) : facetLabel(id);
+  function columnOf(id) {
+    if (['project', 'agora', 'projects'].includes(id)) return 'projects';
+    return Object.keys(COLUMNS).find(key => key === id || COLUMNS[key].some(([, ids]) => ids.includes(id))) || 'system';
+  }
+  function columnGroups(key) {
+    const known = new Set(Object.values(COLUMNS).flat().flatMap(([, ids]) => ids));
+    // A facet with a tab nobody placed yet still gets its line, at the end of System.
+    const loose = key === 'system' ? facetButtons().map(b => b.dataset.tab).filter(id => id !== 'agora' && !known.has(id)) : [];
+    return [...COLUMNS[key].slice(0, key === 'system' ? -1 : undefined), ...(loose.length ? [[['Otras', 'Other'], loose]] : []), ...(key === 'system' ? COLUMNS[key].slice(-1) : [])]
+      .map(([title, ids]) => [title, ids.filter(hasPage)]).filter(([, ids]) => ids.length);
+  }
+  // Every page with the section it lives in, for Ctrl K.
+  const SECTION = {orders: ['Órdenes', 'Orders'], projects: ['Ágora', 'Agora'], communication: ['Bandeja', 'Inbox'], apps: ['Apps', 'Apps'], automation: ['Automatizar', 'Automate'], system: ['Sistema', 'System']};
+  window.hubPages = () => Object.keys(COLUMNS).flatMap(key => columnGroups(key).flatMap(([, ids]) => ids.map((id, i) => ({id, title: id === 'apps' || id === 'projects' ? labels(SECTION[key]) : pageLabel(id), section: labels(SECTION[key])}))));
+  function columnLine(text, href, current, count, attention) {
+    const line = link('', href, 'h-fila');
+    line.append(node('span', 'h-crece', text));
+    const n = node('small', attention ? 'is-attention' : '', count || ''); line.append(n);
+    if (current) line.setAttribute('aria-current', 'page');
+    return line;
+  }
   function navigation() {
-    const nav = $('#hub-navigation'); nav.replaceChildren();
-    const activeGroup = route === 'search' ? 'search' : route === 'project' || route === 'agora' ? 'projects' : groups.some(g => g.id === route) ? route : groupFor(route).id;
-    // Three labelled sections: your own work, the tools you run, the shared environment.
-    const sections = [
-      [tr('Tu espacio', 'Your space'), ['home', 'pending_decisions', 'orders', 'projects', 'communication', 'search']],
-      [tr('Herramientas', 'Tools'), ['apps', 'automation']],
-      [tr('Entorno', 'Environment'), ['system']],
-    ];
-    for (const [title, ids] of sections) {
-      const section = node('div', 'hub-nav-group'); const label = node('p', 'hub-nav-label', title);
-      label.id = 'hub-nav-' + ids[0]; section.setAttribute('role', 'group'); section.setAttribute('aria-labelledby', label.id); section.append(label);
+    const nav = $('#hub-navigation'), at = activeView(), key = columnOf(route === 'communication' || route === 'automation' || route === 'system' ? at : route);
+    nav.replaceChildren();
+    for (const [title, ids] of columnGroups(key)) {
+      const section = node('div', 'lado-g');
+      if (title) section.append(node('h3', '', labels(title)));
       for (const id of ids) {
-        const group = groups.find(g => g.id === id);
-        const item = link(group ? labels(group.label) : tr('Buscar', 'Search'), '#hub/' + id, 'hub-nav-link' + (id === 'search' ? ' hub-nav-search' : ''));
-        item.prepend(icon(id));
-        if (id === 'pending_decisions') {
-          const count = node('span', 'hub-decision-count', globalDecisionCount);
-          count.id = 'hub-global-decision-count';
-          item.append(count);
-        }
-        if (activeGroup === id) item.setAttribute('aria-current', 'page');
-        section.append(item);
-        if (id === 'projects' && ['project', 'agora'].includes(route)) {
-          const decisions = link(tr('Decisiones', 'Decisions'), '#agora-decisions', 'hub-nav-link');
-          decisions.prepend(icon('orders'));
-          const count = node('span', 'hub-decision-count');
-          count.id = 'hub-space-decision-count';
-          const feed = $('#hub-agora-decisions');
-          if (feed?.dataset.space === spaceId()) count.textContent = feed.dataset.count || '';
-          decisions.append(count);
-          if (location.hash === '#agora-decisions') decisions.setAttribute('aria-current', 'location');
-          section.append(decisions);
-        }
+        const line = columnLine(pageLabel(id), '#hub/' + id, at === id || route === id);
+        if (id === 'pending_decisions') { const n = line.lastChild; n.id = 'hub-global-decision-count'; n.className = 'is-attention'; n.textContent = globalDecisionCount; }
+        section.append(line);
       }
       nav.append(section);
     }
-    const note = $('#hub-sidebar-note'); note.replaceChildren(link(tr('Ayuda y ajustes','Help and settings'),'#hub/help'));
-    const theme = node('button', 'hub-theme-toggle ghost small'); theme.type = 'button';
-    const dark = document.documentElement.dataset.hubTheme !== 'light';
-    theme.textContent = dark ? tr('Tema claro', 'Light theme') : tr('Tema oscuro', 'Dark theme');
-    theme.setAttribute('aria-pressed', String(!dark)); theme.onclick = () => { window.hubSetTheme?.(dark ? 'light' : 'dark'); navigation(); };
-    note.append(theme);
-    $('#hub-global-search span').textContent = tr('Buscar o ejecutar…', 'Search or run…'); $('#hub-global-search').title = tr('Ir a una página, abrir o arrancar una app, buscar en el contenido', 'Go to a page, open or start an app, search content');
+    if (key === 'projects') spacesColumn(nav);
+    if (key === 'apps' && appsColumn) { const section = node('div', 'lado-g'); section.append(node('h3', '', tr('Para', 'For')), appsColumn); nav.append(section); }
     for (const n of document.querySelectorAll('[data-hub-copy]')) n.textContent = ({state:tr('Estado','State'),catalog_actions:tr('Gestionar catálogo','Manage catalog'),startup_groups:tr('Grupos de arranque','Startup groups')})[n.dataset.hubCopy] || n.textContent;
     $('#hub-connections-heading').textContent = tr('Conexiones y motores','Connections and engines');
     $('#hub-connections-description').textContent = tr('Servicios compartidos por todas las aplicaciones.','Services shared across every application.');
     const labelsByState = {all:tr('Todas las aplicaciones','All applications'),running:tr('En marcha','Running'),asleep:tr('En reposo','Asleep'),stopped:tr('Paradas','Stopped'),attention:tr('Con incidencias','Needs attention')};
     for (const option of $('#app-state-filter').options) option.textContent = labelsByState[option.value];
     const categories=window.HubDiscovery.categories(es());
-    document.querySelectorAll('.hub-app-categories button').forEach((b,i)=>{b.textContent=categories[i][1];});
+    appsColumn?.querySelectorAll('button').forEach((b,i)=>{b.textContent=categories[i][1];});
   }
-  function contextTools() {
-    const box = $('#hub-context-tools'); box.replaceChildren();
-    if (route === 'project' || route === 'agora') {
-      box.hidden=false; const nav=node('nav','hub-local-nav'); nav.setAttribute('aria-label',tr('Dentro del proyecto','Within the project'));
-      for (const [id,title] of [['project',tr('Resumen','Overview')],['agora',tr('Ágora · tareas y conversaciones','Agora · tasks and conversations')]]) {
-        const a=link(title,'#hub/'+id); if(route===id) a.setAttribute('aria-current','page'); nav.append(a);
-      } box.append(nav); return;
+  let appsColumn = null;
+  // Every Agora space, the ones that wait for you first; the open one with its own pages under it.
+  function spacesColumn(nav) {
+    const section = node('div', 'lado-g'); section.append(node('h3', '', tr('Espacios', 'Spaces')));
+    for (const space of [...spaces].sort(byUrgency)) {
+      const mine = ['project', 'agora'].includes(route) && space.id === spaceId(), waiting = space.counts?.waiting || 0;
+      const line = columnLine(space.title, '?space_id=' + encodeURIComponent(space.id) + '#hub/project', false, waiting || space.counts?.open || '', waiting > 0);
+      line.onclick = event => { if (event.ctrlKey || event.metaKey) return; event.preventDefault(); selectProject(space); };
+      section.append(line);
+      if (!mine) continue;
+      line.setAttribute('aria-expanded', 'true');
+      for (const [id, text, href] of [['project', pageLabel('project'), '#hub/project'], ['agora', pageLabel('agora'), '#hub/agora'], ['decisions', tr('Decisiones', 'Decisions'), '#agora-decisions']]) {
+        const on = id === 'decisions' ? location.hash === href : route === id && location.hash !== '#agora-decisions';
+        const sub = columnLine(text, href, on); sub.classList.add('is-sub');
+        if (id === 'decisions') { const n = sub.lastChild, feed = $('#hub-agora-decisions'); n.id = 'hub-space-decision-count'; n.className = 'is-attention'; if (feed?.dataset.space === spaceId()) n.textContent = feed.dataset.count || ''; }
+        section.append(sub);
+      }
     }
-    const group = groups.find(g => g.id === route || g.facets?.includes(activeView())) || (facetButtons().some(b=>b.dataset.tab===activeView())?groups.find(g=>g.id==='system'):null);
-    box.hidden=!group?.facets; if(box.hidden) return;
-    const nav=node('nav','hub-local-nav'); nav.setAttribute('aria-label',tr('Herramientas de ','Tools in ')+labels(group.label));
-    const ids=[...group.facets,...facetButtons().filter(b => !groups.some(g => g.facets?.includes(b.dataset.tab)) && b.dataset.tab!=='agora').map(b=>b.dataset.tab).filter(()=>group.id==='system')];
-    for (const id of ids) {
-      if(id!=='resources' && !$('#family-tabs .tab[data-tab="'+id+'"]')) continue;
-      const a=link(facetLabel(id),'#hub/'+id); if(activeView()===id) a.setAttribute('aria-current','page'); nav.append(a);
-    } box.append(nav);
+    if (spaces.length) nav.append(section);
+  }
+  // On a phone the column is out of sight: its pages become a strip under the title.
+  function contextTools() {
+    const box = $('#hub-context-tools'), key = columnOf(activeView()); box.replaceChildren();
+    if (key === 'apps' && appsColumn && matchMedia('(max-width:760px)').matches) { box.hidden = false; box.append(appsColumn); return; }
+    const pages = ['project', 'agora'].includes(route) ? ['project', 'agora'] : columnGroups(key).flatMap(([, ids]) => ids);
+    box.hidden = pages.length < 2; if (box.hidden) return;
+    const nav = node('nav', 'hub-local-nav'); nav.setAttribute('aria-label', tr('En esta sección', 'In this section'));
+    for (const id of pages) { const a = link(pageLabel(id), '#hub/' + id); if (activeView() === id || route === id) a.setAttribute('aria-current', 'page'); nav.append(a); }
+    box.append(nav); requestAnimationFrame(() => { const on = nav.querySelector('[aria-current]'); if (on) nav.scrollLeft = on.offsetLeft - 16; });
   }
   function projectRows(container, limit) {
     const list = node('div', 'hub-project-list');
@@ -389,14 +408,6 @@
     try {const b=await window.HubFacets.ctx.api('/api/agora/board?space_id='+encodeURIComponent(sid));if(!b?.ok)throw Error('board');boards.set(sid,b);}catch(_){boards.set(sid,{error:true});}
     if(route==='project' && spaceId()===sid)show('project');
   }
-  function automationHome(container) {
-    const section=node('section','hub-automation-home');container.append(section);
-    heading(section,tr('¿Qué quieres automatizar?','What would you like to automate?'));
-    rowLink(section,tr('Programar una acción','Schedule an action'),tr('Elige qué hacer y a qué hora o con qué frecuencia.','Choose an action and when or how often to run it.'),'#hub/jobs');
-    rowLink(section,tr('Cuando ocurra algo','When something happens'),tr('Haz que una novedad de una aplicación active una acción.','Let an application event trigger an action.'),'#hub/rules');
-    rowLink(section,tr('Consultar ejecuciones','Review runs'),tr('Comprueba lo que está en marcha y los resultados anteriores.','Check current work and previous results.'),'#hub/work');
-    rowLink(section,tr('Compras y pedidos','Purchases and orders'),tr('Consulta el estado y seguimiento de tus compras.','Track the status of your purchases.'),'#hub/purchases');
-  }
   async function personSettings(container) {
     const ctx = window.HubFacets.ctx;
     const form = node('form', 'hub-person-settings');
@@ -449,7 +460,7 @@
     const today = $('#facet-today'); if (today) today.hidden = route !== 'today';
     const group = groups.find(item => item.id === route);
     const project = route === 'project' || route === 'agora';
-    const title = route === 'home' ? tr('Inicio', 'Home') : route === 'help' ? tr('Ayuda y ajustes', 'Help and settings') : route === 'today' ? tr('Agenda y resumen', 'Agenda and digest') : group ? labels(group.label) : project ? (activeSpace()?.title || spaceId()) : facetLabel(route);
+    const title = route === 'help' ? tr('Ajustes', 'Settings') : route === 'today' ? tr('Agenda', 'Agenda') : group ? (group.defaultView && group.defaultView !== group.id ? pageLabel(group.defaultView) : labels(group.label)) : project ? (activeSpace()?.title || spaceId()) : facetLabel(route);
     $('#hub-page-title').textContent = title;
     $('#hub-page-description').textContent = group?.description ? labels(group.description) : project ? tr('Tu trabajo, conversaciones y decisiones en un mismo proyecto.', 'Project Agora · tasks, discussions and decisions in this space.') : descriptions[route] ? labels(descriptions[route]) : '';
     const breadcrumb = $('#hub-breadcrumb'); breadcrumb.replaceChildren();
@@ -463,7 +474,6 @@
     else if (route === 'pending_decisions') { landing.hidden = false; decisionSummary(landing, '*', true); }
     else if(route==='help'){landing.hidden=false;help(landing);}
     else if(route==='today'){}
-    else if(route==='automation'){landing.hidden=false;automationHome(landing);}
     else if(route==='project'){landing.hidden=false;projectOverview(landing);}
     else if (route === 'projects') {
       landing.hidden = false;
@@ -504,7 +514,8 @@
   function fromLocation() {
     const match = /^#hub\/([a-z_]+)(?:\?.*)?$/.exec(location.hash);   // #hub/search?q=… keeps its own state
     if (/^#agora(?:-\d+|-decisions)?$/.test(location.hash)) show('agora');
-    else show(match?.[1] || 'home');
+    else if (match) show(match[1]);
+    else { document.body.dataset.hubView = 'mesa'; return; }   // the Desk is on: nothing here to show
     (route === 'search' ? document.querySelector('.sr-q') : $('#hub-content'))?.focus({preventScroll: true}); window.scrollTo({top: 0});
     if (location.hash === '#agora-decisions') $('#agora-decisions')?.scrollIntoView();
     if (route === 'orders' && new URLSearchParams(location.search).has('decision')) {
@@ -538,7 +549,7 @@
     const statusOverview=node('div','hub-home-status hub-system-overview');const statusTable=node('section','hub-hoards-status');statusTable.id='hub-hoards-status';
     resourcePage.prepend(systemIntro,statusOverview,statusTable);window.HubStatus?.overview(statusOverview);window.HubStatus?.table(statusTable);
     const categories=node('nav','hub-app-categories');categories.setAttribute('aria-label',tr('Aplicaciones por uso','Applications by purpose'));
-    for(const [id,name] of window.HubDiscovery.categories(es())){const b=node('button','ghost',name);b.setAttribute('aria-pressed',String(id==='todas'));b.onclick=()=>{for(const x of categories.children)x.setAttribute('aria-pressed',String(x===b));window.hubFilterCategory(id);};categories.append(b);}$('#hub-apps').prepend(categories);
+    for(const [id,name] of window.HubDiscovery.categories(es())){const b=node('button','h-fila',name);b.type='button';b.setAttribute('aria-pressed',String(id==='todas'));b.onclick=()=>{for(const x of categories.children)x.setAttribute('aria-pressed',String(x===b));window.hubFilterCategory(id);};categories.append(b);}appsColumn=categories;
     const toolbar = $('#hub-app-toolbar');
     toolbar.prepend($('#search'));
     const appTable=node('section','hub-apps-table');appTable.hidden=true;$('#grid').after(appTable);
@@ -549,8 +560,6 @@
     toolbar.append(viewSeg);applyView();$('#btn-lang').addEventListener('click',()=>setTimeout(applyView,0));
     catalogActions = ['#btn-start-all', '#btn-stop-all', '#btn-rescan'].map(selector => $(selector)).filter(Boolean);
     $('.hub-catalog-actions').hidden = true;
-    // The header field opens the command palette (palette.js); without it, it still goes to the search page.
-    $('#hub-global-search').onclick = () => { if (window.HubPalette) { window.HubPalette.open(); return; } go('search'); if (route === 'search') document.querySelector('.sr-q')?.focus(); };
     const addResourceHeading = (root, title, description) => { const h = node('div', 'hub-section-heading'); const heading = node('h2', '', title); heading.id = 'hub-connections-heading'; h.append(heading); const p = node('p', 'hub-section-description', description); p.id = 'hub-connections-description'; root.prepend(h, p); };
     addResourceHeading($('#strip'), tr('Conexiones y motores', 'Connections and engines'), tr('Servicios compartidos por todas las aplicaciones.', 'Services shared across every application.'));
     $('#family-tabs').setAttribute('aria-label', tr('Herramientas', 'Tools'));

@@ -1,0 +1,158 @@
+// The inspector: what a thing is, where it came from, what it can become, and its earlier versions.
+import {$, $$, api, appName, dayName, el, esc, icon, L, mark, menu, notice, phone, plural, takes, tr, when, whenLong} from '/ui/desk_text.js';
+import {chosen, convert, D, editProject, goTo, loadJobs, loadQueue, loadThings, newProject, place, running, say, thing, tonight, V} from '/ui/desk_data.js';
+import {ask} from '/ui/desk_text.js';
+
+let box = null, act = null, shownFor = '';
+const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, can: null, agenda: null, more: false};
+const cache = new Map(); // uri|revision → routes
+export function mount(host, actions) { box = host; act = actions; host.addEventListener('click', click); host.addEventListener('change', changed); loadAgenda(); }
+export const actions = () => act;
+
+export function draw(force = false) {
+  if (!box) return;
+  const sel = chosen(), key = [...V.sel].join('|') + '|' + (D.day || '');
+  if (key !== shownFor || force) { shownFor = key; Object.assign(S, {route: null, routes: null, other: false, one: null, versions: null, can: null, more: false}); box.classList.remove('abre'); if (sel.length === 1) details(sel[0]); }
+  if (sel.length === 1) D.day ? past(sel[0]) : single(sel[0]); else if (sel.length) several(sel); else idle();
+  box.classList.toggle('sube', sel.length > 0);
+}
+const set = html => { const r = $('.rueda', box), top = r.scrollTop, f = document.activeElement; if (r.contains(f) && /TEXTAREA|INPUT/.test(f.tagName)) return false; if (r._h === html) return true; r.innerHTML = html; r._h = html; r.scrollTop = top; return true; };
+const row = (k, v) => v ? `<div class="d"><span>${esc(k)}</span><span>${v}</span></div>` : '';
+const uri = (u, title) => `<button type="button" class="uri" data-uri-go="${esc(u)}">${esc(title)}</button>`;
+
+async function details(t) {
+  const k = t.uri;
+  if (!D.day) {
+    api('/api/things/one?uri=' + encodeURIComponent(k)).then(r => { if (V.sel.has(k) && V.sel.size === 1 && r.ok) { S.one = r.thing || r; draw(); } });
+    const ck = k + '|' + t.revision, had = cache.get(ck); if (had) S.routes = had;
+    else api('/api/materials/routes?uri=' + encodeURIComponent(k) + '&lang=' + tr('es', 'en')).then(r => { if (r.ok) { const l = best(r.routes || []); cache.set(ck, l); if (V.sel.has(k) && V.sel.size === 1) { S.routes = l; draw(); } } else if (V.sel.has(k)) { S.routes = []; draw(); } });
+  }
+  api('/api/desk/versions?uri=' + encodeURIComponent(k)).then(r => { if (V.sel.has(k) && r.ok) { S.versions = r.versions || []; S.can = {title: r.can_title, propose: r.can_propose}; draw(); } });
+}
+// One line per destination, the best route first; the others stay a click away.
+const best = l => { const by = new Map(); for (const r of l) { const k = r.to + '|' + L(r.to_label); if (by.has(k)) by.get(k).rest.push(r); else by.set(k, {...r, rest: []}); } return [...by.values()]; };
+
+function head(t, small) {
+  const can = !D.day && S.can?.title;
+  return `<div class="cuerpo">${can ? `<input class="nom" data-f="title" value="${esc(t.title)}" aria-label="${tr('Título', 'Title')}" maxlength="200">` : `<h2 class="nom">${esc(t.title)}</h2>`}${small}</div>`;
+}
+const kindOf = t => esc([L(t.type_label), t.summary].filter(Boolean).join(', '));
+function projects(t) {
+  const pid = t.length ? (t.every(x => x.pid === t[0].pid) ? t[0].pid : '') : t.pid;
+  return `<select class="h-sel" data-f="project" aria-label="${tr('Proyecto', 'Project')}">${pid === '' ? `<option value="" selected disabled>${tr('Varios', 'Several')}</option>` : ''}<option value="none" ${pid === null ? 'selected' : ''}>${tr('Ninguno', 'None')}</option>${D.projects.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}<option value="new">${tr('Nuevo…', 'New…')}</option></select>`;
+}
+function single(t) {
+  const o = S.one || t, from = o.made_from, made = o.made || [], st = D.stale.get(t.uri), prop = D.proposals.find(p => p.uri === t.uri && p.counts?.pending), job = running().find(j => j.from?.uri === t.uri), st2 = D.apps.get(t.app);
+  let h = head(t, row(tr('Qué es', 'What it is'), `<span class="corta">${kindOf(t)}</span>`) + row('App', `${mark(t.app)}<span class="corta">${esc(appName(t.app_name))}</span>${st2 && !st2.running ? `<span class="t3">${tr('parada', 'stopped')}</span>` : ''}`)
+    + row(tr('Cambiada', 'Changed'), esc(whenLong(t.at / 1000))) + (from ? row(tr('Viene de', 'Made from'), from.uri ? uri(from.uri, from.title || from.uri) : esc(from.title || '')) : '')
+    + (made.length ? row(tr('Ha dado', 'Led to'), made.length === 1 ? uri(made[0].uri, `${L(made[0].type_label) || ''}${made[0].title && made[0].title !== t.title ? ': ' + made[0].title : ''}`) : `<button type="button" class="uri" data-a="made">${made.length} ${tr('cosas', 'things')}</button>`) : '')
+    + row(tr('Proyecto', 'Project'), projects(t)));
+  if (st) h += `<div class="sec"><h3>${tr('Se ha quedado atrás', 'Out of date')}</h3><p>${tr('Sale de', 'It comes from')} ${st.source?.uri ? uri(st.source.uri, st.source.title || '') : esc(st.source?.title || '')}, ${tr('que ha cambiado después.', 'which has changed since.')}${st.edited ? ' ' + tr('La has tocado a mano: al rehacerla saldrá otra y esta se queda.', 'You edited it by hand: redoing makes a new one and keeps this.') : ''}</p><div class="linea"><button class="h-btn h-btn-s" data-a="redo" type="button" ${st.can_redo === false ? 'disabled' : ''}>${tr('Rehacer', 'Redo')}</button></div></div>`;
+  if (prop) h += `<div class="sec"><h3>${tr('Cambios por decidir', 'Changes to decide')} <small>${prop.counts.pending}</small></h3><p>${esc(prop.summary || prop.request || '')}</p><div class="linea"><button class="h-btn h-btn-s" data-a="review" type="button">${tr('Revisar', 'Review')}</button></div></div>`;
+  h += job ? working(job) : into(t);
+  if (S.versions?.length > 1) h += versions(t);
+  if (set(h) !== false) bar(t.title, `${L(t.type_label)}, ${appName(t.app_name)}`);
+}
+function into(t) {
+  const l = S.routes; if (!l) return `<div class="sec"><h3>${tr('Convertir en', 'Turn into')}</h3><div class="dest">${'<div class="h-fila"><span class="h-esq" style="width:55%"></span></div>'.repeat(3)}</div></div>`;
+  const top = S.more ? l : l.slice(0, 8), r = S.route && l.flatMap(x => [x, ...x.rest]).find(x => x.id === S.route);
+  let h = `<div class="sec"><h3>${tr('Convertir en', 'Turn into')}</h3>`;
+  if (!l.length) h += `<p>${tr('Ninguna app sabe seguir desde aquí todavía.', 'No app can take it from here yet.')}</p>`;
+  h += `<div class="dest" role="listbox" aria-label="${tr('Convertir en', 'Turn into')}">${top.map(x => `<button type="button" class="h-fila" role="option" data-to="${esc(x.id)}" aria-selected="${r && (r.id === x.id || x.rest.includes(r))}">${icon(x.to.split('/')[0])}<span class="n">${esc(L(x.to_label))}</span><small class="h-crece">${esc(x.steps.map(s => appName(s.app_name || s.app)).join(', '))}</small><small class="t">${esc(takes(x.time))}</small></button>`).join('')}`;
+  if (l.length > 8 && !S.more) h += `<button type="button" class="h-fila" data-a="more">${icon('down')}<span class="n">${l.length - 8} ${tr('más', 'more')}</span></button>`;
+  h += `<button type="button" class="h-fila" data-a="other" aria-selected="${S.other}">${icon('pencil')}<span class="n" style="width:auto">${tr('Pedir otra cosa', 'Ask for something else')}</span></button></div>`;
+  if (S.other) h += `<div class="pide"><textarea class="h-campo" data-f="order" placeholder="${tr('Qué hay que hacer con esto', 'What to do with this')}"></textarea></div>${foot(tr('Encargar', 'Order'))}`;
+  else if (r) h += chain(t, r) + (r.asks?.length ? `<div class="pide">${r.asks.map(a => `<label>${esc(L(a.label))}${a.required ? '' : ' ' + tr('(opcional)', '(optional)')}<input class="h-campo" data-ask="${esc(a.arg)}" ${a.required ? 'required' : ''}></label>`).join('')}</div>` : '') + foot(r.outside ? tr('Enviar', 'Send') : tr('Encargar', 'Order'), r);
+  return h + '</div>';
+}
+const foot = (label, r) => `<div class="orden"><div class="h-seg" role="group"><button type="button" data-when="now" aria-pressed="${S.when === 'now'}">${tr('Ahora', 'Now')}</button><button type="button" data-when="tonight" aria-pressed="${S.when === 'tonight'}">${tr('Esta noche', 'Tonight')}</button></div>${r?.rest?.length ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="ways">${tr('Otra ruta', 'Another way')}</button>` : ''}<button type="button" class="h-btn h-btn-1" data-a="go">${esc(label)}</button></div>`;
+function chain(t, r) {
+  return `<div class="ruta"><div class="paso">${icon(t.type)}<span class="corta">${esc(t.title)}</span></div>${r.steps.map(s => `<div class="paso et">${mark(s.app)}<b>${esc(appName(s.app_name || s.app))}</b><span class="t3">${esc(takes(s.time))}</span><span class="q" title="${esc(L(s.does))}">${esc(L(s.does))}</span></div>`).join('')}<div class="paso">${icon(r.to.split('/')[0])}<span>${esc(L(r.to_label))}</span></div></div>${r.starts?.length ? `<p style="padding-top:7px">${tr('Arranca', 'Starts')} ${esc(r.starts.map(a => appName(D.apps.get(a)?.name || a[0].toUpperCase() + a.slice(1))).join(', '))}.</p>` : ''}`;
+}
+function working(j) {
+  const src = D.by.get(j.from?.uri), to = (j.to || 'data').split('/')[0];
+  return `<div class="sec"><h3>${tr('En marcha', 'Under way')} <small>${(j.done || 0)}/${j.total || j.steps?.length || 1}</small></h3><div class="ruta"><div class="paso on">${icon(src?.type || 'data')}<span class="corta">${esc(src?.title || j.title || '')}</span></div>${(j.steps || []).map(s => `<div class="paso et ${s.state === 'done' || s.state === 'running' ? 'on' : ''}">${mark(s.app)}<b>${esc(appName(s.app_name || D.apps.get(s.app)?.name || s.app))}</b><span class="t3">${s.state === 'done' ? tr('hecho', 'done') : s.state === 'running' ? tr('ahora', 'now') : ''}</span><span class="q">${esc(L(s.does))}</span>${s.state === 'running' ? '<div class="h-prog" style="--v:.55"></div>' : ''}</div>`).join('')}<div class="paso">${icon(to)}<span>${esc(plural(to, D.labels.get(to)))}</span></div></div></div>`;
+}
+function versions(t) {
+  const l = S.versions.slice(0, 6);
+  return `<div class="sec"><h3>${tr('Cómo estaba', 'How it was')}</h3><div class="vers">${l.map(v => `<button type="button" class="h-fila" data-day="${esc(v.day)}"><time>${esc(when(v.ts))}</time><span class="h-crece">${esc(v.title !== t.title ? v.title : v.summary || v.title)}</span>${v.copy ? '' : `<small>${tr('sin copia', 'no copy')}</small>`}</button>`).join('')}</div></div>`;
+}
+function past(t) {
+  const now = D.by.get(t.uri), st = t.now === 'same' ? tr('Sigue igual', 'Unchanged') : t.now === 'gone' || !now ? tr('Ya no está', 'No longer there') : tr('Ha cambiado después', 'Changed since');
+  let h = head(t, row(tr('Qué es', 'What it is'), `<span class="corta">${kindOf(t)}</span>`) + row('App', `${mark(t.app)}${esc(appName(t.app_name))}`) + row(tr('De', 'From'), esc(whenLong(t.at / 1000))) + row(tr('Hoy', 'Today'), esc(now && now.summary !== t.summary ? now.summary : st)));
+  h += `<div class="sec"><h3>${tr('Recuperar', 'Bring back')}</h3>`;
+  if (t.now === 'same') h += `<p>${tr('Es la misma que tienes ahora.', 'It is the one you have now.')}</p>`;
+  else if (S.back) h += `<p>${esc(S.back)}</p><div class="linea" style="padding:0 12px"><div class="h-prog" style="flex:1;--v:.6"></div></div>`;
+  else if (t.copy) h += `<p>${tr('Sale de la copia del', 'It comes from the backup of')} ${esc(whenLong(t.copy.ts))}. ${tr('Lo que tienes ahora no se toca.', 'What you have now is not touched.')}</p><div class="linea"><button type="button" class="h-btn h-btn-1" data-a="copy">${tr('Sacar una copia', 'Take a copy')}</button>${now && S.can?.propose ? `<button type="button" class="h-btn" data-a="propose">${tr('Proponer volver a esto', 'Propose going back')}</button>` : ''}</div>`;
+  else h += `<p>${tr('De ese día quedan el título y los datos, no el contenido: no hay copia de su app.', 'Only the title and details of that day remain, not the content: there is no backup of its app.')}</p>`;
+  h += '</div>'; if (S.versions?.length > 1) h += versions(t);
+  if (set(h) !== false) bar(t.title, st);
+}
+function several(l) {
+  const types = [...new Set(l.map(t => t.type))];
+  set(`<div class="cuerpo"><h2 class="nom">${l.length} ${tr('cosas', 'things')}</h2>${row(tr('Qué son', 'What they are'), esc(types.slice(0, 4).map(t => plural(t, D.labels.get(t))).join(', ') + (types.length > 4 ? '…' : '')))}${row(tr('Proyecto', 'Project'), projects(l))}</div>
+  ${D.day ? '' : `<div class="sec"><h3>${tr('Con todas', 'With all of them')}</h3><div class="dest"><button type="button" class="h-fila" data-a="gather">${icon('folder')}<span class="h-crece">${tr('Juntar en un proyecto nuevo', 'Gather in a new project')}</span></button><button type="button" class="h-fila" data-a="tray">${icon('tray')}<span class="h-crece">${tr('Llevar a la bandeja', 'Put in the tray')}</span></button><button type="button" class="h-fila" data-a="hide">${icon('hide')}<span class="h-crece">${tr('Quitar de la mesa', 'Take off the desk')}</span></button><button type="button" class="h-fila" data-a="other" aria-selected="${S.other}">${icon('pencil')}<span class="h-crece">${tr('Pedir algo con ellas', 'Ask for something with them')}</span></button></div>${S.other ? `<div class="pide"><textarea class="h-campo" data-f="order" placeholder="${tr('Qué hay que hacer con todas', 'What to do with them')}"></textarea></div>${foot(tr('Encargar', 'Order'))}` : ''}</div>`}
+  <div class="sec"><h3>${tr('Elegidas', 'Chosen')}</h3><div class="dest">${l.slice(0, 40).map(t => `<button type="button" class="h-fila" data-uri-go="${esc(t.uri)}">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`).join('')}</div></div>`);
+  bar(`${l.length} ${tr('cosas', 'things')}`, types.length === 1 ? plural(types[0], D.labels.get(types[0])) : '');
+}
+// Nothing chosen: what is under way, what is left for tonight, what is due.
+async function loadAgenda() { const r = await api('/api/today'); if (r.ok) { S.agenda = r.agenda || null; if (!V.sel.size) draw(); } }
+function idle() {
+  const run = running(), bad = D.jobs.filter(j => ['failed', 'needs_input', 'needs_confirm'].includes(j.state)).slice(0, 3), q = D.queue || [], a = S.agenda || {}, due = [...(a.overdue || []).map(x => ({...x, late: true})), ...(a.today || []), ...(a.tomorrow || []), ...(a.week || a.upcoming || a.next || [])].slice(0, 7);
+  let h = '';
+  if (run.length || bad.length) h += `<div class="sec"><h3>${tr('En marcha', 'Under way')}</h3>${run.map(j => { const s = j.steps?.find(x => x.state === 'running') || {}; return `<div class="mz-tarea"><div>${mark(s.app || '')}<span class="corta crece">${esc(D.by.get(j.from?.uri)?.title || j.title)}</span><span class="t3">${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></div><div class="h-prog" style="--v:${((j.done || 0) + .5) / Math.max(1, j.total || 1)}"></div></div>`; }).join('')}${bad.map(j => `<div class="dest"><button type="button" class="h-fila" data-job="${esc(j.id)}">${icon('redo')}<span class="h-crece">${esc(j.title)}</span><small class="h-error">${j.state === 'failed' ? tr('Falló', 'Failed') : tr('Te espera', 'Needs you')}</small></button></div>`).join('')}</div>`;
+  if (q.length) h += `<div class="sec"><h3>${tr('Para esta noche', 'For tonight')} <small>${D.night?.window?.start || ''}</small></h3><div class="dest">${q.map(m => `<div class="h-fila">${icon('moon')}<span class="h-crece" title="${esc(m.instruction || '')}">${esc(m.title || m.instruction || '')}</span><button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-unq="${esc(m.id)}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></div>`).join('')}</div></div>`;
+  if (due.length) h += `<div class="sec"><h3>${tr('Con fecha', 'Dated')}</h3><div class="vers">${due.map(x => `<a class="h-fila" href="#hub/today" style="text-decoration:none"><time ${x.late ? 'class="h-error"' : ''}>${esc(when(x.start || x.due || x.date || x.at))}</time><span class="h-crece">${esc(x.title)}</span></a>`).join('')}</div></div>`;
+  if (!h) h = `<div class="mz-vacio" style="padding:16px 12px"><b>${tr('Nada en marcha', 'Nothing under way')}</b>${tr('Elige una cosa para ver en qué se puede convertir.', 'Choose a thing to see what it can become.')}</div>`;
+  set(h); bar('', '');
+}
+const bar = (a, b) => { const n = $('.asa>div', box); if (n) n.innerHTML = `<b>${esc(a)}</b><span class="t3">${esc(b)}</span>`; };
+
+async function click(e) {
+  const t = chosen()[0], b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.to) { S.route = S.route === b.dataset.to ? null : b.dataset.to; S.other = false; draw(); $(`[data-to="${CSS.escape(b.dataset.to)}"]`, box)?.focus({preventScroll: true}); if (S.route) $('.orden', box)?.scrollIntoView({block: 'nearest'}); return; }
+  if (b.dataset.when) { S.when = b.dataset.when; $$('[data-when]', box).forEach(x => x.setAttribute('aria-pressed', x.dataset.when === S.when)); return; }
+  if (b.dataset.day) return goTo(b.dataset.day);
+  if (b.dataset.unq) { await api(`/api/night/queue/${encodeURIComponent(b.dataset.unq)}/remove`, {}); return loadQueue(); }
+  if (b.dataset.job) return broken(D.jobs.find(j => j.id === b.dataset.job), b);
+  const a = b.dataset.a; if (!a) return;
+  if (a === 'more') { S.more = true; draw(); } else if (a === 'other') { S.other = !S.other; S.route = null; draw(); $('[data-f=order]', box)?.focus(); }
+  else if (a === 'ways') { const r = S.routes.find(x => x.id === S.route); menu(b, r.rest.map(x => ({label: x.steps.map(s => appName(s.app_name || s.app)).join(', '), detail: takes(x.time), run: () => { S.routes = S.routes.map(y => y === r ? {...x, rest: [r, ...r.rest.filter(z => z !== x)].map(({rest, ...z}) => z)} : y); S.route = x.id; draw(); }}))); }
+  else if (a === 'go') order(t, b); else if (a === 'redo') { b.disabled = true; const r = await api('/api/materials/redo', {uri: t.uri}); notice(r.ok ? tr('Rehaciendo. La de ahora se queda.', 'Redoing. This one stays.') : r.error || 'error', null, {bad: !r.ok}); loadJobs(); import('/ui/desk_data.js').then(m => m.loadStale()); }
+  else if (a === 'review') say('review', D.proposals.find(p => p.uri === t.uri)); else if (a === 'made') menu(b, (S.one?.made || []).map(x => ({label: x.title, icon: x.type, detail: appName(x.app_name), run: () => act.go(x.uri)})));
+  else if (a === 'gather') { const v = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (v) newProject(v.title, [...V.sel]); }
+  else if (a === 'tray' || a === 'hide') act[a](); else if (a === 'copy' || a === 'propose') recover(t, a);
+}
+async function order(t, b) {
+  const text = $('[data-f=order]', box)?.value.trim();
+  if (S.other) {
+    if (!text) return $('[data-f=order]', box)?.focus();
+    b.disabled = true; const l = chosen(), extra = {when: S.when, ...(l.length > 1 ? {uris: l.map(x => x.uri)} : {})};
+    const ok = await tonight(l.length > 1 ? {uri: l[0].uri, title: tr(`${l.length} cosas`, `${l.length} things`)} : t, l.length > 1 ? text + '\n' + l.map(x => `${x.title} (${x.uri})`).join('\n') : text, extra);
+    if (ok) { document.activeElement?.blur(); S.other = false; draw(); notice(S.when === 'now' ? tr('En marcha. Saldrá en la mesa al acabar.', 'Under way. It will show up on the desk.') : tr('Queda para esta noche', 'Left for tonight')); } else b.disabled = false; return;
+  }
+  const r = S.routes.flatMap(x => [x, ...x.rest]).find(x => x.id === S.route); if (!r) return;
+  const args = {}; for (const i of $$('[data-ask]', box)) { if (i.required && !i.value.trim()) return i.focus(); if (i.value.trim()) args[i.dataset.ask] = i.value.trim(); }
+  b.disabled = true;
+  if (S.when === 'tonight') { const ok = await tonight(t, tr('Convertir en ', 'Turn into ') + L(r.to_label).toLowerCase(), {convert: {to: r.to, route: r.id, args}}); if (ok) { S.route = null; draw(); notice(tr('Queda para esta noche', 'Left for tonight')); } else b.disabled = false; return; }
+  document.activeElement?.blur(); const j = await convert(t, r, {args: Object.keys(args).length ? args : undefined}); if (j) { S.route = null; draw(); } else b.disabled = false;
+}
+function broken(j, at) {
+  menu(at, [{head: j.error || j.detail || L(j.steps?.find(s => s.error)?.error) || j.title}, {label: tr('Seguir donde se quedó', 'Resume where it stopped'), icon: 'redo', run: async () => { const r = await api('/api/materials/convert/resume', {id: j.id}); if (!r.ok) notice(r.error || 'error', null, {bad: true}); loadJobs(); }}, {label: tr('Verlo en Encargos', 'See it in Errands'), icon: 'open', run: () => { location.hash = '#hub/flows'; }}]);
+}
+async function recover(t, as) {
+  S.back = tr('Abriendo la copia…', 'Opening the backup…'); draw();
+  let r = await api('/api/desk/recover', {uri: t.uri, day: D.day, as: as === 'copy' ? 'copy' : 'proposal'});
+  while (r.ok && r.state === 'running') { S.back = L(r.step) || S.back; draw(); await new Promise(ok => setTimeout(ok, 900)); r = await api('/api/desk/recover?id=' + encodeURIComponent(r.id)); }
+  S.back = null; draw();
+  if (!r.ok || r.state === 'failed') return notice(L(r.error) || tr('No se ha podido recuperar', 'It could not be brought back'), null, {bad: true});
+  if (r.result?.proposal) { await goTo(null); const m = await import('/ui/desk_data.js'); await m.loadNight(); const p = D.proposals.find(x => x.id === r.result.proposal); if (p) say('review', p); return; }
+  notice(tr('Copia guardada en ', 'Copy saved in ') + (r.result?.folder_name || r.result?.name || ''), r.result?.path ? {label: tr('Abrir carpeta', 'Open folder'), run: () => api('/api/desk/recover/open', {id: r.id})} : null);
+}
+async function changed(e) {
+  const f = e.target.dataset.f, l = chosen();
+  if (f === 'project') { const v = e.target.value; e.target.blur(); if (v === 'new') { const a = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (a) newProject(a.title, l.map(t => t.uri)); else draw(true); } else place(l.map(t => t.uri), v === 'none' ? null : v); }
+  if (f === 'title' && l[0] && e.target.value.trim() && e.target.value.trim() !== l[0].title) { const v = e.target.value.trim(), t = l[0], r = await api('/api/desk/title', {uri: t.uri, title: v}); if (r.ok) { notice(tr('Título cambiado', 'Title changed')); loadThings(true); } else { e.target.value = t.title; notice(L(r.error) || tr('Su app no deja cambiarlo desde aquí', 'Its app does not allow changing it here'), null, {bad: true}); } }
+}
+export function pickRoute(id) { S.route = id; S.other = false; draw(); }
+export const routes = () => S.routes;

@@ -1,0 +1,96 @@
+// The Hub's frame: sections on top, the machine at the bottom, and the older screens loaded when one is opened.
+import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, num, phone, tr} from '/ui/desk_text.js';
+import {D, on, V} from '/ui/desk_data.js';
+import * as Desk from '/ui/desk.js';
+
+const LOGO = '<svg class="logo" viewBox="0 0 17 17" aria-hidden="true" fill="currentColor"><path d="M2 2h3.200v13H2zM6.900 7h3.200v3H6.900zM11.800 2H15v13h-3.200z"/></svg>';
+export const SECTIONS = [
+  {id: 'mesa', href: '#mesa', icon: 'shelves', name: ['Mesa', 'Desk']},
+  {id: 'orders', href: '#hub/orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['orders', 'pending_decisions']},
+  {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
+  {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'today', 'summaries', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
+  {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps']},
+  {id: 'automation', href: '#hub/jobs', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'jobs', 'rules', 'work', 'flows']},
+  {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
+];
+const route = () => /^#(hub\/|agora)/.test(location.hash) || /^#agora/.test(location.hash) ? (/^#agora/.test(location.hash) ? 'agora' : /^#hub\/([a-z_]+)/.exec(location.hash)?.[1] || 'home') : 'mesa';
+export const section = (r = route()) => r === 'mesa' ? 'mesa' : SECTIONS.find(s => s.routes?.includes(r))?.id || 'system';
+const badges = {};
+export function badge(id, n, on = true) { const v = n ? String(n) : ''; if (badges[id]?.v === v) return; badges[id] = {v, on}; $$(`[data-cuenta="${id}"]`).forEach(b => { b.textContent = v; b.classList.toggle('on', on); }); }
+
+function frame() {
+  const now = section(), c = s => `<span class="cuenta ${badges[s.id]?.on ? 'on' : ''}" data-cuenta="${s.id}">${badges[s.id]?.v || ''}</span>`;
+  $('#bar').innerHTML = `<a class="logo-a" href="#mesa" aria-label="${tr('Mesa', 'Desk')}">${LOGO}</a><h1 class="solo-m">${esc(tr(...SECTIONS.find(s => s.id === now).name))}</h1><nav class="mz-secc" aria-label="${tr('Secciones', 'Sections')}">${SECTIONS.map(s => `<a href="${s.href}" ${s.id === now ? 'aria-current="page"' : ''}>${esc(tr(...s.name))}${c(s)}</a>`).join('')}</nav>
+  <button type="button" class="h-btn hacer" id="hub-global-search">${icon('search')}<span class="crece corta">${tr('Hacer, ir o buscar', 'Do, go or find')}</span><span class="h-tecl">Ctrl K</span></button>
+  <div class="fin"><span id="sphere-slot"></span><button type="button" class="h-btn h-btn-0 h-btn-i solo-m" id="m-search" aria-label="${tr('Buscar', 'Search')}">${icon('search')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-faustus" aria-label="Faustus" title="${tr('Preguntar a Faustus', 'Ask Faustus')}">${icon('ask')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-theme" aria-label="${tr('Cambiar entre oscuro y claro', 'Switch between dark and light')}" title="${tr('Oscuro o claro', 'Dark or light')}">${icon('theme')}</button><button type="button" class="h-btn h-btn-0 h-btn-s no-m" id="hub-lang" title="Idioma / Language">${lang() === 'es' ? 'EN' : 'ES'}</button><a class="h-btn h-btn-0 h-btn-i no-m" href="#hub/help" aria-label="${tr('Ajustes', 'Settings')}" title="${tr('Ajustes', 'Settings')}">${icon('gear')}</a></div>`;
+  $('#nav-m').innerHTML = ['mesa', 'communication', 'projects', 'apps'].map(id => { const s = SECTIONS.find(x => x.id === id); return `<a href="${s.href}" ${id === now ? 'aria-current="page"' : ''}>${icon(s.icon)}<span>${esc(tr(...s.name))}</span>${c(s)}</a>`; }).join('') + `<button type="button" id="m-more" ${['orders', 'automation', 'system'].includes(now) ? 'aria-current="page"' : ''}>${icon('more')}<span>${tr('Más', 'More')}</span></button>`;
+  $('#hub-faustus').onclick = async e => { const b = e.currentTarget; await loadSystem(); const own = $('.hoard-copilot-toggle'); if (own?.getAttribute('aria-expanded') === 'true') own.click(); else dispatchEvent(new CustomEvent('hoard:copilot-open', {detail: {trigger: b}})); };
+  $('#hub-global-search').onclick = $('#m-search').onclick = palette; $('#hub-theme').onclick = () => theme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  $('#hub-lang').onclick = () => { const next = lang() === 'es' ? 'en' : 'es'; try { localStorage.setItem('hub.lang', next); } catch (_) { /* this page only */ } location.reload(); };
+  $('#m-more').onclick = e => menu(e.currentTarget, [...SECTIONS.filter(s => ['orders', 'automation', 'system'].includes(s.id)).map(s => ({label: tr(...s.name), icon: s.icon, detail: badges[s.id]?.v, run: () => { location.hash = s.href; }})), {label: tr('Ajustes', 'Settings'), icon: 'gear', run: () => { location.hash = '#hub/help'; }}, {label: lang() === 'es' ? 'English' : 'Español', icon: 'text', run: () => $('#hub-lang').onclick()}]);
+}
+function current() {
+  const now = section(); $('#bar h1').textContent = tr(...SECTIONS.find(s => s.id === now).name);
+  $$('#bar .mz-secc a').forEach((a, i) => SECTIONS[i].id === now ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  $$('#nav-m a').forEach(a => a.getAttribute('href') === SECTIONS.find(s => s.id === now).href ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  ['orders', 'automation', 'system'].includes(now) ? $('#m-more').setAttribute('aria-current', 'page') : $('#m-more').removeAttribute('aria-current');
+}
+// What the older screens put in their own header (the sphere, the mode) moves up here.
+function headerSlots() { const bar = $('#sphere-slot'); for (const n of $$('.top-actions .facet-slot')) bar.append(n); }
+function palette() { const g = Desk.gestures(); if (g?.palette) g.palette({}); else window.HubPalette?.open(); }
+export function theme(next) {
+  const light = next === 'light', d = document.documentElement; if (light) { d.dataset.theme = d.dataset.hubTheme = 'light'; } else { d.dataset.theme = 'dark'; delete d.dataset.hubTheme; }
+  try { localStorage.setItem('hub.theme', light ? 'light' : 'dark'); } catch (_) { /* this page only */ }
+  $('meta[name="theme-color"]').content = light ? '#ececea' : '#212120'; dispatchEvent(new CustomEvent('hub:theme', {detail: {theme: light ? 'light' : 'dark'}})); dispatchEvent(new Event('resize'));
+}
+
+// -- status bar: small, and only speaks up when there is something to do ---------------------------------
+const M = {apps: null, mem: null, att: []};
+async function machine() {
+  const [a, m] = await Promise.all([api('/api/apps'), api('/api/memory')]);
+  if (a.ok !== false && a.apps) M.apps = a; if (m.ok !== false) M.mem = m; status();
+}
+async function attention() { const r = await api('/api/today/home?block=attention'), b = r.blocks?.attention || r.attention || r; M.att = (b.items || []).filter(x => x && (x.text || x.title || x.name)); status(); }
+function status() {
+  const list = M.apps?.apps || [], real = list.filter(a => a.id !== 'hub' && !a.alias_of), up = real.filter(a => a.state === 'running' && !a.asleep).length, n = Desk.shownNow() ? D.things.length : 0, job = D.jobs.filter(j => j.state === 'running'), night = D.night;
+  const gb = v => num(v / 1024, v < 102400 ? 1 : 0), gpus = M.mem?.gpus || M.mem?.cards || [], used = gpus.reduce((s, g) => s + (g.used_mb || g.used || 0), 0), total = gpus.reduce((s, g) => s + (g.total_mb || g.total || 0), 0);
+  const turn = !night || night.enabled === false ? '' : ['working', 'planning'].includes(night.state) ? tr('Turno de noche en marcha', 'Night turn under way') : night.window?.start ? tr('Turno de noche a la ', 'Night turn at ') + night.window.start.replace(/^0/, '') : '';
+  const h = [`<span class="no-m">${n ? `${num(n)} ${tr('cosas', 'things')}` : ''}</span>`, `<button type="button" data-e="jobs">${job.length ? `<span class="vu h-prog" style="--v:${job.reduce((s, j) => s + (j.done || 0) / (j.total || 1), 0) / job.length || .2}"></span>${job.length} ${tr('en marcha', 'under way')}` : tr('Nada en marcha', 'Nothing under way')}</button>`, '<span class="crece"></span>',
+    M.att.length ? `<button type="button" class="toca" data-e="att">${M.att.length === 1 ? esc(L(M.att[0].text) || M.att[0].title || M.att[0].name) : `${M.att.length} ${tr('por mirar', 'to look at')}`}</button>` : '', turn ? `<button type="button" data-e="night">${icon('moon')}${esc(turn)}</button>` : '',
+    total ? `<a href="#hub/resources">${tr('Gráficas', 'GPUs')}<span class="h-prog h-neutro" style="--v:${used / total}"></span>${gb(used)} ${tr('de', 'of')} ${gb(total)} GB</a>` : '', real.length ? `<a href="#hub/apps">${up} ${tr('de', 'of')} ${real.length} ${tr('apps en marcha', 'apps running')}</a>` : ''].join('');
+  const e = $('#est-hub'); if (e._h !== h) { e.innerHTML = h; e._h = h; }
+}
+async function statusClick(e) {
+  const b = e.target.closest('[data-e]'); if (!b) return; const a = b.dataset.e;
+  if (a === 'jobs') { const l = D.jobs.slice(0, 10); menu(b, [...(l.length ? l.map(j => ({label: D.by.get(j.from?.uri)?.title ? j.title : j.title, icon: (j.to || 'data').split('/')[0], detail: {running: tr('en marcha', 'under way'), done: tr('hecho', 'done'), failed: tr('falló', 'failed')}[j.state] || tr('te espera', 'needs you'), run: () => j.result?.uri ? Desk.go(j.result.uri) : location.hash = '#hub/flows'})) : [{label: tr('Todavía no has encargado nada', 'Nothing ordered yet'), disabled: true}]), '-', {label: tr('Ver todos los encargos', 'See all errands'), icon: 'open', run: () => { location.hash = '#hub/flows'; }}]); }
+  else if (a === 'att') menu(b, M.att.slice(0, 8).map(x => ({label: x.name && L(x.text) ? `${appName(x.name)}: ${L(x.text)}` : L(x.text) || x.title || x.name, mark: x.app || 'hub', run: () => { location.hash = x.href || '#hub/home'; }})).concat(['-', {label: tr('Abrir Sistema', 'Open System'), icon: 'chip', run: () => { location.hash = '#hub/home'; }}]));
+  else if (a === 'night') { const p = await api('/api/night/plan'), nx = p.next || p.plan?.next || {}; const act = (x, t) => async () => { const r = await api('/api/night/tonight', {action: x}); notice(r.ok ? t : r.error || r.detail || 'error', null, {bad: !r.ok}); const m = await import('/ui/desk_data.js'); m.loadNight(); }; const w = D.night?.window || {}; menu(b, [{head: w.start ? `${w.start} ${tr('a', 'to')} ${w.end}` : ''}, {label: tr('Empezar ahora', 'Start now'), icon: 'moon', run: act('start', tr('Turno en marcha', 'Turn under way'))}, nx.skipped ? {label: tr('Trabajar esta noche', 'Work tonight'), icon: 'check', run: act('resume', tr('Esta noche trabaja', 'It works tonight'))} : {label: tr('Descansar esta noche', 'Rest tonight'), icon: 'x', run: act('skip', tr('Esta noche descansa', 'It rests tonight'))}, ...(['working', 'planning'].includes(D.night?.state) ? [{label: tr('Parar', 'Stop'), icon: 'x', run: act('stop', tr('Turno parado', 'Turn stopped'))}] : [])]); }
+}
+
+// -- the older screens ---------------------------------------------------------------------------------------
+let loading = null;
+const SCRIPTS = ['discovery.js', 'app.js', 'placement.js', 'automation_form.js', 'family.js', 'facets.js', 'status.js', 'navigation.js', 'palette.js', 'copilot.js'];
+export function loadSystem() {
+  return loading ||= (async () => {
+    const ready = new Promise(ok => addEventListener('hub:facets-ready', () => setTimeout(ok), {once: true}));
+    // Fetched together, run in this order.
+    await Promise.all([...SCRIPTS.map(n => '/ui/' + n), '/api/copilot/launcher.js'].map(src => new Promise(ok => { const t = document.createElement('script'); t.src = src; t.async = false; t.onload = t.onerror = ok; document.body.append(t); })));
+    await ready; headerSlots(); $('#sys').classList.add('listo');
+  })();
+}
+function here() {
+  const r = route(), mesa = r === 'mesa'; document.body.dataset.section = section(r);
+  $('#sys').hidden = mesa; Desk.show(mesa); current(); status();
+  if (!mesa) loadSystem(); else document.title = tr('Mesa', 'Desk') + ' · Hoard Hub';
+}
+export function boot() {
+  window.hubSetTheme = theme;
+  document.documentElement.lang = lang(); frame(); $('#est').onclick = statusClick; Desk.mount($('#mz')); here();
+  addEventListener('hashchange', here); addEventListener('popstate', here);
+  on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
+  on('summary', () => badge('communication', D.summary?.interrupting?.count || 0));
+  on('open faustus', () => {}); machine(); attention(); setInterval(() => { if (!document.hidden) machine(); }, 15000); setInterval(() => { if (!document.hidden) attention(); }, 120000);
+  addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !window.hoardGestures?.palette && !window.HubPalette) { e.preventDefault(); loadSystem().then(palette); } });
+  if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));
+}
+boot();

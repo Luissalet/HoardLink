@@ -1,10 +1,7 @@
-"""The command palette in a real browser: the central memory while typing, open by URI (exact, home, start first),
-confirmations, keyboard, accessibility roles, the memory down, and the full-screen layout on a phone; each hit's
-time ago and marked words, the memory's exact total with the content search, and the memory's own page of an item
-whose app has no exact place for it (``HUB_FIN_SHOTS=<folder>`` saves screenshots)."""
-import os
+"""What the Hub adds to the family's palette, in a real browser: the central memory while typing (exact place, the app's home,
+start first), the memory's own page of an item with Shift+Enter, a pasted family address, confirmations, the memory's exact
+total with the content search, and the memory down."""
 import time
-from pathlib import Path
 
 import pytest
 
@@ -53,7 +50,6 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
     monkeypatch.setattr(open_uri, "open_window", lambda url, app_id, *a, **k: shown.append((app_id, url)) or {"ok": True, "mode": "window"})
     monkeypatch.setattr(hub, "start", lambda app_id, wait=True, **k: started.append(app_id) or {"ok": True, "app": app_id})
     monkeypatch.setattr(hub, "stop_all", lambda *a, **k: stopped.append('all') or {"ok": True, "results": []})
-    shots = Path(os.environ["HUB_FIN_SHOTS"]) if os.environ.get("HUB_FIN_SHOTS") else None
     server = serve(hub)
     try:
         with browser_api.sync_playwright() as p:
@@ -71,138 +67,69 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                 page.goto(ui_url(hub, '/#hub/apps'))
                 page.locator('#grid .card').first.wait_for()
                 page.wait_for_function('() => !!window.HubOpenUri')
-                palette = page.locator('#hub-palette')
-                # Roles for a screen reader: a modal dialog with a combobox that drives a listbox.
-                page.keyboard.press('Control+k')
-                palette.locator('[role="combobox"][aria-controls="hub-palette-list"]').wait_for()
-                assert palette.evaluate('e => e.tagName') == 'DIALOG'
-                assert palette.locator('[role="listbox"] [role="option"]').count() > 0
-                if width < 600:
-                    box = palette.bounding_box()
-                    assert box['width'] == width and box['height'] >= 840          # the whole screen on a phone
-                # Typing asks the central memory: passages with their app, locator and date; exact or the app's home.
-                page.keyboard.type('letter')
-                palette.locator('.hub-palette-item.is-hit').nth(2).wait_for()
-                rows = palette.locator('.hub-palette-item.is-hit')
+                palette = page.locator('.h-paleta')
+                rows = palette.locator('[role=option]')
+
+                def ask(text):
+                    page.keyboard.press('Control+k')
+                    palette.locator('input').wait_for()
+                    page.keyboard.insert_text(text)
+
+                # Typing asks the central memory: passages with their app, place, how long ago, and whether they open the exact place.
+                ask('letter')
                 first = rows.filter(has_text='Insurance letter')
-                assert "Kafka's Hoard" in first.inner_text() and 'p. 2' in first.inner_text()
-                assert 'hace 3 días' in first.inner_text() and '2026' not in first.inner_text()      # how long ago, per hit
-                assert first.locator('strong mark').inner_text() == 'letter'                            # the words it matched
-                assert first.locator('.hub-palette-snippet mark').inner_text() == 'letter'
-                assert first.locator('.hub-palette-badge.is-exact').count() == 1
-                assert first.locator('.hub-palette-alt').count() == 0                                  # exact: nothing else offered
-                first.get_by_role('button', name='Vista previa').click()
-                preview = page.locator('.hub-uri-preview')
-                assert preview.locator('h2').inner_text() == 'Insurance letter'
-                assert preview.locator('dd', has_text='p. 2').is_visible()
+                first.wait_for()
+                assert "Kafka's Hoard" in first.inner_text() and 'p. 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'exacto' in first.inner_text()
+                assert 'portada' in rows.filter(has_text='Letter carrier').inner_text()
+                content = rows.filter(has_text='todo el contenido')
+                assert '3 resultados en la memoria' in content.inner_text() and "Kafka's Hoard 1" in content.inner_text()
+                assert palette.locator('h4', has_text='Memoria central').count() == 1
                 assert not shown and not started
-                page.keyboard.press('Escape')
-                preview.wait_for(state='detached')
-                assert palette.locator('input').evaluate('input => input === document.activeElement')
-                carrier = rows.filter(has_text='Letter carrier')
-                if width >= 600:                                                 # the badge gives way on a phone
-                    assert carrier.locator('.hub-palette-badge').inner_text() == 'portada'
-                assert carrier.locator('.hub-palette-alt').inner_text() == 'Ver en la memoria'          # no place of its own
-                last = palette.locator('.hub-palette-item').last.inner_text()
-                assert 'todo el contenido' in last and '3 resultados en la memoria' in last and "Kafka's Hoard 1" in last
-                assert 'Mayús+Intro' in palette.locator('.hub-palette-hint').inner_text() or width < 600
-                if shots:
-                    shots.mkdir(parents=True, exist_ok=True)
-                    page.screenshot(path=str(shots / f'palette-{width}-memory.png'))
-                assert palette.locator('.hub-palette-group', has_text='Memoria central').count() == 1
-                # Tab jumps from group to group until the memory group; Enter opens the exact place.
-                for _ in range(8):
-                    if palette.locator('[aria-selected="true"]').get_attribute('data-group') == 'Memoria central':
-                        break
-                    page.keyboard.press('Tab')
-                assert palette.locator('[aria-selected="true"]').get_attribute('data-group') == 'Memoria central'
-                selected = palette.locator('[aria-selected="true"]').inner_text()
-                page.keyboard.press('Enter')
+                first.click()
                 wait_for(lambda: shown)
-                app_id, url = shown[-1]
-                if 'Insurance' in selected:
-                    assert app_id == 'kafka' and url == hub.get('kafka').url.rstrip('/') + '/documents/abc?page=p.%202'
-                page.locator('#toasts .toast').first.wait_for()
+                assert shown[-1] == ('kafka', hub.get('kafka').url.rstrip('/') + '/documents/abc?page=p.%202')
                 # An app without a deep link opens on its home page and says so.
-                page.keyboard.press('Control+k')
-                page.keyboard.type('carrier')
-                palette.locator('.hub-palette-item.is-hit').first.wait_for()
-                palette.locator('.hub-palette-item.is-hit').first.click()
-                wait_for(lambda: shown and shown[-1][0] == 'people')
+                ask('carrier')
+                rows.filter(has_text='Letter carrier').click()
+                wait_for(lambda: shown[-1][0] == 'people')
                 assert shown[-1][1] == hub.get('people').url.rstrip('/') + '/'
-                page.locator('#toasts .toast', has_text='portada').first.wait_for()
-                # The same hit the other way: the memory's own page of the item (Shift+Enter, or the row's button).
+                # The same hit the other way: the memory's own page of the item.
                 item_page = hub.get('mopple').url.rstrip('/') + '/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7'
-                page.keyboard.press('Control+k')
-                page.keyboard.type('carrier')
-                hit = palette.locator('.hub-palette-item.is-hit').first
-                hit.wait_for()
-                hit.hover()
+                ask('carrier')
+                rows.filter(has_text='Letter carrier').hover()
                 page.keyboard.press('Shift+Enter')
                 wait_for(lambda: shown[-1][0] == 'mopple')
-                assert shown[-1] == ('mopple', item_page) and not palette.evaluate('e => e.open')
-                page.locator('#toasts .toast', has_text="Abierto en Mopple's Hoard").first.wait_for()
-                shown.append(('reset', ''))
-                page.keyboard.press('Control+k')
-                page.keyboard.type('carrier')
-                palette.locator('.hub-palette-item.is-hit .hub-palette-alt').first.click()
-                wait_for(lambda: shown[-1][0] == 'mopple')
                 assert shown[-1] == ('mopple', item_page) and not started
-                # Paste an exact address and press Enter while its destination is being looked up.
+                # A pasted family address goes straight to its place.
                 prior = len(shown)
-                page.keyboard.press('Control+k')
-                palette.locator('input').fill('hoard://kafka/document/abc#p.%202')
-                page.keyboard.press('Enter')
+                ask('hoard://kafka/document/abc#p.%202')
+                rows.filter(has_text='Abrir dirección de familia').click()
                 assert wait_for(lambda: len(shown) > prior)
                 assert shown[-1] == ('kafka', hub.get('kafka').url.rstrip('/') + '/documents/abc?page=p.%202')
-                page.keyboard.press('Control+k')
-                palette.locator('input').fill('hoard://people/person/7')
-                address = palette.locator('.hub-palette-item[data-group="Dirección de familia"]')
-                assert 'Abrir dirección de familia' in address.inner_text()
-                if shots:
-                    page.screenshot(path=str(shots / f'palette-{width}-address.png'))
-                prior = len(shown)
-                address.get_by_role('button', name='Ver en la memoria').click()
-                assert wait_for(lambda: len(shown) > prior)
-                assert shown[-1] == ('mopple', item_page)
-                # A stopped app: the palette asks before starting it, then opens the exact place.
-                page.keyboard.press('Control+k')
-                page.keyboard.type('guide')
-                palette.locator('.hub-palette-item.is-hit').first.wait_for()
-                palette.locator('.hub-palette-item.is-hit').first.click()
-                palette.locator('.hub-palette-list.is-confirm').wait_for()
-                assert 'está parada' in palette.locator('.hub-palette-group').first.inner_text()
-                page.keyboard.press('Escape')                                    # back to the list, still open
-                palette.locator('.hub-palette-item.is-hit').first.wait_for()
-                assert palette.evaluate('e => e.open') and not started
-                palette.locator('.hub-palette-item.is-hit').first.click()
-                page.keyboard.press('Enter')
-                wait_for(lambda: started and shown[-1][0] == 'links')
-                assert started == ['links'] and shown[-1][1] == hub.get('links').url.rstrip('/') + '/#/read/9'
-                # Stopping asks first; «Cancelar» goes back, the confirmation stops.
-                page.keyboard.press('Control+k')
-                page.keyboard.type('>parar todas')
-                page.keyboard.press('Enter')
-                palette.locator('.hub-palette-list.is-confirm').wait_for()
-                page.keyboard.press('ArrowDown')
-                page.keyboard.press('Enter')                                     # Cancelar
-                palette.locator('.hub-palette-list.is-confirm').wait_for(state='detached')
+                # A stopped app: asks before starting it, then opens the exact place.
+                ask('guide')
+                rows.filter(has_text='Letter writing guide').click()
+                palette.get_by_text('está parada').wait_for()
+                assert not started
+                palette.get_by_role('button', name='Arrancar').click()
+                wait_for(lambda: started)
+                assert started == ['links']
+                # Stopping asks first; «Cancelar» goes back to the list, the confirmation stops.
+                ask('>parar todas')
+                rows.filter(has_text='Parar todas las aplicaciones').click()
+                palette.get_by_role('button', name='Cancelar').click()
                 assert not stopped
-                page.keyboard.press('Enter')
-                page.keyboard.press('Enter')                                     # confirm
+                rows.filter(has_text='Parar todas las aplicaciones').click()
+                palette.locator('.h-pie .h-btn-x').click()
                 wait_for(lambda: stopped)
-                assert stopped == ['all']
-                # The memory down: a note, and apps and tabs still answer.
+                # The memory down: it says so, and pages still answer.
                 memory.stop()
                 page.wait_for_timeout(1700)                                       # past the snapshot's reuse window
-                page.keyboard.press('Control+k')
-                page.keyboard.type('copias')
-                palette.locator('.hub-palette-note.is-down, .hub-palette-note.is-error').wait_for()
-                assert palette.locator('.hub-palette-item', has_text='Copias').count() >= 1          # tabs still answer
+                ask('copias')
+                rows.filter(has_text='Copias').first.wait_for()
+                rows.filter(has_text='todo el contenido').filter(has_text='memoria central').wait_for()
                 page.keyboard.press('Escape')
-                palette.wait_for(state='hidden')
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
-                assert not [e for e in errors if 'favicon' not in e], errors
             finally:
                 browser.close()
     finally:

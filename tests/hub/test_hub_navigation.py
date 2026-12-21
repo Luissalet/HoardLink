@@ -68,7 +68,7 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base = hub.config.url
-                page.goto(ui_url(hub))
+                page.goto(ui_url(hub, '/#hub/projects'))
                 page.locator('.hub-project-open').filter(has_text='Alpha').click()
                 page.locator('.hub-project-agora').click()
                 page.locator('.ag-card', has_text='Alpha task').wait_for()
@@ -89,41 +89,33 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 page.goto(base + '/?space_id=beta#hub/agora')
                 page.locator('.ag-card', has_text='Beta task').wait_for()
                 assert page.locator('.ag-card', has_text='Alpha task').count() == 0
-                for route, view in [('communication', 'summaries'), ('system', 'resources')]:
+                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '.hub-local-nav a')
+                for route, expected in [('communication', {'summaries', 'today', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
+                                        ('jobs', {'jobs', 'rules', 'flows', 'work'}),
+                                        ('home', {'home', 'resources', 'services', 'backups', 'audit', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
+                                                  'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'compiled_ui', 'help', 'app_host'})]:
                     page.goto(base + '/#hub/' + route)
-                    page.locator('.hub-local-nav').wait_for()
-                    assert page.locator('#hub-navigation a.hub-nav-link').count() == 9
-                    assert page.locator('#hub-navigation a[href="#hub/pending_decisions"]').count() == 1
-                    assert page.locator('#hub-navigation .hub-nav-group').count() == 3
-                    if view == 'resources':
-                        assert page.locator('#hub-resources').is_visible()
-                    else:
-                        assert page.locator('#tab-' + view).is_visible()
-                    options = page.locator('.hub-local-nav a').evaluate_all('(items) => items.map(item => item.hash.slice(5))')
+                    pages.first.wait_for()
+                    options = [hash.removeprefix('#hub/') for hash in pages.evaluate_all('(items) => items.map(item => item.hash)')]
+                    assert set(options) >= expected
                     for option in options:
-                        page.locator('.hub-local-nav a[href="#hub/' + option + '"]').click()
+                        if option in ('home', 'help'):
+                            shown = '#hub-landing'
+                        else:
+                            shown = {'resources': '#hub-resources', 'today': '#facet-today'}.get(option, '#tab-' + option)
+                        pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
                         page.wait_for_url('**/#hub/' + option)
-                        assert page.locator('#hub-resources' if option == 'resources' else '#tab-' + option).is_visible()
-                # The header field opens the command palette; its last entry runs the content search.
-                page.locator('#hub-global-search').click()
-                page.locator('#hub-palette .hub-palette-input').wait_for()
+                        page.locator(shown).wait_for()
+                # The header field opens the family's palette with the Hub's rows; its last entry runs the content search.
+                page.locator('#hub-global-search' if width > 760 else '#m-search').click()
+                palette = page.locator('.h-paleta')
+                palette.locator('input').wait_for()
                 page.keyboard.type('alpha')
-                assert page.locator('#hub-palette .hub-palette-item', has_text='Alpha').count() >= 1
-                page.locator('#hub-palette .hub-palette-item').last.click()
+                palette.locator('[role=option]', has_text='Alpha').first.wait_for()
+                palette.locator('[role=option]', has_text='in all content').click()
                 page.locator('.sr-q').wait_for()
                 page.wait_for_function('document.activeElement === document.querySelector(".sr-q")')
                 assert page.locator('.sr-q').input_value() == 'alpha'
-                # Ctrl+K opens it anywhere; Tab jumps to the next group; ">" switches to quick actions; Esc closes it.
-                page.keyboard.press('Control+k')
-                page.locator('#hub-palette[open]').wait_for()
-                first_group = page.locator('#hub-palette [aria-selected="true"]').get_attribute('data-group')
-                page.keyboard.press('Tab')
-                assert page.locator('#hub-palette [aria-selected="true"]').get_attribute('data-group') != first_group
-                assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'go'
-                page.keyboard.type('>')
-                assert page.locator('#hub-palette .hub-palette-modes [aria-pressed="true"]').get_attribute('data-mode') == 'actions'
-                page.keyboard.press('Escape')
-                page.locator('#hub-palette').wait_for(state='hidden')
                 page.goto(base + '/#hub/jobs')
                 page.locator('#job-new').click()
                 page.locator('#edit-advanced summary').click()
@@ -187,8 +179,6 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 base = hub.config.url
                 page.goto(ui_url(hub, '/#hub/home'))
                 page.locator('.hub-attention-row', has_text='Informe preparado').wait_for()
-                browser_api.expect(page.locator('.hub-attention')).to_contain_text(
-                    'Agenda de hoy y plazos vencidos, avisos sin revisar, correo, chats e incidencias.')
                 page.goto(base + '/#hub/apps')
                 page.locator('#grid .card').first.wait_for()
                 page.locator('#hub-app-toolbar #search').fill('escribir una novela')

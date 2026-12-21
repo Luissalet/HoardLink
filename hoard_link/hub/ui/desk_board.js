@@ -1,0 +1,204 @@
+// The shelves and the day list. Places are computed for everything; only the rows in view exist in the page.
+import {$, addDays, appName, clamp, dateOf, dayName, el, esc, hour, icon, L, lang, mark, phone, plural, reduced, today, tr} from '/ui/desk_text.js';
+import {all, D, forget, learn, preview, ratioOf, running, seen, shown, V, origin} from '/ui/desk_data.js';
+
+// Before its preview is known, a thing takes the shape its material usually has. [width/height, area]
+const SHAPE = {text: [.76, 1], quote: [1.35, .8], document: [.72, 1], deck: [1.78, 1.35], table: [1.35, 1.35], image: [1.4, 1.3], audio: [2.3, 1.05], video: [1.78, 1.35], voice: [2.3, .8], mesh: [1.25, 1.25], print: [1.25, 1.2], page: [1.2, 1.1], link: [1.7, .72], code: [1.3, 1.05], design: [1.35, 1.3], style: [1.5, .8], character: [.8, .95], place: [1.35, 1.1], task: [1, .9], deadline: [1.55, .72], contact: [1.6, .68], expense: [1.6, .68], product: [1.35, .85], item: [1.2, .85], recipe: [.8, .95], game: [1.5, 1], card: [1.5, .72], model: [1.6, .75], data: [1.5, .75]};
+const CAP = 42; // caption under each thing
+const live = new Map(); // key → element in the page
+let G = null, grid, box, plan = {items: [], height: 0}, lastW = 0, frame = 0;
+export const fresh = new Set(); // results that have just arrived
+
+export function setPainter(g) { G = g; for (const c of live.values()) if (c._t) paint(c); }
+export function mount(scroller, host) {
+  box = scroller; grid = host;
+  box.addEventListener('scroll', () => { frame ||= requestAnimationFrame(() => { frame = 0; windowed(); }); }, {passive: true});
+  new ResizeObserver(() => { if (grid.clientWidth !== lastW) draw(); else windowed(); }).observe(box);
+}
+
+function size(t, W) {
+  const S = V.size, [r0, area] = SHAPE[t.type] || SHAPE.data, r = clamp(ratioOf(t) || r0, .42, 3.4);
+  let w = Math.sqrt(S * S * 1.12 * area * r), h = w / r;
+  const mh = S * 1.3, mw = Math.min(W, S * 2.15); if (h > mh) { h = mh; w = h * r; } if (w > mw) { w = mw; h = w / r; }
+  if (h < S * .38) h = S * .38;
+  return [Math.round(Math.max(w, S * .56)), Math.round(h)];
+}
+function buckets(list) {
+  const now = today(), y = addDays(now, -1), week = addDays(now, -6), month = now.slice(0, 7), out = new Map();
+  for (const t of list) {
+    const d = t.day, k = d > now ? 'soon' : d === now ? 'today' : d === y ? 'yesterday' : d >= week ? 'week' : d.slice(0, 7) === month ? 'month' : d.slice(0, 7);
+    if (!out.has(k)) out.set(k, []); out.get(k).push(t);
+  }
+  const name = k => ({soon: tr('Con fecha futura', 'Dated ahead'), today: tr('Hoy', 'Today'), yesterday: tr('Ayer', 'Yesterday'), week: tr('Esta semana', 'This week'), month: tr('Este mes', 'This month')}[k] || (s => s[0].toUpperCase() + s.slice(1))(dateOf(k + '-01').toLocaleDateString(lang() === 'es' ? 'es-ES' : 'en-GB', {month: 'long', year: k.slice(0, 4) === now.slice(0, 4) ? undefined : 'numeric'})));
+  return [...out].map(([k, l]) => ({id: 'd:' + k, title: name(k), things: l, n: l.length, from: l.at(-1).day, to: l[0].day}));
+}
+// Records (movements, contacts, stock) come by the hundred: a handful of one kind is already one pile. Things you look at
+// (texts, pictures, parts) only pile up when they came in a batch. A pile opens in place.
+const RECORD = new Set(['expense', 'item', 'contact', 'product', 'deadline', 'task', 'card', 'data', 'quote', 'link']);
+function piles(list, section) {
+  if (V.pile || V.q || V.type || V.app) return list.map(t => ({t, key: t.uri}));
+  const n = new Map(), kind = t => t.app + '/' + t.kind; for (const t of list) n.set(kind(t), (n.get(kind(t)) || 0) + 1);
+  const heap = t => n.get(kind(t)) >= (RECORD.has(t.type) ? 5 : 13), done = new Set(), out = [];
+  for (const t of list) {
+    if (!heap(t)) out.push({t, key: t.uri});
+    else if (!done.has(kind(t))) { done.add(kind(t)); out.push({t, key: 'pile:' + section.id + ':' + kind(t), pile: {key: section.id + '|' + kind(t), app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), from: section.from, to: section.to, where: section.title, pid: section.pid, n: n.get(kind(t))}}); }
+  }
+  // Within a day things keep their order; piles of records step behind what can be looked at.
+  return out.sort((a, b) => (a.pile && RECORD.has(a.t.type) ? 1 : 0) - (b.pile && RECORD.has(b.t.type) ? 1 : 0));
+}
+export function sections() {
+  const list = shown(), free = V.q || V.pile || V.type || V.app;
+  if (V.view === 'list') { const by = new Map(); for (const t of list) { if (!by.has(t.day)) by.set(t.day, []); by.get(t.day).push(t); } return [...by].map(([d, l]) => ({id: d, title: dayName(d), n: l.length, items: l.map(t => ({t, key: t.uri}))})); }
+  const pend = running().map(j => ({job: j, key: 'job:' + j.id, t: {type: j.to?.split('/')[0] || 'data', title: j.title, uri: 'job:' + j.id}, pid: jobProject(j)}));
+  if (byProject()) {
+    const out = [];
+    for (const p of [...D.projects, {id: null, title: tr('Sin proyecto', 'No project')}]) {
+      const l = list.filter(t => t.pid === p.id), wait = D.day ? [] : pend.filter(x => x.pid === p.id);
+      if (l.length || wait.length) out.push({id: 'p:' + p.id, pid: p.id, title: p.title, n: l.length, items: [...wait, ...piles(l, {id: 'p:' + p.id, pid: p.id, title: p.title})], rows: free ? 0 : p.id ? 2 : D.projects.some(x => x.n) ? 3 : 0});
+    }
+    return out;
+  }
+  const out = buckets(list).map(b => ({...b, items: piles(b.things, b)}));
+  const wait = D.day || V.pile ? [] : pend.filter(x => !V.project || x.pid === (V.project === 'none' ? null : V.project));
+  if (wait.length) { if (out[0]?.id === 'd:today') out[0].items.unshift(...wait); else out.unshift({id: 'd:today', title: tr('Hoy', 'Today'), n: wait.length, items: wait}); }
+  return out;
+}
+// With nothing in a project yet, days say more than one endless "no project".
+export const byProject = () => V.group === 'project' && !V.project && !V.pile && D.projects.some(p => p.n);
+const jobProject = j => { const t = D.by.get(j.from?.uri); return t ? t.pid : j.pid ?? origin.get(j.id) ?? null; };
+
+function lay(W) {
+  const items = [], S = sections(); let y = 0;
+  if (V.view === 'list') {
+    const lh = phone.matches ? 52 : 36;
+    for (const s of S) { items.push({key: 'h:' + s.id, kind: 'dia', y, h: 36, s}); y += 38; for (const i of s.items) { items.push({...i, kind: 'lf', y, h: lh}); y += lh; } y += 6; }
+    return {items, height: y};
+  }
+  const gap = phone.matches ? 18 : 26, gh = phone.matches ? 42 : 34;
+  for (const s of S) {
+    const top = y; items.push({key: 'h:' + s.id, kind: 'gh', y, h: gh, s}); y += gh;
+    let row = [], x = 0, rows = 0, cut = 0;
+    const close = () => {
+      const H = Math.max(...row.map(i => i.oh));
+      for (const i of row) { i.y = y + H - i.oh; i.h = i.oh + CAP; items.push(i); }
+      items.push({key: 'b:' + s.id + ':' + rows, kind: 'balda', y: y + H, h: 8}); y += H + CAP + 16; row = []; x = 0; rows++;
+    };
+    for (let k = 0; k < s.items.length; k++) {
+      const i = s.items[k], [w, h] = size(i.t, W);
+      if (row.length && x + w > W) { close(); if (s.rows && rows >= s.rows) { cut = s.items.length - k; break; } }
+      row.push({...i, kind: 'cel', x, w, oh: h}); x += w + gap;
+    }
+    if (row.length) close();
+    s.cut = cut; y += 6;
+    if (s.pid !== undefined) items.push({key: 'z:' + s.id, kind: 'zona', y: top, h: y - top - 8, s});
+  }
+  return {items, height: y};
+}
+
+export function draw({move = false} = {}) {
+  if (!grid) return;
+  const W = grid.clientWidth; if (!W) return; lastW = W;
+  const keep = move && !reduced.matches && live.size;
+  grid.classList.toggle('mueve', !!keep);
+  plan = lay(W); plan.items.sort((a, b) => a.y - b.y);
+  grid.style.height = plan.height + 'px'; grid.classList.toggle('lista', V.view === 'list');
+  windowed(true);
+  if (keep) { clearTimeout(draw.t); draw.t = setTimeout(() => grid.classList.remove('mueve'), 260); }
+}
+function windowed(all = false) {
+  if (!grid || !plan) return;
+  const off = box.getBoundingClientRect().top - grid.getBoundingClientRect().top, a = off - 500, b = off + box.clientHeight + 700, want = new Set();
+  for (const i of plan.items) { if (i.y > b) break; if (i.y + i.h < a) continue; want.add(i.key); put(i, all); }
+  for (const [k, n] of live) if (!want.has(k)) { live.delete(k); n._clean?.(); if (n._t) forget(n._t.uri); n.remove(); }
+}
+function put(i, all) {
+  let n = live.get(i.key);
+  if (n && n._kind !== i.kind) { n._clean?.(); n.remove(); n = null; } // shelves and list share keys, not shapes
+  if (!n) { n = make(i); live.set(i.key, n); grid.append(n); } else if (all) update(n, i);
+  if (n._y !== i.y || n._x !== i.x) { n.style.transform = `translate(${i.x || 0}px,${i.y}px)`; n._y = i.y; n._x = i.x; }
+}
+const caption = (t, pile) => {
+  if (pile) return `<b>${esc(pile.label)}</b><small>${mark(t.app)}<span>${pile.n} ${tr('de', 'from')} ${esc(appName(t.app_name))}</span></small>`;
+  const p = D.day ? (t.now === 'gone' ? tr('ya no está', 'now gone') : t.now === 'changed' ? tr('cambió después', 'changed since') : '') : D.stale.has(t.uri) ? tr('ha cambiado el original', 'its source changed') : waitingOn(t.uri) || (fresh.has(t.uri) ? tr('nuevo', 'new') : '');
+  return `<b>${esc(t.title)}</b><small>${mark(t.app)}${p ? `<span class="mz-marca">${esc(p)}</span>` : ''}<span>${esc(t.summary || appName(t.app_name))}</span></small>`;
+};
+export const waitingOn = uri => { const p = D.proposals.find(x => x.uri === uri); return p?.counts?.pending ? p.counts.pending === 1 ? tr('1 cambio', '1 change') : tr(`${p.counts.pending} cambios`, `${p.counts.pending} changes`) : ''; };
+
+function make(i) {
+  let n;
+  if (i.kind === 'cel') {
+    if (i.job) { n = el(`<div class="mz-cel" role="option" tabindex="-1"><div class="ob" data-t="${esc(i.t.type)}"><div class="mz-pend"></div></div><div class="mz-cap"></div></div>`); }
+    else {
+      n = el(`<div class="mz-cel" role="option" tabindex="-1" aria-selected="false"><div class="ob" data-t="${esc(i.t.type)}"><div class="p"></div></div><div class="mz-cap"></div></div>`);
+      if (i.pile) { n.dataset.pile = i.pile.key; $('.ob', n).classList.add('pila'); } else { n.dataset.uri = n.dataset.hoardThing = i.t.uri; n.draggable = !phone.matches; }
+    }
+  } else if (i.kind === 'lf') {
+    n = el(`<div class="mz-lf" role="option" tabindex="-1" aria-selected="false"><span class="mi"><span class="ob" data-t="${esc(i.t.type)}"><span class="p"></span></span></span><b></b><span class="lt-t"></span><span class="lt-a"></span><span class="lt-p"></span><span class="lt-m"></span><span class="lt-h"></span></div>`);
+    n.dataset.uri = n.dataset.hoardThing = i.t.uri; n.draggable = !phone.matches; n.style.height = i.h + 'px';
+  } else if (i.kind === 'gh') n = el('<div class="mz-gh"></div>');
+  else if (i.kind === 'dia') n = el('<h2 class="mz-dia"></h2>');
+  else if (i.kind === 'balda') n = el('<div class="mz-balda"></div>');
+  else n = el('<div class="mz-zona"></div>');
+  n._kind = i.kind; update(n, i, true); return n;
+}
+function update(n, i, born) {
+  if (i.kind === 'gh') {
+    const h = `${i.s.pid !== undefined ? `<button type="button" data-ir="${i.s.pid ?? 'none'}">${esc(i.s.title)}</button>` : `<span>${esc(i.s.title)}</span>`}<small>${i.s.n}</small>${i.s.cut ? `<button type="button" class="ver" data-ir="${i.s.pid ?? 'none'}">${tr('Ver todo', 'See all')}</button>` : ''}`;
+    if (n._h !== h) { n.innerHTML = h; n._h = h; } return;
+  }
+  if (i.kind === 'dia') { const h = `${esc(i.s.title)} <small>${i.s.n}</small>`; if (n._h !== h) { n.innerHTML = h; n._h = h; } return; }
+  if (i.kind === 'zona') { n.style.height = i.h + 'px'; n.dataset.zona = i.s.pid ?? 'none'; return; }
+  if (i.kind === 'balda') return;
+  const t = i.t;
+  if (i.kind === 'lf') {
+    const st = waitingOn(t.uri), h = [t.title, L(t.type_label), t.app, t.app_name, t.pid, t.summary, st].join('|');
+    if (n._h !== h) {
+      n._h = h; const c = n.children; c[1].textContent = t.title; c[2].textContent = L(t.type_label); c[3].innerHTML = mark(t.app) + `<span class="corta">${esc(appName(t.app_name))}</span>`;
+      c[4].textContent = t.pid ? D.pby.get(t.pid)?.title || '' : ''; c[5].innerHTML = st ? `<span class="mz-marca">${esc(st)}</span>` : esc(t.summary || ''); c[6].textContent = hour(t.at / 1000);
+    }
+  } else {
+    if (n._w !== i.w) { n.style.width = i.w + 'px'; n._w = i.w; }
+    const ob = n.firstElementChild; if (n._oh !== i.oh) { ob.style.height = i.oh + 'px'; n._oh = i.oh; }
+    if (i.job) {
+      const j = i.job, st = j.steps?.find(s => s.state === 'running') || j.steps?.[j.done] || {}, h = [j.done, j.total, st.app].join('|');
+      if (n._h !== h) { n._h = h; $('.mz-pend', n).innerHTML = `<span class="h-sub">${esc(L(st.does) || '')}</span><div class="h-prog" style="--v:${((j.done || 0) + .5) / Math.max(1, j.total || 1)}"></div>`; $('.mz-cap', n).innerHTML = `<b>${esc((D.by.get(j.from?.uri)?.title) || j.title || '')}</b><small>${mark(st.app || '')}<span>${esc(appName(st.app_name || st.app))}, ${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></small>`; }
+      return;
+    }
+    const h = caption(t, i.pile); if (n._h !== h) { n.lastElementChild.innerHTML = h; n._h = h; }
+  }
+  const rev = t.uri + '|' + (t.revision || '');
+  if (n._rev !== rev || born) { n._rev = rev; n._t = t; paint(n); } else n._t = t;
+  const on = !i.pile && V.sel.has(t.uri); if ((n.getAttribute('aria-selected') === 'true') !== on) n.setAttribute('aria-selected', on);
+}
+let settle = 0;
+function paint(n) {
+  const t = n._t; if (!G || !t || t.past && !seen(t) && t.now !== 'same') { if (G && t) show(n, t, sketch(t)); return; }
+  preview(t, data => { if (n._t?.uri !== t.uri || !n.isConnected && !live.has(t.uri) && !n._w) return; show(n, t, data); });
+}
+function sketch(t) { return {blocks: [{as: 'text', format: 'markdown', text: '# ' + t.title + '\n\n' + (t.summary || '')}], title: t.title, type: t.type}; }
+function show(n, t, data) {
+  const p = $('.p', n); if (!p) return;
+  n._clean?.(); try { n._clean = G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
+  if (!D.day && learn(t.uri, G.ratio(data)) && V.view !== 'list') { clearTimeout(settle); settle = setTimeout(() => draw({move: true}), 120); }
+}
+export function select() { for (const n of live.values()) if (n.dataset.uri) { const on = V.sel.has(n.dataset.uri); if ((n.getAttribute('aria-selected') === 'true') !== on) n.setAttribute('aria-selected', on); } }
+export const cellOf = uri => live.get(uri) || null;
+export const order = () => plan.items.filter(i => (i.kind === 'cel' || i.kind === 'lf') && !i.job && !i.pile).sort(V.view === 'list' ? (a, b) => a.y - b.y : (a, b) => (a.y + a.oh) - (b.y + b.oh) || a.x - b.x).map(i => i.t.uri);
+export function reveal(uri, {focus = true} = {}) {
+  const i = plan.items.find(x => x.key === uri); if (!i) return false;
+  const off = grid.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop, top = off + i.y, over = phone.matches ? 110 : 96, under = phone.matches ? 90 : 150;
+  if (top < box.scrollTop + over) box.scrollTop = top - over; else if (top + i.h > box.scrollTop + box.clientHeight - under) box.scrollTop = top + i.h - box.clientHeight + under;
+  windowed(); if (focus) live.get(uri)?.focus({preventScroll: true}); return true;
+}
+// Arrow keys: along the shelf, and to the nearest thing above or below.
+export function next(uri, key) {
+  const l = order(); if (!l.length) return null; const k = l.indexOf(uri); if (k < 0) return l[0];
+  if (key === 'ArrowRight' || key === 'ArrowLeft' || V.view === 'list') return l[clamp(k + (key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1), 0, l.length - 1)];
+  if (key === 'Home') return l[0]; if (key === 'End') return l.at(-1);
+  const cells = plan.items.filter(i => i.kind === 'cel' && !i.job && !i.pile), me = cells.find(i => i.key === uri), dir = key === 'ArrowDown' ? 1 : -1, base = i => i.y + i.oh, mid = i => i.x + i.w / 2;
+  const rows = [...new Set(cells.map(base))].sort((a, b) => a - b), r = rows[rows.indexOf(base(me)) + dir]; if (r === undefined) return uri;
+  return cells.filter(i => base(i) === r).sort((a, b) => Math.abs(mid(a) - mid(me)) - Math.abs(mid(b) - mid(me)))[0].key;
+}
+// A rubber band over the table picks what it touches, in the page or not.
+export function within(x0, y0, x1, y1) { const g = grid.getBoundingClientRect(); x0 -= g.left; x1 -= g.left; y0 -= g.top; y1 -= g.top; return plan.items.filter(i => (i.kind === 'cel' && !i.job && !i.pile && i.x < x1 && i.x + i.w > x0 || i.kind === 'lf' && g.width > 0) && i.y < y1 && i.y + i.h > y0).map(i => i.t.uri); }
+export const count = () => ({all: all().length, live: live.size});

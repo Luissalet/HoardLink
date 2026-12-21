@@ -523,11 +523,14 @@
     stateFilter = 'all'; categoryFilter = 'todas'; filter = id; $('#search').value = id; $('#app-state-filter').value = 'all'; render();
     document.querySelectorAll('.hub-app-categories button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===0)));
   };
+  // The Hub runs on a machine that cannot open windows here: the page goes to the address itself.
+  const elsewhere = (url, id) => window.HubAway?.open ? window.HubAway.open(url, {app: id, name: snapshot?.apps.find((a) => a.id === id)?.name}) : void (location.href = url);
   window.hubOpenApplication = async (id) => {
     if (busy.has(id)) return;
     selectedApp = id; busy.add(id); render();
     try {
       const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode:"window"});
+      if (result.mode === "url" && result.url) { elsewhere(result.url, id); return; }
       toast(result.ok ? t("opened") : result.error || "error", result.ok ? "ok" : "err");
     } catch (e) { toast(String(e), "err"); }
     finally { busy.delete(id); await refresh(); }
@@ -541,6 +544,7 @@
     busy.add(appId); render();
     try {
       const res = await api(`/api/apps/${encodeURIComponent(appId)}/${action}`, body || {});
+      if (action === "open" && res.mode === "url" && res.url) { elsewhere(res.url, appId); busy.delete(appId); render(); return; }
       const name = snapshot?.apps.find((a) => a.id === appId)?.name || appId;
       if (res.ok) {
         const extra = res.already ? t("already") : (res.ready === false ? t("not_ready") : (res.mode === "browser-tab" && action === "open" && body?.mode !== "browser" ? "tab" : ""));

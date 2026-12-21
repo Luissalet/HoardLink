@@ -69,7 +69,9 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 page = context.new_page()
                 errors, bodies = [], []
                 page.on("pageerror", lambda error: errors.append(str(error)))
-                page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+                # The night needs Faustus, which this Hub does not have; the browser logs each such answer.
+                page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not any(
+                    path in (m.location or {}).get("url", "") for path in ("/api/night", "/ui/away.js", "/manifest.webmanifest")) else None)
                 def record(request):
                     if request.url.endswith("/api/search") and request.method == "POST":
                         data = json.loads(request.post_data)
@@ -171,8 +173,8 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     resume.get_by_label("Recordar lo que abro").check()
                     other.locator('.ht-card[data-block="resume"][data-state="ok"]').wait_for()
                     other.keyboard.press("Control+k")
-                    shortcut = other.get_by_role("option", name="factura agua", exact=True)
-                    assert shortcut.get_attribute("data-group") == "Búsquedas guardadas"
+                    other.locator(".h-paleta").get_by_text("Búsquedas guardadas").wait_for()
+                    shortcut = other.locator(".h-paleta [role=option]", has_text="factura agua").first
                     if shots:
                         other.screenshot(path=str(shots / "palette-390-saved-search.png"))
                     shortcut.click()
@@ -312,9 +314,8 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     related.wait_for(state="detached")
                     count_before = len(shown)
                     restored.keyboard.press("Control+k")
-                    command = restored.locator('.hub-palette-item[data-group="Fijados"]')
-                    assert "Carta del seguro del tejado" in command.inner_text()
-                    command.locator(".hub-palette-text").click()
+                    command = restored.locator('.h-paleta [role=option]', has_text="Carta del seguro del tejado").first
+                    command.click()
                     wait_for(lambda: len(shown) > count_before)
                     assert shown[-1][1].endswith("/documents/roof?page=1")
                     pin.get_by_role("button", name="Desfijar Carta del seguro del tejado").click()

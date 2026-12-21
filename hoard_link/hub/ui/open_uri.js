@@ -62,6 +62,8 @@
         body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined,
           origin: origin || undefined})}));
       if (result?.ok) window.HubTodayHome?.resumeChanged?.();
+      // The Hub runs on a machine that cannot open windows here: the page goes to the address itself.
+      if (result?.mode === 'url' && result.url) { const detail = {app: result.app, name: title}; if (window.HubAway?.open) window.HubAway.open(result.url, detail); else location.href = result.url; }
       return result;
     },
     /** Opens a resolved hit ({uri, locator, open: {action, ok, note...}}) and says how it went in a toast; the one
