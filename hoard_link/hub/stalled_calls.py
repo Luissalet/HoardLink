@@ -102,6 +102,7 @@ class StalledCallsFacet(Facet):
         self._lock = threading.RLock()
         self._rows: dict[str, dict[str, Any]] = {}
         self._alive_at: dict[str, tuple[float, Optional[bool]]] = {}
+        self._believed: dict[str, int] = {}        # app -> times its port answered and its calls failed all the same
         self._unsubscribe: Optional[Callable[[], None]] = None
 
     def start(self) -> None:
@@ -116,7 +117,10 @@ class StalledCallsFacet(Facet):
 
     def _on_event(self, event: dict[str, Any]) -> None:
         if event.get("type") == "hub.app.started" and (event.get("data") or {}).get("app"):
-            self.app_is_back(str(event["data"]["app"]))
+            app_id = str(event["data"]["app"])
+            with self._lock:
+                self._believed.pop(app_id, None)
+            self.app_is_back(app_id)
 
     # -- is it there? ----------------------------------------------------------
     def _answers(self, app: Any) -> Optional[bool]:
@@ -159,7 +163,10 @@ class StalledCallsFacet(Facet):
                 away = away if away and away["held"] else None
             if away is not None:
                 alive = self._alive(app)
+                if alive and self._believed.get(app.id, 0) >= 2:
+                    alive = None                    # a tunnel or a host answers for it, not the app: only time tells
                 if alive:
+                    self._believed[app.id] = self._believed.get(app.id, 0) + 1
                     self.app_is_back(app.id)
                 elif alive is False or now < away["retry_at"]:
                     return self._refuse(away, app, tool, now, checked=alive is False)
@@ -205,6 +212,7 @@ class StalledCallsFacet(Facet):
                 self._failed("app:" + app.id, "app", app, "", caller, "away", str(res.get("error") or ""), now)
                 return
             with self._lock:
+                self._believed.pop(app.id, None)
                 was_away = self._rows.get("app:" + app.id)
             if was_away is not None:
                 self.app_is_back(app.id)
@@ -233,8 +241,10 @@ class StalledCallsFacet(Facet):
             row["last_at"], row["error"] = now, " ".join(error.split())[:300]
             if caller not in row["callers"]:
                 row["callers"] = (row["callers"] + [caller])[-8:]
-            newly = row["failures"] >= AFTER and not row["held"]
-            if row["failures"] >= AFTER:
+            # An app that seemed back and was not is held again at the first failure.
+            enough = row["failures"] >= AFTER or (kind == "app" and self._believed.get(app.id, 0) > 0)
+            newly = enough and not row["held"]
+            if enough:
                 row["held"] = True
                 row["step"] += 1
                 row["retry_at"] = now + WAITS_S[min(row["step"], len(WAITS_S)) - 1]
@@ -287,6 +297,7 @@ class StalledCallsFacet(Facet):
             keys = [k for k, r in self._rows.items() if r["held"] and (not target or r["id"] == target) and (not app or r["app"] == app)]
             rows = [self._rows.pop(k) for k in keys]
             self._alive_at.clear()
+            self._believed.clear()
         for row in rows:
             self._resumed(row)
         return len(rows)

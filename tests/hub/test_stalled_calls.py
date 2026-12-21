@@ -83,6 +83,21 @@ def test_an_app_opened_outside_the_hub_is_noticed_by_the_next_call(box):
     assert box.call(res={"ok": True, "status": 200}) is None and box.facet.status()["count"] == 0
 
 
+def test_a_port_that_answers_for_an_app_that_is_not_there(box):
+    """A tunnel to another machine listens while the app behind it is closed."""
+    for _ in range(AFTER):
+        box.call()
+    box.state.alive = True
+    real = 0
+    for _ in range(500):
+        box.state.now += 10
+        real += box.call() is None
+    assert real <= 8, real
+    assert box.call()["code"] == "app_away" and len(box.hub.sent) <= 3
+    box.hub.listeners[0]({"type": "hub.app.started", "data": {"app": "kafka"}})
+    assert box.call(res={"ok": True, "status": 200}) is None and box.facet.status()["count"] == 0
+
+
 def test_no_notice_when_the_person_closed_it(box):
     box.hub.closed_by_person = True
     for _ in range(9):
