@@ -92,6 +92,16 @@ The Hub looks at the fixed drives every 10 minutes (`hub_disks`, `GET /api/disks
 10 % of its size, whichever is smaller, and `critical` under 6 GB or 3 %. Each step down is notified once
 (`hub.disk.low`), and the drive shows among what needs attention on the home page while it lasts.
 
+### Calls that keep failing
+
+Three failed calls in a row to an app that is not there, from any caller and to any tool, hold the calls to it. Each
+one that arrives checks whether the app's port answers and otherwise gets `code: app_away` without being sent. The
+app's start event, or its port answering, lifts it. The same call (caller, app, tool and arguments, moments and request
+ids aside) that fails three times with the same error is held for 1, 5, 15, 30, 60 and 120 minutes, one real attempt in
+between; success lifts it. The Hub's page (`ui`) and agents using `hub_call_app` are never held for their own errors. A
+held rule step is recorded as `skipped`. Events: `hub.calls.stopped` and `hub.calls.resumed` (with `avoided`); the calls
+not sent leave no event. `GET /api/stalled-calls`, `POST /api/stalled-calls/retry {id | app}`.
+
 ### Recovery during an application identity change
 
 Before stopping an app or the Hub, save the original launch settings,

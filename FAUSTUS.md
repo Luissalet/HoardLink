@@ -246,6 +246,12 @@ Hub itself falls is set, and what it saw last; `install` and `uninstall` change
 it, only when the person asks. `hub_disks` lists the free space of every fixed
 drive and which ones are nearly full: check it before a big download or a build.
 
+A call answered with `paused: true` was not sent. `code: app_away` means the app
+is closed: start it with `hub_start_app` when the task needs it, and calls resume
+by themselves. `code: repeated_failure` means this same call, with the same
+arguments, kept failing: read `error`, change the call, or wait `retry_after_s`.
+`hub_stalled_calls` lists what is held and `hub_stalled_retry` lets it through.
+
 A profile launched at login stays paused if the profile or an app eligible
 for automatic startup was manually stopped. An explicit profile start can
 resume it.

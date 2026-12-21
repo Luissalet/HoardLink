@@ -1279,6 +1279,10 @@ class Hub:
         app = self.reachable(app)
         if not app.url:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
+        stalled = self.facet("stalled_calls")
+        held = stalled.admit(app, tool, args, caller) if stalled is not None else None
+        if held is not None:
+            return held
         given = reason if isinstance(reason, str) and reason.strip() else args.get("reason")
         if not (isinstance(given, str) and given.strip()) and caller != "hub-tool":
             given = default_call_reason(agent if agent and agent != caller else caller)
@@ -1287,6 +1291,8 @@ class Hub:
             res = contract.call_app(app, tool, args, timeout=timeout, caller=caller,
                                     reason=given if isinstance(given, str) else None,
                                     agent=agent or caller, session=session)
+        if stalled is not None:
+            stalled.record(app, tool, args, caller, res)
         self._safe_emit("hub.call", {"app": app_id, "tool": tool, "ok": res.get("ok"), "ms": res.get("ms"),
                                      "caller": caller, "contract": res.get("contract"), "error": res.get("error")})
         return res

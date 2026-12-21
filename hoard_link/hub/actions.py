@@ -138,7 +138,15 @@ def run_one(hub: Any, action: dict[str, Any], ctx: dict[str, Any], *, caller: st
                 return {"kind": kind, "ok": True, "skipped": True, "app": action.get("app"), "tool": action.get("tool"),
                         "reason": f"app not installed: {action.get('app')}"}
             args = render(action.get("args") or {}, ctx)
-            res = family.call_app(app, str(action.get("tool")), args, timeout=timeout, caller=caller)
+            stalled = hub.facet("stalled_calls") if callable(getattr(hub, "facet", None)) else None
+            where = hub.reachable(app) if stalled is not None and callable(getattr(hub, "reachable", None)) else app
+            held = stalled.admit(where, str(action.get("tool")), args, caller) if stalled is not None else None
+            if held is not None:
+                return {"kind": kind, "ok": True, "skipped": True, "app": app.id, "tool": action.get("tool"),
+                        "reason": held["error"], "retry_at": held["retry_at"]}
+            res = family.call_app(where, str(action.get("tool")), args, timeout=timeout, caller=caller)
+            if stalled is not None:
+                stalled.record(where, str(action.get("tool")), args, caller, res)
             return {"kind": kind, "app": app.id, "tool": action.get("tool"), **{k: v for k, v in res.items() if k != "app"}}
         if kind == "hub":
             args = render(action.get("args") or {}, ctx)

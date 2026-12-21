@@ -86,6 +86,7 @@ FACET_MODULES = (
     "app_host",
     "keepalive",
     "disks",
+    "stalled_calls",
     "app_restore",
     "link_check",
     "today_home",
