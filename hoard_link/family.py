@@ -33,6 +33,7 @@ import contextlib
 import contextvars
 import json
 import http.client
+import logging
 import os
 import socket
 import threading
@@ -42,6 +43,8 @@ from urllib.parse import urlsplit
 
 from ._hubclient import fetch, fetch_detailed, hub_url
 from . import trace
+
+log = logging.getLogger("hoard_link.family")
 
 try:  # only for install_fastapi; the rest of the module is standard library
     from fastapi import Request as _Request
@@ -628,8 +631,40 @@ def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = Tr
                                                               session=session, mode=mode, proposal=wanted, reason=reason))
         return None if work is None else await asyncio.to_thread(work)
 
+    async def _watch(request: Any, body: dict[str, Any], name: str, args: dict[str, Any]) -> Any:
+        """Read what a write may change, before it runs; the answer writes its journal line afterwards."""
+        import asyncio
+
+        def clean(value: Any, limit: int = 80) -> str:
+            return "".join(c for c in str(value or "") if c.isprintable()).strip()[:limit]
+
+        head, engine = request.headers, proposals.changes
+        agent = clean(head.get("x-agent-id") or body.get("agent") or body.get("caller"))
+        session = clean(head.get("x-agent-session") or body.get("_session") or body.get("session"), 120)
+        reason = clean(body.get("reason") or args.get("reason"), 300)
+        if _looks_read_only(name):
+            engine.looked(name, args, session or agent)
+            return None
+        try:
+            watch = await asyncio.to_thread(lambda: engine.begin(name, args, session=session or agent))
+        except Exception:  # noqa: BLE001 - the write goes on; its line says that it was not seen
+            log.debug("could not look at what %s will change", name, exc_info=True)
+            watch = None
+
+        async def done(result: Any, ok: bool, ms: int, error: str) -> None:
+            try:
+                await asyncio.to_thread(lambda: engine.note(watch, name, args, value_of(result) if ok else None, agent=agent, session=session,
+                                                            reason=reason, ok=ok, error=error, ms=ms))
+            except Exception:  # noqa: BLE001 - the journal never breaks a write that already happened
+                engine.drop(watch)
+                log.debug("could not journal %s", name, exc_info=True)
+
+        return done
+
     async def tools_route(_request: _Request) -> Any:
         cat = catalogue()
+        if proposals is not None:                                  # whether each write can be taken back is said before it is made
+            cat = [t if t["annotations"].get("readOnlyHint") else {**t, "x-undo": proposals.changes.promise(t["name"], t["annotations"])} for t in cat]
         text = instructions
         if proposals is not None:
             taken = {t["name"] for t in cat}
@@ -662,8 +697,11 @@ def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = Tr
         model = _body_model(route) if route is not None else None
         args = dict(args) if isinstance(args, dict) else {}
         t0 = time.monotonic()
+        watched: Any = None
         try:
             apart = await as_proposal(request, body, name, args, route is not None)
+            if apart is None and proposals is not None:
+                watched = await _watch(request, body, name, args)
             if apart is not None:
                 result = apart
             elif model is not None:
@@ -680,22 +718,51 @@ def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = Tr
             if type(exc).__name__ == "ValidationError":
                 status_ = 400
             record_call(name, False, ms, caller=str(body.get("caller") or ""), error=msg)
+            if watched is not None:
+                await watched(None, False, ms, msg)
             return JSONResponse({"ok": False, "error": msg, "code": getattr(exc, "code", None)}, status_code=int(status_))
         ms = int((time.monotonic() - t0) * 1000)
         record_call(name, True, ms, caller=str(body.get("caller") or ""))
+        if watched is not None:
+            await watched(result, int(getattr(result, "status_code", 200)) < 400, ms, "")
         if hasattr(result, "body") and hasattr(result, "status_code"):
             return result  # already a Response
         return result
 
+    async def changes_route(request: _Request) -> Any:
+        """What the agents changed, and undoing any of it (:mod:`hoard_link.fam_undo`)."""
+        import asyncio
+        import secrets as _secrets
+        from .fam_undo import answer
+        header = request.headers.get("authorization", "")
+        given = header[7:].strip() if header.lower().startswith("bearer ") else ""
+        expected = _token()
+        if token and (not given or not expected or not _secrets.compare_digest(given, expected)):
+            return JSONResponse({"ok": False, "error": "Invalid MCP token."}, status_code=401)
+        verb = {"plan": "plan", "apply": "apply"}.get(request.url.path.rstrip("/").rsplit("/", 1)[-1], "list")
+        asked: Any = dict(request.query_params)
+        if verb != "list":
+            try:
+                asked = await request.json()
+            except Exception:  # noqa: BLE001
+                asked = {}
+        found, status_ = await asyncio.to_thread(answer, proposals.changes, verb, asked if isinstance(asked, dict) else {})
+        return JSONResponse(found, status_code=status_, headers={"Cache-Control": "no-store"})
+
+    before = len(getattr(getattr(app, "router", None), "routes", None) or [])
     app.add_api_route(prefix + "tools", tools_route, methods=["GET"], include_in_schema=False)
     app.add_api_route(prefix + "call", call_route, methods=["POST"], include_in_schema=False)
+    if proposals is not None:
+        app.add_api_route(prefix + "changes", changes_route, methods=["GET"], include_in_schema=False)
+        app.add_api_route(prefix + "changes/plan", changes_route, methods=["POST"], include_in_schema=False)
+        app.add_api_route(prefix + "changes/apply", changes_route, methods=["POST"], include_in_schema=False)
     # Routes match in order, and an app that serves a built frontend usually
     # ends with a catch-all (GET /{path:path} → index.html, or /api/{rest} →
     # 404). Installed last, ours would never be reached: move them first.
     routes = getattr(getattr(app, "router", None), "routes", None)
-    if isinstance(routes, list) and len(routes) >= 2:
-        ours = routes[-2:]
-        del routes[-2:]
+    if isinstance(routes, list) and len(routes) > before:
+        ours = routes[before:]
+        del routes[before:]
         routes[0:0] = ours
     installed["contract"] = True
     return installed

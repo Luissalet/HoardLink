@@ -455,6 +455,8 @@ class Proposals:
         self._rehearse: Callable[[str], bool] = lambda name: False
         self._covers: Optional[tuple[str, ...]] = None
         self._things: Optional[Callable[..., Iterable[str]]] = None
+        self._creates: dict[str, str] = {}
+        self._undoing: Any = None
         self._translate: Optional[Callable[[Any, str, dict], Any]] = None
         self._says: Optional[Callable[[str, dict], str]] = None
 
@@ -490,14 +492,16 @@ class Proposals:
     def tools(self, tools: Union[Sequence[Any], Mapping[str, Any]] = (), *, call: Optional[Callable[[Any, str, dict], Any]] = None,
               rehearse: Union[Iterable[str], Callable[[str], bool]] = (), covers: Optional[Iterable[str]] = None,
               things: Optional[Callable[..., Iterable[str]]] = None, propose: Optional[Callable[[Any, str, dict], Any]] = None,
-              says: Optional[Callable[[str, dict], str]] = None) -> None:
+              says: Optional[Callable[[str, dict], str]] = None, creates: Optional[Mapping[str, str]] = None) -> None:
         """The app's tools for the interceptor. ``call(ctx, name, arguments)`` runs one (uncapped). ``rehearse`` names those
         that write nothing but the app's database. ``covers``: the tables ``load`` reflects (``*`` allowed); a rehearsal that
         writes elsewhere is stored as a whole call instead of losing it. ``things(name, arguments, result)`` lists the
         addresses a call touches (``result`` is None before it runs). ``propose(ctx, name, arguments)`` may say itself which
         changes a call means, for an app that cannot rehearse: a list as for :meth:`add`, or ``{"uri", "changes"}``; None
         leaves the call to the rest. ``says(name, arguments)`` words a call stored whole for the person ("" keeps the first
-        line of the tool's description). An app wired with ``family.install_fastapi(proposals=...)`` leaves ``tools`` and
+        line of the tool's description). ``creates`` says which tools make a whole thing and of which type
+        (``{"deck_create": "deck"}``), so that undoing one takes that thing away (:mod:`hoard_link.fam_undo`). An app wired
+        with ``family.install_fastapi(proposals=...)`` leaves ``tools`` and
         ``call`` out: they are its ``/api/agent/<tool>`` routes."""
         self._listed = dict(tools) if isinstance(tools, Mapping) else {t.name: t for t in tools}
         self._call = call if call is not None else self._call
@@ -505,6 +509,16 @@ class Proposals:
         self._rehearse = names if callable(names) else (lambda name: name in names)
         self._covers = tuple(covers) if covers is not None else None
         self._things, self._translate, self._says = things, propose, says
+        self._creates = dict(creates or {})
+
+    @property
+    def changes(self) -> Any:
+        """What the agents changed in these things, and undoing it (:class:`hoard_link.fam_undo.Changes`)."""
+        with self._lock:
+            if self._undoing is None:
+                from .fam_undo import Changes
+                self._undoing = Changes(self.data_dir, app=self.app, proposals=self, clock=self.clock)
+            return self._undoing
 
     def wire(self, found: Callable[[], dict[str, Any]], call: Callable[[Any, str, dict], Any]) -> None:
         """The tools and the way to run them when the app did not give its own (``family.install_fastapi``)."""
