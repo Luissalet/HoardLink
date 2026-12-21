@@ -48,7 +48,7 @@ window.hoardGestures = Object.assign(window.hoardGestures || {}, {
   ctrlK: true,                              // the app gives all its commands here: one palette, always this one
   open: (thing) => navigate(thing.id),      // open one of the app's things without leaving the page
   onDrop: (things, target) => false,        // true when the app took the drop itself
-  off: [],                                  // 'space', 'palette', 'tray', 'trayUI', 'drag', 'touch', or true for all
+  off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', or true for all
 });
 ```
 

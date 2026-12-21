@@ -15,7 +15,7 @@
 //   selection: () => ['hoard://…']            what is selected, when the page marks it some other way
 //   actions: [{ id, title: {es, en}, keywords, icon, keys, when(things), run(things) }]     rows of the app in Ctrl K
 //   onDrop: (things, target) => true          the app takes the drop itself
-//   off: ['space', 'palette', 'tray', 'trayUI', 'drag', 'touch']   or  true  for all of them
+//   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch']   or  true  for all of them
 //
 // and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), provide(), toast(), paint(), ratio().
 // <hoard-preview uri="hoard://…" small></hoard-preview> paints a thing anywhere; .data = {blocks} paints without asking.
@@ -1263,7 +1263,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     for (const list of fromProviders.values()) out.push(...list);
     for (const a of apps) if (a.id !== info.app) out.push({ id: 'app-' + a.id, group: t('goto'), title: shortName(a.name), icon: mark(a.id), detail: both(a.tagline || a.short || ''), keywords: `${a.id} ${allWords(a.description || '')} app`, weight: -2, quiet: on.length > 0, run: () => openApp(a.id) });
     out.push(...found);
-    if (text) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
+    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
     return out.filter(Boolean);
   };
   const rank = (row, words, whole) => {
@@ -1306,7 +1306,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     for (const [id, source] of providers) load((async () => source(text, on, mine.signal))(), (v) => fromProviders.set(id, (v || []).map((r, i) => ({ weight: 4, id: `${id}:${i}`, ...r }))));
     if (text.length >= 2) {
       load(ask(`/api/things?limit=8&q=${q(text)}`, { signal: mine.signal }), (d) => { const list = (d.things || []).map((x) => foundRow(asThing(x), x.summary, x.updated)); found = [...list, ...found.filter((r) => r.deep && !list.some((x) => x.uri === r.uri))]; });
-      load(new Promise((resolve) => { setTimeout(resolve, 220); }).then(() => (mine.signal.aborted ? { groups: [] } : ask('/api/search', { method: 'POST', body: { q: text, limit: 6 }, signal: mine.signal }))), (d) => {
+      if (!isOff('search')) load(new Promise((resolve) => { setTimeout(resolve, 220); }).then(() => (mine.signal.aborted ? { groups: [] } : ask('/api/search', { method: 'POST', body: { q: text, limit: 6 }, signal: mine.signal }))), (d) => {
         const seen = new Set(found.map((r) => r.uri)); const hits = (d.groups || []).flatMap((x) => (x.hits || x.results || []).slice(0, 5)).filter((h) => h.uri && parse(h.uri) && !seen.has(h.uri) && seen.add(h.uri));
         found = [...found, ...hits.slice(0, 12).map((h) => ({ ...foundRow(asThing({ uri: h.uri, title: h.title }), h.snippet), deep: true }))];
       });
