@@ -75,7 +75,8 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 
 **Hoard Window and shared theme**
 - By default (`window_engine=auto`), the Hub prefers Hoard Window (`shell/`). Set `window_engine=chromium` to open web apps directly in a Chromium app window. The Hub falls back from the shell to Chromium and opens a browser tab if no Chromium browser is available. Managed desktop windows use per-app profiles. A native launcher can open its own window at startup.
-- `hoard-theme.css` carries the shared design tokens and one palette per app; a script syncs every vendored copy.
+- `hoard-theme.css` is the look of every app: surfaces, ink, one accent for what is on, a tone per app for its mark, and the `.h-*` components, dark and light, with its fonts packaged. `scripts/sync_theme.py` copies it to the apps.
+- Three gestures, the same in every app. Space takes a large look at what is selected (a document, a table, a recording with its waveform, a model that turns) and the arrows go on to the next. Ctrl K does something with it: turn it into something else, the app's own actions, ask Faustus with it in front, have it done tonight, go to another app or find anything in the family. The tray at the bottom edge carries things, texts, links and files from one app to another: the Hub keeps it, so it is the same in every window. Things are also dragged from one app and dropped on another (`docs/commons/gestures.md`; `hub_tray`, `hub_tray_add`, `hub_tray_remove`, `hub_tray_undo`).
 
 **GPU and browsers**
 - A GPU panel with per-GPU used, reserved and available memory, granted and queued leases, protected GPUs and a Release button.

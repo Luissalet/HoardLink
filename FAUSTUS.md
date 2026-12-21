@@ -384,6 +384,13 @@ Use `hub_search_save {query, filters}` to save a query and its URL filters
 those queries and `hub_search_remove_saved {id}` removes one. These tools
 share the Saved searches list in the Hub.
 
+## The tray
+
+What the person carries from one app to another, drawn at the bottom edge of every page and kept by the Hub. `hub_tray` lists it;
+`hub_tray_add {items: [{uri | text | url | path, title?}]}` leaves something where the person will see it at once in any window, which suits a
+result they will want to take elsewhere; `hub_tray_remove {id | uri}` takes one thing out and `hub_tray_undo` brings back what left last.
+Every page also has the same look (Space), the same palette (Ctrl K) and drag and drop: `docs/commons/gestures.md`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.

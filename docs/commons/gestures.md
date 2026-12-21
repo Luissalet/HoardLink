@@ -73,7 +73,7 @@ makes a place take drops for that thing; `data-hoard-own-drop` leaves a place to
 
 ## The tray in the Hub
 
-`GET /api/tray`, `POST /api/tray/add {items: [{uri | text | url | path, title?, type?}]}`, `/file {name, type, data}`, `/remove {id | uri}`, `/clear`,
+`GET /api/tray?rev=` (`same: true` when nothing changed since that `rev`), `POST /api/tray/add {items: [{uri | text | url | path, title?, type?}]}`, `/file {name, type, data}`, `/remove {id | uri}`, `/clear`,
 `/undo`, `/order {ids}`; event `tray.changed`; tools `hub_tray`, `hub_tray_add`, `hub_tray_remove`, `hub_tray_undo`.
 
 ## The theme

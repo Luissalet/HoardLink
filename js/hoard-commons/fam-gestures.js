@@ -3,6 +3,7 @@
 // serves its pages without it calls installGestures(app, { root }) and passes its HTML through injectGestures.
 // ESM, Node 18+, no npm dependencies.
 
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -85,8 +86,13 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
   if (read("gestures.js") === null) return { installed: false, reason: "gestures.js is not in this copy of hoard-commons" };
   const manifest = findManifest(root);
   const send = (res, body, type, cache = "no-cache") => { res.setHeader("Cache-Control", cache); res.setHeader("Content-Type", type); res.end(body); };
-  app.get(SCRIPT_PATH, (req, res) => send(res, read("gestures.js"), "application/javascript; charset=utf-8"));
-  app.get(THEME_PATH, (req, res) => send(res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));
+  const marked = (req, res, body, type) => {
+    const mark = `"${createHash("sha1").update(body).digest("hex").slice(0, 20)}"`; res.setHeader("ETag", mark);
+    if (req.headers["if-none-match"] === mark) { res.setHeader("Cache-Control", "no-cache"); res.statusCode = 304; return res.end(); }
+    return send(res, body, type);
+  };
+  app.get(SCRIPT_PATH, (req, res) => marked(req, res, read("gestures.js"), "application/javascript; charset=utf-8"));
+  app.get(THEME_PATH, (req, res) => marked(req, res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));
   app.get(INFO_PATH, (req, res) => send(res, JSON.stringify(describe(manifest, { app: appId || familyStatus().app || "", name, things: hasRoute(app, "/api/family/things/preview") })), "application/json", "no-store"));
   for (const file of FONTS) {
     app.get(FONTS_PATH + file, (req, res) => {

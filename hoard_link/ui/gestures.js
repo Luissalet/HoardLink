@@ -260,6 +260,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-l .h-fila{height:32px;box-sizing:border-box}.pal-l .h-fila b{font-weight:500;color:var(--hoard-tinta);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:0 1 auto}
 .pal-l .h-fila small{white-space:nowrap;flex:none}
 .pal-l .h-fila .tras{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;min-width:0;color:var(--hoard-tinta-3)}
+.pal-l .otra,.pal-l .intro{display:none}.pal-l .h-fila[aria-selected=true]>.otra{display:inline-flex;height:22px;padding:0 7px;font-size:var(--hoard-f0);color:var(--hoard-tinta-2);background:var(--hoard-pasar)}.pal-l .h-fila[aria-selected=true]>.intro{display:inline-flex}.pal-l .otra:hover{color:var(--hoard-tinta)}
 .pal-l .h-fila[data-peligro] b{color:var(--hoard-peligro-tinta)}
 .pal-l .nada{padding:10px 8px;color:var(--hoard-tinta-3)}
 .pide{padding:12px 14px 14px;border-top:1px solid var(--hoard-linea);display:flex;flex-direction:column;gap:8px}
@@ -288,11 +289,12 @@ dialog.capa>.h-suelto:focus{outline:none}
 .marco{position:fixed;inset:0;z-index:69;pointer-events:none;box-shadow:inset 0 0 0 2px var(--hoard-acento)}
 .fantasma{position:fixed;left:-900px;top:0;display:flex;align-items:center;gap:8px;height:32px;padding:0 12px;border-radius:6px;background:var(--hoard-alza);color:var(--hoard-tinta);box-shadow:0 0 0 1.5px var(--hoard-acento);max-width:280px;font-weight:500}
 .acc{display:none}
+.h-vistazo[data-bajo]{top:14vh;bottom:auto;height:min(500px,72vh)}      /* little to see: a smaller window */
 @media (max-width:760px),(pointer:coarse){
-  .h-vistazo{inset:0;width:100%;height:100%;border-radius:0}.cab{height:52px}.cuerpo{grid-template-columns:minmax(0,1fr)}.ficha{display:none}
+  .h-vistazo,.h-vistazo[data-bajo]{inset:0;width:100%;height:100%;border-radius:0}.cab{height:52px}.cuerpo{grid-template-columns:minmax(0,1fr)}.ficha{display:none}
   .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}
   .cab .no-m{display:none}
-  .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-tecl{display:none}.h-paleta input{height:52px;font-size:16px}
+  .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-fila>.h-tecl{display:none}.pal-l .h-fila>.otra{display:none!important}.h-paleta input{height:52px;font-size:16px}
   .bandeja .asa{height:32px;padding:0 14px}.bandeja:not(.abierta){left:12px;transform:none}.pz .qt{opacity:1;width:26px;height:26px}
 }
 `);
@@ -1180,7 +1182,7 @@ export function preview(what, options = {}) {
       if (data.title) { thing.title = thing.title || data.title; name.textContent = thing.title; } type = data.type || type; kind.replaceChildren(icon(type || thing.kind));
       const blocks = data.blocks || []; const main = blocks.map((b, i) => [b, i]).filter(([b]) => b.as !== 'facts'); if (main.length) facts = blocks.filter((b) => b.as === 'facts').flatMap((b) => b.items || []);
       const show = (index) => {
-        stop?.(); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
+        stop?.(); panel.toggleAttribute('data-bajo', !blocks[index] || /^(audio|facts|link|place|colors)$/.test(blocks[index].as)); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
         [...seg.children].forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.i) === index)));
       };
       if (main.length > 1) { seg.hidden = false; seg.replaceChildren(...main.map(([b, i]) => el('button', { type: 'button', 'data-i': String(i), onpointerdown: noFocus, onclick: () => show(i) }, blockName(b)))); }
@@ -1240,7 +1242,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
   const collect = () => {
     const text = input.value.trim(); const out = []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
     for (const r of on.length ? destinations(routes) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
-      run: () => take(r, on), alt: { run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`) } });
+      run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`) } });
     out.push(...actionRows(on));
     if (on.length) out.push(
       one && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
@@ -1273,7 +1275,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     if (!rows.length) nodes.push(el('div.nada', null, controller ? el('span.h-carga', null, t('loading')) : t('none'))); listing.replaceChildren(...nodes); marker(!keep);
   }
   const line2 = (r, i) => el('div.h-fila', { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: () => { if (active !== i) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
-    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', null, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.keys ? el('span.h-tecl', null, r.keys) : null);
+    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', null, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')));
   function marker(quiet) { [...listing.querySelectorAll('.h-fila')].forEach((x, i) => { x.setAttribute('aria-selected', String(i === active)); if (i === active && !quiet) x.scrollIntoView({ block: 'nearest' }); }); input.setAttribute('aria-activedescendant', rows.length ? 'o' + active : ''); }
   const act = (run) => { box.close(); try { Promise.resolve(run()).catch(complain); } catch (error) { complain(error); } };
   const back = () => { if (asking) { asking.replaceWith(listing); asking = null; } input.hidden = false; input.focus(); render(); };
@@ -1287,7 +1289,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     input.hidden = true; listing.replaceWith(f); asking = f; f.querySelector('.h-campo,.h-sel')?.focus();
   };
   const nameOf = (f) => { const [a, b] = f.split('/'); return b ? b.toUpperCase() : typeName(a); };
-  const foundRow = (x, detail, updated) => ({ id: 'thing:' + x.uri, uri: x.uri, group: t('found'), title: x.title || x.uri, detail: [appName(x.app), String(detail || '').replace(/\s+/g, ' ')].filter(Boolean).join(', '), after: updated ? when(updated) : '', icon: x.type || x.kind, always: true, weight: 0, run: () => openThing(x), alt: { run: () => preview(x) }, thing: x });
+  const foundRow = (x, detail, updated) => ({ id: 'thing:' + x.uri, uri: x.uri, group: t('found'), title: x.title || x.uri, detail: [appName(x.app), String(detail || '').replace(/\s+/g, ' ')].filter(Boolean).join(', '), after: updated ? when(updated) : '', icon: x.type || x.kind, always: true, weight: 0, run: () => openThing(x), alt: { title: t('look'), run: () => preview(x) }, thing: x });
   /** What has to be asked for: the page's providers, the family's things and, a little later, everything else it holds. */
   function later() {
     controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
@@ -1330,11 +1332,11 @@ async function saveAs(thing, type) { await ready; const a = el('a', { href: `${i
 
 // ------------------------------------------------------------------------------------------------------------ the tray
 
-let held = []; let trayBox = null; let trayOpen = false; let dragging = null; let trayFailed = false; let glow = 0;
-const trayPost = (what, body = {}) => ask('/api/tray/' + what, { method: 'POST', body }).then((d) => { setTray(d.items || []); return d; });
+let held = []; let trayBox = null; let trayOpen = false; let dragging = null; let trayFailed = false; let glow = 0; let rev = '';
+const trayPost = (what, body = {}) => ask('/api/tray/' + what, { method: 'POST', body }).then((d) => { rev = d.rev || ''; setTray(d.items || []); return d; });
 export const tray = {
   items: () => held.map((x) => ({ ...x })),
-  async refresh() { try { const d = await ask('/api/tray'); trayFailed = false; setTray(d.items || []); } catch { trayFailed = true; } return tray.items(); },
+  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); trayFailed = false; if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } } catch { trayFailed = true; } return tray.items(); },
   async add(things) {
     const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
     if (list.length) try { await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); } catch (error) { complain(error); }
@@ -1423,7 +1425,7 @@ const mineAlready = (thing, target) => (target.uri ? thing.uri === target.uri : 
 const oursOnly = (e) => [...(e.dataTransfer?.types || [])].includes(DRAG_TYPE) && !isOff('drag') && e.target !== host && info.app !== 'hub';
 function onDragOver(e) {
   if (!oursOnly(e)) return; let target = targetOf(e.target instanceof Element ? e.target : root); if (target.own) { light(null); hint(null); over = null; return; }
-  const thing = dragging?.things[0]; if (thing && mineAlready(thing, target)) { light(null); hint(null); over = null; return; }
+  const thing = dragging?.things?.[0]; if (thing && mineAlready(thing, target)) { light(null); hint(null); over = null; return; }
   const key = target.uri || target.to; if (over?.key === key) { if (over.none) return; e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; return; }
   e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; const now = { key, target }; over = now; light(target.node); const name = target.uri ? titleIn(target.node) : appName(info.app); hint(t('dropHere', name), !target.node); if (!thing) return;
   const settle = (routes, where) => { if (over !== now) return true; if (!routes.length) return false; now.target = where; light(where.node); hint(routes.length === 1 ? both(routes[0].does) || t('dropHere', name) : t('dropHere', where.uri ? name : appName(info.app)), !where.node); return true; };
@@ -1514,6 +1516,6 @@ async function start() {
   for (const job of running()) if (Date.now() - job.at < 6 * 36e5) follow(job.id, job.title); else store.set('jobs', running().filter((x) => x.id !== job.id));
   if (isOff('tray')) return; tray.refresh();
   addEventListener('focus', () => tray.refresh()); doc.addEventListener('visibilitychange', () => { if (!doc.hidden) tray.refresh(); });
-  setInterval(() => { if (!doc.hidden && !trayFailed) tray.refresh(); }, 30000);
+  let beat = 0; setInterval(() => { beat += 1; if (!doc.hidden && (!trayFailed || beat % 12 === 0)) tray.refresh(); }, 5000);      // another window may have left something
 }
 if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start, { once: true }); else start();

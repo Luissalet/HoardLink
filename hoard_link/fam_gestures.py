@@ -21,6 +21,7 @@ The standard library only; Starlette is imported inside :func:`install_fastapi`.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -65,6 +66,10 @@ def _read(name: str) -> str:
         return (UI_DIR / name).read_text(encoding="utf-8")
     except OSError:
         return ""
+
+
+def etag(body: bytes) -> str:
+    return f'"{hashlib.sha1(body).hexdigest()[:20]}"'      # noqa: S324 - tells two versions apart, nothing else
 
 
 def font(name: str) -> Optional[bytes]:
@@ -183,7 +188,10 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
 
     def text(read: Any, kind: str) -> Any:
         async def route(request: Any) -> Any:
-            return Response(read(), media_type=kind, headers={"Cache-Control": "no-cache"})
+            body = read().encode("utf-8")
+            mark = etag(body)
+            headers = {"Cache-Control": "no-cache", "ETag": mark}
+            return Response(status_code=304, headers=headers) if request.headers.get("if-none-match") == mark else Response(body, media_type=kind, headers=headers)
         return route
 
     async def info(request: Any) -> Any:

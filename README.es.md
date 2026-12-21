@@ -74,7 +74,8 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 
 **Hoard Window y tema común**
 - Por defecto (`window_engine=auto`), el Hub da prioridad a Hoard Window (`shell/`). Usa `window_engine=chromium` para abrir las apps web directamente en una ventana de aplicación de Chromium. Si falla el shell o no está disponible, el Hub prueba Chromium. Si no encuentra un navegador Chromium, abre una pestaña. Las ventanas de escritorio que gestiona el Hub tienen un perfil por app. Un lanzador nativo puede abrir su propia ventana al arrancar.
-- `hoard-theme.css` lleva los tokens de diseño comunes y una paleta por app; un script sincroniza todas las copias vendorizadas.
+- `hoard-theme.css` es el aspecto de todas las apps: superficies, tinta, un solo acento para lo que está encendido, un tono por app para su marca y los componentes `.h-*`, en oscuro y en claro, con sus fuentes incluidas. `scripts/sync_theme.py` lo copia a las apps.
+- Tres gestos iguales en todas las apps. Espacio da un vistazo grande a lo seleccionado (un documento, una tabla, una grabación con su onda, una pieza que gira) y las flechas pasan a lo siguiente. Ctrl K hace algo con ello: convertirlo en otra cosa, las acciones de la app, preguntar a Faustus con eso delante, que lo haga esta noche, ir a otra app o encontrar cualquier cosa de la familia. La bandeja del borde inferior lleva cosas, textos, enlaces y archivos de una app a otra: la guarda el Hub, así que es la misma en todas las ventanas. Las cosas también se arrastran de una app y se sueltan en otra (`docs/commons/gestures.md`; `hub_tray`, `hub_tray_add`, `hub_tray_remove`, `hub_tray_undo`).
 
 **GPU y navegadores**
 - Un panel de GPU con memoria usada, reservada y disponible por GPU, reservas concedidas y en cola, GPU protegidas y un botón Liberar.

@@ -127,6 +127,19 @@ def test_the_tray_keeps_what_is_dropped_on_it(world):
     assert world.asked[-1] == ("/api/tray/add", {"items": [{"uri": ROWS[1][0], "title": "Las cuentas", "type": "table"}]})
 
 
+def test_a_thing_dragged_from_another_window_goes_where_it_is_dropped(world):
+    page = world.page
+    page.evaluate("""() => { window.data = new DataTransfer(); data.setData('application/x-hoard-thing', JSON.stringify([{uri:'hoard://other/deck/3',title:'El consejo',type:'deck'}]));
+      window.fire = (type, node) => node.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, composed: true, dataTransfer: data, clientX: 300, clientY: 300}));
+      const row = document.querySelector('li'); fire('dragenter', row); fire('dragover', row); }""")
+    page.locator("hoard-gestures .pista", has_text="Soltar en La casa").wait_for()
+    page.locator("hoard-gestures .bandeja").wait_for()                                     # and the tray offers itself
+    page.evaluate("fire('drop', document.querySelector('li'))")
+    page.locator("hoard-gestures .h-toast", has_text="Abrir").wait_for()
+    assert world.asked[-1][1]["into"] == ROWS[0][0] and world.asked[-1][1]["uri"] == ROWS[2][0]
+    assert page.locator("hoard-gestures .pista").count() == 0
+
+
 def test_faustus_is_asked_with_the_thing_in_front(world):
     page = world.page
     page.click("li >> nth=2")

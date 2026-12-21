@@ -3,7 +3,7 @@
 An item is a thing of the family (``hoard://…``) or something that is no app's yet: a text, a web address, a file. The
 gestures of every page draw it (``docs/commons/gestures.md``); an agent leaves things there with ``hub_tray_add``.
 
-``GET /api/tray`` · ``POST /api/tray/add {items: [{uri|text|url|path, title?, type?}]}`` · ``/remove {id|uri}`` ·
+``GET /api/tray?rev=`` (``same: true`` when nothing changed since that ``rev``) · ``POST /api/tray/add {items: [{uri|text|url|path, title?, type?}]}`` · ``/remove {id|uri}`` ·
 ``/clear`` · ``/undo`` (what left last comes back) · ``/order {ids}`` · ``/file {name, type?, data}`` (base64) ·
 ``GET /api/tray/file/<id>`` (its bytes, with ranges). Every answer carries ``items``, and ``tray.changed`` goes out.
 """
@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
+import json
 import mimetypes
 import re
 import time
@@ -100,7 +102,8 @@ class TrayFacet(Facet):
         return {"ok": True, "v": 1, "title": name, "type": row["type"], "blocks": [block]}
 
     def items(self, _args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-        return {"ok": True, "items": [self._row(r) for r in self.db.query("SELECT * FROM tray WHERE gone IS NULL ORDER BY pos, id")]}
+        items = [self._row(r) for r in self.db.query("SELECT * FROM tray WHERE gone IS NULL ORDER BY pos, id")]
+        return {"ok": True, "rev": hashlib.sha1(json.dumps(items, sort_keys=True).encode()).hexdigest()[:12], "items": items}      # noqa: S324
 
     def _changed(self, extra: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         out = {**self.items(), **(extra or {})}
@@ -239,7 +242,10 @@ class TrayFacet(Facet):
     # ---- routes and tools
     def get(self, req: Request) -> Optional[Any]:
         if req.path == ROUTE:
-            return deny_anonymous(req) or self.items()
+            if denied := deny_anonymous(req):
+                return denied
+            got = self.items()                       # a page that already has this asks again every few seconds
+            return {"ok": True, "rev": got["rev"], "same": True} if req.q("rev") == got["rev"] else got
         if req.path.startswith(FILE_ROUTE + "/"):
             return deny_anonymous(req) or self.file(req.path[len(FILE_ROUTE) + 1:], req)
         return None

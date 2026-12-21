@@ -883,7 +883,15 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._json(self._gestures_info())
             if path.startswith("/api/family/") and (packed := fam_gestures.serve_file(path)) is not None:
                 body, ctype, cache = packed
+                mark = fam_gestures.etag(body)
+                if self.headers.get("If-None-Match") == mark:
+                    self.send_response(304)
+                    self.send_header("ETag", mark)
+                    self.send_header("Cache-Control", cache)
+                    self.end_headers()
+                    return None
                 self.send_response(200)
+                self.send_header("ETag", mark)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", cache)

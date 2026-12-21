@@ -70,7 +70,9 @@ def test_install_spa_puts_the_module_in_every_page_and_serves_what_it_needs(tmp_
     for page in ("/", "/papers/3"):
         assert client.get(page).text.count(fam_gestures.SCRIPT_PATH) == 1
     assert "customElements.define('hoard-preview'" in client.get(fam_gestures.SCRIPT_PATH).text
-    assert "--hoard-tinta" in client.get(fam_gestures.THEME_PATH).text
+    theme = client.get(fam_gestures.THEME_PATH)
+    assert "--hoard-tinta" in theme.text
+    assert client.get(fam_gestures.THEME_PATH, headers={"If-None-Match": theme.headers["etag"]}).status_code == 304
     for name in fam_gestures.FONTS:
         assert client.get(fam_gestures.FONTS_PATH + name).content[:4] == b"wOF2"
     assert client.get(fam_gestures.FONTS_PATH + "../hoard-theme.css").status_code == 404

@@ -21,8 +21,8 @@ def tray(tmp_path):
     facet.close()
 
 
-def _request(path, method="GET", body=None, caller="kafka", headers=None):
-    return Request(method, path, {}, body or {}, lambda: caller, lambda: False, headers or {})
+def _request(path, method="GET", body=None, caller="kafka", headers=None, **query):
+    return Request(method, path, {k: [v] for k, v in query.items()}, body or {}, lambda: caller, lambda: False, headers or {})
 
 
 def test_things_texts_and_links_stay_until_they_leave_and_can_come_back(tray, tmp_path):
@@ -32,6 +32,8 @@ def test_things_texts_and_links_stay_until_they_leave_and_can_come_back(tray, tm
     again = tray.add({"items": [{"uri": "hoard://cicero/deck/7", "title": "Consejo de enero"}]})["items"]
     assert len(again) == 3 and again[-1]["title"] == "Consejo de enero"          # once, and now the last
     assert len(tray.remove({"uri": "hoard://cicero/deck/7"})["items"]) == 2
+    rev = tray.get(_request("/api/tray"))["rev"]
+    assert tray.get(_request("/api/tray", rev=rev)) == {"ok": True, "rev": rev, "same": True}
     assert tray.clear()["items"] == [] and len(tray.undo()["items"]) == 2
     assert tray.sent[-1] == ("tray.changed", {"count": 2})
 
