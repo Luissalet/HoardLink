@@ -156,6 +156,17 @@ HUB_SPACES: dict[str, dict[str, Any]] = {
 }
 
 
+#: A thread or a task of the Ágora, in any of the spellings its addresses have had.
+AGORA_ITEM = re.compile(r"^hoard://agora/(?:decision/)?(thread|task)[/-](\d+)$", re.IGNORECASE)
+
+
+def missing_item(uri: str) -> dict[str, Any]:
+    """The answer for an address whose owner is known and whose item is not: nothing opens in its place."""
+    return {"ok": False, "status": 404, "code": "not_found", "uri": uri, "uri_app": uri.split("/", 3)[2].lower(),
+            "error": "nothing has that address any more",
+            "note": _note("No existe nada con esa dirección.", "Nothing has that address.")}
+
+
 def space_entries(hub_url: Any, present: Iterable[str] = ()) -> list[dict[str, Any]]:
     """The Hub's own spaces (:data:`HUB_SPACES`) as app entries for :func:`resolve`, served by the Hub at ``hub_url``
     (always running: it is answering). A space that a real app already claims is left out."""
@@ -718,8 +729,30 @@ class OpenUriFacet(Facet):
             ids = [i for i in dict.fromkeys((res.get("uri_app"), res.get("app"))) if i]
             if callable(check) and check(ids, reason=res["reason"]):
                 res = resolve(text, locator, self._apps())
+        if any(a.get("hub_space") and a["id"] == res.get("uri_app") for a in apps):
+            res = self._in_space(res, text, apps, lookup_memory)
         if not lookup_memory:
             res.pop("memory_page", None)
+        return res
+
+    def _in_space(self, res: dict[str, Any], text: str, apps: list[dict[str, Any]], lookup_memory: bool) -> dict[str, Any]:
+        """An address of the Hub's own spaces, checked against what there is: a thread or a task of the Ágora opens at
+        its conversation, in its own space; one that does not exist, or a note the memory does not have, is
+        ``404 not_found`` instead of an empty page. A memory that does not answer is not a missing item."""
+        plain = text.partition("#")[0]
+        item = AGORA_ITEM.match(plain)
+        agora = getattr(getattr(self.hub, "_facets_by_id", {}).get("agora"), "agora", None)
+        if item and agora is not None:
+            found = agora.locate(item.group(1).lower(), item.group(2))
+            if found is None or not found.get("thread_id"):
+                return missing_item(text)
+            place = resolve(f"hoard://agora/thread/{found['thread_id']}", res.get("locator") or None, apps)
+            from .agora import DEFAULT_SPACE_ID
+            if found.get("space_id") and found["space_id"] != DEFAULT_SPACE_ID and "/#agora-" in str(place.get("url")):
+                place["url"] = place["url"].replace("/#agora-", f"/?space_id={quote(str(found['space_id']), safe='')}#agora-")
+            return {**place, "uri": res.get("uri") or text}
+        if lookup_memory and res.get("reason") == "memory_page" and self.describe(plain).get("reason") == "not_found":
+            return missing_item(text)
         return res
 
     def _show(self, url: str, app_id: str, name: str, mode: str) -> dict[str, Any]:

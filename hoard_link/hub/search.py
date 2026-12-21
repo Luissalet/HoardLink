@@ -186,6 +186,19 @@ def find_list(result: Any) -> Optional[list[Any]]:
     return None
 
 
+#: Searches of the whole family at once, those of a single app at once, and how long one more waits for its turn.
+MAX_SEARCHES = 4
+MAX_APP_SEARCHES = 8
+SEARCH_WAIT_S = 10.0
+#: When the memory took too long: how soon it is worth asking again.
+SLOW_RETRY_S = 2
+
+
+def timed_out(error: Any) -> bool:
+    """Whether an error of a call says that nobody answered in time (and not that nobody was there)."""
+    return bool(re.search(r"tim(?:ed|e)[ -]?out", str(error or ""), re.IGNORECASE))
+
+
 def _clean(text: Any, limit: int) -> str:
     s = re.sub(r"<[^>]+>", " ", str(text))
     s = re.sub(r"\s+", " ", s).strip()
@@ -606,6 +619,9 @@ class SearchFacet(Facet):
         super().__init__(hub)
         self._lock = threading.Lock()
         self._catalogue: dict[str, tuple[float, list[dict[str, Any]], str]] = {}   # app id -> (ts, picked tools, error)
+        self._gate = threading.BoundedSemaphore(MAX_SEARCHES)
+        self._app_gate = threading.BoundedSemaphore(MAX_APP_SEARCHES)
+        self.search_wait_s = SEARCH_WAIT_S
         self.call_timeout_s = CALL_TIMEOUT_S
         self.mopple_timeout_s = MOPPLE_TIMEOUT_S
         self.facet_timeout_s = FACET_TIMEOUT_S
@@ -916,6 +932,21 @@ class SearchFacet(Facet):
     def search(self, q: str, apps: Optional[list[str]] = None, limit: Any = 8, *, passages: bool = False,
                options: Optional[dict[str, Any]] = None, facets: bool = False,
                sources: str = "all") -> dict[str, Any]:
+        """:meth:`_search`, at most :data:`MAX_SEARCHES` at once (and :data:`MAX_APP_SEARCHES` of those that ask only
+        the apps, which the page sends one by one): somebody typing, several windows and an agent never pile up on the
+        memory and the apps. One more waits its turn; after :data:`SEARCH_WAIT_S` it is told to come back."""
+        gate = self._app_gate if sources == "apps" else self._gate
+        if not gate.acquire(timeout=self.search_wait_s):
+            return {"ok": False, "status": 503, "code": "busy", "error": "too many searches at once; try again in a moment",
+                    "retry_after_s": 2}
+        try:
+            return self._search(q, apps, limit, passages=passages, options=options, facets=facets, sources=sources)
+        finally:
+            gate.release()
+
+    def _search(self, q: str, apps: Optional[list[str]] = None, limit: Any = 8, *, passages: bool = False,
+                options: Optional[dict[str, Any]] = None, facets: bool = False,
+                sources: str = "all") -> dict[str, Any]:
         t0 = time.monotonic()
         q = str(q or "").strip()
         if not q:
@@ -1037,7 +1068,10 @@ class SearchFacet(Facet):
                     providers[MOPPLE_APP].update(kind=fam_know.NOT_READY_KIND, reason=fam_know.SUBSTRING_NOT_READY,
                                                  retry_after_s=m["retry_after_s"])
                 elif m["error"]:
-                    memory_state = "error"
+                    # Slow is not down: the page says that it is still looking and asks again by itself.
+                    memory_state = "slow" if timed_out(m["error"]) else "error"
+                    if memory_state == "slow":
+                        providers[MOPPLE_APP]["retry_after_s"] = SLOW_RETRY_S
                     providers[MOPPLE_APP]["error"] = m["error"]
                     entry = {"app": MOPPLE_APP, "reason": f"{MOPPLE_TOOL}: {m['error']}"}
                     if m.get("hint"):

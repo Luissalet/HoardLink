@@ -79,6 +79,43 @@ def test_a_copied_link_to_a_scoped_memory_item_opens_like_a_search_result():
     assert OpenUriFacet(_HubEmpty()).resolve("hoard://nobody/x/1")["code"] == "unknown_app"
 
 
+class _HubSilent(_Hub):
+    def call_app(self, app, tool, args, caller=None, timeout=None):
+        return {"ok": False, "error": "timed out"}
+
+
+def test_a_note_nobody_has_says_so_and_a_slow_memory_does_not():
+    gone = "hoard://agents/note/" + "0" * 64
+    res = OpenUriFacet(_HubEmpty()).resolve(gone)
+    assert (res["ok"], res["status"], res["code"], res["uri_app"]) == (False, 404, "not_found", "agents")
+    assert res["note"]["es"] == "No existe nada con esa dirección." and "url" not in res
+    assert OpenUriFacet(_HubEmpty()).open(gone)["code"] == "not_found"        # and nothing opens in its place
+    assert OpenUriFacet(_HubSilent()).resolve(gone)["reason"] == "memory_page"
+
+
+def test_threads_and_tasks_open_in_their_own_space_and_missing_ones_say_so(tmp_path):
+    from hoard_link.hub.agora import Agora
+    agora = Agora(tmp_path / "agora.db")
+    try:
+        hub = _HubEmpty()
+        hub._facets_by_id = {"agora": SimpleNamespace(agora=agora)}
+        facet = OpenUriFacet(hub)
+        space = agora.space_create({"agent": "builder", "title": "Second"})["space"]["id"]
+        here = agora.task_add({"agent": "builder", "title": "One"})["task"]
+        there = agora.task_add({"agent": "builder", "title": "Two", "space_id": space})["task"]
+        for uri in (f"hoard://agora/task/{here['id']}", f"hoard://agora/thread/{here['thread_id']}",
+                    f"hoard://agora/thread-{here['thread_id']}", f"hoard://agora/decision/thread-{here['thread_id']}"):
+            res = facet.resolve(uri)
+            assert res["exact"] and res["uri"] == uri and res["url"] == f"{HUB}/#agora-{here['thread_id']}", uri
+        assert facet.resolve(f"hoard://agora/task/{there['id']}")["url"] == f"{HUB}/?space_id={space}#agora-{there['thread_id']}"
+        assert facet.resolve(f"hoard://agora/thread/{there['thread_id']}")["url"] == f"{HUB}/?space_id={space}#agora-{there['thread_id']}"
+        for uri in ("hoard://agora/task/99999", "hoard://agora/thread/99999", "hoard://agora/decision/thread-99999",
+                    "hoard://agora/lesson/never-written"):
+            assert facet.resolve(uri)["code"] == "not_found", uri
+    finally:
+        agora.close()
+
+
 class _HubEmpty(_Hub):
     def call_app(self, app, tool, args, caller=None, timeout=None):
         return {"ok": True, "result": {"ok": True, "items": [], "missing": args["uris"]}}

@@ -12,6 +12,61 @@ from hoard_link.config import LinkConfig
 from hoard_link.link import Link
 
 
+#: ``HOARD_TESTS_STRICT=1``: a test that did not run for lack of something on this machine fails the session. What
+#: belongs to another system (Windows declarations on Linux, POSIX permissions on Windows) is not lacking.
+STRICT = os.environ.get("HOARD_TESTS_STRICT") == "1"
+OTHER_SYSTEM = ("windows", "win32", "posix", "symlink", "privileges", "opt-in", "shell fakes", "shell-script")
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """The browser tests ask for the installed Chrome. Where there is none they run on Playwright's own Chromium:
+    before this they were skipped one by one, and a green run did not say that the pages had not been looked at."""
+    try:
+        from playwright.sync_api import BrowserType, Error
+    except ImportError:
+        return
+    launch = BrowserType.launch
+    if getattr(launch, "either_browser", False):
+        return
+
+    def either(self, **options):
+        try:
+            return launch(self, **options)
+        except Error as exc:
+            if options.get("channel") != "chrome" or "not found" not in str(exc):
+                raise
+            return launch(self, **{key: value for key, value in options.items() if key != "channel"})
+
+    either.either_browser = True
+    BrowserType.launch = either
+
+
+def lacking(reports) -> dict[str, int]:
+    """Why tests were skipped, counted, without the reasons of :data:`OTHER_SYSTEM`."""
+    out: dict[str, int] = {}
+    for report in reports:
+        reason = str(report.longrepr[2] if isinstance(report.longrepr, tuple) else report.longrepr or "")
+        reason = reason.removeprefix("Skipped: ").strip()
+        if not any(word in reason.lower() for word in OTHER_SYSTEM):
+            out[reason] = out.get(reason, 0) + 1
+    return out
+
+
+def pytest_terminal_summary(terminalreporter) -> None:
+    missing = lacking(terminalreporter.stats.get("skipped", []))
+    if missing:
+        terminalreporter.section(f"{sum(missing.values())} tests did not run on this machine", red=STRICT, yellow=not STRICT)
+        for reason, count in sorted(missing.items(), key=lambda row: -row[1]):
+            terminalreporter.line(f"{count:4}  {reason[:200]}")
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    if STRICT and reporter is not None and exitstatus == 0 and lacking(reporter.stats.get("skipped", [])):
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
 ISOLATED_HUB_PORT = 1
 _HUB_TESTS = Path(__file__).parent / "hub"
 _HUB_PACKAGE = pytest.StashKey[pytest.Package]()

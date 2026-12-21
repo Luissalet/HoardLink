@@ -1019,6 +1019,17 @@ class Agora:
             raise AgoraError(f"no task {tid}", 404)
         return self._task_dict(row, full_checkpoint=True)
 
+    def locate(self, kind: str, item_id: Any) -> Optional[dict[str, Any]]:
+        """Where a thread or a task lives, whatever its space: ``{thread_id, space_id, title}``; None when there is no
+        such one."""
+        try:
+            number = int(item_id)
+        except (TypeError, ValueError):
+            return None
+        row = self.db.one("SELECT thread_id, space_id, title FROM tasks WHERE id=?" if kind == "task" else
+                          "SELECT id AS thread_id, space_id, title FROM threads WHERE id=?", (number,))
+        return dict(row) if row is not None else None
+
     def _thread_row(self, thread_id: Any) -> dict[str, Any]:
         try:
             tid = int(thread_id)

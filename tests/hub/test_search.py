@@ -4,6 +4,8 @@ apps, the hub's own stores, ordering, timeouts and the HTTP/tool surface."""
 from __future__ import annotations
 
 import json
+import threading
+import time
 
 import pytest
 
@@ -803,6 +805,56 @@ def test_substring_index_building_is_recognised(tmp_path):
         assert res["memory"] == "up" and {h["title"] for h in res["groups"][0]["results"]} == {"Andrés, el del taller multiagente", "Diseño multiagente"}
     finally:
         stop_all(hub, fakes)
+
+
+def test_a_slow_memory_is_not_a_failed_one(tmp_path):
+    def slow(args):
+        time.sleep(1.2)
+        return {"ok": True, "hits": []}
+    memory = FakeApp("mopple", [{"name": "mopple_recall", "inputSchema": memory_schema(), "annotations": RO}], {"mopple_recall": slow})
+    hub = make_hub(tmp_path, [memory])
+    try:
+        search = hub.facet("search")
+        search.mopple_timeout_s = 0.4
+        res = search.search("tejado", options={"match": "any"})
+        assert res["ok"] and res["memory"] == "slow" and res["providers"]["mopple"]["retry_after_s"] >= 1
+        search.mopple_timeout_s = 5.0
+        assert search.search("tejado", options={"match": "any"})["memory"] == "up"
+    finally:
+        hub.close()
+        memory.stop()
+
+
+def test_at_most_four_searches_run_at_once_and_one_more_is_told_to_wait(tmp_path, monkeypatch):
+    hub = make_hub(tmp_path, [])
+    try:
+        search = hub.facet("search")
+        inside, most, go = [], [], threading.Event()
+
+        def work(q, *a, **k):
+            inside.append(q)
+            most.append(len(inside))
+            go.wait(10)
+            inside.remove(q)
+            return {"ok": True, "q": q}
+        monkeypatch.setattr(search, "_search", work)
+        done = []
+        runs = [threading.Thread(target=lambda n=n: done.append(search.search(f"word {n}"))) for n in range(7)]
+        for run in runs:
+            run.start()
+        deadline = time.monotonic() + 5
+        while len(inside) < 4 and time.monotonic() < deadline:
+            time.sleep(0.01)
+        search.search_wait_s = 0.05
+        refused = search.search("one more")
+        assert (refused["ok"], refused["status"], refused["code"]) == (False, 503, "busy")
+        go.set()
+        for run in runs:
+            run.join(10)
+        assert max(most) == 4 and len(done) == 7 and all(r["ok"] for r in done)
+        assert search.search("free again")["ok"] is True
+    finally:
+        hub.close()
 
 
 def test_memory_down_and_older_memory_states(tmp_path):

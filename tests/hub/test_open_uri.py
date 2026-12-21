@@ -350,9 +350,9 @@ def test_only_known_items_without_a_manifest_open_in_memory(tmp_path, monkeypatc
             assert res["app"] == res["opened_app"] == "mopple" and shown[-1] == ("mopple", res["url"])
             assert res["url"] == res["opened_url"] == res["memory_page"]["url"]
             assert res["url"].endswith("&locator=part%2F2") and "%23" not in res["url"]
-        # Faustus (absent here) is asked through the memory, in every scope; the Hub's own spaces (Ágora, the agents'
-        # knowledge) own their addresses and open the memory's page without asking it.
-        assert calls == [{"uris": [uris[0]], "scope_mode": "all"}]
+        # Each is asked for once, in every scope: Faustus (absent here) because only the memory knows it, and the
+        # Hub's own spaces (Ágora, the agents' knowledge) because an address nobody has must say so.
+        assert calls == [{"uris": [uri], "scope_mode": "all"} for uri in uris]
         assert facet.resolve("hoard://missing/item/example")["code"] == "unknown_app"
     finally:
         hub.close()

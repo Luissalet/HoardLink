@@ -77,7 +77,8 @@
       try {
         // origin: where the person came from ({view, hash, label}); «Hoy» offers the way back to it.
         res = await this.open(hit.uri, hit.locator, {start: where.action === 'start', mode, title: hit.title, origin});
-        if (!res.ok) toast(res.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res.note));
+        const gone = ['not_found', 'unknown_app'].includes(res.code) && say(res.note);
+        if (!res.ok) toast(gone || res.error || tr('No se pudo abrir', 'Could not open'), 'err', gone ? hit.uri : say(res.note));
         else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info', res.exact ? say(res.note) : res.url);
       } catch (error) { toast(String(error), 'err'); }
       return res;

@@ -90,6 +90,8 @@
     down: { es: "La memoria central no está en marcha: solo responden las búsquedas propias de las apps.", en: "The central memory is not running: only the apps' own searches answer." },
     absent: { es: "La memoria central no está instalada: solo responden las búsquedas propias de las apps.", en: "The central memory is not installed: only the apps' own searches answer." },
     error: { es: "La memoria central no ha respondido. Las apps sí se han consultado.", en: "The central memory did not answer. The apps were still searched." },
+    slow: { es: "La memoria central tarda. Sigo buscando", en: "The central memory is taking a while. Still looking" },
+    slow_end: { es: "La memoria central tarda demasiado. Las apps sí se han consultado.", en: "The central memory is taking too long. The apps were still searched." },
     building: { es: "Preparando el índice para buscar dentro de las palabras; reintentando", en: "Preparing the index to search inside words; retrying" },
     failed: { es: "No se ha podido completar la búsqueda.", en: "The search could not be completed." },
     retry: { es: "Reintentar", en: "Retry" },
@@ -156,7 +158,8 @@
       Promise.resolve().then(job).catch(() => {}).finally(() => { sourceRunning--; pumpSources(); });
     }
   }
-  let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
+  const SLOW_TRIES = 3;
+  let seq = 0, controller = null, timer = 0, retryTimer = 0, slowTries = 0, lastKey = null, builtLang = "";
   let memHits = [], total = null, hasMore = false, words = [], facets = null;
   let secondary = new Map(), pendingSources = new Set(), sourceSections = new Map();
   let memoryState = "", nextOffset = 0;
@@ -604,6 +607,7 @@
     if (!append) {
       const key = keyOf(s);
       if (!force && key === lastKey && !push) return;
+      if (key !== lastKey) slowTries = 0;
       lastKey = key;
       writeHash(push);
       controller?.abort();
@@ -695,6 +699,8 @@
     updateMore();
     renderOthers(s);
     if (r.memory === "building") scheduleRetry(r.retry_after_s || 5);
+    if (r.memory !== "slow") slowTries = 0;
+    else if (slowTries < SLOW_TRIES) { slowTries += 1; scheduleRetry(r.providers?.mopple?.retry_after_s || 2); }
   }
 
   function appendPage(r, offset) {
@@ -721,6 +727,7 @@
     moreBtn.textContent = `${t("more")} · ${memHits.length} ${t("of")} ${total}`;
   }
 
+  // A memory that is slow gets asked again by itself a few times before the page gives up on it.
   function scheduleRetry(seconds) {
     let left = Math.max(1, Math.round(seconds));
     const note = notesBox.querySelector(".sr-building small");
@@ -795,6 +802,8 @@
     else if (r.memory === "absent") note("sr-absent", t("absent"));
     else if (r.memory === "error") { const n = note("is-err sr-error", t("error")); n.appendChild(button("ghost small", t("retry"), () => run({ force: true }))); }
     else if (r.memory === "building") { const n = note("is-warn sr-building", t("building")); n.appendChild(el("small", "", "…")); }
+    else if (r.memory === "slow" && slowTries < SLOW_TRIES) { const n = note("is-warn sr-building sr-slow", t("slow")); n.appendChild(el("small", "", "…")); }
+    else if (r.memory === "slow") { const n = note("is-warn sr-slow", t("slow_end")); n.appendChild(button("ghost small", t("retry"), () => run({ force: true }))); }
     if (r.sources === "memory" && (st.kinds.length || st.scope)) note("sr-memonly", t("filters_memory"));
     for (const s of (r.skipped || []).filter((x) => x.hint)) note("is-warn", `${appName(s.app)}: ${s.hint}`);
     const unsupported = r.providers?.mopple?.unsupported || [];
