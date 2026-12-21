@@ -1,0 +1,545 @@
+{
+ "v": 1,
+ "types": {
+  "text": {
+   "es": "Texto",
+   "en": "Text",
+   "formats": [
+    "plain",
+    "markdown",
+    "html",
+    "srt",
+    "vtt",
+    "json"
+   ]
+  },
+  "quote": {
+   "es": "Pasaje",
+   "en": "Passage",
+   "formats": [
+    "json"
+   ]
+  },
+  "document": {
+   "es": "Documento",
+   "en": "Document",
+   "formats": [
+    "pdf",
+    "docx",
+    "odt",
+    "epub",
+    "html",
+    "pptx",
+    "rtf",
+    "txt",
+    "md"
+   ]
+  },
+  "deck": {
+   "es": "Presentación",
+   "en": "Presentation",
+   "formats": [
+    "pptx",
+    "pdf",
+    "html",
+    "json"
+   ]
+  },
+  "table": {
+   "es": "Tabla",
+   "en": "Table",
+   "formats": [
+    "csv",
+    "tsv",
+    "xlsx",
+    "json",
+    "parquet",
+    "ods"
+   ]
+  },
+  "image": {
+   "es": "Imagen",
+   "en": "Image",
+   "formats": [
+    "png",
+    "jpeg",
+    "webp",
+    "svg",
+    "gif",
+    "avif",
+    "tiff",
+    "heic",
+    "psd",
+    "bmp"
+   ]
+  },
+  "audio": {
+   "es": "Audio",
+   "en": "Audio",
+   "formats": [
+    "wav",
+    "mp3",
+    "ogg",
+    "m4a",
+    "flac",
+    "opus",
+    "webm"
+   ]
+  },
+  "video": {
+   "es": "Vídeo",
+   "en": "Video",
+   "formats": [
+    "mp4",
+    "webm",
+    "mov",
+    "mkv",
+    "gif",
+    "avi"
+   ]
+  },
+  "voice": {
+   "es": "Voz",
+   "en": "Voice",
+   "formats": [
+    "json",
+    "wav"
+   ]
+  },
+  "mesh": {
+   "es": "Modelo 3D",
+   "en": "3D model",
+   "formats": [
+    "stl",
+    "3mf",
+    "glb",
+    "gltf",
+    "obj",
+    "ply",
+    "step",
+    "blend",
+    "vox",
+    "fbx",
+    "zip"
+   ]
+  },
+  "print": {
+   "es": "Impresión",
+   "en": "Print job",
+   "formats": [
+    "gcode",
+    "3mf"
+   ]
+  },
+  "page": {
+   "es": "Página web",
+   "en": "Web page",
+   "formats": [
+    "html",
+    "markdown"
+   ]
+  },
+  "link": {
+   "es": "Enlace",
+   "en": "Link",
+   "formats": [
+    "url"
+   ]
+  },
+  "code": {
+   "es": "Código",
+   "en": "Code",
+   "formats": [
+    "text",
+    "zip",
+    "json"
+   ]
+  },
+  "design": {
+   "es": "Diseño",
+   "en": "Design",
+   "formats": [
+    "html",
+    "json",
+    "svg",
+    "png",
+    "zip"
+   ]
+  },
+  "style": {
+   "es": "Estilo",
+   "en": "Style",
+   "formats": [
+    "json",
+    "css"
+   ]
+  },
+  "character": {
+   "es": "Personaje",
+   "en": "Character",
+   "formats": [
+    "json"
+   ]
+  },
+  "place": {
+   "es": "Lugar",
+   "en": "Place",
+   "formats": [
+    "geojson",
+    "json",
+    "gpx",
+    "kml"
+   ]
+  },
+  "task": {
+   "es": "Tarea",
+   "en": "Task",
+   "formats": [
+    "json"
+   ]
+  },
+  "deadline": {
+   "es": "Plazo",
+   "en": "Deadline",
+   "formats": [
+    "json",
+    "ics"
+   ]
+  },
+  "contact": {
+   "es": "Contacto",
+   "en": "Contact",
+   "formats": [
+    "json",
+    "vcf"
+   ]
+  },
+  "expense": {
+   "es": "Gasto",
+   "en": "Expense",
+   "formats": [
+    "json",
+    "csv"
+   ]
+  },
+  "product": {
+   "es": "Producto",
+   "en": "Product",
+   "formats": [
+    "json"
+   ]
+  },
+  "item": {
+   "es": "Objeto",
+   "en": "Item",
+   "formats": [
+    "json"
+   ]
+  },
+  "recipe": {
+   "es": "Receta",
+   "en": "Recipe",
+   "formats": [
+    "json",
+    "markdown"
+   ]
+  },
+  "game": {
+   "es": "Juego",
+   "en": "Game",
+   "formats": [
+    "json"
+   ]
+  },
+  "card": {
+   "es": "Tarjeta de estudio",
+   "en": "Study card",
+   "formats": [
+    "json",
+    "csv"
+   ]
+  },
+  "model": {
+   "es": "Modelo de IA",
+   "en": "AI model",
+   "formats": [
+    "json",
+    "safetensors",
+    "gguf",
+    "zip"
+   ]
+  },
+  "data": {
+   "es": "Datos",
+   "en": "Data",
+   "formats": [
+    "json",
+    "zip",
+    "sqlite"
+   ]
+  }
+ },
+ "pivots": [
+  "audio",
+  "deck",
+  "document",
+  "image",
+  "mesh",
+  "page",
+  "quote",
+  "table",
+  "text",
+  "video",
+  "voice"
+ ],
+ "kin": {
+  "quote": [
+   "text"
+  ],
+  "quote/json": [
+   "text/plain"
+  ],
+  "code": [
+   "text"
+  ],
+  "code/text": [
+   "text/plain"
+  ],
+  "page": [
+   "link"
+  ],
+  "page/markdown": [
+   "text/markdown",
+   "text/plain",
+   "link/url"
+  ],
+  "page/html": [
+   "text/html",
+   "document/html",
+   "link/url"
+  ],
+  "text/markdown": [
+   "text/plain",
+   "document/md"
+  ],
+  "text/plain": [
+   "document/txt"
+  ],
+  "text/srt": [
+   "text/plain"
+  ],
+  "text/vtt": [
+   "text/plain"
+  ],
+  "text/html": [
+   "document/html"
+  ],
+  "document/md": [
+   "text/markdown",
+   "text/plain"
+  ],
+  "document/txt": [
+   "text/plain"
+  ],
+  "document/html": [
+   "text/html",
+   "page/html"
+  ],
+  "deck/pdf": [
+   "document/pdf"
+  ],
+  "deck/pptx": [
+   "document/pptx"
+  ],
+  "document/pptx": [
+   "deck/pptx"
+  ],
+  "deck/html": [
+   "document/html",
+   "page/html"
+  ],
+  "print/3mf": [
+   "mesh/3mf"
+  ],
+  "voice/wav": [
+   "audio/wav"
+  ],
+  "recipe/markdown": [
+   "text/markdown",
+   "text/plain"
+  ],
+  "expense/csv": [
+   "table/csv"
+  ],
+  "card/csv": [
+   "table/csv"
+  ],
+  "design/svg": [
+   "image/svg"
+  ],
+  "design/png": [
+   "image/png"
+  ],
+  "design/html": [
+   "page/html"
+  ],
+  "image/gif": [
+   "video/gif"
+  ]
+ },
+ "extensions": {
+  "txt": "text/plain",
+  "md": "text/markdown",
+  "markdown": "text/markdown",
+  "srt": "text/srt",
+  "vtt": "text/vtt",
+  "pdf": "document/pdf",
+  "docx": "document/docx",
+  "odt": "document/odt",
+  "epub": "document/epub",
+  "rtf": "document/rtf",
+  "pptx": "deck/pptx",
+  "csv": "table/csv",
+  "tsv": "table/tsv",
+  "xlsx": "table/xlsx",
+  "ods": "table/ods",
+  "parquet": "table/parquet",
+  "png": "image/png",
+  "jpg": "image/jpeg",
+  "jpeg": "image/jpeg",
+  "webp": "image/webp",
+  "svg": "image/svg",
+  "gif": "image/gif",
+  "avif": "image/avif",
+  "tif": "image/tiff",
+  "tiff": "image/tiff",
+  "heic": "image/heic",
+  "psd": "image/psd",
+  "bmp": "image/bmp",
+  "wav": "audio/wav",
+  "mp3": "audio/mp3",
+  "ogg": "audio/ogg",
+  "oga": "audio/ogg",
+  "m4a": "audio/m4a",
+  "flac": "audio/flac",
+  "opus": "audio/opus",
+  "mp4": "video/mp4",
+  "m4v": "video/mp4",
+  "webm": "video/webm",
+  "mov": "video/mov",
+  "mkv": "video/mkv",
+  "avi": "video/avi",
+  "stl": "mesh/stl",
+  "3mf": "mesh/3mf",
+  "glb": "mesh/glb",
+  "gltf": "mesh/gltf",
+  "obj": "mesh/obj",
+  "ply": "mesh/ply",
+  "step": "mesh/step",
+  "stp": "mesh/step",
+  "blend": "mesh/blend",
+  "vox": "mesh/vox",
+  "fbx": "mesh/fbx",
+  "gcode": "print/gcode",
+  "html": "page/html",
+  "htm": "page/html",
+  "url": "link/url",
+  "geojson": "place/geojson",
+  "gpx": "place/gpx",
+  "kml": "place/kml",
+  "ics": "deadline/ics",
+  "vcf": "contact/vcf",
+  "css": "style/css",
+  "safetensors": "model/safetensors",
+  "gguf": "model/gguf",
+  "json": "data/json",
+  "zip": "data/zip",
+  "sqlite": "data/sqlite",
+  "db": "data/sqlite",
+  "py": "code/text",
+  "js": "code/text",
+  "ts": "code/text"
+ },
+ "mime": {
+  "markdown": "text/markdown; charset=utf-8",
+  "md": "text/markdown; charset=utf-8",
+  "plain": "text/plain; charset=utf-8",
+  "txt": "text/plain; charset=utf-8",
+  "text": "text/plain; charset=utf-8",
+  "srt": "application/x-subrip",
+  "vtt": "text/vtt",
+  "html": "text/html; charset=utf-8",
+  "css": "text/css; charset=utf-8",
+  "json": "application/json",
+  "geojson": "application/geo+json",
+  "csv": "text/csv; charset=utf-8",
+  "tsv": "text/tab-separated-values; charset=utf-8",
+  "url": "text/uri-list; charset=utf-8",
+  "pdf": "application/pdf",
+  "ics": "text/calendar; charset=utf-8",
+  "vcf": "text/vcard; charset=utf-8",
+  "svg": "image/svg+xml",
+  "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "epub": "application/epub+zip",
+  "stl": "model/stl",
+  "3mf": "model/3mf",
+  "glb": "model/gltf-binary",
+  "gltf": "model/gltf+json",
+  "obj": "model/obj",
+  "ply": "application/octet-stream",
+  "gcode": "text/x.gcode",
+  "zip": "application/zip",
+  "mp3": "audio/mpeg",
+  "wav": "audio/wav",
+  "m4a": "audio/mp4",
+  "ogg": "audio/ogg",
+  "flac": "audio/flac",
+  "opus": "audio/ogg",
+  "mp4": "video/mp4",
+  "mov": "video/quicktime",
+  "png": "image/png",
+  "jpeg": "image/jpeg",
+  "webp": "image/webp",
+  "gif": "image/gif",
+  "avif": "image/avif"
+ },
+ "suffix": {
+  "plain": "txt",
+  "markdown": "md",
+  "text": "txt",
+  "jpeg": "jpg",
+  "url": "url"
+ },
+ "times": [
+  "seconds",
+  "minutes",
+  "hours"
+ ],
+ "qualities": [
+  "exact",
+  "good",
+  "guess"
+ ],
+ "needs": [
+  "model",
+  "gpu",
+  "internet"
+ ],
+ "blocks": [
+  "image",
+  "gallery",
+  "text",
+  "code",
+  "table",
+  "audio",
+  "video",
+  "mesh",
+  "document",
+  "colors",
+  "facts",
+  "link",
+  "place"
+ ]
+}

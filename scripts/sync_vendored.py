@@ -47,8 +47,12 @@ def _module_text(filename: str, attribute: str) -> str:
     loader = _ReadOnlySourceLoader("_generated_" + Path(filename).stem, str(SRC_PY / filename))
     spec = importlib.util.spec_from_file_location(loader.name, loader.path, loader=loader)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return getattr(module, attribute)
+    sys.modules[spec.name] = module          # dataclasses look their module up while it loads
+    try:
+        spec.loader.exec_module(module)
+        return getattr(module, attribute)
+    finally:
+        sys.modules.pop(spec.name, None)
 
 
 def launcher_text() -> str:
@@ -62,6 +66,7 @@ GENERATED_JS = (
     ("copilot-launcher.js", "copilot_launcher.py", "LAUNCHER_JS"),
     ("related.js", "related_element.py", "RELATED_JS"),          # the <hoard-related> element
     ("uri-links.js", "uri_links_element.py", "URI_LINKS_JS"),    # «family links»: hoardLinks.enhance and <hoard-links>
+    ("family-materials.json", "fam_materials.py", "VOCABULARY_JSON"),   # the vocabulary of materials
 )
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
@@ -76,6 +81,9 @@ JS_COMPANIONS = {
     "uri_links_element.py": ("uri-links.js", "fam-open.js"),
     "fam_open.py": ("fam-open.js", "uri-links.js", "uri_links_element.py"),
     "copilot_launcher.py": ("copilot-launcher.js",),
+    "fam_materials.py": ("materials.js", "family-materials.json"),
+    "materials.js": ("family-materials.json",),
+    "family-materials.json": ("materials.js",),
 }
 
 
