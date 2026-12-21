@@ -397,7 +397,7 @@ class HoardKnown extends HTMLElement {
     const base = this._endpoint().replace(/\/known$/, '/related/open');
     try {
       const res = await fetch(base, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Hoard-Request': '1' },
-        body: JSON.stringify({ uri, locator, start: true }) });
+        body: JSON.stringify({ uri, locator, start: true, title, origin: window.hoardGestures?.here?.(this) }) });
       if ((await res.json()).ok) return;
       const target = await (await fetch(`${base}?${new URLSearchParams({ uri, ...(locator ? { locator } : {}) })}`, { credentials: 'same-origin' })).json();
       if (/^https?:/i.test(String(target.url || ''))) window.open(target.url, '_blank', 'noopener');

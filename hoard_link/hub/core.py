@@ -989,7 +989,7 @@ class Hub:
             else:
                 res = desktop.open_window(remote["url"], app.id, self.config.profiles_dir, browser=self.config.browser,
                                           size=(int(self.config.window_size[0]), int(self.config.window_size[1])),
-                                          engine=self.config.window_engine, name=app.name, icon=app.icon_path)
+                                          engine=self.config.window_engine, name=app.name, icon=app.icon_path, home=remote["url"])
             res.update(app=app_id, where=remote["where"])
             return res
         h = procs.health(app)
@@ -1010,7 +1010,7 @@ class Hub:
         else:
             res = desktop.open_window(app.url, app.id, self.config.profiles_dir, browser=self.config.browser,
                                       size=(int(self.config.window_size[0]), int(self.config.window_size[1])),
-                                      engine=self.config.window_engine, name=app.name, icon=app.icon_path)
+                                      engine=self.config.window_engine, name=app.name, icon=app.icon_path, home=app.url)
         res["app"] = app_id
         if started:
             res["started"] = started

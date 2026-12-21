@@ -294,7 +294,7 @@ class AppWindow {
     ]).popup(options);
   }
 
-  goHome() { this.beforeHome?.(); this.go(this.args.url); }
+  goHome() { this.beforeHome?.(); this.go(this.args.home || this.args.url); }
 
   /** The keys the menu shows, also when the page has the focus. */
   key(e, input) {

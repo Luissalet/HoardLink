@@ -210,8 +210,9 @@ person's things (`facts`). The card shows the rows and one line «Además, N lla
 
 `POST /api/open` accepts `origin: {view, hash, label}` (only the Hub's own `#hub/...` addresses are kept). The
 record of «Seguir donde lo dejaste» keeps it, the card links back («Volver a la búsqueda «…»»), and
-`GET /api/today/return?uri=` / `hub_return_point {uri?}` answer `{found, origin, url}`: the Hub address that runs
-the same search with the same filters and marks the row opened last (`sel=` in the search address).
+`GET /api/today/return?uri=` answers `{found, origin, url}`: the Hub address that runs the same search with the same
+filters and marks the row opened last (`sel=` in the search address). From any window to any other, see
+[The way back](open-uri.md#the-way-back); `hub_return_point` answers for both.
 
 ### Avisos de operación en la portada
 

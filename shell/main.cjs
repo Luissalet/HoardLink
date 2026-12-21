@@ -39,7 +39,7 @@ function start() {
   const log = logger(path.join(dataDir, 'hoard-window.log'));
 
   // One window per app: a second launch shows the first, at the address it was given.
-  if (!app.requestSingleInstanceLock({ url: args.url, hidden: args.hidden })) { app.exit(0); return; }
+  if (!app.requestSingleInstanceLock({ url: args.url, home: args.home, hidden: args.hidden })) { app.exit(0); return; }
 
   const isHub = args.id === '_hub' && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(new URL(args.url).origin);
   const hubData = dataFolder(dataDir, args.id);
@@ -191,12 +191,14 @@ function start() {
   }
 
   app.on('second-instance', (_e, argv, _dir, data) => {
-    const asked = data?.url || require('./lib/args.cjs').parse(argv).url;
+    const said = require('./lib/args.cjs').parse(argv);
+    const asked = data?.url || said.url;
+    const home = data?.home || said.home;
     if (data?.hidden) return;
     window?.show();
     refresh();
     // The Hub opening one thing of an app whose window is already there.
-    const plain = (u) => { try { const x = new URL(u); return x.pathname === '/' && !x.search && !x.hash; } catch { return true; } };
+    const plain = (u) => { try { const x = new URL(u); return (x.pathname === '/' && !x.search && !x.hash) || (home && x.href === new URL(home).href); } catch { return true; } };
     if (window && asked && window.mine(asked) && !plain(asked) && window.view.webContents.getURL() !== asked) window.go(asked);
   });
 

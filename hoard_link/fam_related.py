@@ -603,10 +603,11 @@ def open_target(uri: Any, locator: Any = None, *, timeout_s: float = 1.5, full: 
     return _fam_open.open_target(uri, locator, timeout_s=timeout_s, fetch=_fetch)
 
 
-def open_in_app(uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window") -> dict[str, Any]:
+def open_in_app(uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window",
+                origin: Any = None, title: Any = None) -> dict[str, Any]:
     """Open ``uri`` the way the Hub's Buscar and palette do: the Hub's ``POST /api/open`` (its own window, the app's
     bridge, a start only with ``start=True``), relayed with this app's token (:func:`hoard_link.fam_open.open_in_app`)."""
-    return _fam_open.open_in_app(uri, locator, start=start, mode=mode)
+    return _fam_open.open_in_app(uri, locator, start=start, mode=mode, origin=origin, title=title)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -681,7 +682,8 @@ def install_fastapi(app: Any, *, path: str = RELATED_PATH, scope: Any = None, ex
                                 headers={"Cache-Control": "no-store"})
         body = await asyncio.to_thread(open_in_app, payload.get("uri"), payload.get("locator"),
                                        start=payload.get("start") is True,
-                                       mode="browser" if payload.get("mode") == "browser" else "window")
+                                       mode="browser" if payload.get("mode") == "browser" else "window", title=payload.get("title"),
+                                       origin=_fam_open.page_origin(payload.get("origin"), request.headers.get("referer")))
         return JSONResponse(body, status_code=int(body.get("status") or 200), headers={"Cache-Control": "no-store"})
 
     async def script_route(request: Any) -> Any:

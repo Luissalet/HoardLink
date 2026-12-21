@@ -51,6 +51,7 @@ FACET_MODULES = (
     "proposals",
     "taste",
     "open_uri",
+    "arrivals",
     "handoffs",
     "flows",
     "materials",

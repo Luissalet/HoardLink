@@ -678,7 +678,7 @@ class Handle {
 
   async post(ep, headers, uri, locator, start) {
     try {
-      const body = { uri, start };
+      const body = { uri, start, origin: window.hoardGestures?.here?.() };
       if (locator) body.locator = locator;
       const r = await fetch(ep, { method: 'POST', credentials: 'same-origin',
         headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

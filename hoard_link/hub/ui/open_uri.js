@@ -60,7 +60,7 @@
     async open(uri, locator, {start = false, mode = 'window', title, origin} = {}) {
       const result = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined,
-          origin: origin || undefined})}));
+          origin: {...window.hoardGestures?.here?.(), ...origin}})}));      // where the person is, and what the caller knows better
       if (result?.ok) window.HubTodayHome?.resumeChanged?.();
       // The Hub runs on a machine that cannot open windows here: the page goes to the address itself.
       if (result?.mode === 'url' && result.url) { const detail = {app: result.app, name: title}; if (window.HubAway?.open) window.HubAway.open(result.url, detail); else location.href = result.url; }

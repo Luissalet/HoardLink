@@ -1025,16 +1025,19 @@ class TodayHomeFacet(Facet):
             "annotations": {"readOnlyHint": True},
         }, {
             "name": RETURN_TOOL,
-            "description": "The way back to where an item was opened from in the Hub / volver al punto de partida.\n"
-                           "Given a hoard:// URI (or nothing: the last item opened), returns the Hub page it was "
-                           "opened from with its query, filters and row (origin: {view, hash, label}, url: the Hub "
-                           "address that restores them), so an app or an agent can send the person back. "
-                           "found: false when the item was not opened from a Hub page. Read only. "
-                           "Example: {\"uri\": \"hoard://kafka/document/41\"}. Keywords: volver, de dónde venía.",
+            "description": "The way back to where an item was opened from, in the Hub or in any app / volver al punto "
+                           "de partida.\nGiven a hoard:// URI, an app (the last item opened in it) or nothing (the "
+                           "last one opened anywhere), returns where the person was (origin: app, page, title; url) "
+                           "and, with go: true, takes them there: the window comes forward with the search, the "
+                           "filters, the row and the scroll as they were. found: false when nothing was opened from "
+                           "anywhere. Example: {\"uri\": \"hoard://kafka/document/41\", \"go\": true}. "
+                           "Keywords: volver, de dónde venía, atrás, go back.",
             "inputSchema": {"type": "object", "properties": {
-                "uri": {"type": "string", "description": "The item's hoard:// URI; leave out for the last one opened."}},
+                "uri": {"type": "string", "description": "The item's hoard:// URI."},
+                "app": {"type": "string", "description": "The app the person is in now."},
+                "go": {"type": "boolean", "default": False, "description": "Go there instead of only saying where it is."}},
                 "additionalProperties": False},
-            "annotations": {"readOnlyHint": True},
+            "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True},
         }, {
             "name": "hub_pin_item",
             "description": "Pin a family item or passage to the Hub's Home and command palette, or remove it. "
@@ -1057,7 +1060,15 @@ class TodayHomeFacet(Facet):
             if isinstance(fresh, str):
                 fresh = fresh.strip().lower() in ("1", "true", "yes", "on")
             return self.report(fresh=bool(fresh), period=args.get("period"), block=args.get("block"))
-        return {TOOL_NAME: hub_today_home, RETURN_TOOL: lambda args: self.return_point(args.get("uri")),
+
+        def hub_return_point(args: dict[str, Any]) -> dict[str, Any]:
+            uri, app, go = args.get("uri"), args.get("app"), args.get("go") in (True, "true", 1)
+            arrivals = self.hub.facet("arrivals")
+            found = arrivals.point(uri, app) if arrivals is not None else {"found": False}
+            if found.get("found"):
+                return arrivals.back(uri=uri, app=app) if go else found
+            return self.return_point(uri) if not app else found
+        return {TOOL_NAME: hub_today_home, RETURN_TOOL: hub_return_point,
                 "hub_pin_item": self.set_pin}
 
 

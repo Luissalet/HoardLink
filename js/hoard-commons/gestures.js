@@ -6,6 +6,8 @@
 //   Space    a large look at what is selected, with arrows to the next thing. Escape or Space closes it.
 //   Ctrl K   do something with what is selected: turn it into something else, the app's own actions, ask Faustus, have
 //            it done tonight, go to another app, find anything in the family.
+//   Back     what was opened from somewhere else says where from, and Alt+Shift+V (or one press) goes back to that window,
+//            with the row, the scroll and the filters as they were.
 //   Tray     the bottom edge: things left there are the same in every window, because the Hub keeps them. Drag to it,
 //            from it, and onto anything that can take what you drag.
 //
@@ -15,9 +17,10 @@
 //   selection: () => ['hoard://…']            what is selected, when the page marks it some other way
 //   actions: [{ id, title: {es, en}, keywords, icon, keys, when(things), run(things) }]     rows of the app in Ctrl K
 //   onDrop: (things, target) => true          the app takes the drop itself
-//   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch']   or  true  for all of them
+//   place: () => ({title, uri})               where the person is, when the page's title does not say it
+//   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch', 'back']   or  true  for all of them
 //
-// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), shortcut(), toast(), paint(), ratio().
+// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), shortcut(), toast(), paint(), ratio(), here(), goBack().
 // <hoard-preview uri="hoard://…" small></hoard-preview> paints a thing anywhere; .data = {blocks} paints without asking.
 
 const VERSION = '1';
@@ -45,6 +48,7 @@ const TEXT = {
     copied: 'Dirección copiada', queued: 'Se hará esta noche', confirm: 'Falta un dato', lost: 'No se sabe si se hizo', repeat: 'Repetir', answer: 'Continuar', back: 'Volver', own: (a) => `Comandos de ${a}`, yes: 'Sí', cancel: 'Cancelar',
     seconds: 'segundos', minutes: 'minutos', hours: 'horas', perspective: 'Perspectiva', front: 'Alzado', top: 'Planta', side: 'Perfil', dims: 'Cotas', play: 'Escuchar', pause: 'Pausa',
     talk: 'Hablar: mantén pulsado', rows: (n) => `${n} filas`, pages: (n) => (n === 1 ? '1 página' : `${n} páginas`), of: (a, b) => `${a} de ${b}`, visit: 'Abrir la página', unselect: 'Sin selección',
+    backTo: (a) => `Volver a ${a}`, backSearch: (a) => (a ? `Volver a la búsqueda «${a}»` : 'Volver a la búsqueda'), backTitle: (a) => `Volver a «${a}»`, backHide: 'No volver', desk: 'la Mesa',
   },
   en: {
     look: 'Quick look', close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
@@ -57,6 +61,7 @@ const TEXT = {
     copied: 'Address copied', queued: 'It will be done tonight', confirm: 'One detail is missing', lost: 'Nobody knows whether it was done', repeat: 'Repeat', answer: 'Continue', back: 'Back', own: (a) => `${a} commands`, yes: 'Yes', cancel: 'Cancel',
     seconds: 'seconds', minutes: 'minutes', hours: 'hours', perspective: 'Perspective', front: 'Front', top: 'Top', side: 'Side', dims: 'Sizes', play: 'Play', pause: 'Pause',
     talk: 'Talk: hold it down', rows: (n) => `${n} rows`, pages: (n) => (n === 1 ? '1 page' : `${n} pages`), of: (a, b) => `${a} of ${b}`, visit: 'Open the page', unselect: 'Nothing selected',
+    backTo: (a) => `Back to ${a}`, backSearch: (a) => (a ? `Back to the search “${a}”` : 'Back to the search'), backTitle: (a) => `Back to “${a}”`, backHide: 'Stay here', desk: 'the Desk',
   },
 };
 const TYPES = {
@@ -286,6 +291,11 @@ dialog.capa>.h-suelto:focus{outline:none}
 .bandeja .asa .h-ic{width:14px;height:14px}
 .bandeja .asa.marcha .h-prog{width:44px;flex:none}.bandeja .asa+.asa{border-left:1px solid var(--hoard-linea-suave)}
 .bandeja.abierta{height:92px}
+.vuelta{position:fixed;z-index:70;left:12px;bottom:var(--hoard-back-bottom,var(--hoard-tray-bottom,0px));max-width:min(400px,calc(50vw - 90px));display:flex;align-items:stretch;height:24px;border-radius:9px 9px 0 0;overflow:hidden;color:var(--hoard-tinta)}
+.vuelta button{display:flex;align-items:center;gap:7px;min-width:0;height:100%;padding:0 6px 0 9px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
+.vuelta button:hover{color:var(--hoard-tinta)}.vuelta button:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:-2px;border-radius:inherit}
+.vuelta .h-ic{width:14px;height:14px}.vuelta .corta{line-height:18px}.vuelta .t3{white-space:nowrap}
+.vuelta button+button{padding:0 8px 0 4px;flex:none;color:var(--hoard-tinta-3)}
 .bandeja .cosas{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 10px;overflow-x:auto;scrollbar-width:none;min-width:120px}
 .bandeja .lado{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 6px;border-left:1px solid var(--hoard-linea-suave)}
 .bandeja.recibe{box-shadow:inset 0 0 0 1.5px var(--hoard-acento),var(--hoard-s3)}
@@ -307,6 +317,7 @@ dialog.capa>.h-suelto:focus{outline:none}
   .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}
   .cab .no-m{display:none}
   .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-fila>.h-tecl{display:none}.pal-l .h-fila>.otra{display:none!important}.h-paleta input{height:52px;font-size:16px}
+  .vuelta{left:calc(12px + var(--voz,0px));height:38px;max-width:calc(100vw - 72px - var(--voz,0px));bottom:calc(var(--hoard-back-bottom,var(--hoard-tray-bottom,0px)) + var(--sube-vuelta,0px))}.vuelta button{padding-left:12px}.vuelta button+button{padding:0 12px 0 8px}
   .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:calc(12px + var(--voz,0px));transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
 }
 `);
@@ -1117,10 +1128,12 @@ export async function openThing(thing) {
   if (!thing.uri) return;
   if (typeof g.open === 'function' && thing.app === info.app && g.open(thing) !== false) return;
   try {
-    const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, start: true } }).catch((error) => { if (error.body && error.body.url) return error.body; throw error; });
-    if (!got.opened && got.url) window.open(got.url, '_blank', 'noopener');
+    const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, start: true, title: thing.title || undefined, origin: here(thing.el), mode: coarse() ? 'page' : undefined } }).catch((error) => { if (error.body && error.body.url) return error.body; throw error; });
+    if (!got.opened && got.url) follow_(got.url);
   } catch (error) { complain(error); }
 }
+/** No window of the family's to use: another tab, or this same one on a phone, where going back is the browser's own gesture. */
+const follow_ = (url) => { if (coarse()) location.assign(url); else window.open(url, '_blank', 'noopener'); };
 const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: 'window' } }).catch(complain);
 
 /** How the Hub is told what to convert: a thing by its address, or what the tray holds that is no app's yet. */
@@ -1421,7 +1434,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
   };
   const drop = () => { on = []; routes = []; formats = []; goals = null; plans = []; header(); later(); render(); input.focus(); };
   const collect = () => {
-    const text = input.value.trim(); const out = []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
+    const text = input.value.trim(); const out = way ? [{ id: 'back', group: t('goto'), title: wayText(), detail: wayFrom(), icon: 'previous', keys: BACK_KEYS(), keywords: 'volver atras regresar anterior back return', weight: on.length ? -1 : 20, run: goBack }] : []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
     if (only) return only;
     const said = new Set(plans.map((p) => p.id + (p.into?.uri || '')));
     plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length ? on : null }), always: true, weight: 62 - i * 3 }));
@@ -1594,6 +1607,7 @@ function above() {
 }
 function drawTray() {
   const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging || folded.size > 0);
+  raiz?.style.setProperty('--sube-vuelta', !wanted ? '0px' : trayOpen || dragging ? '100px' : '44px');
   if (!wanted) { trayBox?.remove(); trayBox = null; toasts?.style.removeProperty('--sube'); return; }
   layer(); if (!trayBox) { trayBox = el('div.bandeja.h-suelto', { role: 'region', 'aria-label': t('tray') }); raiz.append(trayBox); wireTray(trayBox); }
   const open = (trayOpen && (held.length > 0 || !folded.size)) || Boolean(dragging); const was = trayBox.classList.contains('abierta'); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
@@ -1628,6 +1642,78 @@ function wireTray(node) {
     if (things.length) tray.add(things); else if (files.length) tray.addFiles(files); else if (web) tray.add([{ url: web.trim(), title: words && words !== web ? words.slice(0, 120) : hostOf(web), type: 'link/url' }]); else if (words.trim()) tray.add([{ text: words, title: words.trim().slice(0, 60), type: 'text/plain' }]);
   });
 }
+
+// ------------------------------------------------------------------------------------------------------------ the way back
+
+const pageHere = () => location.pathname + location.search + location.hash;
+/** A selector that finds the same box again after the page has been loaded once more. */
+function pathTo(node) {
+  const steps = [];
+  for (let n = node; n && n !== doc.body && n !== root && steps.length < 12; n = n.parentElement) {
+    if (n.id && !/\d{4}/.test(n.id)) { steps.unshift('#' + CSS.escape(n.id)); return steps.join('>'); }
+    steps.unshift(`${n.localName}:nth-child(${[...(n.parentElement?.children || [])].indexOf(n) + 1})`);
+  }
+  return 'body>' + steps.join('>');
+}
+function headline() {
+  const name = plain(pageName()); const own = (x) => { const w = plain(x); return !w || w === name || w === plain(info.name) || w === info.app; };
+  return String(doc.title || '').split(/\s+[·|—–-]\s+/).filter((x) => !own(x))[0] || (doc.querySelector('main h1,h1')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+/** Where the person is: what whoever opens something sends with it, so that there is a way back. `from` is what was pressed. */
+export function here(from = null) {
+  const at = from instanceof Element ? from : pressed && shown(pressed) ? pressed : deepActive();
+  let said = null; try { said = typeof g.place === 'function' ? g.place() : null; } catch { said = null; }
+  const thing = pageThing(); const scroll = [];
+  for (let n = at instanceof Element ? at : null; n && scroll.length < 6; n = n.parentElement || n.getRootNode()?.host) if (n.scrollTop > 0 && n !== root && n !== doc.body) scroll.push([pathTo(n), Math.round(n.scrollTop)]);
+  if (scrollY > 0) scroll.push(['', Math.round(scrollY)]);
+  return { page: pageHere(), title: said?.title || thing?.title || headline() || undefined, uri: said?.uri || thing?.uri, view: said?.view, row: at instanceof Element ? asThing(at)?.uri : undefined, scroll: scroll.length ? scroll : undefined };
+}
+let way = null; let wayBox = null; let askedAt = 0; let askedPage = '';
+const session = { get(k) { try { return JSON.parse(sessionStorage.getItem('hoard-back.' + k)); } catch { return null; } }, set(k, v) { try { if (v == null) sessionStorage.removeItem('hoard-back.' + k); else sessionStorage.setItem('hoard-back.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
+const BACK_KEYS = () => (lang() === 'es' ? 'Alt+Mayús+V' : 'Alt+Shift+V');
+const wayText = () => {
+  const o = way?.origin || {}; if (o.view === 'search') return t('backSearch', o.title); if (o.title) return t('backTitle', o.title);
+  if (o.app !== 'hub') return t('backTo', shortName(o.app_name || o.app));
+  return t('backTo', /^\/#(?!mesa|hub\/home)/.test(o.page || '') ? 'Hub' : t('desk'));
+};
+const wayFrom = () => { const o = way?.origin || {}; return o.title && o.view !== 'search' ? (o.app === 'hub' ? 'Hub' : shortName(o.app_name || o.app)) : ''; };
+function drawWay() {
+  if (!way || isOff('back') || nested) { wayBox?.remove(); wayBox = null; return; }
+  layer(); if (!wayBox) { wayBox = el('div.vuelta.h-suelto', { role: 'navigation' }); raiz.append(wayBox); }
+  const words = wayText(); wayBox.setAttribute('aria-label', words);
+  wayBox.replaceChildren(el('button', { type: 'button', title: `${words} · ${BACK_KEYS()}`, 'aria-keyshortcuts': 'Alt+Shift+V', onclick: goBack }, icon('previous'), el('span.corta', null, words), wayFrom() ? el('span.t3', null, wayFrom()) : null),
+    el('button', { type: 'button', title: t('backHide'), 'aria-label': t('backHide'), onclick: () => forgetWay() }, icon('x')));
+}
+function forgetWay() { if (way) session.set('left', [...(session.get('left') || []), way.id].slice(-30)); way = null; session.set('way', null); drawWay(); }
+/** Back to where this was opened from: its window comes forward; with no window to bring, this page follows. */
+export async function goBack() {
+  if (!way) return false; const { id } = way;
+  try { const got = await ask('/api/arrival/back', { method: 'POST', body: { id, mode: coarse() ? 'page' : undefined } }); forgetWay(); if (!got.opened && got.url) location.assign(got.url); return true; } catch (error) { if (error.status === 404) forgetWay(); complain(error); return false; }
+}
+const later_ = (find, ms = 8000) => new Promise((resolve) => {
+  const now = find(); if (now) { resolve(now); return; }
+  const done = (value) => { eye.disconnect(); clearTimeout(end); resolve(value); };
+  const eye = new MutationObserver(() => { const hit = find(); if (hit) done(hit); }); eye.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-hoard-thing'] }); const end = setTimeout(() => done(null), ms);
+});
+const nodeOf = (uri) => { const all = [...doc.querySelectorAll(`[data-hoard-thing="${CSS.escape(uri)}"]`)].filter(shown); return all.find((n) => n.matches('[tabindex],a,button')) || all[0] || null; };
+const inSight = (node) => { const r = node.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height > 0; };
+function glint(node) { if (reduced() || !node.animate) return; node.animate([{ boxShadow: 'inset 0 0 0 100vmax color-mix(in srgb,var(--hoard-acento,#ecb84f) 22%,transparent)' }, { boxShadow: 'inset 0 0 0 100vmax transparent' }], { duration: 900, easing: 'ease-out' }); }
+/** The page as it was left: the scroll of its boxes, then the row in sight with the focus on it. */
+async function putBack({ row, scroll }) {
+  for (const [path, top] of scroll || []) if (path) later_(() => { const n = doc.querySelector(path); return n && n.scrollHeight >= top + n.clientHeight - 2 ? n : null; }, 4000).then((n) => { if (n) n.scrollTop = top; }); else later_(() => (root.scrollHeight >= top + innerHeight - 2 ? root : null), 4000).then((n) => { if (n) scrollTo(0, top); });
+  const node = row && await later_(() => nodeOf(row)); if (!node) return;
+  if (!inSight(node)) node.scrollIntoView({ block: 'center' }); if (!node.contains(deepActive())) node.focus?.({ preventScroll: true }); pressed = node; glint(node);
+}
+async function lookBack(force = false) {
+  if (isOff('back') || nested || doc.hidden) return; const page = pageHere(); if (!force && page === askedPage && Date.now() - askedAt < 1500) return; askedPage = page; askedAt = Date.now();
+  const got = await ask(`/api/arrival?app=${q(info.app)}&page=${q(page)}`).catch(() => null); if (!got) return;
+  const back = got.returned; if (back && !(session.get('back') || []).includes(back.id)) { session.set('back', [...(session.get('back') || []), back.id].slice(-30)); putBack(back); }
+  if (!got.found || got.id === way?.id || (session.get('left') || []).includes(got.id)) return;
+  way = { id: got.id, uri: got.uri, ts: got.ts, origin: got.origin }; session.set('way', way); drawWay();
+  // Arrived by an address in a page that does not mark what it opened: the row itself says it.
+  if (got.exact && parse(got.uri)) later_(() => nodeOf(got.uri), 5000).then((node) => { if (!node || node.matches(MARKED) || pageThing()?.uri === got.uri) return; if (!inSight(node)) node.scrollIntoView({ block: 'center' }); pressed = node; glint(node); });
+}
+window.addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyV' && way && !isOff('back')) { e.preventDefault(); e.stopPropagation(); goBack(); } }, true);
 
 // ------------------------------------------------------------------------------------------------------------ drag and drop
 
@@ -1800,8 +1886,8 @@ doc.addEventListener('pointerdown', (e) => {
 }, true);
 /** A style of its own for a module that draws in our layer. */
 const dress = (css) => { layer(); const sheets = host.shadowRoot.adoptedStyleSheets; if (!sheets.includes(css)) host.shadowRoot.adoptedStyleSheets = [...sheets, css]; };
-export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert, layer, dress, above, actionRows, openApp, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
-const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, here, convert, layer, dress, above, actionRows, openApp, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
+const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, here, goBack, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 /** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */
@@ -1814,6 +1900,8 @@ async function start() {
   if (coarse() && !nested && !isOff('talk')) setTimeout(() => voice().then((v) => v.edge()).catch(() => {}), 600);
   import(FAMILY + 'place.js').catch(() => {});                        // where each thing was left (place.js)
   for (const job of running()) if (Date.now() - job.at < 6 * 36e5) follow(job.id, job.title); else store.set('jobs', running().filter((x) => x.id !== job.id));
+  const kept = session.get('way'); if (kept && Date.now() / 1000 - kept.ts < 43200) { way = kept; drawWay(); }
+  lookBack(true); for (const type of ['hashchange', 'popstate', 'focus', 'pageshow']) addEventListener(type, () => lookBack()); doc.addEventListener('visibilitychange', () => lookBack());
   if (isOff('tray')) return; tray.refresh();
   addEventListener('focus', () => tray.refresh()); doc.addEventListener('visibilitychange', () => { if (!doc.hidden) tray.refresh(); });
   // Another window may have left something: it is asked when the pointer comes in, which is before anybody can look for it here.

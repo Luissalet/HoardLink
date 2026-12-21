@@ -12,7 +12,7 @@ import fs from "node:fs";
 import { status as familyStatus } from "../hoard-link.js";
 import { knowRecall } from "./fam-services.js";
 import { installKnown } from "./fam-known.js";
-import { openInApp, openTarget as openTargetFull, START_TIMEOUT_S } from "./fam-open.js";
+import { openInApp, openTarget as openTargetFull, pageOrigin, START_TIMEOUT_S } from "./fam-open.js";
 import { createHash } from "node:crypto";
 
 export const RELATED_PATH = "/api/family/related";
@@ -440,7 +440,7 @@ export function installRelated(app, { path = RELATED_PATH, scope = undefined, ex
     }
     const start = payload.start === true;
     const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: payload.mode === "browser" ? "browser" : "window",
-      timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3) });
+      timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3), title: payload.title, origin: pageOrigin(payload.origin, req.headers?.referer) });
     res.set("Cache-Control", "no-store").status(Number(body.status) || 200).json(body);
   });
   if (script) {

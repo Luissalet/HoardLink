@@ -153,8 +153,28 @@ Every route answers the Hub's page or a family token only; anything else gets `4
   memory that is slow or stopped never makes an item missing.
 
 `POST /api/open {uri, locator?, start?, mode?}` abre el elemento. Las apps con `open_route` reciben la URI en su
-puente. Las demás usan su ventana habitual o una pestaña si se solicita `mode: "browser"`. Si la app requiere
-arranque, `start: true` lo autoriza. En su ausencia la respuesta es `409 not_running` con el destino resuelto.
+puente. Las demás usan su ventana habitual o una pestaña si se solicita `mode: "browser"`; con `mode: "page"` no se
+abre nada aquí y la página que lo pide va a `url` ella misma, como en un teléfono. Si la app requiere arranque,
+`start: true` lo autoriza. En su ausencia la respuesta es `409 not_running` con el destino resuelto. Una ventana que
+ya está abierta va al sitio pedido; si se pide la dirección de la app sin más, solo pasa delante.
+
+### The way back
+
+`POST /api/open` also takes `title` and `origin: {page, title?, uri?, row?, scroll?, view?}`: where the person was. `page` is a
+path of the app that sends it (the app is the one that asks with its token, or the Hub's own page), `row` the thing that was
+pressed and `scroll` the boxes that were scrolled, `[[selector, top]]`. The shared code sends it on its own
+(`window.hoardGestures.here()`): the common gestures, `<hoard-related>`, `<hoard-known>` and the family links. An app that
+opens with its own code passes the same object to `fam_open.open_in_app(..., origin=)` / `openInApp(…, { origin })`; without
+one, the page named by `Referer`, and at least the app's window, are still a way back. Facet `arrivals`
+(`hoard_link/hub/arrivals.py`):
+
+| | |
+|---|---|
+| `GET /api/arrival?app=&page=` | `{found, exact, id, uri, title, ts, origin: {app, app_name, page, title, uri, view}}`: whether that page was opened from somewhere. An app that rewrites its address as it loads is still recognised for two minutes; an arrival counts for twelve hours. `returned: {id, row, scroll}` on the page somebody has just come back to |
+| `POST /api/arrival/back {id? \| uri? \| app?, mode?}` | brings that window forward on its page (`opened`, `url`); with `mode: "page"`, only says where and the page goes there |
+| `hub_return_point {uri?, app?, go?}` | the same for an agent: where it is, or, with `go: true`, there |
+
+Tests: `tests/hub/test_arrivals.py` (three windows, a closed one, a phone).
 
 `GET /api/open/recall?q=&limit=8&passages=1` asks the central memory (`mopple_recall`, 4 s, passages by default, with
 `dates: true`, `matched_terms: true` and `facets: ["origin_app"]`) and returns each hit already resolved: `{ok, q,

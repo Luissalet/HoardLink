@@ -337,7 +337,7 @@ def test_opening_goes_through_the_hub_and_asks_before_starting(browser, app):
     deadline = time.monotonic() + 5
     while len(app.posts) < 1 and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert app.posts == [{"uri": "hoard://links/link/7", "start": False, "locator": "p3"}]
+    assert app.posts == [{"uri": "hoard://links/link/7", "start": False, "title": "Lease guide", "locator": "p3"}]
     assert page.evaluate("window.tabs") == [] and page.evaluate("window.opened.action") == "open"
     # stopped and startable: the panel asks; cancel sends nothing, «Arrancar y abrir» sends start: true
     app.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/x", "app": "talos", "app_name": "Talos's Hoard",

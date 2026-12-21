@@ -664,7 +664,7 @@ class HoardRelated extends HTMLElement {
 
   async _post(item, start, headers) {
     try {
-      const body = { uri: item.uri, start };
+      const body = { uri: item.uri, start, title: item.title, origin: window.hoardGestures?.here?.(this) };
       if (item.locator) body.locator = item.locator;
       const res = await fetch(`${this._endpoint()}/open`, { method: 'POST', credentials: 'same-origin',
         headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

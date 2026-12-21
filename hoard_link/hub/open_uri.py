@@ -761,8 +761,9 @@ class OpenUriFacet(Facet):
             return open_in_browser(url)
         app = self.hub.get(app_id)
         size = getattr(cfg, "window_size", (1280, 860))
+        home = next((str(a.get("url") or "") for a in self._apps() if a.get("id") == app_id), "")
         return open_window(url, app_id, cfg.profiles_dir, browser=cfg.browser, size=(int(size[0]), int(size[1])),
-                           engine=cfg.window_engine, name=getattr(app, "name", name),
+                           engine=cfg.window_engine, name=getattr(app, "name", name), home=home,
                            icon=getattr(app, "icon_path", None))
 
     def open_memory_page(self, res: dict[str, Any], mode: str = "window") -> dict[str, Any]:
@@ -785,7 +786,8 @@ class OpenUriFacet(Facet):
 
     def open(self, uri: Any, locator: Any = None, *, start: bool = False, mode: str = "window",
              target: str = "app") -> dict[str, Any]:
-        """Open the resolved address in the app's own window (``mode: "browser"`` for a browser tab). A stopped app is
+        """Open the resolved address in the app's own window (``mode: "browser"`` for a browser tab, ``"page"`` when
+        the page that asks goes there itself, as on a phone: nothing is opened here). A stopped app is
         only started with ``start: true``; without it the answer is ``409 not_running`` with the resolution.
         ``target: "memory"`` opens the central memory's page for the item instead (:meth:`open_memory_page`); the
         owning app is neither started nor opened."""
@@ -808,8 +810,8 @@ class OpenUriFacet(Facet):
                         "error": str(started.get("error") or "the app did not start"), "started": started}
             res = {**res, "state": "running", "action": "open"}
         cfg = self.hub.config
-        if getattr(cfg, "isolated", False):
-            return {**res, "opened": False, "mode": "headless", **({"started": started} if started else {})}
+        if mode == "page" or getattr(cfg, "isolated", False):
+            return {**res, "opened": False, "mode": "page" if mode == "page" else "headless", **({"started": started} if started else {})}
         app = self.hub.get(res["app"])
         route = open_route_of(app.family) if app else None
         if route:
@@ -978,7 +980,7 @@ class OpenUriFacet(Facet):
         if req.caller() is None:
             return {"ok": False, "status": 401, "error": "use the hub's page or send the hub's bearer token"}
         body = req.body or {}
-        mode = "browser" if body.get("mode") == "browser" else "window"
+        mode = body["mode"] if body.get("mode") in ("browser", "page") else "window"
         res = self.open(body.get("uri"), body.get("locator"), start=body.get("start") is True, mode=mode,
                         target="memory" if body.get("target") == "memory" else "app")
         if res.get("ok"):
@@ -986,6 +988,10 @@ class OpenUriFacet(Facet):
             if home is not None:
                 home.record_open(res.get("uri"), body.get("title"), res.get("app"), body.get("origin"),
                                  locator=res.get("locator"))
+        if res.get("ok") or res.get("code") == "open_failed":                         # without a window, the page follows the address
+            arrivals = getattr(self.hub, "_facets_by_id", {}).get("arrivals")           # and this is the way back
+            if arrivals is not None:
+                arrivals.record(res, body.get("origin"), req.caller(), body.get("title"))
         return res
 
     @classmethod

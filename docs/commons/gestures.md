@@ -12,6 +12,10 @@ Three gestures, the same in every app, and one theme. The code is `hoard_link/ui
 * **Tray**: the bottom edge. What is left there is the same in every window and survives a reload, because the Hub keeps it. Drag to it,
   from it, and onto anything that can take what you drag.
 
+* **Back**: what was opened from somewhere else says where from («Volver a la búsqueda «alquiler»», «Volver a «Capítulo 7» · Writer») at the
+  bottom edge, on the left. One press, `Alt+Shift+V` or the first row of Ctrl K goes back to that window with the page, the scroll and the
+  row as they were, the focus on the row.
+
 On touch, a long press opens the look with its actions below; the tray stays folded, above the app's bar of destinations when it has one
 (`--hoard-tray-bottom` on `:root` moves it by hand).
 
@@ -49,7 +53,8 @@ window.hoardGestures = Object.assign(window.hoardGestures || {}, {
   ctrlK: true,                              // the app gives all its commands here: one palette, always this one
   open: (thing) => navigate(thing.id),      // open one of the app's things without leaving the page
   onDrop: (things, target) => false,        // true when the app took the drop itself
-  off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', 'talk', or true for all
+  place: () => ({ title: 'Capítulo 7' }),   // where the person is, when the page's title or its thing does not say it
+  off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', 'talk', 'back', or true for all
 });
 ```
 

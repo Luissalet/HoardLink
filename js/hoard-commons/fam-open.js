@@ -169,14 +169,29 @@ export async function openTarget(uri, locator = null, { timeoutS = DEFAULT_TIMEO
   }
 }
 
-/** Open `uri` in the owning app's usual window: the hub's POST /api/open relayed with the app's token. */
-export async function openInApp(uri, locator = null, { start = false, mode = "window", timeoutS = null } = {}) {
+/** Where the page that opens something is, for the way back: what it sends, or the page the browser names in Referer. */
+export function pageOrigin(origin, referer = null) {
+  if (origin && typeof origin === "object" && String(origin.page || "").startsWith("/")) {
+    return Object.fromEntries(["page", "title", "uri", "row", "scroll", "view"].filter((k) => origin[k]).map((k) => [k, origin[k]]));
+  }
+  if (HTTP.test(String(referer || ""))) {
+    const at = new URL(String(referer));
+    if (at.pathname.length > 1 || at.search) return { page: at.pathname + at.search };      // "/" may be any page of an app that routes with #
+  }
+  return {};
+}
+
+/** Open `uri` in the owning app's usual window: the hub's POST /api/open relayed with the app's token. `origin` (pageOrigin) and `title` let the page that opens offer the way back. */
+export async function openInApp(uri, locator = null, { start = false, mode = "window", timeoutS = null, origin = null, title = null } = {}) {
   try {
     if (!parse(uri)) return { ok: false, status: 400, reason: "bad_uri" };
     const body = { uri: String(uri).trim(), start: start === true };
     const loc = locatorOf(locator);
     if (loc !== null) body.locator = loc;
     if (mode === "browser") body.mode = "browser";
+    const back = pageOrigin(origin);
+    if (back.page) body.origin = back;
+    if (title) body.title = String(title).slice(0, MAX_TITLE);
     const wait = timeoutS ?? (start ? START_TIMEOUT_S : DEFAULT_TIMEOUT_S);
     const { hub, headers } = client();
     const { status, body: answer } = await request(`${hub}/api/open`, { headers, method: "POST", body, timeoutMs: Math.max(0.2, wait) * 1000 });
@@ -278,7 +293,7 @@ export function installOpen(app, { path = OPEN_PATH, script = true, timeoutS = D
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) return send(res, 400, { ok: false, reason: "bad_request" });
     const start = payload.start === true;
     const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: payload.mode === "browser" ? "browser" : "window",
-      timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3) });
+      timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3), title: payload.title, origin: pageOrigin(payload.origin, req.headers?.referer) });
     send(res, Number(body.status) || 200, body);
   });
   app.get(path + DESCRIBE_SUFFIX, async (req, res) => {
