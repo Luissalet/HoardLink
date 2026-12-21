@@ -76,7 +76,7 @@ def test_companions_and_generated_list():
     assert ("related.js", "related_element.py", "RELATED_JS") in script["GENERATED_JS"]
     assert ("copilot-launcher.js", "copilot_launcher.py", "LAUNCHER_JS") in script["GENERATED_JS"]
     assert script["with_companions"](None) is None
-    assert script["with_companions"]({"fam-related.js"}) == {"fam-related.js", "related.js", "fam-services.js"}
+    assert script["with_companions"]({"fam-related.js"}) == {"fam-related.js", "related.js", "fam-services.js", "fam-known.js", "known.js"}
     assert script["with_companions"]({"related_element.py"}) >= {"related.js", "fam-related.js"}
     assert script["with_companions"]({"link.py"}) == {"link.py"}
 

@@ -11,13 +11,14 @@
 import fs from "node:fs";
 import { status as familyStatus } from "../hoard-link.js";
 import { knowRecall } from "./fam-services.js";
+import { installKnown } from "./fam-known.js";
 import { openInApp, openTarget as openTargetFull, START_TIMEOUT_S } from "./fam-open.js";
 import { createHash } from "node:crypto";
 
 export const RELATED_PATH = "/api/family/related";
 export const OPEN_SUFFIX = "/open";
 export const SCRIPT_PATH = "/api/family/related.js";
-export const RELATED_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH]);
+export const RELATED_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, "/api/family/known.js"]);
 export const DEFAULT_LIMIT = 6;
 export const MAX_LIMIT = 20;
 export const MAX_QUERY_CHARS = 200;
@@ -387,6 +388,8 @@ export const relatedScript = () => fs.readFileSync(new URL("./related.js", impor
 /** Add the three routes to an Express app; call it before installSpa so the catch-all does not shadow them. */
 export function installRelated(app, { path = RELATED_PATH, scope = undefined, excludeApp = null, timeoutS = 1.5, script = true,
   icons = false, overfetch = DEFAULT_OVERFETCH } = {}) {
+  // What the memory already knows about the thing goes with its related items: same rules, same panel.
+  if (typeof app.post === "function") installKnown(app, { scope, script });
   const scopeFor = (req) => (typeof scope === "function" ? scope(req) : (scope !== undefined && scope !== null ? scope : (req.query.scope || null)));
   const one = (v) => (Array.isArray(v) ? v[0] : v);
   app.get(path, async (req, res) => {

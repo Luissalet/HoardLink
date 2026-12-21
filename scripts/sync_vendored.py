@@ -65,6 +65,7 @@ def launcher_text() -> str:
 GENERATED_JS = (
     ("copilot-launcher.js", "copilot_launcher.py", "LAUNCHER_JS"),
     ("related.js", "related_element.py", "RELATED_JS"),          # the <hoard-related> element
+    ("known.js", "known_element.py", "KNOWN_JS"),                # the <hoard-known> element
     ("uri-links.js", "uri_links_element.py", "URI_LINKS_JS"),    # «family links»: hoardLinks.enhance and <hoard-links>
     ("family-materials.json", "fam_materials.py", "VOCABULARY_JSON"),   # the vocabulary of materials
     ("proposals.js", "proposals_element.py", "PROPOSALS_JS"),    # <hoard-proposal> and the marks of proposed changes
@@ -86,10 +87,14 @@ GESTURES = ("fam_gestures.py", "fam-gestures.js", "service.py", "copilot.py", "c
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
 #: generated file brings that file along).
 JS_COMPANIONS = {
-    "fam-related.js": ("related.js", "fam-services.js"),
-    "related.js": ("fam-related.js",),
-    "related_element.py": ("related.js", "fam-related.js"),
-    "fam_related.py": ("fam-related.js", "related.js", "fam_open.py"),
+    "fam-related.js": ("related.js", "fam-services.js", "fam-known.js", "known.js"),
+    "related.js": ("fam-related.js", "fam-known.js", "known.js"),
+    "related_element.py": ("related.js", "fam-related.js", "fam_known.py", "known_element.py", "fam-known.js", "known.js"),
+    "fam_related.py": ("fam-related.js", "related.js", "fam_open.py", "fam_known.py", "known_element.py", "fam-known.js", "known.js"),
+    "fam-known.js": ("known.js",),
+    "known.js": ("fam-known.js",),
+    "known_element.py": ("known.js", "fam-known.js", "fam_known.py"),
+    "fam_known.py": ("known_element.py", "fam-known.js", "known.js"),
     "fam-open.js": ("uri-links.js", "fam-services.js"),
     "uri-links.js": ("fam-open.js",),
     "uri_links_element.py": ("uri-links.js", "fam-open.js"),

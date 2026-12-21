@@ -12,6 +12,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
+from hoard_link.known_element import KNOWN_JS
 from hoard_link.related_element import RELATED_JS
 
 BODY_TEXT = "The landlord Aurelio Montoya sent the lease renewal. " * 60
@@ -61,6 +62,8 @@ class App:
                     return self._send(200, outer.page, "text/html; charset=utf-8")
                 if url.path == "/related.js":
                     return self._send(200, RELATED_JS, "application/javascript")
+                if url.path == "/known.js":
+                    return self._send(200, KNOWN_JS, "application/javascript")
                 if url.path.startswith("/api/family/related"):
                     outer.requests.append((url.path, query))
                     time.sleep(outer.delay(query))
@@ -72,6 +75,8 @@ class App:
                 url = urlsplit(self.path)
                 size = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(size) or b"null")
+                if url.path == "/api/family/known":              # its own tests: test_fam_known.py
+                    return self._send(200, {"ok": False, "reason": "memory_unavailable"})
                 if url.path == "/api/family/related/open" and outer.post is not None:
                     outer.posts.append(payload)
                     status, body = outer.post(payload)

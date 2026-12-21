@@ -769,6 +769,34 @@ An item's `when` is the first ISO date (or epoch number) among the memory hit's 
 and `recorded_from`, then the dates of its `source` (`saved_at`, `created_at`, `date`, ...); `null` when there is
 none, and the element then draws no date at all (no empty slot).
 
+### What is already known
+
+`<hoard-related>` shows on top of its list what the central memory already knows about the thing (`<hoard-known>`), with no
+code in the app: `fam_related.install_fastapi` / `installRelated` add its routes with the same `scope`. It draws nothing while
+there is nothing to say, and `known="off"` leaves it out. On its own, or with other parts:
+
+```html
+<script type="module" src="/api/family/known.js"></script>
+<hoard-known uri="hoard://cicero/deck/7" item-title="Consejo de enero" text-from="#slide-text"></hoard-known>
+```
+
+- **No cuadra**: figures of the text on screen that another place gives differently (a budget, a rent, a deadline, a telephone, a
+  number of pages), with both values, where and when. «Vale» says which one holds: from then on every app where one of those things
+  is open shows it.
+- **Datos**: dated facts of the thing, with the value they had before. **Nombra**: the people, places and things it names.
+- **Por delante**, **De dónde sale y qué salió**, **Apuntado** (a note written here shows in every app where the thing is open).
+- In the element of `text-from` the names the memory knows are underlined where they are, also while someone writes. The page's nodes
+  are not touched (CSS highlights), so any framework or editor may own them; pointing at one opens its card. `marks="off"` turns it off.
+
+Routes: `POST /api/family/known {uri, title, text, scope?, parts?, lang?}`, `POST /api/family/known/note {uri, text, about?}`,
+`POST /api/family/known/settle {label, value, uris, source?}`, `GET /api/family/known.js`. The text on screen goes to the memory of this
+computer (up to 40,000 characters) and is not stored. In code: `fam_known.known(...)`, `note(...)`, `settle(...)`; Node
+`fam-known.js`. Answers are those of `mopple_known` (its `docs/KNOWN.md`), kept 15 s. Events: `hoard-known-state`,
+`hoard-known-open` (`{uri, title, locator}`, cancelable), `hoard-known-noted`, `hoard-known-settled`. Its size and colours come from
+the `--hoard-*` variables.
+
+### Files
+
 Canonical text: `hoard_link/related_element.py` (`RELATED_JS`); `js/hoard-commons/related.js` is its
 byte-identical copy (`tests/commons/test_fam_related.py` checks it). `scripts/sync_vendored.py` regenerates
 `related.js` from `RELATED_JS` (like `copilot-launcher.js`, its `GENERATED_JS` list) before it copies the Node
