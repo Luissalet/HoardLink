@@ -1,0 +1,189 @@
+[
+ {
+  "name": "assistant answer",
+  "genre": "essay",
+  "lang": "es",
+  "text": "¡Claro! Aquí tienes un artículo sobre la meditación:\n\n# Los Beneficios de la Meditación en el Mundo Actual\n\nEn el mundo actual, donde el estrés es una constante, la meditación juega un papel fundamental en nuestro bienestar. No es solo una técnica de relajación, es una forma de vida. Cabe destacar que sus beneficios son amplios, profundos y duraderos.\n\n## Un viaje hacia el interior\n\n- **Reduce el estrés:** la práctica regular ayuda a calmar la mente, permitiendo que el cuerpo se recupere.\n- **Mejora la concentración:** fomenta la atención plena y potencia la creatividad.\n- **Fortalece las emociones:** invita a la reflexión y a la conexión con uno mismo.\n\nLa meditación no solo transforma la mente, sino también el corazón — y eso, en un mundo tan acelerado, marca la diferencia. ¿El resultado? Una vida más plena.\n\nEn conclusión, la meditación es mucho más que una moda: es una herramienta poderosa para navegar la incertidumbre. ¿Quieres que lo adapte a otro tono?\n",
+  "verdict": "machine",
+  "ids": [
+   "chat-answer",
+   "calque-caps",
+   "open-era",
+   "empty-role",
+   "contrast",
+   "announce-soft",
+   "bold-lead",
+   "gerund-tail",
+   "reveal",
+   "dash",
+   "close-sum",
+   "more-than",
+   "chat-offer"
+  ]
+ },
+ {
+  "name": "stock novel",
+  "genre": "novel",
+  "lang": "es",
+  "text": "Elena soltó el aire que no sabía que estaba conteniendo. El silencio se hizo denso, casi palpable, y por primera vez en años sintió una mezcla de miedo y esperanza. Mateo la miró con una sonrisa que no llegaba a sus ojos.\n\n—No tienes que hacerlo —susurró, su voz apenas un murmullo.\n\nElla cerró los ojos un momento. Un escalofrío le recorrió la espalda. No era miedo. Era otra cosa, algo que no supo nombrar. Afuera, la lluvia golpeaba suavemente los cristales, como un latido lejano, recordándole que el mundo seguía girando.\n\n—Tal vez —dijo ella finalmente—. Tal vez es hora de dejar de huir.\n\nY quizá, solo quizá, eso era suficiente.\n",
+  "verdict": "machine",
+  "ids": [
+   "breath",
+   "image",
+   "first-time",
+   "told",
+   "gesture",
+   "contrast",
+   "close-moral",
+   "calque-tag"
+  ]
+ },
+ {
+  "name": "a writer of dialogue",
+  "genre": "novel",
+  "lang": "es",
+  "text": "Al día siguiente bajó el tío Lucas a la cuadra y encontró la burra tumbada. No se movía. Le tocó el hocico, que estaba seco, y llamó a la Frasquita a voces.\n\n—¿Qué pasa? —dijo ella desde la escalera, con las manos llenas de harina.\n\n—Que se nos muere la burra.\n\nLa Frasquita se limpió en el delantal, bajó los tres peldaños que quedaban y se plantó delante del animal. Miró a la burra, miró a su marido y luego miró el pesebre, donde había todavía media ración de la víspera, porque la burra, que era de buen comer y no había dejado un grano en once años, no la había querido.\n\n—Eso es que le diste el pienso del saco viejo.\n\n—¡Yo qué le voy a dar!\n",
+  "verdict": "clean",
+  "clean": true
+ },
+ {
+  "name": "a short stern style",
+  "genre": "novel",
+  "lang": "es",
+  "text": "Llegó el lunes. Traía barro en las botas y no se las quitó.\n\nMi padre estaba en la cocina con la radio puesta. Le señaló la silla. El hombre no se sentó. Dijo que venía por lo de la linde y que no tenía toda la tarde.\n\n—Siéntese, que esto va para largo —dijo mi padre.\n\n—De pie oigo igual.\n\nMi padre apagó la radio. Sacó del cajón la escritura, la abrió sobre el hule y puso encima la lata del café para que no se cerrase. Hacía viento. La ventana no ajustaba bien desde la reforma y el papel se movía por las esquinas, como si alguien quisiera pasar la hoja desde fuera.\n\n—Ahí lo tiene. De la encina al pozo.\n\nEl hombre no miró el papel. Miró la lata.\n\n—La encina ya no está —dijo.",
+  "verdict": "clean",
+  "clean": true
+ },
+ {
+  "name": "stock story",
+  "genre": "novel",
+  "lang": "en",
+  "text": "Certainly! Here's a short story about a lighthouse:\n\n**The Keeper's Light**\n\nElara stood at the edge of the cliff, her heart pounding. The air was thick with salt and something else — something like hope. She let out a breath she didn't know she was holding. \"You came,\" Marcus whispered, his voice barely above a whisper.\n\nIt wasn't fear. It was recognition. The silence stretched between them, heavy and warm, highlighting everything they had never said. She smiled, a small, sad smile that didn't quite reach her eyes. No storm. No rescue. Just the light.\n\nAnd maybe, just maybe, that was enough.\n\nLet me know if you'd like me to continue! 😊",
+  "verdict": "machine",
+  "ids": [
+   "chat-answer",
+   "breath",
+   "stock-name",
+   "gesture",
+   "contrast",
+   "close-moral",
+   "chat-offer",
+   "emoji"
+  ]
+ },
+ {
+  "name": "mail",
+  "genre": "mail",
+  "lang": "en",
+  "text": "I hope this email finds you well. It's important to note that the invoice isn't just a formality, it's a promise. In order to pay, please send the IBAN before Friday, 12:30.\n\nBest regards,\nAna",
+  "ids": [
+   "open-mail",
+   "announce",
+   "contrast",
+   "wordy"
+  ],
+  "fixed": "The invoice isn't just a formality, it's a promise. To pay, please send the IBAN before Friday, 12:30.\n\nBest regards,\nAna"
+ },
+ {
+  "name": "mail that gets to the point",
+  "genre": "mail",
+  "lang": "es",
+  "text": "Hola, Marta:\n\nTe mando el presupuesto de la caldera. Son 1.840 euros con la instalación, y el técnico puede ir el jueves 14 por la mañana o el lunes siguiente. Si os viene mejor el lunes, dímelo antes del miércoles, que es cuando cierra la agenda.\n\nLo del grifo lo dejo fuera porque no me han contestado del almacén.\n\nUn abrazo,\nTomás",
+  "verdict": "clean",
+  "clean": true
+ },
+ {
+  "name": "interface",
+  "genre": "ui",
+  "lang": "es",
+  "text": "¡Bienvenido de nuevo!\nGuardar.\nAceptar\nAlgo ha ido mal. Inténtalo de nuevo más tarde.\nDesde aquí puedes gestionar tus documentos.\nBuscar en el correo\n2 vencen antes del viernes",
+  "ids": [
+   "ui-cheer",
+   "ui-stop",
+   "ui-verb",
+   "ui-vague",
+   "ui-explain"
+  ]
+ },
+ {
+  "name": "code is not prose",
+  "genre": "docs",
+  "lang": "en",
+  "text": "# Hoard\n\nA robust and seamless tool — built for you. Run `npm ci --not-only` and open https://x.y/z?utm_source=chatgpt.com.\n\n```\nconst x = \"It is not a thing, it is a thing\";\n```\n\nIn order to start, click here.",
+  "ids": [
+   "chat-trace",
+   "empty-word",
+   "wordy"
+  ],
+  "lacks": [
+   "contrast"
+  ]
+ },
+ {
+  "name": "somebody else said it",
+  "genre": "report",
+  "lang": "es",
+  "text": "El director lo resumió así: «No es un problema de dinero, es un problema de tiempo». La obra acabó en marzo, siete semanas tarde y con 12.300 euros de sobrecoste, según el acta del día 9. El contrato preveía una penalización de 200 euros diarios que el Ayuntamiento no ha reclamado. La empresa atribuye el retraso a las lluvias de enero y presenta los partes de la agencia, que dan once días de lluvia, no cuarenta y nueve.",
+  "verdict": "clean",
+  "clean": true
+ },
+ {
+  "name": "wrapped at a column",
+  "genre": "novel",
+  "lang": "es",
+  "text": "Se levantó don Hermógenes a las seis, como todos los días, y lo\nprimero que hizo fue asomarse al corral, donde las gallinas andaban\nrevueltas desde que faltaba el perro. Contó siete. Volvió a contar,\ncon el dedo en el aire, y le salieron siete otra vez.\n\nLa octava apareció después en el pesebre, tan tranquila, sobre dos\nhuevos que no eran de aquel día ni del anterior. Don Hermógenes la\nmiró, la dejó estar y se fue a misa con los huevos en el bolsillo\ndel gabán, que luego se le olvidaron, y de aquello se acordó toda\nla parroquia hasta el verano, porque hubo que sacar el gabán a la\nplaza y nadie quiso sentarse en aquel banco.",
+  "verdict": "clean",
+  "clean": true
+ },
+ {
+  "name": "old dialogue marks",
+  "genre": "novel",
+  "lang": "es",
+  "text": "--¿Vienes? --dijo Elena, su voz firme--. No tengo miedo.\n\n--Voy --respondió él, sus ojos brillando con determinación.\n\nSe adentró en el corazón de la ciudad. Llegó. Miró. Calló. Era una casa grande, vieja y fría.",
+  "ids": [
+   "calque-tag",
+   "stock-phrase",
+   "triad-beat",
+   "triad"
+  ]
+ },
+ {
+  "name": "typography",
+  "genre": "report",
+  "lang": "es",
+  "text": "El plan — caro y lento — no salió. ¿Por que no?Vale. Compramos pan, leche, y fruta. Que hora es?\n\n- **Coste:** 300 euros\n- **Plazo:** 4 días\n- **Riesgo:** bajo ✅",
+  "ids": [
+   "dash",
+   "calque-comma",
+   "open-mark",
+   "bold-lead",
+   "emoji"
+  ]
+ },
+ {
+  "name": "a line",
+  "genre": "line",
+  "lang": "es",
+  "text": "Necesito que entiendas lo que siento. Tienes razón, Marta.",
+  "ids": [
+   "clinic",
+   "yields"
+  ]
+ },
+ {
+  "name": "a gesture",
+  "genre": "gesture",
+  "lang": "en",
+  "text": "She sighs and looks out the window.",
+  "ids": [
+   "stock"
+  ]
+ },
+ {
+  "name": "empty",
+  "genre": "general",
+  "lang": "es",
+  "text": "",
+  "ids": []
+ }
+]

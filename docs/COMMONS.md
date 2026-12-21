@@ -74,6 +74,7 @@ Each area has its own page with the full API, the copies it replaces (with paths
 | One world (traits of a character by moment, what was left behind) | `fam_world`, `ui/world.js` | `world.js` | [commons/world.md](commons/world.md) |
 | Proposals (an agent's changes, kept or discarded one by one) | `fam_proposals` | `fam-proposals.js`, `proposals.js` | [commons/proposals.md](commons/proposals.md) |
 | Embeds (a thing of one app alive inside a document of another) | `fam_inlays` | `fam-inlays.js`, `embed.js` | [commons/embeds.md](commons/embeds.md) |
+| Prose (does a text read as if a machine had written it, and a writer's own voice) | `fam_prose` | `prose.js` | [commons/prose.md](commons/prose.md) |
 | App plumbing | `atomic`, `tokens`, `ids`, `sqlkit`, `paths`, `net`, `appconfig`, `lanes`, `waiting`, `guard`, `agentkit` (+ `agent_journal`), `service`, `bridge` | `server.js`, `express.js` | [commons/plumbing.md](commons/plumbing.md) |
 | Printed codes and the phone | `codes` (QR, Data Matrix, short codes), `phone` (private network, home network) | — | [commons/codes.md](commons/codes.md) |
 
