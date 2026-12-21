@@ -2032,7 +2032,7 @@ class AgoraConsoleFacet(Facet):
             return None, "Faustus child setup failed at stage=model_catalog: the verified row has no native model and endpoint identifiers."
         created_status, created = self._faustus_session_request("POST", "/api/session", {
             "name": f"Agora worker {agent_id}", "model": model_id, "endpoint_id": endpoint_id,
-            "project_id": str(parent["project_id"]), "skip_validation": "true"})
+            "project_id": str(parent["project_id"]), "skip_validation": "true", "origin": "app:agora"})
         if created_status != 200 or not isinstance(created, dict):
             return None, f"Faustus child setup failed at stage=session_create (HTTP {created_status}); no runner was started."
         session_id = str(created.get("id") or created.get("session_id") or "").strip()

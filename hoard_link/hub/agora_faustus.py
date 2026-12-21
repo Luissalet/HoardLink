@@ -618,7 +618,8 @@ def prepare(console: Any, agent: str, model: dict, effort: str, *,
         if connector is None:
             raise RuntimeError("The Faustus Agora connector is unavailable")
         status, created = request("POST", "/api/session", {"name": "Agora worker " + agent,
-            "model": model["model_id"], "endpoint_id": endpoint_id, "project_id": project["id"], "skip_validation": "true"})
+            "model": model["model_id"], "endpoint_id": endpoint_id, "project_id": project["id"], "skip_validation": "true",
+            "origin": "app:agora"})
         if status != 200 or not isinstance(created, dict) or not created.get("id") or created.get("model") != model["model_id"]:
             raise RuntimeError("Faustus did not confirm the worker session/model")
         session = created["id"]
