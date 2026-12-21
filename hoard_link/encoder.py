@@ -35,6 +35,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
+from ._process import run_hidden
+
 DEFAULT = "bekko-a8m-384"
 PACKAGES = {"numpy": "numpy>=1.26", "onnxruntime": "onnxruntime>=1.20", "tokenizers": "tokenizers>=0.20,<1"}
 _HF = "https://huggingface.co/hotchpotch/bekko-embedding-v1-a8m/resolve/c721113d59a1d91b447450324f51c4b3332c924a"
@@ -212,9 +214,8 @@ def install(which: str = DEFAULT, say: Callable[[str], None] = lambda _t: None) 
     lacking = missing_packages()
     if lacking:
         say("pip install " + " ".join(lacking))
-        flags = {"creationflags": 0x08000000} if os.name == "nt" else {}
-        done = subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *(PACKAGES[p] for p in lacking)],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800, **flags)
+        done = run_hidden([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *(PACKAGES[p] for p in lacking)],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
         importlib.invalidate_caches()
         if done.returncode:
             return {"ok": False, "error": done.stdout.decode("utf-8", "replace")[-600:]}
