@@ -1223,6 +1223,10 @@ python scripts/agora.py --as builder forget "Import CSV with a BOM" --project at
 - **Forget.** `forget` silences the note in its scope (Mopple never deletes); `remember` with the same key brings it
   back. When Mopple or the hub is down the command fails and says so; nothing is queued.
 
+## The reviewer's note
+
+A delivery that will probably come back with changes gets one line in its thread, with how likely and why. It is a note from a small predictor learned from past reviews; nothing waits for it or depends on it. See [agora-forecast.md](agora-forecast.md).
+
 ## Storage
 
 `<data>/agora.db` (SQLite, WAL). It is part of the hub's data, so the hub's backups include it.

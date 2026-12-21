@@ -58,6 +58,7 @@ from .agora_capacity_accounts import CLAUDE_SOURCE
 from .config import AGENT_ID_RE, PERSON_ALIAS, HubConfig
 from . import agora_channels
 from . import agora_ranks
+from . import agora_forecast
 from . import agora_quota_floors
 from . import agora_router
 from . import agora_social
@@ -4093,6 +4094,7 @@ class AgoraFacet(Facet):
         self.agora.work_hook = self._work_since             # the tools an observed agent used since its last message
         self.agora.live_hook = self._turn_live              # how far the owner of a task is in the turn it is working on
 
+        self.forecaster = agora_forecast.Forecaster(self.agora, agora_forecast.ask_family(hub))
         self._watch: Optional[agent_watch.AgentWatch] = None
         self._watch_lock = threading.Lock()
         self._watch_wanted = threading.Event()
@@ -4109,6 +4111,7 @@ class AgoraFacet(Facet):
     def close(self) -> None:
         self._watch_closed.set()
         self._watch_wanted.set()
+        self.forecaster.close()
         self.agora.close()
 
     def _refresh_watch(self) -> None:
@@ -4231,8 +4234,11 @@ class AgoraFacet(Facet):
         return out
 
     def _submit(self, a: dict[str, Any]) -> dict[str, Any]:
-        """Submit for review, then leave the submitter's observed practice checklist in the task thread."""
+        """Submit for review, then leave the submitter's observed practice checklist in the task thread and, a moment
+        later, the reviewer's note if the delivery will probably come back (agora_forecast.py)."""
         out = self.agora.task_submit(a)
+        if out.get("ok", True):
+            self.forecaster.delivered(out.get("task") or {})
         if out.get("ok", True) and self._watch_enabled():
             try:
                 done = self._practices({"agent": a.get("agent"), "member": a.get("agent"), "task_id": a.get("task_id"),
