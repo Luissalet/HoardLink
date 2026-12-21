@@ -87,7 +87,9 @@ contents (16 KB cap). Conventions:
 Reading: `GET /api/events?since_id=&type=links.*&source=&since=&until=&text=&limit=`
 (newest first; `order=asc` with `since_id` to tail), `GET /api/events/stream`
 (Server-Sent Events, `since_id`), `GET /api/events/stats`. The hub keeps
-the last 20 000 rows (`events_keep`); Cassandra mirrors them for good.
+the last 20 000 rows of what the apps say (`events_keep`) and, apart, the last
+5 000 of its own machinery (calls, page reads, usage reports), so those never
+push out the rest; Cassandra mirrors them for good.
 
 From an app: `hoard_link.family.emit(type, data)` (Python, fire-and-forget)
 or `family.emit(type, data)` from `server/hoard-link.js` (Node).

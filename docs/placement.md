@@ -25,6 +25,12 @@ prior state and reports any difference it cannot resolve.
 The Hub checks each remote helper upload before publishing it. It confirms the
 helper protocol before continuing with a move, refresh or return.
 
+While Faustus runs on the Spark, the Hub keeps one SSH connection open that
+carries two things: the Hub's own address for Faustus, and the port where
+Faustus waits for the browser extension, so the tabs open on this PC stay within
+its reach. A module hosted inside an app that moved is called and shown at that
+app's address.
+
 # Recuperación de la colocación
 
 Desde que el Hub solicita el arranque en la Spark, allí queda la copia vigente.
@@ -54,3 +60,9 @@ el estado previo e informa de cualquier diferencia que no pueda resolver.
 El Hub comprueba cada fichero del ayudante remoto antes de publicarlo.
 Confirma el protocolo del ayudante antes de continuar con el traslado, la
 actualización o el retorno.
+
+Mientras Faustus corre en la Spark, el Hub mantiene abierta una conexión SSH que
+lleva dos cosas: la dirección del propio Hub para Faustus y el puerto donde
+Faustus espera a la extensión del navegador, para que siga viendo las pestañas
+abiertas en este PC. A un módulo alojado en una app que se ha movido se le llama
+y se le muestra en la dirección de esa app.
