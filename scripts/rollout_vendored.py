@@ -237,6 +237,8 @@ def roll_out(roots: list[str], data: Path, wanted: Optional[list[str]] = None, *
         turn += 1
         ident = f"{stamp}-{turn}"
     receipt: dict[str, Any] = {"id": ident, "source": source, "version": sync._version(), "apps": []}
+    if unreadable := _load("py311").check([sync.SRC_PY]):       # every app asks for 3.11: one such file stops them all
+        raise RuntimeError("Python 3.11 cannot read: " + "; ".join(unreadable[:5]))
     if not dry:
         # The Node commons generated from Python sources must be current before they are handed out.
         sync.regenerate_js(None, False)
