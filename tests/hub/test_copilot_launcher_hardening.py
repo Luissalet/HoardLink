@@ -131,6 +131,7 @@ def test_page_header_below_the_edge_is_avoided_and_escape_closes():
 
 
 def test_public_paths_and_header_contract():
-    assert COPILOT_PUBLIC_PATHS == (LAUNCHER_PATH,)
+    assert COPILOT_PUBLIC_PATHS[0] == LAUNCHER_PATH
+    assert all(p.endswith((".js", ".css", ".woff2", "/gestures/info")) for p in COPILOT_PUBLIC_PATHS)
     assert COPILOT_REQUEST_HEADER == ('X-Hoard-Request', '1')
     assert "'X-Hoard-Request': '1'" in LAUNCHER_JS and 'adoptedStyleSheets' in LAUNCHER_JS

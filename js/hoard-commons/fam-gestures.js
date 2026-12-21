@@ -1,0 +1,121 @@
+// fam-gestures.js — the Node twin of hoard_link/fam_gestures.py: the look and the three gestures of the family in every
+// page an Express Hoard serves (docs/commons/gestures.md). installSpa calls installGestures on its own; an app that
+// serves its pages without it calls installGestures(app, { root }) and passes its HTML through injectGestures.
+// ESM, Node 18+, no npm dependencies.
+
+import fs from "node:fs";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { fileURLToPath } from "node:url";
+import { status as familyStatus } from "../hoard-link.js";
+
+export const SCRIPT_PATH = "/api/family/gestures.js";
+export const THEME_PATH = "/api/family/theme.css";
+export const INFO_PATH = "/api/family/gestures/info";
+export const FONTS_PATH = "/api/family/fonts/";
+export const HUB_PATH = "/api/family/hub";
+export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
+/** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
+export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name)]);
+/** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
+export const GET_ALLOWED = /^\/api\/(apps|open|(things|materials|tray|night|proposals)(\/.*)?)$/;
+export const POST_ALLOWED = /^\/api\/(search|open|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*)$/;
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
+const MAX_BODY = 90 * 1024 * 1024;
+const PASS = ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "cache-control", "etag", "last-modified"];
+
+const read = (name, encoding = "utf8") => { try { return fs.readFileSync(path.join(HERE, name), encoding); } catch { return null; } };
+
+export function findManifest(start) {
+  let dir = path.resolve(start || ".");
+  for (let i = 0; i < 6; i += 1) {
+    const file = path.join(dir, "faustus-plugin.json");
+    if (fs.existsSync(file)) { try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); } catch { return {}; } }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return {};
+}
+
+export function describe(manifest = {}, { app = "", name = "", things = false, hub = HUB_PATH } = {}) {
+  const open = (manifest["x-family"]?.open || []).filter((r) => r && r.uri && r.path && !r.locator).map((r) => ({ uri: String(r.uri), path: String(r.path) }));
+  return { ok: true, app: app || String(manifest.id || ""), name: String(manifest.name || name || app), hub, things, open };
+}
+
+/** `html` (string or Buffer) with the module before `</body>` (or at the end); unchanged when it is already there. */
+export function injectGestures(html) {
+  const text = Buffer.isBuffer(html) ? html.toString("utf8") : String(html);
+  if (text.includes(SCRIPT_PATH)) return text;
+  const at = text.toLowerCase().lastIndexOf("</body>");
+  return at < 0 ? text + TAG : text.slice(0, at) + TAG + text.slice(at);
+}
+
+function hasRoute(app, wanted) {
+  let stack = app?._router?.stack;
+  if (!stack) { try { stack = app?.router?.stack; } catch { stack = null; } }
+  return (stack || []).some((layer) => layer?.route?.path === wanted);
+}
+
+function token() {
+  const { tokenFile, app } = familyStatus();
+  let value = "";
+  try { value = tokenFile ? fs.readFileSync(tokenFile, "utf8").replace(/^\uFEFF/, "").trim() : ""; } catch { value = ""; }
+  return value ? { Authorization: `Bearer ${value}`, ...(app ? { "X-Hoard-App": app } : {}) } : {};
+}
+
+function bodyOf(req) {
+  if (Buffer.isBuffer(req.body)) return Promise.resolve(req.body);
+  if (req.body && typeof req.body === "object" && (Object.keys(req.body).length || req.readableEnded)) return Promise.resolve(Buffer.from(JSON.stringify(req.body)));
+  if (typeof req.body === "string") return Promise.resolve(Buffer.from(req.body));
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on("data", (c) => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error("too large"), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on("end", () => resolve(Buffer.concat(chunks))); req.on("error", reject);
+  });
+}
+
+/** Serve the module, the theme, its fonts and the way to the Hub. `root` is a folder at or below the manifest. */
+export function installGestures(app, { root = process.cwd(), app: appId = "", name = "", fetch: transport = globalThis.fetch } = {}) {
+  app.locals ||= {};
+  if (app.locals.hoardGestures) return app.locals.hoardGestures;
+  if (read("gestures.js") === null) return { installed: false, reason: "gestures.js is not in this copy of hoard-commons" };
+  const manifest = findManifest(root);
+  const send = (res, body, type, cache = "no-cache") => { res.setHeader("Cache-Control", cache); res.setHeader("Content-Type", type); res.end(body); };
+  app.get(SCRIPT_PATH, (req, res) => send(res, read("gestures.js"), "application/javascript; charset=utf-8"));
+  app.get(THEME_PATH, (req, res) => send(res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));
+  app.get(INFO_PATH, (req, res) => send(res, JSON.stringify(describe(manifest, { app: appId || familyStatus().app || "", name, things: hasRoute(app, "/api/family/things/preview") })), "application/json", "no-store"));
+  for (const file of FONTS) {
+    app.get(FONTS_PATH + file, (req, res) => {
+      const body = read(path.join("fonts", file), null);
+      if (body === null) return res.status(404).json({ error: "Not found.", code: "not_found" });
+      return send(res, body, "font/woff2", "public, max-age=2592000");
+    });
+  }
+  const relay = async (req, res) => {
+    const url = req.originalUrl || req.url; const target = url.slice(url.indexOf(HUB_PATH) + HUB_PATH.length); const where = target.split("?")[0];
+    let clean = ""; try { clean = decodeURIComponent(where); } catch { clean = ".."; }
+    if (!(req.method === "POST" ? POST_ALLOWED : GET_ALLOWED).test(where) || clean.includes("..")) return res.status(404).json({ ok: false, error: "Not found.", code: "not_found" });
+    const headers = { "User-Agent": "hoard-link", ...token() };
+    for (const h of ["range", "if-none-match", "accept-language"]) if (req.headers[h]) headers[h] = req.headers[h];
+    try {
+      const init = { method: req.method, headers, redirect: "manual", signal: AbortSignal.timeout(where.endsWith("/open") || where === "/api/search" ? 90000 : 30000) };
+      if (req.method === "POST") { init.body = await bodyOf(req); headers["Content-Type"] = req.headers["content-type"] || "application/json"; }
+      const answer = await transport(familyStatus().hub + target, init);
+      res.status(answer.status);
+      for (const h of PASS) if (answer.headers.get(h) && !(h === "content-length" && answer.headers.get("content-encoding"))) res.setHeader(h, answer.headers.get(h));
+      if (!answer.body) return res.end();
+      const stream = Readable.fromWeb(answer.body);
+      stream.on("error", () => res.destroy()); res.on("close", () => stream.destroy());
+      return stream.pipe(res);
+    } catch (error) {
+      if (res.headersSent) return res.destroy();
+      return res.status(error?.status || 503).json({ ok: false, reason: error?.status === 413 ? "too_large" : "hub_unavailable" });
+    }
+  };
+  const under = new RegExp(`^${HUB_PATH}/`);
+  app.get(under, relay); app.post(under, relay);
+  app.locals.hoardGestures = { installed: true, script: SCRIPT_PATH, inject: true };
+  return app.locals.hoardGestures;
+}

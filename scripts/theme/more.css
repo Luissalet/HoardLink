@@ -1,0 +1,57 @@
+
+/* ── Old names, kept so an app written for the earlier theme keeps working ─────────────────────────────────────────
+   New code uses the names above. An app-wide accent no longer changes per app: only --hoard-tono does. */
+:root{
+  --hoard-deep:var(--hoard-base); --hoard-sunken:var(--hoard-pozo); --hoard-surface:var(--hoard-alza); --hoard-elevated:#323230; --hoard-hover:var(--hoard-tecla);
+  --hoard-border:#3c3c3a; --hoard-border-hover:#5c5c59;
+  --hoard-text:var(--hoard-tinta); --hoard-text-muted:var(--hoard-tinta-2); --hoard-text-dim:var(--hoard-tinta-3);
+  --hoard-accent:var(--hoard-acento); --hoard-accent-strong:var(--hoard-acento-alto); --hoard-accent-dim:var(--hoard-acento-bajo); --hoard-accent-ink:var(--hoard-sobre-acento);
+  --hoard-accent-rgb:236, 184, 79; --hoard-accent-soft:var(--hoard-acento-velo); --hoard-accent-line:rgba(236,184,79,.42);
+  --hoard-success:var(--hoard-bien); --hoard-warning:var(--hoard-acento-tinta); --hoard-danger:var(--hoard-peligro); --hoard-info:#8fb1c4;
+  --hoard-font-sans:var(--hoard-sans); --hoard-font-serif:var(--hoard-sans); /* it dressed headings; literary text uses --hoard-serif */
+  --hoard-mono:"Cascadia Mono","JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace; --hoard-font-mono:var(--hoard-mono);
+  --hoard-radius-sm:4px; --hoard-radius:var(--hoard-r2); --hoard-radius-lg:var(--hoard-r3);
+  --hoard-sidebar-w:204px; --hoard-header-h:48px;
+  --hoard-shadow:var(--hoard-s3); --hoard-focus:0 0 0 2px var(--hoard-acento);
+}
+:root[data-theme=light],:root[data-hub-theme=light]{
+  --hoard-elevated:#ffffff; --hoard-border:#cbccc9; --hoard-border-hover:#9c9d99;
+  --hoard-accent-rgb:226, 165, 47; --hoard-accent-line:rgba(180,120,10,.45); --hoard-info:#3b6d88;
+}
+
+/* ── Page ─────────────────────────────────────────────────────────────────────────────────────────────────────── */
+html{background:var(--hoard-base)}
+body{background:var(--hoard-base);color:var(--hoard-tinta);font-family:var(--hoard-sans);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+::selection{background:var(--hoard-acento);color:var(--hoard-sobre-acento)}
+:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:1px}
+*{scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent}
+
+.hoard-brand,.hoard-display{font-family:var(--hoard-sans);font-weight:600;color:var(--hoard-tinta)}
+.hoard-brand::before{content:"";display:inline-block;width:3px;height:.8em;margin-right:.45em;border-radius:1px;background:var(--hoard-tono);vertical-align:-.04em}
+.hoard-card{background:var(--hoard-alza);border:1px solid var(--hoard-border);border-radius:var(--hoard-r3)}
+.hoard-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:var(--hoard-alto);padding:0 11px;border:0;border-radius:var(--hoard-r2);cursor:pointer;white-space:nowrap;font:500 var(--hoard-f2)/1 var(--hoard-sans);color:var(--hoard-tinta);background:linear-gradient(var(--hoard-tecla-alta),var(--hoard-tecla));box-shadow:inset 0 1px 0 var(--hoard-filo),0 0 0 1px var(--hoard-borde),var(--hoard-s1)}
+.hoard-btn:hover{box-shadow:inset 0 0 0 1px var(--hoard-filo),inset 0 1px 0 var(--hoard-filo-vivo),0 0 0 1px var(--hoard-borde),var(--hoard-s1)}
+.hoard-btn-primary{background:var(--hoard-acento);color:var(--hoard-sobre-acento);font-weight:600}
+.hoard-btn-primary:hover{background:var(--hoard-acento-alto)}
+
+/* ── Things ───────────────────────────────────────────────────────────────────────────────────────────────────────
+   A thing shows its own content (<hoard-preview uri="hoard://…" small>), at the shape it has: no equal boxes. */
+.h-corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
+.h-cosas{display:flex;flex-wrap:wrap;align-items:flex-end;gap:22px 20px;padding:16px 20px}
+.h-cosa{position:relative;display:block;min-width:0;padding:0;border:0;background:none;text-align:left;cursor:default;color:var(--hoard-tinta);font:400 var(--hoard-f1)/16px var(--hoard-sans)}
+.h-cosa::before{content:"";position:absolute;inset:-7px -8px;border-radius:6px;transition:background-color var(--hoard-t2),box-shadow var(--hoard-t2)}
+.h-cosa:hover::before{background:var(--hoard-pasar)}
+.h-cosa[aria-selected=true]::before{background:var(--hoard-elegido);box-shadow:inset 0 0 0 1.5px var(--hoard-acento),var(--hoard-luz)}
+.h-cosa>*{position:relative}
+.h-cosa>b{display:block;margin-top:8px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.h-cosa>small{display:flex;align-items:center;gap:6px;font-size:var(--hoard-f0);color:var(--hoard-tinta-3);white-space:nowrap;overflow:hidden}
+[data-hoard-drop].h-suelta,[data-hoard-thing].h-suelta{background-color:var(--hoard-acento-velo);box-shadow:inset 0 0 0 1px var(--hoard-acento)}
+.h-hoja{background:var(--hoard-papel);color:var(--hoard-papel-tinta);border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.4),0 0 0 1px rgba(0,0,0,.35)}
+.h-lee{font:400 17px/28px var(--hoard-serif);text-wrap:pretty}
+
+/* ── Waiting ──────────────────────────────────────────────────────────────────────────────────────────────────── */
+.h-carga{display:inline-flex;align-items:center;gap:8px;color:var(--hoard-tinta-2)}
+.h-carga::before{content:"";width:20px;height:5px;background:repeating-linear-gradient(90deg,var(--hoard-acento) 0 4px,transparent 4px 5px);animation:h-vu 700ms steps(4) infinite alternate}
+@keyframes h-vu{from{clip-path:inset(0 80% 0 0)}to{clip-path:inset(0)}}
+@media (prefers-reduced-motion:reduce){.h-carga::before{animation:none}}

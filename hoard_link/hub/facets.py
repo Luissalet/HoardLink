@@ -55,6 +55,7 @@ FACET_MODULES = (
     "services",
     "workspace",
     "resources",
+    "tray",
     "capabilities",
     "production",
     "hub_app_calls",

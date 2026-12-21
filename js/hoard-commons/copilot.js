@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { GESTURES_PUBLIC_PATHS } from "./fam-gestures.js";
 import { currentPlacement, faustusCandidates, faustusDestination, forgetPlacement, hubUrl } from "./placement.js";
 
 export const LAUNCHER_PATH = "/api/copilot/launcher.js";
@@ -21,7 +22,7 @@ export const LAUNCHER_PATH = "/api/copilot/launcher.js";
 export const SETTINGS_PATH = "/api/copilot/settings";
 // What an app's session guard must let through (the page loads the launcher before its cookie exists) and the
 // anti-CSRF header the launcher sends with /info and /proxy (same values as hoard_link/copilot.py).
-export const COPILOT_PUBLIC_PATHS = Object.freeze([LAUNCHER_PATH]);
+export const COPILOT_PUBLIC_PATHS = Object.freeze([LAUNCHER_PATH, ...GESTURES_PUBLIC_PATHS]);
 export const COPILOT_REQUEST_HEADER = Object.freeze(["X-Hoard-Request", "1"]);
 const LAUNCHER_TAG = '<script type="module" src="/api/copilot/launcher.js"></script>';
 const HERE = path.dirname(fileURLToPath(import.meta.url));

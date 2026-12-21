@@ -168,7 +168,7 @@ def test_spa_serves_files_index_and_api_404(dist):
     css = c.get("/assets/style.css")
     assert css.headers["cache-control"] == "no-cache" and css.headers["content-type"].startswith("text/css")
     assert c.get("/icon-192.png").headers["cache-control"] == "no-cache"
-    assert c.get("/sub/page.html").text == "<p>sub</p>"
+    assert c.get("/sub/page.html").text.startswith("<p>sub</p>")
     assert c.get("/api/ping").json() == {"pong": True}                              # real routes registered before are not shadowed
     for method in ("get", "post", "put", "delete"):
         r = getattr(c, method)("/api/nothing/here")

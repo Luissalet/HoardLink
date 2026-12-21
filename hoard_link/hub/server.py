@@ -105,7 +105,9 @@ from .lease import LeaseError
 from .rules import example_rules
 from .jobs import example_jobs
 from .events import canonical_type, event_types_help
+from .. import fam_gestures
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
+from .tray import FILE_ROUTE as TRAY_FILE, MAX_BODY as TRAY_MAX_BODY
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
 logger = logging.getLogger("hoard_hub")
@@ -291,6 +293,10 @@ class _HubHandler(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
+
+    def _gestures_info(self) -> dict[str, Any]:
+        """The Hub is the one page of the family that needs no relay to reach the Hub."""
+        return fam_gestures.describe({}, "hub", "Hub", hub="")
 
     def _app_icon(self, app, query: dict[str, list[str]]) -> None:
         requested = query.get("size", [""])[0]
@@ -873,6 +879,18 @@ class _HubHandler(BaseHTTPRequestHandler):
                 from .copilot import host_relay
                 host_relay(hub).handle(self)
                 return
+            if path == "/api/family/gestures/info":
+                return self._json(self._gestures_info())
+            if path.startswith("/api/family/") and (packed := fam_gestures.serve_file(path)) is not None:
+                body, ctype, cache = packed
+                self.send_response(200)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", cache)
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                return None
             if path == "/ui/hoard-theme.css":
                 return self._file(THEME_CSS, cache=False)
             if path.startswith("/ui/"):
@@ -1116,11 +1134,11 @@ class _HubHandler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     return None
                 limit = PROXY_MAX_BODY
-            elif path in AGORA_BIG_BODIES:      # a file or a picture for the Agora, from the family only
+            elif path in AGORA_BIG_BODIES or path == TRAY_FILE:      # a file or a picture, from the family only
                 if self._family_caller() is None:
                     self.close_connection = True
                     return self._json({"ok": False, "error": "send the hub's bearer token or use the hub's page"}, 401)
-                limit = AGORA_BIG_BODIES[path]
+                limit = AGORA_BIG_BODIES.get(path, TRAY_MAX_BODY)
             body = self._read_body(limit)
         except ValueError as exc:
             return self._json({"ok": False, "error": str(exc)}, 413)

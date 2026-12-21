@@ -70,6 +70,18 @@ GENERATED_JS = (
     ("proposals.js", "proposals_element.py", "PROPOSALS_JS"),    # <hoard-proposal> and the marks of proposed changes
     ("proposal-tools.json", "proposals_element.py", "PROPOSAL_TOOLS_JSON"),   # the common proposal_* tools
 )
+#: Node commons that are plain copies of files of the Python package: ``js/hoard-commons/<name>`` <- ``hoard_link/<path>``.
+COPIED_JS = {
+    "gestures.js": "ui/gestures.js",
+    "hoard-theme.css": "ui/hoard-theme.css",
+    "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",
+    "fonts/literata.woff2": "ui/fonts/literata.woff2",
+    "fonts/literata-italic.woff2": "ui/fonts/literata-italic.woff2",
+    "fonts/OFL.txt": "ui/fonts/OFL.txt",
+}
+#: Everything the gestures, the theme and the fonts need, on both sides.
+GESTURES = ("fam_gestures.py", "fam-gestures.js", "service.py", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
+            "copilot-launcher.js", *COPIED_JS, *COPIED_JS.values())
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
 #: generated file brings that file along).
@@ -87,6 +99,12 @@ JS_COMPANIONS = {
     "proposals_element.py": ("proposals.js", "proposal-tools.json", "fam-proposals.js"),
     "fam_proposals.py": ("proposals_element.py", "proposals.js", "proposal-tools.json", "fam-proposals.js"),
     "copilot_launcher.py": ("copilot-launcher.js",),
+    "fam_gestures.py": GESTURES,
+    "fam-gestures.js": GESTURES,
+    "gestures.js": GESTURES,
+    "ui/gestures.js": GESTURES,
+    "ui/hoard-theme.css": ("hoard-theme.css",),
+    "hoard-theme.css": ("ui/hoard-theme.css",),
     "fam_materials.py": ("materials.js", "family-materials.json"),
     "materials.js": ("family-materials.json",),
     "family-materials.json": ("materials.js",),
@@ -121,6 +139,18 @@ def regenerate_js(selected: set[str] | None, dry: bool) -> int:
             print(f"Node {name} needs regeneration [dry run]")
         else:
             dst.write_bytes(text)
+    for name, source in COPIED_JS.items():
+        src, dst = SRC_PY / source, SRC_JS_COMMONS / name
+        if (selected is not None and name not in selected) or not src.is_file():
+            continue
+        if dst.is_file() and dst.read_bytes() == src.read_bytes():
+            continue
+        stale += 1
+        if dry:
+            print(f"Node {name} needs regeneration [dry run]")
+        else:
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            dst.write_bytes(src.read_bytes())
     return stale
 
 

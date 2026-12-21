@@ -17,6 +17,7 @@ import path from "node:path";
 import { status as familyStatus } from "../hoard-link.js";
 import { checkBearer } from "./server.js";
 import { autoCopilot, injectLauncher, resolveFaustus } from "./copilot.js";
+import { injectGestures, installGestures } from "./fam-gestures.js";
 
 // ------------------------------------------------------------------------------------------------ guard
 
@@ -466,10 +467,14 @@ const STATIC_EXTENSIONS = new Set([".js", ".mjs", ".css", ".json", ".map", ".svg
  *
  * It also gives the app the Faustus copilot (copilot.js: /api/copilot/* and the launcher in index.html) when the app
  * called `family.configure({ app, dataDir })`; `copilot: false` or `HOARD_COPILOT=0` turns that off, `copilot: true`
- * makes a missing family identity an error, and an app that mounted its own /api/copilot/info first is left alone. */
-export function installSpa(app, distDir, { express = null, apiPrefix = "/api", copilot = undefined } = {}) {
+ * makes a missing family identity an error, and an app that mounted its own /api/copilot/info first is left alone.
+ * And the family's gestures, theme and fonts (fam-gestures.js); `gestures: false` or `HOARD_GESTURES=0` leaves them out. */
+export function installSpa(app, distDir, { express = null, apiPrefix = "/api", copilot = undefined, gestures = undefined } = {}) {
   if (!express || typeof express.static !== "function") throw new Error("installSpa needs the app's express module: installSpa(app, dist, { express })");
   if (copilot !== false) autoCopilot(app, { distDir, required: copilot === true });
+  const off = ["0", "false", "no", "off"].includes(String(process.env.HOARD_GESTURES ?? "1").trim().toLowerCase());
+  const moves = gestures === false || (off && gestures !== true) ? null : installGestures(app, { root: distDir });
+  const dress = moves?.installed ? injectGestures : (html) => html;
   const prefix = "/" + apiPrefix.replace(/^\/+|\/+$/g, "");
   const escaped = prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
   app.all(new RegExp(`^${escaped}(/.*)?$`), (req, res) => res.status(404).json({ error: "Not found.", code: "not_found" }));
@@ -488,10 +493,11 @@ export function installSpa(app, distDir, { express = null, apiPrefix = "/api", c
     if (!fs.existsSync(index)) return res.status(503).json({ error: "The client is not built yet: run `npm install && npm run build`.", code: "not_built" });
     res.setHeader("Cache-Control", "no-cache");
     const ready = app.locals?.hoardCopilotReady;
-    if (typeof ready !== "function") return res.sendFile(path.resolve(index));
-    return Promise.resolve(ready()).then((info) => {
-      if (!info?.inject) return res.sendFile(path.resolve(index));
-      return res.type("html").send(injectLauncher(fs.readFileSync(index, "utf8")));
+    if (typeof ready !== "function" && !moves?.installed) return res.sendFile(path.resolve(index));
+    return Promise.resolve(typeof ready === "function" ? ready() : null).catch(() => null).then((info) => {
+      if (!info?.inject && !moves?.installed) return res.sendFile(path.resolve(index));
+      const html = dress(fs.readFileSync(index, "utf8"));
+      return res.type("html").send(info?.inject ? injectLauncher(html) : html);
     }).catch(() => res.sendFile(path.resolve(index)));
   });
 }
