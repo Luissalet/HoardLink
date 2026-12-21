@@ -88,7 +88,8 @@ def app_away(res: dict[str, Any]) -> bool:
 
 def failure_mark(res: dict[str, Any]) -> str:
     error = _MOMENT.sub("#", str(res.get("error") or ""))[:160]
-    return f"{res.get('status')}|{res.get('code') or ''}|{re.sub(r'[0-9a-f]{8,}|\d{4,}', '#', error)}"
+    error = re.sub(r"[0-9a-f]{8,}|\d{4,}", "#", error)
+    return f"{res.get('status')}|{res.get('code') or ''}|{error}"
 
 
 class StalledCallsFacet(Facet):

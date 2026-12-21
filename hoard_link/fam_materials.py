@@ -301,6 +301,7 @@ def pick(answer: Any, path: Any) -> Any:
 # the manifest
 # ---------------------------------------------------------------------------------------------------------------------
 _KIND = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_NOT_IN_NAMES = re.compile(r'[<>:|?*/\\\\\"\x00-\x1f]+')                # what a file name cannot hold
 _KINDS_ENTRY = re.compile(r"^[a-z0-9][a-z0-9_-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 _PLACES = ("path", "text", "url", "json", "uri", "id")
 
@@ -1106,7 +1107,8 @@ class Provider:
         row = await self.one(ref) or {}
         title = got.get("title") or row.get("title") or ref.id
         type_ = got.get("type") or chosen
-        name = got.get("name") or f"{re.sub(r'[<>:|?*/\\\\\"\x00-\x1f]+', ' ', str(title)).strip()[:120] or 'material'}.{suffix_of(type_)}"
+        stem = _NOT_IN_NAMES.sub(" ", str(title)).strip()[:120] or "material"
+        name = got.get("name") or f"{stem}.{suffix_of(type_)}"
         out = {"ok": True, "v": VERSION, "uri": ref.uri, "revision": got.get("revision") or row.get("revision"), "type": type_, "title": title,
                "name": name, "src": f"{MATERIAL_PATH}?uri={quote(ref.uri, safe='')}&type={quote(chosen, safe='')}&raw=1"}
         if got.get("path"):

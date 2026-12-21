@@ -275,6 +275,13 @@ def _sync_js_commons(folder: Path, dry: bool, files: set[str] | None = None) -> 
     return n
 
 
+def _load_script(name: str):
+    loader = _ReadOnlySourceLoader("_script_" + name, str(REPO / "scripts" / f"{name}.py"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_file_location(loader.name, loader.path, loader=loader))
+    loader.exec_module(module)
+    return module
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--roots", nargs="*", default=[str(REPO.parent)])
@@ -287,6 +294,11 @@ def main() -> int:
     args = ap.parse_args()
     args.dry_run = args.dry_run or args.check
     selected = with_companions({value.replace('\\', '/') for value in args.files} if args.files else None)
+    # Every app asks for Python 3.11: a file it cannot read would stop them all from starting.
+    unreadable = _load_script("py311").check([SRC_PY])
+    if unreadable:
+        print("Python 3.11 cannot read:\n  " + "\n  ".join(unreadable), file=sys.stderr)
+        return 2
     # The Python contract is canonical. Mirror it before copying Node commons;
     # dry runs report drift but never write the source or destination.
     contract_src = SRC_PY / "_data" / "family-services.json"

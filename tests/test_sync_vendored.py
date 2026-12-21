@@ -236,6 +236,7 @@ def test_check_without_bytecode_flag_preserves_source_and_destination(tmp_path):
     source_root = SCRIPT.parents[1]
     fixtures = {
         "scripts/sync_vendored.py": SCRIPT.read_bytes(),
+        "scripts/py311.py": SCRIPT.with_name("py311.py").read_bytes(),
         "hoard_link/hub/drift.py": (source_root / "hoard_link/hub/drift.py").read_bytes(),
         "hoard_link/copilot_launcher.py": b"LAUNCHER_JS = 'canonical'\n",
         "hoard_link/_data/family-services.json": b"{}\n",
