@@ -158,3 +158,16 @@ new item (`position: {"after": id}`).
 
 `proposal.ready` `{proposal, uri, title, request, agent, pending}`, `proposal.changed` `{proposal, uri, counts}` after each
 decision and `proposal.closed` `{proposal, uri, status}`.
+
+## Several things in one page
+
+A proposal may change several things (`uri` on each change). In a list or a room, watch the page once and say what each row
+is; the marks of one thing never show on another:
+
+```html
+<hoard-proposal uri="hoard://homehoard/room/r1" brief></hoard-proposal>
+<li data-proposal-uri="hoard://homehoard/item/i1" data-proposal-path="*">Drill</li>
+```
+
+`data-proposal-path="*"` shows every change of that thing in one element. With `brief`, the panel lists only the changes that
+no element of the page shows in its place, and its Next button (J) goes through the others.

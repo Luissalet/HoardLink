@@ -7,9 +7,12 @@
 //   <hoard-proposal uri="hoard://cicero/deck/01KA"></hoard-proposal>
 //   <hoard-proposal-text uri="hoard://cicero/deck/01KA" path="slides/01KB/notes" text="..."></hoard-proposal-text>
 //   hoardProposals.watch(element, { uri })     // marks every [data-proposal-path] under element, without changing it
+//                                              // (data-proposal-uri on a row: the thing that row is, when it is not `uri`;
+//                                              // data-proposal-path="*": every change of that thing)
 //
 // <hoard-proposal uri|proposal>: who, what was asked, how many are left and each change with its before and after. It
-// takes no room when there is nothing. <hoard-proposal-text>: a text with what goes struck through and what comes beside
+// takes no room when there is nothing; with the attribute `brief` it lists only the changes no element of the page shows in
+// its place, and a button goes through the others. <hoard-proposal-text>: a text with what goes struck through and what comes beside
 // it, each passage with its buttons; it owns its content, so a framework only sets its attributes. watch(): for editors,
 // fields, cards and tables; the change shows in a note beside the element. All of them share one store per address
 // (hoardProposals.store(uri)), so a decision in one place shows everywhere.
@@ -414,12 +417,16 @@ function problem(s, t) {
 
 const Base = globalThis.HTMLElement ?? class {};
 
+/** The brief panels, painted again when what the page marks in place changes. */
+const marksChanged = new Set();
+const inPlace = (s, change) => [...watches.values()].some((w) => w.store === s && [...w.marked].some((el) => w.of(el).includes(change)));
+
 class Panel extends Base {
-  static get observedAttributes() { return ['uri', 'proposal', 'endpoint', 'lang']; }
+  static get observedAttributes() { return ['uri', 'proposal', 'endpoint', 'lang', 'brief']; }
 
   connectedCallback() { if (!this.shadowRoot) this.attachShadow({ mode: 'open' }); this.bind(); }
 
-  disconnectedCallback() { this.off?.(); this.off = null; }
+  disconnectedCallback() { this.off?.(); this.off = null; marksChanged.delete(this); }
 
   attributeChangedCallback() { if (this.isConnected && this.shadowRoot) this.bind(); }
 
@@ -431,6 +438,7 @@ class Panel extends Base {
     if (!uri && !proposal) return;
     this.store = store(uri, { proposal, endpoint: this.getAttribute('endpoint') || DEFAULT_ENDPOINT });
     this.off = this.store.subscribe(() => this.paint());
+    if (this.hasAttribute('brief')) marksChanged.add(this); else marksChanged.delete(this);
     this.paint();
   }
 
@@ -452,17 +460,21 @@ class Panel extends Base {
   one(s, p, t) {
     const c = p.counts;
     const ids = p.changes.filter((x) => x.status === PENDING).map((x) => x.id);
+    const brief = this.hasAttribute('brief');
+    const placed = brief ? p.changes.filter((x) => WAITING.has(x.status) && inPlace(s, x)) : [];
+    const listed = brief ? p.changes.filter((x) => WAITING.has(x.status) && !placed.includes(x)) : p.changes;
     return h('section', { 'aria-label': t.title },
       h('header', {},
         h('h2', {}, p.agent ? t.by(p.agent) : t.title),
         h('span', { class: 'row' },
           h('span', { class: 'meta', role: 'status' }, p.status === 'open' ? `${t.working}. ` : '', c.pending ? t.left(c.pending, c.total) : t.none(c.total)),
+          placed.length ? h('button', { type: 'button', 'data-key': `${p.id}next`, class: 'plain', title: 'J', onclick: () => s.step(1) }, t.next) : null,
           ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, class: 'main', disabled: s.busy, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null,
           ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}discard`, disabled: s.busy, onclick: () => s.decide({ discard: ids }) }, t.discardAll) : null,
           c.kept + c.discarded ? h('button', { type: 'button', 'data-key': `${p.id}undo`, class: 'plain', disabled: s.busy, onclick: () => s.act([[`/${p.id}/undo`, {}, p.id]]) }, t.undo) : null)),
       p.summary || p.request ? h('p', { class: 'asked' }, p.summary || p.request) : null,
       problem(s, t),
-      h('ol', {}, ...p.changes.map((x) => this.item(s, x, t))));
+      listed.length ? h('ol', {}, ...listed.map((x) => this.item(s, x, t))) : null);
   }
 
   item(s, change, t) {
@@ -564,6 +576,9 @@ function pathOf(el) {
   return `${parent ? pathOf(parent) : ''}/${own.slice(2)}`;
 }
 
+/** The thing an element is part of: `data-proposal-uri` on it or above it (a list of things in one page), or the watched one. */
+const thingOf = (el, uri) => el.closest('[data-proposal-uri]')?.getAttribute('data-proposal-uri') || uri;
+
 class Watch {
   constructor(root, { uri, endpoint = DEFAULT_ENDPOINT, lang = '' }) {
     this.root = root; this.lang = lang; this.store = store(uri, { endpoint }); this.marked = new Set();
@@ -576,7 +591,7 @@ class Watch {
     root.addEventListener('focusin', this.enter); root.addEventListener('click', this.enter);
     addEventListener('scroll', this.move, true); addEventListener('resize', this.move);
     this.observer = new MutationObserver(() => { clearTimeout(this.soon); this.soon = setTimeout(() => this.paint(), 60); });
-    this.observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-proposal-path'] });
+    this.observer.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-proposal-path', 'data-proposal-uri'] });
     this.off = this.store.subscribe(() => this.paint());
     this.paint();
   }
@@ -593,10 +608,12 @@ class Watch {
   of(el) {
     const path = pathOf(el);
     if (!path) return [];
+    const thing = thingOf(el, this.store.uri);
     const inner = new Set([...el.querySelectorAll('[data-proposal-path]')].map(pathOf));
     const covered = (p) => [...inner].some((i) => p === i || p.startsWith(`${i}/`));
     return this.store.changes.filter((c) => {
-      if (!WAITING.has(c.status) || c.op === 'call') return false;
+      if (!WAITING.has(c.status) || c.op === 'call' || (thing && c.uri !== thing)) return false;
+      if (path === '*') return !covered(c.path);
       if (c.path === path || c.path === `${path}/@after`) return true;
       if (c.op === 'insert') {
         const list = c.path.slice(0, c.path.lastIndexOf('/'));
@@ -622,6 +639,8 @@ class Watch {
     }
     for (const el of this.marked) if (!now.has(el)) { el.removeAttribute('data-proposal-mark'); el.removeAttribute('data-proposal-current'); }
     this.marked = now;
+    const shows = [...now].map(pathOf).join('\n');
+    if (shows !== this.shows) { this.shows = shows; for (const panel of [...marksChanged]) if (panel.store === this.store) panel.paint(); }
     drawRanges();
     this.note();
   }
