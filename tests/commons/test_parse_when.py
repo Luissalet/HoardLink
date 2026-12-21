@@ -45,7 +45,7 @@ CASES = [
     ("gimnasio de 7 a 8 de la mañana mañana", "2026-12-23T07:00:00", "2026-12-23T08:00:00", "", "gimnasio"),
     ("escribir 2h mañana a las 10", "2026-12-23T10:00:00", "2026-12-23T12:00:00", "", "escribir"),
     ("escribir hora y media el domingo a las 11", "2026-12-27T11:00:00", "2026-12-27T12:30:00", "", "escribir"),
-    ("tomar café con Luis pasado mañana a las cinco y media", "2026-12-24T17:30:00", None, "", "tomar café con Luis"),
+    ("tomar café con Pablo pasado mañana a las cinco y media", "2026-12-24T17:30:00", None, "", "tomar café con Pablo"),
     ("médico el 14 a las 12:15", "2027-01-14T12:15:00", None, "", "médico"),
     ("ITV 14/1", "2027-01-14", None, "", "ITV"),
     ("concierto 30/01/2027 21:00", "2027-01-30T21:00:00", None, "", "concierto"),

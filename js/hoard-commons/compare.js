@@ -607,7 +607,7 @@ const human = (key) => {
   const s = String(key).replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, '$1 $2').replace(/[_-]+/g, ' ').trim(); return s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s;
 };
 const QUOTED = /^«.*»$/;
-/** The name of a place in an object: «Edad», «Dirección (ciudad)», «Luis (edad)». */
+/** The name of a place in an object: «Edad», «Dirección (ciudad)», «Ana (edad)». */
 const placed = (label) => each((l) => {
   const names = label.map((p) => both(p, l)); let k = names.length - 1; while (k > 0 && !QUOTED.test(names[k])) k -= 1;
   const item = QUOTED.test(names[k]); const lead = item ? names[k].slice(1, -1) : names[0]; const rest = (item && k === names.length - 1 ? names.slice(Math.max(0, k - 1), k) : names.slice(k + 1)).filter((n) => !/^\d+$/.test(n) || names.length < 3);
