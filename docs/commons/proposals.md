@@ -164,6 +164,12 @@ What it cannot do:
 
 ## Common tools
 
+`proposal_document` reads the thing as its changes address it: without `path`, its **tables** (every list whose rows have an
+`id`, with its path, columns and number of rows) and, if it is short, the whole document; with the `path` of a table, a page
+of its rows (`offset`, `limit` up to 1000). Also `GET /api/family/proposals/document?uri=&path=&offset=&limit=`. It is what
+lets Nightingale open the table inside any thing of any app and send the edited cells back as a proposal: nothing to write
+in the app beyond `load` and `apply`.
+
 `proposal_open`, `proposal_add`, `proposal_ready`, `proposal_list`, `proposal_get`, `proposal_decide`, `proposal_undo`,
 added by the shared router. Their catalogue entries carry `"x-common": "proposals"`, so whoever joins the catalogues of
 several apps can show them once.

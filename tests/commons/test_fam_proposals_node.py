@@ -150,7 +150,7 @@ const tests = {
       await routes[route]({ body, params, query, headers: { authorization: `Bearer ${"t".repeat(40)}`, ...headers } }, res); return res;
     };
     const tools = (await hit("GET /api/agent/tools")).body;
-    assert.equal(tools.tools.filter((t) => t["x-common"] === "proposals").length, 7);
+    assert.equal(tools.tools.filter((t) => t["x-common"] === "proposals").length, 8);
     const call = (name, args, headers = { "x-agent-session": "s1", "x-agent-id": "faustus" }) => hit("POST /api/agent/call", { body: { name, arguments: args, reason: "Porque sí" }, headers });
     const pid = (await call("proposal_open", { uri: URI, request: "Ocho" })).body.id;
     assert.equal((await call("slide_update", { slide_id: "a", title: "Inicio" })).body.proposal.applied, false);
@@ -170,7 +170,7 @@ const tests = {
   },
 };
 for (const [name, test] of Object.entries(tests)) { try { await test(); } catch (error) { console.error(`${name}: ${error.stack}`); process.exitCode = 1; } }
-assert.equal(Object.keys(COMMON_TOOLS).length, 7); assert.equal(typeof proposalTools, "function");
+assert.equal(Object.keys(COMMON_TOOLS).length, 8); assert.equal(typeof proposalTools, "function");
 """
 
 
@@ -185,6 +185,29 @@ def test_the_node_engine(tmp_path):
     got = store.get(pid, check=False)
     assert got["status"] == "closed" and got["changes"][0]["after"] == "Inicio" and got["changes"][0]["status"] == "kept"
     store.close()
+
+
+def test_a_thing_is_read_as_tables(tmp_path):
+    script = tmp_path / "read.mjs"
+    script.write_text(r"""
+import { createProposals } from "%s/fam-proposals.js";
+const doc = { title: "Diciembre", rows: [{ id: 1, amount: 12.5, on: "2026-12-02", tags: ["a"] }, { id: 2, amount: null, on: "2026-12-03" }] };
+const p = createProposals({ app: "demo", dataDir: process.argv[2], sandbox: (fn) => fn() });
+p.kind("month", { load: (id) => (id === "12" ? doc : null), apply: () => undefined });
+const uri = "hoard://demo/month/12";
+console.log(JSON.stringify([await p.callTool("proposal_document", { uri }), await p.callTool("proposal_document", { uri, path: "rows", limit: 1 }),
+  await p.read(uri, "rows/1/amount"), await p.read("hoard://demo/month/13").catch((e) => e.code)]));
+""" % JS_DIR.as_posix(), encoding="utf-8")
+    done = subprocess.run([node(), "--no-warnings", str(script), str(tmp_path / "d")], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert done.returncode == 0, done.stderr
+    outline, page, value, missing = json.loads(done.stdout)
+    python = fp.Proposals(tmp_path / "p", app="demo")
+    python.kind("month", load=lambda _c, _i: json.loads(json.dumps(outline["document"])), apply=lambda *_a: None)
+    for theirs, ours in ((outline, python.read("hoard://demo/month/12")), (page, python.read("hoard://demo/month/12", "rows", limit=1))):
+        assert {**theirs, "revision": ""} == {**ours, "revision": ""}
+    assert outline["tables"][0]["path"] == "rows" and page["total"] == 2 and page["next"] == 1
+    assert value["value"] == 12.5 and missing == "not_found"
+    python.close()
 
 
 def test_the_common_tools_are_one_text():

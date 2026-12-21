@@ -315,5 +315,36 @@
     }
    }
   }
+ },
+ "proposal_document": {
+  "description": "Read a thing as its changes address it: its tables (lists whose rows have an id, with path and columns) and, if it is short, the whole document. With path, the rows of that table or the value there. Call it before proposal_add to know the places. uri is {kinds}.\nLeer una cosa con sus sitios y sus tablas.",
+  "readOnly": true,
+  "inputSchema": {
+   "type": "object",
+   "required": [
+    "uri"
+   ],
+   "properties": {
+    "uri": {
+     "type": "string",
+     "description": "The thing."
+    },
+    "path": {
+     "type": "string",
+     "description": "A table (\"rows\") or any place (\"slides/01KB/title\"). Empty: the outline."
+    },
+    "offset": {
+     "type": "integer",
+     "minimum": 0,
+     "description": "First row."
+    },
+    "limit": {
+     "type": "integer",
+     "minimum": 1,
+     "maximum": 1000,
+     "description": "Rows, 200 by default."
+    }
+   }
+  }
  }
 }

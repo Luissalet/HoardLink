@@ -29,6 +29,7 @@ export const STORE_FILE = "proposals.db";
 export const AFTER = "@after";
 /** What `apply` receives to take something out. */
 export const MISSING = undefined;
+const DOCUMENT_CHARS = 20_000; // a longer document is read by places
 
 const BLOBS = "proposals";
 const CONTEXT = 48;
@@ -233,6 +234,38 @@ function setSteps(before, after, split) {
     }
   }
   return [{ op: "set", before: before ?? null, after }];
+}
+
+const DATE = /^\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?$/;
+/** What a column holds: `number`, `boolean`, `date`, `text`, `json` (a nested value) or `empty`. */
+function cellType(values) {
+  const found = new Set();
+  for (const v of values) {
+    if (gone(v) || v === "") continue;
+    if (typeof v === "object") return "json";
+    found.add(typeof v === "boolean" ? "boolean" : typeof v === "number" ? "number" : DATE.test(String(v)) ? "date" : "text");
+  }
+  return found.size === 1 ? [...found][0] : found.size ? "text" : "empty";
+}
+
+/** The columns of a list of items, in the order they first appear. */
+export function columnsOf(items) {
+  const names = [...new Set(items.flatMap((i) => Object.keys(i)))];
+  return names.map((name) => ({ name, type: cellType(items.map((i) => i[name])) }));
+}
+
+/** The tables of a document: every list addressed by id, outer ones first. `path` is where its rows are written. */
+export function tablesIn(doc, limit = 40) {
+  const out = [], queue = [[doc, []]];
+  while (queue.length && out.length < limit) {
+    const [value, parts] = queue.shift();
+    if (isObject(value)) { for (const [k, v] of Object.entries(value)) if (v && typeof v === "object") queue.push([v, [...parts, k]]); }
+    else if (isItems(value)) {
+      out.push({ path: joinPath(parts), rows: value.length, columns: columnsOf(value) });
+      for (const item of value) queue.push([item, [...parts, String(item.id)]]);
+    }
+  }
+  return out;
 }
 
 function places(doc, limit = 12) {
@@ -1152,6 +1185,30 @@ export class Proposals {
 
   // ---- the common tools
 
+  /** The thing as its changes address it. Without `path`, its tables (lists whose rows have an id), a few places and, if it is
+   * short, the document; with the `path` of a table, a page of its rows; with any other, the value there. */
+  async read(uri, path = "", { offset = 0, limit = 200 } = {}) {
+    const { kind, id } = this.kindOf(uri);
+    let doc = MISSING;
+    try { const found = await kind.load(id); if (!gone(found)) doc = plain(found); } catch (error) {
+      if (error?.code !== "not_found" && error?.status !== 404) throw error;
+    }
+    if (doc === MISSING) throw fail("not_found", `${uri} does not exist.`);
+    const title = String((kind.title ? await kind.title(id) : "") || (isObject(doc) ? doc.title || doc.name : "") || "");
+    const out = { ok: true, uri: this.uri(kind.name, id), kind: kind.name, title,
+      revision: crypto.createHash("sha256").update(canon(doc)).digest("hex").slice(0, 12) };
+    const parts = splitPath(path);
+    if (!parts.length) {
+      const whole = !Array.isArray(doc) && JSON.stringify(doc).length <= DOCUMENT_CHARS;
+      return { ...out, tables: tablesIn(doc), places: places(doc).split(", ").filter(Boolean), ...(whole ? { document: doc } : {}) };
+    }
+    const value = walk(doc, parts);
+    if (value === MISSING) throw fail("not_found", "That place does not exist.", { hint: `Places: ${places(doc)}` });
+    if (!isItems(value) && !(Array.isArray(value) && !value.length)) return { ...out, path: joinPath(parts), value };
+    const from = Math.max(0, Math.trunc(Number(offset) || 0)), size = Math.max(1, Math.min(Math.trunc(Number(limit) || 200), 1000));
+    return { ...out, path: joinPath(parts), columns: columnsOf(value), rows: value.slice(from, from + size), offset: from, total: value.length, next: from + size < value.length ? from + size : null };
+  }
+
   /** The catalogue entries of the common tools, marked so that whoever joins the catalogues of several apps shows them once. */
   catalog() {
     const kinds = [...this.kinds.keys()].map((k) => `hoard://${this.app}/${k}/<id>`).join(", ");
@@ -1163,6 +1220,7 @@ export class Proposals {
 
   async callTool(name, args = {}, { agent = "", session = "" } = {}) {
     const pid = String(args.proposal ?? "");
+    if (name === "proposal_document") return this.read(args.uri, args.path ?? "", { offset: args.offset ?? 0, limit: args.limit ?? 200 });
     if (!["proposal_open", "proposal_list"].includes(name) && !pid) throw fail("invalid_arguments", "Say which proposal.", { hint: "proposal_list gives the ids." });
     switch (name) {
       case "proposal_open": return this.open(args.uri, args.request, { title: args.title ?? "", agent, session, changes: args.changes });
@@ -1246,6 +1304,7 @@ export function installProposals(app, proposals, { path: base = PATH, script = t
     res.set({ "Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox" });
     return res.type(MIME.test(mime) ? mime : "application/octet-stream").send(fs.readFileSync(file));
   });
+  app.get(`${base}/document`, answer((req) => proposals.read(one(req.query.uri), one(req.query.path), { offset: one(req.query.offset), limit: one(req.query.limit) })));
   app.get(`${base}/:pid`, answer((req) => proposals.get(req.params.pid)));
   const act = (verb, work) => app.post(`${base}/:pid/${verb}`, answer((req, b) => work(req.params.pid, b)));
   act("changes", (pid, b) => proposals.add(pid, b.changes));

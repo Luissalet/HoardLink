@@ -58,6 +58,7 @@ from .sqlkit import Database
 log = logging.getLogger("hoard_link.proposals")
 
 STORE_FILE = "proposals.db"
+DOCUMENT_CHARS = 20_000                                             # a longer document is read by places
 BLOBS = "proposals"
 PATH = "/api/family/proposals"
 SCRIPT_PATH = "/api/family/proposals.js"
@@ -560,6 +561,33 @@ class Proposals:
                 return MISSING
             raise
         return MISSING if doc is None else _plain(doc)
+
+    def read(self, uri: str, path: str = "", *, offset: int = 0, limit: int = 200) -> dict[str, Any]:
+        """The thing as its changes address it. Without ``path``, its tables (lists whose rows have an id), a few places and,
+        if it is short, the document; with the ``path`` of a table, a page of its rows; with any other, the value there."""
+        kind, ident = self._kind_of(uri)
+        doc = self.document(uri)
+        if doc is MISSING:
+            raise AppError("not_found", f"{uri} does not exist.")
+        title = str(kind.title(self.context(), ident) or "") if kind.title is not None else ""
+        if not title and isinstance(doc, dict):
+            title = str(doc.get("title") or doc.get("name") or "")
+        out = {"ok": True, "uri": _uri(self.app, kind.name, ident), "kind": kind.name, "title": title, "revision": _digest(doc)}
+        parts = split_path(path)
+        if not parts:
+            tables = tables_in(doc)
+            if is_items(doc) or len(json.dumps(doc, ensure_ascii=False, default=str)) > DOCUMENT_CHARS:
+                return {**out, "tables": tables, "places": _places(doc)}
+            return {**out, "tables": tables, "places": _places(doc), "document": doc}
+        value = walk(doc, parts)
+        if value is MISSING:
+            raise AppError("not_found", "That place does not exist.", hint="Places: " + ", ".join(_places(doc)))
+        if not is_items(value) and value != []:
+            return {**out, "path": join_path(parts), "value": value}
+        offset, limit = max(0, offset), max(1, min(limit, 1000))
+        page = value[offset:offset + limit]
+        return {**out, "path": join_path(parts), "columns": columns_of(value), "rows": page, "offset": offset, "total": len(value),
+                "next": offset + limit if offset + limit < len(value) else None}
 
     def _value(self, uri: str, path: str, docs: dict[str, Any]) -> Any:
         if uri not in docs:
@@ -1609,6 +1637,8 @@ class Proposals:
     def call_tool(self, name: str, arguments: Mapping[str, Any], *, agent: str = "", session: str = "") -> dict[str, Any]:
         a = dict(arguments or {})
         pid = str(a.get("proposal") or "")
+        if name == "proposal_document":
+            return self.read(str(a.get("uri") or ""), str(a.get("path") or ""), offset=int(a.get("offset") or 0), limit=int(a.get("limit") or 200))
         if name != "proposal_open" and name != "proposal_list" and not pid:
             raise AppError("invalid_arguments", "Say which proposal.", hint="proposal_list gives the ids.")
         if name == "proposal_open":
@@ -1745,6 +1775,45 @@ def _ordered(changes: Sequence[dict[str, Any]], by_id: Mapping[str, dict[str, An
     return out
 
 
+def _cell_type(values: Iterable[Any]) -> str:
+    """What a column holds: ``number``, ``boolean``, ``date``, ``text``, ``json`` (a nested value) or ``empty``."""
+    found: set[str] = set()
+    for value in values:
+        if value is None or value == "":
+            continue
+        if isinstance(value, bool):
+            found.add("boolean")
+        elif isinstance(value, (int, float)):
+            found.add("number")
+        elif isinstance(value, (dict, list)):
+            return "json"
+        else:
+            found.add("date" if re.fullmatch(r"\d{4}-\d\d-\d\d([T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:?\d\d)?)?", str(value)) else "text")
+    return found.pop() if len(found) == 1 else "text" if found else "empty"
+
+
+def columns_of(items: Sequence[Mapping[str, Any]]) -> list[dict[str, str]]:
+    """The columns of a list of items, in the order they first appear."""
+    names: dict[str, None] = {}
+    for item in items:
+        names.update(dict.fromkeys(str(k) for k in item))
+    return [{"name": name, "type": _cell_type(item.get(name) for item in items)} for name in names]
+
+
+def tables_in(doc: Any, limit: int = 40) -> list[dict[str, Any]]:
+    """The tables of a document: every list addressed by id, outer ones first. ``path`` is where its rows are written."""
+    out: list[dict[str, Any]] = []
+    queue: list[tuple[Any, tuple[str, ...]]] = [(doc, ())]
+    while queue and len(out) < limit:
+        value, parts = queue.pop(0)
+        if isinstance(value, dict):
+            queue += [(inner, (*parts, str(key))) for key, inner in value.items() if isinstance(inner, (dict, list))]
+        elif is_items(value):
+            out.append({"path": join_path(parts), "rows": len(value), "columns": columns_of(value)})
+            queue += [(item, (*parts, str(item["id"]))) for item in value]
+    return out
+
+
 def _places(doc: Any, limit: int = 12) -> list[str]:
     """A few paths of a document, to help an agent that got one wrong."""
     out: list[str] = []
@@ -1808,6 +1877,11 @@ def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals
     async def one(request: Any) -> Any:
         return await asyncio.to_thread(answer, lambda proposals: proposals.get(request.path_params["pid"]))
 
+    async def document(request: Any) -> Any:
+        q = request.query_params
+        offset, limit = (int(v) if (v := q.get(k) or "").isdigit() else d for k, d in (("offset", 0), ("limit", 200)))
+        return await asyncio.to_thread(answer, lambda proposals: proposals.read(q.get("uri") or "", q.get("path") or "", offset=offset, limit=limit))
+
     async def act(request: Any) -> Any:
         pid, verb, body = request.path_params["pid"], request.path_params["verb"], await body_of(request)
         work = {"changes": lambda p: p.add(pid, body.get("changes") or []),
@@ -1836,6 +1910,7 @@ def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals
     count = len(routes) if isinstance(routes, list) else 0
     app.add_route(path, index, methods=["GET", "POST"], include_in_schema=False)
     app.add_route(path + "/blob/{sha}", blob, methods=["GET"], include_in_schema=False)
+    app.add_route(path + "/document", document, methods=["GET"], include_in_schema=False)
     app.add_route(path + "/{pid}", one, methods=["GET"], include_in_schema=False)
     app.add_route(path + "/{pid}/{verb}", act, methods=["POST"], include_in_schema=False)
     if script:
@@ -1847,5 +1922,5 @@ def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals
     return {"installed": True, "path": path, "script": SCRIPT_PATH if script else None}
 
 
-__all__ = ["Proposals", "Ref", "MISSING", "rehearsing", "install_fastapi", "diff", "walk", "place_in", "text_steps", "sentences", "locate",
+__all__ = ["Proposals", "Ref", "MISSING", "rehearsing", "tables_in", "columns_of", "install_fastapi", "diff", "walk", "place_in", "text_steps", "sentences", "locate",
            "make_anchor", "split_path", "join_path", "same", "COMMON_TOOLS", "PATH", "SCRIPT_PATH", "STORE_FILE", "AFTER"]

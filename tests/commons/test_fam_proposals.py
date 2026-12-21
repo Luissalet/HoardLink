@@ -15,6 +15,24 @@ NOTES = ("Las ventas suben un 12 % en el trimestre. El margen se mantiene en el 
          "Hay que dar las gracias al equipo de campo. La siguiente revisión es en marzo.")
 
 
+def test_a_thing_is_read_as_tables(tmp_path):
+    app = App(tmp_path)
+    p = fp.Proposals(tmp_path, app="demo", ctx=lambda: app)
+    p.kind("deck", load=lambda a, i: a.load(i), apply=lambda a, ref, v: a.apply(ref, v))
+    got = p.call_tool("proposal_document", {"uri": "hoard://demo/deck/d1"})
+    assert got["title"] == "Trimestre" and got["document"]["slides"][0]["id"] == "a"
+    assert got["tables"] == [{"path": "slides", "rows": 4, "columns": [
+        {"name": "id", "type": "text"}, {"name": "title", "type": "text"}, {"name": "notes", "type": "text"}]}]
+    page = p.call_tool("proposal_document", {"uri": "hoard://demo/deck/d1", "path": "slides", "offset": 1, "limit": 2})
+    assert [r["id"] for r in page["rows"]] == ["b", "c"] and (page["total"], page["next"]) == (4, 3)
+    assert p.read("hoard://demo/deck/d1", "slides/b/title")["value"] == "Ventas"
+    with pytest.raises(AppError):
+        p.read("hoard://demo/deck/d1", "slides/z")
+    nested = {"rows": [{"id": 1, "n": 2, "on": "2026-01-02", "ok": True, "sub": [{"id": "x", "v": 1.5}]}]}
+    assert [t["path"] for t in fp.tables_in(nested)] == ["rows", "rows/1/sub"]
+    assert {c["name"]: c["type"] for c in fp.tables_in(nested)[0]["columns"]} == {"id": "number", "n": "number", "on": "date", "ok": "boolean", "sub": "json"}
+
+
 class App:
     """Decks with slides in SQLite, written with the same shape of functions a real app has."""
 
@@ -511,7 +529,7 @@ def web(p, app, tmp_path):
 def test_the_whole_contract_over_http(web, app):
     catalogue = web.get("/api/agent/tools").json()
     common = [t for t in catalogue["tools"] if t.get("x-common") == "proposals"]
-    assert len(common) == 7 and "proposal_open" in catalogue["instructions"]
+    assert len(common) == 8 and "proposal_open" in catalogue["instructions"]
 
     def call(name, **arguments):
         extra = arguments.pop("extra", {})
@@ -607,7 +625,7 @@ def test_the_older_way_of_wiring_an_app_works_the_same(p, app, tmp_path):
         def call(name, _headers=None, **arguments):
             return client.post("/api/agent/call", json={"name": name, "arguments": arguments, "reason": "Porque sí"}, headers=_headers or {})
 
-        assert len([t for t in client.get("/api/agent/tools").json()["tools"] if t.get("x-common")]) == 7
+        assert len([t for t in client.get("/api/agent/tools").json()["tools"] if t.get("x-common")]) == 8
         pid = call("proposal_open", uri=URI, request="Ocho minutos").json()["id"]
         assert call("slide_update", slide_id="a", title="Inicio").json()["proposal"]["applied"] is False
         assert call("deck_get", deck_id="d1").json()["slides"][0]["title"] == "Inicio" and app.slides("d1")[0]["title"] == "Portada"
