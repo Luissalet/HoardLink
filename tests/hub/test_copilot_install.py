@@ -43,7 +43,7 @@ def test_launcher_uses_the_shared_faustus_mark():
     assert 'opacity="0.62"' in FAUSTUS_MARK_SVG
     assert "toggle.setAttribute('aria-label', 'Faustus')" in LAUNCHER_JS
     assert "toggle.textContent = 'Faustus'" not in LAUNCHER_JS
-    assert 'width:48px;height:48px' in LAUNCHER_JS
+    assert 'width:36px;height:36px' in LAUNCHER_JS
 
 
 @pytest.fixture
@@ -227,11 +227,11 @@ def test_launcher_opens_closes_and_keeps_keys_in_a_real_browser():
             page.goto("http://hoard.test/")
             page.evaluate("window.__appKeys = 0; document.addEventListener('keydown', () => { window.__appKeys += 1; })")
             # An app whose own controls sit bottom right moves the button with CSS variables or to the left.
-            assert page.evaluate("getComputedStyle(document.querySelector('.hoard-copilot-toggle')).bottom") == "18px"
+            assert page.evaluate("getComputedStyle(document.querySelector('.hoard-copilot-toggle')).bottom") == "14px"
             page.evaluate("document.documentElement.style.setProperty('--hoard-copilot-bottom', '90px')")
             assert page.evaluate("getComputedStyle(document.querySelector('.hoard-copilot-toggle')).bottom") == "90px"
             page.evaluate("document.documentElement.dataset.hoardCopilotPosition = 'left'")
-            assert page.evaluate("getComputedStyle(document.querySelector('.hoard-copilot-toggle')).left") == "18px"
+            assert page.evaluate("getComputedStyle(document.querySelector('.hoard-copilot-toggle')).left") == "14px"
             page.evaluate("document.documentElement.removeAttribute('data-hoard-copilot-position');"
                           "document.documentElement.style.removeProperty('--hoard-copilot-bottom')")
             toggle = page.locator(".hoard-copilot-toggle")

@@ -106,7 +106,8 @@ def test_the_page_reaches_the_hub_through_the_app_with_its_token(tmp_path, monke
 def test_a_hub_that_is_down_is_said_in_one_answer(tmp_path, monkeypatch):
     client = _app(tmp_path, monkeypatch, "http://127.0.0.1:9")
     got = client.get(fam_gestures.HUB_PATH + "/api/tray")
-    assert got.status_code == 503 and got.json() == {"ok": False, "reason": "hub_unavailable"}
+    assert got.status_code == 200 and got.json() == {"ok": False, "reason": "hub_unavailable"}      # said, not logged as an error
+    assert client.get(fam_gestures.HUB_PATH + "/api/things/asset?n=1").status_code == 503             # an image cannot say it
 
 
 def test_the_node_copies_are_the_same_files():
@@ -118,8 +119,8 @@ def test_the_node_copies_are_the_same_files():
 def test_the_node_twin_says_the_same(tmp_path):
     subprocess.run(["node", "--check", str(COMMONS / "gestures.js")], check=True)
     source = (COMMONS / "fam-gestures.js").read_text(encoding="utf-8")
-    for name in ("GET_ALLOWED", "POST_ALLOWED"):
-        node = re.search(rf"{name} = /\^(.*)\$/;", source).group(1).replace("\\/", "/")
+    for name in ("GET_ALLOWED", "POST_ALLOWED", "FILES"):
+        node = re.search(rf"{name} = /\^?(.*?)\$?/;", source).group(1).replace("\\/", "/")
         assert node == getattr(fam_gestures, name).pattern
     server = tmp_path / "server"
     shutil.copytree(COMMONS, server / "hoard-commons")

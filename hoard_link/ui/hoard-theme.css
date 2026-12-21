@@ -316,6 +316,8 @@ body{background:var(--hoard-base);color:var(--hoard-tinta);font-family:var(--hoa
 
 /* ── Things ───────────────────────────────────────────────────────────────────────────────────────────────────────
    A thing shows its own content (<hoard-preview uri="hoard://…" small>), at the shape it has: no equal boxes. */
+/* Faustus's key stays above the status bar. */
+:root:has(.h-app>.h-estado){--hoard-copilot-bottom:34px}
 .h-corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
 .h-cosas{display:flex;flex-wrap:wrap;align-items:flex-end;gap:22px 20px;padding:16px 20px}

@@ -22,6 +22,8 @@ export const GET_ALLOWED = /^\/api\/(apps|open|(things|materials|tray|night|prop
 export const POST_ALLOWED = /^\/api\/(search|open|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
+/** Routes that answer bytes (an image, a sound), where only the status can say that there are none. */
+export const FILES = /\/(asset|thumb|material|file|preview\.png)(\/|$)/;
 const MAX_BODY = 90 * 1024 * 1024;
 const PASS = ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "cache-control", "etag", "last-modified"];
 
@@ -111,7 +113,8 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
       return stream.pipe(res);
     } catch (error) {
       if (res.headersSent) return res.destroy();
-      return res.status(error?.status || 503).json({ ok: false, reason: error?.status === 413 ? "too_large" : "hub_unavailable" });
+      // an answer the page reads, not a failure: a Hub that is off must not fill the console of every app
+      return res.status(error?.status || (FILES.test(where) ? 503 : 200)).json({ ok: false, reason: error?.status === 413 ? "too_large" : "hub_unavailable" });
     }
   };
   const under = new RegExp(`^${HUB_PATH}/`);

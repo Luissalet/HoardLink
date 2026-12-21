@@ -164,7 +164,7 @@ async function ask(path, { method = 'GET', body, base, raw, type, signal } = {})
   try { data = await r.json(); } catch { data = null; }
   if (!r.ok || !data || data.ok === false) {
     const said = data && (data.error || data.detail);
-    throw new Failure(typeof said === 'string' && said ? said : r.status === 404 ? t('gone') : r.status >= 502 || !data ? t('offline') : t('failed'), r.status, data);
+    throw new Failure(typeof said === 'string' && said ? said : r.status === 404 ? t('gone') : r.status >= 502 || !data || data.reason === 'hub_unavailable' ? t('offline') : t('failed'), r.status, data);
   }
   return data;
 }
@@ -264,6 +264,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .avisos{position:fixed;z-index:85;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--sube,0px));display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
 .h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta);animation:entra var(--hoard-t3) var(--hoard-curva)}
 .h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}
+.avisos.dentro{bottom:3px}.avisos.dentro>.h-toast:not(:last-child){display:none}
 @keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,0px);transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
 .bandeja .asa{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
@@ -357,10 +358,10 @@ blockSheet.replaceSync(`
 .gr>pre{margin:0;padding:18px 20px;font:400 12.5px/20px var(--hoard-mono);white-space:pre;color:var(--hoard-tinta);tab-size:2}
 .gr .h-tabla{font-size:13.5px}.gr .h-tabla td{max-width:420px}
 .pie{padding:8px 14px;color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}
-.onda{flex:1;min-height:120px;position:relative;margin:24px 20px 8px;cursor:pointer;touch-action:none}
+.onda{flex:1;min-height:120px;max-height:340px;position:relative;margin:auto 20px 8px;cursor:pointer;touch-action:none}
 .onda svg{position:absolute;inset:0;width:100%;height:100%}
 .onda .cab-l{position:absolute;top:0;bottom:0;width:1px;background:var(--hoard-tinta)}
-.mandos{display:flex;align-items:center;gap:12px;padding:0 20px 18px;flex:none}
+.mandos{display:flex;align-items:center;gap:12px;padding:0 20px 18px;margin-bottom:auto;flex:none}
 .gr video{width:100%;height:100%;background:#0c0c0c;outline:none}
 .gr iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#525252}
 .v3d{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:grab;touch-action:none}.v3d:active{cursor:grabbing}
@@ -980,13 +981,13 @@ function layer() {
 }
 const windows = [];
 /** A modal window of ours. Keys pressed inside stay inside: the page's shortcuts never see them. */
-function windowed(className, label, { onclose } = {}) {
+function windowed(className, label, { onclose, aside = false } = {}) {
   layer();
   const panel = el('div.h-suelto.' + className, { tabindex: '-1' });
   const veil = el('div.velo', { onclick: () => close() });
   const dialog = el('dialog.capa', { 'aria-label': label }, veil, panel);
   let closed = false;
-  const place = () => { const top = windows[windows.length - 1]; (top ? top.dialog : raiz).append(toasts); };
+  const place = () => { const top = windows[windows.length - 1]; if (!aside) { (top ? top.dialog : raiz).append(toasts); toasts.classList.toggle('dentro', Boolean(top)); } };
   const close = () => {
     if (closed) return; closed = true; windows.splice(windows.indexOf(handle), 1); place();
     let ended = false; const finish = () => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); };
@@ -1339,7 +1340,7 @@ export const tray = {
   },
   remove: (id) => trayPost('remove', { id }).catch(complain),
   async clear() { const n = held.length; try { await trayPost('clear'); toast(`${t('tray')}: ${t('things', n)}`, { iconName: 'trash', actions: [{ title: t('undo'), run: () => trayPost('undo').catch(complain) }] }); } catch (error) { complain(error); } },
-  open() { trayOpen = true; drawTray(); }, close() { trayOpen = false; drawTray(); },
+  open() { clearTimeout(glow); trayOpen = true; drawTray(); }, close() { clearTimeout(glow); trayOpen = false; drawTray(); },
 };
 let channel = null; try { channel = new BroadcastChannel('hoard-tray'); channel.onmessage = () => tray.refresh(); } catch { /* one window */ }
 function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
@@ -1434,7 +1435,7 @@ async function onDrop(e) {
   } catch (error) { complain(error); }
 }
 function choose(routes, send, x, y) {
-  const box = windowed('h-menu', t('choose')); const { panel } = box; const list = routes.slice(0, 9); panel.style.cssText = `left:${Math.max(8, Math.min(x, innerWidth - 330))}px;top:${Math.max(8, Math.min(y, innerHeight - 24 - list.length * 30))}px;width:max-content;max-width:min(420px,calc(100vw - 16px))`; box.veil.style.background = 'none';
+  const box = windowed('h-menu', t('choose'), { aside: true }); const { panel } = box; const list = routes.slice(0, 9); panel.style.cssText = `left:${Math.max(8, Math.min(x, innerWidth - 330))}px;top:${Math.max(8, Math.min(y, innerHeight - 24 - list.length * 30))}px;width:max-content;max-width:min(420px,calc(100vw - 16px))`; box.veil.style.background = 'none';
   panel.append(...list.map((r) => el('button.h-fila', { type: 'button', onclick: () => { box.close(); send(r); } }, icon(r.to), el('span.h-crece', null, both(r.does) || labelOf(r)), el('small', null, timeOf(r))))); panel.firstChild?.focus();
   box.key = (e) => { if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return; e.preventDefault(); const all = [...panel.children]; const i = all.indexOf(box.dialog.getRootNode().activeElement); all[(i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length].focus(); };
 }
