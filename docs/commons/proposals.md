@@ -1,0 +1,158 @@
+# Proposals: the changes of a job, kept or discarded one by one
+
+An agent works on a branch of an app's data. It reads the real thing, but what it changes is stored apart as
+differences (`<data>/proposals.db`). Nothing is copied and nothing is applied until the person keeps a change.
+
+Code: `hoard_link/fam_proposals.py` (Python), `js/hoard-commons/fam-proposals.js` (Node), the web element
+`js/hoard-commons/proposals.js` (canonical text in `hoard_link/proposals_element.py`) and the Hub's
+`hoard_link/hub/proposals.py`.
+
+## In one minute
+
+- A **proposal** groups the changes of one job about one thing (`hoard://app/type/id`).
+- A **change** has a place (`path`), `before`, `after`, one sentence of reason and a status:
+
+| Status | Meaning |
+|---|---|
+| `pending` | waits for the person |
+| `kept` | written with the app's own function; can be undone |
+| `discarded` | touched nothing; can be undone |
+| `stale` | what was underneath changed and it no longer fits (`stale_reason`); goes back to `pending` by itself if it fits again |
+
+- An app gives **two functions per type of thing**: `load` (the thing as a JSON document) and `apply` (put a value in a
+  place). The shared code does the rest.
+- Write tools are **not rewritten**: they are rehearsed inside a transaction that is always rolled back, and the
+  difference between before and after becomes the changes.
+
+## Shapes
+
+A proposal (lists carry the same without `changes`):
+
+```json
+{"id": "01KD3Q8Z7M0V4T", "app": "cicero", "uri": "hoard://cicero/deck/01KA", "title": "Quarterly results",
+ "revision": "9f2c41d07ab3", "request": "Bring it down to eight minutes", "summary": "I drop two slides",
+ "agent": "faustus", "session": "run-42", "status": "ready",
+ "counts": {"total": 10, "pending": 5, "kept": 3, "discarded": 1, "stale": 1},
+ "created_at": "2026-12-21T23:10:00Z", "updated_at": "…", "ready_at": "…", "url": "/decks/01KA", "changes": []}
+```
+
+`status`: `open` (the agent is still adding), `ready` (shown to the person), `closed` (nothing pending), `withdrawn`.
+An `open` proposal with changes that nobody touches for 15 minutes becomes `ready` by itself.
+
+A change:
+
+```json
+{"id": "01KD3Q8Z7M0V4T-3", "n": 3, "uri": "hoard://cicero/deck/01KA", "op": "set", "path": "slides/01KB/notes",
+ "label": "Slide 3 · notes", "anchor": {"quote": "Sales grow 12 %.", "prefix": "…", "suffix": "…", "start": 118},
+ "before": "Sales grow 12 %.", "after": "Sales grow 9 %.", "position": null, "reason": "Table 2 says 9 %",
+ "depends_on": [], "status": "pending", "stale_reason": null, "current": null, "tool": null, "arguments": null,
+ "decided_at": null, "decided_by": null, "undoable": true}
+```
+
+- `op`: `set`, `insert` (a new item), `delete` (an item out) or `call` (a whole tool call, run when it is kept).
+- `path`: a place by ids, never by position. In a list of items with `id`, `<list>/<id>/@after` is the id of the item
+  before it (`null`: first), which is how an order is proposed. A `/` inside an id is written `%2F`.
+- `anchor`: only for a **passage** of a text. It is found by its content (quote and context), so it survives edits in
+  the rest of the text. An empty `quote` is an insertion point.
+- `insert`: `after` is the whole item, `position` is `{"after": "<id>" | null, "index": n}`.
+- A file is `{"$blob": "<sha256>", "name", "bytes", "mime"}` with its content in `<data>/proposals/<sha256>`
+  (`proposals.add_blob(data)`, `proposals.blob_path(value)`).
+- `stale_reason`: `changed`, `gone`, `ambiguous` (several equal places), `already` (it is already so), `dependency`.
+  `current` is the value there is now.
+
+## Routes, the same in every app
+
+| Route | Does |
+|---|---|
+| `GET /api/family/proposals?uri=&status=&limit=` | list with `counts`; without `status`, those `ready` and `open` |
+| `POST /api/family/proposals` `{uri, request, title?, agent?, session?, changes?}` | open one |
+| `GET /api/family/proposals/<id>` | whole, its changes checked against the data now |
+| `POST …/<id>/changes` `{changes}` · `/ready` `{summary?}` · `/withdraw` | add, hand over, withdraw |
+| `POST …/<id>/decide` `{keep?, discard?}` | each a list of ids or numbers, or `"all"` |
+| `POST …/<id>/undo` `{changes?}` | without `changes`, the last decision |
+| `GET /api/family/proposals/blob/<sha256>?mime=` | the content of a proposed file |
+| `GET /api/family/proposals.js` | the web element |
+
+A decision answers `{"ok", "kept", "also_kept", "discarded", "also_discarded", "stale", "failed", "proposal"}`. What a
+kept change depends on is kept too; what depends on a discarded one is discarded too; undoing brings them back together.
+A change that no longer fits touches nothing and is listed in `stale`. Undoing a kept change that was edited afterwards
+answers 409 `conflict` and leaves the edit alone. Passages of one text kept together are written in one go.
+
+## Adopting it (Python)
+
+```python
+from .hoard_link import fam_proposals
+
+def load(svc, deck_id):                     # dicts, lists of items with "id", values; None when it does not exist
+    deck = store.deck_view(svc, deck_id)    # leave out what changes by itself (revision, dates, counters)
+    return {"title": deck["title"], "slides": [{"id": s["id"], "title": s["title"], "notes": s["notes"]} for s in deck["slides"]]}
+
+def apply(svc, ref, value):                 # ref.id, ref.path, ref.parts, ref.op, ref.after; value is MISSING when deleting
+    if ref.parts == ("title",):
+        store.update_deck(svc, ref.id, {"title": value}); return
+    slide_id = ref.parts[1]
+    if len(ref.parts) == 2:
+        if value is fam_proposals.MISSING: store.delete_slide(svc, ref.id, slide_id); return
+        return "slides/" + store.reinsert_slide(svc, ref.id, value, after=ref.after)["id"]     # the path, if the id changed
+    store.patch_slide(svc, ref.id, slide_id, {ref.parts[2]: value})
+
+proposals = fam_proposals.Proposals(data_dir, app="cicero", ctx=lambda: app.state.services, sandbox=lambda svc: svc.db.tx())
+proposals.kind("deck", load=load, apply=apply, title=…, label=lambda doc, path: …, url=lambda id, path: f"/decks/{id}")
+proposals.tools(TOOLS, call=lambda svc, name, args: call_tool(TOOLS, svc, name, args, cap=False),
+                rehearse={"slide_update", "slide_add", "deck_get"}, covers={"decks", "slides", "revisions"})
+fam_proposals.install_fastapi(app, proposals)
+router = make_agent_router(..., proposals=proposals)
+```
+
+`apply` should call the functions the interface already uses, so that revisions and checks stay the app's. `read(ctx, ref)`
+(optional) reads one place when loading the whole thing is expensive; it returns `MISSING` when there is nothing.
+`whole=True` says that `apply` also creates and deletes the thing itself (empty path).
+
+Node is the same with camelCase options and synchronous functions: `createProposals`, `proposals.kind`,
+`proposals.tools`, `installProposals(app, proposals)` and `makeAgentRoutes({ …, proposals })`.
+
+## A normal call, as a proposal
+
+A write goes into a proposal when it carries `X-Hoard-Mode: propose` (the MCP bridge sends it with
+`HOARD_AGENT_MODE=propose`), `"mode": "propose"` in the body of `/api/agent/call` or the reserved argument
+`_mode: "propose"`; when it names one (`X-Hoard-Proposal`, `"proposal"`, `_proposal`); or when the same session
+(`X-Agent-Session`) called `proposal_open` and has not handed it over with `proposal_ready`. Without an id it goes to the
+open proposal of that session, or a new one is opened with the call's `reason`. `_mode: "apply"` runs it directly.
+
+1. **Rehearsal**, for the tools listed in `rehearse`: a transaction is opened, the pending changes of the proposal are put
+   in place, the tool runs, the document is compared and everything is rolled back. The agent gets the tool's normal
+   answer plus `"proposal": {"id", "changes", "pending", "applied": false}`. Listed reads also see the branch.
+2. **Stored call**, for everything else: the call is one `call` change and runs when it is kept. The agent gets
+   `{"proposed": true, "proposal": {…}}` and no result. It can be undone when the tool has an `undo` hook.
+
+An app that has not adopted proposals refuses such a write with 409 `proposals_unsupported`; it does not apply it.
+
+What it cannot do:
+
+- Only the app's **database** is rolled back. A tool that writes files, starts a thread, asks a model or another app, or is
+  asynchronous must not be in `rehearse`. Inside a rehearsal `family.emit` is silent and `family.call`, `chat` and
+  `stream_chat` stop it (the call is then stored whole); files and threads are not detected.
+- With `covers` (Python), a rehearsal that writes to a table outside the list is stored whole instead of losing the
+  write. Without it, and always in Node, the list is the app's responsibility.
+- The database is held while a rehearsal lasts: list quick tools only. `fam_proposals.rehearsing()` tells the app that it
+  is in one, in case it keeps something in memory.
+- An app without such a transaction (its data lives in a window, or behind promises) gives `propose(ctx, name, arguments)`
+  (`propose(name, args, who)` in Node), which returns the changes a call means, in the shape of `proposal_add` or as
+  `{"uri", "changes"}`, or `None` to store the call whole.
+- A stored call shows no «after», and later calls do not see its effect.
+
+## Common tools
+
+`proposal_open`, `proposal_add`, `proposal_ready`, `proposal_list`, `proposal_get`, `proposal_decide`, `proposal_undo`,
+added by the shared router. Their catalogue entries carry `"x-common": "proposals"`, so whoever joins the catalogues of
+several apps can show them once.
+
+In `proposal_add`, `path` and `after` are enough: the app fills in `before`, the anchor and the label. `quote` picks a
+passage; a long text without `quote` is split into one change per sentence (`"split": false` keeps it whole).
+`"op": "delete"` takes an item out; a `path` to an id that does not exist inside a list, with an object in `after`, is a
+new item (`position: {"after": id}`).
+
+## Events
+
+`proposal.ready` `{proposal, uri, title, request, agent, pending}`, `proposal.changed` `{proposal, uri, counts}` after each
+decision and `proposal.closed` `{proposal, uri, status}`.

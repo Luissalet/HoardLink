@@ -1,0 +1,530 @@
+"""Proposals: keep, discard, stale, undo, rehearsal and stored calls, over a small app that behaves like the real ones."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from hoard_link import fam_proposals as fp
+from hoard_link import family
+from hoard_link.agentkit import AppError, Tool, ann, call_tool
+from hoard_link.sqlkit import Database
+
+NOTES = ("Las ventas suben un 12 % en el trimestre. El margen se mantiene en el 31 %. Falta cerrar el dato de Lisboa. "
+         "Hay que dar las gracias al equipo de campo. La siguiente revisión es en marzo.")
+
+
+class App:
+    """Decks with slides in SQLite, written with the same shape of functions a real app has."""
+
+    def __init__(self, folder, new_ids=False):
+        self.db = Database(folder / "app.db", migrations=[
+            "CREATE TABLE decks(id TEXT PRIMARY KEY, title TEXT);"
+            "CREATE TABLE slides(id TEXT PRIMARY KEY, deck TEXT, position INTEGER, title TEXT, notes TEXT, revision INTEGER DEFAULT 1);"
+            "CREATE TABLE audit(id INTEGER PRIMARY KEY, what TEXT);"])
+        self.new_ids, self.sent, self.writes, self.seq = new_ids, [], 0, 0
+        self.db.insert("decks", {"id": "d1", "title": "Trimestre"})
+        for i, (sid, title) in enumerate((("a", "Portada"), ("b", "Ventas"), ("c", "Margen"), ("d", "Cierre")), 1):
+            self.db.insert("slides", {"id": sid, "deck": "d1", "position": i, "title": title, "notes": NOTES if sid == "b" else ""})
+
+    def slides(self, deck):
+        return [dict(r) for r in self.db.query("SELECT * FROM slides WHERE deck = ? ORDER BY position", (deck,))]
+
+    def load(self, deck):
+        row = self.db.one("SELECT * FROM decks WHERE id = ?", (deck,))
+        return row and {"title": row["title"], "slides": [{"id": s["id"], "title": s["title"], "notes": s["notes"]} for s in self.slides(deck)]}
+
+    def patch(self, sid, **values):
+        self.writes += 1
+        for key, value in values.items():
+            assert key in ("title", "notes")
+            if key == "title" and not value:
+                raise AppError("invalid", "A slide needs a title.")
+            self.db.execute(f"UPDATE slides SET {key} = ?, revision = revision + 1 WHERE id = ?", (value, sid))
+
+    def order(self, deck, ids):
+        for i, sid in enumerate(ids, 1):
+            self.db.execute("UPDATE slides SET position = ? WHERE id = ?", (i, sid))
+
+    def add(self, deck, item, after):
+        with self.db.tx():
+            self.seq += 1
+            sid = f"n{self.seq}" if self.new_ids or not item.get("id") else item["id"]
+            ids = [s["id"] for s in self.slides(deck)]
+            self.db.insert("slides", {"id": sid, "deck": deck, "position": 0, "title": item.get("title", ""), "notes": item.get("notes", "")})
+            ids.insert(ids.index(after) + 1 if after in ids else 0, sid)
+            self.order(deck, ids)
+        return sid
+
+    def delete(self, sid):
+        self.db.execute("DELETE FROM slides WHERE id = ?", (sid,))
+
+    def apply(self, ref, value):
+        if ref.parts == ("title",):
+            self.db.execute("UPDATE decks SET title = ? WHERE id = ?", (value, ref.id))
+        elif len(ref.parts) == 2 and ref.op == "insert":
+            return "slides/" + self.add(ref.id, value, ref.after)
+        elif len(ref.parts) == 2:
+            assert value is fp.MISSING
+            self.delete(ref.parts[1])
+        elif ref.parts[2] == fp.AFTER:
+            ids = [s["id"] for s in self.slides(ref.id) if s["id"] != ref.parts[1]]
+            ids.insert(ids.index(value) + 1 if value else 0, ref.parts[1])
+            self.order(ref.id, ids)
+        else:
+            self.patch(ref.parts[1], **{ref.parts[2]: value})
+
+
+def tools(app):
+    w, r = ann(), ann(read_only=True)
+    return [
+        Tool("slide_update", "Edit a slide.", None, w, lambda ctx, a: (app.patch(a["slide_id"], **{k: a[k] for k in ("title", "notes") if k in a}), {"slide_id": a["slide_id"]})[1]),
+        Tool("slide_add", "Add a slide.", None, w, lambda ctx, a: {"slide_id": app.add(a["deck_id"], a, a.get("after"))}),
+        Tool("slide_delete", "Delete a slide.", None, w, lambda ctx, a: (app.delete(a["slide_id"]), {"ok": True})[1]),
+        Tool("slides_order", "Order the slides.", None, w, lambda ctx, a: (app.order(a["deck_id"], a["order"]), {"ok": True})[1]),
+        Tool("deck_get", "Read a deck.", None, r, lambda ctx, a: app.load(a["deck_id"])),
+        Tool("audit_add", "Write elsewhere.", None, w, lambda ctx, a: (app.patch("a", title="X"), app.db.insert("audit", {"what": "x"}), {"ok": True})[2]),
+        Tool("ask_model", "Ask the model, then write.", None, w, lambda ctx, a: (family.chat([]), app.patch("a", title="IA"))[1]),
+        Tool("deck_send", "Send the deck by mail.", None, w, lambda ctx, a: (app.sent.append(a["to"]), {"id": "m1"})[1],
+             undo=lambda ctx, record: app.sent.pop()),
+        Tool("deck_print", "Print the deck.", None, w, lambda ctx, a: (app.sent.append("printer"), {})[1]),
+    ]
+
+
+@pytest.fixture
+def app(tmp_path):
+    return App(tmp_path)
+
+
+def make(app, tmp_path):
+    events = []
+    p = fp.Proposals(tmp_path / "data", app="demo", ctx=lambda: app, sandbox=lambda a: a.db.tx(), emit=lambda t, d: events.append((t, d)))
+    p.events = events
+    p.kind("deck", load=lambda ctx, i: ctx.load(i), apply=lambda ctx, ref, v: ctx.apply(ref, v),
+           label=lambda doc, path: "Título" if path == "title" else "")
+    listed = tools(app)
+    p.tools(listed, call=lambda ctx, n, a: call_tool(listed, ctx, n, a, cap=False), covers={"decks", "slides"},
+            rehearse={"slide_update", "slide_add", "slide_delete", "slides_order", "deck_get", "audit_add", "ask_model"})
+    return p
+
+
+@pytest.fixture
+def p(app, tmp_path):
+    made = make(app, tmp_path)
+    yield made
+    made.close()
+
+
+URI = "hoard://demo/deck/d1"
+
+
+def opened(p, *changes, **more):
+    return p.open(URI, "Déjala en ocho minutos", changes=list(changes) or None, **more)
+
+
+def state(p, pid):
+    return {c["n"]: c["status"] for c in p.get(pid)["changes"]}
+
+
+def ids(app):
+    return [s["id"] for s in app.slides("d1")]
+
+
+# ------------------------------------------------------------------------------------------------ text
+
+@pytest.mark.parametrize("text", ["", "Una. Dos. Tres", "Línea\nOtra\n\nY 12.5 más.  Fin", "\n\n¿Sí? «No.» Vale…\n", "sin punto"])
+def test_sentences_lose_nothing(text):
+    assert "".join(fp.sentences(text)) == text
+
+
+def test_text_steps_are_one_per_sentence():
+    after = NOTES.replace("12 %", "9 %").replace("Falta cerrar el dato de Lisboa. ", "").replace("en marzo", "en abril")
+    steps = fp.text_steps(NOTES, after)
+    assert [NOTES[s:e] for s, e, _t in steps] == ["Las ventas suben un 12 % en el trimestre.", "Falta cerrar el dato de Lisboa. ",
+                                                 "La siguiente revisión es en marzo."]
+    assert fp._splice(NOTES, [((s, e), t) for s, e, t in steps])[0] == after
+
+
+def test_anchor_survives_edits_around_it_and_not_inside():
+    at = NOTES.index("Falta cerrar")
+    anchor = fp.make_anchor(NOTES, at, at + len("Falta cerrar el dato de Lisboa."))
+    moved = "Un párrafo nuevo al principio.\n" + NOTES.replace("El margen se mantiene en el 31 %.", "El margen sube.")
+    spot, why = fp.locate(moved, anchor)
+    assert why is None and moved[slice(*spot)] == "Falta cerrar el dato de Lisboa."
+    assert fp.locate(NOTES.replace("Lisboa", "Oporto"), anchor) == (None, "changed")
+
+
+def test_repeated_passages_need_their_context():
+    text = "un 5 %. Primero va el norte, un 5 %. Después va el sur, un 5 %. Al final va el centro."
+    at = text.index("un 5 %. Después")
+    anchor = fp.make_anchor(text, at, at + 6)
+    spot, _ = fp.locate("Antes. " + text, anchor)
+    assert spot[0] == at + 7
+    assert fp.locate("Ayer costaba un 5 % y ya no.", anchor) == (None, "changed")      # the same words somewhere else
+    twice = {"quote": "hola", "prefix": "", "suffix": "", "start": 99}
+    assert fp.locate("hola hola", twice) == (None, "ambiguous")
+
+
+def test_diff_reads_items_by_id():
+    a = {"title": "A", "slides": [{"id": 1, "t": "x"}, {"id": 2, "t": "y"}, {"id": 3, "t": "z"}], "tags": ["a"]}
+    b = {"title": "A", "slides": [{"id": 3, "t": "z"}, {"id": 1, "t": "x2"}, {"id": 9, "t": "n"}], "tags": ["a", "b"]}
+    steps = {(s["op"], fp.join_path(s["parts"])): s for s in fp.diff(a, b)}
+    assert set(steps) == {("delete", "slides/2"), ("insert", "slides/9"), ("set", "slides/3/@after"), ("set", "slides/1/t"), ("set", "tags")} \
+        or ("set", "slides/1/@after") in steps
+    assert steps[("insert", "slides/9")]["position"] == {"after": 1, "index": 2}
+
+
+# ------------------------------------------------------------------------------------------------ deciding
+
+def test_nothing_is_written_until_it_is_kept(p, app):
+    got = opened(p, {"path": "title", "after": "Trimestre en ocho minutos", "reason": "Lo pide el encargo"},
+                 {"path": "slides/b/notes", "quote": "un 12 %", "after": "un 9 %", "reason": "Cifra de la fuente"})
+    assert app.load("d1")["title"] == "Trimestre" and app.writes == 0
+    assert [c["label"] for c in got["changes"]] == ["Título", "slides · b · notes"]
+    assert got["changes"][1]["before"] == "un 12 %"
+    out = p.decide(got["id"], keep=[2], discard=[1])
+    assert out["kept"] == [f"{got['id']}-2"] and out["discarded"] == [f"{got['id']}-1"]
+    assert app.load("d1")["title"] == "Trimestre" and "un 9 %" in app.slides("d1")[1]["notes"]
+    assert out["proposal"]["counts"] == {"total": 2, "pending": 0, "kept": 1, "discarded": 1, "stale": 0}
+
+
+def test_a_long_text_becomes_one_change_per_sentence_and_is_written_once(p, app):
+    after = NOTES.replace("12 %", "9 %").replace("Falta cerrar el dato de Lisboa. ", "").replace("en marzo", "en abril")
+    pid = opened(p, {"path": "slides/b/notes", "after": after})["id"]
+    assert len(p.get(pid)["changes"]) == 3
+    p.decide(pid, keep=[1, 3], discard=[2])
+    assert app.slides("d1")[1]["notes"] == NOTES.replace("12 %", "9 %").replace("en marzo", "en abril")
+    assert app.writes == 1
+
+
+def test_stale_when_the_person_edited_it_and_back_when_it_fits_again(p, app):
+    pid = opened(p, {"path": "slides/c/title", "after": "El margen aguanta"}, {"path": "slides/a/title", "after": "Inicio"})["id"]
+    app.patch("c", title="Margen bruto")
+    got = p.get(pid)
+    assert state(p, pid) == {1: "stale", 2: "pending"}
+    assert got["changes"][0]["stale_reason"] == "changed" and got["changes"][0]["current"] == "Margen bruto"
+    out = p.decide(pid, keep=[1])
+    assert out["stale"][0]["stale_reason"] == "changed" and app.slides("d1")[2]["title"] == "Margen bruto"
+    app.patch("c", title="Margen")
+    assert state(p, pid)[1] == "pending"
+    app.patch("c", title="El margen aguanta")
+    assert p.get(pid)["changes"][0]["stale_reason"] == "already"
+    app.delete("c")
+    assert p.get(pid)["changes"][0]["stale_reason"] == "gone"
+
+
+def test_editing_elsewhere_in_the_text_does_not_matter(p, app):
+    pid = opened(p, {"path": "slides/b/notes", "quote": "Falta cerrar el dato de Lisboa.", "after": "Lisboa ya está cerrada."})["id"]
+    app.patch("b", notes="Buenos días. " + NOTES.replace("31 %", "33 %"))
+    p.decide(pid, keep="all")
+    assert app.slides("d1")[1]["notes"] == "Buenos días. " + NOTES.replace("31 %", "33 %").replace("Falta cerrar el dato de Lisboa.", "Lisboa ya está cerrada.")
+
+
+def test_undo_the_last_decision_one_change_or_none_if_edited(p, app):
+    pid = opened(p, {"path": "title", "after": "Uno"}, {"path": "slides/a/title", "after": "Dos"},
+                 {"path": "slides/b/notes", "quote": "un 12 %", "after": "un 9 %"}, {"path": "slides/b/notes", "quote": "31 %", "after": "33 %"})["id"]
+    p.ready(pid)
+    p.decide(pid, keep=[1, 2])
+    p.decide(pid, keep=[3, 4])
+    p.undo(pid, [3])                                                    # one passage of a text with two
+    assert "un 12 %" in app.slides("d1")[1]["notes"] and "33 %" in app.slides("d1")[1]["notes"]
+    assert state(p, pid) == {1: "kept", 2: "kept", 3: "pending", 4: "kept"}
+    p.decide(pid, discard=[3])
+    assert p.get(pid)["status"] == "closed"
+    p.undo(pid)
+    assert state(p, pid)[3] == "pending" and p.get(pid)["status"] == "ready"
+    app.patch("a", title="Mío")
+    with pytest.raises(AppError) as error:
+        p.undo(pid, [2])
+    assert error.value.code == "conflict" and app.slides("d1")[0]["title"] == "Mío"
+
+
+def test_new_deleted_and_moved_items(p, app):
+    pid = opened(p, {"path": "slides/x", "after": {"title": "Nueva"}, "position": {"after": "a"}, "ref": "nueva"},
+                 {"path": "slides/c", "op": "delete"}, {"path": "slides/d/@after", "after": "a"})["id"]
+    p.decide(pid, keep="all")
+    assert ids(app) == ["a", "d", "x", "b"]
+    p.undo(pid, [2])
+    assert set(ids(app)) == {"a", "b", "c", "d", "x"} and app.slides("d1")[-1]["id"] in ("b", "c")
+    p.undo(pid, [1])
+    assert "x" not in ids(app)
+    p.undo(pid, [3])
+    assert ids(app)[-1] == "d"
+
+
+def test_dependencies_go_together(p, app):
+    pid = opened(p, {"path": "slides/x", "after": {"title": "Nueva"}, "ref": "n"}, {"path": "title", "after": "T", "depends_on": ["n"]},
+                 {"path": "slides/a/title", "after": "Sola"})["id"]
+    out = p.decide(pid, discard=[1])
+    assert out["also_discarded"] == [f"{pid}-2"]
+    p.undo(pid)
+    assert set(state(p, pid).values()) == {"pending"}
+    out = p.decide(pid, keep=[2])
+    assert out["also_kept"] == [f"{pid}-1"] and app.load("d1")["title"] == "T"
+    out = p.undo(pid, [1])                                              # what rests on it comes back too
+    assert out["also_undone"] == [f"{pid}-2"] and app.load("d1")["title"] == "Trimestre" and "x" not in ids(app)
+
+
+def test_the_app_can_give_a_new_item_its_own_id(tmp_path):
+    app = App(tmp_path, new_ids=True)
+    p = make(app, tmp_path)
+    pid = opened(p, {"path": "slides/x", "after": {"title": "Nueva"}}, {"path": "slides/a/@after", "after": "x", "depends_on": [1]})["id"]
+    out = p.decide(pid, keep="all")
+    assert not out["failed"] and not out["stale"] and ids(app) == ["b", "c", "d", "n1", "a"]
+    p.undo(pid, [1])
+    assert "n1" not in ids(app)
+
+
+def test_what_the_app_refuses_does_not_stop_the_rest(p, app):
+    pid = opened(p, {"path": "slides/a/title", "after": ""}, {"path": "title", "after": "Bien"})["id"]
+    out = p.decide(pid, keep="all")
+    assert out["failed"][0]["error"] == "A slide needs a title." and app.load("d1")["title"] == "Bien"
+    assert state(p, pid) == {1: "pending", 2: "kept"}
+
+
+def test_bad_changes_store_nothing(p):
+    pid = opened(p)["id"]
+    for bad, code in (({"path": "nada", "after": {"a": 1}}, None), ({"path": "slides/zz/title", "after": "x"}, "not_found"),
+                      ({"path": "slides/b/notes", "quote": "no está", "after": "x"}, "not_found"), ({"path": "title"}, "invalid_arguments")):
+        if code is None:
+            continue
+        with pytest.raises(AppError) as error:
+            p.add(pid, [{"path": "title", "after": "Bien"}, bad])
+        assert error.value.code == code and error.value.details["index"] == 1
+    assert p.get(pid)["changes"] == []
+
+
+def test_events_and_lists(p, app):
+    pid = opened(p, {"path": "title", "after": "Uno"}, agent="faustus")["id"]
+    p.ready(pid, "Cambio el título")
+    assert p.events[0][0] == "proposal.ready" and p.events[0][1]["pending"] == 1
+    assert p.list()["counts"] == {"proposals": 1, "pending": 1} and p.list(uri=URI)["proposals"][0]["summary"] == "Cambio el título"
+    p.decide(pid, keep="all")
+    assert [t for t, _d in p.events] == ["proposal.ready", "proposal.changed", "proposal.closed"]
+    assert p.list()["proposals"] == [] and p.list(status="closed")["proposals"][0]["counts"]["kept"] == 1
+
+
+def test_a_forgotten_proposal_is_shown(p):
+    pid = opened(p, {"path": "title", "after": "Uno"})["id"]
+    now = p.clock()
+    p.clock = lambda: now + fp.IDLE_READY_S + 1
+    assert p.list()["proposals"][0]["status"] == "ready" and p.events[0][1]["proposal"] == pid
+
+
+# ------------------------------------------------------------------------------------------------ rehearsal
+
+def run(p, name, arguments, **more):
+    work = p.plan(name, dict(arguments), write=name != "deck_get", agent="faustus", session="s1", **more)
+    return None if work is None else work()
+
+
+def test_a_normal_call_becomes_changes_and_nothing_is_written(p, app):
+    opened(p, session="s1")
+    out = run(p, "slide_update", {"slide_id": "b", "title": "Ventas del trimestre", "notes": NOTES.replace("12 %", "9 %")}, reason="Cifras al día")
+    assert out["slide_id"] == "b" and out["proposal"]["applied"] is False and out["proposal"]["changes"] == [1, 2]
+    assert app.slides("d1")[1]["title"] == "Ventas" and app.db.one("SELECT revision FROM slides WHERE id = 'b'")["revision"] == 1
+    got = p.get(out["proposal"]["id"])
+    assert {c["path"] for c in got["changes"]} == {"slides/b/title", "slides/b/notes"} and got["changes"][0]["reason"] == "Cifras al día"
+    p.decide(got["id"], keep="all")
+    assert app.slides("d1")[1]["title"] == "Ventas del trimestre"
+
+
+def test_the_agent_sees_its_own_branch(p, app):
+    pid = opened(p, session="s1")["id"]
+    made = run(p, "slide_add", {"deck_id": "d1", "title": "Riesgos", "after": "b", "id": "r"})["slide_id"]
+    run(p, "slide_update", {"slide_id": made, "title": "Riesgos y plazos"})
+    run(p, "slide_update", {"slide_id": "a", "title": "Uno"})
+    run(p, "slide_update", {"slide_id": "a", "title": "Dos"})
+    seen = run(p, "deck_get", {"deck_id": "d1"})
+    assert [s["title"] for s in seen["slides"]] == ["Dos", "Ventas", "Riesgos y plazos", "Margen", "Cierre"]
+    assert ids(app) == ["a", "b", "c", "d"]
+    changes = p.get(pid)["changes"]
+    assert [(c["op"], c["path"], c["before"]) for c in changes] == [("insert", "slides/r", None), ("set", "slides/a/title", "Portada")]
+    assert changes[0]["after"]["title"] == "Riesgos y plazos" and changes[1]["after"] == "Dos"
+    run(p, "slide_update", {"slide_id": "a", "title": "Portada"})          # back to how it was
+    run(p, "slide_delete", {"slide_id": made})
+    assert p.get(pid)["changes"] == []
+
+
+def test_order_and_delete_through_tools(p, app):
+    pid = opened(p, session="s1")["id"]
+    run(p, "slides_order", {"deck_id": "d1", "order": ["d", "a", "b", "c"]})
+    run(p, "slide_update", {"slide_id": "c", "title": "Fuera"})
+    run(p, "slide_delete", {"slide_id": "c"})
+    assert [(c["op"], c["path"]) for c in p.get(pid)["changes"]] == [("set", "slides/d/@after"), ("delete", "slides/c")]
+    p.decide(pid, keep="all")
+    assert ids(app) == ["d", "a", "b"]
+    p.undo(pid)
+    assert ids(app) == ["a", "b", "c", "d"] and app.slides("d1")[2]["title"] == "Margen"
+
+
+@pytest.mark.parametrize("tool", ["audit_add", "ask_model"])
+def test_a_tool_that_reaches_outside_is_stored_whole(p, app, tool):
+    pid = opened(p, session="s1")["id"]
+    out = run(p, tool, {"deck_id": "d1"})
+    assert out["proposed"] is True and app.slides("d1")[0]["title"] == "Portada"
+    assert app.db.scalar("SELECT COUNT(*) FROM audit") == 0
+    assert [(c["op"], c["tool"]) for c in p.get(pid)["changes"]] == [("call", tool)]
+
+
+def test_a_stored_call_runs_when_kept_and_is_undone_with_its_own_hook(p, app):
+    pid = opened(p, session="s1")["id"]
+    run(p, "deck_send", {"deck_id": "d1", "to": "ana"}, reason="Para Ana")
+    run(p, "deck_print", {"deck_id": "d1"})
+    assert app.sent == [] and p.get(pid)["changes"][0]["label"] == "Send the deck by mail."
+    p.decide(pid, keep="all")
+    assert app.sent == ["ana", "printer"]
+    out = p.undo(pid)
+    assert out["conflicts"][0]["code"] == "unsupported" and app.sent == ["ana"]        # the printer cannot; the mail hook took the last
+    assert state(p, pid) == {1: "pending", 2: "kept"}
+
+
+def test_which_calls_are_proposals(p, app):
+    assert p.plan("slide_update", {"slide_id": "a"}, write=True, session="s1") is None
+    out = run(p, "slide_add", {"deck_id": "d1", "title": "N"}, mode="propose", reason="Falta una de riesgos")
+    first = out["proposal"]["id"]
+    assert p.get(first)["request"] == "Falta una de riesgos"
+    assert run(p, "slide_update", {"slide_id": "a", "title": "Z", "_mode": "propose"})["proposal"]["id"] == first
+    assert p.plan("slide_update", {"slide_id": "a", "_mode": "apply"}, write=True, session="s1") is None
+    p.ready(first)
+    assert p.plan("slide_update", {"slide_id": "a"}, write=True, session="s1") is None
+    assert run(p, "slide_update", {"slide_id": "b", "title": "Y", "_proposal": first})["proposal"]["id"] == first
+
+
+def test_an_app_may_say_what_a_call_means(p, app):
+    p.tools(tools(app), call=lambda ctx, n, a: None, propose=lambda ctx, name, a: {
+        "uri": URI, "changes": [{"path": f"slides/{a['slide_id']}/title", "after": a["title"]}]} if name == "slide_update" else None)
+    out = run(p, "slide_update", {"slide_id": "a", "title": "Inicio"}, reason="Más corto", mode="propose")
+    assert out["proposal"]["changes"] == [1] and out["proposed"] is True
+    assert run(p, "deck_print", {"deck_id": "d1"})["proposal"]["changes"] == [2]
+    assert [(c["op"], c["reason"]) for c in p.get(out["proposal"]["id"])["changes"]] == [("set", "Más corto"), ("call", "")]
+
+
+def test_a_failing_tool_leaves_no_trace(p, app):
+    pid = opened(p, session="s1")["id"]
+    with pytest.raises(AppError):
+        run(p, "slide_update", {"slide_id": "a", "title": ""})
+    assert p.get(pid)["changes"] == [] and not app.db.in_transaction
+
+
+def test_blobs_and_common_tools(p, tmp_path):
+    value = p.add_blob(b"hola", name="a.txt", mime="text/plain")
+    assert p.blob_path(value).read_bytes() == b"hola" and value["bytes"] == 4
+    assert {t["name"] for t in p.catalog()} == set(fp.COMMON_TOOLS) and all(t["x-common"] == "proposals" for t in p.catalog())
+    out = p.call_tool("proposal_open", {"uri": URI, "request": "x"}, agent="codex", session="z")
+    pid = out["id"]
+    p.call_tool("proposal_add", {"proposal": pid, "changes": [{"path": "title", "after": "Uno"}]})
+    p.call_tool("proposal_ready", {"proposal": pid})
+    assert p.call_tool("proposal_decide", {"proposal": pid, "keep": "all"}, agent="codex")["proposal"]["status"] == "closed"
+    assert p.call_tool("proposal_get", {"proposal": pid})["changes"][0]["decided_by"] == "codex"
+    json.dumps(p.call_tool("proposal_undo", {"proposal": pid}))
+
+
+# ------------------------------------------------------------------------------------------------ over HTTP
+
+TOKEN = "t" * 40
+
+
+@pytest.fixture
+def web(p, app, tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from hoard_link.agentkit import make_agent_router, tool_catalog
+
+    listed = tools(app)
+    api = FastAPI()
+    api.include_router(make_agent_router(
+        tools_fn=lambda: tool_catalog(listed), call_fn=lambda name, args: call_tool(listed, app, name, args), token_fn=lambda: TOKEN,
+        instructions="Demo.", app_name="demo", reasons=True, data_dir=tmp_path / "data", tools=listed, ctx_fn=lambda: app, skills=False,
+        proposals=p))
+    api.add_route("/{rest:path}", lambda request: None)
+    fp.install_fastapi(api, p)
+    return TestClient(api, headers={"Authorization": f"Bearer {TOKEN}", "X-Agent-Id": "faustus", "X-Agent-Session": "s1"})
+
+
+def test_the_whole_contract_over_http(web, app):
+    catalogue = web.get("/api/agent/tools").json()
+    common = [t for t in catalogue["tools"] if t.get("x-common") == "proposals"]
+    assert len(common) == 7 and "proposal_open" in catalogue["instructions"]
+
+    def call(name, **arguments):
+        extra = arguments.pop("extra", {})
+        return web.post("/api/agent/call", json={"name": name, "arguments": arguments, "reason": "Lo pide el encargo"}, headers=extra)
+
+    pid = call("proposal_open", uri=URI, request="Ocho minutos").json()["id"]
+    out = call("slide_update", slide_id="a", title="Inicio").json()
+    assert out["proposal"] == {"id": pid, "changes": [1], "pending": 1, "applied": False} and app.slides("d1")[0]["title"] == "Portada"
+    assert call("deck_get", deck_id="d1").json()["slides"][0]["title"] == "Inicio"
+    assert web.get("/api/agent/journal").json()["entries"] == []                      # nothing was written
+    call("proposal_ready", proposal=pid, summary="Cambio la portada")
+    assert call("slide_update", slide_id="c", title="Directo").json() == {"slide_id": "c"} and app.slides("d1")[2]["title"] == "Directo"
+
+    listed = web.get("/api/family/proposals", params={"uri": URI}).json()
+    assert listed["proposals"][0]["status"] == "ready" and listed["counts"]["pending"] == 1
+    got = web.get(f"/api/family/proposals/{pid}").json()
+    assert got["changes"][0]["after"] == "Inicio" and "applied" not in got["changes"][0]
+    assert web.post(f"/api/family/proposals/{pid}/decide", json={"keep": [1]}).json()["kept"] == [f"{pid}-1"]
+    assert app.slides("d1")[0]["title"] == "Inicio"
+    assert web.post(f"/api/family/proposals/{pid}/undo", json={}).json()["undone"] == [f"{pid}-1"]
+    assert web.post(f"/api/family/proposals/{pid}/nada", json={}).status_code == 404
+    assert web.get("/api/family/proposals/zz").json()["code"] == "not_found"
+    assert "hoard-proposal" in web.get("/api/family/proposals.js").text
+    assert web.get("/api/family/proposals/blob/" + "0" * 64).status_code == 404
+    direct = web.post("/api/family/proposals", json={"uri": URI, "request": "A mano", "changes": [{"path": "title", "after": "T"}]}).json()
+    assert direct["counts"]["pending"] == 1
+
+    out = call("slide_update", deck_id="d1", slide_id="d", title="Fin", extra={"X-Hoard-Mode": "propose", "X-Agent-Session": "s2"}).json()
+    assert out["proposal"]["applied"] is False and app.slides("d1")[3]["title"] == "Cierre"
+
+
+def test_an_app_without_proposals_does_not_apply_the_call(app):
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from hoard_link.agentkit import make_agent_router, tool_catalog
+
+    listed = tools(app)
+    api = FastAPI()
+    api.include_router(make_agent_router(tools_fn=lambda: tool_catalog(listed), call_fn=lambda n, a: call_tool(listed, app, n, a),
+                                         token_fn=lambda: TOKEN, instructions="", app_name="demo", skills=False))
+    client = TestClient(api, headers={"Authorization": f"Bearer {TOKEN}"})
+    out = client.post("/api/agent/call", json={"name": "slide_update", "arguments": {"slide_id": "a", "title": "X", "_mode": "propose"}})
+    assert out.status_code == 409 and out.json()["code"] == "proposals_unsupported" and app.slides("d1")[0]["title"] == "Portada"
+
+
+# ------------------------------------------------------------------------------------------------ the browser script
+
+def test_the_browser_script_is_the_same_everywhere():
+    from hoard_link.proposals_element import PROPOSALS_JS
+    from tests.commons.jsrun import JS_DIR
+
+    assert (JS_DIR / "proposals.js").read_bytes() == PROPOSALS_JS.encode("utf-8")
+
+
+def test_the_page_finds_passages_like_the_server():
+    from tests.commons.jsrun import run_js
+
+    long = NOTES.index("Falta cerrar")
+    anchor = fp.make_anchor(NOTES, long, long + 31)
+    point = {"quote": "", "prefix": NOTES[:20], "suffix": NOTES[20:60], "start": 20}
+    texts = [NOTES, "Antes. " + NOTES, NOTES.replace("Lisboa", "Oporto"), NOTES[30:], "", "un 5 % y un 5 %", NOTES + NOTES]
+    anchors = [anchor, point, {"quote": "un 5 %", "prefix": "", "suffix": "", "start": 9}, {"quote": "un 5 %", "prefix": "y ", "suffix": "", "start": 0},
+               {"quote": "", "prefix": "", "suffix": "", "start": 0}]
+    cases = [(t, a) for t in texts for a in anchors]
+    answers = run_js("proposals.js", [{"fn": "locate", "args": [t, a]} for t, a in cases])
+    for (text, a), got in zip(cases, answers):
+        spot, why = fp.locate(text, a)
+        assert got == ({"why": why} if spot is None else {"start": spot[0], "end": spot[1]}), (text, a)
+
+
+def test_what_the_page_paints():
+    from tests.commons.jsrun import run_js
+
+    first = {"id": "1", "status": "pending", "op": "set", "anchor": fp.make_anchor("Sube un 12 % hoy.", 5, 12), "before": "un 12 %", "after": "un 9 %"}
+    painted, diff = run_js("proposals.js", [{"fn": "segments", "args": ["Sube un 12 % hoy.", [first]]}, {"fn": "words", "args": ["Sube un 12 % hoy", "Sube un 9 % hoy"]}])
+    assert [(p["type"], p["text"]) for p in painted] == [("same", "Sube "), ("del", "un 12 %"), ("ins", "un 9 %"), ("same", " hoy.")]
+    assert [(p["type"], p["text"]) for p in diff] == [("same", "Sube un "), ("del", "12"), ("ins", "9"), ("same", " % hoy")]

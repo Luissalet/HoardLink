@@ -29,6 +29,8 @@ same contract as the rest without touching their existing endpoints.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import json
 import http.client
 import os
@@ -110,10 +112,34 @@ def _post(path: str, body: dict[str, Any], timeout: float, *, trace_call: bool =
     return fetch(base + path, body, method="POST", timeout=timeout, headers=headers)
 
 
+class Muted(BaseException):
+    """Code running inside :func:`muted` tried to reach the hub or another app. Not an ``Exception``: a tool that
+    catches everything must not swallow it."""
+
+
+_muted: contextvars.ContextVar[bool] = contextvars.ContextVar("hoard_family_muted", default=False)
+
+
+@contextlib.contextmanager
+def muted():
+    """While the block runs (a rehearsal that will be rolled back), events are not sent and asking the hub, another app
+    or the model raises :class:`Muted`: neither could be taken back."""
+    mark = _muted.set(True)
+    try:
+        yield
+    finally:
+        _muted.reset(mark)
+
+
+def _reach(what: str) -> None:
+    if _muted.get():
+        raise Muted(what)
+
+
 def emit(type: str, data: Optional[dict[str, Any]] = None, *, block: bool = False, timeout: float = 3.0) -> bool:
     """Send an event. Returns True when it was *accepted* (only meaningful
     with ``block=True``); otherwise True means "queued"."""
-    if not _state.get("enabled", True) or not _state.get("app"):
+    if _muted.get() or not _state.get("enabled", True) or not _state.get("app"):
         return False
     body = {"type": str(type), "source": _state["app"], "data": data or {}}
 
@@ -136,6 +162,7 @@ def emit(type: str, data: Optional[dict[str, Any]] = None, *, block: bool = Fals
 def call(app: str, tool: str, arguments: Optional[dict[str, Any]] = None, *, timeout: float = 120.0) -> dict[str, Any]:
     """Call ``tool`` of ``app`` through the hub. Same result shape as the
     hub's proxy: ``{ok, app, tool, status, result|error, ms}``."""
+    _reach(f"{app}.{tool}")
     endpoint = "/api/agent/call" if app == "hub" else f"/api/apps/{app}/call"
     status_, body = _post(endpoint, {"tool": tool, "arguments": arguments or {}, "timeout_s": timeout},
                           timeout + 5.0, trace_call=True)
@@ -164,6 +191,7 @@ def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Opt
     ``http_<code>`` and ``code`` carries the hub's own word (``gpu_busy``, ``bad_request``...). Same semantics
     as the Node helper ``chat()`` in ``hoard-link.js``.
     An interrupted HTTP error body is reported as ``http_<code>``."""
+    _reach("the model")
     body: dict[str, Any] = {"capability": capability, "messages": list(messages or []), "timeout_s": timeout}
     if images:
         body["images"] = [i if isinstance(i, str) else base64.b64encode(bytes(i)).decode("ascii") for i in images]
@@ -212,6 +240,7 @@ def stream_chat(messages: list[dict[str, Any]], *, capability: str = "llm", imag
     Heartbeats identify Hub waiting, never tokens. No retry after partial output.
     ``timeout`` includes queue/model; ``idle_timeout`` bounds upstream inactivity.
     """
+    _reach("the model")
     body = {"messages": list(messages or []), "capability": capability, "stream": True,
             "timeout_s": timeout, "idle_timeout_s": idle_timeout}
     if images:
@@ -651,5 +680,5 @@ def _looks_read_only(name: str) -> bool:
                                                                   "update", "review", "import") for p in parts)
 
 
-__all__ = ["configure", "status", "emit", "call", "chat", "stream_chat", "link_status", "record_call", "health_block", "install_fastapi",
+__all__ = ["configure", "status", "emit", "muted", "Muted", "call", "chat", "stream_chat", "link_status", "record_call", "health_block", "install_fastapi",
            "descriptions_from_fastmcp_source", "FAMILY_VERSION"]

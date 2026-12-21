@@ -272,10 +272,13 @@ class BridgeResult:
 def agent_headers(env: Optional[Mapping[str, str]] = None) -> dict[str, str]:
     """``X-Agent-Id`` / ``X-Agent-Session`` from ``HOARD_AGENT_ID`` / ``HOARD_AGENT_SESSION``: whoever launches the MCP
     server (an editor, a coding agent, the Hub) sets them so the app can tell which agent and which session a call came from
-    (journal, reasons, undo of a whole session). Printable ASCII only, 80 / 120 characters at most; empty values are left out."""
+    (journal, reasons, undo of a whole session). ``HOARD_AGENT_MODE=propose`` (``X-Hoard-Mode``) keeps every write of that
+    server apart as a proposal, and ``HOARD_PROPOSAL`` (``X-Hoard-Proposal``) names it (docs/commons/proposals.md).
+    Printable ASCII only, 80 / 120 characters at most; empty values are left out."""
     env = os.environ if env is None else env
     out: dict[str, str] = {}
-    for name, header, limit in (("HOARD_AGENT_ID", "X-Agent-Id", 80), ("HOARD_AGENT_SESSION", "X-Agent-Session", 120)):
+    for name, header, limit in (("HOARD_AGENT_ID", "X-Agent-Id", 80), ("HOARD_AGENT_SESSION", "X-Agent-Session", 120),
+                                ("HOARD_AGENT_MODE", "X-Hoard-Mode", 20), ("HOARD_PROPOSAL", "X-Hoard-Proposal", 80)):
         value = "".join(c for c in str(env.get(name) or "") if " " <= c <= "~").strip()[:limit]
         if value:
             out[header] = value
