@@ -73,6 +73,7 @@ FACET_MODULES = (
     "coordination",
     "agent_sessions",
     "executors",
+    "app_source",
     "aliases",
     "knowledge",
     "knowledge_status",
