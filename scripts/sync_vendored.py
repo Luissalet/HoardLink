@@ -295,7 +295,9 @@ def main() -> int:
     args.dry_run = args.dry_run or args.check
     selected = with_companions({value.replace('\\', '/') for value in args.files} if args.files else None)
     # Every app asks for Python 3.11: a file it cannot read would stop them all from starting.
-    unreadable = _load_script("py311").check([SRC_PY])
+    handed_out = [path for path in SRC_PY.rglob("*.py") if path.relative_to(SRC_PY).parts[0] not in drift.SKIP_IN_SRC
+                  and (selected is None or path.relative_to(SRC_PY).as_posix() in selected)]
+    unreadable = _load_script("py311").check(handed_out)
     if unreadable:
         print("Python 3.11 cannot read:\n  " + "\n  ".join(unreadable), file=sys.stderr)
         return 2
