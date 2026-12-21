@@ -18,6 +18,7 @@ import { status as familyStatus } from "../hoard-link.js";
 import { checkBearer } from "./server.js";
 import { autoCopilot, injectLauncher, resolveFaustus } from "./copilot.js";
 import { injectGestures, installGestures } from "./fam-gestures.js";
+import { installShrink } from "./shrink.js";
 
 // ------------------------------------------------------------------------------------------------ guard
 
@@ -471,6 +472,7 @@ const STATIC_EXTENSIONS = new Set([".js", ".mjs", ".css", ".json", ".map", ".svg
  * And the family's gestures, theme and fonts (fam-gestures.js); `gestures: false` or `HOARD_GESTURES=0` leaves them out. */
 export function installSpa(app, distDir, { express = null, apiPrefix = "/api", copilot = undefined, gestures = undefined } = {}) {
   if (!express || typeof express.static !== "function") throw new Error("installSpa needs the app's express module: installSpa(app, dist, { express })");
+  installShrink(app);      // text goes compressed to a phone
   if (copilot !== false) autoCopilot(app, { distDir, required: copilot === true });
   const off = ["0", "false", "no", "off"].includes(String(process.env.HOARD_GESTURES ?? "1").trim().toLowerCase());
   const moves = gestures === false || (off && gestures !== true) ? null : installGestures(app, { root: distDir });

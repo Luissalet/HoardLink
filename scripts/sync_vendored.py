@@ -78,6 +78,7 @@ COPIED_JS = {
     "compare.js": "ui/compare.js",                               # what changed between two versions, as data
     "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
+    "fast.js": "ui/fast.js",
     "hoard-theme.css": "ui/hoard-theme.css",
     "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",
     "fonts/literata.woff2": "ui/fonts/literata.woff2",
@@ -85,7 +86,7 @@ COPIED_JS = {
     "fonts/OFL.txt": "ui/fonts/OFL.txt",
 }
 #: Everything the gestures, the theme and the fonts need, on both sides.
-GESTURES = ("fam_gestures.py", "fam-gestures.js", "service.py", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
+GESTURES = ("fam_gestures.py", "fam-gestures.js", "service.py", "fast.py", "shrink.js", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
             "copilot-launcher.js", *COPIED_JS, *COPIED_JS.values())
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a

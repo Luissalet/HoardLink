@@ -1375,11 +1375,11 @@ async function saveAs(thing, type) { await ready; const a = el('a', { href: `${i
 
 // ------------------------------------------------------------------------------------------------------------ the tray
 
-let held = []; let trayBox = null; let trayOpen = false; let dragging = null; let trayFailed = false; let glow = 0; let rev = '';
+let held = []; let trayBox = null; let trayOpen = false; let dragging = null; let glow = 0; let rev = '';
 const trayPost = (what, body = {}) => ask('/api/tray/' + what, { method: 'POST', body }).then((d) => { rev = d.rev || ''; setTray(d.items || []); return d; });
 export const tray = {
   items: () => held.map((x) => ({ ...x })),
-  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); trayFailed = false; if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } } catch { trayFailed = true; } return tray.items(); },
+  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
   async add(things) {
     const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
     if (list.length) try { await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); } catch (error) { complain(error); }
@@ -1570,6 +1570,7 @@ async function start() {
   for (const job of running()) if (Date.now() - job.at < 6 * 36e5) follow(job.id, job.title); else store.set('jobs', running().filter((x) => x.id !== job.id));
   if (isOff('tray')) return; tray.refresh();
   addEventListener('focus', () => tray.refresh()); doc.addEventListener('visibilitychange', () => { if (!doc.hidden) tray.refresh(); });
-  let beat = 0; setInterval(() => { beat += 1; if (!doc.hidden && (!trayFailed || beat % 12 === 0)) tray.refresh(); }, 5000);      // another window may have left something
+  // Another window may have left something: it is asked when the pointer comes in, which is before anybody can look for it here.
+  let asked = Date.now(); root.addEventListener('mouseenter', () => { if (Date.now() - asked > 1500) { asked = Date.now(); tray.refresh(); } });
 }
 if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', start, { once: true }); else start();

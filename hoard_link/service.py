@@ -238,6 +238,11 @@ def install_spa(app: Any, static_dir: Union[str, "os.PathLike[str]"], *, api_pre
                   include_in_schema=False)
     app.add_route("/{path:path}", spa, methods=["GET", "HEAD"], include_in_schema=False)
     app.state.hoard_spa = (prefix, str(root))
+    try:
+        from .fast import install as install_shrink
+        install_shrink(app)      # text goes compressed to a phone
+    except Exception:  # noqa: BLE001 - an addition: never stops the app
+        logging.getLogger("hoard_link.service").warning("compression not installed", exc_info=True)
     if gestures is not False:
         _auto_gestures(app, root, required=gestures is True)
     if copilot is not False:
