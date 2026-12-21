@@ -110,6 +110,11 @@ router = make_agent_router(..., proposals=proposals)
 (optional) reads one place when loading the whole thing is expensive; it returns `MISSING` when there is nothing.
 `whole=True` says that `apply` also creates and deletes the thing itself (empty path).
 
+A long text is cut into one change per sentence. An app that knows better gives `split(path, before, after)`: it yields
+`{"start", "end", "after", "label"?, "reason"?}` over `before`, in order and without overlaps (one change per element of a page,
+per paragraph of a chapter), or `None` to leave it to the usual cut. `needs(change, waiting)` returns the ids of other waiting
+changes that one cannot do without (the style a new element uses): keeping it keeps them too.
+
 Node is the same with camelCase options and synchronous functions: `createProposals`, `proposals.kind`,
 `proposals.tools`, `installProposals(app, proposals)` and `makeAgentRoutes({ …, proposals })`.
 
