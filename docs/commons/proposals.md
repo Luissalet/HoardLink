@@ -143,7 +143,8 @@ open proposal of that session, or a new one is opened with the call's `reason`. 
    in place, the tool runs, the document is compared and everything is rolled back. The agent gets the tool's normal
    answer plus `"proposal": {"id", "changes", "pending", "applied": false}`. Listed reads also see the branch.
 2. **Stored call**, for everything else: the call is one `call` change and runs when it is kept. The agent gets
-   `{"proposed": true, "proposal": {…}}` and no result. It can be undone when the tool has an `undo` hook.
+   `{"proposed": true, "proposal": {…}}` and no result. Its arguments are checked against the tool's schema when it is
+   proposed. It can be undone when the tool has an `undo` hook.
 
 An app that has not adopted proposals refuses such a write with 409 `proposals_unsupported`; it does not apply it.
 

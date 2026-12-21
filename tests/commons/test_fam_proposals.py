@@ -401,6 +401,21 @@ def test_order_and_delete_through_tools(p, app):
     assert ids(app) == ["a", "b", "c", "d"] and app.slides("d1")[2]["title"] == "Margen"
 
 
+def test_a_call_that_could_never_run_is_refused_when_it_is_proposed(p, app):
+    from pydantic import BaseModel, ValidationError
+
+    class Send(BaseModel):
+        deck_id: str
+        to: str
+
+    listed = [*(t for t in tools(app) if t.name != "deck_send"), Tool("deck_send", "Send the deck.", Send, ann(), lambda ctx, a: {"id": "m1"})]
+    p.tools(listed, call=lambda ctx, name, args: call_tool(listed, ctx, name, args, cap=False))
+    with pytest.raises(ValidationError):
+        p.plan("deck_send", {"deck_id": "d1"}, write=True, mode="propose")()
+    assert p.list(status="all")["proposals"] == []
+    assert p.plan("deck_send", {"deck_id": "d1", "to": "a@example.com"}, write=True, mode="propose")()["proposed"] is True
+
+
 @pytest.mark.parametrize("tool", ["audit_add", "ask_model"])
 def test_a_tool_that_reaches_outside_is_stored_whole(p, app, tool):
     pid = opened(p, session="s1")["id"]

@@ -1407,6 +1407,10 @@ class Proposals:
                     url=str(kind.url(ident, "") if kind.url else "")[:500])
 
     def _propose(self, bound: Any, name: str, arguments: dict[str, Any], agent: str, session: str, reason: str) -> dict[str, Any]:
+        tool = self._tools.get(name)
+        if hasattr(tool, "input_model"):                          # a call that could never run is refused now, not when it is kept
+            from .agentkit import validate_arguments
+            validate_arguments(tool, arguments)
         with self._lock:
             said, about = self._translate(self.context(), name, dict(arguments)) if self._translate is not None else None, ""
             if isinstance(said, Mapping):

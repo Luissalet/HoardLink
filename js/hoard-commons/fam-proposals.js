@@ -1043,6 +1043,8 @@ export class Proposals {
   }
 
   * proposing(bound, name, args, who) {
+    const { schema } = this.toolIndex.get(name) ?? {};                 // a call that could never run is refused now, not when it is kept
+    if (typeof schema?.parse === "function") schema.parse(args);
     let said = this.translate ? yield this.translate(name, { ...args }, who) : null;
     let about = "";
     if (isObject(said)) { about = String(said.uri || ""); said = said.changes ?? []; }
