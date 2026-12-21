@@ -11,7 +11,7 @@ agent use one address wherever Faustus runs.
 | `GET /api/night/deliveries/<id>/preview`, `/preview.png` | a page for a sandboxed frame, and its picture |
 | `POST /api/night/deliveries/<id>/decide` | `{decision: keep, discard, continue or undo, reason?, changes?: [numbers]}` |
 | `POST /api/night/suggestion/<id>/decide` | `{decision: order or dismiss, when?: now or tonight}` |
-| `GET` / `POST /api/night/queue`, `POST /api/night/queue/<id>/remove` | what is marked for tonight; mark any thing by its `uri` |
+| `GET` / `POST /api/night/queue`, `POST /api/night/queue/<id>/remove` | what is marked for tonight; mark any thing by its `uri`, with `convert: {to, route?, args?}` to have it turned into something else |
 | `GET /api/night/plan`, `GET /api/night/pick` | hours and progress; what it would choose now and what it leaves out, with why |
 | `POST /api/night/tonight` | `{action: start, stop, skip or resume, minutes?, max_pieces?}` |
 | `POST /api/night/settings` | `{enabled?, start?, end?, max_pieces?, max_tokens?, suggestions?}` |

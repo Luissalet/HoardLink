@@ -158,8 +158,9 @@ class NightFacet(Facet):
             "name": "hub_night_queue",
             "description": "Leave something for tonight / que lo haga esta noche.\nuri: any thing of any app; or session_id, document_id, "
                            "note_id, assignment_id of Faustus; or only an instruction. It is finished apart from the person's data and "
-                           "shown in the morning to keep or discard. when=now makes it at once. remove: a mark to take off.",
-            "inputSchema": {"type": "object", "properties": {k: text for k in ("uri", "title", "instruction", "session_id", "document_id", "note_id", "assignment_id", "remove")}
+                           "shown in the morning to keep or discard. when=now makes it at once. convert (with uri): turn it into that kind of thing, "
+                           "with the family's conversions; convertir de noche. remove: a mark to take off.",
+            "inputSchema": {"type": "object", "properties": {k: text for k in ("uri", "title", "instruction", "session_id", "document_id", "note_id", "assignment_id", "convert", "remove")}
                             | {"when": {"type": "string", "enum": ["tonight", "now"]}}, "additionalProperties": False},
         }, {
             "name": "hub_night_decide",

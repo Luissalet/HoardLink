@@ -58,7 +58,7 @@ shared palette opens and has a row for the page's own. `provide(id, async (text,
 typed: `{title, detail, group, icon, keys, after, badge, keywords, always, weight, confirm, danger, run, alt: {run}}`.
 
 It gives back `preview(what, {from, list, step, onClose})`, `palette({things, query})`, `convert(things, {to, into, args})`, `ask(things, text)`,
-`tonight(things, text)`, `tray`, `toast(text, {actions, progress, ms})`, `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
+`tonight(things, text, {convert?: {to, route, args}})`, `tray`, `toast(text, {actions, progress, ms})`, `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
 `dragData(event)` and `openThing(thing)`; the module exports the same names. Events on `document`: `hoard-gestures`, `hoard-look`
 `{uri, el}`, `hoard-converted` `{job, result}`, `hoard-tray` `{items}`.
 

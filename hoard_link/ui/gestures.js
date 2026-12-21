@@ -1136,11 +1136,11 @@ export async function convert(things, { to, route, into, args, title } = {}) {
 }
 /** What only the person knows: a short form, and on with it. */
 const answer = (title, job, submit) => palette({ things: [], form: { to_label: title, does: job.steps?.find((s) => s.state === 'failed')?.does || '', asks: job.asks || [], submit } });
-/** tonight(things, 'what to do'): the night shift takes it. */
-export async function tonight(things, instruction = '') {
+/** tonight(things, 'what to do', {convert?: {to, route, args}}): the night shift takes it; with `convert`, it runs that conversion. */
+export async function tonight(things, instruction = '', extra = {}) {
   const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && x.uri);
   try {
-    for (const thing of list) await ask('/api/night/queue', { method: 'POST', body: { uri: thing.uri, ...(thing.title ? { title: thing.title } : {}), ...(instruction ? { instruction } : {}) } });
+    for (const thing of list) await ask('/api/night/queue', { method: 'POST', body: { uri: thing.uri, ...(thing.title ? { title: thing.title } : {}), ...(instruction ? { instruction } : {}), ...extra } });
     toast(t('queued') + (list.length === 1 && list[0].title ? ': ' + list[0].title : ''), { iconName: 'moon' });
   } catch (error) { complain(error); }
 }
@@ -1289,7 +1289,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
   const collect = () => {
     const text = input.value.trim(); const out = []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
     for (const r of on.length ? destinations(routes) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
-      run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`) } });
+      run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`, { convert: { to: r.to, route: r.id } }) } });
     out.push(...actionRows(on));
     if (on.length) out.push(
       one && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
