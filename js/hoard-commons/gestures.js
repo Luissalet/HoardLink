@@ -206,7 +206,7 @@ const tones = {};
 const names = {};
 const toneOf = (app) => tones[app] || 'var(--hoard-tinta-3)';
 /** "Kafka's Hoard" is called Kafka in a list. */
-const shortName = (name) => String(name || '').replace(/['’]s? Hoard$/i, '').replace(/ Hoard$/i, '');
+const shortName = (name) => String(name || '').replace(/(['’]s?)?\s?Hoard$/i, '') || String(name || '');
 const appName = (app) => names[app] || (app === info.app && info.name ? shortName(info.name) : '') || String(app || '').replace(/^./, (c) => c.toUpperCase());
 const loadNames = () => appsOf().then((apps) => { for (const a of apps) names[a.id] = shortName(a.name); return apps; }).catch(() => []);
 
@@ -240,7 +240,7 @@ dialog.capa::backdrop{background:none}
 .velo{position:fixed;inset:0;background:var(--hoard-velo)}
 dialog.capa>.h-suelto:focus{outline:none}
 .cab{display:flex;align-items:center;gap:10px;height:42px;padding:0 7px 0 14px;border-bottom:1px solid var(--hoard-linea);flex:none}
-.cab b{font-weight:600}
+.cab b{font-weight:600}.cab .h-btn{flex:none}
 .cuerpo{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) auto}
 .ver{min-height:0;min-width:0;position:relative;overflow:auto;background:var(--hoard-base);scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent}
 .ver.aire{background:none}
@@ -281,7 +281,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pz:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:3px}
 .pz .mm{height:52px;border-radius:3px;overflow:hidden;background:var(--hoard-pozo);box-shadow:0 0 0 1px rgba(0,0,0,.35);display:grid;place-items:center;color:var(--hoard-tinta-3)}
 .pz .nm{display:flex;align-items:center;gap:5px;margin-top:4px;font-size:var(--hoard-f0);line-height:15px}
-.pz .qt{position:absolute;right:2px;top:2px;width:20px;height:20px;border:0;border-radius:3px;padding:2px;background:rgba(20,20,20,.72);color:#efeeea;cursor:pointer;opacity:0;transition:opacity var(--hoard-t1)}
+.pz .qt{position:absolute;right:2px;top:2px;width:20px;height:20px;border:0;border-radius:3px;padding:2px;background:var(--hoard-tecla);color:var(--hoard-tinta);cursor:pointer;opacity:0;transition:opacity var(--hoard-t1)}
 .pz:hover .qt,.pz:focus-within .qt{opacity:1}
 .pz:hover .mm{box-shadow:0 0 0 1px var(--hoard-tinta-off)}
 .suelta{padding:0 22px;display:flex;align-items:center;gap:8px;height:100%;color:var(--hoard-tinta-2);white-space:nowrap}
@@ -295,7 +295,7 @@ dialog.capa>.h-suelto:focus{outline:none}
   .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}
   .cab .no-m{display:none}
   .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-fila>.h-tecl{display:none}.pal-l .h-fila>.otra{display:none!important}.h-paleta input{height:52px;font-size:16px}
-  .bandeja .asa{height:32px;padding:0 14px}.bandeja:not(.abierta){left:12px;transform:none}.pz .qt{opacity:1;width:26px;height:26px}
+  .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:12px;transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
 }
 `);
 
@@ -911,7 +911,8 @@ if (!customElements.get('hoard-preview')) customElements.define('hoard-preview',
 // ------------------------------------------------------------------------------------------------------------ what is selected
 
 const g = window.hoardGestures && typeof window.hoardGestures === 'object' ? window.hoardGestures : {};
-window.hoardGestures = g;
+// An app may assign its options at any time, before or after this file: they are added, never lost.
+Object.defineProperty(window, 'hoardGestures', { configurable: true, enumerable: true, get: () => g, set: (options) => { if (options && options !== g) Object.assign(g, options); } });
 /** A page inside another page of ours: the outer one draws the tray. */
 const nested = (() => { try { return window.parent !== window && Boolean(window.parent.document.querySelector('hoard-gestures,script[src$="/gestures.js"]')); } catch { return false; } })();
 const isOff = (name) => (nested && name === 'trayUI') || root.dataset.hoardGestures === 'off' || g.off === true || (Array.isArray(g.off) && g.off.includes(name));
@@ -1187,7 +1188,7 @@ export function preview(what, options = {}) {
       if (data.title) { thing.title = thing.title || data.title; name.textContent = thing.title; } type = data.type || type; kind.replaceChildren(icon(type || thing.kind));
       const blocks = data.blocks || []; const main = blocks.map((b, i) => [b, i]).filter(([b]) => b.as !== 'facts'); if (main.length) facts = blocks.filter((b) => b.as === 'facts').flatMap((b) => b.items || []);
       const show = (index) => {
-        stop?.(); panel.toggleAttribute('data-bajo', !blocks[index] || /^(audio|facts|link|place|colors)$/.test(blocks[index].as)); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
+        stop?.(); panel.toggleAttribute('data-bajo', brief(blocks[index])); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
         [...seg.children].forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.i) === index)));
       };
       if (main.length > 1) { seg.hidden = false; seg.replaceChildren(...main.map(([b, i]) => el('button', { type: 'button', 'data-i': String(i), onpointerdown: noFocus, onclick: () => show(i) }, blockName(b)))); }
@@ -1209,6 +1210,8 @@ export function preview(what, options = {}) {
   loadNames(); draw(thing, answer); styled.then(() => { if (look) grow(at, false); });
   return look;
 }
+/** Little to see: it gets a smaller window. */
+const brief = (b) => !b || /^(audio|facts|link|place|colors)$/.test(b.as) || (b.as === 'text' && (b.text || '').length < 700 && (b.text || '').split('\n').length < 14) || (b.as === 'table' && (b.rows || []).length < 12);
 const blockName = (b) => ({ image: ['Imagen', 'Image'], gallery: ['Imágenes', 'Images'], text: ['Texto', 'Text'], code: ['Código', 'Code'], table: ['Tabla', 'Table'], audio: ['Audio', 'Audio'], video: ['Vídeo', 'Video'], mesh: ['3D', '3D'], document: ['PDF', 'PDF'], colors: ['Colores', 'Colours'], link: ['Enlace', 'Link'], place: ['Lugar', 'Place'] }[b.as] || [b.as, b.as])[lang() === 'es' ? 0 : 1];
 /** Take a route: at once, or after the data only the person knows. */
 function take(route, things, into) {

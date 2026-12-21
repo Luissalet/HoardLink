@@ -114,6 +114,9 @@ def test_the_palette_finds_by_words_in_both_languages_and_runs(world):
     page.keyboard.type("abonar")
     page.keyboard.press("Enter")
     assert page.evaluate("window.paid") == ["1"]
+    page.evaluate("window.hoardGestures = {actions: [{id: 'late', title: 'Llegó tarde', run: () => {}}]}")      # assigned after the module: added
+    page.keyboard.press("Control+k")
+    rows.filter(has_text="Llegó tarde").wait_for()
 
 
 def test_a_conversion_asks_for_what_only_the_person_knows(world):
