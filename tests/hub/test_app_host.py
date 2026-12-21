@@ -3,6 +3,7 @@ back to sleep, and comes back when its process dies (host_front.py, host_worker.
 import json
 import os
 import socket
+import struct
 import subprocess
 import sys
 import textwrap
@@ -277,6 +278,28 @@ def test_a_new_front_picks_up_the_loaded_apps(front, toy):
     assert front.row()["loads"] == 0
     assert front.post("/close", id="toy")["ok"]
     until(lambda: not procs.pid_running(pid))
+
+
+def test_the_end_of_a_picked_up_app_is_noticed_even_when_its_line_breaks(front, toy):
+    program = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    with program, socket.create_connection(("127.0.0.1", front.port)) as line:
+        line.sendall(json.dumps({"hello": "toy", "run": 7, "pid": program.pid, "library": "hub", "started": time.time(),
+                                 "listening": {"port": free_port(), "host": "127.0.0.1"}}).encode() + b"\n")
+        until(lambda: front.open(toy)["state"] == "loaded")
+        line.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+        program.kill()
+    until(lambda: front.row()["state"] == "asleep")         # a reset, which is what the end of a process is on Windows
+
+
+def test_the_console_of_a_windows_program_is_not_work():
+    class Child:
+        def __init__(self, name): self._name = name
+        def name(self): return self._name
+
+    class Process:
+        def children(self, recursive): return [Child("conhost.exe"), Child("ffmpeg.exe")]
+    from hoard_link.hub import host_front
+    assert [c.name() for c in host_front.programs(Process())] == ["ffmpeg.exe"]
 
 
 def test_web_pages_cannot_drive_the_front(front):

@@ -585,7 +585,7 @@ class App:
             return "its activity cannot be read"
         try:
             process = psutil.Process(self.pid)
-            if process.children(recursive=True):
+            if programs(process):
                 return "child processes"
             if self._talking(process):
                 return "it is waiting for another program"
@@ -656,6 +656,20 @@ class App:
                 except psutil.Error:
                     pass
         return out
+
+
+def programs(process):
+    """What the app has started. Windows gives every console program a ``conhost.exe`` of its own, which is not work."""
+    out = []
+    for child in process.children(recursive=True):
+        try:
+            if child.name().lower() not in ("conhost.exe", "openconsole.exe"):
+                out.append(child)
+        except psutil.NoSuchProcess:
+            pass
+        except psutil.Error:
+            out.append(child)
+    return out
 
 
 def memory(process):
@@ -873,6 +887,8 @@ class Front:
                 pump(upstream, conn, received if key else None)
                 if key and header(head, b"connection").lower() == "close" and sum(map(len, answer)) < REPLAY_MAX:
                     app.keep_replay(key, b"".join(answer))
+            except OSError:
+                pass
             finally:
                 for sock in (conn, upstream):           # the answer is complete: unblock the other direction
                     try:
@@ -952,7 +968,10 @@ class Front:
                             app.pid = message["pid"]        # a venv launcher started it: this is the real process
                 if app is not None and message.get("listening"):
                     self._listening(app, message["listening"])
-            chunk = conn.recv(65536)
+            try:
+                chunk = conn.recv(65536)
+            except OSError:                                 # how the end of a process looks on Windows
+                chunk = b""
             if not chunk:
                 break
             buffer += chunk
