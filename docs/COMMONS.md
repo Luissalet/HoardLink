@@ -72,6 +72,7 @@ Each area has its own page with the full API, the copies it replaces (with paths
 | Money, dates and personal data | `text`, `money`, `dates`, `idcheck`, `tracking`, `merchants`, `ics`, `bizdays` | `text.js`, `money.js`, `dates.js`, `idcheck.js`, `tracking.js`, `merchants.js`, `ics.js` | [commons/commerce.md](commons/commerce.md) |
 | Notifications and mail | `notify_channels`, `fam_notify.Router`, `mail_helper`, `fam_mail.FaustusHelper`, `fam_mail.MailRouter` | in `hoard-link.js` | [commons/notify-mail.md](commons/notify-mail.md) |
 | App plumbing | `atomic`, `tokens`, `ids`, `sqlkit`, `paths`, `net`, `appconfig`, `lanes`, `waiting`, `guard`, `agentkit` (+ `agent_journal`), `service`, `bridge` | `server.js`, `express.js` | [commons/plumbing.md](commons/plumbing.md) |
+| Printed codes and the phone | `codes` (QR, Data Matrix, short codes), `phone` (private network, home network) | — | [commons/codes.md](commons/codes.md) |
 
 Family services (who owns what, the tools, arguments, results and polling rules): [commons/services.md](commons/services.md).
 Atlas shared projects through the Hub: [commons/workspace.md](commons/workspace.md).
