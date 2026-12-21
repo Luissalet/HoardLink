@@ -96,8 +96,8 @@ const tests = {
     assert.deepEqual(app.ids(), ["a", "d", "x", "b"]);
     const back = await p.undo(id, [1]);
     assert.equal(back.also_undone.length, 1); assert.ok(!app.ids().includes("x"));
-    await p.undo(id, [2]); await p.undo(id, [3]);
-    assert.deepEqual([...app.ids()].sort(), ["a", "b", "c", "d"]);
+    assert.equal((await p.undo(id, "all")).undone.length, 2);                // the order fits again once «c» is back
+    assert.deepEqual(app.ids(), ["a", "b", "c", "d"]);
     const gone = await p.decide(id, { discard: [1] });
     assert.equal(gone.also_discarded.length, 1);
     await assert.rejects(p.add(id, [{ path: "title", after: "Bien" }, { path: "slides/zz/title", after: "x" }]), { code: "not_found" });

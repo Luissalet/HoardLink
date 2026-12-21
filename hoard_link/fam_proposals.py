@@ -1021,7 +1021,7 @@ class Proposals:
         if wanted in (None, "", []):
             return []
         if wanted == "all":
-            return [c for c in changes if c["status"] == PENDING]
+            return [c for c in changes if c["status"] in ((PENDING,) if PENDING in statuses else statuses)]
         out = []
         for one in wanted if isinstance(wanted, (list, tuple)) else [wanted]:
             found = next((c for c in changes if c["id"] == str(one) or str(c["n"]) == str(one)), None)
@@ -1290,20 +1290,35 @@ class Proposals:
                           if i in by_id and by_id[i]["status"] in (KEPT, DISCARDED)]
             else:
                 chosen = [c for c in self._pick(rows, changes, (KEPT, DISCARDED))]
-            more = []
-            for change in chosen:                                  # what rests on a kept change goes with it
-                if change["status"] == KEPT:
-                    more += [c for c in rows if change["id"] in c["depends_on"] and c["status"] == KEPT and c not in chosen and c not in more]
+            more: list[dict[str, Any]] = []
+            reach = [c for c in chosen if c["status"] == KEPT]
+            while reach:                                           # what rests on a kept change goes with it, and so on
+                change = reach.pop()
+                found = [c for c in rows if change["id"] in c["depends_on"] and c["status"] == KEPT and c not in chosen and c not in more]
+                more += found
+                reach += found
             result: dict[str, Any] = {"ok": True, "undone": [], "also_undone": [], "conflicts": []}
-            for change in reversed(_ordered([*chosen, *more], by_id)):
-                if change["status"] == KEPT:
-                    try:
-                        self._take_back(change, rows)
-                    except AppError as error:
-                        result["conflicts"].append({"id": change["id"], "code": error.code, "error": error.message})
-                        continue
-                self._save(change, status=PENDING, stale_reason=None, current=None, applied=None, decided_ts=None, decided_by=None)
-                result["also_undone" if change in more else "undone"].append(change["id"])
+            firm: list[dict[str, Any]] = []
+            left, size = list(reversed(_ordered([*chosen, *more], by_id))), None
+            also = {c["id"] for c in more}
+            while left and (size is None or len(left) < size):     # one that does not fit may fit once the others are back
+                size, again, result["conflicts"] = len(left), [], []
+                for change in left:
+                    if change["status"] == KEPT:
+                        try:
+                            self._take_back(change, rows)
+                        except AppError as error:
+                            said = {"id": change["id"], "code": error.code, "error": error.message}
+                            if change["op"] == "call":
+                                firm.append(said)
+                            else:
+                                result["conflicts"].append(said)
+                                again.append(change)
+                            continue
+                    self._save(change, status=PENDING, stale_reason=None, current=None, applied=None, decided_ts=None, decided_by=None)
+                    result["also_undone" if change["id"] in also else "undone"].append(change["id"])
+                left = again
+            result["conflicts"][:0] = firm
             if last is not None and not result["conflicts"]:
                 self.db.execute("UPDATE decisions SET undone = 1 WHERE id = ?", (last["id"],))
             self._refresh(pid)

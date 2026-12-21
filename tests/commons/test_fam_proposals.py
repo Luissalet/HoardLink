@@ -299,6 +299,8 @@ def test_dependencies_go_together(p, app):
     assert out["also_kept"] == [f"{pid}-1"] and app.load("d1")["title"] == "T"
     out = p.undo(pid, [1])                                              # what rests on it comes back too
     assert out["also_undone"] == [f"{pid}-2"] and app.load("d1")["title"] == "Trimestre" and "x" not in ids(app)
+    p.decide(pid, keep=[2], discard=[3])
+    assert sorted(p.undo(pid, "all")["undone"]) == [f"{pid}-1", f"{pid}-2", f"{pid}-3"] and set(state(p, pid).values()) == {"pending"}
 
 
 def test_a_value_that_names_a_new_item_needs_it(p, app):
@@ -387,6 +389,14 @@ def test_the_agent_sees_its_own_branch(p, app):
     run(p, "slide_update", {"slide_id": "a", "title": "Portada"})          # back to how it was
     run(p, "slide_delete", {"slide_id": made})
     assert p.get(pid)["changes"] == []
+
+
+def test_an_order_kept_after_a_delete_is_undone_with_it(p, app):
+    pid = opened(p, {"path": "slides/c", "op": "delete"}, {"path": "slides/d/@after", "after": "a"})["id"]
+    p.decide(pid, keep="all")
+    assert ids(app) == ["a", "d", "b"]
+    out = p.undo(pid, "all")                                            # it followed the one that was taken out
+    assert len(out["undone"]) == 2 and not out["conflicts"] and ids(app) == ["a", "b", "c", "d"]
 
 
 def test_order_and_delete_through_tools(p, app):

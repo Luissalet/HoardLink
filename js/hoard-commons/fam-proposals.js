@@ -763,7 +763,7 @@ export class Proposals {
   // ---- deciding
 
   pick(changes, wanted, statuses) {
-    if (wanted === "all") return changes.filter((c) => c.status === PENDING);
+    if (wanted === "all") return changes.filter((c) => (statuses.includes(PENDING) ? c.status === PENDING : statuses.includes(c.status)));
     const out = new Set();
     for (const one of gone(wanted) || wanted === "" ? [] : [].concat(wanted)) {
       const found = changes.find((c) => c.id === String(one) || String(c.n) === String(one));
@@ -938,16 +938,24 @@ export class Proposals {
       const lean = (c) => { for (const o of rows) if (o.depends_on.includes(c.id) && o.status === KEPT && !chosen.includes(o) && !more.includes(o)) { more.push(o); lean(o); } };
       chosen.filter((c) => c.status === KEPT).forEach(lean);
       const result = { ok: true, undone: [], also_undone: [], conflicts: [] };
-      for (const change of ordered([...chosen, ...more]).reverse()) {
-        if (change.status === KEPT) {
-          try { yield* this.takeBack(change, rows); } catch (error) {
-            result.conflicts.push({ id: change.id, code: error?.code ?? "failed", error: String(error?.message ?? error).slice(0, 300) });
-            continue;
+      const firm = []; let left = ordered([...chosen, ...more]).reverse();
+      for (let size = Infinity; left.length && left.length < size;) {  // one that does not fit may fit once the others are back
+        size = left.length; result.conflicts = [];
+        const again = [];
+        for (const change of left) {
+          if (change.status === KEPT) {
+            try { yield* this.takeBack(change, rows); } catch (error) {
+              const said = { id: change.id, code: error?.code ?? "failed", error: String(error?.message ?? error).slice(0, 300) };
+              if (change.op === "call") firm.push(said); else { result.conflicts.push(said); again.push(change); }
+              continue;
+            }
           }
+          this.save(change, { status: PENDING, stale_reason: null, current: null, applied: undefined, decided_ts: null, decided_by: null });
+          result[more.includes(change) ? "also_undone" : "undone"].push(change.id);
         }
-        this.save(change, { status: PENDING, stale_reason: null, current: null, applied: undefined, decided_ts: null, decided_by: null });
-        result[more.includes(change) ? "also_undone" : "undone"].push(change.id);
+        left = again;
       }
+      result.conflicts.unshift(...firm);
       if (last && !result.conflicts.length) this.db.run("UPDATE decisions SET undone = 1 WHERE id = ?", last.id);
       yield* this.refresh(pid);
       if (result.conflicts.length && !result.undone.length) {
