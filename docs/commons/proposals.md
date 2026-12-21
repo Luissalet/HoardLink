@@ -161,7 +161,8 @@ What it cannot do:
 - An app without such a transaction (its data lives in a window, or behind promises) gives `propose(ctx, name, arguments)`
   (`propose(name, args, who)` in Node), which returns the changes a call means, in the shape of `proposal_add` or as
   `{"uri", "changes"}`, or `None` to store the call whole.
-- A stored call shows no «after», and later calls do not see its effect.
+- A stored call shows no «after», only what it would run with, and later calls do not see its effect.
+  `says(name, arguments)` in `proposals.tools` words it for the person instead of the tool's description.
 
 ## Common tools
 

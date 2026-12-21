@@ -409,11 +409,13 @@ def test_a_call_that_could_never_run_is_refused_when_it_is_proposed(p, app):
         to: str
 
     listed = [*(t for t in tools(app) if t.name != "deck_send"), Tool("deck_send", "Send the deck.", Send, ann(), lambda ctx, a: {"id": "m1"})]
-    p.tools(listed, call=lambda ctx, name, args: call_tool(listed, ctx, name, args, cap=False))
+    p.tools(listed, call=lambda ctx, name, args: call_tool(listed, ctx, name, args, cap=False),
+            says=lambda name, args: f"Enviar a {args['to']}" if name == "deck_send" else "")
     with pytest.raises(ValidationError):
         p.plan("deck_send", {"deck_id": "d1"}, write=True, mode="propose")()
     assert p.list(status="all")["proposals"] == []
-    assert p.plan("deck_send", {"deck_id": "d1", "to": "a@example.com"}, write=True, mode="propose")()["proposed"] is True
+    out = p.plan("deck_send", {"deck_id": "d1", "to": "a@example.com"}, write=True, mode="propose")()
+    assert out["proposed"] is True and p.get(out["proposal"]["id"])["changes"][0]["label"] == "Enviar a a@example.com"
 
 
 @pytest.mark.parametrize("tool", ["audit_add", "ask_model"])

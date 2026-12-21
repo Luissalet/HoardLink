@@ -349,7 +349,7 @@ function lines(value, t, depth = 0) {
   if (typeof value !== 'object') return [String(value)];
   if (value.$blob) return [value.name || value.mime || String(value.$blob).slice(0, 12)];
   if (Array.isArray(value)) return value.flatMap((v) => lines(v, t, depth + 1));
-  return Object.entries(value).filter(([k]) => !/^(id|.*_id|kind|type|layout|status)$/.test(k)).flatMap(([, v]) => lines(v, t, depth + 1));
+  return Object.entries(value).filter(([k, v]) => !/^(id|.*_id|kind|type|layout|status)$/.test(k) && typeof v !== 'boolean').flatMap(([, v]) => lines(v, t, depth + 1));
 }
 
 /** The before and after of a change as nodes. */
@@ -361,7 +361,10 @@ function body(change, t) {
     const text = own ?? lines(value, t).join('\n');
     return [text || h('i', {}, t.empty)];
   };
-  if (change.op === 'call') return h('div', { class: 'value' }, h('span', { class: 'tag' }, t.runs));
+  if (change.op === 'call') {                                      // what it would run with, without the ids nobody reads
+    const given = lines(change.arguments, t).filter((v) => !/^[0-9a-z]{8}-[0-9a-f-]{27}$|^[0-9A-Z]{26}$/i.test(v)).join(', ');
+    return h('div', { class: 'value' }, given ? h('div', {}, given.length > 300 ? `${given.slice(0, 300)}…` : given) : null, h('span', { class: 'tag' }, t.runs));
+  }
   if (change.op === 'insert') return h('div', { class: 'value' }, h('ins', {}, ...show(change.after)));
   if (change.op === 'delete') return h('div', { class: 'value' }, h('del', {}, ...show(change.before)));
   if (change.path.endsWith('/@after')) return h('div', { class: 'value' }, h('span', { class: 'tag' }, t.moves));
@@ -521,7 +524,7 @@ class Panel extends Base {
 
   /** What the page does not show in place. Changes of other things than this page's stay folded while there is something to look at here. */
   lists(s, p, listed, placed, t) {
-    const all = (rows) => h('ol', {}, ...rows.map((x, i) => this.item(s, x, t, rows[i - 1]?.reason === x.reason)));
+    const all = (rows) => h('ol', {}, ...rows.map((x, i) => this.item(s, x, t, [rows[i - 1]?.reason, p.summary || p.request].includes(x.reason))));
     if (!listed.length) return [];
     const uri = this.getAttribute('uri');
     const other = this.hasAttribute('brief') && uri ? listed.filter((x) => (x.uri || p.uri) !== uri) : [];

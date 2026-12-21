@@ -355,7 +355,7 @@ export class Proposals {
     if (!app || !dataDir) throw new Error("createProposals needs app and dataDir");
     Object.assign(this, { app, dataDir, sandbox, emitFn: emit, clock, kinds: new Map(), toolIndex: new Map() });
     this.store = null; this.timer = null; this.queue = Promise.resolve();
-    this.rehearse = () => false; this.things = null; this.translate = null; this.callFn = null;
+    this.rehearse = () => false; this.things = null; this.translate = null; this.says = null; this.callFn = null;
   }
 
   // ---- wiring
@@ -376,12 +376,12 @@ export class Proposals {
   }
 
   /** The app's tools for the interceptor (see the top of this file). `call(name, args)` runs one; by default, `tool.run(tool.schema.parse(args))`. */
-  tools(list, { call = null, rehearse = [], things = null, propose = null } = {}) {
+  tools(list, { call = null, rehearse = [], things = null, propose = null, says = null } = {}) {
     this.toolIndex = new Map(list.map((t) => [t.name, t]));
     this.callFn = call ?? ((name, args) => { const t = this.toolIndex.get(name); return t.run(typeof t.schema?.parse === "function" ? t.schema.parse(args) : args); });
     const names = typeof rehearse === "function" ? null : new Set(rehearse);
     this.rehearse = names ? (name) => names.has(name) : rehearse;
-    this.things = things; this.translate = propose;
+    this.things = things; this.translate = propose; this.says = says;
     return this;
   }
 
@@ -1075,7 +1075,7 @@ export class Proposals {
     const [uri = row.uri] = this.touched(name, args, null);
     const inside = JSON.stringify(args);
     const needs = this.changesOf(pid).filter((c) => c.op === "insert" && WAITS.has(c.status) && c.path && inside.includes(JSON.stringify(splitPath(c.path).pop()))).map((c) => c.id);
-    const label = String(this.toolIndex.get(name)?.description || name).trim().split("\n")[0].slice(0, 200);
+    const label = String(this.says?.(name, { ...args }) || this.toolIndex.get(name)?.description || name).trim().split("\n")[0].slice(0, 200);
     return this.insert(pid, { uri, op: "call", path: "", label, reason, tool: name, arguments: args, after: inside.slice(0, 300), depends_on: needs });
   }
 
