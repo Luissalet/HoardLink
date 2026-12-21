@@ -16,6 +16,7 @@ def _lab(tmp_path: Path, *, related: bytes = b"stale", launcher: bytes = b"canon
     lab = tmp_path / "lab"
     fixtures = {
         "scripts/sync_vendored.py": SCRIPT.read_bytes(),
+        "scripts/py311.py": (ROOT / "scripts" / "py311.py").read_bytes(),
         "hoard_link/hub/drift.py": (ROOT / "hoard_link/hub/drift.py").read_bytes(),
         "hoard_link/copilot_launcher.py": b"LAUNCHER_JS = 'canonical launcher'\n",
         "hoard_link/related_element.py": "RELATED_JS = 'canonical «related»'\n".encode("utf-8"),

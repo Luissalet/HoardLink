@@ -15,7 +15,7 @@ export const VERSION = 1;
 // ------------------------------------------------------------------------------------------------------------ small things
 
 const say = (es, en) => ({ es, en });
-export const both = (v, lang = 'es') => (v && typeof v === 'object' && !Array.isArray(v) ? String(v[lang] ?? v.es ?? v.en ?? '') : v === null || v === undefined ? '' : String(v));
+export const both = (v, lang = 'es') => { const said = v && typeof v === 'object' && !Array.isArray(v) ? v[lang] ?? v.es ?? v.en : v; return said === null || said === undefined ? '' : typeof said === 'object' ? showValue(said, lang) : String(said); };
 const LANGS = ['es', 'en'];
 const each = (fn) => ({ es: fn('es'), en: fn('en') });
 
@@ -178,7 +178,7 @@ function align(A, B, { floor = 0.42, moveWords = 4, moveLike = 0.7 } = {}) {
     if (!marks.length && (a1 - a0) * (b1 - b0) > 200000) marks = likely(A, B, a0, a1, b0, b1);
     if (marks.length) {
       marks.sort((x, y) => x[0] - y[0]);
-      const kept = rising(marks.map((m) => m[1]), marks.map((m) => 1 + A[m[0]].words)).map((k) => marks[k]);
+      const kept = rising(marks.map((m) => m[1]), marks.map((m) => 1 + A[m[0]].words + 0.1 / (1 + Math.abs(m[0] - a0 - m[1] + b0)))).map((k) => marks[k]);
       let [i, j] = [a0, b0]; for (const [x, y] of kept) { pair(x, y); stack.push([i, x, j, y]); i = x + 1; j = y + 1; } stack.push([i, a1, j, b1]);
       continue;
     }
@@ -246,14 +246,17 @@ function likely(A, B, a0, a1, b0, b1) {
   return out;
 }
 
-const unitsFor = (list) => list.map((u) => ({ ...u, key: squash(u.t), bag: bagOf(u.t), words: wordsOf(u.t).length }));
+/** A unit whose words are counted only if someone asks: in a long text nearly all of it is the same. */
+const lazily = (u) => { let bag = null; Object.defineProperty(u, 'bag', { get: () => (bag ??= bagOf(u.t)), enumerable: false }); return u; };
+const unitsFor = (list) => list.map((u) => lazily({ ...u, key: squash(u.t), words: wordsOf(u.t).length }));
 const textOf = (units, from, to) => { let out = ''; for (let i = from; i <= to; i += 1) out += units[i].t + (i < to ? units[i].tail : ''); return out; };
 
 /** The plan of a comparison of two texts: what stays, and each change in its place. `merge` and the page both walk it. */
 function planText(a, b) {
   const wide = [a, b].some((x) => /\S[^\S\n]*\n[^\S\n]*\n\s*\S/.test(x.replace(/\r\n?/g, '\n')));
   const X = sentences(a, wide); const Y = sentences(b, wide); const A = unitsFor(X.units); const B = unitsFor(Y.units);
-  const { groups, toA, toB } = align(A, B);
+  const brief = [...A, ...B].reduce((n, u) => n + u.words, 0) < (A.length + B.length) * 4;      // a list: what moves in it are short lines
+  const { groups, toA, toB } = align(A, B, brief ? { moveWords: 1 } : {});
   const fixed = groups.filter((g) => !g.moved).sort((x, y) => x.b[0] - y.b[0]); const moved = groups.filter((g) => g.moved);
   const flow = []; const changes = [];
   const place = (units, i) => ({ p: units[i].p, s: units[i].s, n: units[i].n });
@@ -395,7 +398,7 @@ const FUNCTION = /^\s*(?:export\s+|default\s+|async\s+|public\s+|private\s+|prot
 const linesOf = (s) => { const l = String(s ?? '').replace(/\r\n?/g, '\n').split('\n'); if (l.length > 1 && l[l.length - 1] === '') l.pop(); return l; };
 
 function planCode(a, b) {
-  const units = (lines) => lines.map((t) => ({ t, key: t.trimEnd(), bag: bagOf(t), words: t.trim().length > 2 ? 4 : 0 }));
+  const units = (lines) => lines.map((t) => lazily({ t, key: t.trimEnd(), words: t.trim().length > 2 ? 4 : 0 }));
   const X = linesOf(a); const Y = linesOf(b); const A = units(X); const B = units(Y); const { groups, toA } = align(A, B, { floor: 0.5, moveWords: 9, moveLike: 9 });
   const flow = []; const changes = []; const fixed = groups.filter((g) => !g.moved).sort((x, y) => x.b[0] - y.b[0]);
   const same = (g) => g.a[0] === g.a[1] && g.b[0] === g.b[1] && A[g.a[0]].key === B[g.b[0]].key;
@@ -439,8 +442,8 @@ function mergeCode(a, b, plan, keep) {
 
 const formula = (c) => (c && typeof c === 'object' && !Array.isArray(c) ? (c.f ? String(c.f).replace(/^=?/, '=') : null) : typeof c === 'string' && /^=[^=\s]/.test(c) ? c : null);
 const valueOf = (c) => (c && typeof c === 'object' && !Array.isArray(c) && ('v' in c || 'f' in c) ? c.v ?? null : c);
-const cellText = (c) => { const v = valueOf(c); return v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : squash(v); };
-const cellKey = (c) => { const v = valueOf(c); const n = typeof v === 'number' ? v : null; return (n !== null ? '#' + n : cellText(c)) + (formula(c) ? '\u0001' + formula(c) : ''); };
+const cellText = (c) => { const v = valueOf(c); return v === null || v === undefined ? '' : typeof v === 'string' ? (/^\s|\s$|\s\s|[^\S ]/.test(v) ? squash(v) : v) : typeof v === 'object' ? JSON.stringify(v) : squash(v); };
+const cellKey = (c) => { if (typeof c === 'number') return '#' + c; const v = valueOf(c); const n = typeof v === 'number' ? v : null; return (n !== null ? '#' + n : cellText(c)) + (formula(c) ? '\u0001' + formula(c) : ''); };
 const showCell = (c, lang) => { const v = valueOf(c); return typeof v === 'number' ? num(v, lang, 4) : typeof v === 'boolean' ? (v ? (lang === 'es' ? 'sí' : 'yes') : 'no') : cellText(c); };
 
 /** A number written by a person: «1.284,50 €», "3,5 %", "1,234.5". null when it is not one. */
@@ -462,7 +465,7 @@ function planTable(a, b) {
   if (freeB.length === CB.length && CB.length === CA.length && !CA.some(nameKey)) CB.forEach((_, j) => { colB[j] = j; usedA.add(j); });
   else if (freeA.length && freeB.length) {                                    // a column with another name and the same things
     const share = (i, j) => { const x = new Map(); let filled = 0; for (const r of RA) { const k = cellKey(r[i]); if (k) { x.set(k, (x.get(k) || 0) + 1); filled += 1; } } let hit = 0; let n = 0; for (const r of RB) { const k = cellKey(r[j]); if (!k) continue; n += 1; if (x.get(k) > 0) { x.set(k, x.get(k) - 1); hit += 1; } } return hit / Math.max(1, filled, n); };
-    const pairs = freeA.flatMap((i) => freeB.map((j) => [share(i, j), i, j])).filter((p) => p[0] >= 0.6).sort((x, y) => y[0] - x[0] || x[1] - y[1]);
+    const pairs = freeA.flatMap((i) => freeB.map((j) => [share(i, j), i, j])).filter((p) => p[0] >= (p[1] === p[2] && CA.length === CB.length ? 0.3 : 0.6)).sort((x, y) => y[0] - x[0] || x[1] - y[1]);
     for (const [, i, j] of pairs) if (colB[j] < 0 && !usedA.has(i)) { colB[j] = i; usedA.add(i); }
   }
   const linked = colB.map((i, j) => [i, j]).filter(([i]) => i >= 0);
@@ -490,7 +493,7 @@ function planTable(a, b) {
   const matched = []; for (let j = 0; j < RB.length; j += 1) if (toA[j] >= 0) matched.push(j);
   const still = new Set(rising(matched.map((j) => toA[j])).map((k) => matched[k])); const jumped = matched.filter((j) => !still.has(j));
   const colsMatched = colB.map((i, j) => j).filter((j) => colB[j] >= 0); const firm = new Set(rising(colsMatched.map((j) => colB[j])).map((k) => colsMatched[k])); const colsMoved = colsMatched.filter((j) => !firm.has(j));
-  return { CA, CB, RA, RB, colB, toA, toB, jumped, colsMoved, keyCol: key >= 0 ? linked[key] : null, linked };
+  return { CA, CB, RA, RB, colB, toA, toB, jumped, colsMoved, keyCol: key >= 0 ? linked[key] : null, linked, keysA, keysB };
 }
 
 function compareTable(a, b) {
@@ -526,9 +529,9 @@ function compareTable(a, b) {
     if (i < 0) changes.push({ op: 'add', how: 'row', path: `rows/${j + 1}`, label: rowName(r, nameB, j), before: null, after: recordB(r), row: [-1, j] });
     else {
       if (jumps.has(j)) changes.push({ op: 'move', how: 'row', path: `rows/${j + 1}`, label: rowName(r, nameB, j), before: i + 1, after: j + 1, row: [i, j] });
-      const who = rowName(r, nameB, j);
-      for (const [ci, cj] of plan.linked) {
-        const x = RA[i][ci]; const y = r[cj]; if (cellKey(x) === cellKey(y)) continue; const nx = parseNumber(valueOf(x)); const ny = parseNumber(valueOf(y)); if (!formula(x) && !formula(y) && typeof valueOf(x) !== typeof valueOf(y) && nx !== null && nx === ny) continue;
+      let who = null;
+      for (let n = 0; n < plan.linked.length; n += 1) {
+        if (plan.keysA[i][n] === plan.keysB[j][n]) continue; const [ci, cj] = plan.linked[n]; const x = RA[i][ci]; const y = r[cj]; who ??= rowName(r, nameB, j); const nx = parseNumber(valueOf(x)); const ny = parseNumber(valueOf(y)); if (!formula(x) && !formula(y) && typeof valueOf(x) !== typeof valueOf(y) && nx !== null && nx === ny) continue;
         const fx = formula(x); const fy = formula(y); const column = colName(CB[cj], cj);
         const c = { op: 'change', how: fx !== fy ? 'formula' : fy ? 'recalculated' : 'cell', path: `rows/${j + 1}/${both(CB[cj]) || cj + 1}`, label: each((l) => `${who[l]}, ${column[l]}`), before: valueOf(x) ?? null, after: valueOf(y) ?? null, ...(fx || fy ? { formula: [fx, fy] } : {}), row: [i, j], col: [ci, cj] };
         if (nx !== null && ny !== null) { c.delta = Math.round((ny - nx) * 1e6) / 1e6; } else if (typeof c.before === 'string' && typeof c.after === 'string') c.parts = pieces(c.before, c.after);
@@ -558,11 +561,12 @@ function compareTable(a, b) {
   for (const c of cr.slice(0, 1)) add(5, `«${c.before}» se llama ahora «${c.after}»`, `“${c.before}” is now called “${c.after}”`);
   if (cm.length) add(2, cm.length === 1 ? `la columna ${both(cm[0].label)} cambia de sitio` : `${cm.length} columnas cambian de sitio`, cm.length === 1 ? `the column ${both(cm[0].label, 'en')} moves` : `${cm.length} columns move`);
   // what a column adds up to
-  let top = null;
+  let top = null; const through = rowsNew.length + rowsGone.length > 0; const touched = new Set(cellChanges.map((c) => c.col[1]));
   for (const [i, j] of plan.linked) {
+    if (!through && !touched.has(j)) continue;
     if (/^(id|n[º.]?|año|ano|year|mes|month|dia|day|fecha|date|codigo|code|cp|telefono|phone|edad|age|orden|order|puesto|posicion|rank)$|%|porcentaje|percent|media|average|ratio/.test(fold(both(CB[j])))) continue;
     const sum = (rows, k) => { let s = 0; let n = 0; let filled = 0; for (const r of rows) { const t = cellText(r[k]); if (!t) continue; filled += 1; if (t.endsWith('%')) return null; const v = parseNumber(valueOf(r[k])); if (v !== null) { s += v; n += 1; } } return filled > 1 && n >= filled * 0.9 ? s : null; };
-    const x = sum(RA, i); const y = sum(RB, j); if (x === null || y === null) continue; const d = Math.round((y - x) * 1e6) / 1e6; if (d && changes.length > 1 && (!top || Math.abs(d / (Math.abs(x) + 1)) > Math.abs(top.d / (Math.abs(top.x) + 1)))) top = { d, x, name: colName(CB[j], j) };
+    const x = sum(RA, i); const y = x === null ? null : sum(RB, j); if (y === null) continue; const d = Math.round((y - x) * 1e6) / 1e6; if (d && changes.length > 1 && (!top || Math.abs(d / (Math.abs(x) + 1)) > Math.abs(top.d / (Math.abs(top.x) + 1)))) top = { d, x, name: colName(CB[j], j) };
   }
   if (top) add(4.5, `${top.name.es} suma ${num(Math.abs(top.d), 'es')} ${top.d > 0 ? 'más' : 'menos'}`, `${top.name.en} adds up to ${num(Math.abs(top.d), 'en')} ${top.d > 0 ? 'more' : 'less'}`);
   return { changes, clauses: out, plan, measures: { rows: [a.total ?? RA.length, b.total ?? RB.length], columns: [CA.length, CB.length] } };
@@ -618,7 +622,7 @@ const nameOf = (v) => { if (!isObject(v)) return ''; for (const k of ['name', 'n
 const idOf = (v) => { if (!isObject(v)) return null; for (const k of ['id', 'uri', 'key', 'uuid', 'name', 'nombre', 'title', 'titulo']) if (v[k] !== undefined && v[k] !== null && typeof v[k] !== 'object') return k + ':' + v[k]; return null; };
 const stable = (v) => (Array.isArray(v) ? '[' + v.map(stable).join(',') + ']' : isObject(v) ? '{' + Object.keys(v).sort().map((k) => JSON.stringify(k) + ':' + stable(v[k])).join(',') + '}' : JSON.stringify(v ?? null));
 export const showValue = (v, lang = 'es') => (v === null || v === undefined || v === '' ? (lang === 'es' ? 'vacío' : 'empty') : typeof v === 'number' ? num(v, lang, 4) : typeof v === 'boolean' ? (v ? (lang === 'es' ? 'sí' : 'yes') : 'no') : Array.isArray(v) ? (v.every((x) => !isObject(x) && !Array.isArray(x)) ? cut(v.map((x) => showValue(x, lang)).join(', '), 80) : lang === 'es' ? `${v.length} elementos` : `${v.length} items`)
-  : isObject(v) ? ('es' in v || 'en' in v ? both(v, lang) : nameOf(v) || (lang === 'es' ? `${Object.keys(v).length} campos` : `${Object.keys(v).length} fields`)) : String(v));
+  : isObject(v) ? (('es' in v || 'en' in v) && typeof (v[lang] ?? v.es ?? v.en) !== 'object' ? both(v, lang) : nameOf(v) || (lang === 'es' ? `${Object.keys(v).length} campos` : `${Object.keys(v).length} fields`)) : String(v));
 
 function fieldChanges(a, b, path = [], label = [], out = []) {
   const push = (op, x, y, more = {}) => { const c = { op, how: 'field', path: path.join('/'), keys: [...path], label: label.length ? placed(label) : say('Contenido', 'Content'), before: x ?? null, after: y ?? null, ...more };
@@ -831,7 +835,7 @@ export function compare(a, b, { names = {} } = {}) {
 }
 const isBlankChange = (x, y) => x.some((b, i) => y[i] && (b.text ?? '') !== (y[i].text ?? ''));
 
-const HIDDEN = new Set(['ga', 'gb', 'rows', 'kept', 'items', 'keys', 'edited']);
+const HIDDEN = new Set(['ga', 'gb', 'rows', 'kept', 'items', 'keys', 'edited', 'size']);
 /** The result as JSON for another program: without the plans the page draws with. `limit` keeps the first changes (counts stay whole). */
 export function plain(result, { limit = 0 } = {}) {
   const list = limit > 0 ? result.changes.slice(0, limit) : result.changes;

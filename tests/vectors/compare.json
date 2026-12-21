@@ -1,0 +1,2835 @@
+[
+ {
+  "name": "lo acortado y lo que sobra",
+  "before": "Marta llegó al faro cuando ya era de noche y el viento soplaba con una fuerza que no recordaba. La puerta estaba abierta.\n\nEl segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.\n\nNadie contestó. Subió la escalera despacio, contando los peldaños como hacía de niña, y al llegar arriba se detuvo. El Sr. Ortiz la miraba.",
+  "after": "Marta llegó al faro de noche, con el viento en contra. La puerta estaba abierta.\n\nNadie contestó. Subió despacio la escalera, contando los peldaños, y arriba se detuvo. El Sr. Ortiz la miraba.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "2 frases más cortas, fuera el segundo párrafo, 32 palabras menos",
+    "en": "2 shorter sentences, the second paragraph is out, 32 words fewer"
+   },
+   "counts": {
+    "total": 3,
+    "change": 2,
+    "add": 0,
+    "remove": 1,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "shorter",
+     "to": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Marta llegó al faro cuando ya era de noche y el viento soplaba con una fuerza que no recordaba.",
+     "after": "Marta llegó al faro de noche, con el viento en contra.",
+     "parts": [
+      [
+       "=",
+       "Marta llegó al faro "
+      ],
+      [
+       "-",
+       "cuando ya era "
+      ],
+      [
+       "=",
+       "de noche"
+      ],
+      [
+       "-",
+       " y"
+      ],
+      [
+       "+",
+       ", con"
+      ],
+      [
+       "=",
+       " el viento "
+      ],
+      [
+       "-",
+       "soplaba con una fuerza que no recordaba"
+      ],
+      [
+       "+",
+       "en contra"
+      ],
+      [
+       "=",
+       "."
+      ]
+     ],
+     "path": "p1/s1",
+     "label": {
+      "es": "Párrafo 1, frase 1",
+      "en": "Paragraph 1, sentence 1"
+     },
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "remove",
+     "how": "paragraph",
+     "from": {
+      "p": 1,
+      "s": 0,
+      "n": 2
+     },
+     "before": "El segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.",
+     "after": null,
+     "path": "p2/s1",
+     "label": {
+      "es": "Párrafo 2",
+      "en": "Paragraph 2"
+     },
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "shorter",
+     "to": {
+      "p": 1,
+      "s": 1,
+      "n": 2
+     },
+     "from": {
+      "p": 2,
+      "s": 1,
+      "n": 3
+     },
+     "before": "Subió la escalera despacio, contando los peldaños como hacía de niña, y al llegar arriba se detuvo.",
+     "after": "Subió despacio la escalera, contando los peldaños, y arriba se detuvo.",
+     "parts": [
+      [
+       "=",
+       "Subió "
+      ],
+      [
+       "+",
+       "despacio "
+      ],
+      [
+       "=",
+       "la escalera"
+      ],
+      [
+       "-",
+       " despacio"
+      ],
+      [
+       "=",
+       ", contando los peldaños"
+      ],
+      [
+       "-",
+       " como hacía de niña, y al llegar"
+      ],
+      [
+       "+",
+       ", y"
+      ],
+      [
+       "=",
+       " arriba se detuvo."
+      ]
+     ],
+     "path": "p2/s2",
+     "label": {
+      "es": "Párrafo 2, frase 2",
+      "en": "Paragraph 2, sentence 2"
+     },
+     "part": 0,
+     "id": "c3"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 3,
+     "summary": {
+      "es": "2 frases más cortas, fuera el segundo párrafo, 32 palabras menos",
+      "en": "2 shorter sentences, the second paragraph is out, 32 words fewer"
+     },
+     "measures": {
+      "words": [
+       65,
+       33
+      ],
+      "paragraphs": [
+       3,
+       2
+      ],
+      "sentences": [
+       7,
+       5
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     65,
+     33
+    ],
+    "paragraphs": [
+     3,
+     2
+    ],
+    "sentences": [
+     7,
+     5
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3"
+  ],
+  "merged": "Marta llegó al faro de noche, con el viento en contra. La puerta estaba abierta.\n\nEl segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.\n\nNadie contestó. Subió despacio la escalera, contando los peldaños, y arriba se detuvo. El Sr. Ortiz la miraba."
+ },
+ {
+  "name": "un párrafo que cambia de sitio",
+  "before": "Marta llegó al faro cuando ya era de noche y el viento soplaba con una fuerza que no recordaba. La puerta estaba abierta.\n\nEl segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.\n\nNadie contestó. Subió la escalera despacio, contando los peldaños como hacía de niña, y al llegar arriba se detuvo. El Sr. Ortiz la miraba.",
+  "after": "Marta llegó al faro cuando ya era de noche y el viento soplaba con una fuerza que no recordaba. La puerta estaba abierta.\n\nNadie contestó. Subió la escalera despacio, contando los peldaños como hacía de niña, y al llegar arriba se detuvo. El Sr. Ortiz la miraba.\n\nEl segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "El párrafo 2 pasa al final",
+    "en": "Paragraph 2 moves to the end"
+   },
+   "counts": {
+    "total": 1,
+    "change": 0,
+    "add": 0,
+    "remove": 0,
+    "move": 1
+   },
+   "changes": [
+    {
+     "op": "move",
+     "how": "paragraph",
+     "to": {
+      "p": 2,
+      "s": 0,
+      "n": 3
+     },
+     "from": {
+      "p": 1,
+      "s": 0,
+      "n": 2
+     },
+     "before": "El segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.",
+     "after": "El segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos.",
+     "path": "p3/s1",
+     "label": {
+      "es": "Párrafo 3",
+      "en": "Paragraph 3"
+     },
+     "part": 0,
+     "id": "c1"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 1,
+     "summary": {
+      "es": "El párrafo 2 pasa al final",
+      "en": "Paragraph 2 moves to the end"
+     },
+     "measures": {
+      "words": [
+       65,
+       65
+      ],
+      "paragraphs": [
+       3,
+       3
+      ],
+      "sentences": [
+       7,
+       7
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     65,
+     65
+    ],
+    "paragraphs": [
+     3,
+     3
+    ],
+    "sentences": [
+     7,
+     7
+    ]
+   }
+  },
+  "keep": [
+   "c1"
+  ],
+  "merged": "Marta llegó al faro cuando ya era de noche y el viento soplaba con una fuerza que no recordaba. La puerta estaba abierta.\n\nNadie contestó. Subió la escalera despacio, contando los peldaños como hacía de niña, y al llegar arriba se detuvo. El Sr. Ortiz la miraba.\n\nEl segundo párrafo no aporta nada a la historia. Podría quitarse sin que nadie lo echara de menos."
+ },
+ {
+  "name": "el mismo nombre cambiado en todas partes",
+  "before": "Marta entró. Todos miraron a Marta en silencio. —Vete —dijo Marta—. No quiero verte. Marta salió corriendo.",
+  "after": "Inés entró. Todos miraron a Inés en silencio. —Vete —dijo Inés—. No quiero verte. Inés salió corriendo.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "«Marta» pasa a «Inés» en 4 sitios",
+    "en": "“Marta” becomes “Inés” in 4 places"
+   },
+   "counts": {
+    "total": 4,
+    "change": 4,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "words",
+     "to": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Marta entró.",
+     "after": "Inés entró.",
+     "parts": [
+      [
+       "-",
+       "Marta"
+      ],
+      [
+       "+",
+       "Inés"
+      ],
+      [
+       "=",
+       " entró."
+      ]
+     ],
+     "path": "p1/s1",
+     "label": {
+      "es": "Párrafo 1, frase 1",
+      "en": "Paragraph 1, sentence 1"
+     },
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "words",
+     "to": {
+      "p": 0,
+      "s": 1,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 1,
+      "n": 1
+     },
+     "before": "Todos miraron a Marta en silencio.",
+     "after": "Todos miraron a Inés en silencio.",
+     "parts": [
+      [
+       "=",
+       "Todos miraron a "
+      ],
+      [
+       "-",
+       "Marta"
+      ],
+      [
+       "+",
+       "Inés"
+      ],
+      [
+       "=",
+       " en silencio."
+      ]
+     ],
+     "path": "p1/s2",
+     "label": {
+      "es": "Párrafo 1, frase 2",
+      "en": "Paragraph 1, sentence 2"
+     },
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "words",
+     "to": {
+      "p": 0,
+      "s": 2,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 2,
+      "n": 1
+     },
+     "before": "—Vete —dijo Marta—.",
+     "after": "—Vete —dijo Inés—.",
+     "parts": [
+      [
+       "=",
+       "—Vete —dijo "
+      ],
+      [
+       "-",
+       "Marta"
+      ],
+      [
+       "+",
+       "Inés"
+      ],
+      [
+       "=",
+       "—."
+      ]
+     ],
+     "path": "p1/s3",
+     "label": {
+      "es": "Párrafo 1, frase 3",
+      "en": "Paragraph 1, sentence 3"
+     },
+     "part": 0,
+     "id": "c3"
+    },
+    {
+     "op": "change",
+     "how": "words",
+     "to": {
+      "p": 0,
+      "s": 4,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 4,
+      "n": 1
+     },
+     "before": "Marta salió corriendo.",
+     "after": "Inés salió corriendo.",
+     "parts": [
+      [
+       "-",
+       "Marta"
+      ],
+      [
+       "+",
+       "Inés"
+      ],
+      [
+       "=",
+       " salió corriendo."
+      ]
+     ],
+     "path": "p1/s5",
+     "label": {
+      "es": "Párrafo 1, frase 5",
+      "en": "Paragraph 1, sentence 5"
+     },
+     "part": 0,
+     "id": "c4"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 4,
+     "summary": {
+      "es": "«Marta» pasa a «Inés» en 4 sitios",
+      "en": "“Marta” becomes “Inés” in 4 places"
+     },
+     "measures": {
+      "words": [
+       17,
+       17
+      ],
+      "paragraphs": [
+       1,
+       1
+      ],
+      "sentences": [
+       5,
+       5
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     17,
+     17
+    ],
+    "paragraphs": [
+     1,
+     1
+    ],
+    "sentences": [
+     5,
+     5
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3"
+  ],
+  "merged": "Inés entró. Todos miraron a Marta en silencio. —Vete —dijo Inés—. No quiero verte. Marta salió corriendo."
+ },
+ {
+  "name": "una frase que se parte y un párrafo que se junta",
+  "before": "Al amanecer, el mar estaba en calma y no quedaba rastro de la tormenta.\n\nMarta bajó a la playa. Nadie la esperaba.",
+  "after": "Al amanecer, el mar estaba en calma. No quedaba rastro de la tormenta. Marta bajó a la playa.\n\nNadie la esperaba.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "Una frase partida, un párrafo partido en dos, dos párrafos juntos",
+    "en": "One divided sentence, one paragraph split in two, two paragraphs joined"
+   },
+   "counts": {
+    "total": 3,
+    "change": 3,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "divided",
+     "to": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Al amanecer, el mar estaba en calma y no quedaba rastro de la tormenta.",
+     "after": "Al amanecer, el mar estaba en calma. No quedaba rastro de la tormenta.",
+     "parts": [
+      [
+       "=",
+       "Al amanecer, el mar estaba en calma"
+      ],
+      [
+       "-",
+       " y no"
+      ],
+      [
+       "+",
+       ". No"
+      ],
+      [
+       "=",
+       " quedaba rastro de la tormenta."
+      ]
+     ],
+     "path": "p1/s1",
+     "label": {
+      "es": "Párrafo 1, frase 1",
+      "en": "Paragraph 1, sentence 1"
+     },
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "joined",
+     "to": {
+      "p": 0,
+      "s": 2,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Al amanecer, el mar estaba en calma y no quedaba rastro de la tormenta.\n\nMarta bajó a la playa.",
+     "after": "No quedaba rastro de la tormenta. Marta bajó a la playa.",
+     "path": "p1/s3",
+     "label": {
+      "es": "Párrafo 1",
+      "en": "Paragraph 1"
+     },
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "split",
+     "to": {
+      "p": 1,
+      "s": 0,
+      "n": 2
+     },
+     "from": {
+      "p": 1,
+      "s": 0,
+      "n": 2
+     },
+     "before": "Marta bajó a la playa. Nadie la esperaba.",
+     "after": "Marta bajó a la playa.\n\nNadie la esperaba.",
+     "path": "p2/s1",
+     "label": {
+      "es": "Párrafo 2",
+      "en": "Paragraph 2"
+     },
+     "part": 0,
+     "id": "c3"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 3,
+     "summary": {
+      "es": "Una frase partida, un párrafo partido en dos, dos párrafos juntos",
+      "en": "One divided sentence, one paragraph split in two, two paragraphs joined"
+     },
+     "measures": {
+      "words": [
+       22,
+       21
+      ],
+      "paragraphs": [
+       2,
+       2
+      ],
+      "sentences": [
+       3,
+       4
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     22,
+     21
+    ],
+    "paragraphs": [
+     2,
+     2
+    ],
+    "sentences": [
+     3,
+     4
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3"
+  ],
+  "merged": "Al amanecer, el mar estaba en calma. No quedaba rastro de la tormenta.\n\nMarta bajó a la playa.\n\nNadie la esperaba."
+ },
+ {
+  "name": "solo puntuación y mayúsculas",
+  "before": "Entró, sin mirar. Era ella, sin duda alguna.",
+  "after": "Entró sin mirar. Era Ella, sin duda alguna.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "Ortografía o mayúsculas en una frase, puntuación en una frase",
+    "en": "Spelling or capitals in one sentence, punctuation in one sentence"
+   },
+   "counts": {
+    "total": 2,
+    "change": 2,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "punctuation",
+     "to": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Entró, sin mirar.",
+     "after": "Entró sin mirar.",
+     "parts": [
+      [
+       "=",
+       "Entró"
+      ],
+      [
+       "-",
+       ","
+      ],
+      [
+       "=",
+       " sin mirar."
+      ]
+     ],
+     "path": "p1/s1",
+     "label": {
+      "es": "Párrafo 1, frase 1",
+      "en": "Paragraph 1, sentence 1"
+     },
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "spelling",
+     "to": {
+      "p": 0,
+      "s": 1,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 1,
+      "n": 1
+     },
+     "before": "Era ella, sin duda alguna.",
+     "after": "Era Ella, sin duda alguna.",
+     "parts": [
+      [
+       "=",
+       "Era "
+      ],
+      [
+       "-",
+       "ella"
+      ],
+      [
+       "+",
+       "Ella"
+      ],
+      [
+       "=",
+       ", sin duda alguna."
+      ]
+     ],
+     "path": "p1/s2",
+     "label": {
+      "es": "Párrafo 1, frase 2",
+      "en": "Paragraph 1, sentence 2"
+     },
+     "part": 0,
+     "id": "c2"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 2,
+     "summary": {
+      "es": "Ortografía o mayúsculas en una frase, puntuación en una frase",
+      "en": "Spelling or capitals in one sentence, punctuation in one sentence"
+     },
+     "measures": {
+      "words": [
+       8,
+       8
+      ],
+      "paragraphs": [
+       1,
+       1
+      ],
+      "sentences": [
+       2,
+       2
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     8,
+     8
+    ],
+    "paragraphs": [
+     1,
+     1
+    ],
+    "sentences": [
+     2,
+     2
+    ]
+   }
+  },
+  "keep": [
+   "c1"
+  ],
+  "merged": "Entró sin mirar. Era ella, sin duda alguna."
+ },
+ {
+  "name": "un título",
+  "before": "Notas",
+  "after": "Notas del viernes",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "«Notas» pasa a «Notas del viernes»",
+    "en": "“Notas” becomes “Notas del viernes”"
+   },
+   "counts": {
+    "total": 1,
+    "change": 1,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "longer",
+     "to": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Notas",
+     "after": "Notas del viernes",
+     "parts": [
+      [
+       "=",
+       "Notas"
+      ],
+      [
+       "+",
+       " del viernes"
+      ]
+     ],
+     "path": "p1/s1",
+     "label": {
+      "es": "Párrafo 1, frase 1",
+      "en": "Paragraph 1, sentence 1"
+     },
+     "part": 0,
+     "id": "c1"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 1,
+     "summary": {
+      "es": "«Notas» pasa a «Notas del viernes»",
+      "en": "“Notas” becomes “Notas del viernes”"
+     },
+     "measures": {
+      "words": [
+       1,
+       3
+      ],
+      "paragraphs": [
+       1,
+       1
+      ],
+      "sentences": [
+       1,
+       1
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     1,
+     3
+    ],
+    "paragraphs": [
+     1,
+     1
+    ],
+    "sentences": [
+     1,
+     1
+    ]
+   }
+  },
+  "keep": [
+   "c1"
+  ],
+  "merged": "Notas del viernes"
+ },
+ {
+  "name": "solo espacios",
+  "before": "Hola  mundo.",
+  "after": "Hola mundo.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": true,
+   "unknown": false,
+   "summary": {
+    "es": "Solo cambian los espacios",
+    "en": "Only the spacing changes"
+   },
+   "counts": {
+    "total": 0,
+    "change": 0,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": true,
+     "unknown": false,
+     "count": 0,
+     "summary": {
+      "es": "",
+      "en": ""
+     },
+     "measures": {
+      "words": [
+       2,
+       2
+      ],
+      "paragraphs": [
+       1,
+       1
+      ],
+      "sentences": [
+       1,
+       1
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     2,
+     2
+    ],
+    "paragraphs": [
+     1,
+     1
+    ],
+    "sentences": [
+     1,
+     1
+    ]
+   }
+  },
+  "keep": [],
+  "merged": "Hola mundo."
+ },
+ {
+  "name": "nada",
+  "before": "Hola.",
+  "after": "Hola.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": true,
+   "unknown": false,
+   "summary": {
+    "es": "Sin cambios",
+    "en": "No changes"
+   },
+   "counts": {
+    "total": 0,
+    "change": 0,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": true,
+     "unknown": false,
+     "count": 0,
+     "summary": {
+      "es": "",
+      "en": ""
+     },
+     "measures": {
+      "words": [
+       1,
+       1
+      ],
+      "paragraphs": [
+       1,
+       1
+      ],
+      "sentences": [
+       1,
+       1
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     1,
+     1
+    ],
+    "paragraphs": [
+     1,
+     1
+    ],
+    "sentences": [
+     1,
+     1
+    ]
+   }
+  },
+  "keep": [],
+  "merged": "Hola."
+ },
+ {
+  "name": "un texto con títulos y separadores",
+  "before": "# Uno\n\nPrimer párrafo del capítulo.\n\n* * *\n\nSegundo párrafo del capítulo.",
+  "after": "# Uno\n\nPrimer párrafo del capítulo.\n\n* * *\n\nEntre medias, algo nuevo.\n\nSegundo párrafo del capítulo.\n\n## Dos\n\nFinal.",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "3 párrafos nuevos",
+    "en": "3 new paragraphs"
+   },
+   "counts": {
+    "total": 3,
+    "change": 0,
+    "add": 3,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "add",
+     "how": "paragraph",
+     "to": {
+      "p": 3,
+      "s": 0,
+      "n": 2
+     },
+     "before": null,
+     "after": "Entre medias, algo nuevo.",
+     "path": "p4/s1",
+     "label": {
+      "es": "Párrafo 2",
+      "en": "Paragraph 2"
+     },
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "add",
+     "how": "paragraph",
+     "to": {
+      "p": 5,
+      "s": 0,
+      "n": 3
+     },
+     "before": null,
+     "after": "## Dos",
+     "path": "p6/s1",
+     "label": {
+      "es": "Párrafo 3",
+      "en": "Paragraph 3"
+     },
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "add",
+     "how": "paragraph",
+     "to": {
+      "p": 6,
+      "s": 0,
+      "n": 4
+     },
+     "before": null,
+     "after": "Final.",
+     "path": "p7/s1",
+     "label": {
+      "es": "Párrafo 4",
+      "en": "Paragraph 4"
+     },
+     "part": 0,
+     "id": "c3"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 3,
+     "summary": {
+      "es": "3 párrafos nuevos",
+      "en": "3 new paragraphs"
+     },
+     "measures": {
+      "words": [
+       9,
+       15
+      ],
+      "paragraphs": [
+       4,
+       7
+      ],
+      "sentences": [
+       4,
+       7
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     9,
+     15
+    ],
+    "paragraphs": [
+     4,
+     7
+    ],
+    "sentences": [
+     4,
+     7
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3"
+  ],
+  "merged": "# Uno\n\nPrimer párrafo del capítulo.\n\n* * *\n\nEntre medias, algo nuevo.\n\nSegundo párrafo del capítulo.\n\nFinal."
+ },
+ {
+  "name": "líneas sin renglón en blanco",
+  "before": "Pan\nLeche\nHuevos de corral\n",
+  "after": "Leche\nHuevos\nPan\nSal\n",
+  "result": {
+   "v": 1,
+   "type": "text",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "Una frase más corta, un párrafo nuevo al final, el párrafo 1 pasa al 3",
+    "en": "One shorter sentence, a new paragraph at the end, paragraph 1 moves to 3"
+   },
+   "counts": {
+    "total": 3,
+    "change": 1,
+    "add": 1,
+    "remove": 0,
+    "move": 1
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "shorter",
+     "to": {
+      "p": 1,
+      "s": 0,
+      "n": 2
+     },
+     "from": {
+      "p": 2,
+      "s": 0,
+      "n": 3
+     },
+     "before": "Huevos de corral",
+     "after": "Huevos",
+     "parts": [
+      [
+       "=",
+       "Huevos"
+      ],
+      [
+       "-",
+       " de corral"
+      ]
+     ],
+     "path": "p2/s1",
+     "label": {
+      "es": "Párrafo 2, frase 1",
+      "en": "Paragraph 2, sentence 1"
+     },
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "move",
+     "how": "paragraph",
+     "to": {
+      "p": 2,
+      "s": 0,
+      "n": 3
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Pan",
+     "after": "Pan",
+     "path": "p3/s1",
+     "label": {
+      "es": "Párrafo 3",
+      "en": "Paragraph 3"
+     },
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "add",
+     "how": "paragraph",
+     "to": {
+      "p": 3,
+      "s": 0,
+      "n": 4
+     },
+     "before": null,
+     "after": "Sal",
+     "path": "p4/s1",
+     "label": {
+      "es": "Párrafo 4",
+      "en": "Paragraph 4"
+     },
+     "part": 0,
+     "id": "c3"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 3,
+     "summary": {
+      "es": "Una frase más corta, un párrafo nuevo al final, el párrafo 1 pasa al 3",
+      "en": "One shorter sentence, a new paragraph at the end, paragraph 1 moves to 3"
+     },
+     "measures": {
+      "words": [
+       5,
+       4
+      ],
+      "paragraphs": [
+       3,
+       4
+      ],
+      "sentences": [
+       3,
+       4
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "words": [
+     5,
+     4
+    ],
+    "paragraphs": [
+     3,
+     4
+    ],
+    "sentences": [
+     3,
+     4
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3"
+  ],
+  "merged": "Pan\nLeche\nHuevos\nSal\n"
+ },
+ {
+  "name": "filas que cambian de sitio, una columna nueva",
+  "before": {
+   "columns": [
+    "Papel",
+    "Importe",
+    "Estado"
+   ],
+   "rows": [
+    [
+     "Luz",
+     "86,42 €",
+     "Pendiente"
+    ],
+    [
+     "Gas",
+     "40,10 €",
+     "Pagado"
+    ],
+    [
+     "Agua",
+     "22,00 €",
+     "Pagado"
+    ],
+    [
+     "Seguro",
+     "310,00 €",
+     "Pendiente"
+    ]
+   ]
+  },
+  "after": {
+   "columns": [
+    "Papel",
+    "Importe",
+    "Estado",
+    "IVA"
+   ],
+   "rows": [
+    [
+     "Seguro",
+     "310,00 €",
+     "Pagado",
+     21
+    ],
+    [
+     "Luz",
+     "91,10 €",
+     "Pendiente",
+     21
+    ],
+    [
+     "Agua",
+     "22,00 €",
+     "Pagado",
+     10
+    ],
+    [
+     "Teléfono",
+     "35,00 €",
+     "Pendiente",
+     21
+    ]
+   ]
+  },
+  "result": {
+   "v": 1,
+   "type": "table",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "2 celdas cambiadas, columna nueva: IVA, fila nueva, «Teléfono»",
+    "en": "2 cells changed, new column: IVA, new row, “Teléfono”"
+   },
+   "counts": {
+    "total": 6,
+    "change": 2,
+    "add": 2,
+    "remove": 1,
+    "move": 1
+   },
+   "changes": [
+    {
+     "op": "add",
+     "how": "column",
+     "path": "columns/4",
+     "label": {
+      "es": "IVA",
+      "en": "IVA"
+     },
+     "before": null,
+     "after": "IVA",
+     "col": [
+      -1,
+      3
+     ],
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "move",
+     "how": "row",
+     "path": "rows/1",
+     "label": {
+      "es": "Seguro",
+      "en": "Seguro"
+     },
+     "before": 4,
+     "after": 1,
+     "row": [
+      3,
+      0
+     ],
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "cell",
+     "path": "rows/1/Estado",
+     "label": {
+      "es": "Seguro, Estado",
+      "en": "Seguro, Estado"
+     },
+     "before": "Pendiente",
+     "after": "Pagado",
+     "row": [
+      3,
+      0
+     ],
+     "col": [
+      2,
+      2
+     ],
+     "parts": [
+      [
+       "-",
+       "Pendiente"
+      ],
+      [
+       "+",
+       "Pagado"
+      ]
+     ],
+     "part": 0,
+     "id": "c3"
+    },
+    {
+     "op": "change",
+     "how": "cell",
+     "path": "rows/2/Importe",
+     "label": {
+      "es": "Luz, Importe",
+      "en": "Luz, Importe"
+     },
+     "before": "86,42 €",
+     "after": "91,10 €",
+     "row": [
+      0,
+      1
+     ],
+     "col": [
+      1,
+      1
+     ],
+     "delta": 4.68,
+     "part": 0,
+     "id": "c4"
+    },
+    {
+     "op": "remove",
+     "how": "row",
+     "path": "rows/2",
+     "label": {
+      "es": "Gas",
+      "en": "Gas"
+     },
+     "before": {
+      "Papel": "Gas",
+      "Importe": "40,10 €",
+      "Estado": "Pagado"
+     },
+     "after": null,
+     "row": [
+      1,
+      -1
+     ],
+     "part": 0,
+     "id": "c5"
+    },
+    {
+     "op": "add",
+     "how": "row",
+     "path": "rows/4",
+     "label": {
+      "es": "Teléfono",
+      "en": "Teléfono"
+     },
+     "before": null,
+     "after": {
+      "Papel": "Teléfono",
+      "Importe": "35,00 €",
+      "Estado": "Pendiente",
+      "IVA": 21
+     },
+     "row": [
+      -1,
+      3
+     ],
+     "part": 0,
+     "id": "c6"
+    }
+   ],
+   "parts": [
+    {
+     "as": "table",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 6,
+     "summary": {
+      "es": "2 celdas cambiadas, columna nueva: IVA, fila nueva, «Teléfono»",
+      "en": "2 cells changed, new column: IVA, new row, “Teléfono”"
+     },
+     "measures": {
+      "rows": [
+       4,
+       4
+      ],
+      "columns": [
+       3,
+       4
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "rows": [
+     4,
+     4
+    ],
+    "columns": [
+     3,
+     4
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3",
+   "c5"
+  ],
+  "merged": {
+   "columns": [
+    "Papel",
+    "Importe",
+    "Estado",
+    "IVA"
+   ],
+   "rows": [
+    [
+     "Luz",
+     "86,42 €",
+     "Pendiente",
+     21
+    ],
+    [
+     "Agua",
+     "22,00 €",
+     "Pagado",
+     10
+    ],
+    [
+     "Seguro",
+     "310,00 €",
+     "Pagado",
+     21
+    ]
+   ]
+  }
+ },
+ {
+  "name": "ordenada de otra manera",
+  "before": {
+   "columns": [
+    "id",
+    "Nombre",
+    "Precio"
+   ],
+   "rows": [
+    [
+     0,
+     "Pieza 0",
+     0
+    ],
+    [
+     1,
+     "Pieza 1",
+     7
+    ],
+    [
+     2,
+     "Pieza 2",
+     3
+    ],
+    [
+     3,
+     "Pieza 3",
+     10
+    ],
+    [
+     4,
+     "Pieza 4",
+     6
+    ],
+    [
+     5,
+     "Pieza 5",
+     2
+    ],
+    [
+     6,
+     "Pieza 6",
+     9
+    ],
+    [
+     7,
+     "Pieza 7",
+     5
+    ],
+    [
+     8,
+     "Pieza 8",
+     1
+    ],
+    [
+     9,
+     "Pieza 9",
+     8
+    ],
+    [
+     10,
+     "Pieza 10",
+     4
+    ],
+    [
+     11,
+     "Pieza 11",
+     0
+    ]
+   ]
+  },
+  "after": {
+   "columns": [
+    "id",
+    "Nombre",
+    "Precio"
+   ],
+   "rows": [
+    [
+     0,
+     "Pieza 0",
+     0
+    ],
+    [
+     11,
+     "Pieza 11",
+     0
+    ],
+    [
+     8,
+     "Pieza 8",
+     1
+    ],
+    [
+     5,
+     "Pieza 5",
+     2
+    ],
+    [
+     2,
+     "Pieza 2",
+     3
+    ],
+    [
+     10,
+     "Pieza 10",
+     4
+    ],
+    [
+     7,
+     "Pieza 7",
+     5
+    ],
+    [
+     4,
+     "Pieza 4",
+     6
+    ],
+    [
+     1,
+     "Pieza 1",
+     7
+    ],
+    [
+     9,
+     "Pieza 9",
+     8
+    ],
+    [
+     6,
+     "Pieza 6",
+     9
+    ],
+    [
+     3,
+     "Pieza 3",
+     10
+    ]
+   ]
+  },
+  "result": {
+   "v": 1,
+   "type": "table",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "Ordenada por Precio",
+    "en": "Sorted by Precio"
+   },
+   "counts": {
+    "total": 1,
+    "change": 0,
+    "add": 0,
+    "remove": 0,
+    "move": 1
+   },
+   "changes": [
+    {
+     "op": "move",
+     "how": "sorted",
+     "path": "rows",
+     "label": {
+      "es": "Orden de las filas",
+      "en": "Row order"
+     },
+     "before": null,
+     "after": {
+      "es": "por Precio",
+      "en": "by Precio"
+     },
+     "col": [
+      2,
+      2
+     ],
+     "part": 0,
+     "id": "c1"
+    }
+   ],
+   "parts": [
+    {
+     "as": "table",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 1,
+     "summary": {
+      "es": "Ordenada por Precio",
+      "en": "Sorted by Precio"
+     },
+     "measures": {
+      "rows": [
+       12,
+       12
+      ],
+      "columns": [
+       3,
+       3
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "rows": [
+     12,
+     12
+    ],
+    "columns": [
+     3,
+     3
+    ]
+   }
+  },
+  "keep": [
+   "c1"
+  ],
+  "merged": {
+   "columns": [
+    "id",
+    "Nombre",
+    "Precio"
+   ],
+   "rows": [
+    [
+     0,
+     "Pieza 0",
+     0
+    ],
+    [
+     11,
+     "Pieza 11",
+     0
+    ],
+    [
+     8,
+     "Pieza 8",
+     1
+    ],
+    [
+     5,
+     "Pieza 5",
+     2
+    ],
+    [
+     2,
+     "Pieza 2",
+     3
+    ],
+    [
+     10,
+     "Pieza 10",
+     4
+    ],
+    [
+     7,
+     "Pieza 7",
+     5
+    ],
+    [
+     4,
+     "Pieza 4",
+     6
+    ],
+    [
+     1,
+     "Pieza 1",
+     7
+    ],
+    [
+     9,
+     "Pieza 9",
+     8
+    ],
+    [
+     6,
+     "Pieza 6",
+     9
+    ],
+    [
+     3,
+     "Pieza 3",
+     10
+    ]
+   ]
+  }
+ },
+ {
+  "name": "fórmulas y resultados",
+  "before": {
+   "columns": [
+    "Mes",
+    "Total"
+   ],
+   "rows": [
+    [
+     "Enero",
+     {
+      "v": 10,
+      "f": "=A1+A2"
+     }
+    ],
+    [
+     "Febrero",
+     {
+      "v": 20,
+      "f": "=B1+B2"
+     }
+    ],
+    [
+     "Marzo",
+     5
+    ]
+   ]
+  },
+  "after": {
+   "columns": [
+    "Mes",
+    "Importe"
+   ],
+   "rows": [
+    [
+     "Enero",
+     {
+      "v": 12,
+      "f": "=A1+A2"
+     }
+    ],
+    [
+     "Febrero",
+     {
+      "v": 21,
+      "f": "=B1+B3"
+     }
+    ],
+    [
+     "Marzo",
+     5
+    ]
+   ]
+  },
+  "result": {
+   "v": 1,
+   "type": "table",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "Febrero, Importe: =B1+B2 → =B1+B3, «Total» se llama ahora «Importe», Importe suma 3 más",
+    "en": "Febrero, Importe: =B1+B2 → =B1+B3, “Total” is now called “Importe”, Importe adds up to 3 more"
+   },
+   "counts": {
+    "total": 3,
+    "change": 3,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "column",
+     "path": "columns/2",
+     "label": {
+      "es": "Importe",
+      "en": "Importe"
+     },
+     "before": "Total",
+     "after": "Importe",
+     "col": [
+      1,
+      1
+     ],
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "recalculated",
+     "path": "rows/1/Importe",
+     "label": {
+      "es": "Enero, Importe",
+      "en": "Enero, Importe"
+     },
+     "before": 10,
+     "after": 12,
+     "formula": [
+      "=A1+A2",
+      "=A1+A2"
+     ],
+     "row": [
+      0,
+      0
+     ],
+     "col": [
+      1,
+      1
+     ],
+     "delta": 2,
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "formula",
+     "path": "rows/2/Importe",
+     "label": {
+      "es": "Febrero, Importe",
+      "en": "Febrero, Importe"
+     },
+     "before": 20,
+     "after": 21,
+     "formula": [
+      "=B1+B2",
+      "=B1+B3"
+     ],
+     "row": [
+      1,
+      1
+     ],
+     "col": [
+      1,
+      1
+     ],
+     "delta": 1,
+     "part": 0,
+     "id": "c3"
+    }
+   ],
+   "parts": [
+    {
+     "as": "table",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 3,
+     "summary": {
+      "es": "Febrero, Importe: =B1+B2 → =B1+B3, «Total» se llama ahora «Importe», Importe suma 3 más",
+      "en": "Febrero, Importe: =B1+B2 → =B1+B3, “Total” is now called “Importe”, Importe adds up to 3 more"
+     },
+     "measures": {
+      "rows": [
+       3,
+       3
+      ],
+      "columns": [
+       2,
+       2
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "rows": [
+     3,
+     3
+    ],
+    "columns": [
+     2,
+     2
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3"
+  ],
+  "merged": {
+   "columns": [
+    "Mes",
+    "Importe"
+   ],
+   "rows": [
+    [
+     "Enero",
+     {
+      "v": 10,
+      "f": "=A1+A2"
+     }
+    ],
+    [
+     "Febrero",
+     {
+      "v": 21,
+      "f": "=B1+B3"
+     }
+    ],
+    [
+     "Marzo",
+     5
+    ]
+   ]
+  }
+ },
+ {
+  "name": "una ficha",
+  "before": {
+   "nombre": "Marta",
+   "edad": 34,
+   "direccion": {
+    "ciudad": "Vigo"
+   },
+   "amigos": [
+    {
+     "id": 1,
+     "nombre": "Ana",
+     "edad": 30
+    },
+    {
+     "id": 2,
+     "nombre": "Luis",
+     "edad": 41
+    }
+   ],
+   "tags": [
+    "a",
+    "b",
+    "c"
+   ],
+   "updated_at": "x"
+  },
+  "after": {
+   "nombre": "Marta",
+   "edad": 35,
+   "direccion": {
+    "ciudad": "Lugo"
+   },
+   "amigos": [
+    {
+     "id": 2,
+     "nombre": "Luis",
+     "edad": 42
+    },
+    {
+     "id": 3,
+     "nombre": "Eva",
+     "edad": 22
+    }
+   ],
+   "tags": [
+    "a",
+    "c",
+    "d"
+   ],
+   "cicatriz": "en la ceja",
+   "updated_at": "y"
+  },
+  "result": {
+   "v": 1,
+   "type": "data",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "3 campos cambiados: Edad, Dirección (ciudad) y Luis (edad), nuevo: Eva (amigos), D (etiquetas) y Cicatriz, fuera Ana (amigos) y B (etiquetas)",
+    "en": "3 fields changed: Age, Address (city) and Luis (age), new: Eva (amigos), D (tags) and Cicatriz, Ana (amigos) and B (tags) out"
+   },
+   "counts": {
+    "total": 9,
+    "change": 4,
+    "add": 3,
+    "remove": 2,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "field",
+     "path": "edad",
+     "label": {
+      "es": "Edad",
+      "en": "Age"
+     },
+     "before": 34,
+     "after": 35,
+     "delta": 1,
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "field",
+     "path": "direccion/ciudad",
+     "label": {
+      "es": "Dirección (ciudad)",
+      "en": "Address (city)"
+     },
+     "before": "Vigo",
+     "after": "Lugo",
+     "parts": [
+      [
+       "-",
+       "Vigo"
+      ],
+      [
+       "+",
+       "Lugo"
+      ]
+     ],
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "field",
+     "path": "amigos/0/edad",
+     "label": {
+      "es": "Luis (edad)",
+      "en": "Luis (age)"
+     },
+     "before": 41,
+     "after": 42,
+     "delta": 1,
+     "part": 0,
+     "id": "c3"
+    },
+    {
+     "op": "add",
+     "how": "item",
+     "path": "amigos/1",
+     "label": {
+      "es": "Eva (amigos)",
+      "en": "Eva (amigos)"
+     },
+     "before": null,
+     "after": {
+      "id": 3,
+      "nombre": "Eva",
+      "edad": 22
+     },
+     "part": 0,
+     "id": "c4"
+    },
+    {
+     "op": "remove",
+     "how": "item",
+     "path": "amigos/0",
+     "label": {
+      "es": "Ana (amigos)",
+      "en": "Ana (amigos)"
+     },
+     "before": {
+      "id": 1,
+      "nombre": "Ana",
+      "edad": 30
+     },
+     "after": null,
+     "part": 0,
+     "id": "c5"
+    },
+    {
+     "op": "remove",
+     "how": "field",
+     "path": "tags/1",
+     "label": {
+      "es": "B (etiquetas)",
+      "en": "B (tags)"
+     },
+     "before": "b",
+     "after": null,
+     "part": 0,
+     "id": "c6"
+    },
+    {
+     "op": "add",
+     "how": "field",
+     "path": "tags/2",
+     "label": {
+      "es": "D (etiquetas)",
+      "en": "D (tags)"
+     },
+     "before": null,
+     "after": "d",
+     "part": 0,
+     "id": "c7"
+    },
+    {
+     "op": "change",
+     "how": "field",
+     "path": "updated_at",
+     "label": {
+      "es": "Modificado",
+      "en": "Updated"
+     },
+     "before": "x",
+     "after": "y",
+     "minor": true,
+     "parts": [
+      [
+       "-",
+       "x"
+      ],
+      [
+       "+",
+       "y"
+      ]
+     ],
+     "part": 0,
+     "id": "c8"
+    },
+    {
+     "op": "add",
+     "how": "field",
+     "path": "cicatriz",
+     "label": {
+      "es": "Cicatriz",
+      "en": "Cicatriz"
+     },
+     "before": null,
+     "after": "en la ceja",
+     "part": 0,
+     "id": "c9"
+    }
+   ],
+   "parts": [
+    {
+     "as": "json",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 9,
+     "summary": {
+      "es": "3 campos cambiados: Edad, Dirección (ciudad) y Luis (edad), nuevo: Eva (amigos), D (etiquetas) y Cicatriz, fuera Ana (amigos) y B (etiquetas)",
+      "en": "3 fields changed: Age, Address (city) and Luis (age), new: Eva (amigos), D (tags) and Cicatriz, Ana (amigos) and B (tags) out"
+     },
+     "measures": {}
+    }
+   ],
+   "measures": {}
+  },
+  "keep": [
+   "c1",
+   "c3",
+   "c5",
+   "c7",
+   "c9"
+  ],
+  "merged": {
+   "nombre": "Marta",
+   "edad": 35,
+   "direccion": {
+    "ciudad": "Vigo"
+   },
+   "amigos": [
+    {
+     "id": 2,
+     "nombre": "Luis",
+     "edad": 42
+    }
+   ],
+   "tags": [
+    "a",
+    "b",
+    "c",
+    "d"
+   ],
+   "cicatriz": "en la ceja",
+   "updated_at": "x"
+  }
+ },
+ {
+  "name": "código",
+  "before": {
+   "as": "code",
+   "text": "def a():\n    x = 1\n    return x\n\n\ndef b(n):\n    return n\n"
+  },
+  "after": {
+   "as": "code",
+   "text": "def a():\n    x = 2\n    return x\n\n\ndef b(n):\n    # doble\n    return n * 2\n"
+  },
+  "result": {
+   "v": 1,
+   "type": "code",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "2 líneas cambiadas, una línea nueva, en a y b",
+    "en": "2 lines changed, a new line, in a and b"
+   },
+   "counts": {
+    "total": 2,
+    "change": 2,
+    "add": 0,
+    "remove": 0,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "lines",
+     "before": "    x = 1",
+     "after": "    x = 2",
+     "lines": {
+      "a": [
+       2,
+       2
+      ],
+      "b": [
+       2,
+       2
+      ]
+     },
+     "path": "l2",
+     "label": {
+      "es": "Línea 2, en a",
+      "en": "Line 2, in a"
+     },
+     "parts": [
+      [
+       "=",
+       "    x = "
+      ],
+      [
+       "-",
+       "1"
+      ],
+      [
+       "+",
+       "2"
+      ]
+     ],
+     "part": 0,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "lines",
+     "before": "    return n",
+     "after": "    # doble\n    return n * 2",
+     "lines": {
+      "a": [
+       7,
+       7
+      ],
+      "b": [
+       7,
+       8
+      ]
+     },
+     "path": "l7",
+     "label": {
+      "es": "Línea 7, en b",
+      "en": "Line 7, in b"
+     },
+     "parts": [
+      [
+       "+",
+       "    # doble\n"
+      ],
+      [
+       "=",
+       "    return n"
+      ],
+      [
+       "+",
+       " * 2"
+      ]
+     ],
+     "part": 0,
+     "id": "c2"
+    }
+   ],
+   "parts": [
+    {
+     "as": "code",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 2,
+     "summary": {
+      "es": "2 líneas cambiadas, una línea nueva, en a y b",
+      "en": "2 lines changed, a new line, in a and b"
+     },
+     "measures": {
+      "lines": [
+       7,
+       8
+      ]
+     }
+    }
+   ],
+   "measures": {
+    "lines": [
+     7,
+     8
+    ]
+   }
+  },
+  "keep": [
+   "c1"
+  ],
+  "merged": {
+   "as": "code",
+   "text": "def a():\n    x = 2\n    return x\n\n\ndef b(n):\n    return n\n"
+  }
+ },
+ {
+  "name": "una vista entera",
+  "before": {
+   "type": "deck",
+   "title": "Consejo",
+   "blocks": [
+    {
+     "as": "text",
+     "text": "Las ventas suben un 12 %. El margen baja."
+    },
+    {
+     "as": "facts",
+     "items": [
+      {
+       "label": {
+        "es": "Importe",
+        "en": "Amount"
+       },
+       "value": "1.284,50 €"
+      },
+      {
+       "label": {
+        "es": "Estado",
+        "en": "Status"
+       },
+       "value": "Borrador"
+      }
+     ]
+    }
+   ]
+  },
+  "after": {
+   "type": "deck",
+   "title": "Consejo de enero",
+   "blocks": [
+    {
+     "as": "text",
+     "text": "Las ventas suben un 9 %. El margen baja."
+    },
+    {
+     "as": "facts",
+     "items": [
+      {
+       "label": {
+        "es": "Importe",
+        "en": "Amount"
+       },
+       "value": "1.300 €"
+      },
+      {
+       "label": {
+        "es": "Plazo",
+        "en": "Deadline"
+       },
+       "value": "30 de enero"
+      }
+     ]
+    },
+    {
+     "as": "colors",
+     "items": [
+      {
+       "name": "Fondo",
+       "value": "#202020"
+      }
+     ]
+    }
+   ]
+  },
+  "result": {
+   "v": 1,
+   "type": "deck",
+   "same": false,
+   "unknown": false,
+   "summary": {
+    "es": "Una frase cambiada, se llama ahora «Consejo de enero», nuevo: colores",
+    "en": "One changed sentence, now called “Consejo de enero”, new: colours"
+   },
+   "counts": {
+    "total": 6,
+    "change": 3,
+    "add": 2,
+    "remove": 1,
+    "move": 0
+   },
+   "changes": [
+    {
+     "op": "change",
+     "how": "title",
+     "path": "title",
+     "label": {
+      "es": "Título",
+      "en": "Title"
+     },
+     "before": "Consejo",
+     "after": "Consejo de enero",
+     "parts": [
+      [
+       "=",
+       "Consejo"
+      ],
+      [
+       "+",
+       " de enero"
+      ]
+     ],
+     "part": -1,
+     "id": "c1"
+    },
+    {
+     "op": "change",
+     "how": "words",
+     "to": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "from": {
+      "p": 0,
+      "s": 0,
+      "n": 1
+     },
+     "before": "Las ventas suben un 12 %.",
+     "after": "Las ventas suben un 9 %.",
+     "parts": [
+      [
+       "=",
+       "Las ventas suben un "
+      ],
+      [
+       "-",
+       "12"
+      ],
+      [
+       "+",
+       "9"
+      ],
+      [
+       "=",
+       " %."
+      ]
+     ],
+     "path": "p1/s1",
+     "label": {
+      "es": "Párrafo 1, frase 1",
+      "en": "Paragraph 1, sentence 1"
+     },
+     "part": 0,
+     "id": "c2"
+    },
+    {
+     "op": "change",
+     "how": "field",
+     "path": "Importe",
+     "label": {
+      "es": "Importe",
+      "en": "Amount"
+     },
+     "before": "1.284,50 €",
+     "after": "1.300 €",
+     "delta": 15.5,
+     "part": 1,
+     "id": "c3"
+    },
+    {
+     "op": "remove",
+     "how": "field",
+     "path": "Estado",
+     "label": {
+      "es": "Estado",
+      "en": "Status"
+     },
+     "before": "Borrador",
+     "after": null,
+     "part": 1,
+     "id": "c4"
+    },
+    {
+     "op": "add",
+     "how": "field",
+     "path": "Plazo",
+     "label": {
+      "es": "Plazo",
+      "en": "Deadline"
+     },
+     "before": null,
+     "after": "30 de enero",
+     "part": 1,
+     "id": "c5"
+    },
+    {
+     "op": "add",
+     "how": "block",
+     "path": "colors",
+     "label": {
+      "es": "Colores",
+      "en": "Colours"
+     },
+     "before": null,
+     "after": null,
+     "part": 2,
+     "id": "c6"
+    }
+   ],
+   "parts": [
+    {
+     "as": "text",
+     "a": 0,
+     "b": 0,
+     "same": false,
+     "unknown": false,
+     "count": 1,
+     "summary": {
+      "es": "Una frase cambiada",
+      "en": "One changed sentence"
+     },
+     "measures": {
+      "words": [
+       8,
+       8
+      ],
+      "paragraphs": [
+       1,
+       1
+      ],
+      "sentences": [
+       2,
+       2
+      ]
+     }
+    },
+    {
+     "as": "facts",
+     "a": 1,
+     "b": 1,
+     "same": false,
+     "unknown": false,
+     "count": 3,
+     "summary": {
+      "es": "Importe: 1.284,50 € → 1.300 €, Plazo: 30 de enero, nuevo, fuera Estado",
+      "en": "Amount: 1.284,50 € → 1.300 €, Deadline: 30 de enero, new, Status out"
+     },
+     "measures": {}
+    },
+    {
+     "as": "colors",
+     "a": -1,
+     "b": 2,
+     "same": false,
+     "unknown": false,
+     "count": 1,
+     "summary": {
+      "es": "Nuevo: colores",
+      "en": "New: colours"
+     },
+     "measures": {}
+    }
+   ],
+   "measures": {
+    "words": [
+     8,
+     8
+    ],
+    "paragraphs": [
+     1,
+     1
+    ],
+    "sentences": [
+     2,
+     2
+    ]
+   }
+  },
+  "keep": [
+   "c1",
+   "c3",
+   "c5"
+  ],
+  "merged": {
+   "type": "deck",
+   "title": "Consejo de enero",
+   "blocks": [
+    {
+     "as": "text",
+     "text": "Las ventas suben un 12 %. El margen baja."
+    },
+    {
+     "as": "facts",
+     "items": [
+      {
+       "label": {
+        "es": "Importe",
+        "en": "Amount"
+       },
+       "value": "1.300 €"
+      },
+      {
+       "label": {
+        "es": "Plazo",
+        "en": "Deadline"
+       },
+       "value": "30 de enero"
+      },
+      {
+       "label": {
+        "es": "Estado",
+        "en": "Status"
+       },
+       "value": "Borrador"
+      }
+     ]
+    }
+   ]
+  }
+ }
+]
