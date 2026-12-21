@@ -379,10 +379,12 @@ manifest-declared stdio MCP over Streamable HTTP at
 Each HTTP session reuses its own hidden bridge process and closes it on session
 termination or Hub shutdown. Initialization instructions, tools, skills, prompts,
 resources, structured results and bidirectional JSON-RPC messages pass through.
-Connecting starts the bridge. Starting the app remains an explicit Hub action.
+Connecting starts the bridge. Starting the app remains an explicit Hub action: bridges
+that would open a closed app to read its tool list are told not to
+(`<APP>_BRIDGE_AUTOSTART=0`), so listing tools never wakes an app.
 
 `GET /api/mcp/apps` and `GET /api/mcp/apps/<id>?check=1` describe the available
-relays and optional health at the app's current location. MCP `hub_mcp_apps` exposes the same discovery.
+relays (id, name, install folder, address) and optional health at the app's current location. MCP `hub_mcp_apps` exposes the same discovery.
 Faustus resolves the transport when connecting and checks health through the Hub.
 Saved connector commands, environment, disabled preferences and PC browser URLs
 retain their meaning. Legacy MCP rows whose command exactly matches a family

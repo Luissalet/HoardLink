@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import replace
 import json
+import os
 from pathlib import Path
 import queue
 import sys
@@ -110,6 +111,16 @@ def test_manifest_resolution_uses_installed_pc_paths_and_assigned_port(relay):
     assert argv == [sys.executable, str(relay.root) + "/bridge.py"]
     assert env["APP_ENDPOINT"] == relay.app.url
     assert env["APP_TOKEN_FILE"] == relay.app.token_file
+
+
+def test_connecting_a_bridge_never_lets_it_start_the_app(relay):
+    manifest = json.loads((relay.root / "faustus-plugin.json").read_text(encoding="utf-8"))
+    manifest["x-family"] = {"canonical_id": "new-name"}
+    manifest["mcp"]["env"]["OLD_NAME_URL"] = "{APP_URL}"
+    (relay.root / "faustus-plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+    _, env = launch_spec(relay.hub, relay.app)
+    assert [env[name + "_BRIDGE_AUTOSTART"] for name in ("FIXTURE", "NEW_NAME", "OLD_NAME")] == ["0", "0", "0"]
+    assert relay.facet.describe("fixture")["folder"] == str(relay.root)
 
 
 @pytest.fixture

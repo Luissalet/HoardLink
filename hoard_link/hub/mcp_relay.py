@@ -171,6 +171,22 @@ def remote_values(app, manifest):
     return folder, values
 
 
+_BRIDGE_VARIABLE = re.compile(r"([A-Z][A-Z0-9_]*?)_(?:DATA_DIR|TOKEN_FILE|TOKEN|URL|PORT)")
+
+
+def _bridge_prefixes(app_id, manifest):
+    """The prefixes an app's bridge may read its own variables under: its id, its canonical id and the ones its
+    manifest already uses."""
+    family = manifest.get("x-family") if isinstance(manifest.get("x-family"), dict) else {}
+    names = {re.sub(r"[^A-Z0-9]+", "_", str(name).upper()).strip("_") for name in (app_id, family.get("canonical_id")) if name}
+    bridge = manifest.get("mcp") or {}
+    for key in [*(bridge.get("env") or {}), *(bridge.get("optional_env") or [])]:
+        found = _BRIDGE_VARIABLE.fullmatch(str(key))
+        if found:
+            names.add(found.group(1))
+    return sorted(names)
+
+
 def launch_spec(hub, app, *, local=False):
     """Resolve the installed manifest on the machine where its files live."""
     with open(app.manifest_path, encoding="utf-8-sig") as source:
@@ -197,9 +213,10 @@ def launch_spec(hub, app, *, local=False):
     declared_env = {key: fill(value) for key, value in (bridge.get("env") or {}).items()}
     if missing:
         raise ValueError("unresolved MCP placeholders: " + ", ".join(sorted(missing)))
+    # Connecting a bridge reads what an app offers; starting the app is the Hub's own action.
+    declared_env = {**{prefix + "_BRIDGE_AUTOSTART": "0" for prefix in _bridge_prefixes(app.id, manifest)}, **declared_env}
     if placed:
         from .placement import SSH_OPTS
-        declared_env[app.id.upper() + "_BRIDGE_AUTOSTART"] = "0"
         remote = "cd " + shlex.quote(folder) + " && exec " + shlex.join(
             ["env", *(key + "=" + value for key, value in declared_env.items()), command, *args])
         return ["ssh", *SSH_OPTS, "-T", placed["node"]["ssh"], remote], dict(os.environ)
@@ -852,7 +869,7 @@ class McpRelayFacet(Facet):
         launch_spec(self.hub, app)
         placed = placed_app(self.hub, app)
         generation, version = self._catalog(app, placed)
-        result = {"id": app.id, "name": app.name, "app_url": app.url,
+        result = {"id": app.id, "name": app.name, "app_url": app.url, "folder": str(app.folder or ""),
                   "transport": "http", "mcp_path": PREFIX + app.id + "/mcp",
                   "tools_generation": generation, "version": version[:12] if version else None}
         if placed:
