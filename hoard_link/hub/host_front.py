@@ -59,6 +59,7 @@ PASSIVE = b"x-hoard-passive"
 PASSIVE_LOADS = 3               # apps loaded at the same time by looks; a person's request never waits for a turn
 REPLAYS, REPLAY_MAX = 12, 1024 * 1024
 EMPTY_S = 60.0                  # a front with no app left ends
+JOIN_S = 8.0                    # what a loaded app may take to join a new front
 log = logging.getLogger("front")
 
 try:
@@ -213,6 +214,31 @@ class App:
         self.retry_at = 0.0
         self.replays = collections.OrderedDict()        # (target, authorization) -> the raw answer to a look
         self.saved = self._read_saved()
+        self.previous = self.saved.get("running")       # [pid, start time] left loaded by an earlier front
+
+    def _previous_alive(self):
+        """Whether the process an earlier front left is still there: it joins this one in a moment."""
+        if self.previous is None:
+            return False
+        alive = False
+        if psutil is not None:
+            try:
+                alive = abs(psutil.Process(self.previous[0]).create_time() - self.previous[1]) < 1
+            except (psutil.Error, TypeError, IndexError):
+                pass
+        if not alive or self.state == "loaded":
+            self.previous = None
+        return self.previous is not None
+
+    def _await_previous(self):
+        """Never two copies of an app over the same data: wait for the one already running, and end it if it does not join."""
+        deadline = time.monotonic() + JOIN_S
+        while self._previous_alive() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if self._previous_alive():
+            log.warning("%s: the process left by the previous front does not answer; ending it", self.id)
+            kill_tree(self.previous[0])
+            self.previous = None
 
     # -- what is remembered between loads ------------------------------------------------------------------------------
     @property
@@ -226,7 +252,7 @@ class App:
         except (OSError, ValueError):
             saved = {}
         if saved.get("code") != code_signature(self.spec):
-            saved = {"host": saved.get("host", "127.0.0.1")}
+            saved = {"host": saved.get("host", "127.0.0.1"), "running": saved.get("running")}
         return saved
 
     def _save(self, **values):
@@ -264,6 +290,8 @@ class App:
     def load(self, passive=False):
         """Load the app and wait until it accepts connections. ``None``, or why it could not be. One loaded for a look goes
         back to sleep as soon as the look is over."""
+        if self.previous is not None:
+            self._await_previous()
         with self.lock:
             if self.state in ("loaded", "alone"):
                 return None
@@ -294,7 +322,7 @@ class App:
             if why is None:
                 self.loads += 1
                 self.load_ms = round((time.monotonic() - started) * 1000)
-                self._save(library=library)
+                self._save(library=library, running=[self.pid, start_time(self.pid)])
                 log.info("%s: loaded in %s ms (pid %s, library %s)", self.id, self.load_ms, self.pid, library)
                 break
             log.warning("%s: did not load with library %s: %s", self.id, library, why)
@@ -594,7 +622,7 @@ class App:
         """Load an app whose code is new here once, to know its health answer and its tools, and let it sleep again. Whoever
         asks every app for its tools then finds them all, without loading twenty apps at once."""
         code = code_signature(self.spec)
-        if self.state != "asleep" or not self.spec["sleep"] or self.saved.get("code") == code and (
+        if self.state != "asleep" or not self.spec["sleep"] or self._previous_alive() or self.saved.get("code") == code and (
                 "health" in self.saved or self.saved.get("unknown")):
             return
         used = self.last_used
@@ -632,6 +660,13 @@ def memory(process):
         return process.memory_full_info().uss / 1048576
     except psutil.Error:
         return info.rss / 1048576
+
+
+def start_time(pid):
+    try:
+        return psutil.Process(pid).create_time() if psutil is not None else None
+    except psutil.Error:
+        return None
 
 
 def roll(path, limit=5 * 1048576):
@@ -1025,7 +1060,7 @@ def app_adopt(app, conn, message):
         if app.state != "asleep":
             return False
         app.run, app.pid, app.proc, app.control = message["run"], message["pid"], None, conn
-        app.internal, app.state = message["listening"]["port"], "loaded"
+        app.internal, app.state, app.previous = message["listening"]["port"], "loaded", None
         app.saved["library"] = message.get("library", "hub")
         app.ended.clear()
         app.ready.set()

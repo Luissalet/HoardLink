@@ -83,7 +83,7 @@ class Control:
         """The front ended (an update, a fault): join the next one, which finds this app loaded."""
         deadline = time.monotonic() + ORPHAN_S
         while time.monotonic() < deadline:
-            time.sleep(1.0)
+            time.sleep(0.3)
             try:
                 with open(self.spec["front_file"], encoding="utf-8") as fh:
                     self._dial(int(json.load(fh)["port"]))

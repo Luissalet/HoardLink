@@ -273,8 +273,8 @@ def test_a_new_front_picks_up_the_loaded_apps(front, toy):
     front.proc.wait(10)
     front.start()
     front.open(toy)
-    until(lambda: front.row()["state"] == "loaded")
-    assert get(port)[1]["pid"] == pid
+    assert get(port)[1]["pid"] == pid                       # asked at once: it waits for it instead of loading another
+    assert front.row()["loads"] == 0
     assert front.post("/close", id="toy")["ok"]
     until(lambda: not procs.pid_running(pid))
 
