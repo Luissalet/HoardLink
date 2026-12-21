@@ -670,7 +670,7 @@ class SummariesFacet(Facet):
             if r["ts"] < now - days * 86400:
                 continue
             total += 1
-            before += r["held"] is None
+            before += r["held"] is None and any(c.get("ok") for c in r["channels"])     # recorded without a channel disturbed nobody
             lanes[verdict["lane"]] += 1
             per_rule[verdict["rule"] or "summary"] = per_rule.get(verdict["rule"] or "summary", 0) + 1
             if verdict["lane"] == "summary":

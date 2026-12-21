@@ -349,6 +349,10 @@ def test_replay_counts_without_touching_anything(fx):
     say(fx, "Restock: x", app="tantalus", group="restock", url="https://shop.test/1")
     before = fx.query("SELECT COUNT(*), SUM(seen), MAX(id) FROM notifications")
     got = fx.summaries.replay(7, sample=2)
+    assert got["interrupted_before"] == 1
+    fx.execute("UPDATE notifications SET held = NULL WHERE id = 1")        # let through, but it had no channel to go by
+    assert fx.summaries.replay(7)["interrupted_before"] == 1
+    fx.execute("UPDATE notifications SET held = 'digest' WHERE id = 1")
     assert (got["notices"], got["interrupt"], got["summary"], got["silent"]) == (6, 1, 3, 2) and got["by_rule"]["repeats"] == 2
     assert len(got["examples"]["summary"]) == 2 and fx.query("SELECT COUNT(*), SUM(seen), MAX(id) FROM notifications") == before
     why = fx.summaries.explain(6)
