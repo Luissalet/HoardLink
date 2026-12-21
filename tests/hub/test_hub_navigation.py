@@ -89,7 +89,7 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 page.goto(base + '/?space_id=beta#hub/agora')
                 page.locator('.ag-card', has_text='Beta task').wait_for()
                 assert page.locator('.ag-card', has_text='Alpha task').count() == 0
-                for route, view in [('communication', 'notify'), ('system', 'resources')]:
+                for route, view in [('communication', 'summaries'), ('system', 'resources')]:
                     page.goto(base + '/#hub/' + route)
                     page.locator('.hub-local-nav').wait_for()
                     assert page.locator('#hub-navigation a.hub-nav-link').count() == 9

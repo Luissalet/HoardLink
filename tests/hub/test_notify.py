@@ -47,6 +47,14 @@ class Rec:
 
 
 @pytest.fixture
+def hub(hub):
+    """These tests are about routing and channels, so the priority decides; what interrupts is in test_summaries.py."""
+    hub.facet("today_home")._ops.close()               # the disk and backup watch of this machine sends notices of its own
+    hub.facet("notify").update_config({"interrupt": "priority"})
+    return hub
+
+
+@pytest.fixture
 def fx(hub):
     """The notify facet with every sender faked and every channel enabled; quiet hours off (the clock never matters)."""
     f = hub.facet("notify")
@@ -102,7 +110,8 @@ def test_low_is_kept_for_the_digest(fx, hub):
     assert res["held"] == "digest" and res["channels"] == [] and res["delivered"] == []
     assert all(r.calls == [] for r in fx.senders.values())
     item = events(hub, "digest.item")[-1]["data"]
-    assert item == {"title": "Price dropped", "url": "http://x.test/p", "watch": "tantalus", "kind": "price", "sphere": "personal"}
+    assert item == {"title": "Price dropped", "url": "http://x.test/p", "watch": "tantalus", "kind": "price", "sphere": "personal",
+                    "notice": res["id"]}
     held = events(hub, "notify.held")[-1]["data"]
     assert held["reason"] == "digest" and held["id"] == res["id"] and held["app"] == "tantalus"
     assert fx.send("Another", priority="low", now=NOON)["held"] == "digest"

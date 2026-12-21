@@ -41,6 +41,8 @@ FACET_MODULES = (
     "chats",
     "fleet",
     "today",
+    "summaries",
+    "modes",
     "search",
     "saved_searches",
     "open_uri",

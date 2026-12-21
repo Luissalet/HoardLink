@@ -432,8 +432,9 @@ class TodayHomeFacet(Facet):
         if notify is not None:
             lang = getattr(self.hub.config, "language", "es")
             text = _text(warning["code"])
-            notify.send(text.get(lang, text["es"]), warning.get("volume") or "",
-                        group="operations", channels_override=[])
+            # The key outlives a restart of the Hub: the same standing warning is not a new one each time it starts.
+            notify.send(text.get(lang, text["es"]), warning.get("volume") or "", group="operations", channels_override=[],
+                        dedupe_key=f"operations:{warning['code']}:{warning.get('volume') or ''}")
 
     def warm(self) -> None:
         """Start reading the memory panel's report in the background (one read at a time); returns at once."""

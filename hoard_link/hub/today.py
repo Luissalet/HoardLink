@@ -6,7 +6,8 @@
 * **Today.** ``today()`` buckets the agenda into overdue / today / tomorrow / next 7 days and puts beside it
   what needs attention (the mail gateway and the chat sources), the news (``digest.item`` events since the
   sphere's last digest), the system (open Cassandra incidents, jobs running) and today's notifications.
-* **Digest.** ``compose_digest`` writes the markdown (Hoy / Atención / Novedades / Sistema) and, when the sphere
+* **Digest.** Two a day per sphere, morning (``digest.at``) and evening (``digest.evening``). ``compose_digest`` writes
+  the markdown (Hoy / Atención / the lines of the ``summaries`` facet / Sistema) and, when the sphere
   wants it and a language model is *already loaded*, prepends at most five lines written only from those items.
   ``send_digest`` stores it under ``<data>/digests/`` and pushes it through the notify facet. One job per sphere
   with a digest (``Resumen — <name>``) is kept in ``hub.jobs``; a job the person deleted is not recreated.
@@ -75,6 +76,7 @@ TXT = {
         "summary": "Lo que necesita tu atención", "overdue": "Vencido", "tomorrow": "Mañana", "week": "Próximos días",
         "nothing": "Nada pendiente.", "mail": "Correo", "chat": "Chat", "incident": "Incidencia", "running": "En marcha",
         "held": "avisos retenidos hoy", "high": "alta", "urgent": "urgente", "more": "y {n} más", "all": "todo",
+        "evening": "Resumen de la tarde",
         "date": "{wd}, {d} de {m} de {y}",
         "llm_system": ("Eres el asistente del Hoard Hub. Escribe como máximo 5 líneas, cada una empezando por '- ', con lo "
                        "que más necesita la atención de la persona hoy. Usa SOLO los elementos del resumen que se te da: no "
@@ -87,6 +89,7 @@ TXT = {
         "summary": "What needs your attention", "overdue": "Overdue", "tomorrow": "Tomorrow", "week": "Coming days",
         "nothing": "Nothing pending.", "mail": "Mail", "chat": "Chat", "incident": "Incident", "running": "Running",
         "held": "notifications held today", "high": "high", "urgent": "urgent", "more": "and {n} more", "all": "all",
+        "evening": "Evening digest",
         "date": "{wd}, {m} {d}, {y}",
         "llm_system": ("You are the Hoard Hub assistant. Write at most 5 lines, each starting with '- ', with what most "
                        "needs the person's attention today. Use ONLY the items of the digest you are given: do not invent "
@@ -756,7 +759,15 @@ class TodayFacet(Facet):
                         "channels": d.get("channels") if isinstance(d.get("channels"), (list, dict)) else None})
         return out[:100]
 
-    def today(self, sphere: Optional[str] = None, *, refresh: bool = False) -> dict[str, Any]:
+    def _summary(self, sphere: Optional[str], ag: dict[str, Any], settle: bool) -> Optional[dict[str, Any]]:
+        """The notices since the last digest as the ``summaries`` facet tells them; None in a Hub without it."""
+        facet = self._facet("summaries")
+        if facet is None or not callable(getattr(facet, "compose", None)):
+            return None
+        answered = {a["app"] for a in ag["apps"] if not a.get("error") and not a.get("skipped")}
+        return facet.compose(sphere, agenda=ag["items"], agenda_apps=answered, settle=settle)
+
+    def today(self, sphere: Optional[str] = None, *, refresh: bool = False, settle: bool = False) -> dict[str, Any]:
         """Everything for the Today view. ``sphere`` None → the active sphere; ``"all"`` → no sphere filter."""
         if sphere in (None, ""):
             sphere = self._active_sphere() or "all"
@@ -774,10 +785,20 @@ class TodayFacet(Facet):
             if provider: fleet = provider.status(wait=0)   # the cache only: the Today page never reconciles inline
         except Exception:
             errors["fleet"] = "source_unavailable"
+        summary = None
+        try:
+            summary = self._summary(sph, ag, settle)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("the notices could not be summarised", exc_info=True)
+            errors["summary"] = type(exc).__name__
+        news = self._news(sph) if summary is None else [
+            {"ts": line["ts"], "title": line["title"][self.lang()] if isinstance(line["title"], dict) else line["title"],
+             "url": line["url"], "watch": line["app_name"], "kind": line["topic"], "sphere": line["sphere"]}
+            for section in summary["sections"] for line in section["lines"]]
         return {"ok": True, "date": today.isoformat(), "sphere": sph or "all", "generated_ts": self.clock(),
                 "agenda": self._buckets([i for i in ag["items"] if i.get("kind") != "incident"]),   # incidents: System column
                 "attention": self._attention(sph, errors),
-                "news": self._news(sph),
+                "news": news, **({"summary": summary} if summary is not None else {}),
                 "system": {"incidents": self._incidents(sph), "jobs": self._jobs_running(sph, errors),
                            **({"fleet": fleet} if fleet is not None else {})},
                 "notifications": self._notifications(sph),
@@ -807,14 +828,14 @@ class TodayFacet(Facet):
             return lines
         return lines[:n] + ["- …" + TXT[lang]["more"].format(n=len(lines) - n)]
 
-    def _template(self, payload: dict[str, Any], lang: str) -> str:
+    def _template(self, payload: dict[str, Any], lang: str, part: str = "morning") -> str:
         t = TXT[lang]
         ag = payload["agenda"]
         sec: list[str] = []
         # Hoy
         body: list[str] = []
         for key, label in (("overdue", t["overdue"]), ("today", t["today"]), ("tomorrow", t["tomorrow"]), ("week", t["week"])):
-            if ag[key]:
+            if ag[key] and not (part == "evening" and key == "week"):
                 body.append(f"**{label}**")
                 body += self._cap([self._item_line(i, lang, with_day=key in ("overdue", "week")) for i in ag[key]], lang, 8)
         sec.append(f"## {t['today']}\n" + ("\n".join(body) if body else t["nothing"]))
@@ -828,7 +849,10 @@ class TodayFacet(Facet):
         sec.append(f"## {t['attention']}\n" + ("\n".join(self._cap(att, lang, 8)) if att else t["nothing"]))
         # Novedades
         news = [f"- {n['title']}" + (f" · {n['watch']}" if n.get("watch") else "") for n in payload["news"]]
-        sec.append(f"## {t['news']}\n" + ("\n".join(self._cap(news, lang, 8)) if news else t["nothing"]))
+        if news and payload.get("summary"):
+            sec.append(self._facet("summaries").markdown(payload["summary"], lang))
+        else:
+            sec.append(f"## {t['news']}\n" + ("\n".join(self._cap(news, lang, 8)) if news else t["nothing"]))
         # Sistema
         sysl: list[str] = []
         for inc in payload["system"]["incidents"]:
@@ -839,7 +863,7 @@ class TodayFacet(Facet):
             prog = f" ({round(float(pct) * 100)} %)" if isinstance(pct, (int, float)) and 0 <= pct <= 1 else ""
             sysl.append(f"- {t['running']} · {job.get('app') or '?'}: {job.get('title') or job.get('kind') or job.get('job_id') or ''}{prog}")
         held = sum(1 for n in payload["notifications"] if n["kind"] == "held")
-        if held:
+        if held and not payload.get("summary"):
             sysl.append(f"- {held} {t['held']}")
         sec.append(f"## {t['system']}\n" + ("\n".join(self._cap(sysl, lang, 8)) if sysl else t["nothing"]))
         fleet = payload["system"].get("fleet")
@@ -924,26 +948,28 @@ class TodayFacet(Facet):
         return lines
 
     def compose_digest(self, sphere: Optional[str] = None, *, summarize: Optional[bool] = None,
-                       payload: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-        """The digest of a sphere as markdown. ``summarize`` None → the sphere's own ``digest.summarize``."""
+                       payload: Optional[dict[str, Any]] = None, part: Optional[str] = None, settle: bool = False) -> dict[str, Any]:
+        """The digest of a sphere as markdown. ``summarize`` None → the sphere's own ``digest.summarize``; ``part``
+        ``evening`` looks at what is left of today and at tomorrow."""
+        part = "evening" if str(part or "").strip().lower() in ("evening", "tarde") else "morning"
         if sphere in (None, ""):
             sphere = self._active_sphere() or "all"
         sph = self._norm_sphere(sphere)
         lang = self.lang()
-        payload = payload or self.today(sph or "all")
-        template = self._template(payload, lang)
+        payload = payload or self.today(sph or "all", settle=settle)
+        template = self._template(payload, lang, part)
         if summarize is None:
             cfg = (self._sphere(sph) or {}).get("digest") or {}
             summarize = bool(cfg.get("summarize", False))
         summary: list[str] = self._summarize(template, lang) if summarize else []
         t = TXT[lang]
         today = self.today_date()
-        title = f"{t['digest']} — {self._sphere_name(sph, lang)} — {self._fmt_date(today, lang)}"
+        title = f"{t['evening' if part == 'evening' else 'digest']} — {self._sphere_name(sph, lang)} — {self._fmt_date(today, lang)}"
         parts = []
         if summary:
             parts.append(f"## {t['summary']}\n" + "\n".join(summary))
         parts.append(template)
-        return {"ok": True, "sphere": sph or "all", "date": today.isoformat(), "lang": lang, "title": title,
+        return {"ok": True, "sphere": sph or "all", "date": today.isoformat(), "part": part, "lang": lang, "title": title,
                 "markdown": "\n\n".join(parts), "template": template, "summary": summary, "items": self._count(payload),
                 "payload": payload}
 
@@ -961,7 +987,7 @@ class TodayFacet(Facet):
         kwargs: dict[str, Any] = {"app": "hub", "sphere": sph, "priority": "normal", "group": "digest",
                                   "dedupe_key": f"digest:{comp['sphere']}:{int(self.clock())}"}
         if "url" in params or takes_any:
-            kwargs["url"] = self.hub.config.url.rstrip("/") + "/#today"
+            kwargs["url"] = self.hub.config.url.rstrip("/") + ("/#hub/summaries" if self._facet("summaries") else "/#today")
         if channels and ("channels_override" in params or takes_any):
             kwargs["channels_override"] = channels
         else:
@@ -983,14 +1009,18 @@ class TodayFacet(Facet):
             return False
         return bool(sent["delivered"]) if "delivered" in sent else True
 
-    def send_digest(self, sphere: Optional[str] = None, *, summarize: Optional[bool] = None) -> dict[str, Any]:
-        """Compose, store under ``<data>/digests/`` and push through notify. Emits ``hub.today.digest``."""
-        comp = self.compose_digest(sphere, summarize=summarize)
+    def send_digest(self, sphere: Optional[str] = None, *, summarize: Optional[bool] = None,
+                    part: Optional[str] = None) -> dict[str, Any]:
+        """Compose, store under ``<data>/digests/`` and push through notify. Emits ``hub.today.digest``. With nothing to
+        tell (the state of the automations alone is not news) it is stored and nobody is interrupted."""
+        comp = self.compose_digest(sphere, summarize=summarize, part=part, settle=True)
         sph = self._norm_sphere(comp["sphere"])
-        sent = self._notify(comp, sph)
-        record = {k: comp[k] for k in ("sphere", "date", "lang", "title", "markdown", "summary", "items")}
+        told = comp["items"] - self._fleet_count(comp["payload"]["system"].get("fleet"))
+        sent = self._notify(comp, sph) if told or not comp["payload"].get("summary") else {"ok": True, "held": "empty", "delivered": []}
+        record = {k: comp[k] for k in ("sphere", "date", "part", "lang", "title", "markdown", "summary", "items")}
         record.update({"ts": self.clock(), "sent": sent})
-        file = os.path.join(self._digests_dir, f"{comp['date']}-{_slug(comp['sphere'])}.json")
+        tail = "-evening" if comp["part"] == "evening" else ""
+        file = os.path.join(self._digests_dir, f"{comp['date']}-{_slug(comp['sphere'])}{tail}.json")
         try:
             os.makedirs(self._digests_dir, exist_ok=True)
             with open(file, "w", encoding="utf-8") as fh:
@@ -1008,14 +1038,15 @@ class TodayFacet(Facet):
                                                       "summary": bool(comp["summary"])}, source="hub")
         except Exception:  # noqa: BLE001
             pass
-        return {"ok": True, "sphere": comp["sphere"], "date": comp["date"], "title": comp["title"],
+        return {"ok": True, "sphere": comp["sphere"], "date": comp["date"], "part": comp["part"], "title": comp["title"],
                 "markdown": comp["markdown"], "summary": comp["summary"], "items": comp["items"], "file": file,
                 "sent": sent}
 
     # -- digest jobs and the legacy digest.wanted --------------------------------------------------
     def _ensure_jobs(self) -> None:
-        """One job ``Resumen — <name>`` per sphere with a digest; a deleted job is not recreated; a changed
-        time/days/name is applied (once) to the job; a sphere that turns its digest off disables ITS job."""
+        """One job ``Resumen — <name>`` per sphere with a digest and another for the evening; a deleted job is not
+        recreated; a changed time/days/name is applied (once) to the job; a sphere that turns its digest off (or leaves
+        the evening time empty) disables ITS job."""
         from .jobs import parse_at
         jobs = getattr(self.hub, "jobs", None)
         if jobs is None:
@@ -1026,13 +1057,18 @@ class TodayFacet(Facet):
         changed = False
         with self._lock:
             known: dict[str, Any] = self._cfg["jobs"]
+            wanted = []
             for sph in spheres:
-                sid = str(sph["id"])
                 digest = sph.get("digest") if isinstance(sph.get("digest"), dict) else {}
-                enabled = bool(digest.get("enabled", False))
-                at = str(digest.get("at") or "").strip()
+                wanted.append((str(sph["id"]), str(sph["id"]), digest, str(digest.get("at") or "").strip(), "Resumen — "))
+                if "evening" in digest:
+                    wanted.append((str(sph["id"]) + "@evening", str(sph["id"]), digest, str(digest["evening"] or "").strip(),
+                                   "Resumen de la tarde — "))
+            for sid, sphere_id, digest, at, prefix in wanted:
+                evening = sid != sphere_id
+                enabled = bool(digest.get("enabled", False)) and (bool(at) or not evening)
                 days = _job_days(digest.get("days"))
-                name = "Resumen — " + self._sphere_name(sid, "es")
+                name = prefix + self._sphere_name(sphere_id, "es")
                 sig = [name, at, days]
                 rec = known.get(sid)
                 if isinstance(rec, dict) and rec.get("id"):
@@ -1062,8 +1098,12 @@ class TodayFacet(Facet):
                     known[sid] = {"id": existing["id"], "sig": sig}
                     changed = True
                     continue
-                res = jobs.add({"name": name, "at": at, "days": days, "note": "Morning digest of the sphere (Hoy / Atención / Novedades / Sistema).",
-                                "then": [{"kind": "hub", "tool": "hub_today_digest", "args": {"sphere": sid}}]})
+                res = jobs.add({"name": name, "at": at, "days": days,
+                                "note": "Evening digest of the sphere: what is left of today, tomorrow and the notices since the morning." if evening
+                                else "Morning digest of the sphere (Hoy / Atención / Novedades / Sistema).",
+                                **({"catch_up": False} if evening else {}),       # an evening missed is told in the morning
+                                "then": [{"kind": "hub", "tool": "hub_today_digest",
+                                          "args": {"sphere": sphere_id, **({"part": "evening"} if evening else {})}}]})
                 if res.get("ok"):
                     known[sid] = {"id": res["job"]["id"], "sig": sig}
                     changed = True
@@ -1325,7 +1365,7 @@ class TodayFacet(Facet):
         if path == "/api/today/agenda":
             return self._agenda_reply(req.q("from"), req.q("to"), req.q("sphere"), req.q_bool("refresh"))
         if path == "/api/today/digest":
-            comp = self.compose_digest(req.q("sphere"), summarize=True if req.q_bool("summary") else False)
+            comp = self.compose_digest(req.q("sphere"), summarize=True if req.q_bool("summary") else False, part=req.q("part"))
             comp.pop("payload", None)
             return comp
         if path == "/api/today/ics":
@@ -1342,10 +1382,10 @@ class TodayFacet(Facet):
         body = req.body or {}
         if path == "/api/today/digest":
             if body.get("send", True) is False:
-                comp = self.compose_digest(body.get("sphere"), summarize=body.get("summarize"))
+                comp = self.compose_digest(body.get("sphere"), summarize=body.get("summarize"), part=body.get("part"))
                 comp.pop("payload", None)
                 return comp
-            return self.send_digest(body.get("sphere"), summarize=body.get("summarize"))
+            return self.send_digest(body.get("sphere"), summarize=body.get("summarize"), part=body.get("part"))
         if path == "/api/today/ics/rotate":
             self.rotate_ics_token()
             return self.ics_info()
@@ -1390,11 +1430,12 @@ class TodayFacet(Facet):
             },
             {
                 "name": "hub_today_digest",
-                "description": "Compose and send a sphere's morning digest / resumen de la mañana, enviar resumen diario ahora.\n"
-                               "Sections Hoy / Atención / Novedades / Sistema, with up to five summary lines when a model is "
+                "description": "Compose and send a sphere's morning or evening digest / enviar el resumen de la mañana o de la tarde.\n"
+                               "Agenda, attention, the notices since the last one (one line per thing) and system, with up to five summary lines when a model is "
                                "already loaded. send=false only returns the text (nothing is pushed).",
                 "inputSchema": {"type": "object", "properties": {
                     "sphere": sphere,
+                    "part": {"type": "string", "enum": ["morning", "evening"], "default": "morning"},
                     "send": {"type": "boolean", "default": True, "description": "Push it through the notification channels."},
                     "summarize": {"type": "boolean", "description": "Force or skip the model's summary lines."}},
                     "additionalProperties": False},
@@ -1419,10 +1460,10 @@ class TodayFacet(Facet):
         def hub_today_digest(args: dict[str, Any]) -> Any:
             summarize = args.get("summarize") if isinstance(args.get("summarize"), bool) else None
             if args.get("send", True) is False:
-                comp = self.compose_digest(args.get("sphere"), summarize=bool(summarize))
+                comp = self.compose_digest(args.get("sphere"), summarize=bool(summarize), part=args.get("part"))
                 comp.pop("payload", None)
                 return comp
-            return self.send_digest(args.get("sphere"), summarize=summarize)
+            return self.send_digest(args.get("sphere"), summarize=summarize, part=args.get("part"))
 
         def hub_ics_link(args: dict[str, Any]) -> Any:
             return self.ics_info()

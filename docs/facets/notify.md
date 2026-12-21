@@ -12,8 +12,11 @@ Telegram / mail code (they keep it as the fallback for when the hub is unreachab
    (6 h) → held `duplicate` (the original anchors the window).
 3. **Route**: the sphere (given, else the first sphere whose `apps` allows the app, else the active one) maps
    the priority (`low|normal|high|urgent`) to channels.
+   Before that, the [summaries](summaries.md) facet reads the notice and says whether it interrupts, waits for the next
+   summary (held `digest`) or is only archived (held `silent`). `"interrupt": "priority"` turns it off.
 4. **Quiet hours** of that sphere hold everything but `urgent` → held `quiet`; it is also emitted as a
    `digest.item` so it shows up in the digest.
+   The active [mode](modes.md) can hold it too → held `mode`.
 5. A route with only `digest` → held `digest` (+ `digest.item {title, url, watch: app, kind: group|"notify", sphere}`).
    A route with `digest` and channels pushes and keeps.
 6. **Rate**: more than `rate_per_app` (20) pushes of one app in an hour → the rest held `rate`, and one
@@ -39,7 +42,7 @@ Every channel sender is injectable (tests, other front-ends): `NotifyFacet.sende
 ## Config `<data>/notify.json`
 
 ```json
-{"enabled": true, "dedupe_window_s": 21600, "rate_per_app": 20,
+{"enabled": true, "interrupt": "rules", "dedupe_window_s": 21600, "rate_per_app": 20,
  "channels": {"windows": {"enabled": true},
               "ntfy": {"enabled": false, "server": "https://ntfy.sh", "topic": "", "token": ""},
               "telegram": {"enabled": false, "bot_token": "", "chat_id": "", "api_base": "https://api.telegram.org"},
@@ -54,8 +57,8 @@ Per-sphere routing is read here and edited in the spheres dialog. History is in 
 
 | route | who |
 |---|---|
-| `POST /api/notify` `{title, body, priority, url, group, dedupe_key, tags, sphere, icon_app}` | any family token — the caller is the app; naming another app is `403`. Hub / page may set `app` and `channels` |
-| `GET /api/notify?limit=&app=&sphere=&since=&since_id=&held=&unseen=1&q=&group=` | loopback. `since`: epoch or ISO; `held`: a reason, `any`, `none` |
+| `POST /api/notify` `{title, body, priority, url, group, dedupe_key, tags, sphere, icon_app, expires, action, thing, topic}` | any family token — the caller is the app; naming another app is `403`. Hub / page may set `app` and `channels` |
+| `GET /api/notify?limit=&app=&sphere=&since=&since_id=&held=&unseen=1&q=&group=&kind=&until=&before_id=` | loopback. `since`: epoch or ISO; `held`: a reason, `any`, `none` |
 | `GET /api/notify/config` | loopback, secrets masked, plus `status` per channel and `routing` per sphere |
 | `POST /api/notify/config` | hub token or page — partial merge, validated |
 | `POST /api/notify/test` `{channel}` | hub token or page — ignores enabled/routing/quiet hours |

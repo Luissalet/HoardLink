@@ -9,7 +9,7 @@ which apps may see the sphere's mail. The file is ``<data>/spheres.json``::
       "color": "#c9a227", "mail_accounts": ["*"], "chat_sources": [], "vip": [], "keywords": [],
       "mute": [], "quiet_hours": {"start": "22:30", "end": "08:00", "days": "daily"},
       "notify": {"urgent": [...], "high": [...], "normal": [...], "low": [...]},
-      "digest": {"enabled": true, "at": "08:30", "days": "daily", "summarize": true, "channels": [...]},
+      "digest": {"enabled": true, "at": "08:30", "evening": "19:00", "days": "daily", "summarize": true, "channels": [...]},
       "apps": ["*"]}, ...]}
 
 The facet dispatches nothing to the page by itself: the UI sets ``<html data-sphere>``
@@ -63,14 +63,14 @@ def default_spheres() -> list[dict[str, Any]]:
          "mail_accounts": ["*"], "chat_sources": [], "vip": [], "keywords": [], "mute": [],
          "quiet_hours": {"start": "22:30", "end": "08:00", "days": "daily"},
          "notify": {"urgent": ["windows", "telegram"], "high": ["windows"], "normal": ["windows"], "low": ["digest"]},
-         "digest": {"enabled": True, "at": "08:30", "days": "daily", "summarize": True, "channels": ["windows"]},
+         "digest": {"enabled": True, "at": "08:30", "evening": "19:00", "days": "daily", "summarize": True, "channels": ["windows"]},
          "apps": ["*"]},
         {"id": "work", "name": {"es": "Trabajo", "en": "Work"}, "color": "#3d7bd9",
          "mail_accounts": [], "chat_sources": [], "vip": [],
          "keywords": ["urgente", "urgent", "asap", "deadline", "hoy", "today"], "mute": [],
          "quiet_hours": {"start": "19:00", "end": "08:30", "days": "daily"},
          "notify": {"urgent": ["windows"], "high": ["windows"], "normal": ["digest"], "low": ["digest"]},
-         "digest": {"enabled": True, "at": "08:45", "days": "weekdays", "summarize": True, "channels": ["windows"]},
+         "digest": {"enabled": True, "at": "08:45", "evening": "18:45", "days": "weekdays", "summarize": True, "channels": ["windows"]},
          "apps": []},
     ]
 
@@ -81,7 +81,7 @@ def blank_sphere(sphere_id: str = "") -> dict[str, Any]:
             "mail_accounts": [], "chat_sources": [], "vip": [], "keywords": [], "mute": [],
             "quiet_hours": {"start": "22:30", "end": "08:00", "days": "daily"},
             "notify": {"urgent": ["windows"], "high": ["windows"], "normal": ["windows"], "low": ["digest"]},
-            "digest": {"enabled": True, "at": "08:30", "days": "daily", "summarize": True, "channels": ["windows"]},
+            "digest": {"enabled": True, "at": "08:30", "evening": "19:00", "days": "daily", "summarize": True, "channels": ["windows"]},
             "apps": []}
 
 
@@ -319,6 +319,7 @@ def normalize_sphere(raw: Any, base: Optional[dict[str, Any]] = None) -> tuple[d
         out["digest"] = {
             "enabled": _to_bool(d_raw.get("enabled"), bool(bd.get("enabled", True))),
             "at": _hhmm(d_raw.get("at"), errors, "digest.at", bd.get("at", "08:30")),
+            "evening": _hhmm(d_raw.get("evening"), errors, "digest.evening", bd.get("evening", "19:00"), allow_empty=True),
             "days": _canon_days(d_raw.get("days"), errors, "digest.days", bd.get("days", "daily")),
             "summarize": _to_bool(d_raw.get("summarize"), bool(bd.get("summarize", True))),
             "channels": _channels(d_raw.get("channels"), "digest.channels", errors, bd.get("channels") or ["windows"],

@@ -1,0 +1,36 @@
+/* «Resumen» and «Qué interrumpe» (facet summaries), on the Hub's design system. */
+.sm-body, .sm-panel, .sm-home { display: grid; gap: 14px; min-width: 0; }
+.sm-panel { margin-bottom: 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+.sm-panel[hidden], .sm-home[hidden] { display: none; }
+.sm-head, .sm-foot, .sm-empty, .sm-replay { margin: 0; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+.sm-empty { font-size: var(--hub-fs-2, 14px); }
+.sm-section { min-width: 0; }
+.sm-section h3 { margin: 0 0 4px; font-size: var(--hub-fs-2, 14px); line-height: var(--hub-lh-tight, 1.25); font-weight: 650; }
+.sm-list, .sm-rules { list-style: none; margin: 0; padding: 0; }
+.sm-line { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px 16px; padding: 8px 0; border-top: 1px solid var(--line); }
+.sm-main { flex: 1 1 22em; min-width: 0; display: grid; gap: 2px; }
+.sm-title { font-size: var(--hub-fs-2, 14px); font-weight: 600; color: var(--text); text-align: left; overflow-wrap: anywhere; }
+.sm-line.is-opened .sm-title { font-weight: 400; }
+.sm-open { appearance: none; background: none; border: 0; padding: 0; margin: 0; min-height: 0; height: auto; cursor: pointer; font-family: inherit; }
+.sm-open:hover { background: none; color: var(--accent-2, var(--accent)); text-decoration: underline; }
+.sm-meta, .sm-detail { color: var(--muted); font-size: var(--hub-fs-1, 12px); overflow-wrap: anywhere; }
+.sm-expires { color: var(--amber, #e2b24c); font-weight: 600; }
+.sm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.sm-actions select, .sm-panel select, .sm-panel input[type=text], .sm-panel input[type=number], .sm-panel input[type=time] {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font: inherit;
+  font-size: var(--hub-fs-1, 12px); max-width: 240px; }
+.sm-fold > .sm-list { margin-top: 6px; padding-left: 14px; border-left: 1px solid var(--line); }
+.sm-fold summary { cursor: pointer; }
+.sm-line.is-settled { align-items: center; color: var(--muted); }
+.sm-line.is-settled .sm-title { font-weight: 400; color: var(--muted); }
+.sm-hours { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; padding: 6px 0; border-top: 1px solid var(--line); font-size: var(--hub-fs-2, 14px); }
+.sm-hours > label:first-child { min-width: 9em; }
+.sm-rules { margin-top: 8px; }
+.sm-rule { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.sm-rule-text { flex: 1 1 20em; min-width: 0; display: grid; font-size: var(--hub-fs-2, 14px); }
+.sm-rule-text > span { color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+.sm-rule.is-off .sm-rule-text { opacity: .6; }
+.sm-add { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line); font-size: var(--hub-fs-1, 12px); }
+.sm-body a:focus-visible, .sm-body button:focus-visible, .sm-panel :focus-visible, .sm-home :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sm-home { margin: 0 0 24px; }
+@media (max-width: 640px) { .sm-actions { flex-basis: 100%; } }

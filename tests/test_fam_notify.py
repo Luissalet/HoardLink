@@ -198,13 +198,16 @@ def test_round_trip_through_the_real_hub(tmp_path):
     try:
         family.configure("fam", token_file=str(folder / "data" / "mcp-token"), hub=hub.config.url)
         assert fam_notify.hub_available() is True
-        res = fam_notify.notify("Backup done", "all good", priority="normal", url="http://127.0.0.1:5200/x", group="job", dedupe_key="b1")
+        waits = fam_notify.notify("Nothing expires here", group="job")
+        assert waits["ok"] is True and waits["held"] == "digest" and waits["lane"] == "summary"
+        res = fam_notify.notify("Backup done", "all good", priority="normal", url="http://127.0.0.1:5200/x", group="job", dedupe_key="b1",
+                                expires=time.time() + 3600, action="Look")
         assert res["ok"] is True and res["app"] == "fam" and res["held"] is None and res["delivered"] == ["windows"]
         assert sent[0]["title"] == "Backup done" and sent[0]["app"] == "fam"
         again = fam_notify.notify("Backup done", dedupe_key="b1")
         assert again["ok"] is True and again["held"] == "duplicate"
         assert fam_notify.notify("")["status"] == 400
-        row = notes.history()[-1]
+        row = next(r for r in notes.history() if r["id"] == res["id"])
         assert row["app"] == "fam" and row["group"] == "job" and row["dedupe_key"] == "b1"
         family.configure("fam", token_file=str(tmp_path / "no-such-token"), hub=hub.config.url)
         assert fam_notify.notify("No token")["status"] == 401

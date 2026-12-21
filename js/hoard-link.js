@@ -471,12 +471,14 @@ const NOTIFY_CACHE_MS = 30_000;
 const notifyAvail = new Map();   // hub url -> { at, ok }
 
 /** Ask the hub to notify the person. Resolves to the hub's answer {ok, id, held, channels, delivered…}. */
-export async function notify(title, body = "", { priority = "normal", url = "", group = "", dedupeKey = "", sphere = null, timeoutMs = 5000 } = {}) {
+export async function notify(title, body = "", { priority = "normal", url = "", group = "", dedupeKey = "", sphere = null, expires = null, action = "", thing = "", topic = "", timeoutMs = 5000 } = {}) {
   const payload = { title: String(title ?? ""), body: String(body ?? ""), priority: String(priority || "normal") };
   if (url) payload.url = String(url);
   if (group) payload.group = String(group);
   if (dedupeKey) payload.dedupe_key = String(dedupeKey);
   if (sphere) payload.sphere = String(sphere);
+  // What expires interrupts; the rest waits for the summary (docs/commons/modes-and-summaries.md).
+  for (const [key, value] of Object.entries({ expires: expires instanceof Date ? expires.toISOString() : expires, action, thing, topic })) if (value) payload[key] = String(value);
   const { status: st, data } = await post("/api/notify", payload, timeoutMs);
   if (st === null) { notifyAvail.delete(findHubUrl()); return { ok: false, error: "hub unreachable" }; }
   if (data && typeof data === "object") {
@@ -643,7 +645,8 @@ export function notifyRouter({ via = "auto", ownSend = null, app = "", hub = nul
   const viaHub = async (title, body, o) => {
     let answer;
     try {
-      answer = await api().notify(title, body, { priority: o.priority || "normal", url: o.url || "", group: o.group || "", dedupeKey: o.dedupeKey || "", sphere: o.sphere || null });
+      answer = await api().notify(title, body, { priority: o.priority || "normal", url: o.url || "", group: o.group || "", dedupeKey: o.dedupeKey || "", sphere: o.sphere || null,
+        ...Object.fromEntries(["expires", "action", "thing", "topic"].filter((k) => o[k]).map((k) => [k, o[k]])) });
     } catch (e) { return { via: "hub", ok: false, why: `hub notify: ${(e && e.name) || "error"}` }; }
     if (!answer || typeof answer !== "object") return { via: "hub", ok: false, why: "hub notify: unexpected answer" };
     if (answer.ok) {

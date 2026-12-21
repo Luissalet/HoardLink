@@ -84,6 +84,10 @@ opens the hub with the «Hoy» box unfolded and in view; on a Windows toast the 
 `hub.today.digest {sphere, items, date, summary}`. A notify facet without `channels_override` still gets it (priority
 `high` when the sphere routes "normal" to the digest only, otherwise it would never be pushed).
 
+**Two a day.** `digest.at` is the morning one and `digest.evening` (19:00, empty for none) the evening one, a second job
+`Resumen de la tarde — <name>` with `part: "evening"`: what is left of today, tomorrow and the notices since the morning. The
+notices are the lines of the [summaries](summaries.md) facet. With nothing to tell it is stored and not pushed.
+
 **Jobs.** When the hub runs its scheduler (`jobs_enabled`, the default), at start and every 30 s the facet makes sure each sphere with `digest.enabled` has a job
 `Resumen — <name>` in `hub.jobs` (`at`/`days` from the sphere, action `{"kind": "hub", "tool": "hub_today_digest",
 "args": {"sphere": "<id>"}}`). `<data>/today.json` remembers which jobs it created: a job the person deleted is

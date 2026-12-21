@@ -4,13 +4,16 @@ Apps call :meth:`NotifyFacet.send` (``POST /api/notify``) instead of carrying th
 Telegram / mail code (they keep it as the fallback for when the hub is unreachable). The hub
 
 * picks the sphere of the notification (the caller's, else the first sphere that allows the app),
+* asks the ``summaries`` facet whether it interrupts, waits for the next summary or is only archived (rules read from
+  the notice itself: what expires interrupts); ``"interrupt": "priority"`` in the config turns that off,
 * routes by priority through the sphere's ``notify`` table (``digest`` = keep it for the daily digest),
-* holds what must not disturb: quiet hours of that sphere (everything but ``urgent``), duplicates
+* holds what must not disturb: quiet hours of that sphere (everything but ``urgent``), the active mode, duplicates
   (same app + dedupe key, or title, inside ``dedupe_window_s``) and apps that talk too much
   (``rate_per_app`` pushes per hour, then one summary push),
 * delivers through the channels ``windows`` (toast), ``ntfy``, ``telegram`` and ``email``
   (through the mail gateway facet, or plain SMTP),
-* stores every outcome in ``<data>/notify.db`` and emits ``notify.sent`` / ``notify.held``.
+* stores every outcome in ``<data>/notify.db`` (nothing is ever deleted: old notices stay searchable) and emits
+  ``notify.sent`` / ``notify.held``.
 
 Config: ``<data>/notify.json``. Secrets (ntfy token, Telegram bot token, SMTP password) live there and
 are never returned unmasked (``••••last4``). Every channel sender is injectable
@@ -46,11 +49,19 @@ CHANNELS = ("windows", "ntfy", "telegram", "email")
 PRIORITIES = ("low", "normal", "high", "urgent")
 MASK = "••••"
 DEFAULT_ROUTES = {"urgent": ["windows", "telegram"], "high": ["windows"], "normal": ["windows"], "low": ["digest"]}
-KEEP_ROWS = 5000
+#: Columns added after the first version: what the notice is about and what became of it (see ``summaries.py``).
+EXTRA_COLS = (("kind", "TEXT NOT NULL DEFAULT ''"), ("thing", "TEXT NOT NULL DEFAULT ''"), ("topic", "TEXT NOT NULL DEFAULT ''"),
+              ("expires", "REAL"), ("lane", "TEXT NOT NULL DEFAULT ''"), ("rule", "TEXT NOT NULL DEFAULT ''"),
+              ("why_json", "TEXT NOT NULL DEFAULT ''"), ("opened_ts", "REAL"), ("closed_ts", "REAL"),
+              ("closed_how", "TEXT NOT NULL DEFAULT ''"), ("snooze_until", "REAL"))
+INTERRUPT = ("rules", "priority")
+#: Marks a row that came from a ``digest.item`` event: the notice of the app itself, when it arrives, replaces it.
+ITEM_TAG = "digest.item"
 _TOPIC = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "enabled": True,
+    "interrupt": "rules",
     "dedupe_window_s": 6 * 3600,
     "rate_per_app": 20,
     "channels": {
@@ -123,6 +134,8 @@ def _merge_config(base: dict[str, Any], raw: Any) -> dict[str, Any]:
     for key in ("enabled",):
         if isinstance(raw.get(key), bool):
             out[key] = raw[key]
+    if raw.get("interrupt") in INTERRUPT:
+        out["interrupt"] = raw["interrupt"]
     for key, lo, hi in (("dedupe_window_s", 0, 30 * 86400), ("rate_per_app", 1, 10000)):
         v = raw.get(key)
         if isinstance(v, (int, float)) and not isinstance(v, bool) and lo <= v <= hi:
@@ -171,8 +184,32 @@ class NotifyFacet(Facet):
             "icon_app TEXT NOT NULL, channels_json TEXT NOT NULL, held TEXT, seen INTEGER NOT NULL DEFAULT 0)")
         self._db.execute("CREATE INDEX IF NOT EXISTS notif_app_ts ON notifications(app, ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS notif_ts ON notifications(ts)")
+        self._db.execute("CREATE TABLE IF NOT EXISTS notice_choices (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, "
+                         "kind TEXT NOT NULL, choice TEXT NOT NULL, notice INTEGER NOT NULL DEFAULT 0)")
+        self._db.execute("CREATE INDEX IF NOT EXISTS choice_kind ON notice_choices(kind, id)")
         self._db.commit()
+        self._add_columns()
         self._load_config(force=True)
+
+    def _add_columns(self) -> None:
+        """A store from before the summaries: read what each old notice was about (so what kept repeating is known from
+        the first day) and archive the ones older than a day. They stay in the history; nothing is deleted."""
+        have = {r[1] for r in self._db.execute("PRAGMA table_info(notifications)")}
+        missing = [(name, spec) for name, spec in EXTRA_COLS if name not in have]
+        for name, spec in missing:
+            self._db.execute(f"ALTER TABLE notifications ADD COLUMN {name} {spec}")
+        if any(name == "kind" for name, _ in missing):
+            from . import notice_rules as nr
+            for nid, ts, app, group, key, title, body, url in self._db.execute(
+                    "SELECT id, ts, app, grp, dedupe_key, title, body, url FROM notifications").fetchall():
+                facts = nr.read({"app": app, "group": group, "dedupe_key": key, "title": title, "body": body, "url": url},
+                                datetime.fromtimestamp(ts))
+                self._db.execute("UPDATE notifications SET kind = ?, thing = ?, topic = ?, expires = ? WHERE id = ?",
+                                 (facts["kind"], facts["thing"], facts["topic"], facts["expires"], nid))
+            now = time.time()
+            self._db.execute("UPDATE notifications SET closed_ts = ?, closed_how = 'archived' WHERE ts < ?", (now, now - 86400))
+        self._db.execute("CREATE INDEX IF NOT EXISTS notif_thing ON notifications(thing, kind, ts)")
+        self._db.commit()
 
     def close(self) -> None:
         with self._db_lock:
@@ -263,6 +300,11 @@ class NotifyFacet(Facet):
                     cfg["enabled"] = patch["enabled"]
                 else:
                     errors.append("enabled: must be true or false")
+            if "interrupt" in patch:
+                if patch["interrupt"] in INTERRUPT:
+                    cfg["interrupt"] = patch["interrupt"]
+                else:
+                    errors.append(f"interrupt: {' or '.join(INTERRUPT)}")
             for key, lo, hi in (("dedupe_window_s", 0, 30 * 86400), ("rate_per_app", 1, 10000)):
                 if key in patch:
                     v = patch[key]
@@ -366,23 +408,82 @@ class NotifyFacet(Facet):
             channels = []
         return {"id": int(r[0]), "ts": float(r[1]), "app": r[2], "sphere": r[3], "priority": r[4], "title": r[5],
                 "body": r[6], "url": r[7], "group": r[8], "dedupe_key": r[10], "tags": tags,
-                "icon_app": r[11], "channels": channels, "held": r[13], "seen": bool(r[14])}
+                "icon_app": r[11], "channels": channels, "held": r[13], "seen": bool(r[14]),
+                "kind": r[15], "thing": r[16], "topic": r[17], "expires": r[18], "lane": r[19], "rule": r[20],
+                "why": json.loads(r[21]) if r[21] else None, "opened_ts": r[22], "closed_ts": r[23], "closed_how": r[24],
+                "snooze_until": r[25]}
 
-    _COLS = "id, ts, app, sphere, priority, title, body, url, grp, tags_json, dedupe_key, icon_app, channels_json, held, seen"
+    _COLS = ("id, ts, app, sphere, priority, title, body, url, grp, tags_json, dedupe_key, icon_app, channels_json, held, seen, "
+             + ", ".join(name for name, _ in EXTRA_COLS))
 
     def _insert(self, ts: float, app: str, sphere: str, priority: str, title: str, body: str, url: str, group: str,
-                dedupe_key: str, tags: list[str], icon_app: str, held: Optional[str]) -> int:
+                dedupe_key: str, tags: list[str], icon_app: str, held: Optional[str],
+                verdict: Optional[dict[str, Any]] = None) -> int:
+        v = verdict or {}
+        why = v.get("why")
         with self._db_lock:
             cur = self._db.execute(
                 "INSERT INTO notifications (ts, app, sphere, priority, title, body, url, grp, dedupe_key, tags_json, "
-                "icon_app, channels_json, held, seen) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0)",
+                "icon_app, channels_json, held, seen, kind, thing, topic, expires, lane, rule, why_json) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)",
                 (ts, app, sphere, priority, title, body, url, group, dedupe_key,
-                 json.dumps(tags, ensure_ascii=False), icon_app, "[]", held))
-            nid = int(cur.lastrowid)
-            if nid % 200 == 0:
-                self._db.execute("DELETE FROM notifications WHERE id <= ?", (nid - KEEP_ROWS,))
+                 json.dumps(tags, ensure_ascii=False), icon_app, "[]", held, v.get("kind") or "", v.get("thing") or "",
+                 v.get("topic") or "", v.get("expires"), v.get("lane") or "", v.get("rule") or "",
+                 json.dumps(why, ensure_ascii=False) if why else ""))
             self._db.commit()
-            return nid
+            return int(cur.lastrowid)
+
+    # -- what the summaries read and write (summaries.py) -----------------------------------------------------
+    def query(self, sql: str, params: Iterable[Any] = ()) -> list[tuple[Any, ...]]:
+        with self._db_lock:
+            return self._db.execute(sql, tuple(params)).fetchall()
+
+    def execute(self, sql: str, params: Iterable[Any] = ()) -> int:
+        with self._db_lock:
+            cur = self._db.execute(sql, tuple(params))
+            self._db.commit()
+            return int(cur.rowcount or 0)
+
+    def window(self, since: float, until: float) -> list[dict[str, Any]]:
+        """Every notice of a stretch of time, oldest first, with the ones put off until some moment of it."""
+        return [self._row(r) for r in self.query(f"SELECT {self._COLS} FROM notifications WHERE (ts > ? AND ts <= ?) OR "
+                                                 "(snooze_until IS NOT NULL AND snooze_until > ? AND snooze_until <= ?) ORDER BY id",
+                                                 (since, until, since, until))]
+
+    def by_ids(self, ids: list[int]) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        return [self._row(r) for r in self.query(f"SELECT {self._COLS} FROM notifications WHERE id IN "
+                                                 f"({','.join('?' * len(ids))}) ORDER BY id", ids)]
+
+    def close_notices(self, ids: list[int], how: str, ts: float) -> int:
+        if not ids:
+            return 0
+        return self.execute(f"UPDATE notifications SET closed_ts = ?, closed_how = ?, seen = 1 WHERE id IN "
+                            f"({','.join('?' * len(ids))})", [ts, how, *ids])
+
+    def record_item(self, title: str, body: str, *, app: str, group: str, url: str = "", sphere: Optional[str] = None,
+                    ts: Optional[float] = None) -> int:
+        """Something for the next summary that nobody asked to push (a ``digest.item`` event). What ran out closes the
+        restock it ends, and is only archived itself."""
+        ts = float(ts or time.time())
+        spheres, judge = self.hub.facet("spheres"), self.hub.facet("summaries")
+        sphere = sphere or (spheres.sphere_of_app(app) if spheres else "personal")
+        note = {"app": app, "group": group, "priority": "normal", "title": title[:200], "body": body[:2000], "url": clean_url(url),
+                "dedupe_key": "", "tags": []}
+        with self._send_lock:
+            verdict = judge.judge(note, ts) if judge else {}
+            gone = group in ("sold_out", "gone")
+            same = self.query("SELECT id FROM notifications WHERE thing = ? AND closed_ts IS NULL AND ts >= ?",
+                              (verdict["thing"], ts - 86400 * 7)) if verdict else []
+            if gone:
+                self.close_notices([r[0] for r in same], "gone", ts)
+            elif self.query("SELECT 1 FROM notifications WHERE app = ? AND ts >= ? AND (title = ? OR (thing = ? AND topic = ?)) LIMIT 1",
+                            (app, ts - self.config()["dedupe_window_s"], note["title"], verdict.get("thing") or "-", verdict.get("topic") or "-")):
+                return 0                                   # the app already told it itself
+            verdict["lane"] = "silent" if gone or verdict.get("lane") == "silent" else "summary"
+            return self._insert(ts, app, sphere, "normal", note["title"], note["body"], note["url"], group, "", [ITEM_TAG], app,
+                                "silent" if verdict["lane"] == "silent" else "digest", verdict)
 
     def _set_channels(self, nid: int, results: list[dict[str, Any]]) -> None:
         with self._db_lock:
@@ -412,9 +513,18 @@ class NotifyFacet(Facet):
 
     def history(self, limit: int = 50, *, app: Optional[str] = None, sphere: Optional[str] = None,
                 since: Any = None, since_id: int = 0, held: Optional[str] = None, unseen: bool = False,
-                q: Optional[str] = None, group: Optional[str] = None) -> list[dict[str, Any]]:
-        """Newest first. ``held``: a reason, ``any`` (held for any reason) or ``none`` (delivered)."""
+                q: Optional[str] = None, group: Optional[str] = None, before_id: int = 0, until: Any = None,
+                kind: Optional[str] = None) -> list[dict[str, Any]]:
+        """Newest first, the whole archive. ``held``: a reason, ``any`` (held for any reason) or ``none`` (delivered);
+        ``before_id`` continues a page."""
         where, params = ["1=1"], []
+        if before_id:
+            where.append("id < ?"); params.append(int(before_id))
+        if kind:
+            where.append("kind = ?"); params.append(str(kind))
+        end = _parse_ts(until)
+        if end is not None:
+            where.append("ts <= ?"); params.append(end)
         if app:
             where.append("app = ?"); params.append(str(app))
         if sphere:
@@ -444,8 +554,8 @@ class NotifyFacet(Facet):
 
     def unseen_count(self) -> int:
         with self._db_lock:
-            return int(self._db.execute("SELECT COUNT(*) FROM notifications WHERE seen = 0 AND "
-                                        "(held IS NULL OR held NOT IN ('duplicate', 'rate'))").fetchone()[0])
+            return int(self._db.execute("SELECT COUNT(*) FROM notifications WHERE seen = 0 AND closed_ts IS NULL AND "
+                                        "(held IS NULL OR held NOT IN ('duplicate', 'rate', 'silent'))").fetchone()[0])
 
     def mark_read(self, ids: Optional[list[int]] = None) -> int:
         """Mark notifications as seen (``None`` = all). Returns how many changed."""
@@ -487,10 +597,14 @@ class NotifyFacet(Facet):
     def send(self, title: str, body: str = "", *, app: str = "hub", sphere: Optional[str] = None,
              priority: str = "normal", url: str = "", group: str = "", dedupe_key: str = "",
              tags: Iterable[str] = (), icon_app: Optional[str] = None, now: Any = None,
-             channels_override: Optional[list[str]] = None) -> dict[str, Any]:
-        """Tell the person. Returns ``{ok, id, app, sphere, priority, held, channels: [per-channel result], delivered}``.
+             channels_override: Optional[list[str]] = None, expires: Any = None, action: Any = None,
+             thing: str = "", topic: str = "") -> dict[str, Any]:
+        """Tell the person. Returns ``{ok, id, app, sphere, priority, held, channels: [per-channel result], delivered}``
+        and, when the rules decided, ``lane`` and ``why``.
 
-        ``held`` is None when it was pushed, else ``disabled|duplicate|quiet|digest|rate``.
+        ``held`` is None when it was pushed, else ``disabled|duplicate|quiet|mode|digest|silent|rate``.
+        ``expires`` (when it stops being useful), ``action`` (what can be done about it), ``thing`` (what it is about, so
+        that its next state replaces it) and ``topic`` (:data:`notice_rules.TOPICS`) say what the Hub otherwise infers.
         ``channels_override`` (the digest) names the channels directly and skips routing, quiet hours
         and the rate limit (duplicates are only checked when ``dedupe_key`` is given). ``now`` (epoch
         seconds or a datetime) is for tests."""
@@ -515,7 +629,23 @@ class NotifyFacet(Facet):
         override = None
         if channels_override is not None:
             override = [c for c in dict.fromkeys(str(c).strip().lower() for c in channels_override) if c in CHANNELS]
-        route = list(((sph or {}).get("notify") or DEFAULT_ROUTES).get(priority) or [])
+        routes = (sph or {}).get("notify") or DEFAULT_ROUTES
+        route = list(routes.get(priority) or [])
+        note_in = {"app": app, "group": group, "priority": priority, "title": title, "body": body, "url": url,
+                   "dedupe_key": dedupe_key, "tags": tag_list, "sphere": sphere_id, "expires": expires, "action": action,
+                   "thing": thing, "topic": topic}
+        summaries = self.hub.facet("summaries")
+        verdict: dict[str, Any] = {}
+        if summaries is not None and group not in ("digest", "test"):
+            try:
+                verdict = summaries.judge(note_in, ts)
+            except Exception:  # noqa: BLE001 - a notice is never lost to its own rules
+                logger.warning("the notice rules failed; the priority decides", exc_info=True)
+        ruled = bool(verdict) and cfg["interrupt"] == "rules" and not override
+        if ruled and override is not None and verdict["lane"] == "now":
+            verdict["lane"] = "summary"                   # sent with no channel: it never interrupts, the summary tells it
+        if verdict and not ruled:
+            verdict = {**verdict, "lane": "", "rule": "", "why": None}
 
         held: Optional[str] = None
         channels: list[str] = []
@@ -524,18 +654,27 @@ class NotifyFacet(Facet):
         with self._send_lock:
             if not cfg["enabled"]:
                 held = "disabled"
-            elif override is not None:
+            elif override is not None and not ruled:
                 channels = override
                 if dedupe_key and self._is_duplicate(app, dedupe_key, title, ts, cfg["dedupe_window_s"]):
                     held, channels = "duplicate", []
             else:
                 if self._is_duplicate(app, dedupe_key, title, ts, cfg["dedupe_window_s"]):
                     held = "duplicate"
+                elif ruled and verdict["lane"] == "silent":
+                    held = "silent"
+                elif ruled and verdict["lane"] == "summary":
+                    held, digest_item = "digest", True
                 else:
+                    if ruled and not any(c in CHANNELS for c in route):
+                        route = list(routes.get("high") or DEFAULT_ROUTES["high"])   # it interrupts: a channel, not the digest
                     channels = [c for c in route if c in CHANNELS]
                     wants_digest = "digest" in route
+                    modes = self.hub.facet("modes")
                     if spheres is not None and priority != "urgent" and self._quiet(spheres, sph, sphere_id, now_dt):
                         held, digest_item, channels = "quiet", True, []
+                    elif modes is not None and modes.holds(note_in, verdict):
+                        held, digest_item, channels = "mode", True, []
                     elif wants_digest and not channels:
                         held, digest_item = "digest", True
                     elif self._pushed_last_hour(app, ts) >= cfg["rate_per_app"] and channels:
@@ -549,16 +688,21 @@ class NotifyFacet(Facet):
                                              "url": "", "group": "rate-summary", "tags": [], "ts": ts, "channels": list(channels)})
                     elif wants_digest:
                         digest_item = True            # pushed AND kept for the digest
-            nid = self._insert(ts, app, sphere_id, priority, title, body, url, group, dedupe_key, tag_list, icon, held)
+            nid = self._insert(ts, app, sphere_id, priority, title, body, url, group, dedupe_key, tag_list, icon, held, verdict)
+
+            if held != "duplicate":
+                self.execute("UPDATE notifications SET closed_ts = ?, closed_how = 'merged', seen = 1 WHERE app = ? AND title = ? AND ts >= ? "
+                             "AND tags_json = ? AND closed_ts IS NULL AND id <> ?", (ts, app, title, ts - 3600, json.dumps([ITEM_TAG]), nid))
 
         base = {"id": nid, "app": app, "sphere": sphere_id, "priority": priority}
+        told = {"lane": verdict["lane"], "why": verdict["why"]} if ruled else {}
         if summary is not None:
             self._dispatch(summary[1], summary[1]["channels"], cfg)
         if held:
             self._emit("notify.held", {**base, "reason": held, "title": title})
             if digest_item:
-                self._emit_digest_item(title, url, app, group, sphere_id)
-            out = {"ok": True, **base, "held": held, "channels": [], "delivered": []}
+                self._emit_digest_item(title, url, app, group, sphere_id, nid)
+            out = {"ok": True, **base, "held": held, "channels": [], "delivered": [], **told}
             if held == "duplicate":
                 dup = self._find_duplicate(app, dedupe_key, title, ts, cfg["dedupe_window_s"], exclude=nid)
                 if dup:
@@ -569,11 +713,11 @@ class NotifyFacet(Facet):
         delivered = [r["channel"] for r in results if r.get("ok")]
         self._emit("notify.sent", {**base, "title": title, "channels": [r["channel"] for r in results], "delivered": delivered})
         if digest_item:
-            self._emit_digest_item(title, url, app, group, sphere_id)
-        return {"ok": True, **base, "held": None, "channels": results, "delivered": delivered}
+            self._emit_digest_item(title, url, app, group, sphere_id, nid)
+        return {"ok": True, **base, "held": None, "channels": results, "delivered": delivered, **told}
 
-    def _emit_digest_item(self, title: str, url: str, app: str, group: str, sphere: str) -> None:
-        self._emit("digest.item", {"title": title, "url": url, "watch": app, "kind": group or "notify", "sphere": sphere})
+    def _emit_digest_item(self, title: str, url: str, app: str, group: str, sphere: str, nid: int) -> None:
+        self._emit("digest.item", {"title": title, "url": url, "watch": app, "kind": group or "notify", "sphere": sphere, "notice": nid})
 
     def _dedupe_where(self, app: str, key: str, title: str, since: float, exclude: Optional[int] = None) -> tuple[str, list[Any]]:
         sql = "app = ? AND ts >= ? AND (held IS NULL OR held != 'duplicate') AND grp != 'rate-summary'"
@@ -667,7 +811,11 @@ class NotifyFacet(Facet):
             # Decided here, not in the toast thread: a test's teardown may restore the environment before it runs.
             return {"ok": True, "dry_run": True}
         name, icon_path = self._toast_identity(str(note.get("icon_app") or note.get("app") or "hub"))
-        script = build_toast_ps1(note["title"], nc.toast_text(note.get("body", "")), note.get("url", ""), None,
+        url = str(note.get("url") or "")
+        if (note.get("id") and url.startswith(("http://", "https://")) and note.get("group") not in ("digest", "mode", "test")
+                and self.hub.facet("summaries") is not None):
+            url = f"{self.hub.config.url.rstrip('/')}/n/{note['id']}"     # the Hub notes that it was opened and goes there
+        script = build_toast_ps1(note["title"], nc.toast_text(note.get("body", "")), url, None,
                                  nc.toast_app_id(note.get("icon_app") or note.get("app") or "hub"),
                                  display_name=name, icon=icon_path)
         if not self.toast_async:
@@ -772,7 +920,8 @@ class NotifyFacet(Facet):
             try:
                 rows = self.history(req.q_int("limit", 50), app=req.q("app") or None, sphere=req.q("sphere") or None,
                                     since=req.q("since"), since_id=req.q_int("since_id", 0), held=req.q("held") or None,
-                                    unseen=req.q_bool("unseen"), q=req.q("q") or None, group=req.q("group") or None)
+                                    unseen=req.q_bool("unseen"), q=req.q("q") or None, group=req.q("group") or None,
+                                    before_id=req.q_int("before_id", 0), until=req.q("until"), kind=req.q("kind") or None)
             except ValueError as exc:
                 return {"ok": False, "status": 400, "error": str(exc)}
             return {"ok": True, "notifications": rows, "unseen": self.unseen_count()}
@@ -799,7 +948,9 @@ class NotifyFacet(Facet):
                              sphere=str(body.get("sphere") or "") or None, priority=str(body.get("priority") or "normal"),
                              url=str(body.get("url") or ""), group=str(body.get("group") or ""),
                              dedupe_key=str(body.get("dedupe_key") or ""), tags=tags,
-                             icon_app=str(body.get("icon_app") or "") or None, channels_override=override)
+                             icon_app=str(body.get("icon_app") or "") or None, channels_override=override,
+                             expires=body.get("expires"), action=body.get("action"), thing=str(body.get("thing") or ""),
+                             topic=str(body.get("topic") or ""))
         if not admin:
             return {"ok": False, "status": 403, "error": "only the hub's page or the hub token may do this"}
         if req.path == "/api/notify/config":
@@ -824,8 +975,9 @@ class NotifyFacet(Facet):
             {
                 "name": "hub_notify",
                 "description": "Notify the person (toast, ntfy, Telegram, mail) / avísame, notifícame, mándame un aviso.\n"
-                               "The hub routes by priority and sphere, holds it in quiet hours and drops duplicates. "
-                               "Keywords: aviso, notificación, recordatorio, alerta, push.",
+                               "Only what expires interrupts (a reminder, a deadline, a restock); the rest waits for the next "
+                               "summary and the answer says so (lane, why). Use group 'reminder' for what the person asked to be "
+                               "told, and expires when it has an end. Keywords: aviso, notificación, recordatorio, alerta, push.",
                 "inputSchema": {"type": "object", "properties": {
                     "title": {"type": "string", "description": "Short headline."},
                     "body": {"type": "string", "description": "Optional detail."},
@@ -835,6 +987,9 @@ class NotifyFacet(Facet):
                     "sphere": {"type": "string", "description": "Sphere id (default: the one of the sender)."},
                     "group": {"type": "string", "description": "Optional kind, e.g. 'job' or 'reminder'."},
                     "dedupe_key": {"type": "string", "description": "Same key within hours is sent once."},
+                    "expires": {"type": "string", "description": "When it stops being useful (ISO date or time)."},
+                    "action": {"type": "string", "description": "What to do about it, a short verb."},
+                    "thing": {"type": "string", "description": "What it is about: its next state replaces this one."},
                     "channels": {"type": "array", "items": {"type": "string", "enum": list(CHANNELS)},
                                  "description": "Force these channels instead of the sphere's routing."}},
                     "required": ["title"], "additionalProperties": False},
@@ -843,11 +998,13 @@ class NotifyFacet(Facet):
                 "name": "hub_notify_history",
                 "description": "Recent notifications the hub sent or held / avisos recientes, qué te he avisado.\n"
                                "Each: title, app, sphere, priority, channels with results, held reason (quiet, duplicate, "
-                               "digest, rate). Keywords: historial de avisos, notificaciones, qué ha pasado.",
+                               "mode, digest, silent, rate). The whole archive is searchable with q. "
+                               "Keywords: historial de avisos, notificaciones, qué ha pasado.",
                 "inputSchema": {"type": "object", "properties": {
                     "limit": {"type": "integer", "default": 20}, "app": {"type": "string"}, "sphere": {"type": "string"},
                     "held": {"type": "string", "description": "A reason, 'any' (held) or 'none' (delivered)."},
-                    "unseen": {"type": "boolean", "default": False}, "q": {"type": "string"}},
+                    "unseen": {"type": "boolean", "default": False}, "q": {"type": "string"},
+                    "before_id": {"type": "integer", "description": "Continue a page: notices older than this id."}},
                     "additionalProperties": False},
                 "annotations": {"readOnlyHint": True},
             },
@@ -859,12 +1016,14 @@ class NotifyFacet(Facet):
             return self.send(str(a.get("title") or ""), str(a.get("body") or ""), app="hub",
                              sphere=str(a.get("sphere") or "") or None, priority=str(a.get("priority") or "normal"),
                              url=str(a.get("url") or ""), group=str(a.get("group") or ""),
-                             dedupe_key=str(a.get("dedupe_key") or ""), channels_override=ch if isinstance(ch, list) else None)
+                             dedupe_key=str(a.get("dedupe_key") or ""), channels_override=ch if isinstance(ch, list) else None,
+                             expires=a.get("expires"), action=a.get("action"), thing=str(a.get("thing") or ""))
 
         def hist(a: dict[str, Any]) -> dict[str, Any]:
             try:
                 rows = self.history(int(a.get("limit") or 20), app=a.get("app") or None, sphere=a.get("sphere") or None,
-                                    held=a.get("held") or None, unseen=bool(a.get("unseen")), q=a.get("q") or None)
+                                    held=a.get("held") or None, unseen=bool(a.get("unseen")), q=a.get("q") or None,
+                                    before_id=int(a.get("before_id") or 0))
             except ValueError as exc:
                 return {"ok": False, "error": str(exc)}
             return {"ok": True, "notifications": rows, "unseen": self.unseen_count()}

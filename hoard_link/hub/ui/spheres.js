@@ -52,7 +52,8 @@
     routing_hint: { es: "Canales por prioridad. «Resumen» = no avisar, dejarlo para el resumen diario.", en: "Channels per priority. “Digest” = do not push, keep it for the daily digest." },
     digest: { es: "Resumen diario", en: "Daily digest" },
     digest_on: { es: "Activado", en: "Enabled" },
-    digest_at: { es: "Hora", en: "Time" },
+    digest_at: { es: "Por la mañana", en: "Morning" },
+    digest_evening: { es: "Por la tarde", en: "Evening" },
     digest_sum: { es: "Resumir con el modelo local si ya está cargado", en: "Summarise with the local model when one is loaded" },
     digest_channels: { es: "Se envía por", en: "Sent through" },
     urgent: { es: "Urgente", en: "Urgent" }, high: { es: "Alta", en: "High" },
@@ -244,7 +245,7 @@
     for (const k of ["mail_accounts", "chat_sources", "vip", "keywords", "mute", "apps"]) s[k] = fromLines(form[k].value);
     s.quiet_hours = { start: form.q_start.value || "", end: form.q_end.value || "", days: form.q_days.get() };
     s.notify = {}; for (const p of PRIOS) s.notify[p] = form.route[p].get();
-    s.digest = { enabled: form.d_on.checked, at: form.d_at.value || "08:30", days: form.d_days.get(), summarize: form.d_sum.checked, channels: form.d_ch.get() };
+    s.digest = { enabled: form.d_on.checked, at: form.d_at.value || "08:30", evening: form.d_evening.value || "", days: form.d_days.get(), summarize: form.d_sum.checked, channels: form.d_ch.get() };
   }
 
   function renderForm(main) {
@@ -296,6 +297,7 @@
     const on = el("label", "sp-f"); form.d_on = el("input"); form.d_on.type = "checkbox"; form.d_on.checked = d.enabled !== false;
     const onrow = el("span", "sp-checks"); onrow.appendChild(form.d_on); onrow.appendChild(document.createTextNode(t("digest_on"))); on.appendChild(onrow); drow.appendChild(on);
     const at = el("label", "sp-f"); at.appendChild(el("span", "", t("digest_at"))); form.d_at = el("input"); form.d_at.type = "time"; form.d_at.value = d.at || "08:30"; at.appendChild(form.d_at); drow.appendChild(at);
+    const ev = el("label", "sp-f"); ev.appendChild(el("span", "", t("digest_evening"))); form.d_evening = el("input"); form.d_evening.type = "time"; form.d_evening.value = d.evening ?? "19:00"; ev.appendChild(form.d_evening); drow.appendChild(ev);
     const dd = el("label", "sp-f"); dd.appendChild(el("span", "", t("days"))); form.d_days = daysControl(d.days || "daily"); dd.appendChild(form.d_days.node); drow.appendChild(dd);
     df.appendChild(drow);
     const sm = el("label", "sp-checks"); form.d_sum = el("input"); form.d_sum.type = "checkbox"; form.d_sum.checked = d.summarize !== false;
@@ -335,7 +337,7 @@
       const id = "sphere" + n;
       draft.push({ id, name: { es: S.new_name.es, en: S.new_name.en }, color: "#8a8f98", mail_accounts: [], chat_sources: [], vip: [], keywords: [], mute: [],
         quiet_hours: { start: "22:30", end: "08:00", days: "daily" }, notify: { urgent: ["windows"], high: ["windows"], normal: ["windows"], low: ["digest"] },
-        digest: { enabled: true, at: "08:30", days: "daily", summarize: true, channels: ["windows"] }, apps: [] });
+        digest: { enabled: true, at: "08:30", evening: "19:00", days: "daily", summarize: true, channels: ["windows"] }, apps: [] });
       newIds.add(id); sel = draft.length - 1; renderDialog();
     };
     side.appendChild(add);

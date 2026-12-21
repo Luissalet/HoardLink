@@ -74,7 +74,7 @@ def test_hub_toasts_show_the_sending_app(hub):
     assert res["delivered"] == ["windows"], res
     assert "CreateToastNotifier('Hoard.hub')" in scripts[-1]
     assert "DisplayName -Value 'Hoard Hub'" in scripts[-1]
-    assert 'launch="http://127.0.0.1:8810/#today"' in scripts[-1]
+    assert f'/n/{res["id"]}"' in scripts[-1]              # through the Hub, which notes that it was opened
     # An app of the family shows its own name (from the registry) under its own application id.
     some = next(iter(hub.apps))
     f.send("Aviso", "x", app=some.id, channels_override=["windows"])
