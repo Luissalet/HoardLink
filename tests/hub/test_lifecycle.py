@@ -120,3 +120,13 @@ def test_offline_status_never_launches(monkeypatch, tmp_path):
     request["params"]["arguments"] = {"action": "start"}
     assert mcp.handle(request)["result"]["isError"]
     assert calls == [True]
+
+
+def test_a_restart_keeps_the_card_reservations(hub):
+    held = {"leases": [{"owner": "voice"}], "queue": []}
+    hub.leases.status = lambda: held
+    assert hub.lifecycle.request("stop")["blockers"] == ["gpu"]
+    held["queue"].append({"owner": "render"})
+    assert hub.lifecycle.request("restart")["blockers"] == ["gpu"]
+    held["queue"].clear()
+    assert hub.lifecycle.request("restart")["ok"]

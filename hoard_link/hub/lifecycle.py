@@ -6,7 +6,7 @@ import uuid
 from . import watchdog
 
 
-def blockers(hub):
+def blockers(hub, action="stop"):
     busy = []
     integration = hub.facet("integration")
     if integration and integration.active:
@@ -25,7 +25,9 @@ def blockers(hub):
     if hub.link.gate.active or hub.link.gate.waiting:
         busy.append("chat")
     leases = hub.leases.status()
-    if leases["leases"] or leases["queue"]:
+    # Granted reservations are kept in a file and the Hub reads them again when it comes back, so only somebody waiting
+    # for a card is cut off by a restart.
+    if leases["queue"] or (leases["leases"] and action != "restart"):
         busy.append("gpu")
     return busy
 
@@ -69,7 +71,7 @@ class Lifecycle:
                 return result
             if self.action:
                 return dict(result, ok=False, status=409, error="Hub already closing")
-            busy = [] if force else ["http"] if self.posts > 1 else blockers(self.hub)
+            busy = [] if force else ["http"] if self.posts > 1 else blockers(self.hub, action)
             if busy:
                 return dict(result, ok=False, status=409, blockers=busy, error="Hub busy - " + ", ".join(busy))
             self.action = action
@@ -85,7 +87,7 @@ class Lifecycle:
             with self.lock:
                 self.ready.clear()
                 try:
-                    busy = [] if self.force else ["http"] if self.posts else blockers(self.hub)
+                    busy = [] if self.force else ["http"] if self.posts else blockers(self.hub, self.action)
                     if not busy:
                         if self.action == "stop":
                             watchdog.mark_closed(self.hub.config.data_dir)
