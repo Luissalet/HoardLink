@@ -806,7 +806,10 @@ const Base = globalThis.HTMLElement ?? class {};
 
 /** The brief panels, painted again when what the page marks in place changes. */
 const marksChanged = new Set();
-const inPlace = (s, change) => [...watches.values()].some((w) => w.store === s && [...w.marked].some((el) => w.of(el).includes(change)));
+const texts = new Set();      // the texts on the page that show their own changes
+const inPlace = (s, change) => [...watches.values()].some((w) => w.store === s && [...w.marked].some((el) => w.of(el).includes(change)))
+  || [...texts].some((el) => el.store === s && el.shows?.includes(change.id));
+const repaintBrief = (s) => { for (const panel of [...marksChanged]) if (panel.store === s) panel.paint(); };
 
 class Panel extends Base {
   static get observedAttributes() { return ['uri', 'proposal', 'endpoint', 'lang', 'brief']; }
@@ -895,11 +898,16 @@ class Inline extends Base {
   connectedCallback() {
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
     this.watcher ??= new MutationObserver(() => this.paint());
+    texts.add(this);
     this.watcher.observe(this, { childList: true, characterData: true, subtree: true });
     this.bind();
   }
 
-  disconnectedCallback() { this.off?.(); this.off = null; this.watcher?.disconnect(); }
+  disconnectedCallback() {
+    this.off?.(); this.off = null; this.watcher?.disconnect();
+    texts.delete(this); this.shows = [];
+    if (this.store) repaintBrief(this.store);
+  }
 
   attributeChangedCallback(name) { if (this.isConnected && this.shadowRoot) { if (name === 'text' || name === 'path') this.paint(); else this.bind(); } }
 
@@ -927,7 +935,9 @@ class Inline extends Base {
       out.push(h('span', { class: 'change', 'aria-current': String(s.current === change.id), 'data-change': change.id, title: change.reason || null, onclick: () => s.select(change.id) }, ...shown),
         h('span', { class: 'acts' }, buttons(s, change, t)));
     }
-    this.toggleAttribute('data-marked', list.some((p) => p.change));
+    const shows = [...new Set(list.filter((p) => p.change).map((p) => p.change.id))];
+    this.toggleAttribute('data-marked', shows.length > 0);
+    if (shows.join() !== (this.shows ?? []).join()) { this.shows = shows; repaintBrief(s); }
     dress(this.shadowRoot, INLINE);
     this.shadowRoot.replaceChildren(h('span', { class: 'text' }, ...out));
     if (this.was !== s.current) this.shadowRoot.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
@@ -1028,7 +1038,7 @@ class Watch {
     for (const el of this.marked) if (!now.has(el)) { el.removeAttribute('data-proposal-mark'); el.removeAttribute('data-proposal-current'); }
     this.marked = now;
     const shows = [...now].map(pathOf).join('\n');
-    if (shows !== this.shows) { this.shows = shows; for (const panel of [...marksChanged]) if (panel.store === this.store) panel.paint(); }
+    if (shows !== this.shows) { this.shows = shows; repaintBrief(this.store); }
     drawRanges();
     this.note();
   }
