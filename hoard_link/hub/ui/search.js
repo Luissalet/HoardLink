@@ -105,11 +105,6 @@
     no_search: { es: "Sin búsqueda propia", en: "No search of their own" },
     no_answer: { es: "no ha respondido", en: "did not answer" },
     searching_sources: { es: "Consultando otras fuentes…", en: "Searching other sources…" },
-    page: { es: "página", en: "page" },
-    line: { es: "línea", en: "line" },
-    fragment: { es: "fragmento", en: "fragment" },
-    section: { es: "sección", en: "section" },
-    at: { es: "en", en: "at" },
     older_memory: { es: "La memoria central es de una versión anterior: faltan recuentos, fechas o palabras resaltadas.", en: "The central memory is an older version: counts, dates or highlighted words are missing." },
     filters_memory: { es: "Con tipos o ámbito solo se consulta la memoria central.", en: "With types or a scope only the central memory is searched." },
     results_label: { es: "Resultados de la búsqueda", en: "Search results" },
@@ -118,12 +113,6 @@
   const count = (n) => `${n} ${t(n === 1 ? "result" : "results")}`;
   const es = () => ctx.lang() === "es";
   const OWN = { mail: { es: "Correo y chats", en: "Mail and chats" }, refs: { es: "Enlaces", en: "Links" }, notify: { es: "Avisos", en: "Notifications" } };
-  const KINDS = {
-    document: ["documento", "document"], note: ["nota", "note"], person: ["persona", "person"], link: ["enlace", "link"],
-    message: ["mensaje", "message"], mail: ["correo", "mail"], task: ["tarea", "task"], event: ["evento", "event"],
-    skill: ["habilidad", "skill"], fact: ["dato", "fact"], entity: ["entidad", "entity"], photo: ["foto", "photo"],
-    file: ["fichero", "file"], recipe: ["receta", "recipe"], project: ["proyecto", "project"], article: ["artículo", "article"],
-  };
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
   let linkSource = null, linkBanner = null;
@@ -227,18 +216,8 @@
     frag.append(text.slice(pos));
     return frag;
   }
-  function readableLocator(loc) {
-    const s = String(loc || "").trim();
-    if (!s) return "";
-    let m;
-    if ((m = /^(?:page|pag|pg|p)\s*[:.#]?\s*(\d+)$/i.exec(s))) return `${t("page")} ${m[1]}`;
-    if ((m = /^(?:line|l)\s*[:.#]?\s*(\d+)(?:\s*-\s*(\d+))?$/i.exec(s))) return `${t("line")} ${m[1]}${m[2] ? "–" + m[2] : ""}`;
-    if ((m = /^(?:chunk|part|c)\s*[:.#]?\s*(\d+)$/i.exec(s))) return `${t("fragment")} ${m[1]}`;
-    if ((m = /^(?:section|sec)\s*[:.#]\s*(.+)$/i.exec(s))) return `${t("section")} ${m[1]}`;
-    if ((m = /^(?:t|time)\s*[:=]\s*(\d+)(?:\.\d+)?s?$/i.exec(s))) { const n = +m[1]; return `${t("at")} ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; }
-    return s;
-  }
-  const kindLabel = (k) => (KINDS[k] ? KINDS[k][es() ? 0 : 1] : k);
+  const readableLocator = (loc) => window.HubWords?.where(loc) ?? String(loc || "").trim();
+  const kindLabel = (k) => window.HubWords?.kind(k) || k;
   const apps = () => window.hubApplications?.() || [];
   const appName = (id, fallback) => apps().find((a) => a.id === id)?.name || fallback || id;
   function originLabel(h) {

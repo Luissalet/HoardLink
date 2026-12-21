@@ -50,6 +50,7 @@ an object (`read: {...}`, `publish: {...}`) are lifted into the lane. Every lane
 | `stage` | `local`, `shadow` or `mopple`: `effective` when the app reports it, else `backend` |
 | `backend`, `effective`, `match` | the setting, what it behaves as, the match mode |
 | `comparisons`, `mean_overlap`, `mean_local_recall`, `dropped` | shadow comparisons and what they found |
+| `verdict` | what those figures mean: `unused` (set up, never asked), `few` (under 20 comparisons), `low` (it finds under 40 % of what the app finds: do not switch), `partial`, `ready` (75 % or more: it can take over), or `null` |
 | `served_by_mopple`, `fallbacks`, `last_fallback_reason`, `local_only`, `last_mopple_ms` | reads answered by the central memory and falls back to local |
 | `errors`, `last_error`, `mopple_reachable` | failures asking the central memory |
 | `publish`, `published`, `pending`, `refused` | an app that publishes into the central memory |

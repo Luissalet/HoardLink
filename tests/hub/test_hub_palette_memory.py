@@ -7,7 +7,7 @@ import pytest
 
 from hoard_link.hub import open_uri
 
-from ._hub_fakes import FakeApp, make_hub, serve, ui_url, wait_for
+from ._hub_fakes import FakeApp, make_hub, serve, ui_url, wait_for, watch_console
 
 HITS = [
     {"uri": "hoard://kafka/document/abc", "kind": "document", "title": "Insurance letter", "snippet": "the letter about the roof",
@@ -61,9 +61,7 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                 raise
             try:
                 page = browser.new_page(viewport={'width': width, 'height': 844}, locale='es-ES')
-                errors = []
-                page.on('pageerror', lambda error: errors.append(str(error)))
-                page.on('console', lambda m: errors.append(m.text) if m.type == 'error' else None)
+                errors = watch_console(page)
                 page.goto(ui_url(hub, '/#hub/apps'))
                 page.locator('#grid .card').first.wait_for()
                 page.wait_for_function('() => !!window.HubOpenUri')
@@ -79,7 +77,7 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                 ask('letter')
                 first = rows.filter(has_text='Insurance letter')
                 first.wait_for()
-                assert "Kafka's Hoard" in first.inner_text() and 'p. 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'exacto' in first.inner_text()
+                assert "Kafka's Hoard" in first.inner_text() and 'página 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'exacto' in first.inner_text()
                 assert 'portada' in rows.filter(has_text='Letter carrier').inner_text()
                 content = rows.filter(has_text='todo el contenido')
                 assert '3 resultados en la memoria' in content.inner_text() and "Kafka's Hoard 1" in content.inner_text()

@@ -21,7 +21,7 @@ from hoard_link.hub import mcp, open_uri, ops_watch, tools
 from hoard_link.hub.facets import catalogue
 from hoard_link.hub.today_home import HISTORY_KEEP, MEMORY_APP, PERIODS, RECENT_TOOL, TodayHomeFacet
 
-from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, ui_url, wait_for
+from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, ui_url, wait_for, watch_console
 
 RECENT = [
     {"uri": "hoard://kafka/document/abc", "kind": "document", "title": "Insurance letter", "app": "kafka", "by_app": "kafka",
@@ -566,9 +566,7 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 raise
             try:
                 page = browser.new_page(viewport={"width": width, "height": 900}, locale="es-ES")
-                errors = []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-                page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+                errors = watch_console(page)
                 page.goto(ui_url(hub, "/#hub/home"))
                 cards = page.locator(".hub-today .ht-card")
                 if width == 390:
@@ -590,7 +588,7 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 # each item new or changed and how long ago.
                 assert memory_card.locator('.ht-period-btn[aria-pressed="true"]').inner_text() == "24 h"
                 summary = " ".join(memory_card.locator(".ht-summary").inner_text().split())
-                assert summary.startswith("3 elementos en las últimas 24 horas") and "document 2" in summary
+                assert summary.startswith("3 elementos en las últimas 24 horas") and "2 documentos" in summary
                 assert memory_card.locator(".ht-group", has_text="Kafka's Hoard").locator(".ht-group-count").inner_text() == "2"
                 letter = memory_card.locator(".ht-row", has_text="Insurance letter")
                 assert letter.locator(".ht-tag.is-new").inner_text() == "nuevo" and letter.locator(".ht-when").inner_text()
@@ -735,5 +733,22 @@ def test_the_way_back_to_where_an_item_was_opened(tmp_path, monkeypatch):
     finally:
         server.shutdown()
         server.server_close()
+        hub.close()
+        kafka.stop()
+
+
+def test_activity_opens_what_changed_and_leaves_out_what_was_only_looked_at(tmp_path):
+    kafka = FakeApp("kafka")
+    hub = make_hub(tmp_path, [kafka])
+    try:
+        for kind, uri, title in [("kafka.document.added", "hoard://kafka/document/1", "Old name"), ("kafka.document.opened", "hoard://kafka/document/9", "Seen"),
+                                 ("agent.call", "hoard://kafka/document/8", "Plumbing"), ("kafka.document.deleted", "hoard://kafka/document/7", "Gone"),
+                                 ("kafka.document.updated", "hoard://kafka/document/1#page:2", "Water bill")]:
+            hub.events.emit(kind, {"uri": uri, "title": title}, source="kafka")
+        hub.events.emit("kafka.document.added", {"title": "no address"}, source="kafka")
+        things = hub.facet("today_home").report(fresh=True)["blocks"]["activity"]["things"]
+        assert [(t["uri"], t["title"], t["type"], t["app"]) for t in things] == [("hoard://kafka/document/1", "Water bill", "kafka.document.updated", "kafka")]
+        assert things[0]["open"]["app"] == "kafka" and things[0]["ts"] > 0
+    finally:
         hub.close()
         kafka.stop()

@@ -111,9 +111,34 @@ def _float(value: Any) -> Optional[float]:
 def _known(raw: dict[str, Any]) -> bool:
     return any(snake(k) in FIELDS for k in raw)
 
+#: What a shadow comparison is worth: how many are needed to judge, and how much of the app's own answer the memory
+#: has to find to be of any use (:data:`LOW_MATCH`) or to take its place (:data:`GOOD_MATCH`).
+ENOUGH_COMPARISONS = 20
+LOW_MATCH = 0.4
+GOOD_MATCH = 0.75
+
+
+def verdict(lane: dict[str, Any]) -> Optional[str]:
+    """What the numbers of a reading lane mean: ``unused`` (set up and never asked), ``few`` (too early to tell),
+    ``low`` (the memory finds little of what the app finds), ``partial``, ``ready`` (nearly the same: it can take over),
+    or None when there is nothing to judge (a local lane, one that already reads from the memory, no figures)."""
+    if lane.get("kind") != "read" or lane.get("stage") not in ("shadow", "mopple"):
+        return None
+    compared = lane.get("comparisons") or 0
+    if not compared and not (lane.get("served_by_mopple") or 0) and not (lane.get("fallbacks") or 0):
+        return "unused"
+    found = [lane[name] for name in ("mean_overlap", "mean_local_recall") if lane.get(name) is not None]
+    if lane["stage"] != "shadow" or not found:
+        return None
+    if compared < ENOUGH_COMPARISONS:
+        return "few"
+    return "low" if max(found) < LOW_MATCH else "partial" if max(found) < GOOD_MATCH else "ready"
+
+
 def normalise_lane(raw: Any) -> dict[str, Any]:
     """One block (or one lane of ``mopple_lanes``) in the common shape: every field of :data:`FIELDS`, ``None`` when
-    the app does not report it, plus ``stage`` (``local``/``shadow``/``mopple`` or ``None``) and ``attention``."""
+    the app does not report it, plus ``stage`` (``local``/``shadow``/``mopple`` or ``None``), ``attention`` and
+    :func:`verdict`."""
     flat: dict[str, Any] = {}
     nested: list[dict[str, Any]] = []
     if isinstance(raw, dict):
@@ -163,6 +188,7 @@ def normalise_lane(raw: Any) -> dict[str, Any]:
     if (lane["refused"] or 0) > 0:
         attention.append("refused")
     lane["attention"] = attention
+    lane["verdict"] = verdict(lane)
     return lane
 
 

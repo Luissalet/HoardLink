@@ -20,7 +20,7 @@ from hoard_link.hub.knowledge_status import (KnowledgeStatusFacet, absorbed_host
                                              host_modules, normalise_lane, normalise_refresh, normalise_vectors,
                                              probe_app, snake)
 
-from ._hub_fakes import _QuietServer, http, serve, ui_headers
+from ._hub_fakes import _QuietServer, http, serve, ui_headers, watch_console
 from .conftest import free_port, write_manifest
 
 NOW = 1_800_000_000.0          # a fixed "now" for the refresh ages
@@ -127,6 +127,19 @@ def test_find_block_variants_and_lookalikes():
     assert find_block({"hoard_link": {"know": {"pending": 2}}, "knowledge": {"stores": 3}}) is None
     assert find_block({"knowledge": ["notes", "docs"]}) is None
     assert find_block({"service": "x"}) is None and find_block(None) is None and find_block("text") is None
+
+
+@pytest.mark.parametrize("raw, says", [
+    ({"backend": "mopple", "comparisons": 0, "served_by_mopple": 0, "fallbacks": 0}, "unused"),
+    ({"backend": "shadow", "comparisons": 5, "mean_overlap": 0.02}, "few"),
+    ({"backend": "shadow", "comparisons": 37, "mean_overlap": 0.02}, "low"),
+    ({"backend": "shadow", "comparisons": 37, "mean_overlap": 0.28, "mean_local_recall": 0.6}, "partial"),
+    ({"backend": "shadow", "comparisons": 37, "mean_overlap": 0.5, "mean_local_recall": 0.95}, "ready"),
+    ({"backend": "mopple", "comparisons": 3, "served_by_mopple": 40, "mean_overlap": 0.1}, None),
+    ({"backend": "local", "comparisons": 0}, None),
+])
+def test_each_lane_says_what_its_figures_mean(raw, says):
+    assert normalise_lane(raw)["verdict"] == says
 
 
 def test_normalise_lane_common_shape():
@@ -542,9 +555,7 @@ def test_page_in_a_real_browser(tmp_path, toys):
         with playwright.sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page(viewport={"width": 1440, "height": 900})
-            errors: list[str] = []
-            page.on("pageerror", lambda error: errors.append(str(error)))
-            page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+            errors = watch_console(page)
             page.add_init_script("localStorage.setItem('hub.lang','es')")
             page.goto(ui_url(hub, "/#hub/knowledge_status"))
             panel = page.locator("#tab-knowledge_status")

@@ -160,8 +160,8 @@
       const main = button(item.title || item.uri, 'ht-main ht-link', () => openItem(item, key));
       main.title = item.uri;
       li.append(main);
-      if (item.locator) li.append(tag(tr('Pasaje', 'Passage') + ' · ' + item.locator));
-      if (item.kind) li.append(tag(item.kind));
+      if (item.locator) li.append(tag(window.HubWords?.where(item.locator) || item.locator));
+      if (item.kind) li.append(tag(window.HubWords?.kind(item.kind) || item.kind));
       if (item.change) li.append(tag(item.change === 'new' ? tr('nuevo', 'new') : tr('cambiado', 'changed'), item.change === 'new' ? 'is-new' : 'is-changed'));
       if (when) { const w = meta(when, 'ht-when'); if (item.when) w.title = window.HubOpenUri?.absolute(item.when) || item.when; li.append(w); }
       const how = where.ok === false || where.action === 'unavailable' ? tr('no se puede abrir', 'cannot open')
@@ -211,7 +211,7 @@
       const where = block.period ? ' ' + tr(...(PERIOD_TEXT[block.period] || ['', ''])) : '';
       const sum = el('p', 'ht-counts ht-summary');
       sum.append(el('b', '', String(n)), document.createTextNode(' ' + tr(n === 1 ? 'elemento' : 'elementos', n === 1 ? 'item' : 'items') + where));
-      for (const k of block.kinds || []) sum.append(tag(`${k.kind} ${k.count}`));
+      for (const k of block.kinds || []) sum.append(tag(window.HubWords?.kind(k.kind, k.count) || `${k.kind} ${k.count}`));
       card.insertBefore(sum, list);
     }
     for (const group of block.groups || []) {
@@ -352,11 +352,16 @@
     for (const app of block.shortcuts || []) appRow(app, `app:${app.id}`, list);
   }
   function activityCard(block, list) {
+    // First the things themselves, each with a way in; then how much happened in each application.
+    (block.things || []).forEach((item, i) => itemRow(item, `act:${i}`, list, `${item.app_name || item.app}, ${ago(item.ts)}`));
+    const say = (t) => window.HubWords?.event(t.type, t.count) || `${t.type} ×${t.count}`;
     for (const a of block.apps || []) {
       const li = row('ht-activity');
-      li.append(el('span', 'ht-main', a.name), meta(tr(`${a.total} ${a.total === 1 ? 'evento' : 'eventos'}`, `${a.total} ${a.total === 1 ? 'event' : 'events'}`), 'ht-when'));
+      const name = linkTo(a.name, '#hub/apps');
+      name.onclick = () => window.hubFocusApplication?.(a.app);
+      li.append(name, meta(tr(`${a.total} ${a.total === 1 ? 'cambio' : 'cambios'}`, `${a.total} ${a.total === 1 ? 'change' : 'changes'}`), 'ht-when'));
       const types = el('span', 'ht-types');
-      for (const t of a.types) types.append(tag(`${t.type} ×${t.count}`));
+      for (const t of a.types) { const chip = tag(say(t)); chip.title = t.type; types.append(chip); }
       if (a.more_types) types.append(meta(tr(`+${a.more_types} tipos`, `+${a.more_types} types`)));
       li.append(types);
       list.append(li);

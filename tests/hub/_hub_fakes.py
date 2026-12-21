@@ -164,3 +164,16 @@ def wait_for(pred: Callable[[], Any], timeout: float = 5.0, step: float = 0.02) 
             return v
         time.sleep(step)
     return pred()
+
+
+#: What a page asks for that a Hub of the tests does not have (the night needs Faustus): the browser logs the answer.
+ABSENT_HERE = ("/api/night", "/ui/away.js", "/manifest.webmanifest")
+
+
+def watch_console(page) -> list[str]:
+    """The errors a page raises or logs from now on, without those about :data:`ABSENT_HERE`."""
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not any(
+        path in (m.location or {}).get("url", "") for path in ABSENT_HERE) else None)
+    return errors

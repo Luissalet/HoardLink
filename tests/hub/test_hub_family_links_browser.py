@@ -9,7 +9,7 @@ import pytest
 
 from hoard_link.hub import open_uri
 
-from ._hub_fakes import FakeApp, make_hub, serve, ui_url, wait_for
+from ._hub_fakes import ABSENT_HERE, FakeApp, make_hub, serve, ui_url, wait_for
 
 CARDS = {
     "hoard://kafka/document/7": {"uri": "hoard://kafka/document/7", "title": "Carta del seguro del tejado", "kind": "document", "app": "kafka"},
@@ -96,7 +96,7 @@ def test_uris_in_the_agora_become_links_that_open_the_item(tmp_path, width, monk
                 page.wait_for_function("() => document.querySelectorAll('#tab-agora .ag-detail a.hoard-uri').length >= 5", timeout=20000)
                 assert len(scripts) == 1                                    # the script every app serves, loaded once
                 # Nothing of the links failed: the only refusals are the Agora's observer, which this hub has switched off.
-                assert {url for _status, url in refused} <= {"/api/agora/watch"}, refused
+                assert not [url for _status, url in refused if not url.startswith(("/api/agora/watch", *ABSENT_HERE))], refused
                 assert len([e for e in errors if "favicon" not in e]) <= len(refused), (errors, refused)
             finally:
                 browser.close()

@@ -472,6 +472,14 @@ class EventLog:
                                     f"ORDER BY 3 DESC LIMIT ?", (*params, max(1, int(limit)))).fetchall()
         return [{"source": s, "type": t, "count": int(c)} for s, t, c in rows]
 
+    def about_things(self, since_ts: float, limit: int = 200) -> list[dict[str, Any]]:
+        """The newest events since ``since_ts`` that name a thing of the family by its address (``data.uri``)."""
+        with self._lock:
+            rows = self._db.execute("SELECT id, ts, type, source, data FROM events WHERE ts >= ? AND data LIKE '%\"uri\"%hoard://%' "
+                                    "ORDER BY id DESC LIMIT ?", (float(since_ts), max(1, min(int(limit), 1000)))).fetchall()
+        return [e for e in map(self._row, rows)
+                if isinstance(e.get("data"), dict) and str(e["data"].get("uri") or "").startswith("hoard://")]
+
     def follow(self, after_id: int, timeout: float = 25.0) -> list[dict[str, Any]]:
         """Block up to ``timeout`` seconds for events with id > ``after_id``."""
         deadline = time.monotonic() + max(0.0, timeout)

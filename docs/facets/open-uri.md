@@ -148,7 +148,9 @@ Every route answers the Hub's page or a family token only; anything else gets `4
 - `app` is the app whose window opens (the host for a hosted app; then `hosted_in`, `module` and `guest_name` are set).
 - `action`: `open` (running or starting), `start` (stopped and the Hub can start it), `unavailable` (stopped and it
   cannot).
-- Errors: `400 bad_uri` (not a family URI, spaces, too long) and `404 unknown_app`.
+- Errors: `400 bad_uri` (not a family URI, spaces, too long), `404 unknown_app`, and `404 not_found` for an address of the Hub's own
+  spaces that names nothing: an Ágora thread or task that does not exist, or an agents' note the memory does not have. A
+  memory that is slow or stopped never makes an item missing.
 
 `POST /api/open {uri, locator?, start?, mode?}` abre el elemento. Las apps con `open_route` reciben la URI en su
 puente. Las demás usan su ventana habitual o una pestaña si se solicita `mode: "browser"`. Si la app requiere
@@ -261,7 +263,7 @@ actuales, los antiguos y los módulos se describe en «Alias y módulos alojados
 ### The Hub's own spaces (`agora`, `agents`)
 
 Like Faustus, two spaces with no app of their own own addresses (`HUB_SPACES` in `open_uri.py`), served by the Hub:
-`hoard://agora/decision/thread-<id>`, `hoard://agora/thread/<id>` and `hoard://agora/thread-<id>` open the Ágora
+`hoard://agora/decision/thread-<id>`, `hoard://agora/thread/<id>`, `hoard://agora/thread-<id>` and `hoard://agora/task/<id>`, in whatever space it is, open the Ágora
 thread (`<hub>/#agora-<id>`, `reason: pattern`, exact). What a space cannot open exactly (an agents' note
 `hoard://agents/note/<sha>`, a production decision `hoard://agora/decision/production-<n>`) opens the central
 memory's page of the item (`reason: memory_page`, `exact: true`, `space`), and the Ágora (`/#hub/agora`) when the

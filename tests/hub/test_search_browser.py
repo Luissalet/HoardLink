@@ -14,7 +14,7 @@ import pytest
 
 from hoard_link.hub import open_uri
 
-from ._hub_fakes import FakeApp, make_hub, serve, ui_url, wait_for
+from ._hub_fakes import FakeApp, make_hub, serve, ui_url, wait_for, watch_console
 from ._search_memory_fake import FakeMemory, memory_schema
 
 RO = {"readOnlyHint": True}
@@ -67,11 +67,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 context = browser.new_context(viewport={"width": width, "height": 900}, locale="es-ES")
                 context.grant_permissions(["clipboard-read", "clipboard-write"], origin=hub.config.url)
                 page = context.new_page()
-                errors, bodies = [], []
-                page.on("pageerror", lambda error: errors.append(str(error)))
-                # The night needs Faustus, which this Hub does not have; the browser logs each such answer.
-                page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not any(
-                    path in (m.location or {}).get("url", "") for path in ("/api/night", "/ui/away.js", "/manifest.webmanifest")) else None)
+                errors, bodies = watch_console(page), []
                 def record(request):
                     if request.url.endswith("/api/search") and request.method == "POST":
                         data = json.loads(request.post_data)
@@ -288,16 +284,16 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     assert restored.evaluate("window.HubOpenUri.open('hoard://kafka/document/roof#page%3A2')")["ok"]
                     restored.evaluate("location.hash = '#hub/home'")
                     resume = restored.locator('.ht-card[data-block="resume"]')
-                    first_passage = resume.locator('.ht-row[data-key^="res:"]', has_text="Pasaje · page:1")
+                    first_passage = resume.locator('.ht-row[data-key^="res:"]', has_text="página 1")
                     first_passage.get_by_role("button", name="Carta del seguro del tejado").wait_for()
-                    assert resume.locator(".ht-row", has_text="Pasaje · page:2").is_visible()
+                    assert resume.locator(".ht-row", has_text="página 2").is_visible()
                     count_before = len(shown)
                     first_passage.get_by_role("button", name="Carta del seguro del tejado").click()
                     wait_for(lambda: len(shown) > count_before)
                     assert shown[-1][1].endswith("/documents/roof?page=1")
                     resume.get_by_label("Recordar lo que abro").uncheck()
                     restored.locator('.ht-card[data-block="resume"][data-state="off"]').wait_for()
-                    pin = resume.locator('.ht-row[data-key^="pin:"]', has_text="Pasaje · page:1")
+                    pin = resume.locator('.ht-row[data-key^="pin:"]', has_text="página 1")
                     assert pin.get_by_role("button", name="Carta del seguro del tejado", exact=True).is_visible()
                     pin.get_by_role("button", name="Ver relacionados").click()
                     related = restored.get_by_role("dialog", name="Ver relacionados")

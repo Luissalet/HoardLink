@@ -787,7 +787,12 @@ short by taking it out, make it ask again once it is back (a reconnection with n
 asks nothing when the page, an ancestor or itself carries `data-private`, and that is watched (one
 `MutationObserver` filtered to `data-private`): adding it later hides the list at once, removing it asks again,
 without remounting. Public method: `refresh()` asks again now (when on screen), re-reading `data-private`.
-Events: `hoard-related-state` (`loading | ready | empty | unavailable | private | declined | idle`) and the
+A slow memory is not a stopped one. The app goes on with a question for 12 seconds after its caller stopped waiting,
+whoever asks the same meanwhile waits for that answer, and the element asks again by itself (`slow`) before it says
+that the memory takes too long. When it cannot answer, the text says which: the Hub does not answer, the memory is
+stopped (`reason: memory_unavailable` with `detail`), it is not installed, or it gave an error.
+
+Events: `hoard-related-state` (`loading | slow | ready | empty | unavailable | private | declined | idle`, with `reason`) and the
 cancelable `hoard-related-open` (`{url, exact, item}`; if not cancelled, the element opens `url` in a new tab). Each
 app group shows the app's monogram; an image only when the server sends an `icon`. The panel is redrawn on every
 change of state; the keyboard focus stays on the same control (the header, Retry, the same entry) or moves to the

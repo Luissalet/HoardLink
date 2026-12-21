@@ -175,7 +175,7 @@
       const name = sphere === 'personal' ? 'Personal' : sphere === 'work' ? tr('Trabajo', 'Work') : sphere;
       parts.push([name, project, world].filter(Boolean).join(' · '));
     }
-    if (hit.locator) parts.push(hit.locator);
+    if (hit.locator) parts.push(window.HubWords?.where(hit.locator) || hit.locator);
     const exact = !!(where.ok && where.exact), unavailable = where.action === 'unavailable' || where.ok === false;
     const cmd = {id: 'hit:' + hit.uri + (hit.locator ? '#' + hit.locator : ''), mode: 'go', group, title: hit.title || hit.uri,
       detail: [...parts, hit.snippet].filter(Boolean).join(', '), keywords: '', icon: 'memory', hit, always: true,

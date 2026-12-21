@@ -169,7 +169,7 @@ blocks failed whole; with a 5 s cache and a page that asks every 60 s, each visi
 | `freshness` | ok, empty, unavailable | `sources`: per refresh source of the central memory, last good refresh, period, late (no good refresh for two days) or failed, from the memory's refresh state (`knowledge_status.central`). `apps: [{app, name, last_recorded, stale, lag_s?, failing?}]`: the last write of each app, newest first, and whether its imports are behind, from `mopple_recent {limit: 0, counts: false, freshness: true}` (no query). `apps_late` counts the stale ones; `partial` names the half that could not be read |
 | `resume` | ok, empty, off | the last items opened through `POST /api/open` (palette, Search, this page) and the apps opened through the Hub, each re-resolved |
 | `apps` | ok, empty | running / stopped / on another machine (an app placed elsewhere), with shortcuts: most used first, then the keep-alive list |
-| `activity` | ok, empty, unavailable | the family event bus of the last 24 h: counts of event types per app (the 2000 newest events at most), never the event data |
+| `activity` | ok, empty, unavailable | the family event bus of the last 24 h: `things`: the last five things an event names by its address (`data.uri`), each with where it opens; then counts of event types per app, never the rest of the event data |
 
 Every action is a link or a button. An item opens at its exact place through `POST /api/open` (with its `title`);
 an item or an app whose app is stopped asks first, inline (Escape cancels). An item whose app has no exact place for it

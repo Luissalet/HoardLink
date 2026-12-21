@@ -681,7 +681,7 @@ def memory_hits(answer: Any, limit: int, passages: bool) -> list[dict[str, Any]]
 
 class OpenUriFacet(Facet):
     id = "open_uri"
-    ui_scripts = ("open_uri.js",)
+    ui_scripts = ("words.js", "open_uri.js")
 
     def __init__(self, hub: Any):
         super().__init__(hub)

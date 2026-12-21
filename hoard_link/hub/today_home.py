@@ -126,6 +126,10 @@ INTERNAL_SUFFIXES = (".progress", ".queued", ".heartbeat", ".ping", ".usage.repo
                      ".polled", ".probe", ".lock.acquired", ".lock.released", ".lock.renewed")
 
 
+#: Things that changed lately shown on top of «Actividad», each with its way in.
+ACTIVITY_THINGS = 5
+
+
 def internal_event(event_type: str) -> bool:
     t = str(event_type or "").strip().lower()
     return t in INTERNAL_EXACT or t.endswith(INTERNAL_SUFFIXES)
@@ -827,12 +831,38 @@ class TodayHomeFacet(Facet):
                          "more_types": max(0, len(ordered) - ACTIVITY_TYPES)})
         rows.sort(key=lambda r: (-r["total"], r["app"]))
         inner = sorted(internal_types.items(), key=lambda kv: (-kv[1], kv[0]))
-        out = {"window_s": ACTIVITY_WINDOW_S, "total": total, "capped": capped,
+        out = {"window_s": ACTIVITY_WINDOW_S, "total": total, "capped": capped, "things": self._changed_things(log, since, names),
                "facts": sum(r["total"] for r in rows), "apps": rows[:ACTIVITY_APPS],
                "more_apps": max(0, len(rows) - ACTIVITY_APPS),
                "internal": {"total": sum(internal_types.values()), "apps": len(internal_apps),
                             "types": [{"type": t, "count": c} for t, c in inner[:ACTIVITY_TYPES]]}}
         return _Block.ok(**out) if rows else _Block.empty(**out)
+
+    def _changed_things(self, log: Any, since: float, names: dict[str, str]) -> list[dict[str, Any]]:
+        """The things the last day's events name, newest first and each once: ``{uri, title, app, app_name, type, ts,
+        open}``. What was only opened, looked at or proposed by the plumbing is not a change."""
+        about = getattr(log, "about_things", None)
+        opener = self.hub.facet("open_uri") if hasattr(self.hub, "facet") else None
+        if not callable(about) or opener is None:
+            return []
+        out: dict[str, dict[str, Any]] = {}
+        for ev in about(since):
+            data, kind = ev["data"], str(ev.get("type") or "")
+            uri = str(data["uri"]).partition("#")[0]
+            if uri in out or internal_event(kind) or kind.endswith((".opened", ".viewed", ".read", ".deleted", ".removed")):
+                continue
+            source = str(ev.get("source") or "")
+            out[uri] = {"uri": uri, "title": _clip(data.get("title") or data.get("name"), 160), "app": source,
+                        "app_name": names.get(source, source), "type": kind, "ts": ev.get("ts")}
+            if len(out) >= ACTIVITY_THINGS:
+                break
+        rows = []
+        for row in out.values():
+            where = opener.resolve(row["uri"], lookup_memory=False)
+            if where.get("ok"):
+                rows.append({**row, "open": {k: where[k] for k in ("ok", "url", "exact", "app", "app_name", "state", "action", "note")
+                                             if k in where}})
+        return rows
 
     # -- the last good answer of each card ------------------------------------------------------------------------------------
     def _keep_last_good(self, blocks: dict[str, Any], period: str) -> None:
