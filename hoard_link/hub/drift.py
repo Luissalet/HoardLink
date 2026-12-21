@@ -34,6 +34,9 @@ VENDOR_SKIP = {"node_modules", "venv", ".venv", "dist", "build", "static", ".git
 VENDOR_MAX_DEPTH = 5
 #: The hub runs from the HoardLink repository only; apps never need its subpackage.
 SKIP_IN_SRC = {"hub"}
+#: Folders only some apps want (the book templates and their fonts): a copy that has one keeps it up to date, the
+#: others go without. ``sync_vendored.py --book`` brings it to an app the first time.
+OPTIONAL_IN_SRC = {"book"}
 #: Files of a vendored copy that belong to the copy, not to the upstream package.
 KEEP_IN_DST = {"VENDORED.txt", "LICENSE"}
 #: Folders never searched for ``hoard-theme.css`` copies (build output and the like).
@@ -129,7 +132,8 @@ def plan_tree(src: Path | str, dst: Path | str) -> tuple[list[str], list[str]]:
         if rel.parts and is_directory_link(dst / rel):
             dirs.clear()
             continue
-        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (root == src and d in SKIP_IN_SRC))
+        dirs[:] = sorted(d for d in dirs if d != "__pycache__" and not (root == src and (
+            d in SKIP_IN_SRC or (d in OPTIONAL_IN_SRC and not (dst / d).is_dir()))))
         for n in sorted(names):
             if _is_noise(n):
                 continue

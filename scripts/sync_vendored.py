@@ -10,6 +10,7 @@ copies equal to this repository's ``hoard_link/`` again:
     python scripts/sync_vendored.py --install borges argus   # vendor it where it is missing
     python scripts/sync_vendored.py --dry-run
     python scripts/sync_vendored.py --apps funes --files copilot.py --check
+    python scripts/sync_vendored.py --apps hermes --book     # the book engine's templates and fonts too
 
 A Python app vendors the package at ``<app>/<package>/hoard_link/``; a
 Node app vendors ``<app>/server/hoard-link.js`` and the Node commons
@@ -271,6 +272,7 @@ def main() -> int:
     ap.add_argument("--install", nargs="*", help="vendor the package into these apps where missing")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--check", action="store_true", help="read-only verification; exit 1 when copies differ")
+    ap.add_argument("--book", action="store_true", help="bring the book templates and fonts (hoard_link/book/) to --apps too")
     ap.add_argument("--files", nargs="+", help="refresh only these canonical relative paths in existing copies")
     args = ap.parse_args()
     args.dry_run = args.dry_run or args.check
@@ -325,6 +327,8 @@ def main() -> int:
                 total += 1 + _sync_js_commons(folder, args.dry_run)
                 continue
             for t in targets:
+                if args.book and wanted and not args.dry_run and t.is_dir():
+                    (t / "book").mkdir(exist_ok=True)      # an empty folder is enough: the copy below fills it
                 ch, rm = copy_tree(SRC_PY, t, args.dry_run, selected if t.is_dir() else None)
                 total += ch + rm
                 print(f"  {folder.name}: {t.relative_to(folder)}  {ch} file(s) updated, {rm} removed" + (" [dry run]" if args.dry_run else ""))
