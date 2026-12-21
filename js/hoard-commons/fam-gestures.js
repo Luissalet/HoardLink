@@ -23,8 +23,8 @@ export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "lit
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
 export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, FAST_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name)]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
-export const GET_ALLOWED = /^\/api\/(apps|open|(things|materials|tray|night|proposals|world|capture)(\/.*)?)$/;
-export const POST_ALLOWED = /^\/api\/(search|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*)$/;
+export const GET_ALLOWED = /^\/api\/(apps|open|find|(things|materials|tray|night|proposals|world|capture)(\/.*)?)$/;
+export const POST_ALLOWED = /^\/api\/(search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
 /** Routes that answer bytes (an image, a sound), where only the status can say that there are none. */

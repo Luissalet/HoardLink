@@ -265,6 +265,8 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-l .h-fila small{white-space:nowrap;flex:none}
 .pal-l .h-fila .tras{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;min-width:0;color:var(--hoard-tinta-3)}
 .pal-l .otra,.pal-l .intro{display:none}.pal-l .h-fila[aria-selected=true]>.otra{display:inline-flex;height:22px;padding:0 7px;font-size:var(--hoard-f0);color:var(--hoard-tinta-2);background:var(--hoard-pasar)}.pal-l .h-fila[aria-selected=true]>.intro{display:inline-flex}.pal-l .otra:hover{color:var(--hoard-tinta)}
+.pal-l .h-fila.dos{height:auto;min-height:44px;flex-wrap:wrap;align-content:center;row-gap:1px;padding-top:4px;padding-bottom:5px}
+.pal-l .trozo{flex:0 0 100%;box-sizing:border-box;padding-left:23px;font-size:var(--hoard-f1);line-height:17px;color:var(--hoard-tinta-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pal-l .trozo mark{background:none;color:var(--hoard-tinta);font-weight:500}
 .pal-l .h-fila[data-peligro] b{color:var(--hoard-peligro-tinta)}
 .pal-l .nada{padding:10px 8px;color:var(--hoard-tinta-3)}
 .pide{padding:12px 14px 14px;border-top:1px solid var(--hoard-linea);display:flex;flex-direction:column;gap:8px}
@@ -1068,7 +1070,9 @@ const complain = (error) => { if (error?.name !== 'AbortError') toast((error && 
 
 // ------------------------------------------------------------------------------------------------------------ opening, converting, asking
 
+let lastFound = { q: '', uris: [], at: 0 };                             // what the last search gave: opening one of them says it was the good one
 export async function openThing(thing) {
+  const uri = typeof thing === 'string' ? thing : thing?.uri; if (uri && lastFound.uris.includes(uri) && Date.now() - lastFound.at < 120000) ask('/api/find/picked', { method: 'POST', body: { q: lastFound.q, uri } }).catch(() => {});
   thing = asThing(thing); if (!thing) return;
   if (thing.url && !thing.uri) { window.open(thing.url, '_blank', 'noopener'); return; }
   if (!thing.uri) return;
@@ -1270,7 +1274,7 @@ function actionRows(things) {
 export function palette({ things = null, query = '', form = null, into = null } = {}) {
   if (pal) { pal.close(); return null; }
   let on = things ? (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean) : selected();
-  const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let asking = null; let routes = []; let apps = []; let formats = []; let found = []; const fromProviders = new Map();
+  const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let stepped = false; let asking = null; let routes = []; let apps = []; let formats = []; let found = []; const fromProviders = new Map();
   const box = windowed('h-paleta', t('actions'), { onclose: () => { pal = null; controller?.abort(); clearTimeout(timer); if (before && before.isConnected && !look) before.focus?.({ preventScroll: true }); } });
   const { panel } = box;
   const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'lista' }); input.value = query;
@@ -1295,7 +1299,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
       movable.length > 0 && !isOff('tray') && !on[0].tray && { id: 'tray', title: t('toTray'), icon: 'tray', keywords: 'bandeja guardar llevar mover tray keep carry move', run: () => tray.add(on) },
       one && one.uri && { id: 'copy', title: t('copy'), icon: 'copy', keywords: 'copiar enlace direccion copy link address', run: () => copy(one.uri) },
       ...(one ? formats.map((f) => ({ id: 'save:' + f, title: t('save', nameOf(f)), icon: 'save', keywords: `guardar descargar exportar bajar save download export ${f} ${ALSO[bare(f)] || ''}`, weight: -4, quiet: true, run: () => saveAs(one, f) })) : []));
-    for (const list of fromProviders.values()) out.push(...list);
+    const listed = new Set(found.map((r) => r.uri)); for (const list of fromProviders.values()) out.push(...list.filter((r) => !(r.thing?.uri && listed.has(r.thing.uri))));
     for (const a of apps) if (a.id !== info.app) out.push({ id: 'app-' + a.id, group: t('goto'), title: shortName(a.name), icon: mark(a.id), detail: both(a.tagline || a.short || ''), keywords: `${a.id} ${allWords(a.description || '')} app`, weight: -2, quiet: on.length > 0, run: () => openApp(a.id) });
     out.push(...found);
     if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
@@ -1317,8 +1321,8 @@ export function palette({ things = null, query = '', form = null, into = null } 
     const nodes = []; for (const [name, items] of groups) { nodes.push(el('h4', null, name)); for (const r of items) nodes.push(line2(r, i++)); }
     if (!rows.length) nodes.push(el('div.nada', null, controller ? el('span.h-carga', null, t('loading')) : t('none'))); listing.replaceChildren(...nodes); marker(!keep);
   }
-  const line2 = (r, i) => el('div.h-fila', { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: () => { if (active !== i) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
-    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', null, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')));
+  const line2 = (r, i) => el('div.h-fila' + (r.piece ? '.dos' : ''), { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: () => { if (active !== i) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
+    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', null, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: r.alt.keys || `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')), r.piece ? passage(r.piece) : null);
   function marker(quiet) { [...listing.querySelectorAll('.h-fila')].forEach((x, i) => { x.setAttribute('aria-selected', String(i === active)); if (i === active && !quiet) x.scrollIntoView({ block: 'nearest' }); }); input.setAttribute('aria-activedescendant', rows.length ? 'o' + active : ''); }
   const act = (run) => { box.close(); try { Promise.resolve(run()).catch(complain); } catch (error) { complain(error); } };
   const back = () => { if (asking) { asking.replaceWith(listing); asking = null; } input.hidden = false; input.focus(); render(); };
@@ -1332,7 +1336,15 @@ export function palette({ things = null, query = '', form = null, into = null } 
     input.hidden = true; listing.replaceWith(f); asking = f; f.querySelector('.h-campo,.h-sel')?.focus();
   };
   const nameOf = (f) => { const [a, b] = f.split('/'); return b ? b.toUpperCase() : typeName(a); };
-  const foundRow = (x, detail, updated) => ({ id: 'thing:' + x.uri, uri: x.uri, group: t('found'), title: x.title || x.uri, detail: [appName(x.app), String(detail || '').replace(/\s+/g, ' ')].filter(Boolean).join(', '), after: updated ? when(updated) : '', icon: x.type || x.kind, always: true, weight: 0, run: () => openThing(x), alt: { title: t('look'), run: () => preview(x) }, thing: x });
+  const foundRow = (x, detail, updated, more) => ({ id: 'thing:' + x.uri, uri: x.uri, group: t('found'), title: x.title || x.uri, detail: [appName(x.app), String(detail || '').replace(/\s+/g, ' ')].filter(Boolean).join(', '), after: updated ? when(updated) : '', icon: x.type || x.kind, always: true, weight: 0,
+    run: () => openThing(x), alt: { title: t('look'), keys: t('space'), run: () => preview(x) }, thing: x, ...more });
+  /** The passage that answers, on one line, its found words lit and in sight. */
+  const passage = ({ text, marks = [], before, after }) => {
+    let from = 0; if ((marks[0]?.[0] || 0) > 48) { from = text.lastIndexOf(' ', marks[0][0] - 28) + 1; }
+    const out = [before || from ? '…' : '']; let at = from;
+    for (const [a, b] of marks) if (a >= at) { out.push(text.slice(at, a), el('mark', null, text.slice(a, b))); at = b; }
+    return el('span.trozo', null, ...out, text.slice(at) + (after ? '…' : ''));
+  };
   /** What has to be asked for: the page's providers, the family's things and, a little later, everything else it holds. */
   function later() {
     controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
@@ -1340,21 +1352,28 @@ export function palette({ things = null, query = '', form = null, into = null } 
     const load = (promise, put) => { open += 1; Promise.resolve(promise).then((v) => { if (controller === mine) { put(v); render(); } }).catch(() => {}).finally(settle); };
     for (const [id, source] of providers) load((async () => source(text, on, mine.signal))(), (v) => fromProviders.set(id, (v || []).map((r, i) => ({ weight: 4, id: `${id}:${i}`, ...r }))));
     if (text.length >= 2) {
-      load(ask(`/api/things?limit=8&q=${q(text)}`, { signal: mine.signal }), (d) => { const list = (d.things || []).map((x) => foundRow(asThing(x), x.summary, x.updated)); found = [...list, ...found.filter((r) => r.deep && !list.some((x) => x.uri === r.uri))]; });
-      if (!isOff('search')) load(new Promise((resolve) => { setTimeout(resolve, 220); }).then(() => (mine.signal.aborted ? { groups: [] } : ask('/api/search', { method: 'POST', body: { q: text, limit: 6 }, signal: mine.signal }))), (d) => {
-        const seen = new Set(found.map((r) => r.uri)); const hits = (d.groups || []).flatMap((x) => (x.hits || x.results || []).slice(0, 5)).filter((h) => h.uri && parse(h.uri) && !seen.has(h.uri) && seen.add(h.uri));
-        found = [...found, ...hits.slice(0, 12).map((h) => ({ ...foundRow(asThing({ uri: h.uri, title: h.title }), h.snippet), deep: true }))];
-      });
+      const find = () => ask('/api/find', { method: 'POST', body: { q: text, limit: 8 }, signal: mine.signal }).catch((error) => { if (error.status === 404) return ask(`/api/things?limit=8&q=${q(text)}`, { signal: mine.signal }); throw error; });
+      const put = (d) => {
+        lastFound = { q: text, uris: (d.things || []).map((x) => x.uri), at: Date.now() };
+        const list = (d.things || []).map((x) => foundRow(asThing(x), x.summary, x.updated, { weight: Math.round((x.score || 0) * 20), ...(x.found?.text ? { piece: x.found } : {}) })); found = [...list, ...found.filter((r) => r.deep && !list.some((x) => x.uri === r.uri))];
+        if (d.meaning === 'loading' && !put.again) { put.again = true; load(new Promise((resolve) => { setTimeout(resolve, 1000); }).then(() => (mine.signal.aborted ? d : find())), put); }
+        // Little found: what no list has reached yet is asked to each app's own search.
+        if (list.length < 3 && !put.deep && !isOff('search')) { put.deep = true; load(ask('/api/search', { method: 'POST', body: { q: text, limit: 6 }, signal: mine.signal }), (deep) => {
+          const seen = new Set(found.map((r) => r.uri)); const hits = (deep.groups || []).flatMap((x) => (x.results || []).slice(0, 5)).map((h) => ({ ...h, uri: h.uri || h.ref })).filter((h) => h.uri && parse(h.uri) && !seen.has(h.uri) && seen.add(h.uri));
+          found = [...found, ...hits.slice(0, 12).map((h) => ({ ...foundRow(asThing({ uri: h.uri, title: h.title }), h.snippet), deep: true, weight: -5 }))];
+        }); }
+      };
+      load(find(), put);
     } else found = [];
     settle();
   }
-  input.addEventListener('input', () => { moved = false; found = found.filter(() => false); render(); clearTimeout(timer); timer = setTimeout(later, 150); });
+  input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); render(); clearTimeout(timer); timer = setTimeout(later, 80); });
   box.key = (e) => {
     const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); box.close(); return; } if (asking || e.isComposing) return;
-    if (key === 'arrowdown' || key === 'arrowup') { e.preventDefault(); moved = true; if (rows.length) active = (active + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length; marker(); }
+    if (key === 'arrowdown' || key === 'arrowup') { e.preventDefault(); moved = stepped = true; if (rows.length) active = (active + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length; marker(); }
     else if (key === 'tab') { e.preventDefault(); const starts = rows.map((r, i) => (i === 0 || groupOf(rows[i - 1]) !== groupOf(r) ? i : -1)).filter((i) => i >= 0); if (!starts.length) return; const now = starts.filter((i) => i <= active).length - 1; active = starts[(now + (e.shiftKey ? -1 : 1) + starts.length) % starts.length]; moved = true; marker(); }
     else if (key === 'enter') { e.preventDefault(); pick(active, e.shiftKey); }
-    else if (key === ' ' && e.altKey && rows[active]?.thing) { e.preventDefault(); preview(rows[active].thing); }
+    else if (key === ' ' && (e.altKey || stepped) && rows[active]?.thing) { e.preventDefault(); if (!e.repeat) preview(rows[active].thing); }              // the arrows left the text: Space looks
     else if (key === 'backspace' && !input.value && on.length) drop();
     else if (e.target !== input && key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) input.focus();
   };
@@ -1368,7 +1387,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     routesOf(one.uri).then((r) => { routes = r; render(); }, () => {});
     if (on.length === 1) thingOf(one.uri).then((x) => { formats = x.formats || []; one.title = one.title || x.title; one.type = one.type || x.type; header(); render(); }, () => {});
   } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then((d) => { routes = d.routes || []; render(); }, () => {});
-  later();
+  later(); ask('/api/find').catch(() => {});                              // the model of meaning is ready by the time there are words
   return pal;
 }
 async function saveAs(thing, type) { await ready; const a = el('a', { href: `${info.hub}/api/things/material?raw=1&uri=${q(thing.uri)}&type=${q(type)}`, download: '' }); layer().append(a); a.click(); a.remove(); }

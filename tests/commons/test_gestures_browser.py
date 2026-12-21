@@ -21,6 +21,11 @@ BLOCKS = {"text": [{"as": "text", "text": "# La casa\n\nUna frase **importante**
           "table": [{"as": "table", "columns": ["Mes", "Importe"], "rows": [["Enero", "12,50"]], "total": 1}], "deck": []}
 
 
+LINE = "Una tarde larga y sin viento, de esas que no se acaban nunca, Inés dobló la carta en cuatro y la escondió."
+FOUND = {"uri": "hoard://other/chapter/7", "app": "other", "kind": "chapter", "type": "text", "title": "Capítulo 7", "summary": "1.940 palabras", "updated": "2026-12-12T10:00:00Z", "score": 0.9,
+         "found": {"text": LINE, "marks": [[LINE.index("carta"), LINE.index("carta") + 5]], "at": 0, "before": False, "after": True, "by": ["words"]}}
+
+
 class World:
     """What the page asks for, and what it was told."""
 
@@ -56,6 +61,8 @@ class World:
                 self.tray += [{"id": str(len(self.tray)), **item} for item in body["items"]]
             if path == "/api/materials/convert" and body.get("to") == "card" and not body.get("args"):
                 return send({"ok": True, "id": None, "state": "needs_input", "route": "r9", "asks": [{"arg": "deck", "label": {"es": "Mazo", "en": "Deck"}, "required": True}]})
+            if path == "/api/find":
+                return send({"ok": True, "meaning": "ready", "things": [FOUND] if "carta" in body["q"] else []})
             if path == "/api/materials/convert":
                 return send({"ok": True, "id": "m1", "state": "running", "title": "La casa → Presentación"})
             return send({"ok": True, "items": self.tray, "groups": []})
@@ -188,3 +195,22 @@ def test_faustus_is_asked_with_the_thing_in_front(world):
     assert {k: sent["context"]["active_objects"][0][k] for k in ("uri", "kind", "object_id", "title")} == {
         "uri": ROWS[2][0], "kind": "deck", "object_id": "3", "title": "El consejo"}
     assert page.locator(".hoard-copilot-asked").inner_text().startswith("El consejo")
+
+
+def test_words_find_a_thing_with_its_passage_and_space_looks_at_it(world):
+    page = world.page
+    page.keyboard.press("Control+k")
+    page.keyboard.type("carta escondida")
+    row = page.locator("hoard-gestures .pal-l .h-fila.dos")
+    row.wait_for()
+    assert "Capítulo 7" in row.inner_text() and row.locator("mark").inner_text() == "carta" and row.locator(".trozo").inner_text().startswith("…")
+    assert row.locator("mark").bounding_box()["x"] < row.bounding_box()["x"] + row.bounding_box()["width"] - 60           # in sight, not cut away
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("ArrowUp")
+    page.keyboard.press("Space")
+    page.locator("hoard-gestures .h-vistazo").wait_for()
+    assert page.locator("hoard-gestures .h-vistazo .cab b").inner_text() == "Capítulo 7"
+    page.keyboard.press("Escape")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(400)
+    assert ("/api/find/picked", {"q": "carta escondida", "uri": "hoard://other/chapter/7"}) in world.asked
