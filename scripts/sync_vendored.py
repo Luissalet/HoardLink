@@ -114,6 +114,8 @@ JS_COMPANIONS = {
     "ui/hoard-theme.css": ("hoard-theme.css",),
     "hoard-theme.css": ("ui/hoard-theme.css",),
     "fam_materials.py": ("materials.js", "family-materials.json"),
+    "dates.py": ("tz.py", "_data/zones.json"),
+    "tz.py": ("_data/zones.json",),
     "materials.js": ("family-materials.json",),
     "family-materials.json": ("materials.js",),
 }

@@ -45,12 +45,33 @@ is `1.234,56 €`, English `€1,234.56`, French uses U+202F. `parseAmount` in J
 parse_date(text, *, today=None, lang="es", dayfirst=True, prefer="nearest") -> date | None
 find_dates(text, *, today=None, lang="es", dayfirst=True, loose=False) -> list[DateHit]   # DateHit(date, start, end, role, text)
 parse_due(text, *, today=None, lang="es", vague=False) -> date | None     # "mañana", "el viernes", "en dos semanas", "fin de mes"
+parse_when(text, *, now=None, tz=None) -> dict | None                     # "dentista el jueves a las 5", "in two hours", "cada martes de 18 a 19"
 add_days / add_months (clamps) / days_between / next_weekday / resolve_year / iso_day / parse_iso / month_number / weekday_number
 ```
 
 Months and weekdays in es, en, fr, pt, it, de; roles `due, expires, issued, delivery, departure, return, purchase, renewal`
 come from the label before the date. A date without a year gets the year that suits its role (future for deadlines, past for
 issue dates). Always pass `today` in tests. In JS dates travel as `YYYY-MM-DD` strings.
+
+`parse_when` reads the date **and the time** of a phrase in Spanish or English and gives back what is left of it:
+
+```python
+parse_when("dentista el jueves a las 5", now="2026-12-22T10:30")
+{"at": "2026-12-24T17:00:00", "all_day": False, "end": None, "minutes": None, "rule": "", "until": None, "due": False,
+ "part": "", "span": "", "guess": "2026-12-24T05:00:00", "tz": None, "rest": "dentista", "spans": [[9, 26]]}
+```
+
+`at` is the wall time of the person (a bare date when `all_day`, None when only a duration was said); `end` and `minutes` come
+from a range, a duration or several days; `rule` is an RFC 5545 rule (`cada martes`, `el primer lunes de cada mes`) with its
+`UNTIL` or `COUNT`; `due` marks a limit (`antes del viernes`); `part` (`morning`, `afternoon`…) and `span` (`week`, `month`)
+say that the hour or the day is a guess; `guess` is the other reading of a bare `5`; `tz` is a zone the phrase named (`a las 10
+hora de Nueva York`). Python only: a page asks the Hub (`POST /api/today/parse`).
+
+## `hoard_link.tz`
+
+`zone(name)` gives a `tzinfo` on any machine: `zoneinfo` where there is a database, and the current rules of
+`_data/zones.json` where there is none (Windows). `zone_name` also reads the Windows names of calendars; `place_zone("Nueva York")`,
+`local_zone()`, `localize(wall, zone)`, `to_zone(moment, zone)` and `vtimezone(zone)` for iCalendar files.
 
 ## `hoard_link.idcheck`
 

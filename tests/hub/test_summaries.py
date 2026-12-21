@@ -477,6 +477,8 @@ def test_tools(fx, hub):
 
 @pytest.mark.parametrize("text,expected", [("tarde", datetime(2026, 12, 16, 18, 59)), ("tomorrow", datetime(2026, 12, 17, 8, 29)),
                                            ("semana", datetime(2026, 12, 21, 8, 29)), ("+3h", datetime(2026, 12, 16, 15, 0)),
-                                           ("2026-12-24T10:00", datetime(2026, 12, 24, 10, 0)), ("2020-01-01", None)])
+                                           ("2026-12-24T10:00", datetime(2026, 12, 24, 10, 0)), ("2020-01-01", None),
+                                           ("el jueves a las 5", datetime(2026, 12, 17, 17, 0)), ("en dos horas", datetime(2026, 12, 16, 14, 0)),
+                                           ("el viernes", datetime(2026, 12, 18, 8, 29)), ("cuando pueda", None)])
 def test_snooze_times(text, expected):
     assert snooze_time(text, NOON) == expected

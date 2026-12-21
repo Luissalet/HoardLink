@@ -28,6 +28,7 @@ from datetime import datetime, timedelta
 from typing import Any, Callable, Optional
 
 from ..atomic import write_json_atomic
+from ..dates import parse_when
 from . import notice_rules as nr
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 
@@ -53,7 +54,8 @@ def gist(topic: str, title: str, body: str) -> str:
 
 
 def snooze_time(value: Any, now: datetime, morning: str = "08:30", evening: str = "19:00") -> Optional[datetime]:
-    """``evening`` / ``tarde``, ``tomorrow`` / ``mañana``, ``week`` / ``semana``, ``+3h``, an ISO time or epoch seconds."""
+    """``evening`` / ``tarde``, ``tomorrow`` / ``mañana``, ``week`` / ``semana``, ``+3h``, an ISO time or epoch seconds, or
+    any phrase that names a moment (``el jueves a las 5``, ``en dos horas``; a day alone is its morning)."""
     def at(day: datetime, clock: str) -> datetime:
         hour, minute = (clock or "09:00").split(":")
         return day.replace(hour=int(hour), minute=int(minute), second=0, microsecond=0) - timedelta(minutes=1)
@@ -70,7 +72,13 @@ def snooze_time(value: Any, now: datetime, morning: str = "08:30", evening: str 
     if m:
         return now + timedelta(**{{"m": "minutes", "h": "hours", "d": "days"}[m.group(2)]: int(m.group(1))})
     ts = nr.parse_expires(value)
-    return datetime.fromtimestamp(ts) if ts and ts > now.timestamp() else None
+    if ts:
+        return datetime.fromtimestamp(ts) if ts > now.timestamp() else None
+    said = parse_when(value, now=now)
+    if not said or not said["at"]:
+        return None
+    when = at(datetime.fromisoformat(said["at"]), morning) if said["all_day"] else datetime.fromisoformat(said["at"])
+    return when if when > now else None
 
 
 class SummariesFacet(Facet):
@@ -769,7 +777,7 @@ class SummariesFacet(Facet):
              "inputSchema": {"type": "object", "properties": {
                  "ids": {"type": "array", "items": {"type": "integer"}, "description": "The line's ids."},
                  "action": {"type": "string", "enum": list(ACTIONS)},
-                 "until": {"type": "string", "description": "For snooze: evening, tomorrow, week, +3h or an ISO time."}},
+                 "until": {"type": "string", "description": "For snooze: evening, tomorrow, week, +3h, an ISO time or words (el jueves a las 5, in two hours)."}},
                  "required": ["ids", "action"], "additionalProperties": False}},
             {"name": "hub_summary_rules",
              "description": "Which notices interrupt, wait for the summary or are only archived: read or change the rules / qué me interrumpe.\n"
