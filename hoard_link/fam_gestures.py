@@ -35,16 +35,17 @@ from ._hubclient import _opener
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
 SCRIPT_PATH = "/api/family/gestures.js"
+WORLD_PATH = "/api/family/world.js"
 THEME_PATH = "/api/family/theme.css"
 INFO_PATH = "/api/family/gestures/info"
 FONTS_PATH = "/api/family/fonts/"
 HUB_PATH = "/api/family/hub"
 FONTS = ("radio-canada.woff2", "literata.woff2", "literata-italic.woff2")
 #: What a session guard may let through before the page has its cookie: files that say nothing about the person.
-GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, THEME_PATH, INFO_PATH, *(FONTS_PATH + name for name in FONTS))
+GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, WORLD_PATH, THEME_PATH, INFO_PATH, *(FONTS_PATH + name for name in FONTS))
 #: The Hub's routes the page may reach through the app.
-GET_ALLOWED = re.compile(r"/api/(apps|open|(things|materials|tray|night|proposals)(/.*)?)")
-POST_ALLOWED = re.compile(r"/api/(search|open|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|tray/.*|night/.*|proposals/.*)")
+GET_ALLOWED = re.compile(r"/api/(apps|open|(things|materials|tray|night|proposals|world)(/.*)?)")
+POST_ALLOWED = re.compile(r"/api/(search|open|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|tray/.*|night/.*|proposals/.*|world/.*)")
 #: Routes that answer bytes (an image, a sound), where only the status can say that there are none.
 FILES = re.compile(r"/(asset|thumb|material|file|preview\.png)(/|$)")
 MAX_BODY = 90 * 1024 * 1024
@@ -239,6 +240,7 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
     routes = getattr(app.router, "routes", None)
     before = len(routes) if isinstance(routes, list) else 0
     app.add_route(SCRIPT_PATH, text(script, "application/javascript"), methods=["GET"], include_in_schema=False)
+    app.add_route(WORLD_PATH, text(lambda: _read("world.js"), "application/javascript"), methods=["GET"], include_in_schema=False)
     app.add_route(THEME_PATH, text(theme, "text/css"), methods=["GET"], include_in_schema=False)
     app.add_route(INFO_PATH, info, methods=["GET"], include_in_schema=False)
     app.add_route(FONTS_PATH + "{name}", fonts, methods=["GET"], include_in_schema=False)
@@ -258,6 +260,8 @@ def serve_file(path: str) -> Optional[tuple[bytes, str, str]]:
     """``(body, content type, cache control)`` for a server that is not Starlette (the Hub), or None."""
     if path == SCRIPT_PATH:
         return script().encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
+    if path == WORLD_PATH:
+        return _read("world.js").encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
     if path == THEME_PATH:
         return theme().encode("utf-8"), "text/css; charset=utf-8", "no-cache"
     if path.startswith(FONTS_PATH) and (body := font(path[len(FONTS_PATH):])) is not None:

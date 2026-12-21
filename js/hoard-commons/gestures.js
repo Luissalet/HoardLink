@@ -1515,6 +1515,8 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 
 // ------------------------------------------------------------------------------------------------------------ start
 
+/** What another module of the family draws with (world.js): the same nodes, look, windows and way to the Hub. */
+export const kit = { el, icon, ask, lang, both, shade, windowed, appName, loadNames, mark, openThing, convert };
 const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export default g;

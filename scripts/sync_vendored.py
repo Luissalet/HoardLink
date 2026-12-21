@@ -74,6 +74,7 @@ GENERATED_JS = (
 #: Node commons that are plain copies of files of the Python package: ``js/hoard-commons/<name>`` <- ``hoard_link/<path>``.
 COPIED_JS = {
     "gestures.js": "ui/gestures.js",
+    "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "hoard-theme.css": "ui/hoard-theme.css",
     "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",
     "fonts/literata.woff2": "ui/fonts/literata.woff2",
@@ -104,6 +105,7 @@ JS_COMPANIONS = {
     "proposals_element.py": ("proposals.js", "proposal-tools.json", "fam-proposals.js"),
     "fam_proposals.py": ("proposals_element.py", "proposals.js", "proposal-tools.json", "fam-proposals.js"),
     "copilot_launcher.py": ("copilot-launcher.js",),
+    "fam_world.py": ("world.js", "ui/world.js"),
     "fam_gestures.py": GESTURES,
     "fam-gestures.js": GESTURES,
     "gestures.js": GESTURES,

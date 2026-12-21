@@ -136,7 +136,7 @@ def test_the_node_twin_says_the_same(tmp_path):
         html: injectGestures(injectGestures("<body>a</body>")), about: describe({ id: "x", "x-family": { open: [{ uri: "u", path: "p" }, { uri: "u", path: "p", locator: "l" }] } }), open: GESTURES_PUBLIC_PATHS }));"""
     (tmp_path / "t.mjs").write_text(script)
     out = json.loads(subprocess.run(["node", "t.mjs"], cwd=tmp_path, check=True, capture_output=True, text=True).stdout)
-    assert out["first"]["installed"] and out["again"] == out["first"] and len(out["routes"]) == 8
+    assert out["first"]["installed"] and out["again"] == out["first"] and len(out["routes"]) == 9
     assert out["html"] == '<body>a<script type="module" src="/api/family/gestures.js"></script></body>'
     assert out["about"] == fam_gestures.describe({"id": "x", "x-family": {"open": [{"uri": "u", "path": "p"}]}})
     assert out["open"] == list(fam_gestures.GESTURES_PUBLIC_PATHS)

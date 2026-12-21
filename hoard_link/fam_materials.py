@@ -462,6 +462,7 @@ def _entry(row: Any, side: str, kinds: dict[str, dict[str, Any]]) -> tuple[Optio
     if set(entry["needs"]) - set(NEEDS):
         bad.append(f"needs can hold {', '.join(NEEDS)}")
     entry["outside"] = row.get("outside") is True
+    entry["reads"] = [p for p in _list(row.get("reads")) if isinstance(p, str)]      # parts of a character it shows (fam_world)
     entry["asks"] = []
     for a in _list(row.get("asks")):
         label = _both(a.get("label")) if isinstance(a, dict) else None

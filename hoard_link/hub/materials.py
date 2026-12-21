@@ -35,6 +35,7 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import fam_materials as fm
+from .. import fam_world as fw
 from .contract import app_request, read_token
 from .core import hosted_module
 from .facets import Facet, Reply, Request, deny_anonymous
@@ -87,6 +88,11 @@ class MaterialsFacet(Facet):
             CREATE INDEX IF NOT EXISTS made_source ON made(source_uri);
             CREATE INDEX IF NOT EXISTS made_result ON made(result_uri);
         """)
+        # What the facet ``world`` keeps: the traits of a thing by moment, and of each result the moment and the traits it was made with.
+        for table, column in (("things", "traits TEXT NOT NULL DEFAULT ''"), ("made", "source_at TEXT NOT NULL DEFAULT ''"), ("made", "reads TEXT NOT NULL DEFAULT ''"),
+                              ("made", "used TEXT NOT NULL DEFAULT ''"), ("made", "offer TEXT NOT NULL DEFAULT ''"), ("made", "offers INTEGER")):
+            if column.split()[0] not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
+                self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         self._db.commit()
         self._registry: Optional[Registry] = None
         self._ports: tuple[float, set[int]] = (0.0, set())
@@ -334,6 +340,9 @@ class MaterialsFacet(Facet):
                         changed.append(r["uri"])
                 self._db.execute(f"INSERT OR REPLACE INTO things({_COLUMNS}, folded) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                  (*values, fm._fold(f"{title} {summary} {project.get('title') or ''}")))
+                stages = fw.clean_stages(r.get("traits"))
+                if stages:
+                    self._db.execute("UPDATE things SET traits=? WHERE uri=?", (json.dumps({"stages": stages}, ensure_ascii=False), r["uri"]))
             self._db.commit()
         self._changed(told)
         return changed
@@ -341,7 +350,7 @@ class MaterialsFacet(Facet):
     def _kept(self, ref: fm.Ref) -> Optional[dict[str, Any]]:
         """The kept row of a thing, however its address was written (an id with bars may come encoded or not)."""
         forms = ref.forms()
-        return next(iter(self.rows(f"SELECT {_COLUMNS} FROM things WHERE uri IN ({','.join('?' * len(forms))})", tuple(forms))), None)
+        return next(iter(self.rows(f"SELECT {_COLUMNS}, traits FROM things WHERE uri IN ({','.join('?' * len(forms))})", tuple(forms))), None)
 
     def look(self, uri: Any, *, fresh: bool = False) -> Optional[dict[str, Any]]:
         """One thing: what is kept, or what its app says now (``fresh``, or when it is not kept)."""
@@ -363,8 +372,8 @@ class MaterialsFacet(Facet):
 
     # -- the list ----------------------------------------------------------------------------------------------------------------
     def _shown(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        made = self.rows("SELECT m.*, s.revision AS now_rev FROM made m LEFT JOIN things s ON s.uri=m.source_uri WHERE m.whole=1 AND m.replaced_by IS NULL "
-                         "ORDER BY m.id") if rows else []
+        made = self.rows("SELECT m.*, s.revision AS now_rev, s.traits AS now_traits FROM made m LEFT JOIN things s ON s.uri=m.source_uri WHERE m.whole=1 "
+                         "AND m.replaced_by IS NULL AND m.offer IN ('', 'kept') ORDER BY m.id") if rows else []
         aspects = {r["uri"]: r["aspect"] for r in self.rows("SELECT uri, aspect FROM previews WHERE aspect IS NOT NULL")} if rows else {}
         states = {app: self.status(app) for app in {r["app"] for r in rows}}
         origin, behind = {}, {}
@@ -594,7 +603,8 @@ class MaterialsFacet(Facet):
         ref = fm.parse_uri(uri)
         if ref is None:
             return {"ok": False, "status": 400, "error": "bad uri", "reason": "bad_uri"}
-        status, body = self.ask(ref.app, f"{fm.MATERIAL_PATH}?uri={quote(ref.uri, safe='')}&type={quote(wanted, safe=',/')}", timeout=180.0)
+        whole = ref.uri + (f"#{ref.locator}" if ref.locator else "")       # a character at a moment of the story
+        status, body = self.ask(ref.app, f"{fm.MATERIAL_PATH}?uri={quote(whole, safe='')}&type={quote(wanted, safe=',/')}", timeout=180.0)
         if status != 200 or not isinstance(body, dict) or not body.get("ok"):
             said = body if isinstance(body, dict) else {}
             return {"ok": False, "status": status or 502, "reason": said.get("reason") or "unreachable", "formats": said.get("formats"),
@@ -682,14 +692,21 @@ class MaterialsFacet(Facet):
 
     # -- where things came from --------------------------------------------------------------------------------------------------------------------
     def made(self, where: str, args: tuple = ()) -> list[dict[str, Any]]:
-        return self.rows("SELECT m.*, s.revision AS now_rev, s.title AS now_title, r.revision AS result_now, r.title AS result_now_title FROM made m "
+        return self.rows("SELECT m.*, s.revision AS now_rev, s.traits AS now_traits, s.title AS now_title, r.revision AS result_now, r.title AS result_now_title FROM made m "
                          f"LEFT JOIN things s ON s.uri=m.source_uri LEFT JOIN things r ON r.uri=m.result_uri WHERE {where} ORDER BY m.id DESC", args)
 
     @staticmethod
     def _late(m: dict[str, Any]) -> bool:
         """Whether the origin is another than the one it was made from."""
         if m["source_uri"]:
-            return bool(m["source_rev"] and m["now_rev"] and m["now_rev"] != m["source_rev"])
+            changed = bool(m["source_rev"] and m["now_rev"] and m["now_rev"] != m["source_rev"])
+            if changed and m.get("used") and m.get("now_traits"):          # only what it shows of its origin leaves it behind
+                try:
+                    return fw.judge(fw.clean_stages(json.loads(m["now_traits"])), json.loads(m["used"]), json.loads(m["reads"] or "[]") or fw.PARTS,
+                                    json.loads(m["source_at"]) if m["source_at"] else None)["state"] == "old"
+                except ValueError:
+                    return True
+            return changed
         return bool(m["source_path"]) and file_revision(m["source_path"]) not in ("", m["source_rev"])
 
     def made_row(self, m: dict[str, Any]) -> dict[str, Any]:
@@ -704,7 +721,7 @@ class MaterialsFacet(Facet):
 
     def stale(self, *, uri: str = "") -> dict[str, Any]:
         """The results whose origin has changed since they were made."""
-        rows = self.made("m.whole=1 AND m.replaced_by IS NULL AND m.source_rev<>'' AND (m.source_uri='' OR s.revision<>m.source_rev)"
+        rows = self.made("m.whole=1 AND m.replaced_by IS NULL AND m.offer IN ('', 'kept') AND m.source_rev<>'' AND (m.source_uri='' OR s.revision<>m.source_rev)"
                          + (" AND (m.source_uri=? OR m.result_uri=?)" if uri else ""), (uri, uri) if uri else ())
         items = [r for r in (self.made_row(m) for m in rows if self._late(m)) if not r["result"]["gone"]]
         return {"ok": True, "total": len(items), "items": items[:200]}
@@ -749,7 +766,7 @@ class MaterialsFacet(Facet):
 
     def _tell_stale(self, uri: str) -> None:
         """Say once per revision that what was made from ``uri`` has been left behind."""
-        rows = [m for m in self.made("m.source_uri=? AND m.whole=1 AND m.replaced_by IS NULL", (uri,))
+        rows = [m for m in self.made("m.source_uri=? AND m.whole=1 AND m.replaced_by IS NULL AND m.offer IN ('', 'kept')", (uri,))
                 if self._late(m) and m["told_rev"] != m["now_rev"] and not self.made_row(m)["result"]["gone"]]
         if not rows:
             return

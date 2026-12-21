@@ -51,6 +51,7 @@ FACET_MODULES = (
     "flows",
     "materials",
     "desk",
+    "world",
     "worktrack",
     "purchases",
     "web",

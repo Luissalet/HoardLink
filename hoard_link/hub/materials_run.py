@@ -26,6 +26,7 @@ from typing import Any, Optional
 from urllib.parse import quote
 
 from .. import fam_materials as fm
+from .. import fam_world as fw
 
 logger = logging.getLogger("hoard_hub.materials")
 
@@ -84,8 +85,9 @@ class Runner:
         return lang if lang in ("es", "en") else "es"
 
     # -- starting -------------------------------------------------------------------------------------------------------------
-    def convert(self, args: dict[str, Any], *, replaces: Optional[int] = None, by: str = "hub") -> dict[str, Any]:
-        """Start a conversion: ``{uri | path | text | url, to | route, into?, title?, args?, project?, lang?}``."""
+    def convert(self, args: dict[str, Any], *, replaces: Optional[int] = None, by: str = "hub", offers: Optional[int] = None) -> dict[str, Any]:
+        """Start a conversion: ``{uri | path | text | url, to | route, into?, title?, args?, project?, lang?}``. A ``uri`` may carry
+        the moment of the story (``#at:``). ``replaces`` leaves the older result out; ``offers`` puts the new one beside it."""
         facet, reg = self.facet, self.facet.registry()
         if self.flows is None:
             return {"ok": False, "status": 503, "error": "errands are not available"}
@@ -100,6 +102,13 @@ class Runner:
                 return {"ok": False, "status": 404, "reason": "unknown_app", "error": "no installed app owns that address"}
             start = {"uri": ref.uri, "app": ref.app, "kind": ref.kind, "id": ref.id, "type": holder.type, "title": (row or {}).get("title") or ref.id,
                      "revision": (row or {}).get("revision") or ""}
+            world, at = self.hub.facet("world"), fw.split_moment(uri)[1]
+            if world is not None and (row or {}).get("traits"):
+                try:
+                    moment, values = world.snapshot(row, at)
+                except ValueError as exc:
+                    return {"ok": False, "status": 400, "reason": "bad_moment", "error": str(exc)}
+                start.update(at=moment, traits=values)
         else:
             start, problem = self._loose(args)
             if start is None:
@@ -146,7 +155,9 @@ class Runner:
                           "arguments": {"export": route.export, "from": previous}})
         title, lang = " ".join(str(args.get("title") or "").split())[:200], self.lang(args)
         meta = {"start": start, "to": wanted or shown["to"], "route": route.id, "into": into, "title": title, "args": given, "lang": lang,
-                "project": args.get("project"), "replaces": replaces, "by": by, "time": shown["time"], "does": shown["does"]}
+                "project": args.get("project"), "replaces": replaces, "offers": offers, "by": by, "time": shown["time"], "does": shown["does"]}
+        if start.get("traits"):
+            meta["reads"] = fw.reads_for(route.export or shown["to_type"], args.get("reads") or (route.steps[0].entry.get("reads") if route.steps else None))
         flow_id = f"mat-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
         begun = self.flows.adopt({"flow_id": flow_id, "title": f"{title or start['title']} → {shown['to_label'][lang]}", "steps": steps}, {"material": meta})
         if not begun.get("ok"):
@@ -419,7 +430,7 @@ class Runner:
             return known
         got = held
         if held.get("uri"):
-            got = self.facet.take(held["uri"], args["takes"])
+            got = self.facet.take(held["uri"] + (f"#at:{held['at']['id']}" if held.get("at") else ""), args["takes"])
             if not got.get("ok"):
                 raise NoMaterial(f"{held.get('title') or held['uri']}: {got.get('error') or 'could not be taken out'}")
         type_ = got.get("type") or args["takes"]
@@ -563,8 +574,11 @@ class Runner:
         options = json.dumps({k: meta.get(k) for k in ("title", "args", "lang", "project", "to") if meta.get(k)}, ensure_ascii=False)
         near = {k: source.get(k) or "" for k in ("uri", "revision", "title")}
         columns = ("flow_id, result_uri, result_path, result_type, result_title, result_rev, app, into_uri, ts, source_uri, source_path, source_title, source_rev, "
-                   "route, options, whole")
-        insert = f"INSERT INTO made({columns}) VALUES({','.join('?' * 16)})"
+                   "route, options, whole, source_at, reads, used, offer, offers")
+        insert = f"INSERT INTO made({columns}) VALUES({','.join('?' * 21)})"
+        reads = meta.get("reads") or []
+        world = (json.dumps(source["at"], ensure_ascii=False) if source.get("at") else "", json.dumps(reads), json.dumps(fw.only(source["traits"], reads), ensure_ascii=False)) \
+            if source.get("traits") else ("", "", "")
         for step in flow["steps"]:
             result, final = step.get("result") or {}, step is flow["steps"][-1]
             if not final and not result.get("uri"):
@@ -574,9 +588,9 @@ class Runner:
                    result.get("revision") or "", result.get("app") or step["app"], into or "", time.time())
             if final:
                 last = self.facet.write(insert, (*row, source.get("uri") or "", source.get("path") or "", source.get("title") or "", source.get("revision") or "",
-                                                 meta["route"], options, 1))
+                                                 meta["route"], options, 1, *world, "pending" if meta.get("offers") else "", meta.get("offers")))
             if near["uri"] and (not final or near["uri"] != source.get("uri")) and result.get("uri") != near["uri"]:
-                self.facet.write(insert, (*row, near["uri"], "", near["title"], near["revision"], "", "{}", 0))
+                self.facet.write(insert, (*row, near["uri"], "", near["title"], near["revision"], "", "{}", 0, "", "", "", "", None))
             if result.get("uri"):
                 near = {k: result.get(k) or "" for k in ("uri", "revision", "title")}
         if meta.get("replaces") and last:
@@ -586,6 +600,9 @@ class Runner:
         result, refs = shown["result"] or {}, self.hub.facet("refs")
         if refs is not None and source.get("uri") and result.get("uri") and source["uri"] != result["uri"]:
             refs.link(source["uri"], result["uri"], "made_into", from_label=source.get("title") or "", to_label=result.get("title") or "")
+        if source.get("traits"):
+            self.hub.events.emit("world.offer" if meta.get("offers") else "world.changed", {"source": source["uri"], "what": "made", "title": source.get("title"), "id": last,
+                                                                                           "result": result.get("uri") or result.get("path"), "type": result.get("type")})
         self.hub.events.emit("materials.converted", {"id": flow["flow_id"], "title": flow.get("title"), "from": source.get("uri") or source.get("path"),
                                                      "result": result.get("uri") or result.get("path") or result.get("url"), "type": result.get("type"), "app": result.get("app")})
         self._tell(flow, shown)

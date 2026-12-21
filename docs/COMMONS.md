@@ -71,6 +71,7 @@ Each area has its own page with the full API, the copies it replaces (with paths
 | Documents and search | `docs.textsearch`, `docs.chunking`, `docs.sniff`, `docs.pageranges`, `docs.vecmath`, `docs.citations`, `docs.textclean`, `docs.readers_lite`, `docs.imaging`, `docs.archives` | `docs.js` | [commons/docs.md](commons/docs.md) |
 | Money, dates and personal data | `text`, `money`, `dates`, `idcheck`, `tracking`, `merchants`, `ics`, `bizdays` | `text.js`, `money.js`, `dates.js`, `idcheck.js`, `tracking.js`, `merchants.js`, `ics.js` | [commons/commerce.md](commons/commerce.md) |
 | Notifications and mail | `notify_channels`, `fam_notify.Router`, `mail_helper`, `fam_mail.FaustusHelper`, `fam_mail.MailRouter` | in `hoard-link.js` | [commons/notify-mail.md](commons/notify-mail.md) |
+| One world (traits of a character by moment, what was left behind) | `fam_world`, `ui/world.js` | `world.js` | [commons/world.md](commons/world.md) |
 | Proposals (an agent's changes, kept or discarded one by one) | `fam_proposals` | `fam-proposals.js`, `proposals.js` | [commons/proposals.md](commons/proposals.md) |
 | App plumbing | `atomic`, `tokens`, `ids`, `sqlkit`, `paths`, `net`, `appconfig`, `lanes`, `waiting`, `guard`, `agentkit` (+ `agent_journal`), `service`, `bridge` | `server.js`, `express.js` | [commons/plumbing.md](commons/plumbing.md) |
 | Printed codes and the phone | `codes` (QR, Data Matrix, short codes), `phone` (private network, home network) | — | [commons/codes.md](commons/codes.md) |

@@ -11,16 +11,17 @@ import { fileURLToPath } from "node:url";
 import { status as familyStatus } from "../hoard-link.js";
 
 export const SCRIPT_PATH = "/api/family/gestures.js";
+export const WORLD_PATH = "/api/family/world.js";
 export const THEME_PATH = "/api/family/theme.css";
 export const INFO_PATH = "/api/family/gestures/info";
 export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
-export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name)]);
+export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, WORLD_PATH, THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name)]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
-export const GET_ALLOWED = /^\/api\/(apps|open|(things|materials|tray|night|proposals)(\/.*)?)$/;
-export const POST_ALLOWED = /^\/api\/(search|open|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*)$/;
+export const GET_ALLOWED = /^\/api\/(apps|open|(things|materials|tray|night|proposals|world)(\/.*)?)$/;
+export const POST_ALLOWED = /^\/api\/(search|open|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|world\/.*)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
 /** Routes that answer bytes (an image, a sound), where only the status can say that there are none. */
@@ -92,6 +93,7 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
     return send(res, body, type);
   };
   app.get(SCRIPT_PATH, (req, res) => marked(req, res, read("gestures.js"), "application/javascript; charset=utf-8"));
+  app.get(WORLD_PATH, (req, res) => marked(req, res, read("world.js") || "", "application/javascript; charset=utf-8"));
   app.get(THEME_PATH, (req, res) => marked(req, res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));
   app.get(INFO_PATH, (req, res) => send(res, JSON.stringify(describe(manifest, { app: appId || familyStatus().app || "", name, things: hasRoute(app, "/api/family/things/preview") })), "application/json", "no-store"));
   for (const file of FONTS) {
