@@ -223,7 +223,10 @@ class KeepAliveFacet(Facet):
             return  # The serving Hub itself has a listener. The sample is unavailable.
         started, unblocked = set(), []
         for app in self._local_candidates():
-            if app.port not in listeners or procs.health(app, listeners).state != "healthy":
+            if app.port not in listeners:
+                continue
+            health = procs.health(app, listeners)
+            if health.state != "healthy" or getattr(health, "asleep", False):      # asleep: open at the app host, but nobody has used it
                 continue
             if self.hub.automation_blocked(app.id):
                 # Stopped by hand, then brought back outside the Hub: count it only when the process began

@@ -7,8 +7,8 @@
       start_all: "Start all", stop_all: "Stop all", rescan: "Rescan", refresh: "Refresh", close: "Close",
       manage_app: "Manage", app_details: "Details", start_open: "Start and open", no_match: "No applications match these filters.", open_window: "Open", open_browser: "Browser", start: "Start", stop: "Stop", restart: "Restart",
       close_windows: "Close windows", folder: "Folder", log: "Log", filter: "Filter apps…",
-      counts: (c) => `${c.total} apps · ${c.running} running · ${c.windows} windows`,
-      state: { running: "running", starting: "starting", unknown: "checking", foreign: "port busy", down: "stopped" },
+      counts: (c) => `${c.total} apps · ${c.running} running${c.asleep ? ` · ${c.asleep} asleep` : ""} · ${c.windows} windows`,
+      state: { running: "running", asleep: "ready, asleep", starting: "starting", unknown: "checking", foreign: "port busy", down: "stopped" },
       faustus_on: "Faustus reachable", faustus_off: "Faustus not running",
       faustus_starting: "Faustus starting…", faustus_stopping: "Faustus stopping…",
       unavailable: "unavailable", gpu_free: "free",
@@ -46,8 +46,8 @@
       start_all: "Arrancar todo", stop_all: "Parar todo", rescan: "Reescanear", refresh: "Actualizar", close: "Cerrar",
       manage_app: "Gestionar", app_details: "Detalles", start_open: "Iniciar y abrir", no_match: "No hay aplicaciones que coincidan con estos filtros.", open_window: "Abrir", open_browser: "Navegador", start: "Arrancar", stop: "Parar", restart: "Reiniciar",
       close_windows: "Cerrar ventanas", folder: "Carpeta", log: "Log", filter: "Filtrar apps…",
-      counts: (c) => `${c.total} apps · ${c.running} en marcha · ${c.windows} ventanas`,
-      state: { running: "en marcha", starting: "arrancando", unknown: "comprobando", foreign: "puerto ocupado", down: "parada" },
+      counts: (c) => `${c.total} apps · ${c.running} en marcha${c.asleep ? ` · ${c.asleep} en reposo` : ""} · ${c.windows} ventanas`,
+      state: { running: "en marcha", asleep: "en reposo", starting: "arrancando", unknown: "comprobando", foreign: "puerto ocupado", down: "parada" },
       faustus_on: "Faustus accesible", faustus_off: "Faustus apagado",
       faustus_starting: "Faustus arrancando…", faustus_stopping: "Parando Faustus…",
       unavailable: "no disponible", gpu_free: "libres",
@@ -144,7 +144,8 @@
     window.dispatchEvent(new CustomEvent('hub:apps', {detail: {apps: availableApps}}));
     window.dispatchEvent(new CustomEvent('hub:snapshot', {detail: {snapshot, apps: availableApps, busy: [...busy], faustusPending: [...faustusPending], batchBusy}}));
     const apps = availableApps.filter((a) => {
-      if (stateFilter === "running" && a.state !== "running") return false;
+      if (stateFilter === "running" && (a.state !== "running" || a.asleep)) return false;
+      if (stateFilter === "asleep" && !a.asleep) return false;
       if (stateFilter === "stopped" && a.state !== "down") return false;
       if (stateFilter === "attention" && !["foreign", "starting"].includes(a.state) && a.launchable) return false;
       if (categoryFilter !== "todas" && window.HubDiscovery.category(a) !== categoryFilter) return false;
@@ -152,7 +153,8 @@
     });
     counts.textContent = t("counts", {
       total: availableApps.length,
-      running: availableApps.filter((app) => app.state === "running").length,
+      running: availableApps.filter((app) => app.state === "running" && !app.asleep).length,
+      asleep: availableApps.filter((app) => app.asleep).length,
       windows: availableApps.reduce((sum, app) => sum + (app.windows || []).length, 0),
     });
     empty.hidden = apps.length > 0;
@@ -162,7 +164,8 @@
     const order = [];
     // Live apps first, then the rest by name: what is running is what you reach for.
     const rank = { running: 0, starting: 1, foreign: 2 };
-    apps.sort((x, y) => ((rank[x.state] ?? 3) - (rank[y.state] ?? 3)) || x.name.localeCompare(y.name));
+    const place = (a) => a.asleep ? 3 : rank[a.state] ?? 4;
+    apps.sort((x, y) => (place(x) - place(y)) || x.name.localeCompare(y.name));
     for (const a of apps) {
       let el = existing.get(a.id);
       if (!el) { el = tpl.content.firstElementChild.cloneNode(true); el.dataset.id = a.id; localize(el); bindCard(el); }
@@ -453,8 +456,8 @@
   }
 
   function updateCard(el, a) {
-    const busyNow = busy.has(a.id);
-    el.className = `card ${a.state}${busyNow ? " busy" : ""}`;
+    const busyNow = busy.has(a.id), shown = a.asleep ? "asleep" : a.state;
+    el.className = `card ${shown}${busyNow ? " busy" : ""}`;
     const img = $(".icon", el);
     img.onerror=()=>{if(!img.src.endsWith('/ui/fallback-icon.svg'))img.src='/ui/fallback-icon.svg';};
     // Keep a cached fallback separate from an icon found by a later rescan.
@@ -463,8 +466,9 @@
     $("h2", el).textContent = a.name;
     $("h2", el).title = a.id;
     const pill = $(".pill.state", el);
-    pill.className = `pill state ${a.state}`;
-    pill.textContent = t("state")[a.state] || a.state;
+    pill.className = `pill state ${shown}`;
+    pill.textContent = t("state")[shown] || shown;
+    pill.title = a.asleep ? (lang === "es" ? "No ocupa memoria. Se carga al abrirla o usarla." : "Uses no memory. It loads when it is opened or used.") : "";
     $(".port", el).textContent = a.port ? `:${a.port}` : "";
     const live = $(".live-meta", el);
     if (live) live.textContent = a.process ? [a.process.uptime_s != null ? fmtUptime(a.process.uptime_s) : "", a.process.rss_mb != null ? `${Math.round(a.process.rss_mb)} MB` : ""].filter(Boolean).join(" · ") : (a.port ? `:${a.port}` : "");

@@ -153,7 +153,7 @@
     for (const n of document.querySelectorAll('[data-hub-copy]')) n.textContent = ({state:tr('Estado','State'),catalog_actions:tr('Gestionar catálogo','Manage catalog'),startup_groups:tr('Grupos de arranque','Startup groups')})[n.dataset.hubCopy] || n.textContent;
     $('#hub-connections-heading').textContent = tr('Conexiones y motores','Connections and engines');
     $('#hub-connections-description').textContent = tr('Servicios compartidos por todas las aplicaciones.','Services shared across every application.');
-    const labelsByState = {all:tr('Todas las aplicaciones','All applications'),running:tr('En marcha','Running'),stopped:tr('Paradas','Stopped'),attention:tr('Con incidencias','Needs attention')};
+    const labelsByState = {all:tr('Todas las aplicaciones','All applications'),running:tr('En marcha','Running'),asleep:tr('En reposo','Asleep'),stopped:tr('Paradas','Stopped'),attention:tr('Con incidencias','Needs attention')};
     for (const option of $('#app-state-filter').options) option.textContent = labelsByState[option.value];
     const categories=window.HubDiscovery.categories(es());
     document.querySelectorAll('.hub-app-categories button').forEach((b,i)=>{b.textContent=categories[i][1];});

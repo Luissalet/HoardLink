@@ -9,10 +9,12 @@
   const gb = mb => (mb / 1024).toFixed(1);
   let snap = null, apps = [], busy = new Set(), fPending = new Set(), batchBusy = false, gpu = null;
   const mounts = new Set();
-  const STATES = {running: ['En marcha', 'Running'], starting: ['Arrancando', 'Starting'], unknown: ['Comprobando', 'Checking'], foreign: ['Puerto ocupado', 'Port busy'], down: ['Parada', 'Stopped'], unavailable: ['No disponible', 'Unavailable']};
-  const stateOf = app => app.state === 'down' && !app.launchable ? 'unavailable' : app.state;
+  const STATES = {running: ['En marcha', 'Running'], asleep: ['En reposo', 'Asleep'], starting: ['Arrancando', 'Starting'], unknown: ['Comprobando', 'Checking'], foreign: ['Puerto ocupado', 'Port busy'], down: ['Parada', 'Stopped'], unavailable: ['No disponible', 'Unavailable']};
+  // Asleep: the app host keeps its port and loads it with the first request, so it opens like a running one.
+  const stateOf = app => app.asleep ? 'asleep' : app.state === 'down' && !app.launchable ? 'unavailable' : app.state;
+  const answers = app => app.state === 'running';
   const stateText = state => tr(...(STATES[state] || [state, state]));
-  const rank = {running: 0, starting: 1, unknown: 2, foreign: 3, down: 4, unavailable: 5};
+  const rank = {running: 0, starting: 1, unknown: 2, foreign: 3, asleep: 4, down: 5, unavailable: 6};
   const sorted = list => [...list].sort((a, b) => (rank[stateOf(a)] - rank[stateOf(b)]) || a.name.localeCompare(b.name));
   const icon = app => window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon';
   function img(app, size) {
@@ -21,10 +23,11 @@
     return i;
   }
   function tally() {
-    const c = {total: apps.length, running: 0, starting: 0, attention: 0, stopped: 0, unavailable: 0};
+    const c = {total: apps.length, running: 0, asleep: 0, starting: 0, attention: 0, stopped: 0, unavailable: 0};
     for (const a of apps) {
       const s = stateOf(a);
       if (s === 'running') c.running++;
+      else if (s === 'asleep') c.asleep++;
       else if (s === 'starting') { c.starting++; c.attention++; }
       else if (s === 'foreign') c.attention++;
       else if (s === 'unavailable') c.unavailable++;
@@ -199,16 +202,17 @@
     b.append(svg(name)); b.onclick = event => { event.stopPropagation(); onclick(event); }; return b;
   }
   const appById = id => apps.find(a => a.id === id);
-  const canOpen = a => stateOf(a) === 'running' || (a.launchable && stateOf(a) !== 'unavailable');
+  const canOpen = a => answers(a) || (a.launchable && stateOf(a) !== 'unavailable');
   const act = {
     window: a => window.hubOpenApplication?.(a.id),
     // A running app opens in a tab right away (synchronous, so the browser allows it); a stopped one is
     // started by the Hub, which then opens it in the default browser.
     tab: a => {
-      if (stateOf(a) === 'running' && a.url) { const w = window.open(a.url, '_blank'); if (w) { try { w.opener = null; } catch (_) { /* cross-origin */ } return; } }
+      if (answers(a) && a.url) { const w = window.open(a.url, '_blank'); if (w) { try { w.opener = null; } catch (_) { /* cross-origin */ } return; } }
       window.hubAppAction?.(a.id, 'open', {mode: 'browser'}, tr('abierta en el navegador', 'opened in the browser'));
     },
     start: a => window.hubAppAction?.(a.id, 'start'),
+    sleep: a => window.hubAppHost?.sleep(a.id),
     stop: a => window.hubAppAction?.(a.id, 'stop'),
     restart: a => window.hubAppAction?.(a.id, 'restart'),
     closeWindows: a => window.hubAppAction?.(a.id, 'close-windows'),
@@ -220,7 +224,7 @@
   // The one power control: start what is stopped, stop what runs.
   function powerButton(a) {
     const s = stateOf(a), working = busy.has(a.id) || batchBusy;
-    if (s === 'running' || s === 'starting') return iconButton('stop', tr('Parar', 'Stop') + ' ' + a.name, () => act.stop(a), 'is-stop' + (working || (!a.stoppable && s !== 'starting') ? ' is-disabled' : ''));
+    if (answers(a) || s === 'starting') return iconButton('stop', tr('Parar', 'Stop') + ' ' + a.name, () => act.stop(a), 'is-stop' + (working || (!a.stoppable && s !== 'starting') ? ' is-disabled' : ''));
     if (s === 'down' || (s === 'foreign' && a.port_adaptable)) return iconButton('play', tr('Arrancar sin abrir', 'Start without opening') + ' · ' + a.name, () => act.start(a), 'is-play' + (working || !a.launchable ? ' is-disabled' : ''));
     return null;
   }
@@ -250,8 +254,10 @@
     if (a.url) item('copy', tr('Copiar dirección', 'Copy address'), act.copy);
     sep();
     if (s === 'down' || (s === 'foreign' && a.port_adaptable)) item('play', s === 'foreign' ? tr('Arrancar en otro puerto', 'Start on another port') : tr('Arrancar sin abrir', 'Start without opening'), act.start, {disabled: working || !a.launchable});
+    if (s === 'asleep') item('play', tr('Cargar ahora', 'Load now'), act.start, {disabled: working});
+    if (s === 'running' && a.hosted?.sleep) item('close', tr('Poner en reposo', 'Put to sleep'), act.sleep, {disabled: working || !!a.hosted.open_requests});
     if (s === 'running') item('restart', tr('Reiniciar', 'Restart'), act.restart, {disabled: working || !a.launchable});
-    if (s === 'running' || s === 'starting') item('stop', tr('Parar', 'Stop'), act.stop, {disabled: working || (!a.stoppable && s !== 'starting'), danger: true});
+    if (answers(a) || s === 'starting') item('stop', tr('Parar', 'Stop'), act.stop, {disabled: working || (!a.stoppable && s !== 'starting'), danger: true});
     const wins = (a.windows || []).length;
     if (wins) item('close', tr(`Cerrar sus ventanas (${wins})`, `Close its windows (${wins})`), act.closeWindows, {disabled: working});
     sep();
@@ -332,10 +338,10 @@
   }
 
   // ---- status table ------------------------------------------------------------------------------------------
-  const FILTERS = [['all', ['Todos', 'All']], ['running', ['En marcha', 'Running']], ['attention', ['Incidencias', 'Attention']], ['stopped', ['Parados', 'Stopped']], ['unavailable', ['No disponibles', 'Unavailable']]];
+  const FILTERS = [['all', ['Todos', 'All']], ['running', ['En marcha', 'Running']], ['asleep', ['En reposo', 'Asleep']], ['attention', ['Incidencias', 'Attention']], ['stopped', ['Parados', 'Stopped']], ['unavailable', ['No disponibles', 'Unavailable']]];
   const matches = (app, filter) => {
     const s = stateOf(app);
-    return filter === 'all' || (filter === 'running' && s === 'running') || (filter === 'attention' && (s === 'foreign' || s === 'starting')) || (filter === 'stopped' && s === 'down') || (filter === 'unavailable' && s === 'unavailable');
+    return filter === 'all' || (filter === 'running' && s === 'running') || (filter === 'asleep' && s === 'asleep') || (filter === 'attention' && (s === 'foreign' || s === 'starting')) || (filter === 'stopped' && s === 'down') || (filter === 'unavailable' && s === 'unavailable');
   };
   function savedFilter() { try { return localStorage.getItem('hub.status.filter') || 'all'; } catch (_) { return 'all'; } }
   function table(box) {
@@ -354,7 +360,7 @@
       box.append(tools, wrap, empty);
     }
     const filter = savedFilter(); const c = tally();
-    const n = {all: c.total, running: c.running, attention: c.attention, stopped: c.stopped, unavailable: c.unavailable};
+    const n = {all: c.total, running: c.running, asleep: c.asleep, attention: c.attention, stopped: c.stopped, unavailable: c.unavailable};
     for (const b of box.querySelectorAll('.hub-seg button')) {
       const [id, label] = FILTERS.find(x => x[0] === b.dataset.filter);
       b.textContent = `${tr(...label)} ${n[id]}`; b.setAttribute('aria-pressed', String(id === filter)); b.hidden = id !== 'all' && !n[id] && id !== filter;

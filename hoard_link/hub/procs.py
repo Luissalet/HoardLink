@@ -40,6 +40,10 @@ from typing import Any, Optional
 from .._process import popen_hidden, run_hidden
 from .registry import App
 
+#: A look the Hub takes on its own (a health check, a catalogue, an agenda, a search over every app) is not somebody using
+#: the app. The app host answers it from what it remembers of a sleeping app when it can, and otherwise loads the app and
+#: lets it sleep again right after.
+PASSIVE_HEADER = "X-Hoard-Passive"
 HEALTH_TIMEOUT_S = 1.5
 STOP_GRACE_S = 4.0
 NORMAL_PRIORITY_CLASS = getattr(subprocess, "NORMAL_PRIORITY_CLASS", 0x00000020)
@@ -78,6 +82,12 @@ class Health:
     detail: str = ""
     body: Any = None
 
+    @property
+    def asleep(self) -> bool:
+        """The app host answers for an app that is not loaded: it is available and loads with the first real request."""
+        hosted = self.body.get("hosted") if isinstance(self.body, dict) else None
+        return self.state == "healthy" and isinstance(hosted, dict) and hosted.get("loaded") is False
+
     def to_dict(self) -> dict[str, Any]:
         return {"state": self.state, "status": self.status, "service": self.service, "detail": self.detail}
 
@@ -92,7 +102,7 @@ def fetch_json(url: str, timeout: float = HEALTH_TIMEOUT_S, *, follow_redirects:
     """``(status, json-or-None)``; ``(None, None)`` when nothing answered.
     Ignores proxies: this is loopback, and a system proxy would otherwise
     swallow every probe."""
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "hoard-hub"})
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "hoard-hub", PASSIVE_HEADER: "1"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _LazyHTTPSHandler(),
                                          *([] if follow_redirects else [_NoRedirect()]))
     try:
@@ -418,10 +428,20 @@ def pid_running(pid: int) -> bool:
         return False
 
 
+#: Set by the app host (``app_host.py``) while it serves. A hosted app's port belongs to the host's front, so its process
+#: is found through the front: ``hosted_process(port)`` gives ``(True, pid or None when asleep)``, or None for any other port.
+hosted_process: Optional[Any] = None
+#: The front's own pid. Stopping it would take every hosted app down, so ``terminate_tree`` refuses.
+host_pid: Optional[Any] = None
+
+
 def find_app_process(app: App, listeners: Optional[dict[int, int]] = None) -> Optional[ProcInfo]:
     port = app.port
     if port is None:
         return None
+    hosted = hosted_process(port) if hosted_process is not None else None
+    if hosted is not None:
+        return proc_info(hosted[1], [port]) if hosted[1] else None
     listeners = listeners if listeners is not None else listening_pids()
     pid = listeners.get(port)
     if not pid:
@@ -436,6 +456,8 @@ def terminate_tree(pid: int, grace_s: float = STOP_GRACE_S, *, created_at: Optio
     Use ``exact_identity`` with an OS timestamp from an explicit confirmation."""
     if pid in _protected_pids():
         return {"ok": False, "error": "refusing to stop the hub itself or one of its ancestors"}
+    if host_pid is not None and pid == host_pid():
+        return {"ok": False, "error": "refusing: that process keeps the port of every hosted app; stop the app itself"}
     ps = _psutil()
     if ps is None:
         return {"ok": False, "error": "psutil is not installed: the hub cannot stop processes without it (pip install psutil)"}

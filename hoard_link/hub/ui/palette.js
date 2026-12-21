@@ -78,7 +78,7 @@
     for (const app of apps) {
       const running = app.state === 'running', starting = app.state === 'starting';
       const kw = [app.id, app.purpose, window.HubDiscovery?.description(app, es())].join(' ');
-      const state = running ? tr('En marcha', 'Running') : starting ? tr('Arrancando', 'Starting') : tr('Parada', 'Stopped');
+      const state = app.asleep ? tr('En reposo', 'Asleep') : running ? tr('En marcha', 'Running') : starting ? tr('Arrancando', 'Starting') : tr('Parada', 'Stopped');
       const opener = {id: 'open:' + app.id, mode: 'both', group: tr('Aplicaciones', 'Applications'), title: (running ? tr('Abrir ', 'Open ') : tr('Arrancar y abrir ', 'Start and open ')) + app.name,
         detail: state, keywords: kw, app, run: () => window.hubOpenApplication?.(app.id)};
       if (running || app.launchable) out.push(opener);

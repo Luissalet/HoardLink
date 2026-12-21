@@ -262,11 +262,18 @@ def _browser_name(name: Optional[str]) -> bool:
     return any(b in (name or "").lower() for b in _BROWSER_NAMES)
 
 
+def _name_of(process: Any) -> str:
+    try:
+        return process.name()
+    except Exception:  # noqa: BLE001 - it ended while the list was being read
+        return ""
+
+
 def _browsers(ps: Any) -> dict[int, Callable[[], Any]]:
     """Every browser process of the machine, by id, opened only when something is asked of it."""
     rows = recent_process_rows()
     if rows is None:
-        return {p.pid: (lambda p=p: p) for p in ps.process_iter() if _browser_name(p.name())}
+        return {p.pid: (lambda p=p: p) for p in ps.process_iter() if _browser_name(_name_of(p))}
     return {pid: functools.lru_cache(1)(lambda pid=pid: ps.Process(pid)) for pid, (_parent, name) in rows.items()
             if _browser_name(name)}
 

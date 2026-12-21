@@ -79,6 +79,7 @@ FACET_MODULES = (
     "knowledge_status",
     "parity",
     "brainbus",
+    "app_host",
     "keepalive",
     "disks",
     "app_restore",
@@ -91,6 +92,7 @@ FACET_MODULES = (
 
 # These facets can create processes independently of the app fixture launcher.
 _PROCESS_FACETS = frozenset({
+    "app_host",
     "agent_sessions", "agora_console", "compiled_ui", "executors", "eyes", "integration",
     "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "web",
 })

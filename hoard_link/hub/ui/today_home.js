@@ -332,7 +332,7 @@
     const li = row(); li.dataset.key = key;
     if (!confirmRow(key, li)) {
       const where = app.where;
-      const state = where ? tr(`en ${where}`, `on ${where}`) : ['running', 'foreign', 'starting'].includes(app.state) ? tr('en marcha', 'running') : tr('parada', 'stopped');
+      const state = where ? tr(`en ${where}`, `on ${where}`) : app.bucket === 'asleep' ? tr('en reposo', 'asleep') : ['running', 'foreign', 'starting'].includes(app.state) ? tr('en marcha', 'running') : tr('parada', 'stopped');
       const stopped = !where && !['running', 'foreign', 'starting'].includes(app.state);
       li.append(button(app.name, 'ht-main ht-link', () => openApp(app, key)));
       if (when) li.append(meta(when, 'ht-when'));
@@ -345,6 +345,7 @@
     const counts = el('p', 'ht-counts');
     const chip = (n, es, en, cls) => { const a = linkTo('', '#hub/apps', 'ht-count ' + cls); a.append(el('b', '', String(n || 0)), document.createTextNode(' ' + tr(es, en))); counts.append(a); };
     chip(c.running, 'en marcha', 'running', 'is-ok');
+    if (c.asleep) chip(c.asleep, 'en reposo', 'asleep', '');
     chip(c.stopped, 'paradas', 'stopped', '');
     chip(c.elsewhere, 'en otra máquina', 'on another machine', 'is-info');
     card.insertBefore(counts, list);

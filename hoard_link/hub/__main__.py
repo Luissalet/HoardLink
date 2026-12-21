@@ -252,6 +252,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     thread.start()
     if not cfg.isolated:
         hub.placement.link.start()      # Faustus on a Spark reaches this Hub through a tunnel while it is there
+        app_host = hub.facet("app_host")
+        if app_host is not None:
+            app_host.serve()
         keepalive = hub.facet("keepalive")
         if keepalive is not None and keepalive.serve():
             print("keep-alive: " + ", ".join(keepalive.apps()))

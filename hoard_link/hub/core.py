@@ -419,6 +419,13 @@ class Hub:
             "stoppable": bool(proc) and h.state == "healthy" and not proc.protected,
             "manually_stopped": self.automation_blocked(app.id),
         })
+        app_host = self.facet("app_host")
+        under_host = app_host.view(app) if app_host is not None else None
+        if under_host is not None:
+            # Loaded on demand by the app host: an app at rest is available, with no process of its own.
+            d["hosted"] = under_host
+            d["asleep"] = getattr(h, "asleep", False)
+            d["stoppable"] = True
         hosted = hosted_module(app)
         hosted_off = hosted is not None and module_off(h)
         if hosted_off:
@@ -648,8 +655,12 @@ class Hub:
                 return {"ok": False, "app": app_id, "error": "manually stopped; start it explicitly to resume"}
             if not automatic:
                 self._manual_stop([app_id], False)
-            pending = self._pending_start(app)
-            if pending is not None:
+            app_host = self.facet("app_host")
+            res = (app_host.start_app(app, load=not automatic) if app_host is not None and app_host.hosts(app) else None)
+            pending = self._pending_start(app) if res is None else None
+            if res is not None:
+                pass                    # loaded by the app host, or open there and waiting for its first request
+            elif pending is not None:
                 res = self._await_ready(app, pending) if wait else {"ok": True, "already": True, "pid": pending,
                                                                        "detail": "already starting"}
             else:
@@ -658,13 +669,7 @@ class Hub:
                     return dict(allocation, app=app_id)
                 launch_app = app
                 if app.launch:
-                    env = dict(app.launch.env)
-                    if app_id == "vulcan" and (programs := self.facet("local_programs")):
-                        env.update(programs.vulcan_blender_env() or {})
-                    if app_id == "writer":
-                        env["HOARD_HUB_DATA_DIR"] = self.config.data_dir
-                    launch_app = replace(app, launch=replace(
-                        app.launch, env=procs.app_launch_env(env, self.config.url, app_id=app_id)))
+                    launch_app = replace(app, launch=replace(app.launch, env=self.launch_env(app)))
                 res = procs.start_app(launch_app, self.config.logs_dir, wait=wait)
                 if allocation.get("previous_port"):
                     res.update(previous_port=allocation["previous_port"], port=allocation["port"])
@@ -694,6 +699,20 @@ class Hub:
             self._safe_emit("hub.app.started", {"app": app_id, "pid": res.get("pid"), "ready": res.get("ready")})
         return res
 
+
+    def launch_env(self, app: App) -> dict[str, Optional[str]]:
+        """The variables ``app`` is started with, on its own or under the app host (None removes one)."""
+        env = dict(app.launch.env) if app.launch else {}
+        if app.id == "vulcan" and (programs := self.facet("local_programs")):
+            env.update(programs.vulcan_blender_env() or {})
+        if app.id == "writer":
+            env["HOARD_HUB_DATA_DIR"] = self.config.data_dir
+        return procs.app_launch_env(env, self.config.url, app_id=app.id)
+
+    def start_lock(self, app_id: str) -> Any:
+        """The lock that serialises starting, stopping and opening one app."""
+        with self._lock:
+            return self._start_locks.setdefault(app_id, threading.RLock())
 
     def _safe_emit(self, type: str, data: dict[str, Any]) -> None:
         try:
@@ -780,6 +799,14 @@ class Hub:
 
     def _stop_app(self, app: App) -> dict[str, Any]:
         app_id = app.id
+        app_host = self.facet("app_host")
+        hosted = app_host.stop_app(app) if app_host is not None else None
+        if hosted is not None:
+            desktop.close_windows(app_id, self.config.profiles_dir)
+            if hosted.get("ok"):
+                by = getattr(self, "_stopping_by", {}).get(app_id)
+                self._safe_emit("hub.app.stopped", {"app": app_id, "pid": hosted.get("pid"), **({"by": by} if by else {})})
+            return {**hosted, "app": app_id}
         h = procs.health(app)
         proc = procs.find_app_process(app)
         tracked = self._spawned_process(app_id)

@@ -773,7 +773,8 @@ class TodayHomeFacet(Facet):
             if a.get("kind") not in (None, "app", "window-app") or absorbed_host(a.get("family")):
                 continue
             where = a.get("where")
-            bucket = "elsewhere" if where else "running" if a.get("state") in RUNNING_STATES else "stopped"
+            bucket = ("elsewhere" if where else "asleep" if a.get("asleep") else
+                      "running" if a.get("state") in RUNNING_STATES else "stopped")
             counts[bucket] += 1
             counts["total"] += 1
             rows.append({"id": a.get("id"), "name": a.get("name") or a.get("id"), "state": a.get("state"),

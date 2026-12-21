@@ -84,6 +84,10 @@ def token_owner(token: str, apps: list[App], hub_token: str, claimed: str = "") 
     return owners[0].id
 
 
+#: Calls the Hub makes on its own: they do not count as somebody using the app (``procs.PASSIVE_HEADER``).
+PASSIVE_CALLERS = frozenset({"hub", "hub-link-check"})
+
+
 def _post(url: str, body: dict[str, Any], token: str, timeout: float,
           extra_headers: Optional[dict[str, str]] = None) -> tuple[Optional[int], Any]:
     import json
@@ -119,7 +123,7 @@ def _get(url: str, token: str, timeout: float) -> tuple[Optional[int], Any]:
     import json
     import urllib.error
     import urllib.request
-    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "hoard-hub",
+    req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "hoard-hub", procs.PASSIVE_HEADER: "1",
                                                **({"Authorization": "Bearer " + token} if token else {})})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), procs._LazyHTTPSHandler(), NoRedirect())
     try:
@@ -152,7 +156,8 @@ def app_request(app: App, method: str, path: str, body: Optional[dict[str, Any]]
     import urllib.request
     token = read_token(app.token_file)
     data = None if body is None else json.dumps(body, default=str).encode("utf-8")
-    headers = {"Accept": "application/json", "User-Agent": "hoard-hub", **({"Content-Type": "application/json"} if data is not None else {}),
+    headers = {"Accept": "application/json", "User-Agent": "hoard-hub",
+               **({"Content-Type": "application/json"} if data is not None else {procs.PASSIVE_HEADER: "1"}),
                **({"Authorization": "Bearer " + token} if token else {})}
     req = urllib.request.Request(app.url + path, data=data, method=method.upper(), headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), procs._LazyHTTPSHandler(), NoRedirect())
@@ -216,7 +221,7 @@ def call_app(app: App, tool: str, arguments: Optional[dict[str, Any]] = None, *,
     token = read_token(app.token_file)
     t0 = time.monotonic()
     payload: dict[str, Any] = {"name": tool, "tool": tool, "arguments": args, "caller": caller}
-    headers: dict[str, str] = {}
+    headers: dict[str, str] = {procs.PASSIVE_HEADER: "1"} if caller in PASSIVE_CALLERS else {}
     reason_text = str(reason).strip()[:300] if reason is not None else ""
     if reason_text:
         payload["reason"] = reason_text

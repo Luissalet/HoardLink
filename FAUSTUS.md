@@ -226,6 +226,11 @@ y la espera entre consultas aumenta hasta 10 minutos.
 
 ## Apps kept alive
 
+Apps whose manifest declares `x-family.hosted` are loaded when they are used and leave the memory when they are not. A
+sleeping app is `running` with `asleep: true`: call it as usual, the first call loads it. `hub_app_host` says what is
+loaded, what is asleep and how much memory each uses; `hub_app_host_set` loads or puts to sleep one app, changes the idle
+time or gives an app its own permanent process. See [docs/commons/hosting.md](docs/commons/hosting.md).
+
 The Hub keeps a list of apps that live as long as it does (`data/keep-alive.json`,
 by default Darwin, Links, Talos, Kafka and Mopple). The serving Hub starts them when it
 comes up and checks them every minute, starting again any that fell, with a

@@ -54,7 +54,7 @@ def fixture(tmp_path, monkeypatch):
         assert token == "" and 0 < timeout <= 2
         assert urlsplit(url).port == APP_PORT
         assert payload == {"name": HEALTH_TOOL, "tool": HEALTH_TOOL, "arguments": {}, "caller": "hub-link-check"}
-        assert headers == {}
+        assert headers == {"X-Hoard-Passive": "1"}      # a look, not somebody using the app
         calls.append(("POST", urlsplit(url).path))
         return 200, {"ok": True, "result": {"ok": True, "private": PRIVATE}}
 
