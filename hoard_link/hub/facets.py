@@ -46,6 +46,7 @@ FACET_MODULES = (
     "open_uri",
     "handoffs",
     "flows",
+    "materials",
     "worktrack",
     "purchases",
     "web",

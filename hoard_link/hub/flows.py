@@ -26,6 +26,9 @@ the Hub, a lost answer or an app that was down:
   again, ``pending`` waits, ``missing`` sends it. A receiver without ``family_delivery_get`` is not written to twice
   on a guess: the step stops at ``needs_confirm`` until the resume lists it in ``confirm``.
 
+A step may be run by another facet (``via``, only through :meth:`FlowsFacet.adopt`): :mod:`materials` runs the
+conversions between apps that way, with the same state on disk, resume and list.
+
 The answer of the three tools is the errand: ``{ok, flow_id, state, steps: [{id, app, tool, status, request_id,
 result?, job_id?, error?}], next?, origin?, return_url?}`` where ``next`` is the first step not done and
 ``return_url`` the Hub page it was started from (:mod:`today_home`'s way back), when it was given one.
@@ -233,11 +236,12 @@ class FlowsFacet(Facet):
         return out
 
     # -- running ------------------------------------------------------------------------------------------------------
-    def _call(self, app: str, tool: str, arguments: dict[str, Any]) -> tuple[Optional[Any], Optional[str]]:
+    def _call(self, app: str, tool: str, arguments: dict[str, Any], *, timeout: Optional[float] = None,
+              reason: str = "") -> tuple[Optional[Any], Optional[str]]:
         """``(answer, None)`` or ``(None, error)``: one tool call through the Hub."""
         try:
-            res = self.hub.call_app(app, tool, arguments, caller="hub", timeout=self.step_timeout_s,
-                                    reason="resumable errand")
+            res = self.hub.call_app(app, tool, arguments, caller="hub", timeout=timeout or self.step_timeout_s,
+                                    reason=reason or "resumable errand")
         except Exception as exc:  # noqa: BLE001
             return None, f"{type(exc).__name__}: {exc}"[:300]
         if not res.get("ok"):
@@ -275,6 +279,16 @@ class FlowsFacet(Facet):
         props = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
         open_ = schema.get("additionalProperties", True) is not False
         return lambda key: key in props or (open_ and not props)
+
+    def properties(self, app: str, tool: str) -> dict[str, Any]:
+        """The arguments the live tool declares ({} when its catalogue cannot be read)."""
+        try:
+            rows = (self.hub.app_tools(app) or {}).get("tools") or []
+        except Exception:  # noqa: BLE001
+            rows = []
+        schema = next((t.get("inputSchema") for t in rows if isinstance(t, dict) and t.get("name") == tool), None)
+        props = schema.get("properties") if isinstance(schema, dict) else None
+        return props if isinstance(props, dict) else {}
 
     def _delivery(self, step: dict[str, Any]) -> tuple[str, Optional[Any]]:
         """What the receiver says about this step's request: ``("done", result)``, ``("pending", job)``,
@@ -314,6 +328,57 @@ class FlowsFacet(Facet):
             step.pop("retryable", None)
         step["finished"] = time.time()
 
+    def _run_via(self, flow: dict[str, Any], step: dict[str, Any], confirm: set[str]) -> None:
+        """A step another facet runs. It is only repeated on its own while its tool has not been called (``phase`` is not
+        ``sent``); after that the receiver is asked first, and then the person."""
+        runner = self.hub.facet(step["via"])
+        if runner is None:
+            step.update(status="failed", error=f"the {step['via']} part of the Hub is not available", retryable=True)
+            return self._save(flow)
+        results = {s["id"]: s.get("result") for s in flow["steps"] if s["status"] == "done"}
+
+        def mark(**fields: Any) -> None:
+            for key, value in fields.items():
+                if value is None:
+                    step.pop(key, None)
+                else:
+                    step[key] = value
+            self._save(flow)
+        out: Optional[dict[str, Any]] = None
+        if step["status"] in ("running", "needs_confirm") and step.get("phase") == "sent" and step["id"] not in confirm:
+            said, answer = self._delivery(step) if step.get("sent_request_id") else ("unknown", None)
+            if said == "done":
+                out = runner.flow_answer(flow, step, results, answer.get("result") if isinstance(answer, dict) else answer, mark)
+            elif said != "missing":
+                step.update(status="needs_confirm", error="the answer was lost and the receiver cannot say whether it got it; resume with "
+                                                          "confirm: [this step] to send it again")
+                return self._save(flow)
+        if out is None:
+            for field in ("error", "retryable", "finished", "asks"):
+                step.pop(field, None)
+            step.update(status="running", attempts=int(step.get("attempts") or 0) + 1, started=time.time())
+            if step.get("phase") != "waiting":
+                step["phase"] = "preparing"
+            self._save(flow)
+            try:
+                out = runner.flow_step(flow, step, results, mark)
+            except Exception as exc:  # noqa: BLE001 - the step keeps where it was
+                if type(exc).__name__ == "Stopped":
+                    raise
+                logger.exception("step %s of %s failed", step["id"], flow["flow_id"])
+                out = {"status": "lost" if step.get("phase") == "sent" else "failed", "error": f"{type(exc).__name__}: {exc}"[:300], "retryable": True}
+        step["finished"] = time.time()
+        if out["status"] == "lost":
+            step.update(status="needs_confirm", error=out.get("error"))
+        else:
+            for field in ("phase", "job"):
+                step.pop(field, None)
+            if out["status"] == "done":
+                step.update(status="done", result=out.get("result"))
+            else:
+                step.update(status="failed", error=out.get("error"), retryable=bool(out.get("retryable")))
+        self._save(flow)
+
     def run(self, flow_id: str, confirm: Optional[list[str]] = None, expected_updated=None) -> dict[str, Any]:
         """Run what is left of the errand, in order; a step whose needs are not done waits (``blocked``)."""
         if confirm is not None and (not isinstance(confirm, list) or not all(isinstance(s, str) for s in confirm)):
@@ -339,6 +404,9 @@ class FlowsFacet(Facet):
                 by_id = {s["id"]: s for s in flow["steps"]}
                 if any(by_id[n]["status"] != "done" for n in step.get("needs") or []):
                     step["status"] = "blocked"
+                    continue
+                if step.get("via"):
+                    self._run_via(flow, step, confirm)
                     continue
                 if step["status"] in ("running", "pending", "needs_confirm"):
                     said, answer = self._delivery(step)
@@ -393,7 +461,39 @@ class FlowsFacet(Facet):
         finally:
             with self._lock:
                 self._running.discard(flow_id)
+        self._finished(flow)
         return self.view(flow)
+
+    def _finished(self, flow: dict[str, Any]) -> None:
+        """Tell the facet that runs an errand's steps that a run of it has ended."""
+        for name in dict.fromkeys(s["via"] for s in flow["steps"] if s.get("via")):
+            hook = getattr(self.hub.facet(name), "flow_finished", None)
+            if callable(hook):
+                try:
+                    hook(flow)
+                except Exception:  # noqa: BLE001
+                    logger.exception("%s could not close %s", name, flow["flow_id"])
+
+    def adopt(self, args: dict[str, Any], extra: dict[str, Any]) -> dict[str, Any]:
+        """Keep, without running it, an errand whose steps another facet runs (``via`` in each step). ``extra`` is kept
+        with it. ``{ok, flow_id}``."""
+        flow, error = validate(args)
+        if flow is None:
+            return {"ok": False, "status": 400, "code": "bad_flow", "error": error}
+        for step, raw in zip(flow["steps"], args["steps"]):
+            if raw.get("via"):
+                step["via"] = str(raw["via"])
+        with self._lock:
+            if self._get(flow["flow_id"]) is not None:
+                return {"ok": False, "status": 409, "code": "flow_mismatch", "error": "an errand with this flow_id exists"}
+            self._save({**flow, **extra})
+        return {"ok": True, "flow_id": flow["flow_id"]}
+
+    def stored(self, key: str) -> list[dict[str, Any]]:
+        """The errands that carry ``key``, newest first."""
+        with self._lock:
+            rows = [f for f in self._load().values() if f.get(key)]
+        return sorted(rows, key=lambda f: f.get("created") or 0, reverse=True)
 
     # -- the three tools ------------------------------------------------------------------------------------------------
     def begin(self, args: dict[str, Any]) -> dict[str, Any]:

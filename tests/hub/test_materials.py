@@ -1,0 +1,430 @@
+"""The materials facet: the list of things, the routes worked out from the manifests, the conversions and their lineage."""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import threading
+import time
+import urllib.request
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlsplit
+
+import pytest
+
+from hoard_link import fam_materials as fm
+from hoard_link.hub import tools
+from hoard_link.hub.config import HubConfig
+from hoard_link.hub.core import Hub
+from hoard_link.hub.materials_graph import Registry
+
+from ._hub_fakes import _QuietServer, http, serve, ui_headers, wait_for
+from .conftest import free_port, write_manifest
+
+DOES = {"es": "Lo hace", "en": "Does it"}
+
+
+def _label(text):
+    return {"es": text, "en": text}
+
+
+READER = {"things": [{"kind": "article", "type": "page", "label": _label("Artículo"), "formats": ["text/markdown", "link/url"]}],
+          "accepts": [{"type": "link", "tool": "save_link", "args": {"url": "$url"}, "gives": {"kind": "article", "id": "id"}, "does": DOES}]}
+SLIDES = {"things": [{"kind": "deck", "type": "deck", "label": _label("Presentación"), "formats": ["deck/pptx", "document/pdf", "text/markdown"]}],
+          "accepts": [{"type": ["text/markdown", "text/plain"], "tool": "deck_from_markdown", "args": {"markdown": "$text", "title": "$title?"},
+                       "gives": {"kind": "deck", "id": "deck.id"}, "does": DOES},
+                      {"type": "image", "into": "deck", "tool": "asset_import", "args": {"deck_id": "$into", "path": "$path"}, "does": DOES}]}
+VOICE = {"accepts": [{"type": "text", "tool": "speak", "args": {"text": "$text"}, "gives": {"type": "audio/wav", "path": "file"}, "does": DOES, "time": "minutes",
+                      "asks": [{"arg": "voice", "label": _label("Voz"), "required": False}],
+                      "wait": {"job": "job", "tool": "job_get", "args": {"id": "$job"}, "state": "state", "done": "done", "every_s": 1}}]}
+VIDEO = {"things": [{"kind": "clip", "type": "video", "label": _label("Clip"), "formats": ["video/mp4"]}],
+         "accepts": [{"type": "audio", "tool": "clip_from_audio", "args": {"path": "$path"}, "gives": {"kind": "clip", "id": "id"}, "does": DOES},
+                     {"type": "video", "tool": "publish", "args": {"path": "$path"}, "gives": {"type": "link/url", "url": "url"}, "does": DOES, "outside": True}]}
+
+
+def _registry(**apps):
+    return Registry([{"id": a, "name": a.title(), "family": f if "handoffs" in f else {"materials": f}} for a, f in apps.items()])
+
+
+# ---- the graph -----------------------------------------------------------------------------------------------------------
+
+def test_a_route_between_apps_that_do_not_know_each_other():
+    reg = _registry(reader=READER, slides=SLIDES, voice=VOICE, video=VIDEO)
+    start = reg.holder("reader", "article")
+    best = reg.routes(start, "deck")
+    assert [r.id for r in best] == ["reader/article>text/markdown>slides:deck_from_markdown"]
+    shown = reg.describe(best[0])
+    assert shown["to"] == "deck" and shown["app"] == "slides" and shown["steps"][0]["takes"] == "text/markdown"
+    far = reg.routes(start, "video")
+    assert [[s.id for s in r.steps] for r in far] == [["voice:speak", "video:clip_from_audio"]]
+    assert reg.build(far[0].id).id == far[0].id
+
+
+def test_a_thing_is_saved_as_a_format_and_a_result_too():
+    reg = _registry(reader=READER, slides=SLIDES)
+    assert [r.id for r in reg.routes(reg.holder("slides", "deck"), "document/pdf")] == ["slides/deck>document/pdf"]
+    best = reg.routes(reg.holder("reader", "article"), "document/pdf")[0]
+    assert best.id == "reader/article>text/markdown>slides:deck_from_markdown>document/pdf"
+    assert [s["tool"] for s in reg.describe(best)["steps"]] == ["deck_from_markdown", "family_material"]
+    assert reg.build(best.id).export == "document/pdf"
+
+
+def test_without_a_target_everything_nearest_first_and_nothing_published():
+    reg = _registry(reader=READER, slides=SLIDES, voice=VOICE, video=VIDEO)
+    ids = [[s.id for s in r.steps] for r in reg.routes(reg.holder("reader", "article"), limit=60)]
+    assert ids == [["slides:deck_from_markdown"], ["voice:speak"], ["voice:speak", "video:clip_from_audio"]]
+    assert reg.routes(reg.holder("video", "clip"), limit=60, outside=True) == []      # an app does not hand to itself
+    loose = reg.loose("video/mp4")
+    assert reg.routes(loose, "link") == [] and len(reg.routes(loose, "link", outside=True)) == 1
+    assert reg.routes(reg.loose("image/png"), "deck") == []                           # adding to a thing needs the thing
+    assert len(reg.routes(reg.loose("image/png"), into=("slides", "deck"))) == 1
+
+
+def test_no_silly_routes():
+    describe = {"accepts": [{"type": "image", "tool": "caption", "args": {"path": "$path"}, "gives": {"type": "text/plain", "text": "text"}, "does": DOES, "quality": "guess"}]}
+    sculpt = {"accepts": [{"type": "text", "tool": "sculpt", "args": {"prompt": "$text"}, "gives": {"type": "mesh/stl", "path": "p"}, "does": DOES, "quality": "guess"}]}
+    agenda = {"accepts": [{"type": "text", "tool": "task_add", "args": {"text": "$text"}, "gives": {"type": "task/json", "json": "task"}, "does": DOES}]}
+    typist = {"accepts": [{"type": "task", "tool": "task_print", "args": {"task": "$json"}, "gives": {"type": "document/pdf", "path": "p"}, "does": DOES}]}
+    reg = _registry(describe=describe, sculpt=sculpt, agenda=agenda, typist=typist)
+    assert reg.routes(reg.loose("image/png"), "mesh") == []                       # two guesses in a row
+    assert len(reg.routes(reg.loose("image/png"), "text")) == 1
+    assert reg.routes(reg.loose("text/plain"), "document") == []                  # a task is an end, not a way
+
+
+def test_order_by_time_trust_and_what_is_running():
+    def printer(time_="seconds"):
+        return {"accepts": [{"type": "text", "tool": "pdf", "args": {"text": "$text"}, "gives": {"type": "document/pdf", "path": "p"}, "does": DOES, "time": time_}]}
+    reg = _registry(slow=printer("minutes"), broken=printer(), fine=printer(), gone=printer())
+    states = {"gone": {"running": False, "can_start": False, "reason": "no_launch"}}
+    found = reg.routes(reg.loose("text/plain"), "document", status=lambda a: states.get(a, {"running": True, "can_start": True}),
+                       trust=lambda step: 0.2 if step.startswith("broken") else 0.9)
+    assert [r.steps[0].app for r in found] == ["fine", "slow", "broken", "gone"]
+    assert found[-1].blocked == [{"app": "gone", "reason": "no_launch"}] and found[0].score > found[1].score
+
+
+def test_the_handoffs_already_declared_are_read():
+    old = {"handoffs": [{"v": 1, "tool": "board_from_deck", "accepts": ["slides/deck", "image/png"], "result_kind": "board"}]}
+    reg = _registry(slides=SLIDES, reader=READER, wall=old)
+    best = reg.routes(reg.holder("slides", "deck"), "wall")
+    assert [s.id for s in best[0].steps] == ["wall:board_from_deck"] and best[0].end.type == "image" and reg.describe(best[0])["handoff"] is True
+    assert [[s.id for s in r.steps] for r in reg.routes(reg.holder("reader", "article"), "wall")] == [["slides:deck_from_markdown", "wall:board_from_deck"]]
+
+
+# ---- the facet, with apps that answer ------------------------------------------------------------------------------------------
+
+class App:
+    """A running app on the contract: things in a dict, the common helper's own Provider answering the routes."""
+
+    def __init__(self, app_id, folder: Path, materials, handlers=None):
+        self.id, self.port, self.token, self.calls, self.things = app_id, free_port(), f"token-{app_id}", [], {}
+        self.folder, self.handlers = folder, handlers or {}
+        opened = [{"uri": f"hoard://{app_id}/{t['kind']}/{{id}}", "path": f"/#/{t['kind']}/{{id}}"} for t in materials.get("things", [])]
+        write_manifest(folder, app_id, self.port, service=f"{app_id}-hoard", extra={"x-family": {"materials": materials, "open": opened}})
+        (folder / "data").mkdir(exist_ok=True)
+        (folder / "data" / "mcp-token").write_text(self.token, encoding="utf-8")
+        self.provider = fm.Provider(app_id, self._things, self._preview, self._material, str(folder / "faustus-plugin.json"))
+        self.server = None
+        self.up()
+
+    def put(self, kind, id_, title, body, updated="2026-12-21T10:00:00Z", **more):
+        self.things[(kind, id_)] = {"title": title, "body": body, "updated": updated, "revision": hashlib.sha1(body.encode()).hexdigest()[:10], **more}
+
+    def _things(self, q):
+        return [fm.thing(k, i, t["title"], updated=t["updated"], revision=t["revision"], uri=t.get("uri")) for (k, i), t in self.things.items()
+                if q.wants(k) and q.id in (None, i)]
+
+    def _preview(self, ref):
+        t = self.things.get((ref.kind, ref.id))
+        return t and [fm.image(str(self.picture), "p"), fm.text(t["body"])]
+
+    @property
+    def picture(self):
+        path = self.folder / "p.png"
+        if not path.exists():
+            from PIL import Image
+            Image.new("RGB", (80, 40), "red").save(path)
+        return path
+
+    def _material(self, ref, type_):
+        t = self.things.get((ref.kind, ref.id))
+        if not t:
+            return None
+        return fm.url("https://example.test/a") if type_ == "link/url" else fm.content(t["body"], type_)
+
+    def up(self):
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def reply(self, body, status=200, kind="application/json"):
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", kind)
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+
+            def do_GET(self):
+                u = urlsplit(self.path)
+                q = {k: v[0] for k, v in parse_qs(u.query).items()}
+                if u.path == "/api/agent/tools":
+                    return self.reply({"tools": [{"name": n, "inputSchema": {"type": "object"}} for n in outer.handlers]})
+                if u.path == fm.THINGS_PATH:
+                    status, body = asyncio.run(outer.provider.things(q))
+                elif u.path == fm.PREVIEW_PATH:
+                    status, body = asyncio.run(outer.provider.preview(q.get("uri", "")))
+                elif u.path == fm.MATERIAL_PATH:
+                    status, body = asyncio.run(outer.provider.material(q.get("uri", ""), q.get("type", "")))
+                elif u.path == fm.ASSET_PATH:
+                    status, body = asyncio.run(outer.provider.asset(q.get("uri", ""), q.get("n", "0")))
+                    if "file" in body:
+                        return self.reply(Path(body["file"]).read_bytes(), kind="image/png")
+                else:
+                    status, body = 200, {"ok": True, "service": f"{outer.id}-hoard"}
+                return self.reply(body, status)
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                if self.headers.get("Authorization") != "Bearer " + outer.token:
+                    return self.reply({"error": "token"}, 401)
+                outer.calls.append((body["name"], body["arguments"]))
+                if body["name"] not in outer.handlers:
+                    return self.reply({"error": f"unknown tool: {body['name']}"}, 404)
+                try:
+                    return self.reply(outer.handlers[body["name"]](body["arguments"]))
+                except RuntimeError as exc:
+                    return self.reply({"error": str(exc)}, 500)
+        self.server = _QuietServer(("127.0.0.1", self.port), H)
+        self.server.daemon_threads = True
+        threading.Thread(target=lambda s=self.server: s.serve_forever(poll_interval=0.02), daemon=True).start()
+
+    def down(self):
+        if self.server:
+            self.server.shutdown()
+            self.server.server_close()
+            self.server = None
+
+
+@pytest.fixture
+def family(tmp_path):
+    apps, hubs, root = [], [], tmp_path / "apps"
+
+    def add(app_id, materials, handlers=None):
+        apps.append(App(app_id, root / app_id, materials, handlers))
+        return apps[-1]
+
+    def hub():
+        hubs.append(Hub(HubConfig(port=free_port(), data_dir=str(tmp_path / "hubdata"), roots=[str(root)], icon_dirs=[],
+                                  faustus_urls=["http://127.0.0.1:1"], jobs_enabled=False)))
+        return hubs[-1]
+    yield add, hub
+    for h in hubs:
+        h.close()
+    for a in apps:
+        a.down()
+
+
+def _slides(add):
+    app = add("slides", SLIDES)
+
+    def make(args):
+        n = str(len(app.things) + 1)
+        app.put("deck", n, args.get("title") or "Sin título", args["markdown"])
+        return {"deck": {"id": n}}
+    app.handlers = {"deck_from_markdown": make}
+    return app
+
+
+def test_things_previews_and_a_stopped_app(family):
+    add, new_hub = family
+    reader = add("reader", READER)
+    reader.put("article", "1", "Sobre el café", "# Café")
+    reader.put("article", "2", "Otro", "x", updated="2026-12-20T10:00:00Z")
+    reader.put("article", "a/b", "Con barra", "y", updated="2026-12-19T10:00:00Z", uri="hoard://reader/article/a/b")
+    hub = new_hub()
+    facet, heard = hub.facet("materials"), []
+    facet.on_change(heard.extend)
+    assert facet.refresh_all()["ok"] is True
+    assert {r["title"] for r in facet.all_rows()} == {"Con barra", "Otro", "Sobre el café"} and all(r["gone"] is False for r in heard)
+    got = tools.call(hub, "hub_things", {"q": "cafe"})
+    assert [t["title"] for t in got["things"]] == ["Sobre el café"] and got["things"][0]["type_label"]["es"] == "Artículo"
+    server = serve(hub)
+    try:
+        headers, base = ui_headers(hub), hub.config.url
+        first = quote("hoard://reader/article/1", safe="")
+
+        def raw(path, **more):
+            with urllib.request.urlopen(urllib.request.Request(base + path, headers={**headers, **more})) as r:
+                return r.status, r.headers, r.read()
+        status, listed = http(base + "/api/things?limit=5000", headers=headers)
+        assert status == 200 and listed["total"] == 3 and listed["apps"][0]["running"] is True and listed["things"][0]["aspect"] is None
+        status, view = http(base + f"/api/things/preview?uri={first}", headers=headers)
+        assert status == 200 and view["saved"] is False and view["blocks"][0]["src"].startswith("/api/things/asset?app=reader&src=")
+        _, kind, body = raw(view["blocks"][0]["src"])
+        assert kind["Content-Type"] == "image/png" and body == reader.picture.read_bytes() == raw(f"/api/things/thumb?uri={first}")[2]
+        for uri in ("hoard://reader/article/a/b", "hoard://reader/article/a%2Fb"):      # an address with bars, written either way
+            assert http(base + "/api/things/one?uri=" + quote(uri, safe=""), headers=headers)[1]["thing"]["uri"] == "hoard://reader/article/a/b"
+
+        reader.down()
+        facet.read_ports()
+        status, listed = http(base + "/api/things", headers=headers)
+        assert listed["total"] == 3 and listed["things"][0]["running"] is False and listed["things"][0]["aspect"] == 2.0 and listed["took_ms"] < 300
+        with pytest.raises(urllib.error.HTTPError) as same:
+            raw("/api/things", **{"If-None-Match": f'"{listed["version"]}"'})
+        assert same.value.code == 304
+        view = http(base + f"/api/things/preview?uri={first}", headers=headers)[1]
+        assert view["saved"] is True and view["blocks"][1]["text"] == "# Café" and raw(view["blocks"][0]["src"])[2] == body
+        assert http(base + "/api/things")[0] == 401
+    finally:
+        server.shutdown()
+    reader.up()
+    facet.read_ports()
+    del reader.things[("article", "2")]
+    heard.clear()
+    facet.refresh("reader", full=True)
+    assert [(r["title"], r["gone"]) for r in heard] == [("Otro", True)] and tools.call(hub, "hub_things", {})["total"] == 2
+
+
+def test_convert_lineage_stale_and_redo(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "1", "Café", "# Café\n\nTexto")
+    hub = new_hub()
+    facet = hub.facet("materials")
+    facet.refresh_all()
+    routes = tools.call(hub, "hub_routes", {"uri": "hoard://reader/article/1"})
+    assert [r["to"] for r in routes["routes"]] == ["deck"] and routes["routes"][0]["ready"] is True
+    done = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "deck"})
+    assert done["state"] == "done", done
+    assert slides.calls == [("deck_from_markdown", {"markdown": "# Café\n\nTexto", "title": "Café"})]
+    assert done["result"]["uri"] == "hoard://slides/deck/1" and done["result"]["open"].endswith("/#/deck/1")
+    assert any(e["rel"] == "made_into" for e in hub.facet("refs").around("hoard://slides/deck/1")["edges"])
+    one = facet.one("hoard://slides/deck/1")["thing"]
+    assert one["made_from"] == {"uri": "hoard://reader/article/1", "path": None, "title": "Café", "outdated": False}
+    assert tools.call(hub, "hub_stale", {})["total"] == 0
+
+    reader.put("article", "1", "Café", "# Café\n\nOtro texto", updated="2026-12-21T11:00:00Z")
+    facet.refresh("reader")
+    stale = tools.call(hub, "hub_stale", {})
+    assert stale["total"] == 1 and stale["items"][0]["can_redo"] is True and stale["items"][0]["edited"] is False
+    assert [e["data"]["results"] for e in hub.events.query(type="materials.stale")] == [["hoard://slides/deck/1"]]
+    assert facet.one("hoard://reader/article/1")["thing"]["stale"] == 1
+    again = tools.call(hub, "hub_redo", {"uri": "hoard://slides/deck/1"})
+    assert again["state"] == "done" and again["result"]["uri"] == "hoard://slides/deck/2" and slides.things[("deck", "2")]["body"].endswith("Otro texto")
+    assert tools.call(hub, "hub_stale", {})["total"] == 0 and ("deck", "1") in slides.things
+    tree = tools.call(hub, "hub_lineage", {"uri": "hoard://reader/article/1"})
+    assert [m["result"]["uri"] for m in tree["made"]] == ["hoard://slides/deck/2"]
+
+    saved = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "document/pdf", "title": "Mi café"})
+    assert saved["state"] == "done" and saved["result"]["name"] == "Mi café.pdf" and Path(saved["result"]["path"]).read_text(encoding="utf-8").endswith("Otro texto")
+    assert [s["tool"] for s in saved["steps"]] == ["deck_from_markdown", "family_material"]
+    assert [m["result"]["type"] for m in tools.call(hub, "hub_lineage", {"uri": "hoard://slides/deck/3"})["made"]] == ["document/pdf"]
+
+
+def test_a_job_and_a_loose_text(family, tmp_path):
+    add, new_hub = family
+    polls = []
+
+    def job_get(args):
+        polls.append(args["id"])
+        return {"state": "done" if len(polls) > 1 else "working", "file": str(tmp_path / "out.wav")}
+    voice = add("voice", VOICE, {"speak": lambda a: {"job": "j1"}, "job_get": job_get})
+    (tmp_path / "out.wav").write_bytes(b"RIFF")
+    hub = new_hub()
+    done = tools.call(hub, "hub_convert", {"text": "Hola\nque tal", "to": "audio", "args": {"voice": "Ana"}})
+    assert done["state"] == "done", done
+    assert voice.calls[0] == ("speak", {"text": "Hola\nque tal", "voice": "Ana"}) and polls == ["j1", "j1"]
+    assert done["result"]["type"] == "audio/wav" and done["result"]["path"] == str(tmp_path / "out.wav") and done["title"].startswith("Hola → ")
+    assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "mesh"})["reason"] == "no_route"
+    assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "cosa"})["reason"] == "bad_type"
+
+
+def test_a_conversion_goes_on_after_a_closed_hub_and_a_stopped_app(family, tmp_path):
+    add, new_hub = family
+    asked, state = threading.Event(), {"now": "working"}
+
+    def job_get(_args):
+        asked.set()
+        return {"state": state["now"], "file": str(tmp_path / "out.wav")}
+    (tmp_path / "out.wav").write_bytes(b"RIFF")
+    reader = add("reader", READER)
+    reader.put("article", "1", "Café", "Texto")
+    voice = add("voice", VOICE, {"speak": lambda a: {"job": "j9"}, "job_get": job_get})
+    video = add("video", VIDEO, {"clip_from_audio": lambda a: {"id": 1}})
+    video.put("clip", "1", "Clip", "x")
+    hub = new_hub()
+    begun = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "video", "wait_s": 0})
+    assert begun["total"] == 2 and asked.wait(5)
+    hub.close()                                                             # it closes while the job goes on
+    video.down()
+    state["now"] = "done"
+    hub = new_hub()
+    runner = hub.facet("materials").runner
+    kept = runner.conversion(begun["id"])
+    assert kept["steps"][0]["state"] == "running" and kept["steps"][0]["phase"] == "waiting"
+    runner.go_on()
+    stuck = wait_for(lambda: (lambda c: c if c["state"] == "failed" else None)(runner.conversion(begun["id"])), 8)
+    assert stuck and stuck["steps"][0]["state"] == "done" and "stopped" in stuck["error"], runner.conversion(begun["id"])
+    assert [c[0] for c in voice.calls].count("speak") == 1                    # the voice is not asked twice
+    video.up()
+    end = tools.call(hub, "hub_convert_resume", {"id": begun["id"]})
+    assert end["state"] == "done" and end["result"]["uri"] == "hoard://video/clip/1", json.dumps(end["steps"])
+    assert [m["source"]["uri"] for m in hub.facet("materials").lineage("hoard://video/clip/1")["from"]] == ["hoard://reader/article/1"]
+    assert any(f["flow_id"] == begun["id"] for f in hub.facet("flows").get_flow("")["flows"])
+
+
+def test_a_lost_answer_waits_for_the_person_and_an_ask_for_its_answer(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "1", "Café", "Texto")
+    ok = slides.handlers["deck_from_markdown"]
+
+    def cut(_args):
+        raise RuntimeError("cut")
+    slides.handlers["deck_from_markdown"] = cut
+    hub = new_hub()
+    lost = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "slides"})
+    assert lost["state"] == "needs_confirm", lost
+    slides.handlers["deck_from_markdown"] = ok
+    assert tools.call(hub, "hub_convert_resume", {"id": lost["id"]})["state"] == "needs_confirm" and slides.things == {}
+    assert tools.call(hub, "hub_convert_resume", {"id": lost["id"], "confirm": True})["state"] == "done"
+
+    add("post", {"accepts": [{"type": "text", "tool": "letter", "args": {"text": "$text"}, "gives": {"type": "document/pdf", "path": "p"}, "does": DOES,
+                              "asks": [{"arg": "to", "label": _label("Para"), "required": True}]}]})
+    hub.rescan()
+    asks = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "route": "reader/article>text/markdown>post:letter"})
+    assert asks["state"] == "needs_input" and asks["id"] is None and asks["asks"][0]["arg"] == "to"
+
+
+def test_adding_to_a_thing(family):
+    add, new_hub = family
+    slides = _slides(add)
+    slides.put("deck", "1", "Consejo", "x")
+    slides.handlers["asset_import"] = lambda a: {"asset": 4}
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    assert [t["tool"] for t in tools.call(hub, "hub_routes", {"into": "hoard://slides/deck/1"})["takes"]] == ["asset_import"]
+    done = tools.call(hub, "hub_convert", {"path": str(slides.picture), "into": "hoard://slides/deck/1"})
+    assert done["state"] == "done" and done["result"]["uri"] == "hoard://slides/deck/1", done
+    assert slides.calls == [("asset_import", {"deck_id": "1", "path": str(slides.picture)})]
+    time.sleep(0.02)
+    slides.picture.write_bytes(b"other")
+    stale = tools.call(hub, "hub_stale", {})
+    assert stale["total"] == 1 and stale["items"][0]["can_redo"] is False
+    assert tools.call(hub, "hub_redo", {"uri": "hoard://slides/deck/1"})["reason"] == "added"
+
+
+def test_the_list_is_fast_with_many_things(family):
+    add, new_hub = family
+    add("reader", READER).down()
+    facet = new_hub().facet("materials")
+    facet._keep("reader", [{"uri": f"hoard://reader/article/{i}", "kind": "article", "type": "page", "title": f"Artículo {i}", "updated": f"2026-12-{i % 28 + 1:02d}",
+                            "revision": str(i), "formats": []} for i in range(6000)])
+    first = facet.things(limit=60)
+    assert first["total"] == 6000 and first["took_ms"] < 300
+    every = facet.things(limit=5000)
+    assert len(every["things"]) == 5000 and every["version"] == facet.things(limit=5000)["version"] and every["took_ms"] < 1500

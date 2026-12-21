@@ -52,7 +52,7 @@ El vocabulario es cerrado. Un material se escribe `tipo` o `tipo/formato` (`mesh
 | `model` | modelo de IA, entrenamiento, evaluación | `json`, `safetensors`, `gguf` |
 | `data` | datos sueltos que no son nada de lo anterior | `json`, `zip` |
 
-Parentescos que el Hub ya conoce y no hay que declarar: una `quote`, un `code` o una `page/markdown` valen donde piden `text`; una `page` vale donde piden `link` (con su dirección); un `deck/pdf` vale como `document/pdf` y un `deck/pptx` como `document/pptx`; un `print/3mf` vale como `mesh/3mf`; una `voice/wav` vale como `audio/wav`; `text/markdown` vale donde piden `text/plain`.
+Parentescos que el Hub ya conoce y no hay que declarar: una `quote`, un `code` o una `page/markdown` valen donde piden `text`; un `deck/pdf` vale como `document/pdf` y un `deck/pptx` como `document/pptx`; un `print/3mf` vale como `mesh/3mf`; una `voice/wav` vale como `audio/wav`; `text/markdown` vale donde piden `text/plain`.
 
 `data` y los tipos de `task` a `card` se entregan y se reciben, pero el Hub no los usa como escala intermedia.
 
@@ -176,6 +176,7 @@ Las cosas más recientes primero. `since` es una fecha ISO, `limit` de 1 a 500 (
 - `revision` cambia si, y solo si, cambia el contenido. Con ella el Hub sabe qué se ha quedado viejo. Si no das una, la ayuda la saca de la fecha.
 - `summary`: un dato útil, hasta 160 caracteres. No «Presentación creada con Cicero».
 - `project` es `null` si no tiene.
+- Si tus direcciones llevan barras en el id (`hoard://app/clase/a/b`), pasa `uri=` en la fila: la ayuda y el Hub reconocen las dos formas (`a/b` y `a%2Fb`) como la misma cosa.
 - Tiene que contestar en menos de 200 ms: una consulta a la base de datos, sin abrir ficheros.
 
 ### `GET /api/family/things/preview?uri=`
@@ -197,8 +198,8 @@ Una vista del contenido de verdad, no un icono. `blocks` es una lista ordenada; 
 | `text` | `text` (hasta 6.000 caracteres), `format`: `plain` o `markdown`, `truncated` |
 | `code` | `text`, `language`, `truncated` |
 | `table` | `columns: ["…"]`, `rows: [[…]]` (hasta 50), `total` |
-| `audio` | `src`, `seconds`, `peaks`: hasta 400 números de 0 a 1 |
-| `video` | `src`, `poster?`, `seconds?` |
+| `audio` | `src`, `seconds`, `peaks`: hasta 400 números de 0 a 1; opcionales `chapters: [{at, title}]` y `lines: [{at, to, who, text}]` (segundos): marcas sobre la onda y lo que se dice, para seguir la frase que suena y saltar a ella |
+| `video` | `src`, `poster?`, `seconds?`; opcionales `chapters` y `lines`, como en `audio` |
 | `mesh` | `src` (`glb` o `stl`, mejor de menos de 8 MB), `format`, `size_mm?: [x, y, z]`, `image?` (una foto para lo pequeño) |
 | `document` | `src` (PDF), `pages`, `image?` (la primera página) |
 | `colors` | `items: [{"name", "value": "#rrggbb"}]` |
@@ -271,23 +272,27 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 
 ### Cosas
 
-`GET /api/things?type=&app=&q=&since=&project=&limit=60&offset=0` — contesta de lo que guarda el Hub (menos de 300 ms, también con las apps paradas) y refresca por detrás.
+`GET /api/things?type=&app=&q=&since=&project=&limit=60&offset=0` — contesta de lo que guarda el Hub (menos de 300 ms, también con las apps paradas) y refresca por detrás. `limit` llega a 5000. `version` solo cambia si cambia algo de lo que se ve; va también como `ETag` (con `If-None-Match`, 304).
 
 ```json
-{"ok": true, "total": 214, "things": [
+{"ok": true, "version": "5f0c…", "total": 214, "things": [
   {"uri": "hoard://cicero/deck/7", "app": "cicero", "app_name": "Cicero's Hoard", "kind": "deck", "type": "deck",
    "type_label": {"es": "Presentación", "en": "Presentation"}, "title": "Consejo de enero", "summary": "14 diapositivas, 3 aprobadas",
    "updated": "2026-12-21T20:01:00Z", "revision": "r-1f0c…", "project": null, "running": false, "seen": "2026-12-21T20:02:10Z",
-   "stale": 0, "made_from": null}
+   "can_start": true, "aspect": 1.7778, "stale": 0, "made_from": null}
  ],
  "apps": [{"app": "cicero", "name": "Cicero's Hoard", "running": false, "seen": "2026-12-21T20:02:10Z", "things": 12}],
  "types": [{"type": "deck", "label": {"es": "Presentación", "en": "Presentation"}, "things": 12}]}
 ```
 
+`stale` es cuántos resultados hechos con esa cosa se han quedado viejos; `made_from` es `{uri, title, outdated}` de lo que salió ella; `aspect`, ancho entre alto de su imagen, o `null` si nadie la ha mirado aún.
+
+- `GET /api/things/thumb?uri=` la primera imagen de su vista previa, para una tarjeta (404 si no tiene).
 - `GET /api/things/one?uri=` una cosa, con `made_from`, `made` (lo que ha salido de ella) y si está al día.
 - `GET /api/things/preview?uri=` lo mismo que contesta la app, con los `src` ya listos para la página del Hub. Con la app parada, la última vista guardada (`"saved": true`).
 - `GET /api/things/material?uri=&type=` igual que la ruta de la app; `raw=1`, los bytes.
 - `POST /api/things/refresh {app?}` vuelve a preguntar ahora.
+- Dentro del Hub: `hub.facet("materials").on_change(fn)` llama a `fn([{uri, app, kind, type, title, summary, project, updated, revision, gone}])` con lo nuevo, lo cambiado y lo que ya no está; `all_rows()` da todo lo guardado.
 
 ### Rutas
 
@@ -316,7 +321,7 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
  "result": null}
 ```
 
-`state`: `running`, `done`, `failed`, `needs_confirm`, `needs_input`. Al acabar, `result` lleva `uri` (si es una cosa), `type`, `title`, `path`, `text` o `url`, y `open` (la dirección para abrirlo).
+`state`: `waiting` (aún no ha seguido), `running`, `done`, `failed` (con `error`), `needs_confirm` (se perdió la respuesta: `resume` con `"confirm": true` la pide otra vez) y `needs_input` (falta un dato: `asks`; `resume` con `args`). Al acabar, `result` lleva `uri` (si es una cosa), `type`, `title`, `path`, `text` o `url`, y `open` (la dirección para abrirlo).
 
 ### De dónde salió cada cosa
 

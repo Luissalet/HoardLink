@@ -161,8 +161,13 @@ export function parseUri(uri) {
   if (!m) return null;
   try {
     const [app, kind, id] = [m[1], m[2], m[3]].map(decodeURIComponent);
-    return { app, kind, id, locator: m[4] ? decodeURIComponent(m[4]) : null, uri: uriOf(app, kind, id) };
+    return { app, kind, id, locator: m[4] ? decodeURIComponent(m[4]) : null, uri: String(uri).trim().split("#")[0] };
   } catch { return null; }
+}
+/** Whether two addresses name the same thing, however their id is written (its bars encoded or plain). */
+export function sameThing(a, b) {
+  const one = parseUri(a), two = parseUri(b);
+  return !!one && !!two && one.app === two.app && one.kind === two.kind && one.id === two.id;
 }
 /** Any date an app keeps, as ISO in UTC; a date with no zone is read as UTC, as SQLite writes it. */
 export function iso(value) {
@@ -330,7 +335,7 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
       project: typeof raw.project === "string" ? { uri: raw.project, title: "" } : raw.project ?? null, formats: raw.formats ?? decl.formats ?? [] };
   };
   const rows = async (q) => [...((await things({ text: "", since: null, limit: DEFAULT_THINGS, kinds: null, id: null, wants: (k) => !q.kinds || q.kinds.includes(k), ...q })) ?? [])].map(row).filter(Boolean);
-  const one = async (ref) => (await rows({ limit: MAX_THINGS, kinds: [ref.kind], id: ref.id })).find((r) => r.uri === ref.uri) ?? null;
+  const one = async (ref) => (await rows({ limit: MAX_THINGS, kinds: [ref.kind], id: ref.id })).find((r) => sameThing(r.uri, ref.uri)) ?? null;
   const assets = new Map();
   const served = (node, uri, at) => {
     if (Array.isArray(node)) return node.map((v, i) => served(v, uri, `${at}.${i}`));
@@ -352,10 +357,10 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
     const got = preview ? await preview(ref) : null;
     if (!got) return null;
     const blocks = await Promise.all(Array.isArray(got) ? got : got.blocks ?? [got]);
-    const info = (await one(ref)) ?? {};
-    return { ok: true, v: VERSION, uri: ref.uri, title: got.title ?? info.title ?? ref.id, type: info.type ?? kinds().get(ref.kind)?.type ?? "data", revision: info.revision ?? null,
+    const info = (await one(ref)) ?? {}, uri = info.uri ?? ref.uri;
+    return { ok: true, v: VERSION, uri, title: got.title ?? info.title ?? ref.id, type: info.type ?? kinds().get(ref.kind)?.type ?? "data", revision: info.revision ?? null,
       summary: info.summary ?? "", updated: info.updated ?? null,
-      blocks: blocks.filter((b) => b && VOCABULARY.blocks.includes(b.as)).map((b, i) => served(b, ref.uri, String(i))) };
+      blocks: blocks.filter((b) => b && VOCABULARY.blocks.includes(b.as)).map((b, i) => served(b, uri, String(i))) };
   };
   const first = (v) => String((Array.isArray(v) ? v[0] : v) ?? "");
   const send = (res, status, body) => res.set("Cache-Control", "no-store").status(status).json(body);
@@ -503,4 +508,5 @@ async function main(argv) {
   console.log(bad.length ? `${bad.length} to fix` : "ok");
   return bad.length ? 1 : 0;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) process.exitCode = await main(process.argv.slice(2));
+// No await at the top level: an app may bundle this file as CommonJS.
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main(process.argv.slice(2)).then((exit) => { process.exitCode = exit; });

@@ -305,18 +305,13 @@
   "code/text": [
    "text/plain"
   ],
-  "page": [
-   "link"
-  ],
   "page/markdown": [
    "text/markdown",
-   "text/plain",
-   "link/url"
+   "text/plain"
   ],
   "page/html": [
    "text/html",
-   "document/html",
-   "link/url"
+   "document/html"
   ],
   "text/markdown": [
    "text/plain",
