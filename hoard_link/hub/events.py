@@ -32,7 +32,12 @@ MAX_DATA_BYTES = 16 * 1024
 DEFAULT_KEEP = 20000        # non-trace rows kept after a prune
 DEFAULT_KEEP_INTERNAL = 5000   # of the machinery's own rows below, kept apart so they never push out what the apps say
 INTERNAL_TYPES = ("hub.call", "agent.call", "web.fetch", "web.search", "faustus.turn.completed",
-                  "agora.usage.reported", "agora.agent.heartbeat")
+                  "agora.usage.reported", "agora.agent.heartbeat", "faustus.turn.started")
+#: What stays of these once their rows are gone: how many there were in each minute, told apart by these fields of their data
+#: (``EventLog.minutes``). Enough to see how a day went months later, for a few bytes a minute.
+COUNTED: dict[str, tuple[str, ...]] = {"hub.call": ("caller", "app", "tool"), "agent.call": ("caller", "tool"), "web.fetch": ("caller",),
+                                       "web.search": ("caller",), "faustus.turn.completed": ("origin", "model")}
+KEEP_COUNTS_DAYS = 120
 TRACE_TTL = 24 * 60 * 60
 TRACE_PER_MINUTE = 120
 TRACE_QUEUE_CAPACITY = 256
@@ -137,6 +142,32 @@ def _type_sql(pattern: str) -> tuple[str, list[Any]]:
     return "(" + " OR ".join(conds) + ")", params
 
 
+def _by_minute(rows: Iterable[tuple[Any, ...]]) -> dict[tuple[int, str, str, str], list[Any]]:
+    """Rows ``(ts, type, source, data)`` of :data:`COUNTED` added up: ``{(minute, type, source, fields): [n, bad, ms, tokens]}``."""
+    out: dict[tuple[int, str, str, str], list[Any]] = {}
+    for ts, etype, source, raw in rows:
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
+        fields = []
+        for name in COUNTED[etype]:
+            value = data.get(name)
+            if isinstance(value, dict):          # who a turn was for: the app or the person, never the subject
+                value = {k: value[k] for k in ("kind", "name") if value.get(k)}
+            fields.append(value if isinstance(value, dict) else str(value or "")[:80])
+        row = out.setdefault((int(ts // 60), etype, source, json.dumps(fields, ensure_ascii=False)), [0, 0, 0.0, 0])
+        row[0] += 1
+        row[1] += data.get("ok") is False or data.get("status") == "error"
+        row[2] += _number(data.get("ms")) or _number(data.get("duration_s")) * 1000
+        row[3] += int(_number(data.get("input_tokens")) + _number(data.get("output_tokens")))
+    return out
+
+
+def _number(value: Any) -> float:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0.0
+
+
 class EventLog:
     def __init__(self, path: Optional[str], *, keep: int = DEFAULT_KEEP, now: Callable[[], float] = time.time,
                  trace_settings: Optional[dict[str, Any]] = None,
@@ -158,6 +189,9 @@ class EventLog:
         self._db.execute("CREATE INDEX IF NOT EXISTS events_ts ON events(ts)")
         self._db.execute("CREATE INDEX IF NOT EXISTS events_type ON events(type)")
         self._db.execute("CREATE INDEX IF NOT EXISTS events_trace_ts ON events(ts) WHERE type = 'trace.span'")
+        self._db.execute("CREATE TABLE IF NOT EXISTS minutes (m INTEGER NOT NULL, type TEXT NOT NULL, source TEXT NOT NULL, what TEXT NOT NULL, "
+                         "n INTEGER NOT NULL, bad INTEGER NOT NULL, ms REAL NOT NULL, tokens INTEGER NOT NULL, "
+                         "PRIMARY KEY (m, type, source, what)) WITHOUT ROWID")
         self._db.commit()
         row = self._db.execute("SELECT seq FROM sqlite_sequence WHERE name = 'events'").fetchone()
         self.last_id = int(row[0]) if row else 0
@@ -354,12 +388,24 @@ class EventLog:
         # with a single one they left the log remembering a day instead of the months of things that happened.
         marks = ", ".join("?" for _ in INTERNAL_TYPES)
         keep = max(0, int(self.keep))
+        self._count_what_goes_locked(marks, min(keep, DEFAULT_KEEP_INTERNAL))
         for scope, allowance in ((f"type IN ({marks})", min(keep, DEFAULT_KEEP_INTERNAL)),
                                  (f"type != 'trace.span' AND type NOT IN ({marks})", keep)):
             self._db.execute(f"DELETE FROM events WHERE {scope} AND id <= "
                              f"(SELECT id FROM events WHERE {scope} ORDER BY id DESC LIMIT 1 OFFSET ?)",
                              (*INTERNAL_TYPES, *INTERNAL_TYPES, allowance))
         self._db.commit()
+
+    def _count_what_goes_locked(self, marks: str, allowance: int) -> None:
+        """Add the machinery's rows about to be pruned to their minutes. Same transaction as the delete: a row is counted once."""
+        counted = ", ".join("?" for _ in COUNTED)
+        rows = self._db.execute(f"SELECT ts, type, source, data FROM events WHERE type IN ({counted}) AND id <= "
+                                f"(SELECT id FROM events WHERE type IN ({marks}) ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                                (*COUNTED, *INTERNAL_TYPES, allowance))
+        self._db.executemany("INSERT INTO minutes VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (m, type, source, what) DO UPDATE SET "
+                             "n = n + excluded.n, bad = bad + excluded.bad, ms = ms + excluded.ms, tokens = tokens + excluded.tokens",
+                             [(*key, *sums) for key, sums in _by_minute(rows).items()])
+        self._db.execute("DELETE FROM minutes WHERE m < ?", (int((self._now() - KEEP_COUNTS_DAYS * 86400) // 60),))
 
     def prune(self, keep: Optional[int] = None) -> int:
         with self._cv:
@@ -479,6 +525,32 @@ class EventLog:
                                     "ORDER BY id DESC LIMIT ?", (float(since_ts), max(1, min(int(limit), 1000)))).fetchall()
         return [e for e in map(self._row, rows)
                 if isinstance(e.get("data"), dict) and str(e["data"].get("uri") or "").startswith("hoard://")]
+
+    def minutes(self, since_ts: float, until_ts: float, types: Optional[Iterable[str]] = None) -> list[dict[str, Any]]:
+        """How much the machinery did in each minute of a stretch, also where its rows are gone: ``{ts (start of the minute), type,
+        source, data (the fields of COUNTED), n, bad, ms, tokens}``, oldest first. ``types`` leaves only some of :data:`COUNTED`."""
+        wanted = [t for t in COUNTED if types is None or t in set(types)]
+        if not wanted:
+            return []
+        marks, first, last = ", ".join("?" for _ in wanted), int(since_ts // 60), int(until_ts // 60)
+        with self._lock:
+            held = _by_minute(self._db.execute(f"SELECT ts, type, source, data FROM events WHERE ts >= ? AND ts < ? AND type IN ({marks})",
+                                               (first * 60, (last + 1) * 60, *wanted)))
+            gone = self._db.execute(f"SELECT m, type, source, what, n, bad, ms, tokens FROM minutes WHERE m >= ? AND m <= ? AND type IN ({marks})",
+                                    (first, last, *wanted)).fetchall()
+        for m, etype, source, what, *sums in gone:       # the minute the prune stopped at is in both, with different rows
+            key = (m, etype, source, what)
+            held[key] = [a + b for a, b in zip(held.get(key, (0, 0, 0.0, 0)), sums)]
+        return [{"ts": m * 60.0, "type": etype, "source": source, "data": dict(zip(COUNTED[etype], json.loads(what))), "n": n, "bad": bad,
+                 "ms": round(ms, 1), "tokens": tokens} for (m, etype, source, what), (n, bad, ms, tokens) in sorted(held.items())]
+
+    def first_ts(self) -> Optional[float]:
+        """When this log begins, counting what it only remembers by the minute."""
+        with self._lock:
+            row = self._db.execute("SELECT MIN(ts) FROM events").fetchone()
+            old = self._db.execute("SELECT MIN(m) FROM minutes").fetchone()
+        found = [t for t in (row[0], old[0] * 60.0 if old[0] is not None else None) if t is not None]
+        return min(found) if found else None
 
     def follow(self, after_id: int, timeout: float = 25.0) -> list[dict[str, Any]]:
         """Block up to ``timeout`` seconds for events with id > ``after_id``."""
