@@ -532,7 +532,9 @@ def test_real_express_end_to_end():
         return { r, srv: handle.server.listening, xp: express.application ? "ok" : "ok" };
     """)
     r = out["r"]
-    assert r["index"]["text"] == "<html>real app</html>" and r["index"]["headers"]["cache-control"] == "no-cache" and r["route"]["text"] == r["index"]["text"]
+    page = r["index"]["text"]
+    assert page.startswith("<html>real app</html>") and page.count("/api/family/gestures.js") == 1
+    assert r["index"]["headers"]["cache-control"] == "no-cache" and r["route"]["text"] == r["index"]["text"]
     assert r["asset"]["headers"]["cache-control"] == "public, max-age=31536000, immutable" and r["asset"]["text"] == "export {}"
     assert r["missing"]["status"] == 404 and r["api404"]["json"]["code"] == "not_found" and r["ping"]["json"] == {"pong": True}
     for key in ("hidden", "trav", "trav2"):
