@@ -803,8 +803,11 @@ class CaptureFacet(Facet):
 
     def learned(self) -> list[dict[str, Any]]:
         """What has been learnt here, for the page that shows it all together: ``[{id, text, cases, forget}]``."""
+        def who(h: dict[str, Any]) -> str:
+            return f" ({h['who']})" if h["who"] else ""
+
         return [{"id": f"{h['sig']}|{h['to']}", "cases": h["yes"], "forget": {"path": f"{ROUTE}/habits", "body": {"forget": h["sig"], "to": h["to"]}},
-                 "text": {lang: f"{h['kind'][lang]}{f' ({h['who']})' if h['who'] else ''}: {h['does'][lang][:1].lower() + h['does'][lang][1:]}" for lang in ("es", "en")}}
+                 "text": {lang: f"{h['kind'][lang]}{who(h)}: {h['does'][lang][:1].lower() + h['does'][lang][1:]}" for lang in ("es", "en")}}
                 for h in self.habits()["habits"]]
 
     # ---- the tray ------------------------------------------------------------------------------------------------------------------------------------------------
