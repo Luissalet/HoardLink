@@ -213,7 +213,7 @@
   }
  },
  "proposal_decide": {
-  "description": "Keep or discard changes when the person says which ones. Keeping writes them.\nConservar o descartar cambios.",
+  "description": "Keep or discard changes when the person says which ones. Keeping writes them. why: their own words, if they gave a reason; alone it is the reason of the last decision.\nConservar o descartar cambios.",
   "readOnly": false,
   "inputSchema": {
    "type": "object",
@@ -224,6 +224,11 @@
     "proposal": {
      "type": "string",
      "description": "The proposal's id."
+    },
+    "why": {
+     "type": "string",
+     "maxLength": 400,
+     "description": "The reason they gave, in their words."
     },
     "keep": {
      "description": "Change ids or their numbers, or \"all\".",

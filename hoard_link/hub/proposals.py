@@ -341,11 +341,11 @@ class ProposalsFacet(Facet):
             return denied
         parts = [unquote(p) for p in req.path[len(ROUTE):].split("/") if p]
         body = req.body if isinstance(req.body, dict) else {}
-        if len(parts) != 3 or parts[2] not in ("decide", "undo"):
+        if len(parts) != 3 or parts[2] not in ("decide", "undo", "why"):
             return {"ok": False, "status": 404, "error": "Not found."}
         who = req.caller()
-        fields = ("keep", "discard") if parts[2] == "decide" else ("changes",)
-        return self.act(f"proposal_{parts[2]}", parts[0], parts[1], {k: body.get(k) for k in fields}, "person" if who == "ui" else str(who))
+        fields = {"decide": ("keep", "discard", "why"), "why": ("why", "changes")}.get(parts[2], ("changes",))
+        return self.act("proposal_undo" if parts[2] == "undo" else "proposal_decide", parts[0], parts[1], {k: body.get(k) for k in fields}, "person" if who == "ui" or body.get("by") == "person" else str(who))
 
     # ------------------------------------------------------------------ tools
     @classmethod
@@ -361,7 +361,8 @@ class ProposalsFacet(Facet):
               "limit": {"type": "integer", "minimum": 1, "maximum": 500}}, [], True),
             ("hub_proposal_get", "Read one proposal with its changes.\nLeer una propuesta de cualquier app.", {"app": app, "proposal": pid}, ["proposal"], True),
             ("hub_proposal_decide", "Keep or discard changes of a proposal when the person says which ones; a stopped app is started.\n"
-             "Conservar o descartar cambios.", {"app": app, "proposal": pid, "keep": ids, "discard": ids}, ["proposal"], False),
+             "Conservar o descartar cambios.", {"app": app, "proposal": pid, "keep": ids, "discard": ids,
+                                                "why": {"type": "string", "maxLength": 400, "description": "The reason they gave, in their words."}}, ["proposal"], False),
             ("hub_proposal_undo", "Take back the last decision of a proposal, or that of the given changes.\nDeshacer una decisión.",
              {"app": app, "proposal": pid, "changes": ids}, ["proposal"], False),
         ]
@@ -376,5 +377,5 @@ class ProposalsFacet(Facet):
         return {"hub_proposals": self.list,
                 "hub_proposal_get": lambda a: self.one(text(a, "app"), text(a, "proposal")),
                 "hub_proposal_decide": lambda a: self.act("proposal_decide", text(a, "app"), text(a, "proposal"),
-                                                          {"keep": a.get("keep"), "discard": a.get("discard")}, "hub-tool"),
+                                                          {"keep": a.get("keep"), "discard": a.get("discard"), "why": a.get("why")}, "hub-tool"),
                 "hub_proposal_undo": lambda a: self.act("proposal_undo", text(a, "app"), text(a, "proposal"), {"changes": a.get("changes")}, "hub-tool")}

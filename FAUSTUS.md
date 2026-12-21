@@ -321,6 +321,15 @@ stopped ones; `hub_proposal_get`, `hub_proposal_decide {keep, discard}` and
 without proposals answers 409 `proposals_unsupported` and changes nothing.
 Contract: `docs/commons/proposals.md`.
 
+`hub_taste {uri}` (or `{app, kind}`) gives the few lines the Hub has learned about
+what the person keeps and discards in that place; read it before proposing. The
+answer to `proposal_open` already brings them as `preferences`, and `reconsider`
+says which of the changes just added go against them. The request wins when it
+says otherwise. `hub_taste_edit` writes down, corrects, pauses or deletes a
+preference when the person says so («no más adverbios en -mente en la novela»). When
+they say why they discard something, pass it as `why` to `hub_proposal_decide`.
+Contract: `docs/commons/taste.md`.
+
 ## Embeds
 
 `hub_embeds {uri}` says where a thing is embedded and what a document has inside, with its part, live or fixed, and whether the original has changed

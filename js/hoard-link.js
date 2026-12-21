@@ -188,6 +188,13 @@ export function emit(type, data = {}, { block = false, timeoutMs = 3000 } = {}) 
   return p;
 }
 
+/** A plain question to the hub (`/api/…`): `{ status, body }`, status 0 when it does not answer. */
+export async function askHub(route, body = {}, { timeoutMs = 5000 } = {}) {
+  if (!state.app || state.enabled === false) return { status: 0, body: null };
+  const { status, data } = await post(route, body, timeoutMs);
+  return { status: Number(status) || 0, body: data };
+}
+
 /** Call a tool of another app through the hub. Same shape as the hub's proxy. */
 export async function call(app, tool, args = {}, { timeoutMs = 120000 } = {}) {
   if (reach(`${app}.${tool}`)) return { ok: false, app, tool, status: null, error: "rehearsal" };

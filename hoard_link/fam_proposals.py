@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequence, Union
 from urllib.parse import quote as _quote, unquote as _unquote
 
-from . import agent_journal, family
+from . import agent_journal, fam_taste, family
 from .agentkit import AppError
 from .atomic import write_bytes_atomic
 from .ids import new_ulid
@@ -64,6 +64,7 @@ PATH = "/api/family/proposals"
 SCRIPT_PATH = "/api/family/proposals.js"
 CONTEXT = 48                 # characters of context kept on each side of a quoted passage
 SPLIT_FROM = 160             # a text shorter than this (and of one line) is one change
+FOLLOW_S = 3 * 86400.0       # how long after keeping a change what the person does to it by hand is noticed
 IDLE_READY_S = 15 * 60       # an open proposal nobody touches for this long is shown to the person
 MAX_CHANGES = 2000
 NAMED_ID = 8                 # an id this long inside a value is a reference and not a coincidence
@@ -94,6 +95,9 @@ CREATE TABLE decisions (
   ts REAL NOT NULL, by TEXT NOT NULL DEFAULT '', kept TEXT NOT NULL DEFAULT '[]', discarded TEXT NOT NULL DEFAULT '[]',
   undone INTEGER NOT NULL DEFAULT 0
 );
+""", """
+ALTER TABLE changes ADD COLUMN corrected TEXT;
+ALTER TABLE decisions ADD COLUMN why TEXT NOT NULL DEFAULT '';
 """]
 
 
@@ -450,6 +454,8 @@ class Proposals:
         self._db: Optional[Database] = None
         self._timer: Optional[threading.Timer] = None
         self._listed: dict[str, Any] = {}
+        self._briefed: set[str] = set()
+        self._followed: dict[str, float] = {}
         self._found: Optional[Callable[[], dict[str, Any]]] = None
         self._call: Optional[Callable[[Any, str, dict], Any]] = None
         self._rehearse: Callable[[str], bool] = lambda name: False
@@ -646,6 +652,7 @@ class Proposals:
                 "position": _load(row["position"]), "reason": row["reason"], "depends_on": _load(row["depends_on"], []),
                 "status": row["status"], "stale_reason": row["stale_reason"], "current": _load(row["current"]),
                 "tool": row["tool"], "arguments": _load(row["arguments"]), "applied": applied,
+                "corrected": _load(row["corrected"]) if "corrected" in row.keys() else None,      # a store its app has not opened since
                 "decided_at": _iso(row["decided_ts"]), "decided_by": row["decided_by"],
                 "undoable": row["op"] != "call" or not applied or bool(applied.get("undo"))}
 
@@ -703,6 +710,7 @@ class Proposals:
             title = str(kind.title(self.context(), ident) or "")
         if not title and isinstance(doc, dict):
             title = str(doc.get("title") or doc.get("name") or "")
+        self._follow(_uri(self.app, kind.name, ident), {_uri(self.app, kind.name, ident): doc})
         now, pid = self.clock(), new_ulid()
         with self._lock, self.db.tx():
             if bind and session:
@@ -968,6 +976,7 @@ class Proposals:
             for row in rows:
                 with self._lock, self.db.tx():
                     self._refresh(row["id"])
+            self._follow(uri)
         items = [self._summary(r) for r in rows]
         return {"ok": True, "app": self.app, "proposals": items,
                 "counts": {"proposals": len(items), "pending": sum(i["counts"][PENDING] for i in items)}}
@@ -1032,9 +1041,10 @@ class Proposals:
                 out.append(found)
         return out
 
-    def decide(self, pid: str, *, keep: Any = None, discard: Any = None, by: str = "person") -> dict[str, Any]:
+    def decide(self, pid: str, *, keep: Any = None, discard: Any = None, by: str = "person", why: str = "") -> dict[str, Any]:
         """Keep and discard changes. A kept change is written with the app's own function; a discarded one touches
-        nothing. What a kept change depends on is kept too; what depends on a discarded one is discarded too."""
+        nothing. What a kept change depends on is kept too; what depends on a discarded one is discarded too. ``why``: the
+        person's own words, for whoever proposes next."""
         with self._lock:
             self._row(pid)
             docs: dict[str, Any] = {}
@@ -1058,12 +1068,76 @@ class Proposals:
             kept = [*result["kept"], *result["also_kept"]]
             dropped = [*result["discarded"], *result["also_discarded"]]
             if kept or dropped:
-                self.db.insert("decisions", {"proposal_id": pid, "ts": self.clock(), "by": by, "kept": _dump(kept), "discarded": _dump(dropped)})
+                self.db.insert("decisions", {"proposal_id": pid, "ts": self.clock(), "by": by, "kept": _dump(kept), "discarded": _dump(dropped),
+                                             "why": " ".join(str(why or "").split())[:400]})
             self._refresh(pid)
             row = self._settle(pid)
             result["proposal"] = self._summary(row)
         self._told(row, result["proposal"]["counts"])
         return result
+
+    def say_why(self, pid: str, why: str, changes: Any = None) -> dict[str, Any]:
+        """The reason of a decision already taken: the last one, or the last about one of ``changes``."""
+        with self._lock:
+            self._row(pid)
+            wanted = {c["id"] for c in self._pick(self._changes(pid), changes, (KEPT, DISCARDED))} if changes else set()
+            for row in self.db.query("SELECT * FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC", (pid,)):
+                if not wanted or wanted & {*_load(row["kept"], []), *_load(row["discarded"], [])}:
+                    self.db.execute("UPDATE decisions SET why = ? WHERE id = ?", (" ".join(str(why or "").split())[:400], row["id"]))
+                    self._touch(pid)
+                    self._told(self._row(pid), self._counts(pid))
+                    return {"ok": True, "proposal": self._summary(self._row(pid))}
+        raise AppError("not_found", "There is no such decision.")
+
+    def _follow(self, uri: str, docs: Optional[dict[str, Any]] = None) -> None:
+        """Notice what the person did by hand to a change they had just kept: the corrected value goes with the change
+        (``corrected``), and says as much about what they want as keeping it."""
+        now = self.clock()
+        if not uri or now - self._followed.get(uri, 0) < 30:
+            return
+        self._followed[uri] = now
+        rows = self.db.query("SELECT * FROM changes WHERE uri = ? AND op = 'set' AND status = ? AND decided_ts > ? ORDER BY decided_ts", (uri, KEPT, now - FOLLOW_S))
+        changes, docs, touched = [(r["proposal_id"], r["decided_ts"], self._change(r)) for r in rows], docs or {}, []
+        for pid, at, change in changes:
+            applied, path = change["applied"] or {}, change["path"]
+            if path.endswith("/" + AFTER) or any(later > at and c["path"] == path and (not c["anchor"] or _over(change["after"], c["before"])) for _p, later, c in changes):
+                continue                                           # another change went over it: not the person's hand
+            try:
+                value = self._value(uri, path, docs)
+            except AppError:
+                continue
+            if change["anchor"]:
+                place = applied.get("anchor")
+                if not place or not isinstance(value, str):
+                    continue
+                corrected = _between(value, place) if locate(value, place)[1] == "changed" else None
+            elif value is MISSING or same(value, applied.get("value", change["after"])):
+                corrected = None
+            else:
+                corrected = value
+            if not same(corrected, change["corrected"]):
+                self._save(change, corrected=corrected)
+                touched.append(pid)
+        for pid in dict.fromkeys(touched):
+            self._touch(pid)
+            self._told(self._row(pid), self._counts(pid))
+
+    # ------------------------------------------------------------------ what the person usually keeps
+    def _advice(self, pid: str, uri: str, numbers: Iterable[int] = ()) -> dict[str, Any]:
+        """For the agent that is proposing, from the Hub: what the person keeps and discards in this place (once), and which of
+        its new changes go against it. Nothing without a Hub."""
+        out: dict[str, Any] = {}
+        if pid not in self._briefed:
+            self._briefed.add(pid)
+            said = fam_taste.brief(uri, proposal=pid)
+            if said:
+                out["preferences"] = said["text"]
+        wanted = set(numbers)
+        if wanted:
+            notes = fam_taste.look(uri, [c for c in self._changes(pid) if c["n"] in wanted], proposal=pid)
+            if notes:
+                out["reconsider"] = [n["text"] for n in notes]
+        return out
 
     @staticmethod
     def _closure(start: Sequence[dict[str, Any]], changes: Sequence[dict[str, Any]], *, down: bool) -> list[dict[str, Any]]:
@@ -1409,7 +1483,12 @@ class Proposals:
             return (lambda: self._branch_read(bound["id"], name, arguments)) if waits else None
         if bound is None and mode != "propose":
             return None
-        return lambda: self._propose(bound, name, arguments, agent, session, reason)
+
+        def run() -> dict[str, Any]:
+            result = self._propose(bound, name, arguments, agent, session, reason)
+            made = result["proposal"]
+            return {**result, "proposal": {**made, **self._advice(made["id"], self._row(made["id"])["uri"], made["changes"])}}
+        return run
 
     def _touched(self, name: str, arguments: Mapping[str, Any], result: Any, extra: Iterable[str] = ()) -> list[str]:
         found = list(extra)
@@ -1716,18 +1795,22 @@ class Proposals:
         if name != "proposal_open" and name != "proposal_list" and not pid:
             raise AppError("invalid_arguments", "Say which proposal.", hint="proposal_list gives the ids.")
         if name == "proposal_open":
-            return self.open(str(a.get("uri") or ""), str(a.get("request") or ""), title=str(a.get("title") or ""), agent=agent,
+            made = self.open(str(a.get("uri") or ""), str(a.get("request") or ""), title=str(a.get("title") or ""), agent=agent,
                              session=session, changes=a.get("changes"))
+            return {**made, **self._advice(made["id"], made["uri"], [c["n"] for c in made["changes"]])}
         if name == "proposal_add":
-            return self.add(pid, a.get("changes") or [])
+            added = self.add(pid, a.get("changes") or [])
+            return {**added, **self._advice(pid, added["proposal"]["uri"], [c["n"] for c in added["changes"]])}
         if name == "proposal_ready":
             return self.ready(pid, str(a.get("summary") or ""))
         if name == "proposal_list":
             return self.list(uri=str(a.get("uri") or ""), status=a.get("status") or "", limit=int(a.get("limit") or 50))
         if name == "proposal_get":
             return self.get(pid)
+        if name == "proposal_decide" and a.get("why") and not a.get("keep") and not a.get("discard"):
+            return self.say_why(pid, str(a["why"]), a.get("changes"))
         if name == "proposal_decide":
-            return self.decide(pid, keep=a.get("keep"), discard=a.get("discard"), by=agent or "agent")
+            return self.decide(pid, keep=a.get("keep"), discard=a.get("discard"), by=agent or "agent", why=str(a.get("why") or ""))
         if name == "proposal_undo":
             return self.undo(pid, a.get("changes"), by=agent or "agent")
         raise AppError("not_found", f"Unknown tool: {name}")
@@ -1791,6 +1874,22 @@ def _splice(text: str, spots: Sequence[tuple[tuple[int, int], str]]) -> tuple[st
         at = max(at, end)
     out.append(text[at:])
     return "".join(out), [moved[i] for i in range(len(spots))]
+
+
+def _between(text: str, anchor: Mapping[str, Any]) -> Optional[str]:
+    """What there is now between the words that surrounded a passage; None when it cannot be told."""
+    prefix, suffix, quote = str(anchor.get("prefix") or ""), str(anchor.get("suffix") or ""), str(anchor.get("quote") or "")
+    head, tail = prefix[-24:], suffix[:24]
+    starts = [0] if not prefix else [at + len(head) for at in _find_all(text, head)] if head.strip() else []
+    for start in sorted(starts, key=lambda s: abs(s - int(anchor.get("start") or 0))):
+        end = len(text) if not suffix else text.find(tail, start) if tail.strip() else -1
+        if start <= end <= start + 3 * len(quote) + 200:
+            return text[start:end]
+    return None
+
+
+def _over(text: Any, passage: Any) -> bool:
+    return isinstance(text, str) and isinstance(passage, str) and bool(text and passage) and (passage in text or text in passage)
 
 
 def _already_there(text: str, change: Mapping[str, Any]) -> bool:
@@ -1964,7 +2063,8 @@ def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals
         pid, verb, body = request.path_params["pid"], request.path_params["verb"], await body_of(request)
         work = {"changes": lambda p: p.add(pid, body.get("changes") or []),
                 "ready": lambda p: p.ready(pid, str(body.get("summary") or "")),
-                "decide": lambda p: p.decide(pid, keep=body.get("keep"), discard=body.get("discard")),
+                "decide": lambda p: p.decide(pid, keep=body.get("keep"), discard=body.get("discard"), why=str(body.get("why") or "")),
+                "why": lambda p: p.say_why(pid, str(body.get("why") or ""), body.get("changes")),
                 "undo": lambda p: p.undo(pid, body.get("changes")),
                 "withdraw": lambda p: p.withdraw(pid)}.get(verb)
         if work is None:

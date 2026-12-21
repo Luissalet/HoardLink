@@ -35,7 +35,7 @@
     {id: 'projects', label: ['Ágora', 'Agora'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
-    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'jobs', facets: ['jobs', 'rules', 'work', 'flows'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
+    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'jobs', facets: ['jobs', 'rules', 'work', 'flows', 'taste'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
@@ -51,6 +51,7 @@
     work: ['Sigue los trabajos en marcha y consulta los que han terminado.', 'Follow running work and review completed jobs.'],
     flows: ['Continúa encargos entre aplicaciones y abre sus resultados.', 'Resume cross-app deliveries and open their results.'],
     purchases: ['Compras, pedidos y su estado a lo largo del proceso.', 'Purchases, orders and their progress.'],
+    taste: ['Lo que conservas y descartas de lo que proponen los agentes, para que propongan mejor.', 'What you keep and discard of what agents propose, so that they propose better.'],
     services: ['Comprueba qué aplicación ofrece cada servicio compartido.', 'Check which application supplies each shared service.'],
     knowledge_status: ['De dónde lee su conocimiento cada aplicación en marcha, y el refresco y los vectores de la memoria central.', 'Where each running application reads its knowledge from, and the central memory\'s refresh and vectors.'],
     capabilities: ['Encuentra herramientas disponibles y sus requisitos.', 'Find available tools and their requirements.'],

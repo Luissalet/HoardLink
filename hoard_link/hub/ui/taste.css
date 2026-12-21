@@ -1,0 +1,45 @@
+/* «Lo que conservas» (facet taste), on the family's theme. */
+.ta { display: flex; flex-direction: column; gap: 10px; min-width: 0; font: 400 var(--hoard-f2)/20px var(--hoard-sans); color: var(--hoard-tinta); font-variant-numeric: tabular-nums; }
+.ta p { margin: 0; }
+.ta .ta-soft { color: var(--hoard-tinta-3); }
+.ta-tools, .ta-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ta .h-seg > button { min-height: 0 !important; height: 24px !important; font-size: var(--hoard-f2); }
+.ta .h-sel { background: linear-gradient(45deg, transparent 50%, var(--hoard-tinta-2) 50%) calc(100% - 13px) 55%/4px 4px no-repeat, linear-gradient(-45deg, transparent 50%, var(--hoard-tinta-2) 50%) calc(100% - 9px) 55%/4px 4px no-repeat, var(--hoard-campo); }
+.ta-measure { color: var(--hoard-tinta-2); }
+.ta-settings { display: flex; flex-wrap: wrap; gap: 6px 24px; padding: 8px 0; border-block: 1px solid var(--hoard-linea); }
+.ta-switch { display: inline-flex; align-items: center; gap: 8px; min-height: 28px; cursor: pointer; color: var(--hoard-tinta-2); }
+.ta-main { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; border-top: 1px solid var(--hoard-linea); }
+.ta-main:has(.ta-detail) { grid-template-columns: minmax(0, 1fr) 372px; }
+.ta-table { table-layout: fixed; }
+.ta-table th:nth-child(1) { width: 40%; }
+.ta-table th:nth-child(4), .ta-table th:nth-child(5) { width: 84px; }
+.ta-table tbody tr { cursor: pointer; }
+.ta-table tr:focus-visible { outline: 2px solid var(--hoard-acento); outline-offset: -2px; }
+.ta-say { font-weight: 500; }
+.ta-detail { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 12px 0 12px 14px; border-left: 1px solid var(--hoard-linea); }
+.ta-correct { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.ta-correct textarea.h-campo { height: auto; min-height: 52px; padding: 6px 9px; resize: vertical; font: 500 var(--hoard-f2)/20px var(--hoard-sans); color: var(--hoard-tinta); }
+.ta-correct .ta-row > .ta-soft { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ta-facts { display: grid; gap: 2px; }
+.ta-facts > :first-child::first-letter { text-transform: uppercase; }
+.ta-detail > .ta-row { flex-wrap: wrap; }
+.ta-cases { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hoard-linea); max-height: 58vh; overflow: auto; scrollbar-width: thin; }
+.ta-cases li { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--hoard-linea-suave); }
+.ta .ta-open { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hoard-tinta-2); font-size: var(--hoard-f1); text-decoration: none; }
+.ta a.ta-open:hover, .ta a.ta-open:focus-visible { color: var(--hoard-tinta); text-decoration: underline; }
+.ta-cases .ta-soft { font-size: var(--hoard-f1); }
+.ta-change { overflow-wrap: anywhere; white-space: pre-line; color: var(--hoard-tinta-2); }
+.ta-change del { color: var(--hoard-tinta-3); text-decoration-color: var(--hoard-peligro); }
+.ta-change ins { color: var(--hoard-tinta); text-decoration: none; background: var(--hoard-acento-velo); }
+.ta-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 90; }
+@media (max-width: 899px) {
+  .ta-main:has(.ta-detail) { grid-template-columns: minmax(0, 1fr); }
+  .ta-detail { grid-row: 1; padding: 12px 0; border-left: 0; border-bottom: 1px solid var(--hoard-linea); }
+  .ta-wide { display: none; }
+  .ta-table th:nth-child(1) { width: 58%; }
+  .ta-tools { flex-wrap: wrap; }
+  .ta-tools .h-seg { flex-wrap: wrap; height: auto; }
+  .ta .h-btn, .ta .h-seg > button { min-height: 40px !important; height: auto !important; }
+  .ta-table td { height: 44px; }
+  .ta-say { white-space: normal; }
+}

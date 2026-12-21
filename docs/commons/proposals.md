@@ -206,6 +206,12 @@ Tools: `hub_proposals`, `hub_proposal_get`, `hub_proposal_decide`, `hub_proposal
 the app's catalogue first: one without `proposal_open` gets no write (`proposals_unsupported`), since an older copy of
 the shared code would apply it.
 
+## What is learned from the decisions
+
+`decide` takes `why` (the person's words), and `POST …/<id>/why {why, changes?}` adds it afterwards. A change the person edits by hand
+within three days of keeping it gets `corrected`, the value they left. The Hub learns from all of it what they usually keep: the
+answers to `proposal_open` and `proposal_add` bring `preferences` and `reconsider` for the agent ([taste.md](taste.md)).
+
 ## Events
 
 `proposal.ready` `{proposal, uri, title, request, agent, pending}`, `proposal.changed` `{proposal, uri, counts}` after each
