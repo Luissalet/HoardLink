@@ -39,7 +39,7 @@ import psutil  # noqa: E402
 from hoard_link.hub import app_host, procs, registry  # noqa: E402
 from hoard_link.hub.host_front import memory  # noqa: E402
 
-VOLATILE = re.compile(r"(_at|_ts|time|date|uptime|elapsed|duration|ms|pid|port|url|started|session|token|path|dir|root|hosted|free|used|percent|seconds|_s|id|nonce|version)$", re.I)
+VOLATILE = re.compile(r"(^now|^ts|_at|_ts|time|date|uptime|elapsed|duration|ms|pid|port|url|started|session|token|path|dir|root|hosted|free|used|percent|seconds|_s|id|nonce|version)$", re.I)
 
 
 def free_port() -> int:
@@ -70,7 +70,9 @@ def shape(value: Any, depth: int = 0) -> Any:
         return [shape(v, depth + 1) for v in value[:50]] if depth < 6 else len(value)
     if isinstance(value, float):
         return round(value, 6)
-    if isinstance(value, str) and (len(value) > 400 or re.search(r"\d{4}-\d\d-\d\d|[0-9a-f]{12}|127\.0\.0\.1", value)):
+    if isinstance(value, str) and re.fullmatch(r"(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[\w-]{10,}", value):
+        return "…"                          # a random code
+    if isinstance(value, str) and (len(value) > 400 or re.search(r"\d{4}-\d\d-\d\d|[0-9a-f]{12}|\d+\.\d+\.\d+\.\d+", value)):
         return "…"
     return value
 
@@ -125,6 +127,19 @@ def visit(base: str, app: registry.App, token: str, replace: dict[str, str]) -> 
     return seen
 
 
+def difference(before: Any, after: Any, where: str = "") -> str:
+    """The first place where two answers differ."""
+    if isinstance(before, dict) and isinstance(after, dict):
+        for key in sorted({*before, *after}):
+            if before.get(key) != after.get(key):
+                return difference(before.get(key), after.get(key), f"{where}.{key}")
+    if isinstance(before, list) and isinstance(after, list) and len(before) == len(after):
+        for index, (one, other) in enumerate(zip(before, after)):
+            if one != other:
+                return difference(one, other, f"{where}[{index}]")
+    return f"{where or 'answer'}: {str(before)[:160]} / {str(after)[:160]}"
+
+
 def tree(pid: int) -> dict[str, Any]:
     root = psutil.Process(pid)
     family = [root, *root.children(recursive=True)]
@@ -161,7 +176,9 @@ class Run:
         values = {"PORT": str(port), "DATA_DIR": str(self.data / descriptor.get("data_subdir", "")).rstrip("/\\"),
                   "INSTANCE_DIR": str(folder), "TOKEN_FILE": str(self.data / "mcp-token")}
         Path(values["DATA_DIR"]).mkdir(parents=True, exist_ok=True)
-        argv = descriptor.get("argv") or [*app.launch.argv, *([app.launch.port_argument, "{PORT}"] if app.launch.port_argument else [])]
+        argv = descriptor.get("argv") or []
+        argv = argv.split() if isinstance(argv, str) else argv
+        argv = argv or [*app.launch.argv, *([app.launch.port_argument, "{PORT}"] if app.launch.port_argument else [])]
         self.argv = [re.sub(r"\{([A-Z_]+)\}", lambda m: values.get(m[1], m[0]), str(a)) for a in argv]
         self.token_file = Path(values["DATA_DIR"]) / "mcp-token"
         self.env = {**app.launch.env, "HOARD_HUB_URL": "http://127.0.0.1:9", "HOARD_HUB_AUTOSTART": "0", "HOARD_SKILLS": "0",
@@ -169,7 +186,9 @@ class Run:
         for key, value in (("data_env", values["DATA_DIR"]), ("port_env", str(port)), ("token_env", str(self.token_file))):
             if descriptor.get(key):
                 self.env[descriptor[key]] = value
-        self.ok = bool(descriptor)
+        for key, value in (descriptor.get("env") or {}).items():
+            self.env[key] = re.sub(r"\{([A-Z_]+)\}", lambda m: values.get(m[1], m[0]), str(value))
+        self.ok = bool(descriptor) and not descriptor.get("unsupported")
 
     @property
     def base(self) -> str:
@@ -271,7 +290,7 @@ def hosted(host: Host, app: registry.App, folder: Path, port: int, before: dict[
     started = time.monotonic()
     first = ask(run.base + "/")
     ready = round((time.monotonic() - started) * 1000)
-    expect(f"its first page answered {first[0]}", first[0] is not None and first[0] < 500)
+    expect(f"its first page answered {first[0]}", first[0] == before["answers"]["GET /"][0])
     row = host.row(app.id)
     if row.get("state") != "loaded":
         return {"problems": problems + [f"it did not load under the host ({row.get('state')}): {row.get('error')}"],
@@ -305,7 +324,7 @@ def hosted(host: Host, app: registry.App, folder: Path, port: int, before: dict[
         except OSError as exc:
             problems.append(f"its port is not free after closing: {exc}")
     return {"ready_ms": ready, "wake_ms": woken, **use, "different": different,
-            "answers": len(answers), "changed": {k: [before["answers"].get(k), answers.get(k)] for k in different[:5]},
+            "answers": len(answers), "changed": {k: difference(before["answers"].get(k), answers.get(k)) for k in different},
             "problems": problems + ([f"{len(different)} answer(s) differ: " + ", ".join(different[:6])] if different else [])}
 
 

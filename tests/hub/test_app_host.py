@@ -35,7 +35,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         hits.append(self.path)
         if self.headers["Host"] != f"127.0.0.1:{self.server.server_port}": return self.send({"error": "host"}, 403)
-        if self.path == "/api/health": return self.send({"service": "toy", "version": "3", "busy": os.path.exists("busy")})
+        if self.path == "/api/health": return self.send({"service": "toy", "version": "3", **({"busy": True} if os.path.exists("busy") else {})})
         if self.path == "/api/agent/tools": return self.send({"tools": [{"name": "toy_hello"}]})
         if self.path == "/die": os._exit(3)
         if self.path.startswith("/ask/"):                   # a job that waits for an answer of another program
@@ -54,6 +54,12 @@ class Handler(BaseHTTPRequestHandler):
 
 if os.path.exists("broken"): raise SystemExit("broken on purpose")
 if os.path.exists("only-alone") and "hoard-host" in [t.name for t in threading.enumerate()]: raise SystemExit("not here")
+import socket
+with socket.socket() as probe:                              # is another copy there? is the port free?
+    assert probe.connect_ex(("127.0.0.1", args.port)) != 0
+with socket.socket() as probe:
+    if os.name != "nt": probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    probe.bind(("127.0.0.1", args.port))
 try:
     ThreadingHTTPServer(("127.0.0.1", args.port), Handler).serve_forever()
 except KeyboardInterrupt:

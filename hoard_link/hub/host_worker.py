@@ -19,6 +19,7 @@ import importlib.util
 import json
 import os
 import runpy
+import signal
 import socket
 import sys
 import threading
@@ -103,41 +104,29 @@ class Control:
 def install_port(control, public):
     """The app binds ``public``; it gets a free loopback port and the front is told which."""
     state = {"port": None}
+    given = {}                      # port bound instead of the public one -> the address the app asked for
 
     def bind(self, address):
-        if (state["port"] is None and isinstance(address, tuple) and len(address) >= 2 and address[1] == public
-                and self.type & 0xF == socket.SOCK_STREAM and self.family == socket.AF_INET):
-            _bind(self, ("127.0.0.1", 0))
-            state.update(port=_getsockname(self)[1], host=address[0], up=False)
-            if "uvloop" in sys.modules:             # it listens without going through socket.listen
-                threading.Thread(target=watch, daemon=True).start()
-            return None
-        if isinstance(address, tuple) and len(address) >= 2 and address[1] == public and self.family == socket.AF_INET6:
+        if (not isinstance(address, tuple) or len(address) < 2 or address[1] != public
+                or self.type & 0xF != socket.SOCK_STREAM or self.family not in (socket.AF_INET, socket.AF_INET6)):
+            return _bind(self, address)
+        if self.family == socket.AF_INET6:
             return _bind(self, ("::1", 0))          # the second family of "localhost": the front only needs one
-        return _bind(self, address)
-
-    def ready():
-        if not state["up"]:
-            state["up"] = True
-            control.listening = {"port": state["port"], "host": state["host"]}
-            control.send(listening=control.listening)
-
-    def watch():
-        while not state["up"]:
-            with socket.socket() as probe:
-                if _connect_ex(probe, ("127.0.0.1", state["port"])) == 0:
-                    return ready()
-            time.sleep(0.02)
+        _bind(self, ("127.0.0.1", 0))               # each time: some apps try the port first and bind it again later
+        given[_getsockname(self)[1]] = address[0]
 
     def listen(self, *args):
         result = _listen(self, *args)
-        if state["port"] is not None and self.family == socket.AF_INET and _getsockname(self)[1] == state["port"]:
-            ready()
+        port = _getsockname(self)[1] if self.family == socket.AF_INET else None
+        if port in given and state["port"] is None:
+            state["port"] = port
+            control.listening = {"port": port, "host": given[port]}
+            control.send(listening=control.listening)
         return result
 
     def getsockname(self):
         name = _getsockname(self)
-        if state["port"] is not None and isinstance(name, tuple) and len(name) >= 2 and name[1] == state["port"]:
+        if isinstance(name, tuple) and len(name) >= 2 and name[1] in given:
             return (name[0], public, *name[2:])
         return name
 
@@ -147,7 +136,7 @@ def install_port(control, public):
     def connect(self, address):
         # Asking whether another copy already runs, or calling itself: never through the front, which waits for this app.
         if own(address):
-            if not state.get("up"):
+            if state["port"] is None:
                 raise ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
             if self.family == socket.AF_INET:
                 address = ("127.0.0.1", state["port"])
@@ -155,7 +144,7 @@ def install_port(control, public):
 
     def connect_ex(self, address):
         if own(address):
-            if not state.get("up"):
+            if state["port"] is None:
                 return errno.ECONNREFUSED
             if self.family == socket.AF_INET:
                 address = ("127.0.0.1", state["port"])
@@ -204,11 +193,15 @@ def main():
     script_first = bool(sys.path) and os.path.abspath(sys.path[0] or os.getcwd()) == here
     if script_first:
         del sys.path[0]                             # this folder has modules named like public packages
+    # A process started from a background shell job inherits Ctrl+C ignored; here it is how the front asks to finish.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     control = Control(spec)
     control.open()
     if spec["library"] == "hub":
         sys.meta_path.insert(0, SharedLibrary(spec["library_dir"], spec["app_dir"]))
     install_port(control, spec["port"])
+    for loop in ("uvloop", "winloop"):
+        sys.modules.setdefault(loop, None)          # they bind without Python's socket; servers use asyncio without them
     module, script, args = command(spec["argv"])
     if module:
         if script_first:

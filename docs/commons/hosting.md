@@ -51,7 +51,8 @@ loaded again if it falls. Without the key the app runs as always. `x-family.isol
 
 An app can be hosted when its launch command is Python (`-m package` or a script), it serves one loopback port and it
 reads its port from that command. To be put to sleep it must keep everything it needs on disk and report work that
-outlives a request as `busy: true` (or `{"working": true}`) in its health answer.
+outlives a request as `busy: true` (or `{"working": true}`) in its health answer. An app that always says `true` or
+`false` is taken at its word; for the rest the front looks at the process itself, as above.
 
 ## If something fails
 

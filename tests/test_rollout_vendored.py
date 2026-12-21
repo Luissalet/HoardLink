@@ -79,6 +79,25 @@ def test_an_app_that_cannot_load_the_new_copy_keeps_the_old_one(family):
     assert _version_in(alpha) == OLD and _git(alpha, "status", "--porcelain") == ""
 
 
+def test_verify_compares_what_the_app_answers_with_each_copy(family):
+    root, data = family
+    good = {"GET /": [200, "text/html", 10], "GET /x": [404, "", 0], "tools": ["a", "b"], "tool a": [200, "", {}]}
+
+    def look(folder):
+        new = _version_in(folder) != OLD
+        if folder.name.startswith("Alpha"):
+            return ({**good, "tool a": [500, "", {}], "tools": ["a"]} if new else good), ""
+        if folder.name.startswith("Beta"):
+            return (None, "it does not start") if new else (good, "")
+        return ({**good, "GET /": [200, "text/html", 12], "tool c": [200, "", {}]} if new else good), ""
+
+    rows = {r["app"]: r for r in rollout.roll_out([str(root / "Alpha Hoard"), str(root)], data, look=look, say=lambda _s: None)["apps"]}
+    assert rows["alpha"]["state"] == "restored" and "tool b is gone" in rows["alpha"]["why"] and "now 500" in rows["alpha"]["why"]
+    assert rows["beta"]["state"] == "restored" and "does not start" in rows["beta"]["why"]
+    assert rows["gamma"]["state"] == "updated" and rows["gamma"]["verified"] == "5 answers, 3 the same"
+    assert _version_in(root / "Beta Hoard") == OLD and _git(root / "Beta Hoard", "status", "--porcelain") == ""
+
+
 def test_an_app_that_does_not_come_back_is_reverted(family):
     root, data = family
     restarts = []

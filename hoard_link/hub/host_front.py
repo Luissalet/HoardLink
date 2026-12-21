@@ -204,6 +204,7 @@ class App:
         self.active = 0                     # connections with a real request on them
         self.last_used = time.monotonic()
         self.cpu = None
+        self.weight = (None, 0.0, None)     # pid, when, memory: reading it is not free and pages ask every second
         self.loads = 0
         self.load_ms = None
         self.waiting = {}                   # connections held until the load ends: socket -> (method, target)
@@ -541,6 +542,8 @@ class App:
             busy = None
         if busy is True or isinstance(busy, dict) and busy.get("working"):
             return "it says it is busy"
+        if busy is False:                   # it knows: an engine it keeps beside it, for one, is not work
+            return ""
         if psutil is None:
             return "its activity cannot be read"
         try:
@@ -559,10 +562,13 @@ class App:
         return "it is computing" if (used - before[1]) / (now - before[0]) > CPU_IDLE else ""
 
     def _talking(self, process):
-        """An open connection to somebody else: a model that is answering, a download. The line to the front, its own port
-        and the pairs a process opens with itself (every event loop on Windows has one) do not count."""
-        rows = [c for c in getattr(process, "net_connections", process.connections)("tcp")
-                if c.status == psutil.CONN_ESTABLISHED and c.raddr]
+        """An open connection to somebody else (a model that is answering, a download) or a second port it serves. The line to
+        the front, its own port and the pairs a process opens with itself (every event loop on Windows has one) do not
+        count."""
+        rows = getattr(process, "net_connections", process.connections)("tcp")
+        if any(c.status == psutil.CONN_LISTEN and c.laddr.port != self.internal for c in rows):
+            return True
+        rows = [c for c in rows if c.status == psutil.CONN_ESTABLISHED and c.raddr]
         mine = {c.laddr.port for c in rows}
         return any(c.laddr.port != self.internal and c.raddr.port != self.front.port and c.raddr.port not in mine for c in rows)
 
@@ -590,8 +596,10 @@ class App:
             out["pid"] = self.pid
             if psutil is not None:
                 try:
-                    process = psutil.Process(self.pid)
-                    out["memory_mb"] = round(memory(process), 1)
+                    process, now = psutil.Process(self.pid), time.monotonic()
+                    if self.weight[0] != self.pid or now - self.weight[1] > 10:
+                        self.weight = (self.pid, now, round(memory(process), 1))
+                    out["memory_mb"] = self.weight[2]
                     out["created_at"] = process.create_time()
                 except psutil.Error:
                     pass
@@ -1032,6 +1040,7 @@ def main():
     parser.add_argument("--check-every", type=float, default=CHECK_S, help=argparse.SUPPRESS)
     args = parser.parse_args()
     globals()["CHECK_S"] = args.check_every
+    os.environ.pop("__PYVENV_LAUNCHER__", None)     # said which environment this process is; the apps have their own
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if sys.path and os.path.abspath(sys.path[0] or ".") == HERE:
         del sys.path[0]
