@@ -17,12 +17,15 @@ The family convention is kept: **one connection shared by every thread, guarded 
   commits implicitly, so a failure half way used to leave partial DDL with the version not advanced).
 * ``backup_to`` (online backup through the sqlite3 backup API), ``check_fts5``, settings with JSON values and the
   ``dumps`` / ``loads`` / ``row_dict`` helpers every ``db.py`` carried.
+* :func:`copy_database` is the one way to copy a database that another process may have open.
 """
 
 from __future__ import annotations
 
+import errno
 import json
 import logging
+import os
 import re
 import sqlite3
 import threading
@@ -33,7 +36,7 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequenc
 
 from .atomic import replace_with_retry, tmp_path_for
 
-__all__ = ["Database", "Migration", "check_fts5", "split_statements", "dumps", "loads", "row_dict", "row_dicts"]
+__all__ = ["Database", "Migration", "check_fts5", "copy_database", "split_statements", "dumps", "loads", "row_dict", "row_dicts"]
 
 log = logging.getLogger("hoard_link.sqlkit")
 
@@ -114,6 +117,117 @@ def check_fts5(conn: Any) -> bool:
                 lock.release()
     except sqlite3.Error:
         return False
+
+
+def _open_read_only(path: Path, timeout_s: float) -> sqlite3.Connection:
+    """A connection that never creates or changes ``path``. A database left in WAL mode in a folder that cannot be written
+    needs ``immutable``, which is only right when no ``-wal`` holds pages of its own."""
+    uri = path.absolute().as_uri()
+    conn = sqlite3.connect(uri + "?mode=ro", uri=True, timeout=timeout_s, isolation_level=None)
+    try:
+        conn.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone()
+        return conn
+    except sqlite3.OperationalError as exc:
+        conn.close()
+        wal = path.with_name(path.name + "-wal")
+        if getattr(exc, "sqlite_errorcode", 0) & 0xFF != sqlite3.SQLITE_CANTOPEN or (wal.exists() and wal.stat().st_size):
+            raise
+    except BaseException:
+        conn.close()
+        raise
+    return sqlite3.connect(uri + "?mode=ro&immutable=1", uri=True, timeout=timeout_s, isolation_level=None)
+
+
+def _quick_check(conn: sqlite3.Connection) -> str:
+    try:
+        return str(conn.execute("PRAGMA quick_check(1)").fetchone()[0])
+    except sqlite3.DatabaseError as exc:
+        return str(exc)
+
+
+#: Up to this size a database whose writers wait for the copy (any journal but WAL) is copied in a single step.
+_COPY_AT_ONCE = 64 << 20
+#: Pages per step above it.
+_COPY_PAGES = 2048
+#: How often such a copy may start again, because the database keeps being written, before it is done in a single step.
+_COPY_RESTARTS = 4
+
+
+def copy_database(source: Union[str, Path], dest: Union[str, Path], *, timeout_s: float = 30.0, check: bool = True) -> Path:
+    """A consistent copy at ``dest`` of a SQLite file that other processes may have open. Returns ``dest``.
+
+    The source is opened read-only and copied with SQLite's own backup API: what is still in its ``-wal`` is in the copy, a
+    transaction half way is not, and the copy is one file without sidecars. In WAL mode a single step copies everything and
+    nobody waits. With any other journal the writers wait for the copy, so a big database goes a few megabytes at a time; if
+    it is written so often that the copy keeps starting again, it is finished in one step.
+
+    ``dest`` appears whole or not at all: the copy is written next to it, checked (``check``) and moved into place. Raises
+    ``FileNotFoundError`` without a source, ``TimeoutError`` when somebody holds the database for ``timeout_s``, ``OSError``
+    (``ENOSPC``) when the disk fills up and ``sqlite3.DatabaseError`` when the copy is damaged and the source is not, or the
+    source cannot be read as a database.
+    """
+    path, target = Path(source), Path(dest)
+    if not path.is_file():
+        raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), str(path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = tmp_path_for(target)
+    held: list[float] = []
+    seen = {"left": None, "restarts": 0}
+
+    def progress(status: int, remaining: int, _total: int) -> None:
+        now = time.monotonic()
+        if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+            held.append(now)
+            if now - held[0] >= timeout_s:
+                raise TimeoutError(f"{path.name} is locked by another process")
+            return
+        held.clear()
+        if seen["left"] is not None and remaining >= seen["left"]:
+            seen["restarts"] += 1
+            if seen["restarts"] > _COPY_RESTARTS:
+                raise _StartsAgain
+        seen["left"] = remaining
+
+    try:
+        try:
+            src = _open_read_only(path, timeout_s)
+        except sqlite3.OperationalError as exc:
+            if getattr(exc, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise TimeoutError(f"{path.name} is locked by another process") from exc
+            raise
+        try:
+            out = sqlite3.connect(str(tmp), isolation_level=None)
+            try:
+                at_once = (path.stat().st_size <= _COPY_AT_ONCE
+                           or str(src.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal")
+                try:
+                    src.backup(out, pages=-1 if at_once else _COPY_PAGES, progress=progress, sleep=0.1)
+                except _StartsAgain:
+                    seen.update(left=None)
+                    src.backup(out, pages=-1, progress=progress, sleep=0.1)
+                if check and (found := _quick_check(out)) != "ok":
+                    if _quick_check(src) == "ok":
+                        raise sqlite3.DatabaseError(f"the copy of {path.name} is damaged: {found}")
+                    log.warning("%s was already damaged when it was copied: %s", path, found)
+            finally:
+                out.close()
+        finally:
+            src.close()
+        replace_with_retry(tmp, target)
+    except BaseException as exc:
+        for leftover in (tmp, *(tmp.with_name(tmp.name + end) for end in ("-wal", "-shm", "-journal"))):
+            try:
+                leftover.unlink()
+            except OSError:
+                pass
+        if getattr(exc, "sqlite_errorcode", 0) == sqlite3.SQLITE_FULL:
+            raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(target)) from exc
+        raise
+    return target
+
+
+class _StartsAgain(Exception):
+    """The source changed under a copy made in steps, again and again."""
 
 
 def _ident(name: str) -> str:

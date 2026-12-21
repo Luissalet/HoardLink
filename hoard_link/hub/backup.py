@@ -46,6 +46,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
+from ..sqlkit import copy_database
+
 DEFAULT_EXCLUDE = ["logs", "logs/**", "profiles", "profiles/**", "*.log", "*.tmp", "*.part", "*-wal", "*-shm",
                    "*-journal", "__pycache__", "__pycache__/**", "tmp", "tmp/**",
                    # cache FOLDERS only: "*cache*" also dropped source files such as transformers/cache_utils.py,
@@ -98,28 +100,7 @@ def _is_sqlite(path: str) -> bool:
 
 
 def _sqlite_consistent_copy(path: str, dest: str) -> None:
-    blocked_since = None
-
-    def progress(status: int, remaining: int, total: int) -> None:
-        nonlocal blocked_since
-        if status not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
-            blocked_since = None
-            return
-        now = time.monotonic()
-        if blocked_since is None:
-            blocked_since = now
-        elif now - blocked_since >= SQLITE_BUSY_TIMEOUT_S:
-            raise TimeoutError("SQLite backup is locked")
-
-    src = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=SQLITE_BUSY_TIMEOUT_S)
-    try:
-        dst = sqlite3.connect(dest)
-        try:
-            src.backup(dst, pages=1024, progress=progress, sleep=0.1)
-        finally:
-            dst.close()
-    finally:
-        src.close()
+    copy_database(path, dest, timeout_s=SQLITE_BUSY_TIMEOUT_S, check=False)      # ``verify`` checks the store as a whole
 
 
 class BackupStore:

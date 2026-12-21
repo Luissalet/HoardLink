@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import errno
 import sqlite3
+import subprocess
+import sys
 import threading
 import time
+from contextlib import closing
 
 import pytest
 
 from hoard_link import sqlkit
-from hoard_link.sqlkit import Database
+from hoard_link.sqlkit import Database, copy_database
 
 MIGS = [
     "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '[]');\n"
@@ -439,6 +443,119 @@ def test_backup_to_is_a_consistent_copy_while_the_source_keeps_working(db, tmp_p
     copy.close()
     assert [p.name for p in dest.parent.iterdir()] == ["copy.db"]       # no temp or -wal leftovers
     db.backup_to(dest)                                                    # overwriting works
+
+
+#: Another program with the database open: it prepares the file, says it is ready and goes on until its input closes.
+HOLDER = """
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1], isolation_level=None, timeout=5)
+exec(sys.argv[2])
+print("ready", flush=True)
+sys.stdin.read()
+"""
+
+
+@pytest.fixture
+def holder():
+    running = []
+
+    def start(path, code):
+        proc = subprocess.Popen([sys.executable, "-c", HOLDER, str(path), code], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        running.append(proc)
+        assert proc.stdout.readline().strip() == b"ready"
+        return proc
+
+    yield start
+    for proc in running:
+        proc.stdin.close()
+        proc.wait(10)
+        proc.stdout.close()
+
+
+def rows(path, sql="SELECT COUNT(*) FROM t"):
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        return conn.execute(sql).fetchone()[0]
+
+
+def test_copy_of_an_open_wal_database_has_what_is_committed_and_nothing_else(tmp_path, holder):
+    source, dest = tmp_path / "Año 1's #1.db", tmp_path / "copies" / "a.db"
+    holder(source, "db.execute('PRAGMA journal_mode=WAL'); db.execute('PRAGMA wal_autocheckpoint=0'); db.execute('CREATE TABLE t (x)');"
+                   "db.executemany('INSERT INTO t VALUES (?)', [(i,) for i in range(500)]);"
+                   "db.execute('BEGIN IMMEDIATE'); db.executemany('INSERT INTO t VALUES (?)', [(i,) for i in range(900)])")
+    before = source.read_bytes()
+    assert (tmp_path / "Año 1's #1.db-wal").stat().st_size > 0
+    assert copy_database(source, dest) == dest
+    assert rows(dest) == 500                                             # neither the open transaction nor a missing page
+    assert [p.name for p in dest.parent.iterdir()] == ["a.db"]
+    assert source.read_bytes() == before
+
+
+def test_copy_finishes_although_the_database_is_written_all_the_time(tmp_path, monkeypatch):
+    source = tmp_path / "busy.db"
+    with closing(sqlite3.connect(source, isolation_level=None)) as conn:
+        conn.execute("CREATE TABLE t (x)")
+        conn.executemany("INSERT INTO t VALUES (?)", [("y" * 3000,) for _ in range(800)])
+    monkeypatch.setattr(sqlkit, "_COPY_AT_ONCE", 0)
+    monkeypatch.setattr(sqlkit, "_COPY_PAGES", 200)
+    stop, wrote = threading.Event(), []
+
+    def writer():
+        with closing(sqlite3.connect(source, isolation_level=None, timeout=10)) as conn:
+            while not stop.is_set():
+                conn.execute("INSERT INTO t VALUES ('more')")
+                wrote.append(1)
+
+    thread = threading.Thread(target=writer)
+    thread.start()
+    try:
+        while len(wrote) < 5:
+            time.sleep(0.01)
+        copy_database(source, tmp_path / "copy.db")
+    finally:
+        stop.set()
+        thread.join()
+    assert rows(tmp_path / "copy.db") >= 805
+
+
+def test_copy_that_cannot_be_made_leaves_the_previous_one_and_no_remains(tmp_path, holder):
+    source, dest = tmp_path / "s.db", tmp_path / "out" / "s.db"
+    with closing(sqlite3.connect(source)) as conn:
+        conn.execute("CREATE TABLE t (x)")
+    copy_database(source, dest)
+    held = holder(source, "db.execute('BEGIN EXCLUSIVE'); db.execute('INSERT INTO t VALUES (1)')")
+    t0 = time.monotonic()
+    with pytest.raises(TimeoutError):
+        copy_database(source, dest, timeout_s=0.3)
+    assert time.monotonic() - t0 < 5 and held.poll() is None
+    (tmp_path / "not-a.db").write_bytes(b"SQLite format 3\x00" + b"\x07" * 9000)
+    with pytest.raises(sqlite3.DatabaseError):
+        copy_database(tmp_path / "not-a.db", dest)
+    with pytest.raises(FileNotFoundError):
+        copy_database(tmp_path / "none.db", dest)
+    assert not (tmp_path / "none.db").exists()
+    assert rows(dest) == 0 and [p.name for p in dest.parent.iterdir()] == ["s.db"]
+
+
+def test_copy_says_the_disk_is_full(tmp_path, monkeypatch):
+    source = tmp_path / "s.db"
+    with closing(sqlite3.connect(source)) as conn:
+        conn.execute("CREATE TABLE t (x)")
+        conn.executemany("INSERT INTO t VALUES (?)", [("y" * 3000,) for _ in range(200)])
+        conn.commit()
+    connect = sqlite3.connect
+
+    def small(path, *args, **kwargs):
+        conn = connect(path, *args, **kwargs)
+        if str(path).endswith(".tmp"):
+            conn.execute("PRAGMA max_page_count=20")                   # what SQLite answers when no page can be added
+        return conn
+
+    monkeypatch.setattr(sqlite3, "connect", small)
+    with pytest.raises(OSError) as failure:
+        copy_database(source, tmp_path / "out" / "s.db")
+    assert failure.value.errno == errno.ENOSPC
+    assert list((tmp_path / "out").iterdir()) == []
 
 
 def test_close_checkpoints_and_is_idempotent(tmp_path):

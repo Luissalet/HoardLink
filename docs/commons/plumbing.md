@@ -119,6 +119,7 @@ class Database(path, *, migrations=(), busy_timeout_ms=15000, wal=True, foreign_
     .get_setting(key, default=None)  .set_setting(key, value)  .delete_setting(key)   # JSON values
     .backup_to(dest) -> Path                 # online backup (sqlite3 backup API) through a temp file
     .close()                                 # wal_checkpoint(TRUNCATE), idempotent
+copy_database(source, dest, *, timeout_s=30, check=True) -> Path   # a database other processes may have open
 check_fts5(conn_or_db) -> bool
 split_statements(sql) -> list[str]
 dumps(obj) -> str    loads(text, default=None)    row_dict(row)    row_dicts(rows)
@@ -133,6 +134,9 @@ dumps(obj) -> str    loads(text, default=None)    row_dict(row)    row_dicts(row
   it once. The `schema_version` table of the old copies (`(version)` only, or `version PRIMARY KEY, applied_at NOT
   NULL` as in Links) keeps working. `on_open(conn)` runs after the pragmas and before the migrations (Dorian:
   `journal_mode="DELETE"`, `on_open=lambda c: c.execute("PRAGMA secure_delete = ON")`).
+* `copy_database` is how anything outside the app copies its database: read-only, with what is still in the `-wal`, without
+  the transaction half way, one file, checked, and `dest` whole or untouched. `TimeoutError` when somebody holds it,
+  `OSError(ENOSPC)` when the disk fills up.
 * `get_setting` returns old plain-text values (written by the old copies) as text when they are not JSON.
 * **Bugs fixed:** the **lock leak** (`_Transaction.__enter__` took the lock, then ran `BEGIN IMMEDIATE`; one
   `database is locked` left the lock held and every other thread hung; present in all 16 copies); no re-entrant
@@ -144,7 +148,7 @@ dumps(obj) -> str    loads(text, default=None)    row_dict(row)    row_dicts(row
   Family B (Babel, Daguerre, Prospero, Scheherazade, Funes, Laplace, Nightingale): turn `_migrate` /
   `_ADDED_COLUMNS` (PRAGMA table_info + ADD COLUMN) into callable migrations or an `on_open` hook; their per-thread
   connections can move to the shared connection. Dorian keeps `journal_mode="DELETE"`. `check_sqlite` in Argus,
-  Borges, Echo, Funes-audio, Hypatia, Vulcan becomes `check_fts5`. `hub/backup.py` can call `backup_to`.
+  Borges, Echo, Funes-audio, Hypatia, Vulcan becomes `check_fts5`. `hub/backup.py` calls `copy_database`.
   Not covered on purpose: the soft-delete columns (too tied to each domain).
 
 ## `hoard_link.paths`
