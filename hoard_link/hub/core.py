@@ -428,7 +428,7 @@ class Hub:
                       "health": {**d["health"], "state": "hosted_off",
                                  "detail": f"module {module or app.id} is off in {host_id}"},
                       "stoppable": False})
-        remote = self.placement.remote_app(app.id)
+        remote = self._on_spark(app)
         if remote is not None:
             # It runs on the Spark (Ejecutar en): its state is the Spark's, not this PC's empty port. Opened there, managed
             # from the placement control, never started or stopped here.
@@ -936,7 +936,7 @@ class Hub:
                 return {"ok": False, "app": target.id, "mode": "app", "error": "app has no open_route to focus its window"}
             return {**deliver_open(target, route, {}, state), "app": target.id}
 
-        remote = self.placement.remote_app(app_id)
+        remote = self._on_spark(app)
         if remote is not None and remote["url"]:
             # Running on the Spark: open it there (its tailnet address) instead of starting a second copy here.
             if app.kind == "window-app":
@@ -1304,18 +1304,33 @@ class Hub:
                     self._trace_catalogues[app.id] = (app.url, app.token_file, names)
         return result
 
+    def _on_spark(self, app: App) -> Optional[dict[str, Any]]:
+        """Where ``app`` runs while it is on a Spark («Ejecutar en»), or None when it runs here. A module that lives
+        inside another app moves with its host: the host's state and machine, and its own path at the host's address."""
+        remote = self.placement.remote_app(app.id)
+        hosted = hosted_module(app) if remote is None else None
+        host = self.placement.remote_app(hosted[0]) if hosted is not None else None
+        if host is None:
+            return remote
+        parts, own = urlsplit(str(host.get("url") or "")), urlsplit(app.url or "")
+        known = bool(parts.scheme and parts.netloc)
+        return {**host, "url": f"{parts.scheme}://{parts.netloc}{own.path}" if known else ""}
+
     def reachable(self, app: App) -> App:
         """``app`` with the address that reaches it now: while it runs on a Spark («Ejecutar en»), the published
-        address there instead of this PC's empty port; otherwise ``app`` itself."""
-        placement = getattr(self, "placement", None)
+        address there instead of this PC's empty port (with the module's path when it lives inside the app that
+        moved); otherwise ``app`` itself."""
         try:
-            remote = placement.remote_app(app.id) if placement is not None else None
+            remote = self._on_spark(app) if getattr(self, "placement", None) is not None else None
         except Exception:  # noqa: BLE001 - the placement state is advisory here
             remote = None
         if not remote or not remote.get("url"):
             return app
         parts = urlsplit(remote["url"])
-        return replace(app, url=f"{parts.scheme}://{parts.netloc}") if parts.scheme and parts.netloc else app
+        if not parts.scheme or not parts.netloc:
+            return app
+        path = parts.path.rstrip("/") if hosted_module(app) is not None else ""
+        return replace(app, url=f"{parts.scheme}://{parts.netloc}{path}")
 
     def token_owner(self, token: str, claimed: str = "") -> Optional[str]:
         owner = contract.token_owner(token, self.apps, self.token, claimed)

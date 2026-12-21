@@ -6,6 +6,10 @@ a port on the Spark's own loopback that is this Hub. Next to the stack it leaves
 and a copy of the Hub's token; Faustus reads it (``FAUSTUS_HUB_LINK`` in its unit) for the Agora and for coordination.
 Services that hand over file paths do not go through it: a path on the Spark means nothing here.
 
+The same connection carries one thing the other way: the port where Faustus waits for the browser extension
+(``BROWSER_PORT``). The extension lives in the person's browser on this PC and only knows this PC's loopback, so without
+it a Faustus on the Spark is blind to the open tabs. It is left out when something on this PC already holds that port.
+
 Both ends are loopback and the traffic travels inside SSH; nothing is published on a network. The tunnel closes when
 Faustus comes back to the PC and when the Hub stops (the ssh child reads our pipe and ends with it, even if the Hub is
 killed). With the PC off there is no Hub to reach, and Faustus says so.
@@ -22,6 +26,7 @@ import json
 import os
 import platform
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -31,6 +36,7 @@ from .._process import popen_hidden
 from . import agora_person
 from .placement_remote import LINK_PORT, LINK_URL
 
+BROWSER_PORT = 7016              # where Faustus's browser relay listens and the extension connects
 CHECK_S = 20.0                   # how often the tunnel is looked at
 RETRY_S = 60.0                   # how long to wait after a tunnel that would not open
 SETTLE_S = 4.0                   # a tunnel that is still there after this opened
@@ -51,15 +57,28 @@ def _flags() -> int:
     return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
+def _port_free(port: int) -> bool:
+    """Whether this PC's loopback ``port`` can be taken now."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
+
+
 class HubLink:
     """The tunnel and what the Spark is told about it. ``tick`` is one look; ``start`` looks every ``CHECK_S``."""
 
     def __init__(self, placement: Any, *, popen: Optional[Callable[..., Any]] = None, clock: Callable[[], float] = time.time,
-                 settle_s: float = SETTLE_S):
+                 settle_s: float = SETTLE_S, port_free: Callable[[int], bool] = _port_free):
         self.placement = placement
         self._popen = popen or popen_hidden
         self._clock = clock
         self._settle_s = settle_s
+        self._port_free = port_free
         self._lock = threading.RLock()
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -204,7 +223,11 @@ class HubLink:
         # The remote command only reads our pipe: when this process ends, however it ends, the pipe closes, the command
         # finishes and ssh goes with it. It also ends by itself when no ssh has written to it for REMOTE_IDLE_S, so a
         # session whose PC died lets go of the port instead of holding it for ever.
-        return self._popen(["ssh", "-T", *SSH_OPTS, "-R", f"127.0.0.1:{LINK_PORT}:127.0.0.1:{self._hub_port()}", node, REMOTE_CMD],
+        # ExitOnForwardFailure covers both directions, so the browser port is only asked for when it can be had: the
+        # Hub's own way in never depends on it.
+        browser = ["-L", f"127.0.0.1:{BROWSER_PORT}:127.0.0.1:{BROWSER_PORT}"] if self._port_free(BROWSER_PORT) else []
+        return self._popen(["ssh", "-T", *SSH_OPTS, "-R", f"127.0.0.1:{LINK_PORT}:127.0.0.1:{self._hub_port()}", *browser,
+                            node, REMOTE_CMD],
                            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=_flags())
 
     def _open_and_settle(self, node: str) -> tuple[Any, str]:

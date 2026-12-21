@@ -277,3 +277,14 @@ def test_a_plain_ssh_step_hands_ssh_no_pipe_to_wait_on(tmp_path):
     assert placement._ssh("cat > x", input="body") == "ok\n"
     assert calls[1]["stdin"] is None and calls[1]["input"] == b"body"
     assert "ServerAliveCountMax=3" in plp.SSH_OPTS and "TCPKeepAlive=yes" in plp.SSH_OPTS
+
+
+@pytest.mark.parametrize("free", [True, False])
+def test_the_browser_extension_of_this_pc_reaches_faustus_on_the_spark(free):
+    """The extension only knows this PC's loopback; a port already taken here never costs the Hub its own way in."""
+    link, opened = _link(FakePlacement(), [FakeProc()])
+    link._port_free = lambda port: free and port == pl.BROWSER_PORT
+    assert link.tick()["up"]
+    argv = opened[0][0]
+    assert (f"127.0.0.1:{pl.BROWSER_PORT}:127.0.0.1:{pl.BROWSER_PORT}" in argv) is free and ("-L" in argv) is free
+    assert "-R" in argv and argv[-2:] == ["Spark3", pl.REMOTE_CMD]

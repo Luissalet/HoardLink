@@ -54,6 +54,7 @@ AMOUNT_TOLERANCE = 0.01
 DATE_WINDOW_DAYS = 5
 TANTALUS_MIN_SCORE = 0.8
 ENRICH_EVERY_S = 600.0
+STOPPED_FOR_S = 30.0             # how long the answer "that app is not running" is reused within a look-up round
 INVOICE_KINDS = {"invoice", "factura", "receipt", "recibo", "ticket", "order", "pedido", "albaran", "delivery_note"}
 WARRANTY_KINDS = {"warranty", "garantia"}
 HANDLED = ("ledger.mail.recorded", "phileas.shipment.new", "phileas.shipment.delivered", "phileas.update",
@@ -176,6 +177,7 @@ class PurchasesFacet(Facet):
         self._thread: Optional[threading.Thread] = None
         self._off: Optional[Callable[[], None]] = None
         self._stop = threading.Event()
+        self._stopped_seen: dict[str, tuple[float, bool]] = {}
         self._catch_up_to = 0
         self._since = 0
         path = os.path.join(hub.config.data_dir, "purchases.db")
@@ -541,7 +543,24 @@ class PurchasesFacet(Facet):
             self._save_row(fresh)
         return {"ok": True, "found": found}
 
+    def _stopped(self, app_id: str) -> bool:
+        """Whether nothing listens where ``app_id`` should answer. A round asks once per app instead of once per
+        purchase: a hundred open purchases against a stopped app were minutes of refused connections."""
+        seen = self._stopped_seen.get(app_id)
+        if seen is not None and time.monotonic() - seen[0] < STOPPED_FOR_S:
+            return seen[1]
+        try:
+            app = self.hub.get(app_id)
+            here = app is not None and self.hub.reachable(app) is app
+            stopped = here and self.hub._listening(app) is False
+        except Exception:  # noqa: BLE001 - unknown is not stopped: ask
+            stopped = False
+        self._stopped_seen[app_id] = (time.monotonic(), stopped)
+        return stopped
+
     def _ask(self, app: str, tool: str, args: dict[str, Any]) -> Any:
+        if self._stopped(app):
+            return None
         try:
             res = self.hub.call_app(app, tool, args, caller="hub", timeout=20.0)
         except Exception:  # noqa: BLE001

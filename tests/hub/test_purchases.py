@@ -394,3 +394,29 @@ def test_enrich_finds_the_shipment_and_the_payment_that_went_by_before(tmp_path)
         hub.close()
         phileas.stop()
         ledger.stop()
+
+
+def test_a_stopped_app_is_not_called_once_per_purchase(tmp_path):
+    hub = make_hub(tmp_path, extra_apps=["ledger", "phileas", "kafka"])
+    try:
+        p = hub.facet("purchases")
+        p.background_enrich = False
+        hub._facets_by_id["notify"] = RecordingNotify()
+        looked, asked = [], []
+        hub._listening = lambda app: looked.append(app.id) or False
+        hub.call_app = lambda app, tool, args, **k: asked.append(app) or {"ok": False}
+        for i in range(6):
+            p.ingest(ev("kafka.document.archived", {"doc_id": f"d_{i}", "kind": "invoice", "merchant": f"Shop {i}", "amount": 10.0 + i,
+                                                    "currency": "EUR", "date": _D(0), "order_ref": f"77700{i}"}, source="kafka"))
+        rows = [row["id"] for row in p.list()["purchases"]]
+        for pid in rows:
+            p.enrich(pid, force=True)
+        assert len(rows) == 6 and p.wait_idle() and asked == []
+        assert looked.count("ledger") <= 2 and looked.count("phileas") <= 2          # once per app, not once per purchase
+        p._stopped_seen.clear()                                                    # they came back: asked in the next round
+        hub._listening = lambda app: True
+        for pid in rows:
+            p.enrich(pid, force=True)
+        assert asked.count("phileas") == asked.count("ledger") == 6
+    finally:
+        hub.close()

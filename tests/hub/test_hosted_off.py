@@ -137,3 +137,24 @@ def test_pure_helpers():
     assert res["reason"] == "module_off" and res["url"] == "http://t/" and res["action"] == "open"
     apps[0]["state"] = "down"
     assert resolve("hoard://argus/shot/1", None, apps)["action"] == "start"
+
+
+def test_a_module_follows_its_host_to_the_spark(tmp_path):
+    """With the host on a Spark, the module is there too: its calls and its tile use the host's address and its own path."""
+    root = tmp_path / "apps"
+    write_manifest(root / "Host", "host", free_port())
+    write_manifest(root / "Guest", "guest", free_port(), extra={"x-family": {
+        "absorbed_by": {"id": "host", "module": "mod", "standalone": False}, "standalone": False}})
+    hub = Hub(HubConfig(port=free_port(), data_dir=str(tmp_path / "hubdata"), roots=[str(root)], icon_dirs=[],
+                        faustus_urls=["http://127.0.0.1:1"], jobs_enabled=False))
+    try:
+        guest, host = hub.get("guest"), hub.get("host")
+        guest.url = guest.url.rstrip("/") + "/mod"
+        assert hub.reachable(guest) is guest                             # here: nothing changes
+        hub.placement.remote_app = lambda app_id: ({"state": "running", "where": "Spark3", "detail": "", "checked": 1.0,
+                                                    "url": "https://spark.example:5221/products/"} if app_id == "host" else None)
+        assert hub.reachable(guest).url == "https://spark.example:5221/mod"
+        assert hub.reachable(host).url == "https://spark.example:5221"
+        assert hub._on_spark(guest)["where"] == "Spark3" and hub._on_spark(guest)["state"] == "running"
+    finally:
+        hub.close()

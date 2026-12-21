@@ -30,6 +30,9 @@ from .trace_catalog import TraceCatalog, canonical_app
 
 MAX_DATA_BYTES = 16 * 1024
 DEFAULT_KEEP = 20000        # non-trace rows kept after a prune
+DEFAULT_KEEP_INTERNAL = 5000   # of the machinery's own rows below, kept apart so they never push out what the apps say
+INTERNAL_TYPES = ("hub.call", "agent.call", "web.fetch", "web.search", "faustus.turn.completed",
+                  "agora.usage.reported", "agora.agent.heartbeat")
 TRACE_TTL = 24 * 60 * 60
 TRACE_PER_MINUTE = 120
 TRACE_QUEUE_CAPACITY = 256
@@ -347,9 +350,15 @@ class EventLog:
     def _prune_locked(self) -> None:
         self._writes_since_prune = 0
         self._expire_trace_locked()
-        self._db.execute("DELETE FROM events WHERE type != 'trace.span' AND id <= "
-                         "(SELECT id FROM events WHERE type != 'trace.span' ORDER BY id DESC LIMIT 1 OFFSET ?)",
-                         (max(0, int(self.keep)),))
+        # Two allowances: the calls, page reads and usage reports of the machinery come by the thousand each day, and
+        # with a single one they left the log remembering a day instead of the months of things that happened.
+        marks = ", ".join("?" for _ in INTERNAL_TYPES)
+        keep = max(0, int(self.keep))
+        for scope, allowance in ((f"type IN ({marks})", min(keep, DEFAULT_KEEP_INTERNAL)),
+                                 (f"type != 'trace.span' AND type NOT IN ({marks})", keep)):
+            self._db.execute(f"DELETE FROM events WHERE {scope} AND id <= "
+                             f"(SELECT id FROM events WHERE {scope} ORDER BY id DESC LIMIT 1 OFFSET ?)",
+                             (*INTERNAL_TYPES, *INTERNAL_TYPES, allowance))
         self._db.commit()
 
     def prune(self, keep: Optional[int] = None) -> int:

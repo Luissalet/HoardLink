@@ -149,6 +149,18 @@ def test_event_validation_and_prune(tmp_path):
     assert matches("a.*|b.c", "a.x.y") and matches("a.*|b.c", "b.c") and not matches("a.*", "b.c") and matches("*", "z")
 
 
+def test_the_machinery_never_pushes_out_what_the_apps_say(tmp_path, monkeypatch):
+    monkeypatch.setattr("hoard_link.hub.events.DEFAULT_KEEP_INTERNAL", 3)
+    log = EventLog(str(tmp_path / "e.db"), keep=5)
+    log.emit("links.watch.new", {"title": "kept"}, source="links")
+    for i in range(30):
+        log.emit("hub.call", {"i": i})
+        log.emit("agora.usage.reported", {"i": i})
+    log.prune()
+    assert [e["data"].get("title") for e in log.query(type="links.*")] == ["kept"]
+    assert len(log.query(type="hub.call|agora.usage.reported", limit=100)) == 3 and log.count() == 4
+
+
 # ---- rules / actions --------------------------------------------------------------
 
 def test_render_and_validate_actions():
