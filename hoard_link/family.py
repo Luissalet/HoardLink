@@ -481,14 +481,19 @@ def _write_token_if_missing(path: str) -> str:
 
 def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = True, instructions: str = "",
                     descriptions: Optional[dict[str, str]] = None, token: bool = True,
-                    mcp_source: Optional[str] = None, protect_tool_routes: bool = False) -> dict[str, Any]:
+                    mcp_source: Optional[str] = None, protect_tool_routes: bool = False, proposals: Any = None) -> dict[str, Any]:
     """Wire a FastAPI app into the family. With ``contract=True`` also adds
     ``GET /api/agent/tools`` and ``POST /api/agent/call`` built from the
     app's existing ``POST /api/agent/<tool>`` routes (their pydantic body
     model gives the schema; ``descriptions`` or the endpoint docstring the
     text), guarded by a bearer token written to ``<data>/mcp-token``. The
     ``protect_tool_routes=True`` also requires the token on the existing
-    per-tool routes. The catalogue remains readable without a token."""
+    per-tool routes. The catalogue remains readable without a token.
+
+    ``proposals`` (:class:`hoard_link.fam_proposals.Proposals`) adds the
+    common ``proposal_*`` tools and lets a write be made as a proposal, as in
+    ``agentkit.make_agent_router`` (docs/commons/proposals.md). Without it
+    such a write is refused with ``proposals_unsupported``, not applied."""
     from pathlib import Path
     data_dir = str(data_dir)
     token_file = str(Path(data_dir) / "mcp-token")
@@ -565,10 +570,75 @@ def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = Tr
                         "annotations": {"readOnlyHint": _looks_read_only(name)}})
         return out
 
+    def run_route(name: str, args: Any) -> Any:
+        """The tool's own answer (an awaitable when its endpoint is one)."""
+        route = _routes()[name]
+        model = _body_model(route)
+        if model is None:
+            return route.endpoint()
+        return route.endpoint(model.model_validate(args if isinstance(args, dict) else {}))
+
+    def value_of(result: Any) -> Any:
+        """What an endpoint answered as plain data, for the rehearsal to give back."""
+        body = getattr(result, "body", None)
+        if isinstance(body, bytes) and hasattr(result, "status_code"):
+            try:
+                return json.loads(body)
+            except ValueError:
+                return {"ok": 200 <= int(result.status_code) < 300}
+        return result.model_dump(mode="json") if hasattr(result, "model_dump") else result
+
+    class _RouteTool:
+        undo = capture = track = input_model = None
+        capped = True
+
+        def __init__(self, name: str, description: str) -> None:
+            self.name, self.description = name, description
+
+    if proposals is not None:
+        def listed_tools() -> dict[str, Any]:
+            return {t["name"]: _RouteTool(t["name"], t["description"]) for t in catalogue()}
+
+        proposals.wire(listed_tools, lambda _ctx, name, args: value_of(run_route(name, args)))
+
+    async def as_proposal(request: Any, body: dict[str, Any], name: str, args: dict[str, Any], known: bool) -> Any:
+        """The answer of a call that belongs to a proposal, or None to run it as always."""
+        import asyncio
+
+        def clean(value: Any, limit: int = 80) -> str:
+            return "".join(c for c in str(value or "") if c.isprintable()).strip()[:limit]
+
+        head = request.headers
+        agent = clean(head.get("x-agent-id") or body.get("agent") or body.get("caller"))
+        session = clean(head.get("x-agent-session") or body.get("_session") or body.get("session"), 120)
+        mode = clean(args.get("_mode") or body.get("mode") or head.get("x-hoard-mode"), 20).lower()
+        wanted = clean(args.get("_proposal") or body.get("proposal") or head.get("x-hoard-proposal"))
+        if proposals is None:
+            args.pop("_mode", None), args.pop("_proposal", None)
+            if known and not _looks_read_only(name) and (mode == "propose" or wanted):
+                return JSONResponse({"ok": False, "code": "proposals_unsupported",
+                                     "error": f"{app_id} does not keep proposals yet, so {name} was not run.",
+                                     "hint": "Tell the person what you would change, or repeat it without the proposal if they agree."},
+                                    status_code=409)
+            return None
+        if not known:
+            return await asyncio.to_thread(proposals.call_tool, name, args, agent=agent, session=session)
+        reason = clean(body.get("reason") or args.get("reason"), 300)
+        work = await asyncio.to_thread(lambda: proposals.plan(name, args, write=not _looks_read_only(name), agent=agent,
+                                                              session=session, mode=mode, proposal=wanted, reason=reason))
+        return None if work is None else await asyncio.to_thread(work)
+
     async def tools_route(_request: _Request) -> Any:
         cat = catalogue()
+        text = instructions
+        if proposals is not None:
+            taken = {t["name"] for t in cat}
+            cat += [t for t in proposals.catalog() if t["name"] not in taken]
+            text = (text + "\n\n" if text else "") + (
+                "To change something without touching it until the person decides, call proposal_open first: your next writes are "
+                "kept apart as changes, reads show them, and proposal_ready hands them over.")
         installed["tools"] = [t["name"] for t in cat]
-        return {"instructions": instructions, "tools": cat, "contract": "shared", "app": app_id}
+        return {"instructions": text, "tools": cat, "contract": "shared", "app": app_id}
 
     async def call_route(request: _Request) -> Any:
         import secrets as _secrets
@@ -587,12 +657,16 @@ def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = Tr
         args = body.get("arguments") or body.get("args") or {}
         routes = _routes()
         route = routes.get(name)
-        if route is None:
+        if route is None and not (proposals is not None and proposals.has_tool(name)):
             return JSONResponse({"ok": False, "error": f"unknown tool: {name}", "tools": sorted(routes)}, status_code=404)
-        model = _body_model(route)
+        model = _body_model(route) if route is not None else None
+        args = dict(args) if isinstance(args, dict) else {}
         t0 = time.monotonic()
         try:
-            if model is not None:
+            apart = await as_proposal(request, body, name, args, route is not None)
+            if apart is not None:
+                result = apart
+            elif model is not None:
                 parsed = model.model_validate(args if isinstance(args, dict) else {})
                 result = route.endpoint(parsed)
             else:

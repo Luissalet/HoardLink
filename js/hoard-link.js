@@ -152,8 +152,30 @@ async function post(p, body, timeoutMs, traceCall = false) {
 }
 
 /** Post an event. Never throws; returns a promise you may ignore. */
+/** What `muted` throws when the function tried to reach the hub, another app or the model. */
+export class Muted extends Error {
+  constructor(what) { super(`reached ${what}`); this.name = "Muted"; this.what = what; }
+}
+
+let mute = null;
+const reach = (what) => { if (mute) mute.what ||= what; return !!mute; };
+
+/** Run a synchronous function that will be rolled back (a rehearsal): no event is sent, and if it asks the hub, another app or
+ * the model nothing is asked and `Muted` is thrown at the end, since neither could be taken back. */
+export function muted(fn) {
+  const outer = mute;
+  const own = { what: "" };
+  mute = own;
+  let out; let failure = null;
+  try { out = fn(); } catch (error) { failure = { error }; }
+  mute = outer;
+  if (own.what) throw new Muted(own.what);
+  if (failure) throw failure.error;
+  return out;
+}
+
 export function emit(type, data = {}, { block = false, timeoutMs = 3000 } = {}) {
-  if (!state.enabled || !state.app) return Promise.resolve(false);
+  if (mute || !state.enabled || !state.app) return Promise.resolve(false);
   const p = post("/api/events", { type: String(type), source: state.app, data: data || {} }, timeoutMs).then(({ status: st, data: d }) => {
     if (st === 200) { state.sent += 1; return true; }
     state.dropped += 1;
@@ -166,6 +188,7 @@ export function emit(type, data = {}, { block = false, timeoutMs = 3000 } = {}) 
 
 /** Call a tool of another app through the hub. Same shape as the hub's proxy. */
 export async function call(app, tool, args = {}, { timeoutMs = 120000 } = {}) {
+  if (reach(`${app}.${tool}`)) return { ok: false, app, tool, status: null, error: "rehearsal" };
   const { status: st, data } = await post(`/api/apps/${encodeURIComponent(app)}/call`, { tool, arguments: args || {}, timeout_s: timeoutMs / 1000 }, timeoutMs + 5000, true);
   if (st === null) return { ok: false, app, tool, status: null, error: `hub not reachable at ${findHubUrl()}` };
   if (data && typeof data === "object") {
@@ -193,6 +216,7 @@ function toBase64(img) {
  * `graceMs` is the extra time before this client gives up on a hub that stopped answering. The evidence for any answer is the text you sent: keep it.
  */
 export async function chat({ messages, capability = "llm", images, json, effort, maxTokens, temperature, timeoutMs = 300000, graceMs = 15000, chatTemplateKwargs } = {}) {
+  if (reach("the model")) return { ok: false, error: "rehearsal", text: "", json: null, model: null, provider: null };
   const body = { capability, messages: messages || [] };
   if (images && images.length) body.images = images.map(toBase64);
   if (json !== undefined && json !== null && json !== false) body.json = json;

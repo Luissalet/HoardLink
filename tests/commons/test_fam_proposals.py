@@ -266,6 +266,13 @@ def test_dependencies_go_together(p, app):
     assert out["also_undone"] == [f"{pid}-2"] and app.load("d1")["title"] == "Trimestre" and "x" not in ids(app)
 
 
+def test_a_value_that_names_a_new_item_needs_it(p, app):
+    pid = opened(p, {"path": "slides/01KDTEMA", "after": {"title": "Tema"}}, {"path": "slides/01KDPREG", "after": {"title": "Pregunta", "notes": "01KDTEMA"}},
+                 {"path": "slides/a/notes", "after": "01KDTEMA"}, {"path": "title", "after": "Sin relación"})["id"]
+    assert [c["depends_on"] for c in p.get(pid)["changes"]] == [[], [f"{pid}-1"], [f"{pid}-1"], []]
+    assert p.decide(pid, keep=[2])["also_kept"] == [f"{pid}-1"] and {"01KDTEMA", "01KDPREG"} <= set(ids(app))
+
+
 def test_the_app_can_give_a_new_item_its_own_id(tmp_path):
     app = App(tmp_path, new_ids=True)
     p = make(app, tmp_path)
@@ -494,6 +501,69 @@ def test_an_app_without_proposals_does_not_apply_the_call(app):
     client = TestClient(api, headers={"Authorization": f"Bearer {TOKEN}"})
     out = client.post("/api/agent/call", json={"name": "slide_update", "arguments": {"slide_id": "a", "title": "X", "_mode": "propose"}})
     assert out.status_code == 409 and out.json()["code"] == "proposals_unsupported" and app.slides("d1")[0]["title"] == "Portada"
+
+
+def test_the_older_way_of_wiring_an_app_works_the_same(p, app, tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from pydantic import BaseModel
+
+    api = FastAPI()
+
+    class Title(BaseModel):
+        slide_id: str
+        title: str
+        deck_id: str = "d1"
+
+    class Deck(BaseModel):
+        deck_id: str
+
+    def takes(model):                      # these classes live inside the test: say them, not their names
+        return lambda fn: (fn.__annotations__.update(body=model), fn)[1]
+
+    @api.post("/api/agent/slide_update")
+    @takes(Title)
+    def slide_update(body: Title):
+        """Edit a slide."""
+        app.patch(body.slide_id, title=body.title)
+        return {"slide_id": body.slide_id}
+
+    @api.post("/api/agent/deck_get")
+    @takes(Deck)
+    def deck_get(body: Deck):
+        """Read a deck."""
+        return app.load(body.deck_id)
+
+    @api.post("/api/agent/deck_send")
+    @takes(Deck)
+    async def deck_send(body: Deck):
+        """Send the deck."""
+        app.sent.append(body.deck_id)
+        return {"ok": True}
+
+    p._listed, p._call = {}, None
+    p.tools(rehearse={"slide_update", "deck_get", "deck_send"})
+    family.install_fastapi(api, "demo", str(tmp_path / "data"), proposals=p)
+    fp.install_fastapi(api, p)
+    client = TestClient(api, headers={"Authorization": "Bearer " + (tmp_path / "data" / "mcp-token").read_text(), "X-Agent-Session": "s1"})
+    try:
+        def call(name, _headers=None, **arguments):
+            return client.post("/api/agent/call", json={"name": name, "arguments": arguments, "reason": "Porque sí"}, headers=_headers or {})
+
+        assert len([t for t in client.get("/api/agent/tools").json()["tools"] if t.get("x-common")]) == 7
+        pid = call("proposal_open", uri=URI, request="Ocho minutos").json()["id"]
+        assert call("slide_update", slide_id="a", title="Inicio").json()["proposal"]["applied"] is False
+        assert call("deck_get", deck_id="d1").json()["slides"][0]["title"] == "Inicio" and app.slides("d1")[0]["title"] == "Portada"
+        assert call("deck_send", deck_id="d1").json()["proposed"] is True and app.sent == []
+        assert [c["op"] for c in p.get(pid)["changes"]] == ["set", "call"]
+        call("proposal_ready", proposal=pid)
+        assert len(call("proposal_decide", proposal=pid, keep="all").json()["kept"]) == 2
+        assert app.slides("d1")[0]["title"] == "Inicio" and app.sent == ["d1"]
+        assert call("slide_update", slide_id="b", title="Directo").json() == {"slide_id": "b"}
+        assert call("proposal_get", proposal="zz").status_code == 404
+    finally:
+        family.configure("", enabled=False)
 
 
 # ------------------------------------------------------------------------------------------------ the browser script

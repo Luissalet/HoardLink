@@ -75,6 +75,8 @@ A change:
 
 A decision answers `{"ok", "kept", "also_kept", "discarded", "also_discarded", "stale", "failed", "proposal"}`. What a
 kept change depends on is kept too; what depends on a discarded one is discarded too; undoing brings them back together.
+Besides the ones given in `depends_on`, a change depends on a new item of the same proposal when it lives inside it, moves
+something behind it or names its id (8 characters or more) in its new value.
 A change that no longer fits touches nothing and is listed in `stale`. Undoing a kept change that was edited afterwards
 answers 409 `conflict` and leaves the edit alone. Passages of one text kept together are written in one go.
 

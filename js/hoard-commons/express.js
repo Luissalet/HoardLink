@@ -365,9 +365,14 @@ export function errorBody(error) {
  * and call `tool.run(args)`); `token` / `tokenGetter` is the Bearer token; `recordCall` is family.recordCall; results are capped
  * at `capLimit` bytes (20000) unless its name is in `uncappedTools` or its result has a `__uncapped: true` marker. A tool with
  * `fitItems` (opt-in: true, a key name, or { keys, paging: { arg, next } }) has a long list answer cut item by item first (fitItems).
- * The marker is removed from the response without modifying the tool's result. */
+ * The marker is removed from the response without modifying the tool's result.
+ *
+ * `proposals` (fam-proposals.js createProposals) adds the common proposal_* tools, and a write can then be made «as a
+ * proposal»: `X-Hoard-Mode: propose` / `X-Hoard-Proposal: <id>`, `mode` / `proposal` in the body, the arguments `_mode` /
+ * `_proposal`, or a session (`X-Agent-Session`) that opened one. Without it such a write is refused (`proposals_unsupported`)
+ * instead of applied. See docs/commons/proposals.md. */
 export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = null, toJsonSchema = null, token = "", tokenGetter = null,
-  instructions = "", capLimit = 20000, uncappedTools = [], recordCall = null } = {}) {
+  instructions = "", capLimit = 20000, uncappedTools = [], recordCall = null, proposals = null } = {}) {
   const index = new Map(tools.map((t) => [t.name, t]));
   const uncapped = new Set(uncappedTools);
   const catalog = () => tools.map((t) => {
@@ -378,7 +383,33 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
     const entry = { name: t.name, description: t.description, annotations: t.annotations ?? {}, inputSchema: schema };
     if (t.timeoutMs) entry["x-timeout-s"] = t.timeoutMs / 1000;
     return entry;
-  });
+  }).concat(proposals ? proposals.catalog().filter((t) => !index.has(t.name)) : []);
+  if (proposals) {
+    instructions = [instructions, "To change something without touching it until the person decides, call proposal_open first: your next writes are "
+      + "kept apart as changes, reads show them, and proposal_ready hands them over."].filter(Boolean).join("\n\n");
+  }
+  const clean = (value, limit = 80) => String(value ?? "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, limit);
+  /** How to run a call that belongs to a proposal (null: as always). */
+  const apart = (req, name, args) => {
+    const body = req.body || {};
+    const header = (key) => { const v = req.headers[key]; return Array.isArray(v) ? v[0] : v; };
+    const mode = clean(args._mode || body.mode || header("x-hoard-mode"), 20).toLowerCase();
+    const proposal = clean(args._proposal || body.proposal || header("x-hoard-proposal"));
+    const who = { agent: clean(header("x-agent-id") || body.agent || body.caller), session: clean(header("x-agent-session") || body._session || body.session, 120) };
+    if (proposals && !index.has(name) && proposals.hasTool(name)) return () => proposals.callTool(name, args, who);
+    const tool = index.get(name);
+    if (!tool) return null;
+    const write = !tool.annotations?.readOnlyHint;
+    if (!proposals) {
+      if (write && (mode === "propose" || proposal)) {
+        throw Object.assign(new Error(`${app || "This app"} does not keep proposals yet, so ${name} was not run.`), { status: 409, code: "proposals_unsupported", expose: true,
+          hint: "Tell the person what you would change, or repeat it without the proposal if they agree." });
+      }
+      delete args._mode; delete args._proposal;
+      return null;
+    }
+    return proposals.plan(name, args, { ...who, write, mode, proposal, reason: clean(body.reason || args.reason, 300) });
+  };
   const run = callTool ?? (async (name, args) => {
     const tool = index.get(name);
     if (!tool) throw Object.assign(new Error(`Unknown tool: ${name}`), { status: 404, code: "unknown_tool", expose: true });
@@ -396,7 +427,9 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
     let ok = false;
     let failure = "";
     try {
-      let result = await run(name, args ?? {});
+      const given = { ...(args && typeof args === "object" ? args : {}) };
+      const own = apart(req, name, given);
+      let result = own ? await own() : await run(name, given);
       if (result === undefined || result === null || typeof result !== "object" || Array.isArray(result)) result = { result: result ?? null };
       const limit = uncapped.has(name) ? Infinity : capLimit;
       const fit = fitOptions(index.get(name)?.fitItems);
@@ -519,14 +552,14 @@ const FORWARDED = ["code", "hint", "issues", "details", "candidates", "key", "pa
 
 /** POST JSON to <base><pathname> with node:http (fetch gives up on a response that takes over five minutes to start). Resolves
  * { status, ok, body, raw }; rejects with an Error whose `.code` is the socket code (ECONNREFUSED, ETIMEDOUT...) and `.connected`
- * says whether the connection was established (so the request may have been processed). */
-export function postJson(base, pathname, payload, { token = "", timeoutMs = 90000 } = {}) {
+ * says whether the connection was established (so the request may have been processed). `headers` are added to the request. */
+export function postJson(base, pathname, payload, { token = "", timeoutMs = 90000, headers = {} } = {}) {
   return new Promise((resolve, reject) => {
     const data = Buffer.from(JSON.stringify(payload));
     let connected = false;
     const req = http.request(new URL(pathname, base), {
       method: "POST",
-      headers: { "Content-Type": "application/json", "Content-Length": data.length, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      headers: { ...headers, "Content-Type": "application/json", "Content-Length": data.length, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     }, (res) => {
       const chunks = [];
       res.on("data", (c) => chunks.push(c));
@@ -543,6 +576,18 @@ export function postJson(base, pathname, payload, { token = "", timeoutMs = 9000
     req.on("error", (e) => reject(Object.assign(e, { connected })));
     req.end(data);
   });
+}
+
+/** Who calls and how, from the environment of the MCP server (the same as hoard_link.bridge.agent_headers): `HOARD_AGENT_ID`,
+ * `HOARD_AGENT_SESSION`, `HOARD_AGENT_MODE=propose` and `HOARD_PROPOSAL`. */
+export function agentHeaders(env = process.env) {
+  const out = {};
+  for (const [name, header, limit] of [["HOARD_AGENT_ID", "X-Agent-Id", 80], ["HOARD_AGENT_SESSION", "X-Agent-Session", 120],
+    ["HOARD_AGENT_MODE", "X-Hoard-Mode", 20], ["HOARD_PROPOSAL", "X-Hoard-Proposal", 80]]) {
+    const value = String(env[name] ?? "").replace(/[^ -~]/g, "").trim().slice(0, limit);
+    if (value) out[header] = value;
+  }
+  return out;
 }
 
 function readLocalUrl({ baseUrl, portFile, urlFile }) {
@@ -688,7 +733,7 @@ export function createBridge({ app = "", service = "", version = "0.0.0", McpSer
         if (error.code === "ENOENT") return reply({ error: text.noToken, code: "no_token" }, true);
         throw error;
       }
-      const response = await postJson(resolveBase(), "/api/agent/call", { name: tool.name, arguments: args }, { token: tokenValue, timeoutMs });
+      const response = await postJson(resolveBase(), "/api/agent/call", { name: tool.name, arguments: args }, { token: tokenValue, timeoutMs, headers: agentHeaders() });
       const body = response.body;
       if (response.status === 401) return reply({ error: text.tokenRefused, code: "token_refused" }, true);
       if (!response.ok) {

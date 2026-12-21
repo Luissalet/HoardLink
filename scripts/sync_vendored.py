@@ -68,6 +68,7 @@ GENERATED_JS = (
     ("uri-links.js", "uri_links_element.py", "URI_LINKS_JS"),    # «family links»: hoardLinks.enhance and <hoard-links>
     ("family-materials.json", "fam_materials.py", "VOCABULARY_JSON"),   # the vocabulary of materials
     ("proposals.js", "proposals_element.py", "PROPOSALS_JS"),    # <hoard-proposal> and the marks of proposed changes
+    ("proposal-tools.json", "proposals_element.py", "PROPOSAL_TOOLS_JSON"),   # the common proposal_* tools
 )
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
@@ -81,10 +82,10 @@ JS_COMPANIONS = {
     "uri-links.js": ("fam-open.js",),
     "uri_links_element.py": ("uri-links.js", "fam-open.js"),
     "fam_open.py": ("fam-open.js", "uri-links.js", "uri_links_element.py"),
-    "fam-proposals.js": ("proposals.js",),
-    "proposals.js": ("fam-proposals.js",),
-    "proposals_element.py": ("proposals.js", "fam-proposals.js"),
-    "fam_proposals.py": ("proposals_element.py", "proposals.js", "fam-proposals.js"),
+    "fam-proposals.js": ("proposals.js", "proposal-tools.json"),
+    "proposals.js": ("fam-proposals.js", "proposal-tools.json"),
+    "proposals_element.py": ("proposals.js", "proposal-tools.json", "fam-proposals.js"),
+    "fam_proposals.py": ("proposals_element.py", "proposals.js", "proposal-tools.json", "fam-proposals.js"),
     "copilot_launcher.py": ("copilot-launcher.js",),
     "fam_materials.py": ("materials.js", "family-materials.json"),
     "materials.js": ("family-materials.json",),
