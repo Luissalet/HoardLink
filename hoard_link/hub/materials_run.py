@@ -86,8 +86,9 @@ class Runner:
 
     # -- starting -------------------------------------------------------------------------------------------------------------
     def convert(self, args: dict[str, Any], *, replaces: Optional[int] = None, by: str = "hub", offers: Optional[int] = None) -> dict[str, Any]:
-        """Start a conversion: ``{uri | path | text | url, to | route, into?, title?, args?, project?, lang?}``. A ``uri`` may carry
-        the moment of the story (``#at:``). ``replaces`` leaves the older result out; ``offers`` puts the new one beside it."""
+        """Start a conversion: ``{uri | path | text | url | json, to | route, into?, title?, args?, project?, lang?}``. A ``uri`` may carry
+        the moment of the story (``#at:``). ``replaces`` leaves the older result out; ``offers`` puts the new one beside it. A loose
+        material may say the thing it came from (``origin: {uri, title?}``), and its receiver gets that address."""
         facet, reg = self.facet, self.facet.registry()
         if self.flows is None:
             return {"ok": False, "status": 503, "error": "errands are not available"}
@@ -113,6 +114,9 @@ class Runner:
             start, problem = self._loose(args)
             if start is None:
                 return {"ok": False, "status": 400, "reason": "bad_request", "error": problem}
+            source = args.get("origin")
+            if isinstance(source, dict) and fm.parse_uri(source.get("uri")):
+                start["origin"] = {k: source[k] for k in ("uri", "title", "revision") if source.get(k)}
             holder = reg.loose(start["type"])
         wanted, chosen = str(args.get("to") or "").strip(), str(args.get("route") or "").strip()
         spot = fm.parse_uri(into) if into else None
@@ -186,7 +190,11 @@ class Runner:
             if not re.match(r"^https?://\S+$", str(args["url"])):
                 return None, "url must be a web address"
             return {"url": str(args["url"]), "type": "link/url", "title": args.get("title") or str(args["url"]), "revision": ""}, ""
-        return None, "uri, path, text or url is required"
+        if isinstance(args.get("json"), (dict, list)):
+            if "/" not in kind:
+                return None, "json needs its type, such as expense/json"
+            return {"json": args["json"], "type": kind, "title": args.get("title") or "", "revision": ""}, ""
+        return None, "uri, path, text, url or json is required"
 
     def launch(self, flow_id: str, confirm: Optional[list[str]] = None) -> None:
         def work() -> None:
@@ -330,12 +338,16 @@ class Runner:
                 mark(asks=asks)
                 return {"status": "failed", "error": "it needs: " + ", ".join(a["arg"] for a in asks), "retryable": True}
         props = self.flows.properties(step["app"], step["tool"])
+        asked = {a["arg"] for a in entry["asks"]}
+        for key, value in answers.items():                               # an argument the tool declares, given by name
+            if key in props and key not in asked and key not in entry["args"] and value not in (None, ""):
+                sent.setdefault(key, value)
         for key, value in (("v", 1), ("flow_id", flow["flow_id"]), ("request_id", step["request_id"])):
             if key in props:
                 sent.setdefault(key, value)
         mark(phase="sent", sent_request_id=sent.get("request_id") == step["request_id"], asks=None)
         answer, error = self.flows._call(step["app"], step["tool"], sent, timeout=TOOL_TIMEOUT_S[entry["time"]],
-                                         reason=f"{entry['does']['es']}: {held.get('title') or ''}"[:200])
+                                         reason=f"{entry['does']['es']}: {held.get('title') or ''}"[:200], session=flow["flow_id"])
         if error is not None:
             from .flows import never_arrived
             self.facet.record(args["step"], False, (time.perf_counter() - started) * 1000, error)

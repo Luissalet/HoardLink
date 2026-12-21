@@ -201,6 +201,9 @@ class Registry:
         content = _needed(entry["args"]) & CONTENT_MARKS or marks_in(entry["args"]) & CONTENT_MARKS
         named = held.thing and any(k in (f"{held.app}/{held.kind}", held.kind) for k in entry["kinds"])
         if not content:                                                  # by its address: the receiver reads it
+            if not held.thing and _needed(entry["args"]) <= {"title", "name", "lang"}:
+                # A loose one goes too when its name is all the tool needs (an object bought, a game to buy).
+                return next(((f, 0.1) for f in held.formats for t in entry["types"] if fits(f, t)), None)
             if not held.thing or held.app == app:
                 return None
             if named or any(fits(held.type, t) or any(fits(f, t) for f in held.formats) for t in entry["types"]):

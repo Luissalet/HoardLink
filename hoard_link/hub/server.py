@@ -107,6 +107,7 @@ from .jobs import example_jobs
 from .events import canonical_type, event_types_help
 from .. import fam_gestures
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
+from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CAPTURE_SHARE
 from .tray import FILE_ROUTE as TRAY_FILE, MAX_BODY as TRAY_MAX_BODY
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
@@ -331,6 +332,10 @@ class _HubHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise _BodyTooLarge("body too large")
         raw = self.rfile.read(length)
+        kind = self.headers.get("Content-Type") or ""
+        if kind.lower().startswith("multipart/form-data"):
+            from .forms import read_form
+            return read_form(kind, raw)
         try:
             data = json.loads(raw.decode("utf-8"))
         except ValueError:
@@ -1100,7 +1105,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._ui_session_post(path)
             except ValueError:
                 return self._json({"ok": False, "error": "Invalid session request"}, 400)
-        if not self._bearer() and (
+        # What a phone shares arrives as a navigation, without the session of a page: it can only leave an entry waiting.
+        if path != CAPTURE_SHARE and not self._bearer() and (
                 self._browser_metadata() or ui_session.SESSION_HEADER in self.headers) and not self._ui_proof():
             # Closing a socket with unread request bytes can reset the connection before the client sees the 403.
             try:
@@ -1142,6 +1148,10 @@ class _HubHandler(BaseHTTPRequestHandler):
                     self.close_connection = True
                     return None
                 limit = PROXY_MAX_BODY
+            elif path == CAPTURE_SHARE:
+                limit = CAPTURE_MAX_BODY
+            elif path == CAPTURE + "/add" and self._family_caller() is not None:
+                limit = CAPTURE_MAX_BODY
             elif path in AGORA_BIG_BODIES or path == TRAY_FILE:      # a file or a picture, from the family only
                 if self._family_caller() is None:
                     self.close_connection = True

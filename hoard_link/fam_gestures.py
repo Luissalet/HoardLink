@@ -47,8 +47,8 @@ FONTS = ("radio-canada.woff2", "literata.woff2", "literata-italic.woff2")
 #: What a session guard may let through before the page has its cookie: files that say nothing about the person.
 GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, WORLD_PATH, *COMPARE_PATHS, THEME_PATH, INFO_PATH, *(FONTS_PATH + name for name in FONTS))
 #: The Hub's routes the page may reach through the app.
-GET_ALLOWED = re.compile(r"/api/(apps|open|(things|materials|tray|night|proposals|world)(/.*)?)")
-POST_ALLOWED = re.compile(r"/api/(search|open|compare|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|tray/.*|night/.*|proposals/.*|world/.*)")
+GET_ALLOWED = re.compile(r"/api/(apps|open|(things|materials|tray|night|proposals|world|capture)(/.*)?)")
+POST_ALLOWED = re.compile(r"/api/(search|open|compare|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|tray/.*|night/.*|proposals/.*|capture/.*|world/.*)")
 #: Routes that answer bytes (an image, a sound), where only the status can say that there are none.
 FILES = re.compile(r"/(asset|thumb|material|file|preview\.png)(/|$)")
 MAX_BODY = 90 * 1024 * 1024

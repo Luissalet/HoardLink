@@ -74,7 +74,25 @@ class TrayFacet(Facet):
         out["added"] = row["added"]
         if not row["uri"]:
             out["preview"] = self._preview(row)
+            capture = self.hub.facet("capture")
+            goes = capture.goes(row["id"]) if hasattr(capture, "goes") else None
+            if goes:
+                out["goes"] = goes
         return out
+
+    def became(self, key: str, uri: str, title: str) -> None:
+        """A loose piece was taken to an app: what is carried from now on is the thing it became."""
+        kind = (self._known(uri) or {}).get("type") or ""
+        self.db.execute("UPDATE tray SET uri=?, title=?, type=CASE WHEN ?='' THEN type ELSE ? END, app=?, text=NULL, url=NULL WHERE id=?",
+                        (uri, title[:300], kind, kind, uri[8:].split("/")[0].lower(), key))
+        self._changed()
+
+    def _read_loose(self, keys: list[str]) -> None:
+        """Let the capture door read what has just been left, so each piece can say where it would go."""
+        capture = self.hub.facet("capture")
+        if hasattr(capture, "from_tray"):
+            for row in self.db.query(f"SELECT * FROM tray WHERE uri IS NULL AND id IN ({','.join('?' * len(keys))})", tuple(keys)):
+                capture.from_tray(dict(row))
 
     def _preview(self, row: Any) -> dict[str, Any]:
         src, kind, name = f"{FILE_ROUTE}/{quote(row['id'])}", row["type"].split("/")[0], row["title"]
@@ -167,6 +185,7 @@ class TrayFacet(Facet):
                 added.append(self._put(text=text, title=title or " ".join(text.split())[:60], type=kind or "text/plain"))
         if not added:
             return {"ok": False, "status": 400, "error": "nothing to leave in the tray"}
+        self._read_loose(added)
         return self._changed({"added": added})
 
     def _known(self, uri: str) -> dict[str, Any]:
@@ -192,6 +211,7 @@ class TrayFacet(Facet):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
         self._put(id=key, path=str(target), title=str(args.get("title") or name), type=material_of(name, mime), mime=mime, size=len(data), own=True)
+        self._read_loose([key])
         return self._changed({"added": [key]})
 
     def remove(self, args: dict[str, Any]) -> dict[str, Any]:

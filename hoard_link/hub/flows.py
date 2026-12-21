@@ -237,11 +237,12 @@ class FlowsFacet(Facet):
 
     # -- running ------------------------------------------------------------------------------------------------------
     def _call(self, app: str, tool: str, arguments: dict[str, Any], *, timeout: Optional[float] = None,
-              reason: str = "") -> tuple[Optional[Any], Optional[str]]:
-        """``(answer, None)`` or ``(None, error)``: one tool call through the Hub."""
+              reason: str = "", session: str = "") -> tuple[Optional[Any], Optional[str]]:
+        """``(answer, None)`` or ``(None, error)``: one tool call through the Hub. ``session`` is the name the app's
+        journal keeps it under, so everything one errand wrote can be taken back together."""
         try:
             res = self.hub.call_app(app, tool, arguments, caller="hub", timeout=timeout or self.step_timeout_s,
-                                    reason=reason or "resumable errand")
+                                    reason=reason or "resumable errand", **({"agent": "hub", "session": session} if session else {}))
         except Exception as exc:  # noqa: BLE001
             return None, f"{type(exc).__name__}: {exc}"[:300]
         if not res.get("ok"):

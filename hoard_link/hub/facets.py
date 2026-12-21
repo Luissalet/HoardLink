@@ -58,6 +58,7 @@ FACET_MODULES = (
     "services",
     "workspace",
     "resources",
+    "capture",
     "tray",
     "capabilities",
     "production",
