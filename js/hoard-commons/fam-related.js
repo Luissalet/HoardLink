@@ -55,8 +55,13 @@ const WHEN_KEYS = ["valid_from", "created_at", "recorded_from"];
 const SOURCE_WHEN_KEYS = ["saved_at", "created_at", "date", "published", "updated_at", "fetched_at", "first_seen", "at"];
 const UNAVAILABLE = new Set(["hub_down", "app_down", "app_missing", "tool_missing"]);
 
+/** How long a question goes on after its caller stopped waiting: its answer is kept for the next one (Python twin). */
+export const LATE_S = 12;
+
 const cache = new Map();
 const appsCache = new Map();
+/** Questions in flight by key: whoever asks the same one waits for it instead of asking twice. */
+const pending = new Map();
 
 export const fold = (word) => String(word ?? "").toLowerCase().normalize("NFKD").replace(/\p{M}/gu, "");
 const collapse = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -295,18 +300,22 @@ export const declined = (detail = "") => ({ ok: false, items: [], apps: [], term
   ...(detail ? { detail } : {}) });
 
 /** Drop the kept answers and app list. */
-export function forget() { cache.clear(); appsCache.clear(); }
+export function forget() { cache.clear(); appsCache.clear(); pending.clear(); }
 
 async function ask(query, terms, uri, scope, exclude, limit, timeoutS, started, overfetch = DEFAULT_OVERFETCH, icons = false) {
   const deadline = started + timeoutS * 1000;
   const scopeOptions = scope === ALL_SCOPE ? { options: { scope_mode: ALL_SCOPE } } : { scope: scope ? scopeArgs(scope) : undefined };
   const answer = await knowRecall(query, { ...scopeOptions, limit: askSize(limit, overfetch),
-    granularity: "passage", perDocument: 1, timeoutS: Math.max(1, timeoutS) });
-  if (!answer || !answer.ok) return failure(reasonOf(answer && answer.kind), started);
+    granularity: "passage", perDocument: 1, timeoutS: Math.max(LATE_S, timeoutS) });
+  if (!answer || !answer.ok) {
+    const kind = answer && answer.kind;
+    return failure(reasonOf(kind), started, UNAVAILABLE.has(kind) ? { detail: String(kind) } : {});
+  }
   const result = answer.result;
   const hits = result && !Array.isArray(result) && typeof result === "object" ? result.hits : result;
   const items = select(Array.isArray(hits) ? hits : [], { uri, exclude, scope, limit });
-  const listing = items.length ? await apps(Math.min(0.5, (deadline - performance.now()) / 1000)) : {};
+  const left = (deadline - performance.now()) / 1000;
+  const listing = items.length ? await apps(left > 0 ? Math.min(0.5, left) : 0.5) : {};      // a late answer still gets the names
   return { ok: true, items, apps: appRows(items, listing, icons), terms, took_ms: Math.trunc(performance.now() - started), reason: null,
     ...(answer.cached ? { cached: true } : {}) };
 }
@@ -339,11 +348,23 @@ export async function related({ uri = null, title = null, text = null, scope = n
     cache.delete(key);
     let timer;
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(failure("timeout", started)), Math.max(50, started + timeoutS * 1000 - performance.now())); });
-    const answer = await Promise.race([ask(built.query, built.terms, uri, wanted, exclude, limit, timeoutS, started, overfetch, icons)
-      .catch((e) => failure("error", started, { error: String(e && e.message || e).slice(0, 300) })), late]);
+    // The question goes on when the caller stops waiting, and its answer is kept whenever it comes.
+    let question = pending.get(key);
+    if (!question) {
+      question = ask(built.query, built.terms, uri, wanted, exclude, limit, timeoutS, started, overfetch, icons)
+        .catch((e) => failure("error", started, { error: String(e && e.message || e).slice(0, 300) }))
+        .then((answer) => {
+          if (pending.get(key) === question) {
+            pending.delete(key);
+            if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value);
+            cache.set(key, { until: performance.now() + (answer.ok ? CACHE_S : FAIL_CACHE_S) * 1000, value: JSON.stringify(answer) });
+          }
+          return answer;
+        });
+      pending.set(key, question);
+    }
+    const answer = await Promise.race([question, late]);
     clearTimeout(timer);
-    if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value);
-    cache.set(key, { until: performance.now() + (answer.ok ? CACHE_S : FAIL_CACHE_S) * 1000, value: JSON.stringify(answer) });
     return answer;
   } catch (e) {
     return failure("error", started, { error: `${e && e.name || "Error"}: ${e && e.message || e}`.slice(0, 300) });

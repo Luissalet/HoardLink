@@ -212,7 +212,7 @@ def test_unavailable_is_quiet_and_retries(browser, app):
     page = open_page(browser, app, attrs='lang="en"')
     wait_state(page, "unavailable")
     host = page.locator("hoard-related")
-    assert host.locator(".note").inner_text() == "The family memory is not answering right now."
+    assert host.locator(".note").inner_text() == "The memory is stopped."
     assert host.locator("button.retry").inner_text() == "Retry"
     app.answer = lambda q: (200, READY)
     host.locator("button.retry").click()
@@ -226,7 +226,39 @@ def test_server_error_reads_as_unavailable(browser, app):
     app.answer = lambda q: (500, {"detail": "boom"})
     page = open_page(browser, app)
     wait_state(page, "unavailable")
-    assert page.locator("hoard-related .note").inner_text() == "La memoria de la familia no responde ahora."
+    assert page.locator("hoard-related .note").inner_text() == "No se ha podido preguntar a la memoria."
+    page.close()
+
+
+def _failed(reason, **extra):
+    return 200, {"ok": False, "items": [], "apps": [], "terms": [], "took_ms": 2, "reason": reason, **extra}
+
+
+def test_a_slow_memory_is_not_a_stopped_one(browser, app):
+    """A late answer followed by one in time: the panel says that it is still looking, asks again by itself and ends up
+    with the list, without ever saying that the memory does not answer."""
+    app.answer = lambda q: _failed("timeout") if len(app.related_calls()) < 3 else (200, READY)
+    page = open_page(browser, app)
+    page.wait_for_function("states.includes('slow')")
+    host = page.locator("hoard-related")
+    assert host.locator(".note").inner_text() == "La memoria tarda. Sigo buscando."
+    assert host.locator("button.retry").count() == 0
+    wait_state(page, "ready")
+    assert page.evaluate("states") == ["loading", "slow", "ready"] and len(app.related_calls()) == 3
+    page.close()
+
+
+@pytest.mark.parametrize("reason, detail, says", [
+    ("memory_unavailable", "app_down", "La memoria está parada."),
+    ("memory_unavailable", "hub_down", "El Hub no responde."),
+    ("memory_error", None, "La memoria ha dado un error."),
+])
+def test_each_failure_says_what_it_is(browser, app, reason, detail, says):
+    app.answer = lambda q: _failed(reason, **({"detail": detail} if detail else {}))
+    page = open_page(browser, app)
+    wait_state(page, "unavailable")
+    assert page.locator("hoard-related .note").inner_text() == says
+    assert len(app.related_calls()) == 1                          # stopped or failed: nothing to wait for
     page.close()
 
 

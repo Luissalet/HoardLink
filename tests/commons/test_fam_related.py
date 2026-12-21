@@ -145,7 +145,7 @@ def test_recall_is_asked_for_passages_in_the_scope_given(hub):
     # one passage per document; limit * overfetch (2) + 2 for the item itself and the caller's own hits
     assert args["granularity"] == "passage" and args["per_document"] == 1 and args["limit"] == 12
     assert args["scope"] == {"sphere": "work"}
-    assert 1 <= call["timeout_s"] <= 2
+    assert call["timeout_s"] == rel.LATE_S                        # the caller waits 2 s; the question may go on
     assert TEXT not in json.dumps(call)
 
 
@@ -250,6 +250,48 @@ def test_slow_memory_times_out_within_the_budget(hub):
     got = rel.related(title="Lease renewal", timeout_s=0.5)
     assert time.monotonic() - t0 < 1.0
     assert got == {**got, "ok": False, "reason": "timeout", "items": []}
+
+
+def test_a_late_answer_is_kept_for_the_next_question_and_never_asked_twice(hub):
+    """Slow is not down: the first question gives up at its deadline, the memory's answer still arrives, and the same
+    question asked again collects it without a second call."""
+    hub.recall = lambda args: {"ok": True, "hits": _hits()}
+    hub.delay = 1.0
+    ask = dict(uri="hoard://kafka/document/41", title="Lease renewal", timeout_s=0.3)
+    first, second = rel.related(**ask), rel.related(**ask)
+    assert first["reason"] == second["reason"] == "timeout"
+    assert len(hub.calls) == 1                                    # the second waited for the first one's answer
+    got = rel.related(**{**ask, "timeout_s": 3})
+    assert got["ok"] is True and got["items"] and [a["name"] for a in got["apps"]]
+    assert len(hub.calls) == 1
+    hub.delay = 0.0
+    assert rel.related(**ask)["cached"] is True and len(hub.calls) == 1
+
+
+def test_a_stopped_memory_says_so_and_is_not_called_slow(hub):
+    hub.memory = "down"
+    got = rel.related(title="Lease renewal", timeout_s=2)
+    assert (got["reason"], got["detail"]) == ("memory_unavailable", "app_down")
+
+
+def test_the_node_twin_keeps_the_late_answer_too(hub, tmp_path):
+    hub.recall = lambda args: {"ok": True, "hits": _hits()}
+    hub.delay = 1.0
+    script = f"""
+        import * as rel from {json.dumps((JS_DIR / "fam-related.js").resolve().as_uri())};
+        import * as link from {json.dumps((ROOT / "js" / "hoard-link.js").resolve().as_uri())};
+        link.configure({{ app: "kafka", dataDir: {json.dumps(str(tmp_path))}, tokenFile: {json.dumps(str(tmp_path / "mcp-token"))},
+                          hub: {json.dumps(hub.url)} }});
+        const ask = {{ uri: "hoard://kafka/document/41", title: "Lease renewal" }};
+        const out = [await rel.related({{ ...ask, timeoutS: 0.3 }}), await rel.related({{ ...ask, timeoutS: 3 }}), await rel.related({{ ...ask, timeoutS: 0.3 }})];
+        console.log(JSON.stringify(out.map((x) => [x.ok, x.reason, x.items.length > 0, Boolean(x.cached)])));
+    """
+    file = tmp_path / "late.mjs"
+    file.write_text(script, encoding="utf-8")
+    proc = subprocess.run([node(), str(file)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == [[False, "timeout", False, False], [True, None, True, False], [True, None, True, True]]
+    assert len(hub.calls) == 1
 
 
 def test_answers_are_kept_per_item_and_scope_and_failures_briefly(hub, monkeypatch):

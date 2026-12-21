@@ -21,7 +21,10 @@
 // first (the app relays the hub's /api/open), the cancelable event "hoard-related-open" (detail: {url, exact, action,
 // item}) lets a page open it its own way, a stopped app is started only after an inline confirmation, and POST
 // <endpoint>/open has the Hub open it (the app's window or bridge); a browser tab only when an older app's route cannot. "hoard-related-state"
-// (detail: {state}) reports loading | ready | empty | unavailable | private | declined | idle. declined: the app's
+// (detail: {state, reason}) reports loading | slow | ready | empty | unavailable | private | declined | idle. slow: the
+// memory is up but has not answered yet; the element keeps asking by itself for a while (the app keeps the late answer)
+// and only then says so and offers to retry. unavailable: it is stopped or it failed, and the text says which.
+// declined: the app's
 // route refused this item on purpose ({ok: false, reason: "declined"}, or HTTP 403 / 404 / 409 / 410 / 451); the
 // element then draws nothing (or the private-label when the page set one) and offers no retry. An app's icon is drawn
 // only when the server sends one (it does not unless the app asks): otherwise the app's monogram. The panel is redrawn
@@ -59,10 +62,16 @@ function unwatchPrivacy(element) {
   if (!live.size && privacy) { privacy.disconnect(); privacy = null; }
 }
 
+/** How long to wait before asking again, each time the memory is still at it (the app itself waits a little too). */
+const SLOW_WAITS = [500, 1000, 2000, 3000, 4000];
+
 const TEXT = {
   es: {
     heading: 'Relacionado en la familia', loading: 'Buscando en las otras aplicaciones…',
-    empty: 'Nada relacionado en otras aplicaciones', unavailable: 'La memoria de la familia no responde ahora.',
+    empty: 'Nada relacionado en otras aplicaciones', slow: 'La memoria tarda. Sigo buscando.',
+    why: { slow: 'La memoria tarda demasiado en contestar.', hub_down: 'El Hub no responde.', app_down: 'La memoria está parada.',
+      app_missing: 'El Hub no tiene la memoria instalada.', tool_missing: 'La memoria es de una versión que no sabe contestar a esto.',
+      auth: 'El Hub no reconoce a esta aplicación.', memory_error: 'La memoria ha dado un error.', error: 'No se ha podido preguntar a la memoria.' },
     retry: 'Reintentar', private: 'Página privada: no se consulta la memoria.', count: (n) => `${n}`,
     openFailed: 'No se pudo abrir ese elemento.', notExact: 'Abierto en su aplicación (no en el sitio exacto).',
     scopes: { work: 'Trabajo', personal: 'Personal', freelance: 'Por cuenta propia' },
@@ -73,7 +82,10 @@ const TEXT = {
   },
   en: {
     heading: 'Related across the family', loading: 'Looking in the other apps…',
-    empty: 'Nothing related in other apps', unavailable: 'The family memory is not answering right now.',
+    empty: 'Nothing related in other apps', slow: 'The memory is taking a while. Still looking.',
+    why: { slow: 'The memory is taking too long to answer.', hub_down: 'The Hub is not answering.', app_down: 'The memory is stopped.',
+      app_missing: 'The Hub does not have the memory installed.', tool_missing: 'This version of the memory cannot answer this.',
+      auth: 'The Hub does not recognise this app.', memory_error: 'The memory gave an error.', error: 'The memory could not be asked.' },
     retry: 'Retry', private: 'Private page: the memory is not asked.', count: (n) => `${n}`,
     openFailed: 'That item could not be opened.', notExact: 'Opened in its app (not at the exact place).',
     scopes: { work: 'Work', personal: 'Personal', freelance: 'Freelance' },
@@ -244,7 +256,7 @@ class HoardRelated extends HTMLElement {
     this._observer = null;
     unwatchPrivacy(this);
     // A question cut short (or about to be asked) is asked again once the element is back.
-    if (this._state === 'loading' || this._ctl) this._stale = true;
+    if (this._state === 'loading' || this._state === 'slow' || this._ctl) this._stale = true;
     this._cancel();
     this._visible = false;
   }
@@ -323,6 +335,7 @@ class HoardRelated extends HTMLElement {
 
   _cancel() {
     clearTimeout(this._timer);
+    this._tries = 0;
     this._seq += 1;
     if (this._ctl) this._ctl.abort();
     this._ctl = null;
@@ -337,7 +350,17 @@ class HoardRelated extends HTMLElement {
     this._state = state;
     this._data = data;
     this._render();
-    this.dispatchEvent(new CustomEvent('hoard-related-state', { detail: { state }, bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent('hoard-related-state',
+      { detail: { state, reason: (data && data.reason) || null }, bubbles: true, composed: true }));
+  }
+
+  /** Why there is no answer, in the words of WHY: too slow, the Hub or the memory stopped, or an error. */
+  _why() {
+    const why = this._t().why;
+    const { reason, detail } = this._data || {};
+    if (reason === 'timeout' || reason === 'busy') return why.slow;
+    if (reason === 'memory_unavailable') return why[detail] || why.app_down;
+    return why[reason] || why.error;
   }
 
   async _load() {
@@ -350,7 +373,7 @@ class HoardRelated extends HTMLElement {
     const seq = ++this._seq;
     const ctl = new AbortController();
     this._ctl = ctl;
-    this._setState('loading');
+    if (!this._tries) this._setState('loading');
     const params = new URLSearchParams();
     if (uri) params.set('uri', uri);
     if (title) params.set('title', title);
@@ -374,6 +397,15 @@ class HoardRelated extends HTMLElement {
     if (seq !== this._seq) return;
     this._ctl = null;
     if (body && body.ok === false && body.reason === 'declined') { this._setState('declined', body); return; }
+    // Slow is not down: the app goes on with the question and keeps its answer, so asking again collects it.
+    if (body && body.ok === false && (body.reason === 'timeout' || body.reason === 'busy') && this._tries < SLOW_WAITS.length) {
+      const wait = SLOW_WAITS[this._tries];
+      this._tries += 1;
+      if (this._state !== 'slow') this._setState('slow', body);
+      this._schedule(wait);
+      return;
+    }
+    this._tries = 0;
     if (!body || body.ok !== true) { this._setState('unavailable', body); return; }
     this._setState(Array.isArray(body.items) && body.items.length ? 'ready' : 'empty', body);
   }
@@ -427,17 +459,18 @@ class HoardRelated extends HTMLElement {
     body.id = 'hr-body';
     const live = el('p', 'live');
     live.setAttribute('aria-live', 'polite');
-    if (this._state === 'loading') {
+    if (this._state === 'loading' || this._state === 'slow') {
       body.setAttribute('aria-busy', 'true');
       const sk = el('div', 'sk');
       sk.setAttribute('aria-hidden', 'true');
       sk.append(el('i'), el('i'), el('i'));
-      body.append(sk, sk.cloneNode(true));
-      live.textContent = t.loading;
+      if (this._state === 'slow') body.append(el('p', 'note', t.slow), sk);
+      else body.append(sk, sk.cloneNode(true));
+      live.textContent = this._state === 'slow' ? t.slow : t.loading;
     } else if (this._state === 'empty') {
       body.append(el('p', 'note', t.empty));
     } else if (this._state === 'unavailable') {
-      body.append(el('p', 'note', t.unavailable));
+      body.append(el('p', 'note', this._why()));
       const retry = el('button', 'retry', t.retry);
       retry.type = 'button';
       retry.dataset.focusKey = 'retry';
