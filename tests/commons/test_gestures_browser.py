@@ -1,0 +1,141 @@
+"""Space, Ctrl K, the tray and «ask Faustus», with a real browser and a made-up Hub behind the page."""
+from __future__ import annotations
+
+import json
+from urllib.parse import parse_qs, urlsplit
+
+import pytest
+
+pytest.importorskip("playwright")
+from hoard_link import fam_gestures                                               # noqa: E402
+from hoard_link.copilot_launcher import LAUNCHER_JS                               # noqa: E402
+
+ROWS = [("hoard://demo/paper/1", "text", "La casa"), ("hoard://demo/paper/2", "table", "Las cuentas"), ("hoard://other/deck/3", "deck", "El consejo")]
+PAGE = ('<!doctype html><html lang="es"><head><title>Demo</title></head><body><input id="field"><ul>' + "".join(
+    f'<li tabindex="0" data-hoard-thing="{u}" data-hoard-type="{t}">{n}</li>' for u, t, n in ROWS)
+    + '</ul><script>window.hoardGestures={actions:[{id:"pay",title:{es:"Marcar pagado",en:"Mark as paid"},keywords:"abonar",when:t=>t.length>0,run:t=>{window.paid=t.map(x=>x.id)}}]}</script>'
+      '<script type="module" src="/api/copilot/launcher.js"></script><script type="module" src="/api/family/gestures.js"></script></body></html>')
+PANEL = """class Chat extends HTMLElement{constructor(){super();this.attachShadow({mode:'open'}).innerHTML='<textarea></textarea>'}
+  async send(text){window.sent={text,context:await this.contextProvider()}}} customElements.define('faustus-chat',Chat);"""
+BLOCKS = {"text": [{"as": "text", "text": "# La casa\n\nUna frase **importante**.", "format": "markdown"}],
+          "table": [{"as": "table", "columns": ["Mes", "Importe"], "rows": [["Enero", "12,50"]], "total": 1}], "deck": []}
+
+
+class World:
+    """What the page asks for, and what it was told."""
+
+    def __init__(self, page):
+        self.asked, self.tray, self.page = [], [], page
+        page.route("http://demo.test/**", self.answer)
+        page.goto("http://demo.test/")
+        page.wait_for_function("window.hoardGestures && window.hoardGestures.ready && document.querySelector('hoard-gestures')")
+
+    def answer(self, route):
+        url, method = urlsplit(route.request.url), route.request.method
+        path, query = url.path, {k: v[0] for k, v in parse_qs(url.query).items()}
+        send = lambda body, kind="application/json", status=200: route.fulfill(status=status, content_type=kind, body=body if isinstance(body, (str, bytes)) else json.dumps(body))  # noqa: E731
+        if path == "/":
+            return send(PAGE, "text/html")
+        if path == "/api/copilot/launcher.js":
+            return send(LAUNCHER_JS, "text/javascript")
+        if path == "/api/copilot/panel.js":
+            return send(PANEL, "text/javascript")
+        if path == "/api/copilot/info":
+            return send({"app_id": "demo", "app_name": "Demo", "data_space_id": "s", "panel_url": "/api/copilot/panel.js"})
+        if path == fam_gestures.INFO_PATH:
+            return send(fam_gestures.describe({}, "demo", "Demo"))
+        if packed := fam_gestures.serve_file(path):
+            return send(packed[0], packed[1])
+        path = path.removeprefix(fam_gestures.HUB_PATH)
+        if method == "POST":
+            body = route.request.post_data_json or {}
+            self.asked.append((path, body))
+            if path == "/api/tray/add":
+                self.tray += [{"id": str(len(self.tray)), **item} for item in body["items"]]
+            if path == "/api/materials/convert":
+                return send({"ok": True, "id": "m1", "state": "running", "title": "La casa → Presentación"})
+            return send({"ok": True, "items": self.tray, "groups": []})
+        uri = query.get("uri", "")
+        kind = next((t for u, t, _ in ROWS if u == uri), "")
+        answers = {
+            "/api/things/preview": {"ok": True, "uri": uri, "type": kind, "title": "", "blocks": BLOCKS.get(kind, [])},
+            "/api/things/one": {"ok": True, "thing": {"uri": uri, "type": kind, "summary": "Un dato", "formats": ["document/pdf"]}},
+            "/api/things": {"ok": True, "things": []}, "/api/apps": {"apps": [{"id": "other", "name": "Other's Hoard"}]}, "/api/tray": {"ok": True, "items": self.tray},
+            "/api/materials/routes": {"ok": True, "routes": [{"id": "r1", "to": "deck", "to_label": {"es": "Presentación", "en": "Presentation"}, "time": "seconds", "score": 1,
+                                                             "does": {"es": "Monta las diapositivas", "en": "Builds the slides"}, "steps": [{"app": "other", "app_name": "Other's Hoard"}]}]},
+            "/api/materials/convert": {"ok": True, "id": "m1", "state": "done", "title": "La casa → Presentación", "done": 1, "total": 1, "steps": [], "result": {"uri": "hoard://other/deck/9", "type": "deck", "title": "La casa"}},
+        }
+        return send(answers.get(path, {"ok": False}), status=200 if path in answers else 404)
+
+
+@pytest.fixture
+def world():
+    from playwright.sync_api import Error, sync_playwright
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Error as exc:
+            pytest.skip(f"no browser: {exc}")
+        yield World(browser.new_page(viewport={"width": 1280, "height": 800}, locale="es-ES"))
+        browser.close()
+
+
+def test_space_looks_at_the_selection_and_the_arrows_move_on(world):
+    page = world.page
+    page.focus("li >> nth=0")
+    page.keyboard.press("Space")
+    look = page.locator("hoard-gestures dialog")
+    look.get_by_role("heading", name="La casa").wait_for()
+    assert look.locator("b", has_text="importante").count() == 1
+    page.keyboard.press("ArrowRight")
+    look.get_by_role("cell", name="12,50").wait_for()
+    page.keyboard.press("Space")
+    look.wait_for(state="detached")
+    assert page.evaluate("document.activeElement.textContent") == "Las cuentas"        # back where the person got to
+    page.focus("#field")
+    page.keyboard.type("a b")
+    assert page.input_value("#field") == "a b" and look.count() == 0
+
+
+def test_the_palette_finds_by_words_in_both_languages_and_runs(world):
+    page = world.page
+    page.click("li >> nth=0")
+    page.keyboard.press("Control+k")
+    rows = page.locator("hoard-gestures [role=option]")
+    rows.filter(has_text="Presentación").wait_for()
+    page.keyboard.type("slides")
+    page.wait_for_function("document.querySelector('hoard-gestures').shadowRoot.querySelector('[role=option]').textContent.includes('Presentación')")
+    page.keyboard.press("Enter")
+    page.locator("hoard-gestures .h-toast", has_text="Abrir").wait_for()
+    assert world.asked[-1] == ("/api/materials/convert", {"uri": ROWS[0][0], "to": "deck", "route": "r1", "lang": "es"})
+    page.keyboard.press("Control+k")
+    page.keyboard.type("abonar")
+    page.keyboard.press("Enter")
+    assert page.evaluate("window.paid") == ["1"]
+
+
+def test_the_tray_keeps_what_is_dropped_on_it(world):
+    page = world.page
+    box = page.locator("li >> nth=1").bounding_box()
+    page.mouse.move(box["x"] + 20, box["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 60, box["y"] + 40, steps=4)
+    page.locator("hoard-gestures .bandeja").wait_for()
+    page.mouse.move(640, 770, steps=6)
+    page.mouse.up()
+    page.locator("hoard-gestures .pz").wait_for()
+    assert world.asked[-1] == ("/api/tray/add", {"items": [{"uri": ROWS[1][0], "title": "Las cuentas", "type": "table"}]})
+
+
+def test_faustus_is_asked_with_the_thing_in_front(world):
+    page = world.page
+    page.click("li >> nth=2")
+    page.keyboard.press("Control+k")
+    page.keyboard.type("¿qué falta aquí?")
+    page.locator("hoard-gestures [role=option]", has_text="Preguntar a Faustus: ").click()
+    page.wait_for_function("window.sent")
+    sent = page.evaluate("window.sent")
+    assert sent["text"] == "¿qué falta aquí?"
+    assert {k: sent["context"]["active_objects"][0][k] for k in ("uri", "kind", "object_id", "title")} == {
+        "uri": ROWS[2][0], "kind": "deck", "object_id": "3", "title": "El consejo"}
+    assert page.locator(".hoard-copilot-asked").inner_text().startswith("El consejo")

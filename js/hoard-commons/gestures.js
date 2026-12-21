@@ -163,7 +163,9 @@ async function ask(path, { method = 'GET', body, base, raw, type, signal } = {})
   let data = null;
   try { data = await r.json(); } catch { data = null; }
   if (!r.ok || !data || data.ok === false) {
-    const said = data && (data.error || data.detail);
+    let said = data && data.reason !== 'not_found' && (data.error || data.detail);
+    if (said && typeof said === 'object') said = both(said);
+    if (typeof said === 'string' && said.split(' / ').length === 2) said = said.split(' / ')[lang() === 'es' ? 0 : 1];      // the family writes some errors in both languages
     throw new Failure(typeof said === 'string' && said ? said : r.status === 404 ? t('gone') : r.status >= 502 || !data || data.reason === 'hub_unavailable' ? t('offline') : t('failed'), r.status, data);
   }
   return data;
@@ -343,9 +345,10 @@ blockSheet.replaceSync(`
 .pq .conimg{height:58%}.pq .conimg img{width:100%;height:100%;object-fit:cover}
 .gr{min-height:100%;position:relative}
 .gr.fija{position:absolute;inset:0;display:flex;flex-direction:column}
-.gr .foto{flex:1;min-height:0;display:grid;place-items:center;padding:16px;overflow:hidden}
+.gr .foto{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;padding:16px;overflow:hidden}
+.gr .folio{width:min(780px,calc(100% - 32px));margin:16px auto}.gr .folio img{width:100%;border-radius:2px;box-shadow:var(--hoard-s2)}
 .gr .foto img{max-width:100%;max-height:100%;object-fit:contain;border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.4)}
-.gr .foto.cerca{overflow:auto;place-items:start;cursor:zoom-out}.gr .foto.cerca img{max-width:none;max-height:none}.gr .foto:not(.cerca) img{cursor:zoom-in}
+.gr .foto.cerca{display:block;overflow:auto;cursor:zoom-out}.gr .foto.cerca img{max-width:none;max-height:none}.gr .foto:not(.cerca) img{cursor:zoom-in}
 .gr .minis{display:flex;gap:8px;padding:2px 14px 12px;overflow-x:auto;flex:none;scrollbar-width:none}
 .gr .minis button{flex:none;height:66px;padding:0;border:0;border-radius:3px;background:none;cursor:pointer;overflow:hidden}.gr .minis img{height:100%;width:auto}
 .gr .minis button[aria-current=true]{box-shadow:0 0 0 2px var(--hoard-acento)}
@@ -538,6 +541,8 @@ function paintSmall(raiz, data, b, done) {
 }
 const hostOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; } };
 
+/** Whether a page may show this file in a frame. */
+const framed = (src) => fetch(src, { credentials: 'same-origin', headers: { Range: 'bytes=0-4' } }).then((r) => { r.body?.cancel(); return r.ok && !/deny/i.test(r.headers.get('x-frame-options') || '') && !/frame-ancestors\s+'none'|sandbox/i.test(r.headers.get('content-security-policy') || ''); }, () => false);
 function paintLarge(raiz, data, b) {
   const box = el('div.gr');
   raiz.append(box);
@@ -589,10 +594,10 @@ function paintLarge(raiz, data, b) {
     }
     case 'mesh': box.classList.add('fija'); clean.push(meshView(box, b)); break;
     case 'document':
-      box.classList.add('fija');
-      if (b.src && navigator.pdfViewerEnabled !== false) box.append(el('iframe', { src: b.src + '#toolbar=0&navpanes=0&view=FitH', title: data.title || '' }));
-      else if (b.image) box.append(el('div.foto', null, el('img', { src: imageOf(b.image).src, alt: '' })));
+      // The browser's own viewer when it has one and the app lets its files be framed; else the first page as a picture.
+      if (b.image) box.append(el('div.folio', null, el('img', { src: imageOf(b.image).src, alt: data.title || '' })));
       else box.append(el('div.espera', null, el('a.h-btn', { href: b.src, target: '_blank', rel: 'noopener' }, icon('open'), t('open'))));
+      if (b.src && navigator.pdfViewerEnabled !== false) framed(b.src).then((yes) => { if (yes && box.isConnected) { box.classList.add('fija'); box.replaceChildren(el('iframe', { src: b.src + '#toolbar=0&navpanes=0&view=FitH', title: data.title || '' })); } });
       break;
     case 'colors': box.append(el('div.muestras', null, (b.items || []).map((c) => el('div', null, el('i', { style: `background:${/^#[0-9a-f]{3,8}$/i.test(c.value) ? c.value : 'transparent'}` }), el('div', null, both(c.name)), el('span.t3', null, c.value))))); break;
     case 'facts': box.append(el('div.datos', null, (b.items || []).map((f) => el('div', null, el('span', null, both(f.label)), el('span', null, both(f.value)))))); break;
@@ -990,14 +995,14 @@ function windowed(className, label, { onclose, aside = false } = {}) {
   const place = () => { const top = windows[windows.length - 1]; if (!aside) { (top ? top.dialog : raiz).append(toasts); toasts.classList.toggle('dentro', Boolean(top)); } };
   const close = () => {
     if (closed) return; closed = true; windows.splice(windows.indexOf(handle), 1); place();
-    let ended = false; const finish = () => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); };
+    let ended = false; const finish = () => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); handle.after?.(); };
     const leaving = handle.leave && !reduced() ? handle.leave() : null;
     if (leaving) { dialog.style.pointerEvents = 'none'; leaving.onfinish = finish; setTimeout(finish, 240); } else finish();
     onclose?.();
   };
   for (const type of ['keydown', 'keyup', 'keypress']) dialog.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'keydown') handle.key?.(e); });
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); if (!handle.escape?.()) close(); });
-  const handle = { dialog, panel, veil, close, key: null, escape: null, leave: null };
+  const handle = { dialog, panel, veil, close, key: null, escape: null, leave: null, after: null };
   raiz.append(dialog); dialog.showModal(); windows.push(handle); place();
   return handle;
 }
@@ -1122,7 +1127,8 @@ export function preview(what, options = {}) {
   if (look) { look.show(thing, answer, options.from); return look; }
   const list = (options.list || []).map(asThing).filter(Boolean);
   let at = options.from || thing.el || null; let stop = null; let turn = 0;
-  const box = windowed('h-vistazo', t('look'), { onclose: () => { setTimeout(() => stop?.(), 200); look = null; options.onClose?.(thing.uri); const back = thing.el; if (back && shown(back) && back.tabIndex >= 0) back.focus({ preventScroll: true }); } });
+  const box = windowed('h-vistazo', t('look'), { onclose: () => { setTimeout(() => stop?.(), 200); look = null; options.onClose?.(thing.uri); } });
+  box.after = () => { const back = thing.el; if (back && shown(back) && back.tabIndex >= 0 && !windows.length) back.focus({ preventScroll: true }); };      // once closed: the browser gives the focus back to where it was before
   const { panel } = box;
   const noFocus = (e) => e.preventDefault();
   const rect = (node) => { const r = node && shown(node) && node.getBoundingClientRect(); return r && r.width > 8 && r.bottom > 0 && r.top < innerHeight ? r : null; };
@@ -1179,7 +1185,7 @@ export function preview(what, options = {}) {
       };
       if (main.length > 1) { seg.hidden = false; seg.replaceChildren(...main.map(([b, i]) => el('button', { type: 'button', 'data-i': String(i), onpointerdown: noFocus, onclick: () => show(i) }, blockName(b)))); }
       show(main.length ? main[0][1] : 0); paintCard();
-    } catch (error) { if (mine === turn) view.replaceChildren(el('div.espera', null, el('span', null, error.message || t('noPreview')))); }
+    } catch (error) { if (mine === turn) view.replaceChildren(el('div.espera', null, el('span', null, error.status === 404 ? t('noPreview') : error.message || t('noPreview')))); }
   }
   box.key = (e) => {
     const node = e.composedPath()[0]; const is = (s) => node instanceof Element && node.matches(s); const key = e.key.toLowerCase();
@@ -1238,7 +1244,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     out.push(...actionRows(on));
     if (on.length) out.push(
       one && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
-      one && one.uri && { id: 'open', title: one.app && one.app !== info.app ? t('openIn', appName(one.app)) : t('open'), icon: 'open', keywords: 'abrir ir open go', run: () => openThing(one) },
+      one && one.uri && !one.page && { id: 'open', title: one.app && one.app !== info.app ? t('openIn', appName(one.app)) : t('open'), icon: 'open', keywords: 'abrir ir open go', run: () => openThing(one) },
       { id: 'ask', title: t('ask'), icon: 'faustus', keywords: 'preguntar chat ayuda ask help agente', run: () => askFaustus(on, '') },
       movable.some((x) => x.uri) && { id: 'night', title: t('tonight'), icon: 'moon', keywords: 'noche turno terminar acabar night later finish luego', run: () => tonight(on) },
       movable.length > 0 && !isOff('tray') && !on[0].tray && { id: 'tray', title: t('toTray'), icon: 'tray', keywords: 'bandeja guardar llevar mover tray keep carry move', run: () => tray.add(on) },
@@ -1251,7 +1257,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     return out.filter(Boolean);
   };
   const rank = (row, words, whole) => {
-    if (row.always) return 100 + (row.weight || 0) - (row.weight < -50 ? 9 : 80);
+    if (row.always) return row.weight < -50 ? 1 + (100 + row.weight) / 100 : 20 + (row.weight || 0);
     const title = plain(allWords(row.title)); const more = ' ' + plain([title, allWords(row.detail), allWords(row.keywords), allWords(row.group)].join(' ')); let score = 0;
     for (const w of words) { const hit = title.startsWith(w) ? 60 : (' ' + title).includes(' ' + w) ? 42 : more.includes(' ' + w) ? 22 : w.length > 2 && more.includes(w) ? 8 : 0; if (!hit) return 0; score += hit; }
     return score / words.length + (title === whole ? 40 : 0) + (row.weight || 0) + 20;
@@ -1339,7 +1345,7 @@ export const tray = {
     flash(); return tray.items();
   },
   remove: (id) => trayPost('remove', { id }).catch(complain),
-  async clear() { const n = held.length; try { await trayPost('clear'); toast(`${t('tray')}: ${t('things', n)}`, { iconName: 'trash', actions: [{ title: t('undo'), run: () => trayPost('undo').catch(complain) }] }); } catch (error) { complain(error); } },
+  async clear() { const n = held.length; if (!n) return; try { await trayPost('clear'); toast(`${t('tray')}: ${t('things', n)}`, { iconName: 'trash', actions: [{ title: t('undo'), run: () => trayPost('undo').catch(complain) }] }); } catch (error) { complain(error); } },
   open() { clearTimeout(glow); trayOpen = true; drawTray(); }, close() { clearTimeout(glow); trayOpen = false; drawTray(); },
 };
 let channel = null; try { channel = new BroadcastChannel('hoard-tray'); channel.onmessage = () => tray.refresh(); } catch { /* one window */ }
