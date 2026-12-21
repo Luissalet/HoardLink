@@ -38,6 +38,8 @@ DEFAULT_WINDOW_S = 24 * 3600
 CARRY_S = 7 * 86400              # what waits for the person stays on the page this long
 OPENED_RECENTLY_S = 2 * 3600     # an app opened from the Hub this recently counts as being used
 FOLD_FROM = 5
+#: Where «done» is also done: (app, topic) -> (tool, the argument that names the thing).
+AT_SOURCE = {("kafka", "deadline"): ("deadline_update", "deadline")}
 ACTIONS = ("open", "done", "dismiss", "snooze", "mute", "undo")
 _SOLD_OUT = frozenset({"sold_out", "gone"})
 _VOLATILE = re.compile(r"\b(lunes|martes|miercoles|jueves|viernes|sabado|domingo|monday|tuesday|wednesday|thursday|friday|"
@@ -470,7 +472,8 @@ class SummariesFacet(Facet):
         try:
             if topic == "outage" and "incident/" in line["thing"]:
                 app = self.hub.get(line["thing"].rsplit("/", 1)[-1])
-                if app is not None and self.hub.app_status(app, windows={}).get("state") == "running":
+                rows = self.hub.snapshot().get("apps") or [] if app is not None else []     # shared with the page: one probe for all
+                if any(a.get("id") == app.id and a.get("state") == "running" for a in rows):
                     return "resolved"
             elif topic == "decision":
                 m = re.search(r"(\d+)$", tail)
@@ -578,6 +581,10 @@ class SummariesFacet(Facet):
         out: dict[str, Any] = {"ok": True, "action": action, "ids": [r["id"] for r in rows], "kinds": kinds}
         marks = ",".join("?" * len(rows))
         got = [r["id"] for r in rows]
+        if action in ("done", "undo"):
+            source = self._at_source(rows, action)
+            if source:
+                out["source"] = source
         if action == "undo":
             self.notify.execute(f"UPDATE notifications SET closed_ts = NULL, closed_how = '', snooze_until = NULL WHERE id IN ({marks})", got)
             self.notify.execute(f"DELETE FROM notice_choices WHERE notice IN ({marks}) AND choice <> 'open'", got)
@@ -596,7 +603,8 @@ class SummariesFacet(Facet):
             self.notify.execute(f"UPDATE notifications SET opened_ts = ?, seen = 1 WHERE id IN ({marks})", [now, *got])
             out["url"] = rows[-1]["url"]
         else:
-            self.notify.close_notices(got, {"mute": "muted"}.get(action, action), now)
+            how = "done at source" if (out.get("source") or {}).get("ok") else {"mute": "muted"}.get(action, action)
+            self.notify.close_notices(got, how, now)
             if action == "mute":
                 for kind in kinds:
                     name = self._kind_names().get(kind) or nr.kind_name(kind)
@@ -610,6 +618,22 @@ class SummariesFacet(Facet):
                 self.notify.execute("INSERT INTO notice_choices (ts, kind, choice, notice) VALUES (?, ?, ?, ?)", (now, kind, action, newest))
         self._changed()
         return out
+
+    def _at_source(self, rows: list[dict[str, Any]], action: str) -> Optional[dict[str, Any]]:
+        """A deadline that is done is done in its own app too (a repeating one moves to its next date there), and undoing
+        opens it again. ``{app, ok, error?}``, or None when the thing has nowhere else to be settled."""
+        row = rows[-1]
+        tool, name = AT_SOURCE.get((row["app"], row["topic"]), ("", ""))
+        thing = row["thing"].split("/", 1)[-1]
+        if not tool or not re.fullmatch(r"[A-Za-z]_\w+", thing) or (action == "undo" and row["closed_how"] != "done at source"):
+            return None
+        args = {name: thing, "state": "done"}
+        if action == "undo":
+            args = {name: thing, "state": "open"}
+            if row["expires"] is not None:
+                args["date"] = datetime.fromtimestamp(row["expires"]).strftime("%Y-%m-%d")
+        res = self.hub.call_app(row["app"], tool, args, caller="hub", timeout=15.0)
+        return {"app": row["app"], "ok": bool(res.get("ok")), **({} if res.get("ok") else {"error": str(res.get("error") or "no answer")[:200]})}
 
     @staticmethod
     def _mute_id(kind: str) -> str:

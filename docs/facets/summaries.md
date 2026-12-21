@@ -47,7 +47,8 @@ out. A delivered parcel and the purchase that asks where to keep it are one line
 With nothing to tell, the summary is stored and nobody is interrupted. An evening missed is told in the morning.
 
 Actions on a line: `open`, `done`, `dismiss`, `snooze` (this evening, tomorrow, next week, `+3h`, a date), `mute` (adds a
-visible rule for that type) and `undo`. A new state of the thing brings the line back. A desktop notification opens
+visible rule for that type) and `undo`. A deadline that is done is marked in the paperwork app too (a repeating one moves
+to its next date), and undoing opens it again. A new state of the thing brings the line back. A desktop notification opens
 through `GET /n/<id>`, which notes that it was opened.
 
 Nothing is deleted from `notify.db`. A store from an earlier version is read once: what each notice was about is filled in,

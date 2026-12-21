@@ -16,7 +16,7 @@
     link.rel = 'stylesheet'; link.href = CSS;
     document.head.append(link);
   }
-  let box, body, panel, data = null, rules = null, replay = null, failed = false, homeBox = null;
+  let box, body, panel, data = null, rules = null, replay = null, failed = false, homeBox = null, loadedAt = 0;
   const undone = new Map();            // line id -> {text, line}: a settled line stays a moment, with «Deshacer»
 
   // -- small things ----------------------------------------------------------------------------------------------------
@@ -41,6 +41,7 @@
   async function act(line, action, done, extra = {}) {
     const res = await api('/api/summary/act', {ids: line.ids, action, ...extra}).catch(error => ({ok: false, error: String(error)}));
     if (!res?.ok) { toast(res?.error || tr('No se pudo guardar', 'Could not save'), 'err'); return null; }
+    if (res.source && !res.source.ok) toast(tr('Aquí está hecho, pero no se pudo marcar en su app', 'Done here, but it could not be marked in its app'), 'err', res.source.error);
     if (done) { undone.set(line.id, {text: done, line}); setTimeout(() => { if (undone.delete(line.id)) load(); }, 8000); }
     await load();
     return res;
@@ -266,7 +267,7 @@
     const sphere = document.documentElement.dataset.sphere || '';
     const res = await api('/api/summary' + (sphere ? '?sphere=' + encodeURIComponent(sphere) : '')).catch(() => null);
     failed = !res?.ok;
-    if (res?.ok) data = res;
+    if (res?.ok) { data = res; loadedAt = Date.now(); }
     const badge = document.getElementById('summaries-badge');
     if (badge && data) badge.textContent = data.counts.lines ? String(data.counts.lines) : '';
     render();
@@ -303,7 +304,7 @@
       bus.addEventListener('sphere', load);
       load();
     },
-    load, tick: load,
+    load, tick: () => { if (Date.now() - loadedAt > 60000) load(); },
   });
   window.HubSummaries = {
     mountHome(container) { homeBox = container; homeBox.classList.add('sm-home'); if (data) renderHome(); else homeBox.hidden = true; load(); },

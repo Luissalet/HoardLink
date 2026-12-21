@@ -261,6 +261,22 @@ def test_acting_on_a_line(fx):
     assert s.act([999], "done")["ok"] is False and s.act([1], "burn")["ok"] is False
 
 
+def test_a_deadline_is_also_done_where_it_lives(fx, hub, monkeypatch):
+    calls = []
+    monkeypatch.setattr(hub, "call_app", lambda app, tool, args, **kw: calls.append((app, tool, args)) or {"ok": len(calls) != 3, "error": "closed"})
+    for n in (1, 2):
+        say(fx, f"Hoy: Pago {n}", app="kafka", group="deadline", dedupe_key=f"soon:t_{n}:2026-12-16:0")
+    s = fx.summaries
+    assert s.act([1], "done")["source"] == {"app": "kafka", "ok": True}
+    assert s.act([1], "undo")["source"]["ok"]
+    assert calls == [("kafka", "deadline_update", {"deadline": "t_1", "state": "done"}),
+                     ("kafka", "deadline_update", {"deadline": "t_1", "state": "open", "date": "2026-12-16"})]
+    res = s.act([2], "done")                         # the app does not answer: it is done here, and it says so
+    assert res["ok"] and res["source"]["error"] == "closed" and fx.get_notification(2)["closed_how"] == "done"
+    s.act([2], "undo")
+    assert len(calls) == 3
+
+
 def test_a_new_state_reopens_what_was_done(fx):
     parcel(fx, "moving", "En camino: a")
     fx.summaries.act([1], "done")
@@ -360,6 +376,7 @@ def test_two_jobs_per_sphere_and_an_empty_summary_stays_silent(fx, hub):
     say(fx, "Exportación lista: playa", app="lumiere", group="render")
     res = today.send_digest("personal", summarize=False, part="evening")
     assert res["sent"]["delivered"] == ["windows"] and "Exportación lista: playa · lumiere" in res["markdown"]
+    assert "Nada pendiente" not in res["markdown"] and "Nothing pending" not in res["markdown"]     # only what there is
     note = fx.senders["windows"].notes[0]
     assert note["title"].startswith(("Resumen de la tarde — Personal", "Evening digest — Personal")) and note["url"].endswith("/#hub/summaries")
     fx.summaries.now += timedelta(hours=1)

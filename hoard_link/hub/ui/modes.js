@@ -23,7 +23,7 @@
   const WHY = {window: ['tiene una ventana abierta', 'it has an open window'], working: ['está trabajando', 'it is working'], gpu: ['usa la gráfica', 'it uses the GPU'],
     calls: ['la están usando', 'someone is using it'], keep_alive: ['siempre en marcha', 'always running'], service: ['da servicio a otras', 'other apps lean on it'],
     cannot_come_back: ['no se puede volver a arrancar desde aquí', 'it cannot be started from here'], unknown: ['no se sabe si se usa', 'it is not known whether it is used']};
-  let view = null, slot = null, dialog = null, menu = null;
+  let view = null, slot = null, dialog = null, editor = null, menu = null, readAt = 0;
   const nameOf = id => (window.hubApplications?.() || []).find(a => a.id === id)?.name || id;
   function button(label, cls, onclick) { const b = el('button', cls, label); b.type = 'button'; b.onclick = onclick; return b; }
 
@@ -57,7 +57,7 @@
 
   async function refresh() {
     const res = await api('/api/modes').catch(() => null);
-    if (res?.ok) apply(res);
+    if (res?.ok) { readAt = Date.now(); apply(res); }
     if (view?.applying) setTimeout(refresh, 1500);
   }
   async function set(id) {
@@ -109,9 +109,9 @@
 
   // -- the editor --------------------------------------------------------------------------------------------------------------
   function openEditor(id) {
-    dialog?.remove();
-    dialog = el('dialog', 'md-dialog'); dialog.setAttribute('aria-label', tr('Modos', 'Modes'));
-    document.body.append(dialog); drawEditor(id || view.active); dialog.showModal();
+    if (!dialog) { dialog = el('dialog', 'md-dialog'); editor = el('div'); dialog.append(editor); document.body.append(dialog); }
+    dialog.setAttribute('aria-label', tr('Modos', 'Modes'));
+    drawEditor(id || view.active); if (!dialog.open) dialog.showModal();
   }
   const field = (label, input) => { const l = el('label', 'md-field'); l.append(el('span', '', label), input); return l; };
   function input(value, type = 'text') { const i = el('input'); i.type = type; i.value = value ?? ''; return i; }
@@ -132,7 +132,7 @@
     const mode = view.modes.find(m => m.id === id) || {id: '', name: {es: '', en: ''}, home: {blocks: [], focus: ''}, apps: {prepare: [], open: [], groups: [], sleep: [], keep: []},
       models: {services: [], ollama: [], free: []}, interrupt: {who: 'all', apps: [], topics: [], urgent: true}, sphere: '', enter: {hours: [], apps: [], leave_with_app: true}};
     const none = mode.id === 'todo';
-    dialog.replaceChildren();
+    editor.replaceChildren();            // its own box: the copilot keeps its launcher inside an open dialog
     const list = el('div', 'md-list'); list.setAttribute('role', 'tablist');
     for (const m of view.modes) { const b = button(L(m.name), 'ghost', () => drawEditor(m.id)); b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', String(m.id === id)); list.append(b); }
     const add = button(tr('Nuevo modo', 'New mode'), 'ghost', () => drawEditor('')); add.setAttribute('role', 'tab'); add.setAttribute('aria-selected', String(creating)); list.append(add);
@@ -205,7 +205,7 @@
       if (!res?.ok) { toast(res?.error || 'error', 'err'); return; }
       toast(tr('Modo guardado', 'Mode saved'), 'ok'); await refresh(); drawEditor(res.mode.id);
     };
-    dialog.append(list, form);
+    editor.append(list, form);
   }
 
   // -- the palette ---------------------------------------------------------------------------------------------------------------
@@ -217,7 +217,7 @@
   H.register('modes', {
     placement: 'header', label: {es: 'Modo', en: 'Mode'}, order: 5,
     mount(container) { slot = container; slot.classList.add('md-slot'); refresh(); bus.addEventListener('lang', () => { closeMenu(); drawSelector(); document.querySelector('.md-focus')?.remove(); paintHome(); }); },
-    load: refresh, tick: refresh,
+    load: refresh, tick: () => { if (Date.now() - readAt > 20000) refresh(); },
   });
   new MutationObserver(() => { if (view) paintHome(); }).observe(document.querySelector('#hub-landing') || document.body, {childList: true, subtree: true});
   window.HubModes = {active: () => view?.active, list: () => view?.modes || [], set, shows, openEditor, refresh};

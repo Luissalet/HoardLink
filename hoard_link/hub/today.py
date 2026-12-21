@@ -832,13 +832,15 @@ class TodayFacet(Facet):
         t = TXT[lang]
         ag = payload["agenda"]
         sec: list[str] = []
+        brief = bool(payload.get("summary"))       # with the lines of the notices, a section with nothing to say is not written
         # Hoy
         body: list[str] = []
         for key, label in (("overdue", t["overdue"]), ("today", t["today"]), ("tomorrow", t["tomorrow"]), ("week", t["week"])):
             if ag[key] and not (part == "evening" and key == "week"):
                 body.append(f"**{label}**")
                 body += self._cap([self._item_line(i, lang, with_day=key in ("overdue", "week")) for i in ag[key]], lang, 8)
-        sec.append(f"## {t['today']}\n" + ("\n".join(body) if body else t["nothing"]))
+        if body or not brief:
+            sec.append(f"## {t['today']}\n" + ("\n".join(body) if body else t["nothing"]))
         # Atención
         att: list[str] = []
         for row in payload["attention"]["mail"] + payload["attention"]["chats"]:
@@ -846,15 +848,21 @@ class TodayFacet(Facet):
             who = row.get("from_name") or row.get("from_addr") or row.get("from") or row.get("channel") or ""
             what = row.get("subject") or row.get("snippet") or row.get("text") or ""
             att.append(f"- {kind} · {who} — {what}" if who else f"- {kind} · {what}")
-        sec.append(f"## {t['attention']}\n" + ("\n".join(self._cap(att, lang, 8)) if att else t["nothing"]))
+        if att or not brief:
+            sec.append(f"## {t['attention']}\n" + ("\n".join(self._cap(att, lang, 8)) if att else t["nothing"]))
         # Novedades
         news = [f"- {n['title']}" + (f" · {n['watch']}" if n.get("watch") else "") for n in payload["news"]]
-        if news and payload.get("summary"):
-            sec.append(self._facet("summaries").markdown(payload["summary"], lang))
+        own_system: list[str] = []
+        if brief:
+            kept = [s for s in payload["summary"]["sections"] if s["id"] != "system"]
+            if kept:
+                sec.append(self._facet("summaries").markdown({"sections": kept}, lang))
+            system = [s for s in payload["summary"]["sections"] if s["id"] == "system"]
+            own_system = self._facet("summaries").markdown({"sections": system}, lang).split("\n")[1:] if system else []
         else:
             sec.append(f"## {t['news']}\n" + ("\n".join(self._cap(news, lang, 8)) if news else t["nothing"]))
         # Sistema
-        sysl: list[str] = []
+        sysl: list[str] = own_system
         for inc in payload["system"]["incidents"]:
             cause = f" — {inc['probable_cause']}" if inc.get("probable_cause") else ""
             sysl.append(f"- {t['incident']} · {inc.get('app') or '?'} ({inc.get('to_state') or '?'}){cause}")
@@ -865,7 +873,8 @@ class TodayFacet(Facet):
         held = sum(1 for n in payload["notifications"] if n["kind"] == "held")
         if held and not payload.get("summary"):
             sysl.append(f"- {held} {t['held']}")
-        sec.append(f"## {t['system']}\n" + ("\n".join(self._cap(sysl, lang, 8)) if sysl else t["nothing"]))
+        if sysl or not brief:
+            sec.append(f"## {t['system']}\n" + ("\n".join(self._cap(sysl, lang, 8)) if sysl else t["nothing"]))
         fleet = payload["system"].get("fleet")
         if isinstance(fleet, dict) and fleet.get("ok"):
             headings = {"es": {"today": "Hoy", "waiting_for_you": "Esperando por ti", "blocked": "Bloqueado", "unknown": "Sin verificar", "paused": "En pausa"},
@@ -875,13 +884,16 @@ class TodayFacet(Facet):
             lines = []
             for key in ("today", "waiting_for_you", "blocked", "unknown", "paused"):
                 group = (fleet.get("brief") or {}).get(key) or []
+                if brief and (not group or key not in ("waiting_for_you", "blocked")):
+                    continue
                 lines.append("### " + headings[lang][key])
                 lines.extend(self._cap([f"- {state_labels[lang].get(row.get('state'), row.get('state'))}: {row.get('label') or row.get('id')}" for row in group], lang, 5) or [t["nothing"]])
             coverage = fleet.get("coverage") or {}
             if coverage.get("errors") or coverage.get("truncated"):
                 lines.append("Cobertura incompleta." if lang == "es" else "Coverage incomplete.")
-            sec.append(("## Flota\n" if lang == "es" else "## Fleet\n") + "\n".join(lines))
-        return "\n\n".join(sec)
+            if lines:
+                sec.append(("## Flota\n" if lang == "es" else "## Fleet\n") + "\n".join(lines))
+        return "\n\n".join(sec) or t["nothing"]
 
     @staticmethod
     def _count(payload: dict[str, Any]) -> int:
