@@ -188,16 +188,16 @@ class AppHostFacet(Facet):
     def refusal(self, app: App) -> Optional[dict[str, str]]:
         """Why ``app`` cannot be hosted here (es/en), or None."""
         block = declared(app)
-        if not block["declared"]:
-            return {"es": "Su manifiesto no dice que pueda alojarse.", "en": "Its manifest does not say it can be hosted."}
-        if not block["ok"]:
+        if block["declared"] and not block["ok"]:
             return block["why"] or {"es": "Su manifiesto pide un proceso propio.", "en": "Its manifest asks for its own process."}
         if app.kind != "app" or app.launch is None or not app.launchable:
-            return {"es": "El Hub no sabe arrancarla.", "en": "The Hub cannot start it."}
+            return {"es": "El Hub no sabe arrancarla aquí.", "en": "The Hub cannot start it here."}
         if app.port is None or app.host not in ("127.0.0.1", "localhost"):
             return {"es": "No está en este equipo.", "en": "It is not on this machine."}
         if not os.path.basename(app.launch.executable).lower().startswith("python") or python_command(app.launch.argv) is None:
-            return {"es": "Su orden de arranque no es de Python.", "en": "Its launch command is not a Python one."}
+            return {"es": "No es una app de Python.", "en": "It is not a Python app."}
+        if not block["declared"]:
+            return {"es": "Su manifiesto no dice que pueda alojarse.", "en": "Its manifest does not say it can be hosted."}
         return None
 
     def hosts(self, app: App) -> bool:

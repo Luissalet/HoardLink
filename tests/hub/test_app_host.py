@@ -180,15 +180,31 @@ def test_it_sleeps_when_unused_and_answers_looks_from_memory(front, toy):
     assert get(port, "/api/health")[1]["version"] == "3"
     assert get(port, "/api/agent/tools")[1]["tools"][0]["name"] == "toy_hello"
     assert get(port, "/agenda", look)[1]["pid"] == pid and front.row()["loads"] == 1       # the same look, the same answer
+    get(port, "/other", look)                               # another look loads it, and the first answer still holds
+    until(lambda: front.row()["loads"] == 2 and front.row()["state"] == "asleep")
+    assert get(port, "/agenda", look)[1]["pid"] == pid and front.row()["loads"] == 2
     (folder / "data").mkdir()
     (folder / "data" / "x.db").write_text("changed")
-    assert get(port, "/agenda", look)[1]["pid"] != pid and front.row()["loads"] == 2       # its data changed: ask again
+    assert get(port, "/agenda", look)[1]["pid"] != pid and front.row()["loads"] == 3       # its data changed: ask again
     get(port, "/use")
     (folder / "busy").write_text("")
     time.sleep(2)
     assert front.row()["state"] == "loaded"                 # it says it is working
     (folder / "busy").unlink()
     until(lambda: front.row()["state"] == "asleep")
+
+
+def test_a_new_app_is_loaded_once_to_know_its_tools(front, toy):
+    _, port = toy
+    front.open(toy)
+    until(lambda: front.row()["loads"] == 1 and front.row()["state"] == "asleep")
+    assert get(port, "/api/agent/tools")[1]["tools"][0]["name"] == "toy_hello" and front.row()["loads"] == 1
+    front.post("/quit")
+    front.proc.wait(10)
+    front.start()
+    front.open(toy)
+    time.sleep(1)
+    assert front.row()["loads"] == 0 and get(port, "/api/health")[1]["version"] == "3"      # already known
 
 
 def test_a_job_waiting_for_another_program_keeps_the_app_loaded(front, toy):

@@ -36,10 +36,10 @@ sys.path.insert(0, str(REPO))
 
 import psutil  # noqa: E402
 
-from hoard_link.hub import app_host, procs, registry  # noqa: E402
+from hoard_link.hub import app_host, drift, procs, registry  # noqa: E402
 from hoard_link.hub.host_front import memory  # noqa: E402
 
-VOLATILE = re.compile(r"(^now|^ts|_at|_ts|time|date|uptime|elapsed|duration|ms|pid|port|url|started|session|token|path|dir|root|hosted|free|used|percent|seconds|_s|id|nonce|version)$", re.I)
+VOLATILE = re.compile(r"(^now|^ts|_at|_ts|last_run|time|date|uptime|elapsed|duration|ms|pid|port|url|started|session|token|path|dir|root|hosted|free|used|percent|seconds|_s|id|nonce|version)$", re.I)
 
 
 def free_port() -> int:
@@ -68,6 +68,8 @@ def shape(value: Any, depth: int = 0) -> Any:
         return {k: "…" if VOLATILE.search(k) else shape(v, depth + 1) for k, v in sorted(value.items())} if depth < 6 else "…"
     if isinstance(value, list):
         return [shape(v, depth + 1) for v in value[:50]] if depth < 6 else len(value)
+    if isinstance(value, (int, float)) and (1.6e9 < value < 2.2e9 or 1.6e12 < value < 2.2e12):
+        return "…"                          # a moment
     if isinstance(value, float):
         return round(value, 6)
     if isinstance(value, str) and re.fullmatch(r"(?=.*\d)(?=.*[a-z])(?=.*[A-Z])[\w-]{10,}", value):
@@ -125,6 +127,20 @@ def visit(base: str, app: registry.App, token: str, replace: dict[str, str]) -> 
                      body={"name": tool["name"], "tool": tool["name"], "arguments": {}, "caller": "hub"})
         seen["tool " + tool["name"]] = summary(answer, replace)
     return seen
+
+
+def same(key: str, before: Any, after: Any, *, current: bool) -> bool:
+    """Whether two answers are the same. An app whose vendored copy is behind the Hub's serves other shared files under the
+    host (that is what it is for): then new answers and other sizes are fine, and the rest still has to match."""
+    if before == after:
+        return True
+    if before is None:
+        return not current
+    if key == "tools":
+        return not current and set(before) <= set(after or ())
+    if after is None or before[:2] != after[:2]:
+        return False
+    return "random" in key or not current and isinstance(before[2], int) and isinstance(after[2], int)
 
 
 def difference(before: Any, after: Any, where: str = "") -> str:
@@ -258,10 +274,9 @@ class Host:
     def open(self, run: Run) -> dict[str, Any]:
         app = run.app
         flags, argv = app_host.python_command(run.argv)
-        from hoard_link.hub.drift import find_vendored
         return self.call("/open", {"app": {
             "id": app.id, "name": app.name, "port": run.port, "cwd": app.launch.cwd, "app_dir": app.folder,
-            "code_dirs": [str(c.parent) for c in find_vendored(app.folder, app_host.LIBRARY)], "python": app.launch.executable,
+            "code_dirs": [str(c.parent) for c in drift.find_vendored(app.folder, app_host.LIBRARY)], "python": app.launch.executable,
             "base_python": app_host.base_python(app.launch.executable), "flags": flags, "argv": argv, "env": run.env,
             "library_dir": str(app_host.LIBRARY), "logs_dir": str(run.folder), "token_file": str(run.token_file),
             "data_dir": str(run.data), "service": app.expect_service, "health": app.health_path, "sleep": True, "idle_s": 3600,
@@ -297,13 +312,16 @@ def hosted(host: Host, app: registry.App, folder: Path, port: int, before: dict[
                 "log": (folder / f"{app.id}.log").read_text("utf-8", "replace")[-1500:]}
     expect(f"it needed its own copy of the shared library: {row.get('error')}", row.get("library") == "hub")
     answers = visit(run.base, app, run.token, {str(folder): "", folder.as_posix(): "", json.dumps(str(folder))[1:-1]: ""})
-    different = [k for k in sorted(set(answers) | set(before["answers"])) if answers.get(k) != before["answers"].get(k)]
+    behind = sum(len(part) for copy in drift.find_vendored(app.folder, app_host.LIBRARY) for part in drift.plan_tree(app_host.LIBRARY, copy))
+    different = [k for k in sorted(set(answers) | set(before["answers"]))
+                 if not same(k, before["answers"].get(k), answers.get(k), current=not behind)]
     use = tree(row["pid"])
     expect("a console window is on the screen", not visible_consoles({row["pid"], *[p.pid for p in psutil.Process(row["pid"]).children(recursive=True)]}))
     # sleep and wake
     expect("it could not be put to sleep", host.call("/sleep", {"id": app.id}).get("ok") and not psutil.pid_exists(row["pid"]))
     tools = ask(run.base + "/api/agent/tools", token=run.token)
-    expect("the tool list of the sleeping app is not given", tools[0] in (200, 401, 404) and (tools[0] != 200 or host.row(app.id).get("state") == "asleep"))
+    expect("the tool list of the sleeping app is not given",
+           not before["answers"]["tools"] or tools[0] == 200 and host.row(app.id).get("state") == "asleep")
     started = time.monotonic()
     with ThreadPoolExecutor(8) as pool:                      # several callers at once find it asleep
         codes = list(pool.map(lambda _: ask(run.base + "/")[0], range(8)))
@@ -323,7 +341,7 @@ def hosted(host: Host, app: registry.App, folder: Path, port: int, before: dict[
             sock.bind(("127.0.0.1", port))
         except OSError as exc:
             problems.append(f"its port is not free after closing: {exc}")
-    return {"ready_ms": ready, "wake_ms": woken, **use, "different": different,
+    return {"ready_ms": ready, "wake_ms": woken, **use, "different": different, "copy_behind": behind,
             "answers": len(answers), "changed": {k: difference(before["answers"].get(k), answers.get(k)) for k in different},
             "problems": problems + ([f"{len(different)} answer(s) differ: " + ", ".join(different[:6])] if different else [])}
 
@@ -368,6 +386,7 @@ def main(argv: Optional[list[str]] = None) -> int:
             print(f"{'ok  ' if not row['problems'] else 'FAIL'} {app.id:12} own process {a.get('ready_ms', '-')} ms, "
                   f"{a.get('memory_mb', '-')} MB, {a.get('processes', '-')} process(es) | hosted {h.get('ready_ms', '-')} ms, "
                   f"{h.get('memory_mb', '-')} MB, {h.get('processes', '-')} process(es), 0 MB asleep | {h.get('answers', 0)} answers compared"
+                  + (f", its copy is {h['copy_behind']} files behind" if h.get("copy_behind") else "")
                   + "".join(f"\n       {p}" for p in row["problems"]), flush=True)
         print(f"front: {front_mb} MB")
     finally:

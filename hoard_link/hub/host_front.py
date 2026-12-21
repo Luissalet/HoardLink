@@ -282,7 +282,7 @@ class App:
                 if self.saved.get("code") not in (None, code_signature(self.spec)):
                     self.saved = {"host": self.saved.get("host", "127.0.0.1")}      # its code changed: start over
                 self.state, self.error = "loading", ""
-                self.replays.clear()
+                self.replays = self._kept()
                 self.ready.clear()
         if not starter:
             self.ready.wait(self.spec["timeout"] * 3)
@@ -470,14 +470,16 @@ class App:
                 [*key, day, base64.b64encode(raw).decode("ascii")] for key, (day, raw) in self.replays.items()])
         return self.ended.is_set()
 
-    def replay(self, key):
-        """The last answer to the same look, while nothing it can depend on has changed."""
-        rows = self.saved.get("replays") or []
+    def _kept(self):
+        """The answers to looks that still hold: nothing they can depend on has changed since the app went to sleep."""
+        rows, today = self.saved.get("replays") or [], time.strftime("%Y-%m-%d")
         if not rows or self.saved.get("code") != code_signature(self.spec) or \
                 self.saved.get("data") != data_signature(self.spec["data_dir"]):
-            return None
-        today = time.strftime("%Y-%m-%d")
-        return next((base64.b64decode(row[3]) for row in rows if (row[0], row[1]) == key and row[2] == today), None)
+            return collections.OrderedDict()
+        return collections.OrderedDict(((row[0], row[1]), (row[2], base64.b64decode(row[3]))) for row in rows if row[2] == today)
+
+    def replay(self, key):
+        return self._kept().get(key, (None, None))[1]
 
     def keep_replay(self, key, raw):
         head, _, body = raw.partition(b"\r\n\r\n")
@@ -587,6 +589,21 @@ class App:
         elif self.state == "asleep" and not self.spec["sleep"] and now >= self.retry_at:
             if self.load() is not None:
                 self.retry_at = time.monotonic() + 60
+
+    def learn(self):
+        """Load an app whose code is new here once, to know its health answer and its tools, and let it sleep again. Whoever
+        asks every app for its tools then finds them all, without loading twenty apps at once."""
+        code = code_signature(self.spec)
+        if self.state != "asleep" or not self.spec["sleep"] or self.saved.get("code") == code and (
+                "health" in self.saved or self.saved.get("unknown")):
+            return
+        used = self.last_used
+        if self.load(passive=True) is not None:
+            self._save(unknown=True)
+            return
+        self.remember()
+        if self.active == 0 and self.last_used <= used + self.spec["idle_s"] and time.monotonic() - self.last_used >= self.spec["idle_s"]:
+            self.unload()
 
     def row(self):
         out = {"id": self.id, "port": self.spec["port"], "state": self.state, "sleep": self.spec["sleep"],
@@ -741,6 +758,7 @@ class Front:
             for app in list(self.apps.values()):
                 try:
                     app.check()
+                    app.learn()
                 except Exception:  # noqa: BLE001
                     log.exception("%s: check failed", app.id)
             if self.apps or self.orphans:
