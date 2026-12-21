@@ -312,6 +312,15 @@ resolver accepts it as `uri`. The `hub_today_home` resume block
 keeps an optional `locator` on recently opened items so Home can reopen the
 same passage.
 
+To work on an app's data without changing it, call `hub_call_app` with
+`mode: "propose"` (or the app's own `proposal_open`, `proposal_add` and
+`proposal_ready`). The changes wait apart until the person keeps or discards
+each one. `hub_proposals {status, app, uri}` lists those of every app, also of
+stopped ones; `hub_proposal_get`, `hub_proposal_decide {keep, discard}` and
+`hub_proposal_undo` act on one. Decide only when the person asks for it. An app
+without proposals answers 409 `proposals_unsupported` and changes nothing.
+Contract: `docs/commons/proposals.md`.
+
 `hub_search_saved` returns the search's `href` with its saved filters. The
 command palette and the Home resume card use that address. The resume block
 returns the five most recently saved queries independently of opening history.

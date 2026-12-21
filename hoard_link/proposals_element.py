@@ -362,7 +362,7 @@ const TEXT = {
     title: 'Cambios propuestos', by: (a) => `Propuesta de ${a}`, left: (n, t) => (n === 1 ? `Queda 1 de ${t}` : `Quedan ${n} de ${t}`),
     none: (t) => (t === 1 ? 'El cambio está decidido' : `Los ${t} cambios están decididos`), working: 'Sigue añadiendo cambios',
     keep: 'Conservar', discard: 'Descartar', keepAll: 'Conservar todo', discardAll: 'Descartar todo', undo: 'Deshacer',
-    kept: 'Conservado', discarded: 'Descartado', stale: 'Caducado', now: 'Ahora', newItem: 'Nuevo', gone: 'Se quita', empty: 'vacío', first: 'al principio',
+    kept: 'Conservado', discarded: 'Descartado', stale: 'Caducado', now: 'Ahora', newItem: 'Se añade', gone: 'Se quita', empty: 'vacío', first: 'al principio',
     behind: 'detrás de', moves: 'Cambia de sitio', runs: 'Se hará al conservarlo', next: 'Siguiente', previous: 'Anterior', close: 'Cerrar', and: (n) => `y ${n} más`,
     why: { changed: 'Lo cambiaste después de la propuesta', gone: 'Ya no existe', ambiguous: 'El texto aparece en varios sitios', already: 'Ya está así',
       dependency: 'Depende de un cambio que ya no encaja' },
@@ -372,7 +372,7 @@ const TEXT = {
     title: 'Proposed changes', by: (a) => `Proposed by ${a}`, left: (n, t) => `${n} of ${t} left`,
     none: (t) => (t === 1 ? 'The change is decided' : `All ${t} changes are decided`), working: 'Still adding changes',
     keep: 'Keep', discard: 'Discard', keepAll: 'Keep all', discardAll: 'Discard all', undo: 'Undo',
-    kept: 'Kept', discarded: 'Discarded', stale: 'Out of date', now: 'Now', newItem: 'New', gone: 'Removed', empty: 'empty', first: 'first',
+    kept: 'Kept', discarded: 'Discarded', stale: 'Out of date', now: 'Now', newItem: 'Added', gone: 'Removed', empty: 'empty', first: 'first',
     behind: 'after', moves: 'Moves', runs: 'Runs when you keep it', next: 'Next', previous: 'Previous', close: 'Close', and: (n) => `and ${n} more`,
     why: { changed: 'You changed it after the proposal', gone: 'It no longer exists', ambiguous: 'The text is in several places', already: 'It is already so',
       dependency: 'It depends on a change that no longer fits' },
@@ -702,51 +702,69 @@ function body(change, t) {
   return h('div', { class: 'value' }, h('del', {}, ...show(change.before)), ' ', h('ins', {}, ...show(change.after)));
 }
 
+// The theme's names first, then those of its previous edition, then the system's.
+const NAMES = `
+--ink:var(--hoard-tinta,var(--hoard-text,CanvasText));--ink-2:var(--hoard-tinta-2,var(--hoard-text-muted,GrayText));
+--ink-3:var(--hoard-tinta-3,var(--hoard-text-dim,GrayText));--lit:var(--hoard-acento,var(--hoard-accent,Highlight));
+--lit-ink:var(--hoard-sobre-acento,var(--hoard-accent-ink,HighlightText));--lit-soft:var(--hoard-acento-velo,color-mix(in srgb,var(--lit) 16%,transparent));
+--lit-low:var(--hoard-acento-bajo,var(--lit));--out:var(--hoard-quitado,var(--hoard-text-muted,GrayText));--line:var(--hoard-linea-suave,var(--hoard-border,rgba(128,128,128,.28)));
+--edge:var(--hoard-borde,var(--hoard-border,rgba(128,128,128,.5)));--key:var(--hoard-tecla,transparent);--pass:var(--hoard-pasar,rgba(128,128,128,.12));
+--bad:var(--hoard-peligro-tinta,var(--hoard-danger,#c4463a));--sans:var(--hoard-sans,var(--hoard-font-sans,system-ui,sans-serif));--r:var(--hoard-r2,var(--hoard-radius-sm,5px));`;
 const BASE = `
-:host{all:initial;font:13px/1.5 var(--hoard-font-sans,system-ui,sans-serif);color:var(--hoard-text,CanvasText)}
+:host{all:initial;${NAMES}font:400 var(--hoard-f2,13px)/1.5 var(--sans);color:var(--ink)}
 :host([hidden]){display:none}
 *{box-sizing:border-box}
-ins{text-decoration:none;background:color-mix(in srgb,var(--hoard-success,#4a9e6d) 24%,transparent);box-decoration-break:clone;-webkit-box-decoration-break:clone}
-del{color:var(--hoard-text-muted,var(--hoard-muted,GrayText));text-decoration:line-through;text-decoration-thickness:1px}
-button{font:inherit;color:inherit;background:none;border:1px solid var(--hoard-border,color-mix(in srgb,currentColor 28%,transparent));
-  border-radius:var(--hoard-radius-sm,4px);padding:2px 9px;margin:0;cursor:pointer;min-height:26px}
-button:hover:not(:disabled){border-color:currentColor}
-button:disabled{opacity:.5;cursor:default}
-button.main{border-color:var(--hoard-accent,currentColor)}
-button.plain{border-color:transparent;padding:2px 6px}
-button:focus-visible{outline:2px solid var(--hoard-accent,Highlight);outline-offset:1px}
+ins{text-decoration:none;background:var(--lit-soft);box-shadow:0 1px 0 var(--lit-low);box-decoration-break:clone;-webkit-box-decoration-break:clone}
+del{color:var(--out);text-decoration:line-through;text-decoration-thickness:1px}
+del+ins{margin-left:.3em}
+button{display:inline-flex;align-items:center;gap:6px;height:24px;margin:0;padding:0 8px;border:0;border-radius:4px;font:500 var(--hoard-f1,12.5px)/1 var(--sans);
+  color:var(--ink);background:var(--key);box-shadow:0 0 0 1px var(--edge);cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--line),0 0 0 1px var(--edge)}
+button.main{color:var(--lit-ink);background:var(--lit);font-weight:600}
+button.plain{color:var(--ink-2);background:none;box-shadow:none}
+button.plain:hover:not(:disabled){color:var(--ink);background:var(--pass)}
+button:disabled{color:var(--ink-3);background:none;box-shadow:0 0 0 1px var(--line);cursor:default}
+button.plain:disabled{box-shadow:none}
+button:focus-visible{outline:2px solid var(--lit);outline-offset:2px}
+kbd{font:inherit;font-weight:400;opacity:.75}
 .value{white-space:pre-wrap;overflow-wrap:anywhere}
-.value i,.tag,.why,.meta,.state{color:var(--hoard-text-muted,var(--hoard-muted,GrayText))}
-.value i{font-style:normal}
-.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.error{color:var(--hoard-danger,#c4463a)}
+.value i{font-style:normal;color:var(--ink-3)}
+.tag,.why,.meta,.state{color:var(--ink-2)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.error{color:var(--bad);margin:4px 0}
+@media (max-width:640px),(pointer:coarse){button{height:40px;padding:0 12px}kbd{display:none}}
 `;
 
 const PANEL = `${BASE}
 :host{display:block}
-section{border-top:1px solid var(--hoard-border,color-mix(in srgb,currentColor 24%,transparent));padding:10px 0}
-header{display:flex;gap:12px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
-h2{font:inherit;font-weight:600;margin:0}
-.asked{margin:2px 0 8px;max-width:72ch}
+section{padding:0 0 8px}
+header{display:flex;gap:8px 12px;align-items:center;justify-content:space-between;flex-wrap:wrap;min-height:40px}
+h2{font:600 var(--hoard-f2,13px)/1.4 var(--sans);margin:0}
+.asked{margin:0 0 8px;max-width:72ch;color:var(--ink-2)}
 ol{list-style:none;margin:0;padding:0}
-li{border-top:1px solid var(--hoard-border,color-mix(in srgb,currentColor 16%,transparent));padding:8px 0 8px 10px;border-left:2px solid transparent}
-li[aria-current="true"]{border-left-color:var(--hoard-accent,currentColor)}
-li .where{display:flex;gap:10px;justify-content:space-between;align-items:baseline}
-li .where button{border:0;padding:0;min-height:0;text-align:left;font-weight:600}
-li .value{max-height:16em;overflow:auto;margin:3px 0;max-width:80ch}
+li{border-top:1px solid var(--line);border-left:2px solid transparent;padding:8px 4px 8px 10px}
+li[aria-current="true"]{border-left-color:var(--lit);background:var(--pass)}
+li .where{display:flex;gap:8px;justify-content:space-between;align-items:center;min-height:24px}
+li .where .go{padding:0;height:auto;min-height:24px;background:none;box-shadow:none;font-weight:500;text-align:left;white-space:normal;line-height:1.4}
+li .where .go:hover{text-decoration:underline}
+li .value{max-height:16em;overflow:auto;margin:4px 0;max-width:80ch}
 li .why{margin:0 0 6px;max-width:72ch}
-li.done{padding-top:4px;padding-bottom:4px}
-li.done .where button{font-weight:400}
+li>.row>button.plain:first-child{margin-left:-8px}
+li.done{padding-top:3px;padding-bottom:3px}
+li.done .where .go{font-weight:400;color:var(--ink-2)}
 `;
 
-function buttons(s, change, t, { small = false } = {}) {
+/** Keep and discard (the chosen change has the lit one, with its keys), or undo once it is decided. */
+function buttons(s, change, t) {
   const stop = (fn) => (event) => { event.stopPropagation(); fn(); };
   if (!WAITING.has(change.status)) {
-    return h('button', { type: 'button', class: 'plain', disabled: s.busy || !change.undoable, onclick: stop(() => s.undo(change.id)) }, t.undo);
+    return h('button', { type: 'button', class: 'plain', disabled: s.busy || !change.undoable, 'data-key': `${change.id}undo`, onclick: stop(() => s.undo(change.id)) }, t.undo);
   }
+  const chosen = s.current === change.id;
+  const key = (letter) => (chosen ? h('kbd', {}, letter) : null);
   return h('span', { class: 'row' },
-    change.status === PENDING ? h('button', { type: 'button', class: 'main', disabled: s.busy, title: small ? 'A' : null, onclick: stop(() => s.decide({ keep: [change.id] })) }, t.keep) : null,
-    h('button', { type: 'button', disabled: s.busy, title: small ? 'X' : null, onclick: stop(() => s.decide({ discard: [change.id] })) }, t.discard));
+    change.status === PENDING ? h('button', { type: 'button', class: chosen ? 'main' : 'plain', disabled: s.busy, 'data-key': `${change.id}keep`, onclick: stop(() => s.decide({ keep: [change.id] })) }, t.keep, key('A')) : null,
+    h('button', { type: 'button', class: chosen ? '' : 'plain', disabled: s.busy, 'data-key': `${change.id}discard`, onclick: stop(() => s.decide({ discard: [change.id] })) }, t.discard, key('X')));
 }
 
 function problem(s, t) {
@@ -807,10 +825,10 @@ class Panel extends Base {
         h('h2', {}, p.agent ? t.by(p.agent) : t.title),
         h('span', { class: 'row' },
           h('span', { class: 'meta', role: 'status' }, p.status === 'open' ? `${t.working}. ` : '', c.pending ? t.left(c.pending, c.total) : t.none(c.total)),
-          placed.length ? h('button', { type: 'button', 'data-key': `${p.id}next`, class: 'plain', title: 'J', onclick: () => s.step(1) }, t.next) : null,
-          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, class: 'main', disabled: s.busy, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null,
-          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}discard`, disabled: s.busy, onclick: () => s.decide({ discard: ids }) }, t.discardAll) : null,
-          c.kept + c.discarded ? h('button', { type: 'button', 'data-key': `${p.id}undo`, class: 'plain', disabled: s.busy, onclick: () => s.act([[`/${p.id}/undo`, {}, p.id]]) }, t.undo) : null)),
+          placed.length ? h('button', { type: 'button', 'data-key': `${p.id}next`, class: 'plain', onclick: () => s.step(1) }, t.next, h('kbd', {}, 'J')) : null,
+          c.kept + c.discarded ? h('button', { type: 'button', 'data-key': `${p.id}undo`, class: 'plain', disabled: s.busy, onclick: () => s.act([[`/${p.id}/undo`, {}, p.id]]) }, t.undo, h('kbd', {}, 'Z')) : null,
+          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}discard`, class: 'plain', disabled: s.busy, onclick: () => s.decide({ discard: ids }) }, t.discardAll) : null,
+          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, disabled: s.busy, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null)),
       p.summary || p.request ? h('p', { class: 'asked' }, p.summary || p.request) : null,
       problem(s, t),
       listed.length ? h('ol', {}, ...listed.map((x) => this.item(s, x, t))) : null);
@@ -822,7 +840,7 @@ class Panel extends Base {
     const tag = change.op === 'insert' ? t.newItem : change.op === 'delete' ? t.gone : '';
     return h('li', { class: waits ? '' : 'done', 'aria-current': String(s.current === change.id), 'data-change': change.id, onclick: () => s.select(change.id) },
       h('div', { class: 'where' },
-        h('button', { type: 'button', 'data-key': change.id, onclick: (e) => { e.stopPropagation(); s.current = ''; s.select(change.id); } }, change.label || change.path, tag ? `. ${tag}` : ''),
+        h('button', { type: 'button', class: 'go', 'data-key': change.id, onclick: (e) => { e.stopPropagation(); s.current = ''; s.select(change.id); } }, change.label || change.path, tag ? `. ${tag}` : ''),
         waits && change.status !== 'stale' ? null : h('span', { class: 'row' }, h('span', { class: 'state' }, state), waits ? null : buttons(s, change, t))),
       waits ? body(change, t) : null,
       change.status === 'stale' ? h('p', { class: 'why' }, t.why[change.stale_reason] ?? t.stale,
@@ -835,10 +853,9 @@ class Panel extends Base {
 const INLINE = `${BASE}
 :host{display:inline;font:inherit;color:inherit;line-height:inherit}
 .text{white-space:pre-wrap}
-.change{border-radius:2px;cursor:pointer}
-.change[aria-current="true"]{outline:1px solid var(--hoard-accent,currentColor);outline-offset:1px}
-.acts{display:inline-flex;gap:3px;margin:0 4px;vertical-align:baseline;font:12px/1.2 var(--hoard-font-sans,system-ui,sans-serif)}
-.acts button{min-height:22px;padding:1px 7px;font-size:12px}
+.change{cursor:pointer}
+.change[aria-current="true"] ins{background:color-mix(in srgb,var(--lit) 48%,transparent)}
+.acts{display:inline-flex;margin:0 4px;vertical-align:baseline}
 `;
 
 class Inline extends Base {
@@ -877,7 +894,7 @@ class Inline extends Base {
       if (pair) i += 1;
       const shown = pair ? pieces(words(p.text, list[i].text)) : [h(p.type, {}, p.text)];
       out.push(h('span', { class: 'change', 'aria-current': String(s.current === change.id), 'data-change': change.id, title: change.reason || null, onclick: () => s.select(change.id) }, ...shown),
-        h('span', { class: 'acts' }, buttons(s, change, t, { small: true })));
+        h('span', { class: 'acts' }, buttons(s, change, t)));
     }
     this.toggleAttribute('data-marked', list.some((p) => p.change));
     dress(this.shadowRoot, INLINE);
@@ -892,19 +909,20 @@ class Inline extends Base {
 // ---------------------------------------------------------------------------------------------------------------------
 
 const MARKS = `
-[data-proposal-mark]{outline:1px dashed var(--hoard-accent,currentColor)!important;outline-offset:2px}
-[data-proposal-mark="stale"]{outline-style:dotted!important}
-[data-proposal-mark][data-proposal-current]{outline-style:solid!important}
-::highlight(hoard-proposal-del){text-decoration:line-through;background-color:color-mix(in srgb,var(--hoard-warning,#d4a843) 30%,transparent)}
+[data-proposal-mark]{outline:1px solid var(--hoard-acento-bajo,var(--hoard-accent,currentColor))!important;outline-offset:2px}
+[data-proposal-mark="stale"]{outline-style:dashed!important}
+[data-proposal-mark][data-proposal-current]{outline:2px solid var(--hoard-acento,var(--hoard-accent,currentColor))!important}
+::highlight(hoard-proposal-del){text-decoration:line-through;background-color:var(--hoard-peligro-velo,rgba(224,112,95,.15))}
 `;
 const NOTE = `${BASE}
 :host{position:absolute;z-index:2147482000;top:0;left:0;width:0;height:0}
-.note{position:absolute;width:max-content;max-width:min(420px,calc(100vw - 24px));padding:8px 10px;color:var(--hoard-text,CanvasText);
-  background:var(--hoard-elevated,var(--hoard-surface,Canvas));border:1px solid var(--hoard-accent,currentColor);border-radius:var(--hoard-radius-sm,4px)}
-.note .value{max-height:11em;overflow:auto}
+.note{position:absolute;width:max-content;max-width:min(420px,calc(100vw - 24px));padding:10px 12px;color:var(--ink);
+  background:var(--hoard-alza,var(--hoard-elevated,var(--hoard-surface,Canvas)));border-radius:var(--hoard-r3,var(--hoard-radius-sm,6px));
+  box-shadow:var(--hoard-s2,0 2px 6px rgba(0,0,0,.38),0 0 0 1px rgba(0,0,0,.55))}
+.note .value{max-height:11em;overflow:auto;margin:4px 0}
 .note .why{margin:4px 0}
 .note .row{margin-top:6px}
-.where{font-weight:600}
+.where{font-weight:500}
 `;
 
 /** The whole path of an element: `data-proposal-path`, or its own piece under the nearest marked parent when it starts with "./". */
@@ -1011,7 +1029,7 @@ class Watch {
       body(change, t),
       change.status === 'stale' ? h('p', { class: 'why' }, t.why[change.stale_reason] ?? t.stale) : null,
       change.reason ? h('p', { class: 'why' }, change.reason) : null, problem(s, t),
-      h('div', { class: 'row' }, buttons(s, change, t, { small: true }), more ? h('button', { type: 'button', class: 'plain', onclick: () => s.step(1) }, t.and(more)) : null)));
+      h('div', { class: 'row' }, buttons(s, change, t), more ? h('button', { type: 'button', class: 'plain', onclick: () => s.step(1) }, t.and(more)) : null)));
     if (this.was !== change.id) this.at.scrollIntoView({ block: 'nearest' });
     this.was = change.id;
     this.place();

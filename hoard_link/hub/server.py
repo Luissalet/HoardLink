@@ -97,7 +97,7 @@ from .core import Hub
 from .agora_http import AgoraBusy, AgoraHTTP
 from .directory import AppDirectory
 from .hub_app_calls import HUB_IDS
-from . import desktop, tools, autostart, profile_editor, portable_profiles
+from . import desktop, tools, autostart, profile_editor, portable_profiles, proposals
 from .isolation import passive_error
 from . import agent_routes, agora_orders, agora_worker_credentials, app_catalogue, stream_gateway, ui_session, voice_routing
 from .browser_lanes import LaneError
@@ -1162,7 +1162,12 @@ class _HubHandler(BaseHTTPRequestHandler):
                     return None
                 name = str(body.get("tool") or body.get("name") or "")
                 args = body.get("arguments") or body.get("args") or {}
-                result, status = self._invoke_agent(name, args if isinstance(args, dict) else {},
+                args = args if isinstance(args, dict) else {}
+                if name == "hub_call_app":
+                    args = {**args, "arguments": proposals.relay_mode(args.get("arguments"), args, self.headers)}
+                elif not name.startswith("hub_"):              # a tool of an app, called by its own name
+                    args = proposals.relay_mode(args, body, self.headers)
+                result, status = self._invoke_agent(name, args,
                                                     self._agent_identity(body, tool=name), envelope=body)
                 return self._json(result, status)
             if path in ("/api/lease/request", "/api/lease/renew", "/api/lease/release",
@@ -1324,7 +1329,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                     except (TypeError, ValueError):
                         timeout = 120.0
                     reason = body.get("reason")
-                    args = args if isinstance(args, dict) else {}
+                    args = proposals.relay_mode(args, body, self.headers)
                     context = body.get(agent_routes.CONTEXT)
                     agent = self.headers.get("X-Agent-Id") or (body.get("agent") if isinstance(body.get("agent"), str) else None)
                     session = self.headers.get("X-Agent-Session") or (body.get("session") if isinstance(body.get("session"), str) else None)

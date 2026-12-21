@@ -481,7 +481,8 @@ def make_agent_router(*, tools_fn: Callable[..., Sequence[Mapping[str, Any]]], c
       here, never by ``call_fn``), ``GET /tools`` also returns ``"skills"`` (the MCP bridge offers them as prompts) and the
       app gets its skills page at ``/api/agent/skills/page`` (choose, add, take away, write a new one).
 
-    * ``proposals``: the app's :class:`hoard_link.fam_proposals.Proposals`. The catalogue gains the common ``proposal_*``
+    * ``proposals``: the app's :class:`hoard_link.fam_proposals.Proposals`, or a callable giving it (it may declare
+      ``request``). The catalogue gains the common ``proposal_*``
       tools and a write call can be made «as a proposal» (``X-Hoard-Mode: propose`` / ``X-Hoard-Proposal: <id>``, ``mode`` /
       ``proposal`` in the body, the arguments ``_mode`` / ``_proposal``, or a session that opened one): its effect is kept
       apart as changes the person keeps or discards. An app without it refuses such a write (``proposals_unsupported``)
@@ -567,6 +568,10 @@ def make_agent_router(*, tools_fn: Callable[..., Sequence[Mapping[str, Any]]], c
                 agent_log.exception("tool catalogue failed")
         return meta_cache.get(name)
 
+    def proposals_of(request: Any) -> Any:
+        """The app's proposals (the object, or what a callable gives: an app may build them when it starts)."""
+        return _call_with_request(proposals, request) if callable(proposals) else proposals
+
     def declares_reason(meta: Mapping[str, Any]) -> bool:
         tool = meta.get("_tool")
         try:
@@ -619,9 +624,10 @@ def make_agent_router(*, tools_fn: Callable[..., Sequence[Mapping[str, Any]]], c
                 f"Every tool that changes something needs a `reason` ({REASON_MIN}-{REASON_MAX} characters, one sentence for the "
                 "history); a call without it is refused with reason_required. Tell the session apart with X-Agent-Id and "
                 "X-Agent-Session so the person can undo everything one session did.")
-        if proposals is not None:
+        shelf = proposals_of(request)
+        if shelf is not None:
             taken = {str(entry.get("name")) for entry in listing if isinstance(entry, Mapping)}
-            listing = [*listing, *(entry for entry in proposals.catalog() if entry["name"] not in taken)]
+            listing = [*listing, *(entry for entry in shelf.catalog() if entry["name"] not in taken)]
             text = (text or "") + ("\n\n" if text else "") + (
                 "To change something without touching it until the person decides, call proposal_open first: your next writes are "
                 "kept apart as changes, reads show them, and proposal_ready hands them over.")
@@ -661,16 +667,17 @@ def make_agent_router(*, tools_fn: Callable[..., Sequence[Mapping[str, Any]]], c
                     return denied(f"The {access.profile} profile of this token does not allow {body.name}.", "profile_forbidden", 403, hint)
             mode = str(arguments.get("_mode") or body.mode or request.headers.get("x-hoard-mode") or "").strip().lower()
             wanted = agent_journal.clean_identity(arguments.get("_proposal") or body.proposal or request.headers.get("x-hoard-proposal"))
-            if proposals is not None and meta is None and proposals.has_tool(body.name):
+            shelf = proposals_of(request)
+            if shelf is not None and meta is None and shelf.has_tool(body.name):
                 if access.profile == "read_only" and not body.name.endswith(("_list", "_get")) \
                         or access.profile == "drafts" and body.name in ("proposal_decide", "proposal_undo"):
                     outcome["error"] = f"profile_forbidden: {access.profile}"
                     return denied(f"The {access.profile} profile of this token does not allow {body.name}.", "profile_forbidden", 403)
                 outcome["ran"] = True
-                result = cap_result(await run_in_threadpool(functools.partial(proposals.call_tool, body.name, arguments, agent=agent, session=session)))
+                result = cap_result(await run_in_threadpool(functools.partial(shelf.call_tool, body.name, arguments, agent=agent, session=session)))
                 outcome["ok"], outcome["result"] = True, result
                 return result
-            if write and proposals is None and (mode == "propose" or wanted):
+            if write and shelf is None and (mode == "propose" or wanted):
                 outcome["error"] = "proposals_unsupported"
                 return denied(f"{app_name} does not keep proposals yet, so {body.name} was not run.", "proposals_unsupported", 409,
                               "Tell the person what you would change, or repeat it without the proposal if they agree.")
@@ -684,8 +691,8 @@ def make_agent_router(*, tools_fn: Callable[..., Sequence[Mapping[str, Any]]], c
                     return reason_error("This tool changes data, so the call needs a reason." if not text else
                                         f"The reason must have {REASON_MIN}-{REASON_MAX} characters (yours has {len(text)}).")
                 reason = text[:REASON_MAX]
-            if proposals is not None and meta is not None:
-                apart = await run_in_threadpool(functools.partial(proposals.plan, body.name, arguments, write=write, agent=agent,
+            if shelf is not None and meta is not None:
+                apart = await run_in_threadpool(functools.partial(shelf.plan, body.name, arguments, write=write, agent=agent,
                                                                   session=session, mode=mode, proposal=wanted, reason=reason))
                 if apart is not None:
                     write = False                          # nothing is written now: the journal gets no line

@@ -45,6 +45,7 @@ FACET_MODULES = (
     "modes",
     "search",
     "saved_searches",
+    "proposals",
     "open_uri",
     "handoffs",
     "flows",

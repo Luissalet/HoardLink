@@ -175,13 +175,30 @@ def test_diff_reads_items_by_id():
     assert steps[("insert", "slides/9")]["position"] == {"after": 1, "index": 2}
 
 
+def test_place_in_edits_a_copy():
+    doc = {"t": "a", "s": [{"id": 1, "x": "1"}, {"id": 2, "x": "2"}, {"id": 3, "x": "3"}]}
+    assert fp.place_in(doc, ("s", "2", "x"), "dos")["s"][1] == {"id": 2, "x": "dos"} and doc["s"][1]["x"] == "2"
+    assert [i["id"] for i in fp.place_in(doc, ("s", "3", fp.AFTER), None)["s"]] == [3, 1, 2]
+    assert [i["id"] for i in fp.place_in(doc, ("s", "9"), {"id": 9}, 1)["s"]] == [1, 9, 2, 3]
+    assert [i["id"] for i in fp.place_in(doc, ("s", "1"), fp.MISSING)["s"]] == [2, 3]
+    assert fp.place_in(doc, ("t",), fp.MISSING) == {"s": doc["s"]} and fp.place_in(doc, ("n",), 1)["n"] == 1
+    with pytest.raises(AppError):
+        fp.place_in(doc, ("s", "8", "x"), 1)
+
+
+def test_how_it_would_look(p, app):
+    pid = opened(p, {"path": "title", "after": "Otro"}, {"path": "slides/a", "op": "delete"})["id"]
+    assert p.within(pid, lambda ctx: (ctx.load("d1")["title"], ids(ctx))) == ("Otro", ["b", "c", "d"])
+    assert app.load("d1")["title"] == "Trimestre" and ids(app) == ["a", "b", "c", "d"]
+
+
 # ------------------------------------------------------------------------------------------------ deciding
 
 def test_nothing_is_written_until_it_is_kept(p, app):
     got = opened(p, {"path": "title", "after": "Trimestre en ocho minutos", "reason": "Lo pide el encargo"},
                  {"path": "slides/b/notes", "quote": "un 12 %", "after": "un 9 %", "reason": "Cifra de la fuente"})
     assert app.load("d1")["title"] == "Trimestre" and app.writes == 0
-    assert [c["label"] for c in got["changes"]] == ["Título", "slides · b · notes"]
+    assert [c["label"] for c in got["changes"]] == ["Título", "slides, b, notes"]
     assert got["changes"][1]["before"] == "un 12 %"
     out = p.decide(got["id"], keep=[2], discard=[1])
     assert out["kept"] == [f"{got['id']}-2"] and out["discarded"] == [f"{got['id']}-1"]
@@ -406,6 +423,45 @@ def test_an_app_may_say_what_a_call_means(p, app):
     assert out["proposal"]["changes"] == [1] and out["proposed"] is True
     assert run(p, "deck_print", {"deck_id": "d1"})["proposal"]["changes"] == [2]
     assert [(c["op"], c["reason"]) for c in p.get(out["proposal"]["id"])["changes"]] == [("set", "Más corto"), ("call", "")]
+
+
+def test_a_call_that_makes_something_new_opens_a_proposal_about_it(p, app):
+    def deck(ctx, a):
+        app.seq += 1
+        ident = a.get("id") or f"nueva{app.seq}"
+        app.db.insert("decks", {"id": ident, "title": a["title"]})
+        return {"deck_id": ident}
+
+    def apply(ctx, ref, value):
+        if ref.parts:
+            return ctx.apply(ref, value)
+        if value is fp.MISSING:
+            app.db.execute("DELETE FROM decks WHERE id = ?", (ref.id,))
+            return None
+        return deck(ctx, {"title": value["title"], "id": ref.id if keep_ids else None})["deck_id"]
+
+    p.kind("deck", load=lambda ctx, i: ctx.load(i), apply=apply, whole=True)
+    listed = [*tools(app), Tool("deck_new", "New deck.", None, ann(), deck)]
+    p.tools(listed, call=lambda ctx, n, a: call_tool(listed, ctx, n, a, cap=False), rehearse={"deck_new", "slide_add"})
+    for keep_ids in (True, False):
+        out = run(p, "deck_new", {"title": "Otoño"}, mode="propose", reason="Falta la de otoño")
+        run(p, "slide_add", {"deck_id": out["deck_id"], "title": "Portada"}) if keep_ids else None
+        got = p.get(out["proposal"]["id"])
+        assert got["title"] == "Otoño" and got["uri"] == f"hoard://demo/deck/{out['deck_id']}" and got["request"] == "Falta la de otoño"
+        assert [(c["op"], c["path"], c["label"]) for c in got["changes"]] == [("insert", "", "Otoño")]
+        assert not app.db.query("SELECT 1 FROM decks WHERE title = 'Otoño'")
+        p.ready(got["id"])
+        assert p.decide(got["id"], keep="all")["kept"], keep_ids
+        made = p.get(got["id"])["uri"].rsplit("/", 1)[1]
+        assert app.load(made)["title"] == "Otoño" and (made == out["deck_id"]) is keep_ids
+        if not keep_ids:
+            p.undo(got["id"])
+            assert app.load(made) is None
+        else:
+            app.db.execute("DELETE FROM decks WHERE id = ?", (made,))
+    with pytest.raises(AppError) as error:
+        run(p, "deck_print", {}, mode="propose")
+    assert error.value.code == "invalid_arguments" and app.sent == []
 
 
 def test_a_failing_tool_leaves_no_trace(p, app):

@@ -402,6 +402,10 @@ def catalogue() -> list[dict[str, Any]]:
                                                                        "description": "Why: one sentence for the app's "
                                                                        "history. Apps with accountable agents refuse a "
                                                                        "write without it (reason_required)."},
+                                                            "mode": {"type": "string", "enum": ["propose", "apply"],
+                                                                     "description": "propose: do not write it; keep it apart as "
+                                                                     "changes the person keeps or discards one by one."},
+                                                            "proposal": {"type": "string", "description": "The proposal it goes to."},
                                                             "timeout_s": {"type": "number", "default": 120}},
                             "required": ["app", "tool"], "additionalProperties": False},
         },
@@ -692,7 +696,9 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
             timeout = float(a.get("timeout_s") or 120)
         except (TypeError, ValueError):
             timeout = 120.0
-        return hub.call_app(str(a.get("app") or ""), str(a.get("tool") or ""), a.get("arguments") or {},
+        from .proposals import relay_mode
+
+        return hub.call_app(str(a.get("app") or ""), str(a.get("tool") or ""), relay_mode(a.get("arguments"), a),
                             caller="hub-tool", timeout=max(1.0, min(timeout, 900.0)),
                             reason=a.get("reason") if isinstance(a.get("reason"), str) else None,
                             agent=agent or "hub-tool", session=session or None)

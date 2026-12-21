@@ -1279,6 +1279,11 @@ class Hub:
         app = self.reachable(app)
         if not app.url:
             return {"ok": False, "app": app_id, "error": app.launch_reason, "status": 409}
+        if args.get("_mode") or args.get("_proposal"):
+            from .proposals import check_call
+            refused, args = check_call(self, app, tool, args)
+            if refused is not None:
+                return refused
         stalled = self.facet("stalled_calls")
         held = stalled.admit(app, tool, args, caller) if stalled is not None else None
         if held is not None:

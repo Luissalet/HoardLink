@@ -43,7 +43,7 @@ A change:
 
 ```json
 {"id": "01KD3Q8Z7M0V4T-3", "n": 3, "uri": "hoard://cicero/deck/01KA", "op": "set", "path": "slides/01KB/notes",
- "label": "Slide 3 · notes", "anchor": {"quote": "Sales grow 12 %.", "prefix": "…", "suffix": "…", "start": 118},
+ "label": "Slide 3, notes", "anchor": {"quote": "Sales grow 12 %.", "prefix": "…", "suffix": "…", "start": 118},
  "before": "Sales grow 12 %.", "after": "Sales grow 9 %.", "position": null, "reason": "Table 2 says 9 %",
  "depends_on": [], "status": "pending", "stale_reason": null, "current": null, "tool": null, "arguments": null,
  "decided_at": null, "decided_by": null, "undoable": true}
@@ -108,15 +108,28 @@ router = make_agent_router(..., proposals=proposals)
 
 `apply` should call the functions the interface already uses, so that revisions and checks stay the app's. `read(ctx, ref)`
 (optional) reads one place when loading the whole thing is expensive; it returns `MISSING` when there is nothing.
-`whole=True` says that `apply` also creates and deletes the thing itself (empty path).
+`whole=True` says that `apply` also creates and deletes the thing itself (empty path); a tool that makes a new thing then
+opens a proposal about it, and `apply` returns its id.
+
+- An `apply` that adds an item should give it the id it was proposed with. When it cannot, it returns the new path, and the
+  waiting changes that depend on the item follow it; a later tool call that names the old id does not find it.
+- An app that edits one JSON document and stores it whole has `apply` in one line with
+  `fam_proposals.place_in(doc, ref.parts, value, ref.after)` (`placeIn` in Node).
+- `proposals.within(proposal_id, lambda ctx: …)` runs a read with the waiting changes in place and keeps nothing: a preview
+  of how the thing would look, with the app's own renderer.
+- An app whose data opens after its routes are wired gives a function instead: `proposals=lambda: svc.proposals`, or
+  `lambda request: …` in `make_agent_router`.
+- An app wired with `family.install_fastapi` passes `proposals=` there: routes, tools and calls are done, and its
+  `proposals.tools(rehearse=…, covers=…, things=…)` needs neither the list of tools nor `call`.
 
 A long text is cut into one change per sentence. An app that knows better gives `split(path, before, after)`: it yields
 `{"start", "end", "after", "label"?, "reason"?}` over `before`, in order and without overlaps (one change per element of a page,
 per paragraph of a chapter), or `None` to leave it to the usual cut. `needs(change, waiting)` returns the ids of other waiting
 changes that one cannot do without (the style a new element uses): keeping it keeps them too.
 
-Node is the same with camelCase options and synchronous functions: `createProposals`, `proposals.kind`,
-`proposals.tools`, `installProposals(app, proposals)` and `makeAgentRoutes({ …, proposals })`.
+Node is the same with camelCase options: `createProposals`, `proposals.kind`, `proposals.tools`,
+`installProposals(app, proposals)` and `makeAgentRoutes({ …, proposals })`. `load`, `read`, `apply` and `propose` may return
+promises; `sandbox` is synchronous. The work of one app goes through one queue.
 
 ## A normal call, as a proposal
 
@@ -140,7 +153,8 @@ What it cannot do:
   asynchronous must not be in `rehearse`. Inside a rehearsal `family.emit` is silent and `family.call`, `chat` and
   `stream_chat` stop it (the call is then stored whole); files and threads are not detected.
 - With `covers` (Python), a rehearsal that writes to a table outside the list is stored whole instead of losing the
-  write. Without it, and always in Node, the list is the app's responsibility.
+  write. A delete that cascades counts as a write to each child table: list those too. Without `covers`, and always in
+  Node, the list of tools is the app's responsibility.
 - The database is held while a rehearsal lasts: list quick tools only. `fam_proposals.rehearsing()` tells the app that it
   is in one, in case it keeps something in memory.
 - An app without such a transaction (its data lives in a window, or behind promises) gives `propose(ctx, name, arguments)`
@@ -158,6 +172,27 @@ In `proposal_add`, `path` and `after` are enough: the app fills in `before`, the
 passage; a long text without `quote` is split into one change per sentence (`"split": false` keeps it whole).
 `"op": "delete"` takes an item out; a `path` to an id that does not exist inside a list, with an object in `after`, is a
 new item (`position: {"after": id}`).
+
+## In the Hub
+
+`hoard_link/hub/proposals.py` joins the proposals of every app. It reads the `proposals.db` of the apps on this
+computer, also when they are stopped; an app that runs on another machine is asked in the background and its last
+answer is kept.
+
+| | |
+|---|---|
+| `GET /api/proposals?status=&app=&uri=&limit=` | `{ok, counts: {proposals, pending}, apps, proposals}`, the latest first; `ready` ones without `status` |
+| `GET /api/proposals/count` | `{ok, proposals, pending, by_app}`, cheap, for a counter |
+| `GET /api/proposals/<app>/<id>` | whole; `"checked": false` when the app is stopped and the statuses are the last ones it left |
+| `POST /api/proposals/<app>/<id>/decide` · `/undo` | as in the app, which is started when it is stopped |
+| `GET /api/proposals.js` | the web element; `<hoard-proposal proposal="<id>" endpoint="/api/proposals/<app>">` works in the Hub's pages |
+
+Each entry adds `app_name`, `app_state` (`running`, `stopped`, `remote`) and `open`, an address for `POST /api/open`.
+Tools: `hub_proposals`, `hub_proposal_get`, `hub_proposal_decide`, `hub_proposal_undo`.
+
+`POST /api/apps/<id>/call` and `hub_call_app` carry `mode` and `proposal` (and the headers) to the app. The Hub looks at
+the app's catalogue first: one without `proposal_open` gets no write (`proposals_unsupported`), since an older copy of
+the shared code would apply it.
 
 ## Events
 

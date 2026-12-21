@@ -200,6 +200,44 @@ def walk(doc: Any, parts: Sequence[str]) -> Any:
     return MISSING if here is None and not parts else here
 
 
+def place_in(doc: Any, parts: Sequence[str], value: Any, after: Any = None) -> Any:
+    """A copy of ``doc`` with ``value`` at ``parts`` (:data:`MISSING` takes it out; a new item goes behind the one with
+    id ``after``). For an app whose ``apply`` edits a JSON document and stores it whole."""
+    parts = tuple(parts)
+    if not parts:
+        return value
+    if isinstance(doc, list):
+        key, rest = parts[0], parts[1:]
+        at = _index_of(doc, key)
+        out = list(doc)
+        if rest == (AFTER,):
+            if at < 0:
+                raise AppError("not_found", f"There is no item {key}.")
+            item = out.pop(at)
+            out.insert(0 if value is None else _index_of(out, str(value)) + 1, item)
+        elif rest:
+            if at < 0:
+                raise AppError("not_found", f"There is no item {key}.")
+            out[at] = place_in(out[at], rest, value, after)
+        elif value is MISSING:
+            if at >= 0:
+                out.pop(at)
+        elif at >= 0:
+            out[at] = value
+        else:
+            behind = _index_of(out, str(after)) if after is not None else -1
+            out.insert(behind + 1, value)
+        return out
+    if not isinstance(doc, dict):
+        raise AppError("not_found", f"There is nothing at {join_path(parts)}.")
+    out = dict(doc)
+    if len(parts) == 1 and value is MISSING:
+        out.pop(parts[0], None)
+    else:
+        out[parts[0]] = place_in(out.get(parts[0], [] if len(parts) > 1 else None), parts[1:], value, after)
+    return out
+
+
 def _stays(before: list[str], after: list[str]) -> set[str]:
     """The ids that keep their relative order (longest common run): the rest were moved."""
     match = difflib.SequenceMatcher(None, before, after, autojunk=False)
@@ -543,7 +581,9 @@ class Proposals:
                     return found
             except Exception:  # noqa: BLE001 - a label never stops a change
                 log.debug("label failed for %s %s", uri, path, exc_info=True)
-        return " · ".join(split_path(path))[:200]
+        if not path and isinstance(docs.get(uri), dict):
+            return str(docs[uri].get("title") or docs[uri].get("name") or "")[:200]
+        return ", ".join(split_path(path))[:200]
 
     # ------------------------------------------------------------------ rows
     def _row(self, pid: str) -> Any:
@@ -857,6 +897,10 @@ class Proposals:
         sql = f"SELECT * FROM proposals WHERE status IN ({','.join('?' for _ in wanted)})"
         values: list[Any] = list(wanted)
         if uri:
+            try:
+                uri = _uri(self.app, *self._names(uri))
+            except AppError:
+                pass
             sql, values = sql + " AND (uri = ? OR id IN (SELECT proposal_id FROM changes WHERE uri = ?))", [*values, uri, uri]
         rows = self.db.query(sql + " ORDER BY COALESCE(ready_ts, updated_ts) DESC LIMIT ?", (*values, max(1, min(int(limit), 500))))
         if check:
@@ -1065,7 +1109,14 @@ class Proposals:
         if first["op"] == "set" and self._value(uri, path, docs) is MISSING:
             record["created"] = True
         made = self._put(uri, path, first["op"], value, after, first)
-        if first["op"] == "insert" and made and str(made) != path:
+        if first["op"] == "insert" and not path:
+            named = _uri(self.app, *self._names(uri)[:1], made) if made else uri
+            if named != uri:                                       # the app gave the new thing its own id
+                for change in [first, *(c for c in changes if c["uri"] == uri and c["id"] != first["id"])]:
+                    self._save(change, uri=named)
+                self.db.execute("UPDATE proposals SET uri = ? WHERE id = ? AND uri = ?", (named, pid, uri))
+                uri = named
+        elif first["op"] == "insert" and made and str(made) != path:
             record["path"] = str(made)
             self._rename(changes, first, str(made))
             path = str(made)
@@ -1312,10 +1363,20 @@ class Proposals:
             row = self.db.one("SELECT * FROM proposals WHERE session = ? AND status = ? ORDER BY created_ts DESC LIMIT 1", (session, OPEN))
             if row is not None:
                 return row
-        if not uris:
-            raise AppError("invalid_arguments", f"{name} does not say what it changes.",
-                           hint="Open a proposal first with proposal_open and pass its id.")
+        if not uris:                                               # maybe it makes something new: seen once it is rehearsed
+            now, pid = self.clock(), new_ulid()
+            self.db.insert("proposals", {"id": pid, "uri": "", "request": reason or name.replace("_", " "), "agent": agent[:80],
+                                         "session": session[:120], "bound": int(bool(session)), "created_ts": now, "updated_ts": now})
+            return self._row(pid)
         return self._row(self.open(uris[0], reason or name.replace("_", " "), agent=agent, session=session)["id"])
+
+    def _about(self, pid: str, touched: Sequence[dict[str, Any]], after: Mapping[str, Any]) -> None:
+        """A proposal opened by a call that makes something new is about what it made."""
+        uri = touched[0]["uri"]
+        kind, ident = self._kind_of(uri)
+        doc = after.get(uri)
+        self._touch(pid, uri=uri, title=str((doc or {}).get("title") or (doc or {}).get("name") or "")[:200] if isinstance(doc, dict) else "",
+                    url=str(kind.url(ident, "") if kind.url else "")[:500])
 
     def _propose(self, bound: Any, name: str, arguments: dict[str, Any], agent: str, session: str, reason: str) -> dict[str, Any]:
         with self._lock:
@@ -1325,8 +1386,16 @@ class Proposals:
             row = self._target(bound, name, arguments, agent, session, reason, about)
             pid = row["id"]
             rehearsed = None
-            if said is None and self._sandbox is not None and self._call is not None and self._rehearse(name):
-                rehearsed = self._rehearsal(pid, name, arguments)
+            try:
+                if said is None and self._sandbox is not None and self._call is not None and self._rehearse(name):
+                    rehearsed = self._rehearsal(pid, name, arguments)
+                if not row["uri"] and (rehearsed is None or not any(rehearsed[1].values())):
+                    raise AppError("invalid_arguments", f"{name} does not say what it changes.",
+                                   hint="Open a proposal first with proposal_open and pass its id.")
+            except BaseException:
+                if not row["uri"]:
+                    self.db.execute("DELETE FROM proposals WHERE id = ?", (pid,))
+                raise
             with self.db.tx():
                 if said is not None:
                     result: Any = {"ok": True, "proposed": True}
@@ -1338,6 +1407,8 @@ class Proposals:
                 else:
                     result, steps, base, after = rehearsed
                     touched = self._fold(pid, steps, base, after, reason)
+                    if not row["uri"] and touched:
+                        self._about(pid, touched, after)
                 self._touch(pid, **({"status": OPEN, "ready_ts": None} if row["status"] == CLOSED else {}))
             self._schedule()
             counts = self._counts(pid)
@@ -1391,20 +1462,28 @@ class Proposals:
             self._put(uri, path, first["op"], MISSING if first["op"] == "delete" else first["after"],
                       self._place(first, docs) if first["op"] == "insert" else None, first)
 
-    def _branch_read(self, pid: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        """A read that sees the proposal's own waiting changes."""
+    def within(self, pid: str, work: Callable[[Any], Any]) -> Any:
+        """``work(ctx)`` with the waiting changes of a proposal in place: how the thing would look. Nothing it writes stays."""
+        if self._sandbox is None:
+            raise AppError("unsupported", "This app cannot show a proposal in place.")
         with self._lock:
+            self._row(pid)
             result: Any = None
             with self._inside():
                 self._materialise(pid)
-                result = self._call(self.context(), name, arguments)  # type: ignore[misc]
+                result = work(self.context())
+        return result
+
+    def _branch_read(self, pid: str, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        """A read that sees the proposal's own waiting changes."""
+        result = self.within(pid, lambda ctx: self._call(ctx, name, arguments))  # type: ignore[misc]
         result = dict(result) if isinstance(result, dict) else {"result": result}
         return {**result, "proposal": {"id": pid, "applied": False}}
 
     def _rehearsal(self, pid: str, name: str, arguments: dict[str, Any]) -> Optional[tuple[Any, dict[str, list], dict, dict]]:
         """Run the tool in the sandbox: ``(result, steps, base, after)`` or None when it reaches outside it."""
         known = [c["uri"] for c in self._changes(pid) if c["status"] == PENDING and c["op"] != "call"]
-        uris = self._touched(name, arguments, None, [self._row(pid)["uri"], *known])
+        uris = self._touched(name, arguments, None, [u for u in (self._row(pid)["uri"], *known) if u])
         start: dict[str, Any] = {}
         after: dict[str, Any] = {}
         outside: set[str] = set()
@@ -1466,7 +1545,7 @@ class Proposals:
         """Turn what a rehearsed tool did into changes of the proposal, joined with those it already had."""
         touched: list[dict[str, Any]] = []
         for uri, found in steps.items():
-            labels = {uri: after[uri] if after[uri] is not MISSING else base[uri]}
+            labels, was = {uri: after[uri] if after[uri] is not MISSING else base[uri]}, {uri: base[uri]}
             for step in found:
                 parts, path = tuple(step["parts"]), join_path(step["parts"])
                 waiting = [c for c in self._changes(pid) if c["uri"] == uri and c["status"] in (PENDING, STALE) and c["op"] != "call"]
@@ -1506,7 +1585,7 @@ class Proposals:
                         new.remove(twin)
                     else:
                         self._drop(c)
-                label = self._label(uri, path, labels)
+                label = self._label(uri, path, was if value is MISSING else labels)
                 current = self._changes(pid)
                 for one in new:
                     change = {"uri": uri, "path": path, "label": label, "reason": reason, **one}
@@ -1691,15 +1770,19 @@ COMMON_TOOLS: dict[str, tuple[str, bool, dict[str, Any]]] = {
     name: (tool["description"], tool["readOnly"], tool["inputSchema"]) for name, tool in json.loads(PROPOSAL_TOOLS_JSON).items()}
 
 
-def install_fastapi(app: Any, proposals: Proposals, *, path: str = PATH, script: bool = True) -> dict[str, Any]:
-    """Add the routes of the contract to a FastAPI/Starlette app, ahead of any catch-all, and the web element."""
+def install_fastapi(app: Any, proposals: Union[Proposals, Callable[[], Proposals]], *, path: str = PATH, script: bool = True) -> dict[str, Any]:
+    """Add the routes of the contract to a FastAPI/Starlette app, ahead of any catch-all, and the web element.
+    ``proposals`` may be a callable, for an app that builds them when it starts."""
     import asyncio
 
     from starlette.responses import JSONResponse, Response
 
-    def answer(work: Callable[[], dict[str, Any]]) -> Any:
+    def own() -> Proposals:
+        return proposals() if callable(proposals) else proposals
+
+    def answer(work: Callable[[Proposals], dict[str, Any]]) -> Any:
         try:
-            body, status = work(), 200
+            body, status = work(own()), 200
         except AppError as error:
             body, status = {"ok": False, **error.to_dict()}, error.status
         return JSONResponse(body, status_code=status, headers={"Cache-Control": "no-store"})
@@ -1715,30 +1798,30 @@ def install_fastapi(app: Any, proposals: Proposals, *, path: str = PATH, script:
         q = request.query_params
         if request.method == "GET":
             limit = q.get("limit") or "50"
-            return await asyncio.to_thread(answer, lambda: proposals.list(
+            return await asyncio.to_thread(answer, lambda proposals: proposals.list(
                 uri=q.get("uri") or "", status=q.get("status") or "", limit=int(limit) if limit.isdigit() else 50, check=bool(q.get("uri"))))
         body = await body_of(request)
-        return await asyncio.to_thread(answer, lambda: proposals.open(
+        return await asyncio.to_thread(answer, lambda proposals: proposals.open(
             str(body.get("uri") or ""), str(body.get("request") or ""), title=str(body.get("title") or ""),
             agent=str(body.get("agent") or ""), session=str(body.get("session") or ""), changes=body.get("changes")))
 
     async def one(request: Any) -> Any:
-        return await asyncio.to_thread(answer, lambda: proposals.get(request.path_params["pid"]))
+        return await asyncio.to_thread(answer, lambda proposals: proposals.get(request.path_params["pid"]))
 
     async def act(request: Any) -> Any:
         pid, verb, body = request.path_params["pid"], request.path_params["verb"], await body_of(request)
-        work = {"changes": lambda: proposals.add(pid, body.get("changes") or []),
-                "ready": lambda: proposals.ready(pid, str(body.get("summary") or "")),
-                "decide": lambda: proposals.decide(pid, keep=body.get("keep"), discard=body.get("discard")),
-                "undo": lambda: proposals.undo(pid, body.get("changes")),
-                "withdraw": lambda: proposals.withdraw(pid)}.get(verb)
+        work = {"changes": lambda p: p.add(pid, body.get("changes") or []),
+                "ready": lambda p: p.ready(pid, str(body.get("summary") or "")),
+                "decide": lambda p: p.decide(pid, keep=body.get("keep"), discard=body.get("discard")),
+                "undo": lambda p: p.undo(pid, body.get("changes")),
+                "withdraw": lambda p: p.withdraw(pid)}.get(verb)
         if work is None:
             return JSONResponse({"ok": False, "error": "Not found.", "code": "not_found"}, status_code=404)
         return await asyncio.to_thread(answer, work)
 
     async def blob(request: Any) -> Any:
         try:
-            file = proposals.blob_path(request.path_params["sha"])
+            file = own().blob_path(request.path_params["sha"])
         except AppError as error:
             return JSONResponse({"ok": False, **error.to_dict()}, status_code=error.status)
         return Response(await asyncio.to_thread(file.read_bytes), media_type=_mime(request.query_params.get("mime")),
@@ -1764,5 +1847,5 @@ def install_fastapi(app: Any, proposals: Proposals, *, path: str = PATH, script:
     return {"installed": True, "path": path, "script": SCRIPT_PATH if script else None}
 
 
-__all__ = ["Proposals", "Ref", "MISSING", "rehearsing", "install_fastapi", "diff", "walk", "text_steps", "sentences", "locate",
+__all__ = ["Proposals", "Ref", "MISSING", "rehearsing", "install_fastapi", "diff", "walk", "place_in", "text_steps", "sentences", "locate",
            "make_anchor", "split_path", "join_path", "same", "COMMON_TOOLS", "PATH", "SCRIPT_PATH", "STORE_FILE", "AFTER"]
