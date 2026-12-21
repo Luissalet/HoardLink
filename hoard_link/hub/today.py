@@ -2,7 +2,9 @@
 
 * **Agenda.** Apps answer ``GET /api/family/agenda?from=&to=&sphere=`` (see :mod:`hoard_link.fam_agenda`) with
   what is coming up for the person. The hub asks every *running* app in parallel (5 s each), caches the
-  answer for 60 s and remembers for an hour the apps that do not speak it (404, or an HTML page).
+  answer for 60 s and remembers for an hour the apps that do not speak it (404, or an HTML page). A stopped app answers
+  with what it last said (``agenda_store``), the appointments and imported calendars of the Hub and the calendar of Faustus
+  go in with the rest, and the same thing told by two of them is one line with its two sources (``agenda_merge``).
 * **Today.** ``today()`` buckets the agenda into overdue / today / tomorrow / next 7 days and puts beside it
   what needs attention (the mail gateway and the chat sources), the news (``digest.item`` events since the
   sphere's last digest), the system (open Cassandra incidents, jobs running) and today's notifications.
@@ -36,9 +38,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Optional
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-from .. import fam_agenda
+from .. import fam_agenda, tz as zones
+from . import agenda_merge, procs
+from .agenda_store import KEEP_ANSWER, AgendaStore, answers_without_today
 from .config import system_language
-from . import procs
 from .contract import _get, read_token
 from .facets import Facet, Reply, Request
 from .registry import App
@@ -58,7 +61,10 @@ NEWS_DEFAULT_WINDOW_S = 24 * 3600.0
 INCIDENT_WINDOW_S = 2 * 24 * 3600.0
 RECENT_INCIDENT_S = 24 * 3600.0
 #: Past items of these kinds are history, not "overdue".
-NOT_OVERDUE_KINDS = ("birthday", "exam", "release", "incident")
+NOT_OVERDUE_KINDS = ("birthday", "exam", "release", "incident", "appointment", "trip", "travel", "stay", "play", "meal", "print", "block")
+FAUSTUS = "faustus"
+FAUSTUS_MEMO_S = 600.0
+KEEP_ANSWERS_EVERY_S = 1800.0
 PRIORITY_RANK = {"urgent": 0, "high": 1, "normal": 2, "low": 3}
 _SAFE_ID = re.compile(r"[^A-Za-z0-9._-]+")
 _UID_BAD = re.compile(r"[^A-Za-z0-9._:-]+")
@@ -288,6 +294,7 @@ class TodayFacet(Facet):
         self._cache: dict[tuple, tuple[float, list[dict[str, Any]]]] = {}
         self._unsupported: dict[str, float] = {}
         self._answered: set[str] = set()
+        self._faustus_adds = False
         self._path = os.path.join(hub.config.data_dir, "today.json")
         self._digests_dir = os.path.join(hub.config.data_dir, "digests")
         self._cfg = self._load()
@@ -297,6 +304,8 @@ class TodayFacet(Facet):
         self._lan: Optional[ThreadingHTTPServer] = None
         self._lan_error = ""
         self._next_export = self.clock() + 60.0
+        self._next_answers = self.clock() + 90.0
+        self.book = AgendaStore(hub.config.data_dir, clock=self.clock, home=self.home_zone)
         if not self._cfg.get("ics_token"):
             self._cfg["ics_token"] = secrets.token_urlsafe(24)
             self._save()
@@ -345,6 +354,21 @@ class TodayFacet(Facet):
         if dt.tzinfo is None:
             return dt
         return (dt.astimezone(self.tz) if self.tz else dt.astimezone()).replace(tzinfo=None)
+
+    def home_zone(self) -> str:
+        """The person's own zone: the one they chose, or this machine's."""
+        return zones.zone_name(self._cfg.get("tz")) or zones.local_zone()
+
+    def set_home_zone(self, name: Any) -> str:
+        """Choose it (empty: this machine's again)."""
+        clean = zones.zone_name(name) if name else ""
+        if name and not clean:
+            raise ValueError(f"unknown time zone: {name}")
+        with self._lock:
+            self._cfg["tz"] = clean or ""
+            self.tz = zones.zone(clean) if clean else None
+            self._save()
+        return self.home_zone()
 
     # -- other facets --------------------------------------------------------------
     def _facet(self, facet_id: str) -> Any:
@@ -447,10 +471,11 @@ class TodayFacet(Facet):
         if hit and not refresh and now - hit[0] < AGENDA_CACHE_S:
             return {"app": app.id, "items": hit[1], "cached": True}
         try:
-            if not self._alive(app):
-                return {"app": app.id, "items": [], "skipped": "not running"}
+            alive = self._alive(app)
         except Exception:  # noqa: BLE001
-            return {"app": app.id, "items": [], "skipped": "not running"}
+            alive = False
+        if not alive:
+            return {"app": app.id, "items": [], "skipped": "not running", **self._last_answer(app.id, d0, d1)}
         query = {"from": d0.isoformat(), "to": d1.isoformat()}
         if sphere:
             query["sphere"] = sphere
@@ -459,7 +484,7 @@ class TodayFacet(Facet):
                             AGENDA_TIMEOUT_S)
         ms = int((time.monotonic() - t0) * 1000)
         if status is None:
-            return {"app": app.id, "items": [], "error": "not reachable", "ms": ms}
+            return {"app": app.id, "items": [], "error": "not reachable", "ms": ms, **self._last_answer(app.id, d0, d1)}
         if status == 404 or (status == 200 and not isinstance(body, dict)):
             with self._lock:
                 self._unsupported[app.id] = now
@@ -467,16 +492,84 @@ class TodayFacet(Facet):
         if status in (401, 403):
             return {"app": app.id, "items": [], "error": "the app refused the token in " + app.token_file, "ms": ms}
         if status >= 400 or not isinstance(body, dict):
-            return {"app": app.id, "items": [], "error": f"HTTP {status}", "ms": ms}
+            return {"app": app.id, "items": [], "error": f"HTTP {status}", "ms": ms, **self._last_answer(app.id, d0, d1)}
         if body.get("ok") is False:
             return {"app": app.id, "items": [], "error": str(body.get("error") or "the app reported an error")[:300],
-                    "ms": ms}
+                    "ms": ms, **self._last_answer(app.id, d0, d1)}
         items = fam_agenda.normalize_items(body, app=app.id)
+        if not sphere:
+            self._keep_answer(app.id, app.name, d0, d1, items)
         with self._lock:
             self._cache[key] = (now, items)
             self._answered.add(app.id)
             self._unsupported.pop(app.id, None)
         return {"app": app.id, "items": items, "ms": ms}
+
+    def _last_answer(self, app_id: str, d0: date, d1: date) -> dict[str, Any]:
+        """What an app that does not answer now said last, if it was asked about these days."""
+        try:
+            kept = self.book.answer(app_id, d0, d1)
+        except Exception:  # noqa: BLE001 - the calendar without this is better than no calendar
+            logger.warning("the last agenda of %s could not be read", app_id, exc_info=True)
+            return {}
+        if kept is None:
+            return {}
+        rows = [{**item, "saved_at": kept[1]} for item in answers_without_today(kept[0])]
+        return {"items": rows, "saved_at": kept[1]} if rows else {}
+
+    def _keep_answer(self, app_id: str, name: str, d0: date, d1: date, items: list[dict[str, Any]]) -> None:
+        try:
+            self.book.keep_answer(app_id, name, d0, d1, items)
+        except Exception:  # noqa: BLE001
+            logger.warning("the agenda of %s could not be kept", app_id, exc_info=True)
+
+    def _fetch_faustus(self, d0: date, d1: date, refresh: bool) -> dict[str, Any]:
+        """The calendar of Faustus, wherever it runs, through the same contract and with the Hub's own token."""
+        key, now = (FAUSTUS, d0.isoformat(), d1.isoformat(), ""), self.clock()
+        with self._lock:
+            hit = self._cache.get(key)
+            quiet = self._unsupported.get(FAUSTUS)
+        if hit and not refresh and now - hit[0] < AGENDA_CACHE_S:
+            return {"app": FAUSTUS, "items": hit[1], "cached": True}
+        kept = {"app": FAUSTUS, "items": [], "skipped": "not running", **self._last_answer(FAUSTUS, d0, d1)}
+        if quiet is not None and not refresh and now - quiet < FAUSTUS_MEMO_S:
+            return kept
+        from .dojo import _url
+        try:
+            base = _url(self.hub)
+        except Exception:  # noqa: BLE001
+            base = ""
+        status, body = _get(f"{base}{fam_agenda.AGENDA_PATH}?{urlencode({'from': d0.isoformat(), 'to': d1.isoformat()})}", self.hub.token,
+                            AGENDA_TIMEOUT_S) if base else (None, None)
+        if status != 200 or not isinstance(body, dict) or not isinstance(body.get("items"), list):
+            with self._lock:
+                self._unsupported[FAUSTUS] = now
+            return kept
+        items = fam_agenda.normalize_items(body, app=FAUSTUS)
+        with self._lock:
+            self._faustus_adds = bool(body.get("adds"))
+            self._cache[key] = (now, items)
+            self._unsupported.pop(FAUSTUS, None)
+        self._keep_answer(FAUSTUS, "Faustus", d0, d1, items)
+        return {"app": FAUSTUS, "items": items}
+
+    def faustus_writes(self) -> bool:
+        """Does Faustus answer now and take appointments in its calendar?"""
+        today = self.today_date()
+        res = self._fetch_faustus(today, today + timedelta(days=1), False)
+        return not res.get("skipped") and self._faustus_adds
+
+    def forget(self, app_id: str = "") -> None:
+        """Ask again next time: something was changed from here."""
+        with self._lock:
+            for key in [k for k in self._cache if not app_id or k[0] == app_id]:
+                self._cache.pop(key, None)
+
+    def keep_answers(self) -> int:
+        """Ask every running app for the days around now, so that stopping it later does not empty the calendar."""
+        today = self.today_date()
+        res = self.agenda(today - timedelta(days=KEEP_ANSWER[0]), today + timedelta(days=KEEP_ANSWER[1]), None)
+        return sum(1 for a in res["apps"] if not a.get("skipped") and not a.get("error"))
 
     def _span(self, item: dict[str, Any]) -> tuple[date, date]:
         start = fam_agenda.parse_when(item.get("start"))
@@ -510,19 +603,27 @@ class TodayFacet(Facet):
             with self._lock:
                 self._unsupported.clear()          # "refresh" asks every app again, the ones without an agenda too
         targets = self._targets(sph)
-        results: list[dict[str, Any]] = []
-        if targets:
-            with ThreadPoolExecutor(max_workers=min(8, len(targets))) as pool:
-                results = list(pool.map(lambda a: self._fetch_app(a, d0, d1, sph, refresh), targets))
-        names = {a.id: a.name for a in self.hub.apps}
+        calls: list[Callable[[], dict[str, Any]]] = [lambda a=a: self._fetch_app(a, d0, d1, sph, refresh) for a in targets]
+        calls.append(lambda: self._fetch_faustus(d0, d1, refresh))
+        with ThreadPoolExecutor(max_workers=min(12, len(calls))) as pool:
+            results = list(pool.map(lambda call: call(), calls))
+        names = {a.id: a.name for a in self.hub.apps} | {FAUSTUS: "Faustus", "hub": self._own_name()}
+        try:
+            results.append({"app": "hub", "items": self.book.events_between(d0, d1) + self.book.imported_between(d0, d1), "own": True})
+            apart = self.book.apart()
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("the Hub's own calendar could not be read")
+            results.append({"app": "hub", "items": [], "error": f"{type(exc).__name__}: {exc}"[:200]})
+            apart = set()
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
         errors: list[dict[str, str]] = []
         apps: list[dict[str, Any]] = []
         for res in results:
             app_id = res["app"]
-            apps.append({k: res[k] for k in ("app", "ms", "cached", "skipped", "error") if k in res} |
-                        {"items": len(res.get("items") or [])})
+            if not res.get("own") and not (app_id == FAUSTUS and res.get("skipped") and not res["items"]):
+                apps.append({k: res[k] for k in ("app", "ms", "cached", "skipped", "error", "saved_at") if k in res} |
+                            {"items": len(res.get("items") or [])})
             if res.get("error"):
                 errors.append({"app": app_id, "error": res["error"]})
             for raw in res.get("items") or []:
@@ -537,24 +638,30 @@ class TodayFacet(Facet):
                     continue
                 seen.add(item["id"])
                 item["sphere"] = item_sphere or sph or self._sphere_of_app(app_id)
-                item["app"] = app_id
-                item["app_name"] = names.get(app_id, app_id)
+                item["app"] = item.get("app") or app_id
+                item["app_name"] = item.get("app_name") or names.get(item["app"], item["app"])
                 items.append(item)
-        # A source deadline may also be filed in the document workshop. Prefer
-        # the app named by its hoard reference, regardless of provider order.
-        deduped: dict[str, dict[str, Any]] = {}
-        unique: list[dict[str, Any]] = []
-        for item in items:
-            key = item.get("dedupe_key")
-            if not key:
-                unique.append(item)
-                continue
-            previous = deduped.get(key)
-            if previous is None or str(item.get("url", "")).startswith(f"hoard://{item['app']}/"):
-                deduped[key] = item
-        items = unique + list(deduped.values())
+        items = agenda_merge.merge(items, apart)
+        self._mark(items)
         items.sort(key=self._sort_key)
         return {"items": items, "errors": errors, "apps": apps}
+
+    def _own_name(self) -> str:
+        return "Calendario" if self.lang() == "es" else "Calendar"
+
+    def _mark(self, items: list[dict[str, Any]]) -> None:
+        """What the person said about each thing: how long it takes. A copy that was moved to the first day of the window
+        because it is late says its own date in ``due``."""
+        try:
+            lasts = self.book.lasts()
+        except Exception:  # noqa: BLE001
+            lasts = {}
+        for item in items:
+            for source in item["sources"]:
+                minutes = lasts.get(source.get("uri") or "") or lasts.get(source["id"].split("@")[0])
+                if minutes:
+                    item["minutes"], item["minutes_by"] = minutes, "person"
+                    break
 
     def _buckets(self, items: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
         today = self.today_date()
@@ -564,7 +671,7 @@ class TodayFacet(Facet):
         for it in items:
             s0, s1 = self._span(it)
             if s1 < today:
-                if it.get("kind") not in NOT_OVERDUE_KINDS:
+                if it.get("kind") not in NOT_OVERDUE_KINDS and not str(it.get("app")).startswith("cal:"):
                     out["overdue"].append(it)
             elif s0 <= today <= s1:
                 out["today"].append(it)
@@ -1270,7 +1377,8 @@ class TodayFacet(Facet):
                 self.send_response(status)
                 self.send_header("Content-Type", ctype)
                 self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
+                if "Cache-Control" not in (extra or {}):
+                    self.send_header("Cache-Control", "no-store")
                 for k, v in (extra or {}).items():
                     self.send_header(k, v)
                 self.end_headers()
@@ -1279,7 +1387,15 @@ class TodayFacet(Facet):
 
             def do_GET(self) -> None:  # noqa: N802
                 u = urlsplit(self.path)
-                if u.path.rstrip("/") != "/calendar.ics":
+                path, agenda = u.path.rstrip("/"), facet._facet("agenda")
+                if path.startswith("/calendar/") and agenda is not None:
+                    try:
+                        reply = agenda.feed_reply(path[len("/calendar/"):].removesuffix(".ics"), self.headers)
+                    except Exception:  # noqa: BLE001
+                        logger.exception("the calendar for a phone failed")
+                        return self._send(500, b"error", "text/plain; charset=utf-8")
+                    return self._send(reply.status, reply.body or b"", reply.content_type, reply.headers)
+                if path != "/calendar.ics":
                     return self._send(404, b"not found", "text/plain; charset=utf-8")
                 q = parse_qs(u.query)
                 try:
@@ -1338,6 +1454,11 @@ class TodayFacet(Facet):
                     self._ensure_jobs()
                 if (self._cfg.get("ics") or {}).get("export_path") and self.clock() >= self._next_export:
                     self.export_ics()
+                if self.clock() >= self._next_answers:
+                    self._next_answers = self.clock() + KEEP_ANSWERS_EVERY_S
+                    self.keep_answers()
+                    if self.book.refresh_calendars():
+                        self.hub.events.emit("hub.agenda.changed", {"what": "calendars"}, source="hub")
             except Exception:  # noqa: BLE001
                 logger.exception("today: housekeeping failed")
 
@@ -1349,6 +1470,7 @@ class TodayFacet(Facet):
             except Exception:  # noqa: BLE001
                 pass
         self._stop_lan()
+        self.book.close()
 
     def info(self) -> dict[str, Any]:
         return {**super().info(), "lan": bool(self._lan), "lan_error": self._lan_error}

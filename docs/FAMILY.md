@@ -618,13 +618,49 @@ Every app that knows dated things answers
 
 ```
 GET /api/family/agenda?from=YYYY-MM-DD&to=YYYY-MM-DD&sphere=<id>     Authorization: Bearer <its token>
-→ {"ok": true, "items": [{"id", "title", "start", "end"?, "all_day", "kind", "priority", "url", "detail", "sphere"}]}
+→ {"ok": true, "items": [{"id", "title", "start", "end"?, "all_day", "kind", "priority", "url", "detail", "sphere", …}]}
 ```
 
-`kind` is one of `deadline, delivery, birthday, followup, maintenance, release, review, cards, incident,
-publish, renewal, exam, other`. Declare it in the manifest with `"x-family": {"agenda": true}`. Python:
-`hoard_link.fam_agenda.install_fastapi(app, provider)`; Node: `installAgenda(app, provider)`. The hub joins
-them into Today, the morning digest and `/calendar.ics`. Details: [facets/today.md](facets/today.md).
+`kind` is one of `deadline, delivery, birthday, followup, maintenance, release, review, cards, incident, publish, renewal, exam,
+appointment, task, block, trip, travel, stay, play, meal, print, other`. Declare it in the manifest with `"x-family": {"agenda": true}`.
+Python: `hoard_link.fam_agenda.install_fastapi(app, provider, change=…)`; Node: `installAgenda(app, provider, {change})`.
+
+Optional keys, and what the calendar does with them:
+
+| key | |
+|---|---|
+| `uri`, `same`, `origin` | the `hoard://` address, other addresses or keys of the same thing, and `{uri, key, revision}` when the date is a copy of another app's: the Hub shows one line with its sources |
+| `tz`, `end_tz` | the zone (`Asia/Tokyo`) whose clock `start` and `end` are read on, when it is not the person's: a flight leaves and lands on two |
+| `place`, `person` | |
+| `busy` | whether it takes the person's time; a timed item does unless it says no (a print, a dinner of the menu) |
+| `minutes` | how long the work behind it takes |
+| `can` | what may be done from the calendar: `move`, `time` (give an hour to a whole day), `resize`, `done`, `remove`, `rename` |
+| `fixed` | `{es, en}`: who sets a date that cannot be moved (`"La hora la pone la aerolínea"`) |
+
+`can` needs the function that does it:
+
+```python
+def change(c):                       # fam_agenda.Change: action, id, kind, ref ("41"), start, end, all_day, title, minutes, person, place, rule…
+    row = store.deadline(c.ref)
+    if row is None:
+        raise fam_agenda.ChangeError("gone", "Ese plazo ya no existe", "That deadline is gone")
+    store.update(c.ref, date=c.start)
+    return {"undo": {"action": "move", "start": row["date"]}}        # what puts it back
+```
+
+It is served at `POST /api/family/agenda/change {id, action, start?, end?, all_day?, title?}` with `action` `move`, `done`, `reopen`,
+`remove`, `rename` or `add`. In Node: `change: (c) => …`, `c.allDay` and `throw family.agendaError(code, es, en)`.
+
+An app that takes new dates says which in its manifest; the Hub sends there what is written with those words
+(`x-family.agenda_add`, regular expressions over accent-free lowercase text) and calls `change` with `action: "add"`, no `id`, and the
+fields that were understood. It answers the new `id` and `undo`. `limit: true` marks the app that keeps limits (`antes del viernes`).
+
+```json
+"agenda_add": [{"kind": "deadline", "label": {"es": "Plazo en Kafka", "en": "Deadline in Kafka"}, "limit": true, "words": ["pagar", "renovar", "multa"]}]
+```
+
+The Hub joins them all into the calendar, Today, the two summaries and the subscriptions of the phone.
+Details: [facets/today.md](facets/today.md) and [facets/agenda.md](facets/agenda.md).
 
 ## 16. References, search and purchases
 

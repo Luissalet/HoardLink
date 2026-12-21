@@ -65,7 +65,7 @@ parse_when("dentista el jueves a las 5", now="2026-12-22T10:30")
 from a range, a duration or several days; `rule` is an RFC 5545 rule (`cada martes`, `el primer lunes de cada mes`) with its
 `UNTIL` or `COUNT`; `due` marks a limit (`antes del viernes`); `part` (`morning`, `afternoon`…) and `span` (`week`, `month`)
 say that the hour or the day is a guess; `guess` is the other reading of a bare `5`; `tz` is a zone the phrase named (`a las 10
-hora de Nueva York`). Python only: a page asks the Hub (`POST /api/today/parse`).
+hora de Nueva York`). Python only: a page asks the Hub (`POST /api/agenda/parse`).
 
 ## `hoard_link.tz`
 

@@ -1202,14 +1202,28 @@ export function famMailRouter({ runHelper = null, helperAvailable = null, source
 //
 // Call it before the app's SPA catch-all route (Express matches routes in order). The bearer token is the app's own
 // (state.tokenFile, read on every request). A provider that throws gives { ok: false, error, items: [] }, never a 500.
-// Item keys: id, title, start (YYYY-MM-DD or an ISO date-time), end, all_day, kind (deadline, delivery, birthday,
-// followup, maintenance, release, review, cards, incident, publish, renewal, exam, other), priority (low, normal, high,
-// urgent), url, detail, sphere. A Date object works for start/end (it is written as a UTC date-time).
+// Item keys: id, title, start (YYYY-MM-DD or an ISO date-time), end, all_day, kind (AGENDA_KINDS), priority (low, normal,
+// high, urgent), url, detail, sphere. A Date object works for start/end (it is written as a UTC date-time).
+// Optional: uri, same (other addresses of the same thing), origin {uri, key, revision} (a copy of another app's date), tz /
+// end_tz (the zone whose clock start / end are read on), place, person, busy, minutes (how long the work takes), can (move,
+// time, resize, done, remove, rename) and fixed {es, en} (who sets a date that cannot be moved).
+//
+// `can` needs a function that does it:
+//
+//   family.installAgenda(app, provider, { change: async (c) => {     // c.action, c.ref, c.start, c.end, c.allDay, c.title…
+//     const row = get(c.ref);
+//     if (!row) throw family.agendaError("gone", "Ese recordatorio ya no existe", "That reminder is gone");
+//     update(c.ref, { due: c.start });
+//     return { undo: { action: "move", start: row.due } };          // what puts it back
+//   } });
 
 export const AGENDA_PATH = "/api/family/agenda";
-const AGENDA_KINDS = ["deadline", "delivery", "birthday", "followup", "maintenance", "release", "review", "cards", "incident", "publish", "renewal", "exam", "other"];
+export const AGENDA_KINDS = ["deadline", "delivery", "birthday", "followup", "maintenance", "release", "review", "cards", "incident", "publish", "renewal", "exam",
+  "appointment", "task", "block", "trip", "travel", "stay", "play", "meal", "print", "other"];
+const AGENDA_CAN = ["move", "time", "resize", "done", "remove", "rename"];
+const AGENDA_ACTIONS = ["move", "done", "reopen", "remove", "rename", "add"];
 const AGENDA_PRIORITIES = ["low", "normal", "high", "urgent"];
-const AGENDA_MAX_ITEMS = 500;
+const AGENDA_MAX_ITEMS = 2000;
 const AGENDA_MAX_SPAN_DAYS = 400;
 
 const agendaPad = (n) => String(n).padStart(2, "0");
@@ -1276,7 +1290,43 @@ export function agendaNormalizeItem(raw, { app = "", defaultSphere = "" } = {}) 
     sphere: agendaClip(raw.sphere, 40).toLowerCase() || defaultSphere,
   };
   if (outEnd) item.end = outEnd;
-  return item;
+  return Object.assign(item, agendaExtras(raw));
+}
+
+const agendaWords = (value, n = 120) => {
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const lang of ["es", "en"]) if (agendaClip(value[lang], n)) out[lang] = agendaClip(value[lang], n);
+    return Object.keys(out).length ? out : "";
+  }
+  return agendaClip(value, n);
+};
+
+/** The optional keys, only those that say something. */
+function agendaExtras(raw) {
+  const out = {};
+  for (const [key, size] of [["dedupe_key", 200], ["place", 200], ["tz", 60], ["end_tz", 60], ["person", 120], ["due", 25]]) {
+    const text = agendaClip(raw[key], size);
+    if (text) out[key] = text;
+  }
+  const uri = agendaClip(raw.uri, 300);
+  if (/^hoard:\/\//i.test(uri)) out.uri = uri;
+  const same = (Array.isArray(raw.same) ? raw.same : [raw.same]).filter(Boolean).map((x) => agendaClip(x, 300)).slice(0, 8);
+  if (same.length) out.same = same;
+  const details = raw.details && typeof raw.details === "object" ? raw.details : {};
+  const origin = raw.origin && typeof raw.origin === "object" ? raw.origin : details.original;
+  if (origin && typeof origin === "object" && agendaClip(origin.uri, 300)) {
+    const key = agendaClip(origin.key || details.key, 160);
+    out.origin = { uri: agendaClip(origin.uri, 300), ...(key && { key }), ...(origin.revision != null && { revision: agendaClip(origin.revision, 120) }) };
+  }
+  const minutes = Math.trunc(Number(raw.minutes) || 0);
+  if (minutes > 0 && minutes <= 60000) out.minutes = minutes;
+  if (typeof raw.busy === "boolean") out.busy = raw.busy;
+  const can = Array.isArray(raw.can) ? AGENDA_CAN.filter((c) => raw.can.includes(c)) : [];
+  if (can.length) out.can = can;
+  const fixed = agendaWords(raw.fixed);
+  if (fixed) out.fixed = fixed;
+  return out;
 }
 
 export function agendaNormalizeItems(result, opts = {}) {
@@ -1325,17 +1375,67 @@ function agendaTokenOk(given, tokenFile) {
   return diff === 0;
 }
 
-/** Express: add GET /api/family/agenda. The caller must send this app's own bearer token. Returns { installed, path }. */
-export function installAgenda(app, provider, { path = AGENDA_PATH, tokenFile = null } = {}) {
-  app.get(path, async (req, res) => {
+/** A change that cannot be made. code: gone, fixed, conflict, invalid; the words go to the person. */
+export function agendaError(code, es, en) {
+  return Object.assign(new Error(en || es || code), { agenda: { code, error: { es: es || en || code, en: en || es || code } } });
+}
+
+/** The body of a change request, checked: { action, id, kind, ref, start, end, allDay, title, minutes, tz, person, place, notes, rule }. */
+export function agendaParseChange(raw) {
+  if (!raw || typeof raw !== "object" || !AGENDA_ACTIONS.includes(raw.action)) throw agendaError("invalid", "No entiendo ese cambio", "That change is not understood");
+  const id = agendaClip(raw.id, 200);
+  if (raw.action !== "add" && !id) throw agendaError("invalid", "Falta qué cambiar", "What to change is missing");
+  const start = agendaParseWhen(raw.start), end = agendaParseWhen(raw.end);
+  if (["move", "add"].includes(raw.action) && !start) throw agendaError("invalid", "Falta la fecha", "The date is missing");
+  const allDay = !start || start.time === null || raw.all_day === true;
+  const value = (when) => (!when ? null : allDay || when.time === null ? when.day : `${when.day}T${when.time}`);
+  const title = agendaClip(raw.title, 200);
+  if (["rename", "add"].includes(raw.action) && !title) throw agendaError("invalid", "Falta el nombre", "The name is missing");
+  const parts = id.split(":");
+  return { action: raw.action, id, kind: String(raw.kind || (parts.length > 2 ? parts[1] : "")), ref: parts.length > 2 ? parts.slice(2).join(":") : parts.at(-1),
+    start: value(start), end: value(end), allDay, title, minutes: Math.trunc(Number(raw.minutes) || 0) || null, tz: agendaClip(raw.tz, 60),
+    person: agendaClip(raw.person, 120), place: agendaClip(raw.place, 200), notes: String(raw.notes || "").slice(0, 2000), rule: agendaClip(raw.rule, 200), raw };
+}
+
+/** Run a change and return { status, body }. Never throws. */
+export async function agendaAnswerChange(change, raw) {
+  try {
+    const asked = agendaParseChange(raw);
+    const { id, undo, item, ...rest } = (await change(asked)) || {};
+    return { status: 200, body: { ok: true, id: id || asked.id, action: asked.action, ...rest, ...(undo && { undo: { id: asked.id, ...undo } }),
+      ...(item && { item: agendaNormalizeItem(item, { app: state.app || "" }) }) } };
+  } catch (e) {
+    if (e && e.agenda) return { status: { gone: 404, invalid: 400 }[e.agenda.code] || 409, body: { ok: false, ...e.agenda } };
+    const text = `${(e && e.name) || "Error"}: ${(e && e.message) || e}`.slice(0, 300);
+    return { status: 500, body: { ok: false, code: "error", error: { es: text, en: text } } };
+  }
+}
+
+/** Express: add GET /api/family/agenda and, with `change`, POST /api/family/agenda/change. The caller must send this app's own
+ *  bearer token. Returns { installed, path, change }. */
+export function installAgenda(app, provider, { path = AGENDA_PATH, tokenFile = null, change = null } = {}) {
+  const allowed = (req) => {
     const auth = String((req.headers && req.headers.authorization) || "");
-    const given = auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "";
-    if (!agendaTokenOk(given, tokenFile)) return res.status(401).json({ ok: false, error: "a family bearer token is required", items: [] });
+    return agendaTokenOk(auth.toLowerCase().startsWith("bearer ") ? auth.slice(7).trim() : "", tokenFile);
+  };
+  if (change) app.post(`${path}/change`, async (req, res) => {
+    if (!allowed(req)) return res.status(401).json({ ok: false, error: "a family bearer token is required" });
+    let raw = req.body;
+    if (raw === undefined) {                       // before the app's own JSON parser
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      try { raw = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { raw = null; }
+    }
+    const { status, body } = await agendaAnswerChange(change, raw);
+    return res.status(status).json(body);
+  });
+  app.get(path, async (req, res) => {
+    if (!allowed(req)) return res.status(401).json({ ok: false, error: "a family bearer token is required", items: [] });
     const q = req.query || {};
     const one = (v) => (Array.isArray(v) ? v[0] : v);
     return res.json(await agendaAnswer(provider, one(q.from), one(q.to), one(q.sphere) || ""));
   });
-  return { installed: true, path };
+  return { installed: true, path, ...(change && { change: true }) };
 }
 
 // refs.js — references between apps, from a Node app (part of hoard-link.js; the coordinator merges js/parts/*.js

@@ -454,7 +454,7 @@ def parse_due(text: Any, *, today: Any = None, lang: str = "es", vague: bool = F
 
 
 # ---------------------------------------------------------------------------------------------- a date and time in a phrase
-# Python only (the Node twin stops at ``parseDue``): a page asks the Hub, ``POST /api/today/parse``.
+# Python only (the Node twin stops at ``parseDue``): a page asks the Hub, ``POST /api/agenda/parse``.
 _N = r"(?:[0-9]{1,3}|un|una|uno|one|an|a|dos|two|tres|three|cuatro|four|cinco|five|seis|six|siete|seven|ocho|eight|nueve|nine|diez|ten|quince|veinte|treinta)"
 _WD = "(?:" + "|".join(sorted((a for lang in ("es", "en") for names in WEEKDAYS[lang] for a in names if len(a) >= 5),
                               key=lambda a: (-len(a), a))) + ")s?"

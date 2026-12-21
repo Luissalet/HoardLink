@@ -255,3 +255,102 @@ def test_js_install_agenda(tmp_path):
     assert out["ok"]["items"][0]["title"] == "2026-10-01|2026-10-31|work"
     assert out["installed"] == {"installed": True, "path": "/api/family/agenda"}
     assert out["http"] == [[401, False, 0], [401, False, 0], [200, True, 1]]
+
+
+# ---- what makes a date useful in the calendar, and changing it from there ---------------------------------------------
+
+RICH = {"id": "jobs:interview:7", "title": "Entrevista", "start": "2027-01-12T10:00:00+01:00", "kind": "appointment", "uri": "hoard://jobs/job/7",
+        "same": ["jobs:7"], "tz": "Europe/Madrid", "place": " Gran Vía  1 ", "person": "Ana", "minutes": "45", "busy": True,
+        "can": ["move", "fly", "done"], "fixed": {"es": "La pone la empresa", "en": "The company sets it", "fr": "x"},
+        "details": {"key": "interview", "original": {"uri": "hoard://jobs/job/7", "revision": 3}}}
+EXTRAS = {"uri": "hoard://jobs/job/7", "same": ["jobs:7"], "tz": "Europe/Madrid", "place": "Gran Vía 1", "person": "Ana", "minutes": 45, "busy": True,
+          "can": ["move", "done"], "fixed": {"es": "La pone la empresa", "en": "The company sets it"},
+          "origin": {"uri": "hoard://jobs/job/7", "key": "interview", "revision": "3"}}
+
+
+def test_optional_keys_are_kept_and_cleaned():
+    item = fam_agenda.normalize_item(RICH)
+    assert item["kind"] == "appointment" and {k: item[k] for k in EXTRAS} == EXTRAS
+    plain = fam_agenda.normalize_item({"title": "x", "start": "2027-01-01", "uri": "http://no", "can": "move", "minutes": -3, "same": None, "busy": "yes"})
+    assert not set(plain) & {"uri", "can", "minutes", "same", "busy", "origin", "fixed"}
+
+
+def _change(db):
+    def change(c):
+        if c.action == "add":
+            db["9"] = {"title": c.title, "date": c.start}
+            return {"id": "kafka:deadline:9", "undo": {"id": "kafka:deadline:9", "action": "remove"}}
+        row = db.get(c.ref)
+        if row is None:
+            raise fam_agenda.ChangeError("gone", "Ya no existe", "It is gone")
+        before, row["date"] = row["date"], c.start
+        return {"undo": {"action": "move", "start": before}, "item": {"id": c.id, "title": row["title"], "start": c.start}}
+    return change
+
+
+def test_a_change_reaches_the_app(tmp_path):
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    (tmp_path / "mcp-token").write_text("secret", encoding="utf-8")
+    db = {"41": {"title": "Alquiler", "date": date(2027, 1, 5)}}
+    app = FastAPI()
+
+    @app.get("/{rest:path}")
+    def spa(rest: str):
+        return "page"
+    assert fam_agenda.install_fastapi(app, lambda *a: [], token_file=str(tmp_path / "mcp-token"), change=_change(db))["change"]
+    c, auth = TestClient(app), {"Authorization": "Bearer secret"}
+    url = "/api/family/agenda/change"
+    assert c.post(url, json={}).status_code == 401
+    r = c.post(url, headers=auth, json={"id": "kafka:deadline:41", "action": "move", "start": "2027-01-08"})
+    assert r.status_code == 200 and db["41"]["date"] == date(2027, 1, 8)
+    assert r.json()["undo"] == {"id": "kafka:deadline:41", "action": "move", "start": "2027-01-05"} and r.json()["item"]["start"] == "2027-01-08"
+    assert c.post(url, headers=auth, json=r.json()["undo"]).status_code == 200 and db["41"]["date"] == date(2027, 1, 5)
+    gone = c.post(url, headers=auth, json={"id": "kafka:deadline:99", "action": "move", "start": "2027-01-08"})
+    assert (gone.status_code, gone.json()["code"], gone.json()["error"]["es"]) == (404, "gone", "Ya no existe")
+    for bad in ({"action": "move", "id": "kafka:deadline:41"}, {"action": "explode", "id": "x"}, {"action": "add", "start": "2027-01-01"}, [1]):
+        assert c.post(url, headers=auth, json=bad).status_code == 400
+    made = c.post(url, headers=auth, json={"action": "add", "title": "IBI", "start": "2027-03-01T10:00", "all_day": True}).json()
+    assert made["id"] == "kafka:deadline:9" and db["9"]["date"] == date(2027, 3, 1)
+
+
+NODE_CHANGE = r"""
+const m = await import(process.argv[2]);
+m.configure({ app: "people", dataDir: process.argv[3] });
+const db = { 41: { due: "2027-01-05" } }, routes = {}, out = {};
+const fake = { get() {}, post(path, handler) { routes[path] = handler; } };
+out.extras = m.agendaNormalizeItem(JSON.parse(process.argv[4]));
+out.installed = m.installAgenda(fake, () => [], { change: (c) => {
+  const row = db[c.ref];
+  if (!row) throw m.agendaError("gone", "Ya no existe", "It is gone");
+  const before = row.due; row.due = c.start;
+  return { undo: { action: "move", start: before }, item: { id: c.id, title: "Llamar", start: c.start } };
+} });
+async function call(token, body) {
+  const res = { code: 200, body: null, status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+  await routes["/api/family/agenda/change"]({ headers: { authorization: "Bearer " + token }, body }, res);
+  return [res.code, res.body];
+}
+out.denied = (await call("no", {}))[0];
+out.moved = await call("js-secret", { id: "people:reminder:41", action: "move", start: "2027-01-08T10:00:00+01:00" });
+out.due = db[41].due;
+out.gone = await call("js-secret", { id: "people:reminder:9", action: "move", start: "2027-01-08" });
+out.bad = (await call("js-secret", { id: "x", action: "move" }))[0];
+console.log(JSON.stringify(out));
+"""
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_a_change_reaches_a_node_app(tmp_path):
+    (tmp_path / "hoard-link.mjs").write_text((ROOT / "js" / "hoard-link.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "mcp-token").write_text("js-secret\n", encoding="utf-8")
+    (tmp_path / "t.mjs").write_text(NODE_CHANGE, encoding="utf-8")
+    run = subprocess.run(["node", str(tmp_path / "t.mjs"), (tmp_path / "hoard-link.mjs").as_uri(), str(tmp_path), json.dumps(RICH)],
+                         capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert run.returncode == 0, run.stderr
+    out = json.loads(run.stdout)
+    assert {k: out["extras"][k] for k in EXTRAS} == EXTRAS and out["installed"]["change"] is True and out["denied"] == 401
+    assert out["moved"][0] == 200 and out["due"] == "2027-01-08T10:00:00+01:00"
+    assert out["moved"][1]["undo"] == {"id": "people:reminder:41", "action": "move", "start": "2027-01-05"}
+    assert (out["gone"][0], out["gone"][1]["error"]["en"], out["bad"]) == (404, "It is gone", 400)
