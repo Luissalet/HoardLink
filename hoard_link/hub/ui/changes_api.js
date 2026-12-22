@@ -9,7 +9,14 @@ const ready = import('/api/proposals.js').then(m => { cut = m.words; }, () => {}
 // -- words ------------------------------------------------------------------------------------------------------------
 const NAMES = {cursor: 'Cursor', codex: 'Codex', faustus: 'Faustus', claude: 'Claude', hub: 'Hub', astra: 'Astra'};
 export const agentName = a => !a ? tr('Un agente', 'An agent') : NAMES[a] || a[0].toUpperCase() + a.slice(1).replace(/_/g, ' ');
-export const reasonOf = c => c.reason || (c.tool ? c.tool.replace(/_/g, ' ')[0].toUpperCase() + c.tool.replace(/_/g, ' ').slice(1) : tr('Sin motivo', 'No reason given'));
+// A call without a reason of its own says who asked for it, in English and for the log: what was done is told by its tool.
+const ASKED = /^Requested by \S+ through the Hub$/, verb = words => new RegExp(`(^|_)(${words})(_|$)`);
+const DID = [[verb('known'), 'Preguntó si ya se sabía', 'Asked whether it was known'], [verb('search|find|query|list|get|read|look|status'), 'Buscó algo', 'Looked something up'],
+  [verb('delete|remove|discard|trash'), 'Quitó algo', 'Took something out'], [verb('add|create|new|import|capture|remember|note'), 'Añadió algo', 'Added something'], [verb('move|place|assign'), 'Cambió algo de sitio', 'Moved something'],
+  [verb('update|edit|set|save|write|patch|rename'), 'Cambió algo', 'Changed something'], [verb('render|generate|export|convert|build|make'), 'Hizo algo', 'Made something'], [verb('start|run|send'), 'Puso algo en marcha', 'Started something']];
+export const onItsOwn = c => ASKED.test(c.reason || '');
+const didOf = tool => { const d = DID.find(([r]) => r.test(tool)); return d ? tr(d[1], d[2]) : tr('Usó ', 'Used ') + tool.replace(/_/g, ' '); };
+export const reasonOf = c => c.reason && !onItsOwn(c) ? c.reason : c.tool ? didOf(String(c.tool)) : tr('Sin motivo', 'No reason given');
 export const many = (n, es, ess, en, ens) => `${n.toLocaleString(tr('es-ES', 'en-GB'))} ${n === 1 ? tr(es, en) : tr(ess, ens)}`;
 export const changesN = n => many(n, 'cambio', 'cambios', 'change', 'changes');
 const WHY = {
