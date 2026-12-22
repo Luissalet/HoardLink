@@ -65,6 +65,7 @@ function draw(d, r) {
   const note = () => {
     const box = $('.ay-nota', d.w); if (!box) return;
     const until = r.photo?.expires ? tr(`Hasta el ${when(r.photo.expires)} puedes volver a la nueva.`, `Until ${when(r.photo.expires)} you can return to the new one.`) : '';
+    if (a.id === 'hub') { box.innerHTML = esc(tr('El Hub de ayer no tiene esta página. Para volver al nuevo:', "Yesterday's Hub does not have this page. To return to the new one:")) + ` <code>python "${esc((r.photo?.root || '') + (/\\/.test(r.photo?.root) ? '\\' : '/'))}run.py" deshaz hub</code>`; return; }
     box.textContent = parts === 'code' && r.lost?.fits === false ? tr('La de ayer no entiende los datos de ahora: si no arranca, se queda la nueva.', "Yesterday's does not understand the data of now: if it does not start, the new one stays.") : until;
   };
   for (const b of $$('[data-p]', d.w)) b.onclick = () => { parts = b.dataset.p; $$('[data-p]', d.w).forEach(o => o.setAttribute('aria-pressed', String(o === b))); $('.ay-lista', d.w).classList.toggle('fuera', parts === 'code'); note(); };
@@ -97,6 +98,7 @@ async function follow(d, a, job, what) {
   let missed = 0;
   for (;;) {
     const r = await api('/api/yesterday/job?id=' + encodeURIComponent(job)), j = r.job || {};
+    if (a.id === 'hub' && r.http === 404) return location.reload();       // it is yesterday's Hub who answers
     if (!r.ok) { if (++missed > 90) return d.w.isConnected && error(d, said(r)); } else {
       missed = 0;
       if (d.w.isConnected) { $('.ay-paso', d.w).textContent = tr(...(PHASES[j.phase] || PHASES.stopping)); $('.h-prog', d.w)?.style.setProperty('--v', j.phase === 'done' ? 1 : (ORDER.indexOf(j.phase) + 1) / 5 || .5); }

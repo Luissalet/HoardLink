@@ -531,7 +531,12 @@ class YesterdayFacet(Facet):
             threading.Thread(target=self._alone, args=(photo, app_id, cause), name="hub-yesterday-alone", daemon=True).start()
 
     def _try_again(self, app_id: str, count: int) -> None:
-        said = self.hub.start(app_id, wait=True, automatic=True)
+        app, host = self.hub.get(app_id), self.hub.facet("app_host")
+        if app is None or self.hub.automation_blocked(app_id):
+            self._until.pop(app_id, None)
+            return
+        # An automatic start of a hosted app only opens its address: here it has to load.
+        said = self.hub.start(app_id, wait=True, automatic=host is None or not host.hosts(app))
         known = self.state["failures"].get(app_id) or {}
         if known.get("count") == count and not (said.get("ok") and not said.get("ready")):
             self._until.pop(app_id, None)                       # nobody let it start, or it failed for something else

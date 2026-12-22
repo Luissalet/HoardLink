@@ -9,6 +9,7 @@
 .ay-lista ul{list-style:none;margin:0;padding:0;max-height:210px;overflow:auto;scrollbar-width:thin}
 .ay-lista li{padding:3px 0;color:var(--hoard-tinta-2);overflow-wrap:anywhere}.ay-lista li b{font-weight:500;color:var(--hoard-tinta)}
 .ay-nota{min-height:18px;margin-top:8px!important}
+.ay-nota code{user-select:all;font-family:var(--hoard-mono);color:var(--hoard-tinta-2);overflow-wrap:anywhere}
 .ay-paso{margin-top:10px!important;min-height:20px}
 .ay-mal{margin-top:10px}.ay-mal .h-error{margin:0;overflow-wrap:anywhere}.ay-mal summary{cursor:pointer;color:var(--hoard-tinta-3);margin-top:6px}
 .ay-mal pre{margin:6px 0 0;padding:8px;max-height:180px;overflow:auto;background:var(--hoard-pozo);border-radius:var(--hoard-r2);font:var(--hoard-f1)/17px var(--hoard-mono);white-space:pre-wrap;overflow-wrap:anywhere}

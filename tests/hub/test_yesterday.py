@@ -228,6 +228,55 @@ def test_after_an_update_every_app_is_opened_once_and_left_as_it_was(family):
     assert check["done"][0]["result"] == "back" and "RuntimeError: no" in check["done"][0]["cause"]
 
 
+@pytest.fixture
+def hosted(family, monkeypatch):
+    """The same with the toy living under the app host, which opens it when somebody asks for its address."""
+    from hoard_link.hub import procs
+    manifest = json.loads((family.toy.folder / "faustus-plugin.json").read_text(encoding="utf-8"))
+    family.toy.write("faustus-plugin.json", json.dumps({**manifest, "x-family": {"hosted": True}}))
+    family.toy.git("commit", "-qam", "Let it be hosted")
+    family.hub.rescan()
+    host = family.hub.facet("app_host")
+    host.port, host._active = free_port(), True
+    monkeypatch.setattr(procs, "hosted_process", host.process)
+    monkeypatch.setattr(procs, "host_pid", lambda: (host.status() or {}).get("pid"))
+    try:
+        yield family, host
+    finally:
+        host._call("/quit", {}, timeout=30)
+
+
+def test_a_hosted_app_goes_back_and_returns(hosted):
+    family, host = hosted
+    assert host.sync() == ["toy"]
+    family.take()
+    assert family.hub.app_status(family.hub.get("toy"))["hosted"]["state"] == "loaded"
+    family.load()
+    family.facet.before_hosting([family.hub.get("toy")])
+    assert family.photo.closed("toy") and host.sync() == ["toy"]
+    family.toy.add("Contrato de alquiler")                          # whoever asks for its address loads it, without the Hub
+    assert family.toy.ask("/api/health")["version"] == "next"
+    asked = family.ask("/api/yesterday/back", {"app": "toy"})
+    assert family.ended(asked["job"])["phase"] == "done"
+    assert family.toy.ask("/api/health")["version"] == "first" and family.toy.ask()["documents"] == ["Factura de la luz"]
+    asked = family.ask("/api/yesterday/undo", {"app": "toy"})
+    assert family.ended(asked["job"])["phase"] == "done"
+    assert family.toy.ask()["documents"] == ["Factura de la luz", "Contrato de alquiler"]
+    assert host.hosts(family.hub.get("toy")) and family.hub.app_status(family.hub.get("toy"))["hosted"]["state"] == "loaded"
+
+
+def test_a_hosted_app_that_nobody_can_load_goes_back(hosted):
+    family, host = hosted
+    host.sync()
+    family.take()
+    family.load("broken", "", "import a_module_that_is_not_there")
+    family.facet.before_hosting([family.hub.get("toy")])
+    host.sync()
+    assert "documents" not in family.toy.ask()                      # the first request finds that it does not load
+    until(lambda: family.facet.hosted((host.status(fresh=True) or {}).get("apps") or []) or family.notices)
+    assert family.toy.ask("/api/health")["version"] == "first" and family.facet.state["news"][0]["what"] == "back"
+
+
 # ------------------------------------------------------------------------------------------------------------ the apps of a Spark
 
 @pytest.fixture
