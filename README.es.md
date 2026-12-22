@@ -53,7 +53,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 - Un tema común, oscuro y claro, en español e inglés, con el mismo movimiento ([movimiento](docs/commons/motion.md)) y lo último leído también sin conexión ([sin conexión](docs/commons/offline.md)).
 
 **Fuera de su ventana**
-- En Windows, `Ctrl+Alt+K` abre la paleta sobre cualquier programa con lo elegido allí, `Ctrl+Alt+G` captura, la bandeja sale al arrastrar algo al borde y el icono junto al reloj enseña lo que espera ([fuera de sus ventanas](docs/facets/outside.md)).
+- En Windows, `Ctrl+Alt+J` abre la paleta sobre cualquier programa con lo elegido allí, `Ctrl+Alt+G` captura, la bandeja sale al arrastrar algo al borde y el icono junto al reloj enseña lo que espera ([fuera de sus ventanas](docs/facets/outside.md)).
 - Una extensión para Chrome y Brave lleva los mismos gestos a cualquier web, con subrayados que se vuelven a encontrar. Bancos, correo y ventanas privadas quedan fuera ([extensión](docs/browser-extension.md)).
 - Un complemento pone la bandeja dentro de Blender, trae piezas a su tamaño y las devuelve como versión nueva o propuesta ([Blender](docs/facets/blender.md)).
 - **Abrir al móvil** da al Hub y a las apps del PC una dirección en tu Tailscale. El **modo viaje** lleva el Hub y las apps que elijas a una Spark para apagar el PC, y lo trae de vuelta ([viaje](docs/travel.md)).

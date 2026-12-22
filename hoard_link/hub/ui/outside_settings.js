@@ -2,7 +2,7 @@
    the edge, what waits next to the clock and the glass. The window says what it could do with them (GET /api/outside). */
 const CODES = { Space: 'Space', Insert: 'Insert', Delete: 'Delete', Home: 'Home', End: 'End', PageUp: 'PageUp', PageDown: 'PageDown', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right', NumpadAdd: 'numadd' };
 
-/** What was pressed as a shortcut (Ctrl+Alt+K); '' while only the keys that go with another are down. */
+/** What was pressed as a shortcut (Ctrl+Alt+J); '' while only the keys that go with another are down. */
 export function pressed(e) {
   const key = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^Digit\d$/.test(e.code) ? e.code.slice(5) : /^Numpad\d$/.test(e.code) ? 'num' + e.code.slice(6) : /^F\d+$/.test(e.code) ? e.code : CODES[e.code] || '';
   return key && [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Super', key].filter(Boolean).join('+');

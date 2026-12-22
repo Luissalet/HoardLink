@@ -70,7 +70,7 @@ What the window does:
   screenshot, a text, a copied file) is shown there and only sent when asked.
   It works while the Hub window is open or next to the clock. Another key goes
   in the Hub's `outside.json`: `"capture_keys": "Control+Alt+N"`.
-- **Over any program** (Hub only) — `Ctrl+Alt+K` opens the palette with what
+- **Over any program** (Hub only) — `Ctrl+Alt+J` opens the palette with what
   is chosen in the program in front, and Escape gives it the keyboard back
   (`lib/palette.cjs`). Something dragged to the edge of the screen brings the
   tray out (`lib/edge.cjs`). A press on the icon next to the clock opens what

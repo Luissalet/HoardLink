@@ -266,7 +266,7 @@ Every page also has the same look (Space), the same palette (Ctrl K) and drag an
 
 ## Outside the windows
 
-`Ctrl+Alt+K` opens the palette over any program with what the person chose there, something dragged to the edge of the screen goes to the
+`Ctrl+Alt+J` opens the palette over any program with what the person chose there, something dragged to the edge of the screen goes to the
 tray, and the icon next to the clock opens what waits. `hub_outside` says how it is set and what the window managed to do with it (another
 program may have the key); `hub_outside_set {keys, edge, notices, glass, theme}` changes it, only when they ask; `hub_outside_show {what:
 "palette" | "tray" | "waiting", things?, query?}` opens one of the three on their screen, over what they are doing: only when they ask for it.

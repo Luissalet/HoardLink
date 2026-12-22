@@ -36,7 +36,7 @@ from .tray import _URI, material_of, serve
 ROUTE = "/api/outside"
 PAGES = ("palette", "tray", "waiting")
 EDGES = ("bottom", "top", "left", "right", "off")
-DEFAULTS: dict[str, Any] = {"keys": "Ctrl+Alt+K", "edge": "bottom", "notices": True, "glass": "auto", "theme": "system"}
+DEFAULTS: dict[str, Any] = {"keys": "Ctrl+Alt+J", "edge": "bottom", "notices": True, "glass": "auto", "theme": "system"}
 CHOICES = {"edge": EDGES, "glass": ("auto", "off"), "theme": ("system", "dark", "light")}
 #: The window answers in a moment or it is not there.
 SHOWN_S = 2.5
@@ -303,7 +303,7 @@ class OutsideFacet(Facet):
             {"name": "hub_outside_set", "description": "Change it, only what the person asks for. The window takes it in a few seconds. Keywords: cambia el atajo, quita "
                                                        "la bandeja del borde, change the shortcut.",
              "inputSchema": {"type": "object", "properties": {
-                 "keys": {"type": "string", "description": "Such as Ctrl+Alt+K; empty for none."},
+                 "keys": {"type": "string", "description": "Such as Ctrl+Alt+J; empty for none."},
                  "edge": {"type": "string", "enum": list(EDGES), "description": "Where the tray comes out while something is dragged."},
                  "notices": {"type": "boolean", "description": "The panel of what waits next to the clock."},
                  "glass": {"type": "string", "enum": list(CHOICES["glass"])}, "theme": {"type": "string", "enum": list(CHOICES["theme"])}}}},

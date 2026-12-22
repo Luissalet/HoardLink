@@ -2,7 +2,7 @@
 // The key that works in any program. If another one already has it, the next free one takes its place and it is said which.
 const { globalShortcut } = require('electron');
 
-const SPARE = ['Ctrl+Alt+K', 'Ctrl+Alt+Shift+K', 'Ctrl+Alt+J', 'Ctrl+Alt+Insert'];
+const SPARE = ['Ctrl+Alt+J', 'Ctrl+Alt+K', 'Ctrl+Alt+Shift+K', 'Ctrl+Alt+Insert'];
 
 class Keys {
   constructor({ log }) { this.log = log; this.inUse = ''; this.taken = []; }

@@ -12,7 +12,7 @@ const { Panel } = require('./panel.cjs');
 const { System } = require('./system.cjs');
 const { tr } = require('./words.cjs');
 
-const DEFAULTS = { keys: 'Ctrl+Alt+K', edge: 'bottom', notices: true };
+const DEFAULTS = { keys: 'Ctrl+Alt+J', edge: 'bottom', notices: true };
 
 class House {
   /** options: {args, dataDir, hubData, hub, glass, log, window, settings(), closeHub(), refresh(), openExternal(url), capture: {open(), key}, reread()} */

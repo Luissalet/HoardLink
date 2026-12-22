@@ -53,7 +53,7 @@ Hoard Hub is the centre of the Hoard family of local apps: it gathers your thing
 - One theme, dark and light, in Spanish and English, with the same motion ([motion](docs/commons/motion.md)), and what was last read also without a connection ([offline](docs/commons/offline.md)).
 
 **Outside its window**
-- On Windows, `Ctrl+Alt+K` opens the palette over any program with what is chosen there, `Ctrl+Alt+G` captures, the tray comes out when something is dragged to the edge and the icon by the clock shows what waits ([outside its windows](docs/facets/outside.md)).
+- On Windows, `Ctrl+Alt+J` opens the palette over any program with what is chosen there, `Ctrl+Alt+G` captures, the tray comes out when something is dragged to the edge and the icon by the clock shows what waits ([outside its windows](docs/facets/outside.md)).
 - An extension for Chrome and Brave takes the same gestures to any web page, with highlights that are found again. Banks, mail and private windows are left out ([extension](docs/browser-extension.md)).
 - An add-on puts the tray inside Blender, brings pieces at their real size and returns them as a new version or a proposal ([Blender](docs/facets/blender.md)).
 - **Open to the phone** gives the Hub and the PC's apps an address in your Tailscale. **Travel mode** takes the Hub and the apps you choose to a Spark so the PC can be switched off, and brings them back ([travel](docs/travel.md)).

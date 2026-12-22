@@ -103,11 +103,11 @@ def test_the_key_opens_the_palette_with_what_is_chosen_and_escape_gives_the_keyb
     hub, said = desk
     said.write_text(json.dumps({"chosen": {"text": "Llamar al taller por la ITV"}}), encoding="utf-8")
     assert in_front() == "Otro programa"
-    x("key", "ctrl+alt+k")
+    x("key", "ctrl+alt+j")
     until(lambda: in_front() == "Hoard" and shows(768))
     x("key", "Escape")
     until(lambda: in_front() == "Otro programa" and not seen())
-    x("key", "ctrl+alt+k")
+    x("key", "ctrl+alt+j")
     until(lambda: in_front() == "Hoard")
     time.sleep(1.0)
     x("type", "apuntar")

@@ -4,7 +4,7 @@ Four things that work in any program, with no window of the family in front: the
 
 | | How |
 |---|---|
-| Palette | A key (`Ctrl+Alt+K`) in any program. What is chosen there comes in front: files of the Explorer or the desktop, a text, and at hand, without being chosen, what was copied in the last minute and a half and the page that a browser shows. It does, searches, converts, asks Faustus and notes down. Escape, and that program has the keyboard again |
+| Palette | A key (`Ctrl+Alt+J`) in any program. What is chosen there comes in front: files of the Explorer or the desktop, a text, and at hand, without being chosen, what was copied in the last minute and a half and the page that a browser shows. It does, searches, converts, asks Faustus and notes down. Escape, and that program has the keyboard again |
 | Tray | Something dragged from any program to the edge of the screen brings it out; it takes files, texts and links, says where each would go and leaves. Its pieces, and any thing of a page of the family, can be dragged out to any program as a real file |
 | What waits | The icon next to the clock has a mark while something waits. A press opens the list ([waiting](../commons/waiting.md)) to answer it there |
 | Notifications | What interrupts (`now`, [summaries](summaries.md)) brings its answers: those of the proposal or the piece it is about, or done, tomorrow, later, do not tell me this |
@@ -15,7 +15,7 @@ Four things that work in any program, with no window of the family in front: the
 
 | Key | Values |
 |---|---|
-| `keys` | A shortcut (`Ctrl+Alt+K`), or empty for none. If another program has it, the next free one of `Ctrl+Alt+Shift+K`, `Ctrl+Alt+J`, `Ctrl+Alt+Insert` works, and Settings says so |
+| `keys` | A shortcut (`Ctrl+Alt+J`), or empty for none. If another program has it, the next free one of `Ctrl+Alt+K`, `Ctrl+Alt+Shift+K`, `Ctrl+Alt+Insert` works, and Settings says so |
 | `edge` | `bottom` (default), `top`, `left`, `right`, `off` |
 | `notices` | `false`: no mark, and a press on the icon opens the Hub |
 | `glass` | `auto`, `off` ([the shell](../../shell/README.md)) |
