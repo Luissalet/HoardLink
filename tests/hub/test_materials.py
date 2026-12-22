@@ -145,6 +145,59 @@ def test_the_handoffs_already_declared_are_read():
     assert [[s.id for s in r.steps] for r in reg.routes(reg.holder("reader", "article"), "wall")] == [["slides:deck_from_markdown", "wall:board_from_deck"]]
 
 
+def test_a_receiver_that_needs_what_the_thing_does_not_say():
+    wall = {"handoffs": [{"v": 1, "tool": "keep_page", "accepts": ["article", "deck"], "result_kind": "document"}]}
+    reg = _registry(slides=SLIDES, reader=READER, wall=wall)
+    ends = lambda uri: [s.id for r in reg.routes(reg.holder(*uri), limit=60) for s in r.steps]
+    assert "wall:keep_page" in ends(("slides", "deck"))                 # nobody has read what it asks for yet
+    reg.fields[("wall", "keep_page")] = [{"name": "url", "required": True, "type": "string", "default": "$url"}, {"name": "source", "required": True, "type": "ref"}]
+    assert "wall:keep_page" not in ends(("slides", "deck")) and "wall:keep_page" in ends(("reader", "article"))   # an article has its address
+    assert reg.routes(reg.holder("slides", "deck"), "wall") == []       # nor when it is asked for: nobody can invent it
+    reg.fields[("wall", "keep_page")] = [{"name": "shelf", "title": "Shelf", "required": True, "type": "string"}]
+    shown = reg.describe(reg.routes(reg.holder("slides", "deck"), "wall")[0])
+    assert [a["arg"] for a in shown["asks"]] == ["shelf"] and shown["asks"][0]["app"] == "wall"
+
+
+def test_a_record_goes_to_the_app_that_keeps_it():
+    papers = {"things": [{"kind": "paper", "type": "document", "label": _label("Papel"), "formats": ["document/pdf", "text/markdown", "expense/json"]}],
+              "accepts": [{"type": "text", "tool": "file_text", "args": {"text": "$text"}, "gives": {"kind": "paper", "id": "id"}, "does": DOES}]}
+    money = {"things": [{"kind": "tx", "type": "expense", "label": _label("Gasto"), "formats": ["expense/json"]}],
+             "accepts": [{"type": "expense/json", "tool": "expense_record", "args": {"expense": "$json"}, "gives": {"kind": "tx", "id": "id"}, "does": DOES}]}
+    reg = _registry(papers=papers, money=money, reader=READER)
+    paper = reg.holder("papers", "paper")
+    found = reg.routes(paper, "expense")
+    assert [r.id for r in found] == ["papers/paper>expense/json>money:expense_record", "papers/paper>expense/json"]
+    assert reg.routes(paper, "expense/json")[0].steps == []              # that very format: saved as it
+    assert "money:expense_record" in [s.id for r in reg.routes(paper, limit=60) for s in r.steps]
+    assert reg.routes(reg.holder("reader", "article"), "expense") == []  # filing a page does not make an expense of it
+    gone = lambda app: {"running": app != "money", "can_start": app != "money"}
+    assert [r.id for r in reg.routes(paper, "expense", status=gone) if not r.blocked] == ["papers/paper>expense/json"]
+
+
+def test_the_general_list_does_not_go_round_in_circles():
+    desk = {"things": [{"kind": "note", "type": "text", "label": _label("Nota"), "formats": ["text/markdown"]},
+                       {"kind": "sheet", "type": "table", "label": _label("Tabla"), "formats": ["table/csv", "text/markdown"]}],
+            "accepts": [{"type": "text", "tool": "sheet_from_text", "args": {"text": "$text"}, "gives": {"kind": "sheet", "id": "id"}, "does": DOES}],
+            "handoffs": [{"v": 1, "tool": "deck_note", "accepts": ["deck"], "result_kind": "sheet"}]}
+    reg = Registry([{"id": "desk", "name": "Desk", "family": {"materials": desk, "handoffs": desk["handoffs"]}},
+                    {"id": "slides", "name": "Slides", "family": {"materials": SLIDES}}])
+    everything = reg.routes(reg.holder("desk", "note"), limit=60)
+    assert [r.end.key for r in everything] == ["slides/deck"]           # through the slides and back to the desk is not offered
+    assert [s.app for s in reg.routes(reg.holder("desk", "note"), "desk/sheet")[0].steps] == ["slides", "desk"]   # asked for, it is
+    ways = [r.steps[0].tool for r in reg.routes(reg.holder("slides", "deck"), limit=60)]
+    assert ways == ["sheet_from_text"]                                  # the same sheet by its address only shows among the ways to it
+    assert {r.steps[0].tool for r in reg.routes(reg.holder("slides", "deck"), "desk/sheet")} == {"sheet_from_text", "deck_note"}
+
+
+def test_what_can_be_added_to_things_of_other_apps():
+    face = {"things": [{"kind": "person", "type": "contact", "label": _label("Persona"), "formats": ["contact/json"]}],
+            "accepts": [{"type": "document", "into": "person", "tool": "attach", "args": {"id": "$into", "uri": "$uri"}, "does": DOES}]}
+    reg = _registry(slides=SLIDES, face=face)
+    found = reg.receivers(reg.holder("slides", "deck"))
+    assert [(r["app"], r["kind"], r["tool"], r["label"]["es"]) for r in found] == [("face", "person", "attach", "Persona")]
+    assert reg.receivers(reg.holder("face", "person")) == [] and reg.receivers(reg.holder("slides", "deck"), "slides") == []
+
+
 # ---- the facet, with apps that answer ------------------------------------------------------------------------------------------
 
 class App:
@@ -366,6 +419,9 @@ def test_a_job_and_a_loose_text(family, tmp_path):
         polls.append(args["id"])
         return {"state": "done" if len(polls) > 1 else "working", "file": str(tmp_path / "out.wav")}
     voice = add("voice", VOICE, {"speak": lambda a: {"job": "j1"}, "job_get": job_get})
+    printer = add("printer", {"accepts": [{"type": "text", "tool": "sheet", "args": {"text": "$text", "out_dir": "$folder"},
+                                           "gives": {"type": "document/pdf", "path": "path"}, "does": DOES}]},
+                  {"sheet": lambda a: {"path": str(Path(a["out_dir"], "sheet.pdf").write_bytes(b"%PDF") and Path(a["out_dir"], "sheet.pdf"))}})
     (tmp_path / "out.wav").write_bytes(b"RIFF")
     hub = new_hub()
     done = tools.call(hub, "hub_convert", {"text": "Hola\nque tal", "to": "audio", "args": {"voice": "Ana"}})
@@ -373,6 +429,8 @@ def test_a_job_and_a_loose_text(family, tmp_path):
     assert voice.calls[0] == ("speak", {"text": "Hola\nque tal", "voice": "Ana"}) and polls == ["j1", "j1"]
     assert done["result"]["type"] == "audio/wav" and done["result"]["path"] == str(tmp_path / "out.wav") and done["title"].startswith("Hola → ")
     assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "mesh"})["reason"] == "no_route"
+    made = tools.call(hub, "hub_convert", {"text": "Hola", "to": "document/pdf"})
+    assert made["state"] == "done" and Path(printer.calls[0][1]["out_dir"]).is_dir() and made["id"] in made["result"]["path"]   # a folder of its own
     assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "cosa"})["reason"] == "bad_type"
 
 

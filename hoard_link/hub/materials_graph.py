@@ -9,7 +9,7 @@ address). Each step is one tool of one app; taking a thing out of its app in som
 item's reference, so nothing already declared is lost.
 
 What keeps the routes sensible: a type is never visited twice, only the types in ``fam_materials.PIVOTS`` can be halfway,
-the same app does not hand to itself, a route goes through a model's guess at most once, and a longer way to the same last
+the same app does not hand to itself (nor, unless it is asked for, gets back what it gave), a route goes through a model's guess at most once, and a longer way to the same last
 step is dropped. What a thing is counts, not every format it can be saved in: the cover of a presentation is a picture
 *of* it (:func:`likeness`), so it is used only when a picture is what was asked, and never halfway. The order is by cost:
 every step costs one, plus what is slow, what needs a model or the network, what loses something, what only makes sense
@@ -58,10 +58,13 @@ ONLY_FILED = 0.5
 SENSED = frozenset({"audio", "voice", "video", "image", "mesh"})
 
 
-def likeness(kind: str, fmt: str) -> Optional[float]:
+def likeness(kind: str, fmt: str, *, surely: bool = False) -> Optional[float]:
     """What it costs to take a thing of type ``kind`` as ``fmt``: 0 when it is the same content, None when it is only a
-    view of it (the cover of a presentation, the frame of a video, the picture of a model)."""
+    view of it (the cover of a presentation, the frame of a video, the picture of a model). ``surely``: a record a paper
+    may hold (its amount, its due date) does not count."""
     a, b = split_type(kind)[0], split_type(fmt)[0]
+    if a in WRITTEN and b not in PIVOTS and b not in WRITTEN and b != "link":
+        return None if surely else 0.1
     if a == b or (a in WRITTEN and b in WRITTEN):
         return 0.0
     if (a, b) in STILL:
@@ -100,6 +103,7 @@ class Step:
     give: int
     out: Holder
     cost: float = 0.0
+    lacks: list[dict[str, Any]] = field(default_factory=list)   # what a receiver needs and the material does not say
 
     @property
     def id(self) -> str:
@@ -188,7 +192,9 @@ class Registry:
         self.accepts: list[tuple[str, dict[str, Any]]] = []
         self.delivers: dict[str, list[dict[str, Any]]] = {}
         self.declared: dict[str, dict[str, Any]] = {}
-        self._ways: dict[tuple[Holder, int], Optional[tuple[str, float]]] = {}
+        self._ways: dict[tuple[Holder, int, bool, bool], Optional[tuple[str, float]]] = {}
+        #: ``{(app, tool): fields}`` of the receivers whose catalogue has been read (``handoffs.compose``).
+        self.fields: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for app in apps:
             app_id, family = str(app.get("id") or ""), app.get("family") or {}
             if not app_id:
@@ -266,7 +272,7 @@ class Registry:
             return ("@", min(likes) + (ONLY_NOTES if halfway and held.base in SENSED else 0.0)) if likes else None
         best: Optional[tuple[str, float]] = None
         for have in self.ways_in(held, entry):
-            like = 0.0 if not held.thing else likeness(held.type, have)
+            like = 0.0 if not held.thing else likeness(held.type, have, surely=halfway)
             if like is None:
                 if halfway or not (views or named):
                     continue
@@ -279,6 +285,32 @@ class Registry:
             if best is None or cost < best[1]:
                 best = (have, cost)
         return best
+
+    def lacks(self, held: Holder, app: str, entry: dict[str, Any]) -> Optional[list[dict[str, Any]]]:
+        """What a receiver declared as a handoff has to be told by the person. None when it needs of the thing something
+        ``held`` does not have (the web address of a paper): it cannot go there."""
+        said = {"title", "uri", "origin", "excerpt", "revision", "id"} | ({"url"} if "link/url" in held.formats else set())
+        out = []
+        for f in self.fields.get((app, entry["tool"]), ()) if entry.get("handoff") else ():
+            default = f.get("default")
+            mark = default[1:] if isinstance(default, str) and default.startswith("$") else ""
+            if f["required"] and mark and mark not in said:
+                return None
+            if f["required"] and f["type"] != "ref" and not mark and default is None:
+                label = f.get("title") or f["name"]
+                out.append({"arg": f["name"], "label": {"es": label, "en": label}, "required": True, "type": f["type"]})
+        return out
+
+    def receivers(self, held: Holder, app: str = "") -> list[dict[str, Any]]:
+        """The things of other apps ``held`` can be added to as it is."""
+        out = []
+        for name, entry in self.accepts:
+            if entry["into"] is None or entry["outside"] or name == held.app or (app and name != app) or self.enters(held, name, entry) is None:
+                continue
+            known = self.kinds.get((name, entry["into"]))
+            out.append({"app": name, "app_name": self.names.get(name, name), "kind": entry["into"], "label": dict(known["label"]) if known else label_of("data"),
+                        "tool": entry["tool"], "does": entry["does"], "time": entry["time"], "needs": entry["needs"]})
+        return out
 
     def steps_from(self, held: Holder, *, last_app: str = "", into: Optional[tuple[str, str]] = None, outside: bool = False, halfway: bool = False,
                    views: bool = True) -> Iterable[Step]:
@@ -295,13 +327,16 @@ class Registry:
             if way is None:
                 continue
             taken = split_type(way[0])[0] if way[0] != "@" else held.base
+            lacks = self.lacks(held, app, entry)
+            if lacks is None:
+                continue
             for i, give in enumerate(entry["gives"]):
                 out = self._out(app, entry, give)
                 more = 0.45 if entry["into"] is None and out.base not in PIVOTS and taken in GENERIC and out.base != taken else 0.0
                 if entry["into"] is None and entry["time"] == "seconds" and not entry["needs"] and \
                         ((taken in SENSED and out.base in WRITTEN) or (taken in WRITTEN and out.base in SENSED)):
                     more += ONLY_FILED
-                yield Step(app, entry["tool"], entry, way[0], i, out, way[1] + 0.05 * i + more)
+                yield Step(app, entry["tool"], entry, way[0], i, out, way[1] + 0.05 * i + more + (0.8 if lacks else 0.0), lacks)
         if held.thing:
             for entry in self.delivers.get(held.app, ()):
                 if held.kind in entry["from"] and (outside or not entry["outside"]):
@@ -320,7 +355,7 @@ class Registry:
             if not held.thing:
                 return "" if fits(held.type, to) else None
             if halfway:
-                return next((f for f in held.formats if f == to and likeness(held.type, f) is not None), None)
+                return next((f for f in held.formats if f == to and likeness(held.type, f, surely=True) is not None), None)
             return next((f for f in held.formats if f == to), None) or next((f for f in held.formats if fits(f, to)), None)
         if fits(held.type, to):
             return ""
@@ -345,7 +380,7 @@ class Registry:
                 break
             if path:
                 route = self._finish(start, path, held, cost, to, into, state)
-                if route is not None and self._keep(route, found, many, reached, limit):
+                if route is not None and not (many and len(path) > 1 and held.thing and held.app == start.app) and self._keep(route, found, many, reached, limit):
                     found.setdefault(route.id, route)
                     if not route.blocked:
                         best_cost = cost if best_cost is None else min(best_cost, cost)
@@ -371,13 +406,15 @@ class Registry:
                     # The same type again is only worth it as the last step, into another app (a text sent to another app).
                     if path or not step.out.thing or step.out.app == start.app:
                         continue
-                if guesses and step.entry["quality"] == "guess":
+                if (guesses and step.entry["quality"] == "guess") or (many and step.lacks):
                     continue
                 heapq.heappush(heap, (cost + self._cost(step, state, trust), next(count), step.out, (*path, step)))
         if to and into is None:                                          # what the thing itself can be saved as
             asked = self.reaches(start, to)
             if asked and start.thing:
                 route = Route(start, [], start, asked, 0.4, self._blocked([start.app], state))
+                if "/" not in to and split_type(to)[0] not in PIVOTS:    # an expense, a task: kept by an app, not saved as a file
+                    route.cost = max([r.cost + 0.1 for r in found.values() if not r.blocked], default=0.4)
                 found[route.id] = route
         rows = sorted(found.values(), key=lambda r: (bool(r.blocked), r.cost))
         return self._tidy(rows, many)[:limit]
@@ -424,9 +461,13 @@ class Registry:
     @staticmethod
     def _tidy(rows: list[Route], many: bool) -> list[Route]:
         out, last, ways = [], {}, set()
+        by_address = lambda r: r.steps[-1].entry.get("handoff") or (r.steps[-1].takes == "@" and r.steps[-1].entry["side"] == "accepts")
+        native = {r.end.key for r in rows if r.steps and not r.blocked and not by_address(r)}
         for route in rows:
             way = tuple(s.id for s in route.steps) + (route.export,)
             end = (route.steps[-1].id if route.steps else "", route.export)
+            if many and by_address(route) and route.end.key in native:
+                continue                                                 # the same thing, by its address: only among the ways to it
             if way in ways or (end in last and last[end] < len(route.steps)) or (many and end in last):
                 continue                                                 # the same steps in another format, or a detour to the same end
             ways.add(way)
@@ -497,7 +538,7 @@ class Registry:
             "app": steps[-1]["app"], "app_name": steps[-1]["app_name"], "does": steps[-1]["does"], "steps": steps,
             "time": max((s["time"] for s in steps), key=order.get), "needs": list(dict.fromkeys(n for s in steps for n in s["needs"])),
             "ready": all(v.get("running") for v in now.values()), "starts": [a for a, v in now.items() if not v.get("running")],
-            "asks": [{**a, "app": s.app} for s in route.steps for a in s.entry["asks"]], "handoff": any(s.entry.get("handoff") for s in route.steps),
+            "asks": [{**a, "app": s.app} for s in route.steps for a in (*s.entry["asks"], *s.lacks)], "handoff": any(s.entry.get("handoff") for s in route.steps),
             "score": route.score, **({"blocked": route.blocked} if route.blocked else {})}
 
     def overview(self) -> dict[str, Any]:

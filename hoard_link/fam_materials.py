@@ -242,7 +242,7 @@ def is_textual(type_: str) -> bool:
 # ---------------------------------------------------------------------------------------------------------------------
 CONTENT_MARKS = frozenset({"path", "text", "url", "json"})
 THING_MARKS = frozenset({"uri", "origin"})
-MARKS = CONTENT_MARKS | THING_MARKS | {"id", "revision", "title", "name", "type", "format", "into", "project", "lang", "job"}
+MARKS = CONTENT_MARKS | THING_MARKS | {"id", "revision", "title", "name", "type", "format", "into", "project", "lang", "folder", "job"}
 _WHOLE = re.compile(r"^\$([a-z_]+)(\?)?$")
 _INSIDE = re.compile(r"\$\{([a-z_]+)\}")
 _DROP = object()

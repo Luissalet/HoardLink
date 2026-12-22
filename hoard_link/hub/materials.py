@@ -90,6 +90,7 @@ class MaterialsFacet(Facet):
                 into_uri TEXT NOT NULL DEFAULT '', replaced_by INTEGER, told_rev TEXT NOT NULL DEFAULT '', ts REAL NOT NULL);
             CREATE INDEX IF NOT EXISTS made_source ON made(source_uri);
             CREATE INDEX IF NOT EXISTS made_result ON made(result_uri);
+            CREATE TABLE IF NOT EXISTS receivers (app TEXT PRIMARY KEY, fields TEXT NOT NULL);
         """)
         # What the facet ``world`` keeps: the traits of a thing by moment, and of each result the moment and the traits it was made with.
         for table, column in (("things", "traits TEXT NOT NULL DEFAULT ''"), ("made", "source_at TEXT NOT NULL DEFAULT ''"), ("made", "reads TEXT NOT NULL DEFAULT ''"),
@@ -98,6 +99,9 @@ class MaterialsFacet(Facet):
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
         self._db.commit()
         self._registry: Optional[Registry] = None
+        self._fields: dict[tuple[str, str], list[dict[str, Any]]] = {
+            (r["app"], tool): fields for r in self.rows("SELECT * FROM receivers") for tool, fields in json.loads(r["fields"]).items()}
+        self._read: dict[str, float] = {}
         self._ports: tuple[float, set[int]] = (0.0, set())
         self._dirty: dict[str, float] = {}
         self._busy: set[str] = set()
@@ -136,6 +140,7 @@ class MaterialsFacet(Facet):
         found = self._registry
         if found is None:
             found = self._registry = Registry([{"id": a.id, "name": a.name, "family": a.family} for a in self.hub.apps])
+            found.fields = self._fields
         return found
 
     # -- the store -----------------------------------------------------------------------------------------------------------
@@ -249,6 +254,8 @@ class MaterialsFacet(Facet):
             try:
                 for app in self._due():
                     self._submit(app)
+                for app in self._unread():
+                    self._pool.submit(self.read_fields, app)
             except Exception:  # noqa: BLE001 - the list goes on with what it has
                 logger.exception("the refresh of things failed")
             self.closing.wait(TICK_S)
@@ -264,6 +271,28 @@ class MaterialsFacet(Facet):
             if now - seen > REFRESH_S or (heard is not None and time.monotonic() - heard > 0.8 and now - seen > MIN_GAP_S):
                 out.append(app)
         return out
+
+    def _unread(self) -> list[str]:
+        """The running apps with receivers (``handoffs``) whose fields have not been read, or not for a while."""
+        now = time.monotonic()
+        return [a for a in {a for a, e in self.registry().accepts if e.get("handoff")}
+                if now - self._read.get(a, -FULL_S) >= FULL_S and self.status(a)["running"]]
+
+    def read_fields(self, app: str) -> None:
+        """Keep what the receivers of an app ask for, so a route says it before it is taken."""
+        from .handoffs import compose
+        self._read[app] = time.monotonic()
+        try:
+            tools = {t.get("name"): t for t in self.hub.app_tools(app).get("tools") or [] if isinstance(t, dict)}
+            for owner, entry in self.registry().accepts:
+                if owner == app and entry.get("handoff") and entry["tool"] in tools:
+                    self._fields[(app, entry["tool"])] = compose(tools[entry["tool"]], entry["args"].get("payload") or {})["fields"]
+            if tools:                                                    # it is known too while the app is stopped
+                self.write("INSERT OR REPLACE INTO receivers(app, fields) VALUES(?,?)",
+                           (app, json.dumps({tool: fields for (owner, tool), fields in self._fields.items() if owner == app}, ensure_ascii=False)))
+        except Exception:  # noqa: BLE001 - the step itself asks for what is missing
+            if not self.closing.is_set():
+                logger.exception("could not read the receivers of %s", app)
 
     def _submit(self, app: str) -> None:
         with self._lock:
@@ -725,9 +754,14 @@ class MaterialsFacet(Facet):
             body["path"] = self.save("fetched", body.get("name") or "material", raw)
         return body
 
-    def save(self, folder: str, name: str, body: bytes) -> str:
-        where = os.path.join(self.folder, "files", folder)
+    def room(self, name: str) -> str:
+        """The folder of a conversion, made if it was not there."""
+        where = os.path.join(self.folder, "files", name)
         os.makedirs(where, exist_ok=True)
+        return where
+
+    def save(self, folder: str, name: str, body: bytes) -> str:
+        where = self.room(folder)
         stem, ext = os.path.splitext(clean_name(name))
         path, n = os.path.join(where, stem + ext), 2
         while os.path.exists(path):
@@ -787,7 +821,8 @@ class MaterialsFacet(Facet):
         shown = [reg.describe(r, self.status) for r in found]
         return {"ok": True, "from": {"uri": uri or None, "type": start.type, "title": row["title"] if row else None, "formats": list(start.formats)},
                 **({"to": to} if to else {}), **({"into": into} if into else {}),
-                "routes": [r for r in shown if "blocked" not in r], "unavailable": [r for r in shown if "blocked" in r]}
+                "routes": [r for r in shown if "blocked" not in r], "unavailable": [r for r in shown if "blocked" in r],
+                **({} if into or (to and to not in reg.names) else {"adds": reg.receivers(start, to)})}
 
     # -- what flows asks of this facet ------------------------------------------------------------------------------------------------------
     def flow_step(self, *args: Any) -> dict[str, Any]:

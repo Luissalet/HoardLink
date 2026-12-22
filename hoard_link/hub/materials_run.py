@@ -163,6 +163,11 @@ class Runner:
                 return {"ok": False, "status": 400, "reason": "bad_type", "error": f"{wanted!r} is not a type, an app or app/kind", "types": list(fm.TYPES)}
             found = reg.routes(holder, wanted, into=(spot.app, spot.kind) if spot else None, status=facet.status, trust=facet.trust(), limit=3)
             free = [r for r in found if not r.blocked]
+            adds = reg.receivers(holder, wanted) if not free and wanted in reg.names else []
+            if adds:
+                kinds = ", ".join(dict.fromkeys(a["kind"] for a in adds))
+                return {"ok": False, "status": 400, "reason": "needs_into", "adds": adds,
+                        "error": f"{wanted} only adds it to something it already has ({kinds}): give into=hoard://{wanted}/<kind>/<id>"}
             if not free:
                 return {"ok": False, "status": 409, "reason": "no_route", "error": f"nothing installed can turn that into {wanted or into}",
                         "blocked": [b for r in found for b in r.blocked]}
@@ -481,7 +486,10 @@ class Runner:
         known: dict[str, Any] = {"title": title, "uri": origin.get("uri"), "id": held.get("id") if held.get("uri") else None, "revision": origin.get("revision"),
                                  "into": spot.id if spot else None, "lang": meta.get("lang"), "project": meta.get("project"),
                                  "origin": {"uri": origin["uri"], "revision": str(origin.get("revision") or "")} if origin.get("uri") else None}
-        marks = fm.marks_in(entry["args"]) & fm.CONTENT_MARKS
+        asked = fm.marks_in(entry["args"])
+        if "folder" in asked:                                            # where a tool may leave what it makes, away from the source
+            known["folder"] = self.facet.room(flow["flow_id"])
+        marks = asked & fm.CONTENT_MARKS
         if not marks:
             return known
         got = held
@@ -555,6 +563,8 @@ class Runner:
             if name in given:
                 payload[name] = given[name]
             elif isinstance(default, str) and default.startswith("$"):
+                if default == "$url" and not known.get("url") and known.get("uri"):
+                    known["url"] = self.facet.take(known["uri"], "link/url").get("url")
                 if known.get(default[1:]) not in (None, ""):
                     payload[name] = known[default[1:]]
                 elif f["required"]:
