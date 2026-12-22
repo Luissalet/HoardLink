@@ -220,3 +220,16 @@ Migration checklist per app: add the import, run the app's own search and ingest
 * `readers_lite` also reads pptx, xlsx, epub and eml in pure stdlib; `read_any` never raises and adds `mime` and `error`.
 * `sniff` has extra kinds (`ole`, `rtf`, `eml`, `sqlite`, `parquet`, `archive`).
 * `strip_exif` raises on formats it cannot rewrite unless `strict=False`.
+
+## PDFium from several threads
+
+PDFium cannot run two calls at once and `pypdfium2` lets go of the interpreter during each one, so two pages drawn at the same
+time fail or end the process (a list of miniatures is enough). An app that uses it in a server writes
+
+```python
+from .hoard_link.docs.pdfium import pdfium
+pdf = pdfium().PdfDocument(data)          # instead of `import pypdfium2`
+```
+
+The first call puts one lock around the library for the whole process, also for whoever imported `pypdfium2` by itself. It is a
+turn per call, not per document. Worker processes do not need it.
