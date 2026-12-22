@@ -776,7 +776,7 @@ class SinceLeft:
                 return error
             if self.hub.app_status(app).get("state") != "running":
                 self.hub.start(app.id, wait=True)
-            status, res = contract.app_request(app, "POST", "/api/agent/undo", {"session": ref["session"], "confirm": True, "reason": "Discarded on coming back"}, timeout=60)
+            status, res = contract.app_request(self.hub.reachable(app), "POST", "/api/agent/undo", {"session": ref["session"], "confirm": True, "reason": "Discarded on coming back"}, timeout=60)
             if status is None or status >= 300 or not (res or {}).get("undone"):
                 clash = (res or {}).get("conflicts") if isinstance(res, dict) else None
                 return both("Lo has cambiado después: no se toca", "You changed it since: it is left as it is") if clash else both("Su app no ha podido deshacerlo", "Its app could not undo it")

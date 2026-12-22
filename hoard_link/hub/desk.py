@@ -303,7 +303,7 @@ class DeskFacet(Facet):
             return {"can_propose": False, "can_title": False}
         key = f"can:{found[1]}/{found[2]}"
         if self.hub.app_status(app).get("state") == "running":
-            status, got = contract.app_request(app, "GET", "/api/family/proposals/document?whole=1&uri=" + quote(uri, safe=""), timeout=4)
+            status, got = contract.app_request(self.hub.reachable(app), "GET", "/api/family/proposals/document?whole=1&uri=" + quote(uri, safe=""), timeout=4)
             if status is not None:
                 doc = got.get("document") if status == 200 and isinstance(got, dict) and got.get("ok") else None
                 can = {"can_propose": doc is not None, "can_title": _title_path(doc) is not None}
@@ -600,18 +600,18 @@ class DeskFacet(Facet):
         started = self.hub.start(app.id, wait=True) if self.hub.app_status(app).get("state") != "running" else {"ok": True}
         if not started.get("ok"):
             return refused
-        read = contract.app_request(app, "GET", "/api/family/proposals/document?whole=1&uri=" + quote(uri, safe=""), timeout=15)[1]
+        read = contract.app_request(self.hub.reachable(app), "GET", "/api/family/proposals/document?whole=1&uri=" + quote(uri, safe=""), timeout=15)[1]
         path = _title_path(read.get("document")) if isinstance(read, dict) else None
         if path is None:
             return refused
-        status, made = contract.app_request(app, "POST", "/api/family/proposals", {"uri": uri, "request": "Cambiar el título", "title": title, "agent": "desk", "changes": [{"path": path, "after": title}]}, timeout=15)
+        status, made = contract.app_request(self.hub.reachable(app), "POST", "/api/family/proposals", {"uri": uri, "request": "Cambiar el título", "title": title, "agent": "desk", "changes": [{"path": path, "after": title}]}, timeout=15)
         made = made if status and status < 300 and isinstance(made, dict) and made.get("id") else None
         if made is None:
             return refused
         base = f"/api/family/proposals/{quote(str(made['id']))}"
-        status, kept = contract.app_request(app, "POST", base + "/decide", {"keep": "all"}, timeout=15)
+        status, kept = contract.app_request(self.hub.reachable(app), "POST", base + "/decide", {"keep": "all"}, timeout=15)
         if status is None or status >= 300 or not (kept or {}).get("kept"):
-            contract.app_request(app, "POST", base + "/withdraw", {}, timeout=5)
+            contract.app_request(self.hub.reachable(app), "POST", base + "/withdraw", {}, timeout=5)
             return refused
         self._look_again(app.id)
         return {"ok": True, "uri": uri, "title": title, "proposal": made["id"]}
@@ -758,7 +758,7 @@ class DeskFacet(Facet):
         if self.hub.app_status(app).get("state") != "running":
             self.hub.start(app.id, wait=True)
         day = datetime.strptime(day, "%Y-%m-%d").strftime("%d/%m")
-        status, made = contract.app_request(app, "POST", path, {"uri": row["uri"], "request": f"Volver a como estaba el {day}", "agent": "desk", "document": was["document"]}, timeout=60)
+        status, made = contract.app_request(self.hub.reachable(app), "POST", path, {"uri": row["uri"], "request": f"Volver a como estaba el {day}", "agent": "desk", "document": was["document"]}, timeout=60)
         proposal = made.get("proposal") if isinstance(made, dict) else None
         if isinstance(made, dict) and made.get("empty"):
             raise RuntimeError("Está igual que ese día / It is the same as that day")

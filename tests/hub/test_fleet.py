@@ -188,8 +188,9 @@ def test_published_metadata_token_filtering_cached_failure_and_manual_pause(tmp_
                 expectation(id="qa:published", last_success_ts=130, last_status="ok", private_extra="SECRET QA")]}).encode())
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
-    app = SimpleNamespace(id="qa", name="QA app", family={"fleet": True}, url=f"http://127.0.0.1:{server.server_port}", token_file=str(token))
+    app = SimpleNamespace(id="qa", name="QA app", family={"fleet": True}, url="http://127.0.0.1:1", token_file=str(token))
     hub.apps = [app]; hub.get = lambda app_id: app
+    hub.reachable = lambda a: SimpleNamespace(**{**vars(a), "url": f"http://127.0.0.1:{server.server_port}/"})      # it runs on another computer
     facet = FleetFacet(hub, clock=lambda: 150, health_fn=lambda app: SimpleNamespace(state="healthy"), background=False)
     try:
         result = facet.status()

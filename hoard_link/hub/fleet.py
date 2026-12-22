@@ -282,7 +282,8 @@ class FleetFacet(Facet):
             if not app: return app_id, None
             if self.hub.automation_blocked(app_id): return app_id, None
             try:
-                status, data = contract._get(app.url + "/api/family/fleet", contract.read_token(app.token_file), 2.0)
+                app = getattr(self.hub, "reachable", lambda a: a)(app)        # one that runs on a Spark is asked there
+                status, data = contract._get(app.url.rstrip("/") + "/api/family/fleet", contract.read_token(app.token_file), 2.0)
                 if status == 200 and isinstance(data, dict) and data.get("ok") and data.get("owner") == app_id and isinstance(data.get("items"), list):
                     rows = []
                     for raw in data["items"][:MAX_ITEMS]:
