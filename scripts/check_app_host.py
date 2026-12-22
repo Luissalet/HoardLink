@@ -39,7 +39,7 @@ import psutil  # noqa: E402
 from hoard_link.hub import app_host, drift, procs, registry  # noqa: E402
 from hoard_link.hub.host_front import memory  # noqa: E402
 
-VOLATILE = re.compile(r"(^now|^ts|_at|_ts|last_run|time|date|uptime|elapsed|duration|ms|pid|port|url|started|session|token|path|dir|root|hosted|free|used|percent|seconds|_s|id|nonce|version)$", re.I)
+VOLATILE = re.compile(r"(^now|^ts|_at|_ts|last_run|time|date|uptime|elapsed|duration|ms|pid|port|url|started|session|token|path|dir|root|hosted|(free|used)(_[mg]i?b|_bytes)?|percent|seconds|_s|id|nonce|version)$", re.I)
 
 
 def free_port() -> int:
