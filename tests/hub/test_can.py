@@ -86,6 +86,13 @@ def test_one_thing_goes_into_another_however_it_is_said():
         assert (plan.ability.tool, plan.thing["title"], plan.into["title"]) == ("engrave", "Dibujo de la lámpara", "Lámpara"), said
 
 
+def test_the_number_of_a_chapter_is_not_the_number_of_passes():
+    four, passes = _thing(0, "book", "chapter", "text", "Capítulo 4. La casa", ["text/markdown"], "La sal"), {"id": "tongue", "name": "Tongue", "family": {"materials": {
+        "accepts": [{"type": "text/markdown", "tool": "translate", "args": {"text": "$text"}, "gives": {"type": "text/plain", "text": "t"}, "does": says("Traduce el texto a otra lengua en tres pasadas", "Translates the text in three passes")}]}}}
+    cat = cp.Catalogue(Registry([{"id": "book", "name": "Book", "family": {"materials": BOOK}}, passes]), {})
+    assert _plans("traduce el capítulo 3 al inglés", cat, [four, THINGS[1]])[0].thing["title"] == "Capítulo 3. El faro"
+
+
 def test_the_words_an_ability_shares_with_a_name_are_still_its_name():
     wall = _thing(7, "workshop", "piece", "mesh", "Pieza del muro", ["mesh/stl"])
     plan = _plans("usa el mapa de la costa como imagen de la pieza", things=[THINGS[2], wall])[0]      # «Graba la imagen en la pieza» says both

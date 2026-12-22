@@ -651,8 +651,9 @@ class Catalogue:
     def _goes_in(row: dict[str, Any], asked: "Asked", spoken: frozenset[str]) -> bool:
         """Is it where the sentence puts the other thing: named, and first named after «a», «en» or «con»."""
         own = roots_of(row.get("title"))
-        at = next((at for (_, many), at in zip(asked.terms, asked.at) if any(root in own for root, worth in many.items() if worth >= 0.9)), False)
-        return at and 2 * len(own & spoken) >= len(own)
+        order = int(bool(asked.terms) and low(asked.text).startswith(asked.terms[0][0]))
+        n = next((n for n, (_, many) in enumerate(asked.terms) if any(root in own for root, worth in many.items() if worth >= 0.9)), 0)
+        return n > order and asked.at[n] and 2 * len(own & spoken) >= len(own)      # «mete a Bastián en el vídeo»: what comes right after the order is what is put
 
     def thing_words(self, row: dict[str, Any]) -> dict[str, float]:
         key = (row["uri"], row.get("title"), row.get("summary"), (row.get("project") or {}).get("title"))
@@ -684,6 +685,9 @@ class Catalogue:
         if not asked.terms and not asked.url and not asked.body and not fixed:
             return []
         weights, rows = self.cover(asked)
+        numbers = {n for n, (word, _) in enumerate(asked.terms) if word.isdigit()}      # «capítulo 3» is a name: «en tres pasadas» does not answer it
+        if numbers:
+            rows = {i: [0.0 if n in numbers else v for n, v in enumerate(row)] for i, row in rows.items()}
         whole, used, near, chosen = sum(weights) or 1.0, used or {}, near or {}, chosen or {}
         nothing = [0.0] * len(asked.terms)
         spoken = frozenset(root for _, many in asked.terms for root in many)
@@ -804,8 +808,8 @@ class Catalogue:
                         own = [w * (a - max(b, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
                         its = [w * (b - max(a, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
                         # What the ability says too («Guarda el papel: factura o manual») does not stop it from being their name.
-                        one = any(own) or any(w * (a - b) > 0.12 and a >= 0.9 for w, a, b in zip(weights, said, target_said))
-                        two = any(its) or any(w * (b - a) > 0.12 and b >= 0.9 for w, a, b in zip(weights, said, target_said)) or target["uri"] in places and thing["uri"] not in places
+                        one = any(own) or any(w * (a - b) > 0.12 and a > 0.95 for w, a, b in zip(weights, said, target_said))
+                        two = any(its) or any(w * (b - a) > 0.12 and b > 0.95 for w, a, b in zip(weights, said, target_said)) or target["uri"] in places and thing["uri"] not in places
                         if route is not None and one and two:
                             put(i, thing=thing, said=said, into=target, into_said=target_said, route=route, place=place + other_place + (0 if (asked.at[its.index(True)] if any(its) else True) else 8))
                     continue
