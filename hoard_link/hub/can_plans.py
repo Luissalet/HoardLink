@@ -296,6 +296,9 @@ def tells_itself(ability: "Ability") -> bool:
     return named or fm.split_type(str(ability.extra.get("gives") or "text"))[0] in _ANOTHER_THING
 
 
+#: Something to be made, that is not there yet.
+_NEW = re.compile(r"^(?:quiero |puedes |me )?(?:(?:haz(?:me|nos)?|hacer(?:me)?|haga|crea(?:r|me)?|genera(?:r|me)?|prepara(?:r|me)?|monta(?:r|me)?)\s+(?:una?|otr[oa]|unos|unas)"
+                  r"|(?:make(?: me)?|create|build|generate)\s+(?:an?|another|some))\s+([a-z0-9]+)")
 #: Orders to put one thing in another.
 _PUTS = re.compile(r"^(?:llev|met|pon|anad|agreg|guard|sub|dej|mand|pas|us|incorpor|adjunt|asoci|vincul|enlaz|put|add|take|use|save|attach|keep|move)")
 
@@ -701,6 +704,10 @@ class Catalogue:
         # What it must become counts when something here gives it.
         becomes = any(f"format:{g.partition('/')[2]}" in asked.into or fm.split_type(g)[0] in asked.into for a in self.order if (g := str(a.extra.get("gives") or "")))
         held = [(t, self.answers(self.thing_words(t), asked)) for t in things[:14]]
+        new = _NEW.match(low(asked.text))                             # «haz un tráiler de la novela» is not about the trailer there is
+        at_new = next((n for n, (word, _) in enumerate(asked.terms) if new and word == new.group(1)), None)
+        if at_new is not None and not fixed:
+            held = [(t, [0.0 if n == at_new else v for n, v in enumerate(said)]) for t, said in held]
         houses = {app for app, roots in self._houses().items() if any(root in roots and worth == 1.0 for _, many in asked.terms for root, worth in many.items())}
 
         # The app the rest of the sentence is about, when it does not have the thing that is named: «Bastián en un combate» is to take him there.

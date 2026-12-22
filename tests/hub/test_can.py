@@ -74,6 +74,11 @@ def test_two_things_named_one_goes_into_the_other():
     assert best.ability.key == "workshop:engrave@piece" and best.thing["kind"] == "map" and best.into["kind"] == "piece"
 
 
+def test_what_is_to_be_made_is_not_the_one_there_is():
+    best = _plans("hazme una presentación de la novela del faro")[0]
+    assert best.ability.tool == "deck_from_markdown" and best.thing["title"] == "Capítulo 3. El faro"
+
+
 def test_one_thing_goes_into_another_however_it_is_said():
     chart, lamp = _thing(5, "book", "map", "image", "Dibujo de la lámpara", ["image/png"]), _thing(6, "workshop", "piece", "mesh", "Lámpara", ["mesh/stl"])
     for said in ("lleva el dibujo a la lámpara", "guarda el dibujo con la lámpara", "mete el dibujo en la lámpara"):
