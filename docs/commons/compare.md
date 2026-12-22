@@ -1,0 +1,90 @@
+# Compare: before and after, of anything
+
+Two versions of a thing, one against the other: what changed as data, in one line, and on screen, piece by piece. No model is called: everything
+is counted. Code: `hoard_link/fam_compare.py` (Python), `hoard_link/ui/compare.js` (Node and browser; both run `tests/vectors/compare.json`),
+`compare-view.js` (`<hoard-compare>`), `compare-mesh.js` and `compare-solid.js` (3D), `hoard_link/hub/compare.py` (the Hub). `hoard_link/ui/` is
+canonical; `js/hoard-commons/` holds the copies (`scripts/sync_vendored.py`).
+
+## In a page
+
+Nothing to load: `/api/family/gestures.js`, already in every page, defines the element and brings the rest the first time one appears.
+
+```html
+<hoard-compare before="hoard://cicero/deck/7?revision=r-1f0c" after="hoard://cicero/deck/7"></hoard-compare>
+```
+```js
+const c = document.createElement('hoard-compare');
+c.data = { before, after };                                                   // both in the hand
+hoardGestures.compare(before, after, { title, labels: ['18:00', 'Now'], choose, onChoose, view, from });   // in a window
+```
+
+Each side is an address, a text, a block of a preview (`{as: 'table', columns, rows}`), a whole preview answer (`{type, title, blocks}`), a list of
+records, any object, or `null` (there was nothing).
+
+| attribute | |
+|---|---|
+| `before`, `after` | addresses. `?revision=…` is that version; `?at=<ISO date>`, the one of that moment |
+| `before-label`, `after-label` | «18:00», "Draft 3" |
+| `choose` | lets the person choose, change by change, what stays (everything starts kept) |
+| `view` | `together`, `sides` (text); `curtain`, `blink`, `difference`, `sides` (picture); `distance`, `blink`, `sides` (solid) |
+| `bare`, `fill` | without the bar of the summary; as tall as its box, scrolling inside |
+
+Events: `hoard-compare` `{result, error?}`, `hoard-compare-go` `{change}`, `hoard-compare-choose` `{kept, discarded, merged}`. Members: `result`,
+`merged`, `next()`, `previous()`, `go(id)`, `keep(ids | 'all')`, `discard(ids | 'all')`. Keys, with the focus inside: J and K go through the changes, A keeps,
+X discards (as in the proposals), the arrows move the curtain or turn the solid, `+ - 0` zoom.
+
+## The changes as data
+
+```python
+from .hoard_link.fam_compare import compare, merge
+```
+```js
+import { compare, merge, plain } from './hoard-commons/compare.js';       // plain(result): ready for JSON
+```
+
+`compare(a, b, names=…)` → `{v, type, same, unknown, summary: {es, en}, counts, changes, parts, measures}`. A change:
+
+```json
+{"id": "c1", "op": "change", "how": "shorter", "path": "p1/s1", "label": {"es": "Párrafo 1, frase 1", "en": "Paragraph 1, sentence 1"},
+ "before": "…", "after": "…", "parts": [["=", "Marta llegó al faro "], ["-", "cuando ya era "], ["=", "de noche."]], "part": 0}
+```
+
+- `op`: `change`, `add`, `remove`, `move`. What moved is one change, not one that goes and another that comes.
+- `how`. Text: `shorter longer words rewritten divided fused punctuation spelling paragraph sentence split joined`. Table: `cell formula recalculated row
+  column sorted`, with `row` and `col` as `[before, now]` (−1: it was not there), `delta` and `formula`. Picture: `region` (`box`, 0 to 1), `tone`, `size`.
+  Solid: `width depth height weight volume closed turned place` (`box` in millimetres, `delta`: more than zero sticks out). Code: `lines indent`.
+  Objects: `field item`; `minor: true` is a saving date and the like, which the summary leaves out.
+- `names` calls the fields of an object: `{"eyes": "Ojos"}` or `{"eyes": {"es": …, "en": …}}`. The usual ones have a name already.
+- `unknown: true`: it cannot compare the inside; the page shows the two and says so. `parts[n].partial`: only the beginning of a side came.
+- Texts are cut where the proposals cut them (`sentences` of `fam_proposals`), joining the passages of one sentence («El Sr. Ortiz»).
+- A cell may be `{"v": 310, "f": "=SUM(B1:B4)"}` or the text `=…`. Rows are followed by the column that names them, or by what they share.
+
+`merge(a, b, ["c1", "c4"])` is `a` with only those changes, the same kind of value. With all of them it is exactly `b`; with none, exactly `a`. It mixes
+texts, code, tables, records, objects and facts; of a picture or a solid it takes one or the other.
+
+A solid is laid on the other before measuring (another origin, another side down). The page measures the distance point by point in a worker;
+Python gives sizes, volume, surface and whether it is closed (STL, OBJ and GLB, with numpy). A block may carry `grams`.
+
+## Earlier versions
+
+An app that keeps versions gives a fourth function, what `preview` would have said then:
+
+```python
+fam_materials.install_fastapi(app, "cicero", things=…, preview=…, material=…, past=lambda ref, revision, at: blocks_of(ref.id, revision, at))
+```
+```js
+installMaterials(app, { app: "links", things, preview, material, past: (ref, { revision, at }) => … });
+```
+
+It gets the revision or the date (the other one is empty) and answers blocks, `{title, revision, summary, updated, blocks}` or nothing. For the apps that do not keep them, the
+Hub keeps the last thirty views it has shown of each thing, with their pictures. `GET /api/things/preview?uri=&revision=` (or `at=`), 404 `no_version`;
+`GET /api/things/versions?uri=` → `{versions: [{revision, title, since, until, now}]}`; `full=1` brings texts and tables whole.
+
+## In the Hub
+
+`POST /api/compare {before, after, names?, limit?}` (or `GET ?before=&after=`) and the tools `hub_compare` and `hub_thing_versions`.
+
+## Another kind of thing
+
+`loaders[kind]` reads its file into the block, `pairers[kind]` measures one against the other, `compare.js` says what changed and `painters[kind]` draws it:
+`{views: [[id, word]], paint(ctx) → {go(change), key(event), stop()}}` (`compare-solid.js` is an example).

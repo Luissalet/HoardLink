@@ -71,6 +71,46 @@ def test_a_picture_says_where_it_changes_and_grain_is_not_a_change(tmp_path):
     assert fc.compare(a, {"as": "image", "src": "/no/such.jpg"})["unknown"]
 
 
+def _box(x0, y0, z0, x1, y1, z1):
+    v = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0), (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    faces = [(0, 2, 1), (0, 3, 2), (4, 5, 6), (4, 6, 7), (0, 1, 5), (0, 5, 4), (1, 2, 6), (1, 6, 5), (2, 3, 7), (2, 7, 6), (3, 0, 4), (3, 4, 7)]
+    return [[v[i] for i in f] for f in faces]
+
+
+def test_two_solids_by_their_measures(tmp_path):
+    np = pytest.importorskip("numpy")
+
+    def stl(name, triangles):
+        t = np.array(triangles, "<f4")
+        rows = np.zeros(len(t), dtype=[("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")])
+        rows["v"] = t
+        (tmp_path / name).write_bytes(b"\0" * 80 + len(t).to_bytes(4, "little") + rows.tobytes())
+        return {"as": "mesh", "src": str(tmp_path / name), "format": "stl"}
+    plate, wider = stl("a.stl", _box(0, 0, 0, 40, 20, 10)), stl("b.stl", _box(0, 0, 0, 52, 20, 10))
+    result = fc.compare(plate, wider)
+    assert result["summary"] == {"es": "12 mm más ancha, 2,4 cm³ más", "en": "12 mm wider, 2.4 cm³ more"} and result["measures"]["closed"] == [True, True]
+    assert fc.compare({**plate, "grams": 20}, {**wider, "grams": 12})["summary"]["es"] == "12 mm más ancha, 8 g menos"
+    assert fc.compare(plate, stl("c.stl", _box(0, 0, 0, 40, 20, 10)[:-2]))["summary"]["es"] == "Ya no está cerrada"
+    assert fc.compare(plate, stl("d.stl", _box(0, 0, 0, 44, 22, 11)))["summary"]["es"].startswith("Un 10 % más grande")
+    (tmp_path / "a.obj").write_text("v 0 0 0\nv 10 0 0\nv 0 10 0\nv 0 0 10\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 1 4 3\n")
+    assert fc.measure_mesh(fc.triangles_of((tmp_path / "a.obj").read_bytes()))["volume"] == pytest.approx(1000 / 6)
+
+
+def test_the_weight_of_a_sheet_is_told_by_its_difference():
+    sheets = [{"as": "facts", "items": [{"label": {"es": "Peso impreso", "en": "Printed weight"}, "value": v}]} for v in ("≈ 61 g PLA", "≈ 53 g PLA")]
+    assert fc.compare(*sheets)["summary"]["es"].startswith("8 g menos")
+
+
+def test_a_cut_text_or_table_does_not_lose_what_was_never_sent():
+    whole = [f"Párrafo número {n}, distinto de los demás." for n in range(40)]
+    cut = {"as": "text", "text": "\n\n".join(whole)[:900], "truncated": True}
+    after = {"as": "text", "text": "\n\n".join(["Uno nuevo al principio, bien distinto.", *whole])}
+    assert [(c["op"], c["path"]) for c in fc.compare(cut, after)["changes"]] == [("add", "p1/s1")] and fc.compare(cut, after)["parts"][0]["partial"] is True
+    rows = [[f"Fila {n}", n * 3] for n in range(80)]
+    got = fc.compare({"as": "table", "columns": ["a", "b"], "rows": rows[:50], "total": 80}, {"as": "table", "columns": ["a", "b"], "rows": [["Otra", 1], *rows]})
+    assert [(c["op"], c["how"]) for c in got["changes"]] == [("add", "row")]
+
+
 def test_what_it_does_not_know_it_says():
     got = fc.compare({"as": "video", "src": "/a.mp4"}, {"as": "video", "src": "/b.mp4"})
     assert got["unknown"] and not got["same"] and got["summary"]["es"] == "No sé comparar esto por dentro"

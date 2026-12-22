@@ -52,6 +52,7 @@ FACET_MODULES = (
     "handoffs",
     "flows",
     "materials",
+    "compare",
     "desk",
     "world",
     "find",

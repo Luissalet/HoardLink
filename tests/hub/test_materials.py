@@ -176,7 +176,7 @@ class App:
                 if u.path == fm.THINGS_PATH:
                     status, body = asyncio.run(outer.provider.things(q))
                 elif u.path == fm.PREVIEW_PATH:
-                    status, body = asyncio.run(outer.provider.preview(q.get("uri", "")))
+                    status, body = asyncio.run(outer.provider.preview(q.get("uri", ""), q.get("revision", ""), q.get("at", ""), q.get("full") == "1"))
                 elif u.path == fm.MATERIAL_PATH:
                     status, body = asyncio.run(outer.provider.material(q.get("uri", ""), q.get("type", "")))
                 elif u.path == fm.ASSET_PATH:

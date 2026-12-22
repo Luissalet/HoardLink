@@ -189,10 +189,15 @@ export function gallery(images, { total } = {}) {
   const rows = images.filter(Boolean).map((i) => (typeof i === "object" ? i : image(i)));
   return { as: "gallery", images: rows.slice(0, MAX_IMAGES).map(({ as, ...rest }) => rest), total: total ?? rows.length };
 }
-export const text = (value, { format = "plain" } = {}) => ({ as: "text", text: String(value ?? "").slice(0, MAX_TEXT), format: format === "markdown" ? "markdown" : "plain", truncated: String(value ?? "").length > MAX_TEXT });
-export const code = (value, language = "") => ({ as: "code", text: String(value ?? "").slice(0, MAX_TEXT), language, truncated: String(value ?? "").length > MAX_TEXT });
+/** What a cut block leaves out, kept out of sight beside it for whoever asks for it whole (`?full=1`, to compare it). */
+const WHOLE = Symbol.for("hoard.whole");
+const withRest = (block, rest) => (rest ? Object.defineProperty(block, WHOLE, { value: rest, enumerable: false }) : block);
+const uncut = (block) => (block[WHOLE] ? { ...block, ...block[WHOLE], ...("truncated" in block ? { truncated: false } : {}) } : block);
+export const text = (value, { format = "plain" } = {}) => { const body = String(value ?? ""), long = body.length > MAX_TEXT; return withRest({ as: "text", text: body.slice(0, MAX_TEXT), format: format === "markdown" ? "markdown" : "plain", truncated: long }, long && { text: body.slice(0, 2e6) }); };
+export const code = (value, language = "") => { const body = String(value ?? ""), long = body.length > MAX_TEXT; return withRest({ as: "code", text: body.slice(0, MAX_TEXT), language, truncated: long }, long && { text: body.slice(0, 2e6) }); };
 const cell = (v) => (v === null || v === undefined ? null : typeof v === "number" || typeof v === "boolean" ? v : String(v).slice(0, 300));
-export const table = (columns, rows, { total } = {}) => ({ as: "table", columns: columns.map(String), rows: rows.slice(0, MAX_ROWS).map((r) => r.map(cell)), total: total ?? rows.length });
+export const table = (columns, rows, { total } = {}) => withRest({ as: "table", columns: columns.map(String), rows: rows.slice(0, MAX_ROWS).map((r) => r.map(cell)), total: total ?? rows.length },
+  rows.length > MAX_ROWS && { rows: rows.slice(0, 20000).map((r) => r.map(cell)) });
 /** Sound: the waveform and the length are worked out from a local file when they are not given (may return a promise). */
 export function audio(source, { seconds, peaks } = {}) {
   const block = { as: "audio", ...src(source) };
@@ -314,7 +319,7 @@ export function rawBytes(m) {
 }
 
 /** Adds the four routes of the contract to an Express app; call it before installSpa. The functions may be async. */
-export function installMaterials(app, { app: appId, things, preview = null, material = null, manifest = null, log = console } = {}) {
+export function installMaterials(app, { app: appId, things, preview = null, material = null, manifest = null, past = null, log = console } = {}) {
   if (!appId || typeof things !== "function") throw new Error("installMaterials(app, { app, things, preview, material }): app and things are required");
   const where = manifest ?? findManifest();
   let known = new Map(), readAt = 0;
@@ -346,21 +351,25 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
         assets.delete(`${uri} ${at}`);
         assets.set(`${uri} ${at}`, value);
         if (assets.size > 4000) assets.delete(assets.keys().next().value);
-        out.src = `${ASSET_PATH}?uri=${encodeURIComponent(uri)}&n=${at}`;
+        out.src = `${ASSET_PATH}?uri=${encodeURIComponent(uri)}&n=${encodeURIComponent(at)}`;
       } else if ((key === "poster" || key === "image") && value && typeof value === "object") out[key] = served(value, uri, `${at}.${key}`).src;
       else out[key] = key === "images" ? served(value, uri, at) : value;
     }
     return out;
   };
   const ownRef = (uri) => { const ref = parseUri(uri); return ref && ref.app === appId ? ref : null; };
-  const view = async (ref) => {
-    const got = preview ? await preview(ref) : null;
+  /** What a thing looks like; with `revision` or `at`, what it looked like then, if the app keeps it (`past(ref, {revision, at})`). */
+  const view = async (ref, { revision = "", at = "", full = false } = {}) => {
+    if (revision && !at && (await one(ref))?.revision === revision) revision = "";      // the one of now
+    const old = revision || at;
+    const got = old ? (past ? await past(ref, { revision, at }) : null) : preview ? await preview(ref) : null;
     if (!got) return null;
+    const mark = !old ? "" : revision ? `r~${revision}!` : `a~${at}!`;                     // its files have their own addresses: today's are others
     const blocks = await Promise.all(Array.isArray(got) ? got : got.blocks ?? [got]);
     const info = (await one(ref)) ?? {}, uri = info.uri ?? ref.uri;
-    return { ok: true, v: VERSION, uri, title: got.title ?? info.title ?? ref.id, type: info.type ?? kinds().get(ref.kind)?.type ?? "data", revision: info.revision ?? null,
-      summary: info.summary ?? "", updated: info.updated ?? null,
-      blocks: blocks.filter((b) => b && VOCABULARY.blocks.includes(b.as)).map((b, i) => served(b, uri, String(i))) };
+    return { ok: true, v: VERSION, uri, title: got.title ?? info.title ?? ref.id, type: info.type ?? kinds().get(ref.kind)?.type ?? "data",
+      ...(old ? { revision: String(got.revision ?? revision), summary: String(got.summary ?? ""), updated: iso(got.updated), asked: old } : { revision: info.revision ?? null, summary: info.summary ?? "", updated: info.updated ?? null }),
+      blocks: blocks.filter((b) => b && VOCABULARY.blocks.includes(b.as)).map((b, i) => served(full ? uncut(b) : b, uri, `${mark}${i}`)) };
   };
   const first = (v) => String((Array.isArray(v) ? v[0] : v) ?? "");
   const send = (res, status, body) => res.set("Cache-Control", "no-store").status(status).json(body);
@@ -398,14 +407,16 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
   app.get(PREVIEW_PATH, guarded(async (req, res) => {
     const ref = ownRef(first(req.query?.uri));
     if (!ref) return send(res, 400, { ok: false, reason: "bad_uri" });
-    const body = await view(ref);
-    return body ? send(res, 200, body) : send(res, 404, { ok: false, reason: "not_found" });
+    const want = { revision: first(req.query?.revision), at: first(req.query?.at), full: first(req.query?.full) === "1" };
+    const body = await view(ref, want);
+    return body ? send(res, 200, body) : send(res, 404, { ok: false, reason: want.revision || want.at ? "no_version" : "not_found" });
   }));
   app.get(ASSET_PATH, guarded(async (req, res) => {
     const ref = ownRef(first(req.query?.uri));
     if (!ref) return send(res, 400, { ok: false, reason: "bad_uri" });
     const key = `${ref.uri} ${first(req.query?.n) || "0"}`;
-    if (!assets.has(key) || !fs.existsSync(assets.get(key))) await view(ref);
+    const [, kind, old] = /^([ra])~(.*)!/.exec(first(req.query?.n)) ?? [];                // a file of an earlier version
+    if (!assets.has(key) || !fs.existsSync(assets.get(key))) await view(ref, kind === "r" ? { revision: old } : kind ? { at: old } : {});
     const full = assets.get(key);
     if (!full || !fs.existsSync(full)) return send(res, 404, { ok: false, reason: "not_found" });
     return res.set("Cache-Control", "private, max-age=60").type(mimeOf(typeOfFile(full))).sendFile(full, { dotfiles: "allow", cacheControl: false });

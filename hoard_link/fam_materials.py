@@ -652,17 +652,29 @@ def gallery(images: Iterable[Any], *, total: Optional[int] = None) -> dict[str, 
 
 def text(value: Any, *, format: str = "plain") -> dict[str, Any]:
     body = str(value or "")
-    return {"as": "text", "text": body[:MAX_TEXT], "format": "markdown" if format == "markdown" else "plain", "truncated": len(body) > MAX_TEXT}
+    return {"as": "text", "text": body[:MAX_TEXT], "format": "markdown" if format == "markdown" else "plain", "truncated": len(body) > MAX_TEXT, **_rest("text", body, MAX_TEXT)}
 
 
 def code(value: Any, language: str = "") -> dict[str, Any]:
     body = str(value or "")
-    return {"as": "code", "text": body[:MAX_TEXT], "language": language, "truncated": len(body) > MAX_TEXT}
+    return {"as": "code", "text": body[:MAX_TEXT], "language": language, "truncated": len(body) > MAX_TEXT, **_rest("text", body, MAX_TEXT)}
 
 
 def table(columns: Iterable[Any], rows: Iterable[Iterable[Any]], *, total: Optional[int] = None) -> dict[str, Any]:
     body = [[_cell(c) for c in row] for row in rows]
-    return {"as": "table", "columns": [str(c) for c in columns], "rows": body[:MAX_ROWS], "total": total if total is not None else len(body)}
+    return {"as": "table", "columns": [str(c) for c in columns], "rows": body[:MAX_ROWS], "total": total if total is not None else len(body), **_rest("rows", body, MAX_ROWS)}
+
+
+def _rest(key: str, body: Any, limit: int) -> dict[str, Any]:
+    """What a cut block leaves out, kept beside it for whoever asks for it whole (:func:`_whole`). It never leaves the app otherwise."""
+    return {"_whole": {key: body[:2_000_000 if key == "text" else 20_000]}} if len(body) > limit else {}
+
+
+def _whole(block: dict[str, Any], full: bool) -> dict[str, Any]:
+    if "_whole" not in block:
+        return block
+    rest = {k: v for k, v in block.items() if k != "_whole"}
+    return {**rest, **block["_whole"], **({"truncated": False} if "truncated" in rest else {})} if full else rest
 
 
 def _cell(value: Any) -> Any:
@@ -965,6 +977,7 @@ class Provider:
     preview_fn: Optional[Callable[[Ref], Any]] = None
     material_fn: Optional[Callable[[Ref, str], Any]] = None
     manifest: Optional[str] = None
+    past_fn: Optional[Callable[[Ref, str, str], Any]] = None
     _kinds: dict[str, Any] = field(default_factory=dict)
     _read_at: float = 0.0
     _assets: "OrderedDict[tuple[str, str], str]" = field(default_factory=OrderedDict)
@@ -1048,21 +1061,29 @@ class Provider:
         rows.sort(key=lambda r: r["updated"] or "", reverse=True)
         return 200, {**head, "things": rows[:limit], "more": len(rows) > limit}
 
-    async def preview(self, uri: str) -> tuple[int, dict[str, Any]]:
+    async def preview(self, uri: str, revision: str = "", at: str = "", full: bool = False) -> tuple[int, dict[str, Any]]:
+        """What the thing looks like; with ``revision`` or ``at`` (a date), what it looked like then, if the app keeps it.
+        ``full``: texts and tables whole, to compare them."""
         ref = parse_uri(uri)
         if ref is None or ref.app != self.app:
             return 400, {"ok": False, "reason": "bad_uri"}
-        got = await self._run(self.preview_fn, ref) if self.preview_fn else None
+        if revision and not at and str((await self.one(ref) or {}).get("revision") or "") == revision:
+            revision = ""                                                   # the one of now
+        old = revision or at
+        got = (await self._run(self.past_fn, ref, revision, at) if self.past_fn else None) if old else await self._run(self.preview_fn, ref) if self.preview_fn else None
         if got is None or got is False:
-            return 404, {"ok": False, "reason": "not_found"}
+            return 404, {"ok": False, "reason": "no_version" if old else "not_found"}
         extra = got if isinstance(got, dict) and "blocks" in got else {}
         blocks = extra.get("blocks") if extra else ([got] if isinstance(got, dict) else list(got))
         row = await self.one(ref) or {}
         uri = row.get("uri") or ref.uri
+        head = {"revision": row.get("revision"), "summary": row.get("summary") or "", "updated": row.get("updated")}
+        if old:                                                             # its files have their own addresses: today's are others
+            head = {"revision": str(extra.get("revision") or revision), "summary": str(extra.get("summary") or ""), "updated": iso(extra.get("updated")), "asked": old}
+        mark = (f"r~{revision}!" if revision else f"a~{at}!") if old else ""
         return 200, {"ok": True, "v": VERSION, "uri": uri, "title": extra.get("title") or row.get("title") or ref.id,
-                     "type": row.get("type") or self.kinds().get(ref.kind, {}).get("type") or "data", "revision": row.get("revision"),
-                     "summary": row.get("summary") or "", "updated": row.get("updated"),
-                     "blocks": [self._served(b, uri, str(i)) for i, b in enumerate(b for b in blocks or [] if isinstance(b, dict) and b.get("as") in BLOCKS)]}
+                     "type": row.get("type") or self.kinds().get(ref.kind, {}).get("type") or "data", **head,
+                     "blocks": [self._served(_whole(b, full), uri, f"{mark}{i}") for i, b in enumerate(b for b in blocks or [] if isinstance(b, dict) and b.get("as") in BLOCKS)]}
 
     def _served(self, node: Any, uri: str, at: str) -> Any:
         """A block with every ``file`` in it replaced by the address that serves it."""
@@ -1077,7 +1098,7 @@ class Provider:
                 self._assets.move_to_end((uri, at))
                 while len(self._assets) > 4000:
                     self._assets.popitem(last=False)
-                out["src"] = f"{ASSET_PATH}?uri={quote(uri, safe='')}&n={at}"
+                out["src"] = f"{ASSET_PATH}?uri={quote(uri, safe='')}&n={quote(at, safe='')}"
             elif key in ("poster", "image") and isinstance(value, dict):
                 out[key] = self._served(value, uri, f"{at}.{key}").get("src")
             else:
@@ -1091,7 +1112,8 @@ class Provider:
         key = (ref.uri, str(at or "0"))
         path = self._assets.get(key)
         if not path or not os.path.isfile(path):
-            await self.preview(uri)
+            old = key[1].rpartition("!")[0]                                  # «r~<revision>!0» or «a~<date>!0»: a file of an earlier version
+            await self.preview(uri, old[2:] if old.startswith("r~") else "", old[2:] if old.startswith("a~") else "")
             path = self._assets.get(key)
         return (200, {"file": path}) if path and os.path.isfile(path) else (404, {"ok": False, "reason": "not_found"})
 
@@ -1142,10 +1164,12 @@ def raw_bytes(described: dict[str, Any]) -> bytes:
 
 
 def install_fastapi(app: Any, app_id: str = "", *, things: Callable[[Query], Any], preview: Optional[Callable[[Ref], Any]] = None,
-                    material: Optional[Callable[[Ref, str], Any]] = None, manifest: Optional[str] = None) -> Provider:
+                    material: Optional[Callable[[Ref, str], Any]] = None, manifest: Optional[str] = None,
+                    past: Optional[Callable[[Ref, str, str], Any]] = None) -> Provider:
     """Add the routes of the contract to a FastAPI/Starlette app, ahead of any catch-all it registered and behind its
     guard. ``app_id`` defaults to the one given to ``family.configure``. The functions may be plain or ``async``; plain
-    ones run in a thread."""
+    ones run in a thread. ``past(ref, revision, at)`` is for an app that keeps earlier versions: what ``preview`` would have
+    said at that revision (or at that date; the other one is ""), or None. ``<hoard-compare>`` asks for it."""
     import logging
     from starlette.responses import FileResponse, JSONResponse, Response
     if not app_id:
@@ -1153,7 +1177,7 @@ def install_fastapi(app: Any, app_id: str = "", *, things: Callable[[Query], Any
         app_id = str(family.status().get("app") or "")
     if not app_id:
         raise ValueError("install_fastapi(app, app_id, ...): the app id is required")
-    provider = Provider(app_id, things, preview, material, manifest)
+    provider = Provider(app_id, things, preview, material, manifest, past)
     log = logging.getLogger("hoard_link.fam_materials")
     headers = {"Cache-Control": "no-store"}
 
@@ -1171,7 +1195,8 @@ def install_fastapi(app: Any, app_id: str = "", *, things: Callable[[Query], Any
         return JSONResponse(body, status_code=status, headers=headers)
 
     async def preview_route(request: Any) -> Any:
-        status, body = await provider.preview(request.query_params.get("uri") or "")
+        q = request.query_params
+        status, body = await provider.preview(q.get("uri") or "", q.get("revision") or "", q.get("at") or "", q.get("full") == "1")
         return JSONResponse(body, status_code=status, headers=headers)
 
     async def asset_route(request: Any) -> Any:

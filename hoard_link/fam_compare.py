@@ -641,8 +641,26 @@ def _how_text(before: str, after: str, ga: Sequence[int], gb: Sequence[int]) -> 
     return "shorter" if len(y) < len(x) else "longer" if len(y) > len(x) else "words"
 
 
-def _compare_text(a: str, b: str) -> dict[str, Any]:
+def _up_to_the_cut(plan: dict[str, Any], cut_a: bool, cut_b: bool) -> None:
+    """When a side is only the beginning of the thing (``truncated``), what comes after the cut is not a change: it leaves the plan."""
+    flow = plan["flow"]
+    last = max((i for i, f in enumerate(flow) if "same" in f or (f.get("ga") and f.get("gb"))), default=-1)
+
+    def over(i: int, f: dict[str, Any]) -> bool:
+        c = f.get("c") or f.get("brk")
+        if c is None or c["op"] == "move":
+            return False
+        return any(cut and ((c[side] and c[side][1] == len(units) - 1) or (i > last and not c[side])) for cut, side, units in ((cut_a, "ga", plan["A"]), (cut_b, "gb", plan["B"])))
+
+    out = {id(f.get("c") or f.get("brk")) for i, f in enumerate(flow) if over(i, f)}
+    plan["flow"] = [f for f in flow if id(f.get("c") or f.get("brk")) not in out or "same" in f]
+    plan["changes"] = [c for c in plan["changes"] if id(c) not in out]
+
+
+def _compare_text(a: str, b: str, cut_a: bool = False, cut_b: bool = False) -> dict[str, Any]:
     plan = _plan_text(a, b)
+    if cut_a or cut_b:
+        _up_to_the_cut(plan, cut_a, cut_b)
     for c in plan["changes"]:
         if c["op"] == "change" and c["how"] == "rewritten":
             c["parts"] = [["-", c["before"]], ["+", c["after"]]]
@@ -653,7 +671,7 @@ def _compare_text(a: str, b: str) -> dict[str, Any]:
         c["path"] = f"p{at['p'] + 1}/s{at['s'] + 1}"
         c["label"] = _say(f"Párrafo {n}", f"Paragraph {n}") if c["how"] in ("paragraph", "split", "joined") else _say(f"Párrafo {n}, frase {at['s'] + 1}", f"Paragraph {n}, sentence {at['s'] + 1}")
     count = [sum(u["words"] for u in plan[k]) for k in ("A", "B")]
-    return {"changes": plan["changes"], "clauses": _text_clauses(plan, count), "plan": plan,
+    return {"changes": plan["changes"], "clauses": _text_clauses(plan, [0, 0] if cut_a or cut_b else count), "plan": plan, "partial": cut_a or cut_b,
             "measures": {"words": count, "paragraphs": plan["paragraphs"], "sentences": [len(plan["A"]), len(plan["B"])]}}
 
 
@@ -981,7 +999,7 @@ def parse_number(value: Any) -> Optional[float]:
     """A number written by a person: «1.284,50 €», "3,5 %", "1,234.5". None when it is not one."""
     if _number(value):
         return value if math.isfinite(value) else None
-    m = re.match(r"^([€$£]?\s*[-+−]?\s*[€$£]?\s*)(\d[\d.,\s]*)([^\d]{0,8})$", _squash(value if value is not None else ""))
+    m = re.match(r"^([≈~]?\s*[€$£]?\s*[-+−]?\s*[€$£]?\s*)(\d[\d.,\s]*)([^\d]{0,8})$", _squash(value if value is not None else ""))
     if not m or re.search(r"[/:]", m.group(3)):
         return None
     s = re.sub(r"[.,]$", "", re.sub(r"\s", "", m.group(2)), count=1)
@@ -1122,6 +1140,13 @@ def _plan_table(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
 
 def _compare_table(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]:
     plan = _plan_table(a, b)
+    cut_a, cut_b = ((t.get("total") or 0) > len(t.get("rows") or []) for t in (a, b))
+    if cut_a or cut_b:                                # only the first rows came: what is beyond them is neither new nor gone
+        last_a, last_b = (max((i for i, k in enumerate(to) if k >= 0), default=-1) for to in (plan["toB"], plan["toA"]))
+        if cut_b:
+            plan["RA"] = plan["RA"][:last_a + 1]
+        if cut_a:
+            plan["RB"] = plan["RB"][:last_b + 1]
     CA, CB, RA, RB, col_b, to_a, to_b, at = (plan[k] for k in ("CA", "CB", "RA", "RB", "colB", "toA", "toB", "at"))
     key_col, linked, jumped = plan["keyCol"], plan["linked"], plan["jumped"]
     changes: list[dict[str, Any]] = []
@@ -1307,10 +1332,10 @@ def _compare_table(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]
         d = _exact(y - x)
         if d and len(changes) > 1 and (top is None or abs(d / (abs(x) + 1)) > abs(top[0] / (abs(top[1]) + 1))):
             top = (d, x, col_name(CB[j], j))
-    if top:
+    if top and not cut_a and not cut_b:
         out.add(4.5, f"{top[2]['es']} suma {num(abs(top[0]), 'es')} {'más' if top[0] > 0 else 'menos'}", f"{top[2]['en']} adds up to {num(abs(top[0]), 'en')} {'more' if top[0] > 0 else 'less'}")
     total_a, total_b = (t.get("total") if t.get("total") is not None else len(t.get("rows") or []) for t in (a, b))
-    return {"changes": changes, "clauses": out, "plan": plan, "measures": {"rows": [total_a, total_b], "columns": [len(CA), len(CB)]}}
+    return {"changes": changes, "clauses": out, "plan": plan, "partial": cut_a or cut_b, "measures": {"rows": [total_a, total_b], "columns": [len(CA), len(CB)]}}
 
 
 def _merge_table(b: Mapping[str, Any], plan: dict[str, Any], changes: list[dict[str, Any]], keep: set[str]) -> dict[str, Any]:
@@ -1710,7 +1735,7 @@ def _compare_image(x: Mapping[str, Any], y: Mapping[str, Any]) -> dict[str, Any]
             en.append("warmer" if warm > 0 else "cooler")
         es, en = es or ["con otro color"], en or ["in another colour"]
         changes.append({"op": "change", "how": "tone", "path": "tone", "label": _say("Luz y color", "Light and colour"), "before": None, "after": _say(_listed(es, "es"), _listed(en, "en")), "amount": tone})
-        out.add(7, _listed(es, "es"), _listed(en, "en"))
+        out.append({"weight": 7, "es": _listed(es, "es"), "en": _listed(en, "en"), "lone": ("imagen ", "picture ")})
 
     def place(box: Sequence[float], l: str) -> str:
         x0, y0, x1, y1 = box
@@ -1732,6 +1757,170 @@ def _compare_image(x: Mapping[str, Any], y: Mapping[str, Any]) -> dict[str, Any]
             en = place(top["box"], "en") if len(spots) == 1 else f"mostly {place(top['box'], 'en')}" if main else f"in {len(spots)} places"
             out.add(8, f"cambia {'menos de un 1 %' if pct < 1 else f'un {num(pct, chr(101) + chr(115), 0)} %'} de la imagen, {es}", f"{'less than 1%' if pct < 1 else num(pct, 'en', 0) + '%'} of the picture changes, {en}")
     return {"changes": changes, "clauses": out, "plan": {"pixels": got}, "measures": {"share": got["share"], "size": sizes}}
+
+
+# ---- solids ---------------------------------------------------------------------------------------------------------------------
+_AXES = (("width", "Ancho", "Width", ("más ancha", "más estrecha"), ("wider", "narrower")), ("depth", "Fondo", "Depth", ("más de fondo", "menos de fondo"), ("deeper", "shallower")),
+         ("height", "Alto", "Height", ("más alta", "más baja"), ("taller", "shorter")))
+
+
+def triangles_of(data: bytes) -> Any:
+    """The corners of an STL, OBJ or GLB as an ``(n, 3, 3)`` array, z up; None when it is something else. Needs numpy."""
+    import numpy as np
+
+    if data[:4] == b"glTF":
+        found = _glb_triangles(data)
+        return None if found is None else np.stack([found[..., 0], -found[..., 2], found[..., 1]], -1)
+    count = int.from_bytes(data[80:84], "little") if len(data) >= 84 else 0
+    if count and 84 + count * 50 <= len(data) + 2:
+        rows = np.frombuffer(data, dtype=np.dtype([("n", "<f4", 3), ("v", "<f4", (3, 3)), ("a", "<u2")]), count=count, offset=84)
+        return rows["v"].astype(np.float64)
+    head = data[:4000]
+    if head.lstrip().startswith(b"solid") and b"facet" in head:
+        found = np.array([w.split() for w in re.findall(rb"vertex\s+(\S+\s+\S+\s+\S+)", data)], dtype=np.float64)
+        return found[:len(found) - len(found) % 3].reshape(-1, 3, 3)
+    if re.search(rb"(?m)^v\s", data[:20000]):
+        points, faces = [], []
+        for line in data.splitlines():
+            w = line.split()
+            if w[:1] == [b"v"]:
+                points.append([float(v) for v in w[1:4]])
+            elif w[:1] == [b"f"]:
+                f = [int(v.split(b"/")[0]) for v in w[1:]]
+                f = [i - 1 if i > 0 else len(points) + i for i in f]
+                faces += [(f[0], f[k - 1], f[k]) for k in range(2, len(f))]
+        return np.array(points)[np.array(faces)] if faces else None
+    return None
+
+
+def _glb_triangles(data: bytes) -> Any:
+    import numpy as np
+
+    at, doc, blob = 12, None, b""
+    while at + 8 <= len(data):
+        size, kind = int.from_bytes(data[at:at + 4], "little"), data[at + 4:at + 8]
+        if kind == b"JSON":
+            doc = json.loads(data[at + 8:at + 8 + size])
+        elif kind == b"BIN\0":
+            blob = data[at + 8:at + 8 + size]
+        at += 8 + size
+    if not doc or not blob or doc.get("extensionsRequired"):
+        return None
+    types = {5120: "i1", 5121: "u1", 5122: "<i2", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
+
+    def read(index: int) -> Any:
+        a = doc["accessors"][index]
+        view, kind, width = doc["bufferViews"][a["bufferView"]], np.dtype(types[a["componentType"]]), {"SCALAR": 1, "VEC3": 3}[a["type"]]
+        start, step = view.get("byteOffset", 0) + a.get("byteOffset", 0), view.get("byteStride") or kind.itemsize * width
+        raw = np.lib.stride_tricks.as_strided(np.frombuffer(blob, "u1")[start:], (a["count"], kind.itemsize * width), (step, 1))
+        return np.ascontiguousarray(raw).view(kind).reshape(a["count"], width)
+
+    def local(node: dict[str, Any]) -> Any:
+        if node.get("matrix"):
+            return np.array(node["matrix"], float).reshape(4, 4).T
+        x, y, z, w = node.get("rotation") or (0, 0, 0, 1)
+        turn = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
+        out = np.eye(4)
+        out[:3, :3], out[:3, 3] = turn * np.array(node.get("scale") or (1, 1, 1)), node.get("translation") or (0, 0, 0)
+        return out
+
+    found: list[Any] = []
+
+    def walk(index: int, matrix: Any) -> None:
+        node = doc["nodes"][index]
+        m = matrix @ local(node)
+        for prim in doc["meshes"][node["mesh"]]["primitives"] if "mesh" in node else ():
+            if prim.get("mode", 4) != 4 or "POSITION" not in prim["attributes"]:
+                continue
+            p = read(prim["attributes"]["POSITION"]).astype(float) @ m[:3, :3].T + m[:3, 3]
+            found.append(p[read(prim["indices"]).ravel().astype(int)].reshape(-1, 3, 3) if "indices" in prim else p[:len(p) - len(p) % 3].reshape(-1, 3, 3))
+        for child in node.get("children") or ():
+            walk(child, m)
+
+    scene = (doc.get("scenes") or [{}])[doc.get("scene", 0)]
+    for index in scene.get("nodes") or range(len(doc.get("nodes") or ())):
+        walk(index, np.eye(4))
+    return np.concatenate(found) if found else None
+
+
+def measure_mesh(triangles: Any) -> dict[str, Any]:
+    """Size, area, volume and whether it is closed, of an ``(n, 3, 3)`` array in millimetres."""
+    import numpy as np
+
+    low, high = triangles.min((0, 1)), triangles.max((0, 1))
+    p = triangles - triangles[0, 0]
+    normal = np.cross(p[:, 1] - p[:, 0], p[:, 2] - p[:, 0])
+    area = float(np.linalg.norm(normal, axis=1).sum() / 2)
+    volume = float(np.einsum("ij,ij->i", p[:, 0], np.cross(p[:, 1], p[:, 2])).sum() / 6)
+    return {"triangles": len(p), "min": low.tolist(), "max": high.tolist(), "size": (high - low).tolist(), "area": area, "volume": abs(volume),
+            "closed": bool(np.linalg.norm(normal.sum(0)) / 2 < area * 1e-3 and abs(volume) > 0)}
+
+
+def _measured(block: Mapping[str, Any]) -> Optional[dict[str, Any]]:
+    try:
+        data = block.get("bytes")
+        if data is None:
+            with open(block.get("path") or block["src"], "rb") as fh:
+                data = fh.read()
+        found = triangles_of(data)
+        if found is None or not len(found):
+            return None
+        if block.get("size_mm") and data[:4] == b"glTF":                    # a GLB may be in any unit; its block says the millimetres
+            found = found * (max(block["size_mm"]) / float((found.max((0, 1)) - found.min((0, 1))).max()))
+        return measure_mesh(found)
+    except (ImportError, OSError, KeyError, ValueError, IndexError, TypeError):
+        return None
+
+
+def _compare_mesh(x: Mapping[str, Any], y: Mapping[str, Any]) -> dict[str, Any]:
+    """Two solids by their measures. Where they differ point by point is worked out in the page (``compare-mesh.js``)."""
+    ma, mb = _measured(x), _measured(y)
+    both_, changes, out = ma is not None and mb is not None, [], _Clauses()
+    sa, sb = (ma["size"], mb["size"]) if both_ else (x.get("size_mm"), y.get("size_mm"))
+    if not sa or not sb:
+        return {"changes": changes, "clauses": out, "plan": {}, "measures": {}, "unknown": x.get("src") != y.get("src")}
+
+    def mm(v: float, l: str) -> str:
+        return f"{num(v, l, 2 if abs(v) < 1 else 1 if abs(v) < 100 else 0)} mm"
+
+    least = max(0.05, max(*sa, *sb) * 4e-4)
+    deltas, ratios = [b - a for a, b in zip(sa, sb)], [b / (a or 1) for a, b in zip(sa, sb)]
+    scaled = all(abs(d) > least for d in deltas) and max(ratios) - min(ratios) < 0.004
+    for k, (how, es, en, words_es, words_en) in enumerate(_AXES):
+        if abs(deltas[k]) <= least:
+            continue
+        changes.append({"op": "change", "how": how, "path": f"size/{'xyz'[k]}", "label": _say(es, en), "before": round(sa[k], 2), "after": round(sb[k], 2), "delta": round(deltas[k], 2), "axis": k})
+        if not scaled:
+            side = 0 if deltas[k] > 0 else 1
+            out.add(8 - k * 0.1, f"{mm(abs(deltas[k]), 'es')} {words_es[side]}", f"{mm(abs(deltas[k]), 'en')} {words_en[side]}")
+    if scaled:
+        pct = (ratios[0] - 1) * 100
+        out.add(8.2, f"un {num(abs(pct), 'es', 1)} % más {'grande' if pct > 0 else 'pequeña'}", f"{num(abs(pct), 'en', 1)}% {'bigger' if pct > 0 else 'smaller'}")
+    grams = [b.get("grams") for b in (x, y)]
+    if all(_number(g) for g in grams) and abs(grams[1] - grams[0]) >= 0.1:
+        d = grams[1] - grams[0]
+        changes.append({"op": "change", "how": "weight", "path": "weight", "label": _say("Peso", "Weight"), "before": grams[0], "after": grams[1], "delta": round(d, 1)})
+        digits = 1 if abs(d) < 10 else 0
+        out.add(7.4, f"{num(abs(d), 'es', digits)} g {'más' if d > 0 else 'menos'}", f"{num(abs(d), 'en', digits)} g {'more' if d > 0 else 'less'}")
+    if both_:
+        va, vb = ma["volume"] / 1000, mb["volume"] / 1000
+        dv = vb - va
+        if ma["closed"] and mb["closed"] and abs(dv) > max(0.005, va * 0.002):
+            changes.append({"op": "change", "how": "volume", "path": "volume", "label": _say("Volumen", "Volume"), "before": round(va, 2), "after": round(vb, 2), "delta": round(dv, 2)})
+            if not any(c["how"] == "weight" for c in changes):
+                digits = 2 if abs(dv) < 1 else 1
+                out.add(6, f"{num(abs(dv), 'es', digits)} cm³ {'más' if dv > 0 else 'menos'}", f"{num(abs(dv), 'en', digits)} cm³ {'more' if dv > 0 else 'less'}")
+        if ma["closed"] != mb["closed"]:
+            state = [_say("cerrada", "closed") if m["closed"] else _say("abierta", "open") for m in (ma, mb)]
+            changes.append({"op": "change", "how": "closed", "path": "closed", "label": _say("Malla", "Mesh"), "before": state[0], "after": state[1]})
+            out.add(7.8, "ya está cerrada" if mb["closed"] else "ya no está cerrada", "closed now" if mb["closed"] else "no longer closed")
+        if not changes and abs(mb["area"] - ma["area"]) > ma["area"] * 1e-3:
+            changes.append({"op": "change", "how": "surface", "path": "surface", "label": _say("Superficie", "Surface"), "before": round(ma["area"] / 100, 1), "after": round(mb["area"] / 100, 1), "delta": round((mb["area"] - ma["area"]) / 100, 1)})
+            out.add(5, "cambia la superficie, no el tamaño", "the surface changes, not the size")
+    measures = {"size": [list(sa), list(sb)]}
+    if both_:
+        measures.update(volume=[ma["volume"] / 1000, mb["volume"] / 1000], area=[ma["area"] / 100, mb["area"] / 100], triangles=[ma["triangles"], mb["triangles"]], closed=[ma["closed"], mb["closed"]])
+    return {"changes": changes, "clauses": out, "plan": {}, "measures": measures, "unknown": not both_ and not changes and x.get("src") != y.get("src")}
 
 
 # ---- whole things ---------------------------------------------------------------------------------------------------------------
@@ -1789,13 +1978,15 @@ def _compare_blocks(x: Any, y: Any, names: Mapping[str, Any]) -> dict[str, Any]:
         clause = {"weight": 6, "es": f"{'fuera' if x else 'nuevo'}: {es}{size['es']}", "en": f"{'out' if x else 'new'}: {en}{size['en']}"}
         return {"kind": kind, "changes": [c], "clauses": [clause], "plan": {}, "measures": {}}
     if kind == "text":
-        got = _compare_text(str(x.get("text") or ""), str(y.get("text") or ""))
+        got = _compare_text(str(x.get("text") or ""), str(y.get("text") or ""), bool(x.get("truncated")), bool(y.get("truncated")))
     elif kind == "code":
         got = _compare_code(x.get("text"), y.get("text"))
     elif kind == "table":
         got = _compare_table(x, y)
     elif kind == "image":
         got = _compare_image(x, y)
+    elif kind == "mesh":
+        got = _compare_mesh(x, y)
     elif kind == "json":
         changes = _field_changes(*(s.get("value") if s.get("as") == "json" else _without(s) for s in (x, y)), [], [], [], names)
         got = {"changes": changes, "clauses": _field_clauses(changes), "plan": {}, "measures": {}}
@@ -1816,7 +2007,12 @@ def _compare_blocks(x: Any, y: Any, names: Mapping[str, Any]) -> dict[str, Any]:
                 elif kind == "facts":
                     c["parts"] = words(both(v), both(w))
             changes.append(c)
-        got = {"changes": changes, "clauses": _field_clauses(changes, ("colores", "colours") if kind == "colors" else None), "plan": {}, "measures": {}}
+        clauses = _field_clauses(changes, ("colores", "colours") if kind == "colors" else None)
+        heavy = next((c for c in changes if c["op"] == "change" and "delta" in c and re.match(r"(?i)peso|weight", c["label"]["es"]) and re.search(r"\d\s*k?g\b", both(c["after"]))), None)
+        if heavy and abs(heavy["delta"]) >= 0.1:                            # «8 g menos» says more than two numbers
+            unit, more = "kg" if re.search(r"\d\s*kg\b", both(heavy["after"])) else "g", heavy["delta"] > 0
+            clauses.add(12, f"{num(abs(heavy['delta']), 'es', 1)} {unit} {'más' if more else 'menos'}", f"{num(abs(heavy['delta']), 'en', 1)} {unit} {'more' if more else 'less'}")
+        got = {"changes": changes, "clauses": clauses, "plan": {}, "measures": {}}
     else:
         same = x.get("src") == y.get("src") and _stable({**x, "src": 0}) == _stable({**y, "src": 0})
         got = {"changes": [], "clauses": [], "plan": {}, "measures": {}, "unknown": not same}
@@ -1861,9 +2057,9 @@ def _compare(a: Any, b: Any, names: Mapping[str, Any]) -> Comparison:
             c["part"] = n
         changes += r["changes"]
         main = n == 0 or r["kind"] != "facts"
-        clauses += [{**c, "weight": c["weight"] - n * 0.01 if main else c["weight"] * 0.6} for c in r["clauses"]]
+        clauses += [{**c, **({"es": c["lone"][0] + c["es"], "en": c["lone"][1] + c["en"]} if "lone" in c and len(pairs) > 1 else {}), "weight": c["weight"] - n * 0.01 if main else c["weight"] * 0.6} for c in r["clauses"]]
         unknown = bool(r.get("unknown"))
-        parts.append({"as": r["kind"], "a": i, "b": j, "same": not r["changes"] and not unknown, "unknown": unknown, "count": len(r["changes"]), "summary": _in_one_line(r["clauses"]), "measures": r["measures"], "plan": r["plan"]})
+        parts.append({"as": r["kind"], "a": i, "b": j, "same": not r["changes"] and not unknown, "unknown": unknown, **({"partial": True} if r.get("partial") else {}), "count": len(r["changes"]), "summary": _in_one_line(r["clauses"]), "measures": r["measures"], "plan": r["plan"]})
     for k, c in enumerate(changes):
         c["id"] = f"c{k + 1}"
     unknown = any(p["unknown"] for p in parts)
@@ -1947,4 +2143,4 @@ def merge(a: Any, b: Any, keep: Union[str, Iterable[str]] = "all", result: Optio
     return {**Y, "title": X.get("title") if title and title["id"] not in ids else Y.get("title"), "blocks": blocks}
 
 
-__all__ = ["compare", "merge", "limited", "words", "sentences", "passages", "parse_number", "num", "show_value", "as_view", "compare_pixels", "Comparison", "FIELD_NAMES", "VERSION"]
+__all__ = ["compare", "merge", "limited", "words", "sentences", "passages", "parse_number", "num", "show_value", "as_view", "compare_pixels", "triangles_of", "measure_mesh", "Comparison", "FIELD_NAMES", "VERSION"]

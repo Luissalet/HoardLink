@@ -305,8 +305,13 @@ function howText(before, after, g) {
   return y.length < x.length ? 'shorter' : y.length > x.length ? 'longer' : 'words';
 }
 
-function compareText(a, b) {
-  const plan = planText(a, b); const { changes } = plan;
+/** When a side is only the beginning of the thing (`truncated`), what comes after the cut is not a change: it leaves the plan. */
+function upToTheCut(plan, cutA, cutB) {
+  const last = plan.flow.reduce((n, f, i) => (f.same || (f.ga && f.gb) ? i : n), -1); const over = (f, i) => { if (f.same) return false; const c = f.c || f.brk; if (c.op === 'move') return false; return (cutA && ((c.ga && c.ga[1] === plan.A.length - 1) || (i > last && !c.ga))) || (cutB && ((c.gb && c.gb[1] === plan.B.length - 1) || (i > last && !c.gb))); };
+  const out = new Set(plan.flow.filter(over).map((f) => f.c || f.brk)); plan.flow = plan.flow.filter((f) => !out.has(f.c || f.brk)); plan.changes = plan.changes.filter((c) => !out.has(c));
+}
+function compareText(a, b, cutA = false, cutB = false) {
+  const plan = planText(a, b); if (cutA || cutB) upToTheCut(plan, cutA, cutB); const { changes } = plan;
   for (const c of changes) {
     if (c.op === 'change' && !['rewritten', 'split', 'joined'].includes(c.how)) c.parts = pieces(c.before, c.after);
     else if (c.op === 'change' && c.how === 'rewritten') c.parts = [['-', c.before], ['+', c.after]];
@@ -315,7 +320,7 @@ function compareText(a, b) {
     c.label = c.how === 'paragraph' || c.how === 'split' || c.how === 'joined' ? say(`Párrafo ${at.n || at.p + 1}`, `Paragraph ${at.n || at.p + 1}`) : say(`Párrafo ${at.n || at.p + 1}, frase ${at.s + 1}`, `Paragraph ${at.n || at.p + 1}, sentence ${at.s + 1}`);
   }
   const words = [plan.A.reduce((n, u) => n + u.words, 0), plan.B.reduce((n, u) => n + u.words, 0)];
-  return { changes, clauses: textClauses(plan, words), plan, measures: { words, paragraphs: plan.paragraphs, sentences: [plan.A.length, plan.B.length] } };
+  return { changes, clauses: textClauses(plan, cutA || cutB ? [0, 0] : words), plan, partial: cutA || cutB, measures: { words, paragraphs: plan.paragraphs, sentences: [plan.A.length, plan.B.length] } };
 }
 
 /** The same word put in place of another again and again. */
@@ -449,7 +454,7 @@ const showCell = (c, lang) => { const v = valueOf(c); return typeof v === 'numbe
 /** A number written by a person: «1.284,50 €», "3,5 %", "1,234.5". null when it is not one. */
 export function parseNumber(value) {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  const m = /^([€$£]?\s*[-+−]?\s*[€$£]?\s*)(\d[\d.,\s\u00a0]*)([^\d]{0,8})$/u.exec(squash(value)); if (!m || /[/:]/.test(m[3])) return null;
+  const m = /^([≈~]?\s*[€$£]?\s*[-+−]?\s*[€$£]?\s*)(\d[\d.,\s\u00a0]*)([^\d]{0,8})$/u.exec(squash(value)); if (!m || /[/:]/.test(m[3])) return null;
   let s = m[2].replace(/[\s\u00a0]/g, '').replace(/[.,]$/, ''); const dot = s.lastIndexOf('.'); const comma = s.lastIndexOf(',');
   if (dot >= 0 && comma >= 0) s = dot > comma ? s.replaceAll(',', '') : s.replaceAll('.', '').replace(',', '.');
   else if (/^\d{1,3}([.,]\d{3})+$/.test(s) && !/^0/.test(s)) s = s.replace(/[.,]/g, ''); else s = s.replace(',', '.');
@@ -497,7 +502,11 @@ function planTable(a, b) {
 }
 
 function compareTable(a, b) {
-  const plan = planTable(a, b); const { CA, CB, RA, RB, colB, toA, toB, jumped, colsMoved, keyCol } = plan; const changes = [];
+  const plan = planTable(a, b); const { CA, CB, colB, toA, toB, jumped, colsMoved, keyCol } = plan; const changes = []; const cutA = a.total > (a.rows || []).length; const cutB = b.total > (b.rows || []).length;
+  if (cutA || cutB) {                                                               // only the first rows came: what is beyond them is neither new nor gone
+    const lastA = toB.reduce((n, j, i) => (j >= 0 ? i : n), -1); const lastB = toA.reduce((n, i, j) => (i >= 0 ? j : n), -1); if (cutB) plan.RA = plan.RA.slice(0, lastA + 1); if (cutA) plan.RB = plan.RB.slice(0, lastB + 1);
+  }
+  const { RA, RB } = plan;
   const colName = (c, k) => each((l) => squash(both(c, l)) || (l === 'es' ? `columna ${k + 1}` : `column ${k + 1}`));
   const wordy = (rows, width) => { for (let k = 0; k < width; k += 1) { const seen = rows.slice(0, 200).map((r) => cellText(r[k])).filter(Boolean); if (seen.length && seen.filter((v) => parseNumber(v) === null).length > seen.length * 0.7) return k; } return -1; };
   const nameA = keyCol ? keyCol[0] : wordy(RA, CA.length); const nameB = keyCol ? keyCol[1] : wordy(RB, CB.length);
@@ -568,8 +577,8 @@ function compareTable(a, b) {
     const sum = (rows, k) => { let s = 0; let n = 0; let filled = 0; for (const r of rows) { const t = cellText(r[k]); if (!t) continue; filled += 1; if (t.endsWith('%')) return null; const v = parseNumber(valueOf(r[k])); if (v !== null) { s += v; n += 1; } } return filled > 1 && n >= filled * 0.9 ? s : null; };
     const x = sum(RA, i); const y = x === null ? null : sum(RB, j); if (y === null) continue; const d = Math.round((y - x) * 1e6) / 1e6; if (d && changes.length > 1 && (!top || Math.abs(d / (Math.abs(x) + 1)) > Math.abs(top.d / (Math.abs(top.x) + 1)))) top = { d, x, name: colName(CB[j], j) };
   }
-  if (top) add(4.5, `${top.name.es} suma ${num(Math.abs(top.d), 'es')} ${top.d > 0 ? 'más' : 'menos'}`, `${top.name.en} adds up to ${num(Math.abs(top.d), 'en')} ${top.d > 0 ? 'more' : 'less'}`);
-  return { changes, clauses: out, plan, measures: { rows: [a.total ?? RA.length, b.total ?? RB.length], columns: [CA.length, CB.length] } };
+  if (top && !cutA && !cutB) add(4.5, `${top.name.es} suma ${num(Math.abs(top.d), 'es')} ${top.d > 0 ? 'más' : 'menos'}`, `${top.name.en} adds up to ${num(Math.abs(top.d), 'en')} ${top.d > 0 ? 'more' : 'less'}`);
+  return { changes, clauses: out, plan, partial: cutA || cutB, measures: { rows: [a.total ?? RA.length, b.total ?? RB.length], columns: [CA.length, CB.length] } };
 }
 
 function mergeTable(a, b, plan, changes, keep) {
@@ -748,7 +757,7 @@ function compareImage(a, b) {
   if (!a.pixels || !b.pixels) return { changes, clauses: out, plan: {}, measures: {}, unknown: !changes.length && a.src !== b.src };
   const r = comparePixels(a.pixels, b.pixels);
   if (r.tone) { const t = r.tone; const es = []; const en = []; if (Math.abs(t.light) >= 4) { es.push(t.light > 0 ? 'más clara' : 'más oscura'); en.push(t.light > 0 ? 'lighter' : 'darker'); } const warm = t.red - t.blue; if (Math.abs(warm) >= 5) { es.push(warm > 0 ? 'más cálida' : 'más fría'); en.push(warm > 0 ? 'warmer' : 'cooler'); } if (!es.length) { es.push('con otro color'); en.push('in another colour'); }
-    changes.push({ op: 'change', how: 'tone', path: 'tone', label: say('Luz y color', 'Light and colour'), before: null, after: say(listed(es, 'es'), listed(en, 'en')), amount: t }); add(7, `${listed(es, 'es')}`, `${listed(en, 'en')}`); }
+    changes.push({ op: 'change', how: 'tone', path: 'tone', label: say('Luz y color', 'Light and colour'), before: null, after: say(listed(es, 'es'), listed(en, 'en')), amount: t }); out.push({ weight: 7, es: listed(es, 'es'), en: listed(en, 'en'), lone: ['imagen ', 'picture '] }); }
   for (const g of r.regions) { const [x0, y0, x1, y1] = g.box; const w = [third((y0 + y1) / 2), third((x0 + x1) / 2)]; const wide = x1 - x0 > 0.7 && y1 - y0 > 0.7; changes.push({ op: 'change', how: 'region', path: `region/${changes.length + 1}`, label: each((l) => { const s = wide ? (l === 'es' ? 'casi toda la imagen' : 'nearly the whole picture') : WHERE[l][w[0]][w[1]]; return s[0].toUpperCase() + s.slice(1); }), before: null, after: null, box: g.box.map((v) => Math.round(v * 1e4) / 1e4), share: Math.round(g.share * 1e4) / 1e4 }); }
   const spots = r.regions; const pct = r.share * 100; const amount = (l) => (pct < 1 ? (l === 'es' ? 'menos de un 1 %' : 'less than 1%') : l === 'es' ? `un ${num(pct, l, 0)} %` : `${num(pct, l, 0)}%`);
   if (spots.length) { const c = changes.find((x) => x.how === 'region'); const place = (l) => { const s = both(c.label, l); return s[0].toLowerCase() + s.slice(1); }; const wide = /toda/.test(c.label.es); const main = spots.length === 1 || spots[0].share > r.share * 0.6;
@@ -821,7 +830,7 @@ function compareBlocks(x, y) {
     return { kind, changes: [c], clauses: [{ weight: 6, es: x ? `fuera: ${NEW[kind][0]}${size('es')}` : `nuevo: ${NEW[kind][0]}${size('es')}`, en: x ? `out: ${NEW[kind][1]}${size('en')}` : `new: ${NEW[kind][1]}${size('en')}` }], plan: {}, measures: {} }; }
   if (readers[kind]) { const r = readers[kind](x, y); if (r) return { kind, ...r }; }
   switch (kind) {
-    case 'text': return { kind, ...compareText(String(x.text ?? ''), String(y.text ?? '')) };
+    case 'text': return { kind, ...compareText(String(x.text ?? ''), String(y.text ?? ''), Boolean(x.truncated), Boolean(y.truncated)) };
     case 'code': return { kind, ...compareCode(x.text, y.text) };
     case 'table': return { kind, ...compareTable(x, y) };
     case 'image': return { kind, ...compareImage(x, y) };
@@ -860,8 +869,8 @@ export function compare(a, b, { names = {} } = {}) {
   for (const [i, j] of pairs) {
     let [x, y] = [i < 0 ? null : ba[i], j < 0 ? null : bb[j]]; if (x && y && x.as !== y.as && [x.as, y.as].includes('gallery')) { x = x.as === 'image' ? { as: 'gallery', images: [x], total: 1 } : x; y = y.as === 'image' ? { as: 'gallery', images: [y], total: 1 } : y; }
     const r = compareBlocks(x, y); const n = parts.length; r.changes.forEach((c) => { c.part = n; changes.push(c); }); const main = parts.length === 0 || r.kind !== 'facts';
-    clauses.push(...r.clauses.map((c) => ({ ...c, weight: main ? c.weight - n * 0.01 : c.weight * 0.6 })));
-    parts.push({ as: r.kind, a: i, b: j, same: !r.changes.length && !r.unknown, unknown: Boolean(r.unknown), count: r.changes.length, summary: inOneLine(r.clauses), measures: r.measures, plan: r.plan });
+    clauses.push(...r.clauses.map((c) => ({ ...c, ...(c.lone && pairs.length > 1 ? { es: c.lone[0] + c.es, en: c.lone[1] + c.en } : {}), weight: main ? c.weight - n * 0.01 : c.weight * 0.6 })));
+    parts.push({ as: r.kind, a: i, b: j, same: !r.changes.length && !r.unknown, unknown: Boolean(r.unknown), ...(r.partial ? { partial: true } : {}), count: r.changes.length, summary: inOneLine(r.clauses), measures: r.measures, plan: r.plan });
   }
   changes.forEach((c, k) => { c.id = 'c' + (k + 1); });
   const counts = { total: changes.length, change: 0, add: 0, remove: 0, move: 0 }; for (const c of changes) counts[c.op] += 1;

@@ -332,4 +332,4 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 
 Eventos: `materials.converted`, `materials.failed`, `materials.stale`.
 
-Herramientas MCP: `hub_things`, `hub_thing_preview`, `hub_routes`, `hub_convert`, `hub_convert_status`, `hub_convert_resume`, `hub_stale`, `hub_redo`, `hub_lineage`, `hub_materials`.
+Herramientas MCP: `hub_things`, `hub_thing_preview`, `hub_thing_versions`, `hub_routes`, `hub_convert`, `hub_convert_status`, `hub_convert_resume`, `hub_stale`, `hub_redo`, `hub_lineage`, `hub_materials`.

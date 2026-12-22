@@ -183,18 +183,19 @@ function cached(key, ms, make) {
 const forget = (part) => { for (const key of [...cache.keys()]) if (key.includes(part)) cache.delete(key); };
 
 /** The preview of a thing with every address ready for this page. Its own app answers first; else the Hub. */
-export function previewOf(uri, { revision = '', at = '' } = {}) {
+export function previewOf(uri, { revision = '', at = '', full = false } = {}) {
   const old = (revision ? '&revision=' + q(revision) : '') + (at ? '&at=' + q(at) : '');      // an earlier version: the app's own, or the one the Hub kept
-  return cached('preview ' + uri + old, 20000, async () => {
+  const whole = full ? '&full=1' : '';
+  return cached('preview ' + uri + old + whole, 20000, async () => {
     await ready;
     const parsed = parse(uri);
     if (parsed && parsed.app === info.app && info.things) {
       try {
-        const data = await ask('things/preview?uri=' + q(uri) + old, { base: FAMILY });
+        const data = await ask('things/preview?uri=' + q(uri) + old + whole, { base: FAMILY });
         if (!old || data.asked || (revision && String(data.revision || '') === revision)) return data;
       } catch (error) { if (error.status === 404 && !old) throw error; }
     }
-    return prefixed(await ask('/api/things/preview?uri=' + q(uri) + old));
+    return prefixed(await ask('/api/things/preview?uri=' + q(uri) + old + whole));
   });
 }
 function prefixed(data) {

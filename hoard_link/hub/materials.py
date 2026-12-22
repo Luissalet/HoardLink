@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from typing import Any, Optional
 from urllib.parse import parse_qs, quote, urlsplit
 
@@ -52,6 +53,7 @@ TICK_S = 1.0
 ASSET_KEEP_BYTES = 2_000_000
 ASSET_KEEP_FILES = 3000
 RANGE_BYTES = 8 * 1024 * 1024
+KEEP_VERSIONS = 30        # earlier views of each thing
 RESUME_DELAY_S = 12.0
 _COLUMNS = "uri, app, kind, type, title, summary, updated, created, revision, project_uri, project_title, formats, seen"
 
@@ -78,6 +80,7 @@ class MaterialsFacet(Facet):
             CREATE INDEX IF NOT EXISTS things_app ON things(app, updated DESC);
             CREATE TABLE IF NOT EXISTS asked (app TEXT PRIMARY KEY, seen REAL NOT NULL, full REAL NOT NULL, error TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS previews (uri TEXT PRIMARY KEY, revision TEXT NOT NULL, body TEXT NOT NULL, ts REAL NOT NULL, aspect REAL);
+            CREATE TABLE IF NOT EXISTS versions (uri TEXT NOT NULL, revision TEXT NOT NULL, body TEXT NOT NULL, ts REAL NOT NULL, until REAL NOT NULL, PRIMARY KEY (uri, revision));
             CREATE TABLE IF NOT EXISTS steps (step TEXT PRIMARY KEY, ok INTEGER NOT NULL DEFAULT 0, fail INTEGER NOT NULL DEFAULT 0, ms REAL NOT NULL DEFAULT 0,
                 error TEXT NOT NULL DEFAULT '', ts REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS made (id INTEGER PRIMARY KEY AUTOINCREMENT, flow_id TEXT NOT NULL, result_uri TEXT NOT NULL DEFAULT '',
@@ -471,17 +474,23 @@ class MaterialsFacet(Facet):
                 out[k] = self._relayed(app, v) if k in ("blocks", "images") else v
         return out
 
-    def preview(self, uri: Any) -> dict[str, Any]:
-        """The app's own view of a thing, or the last one kept when the app does not answer (``saved: true``)."""
+    def preview(self, uri: Any, revision: str = "", at: str = "", full: bool = False) -> dict[str, Any]:
+        """The app's own view of a thing, or the last one kept when the app does not answer (``saved: true``). ``revision`` or
+        ``at`` (a date): an earlier version, from the app or from what the Hub kept. ``full``: texts and tables whole."""
         ref = fm.parse_uri(uri)
         if ref is None:
             return {"ok": False, "status": 400, "reason": "bad_uri", "error": "uri must be hoard://<app>/<kind>/<id>"}
         row = self._kept(ref)
         key, name, reason = row["uri"] if row else ref.uri, self.registry().names.get(ref.app, ref.app), "stopped"
+        if revision or at:
+            return self._version(ref, key, name, str(revision), str(at), full)
         if self.status(ref.app)["running"]:
-            status, body = self.ask(ref.app, f"{fm.PREVIEW_PATH}?uri={quote(ref.uri, safe='')}", timeout=20.0)
+            status, body = self.ask(ref.app, f"{fm.PREVIEW_PATH}?uri={quote(ref.uri, safe='')}{'&full=1' if full else ''}", timeout=20.0)
             if status == 200 and isinstance(body, dict) and isinstance(body.get("blocks"), list):
                 shown = {**self._relayed(ref.app, body), "app": ref.app, "app_name": name, "saved": False}
+                if full:
+                    return shown
+                self._archive(key, str(body.get("revision") or ""))
                 self.write("INSERT INTO previews(uri, revision, body, ts, aspect) VALUES(?,?,?,?,?) ON CONFLICT(uri) DO UPDATE SET revision=excluded.revision, "
                            "body=excluded.body, ts=excluded.ts, aspect=coalesce(excluded.aspect, previews.aspect)",
                            (key, str(body.get("revision") or ""), json.dumps(shown, ensure_ascii=False), time.time(), self._aspect(shown)))
@@ -498,6 +507,98 @@ class MaterialsFacet(Facet):
         blocks = [{"as": "text", "text": row["summary"], "format": "plain", "truncated": False}] if row["summary"] else []
         return {"ok": True, "v": fm.VERSION, "uri": key, "app": ref.app, "app_name": name, "title": row["title"], "type": row["type"], "revision": row["revision"],
                 "summary": row["summary"], "updated": row["updated"], "blocks": blocks, "saved": True, "reason": reason}
+
+    # -- earlier versions ------------------------------------------------------------------------------------------------------------
+    def _archive(self, uri: str, revision: str) -> None:
+        """The view kept of a thing goes to its earlier versions when another revision takes its place, with its pictures."""
+        old = next(iter(self.rows("SELECT revision, body, ts FROM previews WHERE uri=?", (uri,))), None)
+        if not old or not old["revision"] or old["revision"] == revision:
+            return
+
+        def keep(node: Any) -> Any:
+            if isinstance(node, list):
+                return [keep(v) for v in node]
+            if not isinstance(node, dict):
+                return node
+            out = {}
+            for k, v in node.items():
+                if k in ("src", "poster", "image") and isinstance(v, str) and v.startswith("/api/things/asset?app="):
+                    query = parse_qs(urlsplit(v).query)
+                    out[k] = self._archive_asset(query["app"][0], query["src"][0]) or v
+                else:
+                    out[k] = keep(v) if k in ("blocks", "images") else v
+            return out
+
+        try:
+            body = json.dumps(keep(json.loads(old["body"])), ensure_ascii=False)
+        except (ValueError, KeyError, OSError):
+            return
+        self.write("INSERT INTO versions(uri, revision, body, ts, until) VALUES(?,?,?,?,?) ON CONFLICT(uri, revision) DO UPDATE SET body=excluded.body, until=excluded.until",
+                   (uri, old["revision"], body, old["ts"], time.time()))
+        self.write("DELETE FROM versions WHERE uri=? AND revision NOT IN (SELECT revision FROM versions WHERE uri=? ORDER BY until DESC LIMIT ?)", (uri, uri, KEEP_VERSIONS))
+
+    def _archive_asset(self, app: str, src: str) -> Optional[str]:
+        """The address of a copy that no longer changes of a picture the Hub kept, or None when it has none."""
+        kept = os.path.join(self.folder, "assets", hashlib.sha1(f"{app} {src}".encode()).hexdigest())
+        if not os.path.isfile(kept) or not os.path.isfile(kept + ".type"):
+            return None
+        with open(kept, "rb") as fh:
+            body = fh.read()
+        with open(kept + ".type", encoding="utf-8") as fh:
+            kind = fh.read()
+        name = hashlib.sha256(body).hexdigest()
+        target = os.path.join(self.folder, "versions", name)
+        if not os.path.isfile(target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            for path, data in ((target + ".type", kind.encode("utf-8")), (target, body)):
+                with open(path, "wb") as fh:
+                    fh.write(data)
+        return f"/api/things/asset?kept={name}"
+
+    def kept_asset(self, name: str) -> Any:
+        path = os.path.join(self.folder, "versions", name)
+        if not re.fullmatch(r"[0-9a-f]{64}", name) or not os.path.isfile(path):
+            return {"ok": False, "status": 404, "error": "not found"}
+        with open(path, "rb") as fh, open(path + ".type", encoding="utf-8") as kind:
+            return Reply(body=fh.read(), content_type=kind.read(), headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    def _version(self, ref: fm.Ref, key: str, name: str, revision: str, at: str, full: bool) -> dict[str, Any]:
+        missing = {"ok": False, "status": 404, "reason": "no_version", "error": "that version is no longer kept"}
+        when = fm.iso(at) if at else ""
+        if at and not when:
+            return {"ok": False, "status": 400, "reason": "bad_date", "error": "at must be a date"}
+        if self.status(ref.app)["running"]:
+            asked = f"&revision={quote(revision, safe='')}" if revision else f"&at={quote(when or '', safe='')}"
+            status, body = self.ask(ref.app, f"{fm.PREVIEW_PATH}?uri={quote(ref.uri, safe='')}{asked}{'&full=1' if full else ''}", timeout=20.0)
+            # an app copied before this existed answers with the one of now: it only counts when that is the one asked for
+            if status == 200 and isinstance(body, dict) and isinstance(body.get("blocks"), list) and (body.get("asked") or (revision and str(body.get("revision") or "") == revision)):
+                return {**self._relayed(ref.app, body), "app": ref.app, "app_name": name, "saved": False, "asked": revision or when}
+        now = next(iter(self.rows("SELECT revision, body, ts FROM previews WHERE uri=?", (key,))), None)
+        if revision:
+            found = now if now and now["revision"] == revision else next(iter(self.rows("SELECT body, ts FROM versions WHERE uri=? AND revision=?", (key, revision))), None)
+        else:
+            stamp = datetime.fromisoformat(str(when).replace("Z", "+00:00")).timestamp()
+            found = now if now and now["ts"] <= stamp else next(iter(self.rows("SELECT body, ts FROM versions WHERE uri=? AND ts<=? ORDER BY ts DESC LIMIT 1", (key, stamp))), None)
+        return {**json.loads(found["body"]), "saved": True, "saved_at": fm.iso(found["ts"]), "asked": revision or when} if found else missing
+
+    def versions(self, uri: Any) -> dict[str, Any]:
+        """The versions of a thing the Hub can show, the one of now first."""
+        ref = fm.parse_uri(uri)
+        if ref is None:
+            return {"ok": False, "status": 400, "reason": "bad_uri", "error": "bad uri"}
+        row = self._kept(ref)
+        key = row["uri"] if row else ref.uri
+        now = self.rows("SELECT revision, body, ts, 0 AS until FROM previews WHERE uri=?", (key,))
+        old = self.rows("SELECT revision, body, ts, until FROM versions WHERE uri=? ORDER BY until DESC", (key,))
+        seen, out = set(), []
+        for r in [*now, *old]:
+            if r["revision"] in seen:
+                continue
+            seen.add(r["revision"])
+            view = json.loads(r["body"])
+            out.append({"revision": r["revision"], "title": view.get("title") or "", "summary": view.get("summary") or "", "since": view.get("updated") or fm.iso(r["ts"]),
+                        "until": fm.iso(r["until"]) if r["until"] else None, "now": not out and bool(now)})
+        return {"ok": True, "uri": key, "versions": out}
 
     def fetch(self, app_id: str, src: str, headers: Optional[dict[str, str]] = None, timeout: float = 60.0) -> tuple[Optional[int], dict[str, str], bytes]:
         """Bytes from an app, with its token."""
@@ -798,10 +899,14 @@ class MaterialsFacet(Facet):
         if path == "/api/things/one":
             return self.one(req.q("uri"))
         if path == "/api/things/preview":
-            return self.preview(req.q("uri"))
+            return self.preview(req.q("uri"), req.q("revision") or "", req.q("at") or "", req.q_bool("full"))
+        if path == "/api/things/versions":
+            return self.versions(req.q("uri"))
         if path == "/api/things/thumb":
             return self.thumb(req.q("uri"))
         if path == "/api/things/asset":
+            if req.q("kept"):
+                return self.kept_asset(str(req.q("kept")))
             return self.asset(req.q("app") or "", req.q("src") or "", str((req.headers or {}).get("Range") or ""))
         if path == "/api/things/material":
             got = self.take(req.q("uri") or "", req.q("type") or "")
@@ -879,6 +984,8 @@ class MaterialsFacet(Facet):
                   "offset": {"type": "integer", "minimum": 0}}),
             tool("hub_thing_preview", "Look at a thing without opening its app / ver una cosa sin abrir su app.\nThe content in blocks: text, table rows, pictures, sound, model size, "
                  "facts. With the app stopped, the last view kept (saved: true).", {"uri": uri}, ("uri",)),
+            tool("hub_thing_versions", "The earlier versions of a thing that can still be looked at / las versiones de antes de una cosa.\nNewest first, with revision and date. Read one with "
+                 "hub_compare: {\"before\": \"<uri>?revision=<revision>\", \"after\": \"<uri>\"}.", {"uri": uri}, ("uri",)),
             tool("hub_routes", "What can be done with a thing or a file, and through which apps / en qué se puede convertir.\nWithout to: everything, nearest first. With to: the ways to "
                  "that type, format, app or app/kind, best first, with id, steps, time and which apps would be started. from=audio/wav starts from a loose material; into=<uri> asks what "
                  "can be added to a thing. Run one with hub_convert. Keywords: convertir, camino, enviar a, transformar.",
@@ -922,6 +1029,7 @@ class MaterialsFacet(Facet):
             "hub_things": lambda a: self.things(type_=a.get("type") or "", app=a.get("app") or "", q=a.get("q") or "", since=a.get("since") or "", project=a.get("project") or "",
                                                 limit=a.get("limit") or 40, offset=a.get("offset") or 0),
             "hub_thing_preview": lambda a: clean(self.preview(a.get("uri"))),
+            "hub_thing_versions": lambda a: clean(self.versions(a.get("uri"))),
             "hub_routes": lambda a: clean(self.routes(uri=a.get("uri") or "", from_=a.get("from") or "", to=a.get("to") or "", into=a.get("into") or "", limit=a.get("limit") or 0,
                                                       outside=a.get("outside") is True)),
             "hub_convert": lambda a: clean(then(self.runner.convert({k: v for k, v in a.items() if k != "wait_s"}, by="hub-tool"), a)),
