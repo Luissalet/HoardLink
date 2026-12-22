@@ -455,12 +455,14 @@ def own(tmp_path):
     def call(name, arguments):
         if name == "note_add":
             notes.append(arguments["text"])
+        if name == "long":
+            return {"rows": ["row " * 10] * 2000}
         return {"notes": list(notes)} if name != "nothing" else None
 
     def app():
         made.append(1)
         whole = FastAPI()
-        whole.include_router(make_agent_router(tools_fn=lambda: [tool("notes"), tool("nothing"), tool("note_add", read_only=False)], call_fn=call,
+        whole.include_router(make_agent_router(tools_fn=lambda: [tool("notes"), tool("nothing"), tool("long"), tool("note_add", read_only=False)], call_fn=call,
                                                token_fn=lambda: read_or_create_token(folder / "mcp-token"), instructions="Own notes.", app_name="own", data_dir=str(folder)))
         return whole
 
@@ -478,7 +480,8 @@ async def test_with_the_app_closed_the_same_route_answers_here_and_keeps_the_his
     monkeypatch.setenv("HOARD_AGENT_SESSION", "talk-1")
     b = CatalogBridge(app="own", service="own-hoard", package="own", default_port=net.free_port(), token_file=folder / "mcp-token", local=local)
     assert not b.autostart_enabled() and "note_add" in {t["name"] for t in await b.list_tools()}
-    assert not folder.exists()                                              # listing touches nothing
+    assert len((await b.call("long")).body["rows"]) == 2000                 # and whole
+    assert not folder.exists()                                              # neither listing nor reading writes
     assert (await b.call("note_add", {"text": "one"})).body == {"notes": ["one"]}
     assert (await b.call("nothing")).body is None and not (await b.call("nothing")).is_error
     assert (await b.call("missing")).body["code"] == "unknown_tool"

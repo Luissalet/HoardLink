@@ -611,7 +611,7 @@ class CatalogBridge:
                 else:
                     here = self.local is not None and status == 401      # the one on that port keeps its data in another folder
             if here:
-                headers["Authorization"] = "Bearer " + await asyncio.to_thread(tokens.read_or_create_token, self._token_path())
+                headers.pop("Authorization")
                 status, body, raw = await self._here("POST", "/api/agent/call", payload, headers)
         except _ConnectFailed:
             if retry and await asyncio.to_thread(self.start_app):
@@ -633,7 +633,7 @@ class CatalogBridge:
             self._local_app = await asyncio.to_thread(self.local)        # type: ignore[arg-type]
         data = b"" if payload is None else json.dumps(payload).encode("utf-8")
         given = {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json", "Content-Length": str(len(data)), **dict(headers or {})}
-        scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": method, "scheme": "http", "path": path,
+        scope = {"type": "http", tokens.IN_PROCESS: True, "asgi": {"version": "3.0", "spec_version": "2.3"}, "http_version": "1.1", "method": method, "scheme": "http", "path": path,
                  "raw_path": path.encode(), "query_string": b"", "root_path": "", "client": ("127.0.0.1", 0), "server": ("127.0.0.1", self.port),
                  "headers": [(k.lower().encode("latin-1"), v.encode("latin-1", "replace")) for k, v in given.items()]}
         status, parts, asked = 500, [], False
