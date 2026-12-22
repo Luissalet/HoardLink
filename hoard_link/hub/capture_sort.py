@@ -215,6 +215,22 @@ def first_line(text: str) -> str:
     return ""
 
 
+def calm(text: str, *, name: bool = True) -> str:
+    """«ELECTRO SALINAS S.L.» as «Electro Salinas S.L.», and an article («name=False») as a sentence. Anything not all in capitals stays."""
+    letters = re.sub(r"[^A-Za-zÀ-ÿ]", "", text)
+    if len(letters) < 5 or letters != letters.upper() or " " not in text.strip() and len(letters) < 7:
+        return text
+
+    def word(m: re.Match[str]) -> str:
+        w, first = m[0], not re.search(r"\w", text[:m.start()])
+        if re.search(r"\d", w) or re.fullmatch(r"(?:[A-Z]\.){2,}[A-Z]?|S\.?[AL]\.?[UL]?\.?|IVA|NIF|CIF|ITV|USB|LED|TV|HD|IBI|DNI|II|III|IV", w) or not name and not re.search(r"[AEIOUÁÉÍÓÚÜ]", w):
+            return w
+        if first or name and w.lower() not in ("de", "del", "la", "las", "el", "los", "y", "e", "en", "a", "para", "of", "the", "and"):
+            return w[:1] + w[1:].lower()
+        return w.lower()
+    return re.sub(r"(?:[A-ZÀ-Þ]\.){2,}[A-ZÀ-Þ]?|[\wÀ-ÿ]+", word, text)
+
+
 def warranty_months(folded: str) -> Optional[int]:
     if not has(folded, r"garanti|warranty"):
         return None
@@ -343,6 +359,9 @@ def sort(r: Any, *, today: Optional[date] = None, names: Iterable[str] = ()) -> 
     out = sorted(best.values(), key=lambda g: -g.score)
     for g in out:
         g.title = g.title or r.title or first_line(r.text) or r.name or g.label()["es"]
+        for one in (g, *g.also):                                         # a till shouts: names are kept as people write them
+            one.title = calm(one.title, name=one.what != "item")
+            one.data.update({k: calm(one.data[k], name=k == "merchant") for k in ("merchant", "name") if isinstance(one.data.get(k), str)})
     return out
 
 
@@ -808,4 +827,4 @@ def question(rows: list[Guess], r: Any) -> Optional[dict[str, Any]]:
     return {"text": {"es": f"¿{a['es']} o {b['es'][:1].lower() + b['es'][1:]}?", "en": f"{a['en']} or {b['en'][:1].lower() + b['en'][1:]}?"}, "options": whats[:3]}
 
 
-__all__ = ["Guess", "WHATS", "PAPERS", "sort", "certain", "settled", "question", "contact_of", "amount_of", "item_of", "warranty_months", "SURE"]
+__all__ = ["Guess", "WHATS", "PAPERS", "sort", "calm", "certain", "settled", "question", "contact_of", "amount_of", "item_of", "warranty_months", "SURE"]

@@ -51,7 +51,7 @@
   .cap-panel{inset:0;width:auto;border-radius:0;z-index:70;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
   .cap-cab{min-height:48px}.cap-pagina{border:0}
   .cap-l{min-height:56px}.cap-mini{width:42px;height:42px}
-  .cap-d{padding:2px 12px 14px}.cap-b .h-btn{flex:1 1 auto}.cap-b .h-btn-1{flex:1 1 100%}
+  .cap-d{padding:2px 12px 14px}.cap-b .h-btn{min-height:40px}
   .cap-datos .h-campo{height:40px;width:118px}.cap-datos .h-campo[type=date]{width:150px}
   .cap-tambien label{min-height:40px}.cap-l .h-btn-s{height:40px;min-width:40px}
 }

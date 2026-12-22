@@ -97,7 +97,7 @@ def test_one_receipt_is_a_paper_an_expense_and_an_object_with_its_warranty(house
     assert (entry["state"], entry["what"], entry["label"]["es"], entry["ask"]) == ("waiting", "paper", "Recibo", None)
     assert entry["places"][0]["id"] == "paper>kafka/document" and entry["places"][0]["label"]["es"] == "Guardar en Kafka"
     assert [(a["what"], a["picked"]) for a in entry["also"]] == [("expense", True), ("item", True)]
-    assert entry["also"][1]["title"].startswith("Lavadora Norvik") and entry["facts"][0]["value"]["es"].startswith("478")
+    assert entry["title"] == "Electro Salinas S.L." and entry["also"][1]["title"].startswith("Lavadora Norvik") and entry["facts"][0]["value"]["es"].startswith("478")
     done = facet.place({"id": entry["id"], "wait": 60})["entry"]
     assert done["state"] == "placed" and [p["app"] for p in done["placed"]] == ["kafka", "ledger", "homehoard"], done
     paper = done["placed"][0]["uri"]
@@ -303,6 +303,13 @@ def test_a_loaded_model_is_asked_only_when_the_rules_are_not_enough_and_never_ov
     hold.set()
     facet._model.submit(lambda: None).result(10)
     assert facet.view(slow["id"])["state"] == "placed" and facet.view(slow["id"])["placed"][0]["app"] == "mopple"
+
+
+def test_what_a_till_shouts_is_kept_as_people_write_it():
+    said = {"ELECTRO SALINAS S.L.": "Electro Salinas S.L.", "AGUAS DE LA RIBERA, S.A.": "Aguas de la Ribera, S.A.", "ESTACIÓN DE SERVICIO KM 12": "Estación de Servicio Km 12", "CAJA3": "CAJA3",
+            "Farmacia Otero": "Farmacia Otero", "BLQ": "BLQ"}
+    assert {k: capture_sort.calm(k) for k in said} == said
+    assert capture_sort.calm("HERVIDOR ELECTRICO BRISA 1,7L", name=False) == "Hervidor electrico brisa 1,7L"
 
 
 def test_the_form_reader_keeps_bytes_as_they_are():

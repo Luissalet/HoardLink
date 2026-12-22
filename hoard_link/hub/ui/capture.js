@@ -123,7 +123,7 @@ function rowOf(e, i) {
   const on = e.id === S.sel, p = e.places?.[0];
   const short = busy(e) || e.later ? '' : e.ask ? '' : p ? `<button type="button" class="h-btn h-btn-s" data-a="take" title="${esc(L(p.label))}">${esc(p.app_name)}</button>` : '';
   return `<li class="cap-f" data-id="${e.id}" ${on ? 'aria-current="true"' : ''} tabindex="${on || !S.sel && !i ? 0 : -1}">
-    <div class="cap-l">${thumb(e)}<span class="cap-t"><b>${esc(S.title[e.id] || e.title)}</b><small>${line(e)}</small></span>${on ? `<button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="more" aria-label="${tr('Más', 'More')}" title="${tr('Más', 'More')}">${icon('more')}</button>` : short}</div>${on && !busy(e) && !e.later ? detail(e) : ''}</li>`;
+    <div class="cap-l">${thumb(e)}<span class="cap-t"><b title="${esc(S.title[e.id] || e.title)}">${esc(S.title[e.id] || e.title)}</b><small>${line(e)}</small></span>${on ? `<button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="more" aria-label="${tr('Más', 'More')}" title="${tr('Más', 'More')}">${icon('more')}</button>` : short}</div>${on && !busy(e) && !e.later ? detail(e) : ''}</li>`;
 }
 // What this device keeps until there is a connection: it is not in the Hub yet.
 function queuedRow(r) {
@@ -142,7 +142,7 @@ function detail(e) {
 }
 function placedRow(e) {
   const done = (e.placed || []).filter(p => p.state === 'done');
-  return `<li class="cap-f" data-id="${e.id}" tabindex="0"><div class="cap-l">${thumb(e)}<span class="cap-t"><b>${esc(e.title)}</b><small>${tr('En', 'In')} ${esc(names([...new Set(done.map(p => p.app_name))]))}${done.some(p => p.auto) ? tr(', fue solo', ', by itself') : ''}</small></span><small class="cap-h">${esc(when(done[0]?.at || e.at))}</small>${done[0]?.uri ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="open">${tr('Abrir', 'Open')}</button>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="undo">${tr('Deshacer', 'Undo')}</button></div></li>`;
+  return `<li class="cap-f" data-id="${e.id}" tabindex="0"><div class="cap-l">${thumb(e)}<span class="cap-t"><b title="${esc(e.title)}">${esc(e.title)}</b><small>${tr('En', 'In')} ${esc(names([...new Set(done.map(p => p.app_name))]))}${done.some(p => p.auto) ? tr(', fue solo', ', by itself') : ''}</small></span><small class="cap-h">${esc(when(done[0]?.at || e.at))}</small>${done[0]?.uri ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="open">${tr('Abrir', 'Open')}</button>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="undo">${tr('Deshacer', 'Undo')}</button></div></li>`;
 }
 function habitRow(h, i) {
   const left = h.left === 1 ? tr('Una vez más y va solo', 'Once more and it goes by itself') : tr(`${h.left} veces más y va solo`, `${h.left} more times and it goes by itself`);
