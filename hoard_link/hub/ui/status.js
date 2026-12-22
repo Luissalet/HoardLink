@@ -435,10 +435,11 @@
     }
     for (const box of [...mounts]) { if (!box.isConnected && box.dataset.keep !== '1') { mounts.delete(box); continue; } kinds[box.dataset.hubStatus](box); }
   }
-  window.addEventListener('hub:snapshot', event => {
-    const d = event.detail; snap = d.snapshot; apps = d.apps || []; busy = new Set(d.busy || []); fPending = new Set(d.faustusPending || []); batchBusy = !!d.batchBusy;
+  const read = d => {
+    snap = d.snapshot; apps = d.apps || []; busy = new Set(d.busy || []); fPending = new Set(d.faustusPending || []); batchBusy = !!d.batchBusy;
     renderAll();
-  });
+  };
+  window.addEventListener('hub:snapshot', event => read(event.detail));
   window.addEventListener('hub:leases', event => { gpu = event.detail; renderAll(); });
   document.addEventListener('click', event => { if (event.target.closest?.('#btn-lang')) setTimeout(renderAll, 0); });
   // An app's Manage menu floats over the grid: close it when the click lands elsewhere or on Escape.
@@ -450,5 +451,6 @@
     table: (box, {keep = false} = {}) => { if (keep) box.dataset.keep = '1'; return mount(box, 'table'); },
     counts: tally,
   };
-  statusbar();
+  gpu = window.hubLeasesRead || null;
+  if (window.hubRead) read(window.hubRead); else statusbar();      // app.js may have read them before this file was here
 })();

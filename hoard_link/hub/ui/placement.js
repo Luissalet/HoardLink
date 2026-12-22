@@ -253,6 +253,7 @@
   }
 
   window.HubPlacement = { state: () => state, controls, arrow };
+  if (window.hubRead?.snapshot?.placement) state = window.hubRead.snapshot.placement;
   window.addEventListener("hub:snapshot", (ev) => {
     const snap = ev.detail && ev.detail.snapshot;
     if (snap && snap.placement && !polling) {

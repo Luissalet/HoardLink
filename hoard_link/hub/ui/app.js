@@ -137,7 +137,8 @@
     if (!snapshot) return;
     const availableApps = catalogApps();
     window.dispatchEvent(new CustomEvent('hub:apps', {detail: {apps: availableApps}}));
-    window.dispatchEvent(new CustomEvent('hub:snapshot', {detail: {snapshot, apps: availableApps, busy: [...busy], faustusPending: [...faustusPending], batchBusy}}));
+    window.hubRead = {snapshot, apps: availableApps, busy: [...busy], faustusPending: [...faustusPending], batchBusy};      // kept for whoever is loaded after it was said
+    window.dispatchEvent(new CustomEvent('hub:snapshot', {detail: window.hubRead}));
     const apps = availableApps.filter((a) => {
       if (stateFilter === "running" && (a.state !== "running" || a.asleep)) return false;
       if (stateFilter === "asleep" && !a.asleep) return false;
@@ -713,6 +714,7 @@
     if (!d) return;
     const leases = d.leases || [], queue = d.queue || [];
     const probeFailed = d.inventory_status === "error";
+    window.hubLeasesRead = d;
     window.dispatchEvent(new CustomEvent('hub:leases', {detail: d}));
     $("#gpu-summary").textContent = t("gpu_summary", probeFailed ? "?" : (d.gpus || []).length, leases.length, queue.length);
     const cards = $("#gpu-cards");
