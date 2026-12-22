@@ -583,6 +583,7 @@
     const app = () => snapshot.apps.find((a) => a.id === id());
     const run = (action, body, okMsg) => appAction(id(), action, body, okMsg);
     $(".act-window", el).onclick = () => window.hubOpenApplication(id());
+    $(".card-head", el).onclick = () => { if (matchMedia("(max-width:760px)").matches) $(".act-window", el).click(); };      // on a phone one presses the app itself
     $(".act-browser", el).onclick = () => run("open", { mode: "browser" }, t("opened"));
     $(".act-start", el).onclick = () => run("start", {}, t("started"));
     $(".act-stop", el).onclick = () => run("stop", {}, t("stopped"));
@@ -840,7 +841,7 @@
     refreshing = (async () => {
       try {
         snapshot = await api("/api/apps");
-        loginState = await api("/api/autostart");
+        loginState = await api("/api/autostart").catch(() => loginState);      // the apps are shown without it
         render();
         refreshLeases();
         refreshLanes();

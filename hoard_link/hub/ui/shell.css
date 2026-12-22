@@ -44,6 +44,7 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 #est-hub{display:flex;flex:1;min-width:0;padding:0!important;gap:0!important}#hub-place:empty{display:none!important}
 :is(.mz-est,#est-hub)>*{display:flex;align-items:center;gap:7px;padding:0 9px;white-space:nowrap;border:0;background:none;text-decoration:none}
 #m-line{color:var(--hoard-acento-tinta);padding:0 6px}
+@media(max-width:760px){.mz-top:has(#m-line) #sphere-slot{display:none}}
 :is(.mz-est,#est-hub)>*+*{border-left:1px solid var(--hoard-linea-suave)}
 .mz-est button,.mz-est a{cursor:pointer}
 #est-hub>button:hover,#est-hub>a:hover{background:var(--hoard-pasar);color:var(--hoard-tinta)}

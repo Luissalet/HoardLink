@@ -3,7 +3,7 @@ import '/api/family/offline.js';
 import {$, el, esc, menu, notice, tr, when} from '/ui/desk_text.js';
 
 const off = window.hoardOffline, here = /^(localhost|127\.|\[::1\])/.test(location.hostname);
-let left = [], draw = () => {};
+let left = [], draw = () => {}, away = !off.online;
 const WHAT = [
   [/^\/api\/(proposals|night\/(deliveries|suggestion)|comeback)\//, 'Una decisión', 'A decision', 'ok'],
   [/^\/api\/night\/queue/, 'Para esta noche', 'For tonight', 'moon'],
@@ -46,7 +46,9 @@ export function start(paint, refresh) {
   addEventListener('hoard-offline', ({detail}) => {
     if (['queued', 'sent', 'failed', 'dropped'].includes(detail.what)) void count();
     if (detail.what === 'online' || detail.what === 'offline') show();
-    if (detail.what === 'online' || detail.what === 'sent') { clearTimeout(start.t); start.t = setTimeout(refresh, 400); }
+    // The worker says «online» to every page that opens: only who was without a connection has something to ask again.
+    if (detail.what === 'offline') away = true;
+    if (detail.what === 'online' && away || detail.what === 'sent') { away = false; clearTimeout(start.t); start.t = setTimeout(refresh, 400); }
     if (detail.what === 'failed') notice(`${what(detail).label}: ${detail.error}`, null, {bad: true});
   });
   // This computer always has its Hub at hand; a phone on the road does not.

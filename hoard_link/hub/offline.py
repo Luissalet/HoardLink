@@ -41,6 +41,7 @@ def build() -> str:
 READS = (
     r"/api/(apps|modes|talk|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo|travel)",
     r"/api/waiting/count",
+    r"/api/(facets|autostart|spheres)",                    # without them the older screens, and the apps in them, stay empty
     r"/api/desk(/(timeline|at|versions))?",
     r"/api/things/(one|preview|thumb)",
     r"/api/proposals/(count|[^/]+/[^/]+)",

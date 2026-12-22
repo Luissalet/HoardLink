@@ -20,7 +20,7 @@
   const sorted = list => [...list].sort((a, b) => (rank[stateOf(a)] - rank[stateOf(b)]) || a.name.localeCompare(b.name));
   const icon = app => window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon';
   function img(app, size) {
-    const i = node('img'); i.src = icon(app); i.alt = ''; i.width = i.height = size; i.loading = 'lazy';
+    const i = node('img'); i.loading = 'lazy'; i.src = icon(app); i.alt = ''; i.width = i.height = size;      // lazy first: with the address in place it is already on its way
     i.onerror = () => { if (!i.src.endsWith('/ui/fallback-icon.svg')) i.src = '/ui/fallback-icon.svg'; };
     return i;
   }
