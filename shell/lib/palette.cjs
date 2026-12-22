@@ -38,6 +38,8 @@ class Palette {
     this.page.tell({ do: 'open', n: turn, again: true, ...more });
     if (more.things) return;
     const chosen = await asked.chosen;
+    // How much and from where, never what: it tells whether this works with a program.
+    this.log('chosen', { exe: front?.exe || '', files: chosen?.paths?.length || 0, letters: chosen?.text?.length || 0, page: Boolean(chosen?.url), ms: Math.round(performance.now() - began) });
     if (turn !== this.turn || this.mode === 'hidden') return;
     const name = called(front, chosen);
     if (chosen && (chosen.paths?.length || chosen.text || chosen.url)) this.page.tell({ do: 'chosen', chosen, offered: !chosen.paths?.length && !chosen.text, from: name });
