@@ -60,3 +60,10 @@ def test_one_browser_chooses_and_another_follows(page_server):
         third.goto(ui_url(hub, "/#mesa"))
         third.locator(".mz-secc a", has_text="Mesa").wait_for()
         browser.close()
+
+
+def test_agents_can_ask_for_it_and_no_facet_fails_to_list_its_tools(caplog):
+    from hoard_link.hub import facets
+
+    names = [t["name"] for t in facets.catalogue()]
+    assert "hub_language" in names and "tools() failed" not in caplog.text

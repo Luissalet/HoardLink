@@ -58,7 +58,8 @@ class LanguageFacet(Facet):
             return None
         return deny_anonymous(req) or self.choose(req.body or {})
 
-    def tools(self) -> list[dict[str, Any]]:
+    @classmethod
+    def tools(cls) -> list[dict[str, Any]]:
         return [{"name": "hub_language", "description": "The language of the Hub's pages, in the window, the browser and the phone / idioma del Hub. Without arguments, which one; "
                  "with language (es, en, auto: the one of the computer), change it. Keywords: idioma, español, inglés, language.",
                  "inputSchema": {"type": "object", "properties": {"language": {"type": "string", "enum": list(CHOICES)}}}}]
