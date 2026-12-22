@@ -115,6 +115,8 @@ def test_a_scar_leaves_the_portrait_behind_and_not_the_voice(family, tmp_path): 
         assert portrait["result"]["uri"].endswith("/1") and offer["result"]["uri"].endswith("/2") and offer["state"] == "ok"
         assert tools.call(hub, "hub_world_redo", {"uri": "hoard://studio/portrait/1"})["state"] == "waiting_decision"
         assert tools.call(hub, "hub_world", {"made": "hoard://studio/portrait/2"})["is_offer"] is True
+        row = next(r for r in hub.facet("waiting").rows(fresh=True) if r["kind"] == "offer")                       # it waits with everything else
+        assert row["id"] == f"offer:{offer['id']}" and row["uri"].endswith("/2") and [x["body"]["keep"] for x in row["actions"]] == [True, False]
         assert tools.call(hub, "hub_world_decide", {"id": offer["id"], "keep": True})["kept"] is True
         kept = [r for r in tools.call(hub, "hub_world", {"uri": nerea})["made"] if r["type"] == "image"]
         assert [(r["result"]["uri"][-1], r["state"]) for r in kept] == [("2", "ok")] and tools.call(hub, "hub_stale", {})["total"] == 0
