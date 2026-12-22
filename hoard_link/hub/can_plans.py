@@ -29,10 +29,10 @@ from .find_words import _ALIKE, FORMATS, STOP, TYPE_WORDS, WORD, low, read_when,
 _DOING = """
 imprimir impreso impresion impresora imprimible print printed printable printer|
 escuchar oir oyendo audiolibro locutar narrar listen hear audiobook aloud|podcast audio sonido|leer lectura lector read reading|
-transcribir transcripcion transcribe|subtitulos subtitular srt subtitles captions|traducir traduccion translate|
+transcribir transcripcion transcribe|subtitulos subtitular srt subtitles captions|traducir traduccion translate|ingles frances italiano aleman portugues catalan gallego japones chino idioma english french italian german portuguese language|
 resumir resumen acta minutes summary summarize|vender venta vendo sell sale listing|publicar publicacion redes post publish share|
 estudiar repasar repaso examen aprender aprobar temario oposicion tarjetas test preguntas asignatura leccion study learn quiz exam|
-avisar aviso recordar recordatorio olvidar olvide plazo vence vencimiento caduca alarma remind reminder deadline|
+avisar aviso recordar recordatorio olvidar olvide plazo vence vencimiento caduca acabe termine expire alarma remind reminder deadline|
 vigilar vigila rastrear pendiente watch track monitor|comprar compra pedido conseguir buy purchase|precio oferta barato rebaja baje cheaper price vale valer valor cuesta costar worth value cost|
 paquete envio pedido llega mensajero parcel shipment delivery|guardar archivar conservar meter keep save store|
 ensenar presentar exponer presentacion diapositivas powerpoint slides charla present presentation show|pintar colorear color colores paint colour|
@@ -48,9 +48,9 @@ foto imagen fotografia photo picture image|documento papel pdf word document pap
 empleo trabajo oferta curriculum cv candidatura job|modelo entrenar entrenamiento training model|servidor ordenador pc computer|disco espacio disk space|pantalla monitor captura screen screenshot|
 factura recibo ticket invoice receipt|contrato poliza seguro contract insurance|impuestos renta hacienda declaracion tax taxes|empresa compania negocio company business|bolsa acciones cartera stocks portfolio|
 convertir pasar transformar sacar convert turn extract|firmar firma sign signature|juntar unir combinar merge join|comprimir ligero aligerar reducir pesa compress lighter smaller|descargar bajar download|
-organizar ordenar limpiar organize sort tidy|comparar diferencias diferencia compare difference|decidir elegir choose decide|planificar plan planear programar optimizar schedule optimise optimize|lista listado list|
+organizar ordenar limpiar organize sort tidy|comparar diferencias diferencia compare difference|decidir elegir choose decide|decision acuerdo acordar agreement|planificar plan planear programar optimizar schedule optimise optimize|lista listado list|
 fondo background|vectorial vector svg trazado|logotipo logo|recortar recorte crop cutout|sesion partida session|pausado pendiente empezado backlog unfinished paused|
-memoria preferencia prefiero memory preference|estilo tono style tone|doblaje doblar dub dubbing|horas hours|minutos minutes|filamento bobina rollo filament spool|
+memoria preferencia prefiero memory preference|estilo tono style tone|doblaje doblar dub dubbing|horas hours|minutos minutes|filamento bobina rollo plastico filament spool plastic|
 cargado loaded|aguantar aguanta soportar soporta resistir hold load|lavadora electrodomestico aparato appliance|error fallo contradiccion error mistake|continuidad coherencia continuity consistency|
 comprobar revisar comprueba check review verify|suscripcion cuota subscription|orador ponente speaker|repositorio codigo repo repository code|cabeza head|profundidad depth|camara camera|escanear escaneo scan|
 boceto esbozo sketch|proyecto project|regla norma rule|clase aula class lesson|deberes ejercicio homework exercise|semana semanal week weekly|cita appointment|habitacion sala room|pieza part|tornillo screw|
@@ -62,7 +62,7 @@ _FORMS: dict[str, str] = {}
 for _root, _said in {
     "leer": "lee lea lean leeme leame leanme lees leo leido leida leyendo leyera", "oir": "oye oiga oido oyendo oyera", "decir": "di dime diga digo dicho", "ver": "ve vea veo visto",
     "imprimir": "impreso impresa impresos impresas", "vender": "vendo venda vendes", "cenar": "ceno cenas cenamos cene", "jugar": "juego juegue jugamos", "seguir": "sigue siga sigo siguiendo", "pedir": "pide pida pido",
-    "traer": "trae traiga traigo", "aprender": "aprenda aprendo",
+    "traer": "trae traiga traigo", "decision": "decidio decidimos decidieron decidido decidida acordo acordamos acordaron", "aprender": "aprenda aprendo",
 }.items():
     for _word in _said.split():
         _FORMS[_word] = stem(_root)
@@ -91,13 +91,17 @@ _IDIOMS = tuple((re.compile(p), said) for p, said in (
 _WHILE = re.compile(r"\s*\b(?:mientras (?:conduzco|cocino|plancho|corro|camino|friego|limpio|ando|voy|viajo|entreno|hago la (?:comida|cena|compra))|while (?:i (?:drive|cook|walk|run|iron|clean)|driving|cooking|walking|running|cleaning))\b")
 #: Where it will be heard says nothing of what is heard: «quiero oír el cuento en el coche».
 _ON_THE_WAY = re.compile(r"(?<=\w)\s+(?:en|por) (?:el|la|mi) (?:coche|avion|tren|autobus|bus|metro|barco|cama|sofa|camino|viaje)\b")
+#: How much and how long before is what it is given, not what it is: «me debe veinte euros», «diez días antes de que acabe».
+_COUNT = r"(?:\d+(?:[.,]\d+)?|un[oa]?|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|treinta|cuarenta|cincuenta|sesenta|cien|mil|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|fifty)"
+_AMOUNT = re.compile(rf"(?<=\w)\s+(?:de )?{_COUNT} (?:euros?|dolares|dollars|€)(?!\w)|\b{_COUNT} (?:minutos?|horas?|dias?|semanas?|mes(?:es)?|minutes?|hours?|days?|weeks?|months?) (?:antes|before)\b")
 #: Phrases that are one thing, and the words that say it.
 _PHRASES = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:tres dimensiones|three dimensions)\b", "3d"), (r"\bjuego de (?:preguntas|tarjetas)\b", "test preguntas"),
     (r"\b(?:pon(?:le|er|erle|ga|me)?|dar(?:le)?|dale) (?:una )?cara a\b", "retrato de"), (r"\bput a face (?:to|on)\b", "portrait of"),
+    (r"\b(?:sub(?:e|ir)|pon(?:er)?|cuelga|colgar|mete(?:r)?|saca(?:r)?) (.{3,60}?) (?:a|en) la tienda\b|\b(?:sube|pon|cuelga|mete) (?:a|en) la tienda (.{3,60})", r"vender \1\2"),
 ))
 #: It wants to know, or to see, and not to have something made.
-_ASKS = re.compile(r"^(?:y |oye |dime |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|busca|buscame|buscar|encuentra|encuentrame|search|find|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
+_ASKS = re.compile(r"^(?:y |oye |dime |cuentame |explicame |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|busca|buscame|buscar|encuentra|encuentrame|search|find|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
 _LET = re.compile(r"^que (?:me|nos|se|lo|la|los|las|le|les|te) ")
 _PLEASE = re.compile(r"^(?:puedes|podrias|quieres|can you|could you|will you|would you|haz|make)\b")
 _MAY = re.compile(r"^[Qq]ue (?:(?:el|la|los|las|mi|mis|tu|tus|este|esta|estos|estas|ese|esa) |[A-ZÁÉÍÓÚÑ])")      # «que Mateo salga a combatir», «que el dragón tenga escamas»
@@ -142,7 +146,7 @@ add save read open note write remove delete change edit list set put busca busca
 #: Said around what is wanted, never what is wanted.
 EMPTY = STOP - frozenset("guarda abre abreme open busca buscame buscar search find".split()) | frozenset("""
 puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas ayudame ayuda favor porfa manera forma modo saber algo alguna algun
-poner pon ponme dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
+poner pon ponme ponle ponles ponlo ponla ponlos ponlas ponmelo ponmela ponselo cuentame cuentanos explicame dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
 todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar parece creo ver mira quiera would could want need please make let get put some something way able like
 lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
 dado dada dan doy hecho hecha hacen hace haya
@@ -395,6 +399,7 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
         folded = pattern.sub(instead, folded)
     if re.search(r"\b(?:oir|oirl[oae]s?|escuch\w+|leeme\w*|listen|hear)\b", folded):
         folded = _ON_THE_WAY.sub("", folded)
+    folded = _AMOUNT.sub(" ", folded)
     folded = _WHILE.sub(" escuchar", folded)                          # «mientras cocino»: to be listened to, and nothing about cooking
     asked.asks = bool(_ASKS.match(folded)) and not _MAY.match(spoken.strip()) and not (_LET.match(folded) and "é" not in spoken[:6].lower() and "¿" not in spoken)
     asked.latest = bool(_LATEST.search(folded))
@@ -732,6 +737,10 @@ class Catalogue:
 
         clear = {fm.split_type(t["type"])[0] for t, said in held if any(v > 0.95 for v in said) and roots_of(t.get("title")) & spoken}      # of what kind is what it names
 
+        # «El mapa de la costa» is not another thing of the costa, nor one it does not name.
+        said_of = {t["uri"]: roots_of(t.get("title")) & spoken for t, _ in held}
+        lesser = {uri for uri, some in said_of.items() if any(some < more and (some or len(more) > 1) for more in said_of.values())}
+
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
             ability, act, does = self.order[i], act_of.get(i, 0.0), row or rows.get(i) or nothing
             pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(does, said or nothing, into_said or nothing)]
@@ -748,7 +757,7 @@ class Catalogue:
             if thing is not None:
                 own = fm.split_type(thing["type"])[0]
                 more += 0.08 if own in asked.source else 0.0
-                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed and ability.source != "place" else 0.0) + (0.35 if guessed and own in clear else 0.0)      # «dibuja a Inés» is not for whoever else can be drawn
+                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed and ability.source != "place" else 0.0) + (0.45 if thing["uri"] in lesser and not fixed and ability.source != "place" else 0.35 if guessed and own in clear else 0.0)      # «dibuja a Inés» is not for whoever else can be drawn
                 if not fixed:                                         # it answers for the thing and not for what is to be done with it
                     left = [w * (1.0 - max(s, t)) for w, s, t in zip(weights, said or nothing, into_said or nothing)]
                     done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))
@@ -773,16 +782,17 @@ class Catalogue:
                 more += 0.08
             if ability.source == "tool":                              # and later still one whose only sentence is written for a model
                 less += TOOL + (0.0 if asked.asks else 0.03 if ability.reads else 0.0) + (0.06 if ability.does["es"] == ability.does["en"] else 0.0)
-                if ability.extra.get("ends") and not spoken & _ENDS:      # nobody is offered to delete what he did not ask to delete
+                if ability.extra.get("ends") and (asked.asks or not spoken & _ENDS):      # nobody is offered to delete what he did not ask to delete
                     less += 0.5
             if asked.asks:
                 more += 0.12 if ability.source == "tool" and ability.reads else 0.0
                 less += (0.0 if ability.reads else 0.04) if ability.source == "tool" else 0.25 if ability.source == "material" else 0.0
             score = cover + more * min(1.0, cover / 0.7) - less + NEAR * near.get(ability.key, 0.0) + min(0.06, 0.02 * used.get(ability.key, 0))
+            without = tuple(word for (word, _), value, lean in zip(asked.terms, pairs, asked.lean) if value < 0.3 and lean >= 0.6)
             alone = ability.source == "tool" and len(asked.terms) < 2 and not (verb or asked.asks or fixed)                      # one word looks for a thing: it orders nothing
-            sure = not alone and score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5) and (route is None or len(route.steps) == 1 or score >= 0.8) or ability.key in chosen
+            sure = not alone and score >= (0.62 if ability.source != "tool" or not without and act >= 0.35 else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5) and (route is None or len(route.steps) == 1 or score >= 0.8) or ability.key in chosen
             plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs), sure,
-                                tuple(word for (word, _), value, lean in zip(asked.terms, pairs, asked.lean) if value < 0.3 and lean >= 0.6)), found.get(ability.key)
+                                without), found.get(ability.key)
             if before is None or score > before.score + 1e-9:
                 if before is not None:
                     plan.others = ([before.thing] if before.thing else []) + before.others

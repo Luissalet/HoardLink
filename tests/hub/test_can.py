@@ -69,6 +69,24 @@ def test_said_as_people_talk(text, key, thing):
     assert (best.ability.key, best.thing["title"]) == (key, thing)
 
 
+def test_what_says_more_of_a_name_is_the_one_meant():
+    """«El mapa de la costa» is not the case about the costa, nor what the sentence does not name."""
+    case = _thing(5, "book", "chapter", "text", "Naufragios de la costa", ["text/markdown"])
+    coast = {**THINGS[2], "title": "Mapa de la costa de Valdehierro"}
+    deck = [p for p in _plans("una presentación con el mapa de la costa", things=[coast, case, *THINGS[:2]]) if p.ability.key == "slides:deck_from_markdown"]
+    assert not any(p.sure for p in deck)
+    assert _plans("una presentación con los naufragios de la costa", things=[coast, case, *THINGS[:2]])[0].thing["title"] == "Naufragios de la costa"
+
+
+def test_the_small_words_of_an_order_say_nothing():
+    assert [word for word, _ in cp.read("ponle precio al dragón articulado").terms] == ["precio", "dragon", "articulado"]
+    asked = cp.read("cuéntame qué se decidió con la editorial")
+    assert asked.asks and "acord" in {root for _, many in asked.terms for root in many}
+    assert [word for word, _ in cp.read("apunta que Marta me debe veinte euros").terms] == ["apunta", "marta", "debe"]
+    assert "diez" not in [word for word, _ in cp.read("avísame diez días antes de que acabe el contrato").terms]
+    assert "vend" in " ".join(root for _, many in cp.read("sube a la tienda el soporte de auriculares").terms for root in many)
+
+
 def test_two_things_named_one_goes_into_the_other():
     best = _plans("graba el mapa de Valdehierro en el soporte de auriculares")[0]
     assert best.ability.key == "workshop:engrave@piece" and best.thing["kind"] == "map" and best.into["kind"] == "piece"

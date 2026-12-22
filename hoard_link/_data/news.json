@@ -24,7 +24,7 @@
  {"app": "writer", "id": "printed-book", "goal": "write", "since": "2026-12-22", "weight": 2.0,
   "says": {"es": "Tu novela se ve como el libro impreso y sale lista para la imprenta, con cubierta y EPUB", "en": "Your novel shows as the printed book and comes out ready for the printer, with its cover and EPUB"},
   "does": {"es": "Enseña tu novela como el libro impreso", "en": "Shows your novel as the printed book"},
-  "try": {"open": "hoard://writer/project/$id#book", "with": "writer/project"}, "words": "libro maquetar maqueta imprenta pdf epub cubierta lomo pruebas corrector book typeset"},
+  "try": {"open": "hoard://writer/project/$id#book", "with": "writer/project"}, "words": "libro encuadernar encuadernado tapa maquetar maqueta imprenta pdf epub cubierta lomo pruebas corrector book typeset"},
  {"app": "hermes", "id": "travel-notebook", "goal": "write", "since": "2026-12-22", "weight": 2.45,
   "says": {"es": "En el viaje, deja fotos, voz y notas en el cuaderno: cada noche te espera hecha la página del día", "en": "On the trip, leave photos, voice and notes in the notebook: the page of the day is ready every night"},
   "does": {"es": "Abre el cuaderno del viaje", "en": "Opens the travel notebook"},
