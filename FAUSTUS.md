@@ -657,6 +657,13 @@ placement state instead of calling its own API. `Link.resolve` finds Faustus the
 with `where.placed`, the one rule every Hoard shares). `where.app_url("hermes")` and `appUrl("prometheus")` answer the same
 for the other apps that move.
 
+### What the whole family is doing
+
+`hub_map` tells an agent, in one call, which apps are working and on what, whose turns Faustus is attending, the share of
+the model each one has used, what waits for the person and what fails. With `about` (an app, a `hoard://` address, an
+errand or words of its title) it says why something has not come out; with `at`, what was going on at an earlier moment.
+The person sees the same in the Map section ([living map](docs/facets/live-map.md)).
+
 ### Local monitor capture policy
 
 The opt-in [monitor capture policy](docs/CAPTURE-POLICY.md) lets a worker validate each
