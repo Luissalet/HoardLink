@@ -347,6 +347,8 @@ class _Reader:
                         b -= 1
                     if b <= a:
                         continue
+                    if not item.get("raw") and item.get("fix") is None and not self.in_one_block(a, b):
+                        continue                                           # words of two paragraphs are not one turn
                     if item.get("raw"):
                         self.add(rule["id"], a, b, raw=True, fix="")
                         continue
@@ -356,6 +358,11 @@ class _Reader:
                     if text is not None:
                         text = self.replacement(text, m, a, b)
                     self.add(rule["id"], a, b, fix=text, hint=item.get("hint"))
+
+    def in_one_block(self, a: int, b: int) -> bool:
+        blocks = self.view.blocks
+        i = bisect.bisect_right(blocks, a, key=lambda x: x["start"]) - 1
+        return i < 0 or a >= blocks[i]["end"] or b <= blocks[i]["end"]
 
     def placed(self, at: str, a: int, b: int) -> bool:
         view = self.view

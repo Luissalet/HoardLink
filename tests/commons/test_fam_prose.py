@@ -116,3 +116,10 @@ def test_the_command_line(tmp_path, capsys):
     assert "FALTA open-mail" in capsys.readouterr().out
     fam_prose.main([str(page), "-g", "mail", "--fix"])
     assert capsys.readouterr().out == "Te mando la factura."
+
+
+def test_a_mark_stays_inside_its_paragraph():
+    text = "El cartero no era solo un cartero, sino un puente entre dos orillas.\n\nEs tarde. Era martes.\n\nNo es un río.\n\nEs un camino."
+    for found in fam_prose.check(text, genre="novel", lang="es")["findings"]:
+        assert "\n" not in found["quote"], found
+    assert any(f["id"] == "contrast" for f in fam_prose.check(text, genre="novel", lang="es")["findings"])

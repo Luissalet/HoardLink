@@ -156,7 +156,7 @@ rule("contrast", "contrast", "CCCCCFFC",
          p(r"no (?:es|era|fue|son|eran) (?:solo |sólo |simplemente |únicamente |exactamente |ya )?(?!que\b|posible|necesario|cierto|verdad)[^.;:!?\n]{2,70}(?:[.;:,—–]+ *—? *)(?:es|era|fue|son|eran) ", nb=1),
          p(r"no se trata(?:ba)? (?:solo |sólo |únicamente |simplemente |tanto )?de [^.;!?\n]{2,90}(?:sino|[.;:,—–]+ *se trata(?:ba)? de|[.;:,—–]+ *es |[.;:—–]+ *era )", nb=1),
          r"no (?:es|era) (?:una )?cuestión de [^.;!?\n]{2,60}sino",
-         p(r"no (?:es|era|fue) (?:un|una|el|la) [^.;:!?\n]{2,50}, sino (?:un|una|el|la) ", nb=1)), en=(
+         p(r"no (?:es|era|fue) (?:solo |sólo |simplemente |únicamente )?(?:un|una|el|la) [^.;:!?\n]{2,50}, sino (?:un|una|el|la) ", nb=1)), en=(
          p(r"(?:it|this|that)(?:'s|’s| is| was)(?: not|n't|n’t) (?:just |only |merely |simply |really |about |even )*(?!that\b|sure|clear|possible|going|able|until|exhibited|much|necessary|surprising)[^.;:!?,\n]{2,70}(?:[.;,:—–]+ *—? *)(?:it|this|that)(?:'s|’s| is| was) ", nb=1),
          p(r"(?:he|she|they|we|you)(?:'re|’re| is| was| are| were)(?: not|n't|n’t) (?:just |only |merely |simply )[^.;:!?,\n]{2,70}(?:[.;,:—–]+ *—? *)(?:he|she|they|we|you)(?:'s|’s| is| was|'re|’re| are| were) ", nb=1),
          p(r"(?:is|was|are|were)(?: not|n't|n’t) (?:just|only|merely|simply) (?:a|an|the) [^.;:!?,\n]{2,60}(?:[.;,:—–]+ *—? *)(?:it|this|that|they)(?:'s|’s| is| was|'re|’re| are) ", nb=1),

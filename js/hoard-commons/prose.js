@@ -253,12 +253,21 @@ class Reader {
           if (m.groups?.x) { a = m.index + m[0].indexOf(m.groups.x); b = a + m.groups.x.length; }
           while (b > a && isSpace(base[b - 1]) && item.fix === undefined) b--;
           if (b <= a) continue;
+          if (!item.raw && item.fix === undefined && !this.inOneBlock(a, b)) continue;     // words of two paragraphs are not one turn
           if (item.raw) { this.add(rule.id, a, b, { raw: true, fix: "" }); continue; }
           if (at && !this.placed(at, a, b)) continue;
           this.add(rule.id, a, b, { fix: item.fix === undefined ? undefined : this.replacement(item.fix, m, a, b), hint: item.hint });
         }
       }
     }
+  }
+
+  inOneBlock(a, b) {
+    const { blocks } = this.view;
+    let lo = 0, hi = blocks.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (blocks[mid].start <= a) lo = mid + 1; else hi = mid; }
+    const block = blocks[lo - 1];
+    return !block || a >= block.end || b <= block.end;
   }
 
   placed(at, a, b) {
