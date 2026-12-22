@@ -521,7 +521,7 @@ class Planner:
             steps: list[Step] = [*p["steps"], *(s for a in p["adds"] for s in a["steps"]), *p.get("finish_steps", ())]
             own = sum(self._seconds(s) for s in steps) + (1.0 if p["export"] else 0.0)
             done[p["id"]] = own + max((done[a] for a in p["after"]), default=0.0)
-            args, given = {}, {**self.reading.params, **p["params"]}
+            args, given, choices = {}, {**self.reading.params, **p["params"]}, {}
             says = []
             for s in steps:
                 arg = self.says(s)
@@ -531,7 +531,9 @@ class Planner:
                     if ask["arg"] == arg:
                         continue                                               # the words of the order go there
                     key = f"{s.id}|{ask['arg']}"
-                    found = next((v for v in (self.answers.get(key), value_for(ask["arg"], given), self.learned.get(key), ask.get("default")) if v not in (None, "")), None)
+                    if ask.get("options"):
+                        choices[ask["arg"]] = named_options(ask["options"])
+                    found = next((v for v in (self.answers.get(key), value_for(ask["arg"], given), chosen(choices.get(ask["arg"]), p["words"]), self.learned.get(key), ask.get("default")) if v not in (None, "")), None)
                     if found is not None:
                         args[ask["arg"]] = found
                     if ask["required"] and (found is None or (key not in self.answers and value_for(ask["arg"], given) is None)):
@@ -543,7 +545,7 @@ class Planner:
             route = {"steps": [{"app": s.app, "app_name": self.reg.names.get(s.app, s.app), "tool": s.tool, "step": s.id, "does": s.entry["does"], "time": s.entry["time"],
                                 "needs": s.entry["needs"], "seconds": round(self._seconds(s), 1)} for s in steps]}
             out.append({**{k: p[k] for k in ("id", "want", "implicit", "name", "type", "title", "of", "from", "route", "finish", "after", "level", "words", "printable", "export")},
-                        "adds": [{"from": a["from"], "route": a["route"]} for a in p["adds"]], "args": args, "says": says, "apps": apps,
+                        "adds": [{"from": a["from"], "route": a["route"]} for a in p["adds"]], "args": args, **({"choices": choices} if choices else {}), "says": says, "apps": apps,
                         "app": steps[-1].app if steps else apps[0], "app_name": self.reg.names.get(steps[-1].app if steps else apps[0], apps[0]), **route,
                         "does": steps[-1].entry["does"] if steps else {"es": "Lo guarda en ese formato", "en": "Saves it in that format"},
                         "seconds": round(own, 1), "time": _time_word(own), "starts": [a for a in apps if not self.status(a).get("running")],
@@ -572,8 +574,26 @@ def value_for(arg: str, given: dict[str, Any]) -> Any:
     return None
 
 
+def named_options(options: list[Any]) -> dict[str, Any]:
+    """What a person calls each option of an ask: ``{"de espaldas": "back", "from behind": "back"}``."""
+    out: dict[str, Any] = {}
+    for o in options:
+        value = o.get("value", o.get("id")) if isinstance(o, dict) else o
+        label = o.get("label") if isinstance(o, dict) else o
+        for name in label.values() if isinstance(label, dict) else (label,):
+            if isinstance(name, str) and len(name) > 2:
+                out[fold(name)] = value
+    return out
+
+
+def chosen(names: Optional[dict[str, Any]], text: str) -> Any:
+    """The option a sentence names, the longest name first."""
+    plain = fold(text or "")
+    return next((v for name, v in sorted((names or {}).items(), key=lambda kv: -len(kv[0])) if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", plain)), None)
+
+
 def _time_word(seconds: float) -> str:
     return "seconds" if seconds < 60 else "minutes" if seconds < 3600 else "hours"
 
 
-__all__ = ["MAX_PIECES", "Planner", "WORDS_ARGS", "value_for", "words_arg"]
+__all__ = ["MAX_PIECES", "Planner", "WORDS_ARGS", "chosen", "value_for", "words_arg"]

@@ -29,7 +29,7 @@ from ..sqlkit import Database, dumps, loads
 from .facets import Facet, Reply, Request, deny_anonymous
 from .materials_graph import Holder
 from .order_kinds import KINDS
-from .order_plan import Planner, value_for, words_arg
+from .order_plan import Planner, chosen, value_for, words_arg
 from .order_run import Changed, Crew
 from .order_words import MODEL_SCHEMA, Noun, Reading, Want, details_in, fold, merge, own_nouns, read
 
@@ -576,11 +576,12 @@ class OrdersFacet(Facet):
 
     @staticmethod
     def measured(order: dict[str, Any], piece: dict[str, Any], note: str) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
-        """A measure said of a piece («de 12 cm», «of 20 seconds») goes to the nearest step that asks for it: ``(piece, values)``."""
+        """A measure or a choice said of a piece («de 12 cm», «of 20 seconds», «from behind») goes to the nearest step that asks for it: ``(piece, values)``."""
         given = read(note).params
         by_id = {p["id"]: p for p in order["pieces"]}
-        while given and piece is not None:
-            new = {arg: v for arg, old in (piece.get("args") or {}).items() if (v := value_for(arg, given)) is not None and v != old}
+        while piece is not None:
+            old, choices = piece.get("args") or {}, piece.get("choices") or {}
+            new = {arg: v for arg in {**old, **choices} if (v := chosen(choices.get(arg), note) if arg in choices else value_for(arg, given)) is not None and v != old.get(arg)}
             if new:
                 return piece, new
             piece = by_id.get(piece["from"].get("piece") or "")

@@ -21,6 +21,7 @@ day it is installed, and its things can be ordered by the name it gives them (`t
 | `says` | an entry of `accepts` or `delivers` | the argument of the tool that takes the person's own words: `"says": "prompt"`. Without it, an `asks` or a live argument called `instructions`, `prompt`, `brief`, `request`, `direction` or `guidance` is used. «Not like that» can only reach a tool that has one |
 | `words` | an entry of `things` | other names for the kind: `{"es": ["cartel"], "en": ["poster"]}` |
 | `default` | an entry of `asks` | the likely answer, so the order can start without a question |
+| `options` | an entry of `asks` | `[{"value": "back", "label": {"es": "De espaldas", "en": "From behind"}}]`: a sentence that names one chooses it |
 
 `does` decides between two tools that give the same thing, so it says what comes out with the noun a person would use
 («Saca un render del modelo», «Prepara la figura para imprimir»). A tool that only files what it is given says so («Guarda…»,
@@ -84,7 +85,8 @@ State of an order: `working`, `deciding` (all made, the person has to look), `st
 * **«Not like that».** `change` goes to the piece, or to the nearest one it came from whose tool takes words (`hears`). Only what comes from it is made
   again. Its details («the dress blue») replace the ones they contradict and travel to every later piece. What was there stays in `versions`.
   Pieces of the same subject that did not come from it are marked `behind`, not touched.
-  A measure said of a piece («de 12 cm», «of 20 seconds») goes to the nearest step that asks for it, and only that one is made again.
+  A measure said of a piece («de 12 cm», «of 20 seconds»), or the name of one of the `options` of an ask («from behind»), goes to the nearest step
+  that asks for it, and only that one is made again.
 * **Cut short.** Each piece is made of conversions of the materials facet, whose state is on disk: a closed Hub goes on where it was.
 
 Events: `order.started`, `order.piece.started`, `order.piece.ready {order, piece, title, type, uri, ok}`, `order.piece.stopped`, `order.done {ready, stopped}`, `order.changed`.

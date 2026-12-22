@@ -47,7 +47,8 @@ STUDIO = {"things": [{"kind": "actor", "type": "character", "label": _label("Act
 FORGE = {"things": [{"kind": "model", "type": "mesh", "label": _label("Modelo"), "formats": ["mesh/stl"]}, {"kind": "statue", "type": "mesh", "label": _label("Estatua"), "formats": ["mesh/3mf"]}],
          "accepts": [{"type": "image", "tool": "sculpt", "args": {"path": "$path"}, "gives": {"kind": "model", "id": "id"}, "does": _does("Esculpe un modelo a partir de la imagen", "Sculpts a model from the picture"),
                       "time": "minutes", "needs": ["gpu"], "quality": "guess"}],
-         "delivers": [{"kind": "model", "tool": "render", "args": {"model": "$id"}, "gives": {"type": "image/png", "path": "path"}, "does": _does("Saca un render del modelo", "Renders the model")},
+         "delivers": [{"kind": "model", "tool": "render", "args": {"model": "$id"}, "gives": {"type": "image/png", "path": "path"}, "does": _does("Saca un render del modelo", "Renders the model"),
+                       "asks": [{"arg": "view", "label": _does("Vista", "View"), "options": [{"value": "front", "label": _does("De frente", "From the front")}, {"value": "back", "label": _does("De espaldas", "From behind")}]}]},
                       {"kind": "model", "tool": "statue_make", "args": {"model": "$id"}, "gives": {"kind": "statue", "id": "id"}, "does": _does("Prepara la figura para imprimir", "Prepares the figure to print"),
                        "asks": [{"arg": "size_mm", "label": _does("Alto en mm", "Height in mm"), "required": True, "default": 80}]}]}
 
@@ -261,6 +262,11 @@ def test_a_measure_goes_to_the_step_that_asks_for_it(house):
     order = _until(hub, order["id"], "deciding")
     assert dict(house["forge"].calls)["statue_make"]["size_mm"] == 120 and len(house["told"]) == 1 and _piece(order, "Arte")["version"] == 1
     assert not any(p["behind"] for p in order["pieces"])                               # the height of the figure is nothing the portrait has missed
+    turned = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [_piece(order, "Render")["id"]], "decision": "change", "note": "de espaldas"})
+    assert turned["on"] == [_piece(order, "Render")["id"]] and not turned["also"]             # what the step offers to choose is not for the portrait
+    order = _until(hub, order["id"], "deciding")
+    assert dict(house["forge"].calls)["render"]["view"] == "back"
+    tools.call(hub, "hub_order_undo", {"undo": turned["undo"]})
     back = tools.call(hub, "hub_order_undo", {"undo": said["undo"]})["order"]
     assert _piece(back, "Figura")["args"]["size_mm"] == 80 and _piece(back, "Figura")["result"]["uri"] == figure["result"]["uri"]
     both = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [figure["id"]], "decision": "change", "note": "de 10 cm y con el vestido azul"})
