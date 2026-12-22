@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -109,7 +110,8 @@ def test_who_does_not_say_its_name_is_the_computer_it_asks_from(door, tmp_path):
         def state(self):
             return {"node": None}
     hub.placement = Known()
-    assert (facet._name("equipo-192.0.2.7"), facet._name("equipo-192.0.2.8"), facet._name("equipo-127.0.0.1")) == ("Spark 3", "192.0.2.8", "PC")
+    own = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)[0][4][0]              # Windows does not count 127.0.0.1 among its own
+    assert (facet._name("equipo-192.0.2.7"), facet._name("equipo-192.0.2.8"), facet._name("equipo-" + own)) == ("Spark 3", "192.0.2.8", "PC")
 
 
 def test_an_app_is_slowed_down_and_a_call_is_stopped(door, tmp_path):
