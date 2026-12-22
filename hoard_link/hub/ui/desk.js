@@ -1,6 +1,6 @@
 // The Desk: the Hub's front page. Your things, not your apps, and what each can become.
 import {$, $$, addDays, api, appName, ask, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today, write} from '/ui/desk_text.js';
-import {all, chosen, convert, D, editProject, forget, goTo, grouping, hiddenThing, hide, inMode, loadThings, mode, newProject, on, place, quiet, remember, running, say, setMode, shown, start, thing, V} from '/ui/desk_data.js';
+import {all, chosen, convert, D, editProject, forget, goTo, grouping, hiddenThing, hide, inMode, loadThings, mode, newProject, on, place, quiet, remember, running, say, seen, setMode, shown, start, thing, V} from '/ui/desk_data.js';
 import * as Board from '/ui/desk_board.js';
 import * as News from '/ui/desk_news.js';
 import * as Night from '/ui/desk_night.js';
@@ -91,7 +91,8 @@ async function memory(uri) {
 function look() {
   const l = Board.order(), sel = [...V.sel]; let u = V.focus && V.sel.has(V.focus) ? V.focus : sel[0]; if (!u || !G) return;
   const ring = sel.length > 1 ? l.filter(x => V.sel.has(x)) : l;
-  G.preview(u, {from: Board.cellOf(u)?.querySelector('.ob') || undefined, step: d => { const k = ring.indexOf(u) + d; if (k < 0 || k >= ring.length) return null; u = ring[k]; if (sel.length < 2) { pick(u); } Board.reveal(u, {focus: false}); return {uri: u, from: Board.cellOf(u)?.querySelector('.ob') || undefined}; }, onClose: () => Board.cellOf(u)?.focus({preventScroll: true})});
+  const as = x => { const t = thing(x), was = t?.past && t.now !== 'same' && seen(t); return was ? {uri: x, title: t.title, type: t.type, preview: was} : {uri: x}; }; // on an earlier day, as it was
+  G.preview(as(u), {from: Board.cellOf(u)?.querySelector('.ob') || undefined, step: d => { const k = ring.indexOf(u) + d; if (k < 0 || k >= ring.length) return null; u = ring[k]; if (sel.length < 2) { pick(u); } Board.reveal(u, {focus: false}); return {...as(u), from: Board.cellOf(u)?.querySelector('.ob') || undefined}; }, onClose: () => Board.cellOf(u)?.focus({preventScroll: true})});
 }
 const slim = t => ({uri: t.uri, app: t.app, kind: t.kind, title: t.title, type: t.type});
 function tray() { const l = chosen().map(slim); if (l.length && G) { G.tray.add(l); } }

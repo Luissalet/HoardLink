@@ -2,10 +2,11 @@
 import {$, $$, api, appName, dayName, el, esc, icon, L, mark, menu, notice, phone, plural, takes, tr, when, whenLong, steps, write} from '/ui/desk_text.js';
 import {chosen, convert, D, editProject, goTo, loadJobs, loadQueue, loadThings, newProject, place, running, say, thing, tonight, V} from '/ui/desk_data.js';
 import {ask} from '/ui/desk_text.js';
+import {gestures} from '/ui/desk.js';
 import {working as lit} from '/api/family/motion.js';
 
 let box = null, act = null, shownFor = '';
-const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, agents: null, can: null, agenda: null, touched: null, more: false};
+const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, kept: null, agents: null, can: null, agenda: null, touched: null, more: false};
 const cache = new Map(); // uri|revision → routes
 export function mount(host, actions) { box = host; act = actions; host.addEventListener('click', click); host.addEventListener('change', changed); loadAgenda(); touched(); }
 export const actions = () => act;
@@ -13,7 +14,7 @@ export const actions = () => act;
 export function draw(force = false) {
   if (!box) return;
   const sel = chosen(), key = [...V.sel].join('|') + '|' + (D.day || '');
-  if (key !== shownFor || force) { shownFor = key; Object.assign(S, {route: null, routes: null, other: false, one: null, versions: null, agents: null, can: null, more: false}); box.classList.remove('abre'); if (sel.length === 1) details(sel[0]); }
+  if (key !== shownFor || force) { shownFor = key; Object.assign(S, {route: null, routes: null, other: false, one: null, versions: null, kept: null, agents: null, can: null, more: false}); box.classList.remove('abre'); if (sel.length === 1) details(sel[0]); }
   if (sel.length === 1) D.day ? past(sel[0]) : single(sel[0]); else if (sel.length) several(sel); else idle();
   box.classList.toggle('sube', sel.length > 0);
 }
@@ -30,6 +31,7 @@ async function details(t) {
   }
   if (!D.day) agents(k);
   api('/api/desk/versions?uri=' + encodeURIComponent(k)).then(r => { if (V.sel.has(k) && r.ok) { S.versions = r.versions || []; S.can = {title: r.can_title, propose: r.can_propose}; draw(); } });
+  api('/api/things/versions?uri=' + encodeURIComponent(k)).then(r => { if (V.sel.has(k) && r.ok) { S.kept = new Set((r.versions || []).filter(v => !v.now).map(v => v.revision)); if (S.kept.size) draw(); } });
 }
 // What people usually make of each kind of thing comes first; everything else stays reachable below.
 const LIKELY = {image: 'image document text deck video page recipe expense', video: 'audio text image document deck', audio: 'text document deck task', text: 'deck audio document page image video task deadline text', document: 'deck audio image text page task deadline table', page: 'audio document deck text quote task image recipe',
@@ -90,9 +92,12 @@ function didHere() {
   const {m, l} = S.agents, on = l.find(c => c.state !== 'undone' && c.undo !== 'no');
   return `<div class="sec"><h3>${tr('Agentes', 'Agents')}</h3><div class="vers">${l.slice(0, 3).map(c => `<button type="button" class="h-fila" data-a="agents" title="${esc(m.reasonOf(c))}"><time>${esc(when(c.at))}</time><span class="h-crece">${esc(m.reasonOf(c))}</span><small>${c.state === 'undone' ? tr('deshecho', 'undone') : esc(m.agentName(c.agent))}</small></button>`).join('')}</div>${on ? `<div class="linea"><button type="button" class="h-btn h-btn-s" data-des="${esc(on.id)}">${tr('Deshacer lo último', 'Undo the last one')}</button></div>` : ''}</div>`;
 }
+// What the Hub kept of an earlier version can be put against the one of now.
+const wasOn = () => (S.versions || []).find(v => v.day <= D.day && !v.current && S.kept?.has(v.revision));
+const against = v => gestures()?.compare?.(`${chosen()[0].uri}?revision=${encodeURIComponent(v.revision)}`, chosen()[0].uri, {title: chosen()[0].title, labels: [whenLong(v.ts), tr('Ahora', 'Now')]});
 function versions(t) {
-  const l = S.versions.slice(0, 6);
-  return `<div class="sec"><h3>${tr('Cómo estaba', 'How it was')}</h3><div class="vers">${l.map(v => `<button type="button" class="h-fila" data-day="${esc(v.day)}"><time>${esc(when(v.ts))}</time><span class="h-crece">${esc(v.title !== t.title ? v.title : v.summary || v.title)}</span>${v.copy ? '' : `<small>${tr('sin copia', 'no copy')}</small>`}</button>`).join('')}</div></div>`;
+  const l = S.versions.slice(0, 6), can = v => !v.current && S.kept?.has(v.revision);
+  return `<div class="sec"><h3>${tr('Cómo estaba', 'How it was')}</h3><div class="vers">${l.map((v, i) => `<div class="mz-ver"><button type="button" class="h-fila" data-day="${esc(v.day)}"><time>${esc(when(v.ts))}</time><span class="h-crece">${esc(v.title !== t.title ? v.title : v.summary || v.title)}</span>${v.copy ? '' : `<small>${tr('sin copia', 'no copy')}</small>`}</button>${can(v) ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-cmp="${i}" title="${tr('Comparar con la de ahora', 'Compare with the one of now')}">${tr('Comparar', 'Compare')}</button>` : ''}</div>`).join('')}</div></div>`;
 }
 function past(t) {
   const now = D.by.get(t.uri), st = t.now === 'same' ? tr('Sigue igual', 'Unchanged') : t.now === 'gone' || !now ? tr('Ya no está', 'No longer there') : tr('Ha cambiado después', 'Changed since');
@@ -101,14 +106,15 @@ function past(t) {
   if (t.now === 'same') h += `<p>${tr('Es la misma que tienes ahora.', 'It is the one you have now.')}</p>`;
   else if (S.back) h += `<p>${esc(S.back)}</p><div class="linea" style="padding:0 12px"><div class="crece">${steps(0, 1)}</div></div>`;
   else if (t.copy) h += `<p>${tr('Copia de su app', 'Backup of its app')}: ${esc(whenLong(t.copy.ts).replace(/^./, c => c.toLowerCase()))}. ${tr('Lo que tienes ahora no se toca.', 'What you have now is not touched.')}</p><div class="linea"><button type="button" class="h-btn h-btn-1" data-a="copy">${tr('Sacar una copia', 'Take a copy')}</button>${now && S.can?.propose ? `<button type="button" class="h-btn" data-a="propose">${tr('Proponer volver a esto', 'Propose going back')}</button>` : ''}</div>`;
-  else h += `<p>${tr('De ese día quedan el título y los datos, no el contenido: no hay copia de su app.', 'Only the title and details of that day remain, not the content: there is no backup of its app.')}</p>`;
+  else h += `<p>${wasOn() ? tr('Se ve como estaba, pero no se puede recuperar: no hay copia de su app.', 'It is shown as it was, but it cannot be brought back: there is no backup of its app.') : tr('De ese día quedan el título y los datos, no el contenido: no hay copia de su app.', 'Only the title and details of that day remain, not the content: there is no backup of its app.')}</p>`;
+  if (now && t.now !== 'same' && wasOn()) h += `<div class="linea"><button type="button" class="h-btn" data-a="since">${tr('Ver qué ha cambiado', 'See what changed')}</button></div>`;
   h += '</div>'; if (S.versions?.length > 1) h += versions(t);
   if (set(h) !== false) bar(t.title, st);
 }
 function several(l) {
   const types = [...new Set(l.map(t => t.type))];
   set(`<div class="cuerpo"><h2 class="nom">${l.length} ${tr('cosas', 'things')}</h2>${row(tr('Qué son', 'What they are'), esc(types.slice(0, 4).map(t => plural(t, D.labels.get(t))).join(', ') + (types.length > 4 ? '…' : '')))}${row(tr('Proyecto', 'Project'), projects(l))}</div>
-  ${D.day ? '' : `<div class="sec"><h3>${tr('Con todas', 'With all of them')}</h3><div class="dest"><button type="button" class="h-fila" data-a="gather">${icon('folder')}<span class="h-crece">${tr('Juntar en un proyecto nuevo', 'Gather in a new project')}</span></button><button type="button" class="h-fila" data-a="tray">${icon('tray')}<span class="h-crece">${tr('Llevar a la bandeja', 'Put in the tray')}</span></button><button type="button" class="h-fila" data-a="hide">${icon('hide')}<span class="h-crece">${tr('Quitar de la mesa', 'Take off the desk')}</span></button><button type="button" class="h-fila" data-a="other" aria-selected="${S.other}">${icon('pencil')}<span class="h-crece">${tr('Pedir algo con ellas', 'Ask for something with them')}</span></button></div>${S.other ? `<div class="pide"><textarea class="h-campo" data-f="order" placeholder="${tr('Qué hay que hacer con todas', 'What to do with them')}"></textarea></div>${foot(tr('Encargar', 'Order'))}` : ''}</div>`}
+  ${D.day ? '' : `<div class="sec"><h3>${tr('Con todas', 'With all of them')}</h3><div class="dest"><button type="button" class="h-fila" data-a="gather">${icon('folder')}<span class="h-crece">${tr('Juntar en un proyecto nuevo', 'Gather in a new project')}</span></button>${l.length === 2 ? `<button type="button" class="h-fila" data-a="compare">${icon('compare')}<span class="h-crece">${tr('Comparar', 'Compare')}</span></button>` : ''}<button type="button" class="h-fila" data-a="tray">${icon('tray')}<span class="h-crece">${tr('Llevar a la bandeja', 'Put in the tray')}</span></button><button type="button" class="h-fila" data-a="hide">${icon('hide')}<span class="h-crece">${tr('Quitar de la mesa', 'Take off the desk')}</span></button><button type="button" class="h-fila" data-a="other" aria-selected="${S.other}">${icon('pencil')}<span class="h-crece">${tr('Pedir algo con ellas', 'Ask for something with them')}</span></button></div>${S.other ? `<div class="pide"><textarea class="h-campo" data-f="order" placeholder="${tr('Qué hay que hacer con todas', 'What to do with them')}"></textarea></div>${foot(tr('Encargar', 'Order'))}` : ''}</div>`}
   <div class="sec"><h3>${tr('Elegidas', 'Chosen')}</h3><div class="dest">${l.slice(0, 40).map(t => `<button type="button" class="h-fila" data-uri-go="${esc(t.uri)}">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`).join('')}</div></div>`);
   bar(`${l.length} ${tr('cosas', 'things')}`, types.length === 1 ? plural(types[0], D.labels.get(types[0])) : '');
 }
@@ -149,6 +155,7 @@ async function click(e) {
   if (b.dataset.due) return settle(b);
   if (b.dataset.to) { S.route = S.route === b.dataset.to ? null : b.dataset.to; S.other = false; draw(); $(`[data-to="${CSS.escape(b.dataset.to)}"]`, box)?.focus({preventScroll: true}); if (S.route) $('.orden', box)?.scrollIntoView({block: 'nearest'}); return; }
   if (b.dataset.when) { S.when = b.dataset.when; $$('[data-when]', box).forEach(x => x.setAttribute('aria-pressed', x.dataset.when === S.when)); return; }
+  if (b.dataset.cmp) return against(S.versions[+b.dataset.cmp]);
   if (b.dataset.day) return goTo(b.dataset.day);
   if (b.dataset.des) { const c = S.agents.l.find(x => x.id === b.dataset.des); return S.agents.m.preview({ids: [c.id]}, {title: t.title, sub: `${S.agents.m.agentName(c.agent)}, ${when(c.at)}. ${S.agents.m.reasonOf(c)}`}); }
   if (b.dataset.unq) { await api(`/api/night/queue/${encodeURIComponent(b.dataset.unq)}/remove`, {}); return loadQueue(); }
@@ -159,7 +166,8 @@ async function click(e) {
   else if (a === 'go') lit(b, order(t)); else if (a === 'redo') { const r = await lit(b, api('/api/materials/redo', {uri: t.uri})); notice(r.ok ? tr('Rehaciendo. La de ahora se queda.', 'Redoing. This one stays.') : r.error || 'error', null, {bad: !r.ok}); loadJobs(); import('/ui/desk_data.js').then(m => m.loadStale()); }
   else if (a === 'review') say('review', D.proposals.find(p => p.uri === t.uri)); else if (a === 'made') menu(b, (S.one?.made || []).map(x => ({label: x.title, icon: x.type, detail: appName(x.app_name), run: () => act.go(x.uri)})));
   else if (a === 'gather') { const v = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (v) newProject(v.title, [...V.sel]); }
-  else if (a === 'agents') location.hash = '#hub/changes?uri=' + encodeURIComponent(t.uri); else if (a === 'tray' || a === 'hide') act[a](); else if (a === 'copy' || a === 'propose') recover(t, a);
+  else if (a === 'agents') location.hash = '#hub/changes?uri=' + encodeURIComponent(t.uri); else if (a === 'tray' || a === 'hide') act[a](); else if (a === 'copy' || a === 'propose') recover(t, a); else if (a === 'since') against(wasOn());
+  else if (a === 'compare') { const [x, y] = chosen(); gestures()?.compare?.(x.uri, y.uri, {labels: [x.title, y.title]}); }
 }
 async function order(t) {
   const text = $('[data-f=order]', box)?.value.trim();
