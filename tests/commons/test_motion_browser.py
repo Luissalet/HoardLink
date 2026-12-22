@@ -235,6 +235,20 @@ def test_a_working_key_stays_lit_when_the_page_is_written_again(world):
       const done = m.working(key, new Promise((ok) => { end = ok; })); m.patch(d, html); const lit = key.getAttribute('aria-busy'); end(7); const said = await done; m.patch(d, html); return [lit, said, key.hasAttribute('aria-busy')]; })()""") == ["true", 7, False]
 
 
+def test_opening_in_its_app_says_so_only_when_it_takes_long(world):
+    world.open()
+    page, held = world.page, []
+    page.context.route("http://demo.test/**/api/open", lambda route: held.append(route))
+    page.route("**/api/open", lambda route: held.append(route))
+    page.evaluate("(hoardGestures.openThing || hoardGestures.openThings)({ uri: 'hoard://other/paper/9', title: 'Papel 9' }); 0")
+    toast = "[...document.querySelector('hoard-gestures').shadowRoot.querySelectorAll('.h-toast')].map((n) => n.querySelector('span').textContent).join()"
+    page.wait_for_timeout(200)
+    assert page.evaluate(toast) == ""
+    page.wait_for_function(toast + " === 'Abriendo «Papel 9»'")
+    held[0].fulfill(status=200, content_type="application/json", body='{"ok": true, "opened": true}')
+    page.wait_for_function(toast + " === ''")
+
+
 def test_with_less_motion_everything_happens_and_nothing_moves(quiet):
     quiet.open()
     page = quiet.page
