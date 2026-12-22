@@ -74,5 +74,6 @@ view(() => setDetail(id));                                      // one view for 
 
 Press things fast: Space twice, an arrow held down, A four times over four proposed changes. The last press has to win and none may be lost.
 `document.getAnimations().length` is 0 a second after you stop. Then look at it frame by frame, and take out what you doubt.
-With the Desk full (400 things, 1440 and 1920 at density 2, on a GPU) every movement stays at 60 frames a second and nothing is drawn at rest. Without a
-GPU the glass is what costs: `backdrop-filter` is the first thing to look at.
+With the Desk full (400 things, on a GPU) nothing is animated at rest, not even with a job running, and most movements keep 60 frames a second. What still
+misses some: opening a model (its first drawing, once the journey has ended), and going from shelves to list; more at density 2. Without a GPU the glass is what
+costs: `backdrop-filter` is the first thing to look at.
