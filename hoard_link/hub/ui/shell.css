@@ -279,7 +279,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .tira{display:none}
  .col-izq{display:none}
  .mz-herr{height:52px;gap:6px;padding:0 10px;overflow:visible}.mz-herr .h-seg,.mz-herr .h-sel,.mz-herr .h-btn{height:40px}.mz-modos{flex:1;max-width:none}.mz-modos>button{flex:1 0 auto;padding:0 10px;font-size:13px}
- .mz-lz{padding:calc(var(--barra) + 52px) 0 calc(var(--est) + 24px)}
+ .mz-lz{padding:calc(var(--barra) + 52px) 0 calc(var(--est) + 56px)}
  .mz-grid{margin:4px 14px 0}.mz-balda,.mz-zona{left:-14px;right:-14px}
  .vis>button{padding:0 11px!important}
  .mz-tiempo{height:52px}#mz:not(.dias) .mz-tiempo{display:none}.mz-antes b{white-space:nowrap}.mz-antes .h-btn:last-child{display:none}

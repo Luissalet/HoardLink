@@ -262,7 +262,7 @@
     homeBox.hidden = false;
     const head = el('div', 'hub-section-heading'); head.append(el('h2', '', tr('Resumen', 'Summary')));
     const more = el('a', '', tr('Ver entero', 'See it all')); more.href = '#hub/summaries'; head.append(more); homeBox.append(head);
-    settledLines(homeBox); sections(homeBox, 6);
+    settledLines(homeBox); sections(homeBox, 3);        // the page of the summary has them all
   }
 
   async function load() {

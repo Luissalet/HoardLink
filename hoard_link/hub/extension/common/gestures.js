@@ -1165,7 +1165,14 @@ export function goTo(url, { app = '', name = '', same = false } = {}) {
   else { const w = same || matchMedia('(pointer: coarse)').matches ? null : window.open(u.href, '_blank'); if (w) w.opener = null; else location.assign(u.href); }
 }
 /** What the Hub answered to «open»: without a window of its own, this page goes. */
-export const arrive = (got, name = '') => { if (got.url && (!got.opened || got.mode === 'url')) goTo(got.url, { app: got.app, name: name || got.app_name || got.name }); return got; };
+export const arrive = (got, name = '') => {
+  if (got.offline && got.mode === 'url' && got.app) { try { localStorage.setItem(KEPT_APPS, JSON.stringify({ ...keptApps(), [got.app]: { url: got.url, name: got.name || '' } })); } catch { /* a private window */ } }
+  if (got.url && (!got.opened || got.mode === 'url')) goTo(got.url, { app: got.app, name: name || got.app_name || got.name }); return got;
+};
+const KEPT_APPS = 'hoard.offline.apps';
+const keptApps = () => { try { return JSON.parse(localStorage.getItem(KEPT_APPS)) || {}; } catch { return {}; } };
+/** With no connection to ask the Hub: go to an app that works without one (`x-family.offline`), where this device reached it last. False when it never did. */
+export const openKept = (app) => { const at = keptApps()[app]; if (at) goTo(at.url, { app, name: at.name }); return Boolean(at); };
 /** An address of the Hub's computer, seen from a phone in a page of another machine: the PC is not open to the phone. */
 const nowhere = (got) => !got.opened && got.url && !afar() && loops(new URL(got.url, location.href).hostname) && !loops(location.hostname) && openMode() === 'page';
 const why = (error) => (error?.body?.note ? new Error(both(error.body.note)) : error);
@@ -1185,7 +1192,8 @@ export async function openThing(thing, { outside = false } = {}) {
     arrive(got);
   } catch (error) { if (error?.body?.code === 'only_here') preview(thing); complain(why(error)); } finally { clearTimeout(late); note?.close(); }
 }
-export const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: openMode() } }).then((got) => (got.mode === 'url' ? arrive(got) : got), complain);
+export const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: openMode() } }).then((got) => (got.mode === 'url' ? arrive(got) : got),
+  (error) => { if (error?.status || error?.name === 'AbortError' || !openKept(app)) complain(error); });
 
 /** How the Hub is told what to convert: a thing by its address, or what is no app's yet, with its material and where it was. */
 const sourceOf = (thing) => (thing.uri ? { uri: thing.uri } : { ...(thing.path ? { path: thing.path } : thing.url ? { url: thing.url } : { text: thing.text }),
@@ -2037,7 +2045,7 @@ doc.addEventListener('pointerdown', (e) => {
 /** A style of its own for a module that draws in our layer. */
 const dress = (css) => { layer(); const sheets = host.shadowRoot.adoptedStyleSheets; if (!sheets.includes(css)) host.shadowRoot.adoptedStyleSheets = [...sheets, css]; };
 export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, here, convert, layer, dress, above, actionRows, openApp, goTo, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
-const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, openApp, openMode, arrive, goTo, here, goBack, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, openApp, openKept, openMode, arrive, goTo, here, goBack, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 /** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */

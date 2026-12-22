@@ -14,7 +14,7 @@
     filed: { es: "archivado", en: "filed" }, stored: { es: "guardado", en: "stored" }, closed: { es: "cerrado", en: "closed" },
     all: { es: "Todas", en: "All" },
     ph: { es: "Comercio, artículo o nº de pedido…", en: "Merchant, item or order no…" },
-    none: { es: "Aún no hay compras. Aparecen solas cuando Ledger lee un pago o Phileas un envío.", en: "No purchases yet. They appear by themselves when Ledger reads a payment or Phileas a parcel." },
+    none: { es: "Aún no hay compras. Aparecen solas cuando Ledger lee un pago o Hermes un envío.", en: "No purchases yet. They appear by themselves when Ledger reads a payment or Hermes a parcel." },
     close: { es: "Cerrar", en: "Close" }, reopen: { es: "Reabrir", en: "Reopen" },
     confirm_close: { es: "¿Dar esta compra por cerrada?", en: "Mark this purchase as closed?" },
     closed_ok: { es: "Compra cerrada", en: "Purchase closed" }, reopened: { es: "Compra reabierta", en: "Purchase reopened" },

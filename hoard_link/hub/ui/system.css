@@ -161,7 +161,7 @@ dialog pre,#sys pre{font:400 var(--hoard-f1)/18px var(--mono);background:var(--h
 @media (max-width:760px){
  :is(#sys,dialog) :is(.h-seg,.hub-seg,.sr-seg,.ag-seg){height:40px}
  #sys .hub-sidebar{display:none}
- #sys .hub-workspace{margin-left:0}
+ #sys .hub-workspace{margin-left:0;padding-bottom:calc(var(--est) + 52px)}
  #sys .hub-page-heading{padding:0 8px 0 14px;min-height:48px}#sys #hub-page-title{font-size:15px}
  #sys :is(#hub-landing,#hub-resources,#hub-apps,.facet-top,#family-panel){padding:12px 14px}
 }

@@ -852,7 +852,7 @@ class PurchasesFacet(Facet):
             {
                 "name": "hub_purchase",
                 "description": "One purchase in full, with its records in each app. Keywords: compra, pedido, purchase detail.\n"
-                               "Returns stage, items, amount and refs to the Ledger payment, the Phileas parcel, the Kafka invoice and warranty, the HomeHoard item.",
+                               "Returns stage, items, amount and refs to the Ledger payment, the Hermes parcel, the Kafka invoice and warranty, the HomeHoard item.",
                 "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"],
                                 "additionalProperties": False},
                 "annotations": {"readOnlyHint": True},

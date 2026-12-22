@@ -394,6 +394,8 @@
     // The source fails now but the card has an earlier good answer: draw that one, saying clearly how old it is and why.
     const stale = block.state === 'unavailable' && block.stale && block.last && ['ok', 'empty', 'off'].includes(block.last.state);
     if ((block.state === 'unavailable' && !stale) || block.state === 'unsupported') {
+      // Without the central memory neither card has anything to say: the first one says it for both.
+      sec.hidden = name === 'freshness' && block.reason === 'memory_down' && data.blocks.memory?.reason === 'memory_down';
       const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
       if (name === 'memory' && block) sec.append(periodSwitch(block));
       sec.append(p);

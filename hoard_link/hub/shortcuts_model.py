@@ -77,7 +77,7 @@ EVENTS: dict[str, tuple[str, str]] = {
     "mercator.sales.imported": ("entren ventas nuevas", "new sales come in"),
     "gulliver.export.done": ("se exporte una maqueta", "a terrain model is exported"),
     "vitruvius.job.done": ("acabe un trabajo de Vitruvius", "a job of Vitruvius ends"),
-    "midas.job.done": ("acabe un trabajo de Midas", "a job of Midas ends"),
+    "midas.job.done": ("acabe un trabajo de Coase", "a job of Coase ends"),
     "cassandra.incident.opened": ("una app tenga problemas", "an app has problems"),
     "hub.app.started": ("se abra una app", "an app starts"),
     "hub.app.stopped": ("se cierre una app", "an app stops"),
