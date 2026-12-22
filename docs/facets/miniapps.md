@@ -24,7 +24,7 @@ Tools: `hub_miniapp_make`, `hub_miniapps`. When an app changes, Faustus says it 
 
 A facet can stand for a program that is not an app (`Facet.guest`). With `lists: True` in it, the program also has things:
 `guest_ask(path, timeout)` answers `GET /api/family/things`, `/things/preview` and `/material`, and `guest_fetch(src, headers,
-timeout)` gives their files, the same as an app would (`docs/commons/materials.md`).
+timeout)` gives their files, the same as an app would (`docs/commons/materials.md`). `icon` is the name of its mark in `hoard_link/hub/ui/`.
 
 ## Small windows
 

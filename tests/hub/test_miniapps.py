@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler
 from urllib.parse import parse_qs, urlsplit
 
@@ -170,6 +171,8 @@ def test_the_page_and_the_tools_ask_for_one(house, monkeypatch):
         status, body = http(hub.config.url + "/api/miniapps/make", {"request": "Un contador"}, ui_headers(hub))
         assert status == 200 and body["id"].startswith("m") and shown[0][0].endswith("/apps/?job=" + body["id"]) and shown[0][1]["window"] == "miniapps"
         assert http(hub.config.url + "/api/miniapps")[0] == 401
+        with urllib.request.urlopen(hub.config.url + "/api/apps/faustus/icon") as icon:
+            assert icon.status == 200 and b"<svg" in icon.read()
     finally:
         server.shutdown()
     assert tools.call(hub, "hub_miniapps", {})["apps"][0]["uri"] == "hoard://faustus/miniapp/lavadoras"

@@ -1099,6 +1099,9 @@ class _HubHandler(BaseHTTPRequestHandler):
                 if sub == "tools" and (app is not None or parts[3] in LEGACY_EMBED_IDS):
                     res = hub.app_tools(app.id if app else parts[3])
                     return self._json(res, 200 if res.get("ok") else 502)
+                guest = hub.guest(parts[3]) if app is None and sub == "icon" else None
+                if guest is not None:                                # a program that is no app has its mark in the Hub
+                    return self._file(os.path.join(UI_DIR, os.path.basename(guest.guest.get("icon") or "fallback-icon.svg")), cache=True)
                 if app is None:
                     return self._json({"ok": False, "error": "unknown app"}, 404)
                 if sub == "icon":

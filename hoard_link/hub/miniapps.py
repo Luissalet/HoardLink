@@ -57,7 +57,7 @@ MATERIALS = {
 
 class MiniappsFacet(Facet):
     id = "miniapps"
-    guest = {"id": FAUSTUS_APP, "name": "Faustus", "lists": True, "materials": MATERIALS}
+    guest = {"id": FAUSTUS_APP, "name": "Faustus", "icon": "faustus-mark.svg", "lists": True, "materials": MATERIALS}
 
     def __init__(self, hub: Any):
         super().__init__(hub)
