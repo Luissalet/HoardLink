@@ -7,6 +7,7 @@ const S = {entries: [], placed: null, habits: null, after: 3, counts: {waiting: 
 let root = null, inHub = false, summoned = false, timer = 0, recorder = null;
 const one = id => S.entries.find(e => e.id === id);
 const busy = e => !e.later && (e.state === 'reading' || e.state === 'placing');
+const small = () => phone.matches && !document.body.classList.contains('cap-chica');      // the PC's little window is narrow, but it has a keyboard
 const lower = s => s ? s[0].toLowerCase() + s.slice(1) : '';
 const names = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} ${tr('y', 'and')} ${list.at(-1)}`;
 
@@ -14,7 +15,8 @@ const names = list => list.length < 2 ? list.join('') : `${list.slice(0, -1).joi
 async function load() {
   const r = await api(`${BASE}?limit=100`);
   if (r.ok === false) { S.error = r.error || tr('El Hub no responde', 'The Hub is not answering'); return draw(); }
-  S.error = ''; S.loaded = true; S.entries = r.entries || []; counts(r.counts); await waitingToSend();
+  const now = r.entries || [], going = S.entries.filter(e => e.state === 'placing' && !e.later && !now.some(x => x.id === e.id));      // it has just been taken: who asked for it is told
+  S.error = ''; S.loaded = true; S.entries = [...now, ...going]; counts(r.counts); await waitingToSend();
   if (!one(S.sel)) S.sel = S.entries[0]?.id || null;
   draw(); follow();
 }
@@ -84,7 +86,7 @@ async function take(id, more = {}) {
 }
 async function takeAll(list) { for (const e of list) e.state = 'placing'; draw(); const r = await api(BASE + '/place_many', {ids: list.map(e => e.id)}); for (const e of r.entries || []) if (e.id) arrived(e); draw(); follow(); }
 async function drop(id) {
-  const e = one(id); if (!e) return; S.entries = S.entries.filter(x => x.id !== id); next(id); draw(); const r = await api(BASE + '/discard', {id}); counts(r.counts);
+  const e = one(id); if (!e) return; S.entries = S.entries.filter(x => x.id !== id); next(id); draw(); const r = await api(BASE + '/discard', {id}); counts(r.counts); if (r.entry) return told(r.entry);
   notice(tr('Descartado', 'Discarded'), {label: tr('Deshacer', 'Undo'), run: async () => { const b = await api(BASE + '/restore', {id}); if (b.entry) { arrived(b.entry); S.sel = id; counts(b.counts); draw(); } }});
 }
 async function undo(id) {
@@ -112,8 +114,8 @@ function line(e) {
   if (e.later) return tr('Va a su sitio al volver la conexión', 'It goes to its place when the connection is back');
   if (e.state === 'reading') return `<span class="h-carga">${tr('Leyendo', 'Reading')}</span>`;
   if (e.state === 'placing') return `<span class="h-carga">${tr('Guardando', 'Keeping')}</span>`;
-  if (e.error) return `<span class="h-error">${esc(e.error)}</span>`;
   if (e.ask) return esc(L(e.ask.text));
+  if (e.error) return `<span class="h-error">${esc(e.error)}</span>`;
   const more = (e.also || []).filter(a => a.picked).map(a => a.app_name);
   return [L(e.label), factLine(e)].filter(Boolean).map(esc).join(', ') + (more.length ? `, ${tr('y a', 'and to')} ${esc(names([...new Set(more)]))}` : '');
 }
@@ -129,13 +131,14 @@ function queuedRow(r) {
 }
 function detail(e) {
   const edit = (e.facts || []).filter(f => ['amount', 'price', 'due', 'date'].includes(f.key)), rest = (e.facts || []).filter(f => !edit.includes(f)), p = e.places || [], off = S.off[e.id] || {}, set = S.set[e.id] || {};
-  const same = e.same?.placed?.length ? `<p class="cap-ya">${tr('Ya está en', 'Already in')} ${esc(names(e.same.placed.map(x => x.app_name)))}. <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="same">${tr('Abrir', 'Open')}</button></p>` : '';
+  const kept = e.ask?.rest ? `<p class="cap-ya">${tr('Ya está en', 'Already in')} ${esc(names([...new Set(e.placed.filter(x => x.state === 'done').map(x => x.app_name))]))}. ${tr('Falta esto', 'This is missing')}: ${esc(lower(L(e.also?.find(a => a.id === e.ask.options[0]?.id)?.label) || L(e.label)))}</p>` : '';
+  const same = e.same?.placed?.length && !kept ? `<p class="cap-ya">${tr('Ya está en', 'Already in')} ${esc(names(e.same.placed.map(x => x.app_name)))}. <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="same">${tr('Abrir', 'Open')}</button></p>` : '';
   const facts = !e.ask && (edit.length || rest.length) ? `<div class="cap-datos">${edit.map(f => `<label><span>${esc(L(f.label))}</span><input class="h-campo" data-k="${f.key}" ${['due', 'date'].includes(f.key) ? `type="date" value="${esc(set[f.key] || f.raw)}"` : `inputmode="decimal" value="${esc(set[f.key] || L(f.value))}"`}></label>`).join('')}${rest.map(f => `<span class="cap-dato"><span>${esc(L(f.label))}</span>${esc(L(f.value))}</span>`).join('')}</div>` : '';
   const also = !e.ask && e.also?.length ? `<div class="cap-tambien">${e.also.map(a => `<label><input type="checkbox" class="h-cas" data-x="${esc(a.id)}" ${(off[a.id] === undefined ? a.picked : !off[a.id]) ? 'checked' : ''}><span>${esc(L(a.label))}${a.title && a.title !== e.title ? `: ${esc(a.title)}` : ''}</span><small>${esc((a.facts || []).filter(f => ['price', 'amount', 'warranty_months', 'due'].includes(f.key)).map(f => L(f.value)).join(', '))}</small></label>`).join('')}</div>` : '';
-  const key = n => phone.matches ? '' : ` <kbd class="h-tecl">${n}</kbd>`;
+  const key = n => small() ? '' : ` <kbd class="h-tecl">${n}</kbd>`;
   const buttons = e.ask ? e.ask.options.map((o, i) => `<button type="button" class="h-btn" data-a="answer" data-i="${i}">${esc(L(o.label))}${key(i + 1)}</button>`).join('')
     : p.slice(0, 3).map((x, i) => `<button type="button" class="h-btn ${i ? '' : 'h-btn-1'}" data-a="place" data-c="${esc(x.id)}">${esc(L(x.label))}${key(i ? i + 1 : tr('Intro', 'Enter'))}</button>`).join('');
-  return `<div class="cap-d">${same}${facts}${also}<div class="cap-b">${buttons}<button type="button" class="h-btn h-btn-0" data-a="other">${tr('Otro sitio', 'Somewhere else')}</button><button type="button" class="h-btn h-btn-0" data-a="drop">${tr('Descartar', 'Discard')}</button></div>${e.missing?.includes('ocr') ? `<p class="cap-ya">${tr('No se ha podido leer la foto: Kafka no contesta.', 'The photo could not be read: Kafka is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Leer otra vez', 'Read again')}</button></p>` : ''}</div>`;
+  return `<div class="cap-d">${kept}${same}${facts}${also}<div class="cap-b">${buttons}<button type="button" class="h-btn h-btn-0" data-a="other" ${e.ask?.rest ? 'hidden' : ''}>${tr('Otro sitio', 'Somewhere else')}</button><button type="button" class="h-btn h-btn-0" data-a="drop">${e.ask?.rest ? tr('Dejarlo sin eso', 'Leave it without that') : tr('Descartar', 'Discard')}</button></div>${e.missing?.includes('ocr') ? `<p class="cap-ya">${tr('No se ha podido leer la foto: Kafka no contesta.', 'The photo could not be read: Kafka is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Leer otra vez', 'Read again')}</button></p>` : ''}${e.missing?.includes('hear') ? `<p class="cap-ya">${tr('No se ha podido escuchar: Boltagon no contesta.', 'It could not be heard: Boltagon is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Escuchar otra vez', 'Listen again')}</button></p>` : ''}</div>`;
 }
 function placedRow(e) {
   const done = (e.placed || []).filter(p => p.state === 'done');
@@ -143,12 +146,12 @@ function placedRow(e) {
 }
 function habitRow(h, i) {
   const left = h.left === 1 ? tr('Una vez más y va solo', 'Once more and it goes by itself') : tr(`${h.left} veces más y va solo`, `${h.left} more times and it goes by itself`);
-  return `<li class="cap-f cap-hab" data-h="${i}"><label class="cap-l"><span class="cap-t"><b>${esc(L(h.kind))}${h.who ? ` <span class="cap-q">${esc(h.who)}</span>` : ''}</b><small>${esc(L(h.does))}${h.alone ? '' : `. ${left}`}</small></span><small class="cap-h">${h.yes === 1 ? tr('1 vez', 'once') : tr(`${h.yes} veces`, `${h.yes} times`)}</small><input type="checkbox" class="h-int" data-a="alone" ${h.alone ? 'checked' : ''} aria-label="${tr('Va solo', 'Goes by itself')}"></label><button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="forget" aria-label="${tr('Olvidar', 'Forget')}" title="${tr('Olvidar', 'Forget')}">${icon('x')}</button></li>`;
+  return `<li class="cap-f cap-hab" data-h="${i}"><label class="cap-l"><span class="cap-t"><b>${esc(L(h.kind))}${h.who || h.how ? ` <span class="cap-q">${esc(h.who || L(h.how))}</span>` : ''}</b><small>${esc(L(h.does))}${h.alone ? '' : `. ${left}`}</small></span><small class="cap-h">${h.yes === 1 ? tr('1 vez', 'once') : tr(`${h.yes} veces`, `${h.yes} times`)}</small><input type="checkbox" class="h-int" data-a="alone" ${h.alone ? 'checked' : ''} aria-label="${tr('Va solo', 'Goes by itself')}"></label><button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="forget" aria-label="${tr('Olvidar', 'Forget')}" title="${tr('Olvidar', 'Forget')}">${icon('x')}</button></li>`;
 }
 function shell() {
   root.innerHTML = `<header class="cap-cab"><div class="h-tabs" role="tablist">${[['waiting', tr('Sin sitio', 'Unplaced')], ['placed', tr('Guardado', 'Kept')], ['habits', tr('Va solo', 'By itself')]].map(([id, t]) => `<button type="button" role="tab" data-tab="${id}">${t}<span class="cuenta"></span></button>`).join('')}</div>${inHub ? `<button type="button" class="h-btn h-btn-0 h-btn-i" data-a="close" aria-label="${tr('Cerrar', 'Close')}" title="${tr('Cerrar', 'Close')}">${icon('x')}</button>` : ''}</header>
   <form class="cap-entra"><textarea class="h-campo cap-escribe" rows="1" placeholder="${tr('Escribe, pega o suelta algo', 'Write, paste or drop something')}" aria-label="${tr('Capturar', 'Capture')}"></textarea>
-    <button type="button" class="h-btn h-btn-0 h-btn-i" data-a="file" aria-label="${tr('Elegir archivos', 'Choose files')}" title="${tr('Elegir archivos', 'Choose files')}">${icon('folder')}</button>${phone.matches ? `<button type="button" class="h-btn h-btn-0 h-btn-i" data-a="photo" aria-label="${tr('Hacer una foto', 'Take a photo')}">${icon('image')}</button>` : ''}
+    <button type="button" class="h-btn h-btn-0 h-btn-i" data-a="file" aria-label="${tr('Elegir archivos', 'Choose files')}" title="${tr('Elegir archivos', 'Choose files')}">${icon('folder')}</button>${small() ? `<button type="button" class="h-btn h-btn-0 h-btn-i" data-a="photo" aria-label="${tr('Hacer una foto', 'Take a photo')}">${icon('image')}</button>` : ''}
     <button type="button" class="h-btn h-btn-0 h-btn-i" data-a="voice" aria-label="${tr('Grabar una nota de voz', 'Record a voice note')}" title="${tr('Grabar una nota de voz', 'Record a voice note')}">${icon('voice')}</button>
     <button class="h-btn cap-manda" hidden>${tr('Capturar', 'Capture')}</button><input type="file" multiple hidden data-f="file"><input type="file" accept="image/*" capture="environment" hidden data-f="photo"></form>
   <div class="cap-clip" hidden></div><div class="cap-rueda"></div><footer class="cap-pie" hidden></footer>`;
@@ -203,7 +206,7 @@ async function rename(id) { const e = one(id), v = await ask(tr('Nombre', 'Name'
 function look(e, from) { const g = window.hoardGestures; if (g?.preview && e.preview) g.preview({title: e.title, type: e.type, preview: e.preview}, {from}); }
 const leave = () => (inHub ? close() : window.hoardCapture?.close?.());
 function keys(ev) {
-  if (ev.target.matches('textarea')) { if (ev.key === 'Enter' && !ev.shiftKey && !phone.matches) { ev.preventDefault(); $('.cap-entra', root).requestSubmit(); } else if (ev.key === 'Escape') leave(); return; }
+  if (ev.target.matches('textarea')) { if (ev.key === 'Enter' && !ev.shiftKey && !small()) { ev.preventDefault(); $('.cap-entra', root).requestSubmit(); } else if (ev.key === 'Escape') leave(); return; }
   if (ev.key === 'Escape' && !ev.target.matches('input') && (inHub || window.hoardCapture)) { ev.preventDefault(); return leave(); }
   if (ev.target.matches('[role=tab]') && /^Arrow(Left|Right)$/.test(ev.key)) { const l = $$('[role=tab]', root), t = l[(l.indexOf(ev.target) + (ev.key === 'ArrowRight' ? 1 : -1) + l.length) % l.length]; t.click(); t.focus(); return; }
   if (ev.target.matches('input[data-k]')) { if (ev.key === 'Enter') { ev.preventDefault(); ev.target.blur(); take(S.sel); } return; }
@@ -285,7 +288,7 @@ export async function page(node) {
   document.addEventListener('dragover', e => { if (!e.target.closest?.(FIELD)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } });
   document.addEventListener('drop', e => { if (e.target.closest?.(FIELD) && !e.dataTransfer.files.length) return; e.preventDefault(); capture(e.dataTransfer, 'drop'); });
   document.addEventListener('paste', e => { if (e.defaultPrevented || e.target.closest?.(FIELD)) return; e.preventDefault(); capture(e.clipboardData, 'paste'); });
-  if (!q.get('id') && !phone.matches) $('.cap-escribe', root).focus();
+  if (!q.get('id') && !small()) $('.cap-escribe', root).focus();
   import('/api/family/gestures.js').catch(() => {});
   try { const es = new EventSource('/api/events/stream'); for (const n of ['capture.waiting', 'capture.placed']) es.addEventListener(n, () => { clearTimeout(page.t); page.t = setTimeout(load, 250); }); } catch (_) { /* it is asked for by hand */ }
   if (window.hoardCapture) { offerClip(); window.hoardCapture.onShown?.(() => { offerClip(); $('.cap-escribe', root).focus(); load(); }); }
