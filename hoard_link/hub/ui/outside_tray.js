@@ -16,7 +16,7 @@ if (shell) window.hoardGestures.pathsOf = shell.pathsOf;
 function leave(ms = STAY) {
   clearTimeout(leaving);
   if (!shell || why === 'hand') return;
-  leaving = setTimeout(() => { if (over || carrying) leave(); else say('done'); }, ms);
+  leaving = setTimeout(() => { if (over || carrying || big) leave(); else say('done'); }, ms);
 }
 const takes = (e) => [...(e.dataTransfer?.types || [])].some((x) => [G.DRAG_TYPE, 'Files', 'text/plain', 'text/uri-list'].includes(x));
 const lit = (yes) => { document.body.classList.toggle('recibe', yes); };
@@ -37,7 +37,7 @@ addEventListener('pointerover', () => { over = true; clearTimeout(leaving); });
 document.documentElement.addEventListener('mouseleave', () => { over = false; if (on) leave(2600); });
 addEventListener('dragstart', () => { carrying = true; });
 addEventListener('dragend', () => { carrying = false; leave(1600); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); say('done'); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented && !big) { e.preventDefault(); say('done'); } });
 
 const place = await layer();
 dress(place, `
@@ -47,6 +47,8 @@ dress(place, `
 .bandeja .lado>:first-child{display:none}
 .raiz[data-canto=left] .bandeja,.raiz[data-canto=right] .bandeja{flex-direction:column}.raiz:is([data-canto=left],[data-canto=right]) .cosas{flex-direction:column;overflow:hidden auto}
 .avisos{bottom:6px}
+.pz .qt{opacity:0;width:20px;height:20px;right:2px;top:2px;padding:2px;background:var(--hoard-tecla);filter:none}.pz:hover .qt,.pz:focus-within .qt{opacity:1}
+.velo{display:none}.h-vistazo,.h-vistazo[data-bajo],.h-paleta{inset:0;left:0;top:0;transform:none;width:100%;height:100%;max-height:none;border-radius:0;box-shadow:none}
 `);
 /** The gestures fold their tray after a while; here the window decides. */
 function draw() {
@@ -54,8 +56,14 @@ function draw() {
   if (box && !box.classList.contains('abierta')) G.tray.open();
   if (!box && on && why === 'hand' && shell && emptied) say('done');
 }
-let emptied = false;
-new MutationObserver(() => { draw(); }).observe(place.raiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+let emptied = false; let big = '';
+/** A look, or what can be done with a piece, needs more room than the edge. */
+function room() {
+  const open = [...place.raiz.querySelectorAll('dialog.capa[open]')].map((d) => d.querySelector('.h-suelto')?.className || '');
+  const now = open.some((c) => c.includes('h-vistazo')) ? 'look' : open.length ? 'palette' : '';
+  if (now !== big) { big = now; if (now) clearTimeout(leaving); else leave(); say('room', { mode: now }); }
+}
+new MutationObserver(() => { draw(); room(); }).observe(place.raiz, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
 document.addEventListener('hoard-tray', (e) => { emptied = e.detail.items.length === 0; });
 shell?.on(async (m) => {
   if (m.do === 'open') {

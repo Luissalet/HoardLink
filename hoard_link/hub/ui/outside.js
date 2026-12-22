@@ -20,7 +20,7 @@ export async function layer() {
 /** Our own rules inside that layer, and the glass of the window. */
 export function dress({ host, raiz }, css) {
   const sheet = new CSSStyleSheet();
-  sheet.replaceSync(css);
+  sheet.replaceSync('.raiz{--hoard-alto:28px;--hoard-fila:30px}' + css);                // small, but no phone
   host.shadowRoot.adoptedStyleSheets = [...host.shadowRoot.adoptedStyleSheets, sheet];
   const glass = () => { const g = document.documentElement.dataset.hoardGlass; if (g) raiz.dataset.hoardGlass = g; else delete raiz.dataset.hoardGlass; };
   glass();

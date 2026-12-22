@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { boundsOf, stripOf, zonesOf } = require('../lib/spots.cjs');
+const { boundsOf, panelOf, stripOf, zonesOf } = require('../lib/spots.cjs');
 
 const display = (id, x, y, width, height) => ({ id, bounds: { x, y, width, height }, workArea: { x, y, width, height: height - 48 } });
 const SIX = [display(1, 0, 0, 1920, 1080), display(2, 0, -1080, 1920, 1080), display(3, 1920, -1080, 1920, 1080), display(4, 1924, 0, 1920, 1080), display(5, -1080, -968, 1080, 1920), display(6, 3844, -968, 1080, 1920)];
@@ -23,4 +23,14 @@ test('the edge that calls the tray leaves the taskbar out, and waits longer wher
   assert.ok(first.dwell < 0.1, 'nothing under it');
   assert.ok(above.dwell > 0.2, 'another one is under it');
   assert.equal(zonesOf('off', SIX).length, 0);
+});
+
+test('what waits opens over its icon, whole, and never taller than the screen', () => {
+  const [d] = SIX;
+  const icon = { x: 1700, y: 1040, width: 24, height: 32 };
+  for (const [at, height] of [[icon, 300], [icon, 5000], [{ x: 0, y: 0, width: 0, height: 0 }, 300], [{ ...icon, y: 4 }, 300]]) {
+    const b = panelOf(at, d.workArea, height);
+    assert.ok(inside(b, d.workArea));
+    assert.equal(b.y < 100, at.width > 0 && at.y < 100);
+  }
 });

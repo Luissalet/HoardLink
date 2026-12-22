@@ -1,6 +1,7 @@
 /* Hoard Hub: the small windows outside the Hub's own (outside.html). Each fills its window: the window has the corners, the
    shadow and, on Windows 11, the glass. */
 html,body{margin:0;height:100%;overflow:hidden}
+:root[data-outside]{--hoard-alto:28px;--hoard-fila:30px}
 body{background:var(--hoard-alza)}
 #outside{position:fixed;inset:0;display:flex;flex-direction:column}
 #outside:empty{display:none}
@@ -17,3 +18,22 @@ body{background:var(--hoard-alza)}
 .suelta .h-ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
 .suelta[hidden]{display:none}
 .recibe::after{content:"";position:fixed;inset:0;z-index:99;pointer-events:none;box-shadow:inset 0 0 0 1.5px var(--hoard-acento)}
+
+/* What waits, next to the clock */
+[data-outside=waiting] body{background:var(--hoard-alza)}
+[data-outside=waiting][data-hoard-glass] body{background:var(--hoard-cristal-denso)!important}
+.ow-cab{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px;flex:none;border-bottom:1px solid var(--hoard-linea)}
+.ow-cab b{font-weight:600}.crece{flex:1}.t3{color:var(--hoard-tinta-3)}
+.ow-l{flex:1;min-height:0;overflow:auto;padding:6px;scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent}
+.ow-l:focus-visible{outline:none}
+.ow-f{padding:8px 8px 9px;border-radius:var(--hoard-r2);cursor:default}
+.ow-f:hover{background:var(--hoard-pasar)}.ow-f[aria-selected=true]{background:var(--hoard-elegido)}
+.ow-t{display:flex;align-items:baseline;gap:10px}.ow-t b{font-weight:500;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ow-t small{font-size:var(--hoard-f0);color:var(--hoard-tinta-3);flex:none}
+.ow-s{display:flex;gap:7px;margin-top:1px;font-size:var(--hoard-f1);line-height:17px;color:var(--hoard-tinta-2)}
+.ow-s .h-canal{flex:none;margin-top:2px}.ow-s span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ow-f[aria-selected=true] .ow-s span{white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.ow-b{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}.ow-a .ow-b{justify-content:flex-end}
+.ow-a{margin-top:8px}
+.ow-nada{margin:0;padding:22px 8px;color:var(--hoard-tinta-3)}
+.ow-pie{display:flex;gap:4px;padding:6px 8px;flex:none;border-top:1px solid var(--hoard-linea)}

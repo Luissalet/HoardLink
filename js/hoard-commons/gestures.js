@@ -140,7 +140,7 @@ function icon(name) {
 }
 const mark = (app) => el('i.h-canal', { style: `--hoard-tono:${toneOf(app)}` });
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const coarse = () => matchMedia('(pointer: coarse)').matches || innerWidth <= 760;
+const coarse = () => matchMedia('(pointer: coarse)').matches || (innerWidth <= 760 && !root.dataset.outside);      // a small window on the desk is no phone
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem('hoard-gestures.' + k)); } catch { return null; } },
   set(k, v) { try { v == null ? localStorage.removeItem('hoard-gestures.' + k) : localStorage.setItem('hoard-gestures.' + k, JSON.stringify(v)); } catch { /* private mode */ } },

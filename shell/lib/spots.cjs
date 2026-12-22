@@ -2,7 +2,7 @@
 // Where the small windows of the house go. Nothing here asks the system: the displays come in as Electron's `screen` gives
 // them, so it can be tried with six monitors that are not there.
 
-const SIZES = { palette: [680, 440], ask: [680, 620], look: [1040, 720] };
+const SIZES = { palette: [768, 470], ask: [768, 640], look: [1040, 720] };      // wider than a phone: the theme has other sizes for those
 const EDGE = 18;               // a notice, from the taskbar
 const STRIP = { width: 620, height: 104 };
 const TOUCH = 36;              // how near the edge something dragged has to come
@@ -23,6 +23,15 @@ function boundsOf(mode, area, { width = 0, height = 0 } = {}) {
   const h = Math.min(tall, area.height - 16);
   const top = mode === 'look' ? (area.height - h) / 2 : Math.min(area.height * 0.2, area.height - h - 8);
   return { x: Math.round(area.x + (area.width - w) / 2), y: Math.round(area.y + within(top, 8, area.height - h)), width: w, height: h };
+}
+
+/** Where what waits is shown: over the icon next to the clock, as tall as it needs. `at` is the icon's place. */
+function panelOf(at, area, height) {
+  const w = Math.min(440, area.width - 16);
+  const h = Math.round(within(height, 150, Math.min(620, area.height - 24)));
+  const middle = at.width ? at.x + at.width / 2 : area.x + area.width;
+  const above = !at.width || at.y + at.height / 2 > area.y + area.height / 2;
+  return { x: Math.round(within(middle - w / 2, area.x + 12, area.x + area.width - w - 12)), y: Math.round(above ? area.y + area.height - h - 12 : area.y + 12), width: w, height: h };
 }
 
 /** Where the tray stands on that edge of a display's work area. */
@@ -54,4 +63,4 @@ function zonesOf(edge, displays) {
   });
 }
 
-module.exports = { SIZES, STRIP, boundsOf, stripOf, zonesOf };
+module.exports = { SIZES, STRIP, boundsOf, panelOf, stripOf, zonesOf };

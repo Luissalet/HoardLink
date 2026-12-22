@@ -4,7 +4,7 @@
 // be dropped; only then the tray shows.
 const { screen } = require('electron');
 const { Little } = require('./little.cjs');
-const { STRIP, stripOf, zonesOf } = require('./spots.cjs');
+const { STRIP, boundsOf, stripOf, zonesOf } = require('./spots.cjs');
 
 const AWAY_MS = 380;           // how long the pointer is away before it goes
 const real = (rect) => (screen.dipToScreenRect ? screen.dipToScreenRect(null, rect) : rect);
@@ -74,7 +74,13 @@ class Edge {
 
   heard(what, data) {
     if (what === 'kept') this.state = 'kept'; else if (what === 'done' && this.state !== 'near') this.hide();
-    else if (what === 'size' && this.page.visible && this.state === 'open') this.log('tray', data);
+    else if (what === 'room' && this.page.visible) this.room(data.mode);
+  }
+
+  /** A look at a piece, or what can be done with it, takes the middle of the screen; then the tray is back in its place. */
+  room(mode) {
+    const area = screen.getDisplayMatching(this.bounds).workArea;
+    if (mode) { this.state = 'open'; this.page.show(boundsOf(mode, area)); } else this.page.win.setBounds(this.bounds);
   }
 
   /** Open it by hand, where the pointer is. */

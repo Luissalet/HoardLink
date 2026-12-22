@@ -7,6 +7,7 @@ const { readJson, writeJson } = require('./files.cjs');
 const { Edge } = require('./edge.cjs');
 const { Keys } = require('./keys.cjs');
 const { Palette } = require('./palette.cjs');
+const { Panel } = require('./panel.cjs');
 const { System } = require('./system.cjs');
 const { tr } = require('./words.cjs');
 
@@ -20,21 +21,23 @@ class House {
     this.system = new System({ python: this.hub.starter[0], log: this.log });
     this.keys = new Keys({ log: this.log });
     const common = { hub: this.hub, glass: this.glass, log: this.log, system: this.system, colours: () => this.window.colours, openExternal: this.openExternal };
-    this.palette = new Palette({ ...common, does: { waiting: () => this.open('#mesa'), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
+    this.palette = new Palette({ ...common, does: { waiting: () => this.waiting.open(), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
     this.edge = new Edge({ ...common, edge: () => this.now?.edge || 'off' });
-    this.pages = [this.palette.page, this.edge.page, this.edge.catcher];
+    this.waiting = new Panel({ ...common, icon: this.window.icon, spot: () => this.tray?.getBounds() || {}, does: { desk: () => this.open('#mesa'), palette: () => this.palette.press(), go: (url) => this.go(url) } });
+    this.pages = [this.palette.page, this.edge.page, this.edge.catcher, this.waiting.page];
     ipcMain.on('outside:say', (e, what, data) => { for (const page of this.pages) if (page.from(e.sender)) page.said(what, data); });
 
-    this.tray = new Tray(this.window.icon.resize({ width: 32, height: 32, quality: 'best' }));
+    this.tray = new Tray(this.waiting.plain);
     this.tray.setToolTip(this.args.name);
-    this.tray.on('click', () => this.open());
+    this.tray.on('click', () => { if (this.now?.notices === false) this.open(); else this.waiting.toggle(); });
+    this.tray.on('double-click', () => { this.waiting.hide(); this.open(); });
 
     this.system.on('ready', () => { for (const page of this.pages) this.system.dress(page.win); this.look(); });
     this.system.on('full', ({ on }) => { this.log('full-screen', on); try { globalShortcut.setSuspended(on); } catch { /* not on this system */ } });
     this.system.start();
 
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => this.look());
-    this.hub.on('up', () => { for (const page of this.pages) page.load(); this.tell(); this.sendNotes(); });
+    this.hub.on('up', () => { for (const page of this.pages) page.load(); this.tell(); this.sendNotes(); this.count(); });
     this.hub.on('event', (event) => this.heard(event));
     this.hub.follow();
     for (const page of this.pages) page.fallBack();
@@ -49,6 +52,7 @@ class House {
     if (same) return;
     if (this.asked !== now.keys) { this.asked = now.keys; this.keys.hold(now.keys, () => this.palette.press()); }
     this.menu();
+    this.count();
     this.look();
     this.tell();
   }
@@ -58,7 +62,7 @@ class House {
   /** What is watched: a game on the whole screen, and what is dragged to the edges. */
   look() { this.system.watch(this.edge.zones(), true); }
 
-  setGlass(material) { for (const page of [this.palette, this.edge]) page.setGlass(material); this.tell(); }
+  setGlass(material) { for (const page of [this.palette, this.edge, this.waiting]) page.setGlass(material); this.tell(); }
 
   /** The Hub knows what this window managed to do with its settings. */
   tell(more = {}) {
@@ -69,7 +73,7 @@ class House {
 
   // ---- what happens in the family
   heard({ type, data }) {
-    if (type === 'outside.changed') this.set();
+    if (type === 'waiting.changed') { this.count(data); this.waiting.changed(); } else if (type === 'outside.changed') this.set();
     else if (type === 'outside.show') this.show(data || {});
     else if (type === 'outside.open' && data?.url) this.go(data.url);
   }
@@ -77,6 +81,7 @@ class House {
   show({ what, key, things, query }) {
     if (what === 'palette') this.palette.press({ things: things?.length ? things : undefined, query: query || undefined });
     else if (what === 'tray') this.edge.open();
+    else if (what === 'waiting') this.waiting.open();
     else return;
     this.tell({ shown: key });
   }
@@ -109,10 +114,23 @@ class House {
   }
 
   // ---- the icon
+  /** How much waits: a mark on the icon, and how many when the pointer rests on it. */
+  async count(said) {
+    let n = said;
+    if (!n) { try { n = (await this.hub.ask('/api/waiting/count')).data || {}; } catch { return; } }
+    if (!this.tray) return;
+    const { total = 0, expiring = 0 } = n;
+    const seen = this.now?.notices === false ? 0 : total;
+    this.tray.setImage(seen ? this.waiting.lit : this.waiting.plain);
+    this.tray.setToolTip(!seen ? this.args.name : `${this.args.name}\n${total === 1 ? tr('Una cosa espera', 'One thing waits') : tr(`${total} cosas esperan`, `${total} things wait`)}${expiring ? tr(`, ${expiring} con hora`, `, ${expiring} with a deadline`) : ''}`);
+    this.waits = total;
+  }
+
   menu() {
     this.tray.setContextMenu(Menu.buildFromTemplate([
       { label: tr(`Abrir ${this.args.name}`, `Open ${this.args.name}`), click: () => this.open() },
       { label: tr('Buscar o hacer', 'Search or do'), accelerator: this.keys.inUse || undefined, registerAccelerator: false, click: () => this.palette.press() },
+      { label: tr('Lo que espera', 'What waits'), click: () => this.waiting.open() },
       { label: tr('Bandeja', 'Tray'), click: () => this.edge.open() },
       ...(this.capture ? [{ label: tr('Capturar', 'Capture'), accelerator: this.capture.key || undefined, registerAccelerator: false, click: () => this.capture.open() }] : []),
       { type: 'separator' },
