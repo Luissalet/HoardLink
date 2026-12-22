@@ -24,7 +24,7 @@ _FROM = re.compile(r"(?:Origen|Origin|Source):\s*([a-z][\w-]*)\s*·\s*\1\.([\w-]
 _LISTED = re.compile(r"(?:Enlaces|Links):\s*(?:\[\[[^\]]*\]\][,;\s]*)+", re.IGNORECASE)
 _OUT = tuple(re.compile(p, re.IGNORECASE | re.MULTILINE) for p in (
     r"\(?hoard://[^\s)\]]+\)?", r"#{1,6}\s*(?:Relations|Relaciones|Links|Enlaces|Observations|Observaciones)\b", r"\*\([^)*]*\)?\*?",
-    r"(?:^|(?<=\s))#{1,6}\s+", r"\*\*|__|`+", r"\(\s*\)|\[\s*\]", r"[⭐📌]"))
+    r"(?:^|(?<=\s))#{1,6}\s+", r"\*\*|__|`+", r"\(\s*\)|\[\s*\]", r"[⭐📌]", r"^\s*(?:Fecha|Date):\s*[\d-]+"))
 #: The head of a note as its file has it, and what is left of one when the piece begins half way.
 _HEAD = re.compile(r"^.{0,400}?\b(?:hub_key|permalink|aliases|tags):.*?(?:\s---\s|$)|^\S*\"?\s*---\s+", re.IGNORECASE | re.DOTALL)
 _KEYS = re.compile(r"\b(?:tags|date|created|updated|hub_key|permalink|aliases|id|type|source):\s*(?:\[[^\]]*\]|\"[^\"]*\"?|\S+)", re.IGNORECASE)
@@ -36,7 +36,7 @@ _NOBODY = frozenset({"", "capture", "document", "note", "untitled", "sin titulo"
 
 def readable(text: Any) -> str:
     """The words, without what the memory writes for itself."""
-    said = re.sub(r"(^|\[\[|\s)identity\s+(?=\S)", r"\1", str(text or ""), flags=re.IGNORECASE)
+    said = re.sub(r"(^|\[\[|\s)identity\s+(?=\S)", r"\1", str(text or "").lstrip("… "), flags=re.IGNORECASE)
     said = _LISTED.sub(" ", _FROM.sub(" ", said))
     if _KEYS.search(said) and "hub_key" in said or re.match(r"\S*\"?\s*---\s", said):
         said = _KEYS.sub(" ", _HEAD.sub(" ", said) if "---" in said else said)
@@ -126,7 +126,7 @@ def tell(hits: Iterable[dict[str, Any]], asked: Asked, shown: Iterable[dict[str,
         of = (about(h.get("title"), h.get("snippet")) or names.get(name, "")) if app in OWN else ""
         uri, app = (of, of.split("/")[2]) if of else (address(uri), app)
         more, piece = _name(text).replace(name, "", 1).strip(), _name(text)[:80]
-        if not uri or not name or _CODE.fullmatch(title) or (app in OWN or h.get("kind") == "entity") and len(more) < 12:
+        if not uri or not name or _CODE.fullmatch(title) or (app in OWN or h.get("kind") == "entity") and len(re.findall(r"[^\W\d]{2,}", more)) < 3:
             continue                                                    # a name with nothing under it, or the name of a tool
         if any(u == uri or a == app and _same(t, name) for u, a, t in seen) or len(piece) > 40 and piece in pieces:
             continue
@@ -134,6 +134,8 @@ def tell(hits: Iterable[dict[str, Any]], asked: Asked, shown: Iterable[dict[str,
             continue
         seen.append((uri, app, name))
         pieces.add(piece)
+        text = re.sub(r"^\d+\s*\|\s*", "", text)
+        text = text[len(title):].lstrip(" |·—–:.-➖") if text.startswith(title) else text       # it is said already, right above
         out.append({"uri": uri, "app": app, "kind": uri.split("/")[3] if uri.count("/") > 3 else h.get("kind") or "", "title": title, "locator": "" if of or uri != str(h.get("ref") or uri) else h.get("locator") or "",
                     "updated": h.get("date") or None, "found": marked(text if len(more) >= 3 else "", asked), "memory": True, "own": app in OWN,
                     **({"of": True} if of else {"open": h.get("open") or {}} if uri == h.get("ref") else {})})
@@ -149,7 +151,7 @@ def keeps(item: dict[str, Any], app: str) -> Optional[tuple[str, str]]:
         return title, text
     said = readable(text)
     title = title_of(title, text, str(item.get("uri") or ""))
-    if about(item.get("title"), text) or len(fold(said).replace(fold(title), "", 1).strip(" .,:;…-")) < 12:
+    if about(item.get("title"), text) or len(re.findall(r"[^\W\d]{2,}", _name(said).replace(_name(title), "", 1))) < 3:
         return None
     return title, said
 

@@ -375,6 +375,11 @@ def test_the_memory_says_each_thing_once_and_in_words():
     assert [(t["app"], t["title"]) for t in told] == [("darwin", "uno/dos"), ("faustus", "Acuerdo con la gestoría")]
     note = told[1]["found"]
     assert note["text"] == "Los avisos los manda Inés Robledo los lunes. Ver" and [note["text"][a:b] for a, b in note["marks"]] == ["avisos"]
+    head = _card("note", "Compromisos", '… 49ad-a36e-7c4fb8c38611" --- - 2026-12-10 19:33 · Inés revisará los avisos antes del jueves', "cc" * 32)
+    dated = _card("note", "Prueba de avisos", "Fecha: 2026-12 …", "dd" * 32)
+    twin = _card("document", "Enlace: uno/dos", "003 | uno/dos | ➖ | Solo un patrón de avisos", "9", "darwin")
+    assert [t["found"]["text"] for t in fmem.tell([head, dated, twin], asked, [{"uri": "hoard://darwin/x/1", "app": "darwin", "title": "uno/dos"}])] == \
+        ["2026-12-10 19:33 · Inés revisará los avisos antes del jueves"]
     alone = fmem.tell(MEMORY, asked, [], limit=9)                          # the paper is not in sight: its card stands for it, once
     assert [t["uri"] for t in alone if t.get("of")] == [paper["uri"]]
     assert not re.search(r"identity|legacy|d_7abc|\[\[|##|Origen", " ".join(t["title"] + t["found"]["text"] for t in alone))
