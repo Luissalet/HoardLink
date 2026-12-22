@@ -35,6 +35,27 @@ def test_linux_names_the_owner_of_a_listener():
     assert port not in procs._linux_listeners()
 
 
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="reads /proc")
+def test_a_listener_missed_while_its_process_was_starting_is_found_the_next_time(monkeypatch):
+    read, mine = os.readlink, f"/proc/{os.getpid()}/fd/"
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        port, own = sock.getsockname()[1], mine + str(sock.fileno())
+
+        def shut(path, *args, hide=(lambda p: p != own)):
+            if str(path).startswith(mine) and hide(str(path)):
+                raise FileNotFoundError(path)                    # closed since the list was made
+            return read(path, *args)
+        monkeypatch.setattr(os, "readlink", shut)
+        assert procs._linux_listeners()[port] == os.getpid()          # the ones after it still count
+        procs._owners.clear()
+        monkeypatch.setattr(os, "readlink", lambda path, *args: shut(path, *args, hide=lambda p: True))
+        assert port not in procs._linux_listeners()
+        monkeypatch.setattr(os, "readlink", read)
+        assert procs._linux_listeners()[port] == os.getpid()
+
+
 def test_the_older_screens_never_keep_their_own_clock():
     for name in ("app.js", "family.js", "facets.js", "drafts.js", "notify.js", "work.js", "agora.js", "purchases.js",
                  "agora_review.js", "agora_debate.js", "production_decisions.js"):

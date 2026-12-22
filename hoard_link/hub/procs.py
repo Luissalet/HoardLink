@@ -233,6 +233,7 @@ _LISTENERS_TTL_S = 1.0
 _listeners: tuple[float, dict[int, int]] = (-1e9, {})
 _listeners_lock = threading.Lock()
 _owners: dict[int, int] = {}                   # Linux: socket inode -> pid, which never changes
+_unowned: dict[int, int] = {}                  # inode -> how many looks have not found whose it is
 
 
 def forget_listeners() -> None:
@@ -255,6 +256,7 @@ def _linux_listeners() -> Optional[dict[int, int]]:
     """The listeners from ``/proc/net/tcp``; only a socket never seen before makes it look for its owner. psutil reads
     every open file of every process each time, seconds on a machine with thousands of them."""
     found: dict[int, int] = {}
+    others: set[int] = set()
     for name in ("/proc/net/tcp", "/proc/net/tcp6"):
         try:
             with open(name, encoding="ascii") as rows:
@@ -263,25 +265,34 @@ def _linux_listeners() -> Optional[dict[int, int]]:
                     part = row.split()
                     if part[3] == "0A":                 # LISTEN
                         found.setdefault(int(part[1].rsplit(":", 1)[1], 16), int(part[9]))
+                        if int(part[7]) != os.getuid():
+                            others.add(int(part[9]))
         except (OSError, ValueError, IndexError):
             if name.endswith("tcp"):
                 return None
-    for gone in set(_owners) - set(found.values()):
+    for gone in (set(_owners) | set(_unowned)) - set(found.values()):
         _owners.pop(gone, None)
+        _unowned.pop(gone, None)
     wanted = {inode for inode in found.values() if inode not in _owners}
     if wanted:
         for entry in os.scandir("/proc"):
             if not entry.name.isdigit():
                 continue
             try:
-                for item in os.scandir(f"/proc/{entry.name}/fd"):
-                    link = os.readlink(item.path)
-                    if link.startswith("socket:[") and int(link[8:-1]) in wanted:
-                        _owners.setdefault(int(link[8:-1]), int(entry.name))
-            except (OSError, ValueError):
+                items = list(os.scandir(f"/proc/{entry.name}/fd"))
+            except OSError:
                 continue
-        for inode in wanted:
-            _owners.setdefault(inode, 0)                # of another user: its owner is not readable, do not look again
+            for item in items:
+                try:
+                    link = os.readlink(item.path)
+                except OSError:                         # closed since: the ones after it still count
+                    continue
+                if link.startswith("socket:[") and int(link[8:-1]) in wanted:
+                    _owners.setdefault(int(link[8:-1]), int(entry.name))
+        for inode in wanted - set(_owners):             # of another user, or of a process that was only just starting
+            _unowned[inode] = _unowned.get(inode, 0) + 1
+            if inode in others or _unowned[inode] >= 5:
+                _owners[inode] = 0                      # its owner is not readable, do not look again
     return {port: _owners[inode] for port, inode in found.items() if _owners.get(inode)}
 
 
