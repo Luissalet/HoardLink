@@ -171,32 +171,35 @@
   }
 }
 
-#let verse(d, b) = layout(size => {
+// A blank line that vanishes at the head of a page and never adds up with another.
+#let gap(d) = v(d.L, weak: true)
+
+#let verse(d, b) = { gap(d); layout(size => {
   let stanzas = b.stanzas
   set text(hyphenate: false)
   let ln(l) = inline(d, l, prev: "x")
-  let widest = calc.max(..stanzas.sum(default: ()).map(l => measure(ln(l)).width))
+  let widest = calc.max(..stanzas.sum(default: ("",)).map(l => measure(ln(l)).width))
   let hang = 1.4 * d.em
   let left = calc.max(d.indent * d.em, (size.width - widest) / 2)
   if widest > size.width - left { left = d.indent * d.em }
   let left = calc.min(left, size.width * 0.3)
-  block(width: 100%, height: d.L, sticky: true, mark(get(b, "id"), kind: "verse"))
-  if get(b, "title") != none { block(width: 100%, sticky: true, inset: (left: left), { sc(d, inline(d, b.title)); }) ; block(height: d.L, sticky: true) }
+  if get(b, "title") != none { block(width: 100%, sticky: true, inset: (left: left), { mark(get(b, "id"), kind: "verse"); sc(d, inline(d, b.title)) }); block(height: d.L, sticky: true) }
   for (i, st) in stanzas.enumerate() {
     if i > 0 { block(width: 100%, height: d.L) }
-    block(width: 100%, inset: (left: left), breakable: st.len() > 8, for l in st { par(justify: false, first-line-indent: 0pt, hanging-indent: hang, if l == "" { sym.space.nobreak } else { ln(l) }) })
+    block(width: 100%, inset: (left: left), breakable: st.len() > 8, { if i == 0 and get(b, "title") == none { place(mark(get(b, "id"), kind: "verse")) }
+      for l in st { par(justify: false, first-line-indent: 0pt, hanging-indent: hang, if l == "" { sym.space.nobreak } else { ln(l) }) } })
   }
   if get(b, "source") != none { block(width: 100%, inset: (right: d.indent * d.em), align(right, inline(d, b.source))) }
-  block(width: 100%, height: d.L)
-})
+}); gap(d) }
 
 #let boxed-text(d, b, render, size: 0.95, inset: 1.0) = {
-  block(width: 100%, height: d.L, sticky: true, mark(get(b, "id"), kind: b.t))
+  gap(d)
   block(width: 100%, breakable: true, inset: (left: inset * d.indent * d.em, right: inset * d.indent * d.em), {
     set text(size: d.em * size)
+    place(mark(get(b, "id"), kind: b.t))
     render
   })
-  block(width: 100%, height: d.L)
+  gap(d)
 }
 
 #let list-block(d, b, nested, depth: 0) = {
@@ -238,8 +241,8 @@
 }
 
 // A run of blocks. `first` marks the opening paragraph of a chapter.
-#let flow(d, blocks, first: false, depth: 0) = {
-  let flush = true; let start = first
+#let flow(d, blocks, first: false, depth: 0, flush: true) = {
+  let flush = flush; let start = first
   let moves = get(d, "float", default: false)
   for b in blocks {
     let t = b.t
@@ -258,7 +261,7 @@
         boxed-text(d, b, size: 0.96, {
           if get(b, "place") != none { align(right, par(justify: false, first-line-indent: 0pt, emph(inline(d, b.place)))) }
           if get(b, "greeting") != none { par(justify: false, first-line-indent: 0pt, inline(d, b.greeting)) }
-          flow(d, b.blocks, depth: depth + 1)
+          flow(d, b.blocks, depth: depth + 1, flush: get(b, "greeting") == none)
           if get(b, "signature") != none { block(width: 100%, inset: (right: d.indent * d.em), align(right, sc(d, inline(d, b.signature)))) }
         }); flush = true
       }

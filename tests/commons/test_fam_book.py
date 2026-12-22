@@ -100,7 +100,8 @@ def test_it_runs_from_an_apps_copy_whose_modules_share_names_with_the_library(tm
     import sys
     copy = tmp_path / "app" / "hoard_link"
     copy.mkdir(parents=True)
-    shutil.copy2(fam_book.HERE / "fam_book.py", copy)
+    for name in ("fam_book.py", "_process.py"):
+        shutil.copy2(fam_book.HERE / name, copy)
     shutil.copytree(fam_book.BOOK, copy / "book")
     for name in ("types.py", "enum.py", "text.py"):
         (copy / name).write_text("raise ImportError('the copy hides the library')\n", encoding="utf-8")

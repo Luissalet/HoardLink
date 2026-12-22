@@ -281,7 +281,7 @@
   show: set-text.with(d)
   show heading: it => it.body
   show heading: set text(weight: 400, size: d.em)
-  set footnote.entry(separator: line(length: 14mm, stroke: 0.35pt + d.ink), clearance: 0.9 * d.L, gap: 0pt, indent: 0pt)
+  set footnote.entry(separator: { line(length: 14mm, stroke: 0.35pt + d.ink); v(0.3 * d.L) }, clearance: 0.75 * d.L, gap: 0pt, indent: 0pt)
   show footnote: set super(typographic: true)
   show footnote.entry: it => {
     let k = 0.8

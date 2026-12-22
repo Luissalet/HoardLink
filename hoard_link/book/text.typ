@@ -27,6 +27,7 @@
 
 #let clean(s, lang, prev: "") = {
   if s == "" { return s }
+  if s.contains("--") { s = s.replace(regex("(\\S)--"), m => m.captures.at(0) + "—") }
   if s.contains("\"") or s.contains("'") { s = quotes(s, lang, prev) }
   if s.contains("...") { s = s.replace(regex("\\.{3,}"), "…") }
   if s.contains("  ") { s = s.replace(regex(" {2,}"), " ") }
