@@ -21,6 +21,8 @@ came from. Nothing moves when nothing happens.
 | `ui/map_inside.js` | An open window: an app at work, its things and who it talks to; one thing with its lineage; the model; a machine |
 | `ui/map_time.js` | The strip of the day, the timetable, any earlier moment and «the day in a minute» |
 
+On a slow GPU the light is painted with fewer pixels, down to half, and only while that makes it faster. The words keep all of theirs.
+
 All the text is HTML, so without WebGL (a phone, a virtual machine) the map loses the glass and nothing else, and a screen reader
 hears each window: name, state, what it does and for whom. Arrow keys go from window to window, Enter opens, Escape goes back.
 

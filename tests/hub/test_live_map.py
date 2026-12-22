@@ -292,6 +292,18 @@ const calm = layout({floors, cellar, W: 1100, H: 720}); assert.equal(next(calm, 
 """ % json.dumps(plan), encoding="utf-8")
     done = subprocess.run(["node", str(tmp_path / "check.mjs")], capture_output=True, text=True, timeout=30)
     assert done.returncode == 0, done.stderr[-1500:]
+    (tmp_path / "light.mjs").write_text((UI / "map_light.js").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "pace.mjs").write_text("""
+import assert from 'node:assert';
+import {Pace} from './light.mjs';
+const run = (cost, n = 800) => { const p = new Pace(); for (let i = 0; i < n; i++) p.add(cost(p.res)); return p.res; };
+assert.equal(run(() => 16.7), 1);                                     // on time: every pixel
+assert.equal(run(() => 33.4), 1);                                     // a screen of thirty pictures a second: fewer pixels do not help, so it gets them back
+const weak = run(r => Math.max(16.7, 40 * r * r)); assert(weak >= .5 && weak < .8, String(weak));          // a weak GPU: as few as it needs
+assert.equal(run(r => 90 * r * r), .5);                                // and never less than half
+""", encoding="utf-8")
+    done = subprocess.run(["node", str(tmp_path / "pace.mjs")], capture_output=True, text=True, timeout=30)
+    assert done.returncode == 0, done.stderr[-1500:]
     for name in ("map.js", "map_inside.js", "map_time.js", "map_light.js"):
         assert subprocess.run(["node", "--check", "--input-type=module"], input=(UI / name).read_text(encoding="utf-8"), capture_output=True, text=True, timeout=30).returncode == 0, name
 

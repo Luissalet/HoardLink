@@ -28,7 +28,7 @@ export function mount(root, opts = {}) {
   <main class="m-casa" aria-label="${tr('Las apps de la familia', 'The apps of the family')}"></main><aside class="m-lado" aria-label="${tr('Lo que te espera y lo que está en camino', 'What waits for you and what is on its way')}"></aside><section class="m-horas" aria-label="${tr('El día', 'The day')}"></section><p class="solo-lector" aria-live="polite"></p>`;
   const $ = s => root.querySelector(s), stage = $('.m-casa'), side = $('.m-lado'), canvas = $('canvas'), voice = $('.solo-lector'), small = matchMedia('(max-width:760px)'), calm = matchMedia('(prefers-reduced-motion:reduce)');
   const S = {shot: null, box: {}, wing: {}, ring: [], lum: {}, imp: {}, red: {}, pulses: [], last: {}, focus: null, z: 0, now: null, from: null, to: null, t0: 0, dur: 0, skew: 0, look: 0, lookTo: 0, far: !!opts.screen, near: null, at: null, verbs: [], trail: null};
-  let light = null, raf = 0, before = 0, source = null, pane = null;
+  let light = null, raf = 0, before = 0, ticked = 0, source = null, pane = null;
   try { light = opts.plain || small.matches ? null : Light.on(canvas); } catch (e) { console.warn('map light', e); }
   root.classList.toggle('sin-gl', !light); if (light) light.onrestore = () => { size(); wake(); };
   const clock = () => Date.now() / 1000 + S.skew, place = id => S.shot?.places[id], day = () => document.documentElement.dataset.theme === 'light' ? 1 : 0;
@@ -233,9 +233,9 @@ export function mount(root, opts = {}) {
     if (S.trail?.path) S.trail.path.forEach((b, i, l) => { if (i) seg(l[i - 1], b, .85, S.trail.bad && i === l.length - 1 ? 1 : 2, 1.6); });
   }
   function frame(now) {
-    raf = 0; if (!S.shot && light && !document.hidden) light.draw({panes: [], lines: [], day: day()}); if (!S.shot || document.hidden) { before = 0; return; }
+    raf = 0; if (ticked && light?.beat(now - ticked)) before = 0; ticked = 0; if (!S.shot && light && !document.hidden) light.draw({panes: [], lines: [], day: day()}); if (!S.shot || document.hidden) { before = 0; return; }
     // Thirty pictures a second are enough for a screen across the room, and for what the Hub asks by itself all day.
-    if (before && now - before < 30 && S.now === S.to && !time.playing() && (S.far || S.pulses.every(u => u.i < .5))) { wake(); return; }
+    if (before && now - before < 30 && S.now === S.to && !time.playing() && (S.far || S.pulses.every(u => u.i < .5))) { ticked = now; wake(); return; }
     const real = before ? (now - before) / 1000 : .016, dt = Math.min(.1, real); before = now; let fast = false, slow = false;
     if (S.now !== S.to) { const t = S.dur ? Math.min(1, (now - S.t0) / S.dur) : 1; S.now = t >= 1 ? S.to : between(S.from, S.to, 1 - (1 - t) ** 3); arrange(); if (t >= 1) paintAll(); else fast = true; }
     if (time.playing()) { time.step(Math.min(1, real)); fast = true; } S.look += (S.lookTo - S.look) * Math.min(1, dt * 7); if (Math.abs(S.lookTo - S.look) > .003) fast = true;
@@ -246,7 +246,7 @@ export function mount(root, opts = {}) {
       const e = S.box[id].dataset.e; panes.push({x: r.x, y: r.y, w: Math.max(0, r.w), h: Math.max(0, r.h), on: e === 'off' ? 0 : e === 'asleep' ? .74 : 1, lum: S.lum[id] * (S.focus === id ? 1 - .78 * S.z : 1), red: past ? past[id]?.red || 0 : S.red[id], tilt: tiltOf(id), near: S.near === id ? 1 : 0}); if (!light) S.box[id].style.setProperty('--l', S.lum[id].toFixed(2));
     }
     if (light) { const o = stage.getBoundingClientRect(), p = root.getBoundingClientRect(), segs = []; if (!time.tall()) lines(now, segs); light.draw({panes: time.tall() ? [] : panes, lines: segs, day: day(), look: S.look, dx: o.left - p.left, dy: o.top - p.top}); }
-    if (S.pulses.length) fast = true; if (fast) wake(); else if (slow) { clearTimeout(frame.t); frame.t = setTimeout(wake, 50); } else before = 0;      // a slow fade does not need sixty pictures a second, and a quiet house needs none
+    if (S.pulses.length) fast = true; if (fast) { ticked = now; wake(); } else if (slow) { clearTimeout(frame.t); frame.t = setTimeout(wake, 50); } else before = 0;      // a slow fade does not need sixty pictures a second, and a quiet house needs none
   }
   function wake() { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); }
   function size() { const w = root.clientWidth, h = root.clientHeight; light?.resize(w, h, Math.min(devicePixelRatio || 1, w > 2600 ? 1.25 : 2)); if (S.shot) { windows(); S.now = S.to = target(); arrange(); paintAll(); } time.size(); wake(); }

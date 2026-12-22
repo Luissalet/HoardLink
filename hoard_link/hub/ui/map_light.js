@@ -38,12 +38,23 @@ float i=mix(a.x,a.y,t);float core=1.-smoothstep(a.z*.55,a.z*.55+1.,d);float glow
 vec3 c=mix(vec3(1.,.900,.725),vec3(.90,.42,.35),a.w);if(a.w>1.5)c=vec3(1.,.985,.95);if(day>.5)c=mix(vec3(.62,.42,.06),vec3(.70,.20,.13),clamp(a.w,0.,1.));float k=i*(core+glow*mix(1.,.55,day));o=vec4(c*k,k);}`;
 const COPY_F = HEAD + 'uniform sampler2D tex;out vec4 o;void main(){o=texelFetch(tex,ivec2(gl_FragCoord.xy),0);}';
 
+/** Fewer pixels when the pictures come late, and only if that helps: a slow screen gets all of them back. */
+export class Pace {
+  constructor() { this.res = 1; this.n = this.sum = this.was = 0; this.before = 1; this.done = false; }
+  /** One more picture, `ms` after the last; true when `res` has changed. */
+  add(ms) {
+    if (this.done) return false; this.sum += ms; if (++this.n < 40 && (this.n < 6 || this.sum < 2500)) return false; const mean = this.sum / this.n, had = this.res; this.n = this.sum = 0;
+    if (this.was && mean > this.was * .85) { this.res = this.before; this.done = true; } else if (mean > 22 && had > .5) { this.was = mean; this.before = had; this.res = Math.max(.5, had * .7); } else this.was = 0;
+    return this.res !== had;
+  }
+}
+
 export class Light {
   /** null when this browser has no WebGL2 (the page then paints its own plain light). */
   static on(canvas) { const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'low-power', preserveDrawingBuffer: false }); return gl ? new Light(canvas, gl) : null; }
 
   constructor(canvas, gl) {
-    this.canvas = canvas; this.gl = gl; this.lost = false; this.#build();
+    this.canvas = canvas; this.gl = gl; this.lost = false; this.pace = new Pace(); this.#build();
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this.#build(); this.size = ''; this.onrestore?.(); });
   }
@@ -70,7 +81,11 @@ export class Light {
     this.tex = gl.createTexture(); this.fbo = gl.createFramebuffer(); this.frames = 0;
   }
 
+  /** How long the last picture took to come; true when the canvas has another size and has to be painted again. */
+  beat(ms) { if (ms >= 1500 || !this.asked || !this.pace.add(ms)) return false; this.resize(...this.asked); return true; }
+
   resize(w, h, dpr) {
+    const was = this.asked; this.asked = [w, h, dpr]; if (was && (was[0] !== w || was[1] !== h || was[2] !== dpr)) this.pace = new Pace(); dpr *= this.pace.res;
     const key = `${w}x${h}@${dpr}`; if (key === this.size) return; this.size = key; this.dpr = dpr; const W = Math.max(1, Math.round(w * dpr)), H = Math.max(1, Math.round(h * dpr)); this.canvas.width = W; this.canvas.height = H;
     const gl = this.gl; gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST); for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
