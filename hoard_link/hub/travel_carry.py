@@ -28,7 +28,7 @@ import struct
 import sys
 import time
 from pathlib import Path
-from typing import IO, Any, Callable, Iterable, Optional
+from typing import IO, Any, Callable, Iterable, Iterator, Optional
 
 CHUNK = 1 << 20
 PART = ".travel-part"
@@ -90,10 +90,9 @@ def unlimited(path: str | Path, windows: bool = os.name == "nt") -> str:
     return text if not windows or text.startswith("\\\\") else "\\\\?\\" + ntpath.abspath(text)
 
 
-def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[Manifest] = None) -> Manifest:
-    """``{relative path: [size, mtime_ns, checksum?]}``. ``known`` is an earlier manifest of the same folder: a database whose
-    size and date have not changed since keeps its checksum (only for folders nobody writes to)."""
-    base, patterns, out = unlimited(root), [*ALWAYS_LEFT, *patterns], {}
+def travels(root: str | Path, patterns: Iterable[str] = ()) -> Iterator[tuple[str, str]]:
+    """``(relative path, path)`` of every file of ``root`` that goes with its app."""
+    base, patterns = unlimited(root), [*ALWAYS_LEFT, *patterns]
     for folder, dirs, files in os.walk(base):
         where = os.path.relpath(folder, base).replace(os.sep, "/")
         prefix = "" if where == "." else where + "/"
@@ -105,18 +104,25 @@ def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[
         rules = ["*" + PART] if "CURRENT" in files and any(name.startswith("MANIFEST-") for name in files) else patterns
         for name in files:
             rel, path = prefix + name, os.path.join(folder, name)
-            if left_out(rel, rules) or os.path.islink(path):
-                continue
-            try:
-                st = os.stat(path)
-                meta: Meta = [st.st_size, st.st_mtime_ns]
-                if database_of(rel) is not None:
-                    old = (known or {}).get(rel)
-                    same = old is not None and len(old) > 2 and old[0] == meta[0] and abs(int(old[1]) - meta[1]) < SAME_TIME_NS
-                    meta.append(old[2] if same else checksum(path))
-            except FileNotFoundError:
-                continue
-            out[rel] = meta
+            if not left_out(rel, rules) and not os.path.islink(path):
+                yield rel, path
+
+
+def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[Manifest] = None) -> Manifest:
+    """``{relative path: [size, mtime_ns, checksum?]}``. ``known`` is an earlier manifest of the same folder: a database whose
+    size and date have not changed since keeps its checksum (only for folders nobody writes to)."""
+    out: Manifest = {}
+    for rel, path in travels(root, patterns):
+        try:
+            st = os.stat(path)
+            meta: Meta = [st.st_size, st.st_mtime_ns]
+            if database_of(rel) is not None:
+                old = (known or {}).get(rel)
+                same = old is not None and len(old) > 2 and old[0] == meta[0] and abs(int(old[1]) - meta[1]) < SAME_TIME_NS
+                meta.append(old[2] if same else checksum(path))
+        except FileNotFoundError:
+            continue
+        out[rel] = meta
     return out
 
 

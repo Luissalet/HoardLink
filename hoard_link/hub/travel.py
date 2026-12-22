@@ -43,6 +43,7 @@ SYSTEM_MB = 2600
 GUESS_MB = {"python": 170, "node": 110, "writer": 950, "none": 110}
 HUB_MB = 420
 SIZES_TTL_S = 3600.0
+SIZES_V = 2                        # goes up when what travels changes: the sizes kept from before no longer count
 PLAN_TTL_S = 900.0
 ONLY_HERE = ("roots", "icon_dirs", "launch_overrides", "repos", "backup", "browser", "window_engine", "faustus_dir", "faustus_python", "agent_watch", "apps",
              "fleet", "port", "faustus_urls", "directory_health_excluded_apps", "resources", "lease")
@@ -278,7 +279,7 @@ class TravelFacet(Facet):
     def _sizes(self) -> dict[str, dict[str, int]]:
         path = self.folder / "sizes.json"
         saved = read_json(path)
-        if isinstance(saved, dict) and time.time() - float(saved.get("at") or 0) < SIZES_TTL_S:
+        if isinstance(saved, dict) and saved.get("v") == SIZES_V and time.time() - float(saved.get("at") or 0) < SIZES_TTL_S:
             rows = saved["rows"]
             if all(item.app.id in rows for item in self._bags() if item.stays is None) and HUB in rows:
                 return rows
@@ -294,7 +295,7 @@ class TravelFacet(Facet):
                 shown[app]["bytes"] = rows[app]["bytes"]                 # the page sees each one as soon as it is known
         with ThreadPoolExecutor(6) as pool:
             list(pool.map(one, asked))
-        carry.write_json(path, {"at": time.time(), "rows": rows})
+        carry.write_json(path, {"v": SIZES_V, "at": time.time(), "rows": rows})
         return rows
 
     # ---------------------------------------------------------------------------------------- writing the trip down
@@ -616,20 +617,15 @@ class TravelFacet(Facet):
 
 
 def _measure(parts: list[dict[str, Any]]) -> dict[str, int]:
+    """Exactly what the copy would take."""
     total = files = 0
     for part in parts:
-        patterns = [*carry.ALWAYS_LEFT, *part["patterns"]]
-        for folder, dirs, names in os.walk(part["path"]):
-            where = os.path.relpath(folder, part["path"]).replace(os.sep, "/")
-            prefix = "" if where == "." else where + "/"
-            dirs[:] = [d for d in dirs if not carry.left_out(prefix + d, patterns)]
-            for name in names:
-                if not carry.left_out(prefix + name, patterns):
-                    try:
-                        total += os.stat(os.path.join(folder, name)).st_size
-                        files += 1
-                    except OSError:
-                        continue
+        for _, path in carry.travels(part["path"], part["patterns"]):
+            try:
+                total += os.stat(path).st_size
+                files += 1
+            except OSError:
+                continue
     return {"bytes": total, "files": files}
 
 

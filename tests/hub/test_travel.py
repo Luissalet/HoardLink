@@ -797,6 +797,8 @@ def test_a_python_of_the_pc_does_not_travel(tmp_path):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text("x")
     assert sorted(carry.manifest(tmp_path)) == ["setup/notes.txt", "x.db"]
+    assert travel._measure([{"path": str(tmp_path), "patterns": ["setup"]}]) == {"bytes": (tmp_path / "x.db").stat().st_size, "files": 1}
+    assert travel._measure([{"path": str(tmp_path), "patterns": []}])["files"] == 2
 
 
 def test_a_trip_cut_before_the_handover_is_told(tmp_path, monkeypatch):
