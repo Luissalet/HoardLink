@@ -530,3 +530,22 @@ def test_a_step_orders_several_pieces_and_shows_them_before(family):
     order = hub.facet("orders").order(done["steps"][0]["order"])
     assert order and len(order["pieces"]) >= 2
 
+
+
+def test_what_a_thing_says_is_asked_once_and_only_when_it_counts(family, monkeypatch):
+    add, new_hub = family
+    reader = add("reader", READER)
+    for n in range(30):
+        reader.put("article", f"a{n}", f"Nota {n}", f"# Nota {n}\n\n{'Ingredientes: sal' if n % 10 == 0 else 'Nada'}", updated=_iso(n + 1))
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    facet, asked = hub.facet("shortcuts"), []
+    real = facet.runner.text_of
+    monkeypatch.setattr(facet.runner, "text_of", lambda held, limit=6000: asked.append(held["uri"]) or real(held, limit))
+    doc = {"name": "x", "when": {"on": "thing", "app": "reader", "kind": "article", "change": "new"}, "only": [{"field": "thing.text", "op": "contains", "value": "ingredientes"}], "steps": [{"do": "notify", "title": "x"}]}
+    assert facet.look.past(doc, 7)["total"] == 3 and len(asked) == 30
+    assert facet.look.past(doc, 30)["total"] == 3 and len(asked) == 30                                  # they have not changed
+    assert facet.look.past({**doc, "only": [*doc["only"], {"field": "thing.title", "op": "contains", "value": "nota 2"}]}, 7)["left"]["only"] == 29 and len(asked) == 30
+    reader.put("article", "a1", "Nota 1", "# Nota 1\n\nIngredientes: agua", updated=_iso(0.5))
+    hub.facet("materials").refresh_all()
+    assert facet.look.past(doc, 7)["total"] == 4 and len(asked) == 31

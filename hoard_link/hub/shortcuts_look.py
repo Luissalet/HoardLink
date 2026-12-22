@@ -13,6 +13,7 @@ import json
 import logging
 import os
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from typing import Any, Iterable, Optional
 
@@ -47,9 +48,16 @@ def ts_of(text: Any) -> float:
         return 0.0
 
 
+#: Conditions that need what a thing says, and how long the page waits for it.
+_READS = ("thing.text", "result.text")
+READ_AHEAD_S = 12.0
+READ_CHARS = 20_000
+
+
 class Looker:
     def __init__(self, facet: Any):
         self.facet, self.hub, self.store = facet, facet.hub, facet.store
+        self._texts: dict[tuple[Any, Any], tuple[float, str]] = {}
 
     @property
     def materials(self) -> Any:
@@ -113,10 +121,40 @@ class Looker:
     def meets(self, doc: dict[str, Any], held: Optional[dict[str, Any]], event: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
         """The condition of ``only`` that is not met, or None."""
         ctx = actions.base_context(event=event or {}, thing=view_of(held) or {}, result=view_of(held) or {})
-        conds = doc.get("only") or []
-        if held and any(str(c.get("field")) in ("thing.text", "result.text") for c in conds):
-            ctx["thing"]["text"] = ctx["result"]["text"] = self.peek_text(held)
-        return first_unmet(conds, ctx)
+        conds = [c for c in doc.get("only") or [] if isinstance(c, dict)]
+        reads = [c for c in conds if held and str(c.get("field")) in _READS]
+        unmet = first_unmet([c for c in conds if c not in reads], ctx)      # what is at hand first: reading a thing asks its app
+        if unmet is not None or not reads:
+            return unmet
+        ctx["thing"]["text"] = ctx["result"]["text"] = self.peek_text(held, READ_CHARS)
+        return first_unmet(reads, ctx)
+
+    def _read_ahead(self, doc: dict[str, Any], rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The texts a condition will look at, asked several at once. What an app has not given in time is judged by its summary."""
+        plain = {**doc, "only": [c for c in doc.get("only") or [] if isinstance(c, dict) and str(c.get("field")) not in _READS]}
+        if len(rows) > 2 and len(plain["only"]) < len(doc.get("only") or []):
+            wanted = [r for r in rows if self._known_text(r) is None and self.meets(plain, r) is None]
+            pool = ThreadPoolExecutor(6, "hub-shortcut-read")
+            for row in wanted:
+                pool.submit(self.peek_text, row)
+            until = time.monotonic() + READ_AHEAD_S
+            while time.monotonic() < until and any(self._known_text(r) is None for r in wanted):
+                time.sleep(0.02)
+            pool.shutdown(wait=False, cancel_futures=True)
+            for row in wanted:
+                if self._known_text(row) is None:
+                    self._keep_text(row, str(row.get("summary") or ""), late=True)
+        return rows
+
+    def _known_text(self, row: dict[str, Any]) -> Optional[str]:
+        kept = self._texts.get((row.get("uri"), row.get("revision") or row.get("updated")))
+        return kept[1] if kept and time.monotonic() < kept[0] else None
+
+    def _keep_text(self, row: dict[str, Any], text: str, late: bool = False) -> str:
+        if len(self._texts) > 1000:
+            self._texts.clear()
+        self._texts[(row.get("uri"), row.get("revision") or row.get("updated"))] = (time.monotonic() + (30 if late or not text else 1800), text)
+        return text
 
     # -- what an event brings ------------------------------------------------------------------------------------------------
     def from_event(self, event: dict[str, Any], spec: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
@@ -169,7 +207,7 @@ class Looker:
             return [{"held": row}] if row else []
         most = 300 if spec.get("as") == "together" else 60                # those of a whole month fit; what is left out would be left out without a word
         limit = max(1, min(most, int(spec.get("limit") or most)))
-        rows = [r for r in self.rows(spec, since=since, until=until, limit=limit * 3) if self.meets(doc, r) is None][:limit]
+        rows = [r for r in self._read_ahead(doc, self.rows(spec, since=since, until=until, limit=limit * 3)) if self.meets(doc, r) is None][:limit]
         if not rows:
             return []
         if spec.get("as") == "together":
@@ -193,7 +231,7 @@ class Looker:
         now = time.time()
         if on == "thing":
             rows = self.rows(when, by="updated" if when.get("change") in ("changed", "any") else "created", limit=limit * 12)
-            rows = [r for r in rows if self.meets(doc, r) is None][:limit]
+            rows = [r for r in self._read_ahead(doc, rows) if self.meets(doc, r) is None][:limit]
             return [{"trigger": self._thing_trigger(r, when), "held": r} for r in rows]
         if on == "event":
             found = []
@@ -208,7 +246,7 @@ class Looker:
         trigger = {"kind": on or "", "ts": now}
         spec = doc.get("with") or {}
         if spec.get("from") == "selected":
-            rows = [r for r in self.rows(spec, limit=limit * 4) if self.meets(doc, r) is None][:limit]
+            rows = [r for r in self._read_ahead(doc, self.rows(spec, limit=limit * 4)) if self.meets(doc, r) is None][:limit]
             return [{"trigger": {**trigger, "uri": r["uri"], "title": r["title"], "app": r["app"]}, "held": r} for r in rows]
         return [{"trigger": {**trigger, "title": (g.get("held") or g.get("joined") or {}).get("title") or ""}, **g} for g in self.gather(doc, self.since_of(doc, now, self.facet.last_run(doc.get("id"))))][:limit]
 
@@ -229,9 +267,12 @@ class Looker:
             return ""
         if not held.get("uri"):
             return self.facet.runner.text_of(held, limit)
+        known = self._known_text(held)
+        if known is not None:
+            return known[:limit]
         ref = fm.parse_uri(held["uri"])
         if ref and self.materials and self.materials.status(ref.app)["running"]:
-            return self.facet.runner.text_of(held, limit)
+            return self._keep_text(held, self.facet.runner.text_of(held, READ_CHARS))[:limit]
         kept = self.materials.rows("SELECT body FROM previews WHERE uri=?", (held["uri"],)) if self.materials else []
         blocks = json.loads(kept[0]["body"]).get("blocks") or [] if kept else []
         return "\n\n".join(str(b.get("text") or "") for b in blocks if b.get("as") in ("text", "code"))[:limit] or str(held.get("summary") or "")
@@ -697,13 +738,13 @@ class Looker:
                 return
             hits.setdefault((row["uri"], int(stamp // 60)), {"trigger": {"kind": "thing", "uri": row["uri"], "title": row["title"], "app": row["app"], "ts": stamp}, "held": row})
         if change in ("new", "any"):
-            for row in self.rows(when, since=since, until=now, by="created", limit=2000):
+            for row in self._read_ahead(doc, self.rows(when, since=since, until=now, by="created", limit=2000)):
                 add(row, ts_of(row["created"] or row["updated"]))
         if change in ("changed", "any"):
             logged = {}
             for uri, stamp in self.store.rows("SELECT uri, ts FROM changes WHERE ts>=? AND ts<=? AND new=0 ORDER BY ts", (since, now)):
                 logged.setdefault(uri, []).append(stamp)
-            for row in self.rows(when, since=since, until=now, by="updated", limit=2000):
+            for row in self._read_ahead(doc, self.rows(when, since=since, until=now, by="updated", limit=2000)):
                 created, updated = ts_of(row["created"]), ts_of(row["updated"])
                 stamps = logged.get(row["uri"]) or ([updated] if updated and (not created or updated - created > 60) else [])
                 for stamp in stamps:
