@@ -756,7 +756,7 @@ class Runner:
         elif held:
             body.update(title=held.get("title") or "", instruction=body["instruction"] + "\n\n---\n\n" + self.text_of(held, 12_000))
         else:
-            body["instruction"] += self._told_by(run.get("event"))
+            body.update(title=body["instruction"].split("\n")[0][:80], instruction=body["instruction"] + self._told_by(run.get("event")))
         entry["sent"] = True
         self.store.put_run(run)
         res = night._json("POST", "/queue", body)

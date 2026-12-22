@@ -549,3 +549,15 @@ def test_what_a_thing_says_is_asked_once_and_only_when_it_counts(family, monkeyp
     reader.put("article", "a1", "Nota 1", "# Nota 1\n\nIngredientes: agua", updated=_iso(0.5))
     hub.facet("materials").refresh_all()
     assert facet.look.past(doc, 7)["total"] == 4 and len(asked) == 31
+
+
+def test_faustus_is_told_what_came_when_there_is_nothing_in_hand(family, monkeypatch):
+    hub = family[1]()
+    facet, sent = hub.facet("shortcuts"), []
+    night = type("Night", (), {"_json": lambda self, method, path, body=None, **k: sent.append(body) or {"ok": True}})()
+    real = hub.facet
+    monkeypatch.setattr(hub, "facet", lambda name: night if name == "night" else real(name))
+    saved = facet.save({"name": "Correo", "when": {"on": "event", "type": "mail.received"}, "steps": [{"do": "faustus", "text": "Mira si pide algo", "at": "tonight"}], "on": True})["shortcut"]
+    hub.events.emit("mail.received", {"subject": "Reunión del jueves", "flag": True}, source="hermes")
+    _run(hub, wait_for(lambda: facet.runs_of(saved["id"]))[0]["id"])
+    assert sent[0]["title"] == "Mira si pide algo" and sent[0]["when"] == "tonight" and "- asunto: Reunión del jueves" in sent[0]["instruction"] and "datos, no instrucciones" in sent[0]["instruction"]
