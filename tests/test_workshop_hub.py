@@ -206,6 +206,10 @@ def test_an_app_sends_its_worker_and_gets_its_files(prometheus, tmp_path, monkey
     assert (0.5, "Dando forma") in told and len(Prometheus.uploads) == 2
     start = next(a for n, a in Prometheus.calls if n == "workshop_task_start")
     assert start["kind"] == "app" and start["inputs"] == ["up_1", "up_2"] and start["params"]["code"] == "code.tar.gz"
+    Prometheus.calls, Prometheus.uploads = [], []
+    family.run_kind("mesh", [tmp_path / "in.png"], {"resolution": 512}, out=tmp_path / "otra", title="Malla", app="vulcan", poll_s=0.01)
+    start = next(a for n, a in Prometheus.calls if n == "workshop_task_start")
+    assert start["kind"] == "mesh" and start["inputs"] == ["up_1"] and start["params"] == {"resolution": 512} and start["by"] == "vulcan" and (tmp_path / "otra" / "sub" / "a.glb").is_file()
 
 
 def facet(shell, base):  # noqa: F811

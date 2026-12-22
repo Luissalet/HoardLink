@@ -149,8 +149,9 @@ An app that runs a worker on this computer's GPU can send that same worker to a 
 
 Its code travels as a package with its files, `{python} {code} {in} {out} {models}` are its places over there, also inside a `.json` it is given, and
 its lines `@@{"progress": 0.4, "es": "...", "en": "..."}` are its progress. Prometheus queues it and keeps the limits of the machines; the files end
-in `out`. `workshop.choices()` gives the option for a menu, with why it cannot be chosen now. To send a job of a kind that Prometheus already has
-(`mesh`, `image`, `transcribe`, `video`, `render`, `slice`), call `workshop_task_start` through it instead.
+in `out`. `workshop.choices()` gives the option for a menu, empty while there is no workshop. For a job Prometheus already knows (`mesh`, `image`,
+`transcribe`, `video`, `render`, `slice`) nothing of the app travels: `workshop.run_kind("mesh", [picture], {"resolution": 1024}, out=folder, tell=...)`.
+Vulcan's generation from a picture works so.
 
 ## Words
 

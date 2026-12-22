@@ -8,7 +8,8 @@
 
 The program is the app's own: its code travels as a package, its files beside it, and ``{python}``, ``{code}``, ``{in}``, ``{out}`` and ``{models}``
 are its places over there (also inside a ``.json`` it is given). Lines it prints as ``@@{"progress": 0.4, "es": "…", "en": "…"}`` are its progress.
-``models=[{"repo", "revision", "to", "files"}]`` brings weights the first time. Prometheus queues it, finds room and keeps the limits of the machines.
+``models=[{"repo", "revision", "to", "files"}]`` brings weights the first time. ``run_kind("mesh", [picture], {...}, out=folder)`` asks for a job Prometheus
+already knows how to do, with nothing of the app's own. Prometheus queues it, finds room and keeps the limits of the machines.
 
 Only the standard library. Prometheus is found where it lives now (``where.app_url``), so it works from any computer of the house."""
 
@@ -163,16 +164,22 @@ def run(command: list[str], *, out: str | os.PathLike, code: Iterable[str | os.P
         models: Optional[list[dict[str, Any]]] = None, packages: Optional[list[str]] = None, env: Optional[dict[str, str]] = None, title: str = "", app: str = "",
         tell: Optional[Callable[[Optional[float], str], None]] = None, cancelled: Callable[[], bool] = lambda: False, lang: str = "es", node: str = "", poll_s: float = 2.0) -> dict[str, Any]:
     """Run an app's worker in the workshop and wait for its files in ``out``. Raises :class:`WorkshopError`; ``cancelled()`` stops it there too."""
+    packed = "code.tar.gz" if code else ""
+    return run_kind("app", files, {"command": [str(c) for c in command], "code": packed, "title": title, "needs": needs, "models": models, "packages": packages, "env": env},
+                    out=out, title=title, app=app, tell=tell, cancelled=cancelled, lang=lang, node=node, poll_s=poll_s, package_of=code if packed else ())
+
+
+def run_kind(kind: str, files: Iterable[str | os.PathLike], params: dict[str, Any], *, out: str | os.PathLike, title: str = "", app: str = "",
+             tell: Optional[Callable[[Optional[float], str], None]] = None, cancelled: Callable[[], bool] = lambda: False, lang: str = "es", node: str = "", poll_s: float = 2.0,
+             package_of: Iterable[str | os.PathLike] = (), wanted: Callable[[str], bool] = lambda name: True) -> dict[str, Any]:
+    """The same with a kind of job Prometheus already has (``mesh``, ``image``, ``transcribe``, ``video``, ``render``, ``slice``): nothing of the app travels but its files.
+    ``wanted(name)`` chooses which of the files that came out are brought."""
     base = base_url()
     say = tell or (lambda share, text: None)
     say(None, "Enviando al taller" if lang == "es" else "Sending to the workshop")
-    inputs = []
-    packed = "code.tar.gz" if code else ""
-    if packed:
-        inputs.append(upload(base, packed, data=package(code)))
+    inputs = [upload(base, "code.tar.gz", data=package(package_of))] if package_of else []
     inputs += [upload(base, f) for f in files]
-    task = call("workshop_task_start", {"kind": "app", "inputs": inputs, "title": title, "by": app or "app", "node": node,
-                                        "params": {"command": [str(c) for c in command], "code": packed, "title": title, "needs": needs, "models": models, "packages": packages, "env": env}}, base=base, timeout=60)
+    task = call("workshop_task_start", {"kind": kind, "inputs": inputs, "title": title, "by": app or "app", "node": node, "params": params}, base=base, timeout=60)
     ident, silent = task["id"], 0
     while True:
         if cancelled():
@@ -195,7 +202,7 @@ def run(command: list[str], *, out: str | os.PathLike, code: Iterable[str | os.P
         reason = task.get("error") or {}
         raise WorkshopError(str(reason.get(lang) or reason.get("es") or task["state"]) if isinstance(reason, dict) else str(reason), task["state"])
     say(0.99, "Trayendo el resultado" if lang == "es" else "Bringing the result")
-    return {**task, "files": download(base, task, out)}
+    return {**task, "files": download(base, task, out, names=[o["name"] for o in task.get("outputs") or [] if wanted(o["name"])])}
 
 
-__all__ = ["WorkshopError", "available", "base_url", "call", "choices", "download", "package", "run", "status", "upload"]
+__all__ = ["WorkshopError", "available", "base_url", "call", "choices", "download", "package", "run", "run_kind", "status", "upload"]
