@@ -21,10 +21,10 @@ def test_an_address_is_called_by_what_is_said_of_it(title, summary, said):
 
 
 def test_a_label_a_network_or_a_shop_names_nothing():
-    billed = own.issuers([{"type": "document", "title": "Vadillo Pets S.L.U., Factura, 26A11", "summary": ""}, {"type": "expense", "title": "Frutas Olmo", "summary": "12 €"},
+    billed = own.issuers([{"type": "document", "title": "Cerezo Mascotas S.L.U., Factura, A-001", "summary": ""}, {"type": "expense", "title": "Frutas Olmo", "summary": "12 €"},
                           {"type": "document", "title": "Luz, más luz", "summary": "Ensayo"}])
-    assert billed == {"vadillo pets s l u", "frutas olmo"}
-    for bad in ("Fin de la garantía", "Instagram", "X", "Vadillo Pets S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026"):
+    assert billed == {"cerezo mascotas s l u", "frutas olmo"}
+    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026"):
         assert own.names_nothing(bad, billed), bad
     for good in ("La sal y el faro", "Reforma de la cocina", "Exámenes de julio", "Luz"):
         assert not own.names_nothing(good, billed), good
@@ -40,8 +40,8 @@ def test_a_project_is_named_by_what_its_things_are():
     found = groups(exams + others)
     assert [f["title"] for f in found][:1] == ["Exámenes de julio"] and len(found[0]["uris"]) == 45
     assert not {"Resuelto", "Blanco", "Modelo"} & {f["title"] for f in found}
-    rain = _papers(["La cartógrafa bajo la lluvia · Montaje 1", "La cartógrafa bajo la lluvia · plano 2", "Letra de la cartógrafa bajo la lluvia", "La cartógrafa bajo la lluvia, voz", "Retrato de la cartógrafa"])
-    assert [f["title"] for f in groups(rain)] == ["La cartógrafa bajo la lluvia"]
+    rain = _papers(["La relojera bajo la nieve · Montaje 1", "La relojera bajo la nieve · plano 2", "Letra de la relojera bajo la nieve", "La relojera bajo la nieve, voz", "Retrato de la relojera"])
+    assert [f["title"] for f in groups(rain)] == ["La relojera bajo la nieve"]
     assert groups(_papers([f"Pablo vs {w}" for w in "Ana Eva Leo Noa Pau Sol".split()])) == [] == groups(_papers([f"Draw the person shown, {w}" for w in "uno dos seis diez once doce".split()]))
     assert groups(_papers([f"background removed: Leo Paz {w}" for w in "uno dos seis diez once doce".split()], "film", "asset")) == []
     assert groups(_papers([f"Somebody and the left hand {w}" for w in "uno dos seis diez once doce".split()], "film", "asset")) == []
