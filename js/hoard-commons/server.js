@@ -368,6 +368,41 @@ export function checkFts5(db) {
   } catch { return false; }
 }
 
+const REWRITE = /\b(?:DROP|DELETE|UPDATE|REPLACE|RENAME)\b/i;
+/** Whether a migration can change or remove what is already stored. Code is assumed to; SQL that only creates or adds
+ * columns does not. */
+export function rewrites(step) {
+  if (typeof step === "function") return true;
+  const sql = String(step).replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ").replace(/CREATE\s+(?:TEMP\w*\s+)?TRIGGER\b[\s\S]*?\bEND\s*(?:;|$)/gi, " ")
+    .replace(/'(?:[^']|'')*'/g, "''").replace(/\bON\s+(?:DELETE|UPDATE)\b/gi, " ");
+  return REWRITE.test(sql);
+}
+
+/** Keep the database `file` as it is now, beside it, as `<name>.before-v<version>` (the twin of `sqlkit.keep_before`): made
+ * once, only the newest stays, and a migration never fails because of it. Returns the copy or null. */
+export function keepBefore(raw, file, version, { maxBytes = 1_000_000_000 } = {}) {
+  const target = `${file}.before-v${version}`;
+  let tmp = null;
+  try {
+    if (fs.existsSync(target)) return target;
+    const size = [file, `${file}-wal`].reduce((sum, f) => sum + (fs.existsSync(f) ? fs.statSync(f).size : 0), 0);
+    const disk = fs.statfsSync ? fs.statfsSync(path.dirname(file)) : null;
+    if (!size || size > maxBytes || (disk && disk.bavail * disk.bsize < size * 3)) return null;
+    tmp = tmpPathFor(target);
+    raw.prepare("VACUUM INTO ?").run(tmp);
+    replaceWithRetry(tmp, target);
+    const prefix = `${path.basename(file)}.before-v`;
+    for (const name of fs.readdirSync(path.dirname(file))) {
+      if (name.startsWith(prefix) && path.join(path.dirname(file), name) !== target) fs.rmSync(path.join(path.dirname(file), name), { force: true });
+    }
+    return target;
+  } catch (error) {
+    if (tmp) { try { fs.rmSync(tmp, { force: true }); } catch { /* none */ } }
+    console.warn(`${file}: no copy before migrating: ${error && error.message}`);
+    return null;
+  }
+}
+
 /** Open a SQLite file (WAL, foreign keys, busy_timeout) and apply `migrations` (SQL strings or `(raw) => void`
  * functions) in order, each in its own transaction together with its `schema_version` row. Returns
  * `{ raw, run, get, all, exec, tx, schemaVersion, getSetting, setSetting, backupTo, isOpen, close }`; `tx(fn)` is
@@ -458,6 +493,8 @@ export function openDatabase(file, { migrations = [], busyTimeoutMs = 15000, wal
   try {
     raw.exec("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL, applied_at TEXT)");
     const hasApplied = raw.prepare("PRAGMA table_info(schema_version)").all().some((c) => c.name === "applied_at");
+    const current = db.schemaVersion();
+    if (current && file !== ":memory:" && migrations.slice(current).some(rewrites)) keepBefore(raw, file, current);
     for (let i = 0; i < migrations.length; i++) {
       const index = i + 1;
       if (index <= db.schemaVersion()) continue;

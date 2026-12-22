@@ -23,10 +23,12 @@ The family convention is kept: **one connection shared by every thread, guarded 
 from __future__ import annotations
 
 import errno
+import glob
 import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -36,7 +38,8 @@ from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequenc
 
 from .atomic import replace_with_retry, tmp_path_for
 
-__all__ = ["Database", "Migration", "check_fts5", "copy_database", "split_statements", "dumps", "loads", "row_dict", "row_dicts"]
+__all__ = ["Database", "Migration", "check_fts5", "copy_database", "keep_before", "rewrites", "split_statements", "dumps", "loads", "row_dict",
+           "row_dicts"]
 
 log = logging.getLogger("hoard_link.sqlkit")
 
@@ -230,6 +233,48 @@ class _StartsAgain(Exception):
     """The source changed under a copy made in steps, again and again."""
 
 
+#: A database bigger than this is migrated without keeping the old one: the copy would take longer than the migration.
+KEEP_BEFORE_MAX_BYTES = 1_000_000_000
+_REWRITE = re.compile(r"\b(?:DROP|DELETE|UPDATE|REPLACE|RENAME)\b", re.I)
+_CLAUSE = re.compile(r"\bON\s+(?:DELETE|UPDATE)\b", re.I)
+
+
+def rewrites(step: "Migration") -> bool:
+    """Whether a migration can change or remove what is already stored. Code is assumed to; SQL that only creates or adds
+    columns does not."""
+    if callable(step):
+        return True
+    return any(_REWRITE.search(_CLAUSE.sub(" ", s)) for s in split_statements(step) if not re.match(r"\s*CREATE\s+(?:TEMP\w*\s+)?TRIGGER\b", s, re.I))
+
+
+def keep_before(path: Union[str, Path], version: Union[int, str], *, max_bytes: int = KEEP_BEFORE_MAX_BYTES) -> Optional[Path]:
+    """Keep the database at ``path`` as it is now, beside it, as ``<name>.before-v<version>``.
+
+    Call it before a migration that rewrites or deletes, outside any transaction (:meth:`Database.migrate` does it by
+    itself). It is made once: a copy that is already there is left alone, because after an interrupted migration the file may
+    be half way. Only the newest one stays, so the folder does not grow with every version. Returns the copy, or ``None``
+    when there is nothing to keep, the file is bigger than ``max_bytes`` or the copy cannot be made; a migration never
+    waits for it nor fails because of it."""
+    source = Path(path)
+    target = source.with_name(f"{source.name}.before-v{version}")
+    try:
+        if target.is_file():
+            return target
+        size = sum(p.stat().st_size for p in (source, source.with_name(source.name + "-wal")) if p.is_file())
+        if not size or size > max_bytes or shutil.disk_usage(source.parent).free < size * 3:
+            if size:
+                log.warning("%s (%s MB) is migrated without keeping a copy", source, size // 1_000_000)
+            return None
+        copy_database(source, target, timeout_s=10.0, check=False)
+        for old in source.parent.glob(glob.escape(source.name) + ".before-v*"):
+            if old != target:
+                old.unlink(missing_ok=True)
+        return target
+    except (OSError, sqlite3.Error) as error:           # TimeoutError is an OSError
+        log.warning("%s: no copy before migrating: %s", source, error)
+        return None
+
+
 def _ident(name: str) -> str:
     if not isinstance(name, str) or not _IDENT.match(name):
         raise ValueError(f"not a valid SQL identifier: {name!r}")
@@ -328,13 +373,16 @@ class Database:
     def migrate(self) -> int:
         """Apply the migrations after the stored version, each in its own ``BEGIN IMMEDIATE`` transaction together
         with its ``schema_version`` row; returns the version reached. Safe to call again and safe when two
-        processes start together (the version is re-read inside the transaction)."""
+        processes start together (the version is re-read inside the transaction). Before one that rewrites or deletes,
+        the database is kept beside it once (:func:`keep_before`)."""
         with self.lock:
             self.conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL, applied_at TEXT)")
             columns = {r["name"] for r in self.conn.execute("PRAGMA table_info(schema_version)")}
             current = self._current_version()
             if current > len(self.migrations):
                 log.warning("%s is at schema version %s but this build only knows %s migrations", self.path, current, len(self.migrations))
+            if current and str(self.path) != ":memory:" and any(rewrites(step) for step in self.migrations[current:]):
+                keep_before(self.path, current)
             for index, step in enumerate(self.migrations, start=1):
                 if index <= current:
                     continue

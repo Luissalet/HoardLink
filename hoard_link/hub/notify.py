@@ -40,6 +40,7 @@ from .._process import is_native_runner, run_hidden
 from .. import notify_channels as nc
 from ..notify_channels import (  # noqa: F401 - re-exported: the hub's tests and tools import them from here
     HTTP_TIMEOUT_S, POWERSHELL_APP_ID, TOAST_TIMEOUT_S, build_toast_ps1, clean_url, http_json as _http_json, scrub as _scrub, xml_escape)
+from ..sqlkit import keep_before
 from .config import system_language
 from .facets import Facet, Request
 
@@ -193,9 +194,25 @@ class NotifyFacet(Facet):
 
     def _add_columns(self) -> None:
         """A store from before the summaries: read what each old notice was about (so what kept repeating is known from
-        the first day) and archive the ones older than a day. They stay in the history; nothing is deleted."""
-        have = {r[1] for r in self._db.execute("PRAGMA table_info(notifications)")}
-        missing = [(name, spec) for name, spec in EXTRA_COLS if name not in have]
+        the first day) and archive the ones older than a day. They stay in the history; nothing is deleted.
+
+        All or nothing: the columns say whether the old notices were read, so a Hub closed half way through starts again."""
+        def missing() -> list[tuple[str, str]]:
+            have = {r[1] for r in self._db.execute("PRAGMA table_info(notifications)")}
+            return [(name, spec) for name, spec in EXTRA_COLS if name not in have]
+
+        if missing() and self._db.execute("SELECT 1 FROM notifications LIMIT 1").fetchone():
+            keep_before(self.db_path, "summaries")
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._read_old_notices(missing())
+            self._db.execute("CREATE INDEX IF NOT EXISTS notif_thing ON notifications(thing, kind, ts)")
+            self._db.commit()
+        except BaseException:
+            self._db.rollback()
+            raise
+
+    def _read_old_notices(self, missing: list[tuple[str, str]]) -> None:
         for name, spec in missing:
             self._db.execute(f"ALTER TABLE notifications ADD COLUMN {name} {spec}")
         if any(name == "kind" for name, _ in missing):
@@ -208,8 +225,6 @@ class NotifyFacet(Facet):
                                  (facts["kind"], facts["thing"], facts["topic"], facts["expires"], nid))
             now = time.time()
             self._db.execute("UPDATE notifications SET closed_ts = ?, closed_how = 'archived' WHERE ts < ?", (now, now - 86400))
-        self._db.execute("CREATE INDEX IF NOT EXISTS notif_thing ON notifications(thing, kind, ts)")
-        self._db.commit()
 
     def close(self) -> None:
         with self._db_lock:

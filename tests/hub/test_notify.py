@@ -28,6 +28,37 @@ NOON = datetime(2026, 10, 5, 12, 0)      # a Monday, outside every default quiet
 NIGHT = datetime(2026, 10, 5, 23, 30)
 
 
+def test_a_hub_closed_half_way_reads_the_old_notices_the_next_time(tmp_path, monkeypatch):
+    """The columns say whether the notices from before were read: they are added with the reading or not at all."""
+    import sqlite3
+    from types import SimpleNamespace
+
+    from hoard_link.hub import notice_rules
+    db = tmp_path / "notify.db"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE notifications (id INTEGER PRIMARY KEY AUTOINCREMENT, ts REAL NOT NULL, app TEXT NOT NULL, sphere TEXT NOT NULL, "
+                "priority TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL, url TEXT NOT NULL, grp TEXT NOT NULL, dedupe_key TEXT NOT NULL, "
+                "tags_json TEXT NOT NULL, icon_app TEXT NOT NULL, channels_json TEXT NOT NULL, held TEXT, seen INTEGER NOT NULL DEFAULT 0)")
+    for n, ts in enumerate((time.time() - 5 * 86400, time.time() - 60)):
+        con.execute("INSERT INTO notifications(ts, app, sphere, priority, title, body, url, grp, dedupe_key, tags_json, icon_app, channels_json) "
+                    "VALUES (?, 'kafka', 'personal', 'normal', ?, 'ñ', '', 'plazos', ?, '[]', '', '[]')", (ts, f"ITV {n}", f"itv:{n}"))
+    con.commit()
+    con.close()
+    hub = SimpleNamespace(config=SimpleNamespace(data_dir=str(tmp_path)), spheres=None, facet=lambda *a: None)
+    real = notice_rules.read
+    monkeypatch.setattr(notice_rules, "read", lambda *a, **k: (_ for _ in ()).throw(SystemExit("closed")))
+    with pytest.raises(SystemExit):
+        NotifyFacet(hub)
+    monkeypatch.setattr(notice_rules, "read", real)
+    facet = NotifyFacet(hub)
+    rows = facet._db.execute("SELECT title, kind != '', closed_how FROM notifications ORDER BY id").fetchall()
+    facet.close()
+    assert rows == [("ITV 0", 1, "archived"), ("ITV 1", 1, "")]
+    kept = sqlite3.connect(tmp_path / "notify.db.before-vsummaries")
+    assert len(kept.execute("PRAGMA table_info(notifications)").fetchall()) == 15
+    kept.close()
+
+
 class Rec:
     """A channel sender that records what it was asked and answers what it is told."""
 

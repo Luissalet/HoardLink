@@ -169,6 +169,45 @@ def test_failed_migration_rolls_back_everything_including_ddl(tmp_path):
     d.close()
 
 
+def _rows(path, sql="SELECT name FROM t ORDER BY id"):
+    with closing(sqlite3.connect(path)) as c:
+        return [r[0] for r in c.execute(sql)]
+
+
+def test_a_rewriting_migration_keeps_the_old_database_once(tmp_path):
+    p = tmp_path / "a.db"
+    first = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t(name) VALUES ('café'), ('ñu');"
+    Database(p, migrations=[first]).close()
+    assert not list(tmp_path.glob("*.before-*"))                      # a new database has nothing to keep
+    adds = [first, "ALTER TABLE t ADD COLUMN extra TEXT; CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM t WHERE id < 0; END;"]
+    Database(p, migrations=adds).close()
+    assert not list(tmp_path.glob("*.before-*"))                      # adding does not need it
+
+    def boom(conn):
+        conn.execute("UPDATE t SET name = 'x'")
+        raise RuntimeError("closed half way")
+
+    with pytest.raises(RuntimeError):
+        Database(p, migrations=[*adds, "UPDATE t SET name = upper(name);", boom])
+    kept = tmp_path / "a.db.before-v2"
+    assert _rows(kept) == ["café", "ñu"] and _rows(p) == ["CAFé", "ñU"]
+    Database(p, migrations=[*adds, "UPDATE t SET name = upper(name);", "DELETE FROM t WHERE name = 'ñU';"]).close()
+    assert [f.name for f in tmp_path.glob("*.before-*")] == ["a.db.before-v3"]      # only the newest
+    assert _rows(p) == ["CAFé"] and _rows(tmp_path / "a.db.before-v3") == ["CAFé", "ñU"]
+    Database(p, migrations=[*adds, "UPDATE t SET name = upper(name);", "DELETE FROM t WHERE name = 'ñU';"]).close()
+    assert _rows(tmp_path / "a.db.before-v3") == ["CAFé", "ñU"]
+
+
+def test_the_copy_before_migrating_never_stops_the_migration(tmp_path, monkeypatch):
+    p = tmp_path / "a.db"
+    first = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t(name) VALUES ('a');"
+    Database(p, migrations=[first]).close()
+    assert sqlkit.keep_before(p, 1, max_bytes=10) is None and not list(tmp_path.glob("*.before-*"))
+    monkeypatch.setattr(sqlkit, "copy_database", lambda *a, **k: (_ for _ in ()).throw(OSError(errno.ENOSPC, "full")))
+    Database(p, migrations=[first, "UPDATE t SET name = 'b';"]).close()
+    assert _rows(p) == ["b"] and not list(tmp_path.glob("*.before-*"))
+
+
 def test_callable_migrations_run_inside_the_transaction(tmp_path):
     calls = []
 

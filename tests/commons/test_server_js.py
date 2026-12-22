@@ -342,6 +342,23 @@ def test_database_opened_by_node_reads_old_schema_version_shapes(tmp_path):
 
 
 @needs_sqlite
+def test_node_keeps_the_old_database_before_a_rewrite(tmp_path):
+    out = run_node("""
+        const fs = await import("node:fs"); const file = args[0];
+        const first = "CREATE TABLE t (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO t(name) VALUES ('a'), ('b');";
+        const adds = "ALTER TABLE t ADD COLUMN extra TEXT; CREATE TRIGGER tr AFTER INSERT ON t BEGIN DELETE FROM t WHERE id < 0; END;";
+        const names = () => fs.readdirSync(args[1]).filter((n) => n.includes(".before-")).sort();
+        const open = (migrations) => { const db = s.openDatabase(file, { migrations }); const n = db.all("SELECT name FROM t").map((r) => r.name).join(); db.close(); return n; };
+        const seen = [open([first]), names().length, open([first, adds]), names().length];
+        seen.push(open([first, adds, "DELETE FROM t WHERE name = 'b';"]), names().join());
+        const kept = s.openDatabase(file + ".before-v2"); seen.push(kept.all("SELECT name FROM t").map((r) => r.name).join()); kept.close();
+        seen.push(open([first, adds, "DELETE FROM t WHERE name = 'b';", (raw) => raw.exec("UPDATE t SET name = 'z'")]), names().filter((n) => !/-(wal|shm)$/.test(n)).join());
+        return seen;
+    """, str(tmp_path / "a.db"), str(tmp_path))
+    assert out == ["a,b", 0, "a,b", 0, "a", "a.db.before-v2", "a,b", "z", "a.db.before-v3"]
+
+
+@needs_sqlite
 def test_node_database_refuses_bad_pragma_values(tmp_path):
     out = run_node("""
         let err = null; try { s.openDatabase(args[0], { synchronous: "NORMAL; DROP TABLE x" }); } catch (e) { err = e.message; }

@@ -48,7 +48,7 @@ from typing import Any, Callable, Iterable, Optional
 
 from ..sqlkit import copy_database
 
-DEFAULT_EXCLUDE = ["logs", "logs/**", "profiles", "profiles/**", "*.log", "*.tmp", "*.part", "*-wal", "*-shm",
+DEFAULT_EXCLUDE = ["logs", "logs/**", "profiles", "profiles/**", "*.log", "*.tmp", "*.part", "*-wal", "*-shm", "*.before-v*",
                    "*-journal", "__pycache__", "__pycache__/**", "tmp", "tmp/**",
                    # cache FOLDERS only: "*cache*" also dropped source files such as transformers/cache_utils.py,
                    # so a restored environment came back broken
