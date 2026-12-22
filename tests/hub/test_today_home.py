@@ -205,6 +205,34 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
         kafka.stop()
 
 
+def test_a_big_import_does_not_hide_the_two_things_somebody_edited(tmp_path, monkeypatch):
+    def thing(app, n, minute):
+        return {"uri": f"hoard://{app}/document/{n}", "title": f"{app} {n}", "app": app, "kind": "document", "change": "new",
+                "recorded_from": f"2026-12-09T09:{minute:02}:00+00:00"}
+    window = [thing("kafka", n, 30) for n in range(150)] + [thing("cicero", n, 10) for n in range(2)]
+    asked = []
+
+    def recent(a):
+        if a.get("freshness") and a.get("limit") == 0:
+            return _recent(a)
+        asked.append(a)
+        items = [i for i in window if a.get("source_app") in (None, i["app"])][: a["limit"]]
+        if a.get("source_app"):
+            return {"ok": True, "items": items, "total": None}
+        return {"ok": True, "items": [{**i, "group": i["app"]} for i in items], "total": 152, "group_by": "app",
+                "groups": [{"key": "kafka", "count": 150}, {"key": "cicero", "count": 2}]}
+    memory = _memory(recent=recent)
+    hub = make_hub(tmp_path, [memory], extra_apps=["kafka", "cicero"])
+    _states(monkeypatch, hub, {})
+    try:
+        block = hub.facet("today_home").report("memory")["blocks"]["memory"]
+    finally:
+        hub.close()
+        memory.stop()
+    assert [(g["app"], g["count"], len(g["items"]), g["more"]) for g in block["groups"]] == [("kafka", 150, 4, 146), ("cicero", 2, 2, 0)]
+    assert [a.get("source_app") for a in asked] == [None, "cicero"]              # only for the app that was left out
+
+
 def test_memory_without_listing_down_and_failing_blocks_alone(tmp_path, monkeypatch):
     memory = _memory(with_listing=False)
     hub = make_hub(tmp_path, [memory], extra_apps=["kafka"])

@@ -634,13 +634,15 @@ class TodayHomeFacet(Facet):
         for g in counted:                                   # the memory's own order: most items first
             group_of(g["key"])["count"] = g["count"]
         open_apps: Optional[list[dict[str, Any]]] = None
-        for hit in raw:
+
+        def put(hit: Any) -> None:
+            nonlocal open_apps
             if not isinstance(hit, dict):
-                continue
+                return
             uri = str(hit.get("uri") or hit.get("ref") or "").strip()
             m = URI_RE.match(uri)
             if not m:
-                continue
+                return
             app_id = str(hit.get("group") or hit.get("app") or hit.get("by_app") or hit.get("source_app") or m.group(1))
             when = next((hit[k] for k in ("recorded_from", "recorded_at", "created_at", "valid_from", "date")
                          if isinstance(hit.get(k), str) and hit[k].strip()), "")
@@ -648,7 +650,7 @@ class TodayHomeFacet(Facet):
             if not counted:
                 group["count"] += 1
             if len(group["items"]) >= MEMORY_PER_APP:
-                continue
+                return
             if open_apps is None:
                 open_apps = self._open_apps(apps)
             where = resolve(uri, None, open_apps)
@@ -659,6 +661,17 @@ class TodayHomeFacet(Facet):
             if hit.get("change") in ("new", "changed"):
                 item["change"] = hit["change"]
             group["items"].append(item)
+
+        for hit in raw:
+            put(hit)
+        # A big import fills the page of the newest items by itself: the few things of the other apps are asked for apart.
+        short = [g for g in list(groups.values())[:MEMORY_GROUPS] if counted and not g["items"] and g["count"]]
+        if short and windowed:
+            one = {"limit": MEMORY_PER_APP, "order_by": "recorded_from", "since": period, "counts": False}
+            with ThreadPoolExecutor(max_workers=len(short), thread_name_prefix="hub-today-home-news") as pool:
+                for group, (more, failed, _) in zip(short, pool.map(lambda g: self._recent({**one, "source_app": g["app"]}), short)):
+                    for hit in (more.get("items") or []) if failed is None and isinstance(more, dict) else []:
+                        put({**hit, "group": group["app"]} if isinstance(hit, dict) else hit)
         shown = [g for g in groups.values() if g["count"] or g["items"]]
         for g in shown:
             g["more"] = max(0, g["count"] - len(g["items"]))
