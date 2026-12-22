@@ -16,6 +16,7 @@
   const when = v => { const d = new Date(v * 1000), n = new Date(), h = d.toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'}); return d.toDateString() === n.toDateString() ? tr('hoy a las ', 'today at ') + h : `${tr('el ', 'on ')}${day(v)} ${tr('a las', 'at')} ${h}`; };
   const device = n => String(n || '').split('-').map(w => w.length < 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
   const spark = n => String(n || 'Spark').replace(/^Spark(\d+)$/, 'Spark $1');
+  const whole = (n, node) => n ? tr(`El Hub y ${n} ${n === 1 ? 'app' : 'apps'} están en ${node}`, `The Hub and ${n} ${n === 1 ? 'app' : 'apps'} are on ${node}`) : tr(`El Hub está en ${node}`, `The Hub is on ${node}`);
   const HUE = {argus: 164, atlas: 329, baird: 54, boltagon: 106, cicero: 2, coase: 82, cookhoard: 40, daguerre: 299, dantzig: 11, darwin: 98, dorian: 20, gargantua: 248, hermes: 182, hyde: 46, hypatia: 278, kafka: 125, ledger: 319, links: 257, maxwell: 195, mercator: 268, mopple: 208, nightingale: 238, nikias: 68, phidias: 226, prometheus: 61, prospero: 350, pygmalion: 154, seurat: 30, silver: 173, talos: 233, vitruvius: 202, vulcan: 39, writer: 75};
   const mark = app => { let h = HUE[app]; if (h === undefined) { h = 7; for (const c of app) h = (h * 31 + c.charCodeAt(0)) % 360; } return `<i class="h-canal" style="--hoard-tono:oklch(.74 .08 ${h})"></i>`; };
 
@@ -68,7 +69,7 @@
     const p = S.plan, s = sums(), n = spark(p.node.name), full = s.mb > p.memory.free_mb, disk = s.bytes * 1.2 + 4e9 > p.node.disk_free, held = p.held;
     const phones = p.phones || [], here = phones.filter(d => d.online), last = [...phones].sort((a, b) => String(b.seen).localeCompare(String(a.seen)))[0];
     const net = p.node.tailnet_state === 'ready';
-    const wrong = held ? tr(`En ${n} hay un viaje sin terminar.`, `There is an unfinished trip on ${n}.`) : !net && !p.rig ? tr(`${n} no está en Tailscale: el móvil no podría entrar.`, `${n} is not on Tailscale: the phone could not get in.`)
+    const wrong = S.v.apps.length ? tr('Primero trae las apps del viaje anterior.', 'First bring the apps of the last trip.') : held ? tr(`En ${n} hay un viaje sin terminar.`, `There is an unfinished trip on ${n}.`) : !net && !p.rig ? tr(`${n} no está en Tailscale: el móvil no podría entrar.`, `${n} is not on Tailscale: the phone could not get in.`)
       : full ? tr('No cabe en la memoria. Quita alguna app.', 'It does not fit in memory. Take an app out.') : disk ? tr('No cabe en el disco.', 'It does not fit on the disk.') : '';
     return `<aside class="vj-ficha" aria-label="${tr('Resumen del viaje', 'Trip summary')}">
       ${p.nodes?.length > 1 ? `<label class="h-dato"><span>${tr('Llevar a', 'Take to')}</span><select class="h-sel" data-k="node">${p.nodes.map(x => `<option value="${esc(x)}" ${x === p.node.name ? 'selected' : ''}>${esc(spark(x))}</option>`).join('')}</select></label>` : `<div class="h-dato"><span>${tr('Llevar a', 'Take to')}</span><b>${esc(n)}</b></div>`}
@@ -138,7 +139,7 @@
     return `${notices()}${stuck ? `<div class="h-aviso"><span class="h-crece">${tr(`No se sabe si ${node} ha arrancado: se cortó la conexión`, `Nobody knows whether ${node} started: the connection dropped`)}. ${esc(L(j.error))}</span><button type="button" class="h-btn h-btn-s" data-do="retry">${tr('Volver a intentar', 'Try again')}</button></div>` : ''}
       ${lost ? `<div class="h-aviso"><span class="h-crece">${tr(`${node} dice que ya lo devolvió todo`, `${node} says it already gave everything back`)}.</span><button type="button" class="h-btn h-btn-s" data-do="home">${tr('Seguir con lo del PC', "Go on with the PC's")}</button></div>` : ''}
       ${S.off ? `<div class="h-aviso"><span class="h-crece">${tr('El PC se apaga en', 'The PC goes off in')} <b id="vj-off">${Math.max(0, Math.ceil((S.off - Date.now()) / 1000))}</b> s</span><button type="button" class="h-btn h-btn-s" data-do="stay">${tr('No apagar', 'Do not switch off')}</button></div>` : ''}
-      <div class="vj-fuera"><div class="vj-que"><h2>${tr(`El Hub y ${v.apps.length} apps están en ${node}`, `The Hub and ${v.apps.length} apps are on ${node}`)}</h2><p>${tr('Desde', 'Since')} ${when(v.since)}.</p>
+      <div class="vj-fuera"><div class="vj-que"><h2>${whole(v.apps.length, node)}</h2><p>${tr('Desde', 'Since')} ${when(v.since)}.</p>
       ${all.length ? `<div class="vj-decide">${all.map(a => `<div><b>${esc(name(a.name))}</b>${both(a, node)}</div>`).join('')}</div>` : ''}
       <div class="vj-botones">${just && !stuck ? `<button type="button" class="${main}" data-do="off" ${S.off ? 'disabled' : ''}>${tr('Apagar el PC', 'Switch the PC off')}</button>` : ''}${just ? open : bring(main)}${just ? bring(other) : open}</div>
       ${j.unpublished ? `<div class="h-aviso"><span class="h-crece">${tr('El móvil aún no tiene dirección', 'The phone has no address yet')}. ${esc(L(j.unpublished))}</span><button type="button" class="h-btn h-btn-s" data-do="retry">${tr('Volver a intentar', 'Try again')}</button></div>` : ''}
@@ -152,7 +153,7 @@
   // ---------------------------------------------------------------------------------------------- on the Spark
   function travelling() {
     const v = S.v;
-    return `<div class="vj-fuera"><div class="vj-que"><h2>${tr(`El Hub y ${v.apps.length} apps están en ${spark(v.node)}`, `The Hub and ${v.apps.length} apps are on ${spark(v.node)}`)}</h2><p>${tr('Desde', 'Since')} ${when(v.since)}. ${tr('Se vuelve desde el PC: al encenderlo, «Traerlo todo al PC».', 'You come back from the PC: switch it on, then “Bring everything to the PC”.')}</p>
+    return `<div class="vj-fuera"><div class="vj-que"><h2>${whole(v.apps.length, spark(v.node))}</h2><p>${tr('Desde', 'Since')} ${when(v.since)}. ${tr('Se vuelve desde el PC: al encenderlo, «Traerlo todo al PC».', 'You come back from the PC: switch it on, then “Bring everything to the PC”.')}</p>
       ${v.wake ? `<div class="vj-botones"><button type="button" class="h-btn" data-do="wake" ${S.sent ? 'disabled' : ''}>${tr('Encender el PC', 'Switch the PC on')}</button></div>` : ''}${S.said ? `<p role="status">${esc(S.said)}</p>` : ''}
       ${Object.keys(v.loses || {}).length ? `<h3>${tr('Lo que no hace de viaje', 'What is not done away')}</h3><ul class="vj-lista-t">${Object.entries(v.loses).map(([id, l]) => `<li><b>${esc(name(v.apps.find(a => a.id === id)?.name || id))}</b> ${esc(l.map(L).join(' '))}</li>`).join('')}</ul>` : ''}
       ${v.stayed?.length ? `<h3>${tr('En el PC', 'On the PC')}</h3><p>${v.stayed.map(a => esc(name(a.name))).join(', ')}</p>` : ''}</div>

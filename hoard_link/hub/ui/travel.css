@@ -71,7 +71,7 @@
 .vj-fuera{display:grid;grid-template-columns:minmax(0,1fr) 240px;gap:32px;padding:24px 20px;max-width:1040px}
 .vj-que h2{font-size:var(--hoard-f4);line-height:26px;font-weight:600}
 .vj-que>p{color:var(--hoard-tinta-2);margin-top:2px;max-width:64ch;text-wrap:pretty}
-.vj-que h3{font-size:var(--hoard-f2);font-weight:600;margin:20px 0 4px}
+.vj .vj-que h3{font-size:var(--hoard-f2);font-weight:600;margin:20px 0 4px!important}
 .vj-botones{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 6px}
 .vj-apps{list-style:none;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));margin-top:16px!important;border-top:1px solid var(--hoard-linea-suave)}
 .vj-apps li,.vj-apps a{display:flex;align-items:center;gap:8px;min-height:32px;text-decoration:none}
