@@ -46,7 +46,7 @@ def test_the_desk_opens_without_a_connection_and_decisions_leave_later(line, pag
     page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
     page.reload()                                                                  # from here on the worker sees what the page asks
     page.wait_for_selector("text=Café")
-    page.wait_for_function("caches.match('/api/things?limit=5000').then(() => caches.keys()).then((k) => k.length >= 2)")
+    page.wait_for_function("caches.match('/api/things?limit=20000').then(() => caches.keys()).then((k) => k.length >= 2)")
     line.up = False
     page.reload()
     page.wait_for_selector("text=Café")

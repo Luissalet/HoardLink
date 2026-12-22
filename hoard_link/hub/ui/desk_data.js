@@ -48,7 +48,7 @@ function adopt(res) {
 /** Something new while a job runs may be what it has made: that is known before it is put on the desk, so it takes the place of its job. */
 async function whose() { const r = await api('/api/materials/convert'); for (const j of r.items || r.conversions || r.jobs || []) if (j.result?.uri && D.jobs.some(x => x.id === j.id && x.state === 'running')) heirs.set(j.result.uri, 'job:' + j.id); }
 export async function loadThings(force = false) {
-  const res = await api('/api/things?limit=5000', undefined, {headers: !force && D.etag ? {'If-None-Match': D.etag} : {}});
+  const res = await api('/api/things?limit=20000', undefined, {headers: !force && D.etag ? {'If-None-Match': D.etag} : {}});
   if (!res.ok) { if (!D.loaded) { D.loaded = true; D.error = res.error || tr('No se han podido leer las cosas', 'The things could not be read'); say('things'); } return; }
   D.error = '';
   if (res.same || (res.etag && res.etag === D.etag && D.loaded && !force)) return;
@@ -81,6 +81,7 @@ export function learn(uri, ratio) { if (!ratio || LOOKS[uri] && Math.abs(LOOKS[u
 
 // -- projects: the ones made here, plus the ones the apps already use, joined by name ---
 function group() {
+  D.turn = (D.turn || 0) + 1;
   const by = new Map(), names = new Map();
   for (const p of D.desk.projects || []) { const x = {...p, n: 0, last: 0, own: true}; by.set(p.id, x); names.set(norm(p.title), x); for (const a of p.aliases || []) names.set(norm(a), x); }
   const placed = D.desk.placements || {};
@@ -102,14 +103,19 @@ function group() {
 const RECORD = new Set(['expense', 'item', 'contact', 'product', 'deadline', 'task', 'card', 'data', 'place', 'link', 'quote']), BOOKS = new Set(['ledger', 'homehoard', 'people']);
 export const record = t => !t.pid && (RECORD.has(t.type) || BOOKS.has(t.app));
 /** How the desk is laid out: what was chosen, or by project once enough of what is made here is in one. */
+let auto = [];
 export function grouping() {
-  if (V.group !== 'auto') return V.group;
+  if (V.group !== 'auto') return V.group; if (auto[0] !== D.turn) auto = [D.turn, natural()]; return auto[1];
+}
+function natural() {
   let all = 0, placed = 0; for (const t of D.things) if (!record(t) && !hiddenThing(t) && !D.pby.has(t.uri)) { all++; if (t.pid) placed++; }
   return placed >= 6 && placed >= all * .4 ? 'project' : 'recent';
 }
 export const hiddenThing = t => (D.hid ||= new Set(D.desk.hidden || [])).has(t.uri) || (D.qui ||= new Set(D.desk.quiet || [])).has(t.app + '/' + t.kind);
 function setDesk(d) { D.desk = {projects: d.projects || [], placements: d.placements || {}, hidden: d.hidden || [], quiet: d.quiet || [], ago: d.ago}; D.hid = D.qui = null; group(); }
-export async function loadDesk() { const d = await api('/api/desk'); if (!d.ok) return; setDesk(d); put('kv', 'desk', d); say('things'); }
+// At the start the same answer that was kept draws nothing again.
+const same = (a, b) => !!b && JSON.stringify(a) === JSON.stringify(b);
+export async function loadDesk(was) { const d = await api('/api/desk'); if (!d.ok || same(d, was)) return; setDesk(d); put('kv', 'desk', d); say('things'); }
 async function change(path, body, text) {
   const res = await api('/api/desk/' + path, body);
   if (!res.ok) { notice(res.error || tr('No se ha podido guardar', 'It could not be saved'), null, {bad: true}); await loadDesk(); return null; }
@@ -137,7 +143,13 @@ export function inMode(t) {
   return (!h.types?.length || h.types.includes(t.type)) && (!h.apps?.length || h.apps.includes(t.app)) && (!h.projects?.length || h.projects.includes('p:' + t.pid) || h.projects.includes(t.pid));
 }
 export const all = () => D.day && D.past ? D.past : D.things;
+// Asked several times each time the page is drawn: the same question gets the same list until something changes.
+on('matters modes day', () => { D.turn++; }); const lists = new Map(); let listsOf = 0;
 export function shown({project = true, type = true} = {}) {
+  const x = V.pile, key = [project, type, V.q, V.type, V.app, V.project, V.matter, D.day, D.past?.length, mode()?.id, x && [x.key, x.app, x.kind, x.type, x.from, x.to, x.pid, x.uris?.size]].join('|');
+  if (listsOf !== D.turn) { lists.clear(); listsOf = D.turn; } if (!lists.has(key)) lists.set(key, sift(project, type)); return lists.get(key);
+}
+function sift(project, type) {
   const words = norm(V.q).split(/\s+/).filter(Boolean), free = words.length || V.type || V.pile || V.matter;
   return all().filter(t => (words.length || V.pile || V.type === t.type && V.app === t.app || !hiddenThing(t)) && inMode(t)
     && (!project || !V.project || (V.project === 'none' ? !t.pid : t.pid === V.project))
@@ -200,9 +212,10 @@ export const plain = t => ({title: t.title, type: t.type, blocks: ['text', 'quot
   : [{as: 'facts', items: [{label: t.type_label || {es: '', en: ''}, value: t.title}, ...(t.summary ? [{label: {es: 'Datos', en: 'Data'}, value: t.summary}] : [])]}]});
 
 // -- the night, proposals, conversions, modes --------------------------------------------
-export async function loadNight() {
+export async function loadNight(was) {
   // With Faustus stopped the Hub answers what it left; when there is nothing to answer, it is not asked again until Faustus is back.
   const [n, p] = await Promise.all([D.faustus === false && D.nightless ? {ok: false} : api('/api/night'), api('/api/proposals?limit=60')]);
+  if (was && same(n.ok ? n : null, was.night) && same(p.proposals, was.proposals)) return;
   D.nightless = !n.ok && !D.night; D.night = n.ok ? n : D.night; D.proposals = p.ok ? p.proposals || [] : D.proposals; say('night');
 }
 /** Loose things that look like one project. */
@@ -211,11 +224,11 @@ export async function takeIdea(x, accept) {
   D.ideas = D.ideas.filter(i => i !== x); say('ideas');
   const r = await change('idea', {id: x.id, accept}, accept ? x.project ? tr(`${x.uris.length} cosas más en «${x.title}»`, `${x.uris.length} more things in “${x.title}”`) : tr(`Proyecto «${x.title}» creado`, `Project “${x.title}” created`) : ''); loadIdeas(); return r;
 }
-export async function loadStale() { const s = await api('/api/materials/stale'); if (s.ok) { D.stale = new Map((s.items || []).map(x => [x.result?.uri || x.uri, x])); say('stale'); } }
-export async function loadModes() { const m = await api('/api/modes'); if (m.ok) { D.modes = m; say('modes'); } }
+export async function loadStale() { const s = await api('/api/materials/stale'); if (s.ok && (s.items?.length || D.stale.size)) { D.stale = new Map((s.items || []).map(x => [x.result?.uri || x.uri, x])); say('stale'); } }
+export async function loadModes(was) { const m = await api('/api/modes'); if (m.ok && !same(m, was)) { D.modes = m; say('modes'); } }
 export async function setMode(id) { if (D.modes) { D.modes.active = id; say('modes'); } const m = await api('/api/modes/set', {id}); if (m.ok) { D.modes = m.modes ? m : D.modes; say('modes'); } else { notice(m.error || tr('No se ha podido cambiar de modo', 'The mode could not be changed'), null, {bad: true}); loadModes(); } }
-export async function loadQueue() { const q = await api('/api/night/queue'); if (q.ok) { D.queue = q.queue || q.marks || q.items || []; say('jobs'); } }
-export async function loadMatters() { const m = await api('/api/matters'); if (m.ok) { D.matters = m.matters || []; D.closedMatters = m.closed || []; matters(); say('matters'); } }
+export async function loadQueue(was) { const q = await api('/api/night/queue'); if (q.ok && !same(q.queue || q.marks || q.items || [], was)) { D.queue = q.queue || q.marks || q.items || []; say('jobs'); } }
+export async function loadMatters(was) { const m = await api('/api/matters'); if (m.ok && !(was && same(m.matters, was.matters) && same(m.closed || [], was.closedMatters))) { D.matters = m.matters || []; D.closedMatters = m.closed || []; matters(); say('matters'); } }
 function matters() { D.matterOf = new Map((D.matters || []).map(x => [x.id, new Set(x.uris)])); if (V.matter && !D.matterOf.has(V.matter)) V.matter = null; }
 /** How many things wait for the person: the count of the one list (`/api/waiting`). */
 export async function loadWaiting() { const w = await api('/api/waiting/count'); if (w.ok) { D.waiting = w; say('waiting'); } }
@@ -274,9 +287,9 @@ export async function start() {
   if (desk) setDesk(desk);
   if (top) { for (const k of TOP) if (top[k] !== undefined) D[k] = top[k]; matters(); for (const n of ['modes', 'matters', 'night', 'ideas', 'summary', 'jobs']) say(n); }
   if (things) { adopt(things); say('things'); say('first', false); }             // the very first time it is held until it can come in whole
-  const above = Promise.all([loadNight(), loadMatters(), loadIdeas()]), wait = new Promise(ok => setTimeout(ok, 1200));
-  await Promise.all([loadDesk(), loadThings(), loadModes(), ...(things ? [] : [Promise.race([above, wait])])]); say('first', false);
-  loadStale(); loadQueue(); loadJobs(true); loadSummary(); loadWaiting();
+  const above = Promise.all([loadNight(things && top), loadMatters(things && top), loadIdeas()]), wait = new Promise(ok => setTimeout(ok, 1200));
+  await Promise.all([loadDesk(things && desk), loadThings(), loadModes(things && top?.modes), ...(things ? [] : [Promise.race([above, wait])])]); say('first', false);
+  loadStale(); loadQueue(top?.queue); loadJobs(true); loadSummary(); loadWaiting();
   listen();
   setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
   setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); loadWaiting(); } }, 90000);

@@ -62,7 +62,7 @@ RESUME_DELAY_S = 12.0
 _COLUMNS = "uri, app, kind, type, title, summary, updated, created, revision, project_uri, project_title, formats, seen"
 
 
-MAX_LIST = 5000
+MAX_LIST = 20000
 
 
 #: What a web address is to a thing when its app does not say it.
