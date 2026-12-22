@@ -53,10 +53,14 @@ def machine() -> dict[str, Any]:
 
 
 def _serve(*args: str) -> subprocess.CompletedProcess:
-    done = _ask("serve", *args)
-    if done.returncode and os.name != "nt":
-        done = _ask("serve", *args, before=("sudo", "-n"))
-    return done
+    """An order that hangs or cannot be given counts as refused: the ports that follow are still opened."""
+    try:
+        done = _ask("serve", *args)
+        if done.returncode and os.name != "nt":
+            done = _ask("serve", *args, before=("sudo", "-n"))
+        return done
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(args, 1, f"tailscale: {exc}")
 
 
 def served() -> dict[int, str]:

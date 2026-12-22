@@ -524,6 +524,8 @@ async def run(read_config: Callable[[], dict[str, Any]], state: Callable[[], dic
                         log.warning("the door could not take a port: %s", exc)
                         await front.close()
                         await asyncio.sleep(1.0)
+                else:
+                    seen = None                                             # every port was taken: once more from the start
             with contextlib.suppress(asyncio.TimeoutError):
                 await asyncio.wait_for(stop.wait(), 2.0)
     finally:

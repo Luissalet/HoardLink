@@ -28,6 +28,8 @@ from .travel_state import HUB
 log = logging.getLogger("hoard_hub.travel")
 
 LOOK_S = 20.0
+#: How often the addresses are looked at again: something else on the PC may have closed them, and nobody is there to notice.
+AGAIN_S = 300.0
 #: So that the phone sees a window of the PC that is behind others, or with the session locked.
 WINDOW_SWITCHES = (f"--remote-debugging-port={travel_apps.WRITER_SCREEN} --disable-features=CalculateNativeWinOcclusion "
                    "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding")
@@ -114,23 +116,24 @@ class Phone:
         if thread is not None and thread is not threading.current_thread():
             thread.join(8)
         if forget and not os.environ.get("HOARD_TRAVEL_PUBLIC"):
-            threading.Thread(target=travel_serve.unpublish, args=(self.ports,), name="hoard-phone-unpublish", daemon=True).start()
+            threading.Thread(target=lambda: self.wanted or travel_serve.unpublish(self.ports), name="hoard-phone-unpublish", daemon=True).start()
 
     def _live(self, stop: threading.Event) -> None:
-        self._listens.clear()
         awake, before = _stay_awake(True), os.environ.get(SWITCHES_ENV)
         if "--remote-debugging-port" not in (before or ""):
             os.environ[SWITCHES_ENV] = f"{before or ''} {WINDOW_SWITCHES}".strip()
         try:
             while not stop.is_set():
-                name = self._name()
-                if not name:
-                    stop.wait(LOOK_S)
-                    continue
-                asyncio.run(self._open(name, stop))
-        except Exception:  # noqa: BLE001 - said on the page
-            log.exception("the door for the phone")
-            self._row.update(state="error", error=_t("La puerta del móvil se ha cerrado sola. Vuelve a abrirla.", "The phone's door closed by itself. Open it again."))
+                self._routes = (0.0, {})
+                self._listens.clear()
+                try:
+                    if name := self._name():
+                        asyncio.run(self._open(name, stop))
+                except Exception:  # noqa: BLE001 - said on the page, and tried again: the person may be far away
+                    log.exception("the door for the phone")
+                    self._row.update(state="error", error=_t("La puerta del móvil se ha cerrado sola. Se abre otra vez en unos segundos.",
+                                                             "The phone's door closed by itself. It opens again in a few seconds."))
+                stop.wait(LOOK_S)
         finally:
             if before is None:
                 os.environ.pop(SWITCHES_ENV, None)
@@ -192,28 +195,30 @@ class Phone:
 
         async def follow() -> None:
             nonlocal seen
-            while not stop.is_set():
-                config = await loop.run_in_executor(None, self.config, name)
-                text = json.dumps(config["routes"], sort_keys=True)
-                if text != seen:
-                    seen = text
-                    url = config["routes"][0]["public"] + "/"
-                    self._row.update(state="opening", url=url, total=len(config["routes"]), done=0)
-                    await asyncio.sleep(0.5)                                 # the door has just taken its ports
-                    done = {"taken": []} if rig else await loop.run_in_executor(
-                        None, lambda: travel_serve.publish(config["routes"], self.ports, lambda n: self._row.update(done=n)))
-                    reached = await loop.run_in_executor(None, _reached, url)
-                    self._row.update(state="open", taken=done["taken"], reached=reached, done=len(config["routes"]) - len(done["taken"]))
-                for _ in range(int(LOOK_S * 4)):
-                    if stop.is_set():
-                        break
-                    await asyncio.sleep(0.25)
-            ended.set()
+            looked = 0.0
+            try:
+                while not stop.is_set():
+                    config = await loop.run_in_executor(None, self.config, name)
+                    text = json.dumps(config["routes"], sort_keys=True)
+                    if text != seen or not self._row.get("reached") or loop.time() - looked > AGAIN_S:
+                        url = config["routes"][0]["public"] + "/"
+                        if text != seen:
+                            self._row.update(state="opening", url=url, total=len(config["routes"]), done=0)
+                            await asyncio.sleep(0.5)                         # the door has just taken its ports
+                        seen, looked = text, loop.time()
+                        done = {"taken": []} if rig else await loop.run_in_executor(
+                            None, lambda: travel_serve.publish(config["routes"], self.ports, lambda n: self._row.update(done=n)))
+                        reached = await loop.run_in_executor(None, _reached, url)
+                        self._row.update(state="open", taken=done["taken"], reached=reached, done=len(config["routes"]) - len(done["taken"]))
+                    for _ in range(int(LOOK_S * 4)):
+                        if stop.is_set():
+                            break
+                        await asyncio.sleep(0.25)
+            finally:
+                ended.set()
         following = asyncio.ensure_future(follow())
-        try:
-            await travel_front.run(lambda: self._routes[1] or self.config(name), lambda: {"phase": "active", "home": True}, ended)
-        finally:
-            following.cancel()
+        await travel_front.run(lambda: self._routes[1] or self.config(name), lambda: {"phase": "active", "home": True}, ended)
+        await following                                                      # what went wrong, if something did
 
 
 def _free(port: int) -> bool:

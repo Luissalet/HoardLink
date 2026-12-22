@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import socket
+import subprocess
 import sys
 import time
 from types import SimpleNamespace
@@ -76,6 +77,19 @@ def test_a_port_that_is_refused_is_named_and_the_rest_goes_on(network, tmp_path)
     network.write_text(json.dumps({**now, "refuses": ["5182"]}))
     done = travel_serve.publish([route("people", 5182), route("hub", 8810)], tmp_path / "ports.json")
     assert done["open"] == [8810] and done["taken"][0]["app"] == "people" and "already exists" in done["taken"][0]["by"]
+
+
+def test_an_order_that_hangs_does_not_stop_the_others(tmp_path, monkeypatch):
+    asked = []
+
+    def ask(*args, **more):
+        asked.append(args)
+        if "--https=8810" in args:
+            raise subprocess.TimeoutExpired("tailscale", 25)
+        return subprocess.CompletedProcess(args, 0, "{}")
+    monkeypatch.setattr(travel_serve, "_ask", ask)
+    done = travel_serve.publish([route("hub", 8810), route("people", 5182)], tmp_path / "ports.json")
+    assert done["open"] == [5182] and done["taken"][0]["app"] == "hub" and "timed out" in done["taken"][0]["by"]
 
 
 def hub(tmp_path, port: int, apps: list) -> SimpleNamespace:
@@ -181,6 +195,42 @@ def test_the_hub_can_come_back_by_itself(tmp_path, monkeypatch):
     travel_phone.autostart.install(None)                                     # the person's own way of doing it also counts
     phone._login = (0.0, {})
     assert phone.view()["login"]["on"] is True
+
+
+def test_nobody_is_there_to_open_it_again(tmp_path, monkeypatch, network):
+    """Something closes the addresses, or the door itself fails: it is open again without anybody touching the PC."""
+    port, base = free_loopback_ports(2)
+    monkeypatch.delenv("HOARD_TRAVEL_PUBLIC", raising=False)
+    monkeypatch.setenv("HOARD_TRAVEL_DOOR", str(base - port % 10000))
+    monkeypatch.setattr(travel_phone, "_reached", lambda url: True)
+    monkeypatch.setattr(travel_phone.travel_serve, "OURS", __import__("re").compile(rf"^http://127\\.0\\.0\\.1:{base}$"))
+    monkeypatch.setattr(travel_phone, "LOOK_S", 0.3)
+    monkeypatch.setattr(travel_phone, "AGAIN_S", 0.5)
+    real, falls = travel_serve.publish, [1]
+
+    def publish(*args):
+        if falls:
+            raise RuntimeError(f"once {falls.pop()}")
+        return real(*args)
+    monkeypatch.setattr(travel_serve, "publish", publish)
+    phone = travel_phone.Phone(hub(tmp_path, port, []), tmp_path / "travel", dict)
+
+    def soon(what):
+        for _ in range(100):
+            if what():
+                return True
+            time.sleep(0.1)
+        return False
+    published = lambda: str(port) in json.loads(network.read_text() or "{}").get("web", {})  # noqa: E731
+    phone.set(True)
+    try:
+        assert soon(lambda: phone.view()["state"] == "open" and published()) and not falls and phone.view()["error"] is None
+        now = json.loads(network.read_text())
+        now["web"].pop(str(port))
+        network.write_text(json.dumps(now))
+        assert soon(published)
+    finally:
+        phone.close()
 
 
 def test_a_pc_that_is_not_on_the_network_says_so(tmp_path, monkeypatch, network):
