@@ -108,7 +108,11 @@
   document.addEventListener('pointerdown', event => { if (menu && !slot.contains(event.target)) closeMenu(); }, true);
 
   // -- the editor --------------------------------------------------------------------------------------------------------------
-  function openEditor(id) {
+  // What there is on the desk to choose from: its kinds and its projects.
+  let desk = {types: [], projects: []};
+  async function readDesk() { try { const [{D}, {plural}] = await Promise.all([import('/ui/desk_data.js'), import('/ui/desk_text.js')]); const kinds = new Set([...D.labels.keys(), ...view.modes.flatMap(m => m.home?.types || [])]); desk = {types: [...kinds].map(id => [id, plural(id, D.labels.get(id))]).sort((a, b) => a[1].localeCompare(b[1])), projects: D.projects.map(p => ['p:' + p.id, p.title])}; } catch (_) { /* without the desk, what the mode already had */ } }
+  async function openEditor(id) {
+    await readDesk();
     if (!dialog) { dialog = el('dialog', 'md-dialog'); editor = el('div'); dialog.append(editor); document.body.append(dialog); }
     dialog.setAttribute('aria-label', tr('Modos', 'Modes'));
     drawEditor(id || view.active); if (!dialog.open) dialog.showModal();
@@ -140,7 +144,17 @@
     const options = el('datalist'); options.id = 'md-apps'; for (const a of window.hubApplications?.() || []) { const o = el('option'); o.value = a.name; options.append(o); } form.append(options);
     const nameEs = input(mode.name.es), nameEn = input(mode.name.en); nameEs.required = true;
     const names = el('div', 'md-row'); names.append(field(tr('Nombre', 'Name (Spanish)'), nameEs), field(tr('Nombre en inglés', 'Name'), nameEn)); form.append(names);
-    const blocks = checks(Object.entries(BLOCKS).map(([k, v]) => [k, tr(...v)]), mode.home.blocks, tr('En la portada (ninguno marcado: todo)', 'On the front page (none ticked: everything)')); form.append(blocks.node);
+    const kept = {types: mode.home.types || [], apps: mode.home.apps || [], projects: mode.home.projects || []};
+    const withKept = (options, ids) => [...options, ...ids.filter(x => !options.some(([v]) => v === x)).map(x => [x, x])];
+    const types = none ? null : checks(withKept(desk.types, kept.types), kept.types, tr('Qué cosas salen en la Mesa (ninguna marcada: todas)', 'What shows on the Desk (none ticked: everything)'));
+    const from = none ? null : appsField(tr('Solo de estas apps', 'Only from these apps'), kept.apps);
+    const inProjects = none || !(desk.projects.length || kept.projects.length) ? null : checks(withKept(desk.projects, kept.projects), kept.projects, tr('Solo de estos proyectos', 'Only from these projects'));
+    if (types) form.append(types.node, from.node); if (inProjects) form.append(inProjects.node);
+    const ON_DESK = ['night', 'suggestion', 'time'], part = (keys, legend) => checks(keys.map(k => [k, tr(...BLOCKS[k])]), mode.home.blocks, legend);
+    const above = part(ON_DESK, tr('Con las cosas', 'With the things')), page = part(Object.keys(BLOCKS).filter(k => !ON_DESK.includes(k) && k !== 'things'), tr('En la página Resumen (nada marcado en ninguna: todo)', 'On the Overview page (nothing ticked in either: everything)'));
+    form.append(above.node, page.node);
+    const blocks = {get: () => { const l = [...above.get(), ...page.get()]; return l.length && mode.home.blocks.includes('things') ? [...l, 'things'] : l; }};
+    const chosen = () => ({types: types ? types.get() : [], apps: from ? from.get() : [], projects: inProjects ? inProjects.get() : kept.projects});
     let read = () => ({});
     if (!none) {
       const open = appsField(tr('Abrir', 'Open'), mode.apps.open), prepare = appsField(tr('Tener preparadas', 'Have ready'), mode.apps.prepare);
@@ -175,11 +189,11 @@
       const leave = el('label', 'md-line'); const leaveBox = input('', 'checkbox'); leaveBox.checked = mode.enter.leave_with_app; leave.append(leaveBox, document.createTextNode(' ' + tr('Y salir al cerrarla', 'And leave when it closes')));
       enter.append(hours, button(tr('Añadir horario', 'Add hours'), 'ghost small', () => addHours({start: '09:00', end: '11:00', days: 'daily'})), byApp.node, leave); form.append(enter);
       const texts = node => node.value.split(',').map(x => x.trim()).filter(Boolean);
-      read = () => ({home: {blocks: blocks.get(), focus: open.get()[0] || ''}, apps: {open: open.get(), prepare: prepare.get(), sleep: sleep.get(), keep: keep.get(), groups: groups ? groups.get() : mode.apps.groups},
+      read = () => ({home: {blocks: blocks.get(), focus: open.get()[0] || '', ...chosen()}, apps: {open: open.get(), prepare: prepare.get(), sleep: sleep.get(), keep: keep.get(), groups: groups ? groups.get() : mode.apps.groups},
         models: {services: texts(services).map(s => { const [name, gpu] = s.split('='); return {id: name.trim(), gpu: gpu === undefined ? null : /^\d+$/.test(gpu.trim()) ? Number(gpu) : gpu.trim()}; }), ollama: texts(ollama), free: texts(free)},
         interrupt: {who: who.value, apps: mine.get(), topics: topics.get(), urgent: urgentBox.checked}, sphere: sphere.value,
         enter: {hours: rows.map(r => r.get()), apps: byApp.get(), leave_with_app: leaveBox.checked}});
-    } else read = () => ({home: {blocks: blocks.get(), focus: ''}});
+    } else read = () => ({home: {blocks: blocks.get(), focus: '', ...kept}});
     const foot = el('div', 'md-foot'); const save = el('button', 'primary', tr('Guardar', 'Save')); save.type = 'submit'; foot.append(save);
     const plan = el('p', 'md-plan'); plan.setAttribute('role', 'status');
     if (!creating && !none) {
@@ -205,7 +219,7 @@
       if (!res?.ok) { toast(res?.error || 'error', 'err'); return; }
       toast(tr('Modo guardado', 'Mode saved'), 'ok'); await refresh(); drawEditor(res.mode.id);
     };
-    editor.append(list, form);
+    const title = el('header', 'md-head'); title.append(el('h2', '', tr('Modos', 'Modes')), list); editor.append(title, form);
   }
 
   // -- the palette ---------------------------------------------------------------------------------------------------------------

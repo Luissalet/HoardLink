@@ -168,3 +168,13 @@ dialog pre,#sys pre{font:400 var(--hoard-f1)/18px var(--mono);background:var(--h
  #sys :is(.hub-local-nav a[aria-current],#hub-context-tools .h-fila[aria-pressed=true]){color:var(--hoard-tinta);box-shadow:inset 0 -2px 0 var(--hoard-tinta);background:none}
  #sys :is(#hub-landing,#hub-resources,#hub-apps,.facet-top,#family-panel){padding:12px 14px}
 }
+
+/* The modes editor: its modes along the top, each choice in a line of its own */
+dialog.md-dialog{width:min(720px,94vw);max-height:86vh;padding:0;border:0;overflow:auto;background:var(--hoard-alza)}
+dialog.md-dialog .md-head{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-height:48px;padding:8px 16px;background:var(--hoard-alza);border-bottom:1px solid var(--hoard-linea)}dialog.md-dialog .md-head h2{margin:0;font-size:var(--hoard-f3)}
+dialog.md-dialog .md-list{display:flex;flex-wrap:wrap;gap:1px;padding:2px;border:0;border-radius:var(--hoard-r2);background:var(--hoard-pozo);box-shadow:inset 0 1px 2px rgba(0,0,0,.3),0 1px 0 var(--hoard-linea-suave)}
+:is(#sys,dialog.md-dialog) .md-list button:not(.h-btn):not(.h-fila):not(.is-plain){height:24px;padding:0 10px;border-radius:var(--hoard-r1);background:none;box-shadow:none;color:var(--hoard-tinta-2)}:is(#sys,dialog.md-dialog) .md-list button:not(.h-btn):not(.h-fila):not(.is-plain)[aria-selected=true]{color:var(--hoard-tinta);background:linear-gradient(var(--hoard-tecla-alta),var(--hoard-tecla));box-shadow:inset 0 1px 0 var(--hoard-filo),0 0 0 1px var(--hoard-borde)}
+dialog.md-dialog .md-form{gap:14px;padding:14px 16px 0}dialog.md-dialog fieldset{border:0;border-radius:0;padding:0;gap:7px}dialog.md-dialog fieldset+fieldset,dialog.md-dialog .md-field+fieldset{border-top:1px solid var(--hoard-linea-suave);padding-top:12px}
+dialog.md-dialog legend{float:left;width:100%;padding:0;margin:0 0 2px;font:600 var(--hoard-f2)/20px var(--hoard-sans);color:var(--hoard-tinta)}dialog.md-dialog .md-checks legend+label{clear:both}dialog.md-dialog fieldset.md-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(148px,1fr));gap:2px 14px;font-size:var(--hoard-f2)}dialog.md-dialog fieldset.md-checks>legend{grid-column:1/-1}
+dialog.md-dialog .md-checks label{display:flex;align-items:center;gap:7px;min-height:26px;color:var(--hoard-tinta-2);cursor:pointer}dialog.md-dialog .md-checks label:has(:checked){color:var(--hoard-tinta)}
+dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{bottom:0;margin:0 -16px;padding:10px 16px;background:var(--hoard-alza);border-top:1px solid var(--hoard-linea)}
