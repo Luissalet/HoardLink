@@ -610,6 +610,9 @@ def test_a_passage_goes_as_text_where_a_text_is_asked(family, tmp_path):
     code = tmp_path / "agua.py"
     code.write_text("print(1)\n", encoding="utf-8")
     assert _done(hub, path=str(code), route="code/text>code/text>desk:note_file")["state"] == "done" and desk.calls[-1][1]["path"].endswith("agua.txt")
+    said = tmp_path / "reunión.srt"
+    said.write_text("1\n00:00:00,000 --> 00:00:04,000\nEmpezamos.\n", encoding="utf-8")
+    assert _done(hub, path=str(said), route="text/srt>text/srt>desk:note_file")["state"] == "done" and desk.calls[-1][1]["path"].endswith("reunión.txt")
     assert not fm.fits("code/zip", "text") and fm.fits("code/text", "text")
 
 

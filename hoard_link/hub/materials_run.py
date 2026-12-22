@@ -554,9 +554,8 @@ class Runner:
                 raise NoMaterial(f"{held.get('title') or held['uri']}: {got.get('error') or 'could not be taken out'}")
         type_ = got.get("type") or args["takes"]
         name = got.get("name") or (os.path.basename(got["path"]) if got.get("path") else f"{clean_name(title)}.{fm.suffix_of(type_)}")
-        written = {"quote": "text/markdown", "code": "text/plain"}.get(fm.split_type(type_)[0])
-        if written and "path" in marks and entry["types"] and not any(fm.split_type(t)[0] == fm.split_type(type_)[0] for t in entry["types"]):
-            # A passage or a program where a text is asked: the tool gets a text file, not a record or an extension it does not read.
+        written = self._written_as(type_, entry["types"]) if "path" in marks else ""
+        if written:                                                      # a text file, not a record or an extension the tool does not read
             got = {"text": self._text(got, type_) or ""}
             type_, name = written, f"{os.path.splitext(name)[0]}.{fm.suffix_of(written)}"
         known.update(type=type_, format=fm.split_type(type_)[1], name=name)
@@ -574,6 +573,19 @@ class Runner:
                 except ValueError:
                     raise NoMaterial("the file does not hold JSON") from None
         return known
+
+    @staticmethod
+    def _written_as(type_: str, asked: list[str]) -> str:
+        """The text a passage, a program or some subtitles are handed over as where only a plainer text is asked ("" when it goes as it is)."""
+        kind = fm.split_type(type_)[0]
+        if kind not in ("quote", "code", "text") or any(t in (kind, type_) for t in asked):
+            return ""
+        near = next((t for t in asked if fm.fits(type_, t) and fm.split_type(t)[0] == "text"), "")
+        if not near:
+            return ""
+        if kind == "quote" and ("text" in asked or "text/markdown" in asked):
+            return "text/markdown"
+        return near if "/" in near else "text/plain"
 
     @staticmethod
     def _text(got: dict[str, Any], type_: str) -> Optional[str]:
