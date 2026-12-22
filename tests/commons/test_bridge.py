@@ -442,6 +442,64 @@ async def test_environment_proxy_is_ignored_for_loopback(app, data_dir, monkeypa
 
 
 @pytest.fixture
+def own(tmp_path):
+    """An app whose tools need no running server, served by the shared route."""
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+
+    from hoard_link.agentkit import make_agent_router
+    from hoard_link.tokens import read_or_create_token
+
+    folder, made, notes = tmp_path / "own", [], []
+
+    def call(name, arguments):
+        if name == "note_add":
+            notes.append(arguments["text"])
+        return {"notes": list(notes)} if name != "nothing" else None
+
+    def app():
+        made.append(1)
+        whole = FastAPI()
+        whole.include_router(make_agent_router(tools_fn=lambda: [tool("notes"), tool("nothing"), tool("note_add", read_only=False)], call_fn=call,
+                                               token_fn=lambda: read_or_create_token(folder / "mcp-token"), instructions="Own notes.", app_name="own", data_dir=str(folder)))
+        return whole
+
+    return folder, app, made, notes
+
+
+def journal_of(folder):
+    path = folder / "agent_journal.jsonl"
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+async def test_with_the_app_closed_the_same_route_answers_here_and_keeps_the_history(own, monkeypatch):
+    folder, local, made, notes = own
+    monkeypatch.setenv("HOARD_AGENT_ID", "helper")
+    monkeypatch.setenv("HOARD_AGENT_SESSION", "talk-1")
+    b = CatalogBridge(app="own", service="own-hoard", package="own", default_port=net.free_port(), token_file=folder / "mcp-token", local=local)
+    assert not b.autostart_enabled() and "note_add" in {t["name"] for t in await b.list_tools()}
+    assert not folder.exists()                                              # listing touches nothing
+    assert (await b.call("note_add", {"text": "one"})).body == {"notes": ["one"]}
+    assert (await b.call("nothing")).body is None and not (await b.call("nothing")).is_error
+    assert (await b.call("missing")).body["code"] == "unknown_tool"
+    written = [row for row in journal_of(folder) if row["tool"] == "note_add"]
+    assert len(written) == 1 and (written[0]["agent"], written[0]["session"]) == ("helper", "talk-1")
+    assert made == [1] and notes == ["one"]
+
+
+async def test_with_the_app_open_the_call_goes_to_it_unless_it_is_of_another_folder(own, app, data_dir):
+    folder, local, made, notes = own
+    folder.mkdir()
+    b = make(app, local=local, token_file=folder / "mcp-token")
+    (folder / "mcp-token").write_text(TOKEN, encoding="utf-8")
+    assert not (await b.call("echo", {"a": 1})).is_error and app.calls and made == []
+    app.token = "z" * 40                                                    # the one that is open keeps its data elsewhere
+    b._catalog.append(tool("note_add", read_only=False))
+    assert (await b.call("note_add", {"text": "two"})).body == {"notes": ["two"]}
+    assert notes == ["two"] and made == [1]
+
+
+@pytest.fixture
 def no_httpx(monkeypatch):
     """Hide httpx so the bridge falls back to urllib."""
     monkeypatch.setitem(sys.modules, "httpx", None)

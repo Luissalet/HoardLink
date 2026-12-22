@@ -518,7 +518,7 @@ run_main(*, service, package, default_port, app_factory, data_dir_env=None, port
 ```python
 CatalogBridge(*, app, service, package, default_port, data_dir_env=None, token_env=None, token_file=None, url_file=None,
               default_timeout=90.0, autostart=True, refresh_tools_s=60.0, tool_timeouts=None, image_content=False,
-              title=None, env_prefix=None, root=None, heartbeat_s=10.0, base_url=None)
+              title=None, env_prefix=None, root=None, heartbeat_s=10.0, base_url=None, local=None)
     .run_bridge()  .build_server()  async .tools()  async .call(name, arguments, progress=None) -> BridgeResult(content, is_error, body)
     .base_url .data_dir .token() .healthy() .start_app()
 ensure_running(package, port, *, service, data_dir, wait_s=45, env=None, cwd=None, port_env=None, log_name=None, args=()) -> bool
@@ -539,6 +539,9 @@ CatalogBridge(app="kafka", service="kafka-hoard", package="kafka_hoard", default
 * **Catalogue refresh:** `GET /api/agent/tools` is repeated when older than `refresh_tools_s` or when a call names a tool the bridge does
   not know (the 17 bridges listed once, so an app that started after its workspace, or gained a tool, stayed stale until a restart); a failed
   refresh keeps the last list. A tool still unknown after the refresh answers `unknown_tool` without a request.
+* **An app whose tools need no running server** passes `local=lambda: app` (its ASGI application). Open, the call goes to it; closed, the
+  same `/api/agent/call` answers inside the bridge and nothing is started. Both ways it is in the history of the app, can be undone and may be
+  asked to propose instead of writing. Running the tools straight from the MCP server skips all three.
 * **Timeouts:** `tool_timeouts` (exact names or `fnmatch` patterns) > the catalogue's `x-timeout-s` (`Tool(timeout_s=...)`) > `default_timeout`;
   a `wait_s` argument stretches it to `clamp_wait(wait_s) + 30` s so the bridge never cuts before the app's own wait ends (Galton 660 s, Lumiere 300 s,
   Kafka's 175 s for `pdf_*` become `default_timeout` / `tool_timeouts` / `x-timeout-s`). Calls longer than `heartbeat_s` send `report_progress`
