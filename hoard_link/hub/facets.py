@@ -206,6 +206,11 @@ def deny_unless_hub(req: Request) -> Optional[dict[str, Any]]:
     return None
 
 
+#: Page scripts written for another look of the Hub. They stay in the package and their routes answer, but the pages do not load them.
+SET_ASIDE = frozenset({"app_host.js", "can.js", "changes.js", "faults.js", "find.js", "model_queue.js", "modes.js", "prose.js", "screens.js",
+                       "shortcuts.js", "summaries.js", "taste.js", "words.js", "yearbook_entry.js", "yesterday_apps.js"})
+
+
 class Facet:
     """Base class. Override what you need."""
 
@@ -252,7 +257,7 @@ class Facet:
         return None, {}, b""
 
     def info(self) -> dict[str, Any]:
-        data: dict[str, Any] = {"id": self.id, "ui_scripts": list(self.ui_scripts)}
+        data: dict[str, Any] = {"id": self.id, "ui_scripts": [name for name in self.ui_scripts if name not in SET_ASIDE]}
         if self.ui_deferred_tab:
             tab_id, spanish, english, order = self.ui_deferred_tab
             data["deferred_tab"] = {"id": tab_id, "label": {"es": spanish, "en": english}, "order": order}
