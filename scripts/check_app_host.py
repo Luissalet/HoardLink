@@ -140,6 +140,8 @@ def same(key: str, before: Any, after: Any, *, current: bool) -> bool:
         return not current and set(before) <= set(after or ())
     if after is None or before[:2] != after[:2]:
         return False
+    if key == "GET /api/agent/tools" and not current:
+        return True                         # the shared library brings tools of its own; "tools" compares the names
     return "random" in key or not current and isinstance(before[2], int) and isinstance(after[2], int)
 
 
