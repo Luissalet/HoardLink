@@ -246,6 +246,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
 .cb[aria-current=true]{background:var(--hoard-pasar);box-shadow:inset 2px 0 0 var(--hoard-acento)}
 .cb .de{display:flex;gap:8px;align-items:center;font-size:var(--hoard-f0);color:var(--hoard-tinta-3);min-height:18px}
 .cb .txt{line-height:20px;margin-top:3px;overflow-wrap:anywhere}
+.cb .txt ins,.cb .txt del{white-space:pre-line}
 .cb.lit .txt{font-family:var(--hoard-serif);font-size:14.5px;line-height:23px}
 .cb del+ins{margin-left:3px}.cb .tal{white-space:pre-line}.cb .mv{box-shadow:inset 0 -1px 0 var(--hoard-tinta-3)}.cb del{color:var(--hoard-quitado);text-decoration-thickness:1px}.cb ins{text-decoration:none;background:var(--hoard-acento-velo);box-shadow:0 1px 0 var(--hoard-acento-bajo);border-radius:2px;padding:1px 0}
 .cb .por{color:var(--hoard-tinta-3);font-size:var(--hoard-f1);line-height:17px;margin-top:5px}

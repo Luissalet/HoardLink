@@ -262,7 +262,7 @@ class ChangesFacet(Facet):
         out = [r for r in out if r["session"] not in quiet] if quiet else out      # trying something is not a change until it is kept
         self._from_errands(out)
         out.sort(key=lambda r: (r["at"], r["id"]))
-        return out
+        return self._addressed(out)
 
     def _from_errands(self, rows: list[dict[str, Any]]) -> None:
         """Name the thing in a line whose app only noted that a tool of its was called, when the call was a step of an errand of the
@@ -296,6 +296,23 @@ class ChangesFacet(Facet):
         own = next((u.split("/")[2] for u in uris if u.startswith("hoard://")), "") or named or host.id
         app = self.hub.get(own) or host
         return {**row, "id": f"{host.id}:{row['id']}", "app": app.id, "app_name": self._name(app, own), "_host": host.id, "_line": line}
+
+    def _addressed(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """A write that keeps no steps only knows its things by the parameter that named them (``gameId`` → ``game/<id>``):
+        where that is no address of the family and the app lists one thing with that id, it is that one."""
+        known: Optional[dict[str, str]] = None
+        ids: dict[tuple[str, str], str] = {}
+        out = []
+        for row in rows:
+            bare = [t for t in row["things"] if not t["title"] and t["uri"].count("/") >= 4 and len(t["uri"].rsplit("/", 1)[1]) >= 8 and not t["uri"].rsplit("/", 1)[1].isdigit()]
+            if bare and known is None:
+                known = self._titles()
+                for uri in known:
+                    key = (uri.split("/")[2], uri.rsplit("/", 1)[1])
+                    ids[key] = "" if key in ids else uri
+            placed = {t["uri"]: uri for t in bare if t["uri"] not in (known or {}) and (uri := ids.get((t["uri"].split("/")[2], t["uri"].rsplit("/", 1)[1])))}
+            out.append({**row, "things": [{**t, "uri": placed.get(t["uri"], t["uri"])} for t in row["things"]]} if placed else row)
+        return out
 
     def _titles(self) -> dict[str, str]:
         things = self.hub.facet("materials")

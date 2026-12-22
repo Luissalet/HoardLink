@@ -29,6 +29,10 @@ const one = c => { const x = (c || []).find(y => typeof y.before === 'string' &&
 // -- what changes, in few words ---------------------------------------------------
 const known = new Map(); // proposal → its waiting changes
 const said = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? v.title || v.name || v.text || '' : String(v);
+/** The text a stored call would write, without the ids and settings around it nor what its label says already. */
+const given = c => { const a = c.arguments || {}, text = [a.content, a.text, a.body, a.markdown, a.description, a.summary, a.notes, a.synopsis].find(v => typeof v === 'string' && v.trim()) || ''; const plain = text.replace(/<[^>]+>/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); return (c.label || '').includes(plain) ? '' : plain; };
+// With nothing but its label to tell («Relación nueva: Tina pasa por la cocina»), what comes after the colon is what it writes.
+export const called = c => { const text = given(c), [, head, tail] = text ? [] : /^([^:«“]{3,40}): (.+)$/s.exec(c.label || '') || []; return tail ? {where: head, after: tail} : {where: c.label || c.path || '', after: text}; };
 /** Only the words that differ, with a little of what is around them. */
 export function cut(before, after, room = 60) {
   const a = before.split(/(\s+)/), b = after.split(/(\s+)/); let i = 0, j = 0;
@@ -39,7 +43,7 @@ export function cut(before, after, room = 60) {
 }
 const dif = c => { const d = c.before && c.after ? cut(c.before, c.after) : {lead: '', del: c.before, ins: c.after, tail: ''}; return `${esc(d.lead)}${d.del ? `<s>${esc(d.del)}</s>` : ''}${d.ins ? `<ins>${esc(d.ins)}</ins>` : ''}${esc(d.tail)}`; };
 function changes(x, then) {
-  const list = c => (c || []).filter(y => !y.status || y.status === 'pending').map(y => ({where: y.label || y.path || '', before: said(y.before), after: said(y.after)})).filter(y => y.before || y.after);
+  const list = c => (c || []).filter(y => !y.status || y.status === 'pending').map(y => y.op === 'call' ? {before: '', ...called(y)} : {where: y.label || y.path || '', before: said(y.before), after: said(y.after)}).filter(y => y.before || y.after);
   if (x.night && !x.night.proposal) return list(x.night.changes);
   const p = x.prop || x.night.proposal, k = p.app + '/' + p.id + '|' + (x.prop?.updated_at || '') + x.n;
   if (known.has(k)) return known.get(k); if (!then) return [];
@@ -197,7 +201,7 @@ export async function review(x) {
     } else { const r = await api(`/api/proposals/${x.prop.app}/${encodeURIComponent(x.prop.id)}`), p = r.proposal || r; x.via = {app: x.prop.app, id: x.prop.id}; list = (p.changes || []).map(norm); summary = p.summary || p.request; }
     side(); paintAll();
   };
-  const norm = c => ({id: c.id, n: c.n, where: c.label || c.path, before: str(c.before), after: str(c.after), why: c.reason, status: c.status, stale: c.stale_reason, kind: c.op, raw: c});
+  const norm = c => ({id: c.id, n: c.n, ...(c.op === 'call' ? {before: '', ...called(c)} : {where: c.label || c.path, before: str(c.before), after: str(c.after)}), why: c.reason, status: c.status, stale: c.stale_reason, kind: c.op, raw: c});
   // What changed inside a change, told by the comparer: words lit in a sentence, and cells and fields one by one.
   const told = new Map(), both = c => { const p = c.raw || c, a = p.before, b = p.after; return a == null || b == null || a === '' || b === '' || c.kind === 'call' || a.$blob || b.$blob || typeof a !== typeof b || !['string', 'object'].includes(typeof a) ? null : [a, b]; };
   const file = c => { const [a, b] = [c.raw?.before, c.raw?.after]; return a?.$blob && b?.$blob && [a, b].every(v => /^image\//.test(v.mime || '')) ? [a, b].map(v => ({as: 'image', src: `/api/proposals/${x.via.app}/blob/${v.$blob}?mime=${encodeURIComponent(v.mime)}`, alt: v.name || ''})) : null; };

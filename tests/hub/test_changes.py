@@ -314,6 +314,20 @@ def test_a_step_of_an_errand_names_the_thing_when_its_app_did_not(two):
     assert [c["id"] for c in ask(hub, "/api/changes?uri=hoard://demo/paper/7")[1]["changes"]] == ["demo:w0"]
 
 
+def test_a_write_known_by_the_parameter_that_named_its_thing(two, monkeypatch):
+    hub, demo, _otra = two
+    facet = hub.facet("changes")
+    with open(demo.w.e.journal.path, "a", encoding="utf-8") as fh:
+        for n, of in enumerate(("game:play_abc12345", "sheet:7", "entry:both_12345678")):
+            fh.write(json.dumps({"v": 1, "kind": "write", "id": f"w{n}", "ts": time.time() + n / 10, "app": "demo", "tool": "play_act", "agent": "x", "session": "",
+                                 "reason": "", "ids": [], "objects": [of], "ok": True, "undoable": False}) + "\n")
+    monkeypatch.setattr(facet, "_titles", lambda: {"hoard://demo/play/play_abc12345": "Falta una en la lista", "hoard://demo/deck/7": "Otra cosa",
+                                                   "hoard://demo/place/both_12345678": "Uno", "hoard://demo/person/both_12345678": "Dos"})
+    rows = ask(hub, "/api/changes")[1]["changes"]
+    assert [r["things"][0] for r in reversed(rows)] == [{"uri": "hoard://demo/play/play_abc12345", "title": "Falta una en la lista"}, {"uri": "hoard://demo/sheet/7", "title": ""},
+                                                        {"uri": "hoard://demo/entry/both_12345678", "title": ""}]
+
+
 def test_moments_as_a_person_writes_them():
     noon = datetime(2026, 12, 22, 12, 0).timestamp()
     at = lambda *a: datetime(*a).timestamp()  # noqa: E731
