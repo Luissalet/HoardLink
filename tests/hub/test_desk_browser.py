@@ -3,7 +3,9 @@ with every app stopped, an earlier day, and a phone."""
 
 from __future__ import annotations
 
+import time
 from datetime import datetime, timedelta
+from urllib.parse import unquote
 
 import pytest
 
@@ -183,3 +185,24 @@ def test_a_shelf_is_filled_before_anything_is_piled_and_what_a_robot_gathers_goe
     loose, piles = [u for u in first[1] if u.startswith("hoard:")], [u for u in first[1] if u.startswith("pile:")]
     assert first[0][0] == "Hoy" and first[0][-1] == "Recogido por los agentes" and len(loose) >= 8 and not any("/r" in u.rsplit("/", 1)[1] for u in loose)
     assert len(piles) == 1 and "más de" in piles[0] and not page.errors
+
+
+def test_an_app_that_hangs_does_not_stop_the_desk_and_enter_waits_for_the_answer(desk):
+    visit, hub, reader, _ = desk
+    for n in range(3, 15):
+        reader.put("article", str(n), f"Artículo {n}", "x", updated=datetime.now().isoformat())
+    hub.facet("materials").refresh("reader")
+    page = visit(address="/")
+    page.context.route("**/api/things/preview?*", lambda route: None)                       # nobody ever answers
+    page.goto(ui_url(hub, "/#mesa"))
+    page.wait_for_selector(".mz-cel")
+    page.wait_for_timeout(600)
+    sent = []
+    page.on("request", lambda q: sent.append(f"{q.url} {q.post_data or ''}") if "/preview?" not in q.url else None)
+    found = {"ok": True, "q": "café de montaña", "meaning": "off", "named": True, "things": [{"uri": ONE, "app": "reader", "kind": "article", "type": "text", "title": "Café de montaña", "score": 1}]}
+    page.context.route("**/api/find", lambda route: (time.sleep(0.25), route.fulfill(json=found)) if route.request.method == "POST" else route.continue_())
+    page.keyboard.press("Control+k")
+    page.keyboard.type("café de montaña")
+    page.keyboard.press("Enter")                                                            # before there is any answer
+    wait_for(lambda: page.wait_for_timeout(50) or any("article/1" in unquote(q) for q in sent if "/api/find" not in q), timeout=6)
+    assert not any("/api/capture/add" in q for q in sent)

@@ -146,6 +146,7 @@ class MaterialsFacet(Facet):
             (r["app"], tool): fields for r in self.rows("SELECT * FROM receivers") for tool, fields in json.loads(r["fields"]).items()}
         self._read: dict[str, float] = {}
         self._ports: tuple[float, set[int]] = (0.0, set())
+        self._mute: dict[str, float] = {}                          # apps that did not answer a preview, and until when they are not asked again
         self._dirty: dict[str, float] = {}
         self._busy: set[str] = set()
         self.closing = threading.Event()
@@ -609,8 +610,10 @@ class MaterialsFacet(Facet):
         key, name, reason = row["uri"] if row else ref.uri, self.registry().names.get(ref.app, ref.app), "stopped"
         if revision or at:
             return self._version(ref, key, name, str(revision), str(at), full)
-        if self.status(ref.app)["running"]:
+        if self.status(ref.app)["running"] and (full or time.monotonic() >= self._mute.get(ref.app, 0.0)):
             status, body = self.ask(ref.app, f"{fm.PREVIEW_PATH}?uri={quote(ref.uri, safe='')}{'&full=1' if full else ''}", timeout=20.0)
+            if status is None:                                    # it is up and does not answer: its other things are shown as they were kept, without waiting for each
+                self._mute[ref.app] = time.monotonic() + 20.0
             if status == 200 and isinstance(body, dict) and isinstance(body.get("blocks"), list):
                 shown = {**self._relayed(ref.app, body), "app": ref.app, "app_name": name, "saved": False}
                 if full:

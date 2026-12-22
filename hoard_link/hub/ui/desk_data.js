@@ -169,8 +169,10 @@ function sift(project, type) {
 export const thing = uri => D.day && D.past ? D.past.find(t => t.uri === uri) || D.by.get(uri) : D.by.get(uri);
 export const chosen = () => [...V.sel].map(thing).filter(Boolean);
 
-// -- previews: only what is in view, eight at a time ------------------------------------
-const PV = new Map(), waiting = new Map(); let busy = 0;
+// -- previews: only what is in view. A browser keeps six connections to the Hub and one of them listens to events: three at a time,
+// two for the same app and none for longer than nine seconds, so that an app that does not answer never stops the desk or its search.
+const PV = new Map(), waiting = new Map(), asked = new Map(); let busy = 0;
+const look = path => api(path, undefined, {signal: AbortSignal.timeout(9000)});
 // On an earlier day, what a thing looked like then: what the Hub or its app kept of that revision.
 const OLD = new Map(), old = t => t.past && t.now !== 'same' && t.revision ? t.uri + '|' + t.revision : '';
 export const seen = t => { if (old(t)) return OLD.get(old(t)) || null; const p = PV.get(t.uri); return p && p.rev === (t.revision || '') ? p.data : null; };
@@ -180,16 +182,17 @@ export function preview(t, fn, who = t.uri) {
 }
 export const forget = who => waiting.delete(who);
 async function pump() {
-  while (busy < 8 && waiting.size) {
-    const [who, {t, fn}] = waiting.entries().next().value; waiting.delete(who); busy++;
-    one(t).then(d => { if (!d) return; fn(d); const row = PV.get(t.uri), b = d.blocks?.[0]; if (row && !row.looked && !b?.image && (b?.as === 'document' || t.type === 'deck' && b?.as === 'text' && t.running && t.formats?.some(f => f === 'document/pdf' || f === 'deck/pdf'))) firstPage(t, row, fn); }).finally(() => { busy--; pump(); });
+  while (busy < 3 && waiting.size) {
+    const next = [...waiting].find(([, x]) => (asked.get(x.t.app) || 0) < 2); if (!next) return;
+    const [who, {t, fn}] = next; waiting.delete(who); busy++; asked.set(t.app, (asked.get(t.app) || 0) + 1);
+    one(t).then(d => { if (!d) return; fn(d); const row = PV.get(t.uri), b = d.blocks?.[0]; if (row && !row.looked && !b?.image && (b?.as === 'document' || t.type === 'deck' && b?.as === 'text' && t.running && t.formats?.some(f => f === 'document/pdf' || f === 'deck/pdf'))) firstPage(t, row, fn); }).finally(() => { busy--; asked.set(t.app, asked.get(t.app) - 1); pump(); });
   }
 }
-// A document without a picture of its own: the Hub draws its first page, two at a time and after everything else.
+// A document without a picture of its own: the Hub draws its first page, one at a time and after everything else.
 const pages = []; let drawing = 0;
 function firstPage(t, row, fn) { pages.push([t, row, fn]); turn(); }
 async function turn() {
-  while (drawing < 2 && pages.length) {
+  while (drawing < 1 && pages.length) {
     const [t, row, fn] = pages.shift(); drawing++;
     (async () => {
       for (let i = 0; i < 4; i++) {
@@ -202,12 +205,12 @@ async function turn() {
 }
 async function one(t) {
   if (old(t)) {
-    if (!OLD.has(old(t))) { const was = await api('/api/things/preview?uri=' + encodeURIComponent(t.uri) + '&revision=' + encodeURIComponent(t.revision)); OLD.set(old(t), was.ok && was.blocks?.length ? was : null); }
+    if (!OLD.has(old(t))) { const was = await look('/api/things/preview?uri=' + encodeURIComponent(t.uri) + '&revision=' + encodeURIComponent(t.revision)); OLD.set(old(t), was.ok && was.blocks?.length ? was : null); }
     return OLD.get(old(t));
   }
   const rev = t.revision || '', kept = await get('pv', t.uri);
   if (kept?.rev === rev && kept.data?.blocks?.length) { PV.set(t.uri, kept); return kept.data; }
-  const res = await api('/api/things/preview?uri=' + encodeURIComponent(t.uri));
+  const res = await look('/api/things/preview?uri=' + encodeURIComponent(t.uri));
   let data = res.ok && res.blocks?.length ? res : null;
   if (!data && kept) data = kept.data;
   const row = {rev, data: data || plain(t)};

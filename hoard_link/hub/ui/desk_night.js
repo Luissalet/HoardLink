@@ -129,7 +129,9 @@ export async function decide(x, keep, changes, {silent = false} = {}) {
   if (res.queued) { sent.add(x.id); if (!silent) notice(tr('Guardado. Sale al volver la conexión.', 'Saved. It is sent when the connection is back.')); return res; }
   // Something made at night and discarded is taken out of its app: there is nothing to put back.
   const out = !keep && res.result?.kind === 'removed', note = res.result?.kind === 'left' && L(res.result.note);
-  if (!silent) notice(failed ? tr('Parte ya no encaja: ha cambiado desde entonces', 'Part of it no longer fits: it changed since') : note || (keep ? tr('Conservado', 'Kept') : out ? tr('Descartado y quitado de su app', 'Discarded and taken out of its app') : tr('Descartado', 'Discarded')), out ? null : {label: tr('Deshacer', 'Undo'), run: () => undo(x)});
+  // What was made from a thing of another app and is a document of its own says where it is: nobody would look for it there.
+  const kept = x.night && res.result?.kind === 'document' && res.result.new && x.night.thing?.app && x.night.thing.app !== 'faustus' ? tr('Conservado como documento nuevo en Faustus', 'Kept as a new document in Faustus') : tr('Conservado', 'Kept');
+  if (!silent) notice(failed ? tr('Parte ya no encaja: ha cambiado desde entonces', 'Part of it no longer fits: it changed since') : note || (keep ? kept : out ? tr('Descartado y quitado de su app', 'Discarded and taken out of its app') : tr('Descartado', 'Discarded')), out ? null : {label: tr('Deshacer', 'Undo'), run: () => undo(x)});
   if (keep || out) loadThings(true); return res;
 }
 export async function undo(...list) {

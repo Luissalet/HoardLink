@@ -256,6 +256,8 @@ async function voice(b) {
 }
 function onLine({detail: d}) { if (['queued', 'sent', 'failed', 'dropped', 'online'].includes(d.what)) { clearTimeout(onLine.t); onLine.t = setTimeout(() => root && load(), 300); } }
 addEventListener('hoard-offline', onLine);
+// The button pressed may be gone once this is drawn again, and the keyboard with it: Escape closes the panel from the page as well.
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && inHub && root && !ev.defaultPrevented && document.activeElement === document.body) { ev.preventDefault(); close(); } });
 function mount(node) {
   root = node; drawn = ''; shell(); root.addEventListener('click', click); root.addEventListener('keydown', keys); root.addEventListener('change', changed);
   const text = $('.cap-escribe', root), send = $('.cap-manda', root), grow = () => { send.hidden = !text.value.trim(); text.style.height = 'auto'; text.style.height = Math.min(180, text.scrollHeight + 2) + 'px'; };

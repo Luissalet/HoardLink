@@ -426,6 +426,25 @@ def test_things_previews_and_a_stopped_app(family):
     assert [(r["title"], r["gone"]) for r in heard] == [("Otro", True)] and tools.call(hub, "hub_things", {})["total"] == 2
 
 
+def test_an_app_that_does_not_answer_is_not_waited_for_twice(family, monkeypatch):
+    add, new_hub = family
+    reader = add("reader", READER)
+    for n in "12":
+        reader.put("article", n, "Artículo " + n, "x")
+    facet = new_hub().facet("materials")
+    facet.refresh_all()
+    one, two = "hoard://reader/article/1", "hoard://reader/article/2"
+    assert facet.preview(one)["saved"] is False
+    calls = []
+    monkeypatch.setattr(facet, "ask", lambda app, path, timeout=8.0: calls.append(path) or (None, "timed out"))
+    assert facet.preview(one)["saved"] is True and facet.preview(two)["reason"] and len(calls) == 1      # the second does not wait
+    facet.preview(two, full=True)
+    assert len(calls) == 2                                                                               # opened by the person: asked again
+    facet._mute.clear()
+    facet.preview(two)
+    assert len(calls) == 3
+
+
 def test_convert_lineage_stale_and_redo(family):
     add, new_hub = family
     reader, slides = add("reader", READER), _slides(add)
