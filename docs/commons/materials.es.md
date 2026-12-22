@@ -97,6 +97,7 @@ Una presentación, un capítulo, una factura, un modelo 3D, una reunión. No son
 | `kind` | la clase, igual que en sus direcciones `hoard://<app>/<kind>/<id>` y en `x-family.open` |
 | `type` | qué material es (tabla de arriba) |
 | `label` | `{es, en}`, en singular |
+| `gathered` | opcional, `true`: las recoge un robot para leer. Van detrás de todo lo de la persona |
 | `formats` | lo que `GET /api/family/material` sabe exportar de esa cosa, el mejor primero. Solo formatos que salen en segundos y sin modelo. Si una cosa concreta no sale en todos, pon `formats=[…]` en su fila |
 
 ### `accepts`: lo que la app recibe
@@ -306,7 +307,7 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
  "types": [{"type": "page", "label": {"es": "Página web", "en": "Web page"}, "things": 1}]}
 ```
 
-`stale` es cuántos resultados hechos con esa cosa se han quedado viejos; `made_from` es `{uri, title, outdated}` de lo que salió ella; `aspect`, ancho entre alto de su imagen, o `null` si nadie la ha mirado aún.
+`apart` aparece cuando una cosa no es trabajo de la persona: `found` (la recogió un robot: su clase dice `gathered` o su título es una dirección) o `log` (la escribe una máquina, siempre con los mismos pocos títulos). `stale` es cuántos resultados hechos con esa cosa se han quedado viejos; `made_from` es `{uri, title, outdated}` de lo que salió ella; `aspect`, ancho entre alto de su imagen, o `null` si nadie la ha mirado aún.
 
 - `GET /api/things/thumb?uri=` la primera imagen de su vista previa, para una tarjeta (404 si no tiene).
 - `GET /api/things/one?uri=` una cosa, con `made_from`, `made` (lo que ha salido de ella) y si está al día.

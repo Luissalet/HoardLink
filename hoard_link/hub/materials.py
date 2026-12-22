@@ -32,12 +32,13 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Callable, Mapping, Optional
 from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import fam_materials as fm
 from .. import fam_world as fw
 from ..web.urls import normalize_url
+from . import own_things
 from .contract import app_request, read_token
 from .core import hosted_module
 from .facets import Facet, Reply, Request, deny_anonymous
@@ -221,8 +222,18 @@ class MaterialsFacet(Facet):
                 "project": {"uri": r["project_uri"], "title": r["project_title"]} if r["project_uri"] or r["project_title"] else None, "gone": gone}
 
     def all_rows(self) -> list[dict[str, Any]]:
-        """Every kept thing, in the shape :meth:`on_change` gives."""
-        return [self._plain_row(r) for r in self.rows(f"SELECT {_COLUMNS} FROM things ORDER BY updated DESC, uri")]
+        """Every kept thing, in the shape :meth:`on_change` gives, with ``apart`` (own_things) when it is not the person's work."""
+        apart = self.apart()
+        return [{**self._plain_row(r), "apart": apart(r)} for r in self.rows(f"SELECT {_COLUMNS} FROM things ORDER BY updated DESC, uri")]
+
+    def apart(self) -> Callable[[Mapping[str, Any]], str]:
+        """What tells ``found`` (a robot gathered it) and ``log`` (a machine wrote it down) from what is somebody's: '' ."""
+        kinds, whole = self.registry().kinds, {}
+        for r in self.rows("SELECT app, kind, max(type) AS type, count(*) AS n, count(DISTINCT title) AS names, "
+                           "sum(title LIKE 'http://%' OR title LIKE 'https://%' OR title LIKE 'www.%') AS addresses FROM things GROUP BY app, kind"):
+            whole[(r["app"], r["kind"])] = own_things.kind_apart(r["n"], r["names"], r["addresses"] or 0, type_=r["type"],
+                                                                 gathered=bool((kinds.get((r["app"], r["kind"])) or {}).get("gathered")))
+        return lambda r: whole.get((r["app"], r["kind"])) or ("found" if own_things.is_address(r["title"]) else "")
 
     def _changed(self, rows: list[dict[str, Any]]) -> None:
         for fn in list(self._listeners) if rows else ():
@@ -497,13 +508,14 @@ class MaterialsFacet(Facet):
                 origin[m["result_uri"]] = {"uri": m["source_uri"] or None, "path": m["source_path"] or None, "title": m["source_title"], "outdated": late}
             if late and m["id"] not in remade:
                 behind[m["source_uri"]] = behind.get(m["source_uri"], 0) + 1
-        reg, out = self.registry(), []
+        reg, out, apart = self.registry(), [], self.apart() if rows else None
         for r in rows:
-            state = states[r["app"]]
+            state, aside = states[r["app"]], apart(r)
             out.append({
+                **({"apart": aside} if aside else {}),
                 "uri": r["uri"], "app": r["app"], "app_name": reg.names.get(r["app"], r["app"]), "kind": r["kind"], "type": r["type"],
                 "type_label": (reg.kinds.get((r["app"], r["kind"])) or {}).get("label") or fm.label_of(r["type"]),
-                "title": r["title"], "summary": r["summary"], "updated": r["updated"] or None, "created": r["created"] or None, "revision": r["revision"],
+                "title": own_things.title_of(r["title"], r["summary"]), "summary": r["summary"], "updated": r["updated"] or None, "created": r["created"] or None, "revision": r["revision"],
                 "project": {"uri": r["project_uri"], "title": r["project_title"]} if r["project_uri"] or r["project_title"] else None,
                 "formats": json.loads(r["formats"]), "running": state["running"], "can_start": state["can_start"], "seen": r["seen"],
                 "aspect": aspects.get(r["uri"]), "stale": behind.get(r["uri"], 0), "made_from": origin.get(r["uri"])})

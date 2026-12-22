@@ -102,6 +102,7 @@ A presentation, a chapter, an invoice, a 3D model, a meeting. Settings, queued j
 | `kind` | the kind, as in its `hoard://<app>/<kind>/<id>` addresses and in `x-family.open` |
 | `type` | which material it is (table above) |
 | `label` | `{es, en}`, singular |
+| `gathered` | optional, `true`: a robot collects them to read (a crawler's finds). They go after everything of the person's |
 | `formats` | what `GET /api/family/material` can export of it, best first. Only formats that take seconds and no model. When one particular thing does not come in all of them, give `formats=[…]` in its row |
 
 ### `accepts`: what the app takes
@@ -309,7 +310,7 @@ Everything takes the Hub's own page or the token of any app of the family. Dates
  "types": [{"type": "page", "label": {"es": "Página web", "en": "Web page"}, "things": 1}]}
 ```
 
-`stale` is how many results made with that thing have become outdated; `made_from` is what it came from; `aspect` is the width over the height of its picture, or `null` until somebody has looked at it.
+`apart` is there when a thing is not the person's own work: `found` (gathered by a robot: its kind says `gathered`, or its title is an address) or `log` (a machine writes the same few titles over and over). `stale` is how many results made with that thing have become outdated; `made_from` is what it came from; `aspect` is the width over the height of its picture, or `null` until somebody has looked at it.
 
 - `GET /api/things/thumb?uri=` the first picture of its preview, for a card (404 when there is none).
 - `GET /api/things/one?uri=` one thing, with `made_from`, `made` (what has come out of it) and whether it is up to date.
