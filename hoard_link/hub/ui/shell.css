@@ -321,7 +321,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
 body.h .hoard-copilot-toggle{visibility:hidden;pointer-events:none}
 :root{--hoard-copilot-top:calc(var(--barra) + 8px);--hoard-copilot-bottom:calc(var(--est) - 38px)}
 #hub-faustus svg{width:16px;height:16px}#hub-faustus[aria-expanded=true]{color:var(--hoard-acento-tinta)}
-body[data-section=mesa] #facet-modes{display:none}
+body[data-section=mesa] #facet-modes{display:none}@media (max-width:760px){body[data-section=agenda] #facet-modes{display:none}}
 /* Loose records of a day, each app's in one line below the shelf */
 .mz-resto{position:absolute;left:0;right:0;display:flex;align-items:center;gap:2px;height:28px;overflow-x:auto;scrollbar-width:none;margin-left:-8px;contain:layout}
 .mz-resto button{flex:none;display:flex;align-items:center;gap:7px;height:26px;padding:0 9px 0 8px;border:0;border-radius:var(--hoard-r2);background:none;color:var(--hoard-tinta-2);font:400 var(--hoard-f1)/18px var(--hoard-sans);cursor:pointer;max-width:320px;white-space:nowrap}

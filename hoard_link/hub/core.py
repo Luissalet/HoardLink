@@ -1028,7 +1028,8 @@ class Hub:
             if app.kind == "window-app":
                 return started  # the exe opens its own window
         elif h.state == "down" and not app.launchable:
-            return {"ok": False, "app": app_id, "error": "not running and cannot be started here: " + app.launch_reason}
+            return {"ok": False, "app": app_id, "detail": app.launch_reason,
+                    "error": f"{app.name} está parada y no se puede encender desde aquí / {app.name} is stopped and cannot be started here"}
         if app.kind == "window-app":
             return focus_window(app, h.state)
         if mode == "browser":

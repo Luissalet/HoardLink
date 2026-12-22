@@ -527,7 +527,7 @@
     try {
       const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode: openMode()});
       if (result.ok && result.mode === "url") { window.hoardGestures?.arrive?.(result); return; }
-      toast(result.ok ? t("opened") : said(result.error), result.ok ? "ok" : "err");
+      toast(result.ok ? t("opened") : said(result.error), result.ok ? "ok" : "err", result.ok ? "" : result.detail);
     } catch (e) { toast(String(e), "err"); }
     finally { busy.delete(id); await refresh(); }
   };
