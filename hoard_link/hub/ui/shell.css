@@ -354,3 +354,8 @@ body[data-section=mesa] #facet-modes{display:none}
 .mz-flot{transition:opacity var(--hoard-t1),translate var(--hoard-t2) var(--hoard-curva)}
 @starting-style{.mz-flot{opacity:0;translate:0 8px}}
 .rv-cu.sola{grid-template-columns:minmax(0,1fr)}.rv-cu.sola .rv-li{display:none}.rv-ve .ob.entera{inset:0;margin:auto;width:min(100% - 48px,(100vh - 220px)*1.6);height:auto;aspect-ratio:16/9;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.35)}
+@media (max-width:760px){
+ .nav-m,body[data-section=mesa] .mz-top,.mz-herr{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-alza) 90%,transparent)!important}
+ /* The tray and the talk key stand on the bar, on the sheet of what is chosen, and go when that sheet is open */
+ :root{--hoard-tray-bottom:var(--est)}:root:has(#mz:not([hidden]) .col-der.sube){--hoard-tray-bottom:calc(var(--est) + 64px)}:root:has(#mz:not([hidden]) .col-der.sube.abre){--hoard-tray-bottom:-120px}
+}

@@ -1646,7 +1646,7 @@ function flash() { trayOpen = true; drawTray(); clearTimeout(glow); glow = setTi
 const heldThing = (item) => ({ ...(item.uri ? asThing({ uri: item.uri, title: item.title, type: item.type }) : { title: item.title || '', type: item.type || '', app: '', text: item.text, url: item.url, path: item.path }), tray: item.id, ...(item.preview ? { preview: prefixed(item.preview) } : {}) });
 /** On a phone the folded tray stands on the app's own bar of destinations, not over it. */
 function above() {
-  if (!coarse()) return '';
+  if (!coarse() || getComputedStyle(root).getPropertyValue('--hoard-tray-bottom').trim()) return ''; // a page may say where it stands
   for (const node of doc.elementsFromPoint(Math.min(60, innerWidth / 4), innerHeight - 6)) {
     if (node === host || !node.closest) continue; const bar = node.closest('nav,footer,[role=navigation],[role=toolbar],[role=tablist]'); const r = bar && bar.getBoundingClientRect();
     if (r && r.height < 120 && r.bottom >= innerHeight - 2 && r.width > innerWidth * 0.7) return Math.round(innerHeight - r.top) + 'px';
