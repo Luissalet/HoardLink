@@ -76,6 +76,11 @@
         await new Promise(ok => setTimeout(ok, wait)); wait = Math.min(4000, wait * 1.2); continue;
       }
       if (job.state === 'needs_input') { form(out, job.asks || [], async v => { await T.api('/api/materials/convert/resume', {id, args: v}); follow(id, out, go, key); }); return; }
+      if (job.state === 'needs_confirm') {                             // it was sent and the answer was lost: not twice on a guess
+        const again = h(`<button type="button" class="h-btn h-btn-s">${tr('Repetir', 'Repeat')}</button>`), p = h(`<p class="h-error cn-mal"><span class="crece">${tr('Se perdió la respuesta y no se sabe si llegó a hacerse', 'The answer was lost: it may or may not have been done')}</span></p>`);
+        again.onclick = async () => { await T.api('/api/materials/convert/resume', {id, confirm: true}); follow(id, out, go, key); };
+        p.append(again); go.disabled = false; out.replaceChildren(p); return;
+      }
       if (job.state !== 'done') { jobs.delete(key); go.disabled = false; fail(out, L(job.error)); return; }
       result(job, out, go, key); return;
     }

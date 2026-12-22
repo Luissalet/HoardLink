@@ -37,7 +37,7 @@ vigilar vigila rastrear pendiente watch track monitor|comprar compra pedido cons
 paquete envio pedido llega mensajero parcel shipment delivery|guardar archivar conservar meter keep save store|
 ensenar presentar exponer presentacion diapositivas powerpoint slides charla present presentation show|pintar colorear color colores paint colour|
 dibujar ilustrar ilustracion dibujo draw illustrate|retrato cara aspecto portrait face|animar animacion mover animate|video corto trailer pelicula videoclip clip film|
-montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|
+montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|entrenador trainer|
 investigar averiguar informe research investigate report|gastar gasto pagar pago cuentas dinero presupuesto spend expense money budget|
 cocinar receta cenar comer cena comida plato menu almuerzo cook recipe dinner meal lunch|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
 casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift birthday|quedar amigo amiga conocido friend meet|
@@ -68,6 +68,14 @@ for _root, _said in {
         _FORMS[_word] = stem(_root)
 #: Names whose ending is not one.
 _FORMS.update({w: w for w in "poster papel cartel pastel carcel control panel personal animal manual portal general".split()})
+#: Words a stem brings together and have nothing to do: a page and a payment, a list and listening, a case and a house.
+for _said in """page pages|case cases|caso casos|casa casas|file files|fila filas|log logs|logo logos|listen listens listening listened listener|cuento cuentos|plate plates|recordar recuerda recuerdame recuerdes recordarme|
+rent rents|renta|minuto minutos|sala salas|partida partidas|partir parte partes partido|part parts|car cars|cara caras|cama camas|camara camaras|act acts|acta actas|red|redes|tiempo tiempos|temp temps|related relates|relato relatos|
+trail trailing|trailer trailers|order orders|orden ordenes|sello sellos|lighter|declared declares|computed computes|articulacion articulaciones|informacion|copa copas|copia copias|entrenador entrenadora entrenadores|trainer trainers|
+extracto extractos|tramo tramos|notice notices|drawer drawers|valido valida|cite cites cited|conocimiento|place places placed|voice voices voiced|face faces|price prices priced|piece pieces|invoice invoices|source sources|
+resource resources|reference references|device devices|service services|space spaces|choice choices|sentence sentences|sequence sequences|difference differences|soporte soportes|public|primo prima|register registers registered|registro registros""".replace("\n", "").split("|"):
+    for _word in _said.split():
+        _FORMS[_word] = _said.split()[0]
 #: Set phrases whose words say nothing one by one.
 _IDIOMS = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:que|lo que|cuanto) (?:se|sabemos|sabes)(?: ya)? (?:de|sobre|del)\b", "sabe"), (r"\bwhat (?:do )?(?:i|we) know (?:about|of)\b", "sabe"),
@@ -80,6 +88,7 @@ _IDIOMS = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:suena|suene|sonar) (?:a mi|como yo|a lo mio)\b|\bsounds? like me\b", "estilo"), (r"\ba medias\b|\bsin (?:acabar|terminar)\b|\bhalf[- ](?:done|finished)\b", "pendiente"),
     (r"\b(?:dobla|doblar|doblame)\b.*\b(?:voz|voces|espanol|ingles)\b", "doblaje"), (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
 ))
+_WHILE = re.compile(r"\s*\b(?:mientras (?:conduzco|cocino|plancho|corro|camino|friego|limpio|ando|voy|viajo|entreno|hago la (?:comida|cena|compra))|while (?:i (?:drive|cook|walk|run|iron|clean)|driving|cooking|walking|running|cleaning))\b")
 #: Phrases that are one thing, and the words that say it.
 _PHRASES = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:tres dimensiones|three dimensions)\b", "3d"), (r"\bjuego de (?:preguntas|tarjetas)\b", "test preguntas"),
@@ -115,7 +124,7 @@ _MADE = re.compile(r"\b(?:haz(?:me)?|hacer(?:me)?|haga|prepara(?:r|me)?|crea(?:r
 NEAR = 0.3
 #: What it costs to answer for the thing and to say nothing of what is to be done; to be a tool that Faustus has to use; and
 #: what it is worth that the app keeps things called like that.
-MUTE, TOOL, HOUSE, TWICE, THERE = 0.15, 0.06, 0.1, 0.2, 0.3
+MUTE, TOOL, HOUSE, TWICE, THERE, FOR = 0.15, 0.06, 0.1, 0.3, 0.3, 0.85
 
 #: Verbs half of the abilities begin with.
 _COMMON = frozenset(stem(w) for w in """anadir anade guardar guarda leer lee abrir abre apuntar apunta anotar anota quitar quita borrar cambiar cambia editar edita meter mete
@@ -129,7 +138,7 @@ todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar p
 lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
 dado dada dan doy hecho hecha hacen hace haya
 the a an and or of for from with its it this that these those is are was be been to in on at by as my your our i me we you he she they them their there do does did have has had
-how what when where which who whose about into out up still much many any just only also then than but not no if so can will shall should may might
+met come comes came haciendo how what when where which who whose about into out up still much many any just only also then than but not no if so can will shall should may might
 """.split())
 
 
@@ -231,9 +240,14 @@ def through_a_picture(route: Any) -> bool:
     return route.start.base not in _A_PICTURE_OF and any(s.takes.startswith("image") for s in route.steps)
 
 
+_WORDS = {"document": "text", "page": "text", "quote": "text", "task": "text", "deadline": "text"}
+
+
 def goes_over_it_again(route: Any) -> bool:
-    """Whether a route makes something only to work on it again: to print a figure of somebody nobody asked to cut it in parts."""
-    return len(route.steps) > 1 and route.steps[-1].takes.split("/")[0] == route.steps[-1].out.base
+    """Whether a route makes something only to come back to what it was, or to work on it again: a policy read aloud and
+    written down, a figure of somebody cut in parts when what was asked is to print it."""
+    been = [_WORDS.get(b, b) for b in (route.start.base, *(s.out.base for s in route.steps))]
+    return len(route.steps) > 1 and been[-1] in been[:-1]
 
 
 def far_fetched(entry: Optional[dict[str, Any]], gives: str) -> bool:
@@ -340,6 +354,7 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
     folded = low(spoken).lstrip(" ¿¡«\"")
     for pattern, instead in _PHRASES:
         folded = pattern.sub(instead, folded)
+    folded = _WHILE.sub(" escuchar", folded)                          # «mientras cocino»: to be listened to, and nothing about cooking
     asked.asks = bool(_ASKS.match(folded)) and not (_LET.match(folded) and "é" not in spoken[:6].lower() and "¿" not in spoken)
     asked.latest = bool(_LATEST.search(folded))
     when = read_when(folded, today) if today else None
@@ -449,7 +464,10 @@ class Catalogue:
         kind = gives.get("kind") or entry.get("into") or ""
         type_ = gives.get("type") or (self.reg.type_of_kind(app, kind) if kind else "")
         bag: dict[str, float] = {}
-        add_words(bag, " ".join(entry["does"].values()), 1.0)
+        for said in entry["does"].values():
+            does, _, after = re.sub(r" (?:para|so that|so it|in order to|to|for) (?!(?:el|la|los|las|un|una|su|the|a|an|its) )", "\n", said, count=1).partition("\n")
+            add_words(bag, does, 1.0)
+            add_words(bag, after, FOR)                                # «…, para imprimirla»: what it is good for, not what it does
         add_words(bag, entry["tool"].replace("_", " "), 0.65)
         label = (self.reg.kinds.get((app, kind)) or {}).get("label") or {}
         add_words(bag, " ".join(label.values()), 0.85)
@@ -645,7 +663,7 @@ class Catalogue:
         if held and max(held[0][1], default=0.0) >= 0.9:
             rest = [w * (v < 0.6) for w, v in zip(weights, held[0][1])]
             near_to = sorted(((sum(w * v for w, v in zip(rest, self.answers(bag, asked))), app) for app, bag in self.about.items()), reverse=True)
-            if near_to and near_to[0][0] >= 0.2 * sum(rest) > 0 and (len(near_to) < 2 or near_to[0][0] >= 1.25 * near_to[1][0]) and near_to[0][1] != held[0][0]["app"]:
+            if near_to and near_to[0][0] >= 0.2 * sum(rest) > 0 and (len(near_to) < 2 or near_to[0][0] >= 1.8 * near_to[1][0]) and near_to[0][1] != held[0][0]["app"]:
                 about = near_to[0][1]
 
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
@@ -668,7 +686,7 @@ class Catalogue:
                     done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))
                     less += MUTE * max(0.0, 1.0 - done / max(1e-6, 0.6 * sum(left))) if sum(left) > 0.04 * whole else 0.0
             if route is not None:
-                less += (0.22 if through_a_picture(route) else 0.0) + 0.08 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0) + (TWICE if goes_over_it_again(route) else 0.0)      # with a picture of it is not with it
+                less += (0.22 if through_a_picture(route) else 0.0) + 0.14 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0) + (TWICE if goes_over_it_again(route) else 0.0)      # with a picture of it is not with it
                 more += 0.10 * route.score + (THERE if about and thing is held[0][0] and ability.app == about and len(route.steps) == 1 and route.steps[0].takes.split("/")[0] == own else 0.0)
             elif ability.source == "material":                        # known how, with nothing of his to do it with
                 less += 0.22

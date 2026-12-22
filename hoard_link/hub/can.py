@@ -58,6 +58,9 @@ def _short(name: Any) -> str:
     return re.sub(r"['’]s Hoard$|\s+Hoard$", "", str(name or ""))
 
 
+CHOSEN = 0.12               # what is chosen goes before what a sentence might name
+
+
 class CanFacet(Facet):
     id = "can"
     ui_scripts = ("can.js",)
@@ -228,7 +231,8 @@ class CanFacet(Facet):
         built = (reg, self._tools_rev, tuple((a.key, a.does.get("es")) for a in more))
         with self._lock:
             if self._cat is None or self._built != built:
-                tools = {app: json.loads(body) for app, body in self._db.execute("SELECT app, body FROM tools").fetchall() if app in reg.names}
+                old = {a.id for a in self.hub.apps if "compatibility" in os.path.normpath(str(a.folder or "")).split(os.sep)}      # the names an app had before answer with its own tools
+                tools = {app: json.loads(body) for app, body in self._db.execute("SELECT app, body FROM tools").fetchall() if app in reg.names and app not in old}
                 self._cat = Catalogue(reg, tools, more, {a.id: " ".join([a.purpose, *a.capabilities]) for a in self.hub.apps})
                 self._built = built
             now = time.monotonic()
@@ -369,6 +373,15 @@ class CanFacet(Facet):
         found = search(near)
         if near is None and not (found and found[0].sure) and (hint := self.meaning.near(asked.text)):
             found = search(hint)                                      # its words were not enough: what it means
+        if uri and asked.terms:                                       # something is chosen, and the sentence may name another: «haz unas diapositivas con el capítulo 1» in front of an invoice
+            named = [t for t in self.named(cat, asked) if t["uri"] != uri]
+            free = cat.plan(asked, named, status=self.materials.status, trust=self.materials.trust(), used=used, chosen=self._chosen(asked, named), latest=self.latest, limit=limit) if named else []
+            both: dict[str, tuple[float, Plan]] = {}
+            for much, plan in [(p.score + CHOSEN, p) for p in found] + [(p.score, p) for p in free if p.sure and p.thing and not p.guessed]:
+                if plan.ability.key not in both or much > both[plan.ability.key][0]:
+                    both[plan.ability.key] = (much, plan)
+            found = [p for _, p in sorted(both.values(), key=lambda b: -b[0])]
+            things = things + named[:4]
         shown = [self.shown(cat, p, asked.text, used) for p in found]
         first = [p for p in (self._several(cat, asked.text, uri),) if p] or self._heard(cat, asked.text, uri, used)
         shown = [p for p in shown if p["key"] not in {f["key"] for f in first}]

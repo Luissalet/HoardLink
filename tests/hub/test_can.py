@@ -273,6 +273,20 @@ def test_what_was_chosen_after_a_sentence_goes_first_the_next_time(house):
     assert can.plans("repasar el mapa de Valdehierro")["plans"][0]["key"] == "book:map_check"
 
 
+def test_a_sentence_may_name_something_else_than_what_is_chosen(house):
+    can = house[0].facet("can")
+    plans = can.plans("imprimir el mapa de Valdehierro", uri="hoard://book/chapter/c1")["plans"]
+    assert plans[0]["with"]["uri"] == "hoard://book/map/m1" and plans[0]["sure"] is True
+    assert can.plans("imprimir esto", uri="hoard://book/map/m1")["plans"][0]["with"]["uri"] == "hoard://book/map/m1"
+
+
+def test_words_that_only_look_alike_are_told_apart():
+    from hoard_link.hub.can_plans import read, roots_of
+    assert not roots_of("listen aloud") & roots_of("list the pages") and not roots_of("un cuento corto") & roots_of("las cuentas") and not roots_of("payment page") & roots_of("pagar")
+    assert [w for w, _ in read("escuchar el capítulo 7 mientras cocino").terms] == ["escuchar", "capitulo", "7"]
+    assert read("¿esta frase suena a mí?").asks and not read("¿me haces un resumen?").asks
+
+
 def test_the_plumbing_every_app_has_is_not_something_to_do(house):
     can = house[0].facet("can")
     can.keep_tools("book", [{"name": "family_delivery_get", "description": "Get a delivery. Recuperar una entrega."}, {"name": "timeline_check", "description": "Check the dates. Comprobar la entrega del libro."}])
