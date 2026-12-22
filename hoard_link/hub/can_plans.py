@@ -39,7 +39,7 @@ ensenar presentar exponer presentacion diapositivas powerpoint slides charla pre
 dibujar ilustrar ilustracion dibujo draw illustrate|retrato cara aspecto portrait face|animar animacion mover animate|video corto trailer pelicula videoclip clip film|
 montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|
 investigar averiguar informe research investigate report|gastar gasto pagar pago cuentas dinero presupuesto spend expense money budget|
-cocinar receta cenar comer cena comida plato cook recipe dinner|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
+cocinar receta cenar comer cena comida plato menu almuerzo cook recipe dinner meal lunch|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
 casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift birthday|quedar amigo amiga conocido friend meet|
 web pagina sitio website site page|correo email mail bandeja mensaje|grabar grabacion record recording|reunion junta llamada meeting call|grafico grafica graficos chart graph plot|tabla hoja excel csv columnas filas spreadsheet table|
 figura miniatura muneco estatuilla personaje figure miniature|maqueta relieve terreno ciudad edificio terrain city|pieza soporte carcasa caja tapa part bracket case|
@@ -48,13 +48,20 @@ foto imagen fotografia photo picture image|documento papel pdf word document pap
 empleo trabajo oferta curriculum cv candidatura job|modelo entrenar entrenamiento training model|servidor ordenador pc computer|disco espacio disk space|pantalla monitor captura screen screenshot|
 factura recibo ticket invoice receipt|contrato poliza seguro contract insurance|impuestos renta hacienda declaracion tax taxes|empresa compania negocio company business|bolsa acciones cartera stocks portfolio|
 convertir pasar transformar sacar convert turn extract|firmar firma sign signature|juntar unir combinar merge join|comprimir ligero aligerar reducir pesa compress lighter smaller|descargar bajar download|
-organizar ordenar limpiar organize sort tidy|comparar diferencias diferencia compare difference|decidir elegir choose decide|planificar plan planear schedule|lista listado list
+organizar ordenar limpiar organize sort tidy|comparar diferencias diferencia compare difference|decidir elegir choose decide|planificar plan planear programar optimizar schedule optimise optimize|lista listado list|
+fondo background|vectorial vector svg trazado|logotipo logo|recortar recorte crop cutout|sesion partida session|pausado pendiente empezado backlog unfinished paused|
+memoria preferencia prefiero memory preference|estilo tono style tone|doblaje doblar dub dubbing|horas hours|minutos minutes|filamento bobina rollo filament spool|
+cargado loaded|aguantar aguanta soportar soporta resistir hold load|lavadora electrodomestico aparato appliance|error fallo contradiccion error mistake|continuidad coherencia continuity consistency|
+comprobar revisar comprueba check review verify|suscripcion cuota subscription|orador ponente speaker|repositorio codigo repo repository code|cabeza head|profundidad depth|camara camera|escanear escaneo scan|
+boceto esbozo sketch|proyecto project|regla norma rule|clase aula class lesson|deberes ejercicio homework exercise|semana semanal week weekly|cita appointment|habitacion sala room|pieza part|tornillo screw|
+circuito esquema circuit schematic|resistencia resistor|taller workshop|pedido encargo order job|ruta itinerario route itinerary|tiempo meteorologico weather|contrasena password|copia respaldo backup|
+hueco libre free|hermano hermana primo madre padre familiar relative|jefe boss|enemigo villano enemy villain|escenario decorado scenery|trama argumento plot|dialogo dialogue|ortografia gramatica spelling grammar
 """
 #: Verb forms a stem does not bring together.
 _FORMS: dict[str, str] = {}
 for _root, _said in {
     "leer": "lee lea lean leeme leame leanme lees leo leido leida leyendo leyera", "oir": "oye oiga oido oyendo oyera", "decir": "di dime diga digo dicho", "ver": "ve vea veo visto",
-    "imprimir": "impreso impresa impresos impresas", "vender": "vendo venda vendes", "jugar": "juego juegue jugamos", "seguir": "sigue siga sigo siguiendo", "pedir": "pide pida pido",
+    "imprimir": "impreso impresa impresos impresas", "vender": "vendo venda vendes", "cenar": "ceno cenas cenamos cene", "jugar": "juego juegue jugamos", "seguir": "sigue siga sigo siguiendo", "pedir": "pide pida pido",
     "traer": "trae traiga traigo", "aprender": "aprenda aprendo",
 }.items():
     for _word in _said.split():
@@ -69,8 +76,9 @@ _IDIOMS = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:donde|en que sitio|where) (?:lo |la |los |las )?(?:guarde|deje|puse|meti|tengo|tenemos|he (?:guardado|dejado|puesto|metido)|esta guardad[oa]|did i (?:put|leave|store)|is my|are my)\b", "localizar"),
     (r"\ben la mano\b|\ben 3d\b", "imprimir"), (r"\ben alto\b|\ba viva voz\b|\bout loud\b", "escuchar"), (r"\bpor escrito\b", "transcribir"),
     (r"\b(?:me|nos) (?:lo |la )?(?:lea|leas|lean|lee|lees)\b|\bleer?(?:me|nos)(?:lo|la)?\b|\bread (?:it |this )?to me\b|\bmientras (?:conduzco|cocino|plancho|corro|camino|friego|ando|voy|viajo)\b|\bwhile (?:i|driving|cooking|walking|running)\b", "escuchar"),
-    (r"\b(?:me|nos) (?:lo |la )?(?:lea|leas|lean|lee|lees)\b|\bleer?(?:me|nos)(?:lo|la)?\b|\bread (?:it |this )?to me\b|\bmientras (?:conduzco|cocino|plancho|corro|camino|friego|ando|voy|viajo)\b|\bwhile (?:i|driving|cooking|walking|running)\b", "escuchar"),
-    (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
+    (r"\brecuerda que (?:prefiero|me gusta|no me gusta|odio|soy|siempre|nunca|mi|vivo|trabajo|uso)\b|\bremember (?:that )?(?:i|my)\b", "memoria"),
+    (r"\b(?:suena|suene|sonar) (?:a mi|como yo|a lo mio)\b|\bsounds? like me\b", "estilo"), (r"\ba medias\b|\bsin (?:acabar|terminar)\b|\bhalf[- ](?:done|finished)\b", "pendiente"),
+    (r"\b(?:dobla|doblar|doblame)\b.*\b(?:voz|voces|espanol|ingles)\b", "doblaje"), (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
 ))
 #: Phrases that are one thing, and the words that say it.
 _PHRASES = tuple((re.compile(p), said) for p, said in (
@@ -78,7 +86,7 @@ _PHRASES = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:pon(?:le|er|erle|ga|me)?|dar(?:le)?|dale) (?:una )?cara a\b", "retrato de"), (r"\bput a face (?:to|on)\b", "portrait of"),
 ))
 #: It wants to know, or to see, and not to have something made.
-_ASKS = re.compile(r"^(?:y |oye |dime |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
+_ASKS = re.compile(r"^(?:y |oye |dime |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|busca|buscame|buscar|encuentra|encuentrame|search|find|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
 _LET = re.compile(r"^que (?:me|nos|se|lo|la|los|las|le|les|te) ")
 _CLITIC = re.compile(r"^(.{3,}?(?:ar|er|ir|ando|iendo|a|e))(?:me|te|se|nos)?(?:lo|la|le|los|las|les|me|te|se|nos)$")
 
@@ -98,20 +106,25 @@ _MAKING = frozenset(stem(w) for w in """convertir convierte conviertelo pasar pa
 turn convert transform create build generate prepare send export""".split())
 _MAKING_SAID = frozenset("haz hazme hacer hacerme haga".split())
 #: Everyday orders that name what is to be done with something, in any of their forms.
-_IMPERATIVE = re.compile(r"^(?:imprim|escuch|traduc|resum|transcrib|dibuj|pint|vend|cocin|estudi|comprim|aliger|anim|escul|subtitul|vigil|public|compar|print|listen|translat|summar|transcrib|draw|paint|sell|cook|stud|compress|watch|publish|compare)")
+_IMPERATIVE = re.compile(r"^(?:imprim|grab|record|dobl|escan|scan|escuch|traduc|resum|transcrib|dibuj|pint|vend|cocin|estudi|comprim|aliger|anim|escul|subtitul|vigil|public|compar|print|listen|translat|summar|transcrib|draw|paint|sell|cook|stud|compress|watch|publish|compare)")
 _MADE = re.compile(r"\b(?:haz(?:me)?|hacer(?:me)?|haga|prepara(?:r|me)?|crea(?:r|me)?|genera(?:r|me)?|monta(?:r|me)?|saca(?:r|me)?|quiero|necesito|querria|dame|make(?: me)?|create|build|generate|i want|i need|give me|get)\s+"
                    r"(?:una?\s+|unos\s+|unas\s+|el\s+|la\s+|los\s+|las\s+|an?\s+|the\s+|some\s+)?([a-z0-9]+)")
 
 #: What meaning the same without sharing a word is worth (:mod:`can_meaning`).
 NEAR = 0.3
+#: What it costs to answer for the thing and to say nothing of what is to be done; to be a tool that Faustus has to use; and
+#: what it is worth that the app keeps things called like that.
+MUTE, TOOL, HOUSE = 0.15, 0.06, 0.1
+
+#: Verbs half of the abilities begin with.
+_COMMON = frozenset(stem(w) for w in """anadir anade guardar guarda leer lee abrir abre apuntar apunta anotar anota quitar quita borrar cambiar cambia editar edita meter mete
+add save read open note write remove delete change edit list set put""".split())
 
 #: Said around what is wanted, never what is wanted.
 EMPTY = STOP | frozenset("""
 puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas ayudame ayuda favor porfa manera forma modo saber algo alguna algun
 poner pon ponme dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
 todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar parece creo ver mira quiera would could want need please make let get put some something way able like
-lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
-dado dada dan doy hecho hecha hacen hace haya
 lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
 dado dada dan doy hecho hecha hacen hace haya
 """.split())
@@ -344,7 +357,7 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
             seen.add(root)
             asked.terms.append((word, many))
             asked.at.append(bool(_AT.search(folded[:hit.start()])))
-            asked.lean.append((0.3 if asked.into else 0.6) if root in _MAKING else 0.6 if _OF.search(folded[:hit.start()]) else 1.0)
+            asked.lean.append((0.3 if asked.into else 0.6) if root in _MAKING else 0.5 if root in _COMMON else 0.6 if _OF.search(folded[:hit.start()]) else 1.0)
     return asked
 
 
@@ -412,6 +425,7 @@ class Catalogue:
         self._reach: dict[tuple, dict[int, Any]] = {}
         self._into: dict[tuple, Any] = {}
         self._things: dict[tuple, dict[str, float]] = {}
+        self._kept: Optional[dict[str, frozenset[str]]] = None
 
     # -- reading the declarations ------------------------------------------------------------------------------------------
     def _add_entry(self, side: str, app: str, entry: dict[str, Any]) -> None:
@@ -452,8 +466,17 @@ class Catalogue:
         for root, worth in self.about.get(app, {}).items():
             bag.setdefault(root, worth)
         notes = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
-        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag, {"also": synonyms},
+        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag, {"also": synonyms, "core": roots_of(says["es"])},
                                                  reads=notes.get("readOnlyHint") is True)
+
+    def _houses(self) -> dict[str, frozenset[str]]:
+        """What each app keeps, by the words it calls it: games, recipes, expenses."""
+        if self._kept is None:
+            kept: dict[str, set[str]] = defaultdict(set)
+            for (app, _), thing in self.reg.kinds.items():
+                kept[app] |= roots_of(" ".join(thing["label"].values()))
+            self._kept = {app: frozenset(roots) for app, roots in kept.items()}
+        return self._kept
 
     def ability_of(self, step: Any) -> Optional[Ability]:
         return self._entry.get(id(step.entry))
@@ -596,43 +619,48 @@ class Catalogue:
         # What it must become counts when something here gives it.
         becomes = any(f"format:{g.partition('/')[2]}" in asked.into or fm.split_type(g)[0] in asked.into for a in self.order if (g := str(a.extra.get("gives") or "")))
         held = [(t, self.answers(self.thing_words(t), asked)) for t in things[:14]]
+        houses = {app for app, roots in self._houses().items() if any(root in roots and worth == 1.0 for _, many in asked.terms for root, worth in many.items())}
 
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
-            ability, act = self.order[i], act_of.get(i, 0.0)
-            pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(row or rows.get(i) or nothing, said or nothing, into_said or nothing)]
-            score = sum(w * v for w, v in zip(weights, pairs)) / whole + NEAR * near.get(ability.key, 0.0)
+            ability, act, does = self.order[i], act_of.get(i, 0.0), row or rows.get(i) or nothing
+            pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(does, said or nothing, into_said or nothing)]
+            cover = sum(w * v for w, v in zip(weights, pairs)) / whole
             gives = str(ability.extra.get("gives") or "")
             base = fm.split_type(gives)[0] if gives else ""
+            more, less = 0.0, 0.0                                     # what speaks for it, worth as much as it answers; what speaks against it
             if becomes and (base in asked.into or f"format:{gives.partition('/')[2]}" in asked.into):
-                score += 0.3
+                more += 0.3
             elif becomes and ability.source == "material":
-                score -= 0.1
+                less += 0.1
             if thing is not None:
                 own = fm.split_type(thing["type"])[0]
-                score += (0.08 if own in asked.source else 0.0) - (0.12 if own in asked.into and base not in asked.into else 0.0)
-                score -= 0.015 * min(place, 12) + (0.10 if guessed else 0.0)
-            if thing is not None and not fixed and (row or rows.get(i)):      # it answers for the thing and not for what is to be done with it
-                alone = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, row or rows[i], said or nothing, into_said or nothing)) / whole
-                score -= 0.22 * max(0.0, 1.0 - alone / 0.14)
+                more += 0.08 if own in asked.source else 0.0
+                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed else 0.0)
+                if not fixed:                                         # it answers for the thing and not for what is to be done with it
+                    left = [w * (1.0 - max(s, t)) for w, s, t in zip(weights, said or nothing, into_said or nothing)]
+                    done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))
+                    less += MUTE * max(0.0, 1.0 - done / max(1e-6, 0.6 * sum(left))) if sum(left) > 0.04 * whole else 0.0
             if route is not None:
-                if through_a_picture(route):
-                    score -= 0.22                                     # done with a picture of it, not with it
-                score += 0.10 * route.score - 0.08 * (len(route.steps) - 1) - (0.25 if route.blocked else 0.0)
+                less += (0.22 if through_a_picture(route) else 0.0) + 0.08 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0)      # with a picture of it is not with it
+                more += 0.10 * route.score
             elif ability.source == "material":                        # known how, with nothing of his to do it with
-                score -= 0.22
+                less += 0.22
             if loose is not None:
-                score += 0.35
+                more += 0.35
             core = ability.extra.get("core")
             if core:                                                  # the rest of its sentence was asked for too, or is it about something else
-                score += 0.22 * len(core & (spoken | (_kind_words(thing) if thing else frozenset()))) / len(core)
+                more += 0.22 * len(core & (spoken | (_kind_words(thing) if thing else frozenset()))) / len(core)
             if thing is not None and thing["app"] == ability.app:      # what its own app does with it comes first to mind
-                score += 0.08
+                more += 0.08
+            if ability.app in houses:                                 # and what is done where such things are kept
+                more += HOUSE
             if ability.source == "tool":                              # and later still one whose only sentence is written for a model
-                score -= 0.10 + (0.04 if ability.reads else 0.0) + (0.12 if ability.does["es"] == ability.does["en"] else 0.0)
+                less += TOOL + (0.0 if asked.asks else 0.03 if ability.reads else 0.0) + (0.06 if ability.does["es"] == ability.does["en"] else 0.0)
             if asked.asks:
-                score += (0.12 if ability.reads else -0.04) if ability.source == "tool" else -0.25 if ability.source == "material" else 0.0
-            score += min(0.06, 0.02 * used.get(ability.key, 0))
-            sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or (row or rows.get(i) or nothing)[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5)
+                more += 0.12 if ability.source == "tool" and ability.reads else 0.0
+                less += (0.0 if ability.reads else 0.04) if ability.source == "tool" else 0.25 if ability.source == "material" else 0.0
+            score = cover + more * min(1.0, cover / 0.7) - less + NEAR * near.get(ability.key, 0.0) + min(0.06, 0.02 * used.get(ability.key, 0))
+            sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5)
             plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs), sure,
                                 tuple(word for (word, _), value, lean in zip(asked.terms, pairs, asked.lean) if value < 0.3 and lean >= 0.6)), found.get(ability.key)
             if before is None or score > before.score + 1e-9:
@@ -666,7 +694,7 @@ class Catalogue:
                         other = self.ability_of(step)
                         if other is not None:
                             row = [max(a, 0.6 * b) for a, b in zip(row, self.answers(other.words, asked))]
-                    put(i, row=row, thing=thing, said=said, route=route, place=place)
+                    put(i, row=row, thing=thing, said=said, route=route, place=place, guessed=not fixed and max(said, default=0.0) < 0.8)
         if not fixed:
             for loose, type_ in (({"url": asked.url}, "link/url"), ({"text": asked.body}, "text/plain")):    # with what was pasted
                 if not next(iter(loose.values())):
@@ -698,7 +726,7 @@ class Catalogue:
         out = [p for p in out if fixed or p.score > out[0].score - 0.3]     # what answers much worse than the best is noise
         shown, seen = [], set()
         for plan in out:                                              # one tool that takes two materials is one thing to do
-            same = (plan.ability.app, plan.ability.tool, plan.ability.does["es"])
+            same = (plan.ability.app, plan.ability.does["es"])
             if same in seen:
                 continue
             seen.add(same)
