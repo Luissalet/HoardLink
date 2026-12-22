@@ -233,3 +233,23 @@ def test_everything_there_is_and_ranking_the_options_of_others(house):
     assert can.everything(q="ligera")["rows"][0]["id"] == "workshop:lighten"
     notes = can.rank("que lo lea en voz alta", [{"does": says("Lee el texto en voz alta")}, {"does": says("Crea una presentación")}])
     assert notes[0] > 0.8 and notes[1] == 0.0
+
+
+def test_what_an_app_declared_yesterday_is_read_from_its_history(tmp_path):
+    import json
+    import os
+    import subprocess
+    from types import SimpleNamespace
+
+    from hoard_link.hub.can_news import News
+
+    env = {**os.environ, "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com",
+           "GIT_AUTHOR_DATE": "2026-01-02T10:00:00+0000", "GIT_COMMITTER_DATE": "2026-01-02T10:00:00+0000"}
+    manifest = tmp_path / "hoard.json"
+    manifest.write_text(json.dumps({"id": "workshop", "x-family": {}}), encoding="utf-8")
+    for args in (["init", "-q"], ["add", "hoard.json"], ["commit", "-qm", "one"]):
+        subprocess.run(["git", *args], cwd=tmp_path, env=env, check=True)
+    hub = SimpleNamespace(get=lambda _app: SimpleNamespace(manifest_path=str(manifest)))
+    assert News._before(SimpleNamespace(can=SimpleNamespace(hub=hub)), "workshop") == set()
+    hub.get = lambda _app: None
+    assert News._before(SimpleNamespace(can=SimpleNamespace(hub=hub)), "workshop") is None

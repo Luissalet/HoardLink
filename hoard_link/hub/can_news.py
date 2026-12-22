@@ -90,14 +90,14 @@ class News:
         folder, name = os.path.split(app.manifest_path)
         moment = datetime.fromtimestamp(time.time() - BEFORE_S).strftime("%Y-%m-%d %H:%M:%S")
         found = run_git(folder, "rev-list", "-1", f"--before={moment}", "HEAD", timeout=15)
-        commit = (found.stdout or "").strip() if found.ok else ""
+        commit = (found.out or "").strip() if found.ok else ""
         if not commit:
             return None
         shown = run_git(folder, "show", f"{commit}:./{name}", timeout=15)
         if not shown.ok:
             return None
         try:
-            old = json.loads((shown.stdout or "").lstrip("\ufeff"))
+            old = json.loads((shown.out or "").lstrip("\ufeff"))
         except ValueError:
             return None
         family = old.get("x-family") if isinstance(old, dict) else None
