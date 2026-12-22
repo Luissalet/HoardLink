@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Iterable, Optional
@@ -401,11 +401,12 @@ class Catalogue:
         declared: dict[tuple[str, str], list[Ability]] = defaultdict(list)
         for ability in self.abilities.values():
             declared[(ability.app, ability.tool)].append(ability)
+        shared = Counter(name for rows in (tools or {}).values() for name in {str(t.get("name")) for t in rows or () if isinstance(t, dict)})
         for app, rows in (tools or {}).items():
             for tool in rows or ():
                 if not isinstance(tool, dict) or not tool.get("name"):
                     continue
-                if (app, tool["name"]) not in declared:
+                if (app, tool["name"]) not in declared and not tool["name"].startswith("family_") and shared[tool["name"]] < 6:      # the plumbing every app has is nothing to do
                     self._add_tool(app, tool)
                 for ability in declared.get((app, tool["name"]), ()):      # what its own catalogue also calls it
                     says, synonyms = tool_says(tool)

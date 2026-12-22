@@ -225,7 +225,8 @@ def test_a_trial_is_discarded_without_a_trace_and_what_was_there_stays(house):
     can.keep_tools("workshop", [{"name": "piece_delete", "description": "Delete a part. Borrar pieza.", "required": ["piece", "reason"]}])
     fake = APPS["workshop"]
     deleted = []
-    fake.handlers["piece_delete"] = lambda args: (deleted.append(args["piece"]), fake.things.pop(("piece", args["piece"])), {"ok": True})[-1]
+    fake.handlers["piece_delete"] = lambda args: (deleted.append(args["piece"]), fake.things.pop(("piece", args["piece"])), {"ok": True})[-1] if args.get("confirm") is True else {"ok": False, "error": "pass confirm=true"}
+    hub.app_tools = lambda app: {"ok": True, "tools": [{"name": "piece_delete", "inputSchema": {"properties": {"piece": {}, "reason": {}, "confirm": {}}, "required": ["piece", "reason"]}}]}
     plan = can.plans("imprimir el mapa de Valdehierro")["plans"][0]
     assert plan["trial"] is True
     job = can.begin({"id": plan["id"], "uri": plan["with"]["uri"], "trial": True})
@@ -244,6 +245,12 @@ def test_a_trial_is_discarded_without_a_trace_and_what_was_there_stays(house):
     job = can.begin({"id": plan["id"], "uri": plan["with"]["uri"], "trial": True})
     _done(hub, job)
     assert can.trials.settle(job["id"], True)["state"] == "kept" and materials.rows("SELECT count(*) AS n FROM made WHERE whole=1")[0]["n"] == 1
+
+
+def test_the_plumbing_every_app_has_is_not_something_to_do(house):
+    can = house[0].facet("can")
+    can.keep_tools("book", [{"name": "family_delivery_get", "description": "Get a delivery. Recuperar una entrega."}, {"name": "timeline_check", "description": "Check the dates. Comprobar la entrega del libro."}])
+    assert [p.get("tool") for p in can.plans("cuándo es la entrega")["plans"]] == ["timeline_check"]
 
 
 def test_what_cannot_be_taken_away_is_not_offered_as_a_trial():
