@@ -1,0 +1,7 @@
+{
+  "description": { "message": "Lleva lo que hay en una web a tus apps, dice lo que ya sabes de ella, guarda subrayados y abre Faustus al lado. Todo con el Hub de este equipo." },
+  "command_palette": { "message": "Hacer algo con lo elegido en la página" },
+  "command_highlight": { "message": "Subrayar lo elegido" },
+  "command_fold": { "message": "Guardar la página en Links y abrirla plegada" },
+  "command_panel": { "message": "Abrir el panel lateral" }
+}

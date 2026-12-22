@@ -111,6 +111,7 @@ from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
 from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CAPTURE_SHARE
 from .app_source import MAX_BODY as SOURCE_MAX_BODY, ROUTE_RE as SOURCE_ROUTE
 from .tray import FILE_ROUTE as TRAY_FILE, MAX_BODY as TRAY_MAX_BODY
+from . import browser_extension
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
 logger = logging.getLogger("hoard_hub")
@@ -351,7 +352,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         self._worker_identity = None
         site = (self.headers.get("Sec-Fetch-Site") or "").lower()
         mode = (self.headers.get("Sec-Fetch-Mode") or "").lower()
-        if site == "cross-site" and (mode != "navigate" or self.command == "POST"):
+        if site == "cross-site" and (mode != "navigate" or self.command == "POST") and not browser_extension.is_ours(self.headers):
             self._discard_body()
             self._json({"ok": False, "error": "cross-site requests are refused"}, 403)
             return False
@@ -409,6 +410,8 @@ class _HubHandler(BaseHTTPRequestHandler):
         if token:
             claimed = str(self.headers.get("X-Hoard-App") or "").strip()
             return self.hub.token_owner(token, claimed) if claimed else self.hub.token_owner(token)
+        if browser_extension.is_ours(self.headers):
+            return browser_extension.CALLER
         if self.command == "POST":
             return "ui" if self._ui_proof() else None
         if self._browser_metadata():
@@ -1232,7 +1235,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                 limit = CAPTURE_MAX_BODY
             elif path == CAPTURE + "/add" and self._family_caller() is not None:
                 limit = CAPTURE_MAX_BODY
-            elif path in AGORA_BIG_BODIES or path == TRAY_FILE or path.startswith("/api/blender/"):      # a file or a picture, from the family only
+            elif path in AGORA_BIG_BODIES or path in (TRAY_FILE, browser_extension.KEEP) or path.startswith("/api/blender/"):      # a file or a picture, from the family only
                 if self._family_caller() is None:
                     self.close_connection = True
                     return self._json({"ok": False, "error": "send the hub's bearer token or use the hub's page"}, 401)

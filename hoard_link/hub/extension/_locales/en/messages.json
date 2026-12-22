@@ -1,0 +1,7 @@
+{
+  "description": { "message": "Takes what is on a web page to your apps, says what you already know about it, keeps highlights and opens Faustus at its side. All of it with the Hub on this computer." },
+  "command_palette": { "message": "Do something with what is chosen on the page" },
+  "command_highlight": { "message": "Highlight what is chosen" },
+  "command_fold": { "message": "Save the page in Links and open it folded" },
+  "command_panel": { "message": "Open the side panel" }
+}

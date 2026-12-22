@@ -72,6 +72,7 @@ FACET_MODULES = (
     "capture",
     "tray",
     "talk",
+    "browser_extension",
     "capabilities",
     "production",
     "hub_app_calls",

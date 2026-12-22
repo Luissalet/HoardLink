@@ -1,0 +1,50 @@
+/* The side panel: one column, from 320 px. It is narrow, not a phone: with a mouse the controls keep their size. */
+@media (pointer: fine) { html[data-hoard-app="web"] { --hoard-alto: 28px; --hoard-fila: 30px; } .h-btn-s { height: 24px; } header .h-tabs { height: 40px; } .h-menu .h-fila { height: 30px; } .h-tecl { display: inline-flex; } }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--hoard-base); overflow: hidden; }
+header { flex: none; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 6px 0 8px; }
+header .h-tabs { border: 0; }
+main { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--hoard-tecla-alta) transparent; padding-bottom: 34px; }
+main[hidden] { display: none; }
+main#faustus { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 24px; }
+main#faustus[hidden] { display: none; }
+.titulo { padding: 12px 14px 0; font-size: var(--hoard-f3); line-height: 20px; font-weight: 600; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.donde { padding: 2px 14px 0; color: var(--hoard-tinta-3); font-size: var(--hoard-f1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.botones { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 14px; border-bottom: 1px solid var(--hoard-linea); }
+h2 { margin: 0; padding: 12px 14px 4px; font-size: var(--hoard-f1); line-height: 18px; font-weight: 600; color: var(--hoard-tinta-2); display: flex; align-items: center; gap: 8px; }
+h2 small { font-weight: 400; color: var(--hoard-tinta-3); font-size: var(--hoard-f1); }
+.lista { padding: 0 6px; }
+.lista .h-fila { height: auto; min-height: 30px; padding-top: 4px; padding-bottom: 4px; text-align: left; }
+.lista .h-fila b { font-weight: 500; color: var(--hoard-tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista .h-fila small { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista .h-ic, .h-btn .h-ic, header .h-ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.35; stroke-linecap: round; stroke-linejoin: round; }
+.lista .h-ic { color: var(--hoard-tinta-3); }
+.marca { display: grid; grid-template-columns: 3px minmax(0, 1fr); gap: 0 10px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--hoard-r2); background: none; color: var(--hoard-tinta); font: inherit; text-align: left; cursor: pointer; }
+.marca:hover { background: var(--hoard-pasar); }
+.marca:focus-visible { outline: 2px solid var(--hoard-acento); outline-offset: -2px; }
+.marca > i { grid-row: 1 / span 3; border-radius: 1px; background: var(--c); }
+.marca span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; line-height: 19px; }
+.marca em { font-style: normal; color: var(--hoard-tinta-2); line-height: 18px; font-size: var(--hoard-f1); overflow-wrap: anywhere; }
+.marca small { color: var(--hoard-tinta-3); font-size: var(--hoard-f0); line-height: 16px; }
+.marca[data-lost] span { color: var(--hoard-tinta-3); }
+.linea { padding: 2px 14px 8px; color: var(--hoard-tinta-3); }
+.quieto { padding: 14px; color: var(--hoard-tinta-2); line-height: 20px; }
+.quieto .h-btn { margin-top: 10px; }
+.siempre { display: flex; align-items: center; gap: 10px; padding: 6px 14px; color: var(--hoard-tinta-2); }
+.siempre .h-crece { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ve { flex: none; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--hoard-linea); }
+.ve .pie { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ve .h-fila { padding-left: 0; }
+.ve .h-fila b { font-weight: 500; color: var(--hoard-tinta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ve .h-fila small { flex: none; }
+.ve p { margin: 0 0 6px; color: var(--hoard-tinta-2); }
+#faustus iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: var(--hoard-base); }
+.turno { margin: 0 8px 6px; padding: 8px; border-radius: var(--hoard-r2); background: var(--hoard-alza); }
+.turno b { display: block; font-weight: 500; overflow-wrap: anywhere; }
+.turno p { margin: 2px 0 8px; color: var(--hoard-tinta-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ceder { padding: 2px 14px 8px; display: flex; gap: 6px; }
+.ceder .h-campo { flex: 1; min-width: 0; }
+.h-aviso { margin: 8px; }
+.otras { position: fixed; z-index: 20; left: 8px; right: 8px; max-height: 60vh; overflow: auto; }
+.otras .h-fila { width: 100%; }
+body[data-recibe]::after { content: attr(data-recibe); position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; background: var(--hoard-velo); color: var(--hoard-tinta); box-shadow: inset 0 0 0 2px var(--hoard-acento); pointer-events: none; }

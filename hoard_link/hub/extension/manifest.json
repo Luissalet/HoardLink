@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "Hoard",
+  "description": "__MSG_description__",
+  "version": "2.0.0",
+  "default_locale": "es",
+  "minimum_chrome_version": "116",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwiufWOY6ACVA4JnTlAFQ7cFQRDlN1A8vleR/zRDdBhhI8bG+gXFlBaEpTqnRudJ/p8nFXegzHlDAnbFqvC+3KDnD1szEy06ASJ1884YkVWH79pBVqCN+WA8M/Kbu3CM8XwNSV9K7Pi2SUVtBcVwawuufOl5dijK+2UVm7Jlome7HtaB2G8O48xdmsdE+c41Ks8AbKj/jErLjj66oCvTcHTN3da7m9LUw/20VRjqW8uC2PGo830e8G4ILYYFH9j11RekDgjZ23mE7U35OWibXTzOJHWRqCd+D+m8xmAIdgzhu1Koye0U/WPlHe/AYSfVUICiKGhsWL0XaRADRg6jerwIDAQAB",
+  "incognito": "not_allowed",
+  "permissions": ["activeTab", "scripting", "storage", "tabs", "contextMenus", "sidePanel", "alarms", "debugger"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
+  "background": { "service_worker": "sw.js", "type": "module" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "action": { "default_title": "Hoard", "default_icon": { "16": "icons/16.png", "32": "icons/32.png" } },
+  "side_panel": { "default_path": "ui/panel.html" },
+  "options_ui": { "page": "ui/options.html", "open_in_tab": true },
+  "commands": {
+    "palette": { "suggested_key": { "default": "Alt+K" }, "description": "__MSG_command_palette__" },
+    "highlight": { "suggested_key": { "default": "Alt+Shift+H" }, "description": "__MSG_command_highlight__" },
+    "fold": { "suggested_key": { "default": "Alt+Shift+L" }, "description": "__MSG_command_fold__" },
+    "panel": { "suggested_key": { "default": "Alt+Shift+F" }, "description": "__MSG_command_panel__" }
+  },
+  "web_accessible_resources": [{ "resources": ["ui/palette.html"], "matches": ["http://*/*", "https://*/*"], "use_dynamic_url": true }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'; connect-src 'self' data: http://127.0.0.1:* http://localhost:* ws://127.0.0.1:7016; img-src 'self' data: blob: http: https:; media-src 'self' blob: http://127.0.0.1:* http://localhost:*; frame-src http://127.0.0.1:* http://localhost:*"
+  }
+}
