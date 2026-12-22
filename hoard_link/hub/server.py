@@ -888,7 +888,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 self.send_response(res.status)
                 self.send_header("Content-Type", res.content_type)
                 self.send_header("Content-Length", str(len(res.body)))
-                self.send_header("Cache-Control", "no-store")
+                if "Cache-Control" not in res.headers:
+                    self.send_header("Cache-Control", "no-store")
                 for k, v in res.headers.items():
                     self.send_header(k, v)
                 self.end_headers()

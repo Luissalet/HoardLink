@@ -850,6 +850,15 @@ class MaterialsFacet(Facet):
         return {"ok": False, "status": 404, "error": "not found"}
 
     @staticmethod
+    def _once(req: Any, got: Any) -> Any:
+        """A picture that has not changed does not travel again: the photo of a receipt weighs more than the whole Desk of a phone."""
+        if not isinstance(got, Reply) or got.status != 200 or not got.body or not got.content_type.startswith("image/"):
+            return got
+        tag = f'"{hashlib.sha1(got.body).hexdigest()[:20]}"'
+        got.headers.update({"ETag": tag, "Cache-Control": "private, no-cache"})
+        return Reply(status=304, body=b"", headers=dict(got.headers)) if str((req.headers or {}).get("If-None-Match") or "") == tag else got
+
+    @staticmethod
     def _keep_asset(path: str, kind: str, body: bytes) -> None:
         try:
             folder = os.path.dirname(path)
@@ -1168,11 +1177,11 @@ class MaterialsFacet(Facet):
         if path == "/api/things/versions":
             return self.versions(req.q("uri"))
         if path == "/api/things/thumb":
-            return self.thumb(req.q("uri"))
+            return self._once(req, self.thumb(req.q("uri")))
         if path == "/api/things/asset":
             if req.q("kept"):
                 return self.kept_asset(str(req.q("kept")), str((req.headers or {}).get("Range") or ""))
-            return self.asset(req.q("app") or "", req.q("src") or "", str((req.headers or {}).get("Range") or ""))
+            return self._once(req, self.asset(req.q("app") or "", req.q("src") or "", str((req.headers or {}).get("Range") or "")))
         if path == "/api/things/material":
             got = self.take(req.q("uri") or "", req.q("type") or "")
             if got.get("ok") and req.q_bool("raw"):

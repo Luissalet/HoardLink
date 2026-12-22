@@ -419,6 +419,10 @@ def test_things_previews_and_a_stopped_app(family):
         assert status == 200 and view["saved"] is False and view["blocks"][0]["src"].startswith("/api/things/asset?app=reader&src=")
         _, kind, body = raw(view["blocks"][0]["src"])
         assert kind["Content-Type"] == "image/png" and body == reader.picture.read_bytes() == raw(f"/api/things/thumb?uri={first}")[2]
+        assert kind.get_all("Cache-Control") == ["private, no-cache"]
+        with pytest.raises(urllib.error.HTTPError) as again:                              # a picture that is the same does not travel twice
+            raw(view["blocks"][0]["src"], **{"If-None-Match": kind["ETag"]})
+        assert again.value.code == 304
         for uri in ("hoard://reader/article/a/b", "hoard://reader/article/a%2Fb"):      # an address with bars, written either way
             assert http(base + "/api/things/one?uri=" + quote(uri, safe=""), headers=headers)[1]["thing"]["uri"] == "hoard://reader/article/a/b"
 

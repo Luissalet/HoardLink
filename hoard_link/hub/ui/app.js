@@ -837,6 +837,8 @@
 
   // ---- refresh loop -------------------------------------------------------------
   let refreshing = null, late = 0;
+  // What is asked again by itself waits for the answer before: on a phone these four take the connections that the screen needs.
+  const asking = {}, calm = (name, ask) => asking[name] ||= ask().finally(() => { asking[name] = null; });
   function refresh() {
     if (refreshing) return refreshing;
     refreshing = (async () => {
@@ -844,8 +846,8 @@
         snapshot = await api("/api/apps");
         loginState = await api("/api/autostart").catch(() => loginState);      // the apps are shown without it
         render();
-        refreshLeases();
-        refreshLanes();
+        calm("lease", refreshLeases);
+        calm("lane", refreshLanes);
       } catch (e) { counts.textContent = String(e); }
       refreshing = null;
       // The Hub answers at once with its last look while it takes another. That one is asked for in a moment, not a turn later.
@@ -857,7 +859,7 @@
   function schedule() {
     timer?.(); backendsTimer?.();
     timer = hubPulse(5000, refresh, {on: /^hub\.(app|apps|faustus|lane|lease|mode|placement|manifest|keepalive)\./, slow: 20000});
-    backendsTimer = hubPulse(20000, () => Promise.all([refreshBackends(), refreshServices()]), {on: /^hub\.(service|placement|fleet)\./});
+    backendsTimer = hubPulse(20000, () => Promise.all([calm("backends", refreshBackends), calm("services", refreshServices)]), {on: /^hub\.(service|placement|fleet)\./});
   }
 
   // ---- top bar --------------------------------------------------------------------
@@ -893,6 +895,6 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
   applyI18n();
-  refresh().then(() => { refreshBackends(); refreshServices(); });
+  refresh().then(() => { calm("backends", refreshBackends); calm("services", refreshServices); });
   schedule();
 })();
