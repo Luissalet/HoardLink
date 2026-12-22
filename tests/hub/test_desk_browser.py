@@ -225,6 +225,9 @@ def test_a_view_with_nothing_goes_with_the_records_a_wide_table_shows_whole_colu
         body = {"ok": True, "title": "Precios", "type": "table"}
         body["blocks"] = [{"as": "table", "columns": [f"Columna larga {i}" for i in range(9)], "rows": [[f"un texto que ocupa {i}" for i in range(9)] for _ in range(6)], "total": 6}]
         route.fulfill(json=body)
+    for n, title in enumerate(("Orden 4 - Una torre", "zz-prueba de color", "Cuaderno de mar")):
+        reader.put("article", f"p{n}", f"Hoja {n}", "x", updated=(datetime.now() - timedelta(days=9)).isoformat(), project={"title": title})
+    hub.facet("materials").refresh("reader", full=True)
     fresh = visit(address="/").context.browser.new_context(viewport={"width": 1440, "height": 900}, locale="es-ES", service_workers="block")   # it keeps no view of before
     fresh.route("**/api/things/preview?*", answer)
     page = visit(context=fresh)
@@ -234,9 +237,12 @@ def test_a_view_with_nothing_goes_with_the_records_a_wide_table_shows_whole_colu
     ends = table.evaluate("t => { const box = t.closest('.pq').getBoundingClientRect().right; return [...t.rows[0].cells].filter(c => c.offsetWidth).map(c => c.getBoundingClientRect().right - box); }")
     assert 1 <= len(ends) < 9 and max(ends) <= 1.5                                       # fewer, and none cut by the edge
     names = lambda: page.locator(".col-izq button", has_text="Cuaderno").count()  # noqa: E731
-    assert names() == 6 and page.locator(".col-izq button", has_text="QA de antes").count() == 0
+    order, apart = page.locator(".col-izq button", has_text="Orden 4"), page.locator('.col-izq [data-s="errands"]')
+    assert names() == 6 and page.locator(".col-izq button", has_text="QA de antes").count() == order.count() == 0 and "2" in apart.inner_text()
+    apart.click()
+    order.wait_for()
     page.locator('.col-izq [data-s="projects"]').click()
-    assert names() == 8 and page.locator(".col-izq button", has_text="QA de antes").count() == 1 and not page.errors
+    assert names() == 9 and page.locator(".col-izq button", has_text="QA de antes").count() == 1 and not page.errors
 
 
 def test_one_suggestion_at_a_time(desk):

@@ -10,6 +10,8 @@ and one line every time a thing changes. All of it lives in `<data>/desk.db` and
 | Part | What it does |
 |---|---|
 | Shelves | Every thing with its own preview, in its own proportions, by project or by day (**By recent**). A shelf takes one of each kind in turn, never three of a kind side by side, and the rest of a kind is piled. Loose records (an expense, a contact), a table with no rows and a page that says nothing share one line below. A table in a small view shows whole columns, fewer of them when it is narrow. |
+| Its day | The day somebody did something with it. When an app reads its papers again, moves its data or looks at a price, a thing keeps the day it had (`hoard_link/hub/touched.py`); an app that knows better sends `touched`. |
+| Projects | The six used last and the rest one press away. Those an order or a trial left in an app stand apart under **Orders and trials**; one made here by hand is never one of them. |
 | At the end | **Gathered by the agents**: what a robot found to read, and what the agents keep for themselves (skills, procedures, notes to each other). A thing titled with its address is called by what is said of it. |
 | List | The same things by day, one line each. Both draw only what is on screen: 2,000 things scroll the same as 20. |
 | Top | What the night left and the changes proposed by any app, with the change itself in the row; the day's suggestion; things that look like one project; what is new. One suggestion at a time: the next takes its place when it is answered. |

@@ -36,7 +36,7 @@ async function put(store, key, value) { const d = await db(); if (!d) return; tr
 
 // -- things ----------------------------------------------------------------------
 const LOOKS = {}; // uri → width/height learned from a preview; kept so shelves do not move the next time
-const slim = t => { const k = ms(t.updated); return {...t, at: k, day: dayOf(new Date(k)), key: norm([t.title, t.summary, t.app_name].join(' '))}; };
+const slim = t => { const k = ms(t.touched || t.updated); return {...t, at: k, day: dayOf(new Date(k)), key: norm([t.title, t.summary, t.app_name].join(' '))}; };
 function adopt(res) {
   D.etag = res.etag || (res.version !== undefined ? '"' + res.version + '"' : '');
   D.things = (res.things || []).map(slim).sort((a, b) => b.at - a.at);
@@ -97,10 +97,12 @@ function group() {
     if (p && !hiddenThing(t)) { p.n++; p.last = Math.max(p.last, t.at); }
   }
   D.pby = by; D.projectUris = new Set([...by.values()].map(p => p.uri).filter(Boolean));
-  const trial = p => p.own ? 0 : +/^(zz\b|zz-|qa\b|test|prueba|tmp|demo\b)/i.test(p.title);       // somebody's old tests, after the rest
-  D.projects = [...by.values()].filter(p => !p.archived).sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || trial(a) - trial(b) || b.last - a.last || a.title.localeCompare(b.title));
+  D.projects = [...by.values()].filter(p => !p.archived).sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || errand(a) - errand(b) || b.last - a.last || a.title.localeCompare(b.title));
   if (V.project && V.project !== 'none' && !by.has(V.project)) V.project = null;
 }
+/** Projects an order or a trial left in an app: they stand together, after the person's own. One made here by hand is never one. */
+const ERRAND = /^(zz|qa|tests?|pruebas?|tmp|temp|demo)\b|^(orden|encargo|order|tarea|task)\s+#?\d+\b|\b\d{3,}\s?[-–]\s?\d{3,}\b|\bde pruebas?\b|\((ejemplo|example)\b/i;
+export const errand = p => !p.own && ERRAND.test(p.title);
 // Movements, contacts, stock and dates are records: loose, they do not stand beside a chapter or a part.
 const RECORD = new Set(['expense', 'item', 'contact', 'product', 'deadline', 'task', 'card', 'data', 'place', 'link', 'quote']), BOOKS = new Set(['ledger', 'homehoard', 'people']);
 export const record = t => !t.pid && (RECORD.has(t.type) || BOOKS.has(t.app) || t.apart === 'log');
