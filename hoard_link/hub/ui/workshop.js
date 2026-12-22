@@ -11,7 +11,7 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
   const LIVE = ['waiting', 'preparing', 'working', 'collecting'], ASKS = ['delivered', 'conflict', 'tests_failed'];
-  let root = null, list = null, layer = null, shared = null, sharing = null, data = null, at = 0, providers = null, back = null;
+  let root = null, list = null, layer = null, shared = null, sharing = null, data = null, at = 0, providers = null, back = null, soon = 0;
   const open = new Set(), whole = new Map(), drawn = new Map();
   const memory = {get: () => { try { return JSON.parse(localStorage.getItem('hub.workshop') || '{}'); } catch { return {}; } }, set: v => { try { localStorage.setItem('hub.workshop', JSON.stringify({...memory.get(), ...v})); } catch { /* private window */ } }};
 
@@ -20,13 +20,17 @@
   const ago = ts => { const s = Date.now() / 1000 - ts; return s < 5 ? tr('ahora mismo', 'just now') : tr(`hace ${span(s)}`, `${span(s)} ago`); };
   const count = (n, es1, es, en1, en) => `${n} ${n === 1 ? tr(es1, en1) : tr(es, en)}`;
 
+  function pickLang(text) {                    // what the Hub also says to agents comes in both languages, on its first line
+    const [first, ...rest] = String(text || '').split('\n'), two = first.split(' / ');
+    return [two.length === 2 ? two[lang() === 'es' ? 1 : 0] : first, ...rest].join('\n');
+  }
   // ------------------------------------------------------------------ what an agent is doing
   function said(w) {
     if (w.moving) return ({keep: tr('integrando', 'integrating'), discard: tr('descartando', 'discarding'), stop: tr('parando', 'stopping'), continue: tr('avisándole', 'telling it')})[w.moving];
     const n = typeof w.commits === 'number' ? w.commits : (w.commits || []).length, commits = n ? count(n, 'commit', 'commits', 'commit', 'commits') : tr('sin commits', 'no commits');
     return ({waiting: w.why ? L(w.why) : tr('en cola', 'queued'), preparing: tr('llevando el código', 'carrying the code'), working: w.doing || tr('trabajando', 'working'), collecting: tr('recogiendo', 'collecting'),
       delivered: tr(`entregado, ${commits}`, `handed in, ${commits}`), conflict: tr('choca con lo nuevo del PC', 'clashes with the newest code'), tests_failed: tr('las pruebas no pasan', 'the tests do not pass'),
-      kept: tr('conservado', 'kept'), discarded: tr('descartado', 'discarded'), stopped: w.why ? L(w.why) : tr('parado', 'stopped'), failed: w.error ? w.error.split('\n')[0] : tr('no ha entregado nada', 'it handed in nothing')})[w.state] || w.state;
+      kept: tr('conservado', 'kept'), discarded: tr('descartado', 'discarded'), stopped: w.why ? L(w.why) : tr('parado', 'stopped'), failed: w.error ? pickLang(w.error).split('\n')[0] : tr('no ha entregado nada', 'it handed in nothing')})[w.state] || w.state;
   }
   const act = (id, what, label, {worker = '', cls = '', off = false} = {}) => `<button type="button" class="h-btn h-btn-s ${cls}" data-do="${what}" data-id="${esc(id)}" data-w="${esc(worker)}"${off ? ' disabled' : ''}>${esc(label)}</button>`;
   function decisions(id, states, worker = '', moving = false) {
@@ -52,13 +56,13 @@
     const about = [w.node_name, w.copies?.length ? w.copies.join(', ') : '', w.started ? (live ? tr(`desde las ${clock(w.started)}`, `since ${clock(w.started)}`) : tr(`${span(w.seconds)} de trabajo`, `${span(w.seconds)} of work`)) : ''].filter(Boolean).join(', ');
     return `<div class="en-det">${about ? `<p class="en-dato">${esc(about)}</p>` : ''}
       ${w.part && w.part.includes('\n') ? `<p class="en-parte">${esc(w.part)}</p>` : ''}
-      ${w.error && !live ? `<pre class="en-error">${esc(w.error)}</pre>` : ''}
+      ${w.error && !live ? `<p class="en-error">${esc(pickLang(w.error))}</p>` : ''}
       ${w.delivery ? `<hoard-preview class="en-entrega" data-texto="${esc(`${o.id}/${w.key}`)}"></hoard-preview>` : ''}
       ${w.shots?.length ? `<div class="en-fotos">${w.shots.map(s => { const u = `/api/workshop/orders/${o.id}/${encodeURIComponent(w.key)}/shots/${encodeURIComponent(s)}`; return `<a href="${u}" target="_blank" rel="noopener"><img loading="lazy" src="${u}" alt="${esc(s.replace(/^\d+-|\.\w+$/g, ''))}"></a>`; }).join('')}</div>` : ''}
       ${commits.length ? `<ul class="en-commits">${commits.map(c => `<li><code>${esc(c.short)}</code><span>${esc(c.subject)}</span>${many ? `<small>${esc(c.repo)}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${w.stat ? `<details class="en-mas"><summary>${esc(changed(w.stat))}</summary><pre>${esc(w.stat)}</pre></details>` : ''}
       ${w.dirty && !live ? `<p class="en-dato">${esc(tr(`${count(w.dirty, 'fichero', 'ficheros', 'file', 'files')} sin commit, no cuenta`, `${count(w.dirty, 'fichero', 'ficheros', 'file', 'files')} not committed: not counted`))}</p>` : ''}
-      ${w.worker && !['kept', 'discarded'].includes(w.state) && !live ? `<form class="en-sigue" data-id="${esc(o.id)}" data-w="${esc(w.key)}"><input class="h-campo" name="message" autocomplete="off" aria-label="${esc(tr('Qué cambiar', 'What to change'))}" placeholder="${esc(tr('Qué cambiar', 'What to change'))}"><button class="h-btn h-btn-s">${esc(tr('Que siga', 'Go on'))}</button></form>` : ''}
+      ${w.worker && !['kept', 'discarded'].includes(w.state) && !live ? `<form class="en-sigue" data-id="${esc(o.id)}" data-w="${esc(w.key)}"><input class="h-campo" name="message" autocomplete="off" aria-label="${esc(tr('Qué cambiar', 'What to change'))}" placeholder="${esc(tr('Qué cambiar', 'What to change'))}"><button class="h-btn h-btn-s">${esc(['conflict', 'tests_failed'].includes(w.state) ? tr('Que lo arregle', 'Have it fixed') : tr('Que siga', 'Go on'))}</button></form>` : ''}
       <div class="en-acc">${decisions(o.id, [w.state], w.key, !!w.moving).join('')}${w.session ? act(o.id, 'chat', tr('Ver su chat', 'See its chat'), {worker: w.key, cls: 'h-btn-0'}) : ''}${alone && !LIVE.includes(w.state) && !ASKS.includes(w.state) ? act(o.id, 'remove', tr('Quitar de la lista', 'Take off the list'), {cls: 'h-btn-0'}) : ''}</div></div>`;
   }
   function order(o) {
@@ -112,6 +116,7 @@
       await Promise.all(wanted.map(async o => { const r = await api(`/api/workshop/orders/${o.id}`).catch(() => null); if (r?.ok) whole.set(o.id, r.order); }));
     } else if (!data) data = {orders: [], repos: [], prometheus: {}};
     draw(); share();
+    clearTimeout(soon); if (data.orders.some(o => o.workers.some(w => w.moving))) soon = setTimeout(load, 1500);      // a decision is seen as it happens
   }
 
   // ------------------------------------------------------------------ the part of Prometheus, by its own module
@@ -124,7 +129,7 @@
   async function share() {
     if (shared || sharing || !root) return;
     const up = !!data?.prometheus?.sparks;
-    if (!up) { machines(data?.prometheus?.error && !/unknown tool|not found/i.test(data.prometheus.error) ? tr('Prometheus no contesta', 'Prometheus does not answer') : tr('Este Prometheus aún no tiene taller', 'This Prometheus has no workshop yet')); return; }
+    if (!up) { machines(data?.prometheus?.code === 'no_workshop' ? tr('Este Prometheus es de antes del taller: actualízalo', 'This Prometheus is older than the workshop: update it') : tr('Prometheus no contesta', 'Prometheus does not answer')); return; }
     sharing = import('/workshop/ui.js').then(m => {
       sheet('/workshop/ui.css');
       const top = root.querySelector('.en-maq'), bottom = root.querySelector('.en-tra');
@@ -133,7 +138,7 @@
       top.replaceChildren(); bottom.replaceChildren();
       const a = m.mount(top, {...common, parts: ['machines']}), b = m.mount(bottom, {...common, parts: ['tasks']});
       shared = {each: f => [a, b].forEach(f)};
-    }).catch(() => machines(tr('Este Prometheus aún no tiene taller', 'This Prometheus has no workshop yet'))).finally(() => { sharing = null; });
+    }).catch(() => machines(tr('No se ha podido leer la página de Prometheus', 'Prometheus’ page could not be read'))).finally(() => { sharing = null; });
   }
   function machines(message) {
     const top = root.querySelector('.en-maq'); if (top.dataset.said === message) return; top.dataset.said = message;
@@ -193,7 +198,6 @@
       memory.set({repos: [...chosen], provider: body.provider, model: body.model, effort: body.effort}); open.add(res.order.id); shut(); toast(tr('Mandado', 'Sent'), 'ok'); load();
     };
   }
-  const pickLang = text => { const two = String(text || '').split(' / '); return two.length === 2 ? two[lang() === 'es' ? 1 : 0] : text; };      // what the Hub says to agents comes in both
 
   // ------------------------------------------------------------------ what is pressed
   async function decide(b, extra = {}) {

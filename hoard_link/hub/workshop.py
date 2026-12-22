@@ -123,7 +123,7 @@ class WorkshopFacet(Facet):
     # ------------------------------------------------------------------ what the page and the agents read
     def overview(self) -> dict[str, Any]:
         status = self.status()
-        return {"ok": True, "now": time.time(), "prometheus": status or {"ok": False, "error": self._seen[1].get("error") or "Prometheus no contesta / Prometheus does not answer"}, "base": self.base(),
+        return {"ok": True, "now": time.time(), "prometheus": status or {"ok": False, "code": self._seen[1].get("code") or "", "error": self._seen[1].get("error") or "Prometheus does not answer / Prometheus no contesta"}, "base": self.base(),
                 "orders": self.orders.list(), "copies": list(self.shell.copies().values()), "repos": self.shell.recent()}
 
     def brief(self, copy: str = "", lang: str = "") -> str:
@@ -233,7 +233,10 @@ class WorkshopFacet(Facet):
 
     def _t_copy(self, a: dict[str, Any]) -> dict[str, Any]:
         if a.get("action") == "drop":
-            return self.shell.drop(str(a.get("copy") or ""), force=bool(a.get("force")))
+            gone = self.shell.drop(str(a.get("copy") or ""), force=bool(a.get("force")))
+            if gone.get("ok"):
+                self._release(str(a["copy"]).lstrip("@"))
+            return gone
         if a.get("action") == "align":
             return self.shell.catch_up(str(a.get("copy") or ""))
         row = self.shell.carry(str(a.get("repo") or ""), str(a.get("copy") or ""), a.get("node") or None, by=str(a.get("who") or ""))

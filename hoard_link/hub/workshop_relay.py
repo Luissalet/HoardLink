@@ -47,7 +47,7 @@ def handle(handler: Any, base: str, url: Any) -> None:
     there = urlsplit(base)
     if not there.hostname:
         handler.close_connection = size > 0
-        return handler._json({"ok": False, "code": "prometheus_unavailable", "error": "Prometheus no contesta / Prometheus does not answer"}, 503)
+        return handler._json({"ok": False, "code": "prometheus_unavailable", "error": "Prometheus does not answer / Prometheus no contesta"}, 503)
     make = http.client.HTTPSConnection if there.scheme == "https" else http.client.HTTPConnection
     link = make(there.hostname, there.port, timeout=600)
     started = False
@@ -86,7 +86,7 @@ def handle(handler: Any, base: str, url: Any) -> None:
     except (OSError, http.client.HTTPException) as exc:
         handler.close_connection = True
         if not started:
-            handler._json({"ok": False, "code": "prometheus_unavailable", "error": f"Prometheus no contesta / Prometheus does not answer ({type(exc).__name__})"}, 503)
+            handler._json({"ok": False, "code": "prometheus_unavailable", "error": f"Prometheus does not answer ({type(exc).__name__}) / Prometheus no contesta ({type(exc).__name__})"}, 503)
     finally:
         link.close()
 
@@ -95,7 +95,7 @@ def ask(base: str, tool: str, arguments: dict[str, Any], timeout: float = 30.0) 
     """One tool of Prometheus, by the door its own page uses: ``{ok: False, code, error, …}`` when it refuses or does not answer."""
     there = urlsplit(base or "")
     if not there.hostname:
-        return {"ok": False, "status": 503, "code": "prometheus_unavailable", "error": "Prometheus no contesta / Prometheus does not answer"}
+        return {"ok": False, "status": 503, "code": "prometheus_unavailable", "error": "Prometheus does not answer / Prometheus no contesta"}
     make = http.client.HTTPSConnection if there.scheme == "https" else http.client.HTTPConnection
     link = make(there.hostname, there.port, timeout=timeout)
     try:
@@ -104,9 +104,11 @@ def ask(base: str, tool: str, arguments: dict[str, Any], timeout: float = 30.0) 
         data = json.loads(answer.read().decode("utf-8"))
         if not isinstance(data, dict):
             raise ValueError("not an object")
+        if tool == "workshop_status" and "nknown tool" in str(data.get("error")):
+            data = {"code": "no_workshop", "error": "This Prometheus is older than the workshop: update it / Este Prometheus es de antes del taller: actualízalo"}
         return data if answer.status < 400 and not data.get("error") else {**data, "ok": False, "status": answer.status if answer.status >= 400 else 409}
     except (OSError, ValueError, http.client.HTTPException) as exc:
-        return {"ok": False, "status": 503, "code": "prometheus_unavailable", "error": f"Prometheus no contesta / Prometheus does not answer ({type(exc).__name__})"}
+        return {"ok": False, "status": 503, "code": "prometheus_unavailable", "error": f"Prometheus does not answer ({type(exc).__name__}) / Prometheus no contesta ({type(exc).__name__})"}
     finally:
         link.close()
 

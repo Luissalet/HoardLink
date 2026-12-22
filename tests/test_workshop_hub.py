@@ -273,3 +273,17 @@ def test_an_agent_reports_through_a_tool(shell, prometheus):  # noqa: F811
     assert tools["hub_workshop_report"]({"copy": copy, "percent": 30, "doing": "Leyendo"})["ok"] and f.orders.get(order["id"])["workers"][0]["doing"] == "Leyendo"
     assert tools["hub_workshop_report"]({"copy": copy, "delivery": "Hecho"})["ok"] and states(f.orders, order) == ["delivered"]
     assert tools["hub_workshop_report"]({"copy": "nada", "percent": 1})["code"] == "not_found"
+
+
+def test_a_prometheus_from_before_the_workshop_is_said_so(shell, prometheus, monkeypatch):  # noqa: F811
+    real = Prometheus.do_POST
+
+    def old(self):
+        if self.path == "/api/ui/call":
+            self.rfile.read(int(self.headers["Content-Length"]))
+            return self._send({"error": "Unknown tool: workshop_status", "code": "not_found"}, code=404)
+        return real(self)
+
+    monkeypatch.setattr(Prometheus, "do_POST", old)
+    page = ask(facet(shell, prometheus), "GET", "/api/workshop")
+    assert page["prometheus"]["code"] == "no_workshop" and page["ok"]

@@ -358,10 +358,10 @@ class Orders:
                 continue                                         # a repository it did not need to touch
             done = self.shell.integrate(copy, tests=order.get("tests") or "")
             if done.get("step") == "tests":
-                raise WorkshopError(f"Las pruebas no pasan. / The tests do not pass.\n{done['output'][-500:]}", "tests_failed")
+                raise WorkshopError(f"The tests do not pass. / Las pruebas no pasan.\n{done['output'][-500:]}", "tests_failed")
             if not done["ok"]:
                 files = ", ".join(done.get("files") or done.get("dirty_files") or [])
-                raise WorkshopError(f"Choca con lo nuevo del PC en {files}. / It clashes with the newest code in {files}." if done.get("code") == "conflict" else f"Sin commit: {files}. / Not committed: {files}.", "conflict")
+                raise WorkshopError(f"It clashes with the newest code in {files}. / Choca con lo nuevo del PC en {files}." if done.get("code") == "conflict" else f"Not committed: {files}. / Sin commit: {files}.", "conflict")
             brought += done["commits"]
         for copy in list(w["copies"]):
             self.shell.drop(copy, force=True)
@@ -392,7 +392,8 @@ class Orders:
 
     def _continue_worker(self, order: dict[str, Any], w: dict[str, Any], message: str) -> None:
         """The same session goes on: with what the person says, or with what stopped it."""
-        text = message.strip() or w["error"] or ("Sigue con el encargo y entrega." if self.lang() == "es" else "Go on with the assignment and hand in.")
+        text = message.strip() or w["error"] and w["error"] + ("\n\nLleva tu copia a lo último (`git rebase pc`, y resuelve el choque), prueba y entrega otra vez." if self.lang() == "es" else
+                                                              "\n\nTake your copy to the newest code (`git rebase pc`, and solve the clash), test and hand in again.") or ("Sigue con el encargo y entrega." if self.lang() == "es" else "Go on with the assignment and hand in.")
         done = self.launcher.say(w["worker"], text[:3900])
         if not done.get("ok"):
             raise WorkshopError(str(done.get("error") or "the session does not go on"), "launch")

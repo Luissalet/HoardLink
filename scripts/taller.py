@@ -424,8 +424,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     try:
         return act(a, copy)
     except WorkshopError as exc:
-        text = str(exc).split(" / ")
-        print(text[-1] if len(text) == 2 else str(exc), file=sys.stderr)
+        first, _, rest = str(exc).partition("\n")             # said in both languages, English first
+        print("\n".join(x for x in (first.split(" / ")[-1] if first.count(" / ") == 1 else first, rest) if x), file=sys.stderr)
         return 1
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
