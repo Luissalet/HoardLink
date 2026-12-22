@@ -326,7 +326,7 @@ body[data-section=mesa] #facet-modes{display:none}
 /* Held place: the material and its sign, until the preview arrives */
 .ob.espera>.p{display:grid;place-items:center;color:var(--hoard-tinta-off)}.ob.espera>.p>.ic{width:20px;height:20px}
 .ob:is([data-t=text],[data-t=quote],[data-t=document],[data-t=task],[data-t=recipe]).espera>.p{color:#a9a8a3}
-.ob.espera.hereda{background:var(--hoard-pozo)}.ob.espera.hereda>.p>.ic{display:none} /* what a job has made comes in where it was being made */
+.ob.espera.hereda,.ob.espera.hereda>.p{background:var(--hoard-pozo)}.ob.espera.hereda>.p>.ic{display:none} /* what a job has made comes in where it was being made */
 .ob>.p{transition:opacity var(--hoard-t3)}.ob>.p.llega{opacity:0;transition:none}
 /* Dated */
 .plz h3{display:flex;gap:6px}.plz.tarde h3{color:var(--hoard-peligro-tinta)}.sec.plz{padding-bottom:6px}

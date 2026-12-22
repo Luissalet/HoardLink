@@ -45,11 +45,14 @@ function adopt(res) {
   for (const t of D.things) if (!D.labels.has(t.type)) D.labels.set(t.type, t.type_label);
   D.loaded = true; group();
 }
+/** Something new while a job runs may be what it has made: that is known before it is put on the desk, so it takes the place of its job. */
+async function whose() { const r = await api('/api/materials/convert'); for (const j of r.items || r.conversions || r.jobs || []) if (j.result?.uri && D.jobs.some(x => x.id === j.id && x.state === 'running')) heirs.set(j.result.uri, 'job:' + j.id); }
 export async function loadThings(force = false) {
   const res = await api('/api/things?limit=5000', undefined, {headers: !force && D.etag ? {'If-None-Match': D.etag} : {}});
   if (!res.ok) { if (!D.loaded) { D.loaded = true; D.error = res.error || tr('No se han podido leer las cosas', 'The things could not be read'); say('things'); } return; }
   D.error = '';
   if (res.same || (res.etag && res.etag === D.etag && D.loaded && !force)) return;
+  if (D.loaded && D.jobs.some(j => j.state === 'running') && res.things?.some(t => !D.by.has(t.uri))) await whose();
   adopt(res); say('things');
   put('kv', 'things', {etag: res.etag, version: res.version, things: res.things, apps: res.apps, types: res.types});
 }
@@ -232,7 +235,7 @@ export async function loadJobs(first = false) {
 export function watchJobs() { clearTimeout(jobTimer); if (D.jobs.some(j => j.state === 'running')) jobTimer = setTimeout(() => loadJobs(), document.hidden ? 5000 : 1100); }
 // What a finished job has made takes its place on the desk: until it is there, the job keeps it.
 export const heirs = new Map();
-export const underway = () => D.jobs.filter(j => j.state === 'running' ? !D.by.has(j.result?.uri) : heirs.has(j.result?.uri) && !settledAt.has(j.id) && !D.by.has(j.result.uri));
+export const underway = () => { const here = new Set([...heirs].filter(([uri]) => D.by.has(uri)).map(([, job]) => job)); return D.jobs.filter(j => !here.has('job:' + j.id) && (j.state === 'running' || heirs.has(j.result?.uri) && !settledAt.has(j.id))); };
 const settledAt = new Set();
 export const running = () => D.jobs.filter(j => j.state === 'running');
 export async function convert(t, route, {args, title, into} = {}) {
