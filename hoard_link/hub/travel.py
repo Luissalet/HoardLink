@@ -21,6 +21,7 @@ import sys
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import urlsplit
@@ -103,6 +104,7 @@ class TravelFacet(Facet):
         self.record = Record.of_pc(hub.config.data_dir)
         self._lock = threading.RLock()
         self._plan: dict[str, Any] = {}
+        self._early: dict[str, Any] = {}                          # what is known while the plan is worked out
         self._planning = False
         self._error: Optional[dict[str, str]] = None
         self.phone = Phone(hub, self.folder, self._also)
@@ -162,9 +164,36 @@ class TravelFacet(Facet):
             stale = not old or time.time() - old["at"] > PLAN_TTL_S or (node and old["node"]["name"] != node)
             if (fresh or stale) and not self._planning:
                 self._planning, self._error = True, None
+                self._early = self._draft(node)
                 threading.Thread(target=self._work_out, args=(node,), name="travel-plan", daemon=True).start()
+            if (self._planning or self._error) and self._early and (not old or old["node"]["name"] != self._early.get("node", {}).get("name")):
+                old = self._early                                 # another Spark, or the first time: what is known so far
             return {"ok": True, "busy": self._planning, "error": self._error, **({k: v for k, v in old.items() if k != "raw"} if old else {}),
                     "nodes": [row["name"] for row in self.nodes()]}
+
+    def _draft(self, name: str) -> dict[str, Any]:
+        """What is known at once, while the rest is worked out: which apps can go, what stays and why, and how much each one held the
+        last time. ``draft``: nothing can be decided with it yet."""
+        try:
+            node, sizes = self._node(name), (read_json(self.folder / "sizes.json", {}) or {}).get("rows") or {}
+            rows = []
+            for item in self._bags():
+                row = self._row(item)
+                if item.stays is None:
+                    row.update(bytes=(sizes.get(item.app.id) or {}).get("bytes"), ready=None, missing=[], memory_mb=None, measured=False, held=False)
+                rows.append(row)
+        except (LookupError, OSError, ValueError, RuntimeError):
+            return {}
+        return {"draft": True, "at": time.time(), "node": {"name": node["name"]}, "apps": sorted(rows, key=self._order),
+                "hub": {"bytes": (sizes.get(HUB) or {}).get("bytes"), "orders_bytes": 0, "ready": None}, "memory": {"hub_mb": HUB_MB}}
+
+    @staticmethod
+    def _row(item: Any) -> dict[str, Any]:
+        return {"id": item.app.id, "name": item.app.name, "can": item.stays is None, "why": item.stays, "loses": item.loses, "suggested": item.suggested, "kind": item.kind}
+
+    @staticmethod
+    def _order(row: dict[str, Any]) -> tuple[Any, ...]:
+        return not row["can"], not row["suggested"], row["name"].lower()
 
     def _work_out(self, name: str) -> None:
         try:
@@ -184,19 +213,20 @@ class TravelFacet(Facet):
 
         there = Node(node["ssh"], name=node["name"])
         info = there.hello()
+        power = threading.Thread(target=travel_power.look, name="travel-power", daemon=True)      # a slow question to Windows, meanwhile
+        power.start()
         sizes, bags = self._sizes(), self._bags()
         ready, rows = info.get("ready") or {}, []
         running = {a["id"]: a["state"] for a in self.hub.snapshot()["apps"]}
         for item in bags:
-            row = {"id": item.app.id, "name": item.app.name, "can": item.stays is None, "why": item.stays, "loses": item.loses, "suggested": item.suggested,
-                   "kind": item.kind, "running": running.get(item.app.id) == "running", "hosted": bool(self._hosted(item.app))}
+            row = {**self._row(item), "running": running.get(item.app.id) == "running", "hosted": bool(self._hosted(item.app))}
             if item.stays is None:
                 have = ready.get(item.app.id) or {}
                 probe = have.get("probe") or {}
                 row.update(sizes[item.app.id], ready=self._is_ready(item, have), missing=[p["package"] for p in have.get("left") or []], tried=probe.get("ok"),
                            memory_mb=probe.get("memory_mb") or GUESS_MB[item.kind], measured=bool(probe.get("memory_mb")), held=info["record"]["apps"].get(item.app.id) == "node")
             rows.append(row)
-        rows.sort(key=lambda r: (not r["can"], not r["suggested"], r["name"].lower()))
+        rows.sort(key=self._order)
         model = info["memory"]["available_mb"] < 40 * 1024
         free = info["memory"]["available_mb"] if model else max(0, info["memory"]["total_mb"] - MODEL_MB - SYSTEM_MB - int(info.get("stack_mb") or 0))
         phones = [d for d in info["tailnet"].get("devices") or [] if str(d.get("os")).lower() in ("android", "ios")]
@@ -252,13 +282,18 @@ class TravelFacet(Facet):
             rows = saved["rows"]
             if all(item.app.id in rows for item in self._bags() if item.stays is None) and HUB in rows:
                 return rows
-        rows = {}
-        for item in self._bags():
-            if item.stays is None:
-                rows[item.app.id] = _measure(self._parts(item))
-        rows[HUB] = _measure(self._hub_parts(False))
         orders = Path(self.hub.config.data_dir) / travel_apps.HUB_ORDERS
-        rows["orders"] = _measure([{"path": str(orders), "patterns": []}])
+        asked = {**{item.app.id: self._parts(item) for item in self._bags() if item.stays is None}, HUB: self._hub_parts(False),
+                 "orders": [{"path": str(orders), "patterns": []}]}
+        rows: dict[str, dict[str, int]] = {}
+        shown = {row["id"]: row for row in self._early.get("apps") or []} | ({HUB: self._early["hub"]} if self._early else {})
+
+        def one(app: str) -> None:
+            rows[app] = _measure(asked[app])
+            if app in shown:
+                shown[app]["bytes"] = rows[app]["bytes"]                 # the page sees each one as soon as it is known
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(one, asked))
         carry.write_json(path, {"at": time.time(), "rows": rows})
         return rows
 
@@ -397,9 +432,9 @@ class TravelFacet(Facet):
         if needed * 1.2 + (4 << 30) > node["disk_free"]:
             return f"En {node['name']} no hay sitio: hacen falta {needed / 1e9:.1f} GB."
         weight = sum(self._weight(row) for row in rows) + HUB_MB + max([row.get("memory_mb") or 0 for row in rows if row.get("hosted")], default=0)
-        if weight > plan["memory"]["free_mb"]:
-            return (f"No cabe todo en la memoria de {node['name']}: hacen falta {weight / 1024:.1f} GB y con el modelo cargado quedan "
-                    f"{plan['memory']['free_mb'] / 1024:.1f}. Quita alguna app.")
+        room = plan["memory"]["free_mb"] if plan["memory"]["model_loaded"] else max(plan["memory"]["free_mb"], int(node["free_mb"]) - SYSTEM_MB)
+        if weight > room:
+            return (f"No cabe todo en la memoria de {node['name']}: hacen falta {weight / 1024:.1f} GB y quedan {room / 1024:.1f}. Quita alguna app.")
         if plan.get("held"):
             return f"En {node['name']} hay un viaje sin terminar."
         return None

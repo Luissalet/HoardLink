@@ -96,7 +96,7 @@ class Phone:
         at, last = self._login
         if not last or time.monotonic() - at > LOOK_S * 3:
             login = autostart.status()
-            last = {"can": bool(login["supported"]), "on": bool(login["installed"] or watchdog.status(int(self.hub.config.port))["installed"])}
+            last = {"can": bool(login["supported"]), "on": bool(login["installed"] or watchdog.status(int(self.hub.config.port))["enabled"])}
             self._login = (time.monotonic(), last)
         return last
 

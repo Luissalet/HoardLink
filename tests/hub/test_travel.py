@@ -746,11 +746,57 @@ def test_an_app_that_has_not_come_back_does_not_start_here(tmp_path, monkeypatch
 def test_what_would_make_a_trip_fail_is_said_first(tmp_path, monkeypatch):
     monkeypatch.delenv("HOARD_TRAVEL_PUBLIC", raising=False)
     one = facet(tmp_path, monkeypatch)
-    plan = {"node": {"name": "Spark9", "tailnet_state": "ready", "disk_free": 1 << 40}, "memory": {"free_mb": 2000}, "held": False,
+    plan = {"node": {"name": "Spark9", "tailnet_state": "ready", "disk_free": 1 << 40}, "memory": {"free_mb": 2000, "model_loaded": True}, "held": False,
             "hub": {"bytes": 10, "orders_bytes": 0}, "apps": [{"id": "a", "can": True, "bytes": 10, "memory_mb": 1700}, {"id": "b", "can": True, "bytes": 10, "memory_mb": 900, "hosted": True}]}
     assert one.refuse(plan, [], False) is None and "memoria" in one.refuse(plan, ["a"], False) and one.refuse(plan, ["b"], False) is None
+    empty = {**plan, "memory": {"free_mb": 2000, "model_loaded": False}, "node": {**plan["node"], "free_mb": 90000}}
+    assert one.refuse(empty, ["a"], False) is None, "the model is not loaded: its room is free"
     assert "Tailscale" in one.refuse({**plan, "node": {**plan["node"], "tailnet_state": "off"}}, [], False)
     assert "sitio" in one.refuse({**plan, "node": {**plan["node"], "disk_free": 1 << 30}}, [], False) and "sin terminar" in one.refuse({**plan, "held": True}, [], False)
+
+
+def test_the_names_come_before_the_sizes(tmp_path, monkeypatch):
+    """The page shows which apps can go, and how much each one held the last time, while everything is measured again."""
+    one = facet(tmp_path / "hub", monkeypatch)
+    for name in ("people", "cookhoard"):
+        database(tmp_path / name / "data" / "x.db", ["one"])
+    apps = [app(tmp_path / "people", "people", executable="python3"), app(tmp_path / "cookhoard", "cookhoard", executable="python3"), app(tmp_path / "baird", "baird")]
+    for item in apps:
+        item.data_dir = str(tmp_path / item.id / "data")
+    one.hub.apps = apps
+    one.hub.placement = type("P", (), {"state": lambda self: {"node": {"name": "Spark9", "ssh": "near"}, "location": "pc"}, "_placement_nodes": lambda self, now: {"Spark9": now}})()
+    carry.write_json(tmp_path / "hub" / "travel" / "sizes.json", {"at": 0, "rows": {"people": {"bytes": 7, "files": 1}}})
+    go_on, measured = threading.Event(), threading.Event()
+
+    def now(node):
+        sizes = one._sizes()
+        measured.set()
+        go_on.wait(20)
+        raise RuntimeError("no answer / sin respuesta" if sizes else "")
+    monkeypatch.setattr(one, "_now", now)
+    first = one.plan()
+    assert first["busy"] and first["draft"] and first["node"] == {"name": "Spark9"}
+    rows = {row["id"]: row for row in first["apps"]}
+    assert rows["baird"]["can"] is False and rows["baird"]["why"]["es"] and rows["people"]["can"] and rows["people"]["suggested"]
+    assert measured.wait(20)
+    seen = {row["id"]: row.get("bytes") for row in one.plan()["apps"]}
+    assert seen["people"] > 1000 and seen["cookhoard"] > 1000 and one.plan()["hub"]["bytes"] is not None
+    with pytest.raises(LookupError):
+        one._chosen({"apps": ["people"]})                                    # nothing starts with half a plan
+    go_on.set()
+    for _ in range(100):
+        if not one._planning:
+            break
+        time.sleep(0.05)
+    assert one._error["es"] == "sin respuesta"
+
+
+def test_a_python_of_the_pc_does_not_travel(tmp_path):
+    database(tmp_path / "x.db", ["one"])
+    for name in ("setup/py313/python.exe", "setup/py313/Lib/os.py", "env/pyvenv.cfg", "env/lib/a.py", "setup/wheels/a.whl", "setup/notes.txt"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("x")
+    assert sorted(carry.manifest(tmp_path)) == ["setup/notes.txt", "x.db"]
 
 
 def test_a_trip_cut_before_the_handover_is_told(tmp_path, monkeypatch):

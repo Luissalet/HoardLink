@@ -36,7 +36,7 @@ SQLITE_MAGIC = b"SQLite format 3\x00"
 SQLITE_NAMES = (".db", ".sqlite", ".sqlite3", ".db3")
 SIDECARS = ("-wal", "-shm", "-journal")
 #: Never data: atomic-write leftovers, locks, caches of interpreters and what a browser window leaves on one machine.
-ALWAYS_LEFT = ["*" + PART, "*.placement-tmp", "*.tmp", "*.lock", "*.pid", "*/__pycache__", "__pycache__", "*/node_modules",
+ALWAYS_LEFT = ["*" + PART, "*.whl", "*.placement-tmp", "*.tmp", "*.lock", "*.pid", "*/__pycache__", "__pycache__", "*/node_modules",
                "node_modules", "browser-profile", "*/browser-profile", "placement-elsewhere.json", "dock-origins.json",
                "Thumbs.db", "desktop.ini"]
 #: NTFS keeps 100 ns, ext4 1 ns: the same moment may differ by less than this on the two sides.
@@ -98,6 +98,9 @@ def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[
         where = os.path.relpath(folder, base).replace(os.sep, "/")
         prefix = "" if where == "." else where + "/"
         dirs[:] = sorted(d for d in dirs if not left_out(prefix + d, patterns) and not os.path.islink(os.path.join(folder, d)))
+        if "python.exe" in files or "pyvenv.cfg" in files:           # somebody's Python: it only runs on the machine that has it
+            dirs[:] = []
+            continue
         # The files of a LevelDB store are one thing: without any of them it opens empty, or older, and says nothing.
         rules = ["*" + PART] if "CURRENT" in files and any(name.startswith("MANIFEST-") for name in files) else patterns
         for name in files:

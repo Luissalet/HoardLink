@@ -180,7 +180,7 @@ def test_the_hub_can_come_back_by_itself(tmp_path, monkeypatch):
             tasks[name] = open(args[args.index("/XML") + 1], encoding="utf-16").read()
         elif what == "/Delete":
             tasks.pop(name)
-        return (0 if what != "/Query" or name in tasks else 1), ""
+        return (0 if what != "/Query" or name in tasks else 1), tasks.get(name, "")
     for module in (travel_phone.autostart, travel_phone.watchdog):
         monkeypatch.setattr(module, "_is_windows", lambda: True)
     for call in ("install", "uninstall", "status"):
@@ -191,6 +191,11 @@ def test_the_hub_can_come_back_by_itself(tmp_path, monkeypatch):
     assert phone.view()["login"] == {"can": True, "on": False}
     done = phone.login(True)
     assert done["ok"] and done["login"]["on"] and len(tasks) == 1 and str(tmp_path) in next(iter(tasks.values()))
+    name = next(iter(tasks))
+    head, tail = tasks[name].split("<Settings>")
+    tasks[name] = head + "<Settings>" + tail.replace("</Settings>", "<Enabled>false</Enabled></Settings>", 1).replace("<Enabled>true</Enabled>", "")
+    phone._login = (0.0, {})
+    assert phone.view()["login"]["on"] is False, "the task is there, switched off by the person"
     assert phone.login(False)["login"]["on"] is False and not tasks
     travel_phone.autostart.install(None)                                     # the person's own way of doing it also counts
     phone._login = (0.0, {})

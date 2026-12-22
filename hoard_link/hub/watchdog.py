@@ -29,6 +29,7 @@ import argparse
 import getpass
 import itertools
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -288,11 +289,15 @@ def uninstall(port: int = DEFAULT_PORT, *, run: Callable[..., tuple[int, str]] =
 def status(port: int = DEFAULT_PORT, data_dir: Optional[str] = None, *,
            run: Callable[..., tuple[int, str]] = _schtasks) -> dict[str, Any]:
     """Whether the task is there, and what it saw last."""
-    out: dict[str, Any] = {"ok": True, "supported": _is_windows(), "installed": False, "task": task_name(port),
+    out: dict[str, Any] = {"ok": True, "supported": _is_windows(), "installed": False, "enabled": False, "task": task_name(port),
                            "every_min": EVERY_MIN}
     if _is_windows():
         try:
-            out["installed"] = run("/Query", "/TN", task_name(port))[0] == 0
+            code, text = run("/Query", "/TN", task_name(port), "/XML")
+            out["installed"] = code == 0
+            # The person can leave the task there and switched off; its triggers have an «Enabled» of their own.
+            settings = re.search(r"<Settings>(.*?)</Settings>", text, re.DOTALL)
+            out["enabled"] = code == 0 and not (settings and re.search(r"<Enabled>\s*false", settings[1], re.IGNORECASE))
         except (OSError, subprocess.SubprocessError) as exc:
             out["error"] = str(exc)[:200]
     else:
@@ -312,6 +317,8 @@ def describe(res: dict[str, Any]) -> str:
         return "watchdog: " + str(res.get("detail") or "not installed")
     last = res.get("last") or {}
     seen = f", last look: {last.get('state')}" if last else ""
+    if res.get("enabled") is False:
+        return f"watchdog: '{res['task']}' is there but switched off{seen}"
     return f"watchdog: '{res['task']}' looks at the Hub every {res['every_min']} min{seen}"
 
 
