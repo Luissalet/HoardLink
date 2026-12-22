@@ -6,7 +6,7 @@ import pytest
 from ._hub_fakes import make_hub, serve, ui_url
 
 
-def test_home_opens_decision_before_measures_and_keeps_focus(tmp_path):
+def test_a_decision_opens_its_order_and_keeps_focus(tmp_path):
     playwright = pytest.importorskip("playwright.sync_api")
     hub = make_hub(tmp_path)
     agora = hub.facet("agora").agora
@@ -30,10 +30,10 @@ def test_home_opens_decision_before_measures_and_keeps_focus(tmp_path):
             delayed = []
             page.route("**/api/work-admission/metrics?all_spaces=1", lambda route: delayed.append(route))
             page.goto(hub.config.url + "/#hub/home")
-            attention = page.locator(".hub-attention")
-            playwright.expect(attention).to_contain_text(
-                "Today’s agenda and overdue items, unread notifications, mail, chats and incidents.")
-            playwright.expect(attention).to_contain_text("There are no pending items in this summary.")
+            page.locator("#hub-hoards-status").wait_for()             # how the machine is, and nothing that waits
+            assert page.locator(".hub-decision-row").count() == 0
+            page.goto(hub.config.url + "/#hub/pending_decisions")
+            page.get_by_text("Nothing waits for your decision").wait_for()      # but the Agora's, below
             page.locator(".hub-decision-row", has_text="Review the draft").get_by_role("link", name="Open order").click()
             heading = page.locator(f'[data-gate="{gate["id"]}"] h3')
             playwright.expect(heading).to_be_focused()
@@ -91,28 +91,28 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 assert page.locator('.ag-card', has_text='Alpha task').count() == 0
                 # On the phone: a strip of pages, or one list when there are too many to walk along.
                 pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools :is(.hub-local-nav a, option)')
-                for route, expected in [('communication', {'summaries', 'today', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
-                                        ('jobs', {'jobs', 'rules', 'flows', 'work'}),
-                                        ('home', {'home', 'resources', 'services', 'backups', 'audit', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
+                for route, expected in [('communication', {'pending_decisions', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
+                                        ('jobs', {'shortcuts', 'jobs', 'rules', 'work', 'taste'}),
+                                        ('home', {'home', 'faults', 'services', 'backups', 'audit', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
                                                   'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'compiled_ui', 'help', 'app_host'})]:
                     page.goto(base + '/#hub/' + route)
                     pages.first.wait_for(state='attached')
                     options = pages.evaluate_all("(items) => items.map(item => item.value || item.hash.replace('#hub/', ''))")
                     assert set(options) >= expected
                     for option in options:
-                        if option in ('home', 'help'):
-                            shown = '#hub-landing'
-                        else:
-                            shown = {'resources': '#hub-resources', 'today': '#ag'}.get(option, '#tab-' + option)
+                        shown = {'home': '#hub-resources', 'help': '#hub-landing', 'pending_decisions': '#hub-landing .wt'}.get(option, '#tab-' + option)
                         if pages.first.evaluate("(item) => item.tagName") == 'OPTION':
                             page.locator('#hub-context-tools > select').select_option(option)
                         else:
                             pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
                         page.wait_for_url('**/#hub/' + option)
                         page.locator(shown).wait_for()
-                        if option == 'today':              # the calendar is a page of its own
-                            page.go_back()
-                            pages.first.wait_for(state='attached')
+                # what is part of another page keeps its address, and lights the line of that page
+                for alone, within, shown in (('flows', 'work', '#tab-flows'), ('resources', 'home', '#hub-resources')):
+                    page.goto(base + '/#hub/' + alone)
+                    page.locator(shown).wait_for(state='attached')
+                    if width > 760:
+                        page.locator(f'#hub-navigation a[href="#hub/{within}"][aria-current]').wait_for()
                 # The header field opens the family's palette with the Hub's rows; its last entry runs the content search.
                 page.locator('#hub-global-search' if width > 760 else '#m-search').click()
                 palette = page.locator('.h-paleta')
@@ -184,8 +184,8 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base = hub.config.url
-                page.goto(ui_url(hub, '/#hub/home'))
-                page.locator('.hub-attention-row', has_text='Informe preparado').wait_for()
+                page.goto(ui_url(hub, '/#hub/summaries'))
+                page.locator('.sm-title', has_text='Informe preparado').wait_for()
                 page.goto(base + '/#hub/apps')
                 page.locator('#grid .card').first.wait_for()
                 page.locator('#hub-app-toolbar #search').fill('escribir una novela')

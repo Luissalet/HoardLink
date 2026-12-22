@@ -55,7 +55,7 @@ def test_hoard_flow_in_today(tmp_path, width, monkeypatch):
                 page.set_default_timeout(10000)
                 errors = []
                 page.on("pageerror", lambda exc: errors.append(str(exc)))
-                page.goto(ui_url(hub, "/#hub/home"))
+                page.goto(ui_url(hub, "/#hub/work"))
                 panel = page.locator(".hf-panel")
                 summary = panel.locator(".hf-summary")
                 summary.click()

@@ -11,16 +11,16 @@ El Hub enseña primero las cosas de la persona. Las secciones van arriba, lo de 
 | Mapa (`#map`) | La familia como una casa, encendida donde se está haciendo algo. |
 | Órdenes (`#orders`) | Encargar algo, seguir sus piezas y decidir lo que espera respuesta. |
 | Ágora (`#hub/projects`) | Espacios de trabajo, tareas, conversaciones y decisiones de cada proyecto. |
-| Bandeja (`#hub/summaries`) | Resumen, Cambios de los agentes, Avisos, Correo, Chats, Compras, Buscar, Relaciones y enlaces. |
+| Avisos (`#hub/pending_decisions`) | Por decidir (todo lo que espera tu respuesta, de cualquier app, con las entregas del Ágora debajo), Resumen, Cambios de los agentes, Correo, Chats, Compras, Navegador, Todos los avisos, Buscar, Relaciones y enlaces. Su número es el de lo que espera. |
 | Apps (`#hub/apps`) | Catálogo por categorías, búsqueda, estado y Gestionar; grupos de arranque y restaurado; qué se puede hacer. |
-| Automatizar (`#hub/shortcuts`) | Atajos, Programaciones, Cuando ocurra algo, Encargos entre apps e Historial de ejecuciones. |
-| Sistema (`#hub/home`) | La portada anterior como Resumen, y además: máquina (Estado y conexiones, Averías, Pantallas, Memoria de las apps, Servicios, Copias, Diagnóstico), memoria (central, Cerebro, Web), agentes (Capacidades, Skills, Actividad, Quién llama a quién, Eventos), código (Repositorios, Integraciones, Interfaces compiladas) y Ajustes. |
+| Automatizar (`#hub/shortcuts`) | Atajos, En marcha (los encargos entre apps y los trabajos de cada una), Lo que conservas, Cuando ocurra algo y Programaciones. |
+| Sistema (`#hub/home`) | Estado (lo que falla, y debajo todas las apps, los motores y la gráfica), Averías, Viaje, Sparks, Pantallas, Apps en reposo, Servicios, Web, Copias y Diagnóstico; memoria (central, Cerebro); agentes (Capacidades, Skills, Permisos, Quién llama a quién, Eventos), código (Repositorios, Integraciones, Interfaces compiladas) y Ajustes. |
 
 Ctrl K llega a todas las páginas. Una faceta nueva con pestaña y sin sitio asignado sale al final de Sistema. Las acciones de cada página van a la derecha de su título. La esfera, el modo, capturar, preguntar a Faustus, el tema, el idioma y los ajustes están arriba a la derecha.
 
-En el móvil las secciones van abajo (Mesa, Agenda, Bandeja, Ágora y Más), las páginas de cada una en una tira bajo su título (en Sistema, que tiene muchas, en una sola lista) y las tablas dejan solo lo que se decide.
+En el móvil las secciones van abajo (Mesa, Agenda, Avisos, Ágora y Más), las páginas de cada una en una tira bajo su título (en Sistema, que tiene muchas, en una sola lista) y las tablas dejan solo lo que se decide.
 
-Todas las direcciones de antes siguen valiendo. Las pantallas anteriores se cargan la primera vez que se abre una, así que la Mesa no espera por ellas.
+Todas las direcciones de antes siguen valiendo: `#hub/resources` es la mitad de abajo de Estado, `#hub/flows` los encargos solos y `#hub/communication` lleva a Por decidir. Las pantallas anteriores se cargan la primera vez que se abre una, así que la Mesa no espera por ellas.
 
 ## Sistema → Resumen
 
@@ -60,7 +60,7 @@ Preguntas pendientes, conversaciones y tablero se cargan en paralelo. La bandeja
 
 Cada herramienta ocupa el área principal completa. El listado de tareas y la conversación se alternan mediante **Volver**; el panel general, el tablero y los mensajes utilizan el desplazamiento del documento. Los diálogos de edición, logs y vistas especializadas conservan sus controles propios.
 
-Conexiones y motores aparecen antes de GPU, reservas y carriles en **Sistema → Estado y conexiones**. La página explica que una aplicación parada puede estar disponible bajo demanda y que un servicio sin confirmar necesita comprobarse, sin darlo por fallido. Los controles globales de arranque y parada están en **Aplicaciones**. Entrar en el Hub, descubrir aplicaciones o abrir el directorio no arranca ningún Hoard.
+Conexiones y motores aparecen antes de GPU, reservas y carriles en **Sistema → Estado**. La página explica que una aplicación parada puede estar disponible bajo demanda y que un servicio sin confirmar necesita comprobarse, sin darlo por fallido. Los controles globales de arranque y parada están en **Aplicaciones**. Entrar en el Hub, descubrir aplicaciones o abrir el directorio no arranca ningún Hoard.
 
 ## Interiores y lectura
 

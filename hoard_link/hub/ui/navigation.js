@@ -29,12 +29,12 @@
     return svg;
   }
   const groups = [
-    {id: 'home', label: ['Resumen', 'Overview'], description: ['Cómo está la máquina y qué espera por ti.', 'How the machine is and what waits for you.']},
-    {id: 'pending_decisions', label: ['Por decidir', 'To decide']},
+    {id: 'home', label: ['Estado', 'State'], description: ['Cómo está la máquina: lo que falla, las aplicaciones y los motores.', 'How the machine is: what fails, the apps and the engines.']},
+    {id: 'pending_decisions', label: ['Por decidir', 'To decide'], description: ['Todo lo que espera tu respuesta, de cualquier app.', 'Everything that waits for your answer, from any app.']},
     {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
     {id: 'projects', label: ['Ágora', 'Agora'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
-    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
+    {id: 'communication', label: ['Avisos', 'Inbox'], defaultView: 'pending_decisions', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Lo que espera tu decisión, lo que han dicho tus aplicaciones, el correo y los chats.', 'What waits for your decision, what your apps said, mail and chats.']},
     {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'shortcuts', facets: ['shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste'], description: ['Lo que se hace solo y lo que está en marcha.', 'What runs on its own and what is under way.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'workshop', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
@@ -49,7 +49,7 @@
     chats: ['Conversaciones de tus fuentes conectadas, con búsqueda y filtros.', 'Conversations from your connected sources, with search and filters.'],
     refs: ['Encuentra las relaciones entre documentos, compras y otros registros.', 'Find relationships between documents, purchases and other records.'],
     search: ['Busca destinos del Hub y contenido de las aplicaciones y el correo.', 'Find Hub destinations and content from your apps and mail.'],
-    work: ['Sigue los trabajos en marcha y consulta los que han terminado.', 'Follow running work and review completed jobs.'],
+    work: ['Los encargos entre aplicaciones y los trabajos de cada una, en marcha y terminados.', 'Errands across apps and the work of each one, running and finished.'],
     flows: ['Continúa encargos entre aplicaciones y abre sus resultados.', 'Resume cross-app deliveries and open their results.'],
     purchases: ['Compras, pedidos y su estado a lo largo del proceso.', 'Purchases, orders and their progress.'],
     taste: ['Lo que conservas y descartas de lo que proponen los agentes, para que propongan mejor.', 'What you keep and discard of what agents propose, so that they propose better.'],
@@ -58,7 +58,7 @@
     capabilities: ['Encuentra herramientas disponibles y sus requisitos.', 'Find available tools and their requirements.'],
     browser: ['Instala la extensión que lleva lo que hay en cualquier web a tus aplicaciones.', 'Install the extension that takes what is on any web page to your apps.'],
     skills: ['Elige qué procedimientos de la biblioteca de skills lleva cada aplicación para sus agentes.', 'Choose which procedures of the skill library each application carries for its agents.'],
-    agent_sessions: ['Consulta las escrituras de los agentes y sus motivos.', 'Review agent writes and their reasons.'],
+    agent_sessions: ['Qué puede hacer cada agente en cada aplicación. Lo que ha hecho está en Cambios.', 'What each agent may do in each app. What it did is under Changes.'],
     web: ['Leer páginas y buscar en la web con los servicios configurados.', 'Read pages and search the web using configured services.'],
     resources: ['GPU, reservas y carriles de navegador.', 'GPUs, leases and browser lanes.'],
     events: ['Actividad que publican las aplicaciones.', 'Activity published by applications.'],
@@ -80,7 +80,7 @@
   const labels = value => es() ? value[0] : value[1];
   const facetButtons = () => [...document.querySelectorAll('#family-tabs .tab')];
   function facetLabel(id) {
-    const plain = {jobs:['Programaciones','Schedules'],rules:['Cuando ocurra algo','When something happens'],work:['Historial de ejecuciones','Run history'],resources:['Estado y conexiones','Status and connections'],agent_sessions:['Actividad de agentes','Agent activity'],refs:['Relaciones y enlaces','Relationships and links'],repos:['Código y repositorios','Code and repositories'],audit:['Diagnóstico','Diagnostics']};
+    const plain = {jobs:['Programaciones','Schedules'],rules:['Cuando ocurra algo','When something happens'],work:['En marcha','Under way'],resources:['Apps y motores','Apps and engines'],agent_sessions:['Permisos de agentes','Agent permissions'],app_host:['Apps en reposo','Apps at rest'],refs:['Relaciones y enlaces','Relationships and links'],repos:['Código y repositorios','Code and repositories'],audit:['Diagnóstico','Diagnostics']};
     if (plain[id]) return labels(plain[id]);
     return id === 'resources' ? tr('Recursos', 'Resources') : $('#family-tabs .tab[data-tab="' + id + '"] b')?.textContent || id;
   }
@@ -116,31 +116,33 @@
   }
   // The left column belongs to the section chosen on top (shell.js): its screens, grouped, and what can be picked inside.
   const COLUMNS = {
-    orders: [[null, ['orders', 'pending_decisions']]],
+    orders: [[null, ['orders']]],
     projects: [[null, ['projects']]],
-    communication: [[null, ['summaries', 'today', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'browser']], [['Encontrar', 'Find'], ['search', 'refs']]],
+    communication: [[null, ['pending_decisions', 'summaries', 'changes', 'mailgate', 'chats', 'purchases', 'browser', 'notify']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps', 'can']]],
-    automation: [[null, ['shortcuts', 'flows', 'work']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'taste', 'jobs']]],
-    system: [[['Máquina', 'Machine'], ['home', 'resources', 'travel', 'workshop', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
+    automation: [[null, ['shortcuts', 'work', 'taste']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'jobs']]],
+    system: [[['Máquina', 'Machine'], ['home', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
-  const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Apps', 'Apps'],
-    shortcuts: ['Atajos', 'Shortcuts'], today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
+  const PAGE_LABEL = {home: ['Estado', 'State'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Apps', 'Apps'],
+    shortcuts: ['Atajos', 'Shortcuts'], today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], notify: ['Todos los avisos', 'All notifications'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
+  // Pages that are part of another one: their address still opens them, and the line of the other is the lit one.
+  const WITHIN = {flows: 'work', resources: 'home'};
   const hasPage = id => ['home', 'projects', 'apps', 'help', 'today', 'pending_decisions', 'resources'].includes(id) || facetButtons().some(b => b.dataset.tab === id);
   const pageLabel = id => PAGE_LABEL[id] ? labels(PAGE_LABEL[id]) : facetLabel(id);
   function columnOf(id) {
     if (['project', 'agora', 'projects'].includes(id)) return 'projects';
-    return Object.keys(COLUMNS).find(key => key === id || COLUMNS[key].some(([, ids]) => ids.includes(id))) || 'system';
+    id = WITHIN[id] || id; return Object.keys(COLUMNS).find(key => key === id || COLUMNS[key].some(([, ids]) => ids.includes(id))) || 'system';
   }
   function columnGroups(key) {
-    const known = new Set(Object.values(COLUMNS).flat().flatMap(([, ids]) => ids));
+    const known = new Set([...Object.keys(WITHIN), 'today', ...Object.values(COLUMNS).flat().flatMap(([, ids]) => ids)]);
     // A facet with a tab nobody placed yet still gets its line, at the end of System.
     const loose = key === 'system' ? facetButtons().map(b => b.dataset.tab).filter(id => id !== 'agora' && !known.has(id)) : [];
     return [...COLUMNS[key].slice(0, key === 'system' ? -1 : undefined), ...(loose.length ? [[['Otras', 'Other'], loose]] : []), ...(key === 'system' ? COLUMNS[key].slice(-1) : [])]
       .map(([title, ids]) => [title, ids.filter(hasPage)]).filter(([, ids]) => ids.length);
   }
   // Every page with the section it lives in, for Ctrl K.
-  const SECTION = {orders: ['Órdenes', 'Orders'], projects: ['Ágora', 'Agora'], communication: ['Bandeja', 'Inbox'], apps: ['Apps', 'Apps'], automation: ['Automatizar', 'Automate'], system: ['Sistema', 'System']};
+  const SECTION = {orders: ['Órdenes', 'Orders'], projects: ['Ágora', 'Agora'], communication: ['Avisos', 'Inbox'], apps: ['Apps', 'Apps'], automation: ['Automatizar', 'Automate'], system: ['Sistema', 'System']};
   window.hubPages = () => Object.keys(COLUMNS).flatMap(key => columnGroups(key).flatMap(([, ids]) => ids.map((id, i) => ({id, title: id === 'apps' || id === 'projects' ? labels(SECTION[key]) : pageLabel(id), section: labels(SECTION[key])}))));
   function columnLine(text, href, current, count, attention) {
     const line = link('', href, 'h-fila');
@@ -156,7 +158,7 @@
       const section = node('div', 'lado-g');
       if (title) section.append(node('h3', '', labels(title)));
       for (const id of ids) {
-        const line = columnLine(pageLabel(id), '#hub/' + id, at === id || route === id);
+        const line = columnLine(pageLabel(id), '#hub/' + id, at === id || route === id || WITHIN[at] === id);
         if (id === 'pending_decisions') { const n = line.lastChild; n.id = 'hub-global-decision-count'; n.className = 'is-attention'; n.textContent = globalDecisionCount; }
         section.append(line);
       }
@@ -204,11 +206,11 @@
     box.hidden = pages.length < 2; if (box.hidden) return;
     if (pages.length > 12) {
       const pick = node('select'); pick.setAttribute('aria-label', tr('En esta sección', 'In this section'));
-      for (const [name, ids] of columnGroups(key)) { const g = node('optgroup'); g.label = name ? labels(name) : tr('Otras', 'Other'); for (const id of ids) { const o = node('option', '', pageLabel(id)); o.value = id; o.selected = activeView() === id || route === id; g.append(o); } pick.append(g); }
+      for (const [name, ids] of columnGroups(key)) { const g = node('optgroup'); g.label = name ? labels(name) : tr('Otras', 'Other'); for (const id of ids) { const o = node('option', '', pageLabel(id)); o.value = id; o.selected = activeView() === id || route === id || WITHIN[route] === id; g.append(o); } pick.append(g); }
       pick.onchange = () => { location.hash = '#hub/' + pick.value; }; box.append(pick); return;
     }
     const nav = node('nav', 'hub-local-nav'); nav.setAttribute('aria-label', tr('En esta sección', 'In this section'));
-    for (const id of pages) { const a = link(pageLabel(id), '#hub/' + id); if (activeView() === id || route === id) a.setAttribute('aria-current', 'page'); nav.append(a); }
+    for (const id of pages) { const a = link(pageLabel(id), '#hub/' + id); if (activeView() === id || route === id || WITHIN[route] === id) a.setAttribute('aria-current', 'page'); nav.append(a); }
     box.append(nav); for (const wait of [0, 300, 1200]) setTimeout(() => { const on = nav.querySelector('[aria-current]'); if (on && !nav._moved) nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - 24; }, wait); nav.addEventListener('touchstart', () => { nav._moved = true; }, {passive: true});
   }
   function projectRows(container, limit) {
@@ -258,15 +260,6 @@
   }
   // Projects where someone waits for you come first, then the most recently active.
   const byUrgency = (a, b) => ((b.counts?.waiting || 0) > 0) - ((a.counts?.waiting || 0) > 0) || (b.last_activity || 0) - (a.last_activity || 0) || a.title.localeCompare(b.title);
-  function appLaunch(app) {
-    const button = node('button', 'hub-app-launch'); button.type = 'button'; const unavailable=app.state !== 'running' && !app.launchable;
-    const image = node('img'); image.src = window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon'; image.alt = ''; image.width = image.height = 52;
-    image.onerror=()=>{if(!image.src.endsWith('/ui/fallback-icon.svg'))image.src='/ui/fallback-icon.svg';};
-    const text = node('span'); const purpose = node('small', '', window.HubDiscovery.description(app, es())); purpose.title = app.purpose || app.id; text.append(node('strong', '', app.name), purpose);
-    const state = node('span', 'hub-launch-state', app.state === 'running' ? tr('Abrir', 'Open') : app.launchable ? tr('Iniciar y abrir', 'Start and open') : tr('Ver disponibilidad','Check availability'));
-    button.append(image, text, state, icon('arrow')); button.onclick = () => {if(unavailable){go('apps');window.hubFocusApplication?.(app.id);}else window.hubOpenApplication?.(app.id);}; return button;
-  }
-  let homeData=null, homeLoading=false, homeError=false, homeEpoch=0;
   const boards=new Map();
   function recentIds() { try { return JSON.parse(localStorage.getItem('hub.recent-projects') || '[]'); } catch (_) {return [];} }
   function rememberProject(id) {try {localStorage.setItem('hub.recent-projects',JSON.stringify([id,...recentIds().filter(x=>x!==id)].slice(0,8)));} catch (_) {}}
@@ -274,59 +267,9 @@
   function rowLink(parent,title,description,href,cls='') {
     const a=link('',href,'hub-attention-row '+cls); const text=node('span');text.append(node('strong','',title));if(description)text.append(node('small','',description));a.append(text,icon('arrow'));parent.append(a);return a;
   }
-  async function loadHome(force=false) {
-    if(homeLoading || homeData && !force) return;
-    homeLoading=true; homeError=false; const epoch=++homeEpoch;
-    const sphere=document.documentElement.dataset.sphere || '';
-    try {const [data,notices]=await Promise.all([window.HubFacets.ctx.api('/api/today'+(sphere?'?sphere='+encodeURIComponent(sphere):'')),window.HubFacets.ctx.api('/api/notify?unseen=1&limit=5'+(sphere?'&sphere='+encodeURIComponent(sphere):'')).catch(()=>null)]);
-      if(epoch!==homeEpoch)return;if(!data?.ok)throw Error('today');homeData={...data,pendingNotices:notices?.notifications || [],noticesUnavailable:!notices?.ok};
-    }catch(_){if(epoch===homeEpoch)homeError=true;}finally{if(epoch===homeEpoch){homeLoading=false;if(route==='home')show('home');}}
-  }
-  function home(container) {
-    decisionSummary(container, '*');
-    const summary=node('section','hub-summary');container.append(summary);window.HubSummaries?.mountHome(summary);
-    const today=node('section','hub-today');container.append(today);window.HubTodayHome?.mount(today);
-    const overview=node('div','hub-home-status');container.append(overview);window.HubStatus?.overview(overview);
-    const layout=node('div','hub-home-layout'); const attention=node('section','hub-attention');
-    heading(attention,tr('Necesita tu atención','Needs your attention'),tr('Abrir bandeja','Open inbox'),'#hub/communication');
-    attention.append(node('p','hint',tr(
-      'Agenda de hoy y plazos vencidos, avisos sin revisar, correo, chats e incidencias.',
-      'Today’s agenda and overdue items, unread notifications, mail, chats and incidents.')));
-    if(!homeData) {
-      attention.append(node('p','hub-empty',homeError?tr('No se ha podido consultar tu resumen. Puedes seguir entrando en tus proyectos y aplicaciones.','Your summary could not be loaded. You can still open projects and apps.'):tr('Consultando pendientes…','Checking pending items…')));
-      if(homeError){const retry=node('button','ghost',tr('Reintentar','Retry'));retry.onclick=()=>loadHome(true);attention.append(retry);}
-    } else {
-      const items=[];const agenda=homeData.agenda || {};
-      for(const x of homeData.pendingNotices || [])items.push([x.title,tr('Aviso sin revisar','Unread notification'),'#hub/notify']);
-      for(const key of ['overdue','today'])for(const x of agenda[key] || [])items.push([x.title,tr(key==='overdue'?'Vencido · ver agenda':'Hoy · ver agenda',key==='overdue'?'Overdue · view agenda':'Today · view agenda'),'#hub/today']);
-      for(const x of homeData.attention?.mail || [])items.push([x.subject || tr('Correo pendiente','Pending mail'),x.from_name || tr('Requiere revisión','Needs review'),'#hub/mailgate']);
-      for(const x of homeData.attention?.chats || [])items.push([x.snippet || x.text || tr('Mensaje pendiente','Pending message'),tr('Conversación pendiente','Pending conversation'),'#hub/chats']);
-      for(const x of homeData.system?.incidents || [])items.push([tr('Revisar ','Review ')+(apps.find(a=>a.id===x.app)?.name || x.app),tr('Hay una incidencia registrada. Consulta su estado.','An incident is recorded. Check its status.'),'#hub/audit']);
-      if(!items.length)attention.append(node('p','hub-empty',tr('No hay elementos pendientes en este resumen.','There are no pending items in this summary.')));
-      if(homeData.noticesUnavailable)attention.append(node('p','hint',tr('Los avisos no se han podido consultar. Abre la bandeja para reintentar.','Notifications could not be checked. Open your inbox to retry.')));
-      for(const item of items.slice(0,5))rowLink(attention,...item);
-      if(items.length>5)attention.append(link(tr('Ver el resto de pendientes','See remaining items'),'#hub/today','hub-text-link'));
-      const foot=node('div','hub-section-foot');foot.append(link(tr('Agenda y resumen completo','Full agenda and digest'),'#hub/today'));const refresh=node('button','ghost',tr('Actualizar','Refresh'));refresh.onclick=()=>loadHome(true);foot.append(refresh);attention.append(foot);
-    }
-    layout.append(attention);const projects=node('section','hub-resume');
-    heading(projects,tr('Continúa un proyecto','Continue a project'),tr('Ver todos','View all'),'#hub/projects');
-    const ordered=[...spaces].sort((a,b)=>{const ids=recentIds();return (ids.includes(a.id)?ids.indexOf(a.id):999)-(ids.includes(b.id)?ids.indexOf(b.id):999);});
-    const saved=spaces;spaces=ordered;projectRows(projects,3);spaces=saved;layout.append(projects);container.append(layout);
-    const appArea=node('section','hub-home-apps');heading(appArea,'Hoards',tr('Gestionar aplicaciones','Manage applications'),'#hub/apps');
-    const launches=node('div','hub-launch-grid');
-    if(window.HubStatus)window.HubStatus.launcher(launches);else for(const app of apps)launches.append(appLaunch(app));
-    appArea.append(launches);container.append(appArea);
-    const footer=node('div','hub-home-footer');
-    const commonAgora = new URL(location.href);
-    commonAgora.searchParams.set('space_id', 'ecosystem');
-    commonAgora.hash = 'agora';
-    footer.append(link(tr('Ágora común','Shared Agora'), commonAgora.href),
-      link(tr('Atajos','Shortcuts'),'#hub/shortcuts'),
-      link(tr('Estado del entorno','Environment status'),'#hub/system'),
-      link(tr('Ayuda y ajustes','Help and settings'),'#hub/help'));
-    container.append(footer);
-    if(!homeData && !homeLoading && !homeError)loadHome();
-  }
+  // System opens on how the machine is: what is wrong, and below every app and engine (#hub-resources). What waits, what the
+  // apps said, the projects and the apps to open have places of their own.
+  function home(container) { const today = node('section', 'hub-today'); container.append(today); window.HubTodayHome?.mount(today); }
   function projectQuota(container, sid, policy) {
     const section = node('section', 'hub-quota-overview');
     const settings = '/agora/?space_id=' + encodeURIComponent(sid) + '&lang=' + tr('es', 'en') + '#quota-floors';
@@ -401,19 +344,17 @@
     }
     const details=node('details','hub-project-details');details.append(node('summary','',tr('Ubicación y ajustes del proyecto','Project location and settings')),node('p','',space?.workspace || tr('Sin carpeta asociada','No associated folder')));const manage=node('button','ghost',tr('Gestionar este espacio','Manage this space'));manage.onclick=()=>go('agora');details.append(manage);section.append(details);
   }
-  function setGlobalDecisionCount(total, incomplete) {
-    globalDecisionCount = total ? String(total) + (incomplete ? '+' : '') : '';
+  function setGlobalDecisionCount(total) {
+    globalDecisionCount = total ? String(total) : '';
     const badge = $('#hub-global-decision-count');
     if (badge) badge.textContent = globalDecisionCount;
   }
-  function decisionSummary(container, sid, dedicated = false) {
+  function decisionSummary(container, sid) {
     const slot = node('div');
     container.append(slot);
     import('/ui/production_decisions.js').then(({mount}) => mount(slot, sid, {
-      hideEmpty: !dedicated,
-      dedicated,
+      hideEmpty: true,
       count: (total, incomplete) => {
-        if (sid === '*') { setGlobalDecisionCount(total, incomplete); return; }
         const badge = $('#hub-space-decision-count');
         if (badge) badge.textContent = total ? String(total) + (incomplete ? '+' : '') : '';
       },
@@ -474,7 +415,7 @@
       [tr('Motores y modelos', 'Engines and models'), tr('Qué responde ahora y qué usa la gráfica', 'What answers now and what uses the GPU'), '#hub/resources'], [tr('Copias de seguridad', 'Backups'), tr('Cuándo se hacen y qué guardan', 'When they run and what they keep'), '#hub/backups']]) line(title, what, href);
   }
   function show(next) {
-    if(next==='home' && route!=='home'){homeData=null;homeError=false;if(homeLoading){homeEpoch++;homeLoading=false;}}
+    next = {communication: 'pending_decisions', system: 'home'}[next] || next;
     if(next==='project' && route!=='project' && !boards.get(spaceId())?.loading)boards.delete(spaceId());
     if (!groups.some(group => group.id === next) && !['project', 'resources', 'agora', 'help', 'today'].includes(next) && !facetButtons().some(btn => btn.dataset.tab === next)) next = 'home';
     route = next;
@@ -493,8 +434,8 @@
     $('#hub-catalog-actions').append(...catalogActions);   // parked in the document while another page shows
     const actions = $('#hub-page-actions'); actions.replaceChildren();
     const landing = $('#hub-landing'); landing.replaceChildren();
-    if (route === 'home') { landing.hidden = false; home(landing); }
-    else if (route === 'pending_decisions') { landing.hidden = false; decisionSummary(landing, '*', true); }
+    if (route === 'home') { landing.hidden = false; home(landing); $('#hub-resources').hidden = false; }
+    else if (route === 'pending_decisions') { landing.hidden = false; import('/ui/waiting.js').then(m => { if (route === 'pending_decisions') m.mount(landing); }); }
     else if(route==='help'){landing.hidden=false;help(landing);}
     else if(route==='today'){}
     else if(route==='project'){landing.hidden=false;projectOverview(landing);}
@@ -602,14 +543,13 @@
       if (route === 'project' || route === 'agora') { loadProjects(); }
     });
     window.addEventListener('hub:spaces-changed', loadProjects);
-    window.HubFacets.ctx.bus.addEventListener('sphere',()=>{homeEpoch++;homeData=null;homeLoading=false;homeError=false;if(route==='home')show('home');});
     window.addEventListener('hub:apps', event => {
       apps = event.detail.apps || [];
       const signature = JSON.stringify(apps.map(app => [app.id, app.name]));
       if (signature !== appsSignature) { appsSignature = signature; if (route === 'home') show('home'); }
     });
     window.addEventListener('hashchange', fromLocation); window.addEventListener('popstate', fromLocation);
-    import('/ui/production_decisions.js').then(({watchPendingCount}) => watchPendingCount('*', setGlobalDecisionCount));
+    import('/ui/desk_data.js').then(({D, on}) => { const count = () => setGlobalDecisionCount(D.waiting?.total || 0); on('waiting', count); count(); });
     $('#btn-lang').addEventListener('click', () => setTimeout(() => show(route), 0));
     window.HubFacets.ctx.api('/api/coordination/config').then(config => {
       workspaceUrl = config.workspace_url || '';

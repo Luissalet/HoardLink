@@ -48,7 +48,8 @@ def test_one_list_with_how_each_is_answered(desk):
     assert status == 200 and [r["kind"] for r in rows] == ["notice", "question", "night", "proposal", "proposal", "suggestion"]          # what expires first, and the same changes only once
     assert got["counts"]["total"] == 6 and got["counts"]["expiring"] == 1 and got["counts"]["decisions"] == 7 and got["counts"]["by_app"]["notes"] == 1
     assert set(got["sources"].values()) == {"ok"} and {"agora", "capture", "materials", "night", "orders", "proposals", "shortcuts", "summaries", "world"} <= set(got["sources"])
-    assert rows[0]["id"] == "notice:7" and rows[0]["actions"][0] == {"id": "done", "label": {"es": "Hecho", "en": "Done"}, "path": "/api/summary/act", "body": {"ids": [5, 7], "action": "done"}}
+    assert rows[0]["id"] == "notice:7" and rows[0]["actions"][0] == {"id": "done", "label": {"es": "Hecho", "en": "Done"}, "path": "/api/summary/act", "body": {"ids": [5, 7], "action": "done"},
+                                                                  "undo": {"path": "/api/summary/act", "body": {"ids": [5, 7], "action": "undo"}}}
     piece = next(r for r in rows if r["kind"] == "night")
     assert piece["image"].endswith("/preview.png") and [a["id"] for a in piece["actions"]] == ["keep", "discard", "continue"] and piece["app_name"] == "Faustus"
     mine = next(r for r in rows if r["app"] == "notes")

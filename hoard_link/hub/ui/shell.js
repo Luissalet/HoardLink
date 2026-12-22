@@ -11,9 +11,9 @@ export const SECTIONS = [
   {id: 'mesa', href: '#mesa', icon: 'shelves', name: ['Mesa', 'Desk']},
   {id: 'agenda', href: '#hub/today', icon: 'deadline', name: ['Agenda', 'Calendar'], routes: ['today']},
   {id: 'map', href: '#map', icon: 'map', name: ['Mapa', 'Map'], routes: ['map']},
-  {id: 'orders', href: '#orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['making', 'orders', 'pending_decisions']},
+  {id: 'orders', href: '#orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['making', 'orders']},
   {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
-  {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'browser', 'search', 'refs']},
+  {id: 'communication', href: '#hub/pending_decisions', icon: 'bell', name: ['Avisos', 'Inbox'], routes: ['communication', 'pending_decisions', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'browser', 'search', 'refs']},
   {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps', 'can']},
   {id: 'automation', href: '#hub/shortcuts', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste']},
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
@@ -117,8 +117,8 @@ export function boot() {
   addEventListener('hashchange', here); addEventListener('popstate', here);
   on('ordered', n => badge('orders', n));
   on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
-  on('summary', () => badge('communication', D.summary?.interrupting?.count || 0));
-  Line.start(status, () => { machine(); import('/ui/desk_data.js').then(m => { m.loadThings(); m.loadDesk(); m.loadNight(); m.loadSummary(); }); });
+  on('waiting', () => badge('communication', D.waiting?.total || 0, (D.waiting?.expiring || 0) > 0));
+  Line.start(status, () => { machine(); import('/ui/desk_data.js').then(m => { m.loadThings(); m.loadDesk(); m.loadNight(); m.loadSummary(); m.loadWaiting(); }); });
   on('open faustus', () => {}); machine(); attention(); setInterval(() => { if (!document.hidden) machine(); }, 60000); setInterval(() => { if (!document.hidden) attention(); }, 120000);
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !window.hoardGestures?.palette && !window.HubPalette) { e.preventDefault(); loadSystem().then(palette); } });
   if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));

@@ -1,7 +1,7 @@
 // Living matters: what one is in the middle of, worked out by the Hub (/api/matters). A group in the left column, a filter of
 // the Desk like a project, and the menu that corrects them. Nobody has to declare one; what is changed by hand stays.
 import {$, api, appName, ask, el, esc, icon, L, menu, norm, notice, tr} from '/ui/desk_text.js';
-import {D, loadMatters, say, thing, V} from '/ui/desk_data.js';
+import {D, loadMatters, newProject, say, thing, V} from '/ui/desk_data.js';
 
 let filter = () => {};
 const by = id => D.matters.find(m => m.id === id);
@@ -42,6 +42,7 @@ export function one(at, id) {
     {label: tr('Cambiar nombre', 'Rename'), icon: 'pencil', run: async () => { const v = await ask(tr('Nombre del asunto', 'Name of the matter'), [{name: 'name', label: tr('Nombre', 'Name'), value: m.name, max: 80}]); if (v && v.name.trim() !== m.name) edit({id, name: v.name.trim()}, tr('Nombre cambiado', 'Renamed')); }},
     ...(D.matters.length > 1 ? [{label: tr('Juntar con…', 'Join with…'), icon: 'move', run: () => menu(at, D.matters.filter(x => x.id !== id).map(x => ({label: x.name, icon: 'folder', run: () => edit({id, merge: x.id}, tr(`«${x.name}» está ahora en «${m.name}»`, `“${x.name}” is now in “${m.name}”`))})))}] : []),
     ...(V.sel.size ? [{label: tr(`Añadir lo elegido (${V.sel.size})`, `Add what is chosen (${V.sel.size})`), icon: 'plus', run: () => edit({id, add: [...V.sel]}, tr(`Añadido a «${m.name}»`, `Added to “${m.name}”`))}] : []),
+    ...(m.project || !m.uris?.length ? [] : [{label: tr('Hacerlo proyecto', 'Make it a project'), detail: tr('con sus cosas', 'with its things'), icon: 'folder', run: async () => { await newProject(m.name, m.uris); loadMatters(); }}]),
     {label: m.pinned ? tr('Dejar de fijar', 'Unpin') : tr('Fijar arriba', 'Pin on top'), icon: 'shelves', run: () => edit({id, pin: !m.pinned})},
     '-', {label: tr('Cerrar el asunto', 'Close the matter'), detail: tr('las cosas se quedan', 'things stay'), icon: 'check', run: () => { if (V.matter === id) filter({matter: null}); edit({id, close: true}, tr(`«${m.name}» cerrado`, `“${m.name}” closed`)); }},
   ]);

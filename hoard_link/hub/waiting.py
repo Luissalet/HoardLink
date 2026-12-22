@@ -80,9 +80,10 @@ def _ts(value: Any) -> Optional[float]:
         return None
 
 
-def action(id: str, label: Any, path: str, body: Optional[dict[str, Any]] = None, *, ask: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+def action(id: str, label: Any, path: str, body: Optional[dict[str, Any]] = None, *, ask: Optional[dict[str, Any]] = None,
+           undo: Optional[tuple[str, dict[str, Any]]] = None) -> dict[str, Any]:
     out = {"id": id, "label": _said(label), "path": path, "body": body or {}}
-    return {**out, "ask": ask} if ask else out
+    return {**out, **({"ask": ask} if ask else {}), **({"undo": {"path": undo[0], "body": undo[1]}} if undo else {})}
 
 
 def row(id: str, kind: str, title: Any, *, text: Any = "", at: Any = None, expires: Any = None, app: str = "", uri: Any = None, type: str = "", n: int = 1,
@@ -198,7 +199,10 @@ class WaitingFacet(Facet):
 
     def _dress(self, rows: list[dict[str, Any]]) -> None:
         """What each thing is and its picture, from what the Hub keeps: no app is asked."""
-        wanted, materials = sorted({r["uri"] for r in rows if r.get("uri") and not (r.get("type") and r.get("image"))}), self.hub.facet("materials")
+        def nameless(r: dict[str, Any]) -> bool:
+            return isinstance(r["title"], str) and r["title"].startswith("hoard://")
+        wanted = sorted({r["uri"] for r in rows if r.get("uri") and (nameless(r) or not (r.get("type") and r.get("image")))})
+        materials = self.hub.facet("materials")
         if not wanted or materials is None:
             return
         known: dict[str, Any] = {}
@@ -206,13 +210,13 @@ class WaitingFacet(Facet):
             for at in range(0, len(wanted), 400):
                 part = wanted[at:at + 400]
                 marks = ",".join("?" * len(part))
-                known |= {t["uri"]: t for t in materials.rows(f"SELECT t.uri, t.type, p.aspect FROM things t LEFT JOIN previews p ON p.uri=t.uri WHERE t.uri IN ({marks})", tuple(part))}
+                known |= {t["uri"]: t for t in materials.rows(f"SELECT t.uri, t.type, t.title, p.aspect FROM things t LEFT JOIN previews p ON p.uri=t.uri WHERE t.uri IN ({marks})", tuple(part))}
         except Exception:  # noqa: BLE001 - only the pictures are lost
             logger.debug("the things of what waits could not be read", exc_info=True)
         for r in rows:
             thing = known.get(r.get("uri"))
             if thing is not None:
-                r["type"] = r.get("type") or thing["type"]
+                r["type"], r["title"] = r.get("type") or thing["type"], thing["title"] if nameless(r) and thing["title"] else r["title"]
                 r["image"] = r.get("image") or (f"/api/things/thumb?uri={quote(r['uri'], safe='')}" if thing["aspect"] else None)
 
     def _app_name(self, app_id: str) -> str:
@@ -378,7 +382,7 @@ def _proposals(facet: Any, now: float) -> list[dict[str, Any]]:
         said = both(f"{pending} {'cambio' if pending == 1 else 'cambios'}" + (f": {why}" if why else ""), f"{pending} {'change' if pending == 1 else 'changes'}" + (f": {why}" if why else ""))
         out.append(row(f"proposal:{p['app']}/{p['id']}", "proposal", p.get("title") or p.get("uri"), text=said, at=p.get("ready_at") or p.get("updated_at"), app=p["app"],
                        uri=p.get("uri"), n=pending, open=p.get("open"), ref={"app": p["app"], "id": p["id"]},
-                       actions=[action("keep", KEEP, path, {"keep": "all"}), action("discard", DISCARD, path, {"discard": "all"})]))
+                       actions=[action("keep", KEEP, path, {"keep": "all"}, undo=(path[:-6] + "undo", {})), action("discard", DISCARD, path, {"discard": "all"}, undo=(path[:-6] + "undo", {}))]))
     return out
 
 
@@ -394,7 +398,7 @@ def _night(facet: Any, now: float) -> list[dict[str, Any]]:
         out.append(row(f"night:{p['id']}", "night", p.get("title") or thing.get("title"), text=p.get("summary") or p.get("changes_text"), at=p.get("finished") or p.get("created"),
                        expires=p.get("due"), app=proposal.get("app") or thing.get("app") or "faustus", uri=thing.get("uri"), type=thing.get("type") or "",
                        image=(p.get("preview") or {}).get("image"), open=(p.get("preview") or {}).get("url") or thing.get("url"), ref={"id": p["id"]}, proposal=proposal.get("id"),
-                       actions=[action(a, label[a], path, {"decision": a}) for a in p.get("actions") or ("keep", "discard") if a in label]))
+                       actions=[action(a, label[a], path, {"decision": a}, undo=(path, {"decision": "undo"}) if a != "continue" else None) for a in p.get("actions") or ("keep", "discard") if a in label]))
     for q in got.get("questions") or []:
         thing = q.get("thing") or {}
         out.append(row(f"question:{q['id']}", "question", q.get("title"), text=q.get("question"), at=got.get("ready_at"), app="faustus", uri=thing.get("uri"), ref={"id": q["id"]},
@@ -418,11 +422,12 @@ def _notices(facet: Any, now: float) -> list[dict[str, Any]]:
             if line.get("folded") or line.get("snoozed") or line.get("expires") and line["expires"] < now:
                 continue
             ids, act, verb = line["ids"], "/api/summary/act", line.get("action")
+            back = (act, {"ids": ids, "action": "undo"})
             out.append(row(f"notice:{line['id']}", "notice", line["title"], text=line.get("detail"), at=line.get("ts"), expires=line.get("expires"), app=line.get("app") or "",
                            uri=line["thing"] if str(line.get("thing") or "").startswith("hoard://") else None, open=line.get("url"), ref={"ids": ids}, verb=verb,
-                           actions=[action("done", {"es": "Hecho", "en": "Done"}, act, {"ids": ids, "action": "done"}),
-                                    action("tomorrow", {"es": "Mañana", "en": "Tomorrow"}, act, {"ids": ids, "action": "snooze", "until": "tomorrow"}),
-                                    action("dismiss", {"es": "Apartar", "en": "Put aside"}, act, {"ids": ids, "action": "dismiss"})]))
+                           actions=[action("done", {"es": "Hecho", "en": "Done"}, act, {"ids": ids, "action": "done"}, undo=back),
+                                    action("tomorrow", {"es": "Mañana", "en": "Tomorrow"}, act, {"ids": ids, "action": "snooze", "until": "tomorrow"}, undo=back),
+                                    action("dismiss", {"es": "Apartar", "en": "Put aside"}, act, {"ids": ids, "action": "dismiss"}, undo=back)]))
     return out
 
 
@@ -452,9 +457,9 @@ def _captures(facet: Any, now: float) -> list[dict[str, Any]]:
     for e in facet.list({"state": "waiting", "limit": 100}).get("entries") or []:
         places, ask = e.get("places") or [], e.get("ask") or {}
         picked = next((p for p in places if p.get("picked")), None) if e.get("sure") else None
-        steps = [action(p["id"], p.get("label") or p.get("app_name"), "/api/capture/place", {"id": e["id"], "choice": p["id"]}) for p in ([picked] if picked else places[:3])]
+        steps = [action(p["id"], p.get("label") or p.get("app_name"), "/api/capture/place", {"id": e["id"], "choice": p["id"]}, undo=("/api/capture/undo", {"id": e["id"]})) for p in ([picked] if picked else places[:3])]
         out.append(row(f"capture:{e['id']}", "capture", e.get("title") or _said(e.get("label"))["es"], text=ask.get("text") or e.get("label"), at=e.get("at"), type=e.get("type") or "",
-                       open=f"/capture?id={e['id']}", ref={"id": e["id"]}, actions=[*steps, action("discard", DISCARD, "/api/capture/discard", {"id": e["id"]})]))
+                       open=f"/capture?id={e['id']}", ref={"id": e["id"]}, actions=[*steps, action("discard", DISCARD, "/api/capture/discard", {"id": e["id"]}, undo=("/api/capture/restore", {"id": e["id"]}))]))
     return out
 
 
@@ -466,8 +471,8 @@ def _offers(facet: Any, now: float) -> list[dict[str, Any]]:
         new, source, path = shown["result"], shown.get("source") or {}, "/api/world/decide"
         out.append(row(f"offer:{m['id']}", "offer", new.get("title"), text=both(f"Rehecho desde «{source.get('title') or ''}»", f"Made again from “{source.get('title') or ''}”"), at=shown.get("made_at"),
                        app=new.get("app") or "", uri=new.get("uri"), type=new.get("type") or "", ref={"id": m["id"]},
-                       actions=[action("keep", {"es": "Quedarse con el nuevo", "en": "Keep the new one"}, path, {"id": m["id"], "keep": True}),
-                                action("discard", {"es": "Quedarse con el de antes", "en": "Keep the old one"}, path, {"id": m["id"], "keep": False})]))
+                       actions=[action("keep", {"es": "Quedarse con el nuevo", "en": "Keep the new one"}, path, {"id": m["id"], "keep": True}, undo=("/api/world/undo", {"id": m["id"]})),
+                                action("discard", {"es": "Quedarse con el de antes", "en": "Keep the old one"}, path, {"id": m["id"], "keep": False}, undo=("/api/world/undo", {"id": m["id"]}))]))
     return out
 
 

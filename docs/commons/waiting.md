@@ -24,11 +24,14 @@ Nothing is kept here. Each row belongs to its owner and is answered through the 
 - `id` is steady. `at` and `expires` are epochs. `n` is how many decisions the row holds. `open` is a `hoard://` address or a page of the Hub.
 - `kind`: `question`, `conversion`, `notice`, `night`, `piece`, `proposal`, `shortcut`, `offer`, `gate`, `capture`, `suggestion`.
 - A row with no `actions` is decided in its own page (`open`).
+- On the Hub's page they are all under **Avisos**, «Por decidir» (`#hub/pending_decisions`), with the Agora's deliveries below.
 - `sources` says how each part of the Hub answered: `ok`, `late` (still at it: its last word counts) or `error`.
 
 ## Answering
 
 Send `body` to `path` with a POST. If the action has `ask`, the person has to write or choose something first: `{"arg": "instruction", "label": {…}, "options"?}`, and the answer goes in `body[arg]` (`args.voice` means `body["args"]["voice"]`).
+
+When it can be taken back, the action says how: `"undo": {"path", "body"}`, another POST.
 
 The same, in one route: `POST /api/waiting/act {"id": "proposal:cicero/01KD…", "action": "keep", "value"?}`. Tools: `hub_waiting` and `hub_waiting_act` (only what the person said).
 

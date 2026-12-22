@@ -102,9 +102,11 @@
     li.append(actions);
     return li;
   }
+  let newsOnly = false;                            // under «Por decidir» what waits is already said above
   function sections(target, limit = 0) {
     let left = limit || Infinity;
     for (const section of data.sections) {
+      if (limit && newsOnly && ['due', 'waiting'].includes(section.id)) continue;
       if (left <= 0) break;
       const sec = el('section', 'sm-section'); sec.dataset.section = section.id;
       const head = el('h3', '', text(section.name)); head.id = `sm-${limit ? 'home-' : ''}${section.id}`; sec.setAttribute('aria-labelledby', head.id);
@@ -267,7 +269,7 @@
     const sphere = document.documentElement.dataset.sphere || '';
     const res = await api('/api/summary' + (sphere ? '?sphere=' + encodeURIComponent(sphere) : '')).catch(() => null);
     failed = !res?.ok;
-    if (res?.ok) { data = res; loadedAt = Date.now(); }
+    if (res?.ok) { data = {counts: {}, ...res}; loadedAt = Date.now(); }
     const badge = document.getElementById('summaries-badge');
     if (badge && data) badge.textContent = data.counts.lines ? String(data.counts.lines) : '';
     render();
@@ -307,7 +309,7 @@
     load, tick: () => { if (Date.now() - loadedAt > 60000) load(); },
   });
   window.HubSummaries = {
-    mountHome(container) { homeBox = container; homeBox.classList.add('sm-home'); if (data) renderHome(); else homeBox.hidden = true; load(); },
+    mountHome(container, {news = false} = {}) { homeBox = container; newsOnly = news; homeBox.classList.add('sm-home'); if (data) renderHome(); else homeBox.hidden = true; load(); },
     refresh: load,
   };
   const waiting = document.querySelector('#hub-landing section.hub-summary:empty');

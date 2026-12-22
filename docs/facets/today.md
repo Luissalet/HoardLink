@@ -136,7 +136,7 @@ summarize?}` · `hub_ics_link` (read).
 
 ## The front page «Hoy» (facet `today_home`)
 
-The Home page (`#hub/home`, the Hub's default page) opens with «Hoy»: a greeting and the date (no personal data),
+System opens on how the machine is (`#hub/home`), and its first part is «Hoy»: a greeting and the date (no personal data),
 then six cards that say what happened and where to carry on. `GET /api/today/home[?fresh=1][&period=24h|7d]` and the
 read-only tool `hub_today_home {fresh?, period?}` answer them (module `hoard_link/hub/today_home.py`, page
 `ui/today_home.js` + `ui/today_home.css`). The blocks are composed in parallel; each has a short deadline (4.5 s from

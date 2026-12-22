@@ -457,6 +457,12 @@ class DeskFacet(Facet):
                     titles.add(fold(title))
                     projects.append({"id": "n:" + str(title), "title": title})
             taken = {u for u, p in placed.items() if p} | {r["uri"] for r in rows if r.get("project") and r["uri"] not in placed} | hidden | {p.get("uri") for p in projects}
+            matters = self.hub.facet("coming_back")
+            if matters is not None:                                        # what is already gathered in a matter is not offered again
+                try:
+                    taken |= {u for m in matters.matters().get("matters") or [] for u in m.get("uris") or []}
+                except Exception:  # noqa: BLE001 - the ideas are worth giving without them
+                    logger.debug("the matters could not be read", exc_info=True)
             refused = {r["key"] for r in self.db.query("SELECT key FROM hidden WHERE what='idea'")}
             quiet = set(desk["quiet"])
             found = groups([r for r in rows if f"{r['app']}/{r['kind']}" not in quiet and r["type"] != "data"], projects, taken=taken, refused=refused,

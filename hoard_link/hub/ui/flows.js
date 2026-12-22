@@ -223,14 +223,14 @@
       if (focus === f.flow_id) summary.focus({preventScroll: true});
     }
   }
-  // One panel, in Hoy or in its own tab: whichever is on screen holds it.
+  // One panel, on top of what is under way or on its own by its address: whichever is on screen holds it.
   let tab = null, tabEmpty = null, homeHost = null;
   const onTab = () => location.hash.startsWith('#hub/flows');
   window.HubFlows = {mount(host) {
     homeHost = host;
     if (onTab()) return;
-    if (!panel.parentElement) refresh();
-    host.append(panel);
+    if (panel.parentElement !== host) host.append(panel);
+    refresh();
   }, refresh};
   window.HubFacets.register('flows', {
     placement: 'tab', label: {es: 'Encargos entre apps', en: 'Cross-app errands'}, order: 22,
@@ -251,12 +251,9 @@
   });
   window.addEventListener('hashchange', () => {
     if (onTab() || !tab?.contains(panel)) return;
-    const head = homeHost?.isConnected && homeHost.querySelector('.hub-today-head');
-    if (head) { head.after(panel); draw(); }
+    if (homeHost?.isConnected) { homeHost.append(panel); draw(); }
     else panel.remove();
   });
-  const home = document.querySelector('#hub-landing .hub-today-head');
-  if (home) { home.after(panel); refresh(); }
   bus.addEventListener('lang', () => {
     if (tabEmpty) tabEmpty.textContent = tr('Todavía no hay encargos entre aplicaciones. Empieza uno con «Enviar a…» desde un resultado de Buscar.',
       'There are no cross-app errands yet. Start one with “Send to…” from a Search result.');

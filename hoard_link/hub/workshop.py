@@ -36,7 +36,7 @@ PICTURES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".
 class WorkshopFacet(Facet):
     id = "workshop"
     ui_scripts = ("workshop.js",)
-    ui_deferred_tab = ("workshop", "Taller", "Workshop", 7)
+    ui_deferred_tab = ("workshop", "Sparks", "Sparks", 7)
 
     def __init__(self, hub: Any, *, shell: Optional[Shell] = None, launcher: Any = None):
         super().__init__(hub)

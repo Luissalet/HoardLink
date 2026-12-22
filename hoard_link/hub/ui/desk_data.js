@@ -214,6 +214,8 @@ export async function setMode(id) { if (D.modes) { D.modes.active = id; say('mod
 export async function loadQueue() { const q = await api('/api/night/queue'); if (q.ok) { D.queue = q.queue || q.marks || q.items || []; say('jobs'); } }
 export async function loadMatters() { const m = await api('/api/matters'); if (m.ok) { D.matters = m.matters || []; D.closedMatters = m.closed || []; matters(); say('matters'); } }
 function matters() { D.matterOf = new Map((D.matters || []).map(x => [x.id, new Set(x.uris)])); if (V.matter && !D.matterOf.has(V.matter)) V.matter = null; }
+/** How many things wait for the person: the count of the one list (`/api/waiting`). */
+export async function loadWaiting() { const w = await api('/api/waiting/count'); if (w.ok) { D.waiting = w; say('waiting'); } }
 export async function loadSummary() { const s = await api('/api/summary/last'); if (s.ok) { D.summary = s; say('summary'); } }
 
 let jobTimer = 0; const settled = new Set();
@@ -271,10 +273,10 @@ export async function start() {
   if (things) { adopt(things); say('things'); say('first', false); }             // the very first time it is held until it can come in whole
   const above = Promise.all([loadNight(), loadMatters(), loadIdeas()]), wait = new Promise(ok => setTimeout(ok, 1200));
   await Promise.all([loadDesk(), loadThings(), loadModes(), ...(things ? [] : [Promise.race([above, wait])])]); say('first', false);
-  loadStale(); loadQueue(); loadJobs(true); loadSummary();
+  loadStale(); loadQueue(); loadJobs(true); loadSummary(); loadWaiting();
   listen();
   setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
-  setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); } }, 90000);
+  setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); loadWaiting(); } }, 90000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadThings(); loadNight(); } });
 }
 const later = {}; const soon = (k, fn, wait = 350) => { clearTimeout(later[k]); later[k] = setTimeout(fn, wait); };
@@ -283,7 +285,7 @@ function listen() {
   const names = {
     'materials.converted': () => { loadJobs(); loadThings(); }, 'materials.failed': loadJobs, 'materials.stale': loadStale, 'things.changed': loadThings,
     'proposal.ready': loadNight, 'proposal.changed': loadNight, 'proposal.closed': loadNight, 'night.ready': loadNight, 'night.piece.ready': loadNight,
-    'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'desk.changed': loadDesk, 'hub.agenda.changed': () => say('agenda'),
+    'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'waiting.changed': loadWaiting, 'desk.changed': loadDesk, 'hub.agenda.changed': () => say('agenda'),
     'agent.write': () => say('changes'), 'agent.undo': () => say('changes'), 'changes.undone': () => { say('changes'); loadThings(); }, 'changes.cut': () => say('changes'),
     'order.started': () => say('orders'), 'order.piece.ready': () => say('orders'), 'order.piece.stopped': () => say('orders'), 'order.changed': () => say('orders'), 'order.done': () => { say('orders'); loadThings(); }, 'matters.changed': loadMatters, 'comeback.ready': () => say('comeback'), 'comeback.changed': () => say('comeback'),
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),

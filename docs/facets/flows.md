@@ -52,8 +52,8 @@ an individual resend. Receivers implement their own receipt storage and deduplic
 `POST /api/flows` (Hub page or Hub token) starts an errand with the arguments of `hub_flow_begin`; "Send to..." in
 Search and Home uses it with one step. An errand may carry a `title` (up to 200 characters), shown instead of its id.
 `POST /api/flows/discard {flow_id}` and `hub_flow_discard` take an errand off the list, finished or not: what its steps
-did in the apps stays done, and one that is running answers `busy`. The tab Automation → Cross-app errands (`#hub/flows`)
-lists every errand; `#hub/flows?flow_id=…` opens one.
+did in the apps stays done, and one that is running answers `busy`. Automate → Under way (`#hub/work`) shows them on top of the
+work of each app, and `#hub/flows` lists every errand on its own; `#hub/flows?flow_id=…` opens one.
 
 ## Receivers
 

@@ -21,7 +21,7 @@ def test_tabs_reopen_collapsed_panel_without_expanding_on_reload(tmp_path):
             # Tools are pages of the Hub navigation now: every tab opens through its own address,
             # shows exactly its panel and survives a reload; a saved tab that no longer exists is ignored.
             page.add_init_script("if(localStorage.getItem('hub.ftab')===null){localStorage.setItem('hub.ftab','purchases');}")
-            page.goto(cfg.url)
+            page.goto(cfg.url+'/#hub/home')
             page.locator('#hub-navigation a').first.wait_for()
             page.locator('#family-tabs [data-tab=purchases]').wait_for(state='attached')
             names=page.locator('#family-tabs [data-tab]').evaluate_all('(xs)=>xs.map(x=>x.dataset.tab)')
@@ -42,9 +42,9 @@ def test_tabs_reopen_collapsed_panel_without_expanding_on_reload(tmp_path):
             page.evaluate("localStorage.setItem('hub.ftab','removed-facet')")
             page.goto(cfg.url+'/#hub/home')
             page.reload()
-            page.locator('#hub-landing .hub-home-status').wait_for()
+            page.locator('#hub-resources .hub-home-status').wait_for()
             assert page.locator('#family-panel').is_hidden()
-            assert page.locator('#hub-landing .hub-home-status').is_visible()
+            assert page.locator('#hub-resources .hub-home-status').is_visible()
             browser.close()
     finally:
         server.shutdown();server.server_close();hub.close();thread.join(timeout=2)

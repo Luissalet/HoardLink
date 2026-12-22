@@ -1,4 +1,4 @@
-/* Hoard Hub: «Taller» (facet workshop). The Sparks and the heavy jobs are drawn by Prometheus' own module (/workshop/ui.js), the same one its
+/* Hoard Hub: «Sparks» (facet workshop). The Sparks and the heavy jobs are drawn by Prometheus' own module (/workshop/ui.js), the same one its
    page uses on the phone; here go the orders between them: what is wanted, who does it, how it goes, and keeping it or not. Plain DOM, es + en. */
 (() => {
   'use strict';
@@ -227,7 +227,7 @@
     list = root.querySelector('.en-lista'); layer = root.querySelector('.en-capa'); drawn.clear(); draw();
   }
   H.register('workshop', {
-    placement: 'tab', label: {es: 'Taller', en: 'Workshop'}, order: 7,
+    placement: 'tab', label: {es: 'Sparks', en: 'Sparks'}, order: 7,
     copilot: {context: () => ({active_objects: [...open].filter(id => !id.includes('/')).map(id => ({type: 'workshop_order', id})), view: {section: 'workshop'}, pending_forms: []}), refresh: load},
     mount(container) {
       root = el('div', 'en-pagina'); container.replaceChildren(root); build();

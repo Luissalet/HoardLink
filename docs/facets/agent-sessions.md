@@ -1,10 +1,11 @@
 # Agent sessions (`agent_sessions`)
 
-"What did the agents write, and can I take it back?" Module `hoard_link/hub/agent_sessions.py`, UI tab **Sesiones de agente** / *Agent sessions*
-(`ui/agent_sessions.js`; the badge counts sessions that still have something undoable). No data of its own: it reads the write journals the
+What each agent may do in each app, and the raw journal of what they wrote. Module `hoard_link/hub/agent_sessions.py`, page System →
+**Permisos de agentes** / *Agent permissions* (`ui/agent_sessions.js`): the tokens per agent on top, the journal folded below. What agents
+changed in the person's things, with its before and after and the undo across apps, is the page **Cambios** ([undo](../commons/undo.md)). No data of its own: it reads the write journals the
 apps keep ([accountable agents](../commons/accountable-agents.md)) with the token of each app, which the hub already knows.
 
-## What the page shows
+## What the journal shows
 
 * A strip of the apps: *con diario* (journal on), *sin diario todavía* (the app does not keep one yet), *apagada* (not running).
 * Agents, newest first, each with its sessions: app, session id, number of writes (failed, undone, still undoable), the reasons given, the tools

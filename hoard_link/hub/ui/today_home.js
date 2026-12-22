@@ -461,7 +461,6 @@
       const grid = el('div', 'hub-today-grid');
       for (const key of ORDER) grid.append(card(key));
       host.append(head);
-      window.HubFlows?.mount(host);
       host.append(grid);
     }
     if (wasHere && !pendingConfirm) {
@@ -472,7 +471,6 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
-    window.HubFlows?.refresh();
     resumeChanged = false;
     const requestedPeriod = period();
     if (data.period !== requestedPeriod) delete data.blocks.memory;

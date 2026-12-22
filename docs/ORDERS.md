@@ -242,7 +242,7 @@ orders, each opening into its words and references, the plan (job, station, deli
 «sent back» when a defect is open), the pieces with their state, provenance and defects, and the person's decisions. The
 tab's badge counts the open gates. Texts in Spanish and English.
 
-**Your pending decisions** in the Hub sidebar and on Home covers all spaces. The space sidebar keeps the entry visible next to Home and Inbox, shows a zero when the space has no pending decisions, and opens its list in the centre. The servers rail marks spaces with pending decisions. All views read `GET /api/agora/pending_decisions` for the same rows and per-space counts.
+**To decide**, in the Hub's Inbox, covers all spaces, below everything else that waits for an answer. The space sidebar keeps the entry visible, shows a zero when the space has no pending decisions, and opens its list in the centre. The servers rail marks spaces with pending decisions. All views read `GET /api/agora/pending_decisions` for the same rows and per-space counts.
 
 The Hub, Agora console and Studio use the same cards. Inspect the pieces and enlarge their images, enter an optional note, and choose **Keep** or **Cancel**. An early gate counts once and offers **Keep this one** and **Discard** on each undecided variant. Keeping a variant closes the early gate. Discarding one leaves the others available. Each choice is written to the space's production decisions and the queue refreshes. **Open order**, when available from the current browser, focuses the gate in Orders, where the full order, provenance and checks remain available.
 

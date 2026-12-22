@@ -1,4 +1,4 @@
-/* Hoard Hub UI — jobs across apps ("Trabajos" / "Work"): what the family is doing right now.
+/* Hoard Hub UI — "En marcha" / "Under way": the errands across apps on top (flows.js) and the work of each app below.
    Active jobs with progress bar, GPU chip and elapsed time; finished ones below (failed only filter).
    The badge counts active jobs. Spanish and English. */
 (() => {
@@ -9,8 +9,8 @@
   const { el, api, L, fmtWhen } = ctx;
 
   const S = {
-    label: { es: "Trabajos", en: "Work" },
-    active: { es: "En marcha", en: "Active" },
+    label: { es: "En marcha", en: "Under way" },
+    active: { es: "Trabajos en marcha", en: "Running work" },
     finished: { es: "Terminados", en: "Finished" },
     failed_only: { es: "Solo fallidos", en: "Failed only" },
     none_active: { es: "Nada en marcha ahora mismo.", en: "Nothing running right now." },
@@ -25,7 +25,7 @@
     open: { es: "Abrir", en: "Open" },
   };
   const t = (k) => L(S[k]);
-  let box, activeBox, finishedBox, appSel, failedOnly, badge;
+  let box, flowsBox, activeBox, finishedBox, appSel, failedOnly, badge;
 
   function injectCss() {
     if (document.getElementById("css-work")) return;
@@ -117,6 +117,7 @@
     mount(container) {
       injectCss();
       box = container;
+      flowsBox = el("div", "wk-flows"); box.appendChild(flowsBox);
       const tools = el("div", "tab-tools");
       appSel = el("select"); const all = el("option", "", t("all_apps")); all.value = ""; appSel.appendChild(all); appSel.onchange = load;
       const lab = el("label", "hint"); failedOnly = el("input"); failedOnly.type = "checkbox"; failedOnly.onchange = load;
@@ -129,7 +130,7 @@
       finishedBox = el("div", "wk-list"); box.appendChild(finishedBox);
       pollBadge(); hubPulse(10000, pollBadge, {on: /^(work|started|queued|cancelled|hub\.job)/, slow: 30000});
     },
-    load,
+    load: () => { window.HubFlows?.mount(flowsBox); return load(); },
     tick: load,
   });
 })();
