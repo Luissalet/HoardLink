@@ -1,8 +1,9 @@
 /* Hoard Hub — what Ctrl/⌘ + K offers besides the common gestures. The palette itself is the family's
    (/api/family/gestures.js); the Hub adds its own rows to it: every page and Agora space, what can be done with each app
    (start, stop, restart, keep alive, its log), everything at once, Faustus, theme and language, saved searches, pins, the
-   modes, and the central memory while you type. A memory hit opens the exact place in its app through «Abrir por URI»
-   (open_uri.js), or the app's home when the app cannot go there; then Shift+Enter opens the memory's own page of the item.
+   modes, and, below what the apps have, what only the memory has while you type (/api/find/memory: each thing once, with its
+   text). A memory hit opens the exact place in its app through «Abrir por URI» (open_uri.js), or the app's home when the app
+   cannot go there; then Shift+Enter opens the memory's own page of the item.
    Anything that stops something, and opening something of a stopped app, asks first inside the palette. A leading «>»
    brings the actions forward. Every command runs through the paths the page already uses. */
 (() => {
@@ -13,7 +14,7 @@
   const tr = (spanish, english) => es() ? spanish : english;
   const fold = value => String(value || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLocaleLowerCase();
   const RECENT_KEY = 'hub.palette.recent', RECENT_HITS_KEY = 'hub.palette.recent-hits';
-  const MEMORY_MIN = 2, MEMORY_LIMIT = 8;
+  const MEMORY_MIN = 2, MEMORY_LIMIT = 5;
   const isFamilyAddress = value => value.startsWith('hoard://') && !/\s/.test(value);
   const addressLabel = where => where.reason === 'memory_page' ? window.HubOpenUri.memoryLabel()
     : tr('Abrir dirección de familia', 'Open family address');
@@ -169,18 +170,13 @@
   function hitCommand(hit, group, {confirmStart = true} = {}) {
     const where = hit.open || {};
     // The origin app; an app hosted inside another is named with its host (it is hidden from the app list).
-    const origin = where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app);
-    const parts = [origin];
-    if (hit.scope?.sphere) {
-      const {sphere, project, world} = hit.scope;
-      const name = sphere === 'personal' ? 'Personal' : sphere === 'work' ? tr('Trabajo', 'Work') : sphere;
-      parts.push([name, project, world].filter(Boolean).join(' · '));
-    }
-    if (hit.locator) parts.push(window.HubWords?.where(hit.locator) || hit.locator);
-    const exact = !!(where.ok && where.exact), unavailable = where.action === 'unavailable' || where.ok === false;
+    const place = hit.locator && window.HubWords?.where(hit.locator);
+    const parts = [hit.own ? tr('Memoria', 'Memory') : where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app),
+      place !== hit.locator && place];                    // a place that nobody has words for is not said
     const cmd = {id: 'hit:' + hit.uri + (hit.locator ? '#' + hit.locator : ''), mode: 'go', group, title: hit.title || hit.uri,
-      detail: [...parts, hit.snippet].filter(Boolean).join(', '), keywords: '', icon: 'memory', hit, always: true,
-      badge: unavailable ? tr('no se puede abrir', 'cannot open') : exact ? tr('exacto', 'exact') : tr('portada', 'home page'), after: hit.date ? window.HubOpenUri?.relative(hit.date) || when(hit.date) : '',
+      detail: parts.filter(Boolean).join(', '), piece: hit.found?.text ? hit.found : null, keywords: '', icon: 'memory', hit, always: true,
+      badge: where.action === 'unavailable' || where.ok === false ? tr('no se puede abrir', 'cannot open') : '',
+      after: hit.date || hit.updated ? window.HubOpenUri?.relative(hit.date || hit.updated) || when(hit.date || hit.updated) : '',
       appIcon: where.app || hit.app, run: () => openHit(hit)};
     // Its app cannot go to the exact place and the memory runs: the memory's own page of the item, as a second way in.
     if (where.reason !== 'memory_page' && window.HubOpenUri?.memoryPage(where)) cmd.memory = () => window.HubOpenUri.openMemory(hit);
@@ -200,17 +196,10 @@
   }
 
   async function recallEverywhere(q, signal) {
-    const params = new URLSearchParams({q, limit: MEMORY_LIMIT, sources: 'memory', scope_mode: 'all',
-      passages: 1, facets: 1, dates: 1, matched_terms: 1});
-    const response = await fetch('/api/search?' + params, {signal});
-    const result = await response.json();
-    const group = result.groups?.find(g => g.knowledge);
-    const hits = await Promise.all((group?.results || []).map(async h => {
-      const uri = h.ref || h.id;
-      const open = h.ref && !h.open?.action ? await window.HubOpenUri.resolve(uri, h.locator, signal) : h.open;
-      return {...h, uri, open};
-    }));
-    return {...result, hits, apps: result.facets?.apps};
+    const result = await (await fetch('/api/find/memory?' + new URLSearchParams({q, limit: MEMORY_LIMIT}), {signal})).json();
+    const hits = await Promise.all((result.things || []).map(async h =>
+      h.open?.action ? h : {...h, open: await window.HubOpenUri.resolve(h.uri, h.locator, signal)}));
+    return {...result, hits};
   }
 
   async function resolveAddress(address, signal) {
@@ -239,9 +228,9 @@
       return [row({...cmd, title: addressLabel(cmd.hit.open)})];
     }
     const memory = q.length >= MEMORY_MIN && !actions && window.HubOpenUri ? await recallEverywhere(q, signal).catch(error => { if (error?.name === 'AbortError') throw error; return {ok: false}; }) : null;
-    const recents = recent(), saved = recentHits(), central = tr('Memoria central', 'Central memory');
+    const recents = recent(), saved = recentHits(), central = tr('En la memoria', 'In the memory');
     const all = [...pinnedCommands(typed), ...savedSearchCommands(typed), ...(typed ? [] : recents.filter(id => saved[id]).map(id => hitCommand(saved[id], central))), ...pages(), ...projectCommands(),
-      ...appCommands().filter(cmd => !cmd.id.startsWith('open:') || cmd.app.state !== 'running'), ...globalActions(), ...(window.HubPaletteSources || []).flatMap(source => source()), ...(memory?.hits || []).map(hit => hitCommand(hit, central))];
+      ...appCommands().filter(cmd => !cmd.id.startsWith('open:') || cmd.app.state !== 'running'), ...globalActions(), ...(window.HubPaletteSources || []).flatMap(source => source()), ...(memory?.hits || []).map(hit => ({...hitCommand(hit, central), below: true}))];
     // The words are matched there without the «>».
     const lead = text.startsWith('>') ? words(q) : null;
     const out = all.filter(cmd => !lead || cmd.mode !== 'go' && lead.every(w => fold([cmd.title, cmd.detail, cmd.keywords, cmd.group].join(' ')).includes(w)))
@@ -252,8 +241,8 @@
   const words = value => fold(value).split(/\s+/).filter(Boolean);
   function row(cmd, {actions = false, always = false} = {}) {
     const content = cmd.id === 'search:content';
-    return {id: cmd.id, group: cmd.group, title: cmd.title, detail: cmd.detail || '', keywords: cmd.keywords || '', badge: cmd.badge, after: cmd.after, danger: cmd.danger, confirm: cmd.confirm, confirmLabel: cmd.confirmLabel,
-      always: always || !!cmd.always, weight: content ? -60 : cmd.recent ? 9 : cmd.id.startsWith('pin:') ? 7 : cmd.hit ? 2 : cmd.id.startsWith('go:') ? 5 : 1,
+    return {id: cmd.id, group: cmd.group, title: cmd.title, detail: cmd.detail || '', keywords: cmd.keywords || '', badge: cmd.badge, after: cmd.after, piece: cmd.piece, danger: cmd.danger, confirm: cmd.confirm, confirmLabel: cmd.confirmLabel,
+      always: always || !!cmd.always, weight: content ? -60 : cmd.recent ? 9 : cmd.id.startsWith('pin:') ? 7 : cmd.below ? -1 : cmd.hit ? 2 : cmd.id.startsWith('go:') ? 5 : 1,
       quiet: !cmd.recent && !actions && (cmd.mode === 'actions' || cmd.id.startsWith('open:')), ...(cmd.hit ? {thing: {uri: cmd.hit.uri, title: cmd.hit.title, app: cmd.hit.app}} : {}),
       icon: {search: 'search', projects: 'note', memory: 'data'}[cmd.icon] || (cmd.app ? 'app' : 'go'), run: () => { remember(cmd); return cmd.run(); }, ...(cmd.memory ? {alt: {run: cmd.memory}} : {})};
   }

@@ -1,4 +1,4 @@
-"""What the Hub adds to the family's palette, in a real browser: the central memory while typing (exact place, the app's home,
+"""What the Hub adds to the family's palette, in a real browser: what only the memory has while typing (exact place, the app's home,
 start first), the memory's own page of an item with Shift+Enter, a pasted family address, confirmations, the memory's exact
 total with the content search, and the memory down."""
 import time
@@ -73,15 +73,15 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                     palette.locator('input').wait_for()
                     page.keyboard.insert_text(text)
 
-                # Typing asks the central memory: passages with their app, place, how long ago, and whether they open the exact place.
+                # Typing asks the memory too: each thing with its app, place, how long ago and the piece that answers.
                 ask('letter')
                 first = rows.filter(has_text='Insurance letter')
                 first.wait_for()
-                assert "Kafka's Hoard" in first.inner_text() and 'página 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'exacto' in first.inner_text()
-                assert 'portada' in rows.filter(has_text='Letter carrier').inner_text()
+                assert "Kafka's Hoard" in first.inner_text() and 'página 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'the roof' in first.locator('.trozo').inner_text()
+                assert not any(word in palette.inner_text() for word in ('exacto', 'portada', 'Memoria central'))
                 content = rows.filter(has_text='todo el contenido')
                 assert '3 resultados en la memoria' in content.inner_text() and "Kafka's Hoard 1" in content.inner_text()
-                assert palette.locator('h4', has_text='Memoria central').count() == 1
+                assert palette.locator('h4', has_text='En la memoria').count() == 1
                 assert not shown and not started
                 first.click()
                 wait_for(lambda: shown)

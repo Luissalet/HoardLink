@@ -14,6 +14,12 @@ itself says about types, apps and dates only leans. The answer is
 - `understood`: the words, types, apps and dates that were read in the phrase;
 - `meaning`: `ready`; `loading` (ask again in a second); `off` (the encoder is not installed: words only).
 
+`GET /api/find/memory?q=…&limit=5` is what goes below: what only the memory has with those words (`find_memory.py`). Each thing once, and
+not at all when `/api/find` gives it already: a passage of a thing of an app, a card of the memory about one («identity …», its number, where it
+came from) and the thing itself are the same thing, said by the name a person knows it by. A note of the memory comes with its text, without
+numbers, brackets or headings (`own: true`). An answer that has less than 60 % of what was asked is not said, nor a name with nothing under it.
+`total` and `apps` count all that the memory has with those words. `hub_find {memory: true}` adds the same.
+
 `GET /api/find` without words answers nothing and leaves the encoder loaded: ask it when a search box opens.
 `POST /api/find/picked {q, uri}` says that somebody opened that result: it goes first the next time.
 `POST /api/find/which {text, types?, apps?}` gives the one thing a phrase names: `{sure, thing, others}`. `sure` is false when two are
@@ -35,7 +41,8 @@ It is filled by one thread at the lowest priority:
 3. the content of each thing, one request at a time: its text (`/api/family/material`) or what its preview says. Previews of sound, video,
    images, slides and models are not asked for, only read when somebody has looked at them. An app that is asleep is not woken for each one: every
    twenty minutes, when there is nothing else to read, one that sleeps and has something unread is asked for two minutes;
-4. what Mopple keeps (`GET /api/store/feed`), newest first, then what is new;
+4. what Mopple keeps (`GET /api/store/feed`), newest first, then what is new; its own cards about a thing that an app has are left out, and its
+   notes go in as they read;
 5. vectors, eight passages at a time.
 
 The index is made of what the apps hold: when its tables change shape it is made again by itself, and only what was picked stays. A thing that
@@ -50,7 +57,8 @@ the vectors leave the memory after 15 minutes without use.
 Candidates come from words (BM25), from meaning (every passage is compared, in whole numbers of 8 bits; above 80,000 passages a third of each
 vector chooses which to compare whole) and from type, app and date. Each candidate gets one score: how much of what was asked it has, weighing rare words more and the title more than the content; how
 close it is in meaning, against what an unrelated thing would be; and small pushes for the type, the app, the date, being recent and having been
-picked. The weights are `W` in `find_index.py`.
+picked. The weights are `W` in `find_index.py`. A thing with less than 40 % of what was asked and nothing like it in
+meaning is not given.
 
 ## The encoder
 

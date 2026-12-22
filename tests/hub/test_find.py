@@ -10,7 +10,7 @@ from datetime import date
 import pytest
 
 from hoard_link import encoder
-from hoard_link.hub import find_words as fw, procs
+from hoard_link.hub import find_memory as fmem, find_words as fw, procs
 from hoard_link.hub.find_index import FindIndex, passages, plain
 
 from ._hub_fakes import http, serve, ui_headers
@@ -348,3 +348,40 @@ def test_the_packages_also_in_an_environment_without_pip(tmp_path, monkeypatch):
     assert encoder.install()["ok"] and len(ran) == 1 and ran[0][0] == "/bin/uv" and ran[0][-1].startswith("tokenizers")
     answers.append(1)
     assert encoder.install() == {"ok": False, "error": "no"}
+
+
+# ---- what the memory answers ---------------------------------------------------------------------------------------------------
+
+def _card(kind, title, snippet, key, app="faustus", **more):
+    return {"app": app, "kind": kind, "title": title, "snippet": snippet, "ref": f"hoard://{app}/{kind}/{key}", "date": "2026-12-09T00:15:18+00:00", **more}
+
+
+EVENT = "… d_7abcdefgh123 Enlaces: [[Avisos Tren]] Origen: kafka · kafka.document.archived · 2026-11-21 06:50 ([[identity Avisos Tren d_7abcdefgh123]]) ## Relations *(nada por ahora …"
+MEMORY = [
+    _card("entity", "Avisos Tren", "Avisos Tren", "2b" * 32),
+    _card("note", "Avisos Tren", EVENT, "0f" * 32),
+    _card("note", "identity Avisos Tren d_7abcdefgh123", EVENT, "81" * 32),
+    _card("document", "capture", "71. **[uno/dos](https://example.org/uno/dos)** · ⭐ — 📌 — Capa propia de avisos.", "capture-71", "darwin", locator="capture:text"),
+    _card("source", "uno/dos", "Capa propia de avisos", "71", "darwin"),
+    _card("note", "Acuerdo con la gestoría", "Los avisos los manda [[Inés|Inés Robledo]] los lunes. Ver legacy-brain-0555aa", "aa" * 32, open={"ok": False}),
+    _card("note", "Otra cosa", "Nada que ver con lo que se pregunta", "bb" * 32),
+]
+
+
+def test_the_memory_says_each_thing_once_and_in_words():
+    asked = fw.read("avisos", TODAY)
+    paper = {"uri": "hoard://kafka/document/d_7abcdefgh123", "app": "kafka", "title": "Aviso del tren"}
+    told = fmem.tell(MEMORY, asked, [paper], limit=9)
+    assert [(t["app"], t["title"]) for t in told] == [("darwin", "uno/dos"), ("faustus", "Acuerdo con la gestoría")]
+    note = told[1]["found"]
+    assert note["text"] == "Los avisos los manda Inés Robledo los lunes. Ver" and [note["text"][a:b] for a, b in note["marks"]] == ["avisos"]
+    alone = fmem.tell(MEMORY, asked, [], limit=9)                          # the paper is not in sight: its card stands for it, once
+    assert [t["uri"] for t in alone if t.get("of")] == [paper["uri"]]
+    assert not re.search(r"identity|legacy|d_7abc|\[\[|##|Origen", " ".join(t["title"] + t["found"]["text"] for t in alone))
+
+
+def test_the_index_keeps_what_the_memory_has_and_nobody_else():
+    assert fmem.keeps({"title": "identity Avisos Tren d_7abcdefgh123", "text": EVENT}, "faustus") is None
+    assert fmem.keeps({"title": "Avisos Tren", "text": "Avisos Tren"}, "faustus") is None
+    assert fmem.keeps({"title": "Pan", "text": "El de [[Lola]] sube mejor con masa madre"}, "faustus") == ("Pan", "El de Lola sube mejor con masa madre")
+    assert fmem.keeps({"title": "capture", "text": "d_7abcdefgh123"}, "darwin") == ("capture", "d_7abcdefgh123")

@@ -31,7 +31,7 @@ from typing import Any, Optional
 from urllib.parse import quote
 
 from .. import encoder, fam_materials as fm
-from . import find_words as fw
+from . import find_memory as fmem, find_words as fw
 from .facets import Facet, Request, deny_anonymous
 from .find_index import FindIndex
 
@@ -49,6 +49,7 @@ WAKE_S, VISIT_S = 1200.0, 120.0 # now and then one app that sleeps is woken, for
 MEMORY_S = 120.0
 MEMORY_URIS_S = 7 * 86400.0
 SURE, NEAR = 0.65, 0.08        # :meth:`FindFacet.which`: good enough by itself, and too close to the next to choose
+FEW = 0.4
 NAMED = 0.85                    # this much of what was asked is in the title: the phrase is the name of that thing
 #: Formats whose text says it all, best first.
 READABLE = ("text/markdown", "page/markdown", "recipe/markdown", "document/md", "text/plain", "document/txt", "text/srt", "text/vtt", "text/html", "page/html", "code/text")
@@ -417,6 +418,10 @@ class FindFacet(Facet):
             self._memory_at = now + MEMORY_S
             return False
         self._doing = "mopple"
+        if self.index.meta("memory:said") != "1":                       # an index of before kept the cards of the memory as they are written
+            self.index.drop(self.index.known("memory"))
+            for key, value in (("memory:before", ""), ("memory:after", ""), ("memory:said", "1")):
+                self.index.meta(key, value)
         back, news = self.index.meta("memory:before"), self.index.meta("memory:after")
         query = f"after={quote(news, safe='')}" if news else ""
         walking = back != "done"
@@ -458,8 +463,10 @@ class FindFacet(Facet):
             if ref is None or item.get("kind") in SKIP_KINDS or not str(item.get("title") or item.get("text") or "").strip():
                 continue
             known = kinds.get((ref.app, ref.kind)) or {}
-            text = str(item.get("text") or "")
-            title = str(item.get("title") or "").strip() or " ".join(text.split())[:90]
+            kept = fmem.keeps(item, ref.app)
+            if kept is None:
+                continue
+            title, text = kept[0] or " ".join(kept[1].split())[:90], kept[1]
             type_ = known.get("type") or MEMORY_TYPES.get(str(item.get("kind") or "")) or "text"
             rows.append(self._row({"uri": item["uri"], "app": ref.app, "kind": ref.kind, "type": type_, "title": title, "summary": "",
                                    "project": item.get("project"), "updated": fm.iso(item.get("updated")) or "", "created": fm.iso(item.get("created")) or "",
@@ -553,10 +560,33 @@ class FindFacet(Facet):
             model = encoder.load()
             vector = model.encode([asked.meaning], kind="query")[0] if model is not None else None
         got = self.index.search(asked, vector, limit=max(1, min(100, int(limit or 12))), today=today, types=types, apps=apps, since=since, until=until, people=self._relations())
+        # Less than this of what was asked, and nothing like it in meaning: a word in common is not an answer.
+        got["hits"] = [h for h in got["hits"] if not asked.terms or h["words"] >= FEW or h["meaning"] >= 0.45]
         things = self._dress(got["hits"])
         return {"ok": True, "q": asked.text, "things": things, "named": self._clear(things) and got["hits"][0]["words"] >= NAMED,
                 "understood": self._understood(asked), "meaning": self._meaning_state(ready),
                 "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+
+    def memory(self, q: Any, limit: int = 5) -> dict[str, Any]:
+        """What only the memory has of ``q``, below what :meth:`find` gives: each thing once, by the name a person knows it by,
+        and what is a note of the memory with its text. ``total`` and ``apps`` count all that it holds with those words."""
+        text, facet = str(q or "").strip(), self.hub.facet("search")
+        if not text or facet is None:
+            return {"ok": True, "q": text, "things": [], "memory": "down" if facet is None else "up", "total": 0, "apps": []}
+        got = facet.search(text, limit=30, passages=True, options={"scope_mode": "all", "dates": True, "matched_terms": True}, facets=True, sources="memory")
+        group = next((g for g in got.get("groups") or [] if g.get("knowledge")), {})
+        shown = self.find(text, limit=40)["things"]
+        app_names, kinds = self._names()
+        names, rows = {a.id: a.name for a in self.hub.apps}, []
+        for row in fmem.tell(group.get("results") or [], fw.read(text, date.today(), apps=app_names, kinds=kinds), shown, limit=max(1, min(20, int(limit or 5)))):
+            kept = self.materials.rows("SELECT title, kind, type, updated FROM things WHERE uri=?", (row["uri"],)) if self.materials is not None else []
+            if row.pop("of", False) and not kept:
+                continue                                                # it speaks of something that its app no longer has
+            known = (self.materials.registry().kinds.get((row["app"], row["kind"])) if self.materials is not None else None) or {}
+            rows.append({**row, **{k: v for k, v in (kept[0] if kept else {}).items() if v}, "app_name": names.get(row["app"], ""),
+                         "type": (kept[0]["type"] if kept else "") or known.get("type") or MEMORY_TYPES.get(row["kind"]) or "text"})
+        return {"ok": bool(got.get("ok")), "q": text, "things": rows, "memory": got.get("memory"), "total": got.get("total"), "apps": (got.get("facets") or {}).get("apps") or [],
+                **{k: got[k] for k in ("error", "code") if got.get(k)}}
 
     def which(self, text: Any, *, types: Any = (), apps: Any = ()) -> dict[str, Any]:
         """The one thing a phrase names («la presentación del consejo»), and whether it is clear or has to be asked."""
@@ -654,13 +684,15 @@ class FindFacet(Facet):
 
     # -- HTTP and tools ------------------------------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
-        if req.path not in ("/api/find", "/api/find/status"):
+        if req.path not in ("/api/find", "/api/find/status", "/api/find/memory"):
             return None
         denied = deny_anonymous(req)
         if denied:
             return denied
         if req.path == "/api/find/status":
             return self.status()
+        if req.path == "/api/find/memory":
+            return self.memory(req.q("q") or "", limit=req.q_int("limit", 5))
         return self.find(req.q("q") or "", limit=req.q_int("limit", 12), types=req.q("type") or "", apps=req.q("app") or "", since=req.q("since") or "", until=req.q("until") or "")
 
     def post(self, req: Request) -> Optional[Any]:
@@ -695,7 +727,8 @@ class FindFacet(Facet):
                 "q": {"type": "string", "description": "What the person would say: «el pdf del seguro que me mandaron en otoño»."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 50, "default": 8},
                 "types": {**several, "description": "Only these types (document, image, mesh, text...)."}, "apps": {**several, "description": "Only these apps (ids)."},
-                "since": {**text, "description": "Only from this day (ISO)."}, "until": {**text, "description": "Only up to this day (ISO)."}},
+                "since": {**text, "description": "Only from this day (ISO)."}, "until": {**text, "description": "Only up to this day (ISO)."},
+                "memory": {"type": "boolean", "description": "Also what only the memory has with those words, apart, in «memory»."}},
                 "required": ["q"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }, {
@@ -712,6 +745,8 @@ class FindFacet(Facet):
             found = self.find(a.get("q"), limit=a.get("limit") or 8, types=a.get("types"), apps=a.get("apps"), since=a.get("since") or "", until=a.get("until") or "")
             keep = ("uri", "app", "kind", "type", "title", "summary", "updated", "project", "formats", "running", "memory")
             found["things"] = [{**{k: t[k] for k in keep if t.get(k) not in (None, "", [])}, **({"found": t["found"]["text"]} if t["found"]["text"] else {})} for t in found["things"]]
+            if a.get("memory"):
+                found["memory"] = [{**{k: t[k] for k in ("uri", "app", "title", "updated") if t.get(k)}, "found": t["found"]["text"]} for t in self.memory(a.get("q"))["things"]]
             return found
         return {"hub_find": hub_find, "hub_find_index": lambda a: self.act(str(a.get("action") or "")) if a.get("action") else self.status()}
 
