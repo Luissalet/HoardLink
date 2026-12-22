@@ -19,6 +19,7 @@
 .vt-l+.vt-l{border-top:1px solid var(--hoard-linea-suave)}
 .vt-l:hover{background:var(--hoard-pasar)}
 .vt-l[aria-current]{background:var(--hoard-elegido);box-shadow:inset 2px 0 0 var(--hoard-acento)}
+.vt-l[aria-current] .h-ins-x{background:linear-gradient(var(--hoard-peligro-velo),var(--hoard-peligro-velo)),var(--hoard-base)}
 .vt-l:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:-2px}
 .vt-l.fuera{opacity:0;transform:translateX(14px)}
 .vt-i{color:var(--hoard-tinta-3);align-self:start;padding-top:2px;display:flex}
@@ -47,11 +48,11 @@
 @media (max-width:760px){
  .vt{grid-template:52px minmax(0,1fr)/minmax(0,1fr);grid-template-areas:"cab" "cen"}.vt-izq,.vt-der{display:none}
  .vt-cab{padding:0 10px 0 4px}.vt-cab>b{display:none}.vt-cab .h-btn{height:40px}
- .vt-res{padding:12px 14px;font-size:14px;line-height:21px}.vt-cen h2{height:44px;padding:0 6px 0 14px;font-size:15px}.vt-cen h2 .h-btn{height:40px}.vt-cen h3{padding:12px 14px 2px}
- .vt-lead{padding:10px 14px 0;font-size:14px;line-height:20px}
- .vt-l{grid-template-columns:minmax(0,1fr);gap:4px;padding:11px 14px 12px}.vt-i{display:none}.vt-q>b{font-size:15px;line-height:20px}.vt-q .dos{font-size:13.5px;line-height:19px}.vt-m{display:block;margin:0}
+ .vt-res{padding:12px 14px;font-size:var(--hoard-f3);line-height:21px}.vt-cen h2{height:44px;padding:0 6px 0 14px;font-size:15px}.vt-cen h2 .h-btn{height:40px}.vt-cen h3{padding:12px 14px 2px}
+ .vt-lead{padding:10px 14px 0;font-size:var(--hoard-f3);line-height:20px}
+ .vt-l{grid-template-columns:minmax(0,1fr);gap:4px;padding:11px 14px 12px}.vt-i{display:none}.vt-q>b{font-size:15px;line-height:20px}.vt-q .dos{font-size:var(--hoard-f2);line-height:19px}.vt-m{display:block;margin:0}
  .vt-l[aria-current]{background:none;box-shadow:none}
- .vt-b{justify-content:stretch;min-width:0;padding-top:4px}.vt-b .h-btn{flex:1;height:44px;font-size:14px}
+ .vt-b{justify-content:stretch;min-width:0;padding-top:4px}.vt-b .h-btn{flex:1;height:44px;font-size:var(--hoard-f3)}
  .vt-cen .mz-mas{margin:4px 14px;height:44px}
 }
 @media (prefers-reduced-motion:reduce){.vt-l{transition:none}}

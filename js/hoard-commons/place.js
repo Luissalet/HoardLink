@@ -112,8 +112,10 @@ export function track(uri, options = {}) {
   open.set(uri, visit); if (auto && auto !== visit && !options.auto) { auto.end(); auto = null; }
   card(uri).then((found) => {
     if (open.get(uri) !== visit) return; visit.card = found;
-    if (found.place?.view != null && typeof options.restore === 'function' && !visit.used && !options.stay) { try { options.restore(found.place.view, found); } catch (error) { console.warn('place', error); } }
-    if (options.tell !== false) tell(visit, found);
+    let went = false;
+    if (found.place?.view != null && typeof options.restore === 'function' && !visit.used && !options.stay) { try { options.restore(found.place.view, found); went = true; } catch (error) { console.warn('place', error); } }
+    // Once the page has gone there: what is on screen then decides how it is said.
+    if (options.tell !== false) setTimeout(() => { if (open.get(uri) === visit) tell(visit, found, went && alike(read(options.view), found.place.view)); }, options.settle ?? 700);
   });
   return visit.end;
 }
@@ -155,12 +157,13 @@ export function sentences(found) {
 const spoken = new Set();
 /** The margin of the thing (`<hoard-related>`) is in view: it says it there. */
 const inMargin = (uri) => [...document.querySelectorAll('hoard-related')].some((n) => { const r = n.getBoundingClientRect(); return (n.getAttribute('uri') || '').split('#')[0] === uri && r.height > 0 && r.width > 0 && r.top < innerHeight && r.bottom > 0; });
-function tell(visit, found) {
+const alike = (a, b) => { const plain = (v) => JSON.stringify(v, (_k, x) => (typeof x === 'number' ? Math.round(x * 50) / 50 : x)); return plain(a) === plain(b); };
+function tell(visit, found, there = false) {
   const said = sentences(found); const g = window.hoardGestures;
   if (!said || found.days < 2 || spoken.has(visit.uri) || document.querySelector(`hoard-place[uri="${CSS.escape(visit.uri)}"]`) || inMargin(visit.uri) || !g?.toast || g.off === true) return;
   const key = 'hoard-place.' + visit.uri; try { if (localStorage.getItem(key) === String(found.last.at)) return; localStorage.setItem(key, String(found.last.at)); } catch { /* once per page then */ }
   spoken.add(visit.uri);
-  const actions = []; if (found.place?.view != null && visit.options.restore) actions.push({ title: tr('Volver ahí', 'Go back there'), run: () => back(visit.uri, found) });
+  const actions = []; if (!there && found.place?.view != null && visit.options.restore) actions.push({ title: tr('Volver ahí', 'Go back there'), run: () => back(visit.uri, found) });
   if ((found.beside || []).length || found.chat) actions.push({ title: tr('Abrir lo de al lado', 'Open what was beside it'), run: () => beside(found) });
   g.toast([said.last, said.left || said.since].filter(Boolean).join(' '), { actions, ms: 14000 });
 }

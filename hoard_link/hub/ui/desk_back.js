@@ -28,7 +28,7 @@ function draw() {
   const c = data?.counts || {}, some = data?.away && !D.day && (c.decide || c.broken || c.info), b = D.modes?.modes?.find(m => m.id === D.modes.active)?.home?.blocks;
   let quiet = ''; try { quiet = localStorage.getItem('hub.back.quiet') || ''; } catch (_) { /* private window */ }
   if (!some || quiet === quietKey() || b?.length && !b.includes('back')) strip.replaceChildren();
-  else { const h = `<div class="mz-idea vt-tira">${icon('clock')}<p>${esc(L(data.headline))}</p><button class="h-btn h-btn-0 h-btn-s" data-b="calla" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-b="abre" type="button">${tr('Ponerme al día', 'Catch up')}</button></div>`; if (strip._h !== h || !strip.firstChild) { strip.innerHTML = h; strip._h = h; } }
+  else { const h = `<div class="mz-idea vt-tira">${icon('clock')}<p data-look="content">${esc(L(data.headline))}</p><button class="h-btn h-btn-0 h-btn-s" data-b="calla" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-b="abre" type="button">${tr('Ponerme al día', 'Catch up')}</button></div>`; if (strip._h !== h || !strip.firstChild) { strip.innerHTML = h; strip._h = h; } }
   if (here()) show();
 }
 
@@ -68,17 +68,17 @@ const title = i => L(i.title_i18n) || i.title;
 const due = i => !i.expires ? '' : i.what === 'missed' ? tr('Caducó ', 'Ran out ') : i.late ? tr('Venció ', 'Was due ') : tr('Vence ', 'Due ');
 function when(i) { const t = due(i) + L(i.when), soon = i.expires && (i.late || i.expires * 1000 - Date.now() < 36 * 36e5) && i.what === 'decide'; return `<span class="${soon ? 'h-ins h-ins-x' : 't3'}">${esc(t[0].toUpperCase() + t.slice(1))}</span>`; }
 function row(i, m, tagged) {
-  return `<article class="vt-l" data-id="${esc(i.id)}" tabindex="-1" ${sel === i.id ? 'aria-current="true"' : ''}><span class="vt-i">${icon(typeOf(i))}</span><div class="vt-q"><b>${esc(title(i))}</b>${tagged && m.name ? `<span class="t3 vt-m">${esc(m.name)}</span>` : ''}<div class="dos">${esc(L(i.text))}</div></div><span class="vt-h">${when(i)}</span><span class="vt-b">${buttons(i)}</span></article>`;
+  return `<article class="vt-l" data-id="${esc(i.id)}" tabindex="-1" ${sel === i.id ? 'aria-current="true"' : ''}><span class="vt-i">${icon(typeOf(i))}</span><div class="vt-q"><b>${esc(title(i))}</b>${tagged && m.name ? `<span class="t3 vt-m">${esc(m.name)}</span>` : ''}<div class="dos" data-look="content">${esc(L(i.text))}</div></div><span class="vt-h">${when(i)}</span><span class="vt-b">${buttons(i)}</span></article>`;
 }
 function list() {
   const c = $('.vt-cen', page), l = data?.matters || [];
   if (!lines().length) { c.innerHTML = `<div class="h-vacio"><b>${data?.away ? tr('Estás al día', 'You are up to date') : tr('No hay nada pendiente de una ausencia', 'Nothing is left from an absence')}</b><div class="linea"><button class="h-btn" data-b="sale" type="button">${tr('Volver a la mesa', 'Back to the desk')}</button>${since ? '' : `<button class="h-btn h-btn-0" data-b="desde" type="button">${tr('Mirar desde otro día', 'Look from another day')}</button>`}</div></div>`; return; }
   const of = new Map(l.flatMap(m => m.items.map(i => [i.id, m])));
-  let h = `<p class="vt-res">${esc(L(data.headline))}</p>`;
+  let h = `<p class="vt-res" data-look="content">${esc(L(data.headline))}</p>`;
   if (data.first.length) h += `<section data-m="first"><h2>${tr('Vence antes', 'Due first')}</h2>${data.first.map(id => line(id)).filter(Boolean).map(i => row(i, of.get(i.id), true)).join('')}</section>`;
   for (const m of l) {
     const mine = pending(m); if (!mine.length) continue; const open = page._more?.has(m.id), cut = mine.filter(i => m.items.indexOf(i) < m.shown), vis = open ? mine : cut, info = mine.filter(i => INFO.has(i.what)); let what = '';
-    h += `<section data-m="${esc(m.id)}"><h2>${esc(name(m))}${info.length > 1 ? `<button class="h-btn h-btn-0 h-btn-s" data-b="visto" type="button">${tr('Dar por visto', 'Mark as seen')}</button>` : ''}</h2>${m.lead_by === 'model' ? `<p class="vt-lead">${esc(L(m.lead))}</p>` : ''}`;
+    h += `<section data-m="${esc(m.id)}"><h2>${esc(name(m))}${info.length > 1 ? `<button class="h-btn h-btn-0 h-btn-s" data-b="visto" type="button">${tr('Dar por visto', 'Mark as seen')}</button>` : ''}</h2>${m.lead_by === 'model' ? `<p class="vt-lead" data-look="content">${esc(L(m.lead))}</p>` : ''}`;
     for (const i of vis) { if (i.what !== what) { what = i.what; h += `<h3>${tr(...HEAD[what])}</h3>`; } h += row(i, m); }
     if (mine.length > vis.length) h += `<button class="mz-mas" data-b="mas" type="button">${tr(`Ver ${mine.length - vis.length} más`, `See ${mine.length - vis.length} more`)}</button>`;
     h += '</section>';
