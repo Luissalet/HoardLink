@@ -476,7 +476,7 @@
     navigation(); contextTools();
     document.body.dataset.hubView = activeView();
     $('#hub-menu-toggle').textContent = tr('Menú', 'Menu');
-    document.title = title + ' · Hoard Hub';
+    if (!$('#sys')?.hidden) document.title = title + ' · Hoard Hub';          // it is also loaded behind the Desk, which has its own name
     $('#hub-navigation').classList.remove('is-open'); $('#hub-menu-toggle').setAttribute('aria-expanded', 'false');
   }
   function fromLocation() {

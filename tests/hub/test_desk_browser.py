@@ -153,6 +153,7 @@ def test_what_opens_stays_in_the_window_and_a_mode_shows_what_it_says(desk):
     page.locator('.mz-herr [data-t="modes"]').click()
     dialog = page.locator("dialog.md-dialog[open]")
     dialog.wait_for()
+    assert page.title() == "Mesa · Hoard Hub"                                                                    # with the older screens loaded behind it
     assert dialog.locator("input[type=checkbox]:not(:checked)").count() == 0                                    # with no list everything is shown, and it says so
     save, close = dialog.get_by_role("button", name="Guardar"), dialog.get_by_role("button", name="Cerrar")
     colour = "n => getComputedStyle(n).backgroundColor"
