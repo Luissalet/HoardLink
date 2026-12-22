@@ -17,7 +17,7 @@
 //   onDrop: (things, target) => true          the app takes the drop itself
 //   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch']   or  true  for all of them
 //
-// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), toast(), paint(), ratio().
+// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), shortcut(), toast(), paint(), ratio().
 // <hoard-preview uri="hoard://…" small></hoard-preview> paints a thing anywhere; .data = {blocks} paints without asking.
 
 const VERSION = '1';
@@ -1659,6 +1659,36 @@ window.addEventListener('keydown', (e) => {
   const node = e.composedPath()[0]; if (node instanceof Element && node.closest('.cm-editor,.monaco-editor,.ProseMirror,[data-hoard-own-keys]') && !g.ctrlK) return;
   if (!g.ctrlK && !selected().length) return; e.preventDefault(); e.stopImmediatePropagation(); palette();
 }, true);
+/** The shortcuts the person put in Ctrl K (docs/commons/shortcuts.md): those that take what is selected or, with nothing selected, those that need nothing. */
+const kept = new Map();
+async function shortcutsFor(things, signal) {
+  if (things.length && !things.every((x) => x.uri)) return [];
+  const one = things[0]; const key = one ? one.uri : ''; const had = kept.get(key); if (had && Date.now() - had.at < 20000) return had.list;
+  const list = (await ask(`/api/shortcuts/buttons?place=palette${one ? `&uri=${q(one.uri)}&type=${q(one.type || '')}` : ''}`, { signal })).buttons || []; kept.set(key, { at: Date.now(), list }); return list;
+}
+provide('shortcuts', async (text, things, signal) => (await shortcutsFor(things, signal)).map((b) => ({ id: 'shortcut:' + b.id, group: { es: 'Atajos', en: 'Shortcuts' }, title: b.name, detail: b.does, icon: b.icon === 'play' ? 'go' : b.icon, weight: 7, keywords: 'atajo shortcut automatismo', run: () => shortcut(b.id, things, b.name) })));
+/** shortcut('sc-1a2b', things) runs one now and follows it to its end. */
+export async function shortcut(id, things = [], name = '') {
+  const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && x.uri); const title = both(name) || t('working'); const note = toast(title, { progress: 0.05, ms: 0 });
+  const failed = (error) => { note.update({ text: `${title}: ${error.message || t('failed')}`, bad: true, ms: 15000 }); return null; };
+  try {
+    let { run, nothing, says } = await ask('/api/shortcuts/run', { method: 'POST', body: { id, ...(list.length === 1 ? { uri: list[0].uri } : list.length ? { uris: list.map((x) => x.uri) } : { latest: true }) } });
+    if (nothing || !run) { note.update({ text: both(says) || t('done') }); return null; }
+    for (;;) {
+      const steps = run.steps || []; const now = steps[run.at];
+      if (run.state === 'queued' || run.state === 'running') {
+        note.update({ text: now ? `${title}. ${both(now)}` : title, progress: Math.max(0.05, Math.min(0.97, (run.at + 0.4) / Math.max(1, steps.length))), ms: 0 });
+        run = (await ask(`/api/shortcuts/run?id=${q(run.id)}&wait=5`)).run; continue;
+      }
+      const decide = (decision) => () => ask('/api/shortcuts/decide', { method: 'POST', body: { run: run.id, decision } }).then(() => note.close(), complain);
+      if (run.state === 'waiting') { note.update({ text: `${title}. ${both(run.next)}`, ms: 0, actions: [{ title: { es: 'Conservar', en: 'Keep' }, stay: true, run: decide('keep') }, { title: { es: 'Descartar', en: 'Discard' }, quiet: true, stay: true, run: decide('discard') }] }); return run; }
+      if (run.state !== 'done' && run.state !== 'skipped') return failed(new Error(both(run.error) || both(run.note) || t('confirm')));
+      const thing = run.held && run.held.uri && run.held.uri !== (run.first || {}).uri ? asThing(run.held) : null; if (thing) { forget('/things'); forget('preview '); }
+      note.update({ text: thing ? `${title}: ${thing.title}` : title, ms: 9000, actions: thing ? [{ title: t('look'), stay: true, quiet: true, run: () => preview(thing) }, { title: t('open'), run: () => openThing(thing) }] : [] }); return run;
+    }
+  } catch (error) { return failed(error); }
+}
+if (!('shortcut' in g)) g.shortcut = shortcut;
 provide('page-palette', () => (g.ctrlK || !(hasOwn || g.ownPalette) ? [] : [{ id: 'own', group: pageName(), title: t('own', pageName()), icon: 'search', keywords: 'buscar comandos search commands', weight: 6, run: () => {
   if (typeof g.ownPalette === 'function') { g.ownPalette(); return; } passing = true;
   try { (doc.activeElement || doc.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true, composed: true })); } finally { passing = false; }

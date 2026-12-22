@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="es" data-hoard-app="hub" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hoard</title>
+<link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
+<link rel="apple-touch-icon" href="/ui/hub-icon-128.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#212120">
+<script>try{const d=document.documentElement,m=document.createElement('link');d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light'){d.dataset.theme='light';document.querySelector('meta[name="theme-color"]').content='#ececea';}m.rel='manifest';m.href=location.pathname+'.webmanifest';document.head.append(m);}catch(e){}</script>
+<script src="/ui/browser-session.js"></script>
+<link rel="stylesheet" href="/ui/hoard-theme.css">
+<link rel="stylesheet" href="/ui/browser-session.css">
+<style>
+html,body{height:100%}
+body.h{margin:0;background:var(--hoard-base);color:var(--hoard-tinta)}
+main{min-height:100dvh;box-sizing:border-box;display:flex;flex-direction:column;gap:14px;max-width:560px;margin:0 auto;padding:max(22px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom))}
+h1{margin:0;font-size:var(--hoard-f4);line-height:26px;font-weight:600;text-wrap:balance}
+p{margin:0;line-height:21px;color:var(--hoard-tinta-2);text-wrap:pretty}
+.medio{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.cosa{display:block;height:min(46vh,360px);border-radius:var(--hoard-r3);overflow:hidden;background:var(--hoard-alza);box-shadow:0 0 0 1px var(--hoard-linea)}
+.lista{display:grid;grid-template-columns:1fr 1fr;gap:16px 12px}
+.lista button{border:0;padding:0;margin:0;background:none;color:inherit;font:inherit;text-align:left;min-width:0}
+.lista .cosa{height:112px;pointer-events:none}
+.lista span{display:block;margin-top:7px;line-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pie{display:flex;gap:10px}
+.pie .h-btn{flex:1;height:52px;font-size:var(--hoard-f3)}
+.h-prog{flex:none}
+.mal{color:var(--hoard-peligro-tinta)}
+textarea{min-height:130px;font-size:16px!important}
+b{font-weight:600}
+</style>
+</head>
+<body class="h">
+<main></main>
+<script type="module">
+const es = document.documentElement.lang === 'es', tr = (a, b) => es ? a : b, T = o => o && typeof o === 'object' ? (es ? o.es : o.en) || o.es || o.en || '' : String(o ?? '');
+const id = decodeURIComponent(location.pathname.split('/').pop()), main = document.querySelector('main');
+const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; };
+async function api(path, body) {
+  try { const r = await fetch('/api/shortcuts' + path, body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}); const d = await r.json().catch(() => ({})); if (d.ok === undefined) d.ok = r.ok; return d; }
+  catch (_) { return {ok: false, error: tr('El Hub no responde', 'The Hub is not answering')}; }
+}
+const said = r => { const t = r.problems?.[0] ? T(r.problems[0]) : String(r.error || tr('No se pudo', 'It could not be done')), p = t.split(' / '); return p.length === 2 ? p[es ? 0 : 1] : t; };
+import('/api/family/gestures.js').catch(() => {});
+window.hoardGestures = {off: ['palette', 'tray', 'touch']};
+let doc = null, text = null;
+const head = el('h1'), about = el('p'), mid = el('div', 'medio'), foot = el('div', 'pie'); main.append(head, about, mid, foot);
+const button = (label, run, cls = '') => { const b = el('button', 'h-btn ' + cls, label); b.type = 'button'; b.onclick = run; return b; };
+function thing(t) { const p = document.createElement('hoard-preview'); p.className = 'cosa'; p.setAttribute('uri', t.uri); p.setAttribute('small', ''); p.setAttribute('fill', ''); return p; }
+function start() {
+  about.textContent = T(doc.says); about.className = ''; mid.replaceChildren();
+  if (doc.doc.with?.from === 'text') { text = el('textarea', 'h-campo'); text.setAttribute('aria-label', tr('Texto', 'Text')); mid.append(text); }
+  foot.replaceChildren(button(tr('Ejecutar', 'Run'), () => run(text ? {text: text.value.trim()} : {}), 'h-btn-1'));
+  if (doc.kind === 'thing' || doc.doc.with?.from === 'selected') { foot.replaceChildren(); api('/run', {id}).then(r => r.ok ? r.needs ? choose(r) : r.run && follow(r.run) : wrong(said(r))); }   // it asks for a thing: the last ones are here at once
+}
+async function run(given = {}) {
+  if ('text' in given && !given.text) return text.focus();
+  busy(tr('En marcha', 'Under way'), .05); const r = await api('/run', {id, ...given});
+  if (!r.ok) return wrong(said(r)); if (r.nothing) { start(); about.textContent = T(r.says); return; }
+  if (r.needs) return choose(r); follow(r.run);
+}
+function choose(r) {
+  const list = el('div', 'lista'); mid.replaceChildren(list); foot.replaceChildren();
+  for (const x of r.recent) if (x.held?.uri) { const b = el('button'); b.type = 'button'; b.append(thing(x.held), el('span', '', x.held.title)); b.onclick = () => run({uri: x.held.uri}); list.append(b); }
+  if (!list.childElementCount) about.textContent = tr('No hay nada con lo que hacerlo', 'There is nothing to do it with');
+}
+function busy(words, v) { let bar = mid.querySelector('.h-prog'); if (!bar) { bar = el('div', 'h-prog'); mid.replaceChildren(bar); } bar.style.setProperty('--v', v); about.className = ''; about.textContent = words; foot.replaceChildren(); }
+function wrong(words) { mid.replaceChildren(); about.className = 'mal'; about.textContent = words; foot.replaceChildren(button(tr('Volver', 'Back'), start)); }
+async function follow(r) {
+  history.replaceState(r.id, '');
+  while (['queued', 'running'].includes(r.state)) {
+    busy(T(r.steps[r.at]) || tr('En marcha', 'Under way'), Math.max(.05, Math.min(.97, (r.at + .4) / Math.max(1, r.steps.length))));
+    const next = await api(`/run?id=${encodeURIComponent(r.id)}&wait=5`); if (next.ok) r = next.run; else await new Promise(ok => setTimeout(ok, 3000));
+  }
+  const decide = d => async () => { const a = await api('/decide', {run: r.id, decision: d}); if (!a.ok) return wrong(said(a)); d === 'keep' ? follow(a.run) : start(); };
+  if (r.state === 'failed') return wrong(T(r.error)); mid.replaceChildren(); about.className = '';
+  const t = r.held?.uri ? r.held : null; if (t) mid.append(thing(t));
+  if (r.state === 'waiting') { about.textContent = T(r.next); foot.replaceChildren(button(tr('Descartar', 'Discard'), decide('discard')), button(tr('Conservar', 'Keep'), decide('keep'), 'h-btn-1')); return; }
+  if (r.state !== 'done' && r.state !== 'skipped') { about.textContent = T(r.note); foot.replaceChildren(button(tr('Abrir en el Hub', 'Open in the Hub'), () => { location.href = '/#hub/shortcuts?run=' + r.id; }, 'h-btn-1')); return; }
+  about.textContent = t && t.uri !== r.first?.uri ? t.title : tr('Hecho', 'Done'); foot.replaceChildren(button(tr('Otra vez', 'Again'), start), ...(t ? [button(tr('Abrir', 'Open'), () => window.hoardGestures?.openThing?.(t.uri), 'h-btn-1')] : []));
+}
+const one = await api('/one?id=' + encodeURIComponent(id));
+if (!one.ok) { head.textContent = said(one); foot.append(button(tr('Ir al Hub', 'Go to the Hub'), () => { location.href = '/#hub/shortcuts'; })); }
+else { doc = one.shortcut; head.textContent = document.title = T(doc.name); start(); if (history.state) { const r = await api('/run?id=' + encodeURIComponent(history.state)); if (r.ok && ['queued', 'running', 'waiting'].includes(r.run.state)) follow(r.run); } }
+</script>
+</body>
+</html>

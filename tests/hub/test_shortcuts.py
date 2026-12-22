@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+import urllib.request
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -355,3 +356,68 @@ def test_the_gallery_the_page_and_the_routes(written):
     finally:
         server.shutdown()
     assert tools.call(written, "hub_shortcut_run", {"id": "uno"})["run"]["state"] == "done"
+
+
+def test_a_single_date_runs_once_and_switches_itself_off(family):
+    hub = family[1]()
+    sc = hub.facet("shortcuts")
+    soon = datetime.now() + timedelta(minutes=3)
+    saved = sc.save({"name": "Seguro", "on": True, "when": {"on": "time", "date": soon.strftime("%Y-%m-%d"), "at": soon.strftime("%H:%M")}, "steps": [{"do": "notify", "title": "Pagar el seguro"}]})
+    assert saved["ok"], saved
+    one = saved["shortcut"]
+    assert one["next"] and "a la" in one["parts"]["when"]["es"]
+    sc.tick(time.time())
+    assert not sc.store.runs(shortcut=one["id"], limit=5)
+    sc.tick(time.time() + 240)
+    assert len(sc.store.runs(shortcut=one["id"], limit=5)) == 1 and sc.get_doc(one["id"])["on"] is False
+    sc.tick(time.time() + 86400 * 2)
+    assert len(sc.store.runs(shortcut=one["id"], limit=5)) == 1
+    gone = sc.save({**one["doc"], "on": True, "when": {"on": "time", "date": "2020-01-01", "at": "09:00"}})
+    assert gone["status"] == 422 and gone["problems"][0]["at"] == "when"
+
+
+def test_a_sentence_with_a_day_is_that_day_and_not_every_week(family):
+    hub = family[1]()
+    reader = hub.facet("shortcuts").reader
+    once = reader.write("el viernes a las 18:00 hazme una copia de seguridad", "es", model=False)["doc"]
+    assert datetime.fromisoformat(once["when"]["date"]).weekday() == 4 and once["when"]["at"] == "18:00" and once["steps"][0]["tool"] == "hub_backup_run"
+    weekly = reader.write("los viernes a las 18:00 hazme una copia de seguridad", "es", model=False)["doc"]
+    assert weekly["when"] == {"on": "time", "at": "18:00", "days": ["fri"]}
+    told = reader.write("mañana a las 9 recuérdame llamar al banco", "es", model=False)["doc"]
+    assert told["steps"] == [{"do": "notify", "title": "Llamar al banco", "id": "s1"}]
+
+
+def test_the_page_gets_the_fields_of_a_tool_and_the_rules_the_hub_brings(family):
+    hub = family[1]()
+    sc = hub.facet("shortcuts")
+    names = {t["name"]: t for t in sc.tools_of("hub")["tools"]}
+    assert names["hub_mode_set"]["schema"]["properties"] and len(names) > 20
+    assert sc.tools_of("nada")["ok"] is False
+    rows = sc.templates()
+    assert rows and all(not r["on"] and r["store"] == "gallery" and r["says"]["es"] for r in rows)
+    taken = sc.save(rows[0]["doc"])
+    assert taken["ok"] and taken["shortcut"]["store"] == "shortcuts"
+
+
+def test_a_button_for_the_phone_the_desk_and_the_palette_of_any_app(family):
+    from hoard_link.fam_gestures import GET_ALLOWED, POST_ALLOWED
+    add, new_hub = family
+    reader = add("reader", READER)
+    _slides(add)
+    reader.put("article", "a1", "El cobre", "Texto")
+    hub = new_hub()
+    server, base = serve(hub), hub.config.url
+    sc = hub.facet("shortcuts")
+    made = sc.save({"name": "A diapositivas", "on": True, "when": {"on": "button"}, "with": {"from": "selected", "type": "page"}, "places": ["palette", "phone"],
+                    "steps": [{"do": "make", "to": "slides/deck", "chain": ["slides:deck_from_markdown"]}]})["shortcut"]
+    plain = sc.save({"name": "Copia", "on": True, "when": {"on": "button"}, "places": ["palette", "home"], "steps": [{"do": "hub", "tool": "hub_backup_run", "args": {}}]})["shortcut"]
+    assert [b["id"] for b in sc.buttons("palette")["buttons"]] == [plain["id"]]
+    assert [b["id"] for b in sc.buttons("palette", "hoard://reader/article/a1")["buttons"]] == [made["id"]]
+    assert [b["id"] for b in sc.buttons("home")["buttons"]] == [plain["id"]]
+    code, manifest = http(f"{base}/s/{made['id']}.webmanifest")
+    assert code == 200 and manifest["name"] == "A diapositivas" and manifest["start_url"] == manifest["id"] == f"/s/{made['id']}"
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f"{base}/s/{made['id']}", timeout=20) as page:
+        assert page.headers["Content-Type"].startswith("text/html") and b"browser-session.js" in page.read()
+    server.shutdown()
+    assert GET_ALLOWED.fullmatch("/api/shortcuts/buttons") and POST_ALLOWED.fullmatch("/api/shortcuts/run") and not POST_ALLOWED.fullmatch("/api/shortcuts/save")
+

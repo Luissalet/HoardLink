@@ -35,7 +35,7 @@
     {id: 'projects', label: ['Ágora', 'Agora'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
-    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'jobs', facets: ['jobs', 'rules', 'work', 'flows', 'taste'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
+    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'shortcuts', facets: ['shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste'], description: ['Lo que se hace solo y lo que está en marcha.', 'What runs on its own and what is under way.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
@@ -62,6 +62,7 @@
     events: ['Actividad que publican las aplicaciones.', 'Activity published by applications.'],
     trace_graph: ['Conexiones observadas en el bus, con tiempos y errores por recorrido.', 'Connections observed on the bus, with timings and errors for each route.'],
     rules: ['Acciones que responden a eventos.', 'Actions triggered by events.'],
+    shortcuts: ['Lo que se hace solo: cuando pasa algo, a una hora o con un botón.', 'What runs on its own: when something happens, at a time or with a button.'],
     jobs: ['Acciones con una programación horaria.', 'Actions on a schedule.'],
     backups: ['Crear, verificar y restaurar copias.', 'Create, verify and restore backups.'],
     repos: ['Repositorios, cambios y publicación.', 'Repositories, changes and publishing.'],
@@ -117,12 +118,12 @@
     projects: [[null, ['projects']]],
     communication: [[null, ['summaries', 'today', 'changes', 'notify', 'mailgate', 'chats', 'purchases']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps']]],
-    automation: [[null, ['jobs', 'rules', 'flows', 'work']]],
+    automation: [[null, ['shortcuts', 'flows', 'work']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'jobs']]],
     system: [[['Máquina', 'Machine'], ['home', 'resources', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
   const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Todas', 'All'],
-    today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
+    shortcuts: ['Atajos', 'Shortcuts'], today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
   const hasPage = id => ['home', 'projects', 'apps', 'help', 'today', 'pending_decisions', 'resources'].includes(id) || facetButtons().some(b => b.dataset.tab === id);
   const pageLabel = id => PAGE_LABEL[id] ? labels(PAGE_LABEL[id]) : facetLabel(id);
   function columnOf(id) {
@@ -309,7 +310,7 @@
     commonAgora.searchParams.set('space_id', 'ecosystem');
     commonAgora.hash = 'agora';
     footer.append(link(tr('Ágora común','Shared Agora'), commonAgora.href),
-      link(tr('Programar una acción','Schedule an action'),'#hub/jobs'),
+      link(tr('Atajos','Shortcuts'),'#hub/shortcuts'),
       link(tr('Estado del entorno','Environment status'),'#hub/system'),
       link(tr('Ayuda y ajustes','Help and settings'),'#hub/help'));
     container.append(footer);

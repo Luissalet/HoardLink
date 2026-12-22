@@ -28,12 +28,14 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 from datetime import datetime
 from typing import Any, Callable, Iterable, Optional
 
 from .. import fam_materials as fm
 from ..money import parse_amount
 from . import actions, jobs
+from .shortcuts_names import DATA_WORDS, TOOL_WORDS, kept_name, named
 
 TRIGGERS = ("thing", "event", "time", "button")
 OWN_STEPS = ("make", "write", "if", "notify", "faustus", "procedure", "save", "place", "tray", "open")
@@ -160,6 +162,17 @@ def holds(cond: dict[str, Any], ctx: dict[str, Any]) -> bool:
     return met if op == "contains" else not met
 
 
+def data_word(path: str, lang: str, whole: bool = False) -> str:
+    """How a piece of data is called: «el precio» (``whole``), «precio»; a name nobody put into words, as it is written."""
+    last = str(path).split(".")[-1]
+    said = DATA_WORDS.get(last)
+    if not said:
+        return ("«" + last.replace("_", " ") + "»") if whole else last.replace("_", " ")
+    if not whole:
+        return said[0 if lang == "es" else 1]
+    return ("la " if feminine(said[0]) else "el ") + said[0] if lang == "es" else "the " + said[1]
+
+
 def first_unmet(conds: Any, ctx: dict[str, Any]) -> Optional[dict[str, Any]]:
     return next((c for c in conds or [] if isinstance(c, dict) and not holds(c, ctx)), None)
 
@@ -218,6 +231,11 @@ def problems(doc: dict[str, Any], *, make: Optional[Callable[[dict[str, Any]], O
         out.append(_problem("when", "Elige qué clase de cosa", "Choose what kind of thing"))
     elif on == "event" and not when.get("type"):
         out.append(_problem("when", "Elige qué tiene que pasar", "Choose what has to happen"))
+    elif on == "time" and when.get("date"):
+        if not once_at(when):
+            out.append(_problem("when", "Pon una fecha", "Give a date"))
+        elif doc["on"] and once_at(when) < time.time():
+            out.append(_problem("when", "Esa fecha ya ha pasado", "That date has gone by"))
     elif on == "time":
         bad = [p for p in jobs.validate_job({**when, "then": [{"kind": "event", "type": "x"}]})]
         if bad:
@@ -284,7 +302,7 @@ def _where_to_only(where: Any) -> list[dict[str, Any]]:
 def from_rule(rule: dict[str, Any]) -> dict[str, Any]:
     when = dict(rule.get("when") or {})
     only = _where_to_only(when.pop("where", None))
-    return tidy({"id": rule["id"], "store": "rules", "name": rule.get("name") or rule["id"], "on": bool(rule.get("enabled", True)),
+    return tidy({"id": rule["id"], "store": "rules", "name": named(rule.get("name") or rule["id"]), "on": bool(rule.get("enabled", True)),
                  "when": {"on": "event", **when}, "only": only, "steps": [to_step(a, i) for i, a in enumerate(rule.get("then") or [], 1) if isinstance(a, dict)],
                  "result": "do", "cooldown_s": rule.get("cooldown_s") or 0, "note": rule.get("note") or ""})
 
@@ -293,7 +311,7 @@ def from_job(job: dict[str, Any]) -> dict[str, Any]:
     when = {"on": "time", **{k: job[k] for k in ("at", "every", "days") if job.get(k)}}
     if job.get("catch_up") is False:
         when["catch_up"] = False
-    return tidy({"id": job["id"], "store": "jobs", "name": job.get("name") or job["id"], "on": bool(job.get("enabled", True)), "when": when,
+    return tidy({"id": job["id"], "store": "jobs", "name": named(job.get("name") or job["id"]), "on": bool(job.get("enabled", True)), "when": when,
                  "steps": [to_step(a, i) for i, a in enumerate(job.get("then") or [], 1) if isinstance(a, dict)], "result": "do", "note": job.get("note") or ""})
 
 
@@ -315,7 +333,7 @@ def to_rule(doc: dict[str, Any], before: dict[str, Any]) -> Optional[dict[str, A
         where[short if short in old_where and path not in old_where else path] = cond.get("value")
     if where:
         when["where"] = where
-    return {"name": both(doc["name"])["es"] if isinstance(doc["name"], dict) else doc["name"], "when": when, "then": [to_action(s) for s in doc["steps"]],
+    return {"name": kept_name(both(doc["name"])["es"], before.get("name")), "when": when, "then": [to_action(s) for s in doc["steps"]],
             "enabled": doc["on"], "cooldown_s": doc["cooldown_s"], "note": doc["note"]}
 
 
@@ -323,7 +341,7 @@ def to_job(doc: dict[str, Any], before: dict[str, Any]) -> Optional[dict[str, An
     if not _plain(doc) or doc["when"].get("on") != "time" or doc["only"]:
         return None
     when = doc["when"]
-    return {"name": both(doc["name"])["es"] if isinstance(doc["name"], dict) else doc["name"], "at": when.get("at") or None, "every": when.get("every") or None,
+    return {"name": kept_name(both(doc["name"])["es"], before.get("name")), "at": when.get("at") or None, "every": when.get("every") or None,
             "days": when.get("days") or None, "catch_up": when.get("catch_up", True) is not False, "then": [to_action(s) for s in doc["steps"]],
             "enabled": doc["on"], "note": doc["note"]}
 
@@ -334,7 +352,7 @@ def to_job(doc: dict[str, Any], before: dict[str, Any]) -> Optional[dict[str, An
 
 _FEMININE = re.compile(r"(a|ión|dad|tud|umbre|triz)$")
 _MASCULINE = {"mapa", "día", "tema", "idioma", "problema", "programa", "sistema", "esquema", "clima", "diagrama"}
-_ALSO_FEMININE = {"foto", "imagen", "serie", "clave", "parte", "base", "red", "web", "voz", "luz", "skill", "fuente", "tesis"}
+_ALSO_FEMININE = {"app", "clase", "foto", "imagen", "serie", "clave", "parte", "base", "red", "web", "voz", "luz", "skill", "fuente", "tesis"}
 
 
 def feminine(label: str) -> bool:
@@ -352,8 +370,27 @@ def lower(label: str) -> str:
     return label[:1].lower() + label[1:] if label[1:2].islower() or len(label) == 1 else label
 
 
+MONTHS = {"es": ("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"),
+          "en": ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")}
+
+
+def once_at(when: dict[str, Any]) -> float:
+    """The moment of a ``date`` with its hour, as the person's clock has it; 0 when it is not one."""
+    at = jobs.parse_at(when.get("at")) or (9, 0)
+    try:
+        return datetime.fromisoformat(str(when.get("date"))[:10]).replace(hour=at[0], minute=at[1]).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def clock(when: dict[str, Any], lang: str) -> str:
     es = lang == "es"
+    if when.get("date"):
+        ts = once_at(when)
+        if ts:
+            day = datetime.fromtimestamp(ts)
+            hour, name = f"{day.hour}:{day.minute:02d}", MONTHS[lang][day.month - 1]
+            return f"El {day.day} de {name} a {'la' if day.hour == 1 else 'las'} {hour}" if es else f"On {day.day} {name} at {hour}"
     every = jobs.parse_every(when.get("every"))
     if every:
         for unit, one, many in ((86400, ("día", "day"), ("días", "days")), (3600, ("hora", "hour"), ("horas", "hours")), (60, ("minuto", "minute"), ("minutos", "minutes"))):
@@ -383,14 +420,14 @@ def clock(when: dict[str, Any], lang: str) -> str:
 
 class Words:
     """The sentences of a shortcut. ``registry`` names the apps and what they hold; ``extra`` gives the names only the Hub
-    knows: ``{"modes": {id: name}, "projects": {id: title}, "titles": {uri: title}, "tools": {(app, tool): {es, en}}}``."""
+    knows: ``{"modes": {id: name}, "projects": {id: title}, "titles": {uri: title}, "apps": {id: name}}``."""
 
     def __init__(self, registry: Any, extra: Optional[dict[str, dict[Any, Any]]] = None):
         self.reg = registry
         self.extra = extra or {}
 
     def app(self, app_id: Any) -> str:
-        name = str(self.reg.names.get(str(app_id or ""), app_id or ""))
+        name = str(self.reg.names.get(str(app_id or "")) or self.extra.get("apps", {}).get(str(app_id or "")) or app_id or "")
         for tail in ("'s Hoard", "’s Hoard", " Hoard"):
             name = name.removesuffix(tail)
         return name
@@ -443,9 +480,10 @@ class Words:
         parts = []
         for c in conds or []:
             field = str(c.get("field") or "")
-            name = FIELD_WORDS.get(field, (None, None))[0 if lang == "es" else 1] or "«" + field.split(".")[-1].replace("_", " ") + "»"
+            name = FIELD_WORDS.get(field, (None, None))[0 if lang == "es" else 1] or data_word(field, lang, True)
             value = c.get("value")
-            value = (" o " if lang == "es" else " or ").join(str(v) for v in value) if isinstance(value, list) else str(value if value is not None else "")
+            value = value if isinstance(value, list) else [v.strip() for v in str(value if value is not None else "").split(",") if v.strip()] if c.get("op") not in ("over", "under") else [value]
+            value = ", ".join(str(v) for v in value[:-1]) + ((" o " if lang == "es" else " or ") if len(value) > 1 else "") + str(value[-1]) if value else "…"
             op = OP_WORDS.get(str(c.get("op") or "contains"), OP_WORDS["contains"])[0 if lang == "es" else 1]
             parts.append(f"{op} {name}" if c.get("op") == "exists" else f"{name} {op} {value}")
         return ("solo si " if lang == "es" else "only if ") + (" y " if lang == "es" else " and ").join(parts) if parts else ""
@@ -480,16 +518,16 @@ class Words:
 
         def say(m: Any) -> str:
             path = m.group(1)
-            return "[" + (names.get(path) or (path.split(".")[-1].replace("_", " "),) * 2)[0 if lang == "es" else 1] + "]"
+            return "[" + (names[path][0 if lang == "es" else 1] if path in names else data_word(path, lang)) + "]"
         return re.sub(r"\$\{([a-zA-Z0-9_.\-]+)\}", say, str(text or ""))
 
     def _tool(self, app: str, tool: str, lang: str) -> str:
         for owner, entry in [*self.reg.accepts, *((a, e) for a, rows in self.reg.delivers.items() for e in rows)]:
             if owner == app and entry["tool"] == tool and not entry.get("handoff"):
                 return entry["does"][lang]
-        said = self.extra.get("tools", {}).get((app, tool))
+        said = TOOL_WORDS.get(tool)
         if said:
-            return both(said)[lang]
+            return said[0 if lang == "es" else 1]
         words = tool.replace("_", " ").strip()
         return words[:1].upper() + words[1:]
 
@@ -618,5 +656,5 @@ def when_text(ts: float, lang: str = "es") -> str:
     return f"{moment:%d/%m %H:%M}" if lang == "es" else f"{moment:%d %b %H:%M}"
 
 
-__all__ = ["TRIGGERS", "STEP_KINDS", "OWN_STEPS", "OPS", "PLACES", "FIELDS", "EVENTS", "QUIET_EVENTS", "Words", "both", "clock", "first_unmet", "from_job", "from_rule",
+__all__ = ["TRIGGERS", "STEP_KINDS", "OWN_STEPS", "OPS", "PLACES", "FIELDS", "EVENTS", "QUIET_EVENTS", "Words", "both", "clock", "data_word", "first_unmet", "from_job", "from_rule",
            "holds", "new_id", "problems", "tidy", "to_action", "to_job", "to_rule", "to_step"]

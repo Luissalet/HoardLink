@@ -305,6 +305,13 @@ class Runner:
             step = entry["step"]
             if self._needs_yes(run, step):
                 return self._pause(run, "waiting", {"es": "Espera tu respuesta", "en": "Waits for your answer"})
+            if run["mode"] == "trial" and run["at"] < len(run["steps"]) - 1 and step.get("do") != "if" and not entry.get("conversion"):
+                kept = self.facet.look._tried(step, run.get("held"))     # what an earlier trial left is not made again
+                if kept or step.get("do") not in ("make", "write", "procedure", "tool"):
+                    entry.update(state="done", **({"held": view_of(kept)} if kept else {}))
+                    run["held"] = kept or run["held"]
+                    run["at"] += 1
+                    continue
             entry.update(state="running", started=entry.get("started") or time.time())
             entry.pop("error", None)
             self.store.put_run(run)
@@ -578,7 +585,7 @@ class Runner:
 
     def join(self, uris: list[str], name: dict[str, str]) -> dict[str, Any]:
         """Several things as one text, each under its title."""
-        parts, titles = [], []
+        parts, titles, made_of = [], [], []
         for uri in uris:
             row = self.facet.row(uri) or {"uri": uri, "title": uri}
             text = self.text_of(row, JOIN_EACH).strip()
@@ -587,10 +594,11 @@ class Runner:
             deeper = re.sub(r"^(#{1,4}) ", r"#\1 ", text, flags=re.M)
             parts.append(f"## {title}\n\n{deeper}")
             titles.append(title)
+            made_of.append(f"{row['uri']}@{row.get('revision') or ''}")
         if not parts:
             raise Failed("No había nada que juntar", "There was nothing to put together")
         title = f"{name['es']}, {datetime.now():%d/%m/%Y}"
-        return {"type": "text/markdown", "title": title, "text": f"# {title}\n\n" + "\n\n".join(parts), "count": len(parts), "summary": ", ".join(titles)[:300]}
+        return {"type": "text/markdown", "title": title, "text": f"# {title}\n\n" + "\n\n".join(parts), "count": len(parts), "summary": ", ".join(titles)[:300], "made_of": made_of}
 
     def _do_write(self, run: dict[str, Any], entry: dict[str, Any], step: dict[str, Any]) -> Any:
         held, ctx = run.get("held"), self.context(run)

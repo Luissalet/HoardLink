@@ -13,10 +13,12 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any, Optional
 
 from .. import fam_materials as fm
-from .shortcuts_model import EVENTS, Words, tidy
+from ..dates import parse_when
+from .shortcuts_model import EVENTS, Words, once_at, tidy
 
 MODEL_WAIT_S = 60.0
 #: How people call each type, in both languages.
@@ -29,6 +31,10 @@ ALSO: dict[str, str] = {
     "deadline": "plazo fecha cita recordatorio agenda calendario vencimiento deadline date reminder calendar", "contact": "persona contacto cliente contact person", "expense": "gasto factura recibo pago movimiento ticket expense invoice receipt payment",
     "product": "producto pedido envio compra paquete product order parcel", "item": "objeto cosa casa item object", "recipe": "receta recetario cocina recipe cookbook", "game": "juego partida game", "card": "tarjetas repasar estudiar examen asignatura cards study exam",
 }
+_ONE_DAY = re.compile(r"\b(hoy|manana|pasado manana|esta (?:tarde|noche)|(?:el|este|proximo) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)|dia \d+|\d+ de [a-z]+|\d+/\d+|today|tomorrow|tonight"
+                      r"|(?:on|this|next) (?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|\d+(?:st|nd|rd|th))\b")
+_WRITES = re.compile(r"\b(resum|traduc|correg|corrig|reescrib|guion)")
+_EVERY = re.compile(r"\b(cada|every|each|todos los|todas las|daily|diario|(?:por|de|una) (?:la|las) mananas?|una vez)\b|\b(?:de|por|en) la manana\b(?!.*\b(?:el|este) )")
 #: What people say of the events of the bus: ``(words, event)``. The first that fits wins.
 _EVENT_WORDS = (
     (r"vuelva a haber|vuelve a haber|reposici|restock|de nuevo en stock|haya stock|back in stock", "tantalus.event.restock"),
@@ -117,10 +123,11 @@ class Reader:
         self._folders = folders
         plain = fold(text)
         missing: list[str] = []
-        doc: dict[str, Any] = {"when": {}, "only": [], "steps": [], "result": "do"}
+        doc: dict[str, Any] = {"when": {}, "only": [], "steps": [], "result": "do", "asked": text}
         quoted = re.findall(r"[«\"“']([^»\"”']{2,80})[»\"”']", text)
         if _ASK_FIRST.search(plain):
             doc["result"] = "propose"
+        self._day: Optional[dict[str, Any]] = None
         head, rest = self._split(" ".join(_ASK_FIRST.sub(" ", plain).split()))
         self._when(head, rest, doc, quoted)
         clauses = [c for c in re.split(r"\s*(?:[,;.:]|\by (?:luego|despues|tambien|ademas)\b|\band (?:then|also)\b|\b(?:luego|despues|then)\b|\by\b|\band\b)\s*", rest) if c.strip()]
@@ -143,8 +150,7 @@ class Reader:
         doc["name"] = self._name(doc, lang)
         return {"doc": doc, "missing": missing}
 
-    @staticmethod
-    def _split(plain: str) -> tuple[str, str]:
+    def _split(self, plain: str) -> tuple[str, str]:
         """The part that says when, and the part that says what to do."""
         each = re.search(r"^(.*?)\b(cada|every|each) (?!vez|time|dia|noche|manana|tarde|semana|hora|lunes|martes|miercoles|jueves|viernes|sabado|domingo|day|night|week|hour|\d)(\w+(?: \w+)?) (que|i|we) (\w+)(.*)$", plain)
         if each:                                                         # «transcribe cada vídeo que grabe»
@@ -157,6 +163,9 @@ class Reader:
             cut = min([m for m in (stop.start() if stop else None, verb.start() + 8 if verb else None) if m is not None], default=len(after))
             rest = plain[:start].rstrip(" ,;.") + " , " + after[cut:].lstrip(" ,:;")
             return f"{lead[1]}{after[:cut]}".strip(), rest.strip(" ,")
+        self._day = self._date(plain)
+        if self._day:
+            return "", self._day["rest"]
         spans = [m for m in re.finditer(_CLOCK, plain)]
         if spans:
             rest, at = [], 0
@@ -168,7 +177,7 @@ class Reader:
         return (button[1], button[2]) if button else ("", plain)
 
     def _when(self, head: str, rest: str, doc: dict[str, Any], quoted: list[str]) -> None:
-        clock = self._clock(head)
+        clock = self._day["when"] if self._day else self._clock(head)
         if clock:
             doc["when"] = {"on": "time", **clock}
             things = self._things(rest)
@@ -178,6 +187,11 @@ class Reader:
         if not head or re.search(r"\b(boton|button|atajo|shortcut)\b|(cuando|when) (te )?(lo )?(pida|diga|i ask|pulse|toque)", head):
             doc["when"] = {"on": "button"}
             kind = self._kind(rest if not head else rest, first=True)
+            for name in quoted if kind else ():                          # «un botón que convierta «Consejo de enero» en PDF»
+                one = self._named(name, kind.get("app") or "")
+                if one:
+                    doc["with"] = {"from": "one", **one}
+                    return
             if kind:
                 doc["with"] = {"from": "selected", **kind}
             return
@@ -217,6 +231,18 @@ class Reader:
                 value = noun[1]
         if value:
             doc["only"] = [{"field": field, "op": "contains", "value": value}]
+
+    @staticmethod
+    def _date(plain: str) -> Optional[dict[str, Any]]:
+        """One day to come and not every week: «mañana a las 8», «el viernes a las 6», «el 7 de enero». With what is left of the sentence."""
+        if not _ONE_DAY.search(plain) or _EVERY.search(plain):
+            return None
+        said = parse_when(plain, lang="en" if re.search(r"\b(on|at|tomorrow|next|me|my|the)\b", plain) else "es")
+        if not said or said.get("rule") or said.get("span") or not said.get("at"):
+            return None
+        day, _, hour = str(said["at"]).partition("T")
+        when = {"date": day, "at": hour[:5] or "09:00"}
+        return {"when": when, "rest": str(said.get("rest") or "").strip(" ,;.")} if once_at(when) > time.time() else None
 
     @staticmethod
     def _clock(head: str) -> Optional[dict[str, Any]]:
@@ -269,8 +295,9 @@ class Reader:
         titled: dict[tuple[str, str], int] = {}
         noun = re.search(r"\b(?:un|una|el|la|los|las|a|an|the|my|mis)\s+(?:nuev[oa]s?\s+|new\s+)?([a-z]{5,})", text)
         if noun and not first:
-            for r in self.look.materials.rows("SELECT app, kind, count(*) AS n FROM things WHERE folded LIKE ? GROUP BY app, kind", (f"%{stem(noun[1])}%",)):
-                titled[(r["app"], r["kind"])] = r["n"]
+            for r in self.look.materials.rows("SELECT app, kind, title FROM things WHERE folded LIKE ? LIMIT 400", (f"%{stem(noun[1])}%",)):
+                if any(stem(w) == stem(noun[1]) for w in words_of(r["title"])):
+                    titled[(r["app"], r["kind"])] = titled.get((r["app"], r["kind"]), 0) + 1
         best: tuple[float, float, Optional[tuple[str, str]]] = (0.0, 0.0, None)
         for (app, kind), thing in reg.kinds.items():
             base = fm.split_type(thing["type"])[0]
@@ -292,6 +319,12 @@ class Reader:
     def _things(self, rest: str) -> Optional[dict[str, Any]]:
         """The things a clock works on: «lo que haya guardado en Links esta semana», «los capítulos que he cambiado»."""
         since = "7d" if re.search(r"semana|week", rest) else "30d" if re.search(r"\bmes\b|month", rest) else "1d" if re.search(r"\bhoy\b|today|del dia|\bayer\b|yesterday", rest) else "last"
+        if re.match(r"(?:me |que )*(?:avisame|recuerdame|remind me|tell me)\b(?! (?:de )?lo que| what)", rest):
+            return None
+        latest = re.search(r"\b(?:el|la|mi|the|my) (?:ultim[oa]|latest|last) (.*)$", rest)
+        if latest:                                                       # «el último capítulo»
+            kind = self._kind(re.split(r"[,;:]| y | and ", latest[1])[0])
+            return {"from": "things", **kind, "limit": 1, "as": "each"} if kind else None
         about = re.search(r"\b(lo que|los|las|mis|todo lo que|todos los|todas las|what|the|my|everything|all)\b(.*)$", rest)
         if not about:
             return None
@@ -312,6 +345,9 @@ class Reader:
     # .. what to do
     def _step(self, clause: str, raw: str, text: str, doc: dict[str, Any]) -> Any:
         if re.search(r"\b(avis\w*|dimelo|notific\w*|recuerdame|tell me|let me know|notify|remind)\b", clause) and not re.search(r"\bavisa a\b", clause):
+            about = re.sub(r"^.*?\b(avisame|recuerdame|remind me|tell me|let me know|notify me)\b\s*(?:de que|de|que|to|that|about)?\s*", "", raw).strip()
+            if len(words_of(about)) and doc["when"].get("on") in ("time", "button") and not doc.get("with"):      # «recuérdame pagar el seguro»
+                return {"do": "notify", "title": self._own_words(about, text)}
             return {"do": "notify", "title": "${result.title}"} if not any(s["do"] == "notify" for s in doc["steps"]) else "said"
         if re.search(r"\b(bandeja|tray)\b", clause):
             return {"do": "tray"}
@@ -359,10 +395,16 @@ class Reader:
             if step:
                 ranked.append((2.2, 0, {"step": step}))
         best = max(ranked, default=(0.0, 0, None), key=lambda r: r[:2])
-        if re.search(r"\b(resum\w*|traduc\w*|corrig\w*|reescrib\w*|guion|summar\w*|translat\w*|rewrite|proofread|script)\b", clause) and best[0] < 3.0 and "write" in groups:
+        if re.search(r"\b(resum\w*|traduc\w*|corrig\w*|reescrib\w*|guion|summar\w*|translat\w*|rewrite|proofread|script)\b", clause) and (best[0] < 3.0 or not adding and not _WRITES.search(fold(best[2]["detail"]["es"] if best[2] and "detail" in best[2] else ""))) and "write" in groups:
             return {"do": "write", "text": self._own_words(raw, text)}
         if best[2] is not None and best[0] >= 0.85:
-            return dict(best[2]["step"])
+            step = dict(best[2]["step"])
+            if isinstance(step.get("into"), dict):                       # «añádelo a la presentación del consejo»
+                app, _, _kind = str(step["into"]["latest"]).partition("/")
+                there = self._named(re.sub(r"^.*?\b(?:a|al|en|to|in|into)\b\s*", "", clause), app)
+                if there:
+                    step.update(into=there["uri"], into_title=there["title"])
+            return step
         if re.search(r"\b(abre\w*|abrir\w*|open)\b", clause):
             app = next((a.id for a in self.facet.hub.apps if any(stem(w) == stem(p) for p in words_of(self.facet.words().app(a.id)) for w in asked)), "")
             return {"do": "start_app", "app": app} if app else {"do": "open"}
@@ -375,6 +417,18 @@ class Reader:
             return None
         route = next((r for r in self.look.materials.registry().routes(holder, wanted, status=self.look.status(), trust=self.look.materials.trust(), limit=2) if not r.blocked), None)
         return {"do": "make", "to": wanted, "chain": [s.id for s in route.steps], **({"export": route.export} if route.export else {})} if route else None
+
+    def _named(self, phrase: str, app: str = "", types: Any = ()) -> Optional[dict[str, Any]]:
+        """The one thing a phrase names, when it is clear which (the search of the Hub says so)."""
+        finder = self.facet.hub.facet("find")
+        if finder is None or len(words_of(phrase)) < 2:
+            return None
+        try:
+            found = finder.which(phrase, types=types, apps=(app,) if app else ())
+        except Exception:  # noqa: BLE001 - without it the latest one is offered
+            return None
+        thing = found.get("thing") if found.get("sure") else None
+        return {"uri": thing["uri"], "title": str(thing.get("title") or "")} if thing and thing.get("uri") else None
 
     @staticmethod
     def _own_words(piece: str, text: str, capital: bool = True) -> str:
@@ -391,7 +445,12 @@ class Reader:
         doc["steps"] = [s for s in doc["steps"] if s not in last] + last
 
     def _name(self, doc: dict[str, Any], lang: str) -> str:
-        words = self.facet.words()
+        words, asked = self.facet.words(), " ".join(str(doc.get("asked") or "").split()).rstrip(" .")
+        if asked:                                                          # the person's own words name it best
+            cut = asked if len(asked) <= 64 else re.split(r"[,;:]", asked[:64])[0] if re.search(r"[,;:]", asked[20:64]) else asked[:62].rsplit(" ", 1)[0]
+            cut = re.sub(r"(\s+(y|o|e|de|del|la|el|los|las|a|en|con|que|and|or|the|of|to|in|with))+$", "", cut.strip(" ,.;:"), flags=re.I)
+            if len(cut) >= 8:
+                return cut[:1].upper() + cut[1:]
         made = next((words.step(s, lang)["text"] for s in doc["steps"] if s["do"] not in ("if", "notify")), "") or (words.step(doc["steps"][0], lang)["text"] if doc["steps"] else "")
         first = made.split(", y luego")[0].split(", then")[0]
         name = first if len(first) <= 60 else first[:58].rsplit(" ", 1)[0]

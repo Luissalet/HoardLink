@@ -34,10 +34,11 @@ from urllib.parse import quote
 
 from .. import fam_materials as fm
 from . import jobs
+from .rules import example_rules
 from .facets import Facet, Reply, Request, deny_anonymous
 from .shortcuts_gallery import GALLERY
 from .shortcuts_look import Looker, iso_of, ts_of
-from .shortcuts_model import PLACES, Words, both, from_job, from_rule, new_id, problems, tidy, to_job, to_rule
+from .shortcuts_model import PLACES, Words, both, from_job, from_rule, new_id, once_at, problems, tidy, to_job, to_rule
 from .shortcuts_run import PAUSE_AFTER, PAUSES_S, Runner, Store, view_of
 from .shortcuts_words import Reader
 
@@ -56,6 +57,8 @@ _GONE = {"ok": False, "status": 404, "error": "Ese atajo ya no está / that shor
 
 class ShortcutsFacet(Facet):
     id = "shortcuts"
+    ui_scripts = ("shortcuts.js",)
+    ui_deferred_tab = ("shortcuts", "Atajos", "Shortcuts", 10)
 
     def __init__(self, hub: Any):
         super().__init__(hub)
@@ -130,7 +133,7 @@ class ShortcutsFacet(Facet):
         registry = materials.registry() if materials else _Nothing()
         kept = self._words
         if kept is None or (materials and kept[0] is not registry) or time.monotonic() - kept[1] > 20:
-            kept = self._words = (registry, time.monotonic(), Words(registry, {"modes": {m["id"]: m["name"] for m in self.modes()}, "projects": self.projects(), "titles": _Titles(self)}))
+            kept = self._words = (registry, time.monotonic(), Words(registry, {"modes": {m["id"]: m["name"] for m in self.modes()}, "projects": self.projects(), "titles": _Titles(self), "apps": {a.id: a.name for a in self.hub.apps}}))
         return kept[2]
 
     def row(self, uri: Any) -> Optional[dict[str, Any]]:
@@ -361,7 +364,7 @@ class ShortcutsFacet(Facet):
             if fails.get("until", 0) > time.time():
                 out["resting"] = {"until": iso_of(fails["until"]), "error": fails.get("error")}
             if doc["when"].get("on") == "time" and doc["on"]:
-                due = jobs.next_run(self._as_job(doc), time.time())
+                due = once_at(doc["when"]) if doc["when"].get("date") else jobs.next_run(self._as_job(doc), time.time())
                 out["next"] = iso_of(due) if due else None
         elif store in ("rules", "jobs"):
             raw = (self.hub.rules if store == "rules" else self.hub.jobs).get(doc["id"]) or {}
@@ -465,6 +468,9 @@ class ShortcutsFacet(Facet):
             return found.id if found is not None else str(app or "")
         for item in GALLERY:
             doc = tidy(json.loads(json.dumps(item)))
+            for cond in doc["only"]:
+                if isinstance(cond.get("value"), dict):
+                    cond["value"] = cond["value"][lang]
             for part in (doc["when"], doc.get("with") or {}):
                 if part.get("app"):
                     part["app"] = known(part["app"])
@@ -473,8 +479,9 @@ class ShortcutsFacet(Facet):
                     step["to"] = known(step["to"].split("/")[0]) + "/" + step["to"].split("/")[1]
             holder = self.look._start(doc) if materials else None
             for step in doc["steps"]:
-                if isinstance(step.get("text"), dict):
-                    step["text"] = step["text"][lang]
+                for key in ("text", "body"):
+                    if isinstance(step.get(key), dict):
+                        step[key] = step[key][lang]
                 if step["do"] == "make" and holder is not None:
                     found = materials.registry().routes(holder, step["to"], status=status, trust=materials.trust(), limit=6)
                     best = next((r for r in found if len(r.steps) == 1 and r.steps[-1].tool == step.get("by")), None) or next(iter(found), None)
@@ -489,6 +496,31 @@ class ShortcutsFacet(Facet):
             shown.update(icon=item.get("icon") or "", taken=taken.get(item["id"]) or "", lacks=[a for a in sorted(apps) if self.hub.get(a) is None and not fm.is_type(a)])
             out.append(shown)
         return out
+
+    def templates(self) -> list[dict[str, Any]]:
+        """The rules and the jobs the Hub brings, as shortcuts to take; those already kept are left out."""
+        kept = {fm._fold(r.get("name")) for r in [*self.hub.rules.list(), *self.hub.jobs.list()]}
+        new = lambda rows: [r for r in rows if fm._fold(r.get("name")) not in kept]  # noqa: E731
+        rows = [from_rule({**r, "id": f"g-{r['id']}", "enabled": False}) for r in new(example_rules())] + [from_job({**j, "id": f"g-job-{i}", "enabled": False}) for i, j in enumerate(new(jobs.example_jobs()))]
+        return [self.view({**d, "store": "gallery"}) for d in rows]
+
+    def tools_of(self, app_id: str) -> dict[str, Any]:
+        """The tools of an app (or of the Hub, ``hub``) with their fields, for a step that calls one."""
+        if app_id == "hub":
+            from . import tools as hub_tools
+            rows: Any = hub_tools.all_tools()
+        else:
+            found = self.hub.app_tools(app_id)
+            if not found.get("ok"):
+                return {"ok": False, "status": found.get("status") if isinstance(found.get("status"), int) and found["status"] >= 400 else 409, "error": str(found.get("error") or "")}
+            rows = found.get("tools")
+        out = []
+        for tool in rows or []:
+            if isinstance(tool, dict) and tool.get("name"):
+                schema = tool.get("inputSchema") or tool.get("input_schema") or tool.get("parameters") or {}
+                out.append({"name": tool["name"], "description": str(tool.get("description") or "").split("\n")[0][:300], "schema": schema if isinstance(schema, dict) else {},
+                            "reads": bool((tool.get("annotations") or {}).get("readOnlyHint"))})
+        return {"ok": True, "app": app_id, "tools": out}
 
     # -- what happens --------------------------------------------------------------------------------------------------------------------------
     def _heard(self, event: dict[str, Any]) -> None:
@@ -594,10 +626,11 @@ class ShortcutsFacet(Facet):
                 continue
             self._enqueue(doc, {"trigger": Looker._thing_trigger(row, doc["when"]), "held": row}, by="thing", chain=chain)
         for doc in self._live("time"):
-            if not jobs.is_due(self._as_job(doc), now):
+            once = once_at(doc["when"]) if doc["when"].get("date") else 0.0
+            if now < once if once else not jobs.is_due(self._as_job(doc), now):
                 continue
             since = self.look.since_of(doc, now, float(doc.get("last_run_ts") or doc.get("on_since") or 0))
-            self._touch(doc["id"], lambda d: d.update(last_run_ts=now))
+            self._touch(doc["id"], lambda d: d.update(last_run_ts=now, **({"on": False} if once else {})))   # a single date is over once it has come
             found = self.look.gather(doc, since, now)
             if not found:
                 self._touch(doc["id"], lambda d: d.update(last={"ts": now, "ok": True, "state": "empty"}))
@@ -789,7 +822,9 @@ class ShortcutsFacet(Facet):
         if rest == "/catalogue":
             return self.look.catalogue()
         if rest == "/gallery":
-            return {"ok": True, "gallery": self.gallery()}
+            return {"ok": True, "gallery": self.gallery(), "templates": self.templates()}
+        if rest == "/tools":
+            return self.tools_of(req.q("app") or "")
         if rest == "/buttons":
             return self.buttons(req.q("place") or "palette", req.q("uri") or "", req.q("type") or "")
         if rest == "/waiting":
@@ -819,7 +854,8 @@ class ShortcutsFacet(Facet):
 
     def check(self, raw: Any) -> dict[str, Any]:
         doc = tidy(raw)
-        return {"ok": True, "doc": doc, "problems": self.wrong(doc), "parts": self.words().parts(doc)}
+        asks = {s["id"]: self.look._asks(s) for s in doc["steps"] if s.get("do") == "make"} if self.hub.facet("materials") else {}
+        return {"ok": True, "doc": doc, "problems": self.wrong(doc), "parts": self.words().parts(doc), "asks": {k: v for k, v in asks.items() if v}}
 
     def write(self, text: str, lang: str = "", model: bool = True) -> dict[str, Any]:
         res = self.reader.write(text, lang if lang in ("es", "en") else self.lang(), model=model)
@@ -830,9 +866,10 @@ class ShortcutsFacet(Facet):
     def _page(self, doc_id: str) -> Any:
         """A page with one button, to keep on the phone's home screen."""
         if doc_id.endswith(".webmanifest"):
-            doc = self.get_doc(doc_id.removesuffix(".webmanifest"))
+            doc_id = doc_id.removesuffix(".webmanifest")
+            doc = self.get_doc(doc_id)
             name = both(doc["name"])[self.lang()] if doc else "Hoard"
-            body = {"name": name, "short_name": name[:24], "start_url": f"/s/{doc['id']}" if doc else "/", "scope": "/s/", "display": "standalone", "background_color": "#212120", "theme_color": "#212120",
+            body = {"id": f"/s/{doc_id}", "name": name, "short_name": name[:24], "start_url": f"/s/{doc['id']}" if doc else "/", "scope": "/s/", "display": "standalone", "background_color": "#212120", "theme_color": "#212120",
                     "icons": [{"src": "/ui/hub-icon-128.png", "sizes": "128x128", "type": "image/png"}]}
             return Reply(body=json.dumps(body, ensure_ascii=False).encode("utf-8"), content_type="application/manifest+json; charset=utf-8")
         return Reply(body=_PAGE.read_bytes(), content_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})

@@ -19,7 +19,7 @@ from .. import fam_materials as fm
 from . import actions, jobs
 from .materials_graph import Holder
 from .rules import rule_matches
-from .shortcuts_model import EVENTS, QUIET_EVENTS, both, first_unmet, tidy
+from .shortcuts_model import EVENTS, QUIET_EVENTS, a_an, both, data_word, first_unmet, lower, once_at, tidy, _an
 from .shortcuts_run import view_of
 
 _COLUMNS = ("uri", "app", "kind", "type", "title", "summary", "updated", "created", "revision", "project_uri", "project_title", "formats")
@@ -172,7 +172,7 @@ class Looker:
             rows = rows[::-1]                                            # in the order they came
             titles = ", ".join(r["title"] for r in rows)
             return [{"held": None, "many": [r["uri"] for r in rows], "things": rows,
-                     "joined": {"type": "text/markdown", "title": both(doc["name"])["es"] or titles[:80], "summary": titles[:300], "count": len(rows)}}]
+                     "joined": {"type": "text/markdown", "title": both(doc["name"])["es"] or titles[:80], "summary": titles[:300], "count": len(rows), "made_of": [f"{r['uri']}@{r.get('revision') or ''}" for r in rows]}}]
         return [{"held": r} for r in rows]
 
     def since_of(self, doc: dict[str, Any], now: float, last: float = 0.0) -> float:
@@ -237,7 +237,7 @@ class Looker:
     def key(step: dict[str, Any], held: Optional[dict[str, Any]]) -> str:
         """The same step over the same thing at the same revision leaves the same."""
         held = held or {}
-        what = [held.get("uri") or held.get("path") or held.get("url") or "", held.get("revision") or "", hashlib.sha1(str(held.get("text") or "").encode()).hexdigest() if not held.get("uri") else ""]
+        what = [held.get("made_of") or held.get("uri") or held.get("path") or held.get("url") or "", held.get("revision") or "", "" if held.get("made_of") else hashlib.sha1(str(held.get("text") or "").encode()).hexdigest() if not held.get("uri") else ""]
         how = {k: step.get(k) for k in ("do", "to", "chain", "export", "into", "text", "args", "title", "app", "tool", "procedure", "inputs") if step.get(k)}
         return hashlib.sha1(json.dumps([how, what], sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
 
@@ -535,7 +535,8 @@ class Looker:
                 told = reg.describe(route, status)
                 outside = any(s.entry["outside"] for s in route.steps)
                 step = {"do": "make", "to": route.export or (route.end.key if route.end.thing else route.end.type), "chain": chain, **({"outside": True} if outside else {})}
-                shown.append({"title": told["to_label"], "detail": told["does"], "app": told["app"], "via": [s.app for s in route.steps], "time": told["time"], "needs": told["needs"],
+                title = fm.label_of("text") if told["to_type"] in ("text/markdown", "text/plain") else told["to_label"]
+                shown.append({"title": title, "detail": told["does"], "app": told["app"], "via": [s.app for s in route.steps], "time": told["time"], "needs": told["needs"],
                               "type": told["to"], "asks": told["asks"], "outside": outside, "step": step})
             if shown:
                 groups.append({"id": "make", "name": {"es": "Convertirlo en", "en": "Turn it into"}, "options": shown})
@@ -694,6 +695,8 @@ class Looker:
 
     @staticmethod
     def occurrences(when: dict[str, Any], since: float, now: float) -> Iterable[float]:
+        if when.get("date"):
+            return [at for at in (once_at(when),) if since <= at <= now]
         every = jobs.parse_every(when.get("every"))
         if every:
             at = now - (now - since) // every * every
@@ -767,7 +770,12 @@ class Looker:
             words = entry["type"].replace(".", " ").replace("_", " ")
             events.append({**entry, "app": app, "app_name": self.facet.words().app(app) if app in installed else app, "label": {"es": said[0] if said else words, "en": said[1] if said else words}, "known": bool(said)})
         events.sort(key=lambda e: (not e["known"], -e["n"], e["type"]))
-        return {"ok": True, "things": things, "types": [{"type": t, "label": fm.label_of(t), "n": n} for t, n in sorted(types.items(), key=lambda p: -p[1])], "events": events,
+        def one(label: dict[str, str]) -> dict[str, str]:
+            es, en = lower(label["es"]), lower(label["en"])
+            return {"es": f"{a_an(es)} {es}", "en": _an(en)}
+        for thing in things:
+            thing["one"] = one(thing["label"])
+        return {"ok": True, "things": things, "types": [{"type": t, "label": fm.label_of(t), "one": one(fm.label_of(t)), "n": n} for t, n in sorted(types.items(), key=lambda p: -p[1])], "events": events,
                 "modes": self.facet.modes(), "projects": [{"id": k, "title": v} for k, v in self.facet.projects().items()],
                 "apps": [{"id": a.id, "name": self.facet.words().app(a.id)} for a in sorted(self.hub.apps, key=lambda a: a.name.casefold())],
                 "folder": os.path.join(os.path.expanduser("~"), "Documents")}
@@ -785,8 +793,8 @@ class Looker:
         event = (last or {}).get("event")
         for key, value in ((event or {}).get("data") or {}).items():
             if not str(key).startswith("_"):
-                words = str(key).replace("_", " ")
-                rows.append({"path": f"event.data.{key}", "label": {"es": words[:1].upper() + words[1:], "en": words[:1].upper() + words[1:]}, "value": _flat(value), "from": "event"})
+                words = {x: data_word(str(key), x) for x in ("es", "en")}
+                rows.append({"path": f"event.data.{key}", "label": {x: w[:1].upper() + w[1:] for x, w in words.items()}, "value": _flat(value), "from": "event"})
         rows.append({"path": "result.title", "label": {"es": "Título de lo que sale", "en": "Title of the result"}, "value": "", "from": "result"})
         rows.append({"path": "result.text", "label": {"es": "Texto de lo que sale", "en": "Text of the result"}, "value": "", "from": "result"})
         rows.append({"path": "today", "label": {"es": "Fecha de hoy", "en": "Today's date"}, "value": datetime.now().strftime("%Y-%m-%d"), "from": "clock"})

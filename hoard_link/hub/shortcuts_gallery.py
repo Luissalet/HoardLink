@@ -20,7 +20,7 @@ GALLERY: tuple[dict[str, Any], ...] = (
      "steps": [{"do": "make", "to": "cyrano/reading", "by": "listening_create"}, {"do": "tray"}, _TOLD], "places": ["palette"]},
     {"id": "g-meeting", "icon": "audio", "name": {"es": "Transcribir cada grabación", "en": "Transcribe every recording"},
      "when": {"on": "thing", "app": "baird", "kind": "recording", "change": "new"},
-     "steps": [{"do": "make", "to": "talos/recording", "by": "scribe_import_file"}, {"do": "notify", "title": "${result.title}", "body": "Transcrita"}], "places": ["palette"]},
+     "steps": [{"do": "make", "to": "talos/recording", "by": "scribe_import_file"}, {"do": "notify", "title": "${result.title}", "body": {"es": "Transcrita", "en": "Transcribed"}}], "places": ["palette"]},
     {"id": "g-minutes", "icon": "deadline", "name": {"es": "Los plazos de cada acta, a la agenda", "en": "The deadlines of every meeting, to the calendar"},
      "when": {"on": "thing", "app": "talos", "kind": "minutes", "change": "new"},
      "steps": [{"do": "make", "to": "kafka/deadline", "by": "deadlines_import"}], "result": "propose", "places": ["palette"]},
@@ -30,7 +30,7 @@ GALLERY: tuple[dict[str, Any], ...] = (
                                         "en": "Turn it into a script to listen to in one go: what each article says and which deserve a full read. Short sentences, no lists or links, about eight minutes."}},
                {"do": "make", "to": "cyrano/reading", "by": "listening_create"}, {"do": "tray"}, _TOLD], "places": ["palette"]},
     {"id": "g-invoice", "icon": "expense", "name": {"es": "Las facturas que archivo, a las cuentas", "en": "The invoices I file, to the accounts"},
-     "when": {"on": "thing", "app": "kafka", "kind": "document", "change": "new"}, "only": [{"field": "thing.title", "op": "contains", "value": "factura, recibo, ticket, invoice, receipt"}],
+     "when": {"on": "thing", "app": "kafka", "kind": "document", "change": "new"}, "only": [{"field": "thing.title", "op": "contains", "value": {"es": "factura, recibo, ticket", "en": "invoice, receipt, bill"}}],
      "steps": [{"do": "make", "to": "ledger/tx", "by": "expense_record"}], "result": "propose", "places": ["palette"]},
     {"id": "g-arrived", "icon": "product", "name": {"es": "Lo que llega, al inventario de casa", "en": "What arrives, to the home inventory"},
      "when": {"on": "thing", "app": "hermes", "kind": "shipment", "change": "changed"}, "only": [{"field": "thing.summary", "op": "contains", "value": "entregado, delivered"}],
@@ -42,7 +42,7 @@ GALLERY: tuple[dict[str, Any], ...] = (
      "when": {"on": "button"}, "with": {"from": "selected", "app": "vulcan", "kind": "model", "type": "mesh"},
      "steps": [{"do": "make", "to": "mercator/launch", "by": "launch_create"}, {"do": "open"}], "places": ["palette"]},
     {"id": "g-recipe", "icon": "recipe", "name": {"es": "Las recetas que guardo, al recetario", "en": "The recipes I save, to the cookbook"},
-     "when": {"on": "thing", "app": "links", "kind": "link", "change": "new"}, "only": [{"field": "thing.title", "op": "contains", "value": "receta, recetas, recipe"}],
+     "when": {"on": "thing", "app": "links", "kind": "link", "change": "new"}, "only": [{"field": "thing.title", "op": "contains", "value": {"es": "receta", "en": "recipe"}}],
      "steps": [{"do": "make", "to": "cookhoard/recipe-draft", "by": "import_recipe_text"}, _TOLD], "places": ["palette"]},
 )
 
