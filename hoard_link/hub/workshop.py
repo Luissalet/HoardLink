@@ -41,7 +41,7 @@ class WorkshopFacet(Facet):
     def __init__(self, hub: Any, *, shell: Optional[Shell] = None, launcher: Any = None):
         super().__init__(hub)
         self.shell = shell or Shell(hub.config.data_dir)
-        self.orders = Orders(self.shell, launcher or AgoraLauncher(hub), workshop=self.status, hold=self._hold, release=self._release, emit=self._emit, notify=self._notify, lang=self._lang)
+        self.orders = Orders(self.shell, launcher or AgoraLauncher(hub), workshop=self.status, hold=self._hold, release=self._release, open_=self._open_node, emit=self._emit, notify=self._notify, lang=self._lang)
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._seen: tuple[float, dict[str, Any]] = (0.0, {})
@@ -95,6 +95,10 @@ class WorkshopFacet(Facet):
         res = self.prometheus("workshop_hold", {**{k: v for k, v in row.items() if v is not None}, "ttl_s": 900}, timeout=15)
         if res.get("ok") is False:
             logger.info("workshop hold %s: %s", row.get("key"), res.get("error"))
+
+    def _open_node(self, node: str) -> dict[str, Any]:
+        """A Spark without a model for an order that has none; nothing is unloaded for it."""
+        return self.prometheus("workshop_open", {"nodes": [node], "by": "hub"}, timeout=60)
 
     def _release(self, key: str) -> None:
         self.prometheus("workshop_release", {"key": key}, timeout=15)
@@ -211,7 +215,7 @@ class WorkshopFacet(Facet):
         status = self.status(fresh=True)
         if not status:
             return {"ok": False, "code": "prometheus_unavailable", "error": self._seen[1].get("error")}
-        sparks = [{"id": s["id"], "name": s["name"], "mode": s["mode"], "reserved": (s.get("reserved") or {}).get("en"), "agents": s.get("agents"), "free_gb": round(((s.get("memory") or {}).get("available") or 0) / 1e9),
+        sparks = [{"id": s["id"], "name": s["name"], "mode": s["mode"], "working": s.get("working"), "reserved": (s.get("reserved") or {}).get("en"), "agents": s.get("agents"), "free_gb": round(((s.get("memory") or {}).get("available") or 0) / 1e9),
                    "gpu": s.get("gpu"), "temp_c": s.get("temp_c"), "model": (s.get("model") or {}).get("title"), "doing": [{k: d.get(k) for k in ("kind", "name", "what", "progress")} for d in s["doing"][:12]]} for s in status["sparks"]]
         op = status.get("operation") or {}
         return {"ok": True, "mode": status["mode"], "sparks": sparks, "returns": status.get("returns"), "demand": status.get("demand"), "limits": status.get("limits"),
@@ -337,7 +341,7 @@ TOOLS: list[dict[str, Any]] = [
     _tool("bring", "Take the commits of a copy to the PC's main branch and to GitHub: aligns, tests and only then moves it / integrar, traer al PC.\n"
           "Stops, changing nothing, on a conflict or when tests fail. dist: built folders that are not in git (client/dist).", required=("copy",), copy=_TEXT, tests={**_TEXT, "description": "bash command that must pass"}, dist=_LIST),
     _tool("send", "Send agents to work on the Sparks / mandar agentes al taller, encargo.\n"
-          "goal: what is wanted; each line that begins with «- » is one agent's part. repos: ids. They get their copy, ports and instructions, and hand in a branch for the person to keep or discard. "
+          "goal: what is wanted; each line that begins with «- » is one agent's part. repos: ids. They get their copy, ports and instructions, and hand in a branch for the person to keep or discard. Without a workshop, a Spark that has no model is opened for it. "
           "providers=true lists who can be sent, with models and quota left.",
           goal=_TEXT, repos=_LIST, agents={"type": "integer", "minimum": 1, "maximum": 24, "description": "without parts: how many do the same, to choose"}, provider={**_TEXT, "enum": ["claude", "codex", "cursor", "faustus"]}, model=_TEXT, effort=_TEXT,
           until={**_TEXT, "description": "HH:MM"}, tests={**_TEXT, "description": "bash command that must pass before keeping"}, title=_TEXT, node=_TEXT, providers=_FLAG),

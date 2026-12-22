@@ -14,7 +14,7 @@ from hoard_link import workshop as family
 from hoard_link.hub import workshop_brief
 from hoard_link.hub.facets import Request
 from hoard_link.hub.workshop import TOOLS, WorkshopFacet
-from hoard_link.hub.workshop_orders import Orders, parts_of
+from hoard_link.hub.workshop_orders import AgoraLauncher, Orders, parts_of
 from hoard_link.hub.workshop_shell import WorkshopError
 from tests.test_workshop_shell import commit, git, pytestmark, shell  # noqa: F401 - the same make-believe Spark
 
@@ -121,6 +121,44 @@ def test_tests_that_fail_and_clashes_stop_the_keeping(orders, shell):  # noqa: F
     assert kept["state"] == "conflict" and "a.txt" in kept["error"]
     assert orders.decide(order["id"], "discard", wait=True)["workers"][0]["state"] == "discarded" and not there.exists()
     assert orders.remove(order["id"])["ok"] and orders.list() == []
+
+
+def test_an_order_opens_a_spark_without_a_model_by_itself(orders):
+    orders.status["sparks"] = [spark("Spark1", "free", working=9), spark("Spark2", "free", working=1), spark("Spark3", "free", reserved={"es": "x", "en": "x"}), spark("Spark4", "model")]
+    opened = []
+
+    def opens(node):
+        opened.append(node)
+        next(s for s in orders.status["sparks"] if s["id"] == node)["mode"] = "preparing"
+        return {"ok": True}
+
+    orders.open = opens
+    order = orders.create({"goal": "Algo que hacer", "repos": ["writer"]})
+    until(lambda: opened)
+    until(lambda: orders.get(order["id"])["workers"][0]["why"])
+    orders.tick()
+    assert opened == ["spark2"] and "prepara" in orders.get(order["id"])["workers"][0]["why"]["es"]           # the one with less going on, once
+    orders.status.update(operation=None)
+    orders.status["sparks"][1]["mode"] = "workshop"
+    orders.tick()
+    until(lambda: states(orders, order) == ["working"])
+    assert orders.get(order["id"])["workers"][0]["node"] == "spark2"
+
+
+def test_an_order_never_takes_a_spark_from_the_model(orders):
+    orders.status["sparks"] = [spark("Spark1", "model"), spark("Spark2", "free")]
+    orders.open = lambda node: pytest.fail("nothing to open there")
+    order = orders.create({"goal": "Algo que hacer", "repos": ["writer"], "node": "1"})
+    until(lambda: orders.get(order["id"])["workers"][0]["why"])
+    assert "sin modelo" in orders.get(order["id"])["workers"][0]["why"]["es"]
+
+
+def test_who_is_not_signed_in_comes_with_the_step():
+    rows = [{"id": "claude", "name": "Claude", "catalog": [{"id": "opus"}], "auth_state": "expired", "detail": "refused"}, {"id": "codex", "name": "Codex", "catalog": [{"id": "gpt"}], "auth_state": "unknown"},
+            {"id": "cursor", "name": "Cursor", "catalog": [], "detail": "exited with 1"}]
+    console = SimpleNamespace(overview=lambda: {"leaders": rows, "quota_pools": []})
+    out = {p["id"]: p for p in AgoraLauncher(SimpleNamespace(facet=lambda i: console)).providers()}
+    assert not out["claude"]["ready"] and "/login" in out["claude"]["step"]["es"] and out["codex"]["ready"] and out["codex"]["step"] is None and not out["cursor"]["ready"]
 
 
 def test_it_waits_for_room_and_says_why(orders):

@@ -117,7 +117,7 @@ def test_with_the_hub_closed_the_machines_are_asked_to_prometheus(prometheus, sh
     monkeypatch.setenv("HOARD_WORKSHOP_URL", prometheus)
     monkeypatch.setenv("HOARD_HUB_DATA_DIR", str(shell.data))                 # no Hub ran here
     monkeypatch.setattr(taller, "Shell", lambda data: shell)
-    assert taller.main(["estado"]) == 0 and "Spark1: workshop, 90 GB libres" in capsys.readouterr().out
+    assert taller.main(["estado"]) == 0 and "Spark1: taller, 90 GB libres" in capsys.readouterr().out
     (shell.data / "url").write_text("http://127.0.0.1:9")                     # it ran, and is closed now
     assert taller.main(["ficha"]) == 0 and "Spark1 es taller" in capsys.readouterr().out
     assert taller.main(["encargos"]) == 1 and "El Hub no contesta" in capsys.readouterr().err

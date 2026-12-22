@@ -42,6 +42,7 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 REPO = Path(__file__).resolve().parents[1]
+MODES = {"model": "con el modelo", "loading": "cargando el modelo", "unloading": "descargando el modelo", "workshop": "taller", "preparing": "preparándose", "closing": "volviendo al modelo", "free": "sin modelo", "offline": "no contesta"}
 sys.path.insert(0, str(REPO))
 for stream in (sys.stdout, sys.stderr):
     try:
@@ -216,7 +217,7 @@ def show_status(r: dict[str, Any]) -> str:
     out = []
     for s in r["sparks"]:
         doing = ", ".join(d["name"] + (f" {d['progress'] * 100:.0f} %" if d.get("progress") is not None else "") for d in s["doing"][:6])
-        out.append(f"{s['name']}: {s['mode']}" + (f", {s['agents']} agentes" if s.get("agents") else "") + (f", {s['free_gb']} GB libres" if s.get("free_gb") else "") + (", no se usa: " + s["reserved"] if s.get("reserved") else "") + (f". {doing}" if doing else ""))
+        out.append(f"{s['name']}: {MODES.get(s['mode'], s['mode'])}" + (f", {s['agents']} agentes" if s.get("agents") else "") + (f", {s['free_gb']} GB libres" if s.get("free_gb") else "") + (", no se usa: " + s["reserved"] if s.get("reserved") else "") + (f". {doing}" if doing else ""))
     back = r.get("returns") or {}
     if back.get("at"):
         out.append("El modelo vuelve a las " + time.strftime("%H:%M", time.localtime(back["at"])))

@@ -42,7 +42,7 @@ def machines(status: Optional[dict[str, Any]], lang: str) -> list[str]:
         return ["Prometheus no contesta: no se sabe cómo están las Sparks." if es else "Prometheus does not answer: the state of the Sparks is unknown."]
     words = {"model": ("tiene el modelo cargado", "has the model loaded"), "loading": ("está cargando el modelo", "is loading the model"), "unloading": ("está descargando el modelo", "is unloading the model"),
              "workshop": ("es taller", "is a workshop"), "preparing": ("se está preparando", "is getting ready"), "closing": ("vuelve al modelo", "is going back to the model"),
-             "free": ("libre, sin abrir como taller", "free, not opened as a workshop"), "offline": ("no contesta", "does not answer")}
+             "free": ("no tiene modelo ni está abierta como taller", "has no model and is not opened as a workshop"), "offline": ("no contesta", "does not answer")}
     most = (status.get("limits") or {}).get("agents")
     out = []
     for s in status["sparks"]:
@@ -54,6 +54,10 @@ def machines(status: Optional[dict[str, Any]], lang: str) -> list[str]:
             line += f", {s.get('agents') or 0}{f' de {most}' if es else f' of {most}'} {'agentes' if es else 'agents'}, {free:.0f} GB {'libres' if es else 'free'}"
             if (s.get("guard") or {}).get("gpu_busy"):
                 line += ", GPU en marcha" if es else ", GPU working"
+        elif s["mode"] == "free" and s.get("working"):
+            line += f", y hay {s['working']} trabajos en marcha en ella" if es else f", and {s['working']} jobs are running on it"
+        elif s["mode"] == "free":
+            line += ": un encargo la abre solo" if es else ": an order opens it by itself"
         out.append(line + ".")
     back = status.get("returns") or {}
     if back.get("at"):

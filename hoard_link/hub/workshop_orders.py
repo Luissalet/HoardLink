@@ -29,6 +29,11 @@ from .workshop_shell import Shell, WorkshopError, slug
 logger = logging.getLogger("hoard_hub.workshop")
 MAX_AGENTS, KEEP = 24, 200
 LIVE = ("waiting", "preparing", "working")
+CURSOR = r"E:\Development\IA\Agents\cursor\runtime\dist-package"            # where the Agora runs it from
+SIGN_IN = {"claude": {"es": "Abre Claude Code en el PC e inicia sesión con /login", "en": "Open Claude Code on the PC and sign in with /login"},
+           "codex": {"es": "En una consola del PC: codex login", "en": "In a console of the PC: codex login"},
+           "cursor": {"es": rf"En una consola del PC: {CURSOR}\node.exe {CURSOR}\index.js login", "en": rf"In a console of the PC: {CURSOR}\node.exe {CURSOR}\index.js login"},
+           "faustus": {"es": "Abre Faustus y carga o elige un modelo", "en": "Open Faustus and load or choose a model"}}
 OVER = ("kept", "discarded", "stopped", "failed")
 HOLD_EVERY_S = 240.0
 PART = re.compile(r"^\s*(?:[-*•–]|\d{1,2}[.)])\s+(.{3,})$")
@@ -51,9 +56,11 @@ def parts_of(goal: str) -> tuple[str, list[str]]:
 
 class Orders:
     def __init__(self, shell: Shell, launcher: Any, *, workshop: Callable[[], Optional[dict[str, Any]]], hold: Callable[..., None] = lambda **k: None, release: Callable[[str], None] = lambda key: None,
+                 open_: Callable[[str], dict[str, Any]] = lambda node: {"ok": False},
                  emit: Callable[[str, dict[str, Any]], None] = lambda kind, data: None, notify: Callable[..., None] = lambda *a, **k: None, clock: Callable[[], float] = time.time, lang: Callable[[], str] = lambda: "es"):
         self.shell, self.launcher, self.workshop = shell, launcher, workshop
         self.hold, self.release, self.emit, self.notify, self.clock, self.lang = hold, release, emit, notify, clock, lang
+        self.open, self._open_again = open_, 0.0
         self.path = shell.folder / "orders.json"
         self._lock = threading.RLock()
         self._busy: set[str] = set()
@@ -156,8 +163,13 @@ class Orders:
                     coming[w["node"]] = coming.get(w["node"], 0) + 1
         want = self.shell.spark(order["node"])["id"] if order.get("node") else ""
         shops = [s for s in status["sparks"] if s["mode"] == "workshop" and not s.get("reserved") and (not want or s["id"] == want)]
+        op = status.get("operation") or {}
         if not shops:
-            return None, {"es": "Espera a que haya una Spark en taller", "en": "Waiting for a Spark to be a workshop"}
+            if op.get("state") == "running" and op.get("kind") == "open":
+                return None, {"es": "Se prepara la Spark", "en": "The Spark is getting ready"}
+            if want and not any(s["id"] == want and s["mode"] == "free" for s in status["sparks"]) or not self.loose(status):
+                return None, {"es": "Espera a que haya una Spark sin modelo: pásala a taller", "en": "Waiting for a Spark without a model: turn one into a workshop"}
+            return None, {"es": "Se prepara la Spark", "en": "The Spark is getting ready"}
         room = [s for s in shops if (s.get("agents") or 0) + coming.get(s["id"], 0) < most]
         if not room:
             return None, {"es": f"Las Sparks en taller ya tienen {most} agentes cada una", "en": f"The Sparks of the workshop already have {most} agents each"}
@@ -165,6 +177,29 @@ class Orders:
         if not free:
             return None, {"es": "Falta memoria libre en las Sparks en taller", "en": "The Sparks of the workshop are short of memory"}
         return min(free, key=lambda s: ((s.get("agents") or 0) + coming.get(s["id"], 0), s["id"]))["id"], None
+
+    @staticmethod
+    def loose(status: Optional[dict[str, Any]], want: str = "") -> list[str]:
+        """Sparks without a model that nobody made a workshop, the freest first. An order opens one by itself: nothing is unloaded, so there is nobody to ask."""
+        free = [s for s in (status or {}).get("sparks") or [] if s["mode"] == "free" and not s.get("reserved") and (not want or s["id"] == want)]
+        return [s["id"] for s in sorted(free, key=lambda s: (s.get("working") or 0, -((s.get("memory") or {}).get("available") or 0), s["id"]))]
+
+    def _open_one(self, order: dict[str, Any], status: Optional[dict[str, Any]]) -> Optional[dict[str, str]]:
+        """No open Spark takes this order: open one that has no model. What it says when it cannot, None when there is nothing to open."""
+        if not status or ((status.get("operation") or {}).get("state") == "running"):
+            return None
+        want = self.shell.spark(order["node"])["id"] if order.get("node") else ""
+        loose = self.loose(status, want)
+        if not loose or self.clock() < self._open_again:
+            return None
+        self._open_again = self.clock() + 60
+        res = self.open(loose[0])
+        if res.get("ok") is False or res.get("error"):
+            self._open_again = self.clock() + 300
+            said = str(res.get("error") or "")[:200]
+            return {"es": f"No se ha podido preparar la Spark: {said}", "en": f"The Spark could not be prepared: {said}"}
+        status["operation"] = {"kind": "open", "state": "running", "nodes": [loose[0]]}
+        return None
 
     # ------------------------------------------------------------------ the clock
     def active(self) -> bool:
@@ -175,7 +210,7 @@ class Orders:
             waiting = [(o, w) for o in sorted(self.orders.values(), key=lambda o: o["created"]) for w in o["workers"] if w["state"] == "waiting"]
             working = [(o, w) for o in self.orders.values() for w in o["workers"] if w["state"] == "working"]
         if waiting:
-            status = self.workshop()
+            status, stuck = self.workshop(), []
             for order, w in waiting:
                 with self._lock:
                     if w["state"] != "waiting":
@@ -186,9 +221,12 @@ class Orders:
                     node, why = self.place(order, status)
                     w["why"] = why
                     if not node:
+                        stuck.append((order, w))
                         continue
                     w.update(state="preparing", node=node, why=None)
                 threading.Thread(target=self._launch, args=(order, w, status), name=f"workshop-{w['key']}", daemon=True).start()
+            for order, w in stuck:                                   # outside the lock: Prometheus is asked
+                w["why"] = self._open_one(order, status) or w["why"]
             self._save()
         for order, w in working:
             self._follow(order, w)
@@ -203,7 +241,7 @@ class Orders:
                 if w["state"] != "preparing":                    # stopped meanwhile
                     return
             lang = self.lang()
-            sheet = workshop_brief.assignment(order, w, copies, status, lang=lang)
+            sheet = workshop_brief.assignment(order, w, copies, self.workshop() or status, lang=lang)
             folder = self.folder(order, w)
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "ENCARGO.md").write_text(sheet, encoding="utf-8")
@@ -454,8 +492,9 @@ class AgoraLauncher:
         pools = {str(p.get("provider_id") or "").lower(): p for p in data.get("quota_pools") or [] if isinstance(p, dict)}
         for row in data.get("leaders") or []:
             catalog = row.get("catalog") or []
-            left = _left(pools.get(row["id"]))
-            out.append({"id": row["id"], "name": row["name"], "ready": bool(catalog), "why": "" if catalog else str(row.get("detail") or "")[:200], "model": row.get("model") or "", "effort": row.get("effort") or "",
+            left, out_of = _left(pools.get(row["id"])), row.get("auth_state") in ("logged_out", "expired")
+            ready = bool(catalog) and not out_of
+            out.append({"id": row["id"], "name": row["name"], "ready": ready, "why": "" if ready else str(row.get("detail") or "")[:200], "step": None if ready else SIGN_IN.get(row["id"]), "model": row.get("model") or "", "effort": row.get("effort") or "",
                         "left": left,
                         "models": [{"id": m.get("id"), "name": m.get("name") or m.get("id"), "efforts": m.get("efforts") or [], "effort": m.get("default_effort") or ""} for m in catalog if m.get("id")][:60]})
         return out
