@@ -68,6 +68,22 @@ def test_rows_are_followed_when_they_change_places():
     assert got["cells"] == {"columns": a["columns"], "rows": [["Luz", "91,10 €", "Pendiente"], a["rows"][1], a["rows"][2], ["Seguro", "310,00 €", "Pagado"]]}
 
 
+def test_two_solids_say_how_much_and_where():
+    script = f"""import {{ compareMeshes, trianglesOf }} from {json.dumps((COMMONS / 'compare-mesh.js').as_uri())}; import * as c from {json.dumps((COMMONS / 'compare.js').as_uri())};
+      const box = (x0, y0, z0, x1, y1, z1) => {{ const v = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]];
+        return [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]].flatMap((t) => t.flatMap((i) => v[i])); }};
+      const say = (a, b, more = {{}}) => {{ const r = c.compare({{ as: 'mesh', src: 'a', ...more.a }}, {{ as: 'mesh', src: 'b', ...more.b, against: compareMeshes(new Float32Array(a), new Float32Array(b)) }}); return [r.summary.es, r.changes.map((x) => [x.how, x.delta ?? null])]; }};
+      const plate = box(0, 0, 0, 40, 20, 10); const peg = box(5, 5, 10, 10, 10, 18);
+      console.log(JSON.stringify([say(plate, box(0, 0, 0, 52, 20, 10)), say(plate, box(0, 0, 0, 52, 20, 10), {{ a: {{ grams: 20 }}, b: {{ grams: 12 }} }}), say(plate, box(100, 50, 0, 140, 70, 10)), say([...plate, ...peg], box(0, 0, 0, 40, 10, 20)),
+        say([...box(0, 0, 0, 40, 20, 30), ...box(5, 20, 5, 10, 24, 10)], [...box(0, 0, 0, 40, 20, 30), ...box(5, 20, 5, 10, 24, 10), ...box(18, 5, 30, 22, 9, 30.0)].slice(0, 216)), trianglesOf('solid x\\nfacet normal 0 0 1\\nouter loop\\nvertex 0 0 0\\nvertex 1 0 0\\nvertex 0 1 0\\nendloop\\nendfacet\\nendsolid').length]));"""
+    wider, lighter, moved, turned, same, corners = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    assert wider == ["12 mm más ancha, 2,4 cm³ más", [["width", 12], ["volume", 2.4], ["place", 12]]]
+    assert lighter[0] == "12 mm más ancha, 8 g menos"
+    assert moved == ["La misma pieza, en otro sitio", [["origin", None]]]
+    assert turned[1][0] == ["height", -8] and ["turned", None] in turned[1]                       # lying another way: the turn is undone before measuring
+    assert same == ["Sin cambios", []] and corners == 9
+
+
 def test_fields_have_their_name_and_a_picture_its_place():
     got = run("return c.plain(c.compare({ age: 34, scar: null, friends: [{ id: 1, name: 'Ana', age: 30 }] }, { age: 35, scar: 'en la ceja', friends: [{ id: 1, name: 'Ana', age: 31 }] }))")
     assert [c["label"]["es"] for c in got["changes"]] == ["Edad", "Cicatriz", "Ana (edad)"] and got["summary"]["es"].startswith("Edad: 34 → 35, Ana (edad): 30 → 31")

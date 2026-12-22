@@ -114,13 +114,13 @@ def test_a_hub_that_is_down_is_said_in_one_answer(tmp_path, monkeypatch):
 
 
 def test_the_node_copies_are_the_same_files():
-    for name in ("gestures.js", "compare.js", "compare-view.js", "hoard-theme.css", *("fonts/" + f for f in fam_gestures.FONTS)):
+    for name in ("gestures.js", *fam_gestures.COMPARE_PATHS.values(), "hoard-theme.css", *("fonts/" + f for f in fam_gestures.FONTS)):
         assert (COMMONS / name).read_bytes() == (ROOT / "hoard_link" / "ui" / name).read_bytes(), name
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
 def test_the_node_twin_says_the_same(tmp_path):
-    for name in ("gestures.js", "compare.js", "compare-view.js"):
+    for name in ("gestures.js", *fam_gestures.COMPARE_PATHS.values()):
         subprocess.run(["node", "--check", str(COMMONS / name)], check=True)
     source = (COMMONS / "fam-gestures.js").read_text(encoding="utf-8")
     for name in ("GET_ALLOWED", "POST_ALLOWED", "FILES"):

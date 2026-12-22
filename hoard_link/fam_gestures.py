@@ -42,8 +42,9 @@ FAST_PATH = "/api/family/fast.js"
 THEME_PATH = "/api/family/theme.css"
 INFO_PATH = "/api/family/gestures/info"
 #: Two versions of a thing, one against the other: what changed and ``<hoard-compare>`` (``docs/commons/compare.md``).
-COMPARE_PATHS = {"/api/family/compare.js": "compare.js", "/api/family/compare-view.js": "compare-view.js",
-                 "/api/family/embed.js": "embed.js"}      # <hoard-embed> and <hoard-embedded>, for the pages that ask for them
+COMPARE_PATHS = {"/api/family/" + name: name for name in (
+    "compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js",
+    "embed.js")}                                      # <hoard-embed> and <hoard-embedded>, for the pages that ask for them
 FONTS_PATH = "/api/family/fonts/"
 HUB_PATH = "/api/family/hub"
 FONTS = ("radio-canada.woff2", "literata.woff2", "literata-italic.woff2")

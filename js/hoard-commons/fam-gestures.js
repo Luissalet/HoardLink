@@ -16,7 +16,7 @@ export const FAST_PATH = "/api/family/fast.js";
 export const THEME_PATH = "/api/family/theme.css";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
-export const COMPARE_PATHS = Object.freeze({ "/api/family/compare.js": "compare.js", "/api/family/compare-view.js": "compare-view.js", "/api/family/embed.js": "embed.js" });
+export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
 export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);

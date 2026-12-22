@@ -756,6 +756,41 @@ function compareImage(a, b) {
   return { changes, clauses: out, plan: { pixels: r }, measures: { share: r.share, size: [sa, sb] } };
 }
 
+// ------------------------------------------------------------------------------------------------------------ solids
+
+const AXES = [['width', 'Ancho', 'Width', ['más ancha', 'más estrecha'], ['wider', 'narrower']], ['depth', 'Fondo', 'Depth', ['más de fondo', 'menos de fondo'], ['deeper', 'shallower']], ['height', 'Alto', 'Height', ['más alta', 'más baja'], ['taller', 'shorter']]];
+const mm = (v, l) => `${num(v, l, Math.abs(v) < 1 ? 2 : Math.abs(v) < 100 ? 1 : 0)} mm`;
+/** Where something is in a solid: «Arriba, a la izquierda, detrás». */
+function corner(at) {
+  const near = at.map((v) => (v < 0.34 ? 0 : v > 0.66 ? 2 : 1));
+  return each((l) => { const es = l === 'es'; const said = [near[2] === 2 ? (es ? 'arriba' : 'top') : near[2] === 0 ? (es ? 'abajo' : 'bottom') : '', near[0] === 0 ? (es ? 'a la izquierda' : 'left') : near[0] === 2 ? (es ? 'a la derecha' : 'right') : '', near[1] === 0 ? (es ? 'delante' : 'front') : near[1] === 2 ? (es ? 'detrás' : 'back') : ''].filter(Boolean).join(', ') || (es ? 'en el centro' : 'in the middle'); return said[0].toUpperCase() + said.slice(1); });
+}
+/** Two solids by what was measured of them: `y.against` is what `compareMeshes` (compare-mesh.js) said; without it, their `size_mm`. */
+function compareMesh(x, y) {
+  const m = y.against; const changes = []; const out = []; const add = (weight, es, en) => out.push({ weight, es, en }); const sa = m ? m.a.size : x.size_mm; const sb = m ? m.b.size : y.size_mm; const unit = m ? m.unit !== '' : true;
+  if (!sa || !sb) return { changes, clauses: out, plan: {}, measures: {}, unknown: x.src !== y.src };
+  const least = Math.max(0.05, Math.max(...sa, ...sb) * 4e-4); const deltas = sb.map((v, k) => v - sa[k]); const ratios = sb.map((v, k) => v / (sa[k] || 1)); const scaled = deltas.every((d) => Math.abs(d) > least) && Math.max(...ratios) - Math.min(...ratios) < 0.004;
+  AXES.forEach(([how, es, en, more, less], k) => {
+    const d = deltas[k]; if (Math.abs(d) <= least) return; changes.push({ op: 'change', how, path: `size/${'xyz'[k]}`, label: say(es, en), before: Math.round(sa[k] * 100) / 100, after: Math.round(sb[k] * 100) / 100, delta: Math.round(d * 100) / 100, axis: k }); const i = d > 0 ? 0 : 1;
+    if (!scaled) add(8 - k * 0.1, unit ? `${mm(Math.abs(d), 'es')} ${more[i]}` : `un ${num(Math.abs(d / sa[k]) * 100, 'es', 0)} % ${more[i]}`, unit ? `${mm(Math.abs(d), 'en')} ${less[i]}` : `${num(Math.abs(d / sa[k]) * 100, 'en', 0)}% ${less[i]}`);
+  });
+  if (scaled) { const pct = (ratios[0] - 1) * 100; add(8.2, `un ${num(Math.abs(pct), 'es', 1)} % más ${pct > 0 ? 'grande' : 'pequeña'}`, `${num(Math.abs(pct), 'en', 1)}% ${pct > 0 ? 'bigger' : 'smaller'}`); }
+  const grams = [x, y].map((b) => (typeof b.grams === 'number' ? b.grams : null)); if (grams[0] !== null && grams[1] !== null && Math.abs(grams[1] - grams[0]) >= 0.1) { const d = grams[1] - grams[0]; changes.push({ op: 'change', how: 'weight', path: 'weight', label: say('Peso', 'Weight'), before: grams[0], after: grams[1], delta: Math.round(d * 10) / 10 }); add(7.4, `${num(Math.abs(d), 'es', Math.abs(d) < 10 ? 1 : 0)} g ${d > 0 ? 'más' : 'menos'}`, `${num(Math.abs(d), 'en', Math.abs(d) < 10 ? 1 : 0)} g ${d > 0 ? 'more' : 'less'}`); }
+  if (m) {
+    const va = m.a.volume / 1000; const vb = m.b.volume / 1000; const dv = vb - va; const solid = m.a.closed && m.b.closed && unit;
+    if (solid && Math.abs(dv) > Math.max(0.005, va * 0.002)) { const digits = Math.abs(dv) < 1 ? 2 : 1; changes.push({ op: 'change', how: 'volume', path: 'volume', label: say('Volumen', 'Volume'), before: Math.round(va * 100) / 100, after: Math.round(vb * 100) / 100, delta: Math.round(dv * 100) / 100 }); if (!changes.some((c) => c.how === 'weight')) add(6, `${num(Math.abs(dv), 'es', digits)} cm³ ${dv > 0 ? 'más' : 'menos'}`, `${num(Math.abs(dv), 'en', digits)} cm³ ${dv > 0 ? 'more' : 'less'}`); }
+    if (m.a.closed !== m.b.closed) { changes.push({ op: 'change', how: 'closed', path: 'closed', label: say('Malla', 'Mesh'), before: say(m.a.closed ? 'cerrada' : 'abierta', m.a.closed ? 'closed' : 'open'), after: say(m.b.closed ? 'cerrada' : 'abierta', m.b.closed ? 'closed' : 'open') }); add(7.8, m.b.closed ? 'ya está cerrada' : 'ya no está cerrada', m.b.closed ? 'closed now' : 'no longer closed'); }
+    if (m.laid && m.laid.as === 'turned') { changes.push({ op: 'change', how: 'turned', path: 'turned', label: say('Posición', 'Position'), before: null, after: say('girada', 'turned') }); add(5, 'girada', 'turned'); }
+    const min = m.a.min.map((v, k) => Math.min(v, m.b.min[k])); const span = m.a.max.map((v, k) => Math.max(v, m.b.max[k]) - min[k] || 1); const spots = m.spots || [];
+    for (const s of spots) { const more = s.minus < s.area * 0.12; const less = s.plus < s.area * 0.12; changes.push({ op: more ? 'add' : less ? 'remove' : 'change', how: 'place', path: `place/${changes.length + 1}`, label: corner(s.min.map((v, k) => ((v + s.max[k]) / 2 - min[k]) / span[k])), before: null, after: null, delta: Math.round(s.top * 100) / 100, box: [s.min, s.max].map((p) => p.map((v) => Math.round(v * 100) / 100)) }); }
+    const top = changes.find((c) => c.how === 'place'); const low = (v, l) => { const s = both(v, l); return s[0].toLowerCase() + s.slice(1); }; const far = (l) => (unit ? mm(Math.abs(top.delta), l) : `${num((Math.abs(top.delta) / Math.max(...sa)) * 100, l, 1)} %`);
+    if (top && deltas.every((d) => Math.abs(d) <= least)) { const verb = top.op === 'add' ? ['sobresale', 'sticks out'] : top.op === 'remove' ? ['entra', 'goes in'] : ['cambia', 'changes']; add(7.6, spots.length === 1 ? `${verb[0]} ${far('es')} ${low(top.label, 'es')}` : `cambia en ${spots.length} sitios, hasta ${far('es')}`, spots.length === 1 ? `${verb[1]} ${far('en')}, ${low(top.label, 'en')}` : `changes in ${spots.length} places, up to ${far('en')}`); }
+    else if (spots.length > 1) add(4, `cambia en ${spots.length} sitios`, `changes in ${spots.length} places`);
+    if (!changes.length && m.laid && m.laid.as === 'moved') { changes.push({ op: 'move', how: 'origin', path: 'origin', label: say('Origen', 'Origin'), before: null, after: null, minor: true }); add(1, 'la misma pieza, en otro sitio', 'the same piece, somewhere else'); }
+  }
+  return { changes, clauses: out, plan: { mesh: m || null }, measures: m ? { size: [sa, sb], volume: [m.a.volume / 1000, m.b.volume / 1000], area: [m.a.area / 100, m.b.area / 100], triangles: [m.a.triangles, m.b.triangles], closed: [m.a.closed, m.b.closed], most: m.most ?? null } : { size: [sa, sb] }, unknown: !m && !changes.length && x.src !== y.src };
+}
+
 // ------------------------------------------------------------------------------------------------------------ whole things
 
 const TABLE = (v) => isObject(v) && Array.isArray(v.rows);
@@ -790,11 +825,14 @@ function compareBlocks(x, y) {
     case 'code': return { kind, ...compareCode(x.text, y.text) };
     case 'table': return { kind, ...compareTable(x, y) };
     case 'image': return { kind, ...compareImage(x, y) };
+    case 'mesh': return { kind, ...compareMesh(x, y) };
     case 'json': return { kind, ...compareFields(x.as === 'json' ? x.value : without(x), y.as === 'json' ? y.value : without(y)) };
     case 'facts': case 'colors': {
       const [fa, fb] = [factsOf(x), factsOf(y)]; const changes = [];
       for (const k of [...new Set([...Object.keys(fa), ...Object.keys(fb)])]) { const [p, q] = [fa[k], fb[k]]; const name = (q || p).label ?? (q || p).name; const l = each((lang) => both(name, lang)); const [v, w] = [p ? p.value ?? null : null, q ? q.value ?? null : null]; if (stable(v) === stable(w) && p && q) continue; const c = { op: !p ? 'add' : !q ? 'remove' : 'change', how: kind === 'colors' ? 'colour' : 'field', path: k, keys: [k], label: l, before: v, after: w }; if (p && q) { const [m, n] = [parseNumber(both(v)), parseNumber(both(w))]; if (m !== null && n !== null) c.delta = Math.round((n - m) * 1e6) / 1e6; else if (kind === 'facts') c.parts = pieces(both(v), both(w)); } changes.push(c); }
-      return { kind, changes, clauses: fieldClauses(changes, kind === 'colors' ? ['colores', 'colours'] : null), plan: {}, measures: {} };
+      const clauses = fieldClauses(changes, kind === 'colors' ? ['colores', 'colours'] : null); const heavy = changes.find((c) => c.op === 'change' && typeof c.delta === 'number' && /^(peso|weight)/i.test(c.label.es) && /\d\s*k?g\b/.test(both(c.after)));      // «8 g menos» says more than two numbers
+      if (heavy && Math.abs(heavy.delta) >= 0.1) { const u = /\d\s*kg\b/.test(both(heavy.after)) ? 'kg' : 'g'; clauses.push({ weight: 12, es: `${num(Math.abs(heavy.delta), 'es', 1)} ${u} ${heavy.delta > 0 ? 'más' : 'menos'}`, en: `${num(Math.abs(heavy.delta), 'en', 1)} ${u} ${heavy.delta > 0 ? 'more' : 'less'}` }); }
+      return { kind, changes, clauses, plan: {}, measures: {} };
     }
     default: return { kind, changes: [], clauses: [], plan: {}, measures: {}, unknown: stable({ ...x, src: 0 }) !== stable({ ...y, src: 0 }) || x.src !== y.src };
   }

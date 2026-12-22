@@ -77,7 +77,9 @@ GENERATED_JS = (
 COPIED_JS = {
     "gestures.js": "ui/gestures.js",
     "compare.js": "ui/compare.js",                               # what changed between two versions, as data
-    "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>
+    "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>, and below what it loads for solids
+    "compare-mesh.js": "ui/compare-mesh.js",
+    "compare-solid.js": "ui/compare-solid.js",
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "fast.js": "ui/fast.js",
     "embed.js": "ui/embed.js",
