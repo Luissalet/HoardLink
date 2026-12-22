@@ -206,12 +206,17 @@
     const efforts = keep => { const p = providers?.find(x => x.id === f.provider.value), m = p?.models.find(x => x.id === f.model.value) || p?.models.find(x => x.id === p.model), rows = (m?.efforts || []).map(x => typeof x === 'string' ? [x, EFFORT[x] ? tr(...EFFORT[x]) : x] : [x.id || x.value, x.name || x.id || x.value]).filter(x => x[0] !== 'default'); options(f.effort, [['', usualOne], ...rows], keep ? was.effort : ''); f.effort.disabled = f.effort.options.length < 2; };
     f.provider.onchange = () => models(false); f.model.onchange = () => efforts(false);
     few(); sum(); options(f.provider, [['', tr('Mirando quién puede', 'Seeing who can')]], ''); f.goal.focus();
-    api('/api/workshop/providers').catch(() => null).then(r => {
-      providers = r?.providers || providers || [];
+    const able = () => api('/api/workshop/providers').catch(() => null).then(r => {
+      if (!form.isConnected) return; wrong.hidden = true;
+      if (!r?.providers && !providers?.length) {                 // the Hub is starting again: that is not the same as nobody being signed in
+        wrong.hidden = false; wrong.textContent = r?.error ? pickLang(r.error) : tr('El Hub no contesta. Se vuelve a preguntar solo.', 'The Hub does not answer. It is asked again by itself.'); setTimeout(able, 3000); return;
+      }
+      providers = r?.providers || providers;
       options(f.provider, providers.map(p => [p.id, p.ready ? p.name + (p.left != null ? tr(`, queda el ${p.left} %`, `, ${p.left} % left`) : '') : `${p.name}: ${tr('no puede ahora', 'not available now')}`, !p.ready || p.left === 0]), was.provider || 'claude'); models(true); sum();
       form.querySelector('[data-faltan]').innerHTML = providers.filter(p => !p.ready && p.step).map(p => esc(`${p.name}: ${L(p.step)}`)).join('<br>');
       if (!providers.some(p => p.ready)) { wrong.hidden = false; wrong.textContent = r?.error || tr('Ningún agente tiene la sesión iniciada en este PC. Abre uno e inicia sesión una vez.', 'No agent is signed in on this PC. Open one and sign in once.'); }
     });
+    able();
     form.onsubmit = async e => {
       e.preventDefault(); if (send.disabled) return; send.disabled = true; wrong.hidden = true;
       const body = {goal: f.goal.value, repos: [...chosen], agents: Number(f.agents.value) || 1, provider: f.provider.value || 'claude', model: f.model.value, effort: f.effort.value, until: f.until.value || null, node: f.node.value, tests: f.tests.value};
