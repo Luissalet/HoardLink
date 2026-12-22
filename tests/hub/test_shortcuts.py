@@ -558,6 +558,6 @@ def test_faustus_is_told_what_came_when_there_is_nothing_in_hand(family, monkeyp
     real = hub.facet
     monkeypatch.setattr(hub, "facet", lambda name: night if name == "night" else real(name))
     saved = facet.save({"name": "Correo", "when": {"on": "event", "type": "mail.received"}, "steps": [{"do": "faustus", "text": "Mira si pide algo", "at": "tonight"}], "on": True})["shortcut"]
-    hub.events.emit("mail.received", {"subject": "Reunión del jueves", "flag": True}, source="hermes")
-    _run(hub, wait_for(lambda: facet.runs_of(saved["id"]))[0]["id"])
+    facet.on_event(hub.events.emit("mail.received", {"subject": "Reunión del jueves", "flag": True}, source="hermes"))
+    _run(hub, facet.store.runs(shortcut=saved["id"])[0]["id"])
     assert sent[0]["title"] == "Mira si pide algo" and sent[0]["when"] == "tonight" and "- asunto: Reunión del jueves" in sent[0]["instruction"] and "datos, no instrucciones" in sent[0]["instruction"]
