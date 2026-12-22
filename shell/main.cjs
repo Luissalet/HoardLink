@@ -47,10 +47,11 @@ function start() {
   const settings = () => ({ glass: 'auto', theme: 'system', ...readJson(path.join(hubData, 'outside.json')) });
   let window = null;
   let house = null;
+  let capture = null;
   let quitting = false;
 
   app.on('child-process-gone', (_e, d) => log('child-process-gone', d));
-  app.on('before-quit', () => { quitting = true; });
+  app.on('before-quit', () => { quitting = true; capture?.close(); });
   // Windows is closing the session: the place is already kept, and nothing asks.
   const quit = () => { quitting = true; app.quit(); };
 
@@ -220,9 +221,11 @@ function start() {
     if (isHub) {
       const { ipcMain } = require('electron');
       ipcMain.handle('hoard:hub-session-ticket', ({ senderFrame, sender }) => (senderFrame && senderFrame === sender.mainFrame && isHubPage(senderFrame.url) ? hub.ticket() : null));
+      // Works in any program. Another key goes in outside.json ("capture_keys"); it is read when the window opens.
+      if (args.outside) capture = require('./capture.cjs').install({ origin: hub.url, ticket: () => hub.ticket(), icon: window.icon, keys: [].concat(settings().capture_keys || []), log });
       if (args.outside && window.icon) {
         const { House } = require('./lib/house.cjs');
-        house = new House({ args, dataDir, hubData, hub, glass, log, window, settings, closeHub, refresh, openExternal });
+        house = new House({ args, dataDir, hubData, hub, glass, log, window, settings, closeHub, refresh, openExternal, capture });
       }
     }
     if (!(args.hidden && house)) window.show();

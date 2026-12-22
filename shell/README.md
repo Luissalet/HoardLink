@@ -60,6 +60,12 @@ What the window does:
   the clock, with the Hub still running. Click the icon to bring it back;
   right-click, **Cerrar Hoard Hub** stops the Hub, asking first when there is
   work under way. The other apps close as usual.
+- **Capture shortcut** (Hub only) — `Ctrl+Alt+G`, in any program, opens a
+  small window over the others where anything can be written, dropped or
+  recorded and the Hub says where it goes. What is on the clipboard (a
+  screenshot, a text, a copied file) is shown there and only sent when asked.
+  It works while the Hub window is open or next to the clock. Another key goes
+  in the Hub's `outside.json`: `"capture_keys": "Control+Alt+N"`.
 - **Taskbar pin** (Windows) — every window can be pinned. The pin keeps the
   app's name and icon and brings back the right thing: the Hub's pin opens
   the Hub (starting it when it is not running); an app's pin asks the Hub to
