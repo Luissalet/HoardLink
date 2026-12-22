@@ -64,8 +64,13 @@
 .ord-pill.order-waiting, .ord-pill.task-blocked { color: var(--accent); border-color: var(--hub-warning-line, #94773b); background: var(--hub-warning-bg, #3a301c); }
 
 /* composer */
-.ord-compose { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: grid; gap: 12px; }
-.ord-compose > textarea { width: 100%; font-size: var(--hub-fs-3, 16px); resize: vertical; }
+.ord-compose { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.ord-compose-want { display: grid; gap: 4px; font-size: var(--hub-fs-1, 12px); color: var(--muted); }
+.ord-compose-want textarea { width: 100%; font-size: var(--hub-fs-3, 16px); resize: vertical; }
+.ord-compose-more > summary { cursor: pointer; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ord-compose-more > summary span { margin-inline-start: 10px; }
+.ord-compose-more[open] > summary { margin-bottom: 12px; }
+.ord-compose-more > .ord-native-source { margin-top: 12px; }
 .ord-compose-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; }
 .ord-compose-grid label { display: grid; gap: 4px; font-size: var(--hub-fs-1, 12px); color: var(--muted); }
 .ord-compose-grid input, .ord-compose-grid textarea, .ord-compose-grid select { width: 100%; }
