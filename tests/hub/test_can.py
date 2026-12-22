@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
 from hoard_link.hub import can_plans as cp
 from hoard_link.hub.can_things import rank
 from hoard_link.hub.materials_graph import Registry
+from hoard_link.ids import new_ulid
 
 from ._hub_fakes import http, serve, ui_headers, wait_for
 from .test_materials import family  # noqa: F401 - the running apps of the materials tests
@@ -255,6 +257,21 @@ def test_a_trial_is_discarded_without_a_trace_and_what_was_there_stays(house):
     job = can.begin({"id": plan["id"], "uri": plan["with"]["uri"], "trial": True})
     _done(hub, job)
     assert can.trials.settle(job["id"], True)["state"] == "kept" and materials.rows("SELECT count(*) AS n FROM made WHERE whole=1")[0]["n"] == 1
+
+
+def test_what_an_errand_made_is_taken_back_only_while_it_is_new_and_untouched(house):
+    hub = house[0]
+    can, fake, deleted = hub.facet("can"), APPS["workshop"], []
+    can.keep_tools("workshop", [{"name": "piece_delete", "description": "Delete a part.", "required": ["piece"]}])
+    fake.handlers["piece_delete"] = lambda args: (deleted.append(args["piece"]), fake.things.pop(("piece", args["piece"])), {"ok": True})[-1]
+    began, uri = time.time() - 1, "hoard://workshop/piece/"
+    new, old = new_ulid(), new_ulid(now=began - 3600)
+    for id_ in (new, old, "undated"):
+        fake.put("piece", id_, "Costa en relieve", "solid")
+    hub.facet("materials").refresh("workshop", full=True)
+    assert not can.trials.take_away(uri + old, began, "mat-1") and not can.trials.take_away(uri + "undated", began, "mat-1")      # it was there, or nothing says that it was not
+    assert not can.trials.take_away(uri + new, began, "mat-1", "the-revision-it-was-left-at") and deleted == []         # touched since
+    assert can.trials.take_away(uri + new, began, "mat-1") and deleted == [new]
 
 
 def test_what_was_chosen_after_a_sentence_goes_first_the_next_time(house):

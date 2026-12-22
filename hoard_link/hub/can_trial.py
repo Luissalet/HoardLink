@@ -20,6 +20,7 @@ import time
 from typing import Any, Optional
 
 from .. import fam_materials as fm
+from ..ids import id_time
 from .contract import app_request
 
 logger = logging.getLogger("hoard_hub.can")
@@ -32,6 +33,7 @@ KNOWN = {
     ("cyrano", "reading"): ("listening_edit", {"reading_id": "$id", "action": "delete"}), ("cyrano", "transcript"): ("transcript_edit", {"transcript_id": "$id", "action": "delete"}),
     ("vulcan", "terrain"): ("gulliver_model_delete", {"model_id": "$id"}), ("links", "link"): ("delete_link", {"id": "$id"}), ("ledger", "tx"): ("delete_entry", {"id": "$id"}),
     ("gamerhoard", "game"): ("gamer_remove", {"id": "$id"}), ("talos", "recording"): ("scribe_delete", {"session_id": "$id"}),
+    ("cookhoard", "recipe-draft"): ("recipe_draft_discard", {"draft_id": "$id"}),
     ("prospero", "asset"): ("studio_delete_assets", {"ids": ["$id"]}),
     **{("silver", kind): ("trash", {"kind": kind, "ids": ["$id"], "action": "trash"}) for kind in ("trainer", "gym", "league")},
 }
@@ -166,7 +168,25 @@ class Trials:
         if app is not None:
             app_request(self.can.hub.reachable(app), "POST", "/api/agent/undo", {"session": session, "confirm": True, "reason": "Prueba descartada"}, timeout=30.0)
 
-    def _gone(self, one: dict[str, Any], known: set[str], began: float, session: str) -> bool:
+    def take_away(self, uri: str, began: float, session: str, revision: str = "", reason: str = "No iba aquí") -> bool:
+        """Delete one thing that an errand of the Hub made and the person has taken back, when the undo of its app does not reach
+        it. Only if its id or its own date says it was born with the errand and it is still as the errand left it; False when it stays."""
+        materials, ref = self.can.materials, fm.parse_uri(uri)
+        if ref is None or not materials.status(ref.app)["running"]:
+            return False
+        now = materials.look(uri, fresh=True)
+        if now is None:
+            return True
+        stamp = id_time(ref.id)
+        if stamp:
+            ours = stamp >= began - 5
+        else:
+            ours = bool(now.get("created")) and (fm.iso(now["created"]) or "") >= (fm.iso(began - 5) or "9")
+        if not ours or revision and str(now.get("revision") or "") not in ("", revision):
+            return False
+        return self._gone({"uri": uri}, set(), began, session, reason)
+
+    def _gone(self, one: dict[str, Any], known: set[str], began: float, session: str, reason: str = "Prueba descartada") -> bool:
         """Whether a thing the trial made is no longer there, deleting it when it is still there and it is ours."""
         materials, ref = self.can.materials, fm.parse_uri(one["uri"])
         if ref is None or any(form in known for form in ref.forms()):
@@ -182,8 +202,8 @@ class Trials:
             return False
         tool, args = found
         takes = self._takes(ref.app, tool)                            # the person has just said it: what asks to be sure is told so
-        sent = {**fm.fill(args, {"id": ref.id, "uri": ref.uri}), **({"confirm": True} if "confirm" in takes else {}), **({"reason": "Prueba descartada"} if "reason" in takes else {})}
-        answer = self.can.hub.call_app(ref.app, tool, sent, caller="hub", timeout=60.0, reason="Prueba descartada", agent="hub", session=session)
+        sent = {**fm.fill(args, {"id": ref.id, "uri": ref.uri}), **({"confirm": True} if "confirm" in takes else {}), **({"reason": reason} if "reason" in takes else {})}
+        answer = self.can.hub.call_app(ref.app, tool, sent, caller="hub", timeout=60.0, reason=reason, agent="hub", session=session)
         if not answer.get("ok"):
             logger.warning("%s could not delete %s: %s", ref.app, ref.uri, answer.get("error"))
         return materials.look(one["uri"], fresh=True) is None

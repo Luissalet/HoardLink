@@ -61,7 +61,7 @@ can only leave an entry waiting; the answer is `303 /capture?id=…`, or `/captu
 | `POST /api/capture/place` | `{id, choice?, also?, title?, set?, to?, into?, args?, wait?}`. Without `choice`, the proposal. `set` corrects facts (`amount`, `due`, `price`…). `to`: any other `app/kind`, or the id of a material route |
 | `POST /api/capture/place_many` | `{ids}`: each to its proposal |
 | `POST /api/capture/join` | `{ids, wait?}`: those photos are the pages of one paper; they become one PDF, one entry. `{id, apart: true}` takes them apart |
-| `POST /api/capture/undo` | `{id}`: out of where it went and waiting again. `left` lists what an app keeps because it has no way back |
+| `POST /api/capture/undo` | `{id}`: out of where it went and waiting again. Each app undoes it; one that cannot is asked to delete the thing, with `things[].discard` or its `<kind>_delete`, only if it was born with this entry and nobody has touched it since. `left` lists what stays |
 | `POST /api/capture/discard` · `/restore` | `{id}`; discarded entries can come back for two weeks. `restore` with `again: true` reads a waiting one again |
 | `GET /api/capture/habits`, `POST` | what goes by itself: `{sig, to?, direct: true\|false}`, `{forget: sig, to?}` |
 

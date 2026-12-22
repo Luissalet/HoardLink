@@ -885,7 +885,7 @@ class CaptureFacet(Facet):
         if hasattr(changes, "undo"):
             tries.append(lambda: changes.undo({"session": p["flow"], "op": f"capture-{p['id']}"}))
         if sessions is not None:
-            tries.append(lambda: sessions.undo({"app": p["app"], "session": p["flow"], "confirm": True, "dry_run": False, "reason": "capture: this was not its place"}))
+            tries.append(lambda: sessions.undo({"app": p["app"], "session": p["flow"], "confirm": True, "dry_run": False, "reason": "No iba aquí"}))
         for attempt in tries:
             try:
                 got = attempt()
@@ -894,6 +894,15 @@ class CaptureFacet(Facet):
                     return ""
             except Exception:  # noqa: BLE001 - the next way, or it stays
                 logger.debug("could not undo %s in %s", p["flow"], p["app"], exc_info=True)
+        trials, flows = getattr(self.hub.facet("can"), "trials", None), self.hub.facet("flows")
+        if p["uri"] and trials is not None:                              # an app that cannot undo it may delete it, while nobody has touched it
+            steps = ((flows._get(p["flow"]) if flows is not None else None) or {}).get("steps") or ()
+            left = next((s["result"] for s in steps if isinstance(s.get("result"), dict) and s["result"].get("uri") == p["uri"]), {})
+            try:
+                if trials.take_away(p["uri"], p["at"], p["flow"], str(left.get("revision") or "")):
+                    return ""
+            except Exception:  # noqa: BLE001 - it stays, and it is said
+                logger.debug("could not delete %s", p["uri"], exc_info=True)
         return STAYS
 
     # ---- the pages of one paper ----------------------------------------------------------------------------------------------------------------------------------
