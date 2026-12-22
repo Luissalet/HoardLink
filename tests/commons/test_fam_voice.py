@@ -101,3 +101,13 @@ def test_node_works_out_the_same_voice(mine):
     same(json.loads(json.dumps(mine)), theirs, "profile")
     same(json.loads(json.dumps(fam_voice.distance(page, mine))), far, "distance")
     assert told["text"] == fam_voice.brief(mine, about="una discusión con el vecino")["text"]
+
+
+def test_short_messages_are_read_together():
+    names, things = ("Ana", "Pedro", "Lola", "Nuria"), ("el presupuesto", "las fotos", "la factura", "el plano", "las llaves")
+    mails = [f"Hola, {names[n % 4]}:\n\nTe paso {things[n % 5]} de la semana {n}. Falta una firma, la pido mañana. Si te viene mal, lo dejamos para el jueves.\n\nUn abrazo,\nMarta" for n in range(40)]
+    voice = fam_voice.profile(mails, name="Correo", genre="mail", examples=0)
+    assert voice["texts"] == 40 and voice["words"] > 800 and voice["enough"] and voice["examples"] == []
+    assert voice["farewells"] == ["Un abrazo,"] and voice["greetings"] == ["Hola, …:"]
+    theirs, = run_js("prose-voice.js", [{"fn": "profile", "args": [mails, {"name": "Correo", "genre": "mail", "examples": 0}]}])
+    same(json.loads(json.dumps(voice)), theirs, "mail")

@@ -13,6 +13,8 @@ import WORDS from "./prose-words.js";
 import { View, genreOf, language, round, setVoiceHook } from "./prose.js";
 
 export const MIN_WORDS = 800;
+/** A text under this is read together with its neighbours. */
+const SHORT = 150;
 /** How far apart the pages of one writer usually are, and how much of what is beyond that counts. */
 const WIDE = 3.2, SLOW = 0.3;
 const CHUNK = 450, MAX_WORDS = 400_000, SPREADS = [0.057, 0.097, 0.228], PRIOR = 40_000;
@@ -101,6 +103,21 @@ const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 function textsOf(source) {
   const items = typeof source === "string" || !Array.isArray(source) ? [source] : source;
   return items.filter(Boolean).map((x) => (typeof x === "string" ? { text: x } : { ...x })).map((x) => ({ ...x, text: String(x.text ?? "").replace(/\r\n/g, "\n") })).filter((x) => x.text.trim());
+}
+
+/** Messages and lines of dialogue are too short to measure one by one: those under `SHORT` words are read together, a page at a time. */
+function bundles(items) {
+  const out = [], joined = (pile) => (pile.length === 1 ? pile[0] : { text: pile.map((p) => p.text).join("\n\n") });
+  let pile = [], words = 0;
+  for (const item of items) {
+    const n = wordsOf(item.text).length;
+    if (n >= SHORT) { out.push(item); continue; }
+    pile.push(item);
+    words += n;
+    if (words >= CHUNK) { out.push(joined(pile)); pile = []; words = 0; }
+  }
+  if (pile.length) out.push(joined(pile));
+  return out;
 }
 
 // ------------------------------------------------------------------------------------------------------------------ measuring
@@ -217,7 +234,7 @@ export function profile(texts, { name = "", genre = "general", lang, examples = 
   const address = {}, marks = {}, passages = [], lengths = [];
   const more = (map, key, n = 1) => map.set(key, (map.get(key) || 0) + n);
   let total = 0, sentences = 0;
-  for (const [number, item] of items.entries()) {
+  for (const [number, item] of bundles(items).entries()) {
     const view = new View(item.text, tongue, kind);
     if (!view.blocks.length) continue;
     const words = ownWords(view, named, plain), places = words.map((w) => w[1]), cut = pagesOf(view);
@@ -246,9 +263,9 @@ export function profile(texts, { name = "", genre = "general", lang, examples = 
     }
     for (const block of view.blocks) if (block.kind === "speech") { const mark = view.clean.slice(block.line, block.start).trim().slice(0, 2); marks[mark] = (marks[mark] || 0) + 1; }
     for (const [s] of view.speech) if ("«“\"‘".includes(view.clean[s])) marks[view.clean[s]] = (marks[view.clean[s]] || 0) + 1;
-    if (kind === "mail") letter(view, greetings, farewells);
     if (total > MAX_WORDS) break;
   }
+  if (kind === "mail") for (const item of items.slice(0, 2000)) letter(new View(item.text, tongue, kind), greetings, farewells);
   for (const w of [...counts.keys()]) {                     // the names that also start sentences
     if (plain.has(w) || (!named.has(w) && table.words.has(w))) continue;
     total -= counts.get(w);
