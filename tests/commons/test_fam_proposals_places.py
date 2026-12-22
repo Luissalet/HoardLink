@@ -58,9 +58,9 @@ def test_a_database_app_takes_its_own_id_too(tmp_path):
 def test_node_answers_the_same(tmp_path):
     script = tmp_path / "places.mjs"
     script.write_text("""
-import path from "node:path";
+import path from "node:path"; import { pathToFileURL } from "node:url";
 const [lib, dir, recipe, wrong] = process.argv.slice(2);
-const { createProposals, proposalTools } = await import(path.join(lib, "fam-proposals.js"));
+const { createProposals, proposalTools } = await import(pathToFileURL(path.join(lib, "fam-proposals.js")));
 const RECIPE = JSON.parse(recipe);
 const p = createProposals({ app: "demo", dataDir: dir, sandbox: (fn) => fn() });
 p.kind("recipe", { load: (i) => (i === "r1" ? RECIPE : null), apply() {} });
@@ -74,7 +74,7 @@ const both = await tell(() => p.callTool("proposal_open", { uri: "both", request
 const none = await tell(() => p.callTool("proposal_open", { uri: "nada", request: "x" }));
 console.log(JSON.stringify({ near, uri: made.uri, both: both.error, none: none.error }));
 """, encoding="utf-8")
-    out = subprocess.run([node(), str(script), str(JS_DIR), str(tmp_path / "data"), json.dumps(RECIPE), json.dumps(WRONG)], capture_output=True, text=True, timeout=60)
+    out = subprocess.run([node(), str(script), str(JS_DIR), str(tmp_path / "data"), json.dumps(RECIPE), json.dumps(WRONG)], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert out.returncode == 0, out.stderr
     got = json.loads(out.stdout.strip().splitlines()[-1])
     assert got["near"] == NEAR and got["uri"] == "hoard://demo/recipe/r1"
