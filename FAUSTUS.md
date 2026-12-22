@@ -302,7 +302,7 @@ When the language model is not needed the Sparks are a workshop. `hub_workshop_b
 that moment: read it when somebody mentions the Sparks or the workshop, instead of asking. `hub_workshop_status` measures what each one does.
 `hub_workshop_open {preview: true}` says who is using the model and what is unloaded: tell the person, and open only when they said so;
 `hub_workshop_close` loads it again and checks that it answers. `hub_workshop_job {kind, inputs, params}` queues a mesh, pictures, a transcription,
-video, a render or slicing without an agent; `hub_workshop_send {goal, repos}` sends agents, and `hub_workshop_decide` keeps or discards what they did,
+video, a render or slicing without an agent; `hub_workshop_send {goal, repos}` sends agents (it opens a Spark without a model by itself), and `hub_workshop_decide` keeps or discards what they did,
 only when the person decides. `docs/facets/workshop.md`.
 
 ## What is wrong in the apps

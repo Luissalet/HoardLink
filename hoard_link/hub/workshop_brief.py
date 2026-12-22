@@ -52,10 +52,12 @@ def machines(status: Optional[dict[str, Any]], lang: str) -> list[str]:
         elif s["mode"] == "workshop":
             free = ((s.get("memory") or {}).get("available") or 0) / 1e9
             line += f", {s.get('agents') or 0}{f' de {most}' if es else f' of {most}'} {'agentes' if es else 'agents'}, {free:.0f} GB {'libres' if es else 'free'}"
+            if (s.get("working") or 0) > (s.get("agents") or 0):
+                line += f", {s['working']} cosas en marcha" if es else f", {s['working']} things running"
             if (s.get("guard") or {}).get("gpu_busy"):
                 line += ", GPU en marcha" if es else ", GPU working"
         elif s["mode"] == "free" and s.get("working"):
-            line += f", y hay {s['working']} trabajos en marcha en ella" if es else f", and {s['working']} jobs are running on it"
+            line += f", y se está trabajando en ella ({s['working']} en marcha)" if es else f", and work is going on there ({s['working']} running)"
         elif s["mode"] == "free":
             line += ": un encargo la abre solo" if es else ": an order opens it by itself"
         out.append(line + ".")

@@ -21,11 +21,13 @@ An order says what is wanted, of which repositories, with which agent, model and
 line of the goal that begins with a dash is one agent's part; without parts, several agents do the same to choose from. Each
 agent gets a Spark with room, its own copy of every repository with a hundred ports and a data folder, and a sheet with only
 what it needs. The Agora's console starts it on this computer, where its session is already open, with the permissions the
-person uses there; it works on the Spark through `taller`.
+person uses there; it works on the Spark through `taller`. When no Spark is a workshop, one without a model is opened for the
+order (nothing is unloaded for it); while the model holds them all, the order waits and says so. The form says both before
+sending, and what to do for each agent that is not signed in.
 
 `waiting` (with the reason) → `preparing` → `working` → `delivered`; an agent that ends without handing in is collected as it
 is. Then **keep**: the PC's newest code goes under its commits, the test runs, and the commits go to the PC's branch and to
-GitHub, one agent after another. It stops, with nothing moved, at `conflict` or `tests_failed`; the same agent can go on with
+GitHub, one agent after another. It stops, with nothing moved, at `conflict` (also when a file was left without a commit; caches do not count) or `tests_failed`; the same agent can go on with
 what is written to it. **Discard** deletes its copies.
 
 State: `<data>/workshop/` (`orders.json`, `copies.json`, `sparks.json`, `orders/<order>/<agent>/` with the sheet, the delivery
@@ -51,7 +53,7 @@ everything.
 
 ## Routes
 
-- `GET /api/workshop` all the page shows; `/providers` who can be sent, with models and quota left; `/brief` the sheet.
+- `GET /api/workshop` all the page shows; `/status` the machines, as Prometheus says; `/providers` who can be sent, with models and quota left; `/brief` the sheet.
 - `POST /api/workshop/orders`, `/orders/plan`, `/orders/<id>/<keep|discard|stop|continue|remove>`; `GET /orders/<id>`.
 - `POST /api/workshop/call {name, arguments}` a `workshop_*` tool of Prometheus; `POST /files` and `GET /file?u=` its files,
   streamed; `/workshop/ui.js` and `/workshop/ui.css` its page module.

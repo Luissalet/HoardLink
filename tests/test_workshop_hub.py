@@ -178,6 +178,12 @@ def test_what_tools_leave_behind_does_not_stop_the_keeping_and_a_forgotten_file_
     assert orders.decide(order["id"], "keep", wait=True)["workers"][0]["state"] == "kept" and git(shell.pc, "log", "-1", "--format=%s") == "Add a note"
 
 
+def test_the_sheet_says_where_work_goes_on_without_a_workshop():
+    status = {"sparks": [spark("Spark1", agents=0, working=7), spark("Spark2", "free", working=1), spark("Spark3", "free")], "limits": {"agents": 16}}
+    one, two, three = workshop_brief.machines(status, "es")
+    assert "0 de 16 agentes" in one and "7 cosas en marcha" in one and "se está trabajando en ella (1 en marcha)" in two and "un encargo la abre solo" in three
+
+
 def test_it_waits_for_room_and_says_why(orders):
     orders.status["sparks"] = [spark(agents=16), spark("Spark3", reserved={"es": "x", "en": "x"})]
     order = orders.create({"goal": "Algo que hacer", "repos": ["writer"]})
