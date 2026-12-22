@@ -6,7 +6,7 @@
 // Adding a kind of thing: loaders[kind] reads its file into the block (pixels, points, samples), compare.js or a reader
 // says what changed, and painters[kind] draws it: {views: [[id, word]], paint(ctx) → {go(change), key(event), stop()}}.
 
-import { asView, both, compare, merge, num, plain, showValue, words } from './compare.js';
+import { asView, both, compare, merge, num, plain, showValue, whatIs, words } from './compare.js';
 import { kit, paint, parse, previewOf, styled } from './gestures.js';
 
 const { el, icon, lang, reduced, shade, windowed } = kit;
@@ -371,10 +371,10 @@ export class CompareView {
 
   /** The bar at the foot: which change is in front, the way to the others, and what stays. */
   feet() {
-    const list = this.result.changes; this.foot.hidden = !list.length || (this.bare && !this.choosing); if (!list.length) return; const c = list[this.at]; const l = lang(); const on = c && !this.off.has(c.id);
+    const list = this.result.changes; this.foot.hidden = !list.length || (this.bare && !this.choosing); if (!list.length) return; const c = list[this.at]; const l = lang(); const told = c ? [both(c.label, l), both(whatIs(c), l)].filter(Boolean).join(': ') : ''; const on = c && !this.off.has(c.id);
     const step = (dir, label, ic) => el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': label, title: `${label} (${dir > 0 ? 'J' : 'K'})`, onclick: () => this.step(dir) }, icon(ic));
     const act = (word, key, run, pressed) => el('button.h-btn.h-btn-s' + (c ? '' : '.h-btn-0'), { type: 'button', ...(c ? { 'aria-pressed': String(pressed) } : {}), onclick: run }, word, key && !this.small ? el('kbd.h-tecl', null, key) : null);
-    this.foot.replaceChildren(...[step(-1, t('previous'), 'previous'), el('span.cuantos', null, c ? t('of', this.at + 1, list.length) : String(list.length)), step(1, t('next'), 'next'), el('span.que', { 'aria-live': 'polite', title: c ? both(c.label, l) : null }, c ? both(c.label, l) : this.choosing ? t('staying', list.length - this.off.size, list.length) : ''),
+    this.foot.replaceChildren(...[step(-1, t('previous'), 'previous'), el('span.cuantos', null, c ? t('of', this.at + 1, list.length) : String(list.length)), step(1, t('next'), 'next'), el('span.que', { 'aria-live': 'polite', title: c ? told : null }, c ? told : this.choosing ? t('staying', list.length - this.off.size, list.length) : ''),
       ...(!this.choosing ? [] : c ? [act(t('keep'), 'A', () => this.keep([c.id]), on), act(t('discard'), 'X', () => this.discard([c.id]), !on)] : [act(t('keepAll'), '', () => this.keep('all')), act(t('discardAll'), '', () => this.discard('all'))])]);
   }
 

@@ -107,3 +107,12 @@ def test_the_same_short_for_a_card():
                                    ["Ana", [["+", {"es": "20", "en": "20"}]]]]
     got = run("return c.glance(v[0], v[1], {most: 1})", was, now)
     assert len(got["lines"]) == 1 and got["more"] == 2 and got["summary"]["es"] == "Marta, edad: 34 → 35, fila nueva, «Ana», fuera «Hugo»"
+
+
+def test_what_a_change_is_is_said_beside_its_place():
+    say = "return v[0].map((x) => c.whatIs(x).es)"
+    assert run(say, [{"op": "change", "how": "length", "delta": -1.4}, {"op": "move", "how": "shot", "pair": [2, 5], "before": 3}, {"op": "move", "how": "row"}, {"op": "add", "how": "picture"},
+                     {"op": "change", "how": "tone", "after": {"es": "más claro", "en": "lighter"}}, {"op": "change", "how": "cell"}]) == ["1,4 s menos", "antes, 3", "cambia de sitio", "se añade", "más claro", ""]
+    film = {"changes": [{"op": "change", "how": "length", "path": "shots/2", "label": {"es": "Plano 2", "en": "Shot 2"}, "before": 4, "after": 2.6, "delta": -1.4, "pair": [1, 1], "at": [[3, 7], [3, 5.6]]}], "clauses": [], "plan": {}, "measures": {}}
+    got = run("return c.glance({ as: 'video', src: 'a' }, { as: 'video', src: 'b', against: v[0] }).lines", film)
+    assert got == [{"id": "c1", "label": {"es": "Plano 2", "en": "Shot 2"}, "parts": [[">", {"es": "1,4 s menos", "en": "1.4 s less"}]]}]

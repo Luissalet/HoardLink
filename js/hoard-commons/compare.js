@@ -1009,6 +1009,14 @@ export function merge(a, b, keep = 'all', result = null) {
   const title = r.changes.find((c) => c.how === 'title'); return { ...Y, title: title && !ids.has(title.id) ? X.title : Y.title, blocks };
 }
 
+/** What a change is, beside its place: «Plano 2: 1,4 s menos». Of what is read in its place, nothing ({es: '', en: ''}). */
+export function whatIs(c) {
+  const more = c.delta > 0; const n = (l) => num(Math.abs(c.delta || 0), l, 1); if (c.op === 'add') return say('se añade', 'added'); if (c.op === 'remove') return say('se quita', 'out'); if (c.op === 'move') return c.pair ? say(`antes, ${c.before}`, `before, ${c.before}`) : say('cambia de sitio', 'moves');
+  switch (c.how) {
+    case 'pause': return say(`la pausa dura ${n('es')} s ${more ? 'más' : 'menos'}`, `the pause lasts ${n('en')} s ${more ? 'more' : 'less'}`); case 'length': return say(`${n('es')} s ${more ? 'más' : 'menos'}`, `${n('en')} s ${more ? 'more' : 'less'}`); case 'level': return say(`${n('es')} dB ${more ? 'más' : 'menos'}`, `${n('en')} dB ${more ? 'more' : 'less'}`);
+    case 'stretch': return say('suena distinto', 'sounds different'); case 'tone': return c.after || say('', ''); case 'picture': return c.pages ? say('es otra', 'another one') : say('cambia la imagen', 'the picture changes'); default: return say('', '');
+  }
+}
 /** Long stretches that did not change, cut at a word: `side` -1 keeps the end, 1 the beginning, 0 both. */
 function around(text, side, room) {
   const chars = [...text]; if (chars.length <= room * (side ? 1 : 2) + 12) return text;
@@ -1032,7 +1040,7 @@ export function glance(a, b, { result = null, most = 6, chars = 420, room = 60, 
   }
   const real = r.changes.filter((c) => !c.minor); const list = real.length ? real : r.changes;
   const show = (v, called = '') => each((l) => cut(isObject(v) ? Object.entries(v).filter(([k, x]) => x !== null && x !== '' && !isObject(x) && !Array.isArray(x) && k !== 'id' && String(x) !== called).map(([, x]) => showValue(x, l)).join(', ') || called : showValue(v, l), 160));
-  out.lines = list.slice(0, most).map((c) => ({ id: c.id, label: c.label, parts: c.op === 'move' ? [['>', say('cambia de sitio', 'moves')]] : c.formula ? c.formula.map((f, k) => [k ? '+' : '-', f || show([c.before, c.after][k])])
+  out.lines = list.slice(0, most).map((c) => ({ id: c.id, label: c.label, parts: c.op === 'move' || ((c.at || c.pair || c.how === 'level' || (c.pages && c.how === 'picture')) && !c.parts) ? [['>', whatIs(c)]] : c.formula ? c.formula.map((f, k) => [k ? '+' : '-', f || show([c.before, c.after][k])])
     : c.parts ? c.parts.map(([k, t]) => [k, around(t, 0, k === '=' ? room : 160)]) : [...(c.before !== null && c.before !== undefined ? [['-', show(c.before, both(c.label))]] : []), ...(c.after !== null && c.after !== undefined ? [['+', show(c.after, both(c.label))]] : [])] }));
   out.more = r.changes.length - out.lines.length; return out;
 }

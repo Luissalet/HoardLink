@@ -2248,7 +2248,7 @@ def _clock(s: float, fine: bool = False) -> str:
 
 def _span(r: Sequence[float], l: str) -> str:
     if r[1] - r[0] < 1:
-        return f"en {_clock(r[0], True)}" if l == "es" else f"at {_clock(r[0], True)}"
+        return f"en {_clock(r[0], True)}".replace(".", ",") if l == "es" else f"at {_clock(r[0], True)}"
     return f"de {_clock(r[0])} a {_clock(r[1])}" if l == "es" else f"from {_clock(r[0])} to {_clock(r[1])}"
 
 
