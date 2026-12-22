@@ -69,7 +69,7 @@ _CLOCK = (rf"\b(?:(?:cada|every)\s+\d{{1,3}}\s*(?:minutos?|min|horas?|h|dias?|mi
           rf"(?:cada|todos los|todas las|los|every|each|on)\s+{_DAY}(?:(?:\s*,\s*|\s+y\s+|\s+and\s+){_DAY})*|(?:cada|todos los|todas las|every|each)\s+(?:dia|dias|noche|noches|manana|mananas|tarde|tardes|semana|semanas|hora|day|night|morning|evening|week|hour)\b|"
           rf"\bdaily\b|por las? (?:manana|tarde|noche)s?\b|una vez a la semana|once a week|{_HOUR})")
 _ASK_FIRST = re.compile(r"\b(pregunt\w*(me)?( antes| primero)?|propon\w*|pide(me)? permiso|(sin hacerlo|antes de hacerlo)|ask me( first| before)?|propose( it)?|let me decide|dejame decidir|que yo decida)\b")
-_STOP = set("""a al algo alguna alguno alguien and antes aquello aqui as at cada como con cosas cuando cuanto da dame de del desde el ella ello en entonces es esa ese eso esta este esto every for from ha haga hagas
+_STOP = set("""semana semanas mes meses hoy ayer dia dias week month today yesterday archive archives a al algo alguna alguno alguien and antes aquello aqui as at cada como con cosas cuando cuanto da dame de del desde el ella ello en entonces es esa ese eso esta este esto every for from ha haga hagas
  haz hazme hazlo hacer he i if in into is it item la las le lo los luego make me mi mis my new nueva nuevo nuevas nuevos o of on or para pasa pasala pasalo pero por que quiero se si sin sobre su sus tenga tengo that the them then this to todo
  todos todas tu un una unas uno unos us vez veces want when whenever which with y ya yo haya hayan guarde guardo guardado guardada entre entra llegue llega aparezca termine acabe terminar acabar save saved arrives added gets una""".split())
 
@@ -121,7 +121,7 @@ class Reader:
         for n, path in enumerate(folders):                               # a path has the dots and bars a sentence is cut by
             text = text.replace(path, f"ruta{n}x", 1)
         self._folders = folders
-        plain = fold(text)
+        plain, self._text = fold(text), text
         missing: list[str] = []
         doc: dict[str, Any] = {"when": {}, "only": [], "steps": [], "result": "do", "asked": text}
         quoted = re.findall(r"[«\"“']([^»\"”']{2,80})[»\"”']", text)
@@ -230,7 +230,7 @@ class Reader:
             if noun and stem(noun[1]) not in own and not any(h.startswith(stem(noun[1])[:5]) for h in own):
                 value = noun[1]
         if value:
-            doc["only"] = [{"field": field, "op": "contains", "value": value}]
+            doc["only"] = [{"field": field, "op": "contains", "value": self._own_words(value, self._text, False) if value not in quoted else value}]
 
     @staticmethod
     def _date(plain: str) -> Optional[dict[str, Any]]:
@@ -329,7 +329,7 @@ class Reader:
         if not about:
             return None
         piece = re.split(r"[,;:]| y | and ", about[2])[0]
-        kind = self._kind(piece) or self._kind(rest)
+        kind = self._kind(piece) or ({"type": "page"} if re.search(r"\b(guard\w*|leid\w*|leo|save\w*|read)\b", piece) else None)
         if not kind:
             return None
         together = bool(re.search(r"\b(junt|reun|un solo|una sola|resum|recopil|together|digest|summar|combine)", rest))
@@ -375,28 +375,33 @@ class Reader:
         reading = textual and bool(re.search(r"\b(audio|podcast)\b", clause)) or bool(re.search(r"\b(leeme\w*|leemelo|lee\w*lo|leelo|leer\w* en voz|en voz alta|escuch\w*|read (it|them)( aloud)?|listen)\b", clause))
         transcribe = bool(re.search(r"\btranscri", clause))
         ranked = []
-        for group in ("make", "add"):
-            for option in groups.get(group, []):
-                target = option["type"]
-                score = overlap(asked, " ".join([option["title"]["es"], option["title"]["en"]])) * 1.6 + overlap(asked, f"{option['detail']['es']} {option['detail']['en']}") * 0.7 \
-                    + overlap(asked, ALSO.get(target, "")) + (2.5 if any(stem(w) in {stem(x) for x in words_of(self.facet.words().app(option["app"])) + [fold(option["app"])]} for w in asked) else 0.0)
-                detail = fold(f"{option['detail']['es']} {option['detail']['en']}")
-                score += 3.0 if reading and target == "audio" and ("voz alta" in detail or "aloud" in detail) else 0.0
-                offered = {stem(w) for w in words_of(f"{option['title']['es']} {option['title']['en']} {detail}")}
-                score += 0.6 * sum(1 for w in asked if stem(w) in offered) / max(1, len(asked))
-                score += 3.0 if transcribe and "transcri" in fold(option["detail"]["es"]) else 0.0
-                if option.get("outside") and not re.search(r"\b(public\w*|envia\w*|manda\w*|publish|send|post)\b", clause):
-                    continue
-                score -= 0.35 * (len(option["step"]["chain"]) - 1) + ((0.0 if adding else 1.4) if group == "add" else 0.0) + 0.003 * min(len(ranked), 60)
-                ranked.append((round(score, 3), -len(ranked), option))
+        pool = [(group, option) for group in ("make", "add") for option in groups.get(group, [])]
+        for (group, option), said in zip(pool, self._ranks(" ".join(w for w in raw.split() if stem(fold(w).strip(",.;:")) not in told) or raw, [option for _group, option in pool])):
+            target = option["type"]
+            score = overlap(asked, " ".join([option["title"]["es"], option["title"]["en"]])) * 1.6 + overlap(asked, f"{option['detail']['es']} {option['detail']['en']}") * 0.7 \
+                + overlap(asked, ALSO.get(target, "")) + (2.5 if any(stem(w) in {stem(x) for x in words_of(self.facet.words().app(option["app"])) + [fold(option["app"])]} for w in asked) else 0.0)
+            detail = fold(f"{option['detail']['es']} {option['detail']['en']}")
+            score += 3.0 if reading and target == "audio" and ("voz alta" in detail or "aloud" in detail) else 0.0
+            offered = {stem(w) for w in words_of(f"{option['title']['es']} {option['title']['en']} {detail}")}
+            score += 0.6 * sum(1 for w in asked if stem(w) in offered) / max(1, len(asked))
+            score += 3.0 if transcribe and "transcri" in fold(option["detail"]["es"]) else 0.0
+            score += 2.4 * said
+            if option.get("outside") and not re.search(r"\b(public\w*|envia\w*|manda\w*|publish|send|post)\b", clause):
+                continue
+            score -= 0.35 * (len(option["step"]["chain"]) - 1) + ((0.0 if adding else 1.4) if group == "add" else 0.0) + 0.003 * min(len(ranked), 60)
+            ranked.append((round(score, 3), -len(ranked), option))
         named = _EXTENSION.search(clause)
         if named:
             step = self._as_format(doc, _NAMED_FORMAT.get(named[1], named[1]))
             if step:
-                ranked.append((2.2, 0, {"step": step}))
+                ranked.append((3.2, 0, {"step": step}))
         best = max(ranked, default=(0.0, 0, None), key=lambda r: r[:2])
         if re.search(r"\b(resum\w*|traduc\w*|corrig\w*|reescrib\w*|guion|summar\w*|translat\w*|rewrite|proofread|script)\b", clause) and (best[0] < 3.0 or not adding and not _WRITES.search(fold(best[2]["detail"]["es"] if best[2] and "detail" in best[2] else ""))) and "write" in groups:
             return {"do": "write", "text": self._own_words(raw, text)}
+        if best[2] is not None and "detail" in best[2] and best[0] < 2.0:       # a word in common is not what was asked
+            offered = " ".join([*best[2]["title"].values(), *best[2]["detail"].values(), ALSO.get(best[2].get("type") or "", "")])
+            if len(asked) > 1 and sum(1 for w in asked if overlap([w], offered)) / len(asked) < 0.45:
+                best = (0.0, 0, None)
         if best[2] is not None and best[0] >= 0.85:
             step = dict(best[2]["step"])
             if isinstance(step.get("into"), dict):                       # «añádelo a la presentación del consejo»
@@ -417,6 +422,15 @@ class Reader:
             return None
         route = next((r for r in self.look.materials.registry().routes(holder, wanted, status=self.look.status(), trust=self.look.materials.trust(), limit=2) if not r.blocked), None)
         return {"do": "make", "to": wanted, "chain": [s.id for s in route.steps], **({"export": route.export} if route.export else {})} if route else None
+
+    def _ranks(self, clause: str, options: list[dict[str, Any]]) -> list[float]:
+        """How well each step answers a clause, by the one reader of sentences the Hub has (facet ``can``); 0 without it."""
+        reader = self.facet.hub.facet("can")
+        try:
+            found = reader.rank(clause, [{"title": o["title"], "does": o["detail"], "type": o.get("type") or "", "app": o["app"]} for o in options]) if reader is not None and options else []
+        except Exception:  # noqa: BLE001 - its own words are enough
+            found = []
+        return found if len(found) == len(options) else [0.0] * len(options)
 
     def _named(self, phrase: str, app: str = "", types: Any = ()) -> Optional[dict[str, Any]]:
         """The one thing a phrase names, when it is clear which (the search of the Hub says so)."""
@@ -492,7 +506,7 @@ Shape: {{"name": short name in {'Spanish' if lang == 'es' else 'English'},
 Each step takes what the previous one gives. Do not add steps that were not asked for. "today" or "this week" on a schedule is "since".
 
 {self.brief()}"""
-        status, answer = link.chat("hub-shortcuts", {"messages": [{"role": "system", "content": system}, {"role": "user", "content": text}], "json": True, "max_tokens": 1500, "effort": "low", "timeout_s": MODEL_WAIT_S, "idle_timeout_s": 30})
+        status, answer = link.chat("hub-shortcuts", {"task": "shortcut-from-sentence", "need": "person", "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}], "json": True, "max_tokens": 1500, "effort": "low", "timeout_s": MODEL_WAIT_S, "idle_timeout_s": 30})
         found = answer.get("json") if status == 200 and answer.get("ok") else None
         if found is None and status == 200:
             try:

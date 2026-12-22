@@ -7,6 +7,7 @@ const S = {box: null, data: null, version: 0, gallery: null, filter: '', open: n
 export const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
 export const go = q => { const next = '#hub/shortcuts' + (q ? '?' + q : ''); if (location.hash !== next) location.hash = next; else show(S.box); };
 export const names = {app: id => S.names?.[id] || id};
+export const named = apps => { S.names = Object.fromEntries((apps || []).map(a => [a.id, a.name])); };
 export const KIND = {thing: 'shelves', event: 'bell', time: 'clock', button: 'bolt'};
 export const STATES = {queued: ['En cola', 'Queued'], running: ['En marcha', 'Under way'], waiting: ['Te espera', 'Waits for you'], input: ['Falta un dato', 'A detail is missing'], confirm: ['No se sabe si se hizo', 'Nobody knows whether it was done'], done: ['Hecho', 'Done'], skipped: ['Hecho', 'Done'], failed: ['Ha fallado', 'Failed'], discarded: ['Descartado', 'Discarded'], empty: ['Sin nada nuevo', 'Nothing new']};
 export const stateName = s => tr(...(STATES[s] || STATES.done));
@@ -36,9 +37,11 @@ async function load(force = false) {
 function head() {
   const slot = document.querySelector('#hub-page-actions'); if (!slot) return;
   const plain = !query().toString();
-  slot.replaceChildren(...(plain ? [h('input.h-campo.at-filtra', {type: 'search', placeholder: tr('Filtrar', 'Filter'), 'aria-label': tr('Filtrar', 'Filter'), value: S.filter, oninput: e => { S.filter = e.target.value; list(); }}),
+  slot.replaceChildren(...(plain ? [filter('at-filtra', () => list()),
     button(tr('Nuevo atajo', 'New shortcut'), () => go('new'), '.h-btn-1')] : []));
 }
+
+const filter = (cls, then) => h('input.h-campo.' + cls, {type: 'search', placeholder: tr('Filtrar', 'Filter'), 'aria-label': tr('Filtrar', 'Filter'), value: S.filter, oninput: e => { S.filter = e.target.value; then(); }});
 
 // -- the list ---------------------------------------------------------------------------------------------------------------
 const ORDER = {phone: ['en el móvil', 'on the phone'], palette: ['en Ctrl K', 'in Ctrl K'], home: ['en la Mesa', 'on the Desk']};
@@ -54,7 +57,8 @@ function list() {
   if (off.length) out.push(group(tr('Apagados', 'Off'), off.map(row), off.length));
   if (rows.length) out.push(group(tr('Procedimientos de Faustus', 'Procedures of Faustus'), rows.map(procedure), rows.length));
   if (!out.length) out.push(terms.length ? h('p.at-nada', null, tr('Ninguno con esas palabras', 'None with those words')) : h('div.h-vacio', null, h('b', null, tr('Todavía no hay atajos', 'No shortcuts yet')), button(tr('Ver los que vienen hechos', 'See the ready ones'), () => go('new'), '.h-btn-1')));
-  S.box.replaceChildren(h('div.at-lista', null, sentence(), out)); S.box.scrollTop = top;
+  const held = S.box.querySelector('.at-lista > .at-todos'), all = h('div.at-todos', null, out);
+  if (held) held.replaceWith(all); else S.box.replaceChildren(h('div.at-lista', null, sentence(), h('div.at-filtra-m', null, filter('at-filtro', () => list())), all)); S.box.scrollTop = top;
 }
 const group = (title, rows, n) => h('section.at-g', null, h('h3', null, title, n ? h('small', null, String(n)) : null), rows);
 
@@ -75,7 +79,7 @@ export function begin(doc, more = {}) { Edit.draft(doc, more); go('doc=' + Date.
 
 function row(s) {
   const last = s.last, rest = s.resting, wrong = s.problems[0];
-  const past = rest ? h('span.mal', null, tr('Descansa hasta las ', 'Rests until ') + when(rest.until)) : last ? (last.ok === false ? h('span.mal', {title: last.error || ''}, tr('Falló ', 'Failed ') + when(last.ts)) : h('span', null, when(last.ts))) : null;
+  const past = rest ? h('span.mal', null, tr('Descansa hasta las ', 'Rests until ') + when(rest.until)) : last ? (last.ok === false ? h('span.mal', {title: last.error || ''}, tr('Ha fallado, ', 'Failed, ') + when(last.ts)) : h('span', null, when(last.ts))) : null;
   const next = s.on && s.next ? h('span', null, tr('Toca ', 'Next ') + soon(s.next)) : null;
   return h('div.at-f' + (s.on ? '' : '.off'), null,
     h('input.h-int', {type: 'checkbox', role: 'switch', checked: s.on, 'aria-label': (s.on ? tr('Apagar ', 'Switch off ') : tr('Encender ', 'Switch on ')) + T(s.name), onchange: async e => { const r = await post('/switch', {id: s.id, on: e.target.checked}); if (!r.ok) { e.target.checked = s.on; notice(said(r), {label: tr('Abrir', 'Open'), run: () => go('id=' + encodeURIComponent(s.id))}, {bad: true}); } else load(true); }}),
@@ -118,7 +122,7 @@ function waiting(rows) {
   return [...by.values()].map(all => {
     const r = all[0], thing = r.held || r.first, many = all.length > 1;
     const act = d => async () => { const res = await post('/decide', many ? {shortcut: r.shortcut, batch: r.batch, decision: d} : {run: r.id, decision: d}); if (!res.ok) return notice(said(res), null, {bad: true}); if (d === 'discard') notice(tr('Descartado', 'Discarded'), {label: tr('Deshacer', 'Undo'), run: async () => { await post('/decide', many ? {shortcut: r.shortcut, batch: r.batch, decision: 'undo'} : {run: r.id, decision: 'undo'}); load(true); }}); load(true); };
-    const doing = r.state === 'waiting' ? [button(tr('Conservar', 'Keep'), act('keep'), '.h-btn-s.h-btn-1'), button(tr('Descartar', 'Discard'), act('discard'), '.h-btn-s')] : [button(r.state === 'input' ? tr('Completar', 'Fill in') : tr('Mirar', 'Look'), () => go('run=' + r.id), '.h-btn-s.h-btn-1')];
+    const doing = r.state === 'waiting' ? [button(tr('Conservar', 'Keep'), act('keep'), '.h-btn-s'), button(tr('Descartar', 'Discard'), act('discard'), '.h-btn-s')] : [button(r.state === 'input' ? tr('Completar', 'Fill in') : tr('Mirar', 'Look'), () => go('run=' + r.id), '.h-btn-s')];
     return h('div.at-f.at-e', null, mini(thing, '.chico'), h('a.at-n', {href: '#hub/shortcuts?run=' + r.id}, h('b', null, many ? tr(`${all.length} cosas`, `${all.length} things`) : thing?.title || T(r.name)), h('span', null, many && r.note ? T(r.note) : r.state === 'waiting' ? T(r.next) || stateName(r.state) : stateName(r.state))), h('span.at-u', null, h('span.corta', null, T(r.name)), h('span', null, when(r.ts))), h('span.at-b', null, doing));
   });
 }

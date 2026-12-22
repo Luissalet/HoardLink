@@ -473,6 +473,8 @@ class Words:
                 where = f" en {self.app(app)}" if app else ""
                 return {"new": f"Cuando entre {one} {label} {new}{where}", "changed": f"Cuando cambie {one} {label}{where}"}.get(change, f"Cuando entre o cambie {one} {label}{where}")
             where = f" in {self.app(app)}" if app else ""
+            if _many(label):
+                return {"new": f"When new {label} arrive{where}", "changed": f"When {label} change{where}"}.get(change, f"When {label} arrive or change{where}")
             return {"new": f"When a new {label} arrives{where}", "changed": f"When {_an(label)} changes{where}"}.get(change, f"When {_an(label)} arrives or changes{where}")
         return "Cuando…" if es else "When…"
 
@@ -500,7 +502,7 @@ class Words:
         if spec["from"] == "event":
             return ""
         label = lower(self.kind(spec.get("app") or "", spec.get("kind") or "", spec.get("type") or "", lang))
-        where = (f" de {self.app(spec['app'])}" if es else f" of {self.app(spec['app'])}") if spec.get("app") else ""
+        where = (f" de {self.app(spec['app'])}" if es else f" from {self.app(spec['app'])}") if spec.get("app") else ""
         since = SINCE.get(str(spec.get("since") or ""), ("", ""))[0 if es else 1]
         words = f" con «{spec['q']}»" if es and spec.get("q") else f" with “{spec['q']}”" if spec.get("q") else ""
         text = (f"cada {label}{where}{words} {since}" if es else f"each {label}{where}{words} {since}").strip()
@@ -642,8 +644,13 @@ class Words:
                 "whole": {x: self.sentence(doc, x) for x in langs}}
 
 
+def _many(label: str) -> bool:
+    """An English name that is already plural («minutes»)."""
+    return bool(re.search(r"[^siu]s$", label.split("(")[0].strip().lower()))
+
+
 def _an(label: str) -> str:
-    return ("an " if label[:1].lower() in "aeiou" else "a ") + label
+    return "" + label if _many(label) else ("an " if label[:1].lower() in "aeiou" else "a ") + label
 
 
 def _short(text: str, limit: int = 90) -> str:

@@ -1,7 +1,7 @@
 // One shortcut open: its sentence on the left, to be touched part by part, and on the right what it really had in hand at each point.
 import {lang, lasts, menu, ms, notice, phone, tr, when} from '/ui/desk_text.js';
-import {appMark, base, button, closePick, dataName, dataText, get, h, ic, iconBtn, mini, pick, post, said, seen, seg, slot, T} from '/ui/shortcuts_parts.js';
-import {copy, go, KIND, names, putBack, remove, runNow, stateName} from '/ui/shortcuts_page.js';
+import {appMark, base, button, closePick, dataName, dataText, get, h, ic, iconBtn, mini, pick, post, said, seen, seg, slot, T, wordsOf} from '/ui/shortcuts_parts.js';
+import {copy, go, KIND, named, names, putBack, remove, runNow, stateName} from '/ui/shortcuts_page.js';
 
 let E = null, cat = null, waiting = null;                                   // what is open, the catalogue, a document on its way here
 const keep = {get: k => { try { return JSON.parse(sessionStorage.getItem('at.' + k)); } catch (_) { return null; } }, set: (k, v) => { try { v ? sessionStorage.setItem('at.' + k, JSON.stringify(v)) : sessionStorage.removeItem('at.' + k); } catch (_) { /* only this page */ } }};
@@ -16,7 +16,7 @@ const clean = doc => JSON.stringify(doc, (k, v) => ['id', 'store', 'on'].include
 export async function open(box, q) {
   close(); let id = q.get('id') || '', view = null, runs = [], doc = null, more = {}, run = null;
   if (q.get('run')) { const r = await get('/run?id=' + encodeURIComponent(q.get('run'))); if (r.ok) { run = r.run; id = run.shortcut; } else if (!id) return lost(box, r); }
-  cat ||= await get('/catalogue');
+  if (!cat?.ok) cat = await get('/catalogue'); if (!cat.ok) return lost(box, cat); named(cat.apps); wordsOf(cat.words);
   if (id) {
     const r = await get('/one?id=' + encodeURIComponent(id)); if (!r.ok) return lost(box, r);
     view = r.shortcut; runs = r.runs; doc = view.doc; id = view.id; if (run && !runs.some(x => x.id === run.id)) runs.unshift(run);
@@ -24,7 +24,7 @@ export async function open(box, q) {
   E = {box, id, view, doc: structuredClone(doc), runs, more, run: run?.id || '', side: run ? 'runs' : 'past', days: 7, input: null, look: null, fields: [], asks: {}, problems: view?.problems || [], parts: view?.parts, tries: {}, outs: {}, turn: 0, slow: {}};
   E.doc.name = T(E.doc.name); delete E.doc.store; E.doc.only ||= []; (E.doc.steps ||= []).forEach(whole); E.doc.places ||= []; E.saved = id ? clean(E.doc) : '';
   const kept = id && keep.get(id); if (kept && clean(kept) !== E.saved) { E.doc = kept; E.kept = true; }
-  frame(); changed(true);
+  frame(); side(); changed(true);
 }
 const lost = (box, r) => box.replaceChildren(h('div.h-vacio', null, h('b', null, said(r)), button(tr('Ver los atajos', 'See the shortcuts'), () => go(''))));
 const dirty = () => !E.id || clean(E.doc) !== E.saved;
@@ -59,7 +59,7 @@ async function flip(e) {
   bar();
 }
 async function save(on) {
-  const mine = E, r = await post('/save', {doc: {...E.doc, on, ...(E.id ? {id: E.id} : {})}}); if (mine !== E) return;
+  E.pressed = true; const mine = E, r = await post('/save', {doc: {...E.doc, on, ...(E.id ? {id: E.id} : {})}}); if (mine !== E) return;
   if (!r.ok) { if (r.problems) { E.problems = r.problems; chain(); E.ui.chain.querySelector('.mal')?.scrollIntoView({block: 'center', behavior: 'smooth'}); } return notice(said(r), null, {bad: true}); }
   keep.set(E.id || 'new', null); notice(r.moved ? tr('Guardado. Ya no cabía en una regla: ahora es un atajo', 'Saved. A rule could not hold it any more: it is a shortcut now') : on && !E.doc.on ? tr('Guardado y encendido', 'Saved and switched on') : tr('Guardado', 'Saved'));
   E.doc.on = r.shortcut.on; E.view = r.shortcut; E.kept = false;
@@ -86,12 +86,14 @@ async function check() {
   Object.assign(E, {problems: r.problems, parts: r.parts, asks: r.asks || {}});
   if (JSON.stringify([E.asks, E.problems, E.parts.steps.map(s => s.es)]) !== before && !E.ui.chain.contains(document.activeElement?.closest?.('input,textarea,[contenteditable]'))) chain();
 }
+const blank = () => { const w = E.doc.when || {}; return w.on === 'thing' && !w.type && !w.kind || w.on === 'event' && !w.type; };          // nothing chosen yet: anything would do, which says nothing
 async function look() {
+  if (blank()) { E.look = null; E.fields = []; return views(); }
   const mine = E, doc = JSON.stringify(E.doc); E.looking = true;
   const [r, f] = await Promise.all([post('/preview', {doc: E.doc, input: E.input}), post('/fields', {doc: E.doc})]); if (mine !== E) return;
   E.looking = false; if (f.ok) E.fields = f.fields; if (doc !== JSON.stringify(E.doc)) return later('look', look, 250); if (r.ok) { E.look = r; views(); }
 }
-async function past() { const mine = E; if (E.side !== 'past') { E.past = null; return; } const r = await post('/past', {doc: E.doc, days: E.days}); if (mine !== E) return; E.past = r; side(); }
+async function past() { const mine = E; if (E.side !== 'past') { E.past = null; return; } if (blank()) { E.past = {ok: true, none: true}; return side(); } const r = await post('/past', {doc: E.doc, days: E.days}); if (mine !== E) return; E.past = r; side(); }
 export async function tick() {
   if (!E || document.hidden || !E.id) return;
   const live = E.runs.some(r => ['queued', 'running'].includes(r.state)); if (!live && ++E.ticks % 3) return;
@@ -100,7 +102,7 @@ export async function tick() {
 }
 
 // -- the sentence ------------------------------------------------------------------------------------------------------------------------
-const wrong = at => { const p = E.problems.find(x => x.at === at); return p ? h('p.at-mal.mal', null, T(p)) : null; };
+const wrong = at => { if (!E.id && !E.pressed) return null; const p = E.problems.find(x => x.at === at); return p ? h('p.at-mal.mal', null, T(p)) : null; };
 /** One line of it: what it is called, what it says, and beside it what there was in hand. */
 const line = (name, body, see, cls = '') => h('div.at-paso' + cls, null, h('div.at-que', null, name), h('div.at-dice', null, body), h('div.at-mira', see ? {'data-ve': see} : null));
 function chain() {
@@ -118,7 +120,7 @@ const set = (part, value, shape = true) => { E.doc[part] = value; if (part === '
 const things = (some, onpick, {any = true, taken = null} = {}) => [
   ...(any ? [{name: tr('De cualquier app', 'From any app'), rows: cat.types.filter(t => some(t.n)).map(t => ({label: T(t.label), icon: t.type, end: t.n ? String(t.n) : '', on: taken && !taken.app && taken.type === t.type, run: () => onpick({type: t.type})}))}] : []),
   {name: tr('De una app', 'From one app'), rows: cat.things.map(t => ({label: T(t.label), icon: base(t.type), end: t.app_name, app: t.app, words: t.app_name + ' ' + t.kind, on: taken && taken.app === t.app && taken.kind === t.kind, run: () => onpick({app: t.app, kind: t.kind, type: t.type})}))}];
-const oneOf = spec => { const t = spec?.app ? cat.things.find(x => x.app === spec.app && x.kind === spec.kind) : cat.types.find(x => x.type === base(spec?.type)); return t ? T(t.one) : spec?.kind || ''; };
+const oneOf = spec => { if (!spec?.type && !spec?.kind) return ''; const t = spec.app ? cat.things.find(x => x.app === spec.app && x.kind === spec.kind) : cat.types.find(x => x.type === base(spec?.type)); return t ? T(t.one) : spec?.kind || ''; };
 const eventName = type => { const known = String(type || '').split('|').map(t => cat.events.find(e => e.type === t)).filter(Boolean); return known.length ? [...new Set(known.map(e => T(e.label)))].join(tr(' o ', ' or ')) : type; };
 
 function whenBody() {
@@ -126,7 +128,7 @@ function whenBody() {
   const pickKind = k => { if (k === on) return; const was = (E.was ||= {}); was[on] = {when: w, with: E.doc.with}; const back = was[k]; E.doc.with = back?.with ?? null; if (k === 'button' && !E.doc.places.length) E.doc.places = ['palette']; put(back?.when || {thing: {on: 'thing', change: 'new'}, event: {on: 'event', type: ''}, time: {on: 'time', at: '09:00'}, button: {on: 'button'}}[k]); };
   const out = [seg(KINDS, on, pickKind, tr('Qué lo pone en marcha', 'What starts it'))], say = h('p.at-frs');
   if (on === 'thing') {
-    const kind = slot(oneOf(w) + (w.app ? tr(' de ', ' of ') + app(w.app) : '') || tr('elige qué cosa', 'choose what thing'), at => pick(at, things(() => true, v => put({on, change: w.change || 'new', ...v}), {taken: w}), {width: 360}), {empty: !oneOf(w)});
+    const kind = slot(oneOf(w) + (w.app ? tr(' de ', ' from ') + app(w.app) : '') || tr('elige qué cosa', 'choose what thing'), at => pick(at, things(() => true, v => put({on, change: w.change || 'new', ...v}), {taken: w}), {width: 360}), {empty: !oneOf(w)});
     const CH = {new: ['entre', 'arrives'], changed: ['cambie', 'changes'], any: ['entre o cambie', 'arrives or changes']};
     const change = slot(tr(...(CH[w.change || 'new'] || CH.any)), at => pick(at, [{rows: Object.entries(CH).map(([k, t]) => ({label: tr(...t), on: k === (w.change || 'new'), run: () => put({...w, change: k})}))}], {width: 190}));
     say.append(...(lang() === 'es' ? ['Cuando ', change, ' ', kind] : ['When ', kind, ' ', change]));
@@ -172,11 +174,11 @@ function withBody() {
   else if (from === 'event') say.append(slot(tr('lo que trae el aviso', 'what the event brings'), start));
   else if (from === 'text') say.append(slot(tr('un texto que escribo', 'a text I type'), start));
   else if (from === 'one') say.append(slot(spec.title ? `«${spec.title}»` : tr('una cosa', 'one thing'), start));
-  else if (from === 'selected') say.append(slot(tr('lo que tenga elegido', 'what I have selected'), start), ', ', slot(oneOf(spec) + (spec.app ? tr(' de ', ' of ') + app(spec.app) : ''), at => pickThings(at, v => ({from: 'selected', ...v}))));
+  else if (from === 'selected') say.append(slot(tr('lo que tenga elegido', 'what I have selected'), start), ', ', slot(oneOf(spec) + (spec.app ? tr(' de ', ' from ') + app(spec.app) : ''), at => pickThings(at, v => ({from: 'selected', ...v}))));
   else {
     const one = spec.limit === 1, SINCE = {last: tr('desde la última vez', 'since the last time'), '1d': tr('del último día', 'of the last day'), '7d': tr('de los últimos 7 días', 'of the last 7 days'), '30d': tr('de los últimos 30 días', 'of the last 30 days'), '': tr('de siempre', 'of all time')};
     const HOW = {each: tr('cada una por separado', 'each on its own'), together: tr('todas juntas en un texto', 'all together in one text'), latest: tr('solo la última', 'only the latest')}, how = one ? 'latest' : spec.as === 'together' ? 'together' : 'each';
-    say.append(slot(oneOf({app: spec.app, kind: spec.kind, type: spec.type}).replace(/^(una?|an?) /, m => how !== 'each' ? '' : m.startsWith('un') ? 'cada ' : 'each ').replace(/^./, c => how === 'each' ? c : c.toUpperCase()) + (spec.app ? tr(' de ', ' of ') + app(spec.app) : ''), start));
+    say.append(slot(oneOf({app: spec.app, kind: spec.kind, type: spec.type}).replace(/^(una?|an?) /, m => how !== 'each' ? '' : m.startsWith('un') ? 'cada ' : 'each ').replace(/^./, c => how === 'each' ? c : c.toUpperCase()) + (spec.app ? tr(' de ', ' from ') + app(spec.app) : ''), start));
     say.append(', ', slot(HOW[how], at => pick(at, [{rows: Object.entries(HOW).map(([k, t]) => ({label: t, on: k === how, run: () => put({...spec, limit: k === 'latest' ? 1 : spec.limit === 1 ? 10 : spec.limit, as: k === 'together' ? 'together' : 'each'})}))}], {width: 250})));
     if (!one) say.append(', ', slot(SINCE[spec.since || ''] || spec.since, at => pick(at, [{rows: Object.entries(SINCE).filter(([k]) => k !== 'last' || on === 'time').map(([k, t]) => ({label: t, on: k === (spec.since || ''), run: () => put({...spec, since: k})}))}], {width: 230})));
     const q = h('input.h-campo.at-q', {type: 'text', value: spec.q || '', placeholder: tr('que contengan…', 'containing…'), 'aria-label': tr('Que contengan', 'Containing'), oninput: e => { E.doc.with.q = e.target.value; changed(false); }});
@@ -235,13 +237,13 @@ function stepBody(s, i) {
   else if (s.do === 'faustus') out.push(head([tr('Se lo encarga a Faustus', 'Leaves it to Faustus'), ' ', seg([['now', tr('Ahora', 'Now')], ['tonight', tr('Esta noche', 'Tonight')]], s.at === 'tonight' ? 'tonight' : 'now', redo(v => { s.at = v; }))]), text(s, 'text', {lines: true, placeholder: tr('Qué tiene que hacer', 'What it has to do')}));
   else if (s.do === 'procedure') { out.push(head([tr('Ejecuta el procedimiento ', 'Runs the procedure '), slot(s.title || s.procedure || tr('elige cuál', 'choose which'), async at => { const l = await get(''); pick(at, [{rows: (l.procedures || []).map(p => ({label: p.name, detail: p.intent, run: redo(() => { s.procedure = p.id; s.title = p.name; s.params = p.params; })}))}], {width: 400, empty: tr('Faustus no tiene ninguno', 'Faustus has none')}); }, {empty: !s.procedure})])); for (const p of s.params || []) out.push(part(p.label || p.name, answer({arg: p.name, type: p.type}, s.inputs, p.name))); }
   else if (s.do === 'tool' || s.do === 'hub') out.push(...toolBody(s, head, sentence, by));
-  else if (['start_app', 'stop_app', 'restart_app'].includes(s.do)) out.push(head([slot({start_app: tr('Abre', 'Opens'), stop_app: tr('Cierra', 'Closes'), restart_app: tr('Reinicia', 'Restarts')}[s.do], at => pick(at, [{rows: [['start_app', tr('Abre', 'Opens')], ['stop_app', tr('Cierra', 'Closes')], ['restart_app', tr('Reinicia', 'Restarts')]].map(([k, t]) => ({label: t, on: k === s.do, run: redo(() => { s.do = k; })}))}], {width: 160})), ' ', slot(s.app ? app(s.app) : tr('una app', 'an app'), at => pick(at, [{rows: cat.apps.map(a => ({label: a.name, dot: a.id, words: a.id, on: a.id === s.app, run: redo(() => { s.app = a.id; })}))}]), {empty: !s.app})]));
+  else if (['start_app', 'stop_app', 'restart_app'].includes(s.do)) out.push(head([slot({start_app: tr('Abre', 'Opens'), stop_app: tr('Cierra', 'Closes'), restart_app: tr('Reinicia', 'Restarts')}[s.do], at => pick(at, [{rows: [['start_app', tr('Abre', 'Opens')], ['stop_app', tr('Cierra', 'Closes')], ['restart_app', tr('Reinicia', 'Restarts')]].map(([k, t]) => ({label: t, on: k === s.do, run: redo(() => { s.do = k; })}))}], {width: 160})), ' ', slot(s.app ? s.app.includes('${') ? tr('la app del aviso', 'the app of the event') : app(s.app) : tr('una app', 'an app'), at => pick(at, [{rows: cat.apps.map(a => ({label: a.name, dot: a.id, words: a.id, on: a.id === s.app, run: redo(() => { s.app = a.id; })}))}]), {empty: !s.app})]));
   else if (s.do === 'event') { out.push(head(sentence || tr('Avisa a las demás apps', 'Tells the other apps')), part(tr('Aviso', 'Event'), text(s, 'type', {placeholder: 'digest.item'}))); for (const k of Object.keys(s.data)) out.push(part(human(k), answer({arg: k}, s.data, k))); }
   else if (s.do === 'tray' || s.do === 'open') out.push(head(sentence));
   else { out.push(head(what(sentence || s.do || tr('elige qué hace', 'choose what it does'), !s.do))); if (s.do) out.push(raw(s)); }
   out.push(wrong(s.id)); return out;
 }
-const human = k => { const w = String(k).replace(/_/g, ' '); return w[0].toUpperCase() + w.slice(1); };
+const human = k => dataName(String(k), []);
 function raw(s) {                                                               // what this page has no words for is still there, as text
   const {id, do: kind, ...rest} = s; return h('textarea.h-campo.at-json.corto', {spellcheck: 'false', 'aria-label': kind, value: JSON.stringify(rest, null, 1), onchange: e => { try { const v = JSON.parse(e.target.value); for (const k of Object.keys(s)) if (!['id', 'do'].includes(k)) delete s[k]; Object.assign(s, v, {id, do: kind}); e.target.removeAttribute('aria-invalid'); changed(true); } catch (_) { e.target.setAttribute('aria-invalid', 'true'); } }});
 }
@@ -275,14 +277,15 @@ function toolBody(s, head, sentence, by) {
   out.push(box); return out;
 }
 
+const every = s => { const [n, es, en] = s < 60 ? [s, 'segundos', 'seconds'] : s < 3600 ? [s / 60, 'minutos', 'minutes'] : s < 86400 ? [s / 3600, 'horas', 'hours'] : [s / 86400, 'días', 'days']; return tr(`una vez cada ${Math.round(n)} ${es}`, `once every ${Math.round(n)} ${en}`); };
 function endBody() {
   const d = E.doc, PLACES = [['home', tr('Mesa', 'Desk')], ['palette', 'Ctrl K'], ['phone', tr('Móvil', 'Phone')]], WAIT = [[0, tr('siempre que pase', 'every time')], [600, tr('una vez cada 10 minutos', 'once every 10 minutes')], [3600, tr('una vez cada hora', 'once an hour')], [21600, tr('una vez cada 6 horas', 'once every 6 hours')], [86400, tr('una vez al día', 'once a day')]];
   const link = E.id && d.places.includes('phone') ? location.origin + '/s/' + E.id : '';
   return [h('p.at-frs', null, seg([['do', tr('Dejarlo hecho', 'Leave it done')], ['propose', tr('Proponérmelo antes', 'Propose it first')]], d.result || 'do', redo(v => { d.result = v; }))),
     h('p.at-frs', null, tr('Botón en', 'Button in'), ' ', h('span.at-sitios', {role: 'group'}, PLACES.map(([k, t]) => button(t, redo(() => { d.places = PLACES.map(p => p[0]).filter(p => p === k ? !d.places.includes(k) : d.places.includes(p)); }), '.h-btn-s', {'aria-pressed': String(d.places.includes(k))})))),
     link ? h('p.at-frs.at-enlace', null, h('a', {href: link, target: '_blank', rel: 'noopener'}, link), button(tr('Copiar', 'Copy'), () => navigator.clipboard?.writeText(link).then(() => notice(tr('Dirección copiada', 'Address copied'))), '.h-btn-0.h-btn-s')) : null,
-    ['thing', 'event'].includes(d.when?.on) ? h('p.at-frs', null, tr('Como mucho, ', 'At most, '), slot(WAIT.find(x => x[0] === +d.cooldown_s)?.[1] || (d.cooldown_s ? tr(`una vez cada ${Math.round(d.cooldown_s)} s`, `once every ${Math.round(d.cooldown_s)} s`) : WAIT[0][1]), at => pick(at, [{rows: WAIT.map(([n, t]) => ({label: t, on: n === +d.cooldown_s, run: redo(() => { d.cooldown_s = n; })}))}], {width: 230}))) : null,
-    d.note || E.noting ? h('textarea.h-campo.at-nota', {rows: 2, value: d.note || '', placeholder: tr('Nota', 'Note'), 'aria-label': tr('Nota', 'Note'), oninput: e => { d.note = e.target.value; changed(false); }}) : h('button.h-btn.h-btn-0.h-btn-s.at-otra', {type: 'button', onclick: () => { E.noting = true; chain(); E.ui.chain.querySelector('.at-nota').focus(); }}, ic('plus'), tr('Una nota', 'A note'))];
+    ['thing', 'event'].includes(d.when?.on) ? h('p.at-frs', null, tr('Como mucho, ', 'At most, '), slot(WAIT.find(x => x[0] === +d.cooldown_s)?.[1] || (d.cooldown_s ? every(d.cooldown_s) : WAIT[0][1]), at => pick(at, [{rows: WAIT.map(([n, t]) => ({label: t, on: n === +d.cooldown_s, run: redo(() => { d.cooldown_s = n; })}))}], {width: 230}))) : null,
+    E.noting ? h('textarea.h-campo.at-nota', {rows: 2, value: d.note || '', placeholder: tr('Nota', 'Note'), 'aria-label': tr('Nota', 'Note'), oninput: e => { d.note = e.target.value; changed(false); }}) : h('button.h-btn.h-btn-0.h-btn-s.at-otra', {type: 'button', onclick: () => { E.noting = true; chain(); E.ui.chain.querySelector('.at-nota').focus(); }}, d.note ? ic('text') : ic('plus'), d.note ? tr('Ver la nota', 'See the note') : tr('Una nota', 'A note'))];
 }
 
 // -- what there was in hand at each point ----------------------------------------------------------------------------------------------------------
@@ -356,7 +359,7 @@ const day = d => new Date(d + 'T12:00:00').toLocaleDateString(lang() === 'es' ? 
 function was() {
   const p = E.past, spans = seg([[7, tr('7 días', '7 days')], [30, tr('30 días', '30 days')], [90, tr('90 días', '90 days')]], E.days, n => { E.days = n; past(); }, tr('Cuánto', 'How far'));
   if (!p) return [h('p.at-nada', null, h('span.h-carga', null, tr('Mirando', 'Looking')))];
-  if (!p.ok) return [h('p.at-nada', null, said(p))];
+  if (!p.ok) return [h('p.at-nada', null, said(p))]; if (p.none) return [];
   const max = Math.max(1, ...p.by_day.map(d => d.n)), out = [h('div.at-habria', null, h('b', null, T(p.says)), spans)];
   if (p.total) out.push(h('div.at-barras', {role: 'img', 'aria-label': T(p.says)}, p.by_day.map(d => h('span', {title: `${day(d.day)}: ${d.n}`}, h('i', {style: `--n:${d.n / max}`, 'data-n': d.n ? '' : null}), p.by_day.length < 10 ? h('small', null, tr('DLMXJVS', 'SMTWTFS')[new Date(d.day + 'T12:00:00').getDay()]) : null))));
   if (T(p.note)) out.push(h('p.at-aparte', null, T(p.note)));

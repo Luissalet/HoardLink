@@ -87,7 +87,10 @@ export function pick(at, groups, {placeholder = tr('Buscar', 'Search'), width = 
 // -- a text with data in it ------------------------------------------------------------------------------------------------
 const DATA = {'thing.title': ['Título', 'Title'], 'thing.summary': ['Resumen', 'Summary'], 'thing.project': ['Proyecto', 'Project'], 'thing.app': ['App', 'App'], 'thing.text': ['Texto', 'Text'], 'result.title': ['Título de lo que sale', 'Title of the result'],
   'result.text': ['Texto de lo que sale', 'Text of the result'], 'result.open': ['Enlace', 'Link'], 'result.uri': ['Dirección', 'Address'], today: ['Fecha de hoy', "Today's date"], count: ['Cuántas', 'How many']};
-export const dataName = (path, fields) => T(fields?.find(f => f.path === path)?.label) || (DATA[path] ? tr(...DATA[path]) : (w => w[0].toUpperCase() + w.slice(1))(path.split('.').pop().replace(/_/g, ' ')));
+let words = {};
+export const wordsOf = w => { words = w || {}; };
+const first = w => w ? w[0].toUpperCase() + w.slice(1) : '';
+export const dataName = (path, fields) => T(fields?.find(f => f.path === path)?.label) || (DATA[path] ? tr(...DATA[path]) : (last => first(words[last] ? tr(...words[last]) : last.replace(/_/g, ' ')))(path.split('.').pop()));
 /** An input where ${thing.title} is a word in a box. `fields()` gives what can be named; `onchange(text)` hears every change. */
 export function dataText(value, {fields, onchange, lines = false, placeholder = '', label = ''}) {
   const chip = path => h('span.at-d', {contenteditable: 'false', 'data-p': path}, dataName(path, fields()));

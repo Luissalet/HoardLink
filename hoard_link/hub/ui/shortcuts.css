@@ -10,8 +10,9 @@
 #sys .at input.h-int{appearance:none;width:28px;height:16px;border-radius:4px;margin:0;background:linear-gradient(var(--hoard-acento),var(--hoard-acento)) 4px 50%/3px 8px no-repeat,var(--hoard-pozo)}
 #sys .at input.h-int:not(:checked){background:var(--hoard-pozo)}
 :is([data-theme=light],[data-hub-theme=light]) #sys .at input.h-int:checked{background:linear-gradient(var(--hoard-acento-bajo),var(--hoard-acento-bajo)) 4px 50%/3px 8px no-repeat,var(--hoard-pozo)}
-.at .at-nada{padding:14px 20px;color:var(--hoard-tinta-2)}
+#sys .at .at-nada{padding:14px 20px;color:var(--hoard-tinta-2)}
 #sys .at-filtra{width:170px}
+.at-filtra-m{display:none}
 
 #sys .at .h-btn{min-height:0}
 #sys:has(#tab-shortcuts:not([hidden]) .at-ed) .hub-page-heading{display:none}
@@ -183,7 +184,7 @@
  .at-mira:not(:empty){margin-top:6px}.at-mini{width:120px;height:76px}
  #sys .at-frs{line-height:34px}#sys .at button.at-h.is-plain{padding:8px 8px;line-height:20px}
  #sys .at .h-seg{height:40px;max-width:100%;overflow-x:auto;scrollbar-width:none}#sys .at .h-seg>button.is-plain{padding:0 12px;flex:none}
- #sys .at-dias button.is-plain{width:38px;height:40px}#sys .at-frs input.h-campo{height:40px;font-size:16px}#sys .at-filtra{width:130px;height:40px}
+ #sys .at-dias button.is-plain{width:38px;height:40px}#sys .at-frs input.h-campo{height:40px;font-size:16px}#sys .at-filtra{display:none}.at-filtra-m{display:block;padding:0 14px 10px}#sys .at-frase{border:0}
  .at-parte{grid-template-columns:minmax(0,1fr);gap:2px}
  .at-pop{inset:auto 0 0!important;width:100%!important;max-width:none;max-height:76vh!important;border-radius:var(--hoard-r4) var(--hoard-r4) 0 0;padding-bottom:env(safe-area-inset-bottom)}
  .at-pop button.at-op.is-plain{min-height:46px}.at-pop-q{height:48px;font-size:16px}

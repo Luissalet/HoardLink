@@ -20,6 +20,7 @@ from . import actions, jobs
 from .materials_graph import Holder
 from .rules import rule_matches
 from .shortcuts_model import EVENTS, QUIET_EVENTS, a_an, both, data_word, first_unmet, lower, once_at, tidy, _an
+from .shortcuts_names import DATA_WORDS
 from .shortcuts_run import view_of
 
 _COLUMNS = ("uri", "app", "kind", "type", "title", "summary", "updated", "created", "revision", "project_uri", "project_title", "formats")
@@ -760,11 +761,12 @@ class Looker:
             entry["n"] += row["count"]
         for kind in EVENTS:
             observed.setdefault(kind, {"type": kind, "app": kind.split(".")[0], "n": 0})
+        used = {t for r in self.hub.rules.list() for t in str((r.get("when") or {}).get("type") or "").split("|")}
         installed = {a.id for a in self.hub.apps} | {"hub", "mail", "purchases", "digest", "materials", "proposal", "night", "agora", "notify"}
         events = []
         for entry in observed.values():
             app = entry["app"] if entry["app"] in installed else entry["type"].split(".")[0]
-            if not entry["n"] and app not in installed:
+            if not entry["n"] and app not in installed and entry["type"] not in used:
                 continue
             said = EVENTS.get(entry["type"])
             words = entry["type"].replace(".", " ").replace("_", " ")
@@ -778,7 +780,7 @@ class Looker:
         return {"ok": True, "things": things, "types": [{"type": t, "label": fm.label_of(t), "one": one(fm.label_of(t)), "n": n} for t, n in sorted(types.items(), key=lambda p: -p[1])], "events": events,
                 "modes": self.facet.modes(), "projects": [{"id": k, "title": v} for k, v in self.facet.projects().items()],
                 "apps": [{"id": a.id, "name": self.facet.words().app(a.id)} for a in sorted(self.hub.apps, key=lambda a: a.name.casefold())],
-                "folder": os.path.join(os.path.expanduser("~"), "Documents")}
+                "words": {k: list(v) for k, v in DATA_WORDS.items()}, "folder": os.path.join(os.path.expanduser("~"), "Documents")}
 
     def fields(self, doc: Any) -> dict[str, Any]:
         """What the texts and the conditions of a shortcut can name, with the value it had last: ``[{path, label, value}]``."""

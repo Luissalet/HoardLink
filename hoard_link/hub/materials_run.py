@@ -95,6 +95,10 @@ def web_source(value: Any) -> dict[str, str]:
             if isinstance(value.get(k), str) and value[k].strip()}
 
 
+#: What a tool says to the agent about how to treat its answer, which is no reason for anything.
+_WARNS = re.compile(r"no instrucciones|not instructions|datos de terceros|untrusted", re.I)
+
+
 class Runner:
     def __init__(self, facet: Any):
         self.facet = facet
@@ -706,7 +710,9 @@ class Runner:
     def _nothing(answer: Any, tool: str, what: str, where: Any) -> str:
         """The app did its part and made nothing: what it says about it, or where the result was expected."""
         said = answer if isinstance(answer, dict) else {}
-        why = next((" ".join(str(said[k]).split()) for k in ("message", "error", "note", "hint", "reason", "detail", "warning") if isinstance(said.get(k), str) and said[k].strip()), "")
+        why = next((" ".join(str(said[k]).split()) for k in ("message", "error", "note", "hint", "reason", "detail", "warning") if isinstance(said.get(k), str) and said[k].strip() and not _WARNS.search(said[k])), "")
+        if not why and any(_WARNS.search(v) for v in said.values() if isinstance(v, str)):
+            return "Lo ha leído y no ha encontrado nada que sacar / It read it and found nothing to take out"
         return why[:300] if re.search(r"\s", why) else f"{tool} answered{f' «{why}»' if why else ''}, but its answer has no {what} at {where}"
 
     @staticmethod

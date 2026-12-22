@@ -54,6 +54,8 @@ class Failed(Exception):
 
     def __init__(self, es: str, en: str = "", *, code: str = ""):
         super().__init__(es)
+        if not en and es.count(" / ") == 1:                              # the family writes some errors in both languages
+            es, en = es.split(" / ")
         self.said, self.code = {"es": es, "en": en or es}, code
 
 
@@ -607,7 +609,7 @@ class Runner:
                   if lang == "es" else "You write clearly and directly. Return only the text asked for, in Markdown, with no introduction and no comments. Do not make up facts that are not in the material.")
         material = self.text_of(held)
         asked = str(actions.render(step.get("text") or "", ctx))
-        status, answer = self.hub.link.chat("hub-shortcuts", {"messages": [{"role": "system", "content": system}, {"role": "user", "content": asked + (f"\n\n---\n\n{material}" if material else "")}],
+        status, answer = self.hub.link.chat("hub-shortcuts", {"task": "shortcut-text", "need": "person" if run["by"] in ("person", "agent") else "back", "work": run["id"], "messages": [{"role": "system", "content": system}, {"role": "user", "content": asked + (f"\n\n---\n\n{material}" if material else "")}],
                                                               "max_tokens": 6000, "effort": "low", "timeout_s": MODEL_TIMEOUT_S})
         text = str(answer.get("text") or "").strip()
         if status != 200 or not answer.get("ok") or not text:
