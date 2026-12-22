@@ -163,6 +163,8 @@ class MiniappsFacet(Facet):
         opener = self.hub.facet("open_uri")
         if opener is None or getattr(self.hub.config, "isolated", False):
             return {"ok": True, "opened": False, "mode": "headless", "url": self.base() + path}
+        if opener._elsewhere():                                       # asked from the phone: its page goes there, and nothing opens on the computer
+            return {"ok": True, "opened": False, "mode": "url", "url": self.base() + path}
         shown = opener.show_small(self.base() + path, FAUSTUS_APP, {"window": key, "name": name, "size": size, "icon": icon})
         return {"ok": bool(shown.get("ok")), "opened": bool(shown.get("ok")), "mode": shown.get("mode"), "url": self.base() + path}
 

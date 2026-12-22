@@ -202,6 +202,10 @@ def test_a_sentence_that_asks_for_one_is_heard(house, monkeypatch):
     monkeypatch.setattr(open_uri, "open_window", lambda *a, **kw: {"ok": False})
     done = can.begin({"id": first["id"], "args": first["args"], "uri": "hoard://cookhoard/recipe/7"})
     assert done["ok"] and "/apps/?job=" in done["url"] and faustus.asked[-1][2]["uris"] == ["hoard://cookhoard/recipe/7"]
+    opened = []
+    monkeypatch.setattr(open_uri, "open_window", lambda *a, **kw: opened.append(a) or {"ok": True})
+    monkeypatch.setattr(hub.facet("open_uri"), "_elsewhere", lambda: True)
+    assert "/apps/?job=" in can.begin({"id": first["id"], "args": first["args"]})["url"] and opened == []             # from the phone
 
 
 def test_what_faustus_says_on_the_bus_refreshes_the_list(house):
