@@ -44,13 +44,13 @@ const kindOf = t => t.app + '/' + t.kind, loose = t => ({t, key: t.uri});
 const byKind = list => { const by = new Map(); for (const t of list) { const k = kindOf(t); by.has(k) ? by.get(k).push(t) : by.set(k, [t]); } return by; };
 const pile = (left, all, section) => { const t = left[0], k = kindOf(t); return {t, key: 'pile:' + section.id + ':' + k, pile: {key: section.id + '|' + k, app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), n: left.length, more: left.length < all.length, ...where(section)}}; };
 const FEW = 4; // fewer than these left over are not worth a pile
-/** What stands on the shelves of a section. If everything fits in `rows`, everything, as it came. If not, one of each kind in
- *  turn until they are full, and what is left of each kind in a pile at the end. */
+/** What stands on the shelves of a section: one of each kind in turn, the most recent first. If everything fits in `rows`,
+ *  everything; if not, until they are full, and what is left of each kind in a pile at the end. */
 function fill(s, rows, W, gap) {
   const jobs = s.items || [], made = s.made || []; if (free()) return [...jobs, ...made.map(loose)];
   const shelves = l => { let n = 1, x = 0; for (const i of l) { const [w] = size(i.t, W); if (x && x + w > W) { n++; x = 0; } x += w + gap; } return n; };
   const most = rows * Math.ceil(W / (V.size * .56 + gap)), kinds = byKind(made);
-  if (made.length <= most) { const whole = [...jobs, ...made.map(loose)]; if (shelves(whole) <= rows) return whole; }
+  if (made.length <= most) { const whole = [...jobs, ...mixed(made).map(loose)]; if (shelves(whole) <= rows) return whole; }
   const turn = mixed(made, most, kindOf);
   for (let n = turn.length; ; n--) {
     const l = turn.slice(0, n), on = new Map(), out = [...jobs, ...l.map(loose)], piles = [];
