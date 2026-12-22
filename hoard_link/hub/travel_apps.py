@@ -38,7 +38,8 @@ DEVICE = _t("Necesita aparatos conectados al PC.", "It needs devices connected t
 GPU = _t("Trabaja con las gráficas del PC.", "It works with the PC's graphics cards.")
 WINDOWS = _t("Su programa es solo de Windows.", "Its program only runs on Windows.")
 #: Folders that never pay their way: they are made again, or belong to one machine.
-LEFT = ["logs", "backups", "legacy-material", "cache", "*/cache", "*.log", "*.bak", "*.bak-*", "app-url", "url", "scheduler.json.lock"]
+#: No «*.log» here: that is also how a LevelDB store calls the file that holds what was written last.
+LEFT = ["logs", "backups", "legacy-material", "cache", "*/cache", "*.bak", "*.bak-*", "app-url", "url", "scheduler.json.lock"]
 #: The Hub's own data that belongs to one machine, or is only of use where the agents work.
 HUB_LEFT = [FOLDER, "profiles", "logs", "backups", "placement-trash", "host", "agora-console", "integration", "executors", "isolated-apps",
             "hub.json*", "agora.backup*", "agora.db.bak*", "*.bak", "*.bak-*", "url", "app-host.json", "app-ports.json", "running-apps.json",
@@ -51,7 +52,7 @@ KNOWN: dict[str, dict[str, Any]] = {
     "kafka": {"suggested": True, "alone": True, "loses": [_t("Leer documentos nuevos con la gráfica: los lee el procesador, más despacio.",
                                                            "Reading new documents with the graphics card: the processor does it, slower.")]},
     "cookhoard": {"suggested": True, "left": ["repo-runtime-old"]},
-    "links": {"suggested": True, "left": ["sentidos/hf", "sentidos/decoded", "sessions", "*.log"],
+    "links": {"suggested": True, "left": ["sentidos/hf", "sentidos/decoded", "sessions"],
               "folders": [{"name": "media", "path": "%USERPROFILE%/Downloads/Links Hoard", "env": "LINKS_MEDIA_DIR"}],
               "loses": [_t("Bajar vídeos de sitios que piden tu sesión del navegador, y escuchar los vídeos.",
                            "Downloading videos from sites that need your browser session, and listening to videos.")]},

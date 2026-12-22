@@ -242,7 +242,8 @@ class Front:
                 page = Path(travel_screen.__file__).with_suffix(".html").read_text(encoding="utf-8")
                 await self._answer(writer, 200, page.replace("{{NAME}}", html.escape(route.name.replace("’", "'").replace("'", "’"))), keep=keep, kind="text/html")
                 return keep
-            if not await travel_screen.join(route.screen, _get(headers, "sec-websocket-key"), reader, writer):
+            session = re.search(r"[?&]s=([\w-]{8,64})", target)
+            if not await travel_screen.join(route.screen, _get(headers, "sec-websocket-key"), reader, writer, session[1] if session else ""):
                 await self._answer(writer, 503, {"ok": False, "code": "app_starting", "error": f"{route.name}: no window yet / aún sin ventana"}, keep=False)
             return False
         try:

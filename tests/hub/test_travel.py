@@ -130,6 +130,18 @@ def test_undoing_a_settle_that_did_not_start_leaves_everything(tmp_path):
     assert (tmp_path / "root" / "a").read_text() == "old"
 
 
+def test_a_page_store_travels_whole_whatever_is_left_out(tmp_path):
+    store = tmp_path / "Local Storage/leveldb"
+    store.mkdir(parents=True)
+    whole = ["000003.log", "000005.ldb", "CURRENT", "LOCK", "LOG", "MANIFEST-000001"]
+    for name in whole:
+        (store / name).write_text(name)
+    (tmp_path / "app.log").write_text("x")
+    assert sorted(carry.manifest(tmp_path, ["*.log", "*LOCK"])) == [f"Local Storage/leveldb/{name}" for name in whole]
+    for known in [{"left": travel_apps.LEFT}, *travel_apps.KNOWN.values()]:
+        assert not any(carry.left_out("IndexedDB/http_127.0.0.1_5174.indexeddb.leveldb/" + name, known.get("left") or []) for name in whole)
+
+
 def test_a_path_of_windows_has_no_limit():
     assert carry.unlimited("E:\\Hoards\\data/a", windows=True) == "\\\\?\\E:\\Hoards\\data\\a"
     assert carry.unlimited("\\\\?\\E:\\x", windows=True) == "\\\\?\\E:\\x" and carry.unlimited("/home/x", windows=False) == "/home/x"

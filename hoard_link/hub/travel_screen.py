@@ -27,6 +27,9 @@ CONNECT_S = 5.0
 PASSES = {"Page.enable", "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck", "Page.handleJavaScriptDialog",
           "Emulation.setDeviceMetricsOverride", "Emulation.setTouchEmulationEnabled", "Emulation.setEmulatedMedia",
           "Input.dispatchTouchEvent", "Input.dispatchMouseEvent", "Input.dispatchKeyEvent", "Input.insertText"}
+#: What is written is numbered by the page and sent again after a cut of the connection: each number counts once.
+WRITTEN = {"Input.dispatchKeyEvent", "Input.insertText"}
+_done: dict[str, int] = {}
 #: What the page may ask of the app's window. ``field``: is text being written, and what is before it (the phone's keyboard
 #: needs it to suggest and to put capitals), or the choices of a list, whose own menu would open outside the picture;
 #: ``chosen``: the selected text, to copy it on the phone.
@@ -110,6 +113,20 @@ def allowed(data: bytes) -> Optional[bytes]:
     return None
 
 
+def again(session: str, data: bytes) -> Optional[int]:
+    """The number of something written that already reached the app, when the page sends it once more because the answer got lost."""
+    said = json.loads(data)
+    if not session or said.get("method") not in WRITTEN:
+        return None
+    number = int(said["id"])
+    if number <= _done.get(session, 0):
+        return number
+    if session not in _done and len(_done) >= 200:
+        _done.pop(next(iter(_done)))
+    _done[session] = number
+    return None
+
+
 # ============================================================================================ between the phone and the app
 async def window(port: int) -> Optional[str]:
     """The path of the app's main window at its debugging port."""
@@ -138,8 +155,9 @@ async def window(port: int) -> Optional[str]:
         return None
 
 
-async def join(port: int, key: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> bool:
-    """Join the phone's page to the app's window until one of them leaves. False: there is no window to show yet."""
+async def join(port: int, key: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, session: str = "") -> bool:
+    """Join the phone's page to the app's window until one of them leaves. False: there is no window to show yet. ``session``: the
+    page, the same one after a cut."""
     path = await window(port)
     if path is None or not key:
         return False
@@ -162,6 +180,9 @@ async def join(port: int, key: str, reader: asyncio.StreamReader, writer: asynci
                 if kind == 9:
                     writer.write(frame(data, 10, mask=False))
                 elif kind == 1 and (said := allowed(data)) is not None:
+                    if (number := again(session, said)) is not None:
+                        writer.write(frame(json.dumps({"id": number, "result": {}}).encode(), mask=False))
+                        continue
                     back.write(frame(said, mask=True))
                     await back.drain()
 
@@ -183,4 +204,4 @@ async def join(port: int, key: str, reader: asyncio.StreamReader, writer: asynci
             back.close()
 
 
-__all__: list[Any] = ["PATH", "accept", "allowed", "frame", "join", "message", "window"]
+__all__: list[Any] = ["PATH", "accept", "again", "allowed", "frame", "join", "message", "window"]

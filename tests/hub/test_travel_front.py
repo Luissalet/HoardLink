@@ -224,6 +224,15 @@ def test_only_looking_and_touching_goes_through():
         assert travel_screen.allowed(no) is None
 
 
+def test_what_was_written_counts_once_after_a_cut():
+    def key(number, method="Input.insertText"):
+        return json.dumps({"id": number, "method": method, "params": {}}).encode()
+    assert travel_screen.again("page-one", key(4)) is None and travel_screen.again("page-one", key(5)) is None
+    assert travel_screen.again("page-one", key(5)) == 5 and travel_screen.again("page-one", key(4, "Input.dispatchKeyEvent")) == 4
+    assert travel_screen.again("page-two", key(4)) is None and travel_screen.again("", key(1)) is None
+    assert travel_screen.again("page-one", key(2, "Input.dispatchTouchEvent")) is None
+
+
 @pytest.mark.parametrize("size", [5, 200, 70000])
 async def test_messages_of_any_size_are_read_as_they_were_written(size):
     data = (b"abcdefg" * (size // 7 + 1))[:size]

@@ -94,9 +94,11 @@ def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[
         where = os.path.relpath(folder, base).replace(os.sep, "/")
         prefix = "" if where == "." else where + "/"
         dirs[:] = sorted(d for d in dirs if not left_out(prefix + d, patterns) and not os.path.islink(os.path.join(folder, d)))
+        # The files of a LevelDB store are one thing: without any of them it opens empty, or older, and says nothing.
+        rules = ["*" + PART] if "CURRENT" in files and any(name.startswith("MANIFEST-") for name in files) else patterns
         for name in files:
             rel, path = prefix + name, os.path.join(folder, name)
-            if left_out(rel, patterns) or os.path.islink(path):
+            if left_out(rel, rules) or os.path.islink(path):
                 continue
             try:
                 st = os.stat(path)

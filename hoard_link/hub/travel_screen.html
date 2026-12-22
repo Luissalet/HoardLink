@@ -5,7 +5,7 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#212120;color:#ecebe8;font:400 15px/22px "Radio Canada",system-ui,sans-serif;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
 canvas{position:fixed;left:0;top:0;display:block;touch-action:none}
 textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;opacity:.01;font-size:16px;resize:none;color:transparent;background:none;outline:none;caret-color:transparent}
-#note{position:fixed;left:50%;top:40%;translate:-50% -50%;padding:8px 14px;border-radius:6px;background:#2b2b29;color:#ecebe8;box-shadow:0 0 0 1px #3f3f3c;white-space:nowrap}
+#note{position:fixed;left:50%;top:40%;translate:-50% -50%;box-sizing:border-box;width:max-content;max-width:calc(100% - 32px);padding:8px 14px;border-radius:6px;background:#2b2b29;color:#ecebe8;box-shadow:0 0 0 1px #3f3f3c;overflow-wrap:anywhere}
 #copy{position:fixed;right:12px;bottom:12px;height:44px;padding:0 16px;border:0;border-radius:6px;background:#3a3a39;color:#ecebe8;font:500 15px/20px inherit;box-shadow:0 1px 6px #0006,0 0 0 1px #4a4a47}
 #list{position:fixed;inset:0;display:flex;align-items:flex-end;background:#0008}
 #list div{box-sizing:border-box;width:100%;max-width:520px;max-height:70%;margin:0 auto;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:6px 0;background:#2b2b29;border-radius:10px 10px 0 0}
@@ -25,8 +25,17 @@ textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;op
   let ws = null, id = 0, box = {w: 0, h: 0}, tries = 0, first = false, prev = SEED, field = null, composing = false;
   const waits = new Map();
   const say = t => { note.textContent = t; note.hidden = !t; };
+  const me = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
+  const written = new Map();       // what was typed and has no answer yet: after a cut it goes again, and the Spark counts each number once
+  let heard = 0;
   const send = m => { if (ws?.readyState === 1) { ws.send(JSON.stringify({id: ++id, ...m})); return id; } return 0; };
   const call = (method, params = {}) => send({method, params});
+  const write = (method, params) => { const m = {id: ++id, method, params}; written.set(id, m); if (ws?.readyState === 1) ws.send(JSON.stringify(m)); else cut(); };
+  /** Without connection: say so, with what is waiting to be sent, because the picture does not show it. */
+  function cut() {
+    let t = ''; for (const m of written.values()) { if (m.method === 'Input.insertText') t += m.params.text; else if (m.params.key === 'Enter' && m.params.type !== 'keyUp') t += ' ¶ '; else if (m.params.key === 'Backspace' && m.params.type !== 'keyUp') t = t.slice(0, -1); }
+    say((navigator.onLine === false || written.size ? tr('Sin conexión', 'Offline') : tr('Abriendo {{NAME}}', 'Opening {{NAME}}')) + (t ? tr('. Se enviará: ', '. To be sent: ') + (t.length > 90 ? '…' + t.slice(-90) : t) : ''));
+  }
   const ask = (what, more) => new Promise(done => { const n = send({ask: what, ...more}); if (!n) return done(null); waits.set(n, d => done(d.result?.result?.value ?? null)); setTimeout(() => { if (waits.delete(n)) done(null); }, 4000); });
 
   // ------------------------------------------------------------------ the picture
@@ -50,11 +59,16 @@ textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;op
   }
   function connect() {
     first = false; if (!tries) say(tr('Abriendo {{NAME}}', 'Opening {{NAME}}'));
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__screen`);
-    ws.onopen = () => { box = {w: 0, h: 0}; call('Page.enable'); call('Emulation.setTouchEmulationEnabled', {enabled: coarse, maxTouchPoints: 5}); size(); };
-    ws.onmessage = e => { const d = JSON.parse(e.data); if (d.method === 'Page.screencastFrame') { tries = 0; draw(d.params); } else if (d.method === 'Page.javascriptDialogOpening') call('Page.handleJavaScriptDialog', {accept: d.params.type === 'alert' || confirm(d.params.message)}); else if (waits.has(d.id)) { const f = waits.get(d.id); waits.delete(d.id); f(d); } };
-    ws.onclose = () => { ws = null; tries++; if (tries > 1) say(navigator.onLine === false ? tr('Sin conexión', 'Offline') : tr('Abriendo {{NAME}}', 'Opening {{NAME}}')); setTimeout(connect, Math.min(6000, 400 * tries)); };
+    const mine = ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__screen?s=${me}`);
+    ws.onopen = () => { heard = Date.now(); box = {w: 0, h: 0}; call('Page.enable'); call('Emulation.setTouchEmulationEnabled', {enabled: coarse, maxTouchPoints: 5}); size(); for (const m of written.values()) ws.send(JSON.stringify(m)); };
+    ws.onmessage = e => { heard = Date.now(); const d = JSON.parse(e.data); if (d.id) written.delete(d.id); if (d.method === 'Page.screencastFrame') { tries = 0; draw(d.params); } else if (d.method === 'Page.javascriptDialogOpening') call('Page.handleJavaScriptDialog', {accept: d.params.type === 'alert' || confirm(d.params.message)}); else if (waits.has(d.id)) { const f = waits.get(d.id); waits.delete(d.id); f(d); } };
+    ws.onclose = () => { if (ws !== mine) return; ws = null; tries++; if (tries > 1 || written.size) cut(); setTimeout(connect, Math.min(6000, 400 * tries)); };
   }
+  /** A phone that changes from one network to another keeps a connection that is no longer one: if nothing answers, a new one. */
+  setInterval(() => {
+    if (document.hidden || !ws) return; const quiet = Date.now() - heard;
+    if (ws.readyState === 1 ? quiet > 9000 : quiet > 20000) { const old = ws; heard = Date.now(); ws.onclose(); old.onmessage = old.onopen = null; old.close(); } else if (ws.readyState === 1 && quiet > 4000) call('Page.enable');
+  }, 1500);
   document.addEventListener('visibilitychange', () => { if (document.hidden) call('Page.stopScreencast'); else if (ws) { first = false; size(); } });
 
   // ------------------------------------------------------------------ fingers and mouse
@@ -96,14 +110,14 @@ textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;op
   const KEY = {Backspace: 8, Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46};
   function press(key, modifiers = 0) {
     const code = KEY[key] || key.toUpperCase().charCodeAt(0), one = {key, code: KEY[key] ? key : 'Key' + key.toUpperCase(), windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers};
-    call('Input.dispatchKeyEvent', {type: key === 'Enter' && !(modifiers & 2) ? 'keyDown' : 'rawKeyDown', ...one, ...(key === 'Enter' && !(modifiers & 2) ? {text: '\r'} : {})}); call('Input.dispatchKeyEvent', {type: 'keyUp', ...one});
+    write('Input.dispatchKeyEvent', {type: key === 'Enter' && !(modifiers & 2) ? 'keyDown' : 'rawKeyDown', ...one, ...(key === 'Enter' && !(modifiers & 2) ? {text: '\r'} : {})}); write('Input.dispatchKeyEvent', {type: 'keyUp', ...one});
   }
   /** What the keyboard changed, as deletions and new text: suggestions, corrections and swipes all come down to that. */
   function typed() {
     const now = keys.value; let n = 0; while (n < now.length && n < prev.length && now[n] === prev[n]) n++;
     while (n > 0 && /[\ud800-\udbff]/.test(prev[n - 1] || '')) n--;
     for (const _ of prev.slice(n)) press('Backspace');
-    const parts = now.slice(n).replace(/\u200b/g, '').split('\n'); parts.forEach((part, i) => { if (i) press('Enter'); if (part) call('Input.insertText', {text: part}); });
+    const parts = now.slice(n).replace(/\u200b/g, '').split('\n'); parts.forEach((part, i) => { if (i) press('Enter'); if (part) write('Input.insertText', {text: part}); });
     prev = now; if (!composing && (now.includes('\n') || !now.startsWith(SEED.slice(0, 6)) || now.length > 1500)) fresh(now.replace(/\u200b/g, '').split('\n').pop().slice(-120));
   }
   keys.addEventListener('compositionstart', () => { composing = true; }); keys.addEventListener('compositionend', () => { composing = false; setTimeout(typed); });
@@ -115,7 +129,7 @@ textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;op
   });
   addEventListener('keydown', e => { if (e.target === keys || e.isComposing) return; if (e.key in KEY) { e.preventDefault(); press(e.key, mod(e)); } });
   addEventListener('online', () => { tries = 0; if (!ws) connect(); });
-  window.travelScreen = {get state() { return {first, box, field, open: ws?.readyState === 1}; }};
+  window.travelScreen = {get state() { return {first, box, field, open: ws?.readyState === 1, waiting: written.size}; }};
   connect();
 })();
 </script></body></html>
