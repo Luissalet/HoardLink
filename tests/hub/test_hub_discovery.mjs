@@ -19,6 +19,10 @@ assert(!d.launchMessage({launch_reason:'the manifest has no process launch hint'
 assert(d.launchMessage({launch_reason:'the manifest has no process launch hint'},true).includes('Gestionar'));
 const unsupported = {en:'Needs a shared camera.', es:'Necesita una cámara compartida.'};
 const family = {isolated_instance:{unsupported}};
+// On another machine: where it is, and how it would start here only matters when it is stopped.
+assert.equal(d.launchMessage({where:'Spark3', state:'running', launch_reason:'x'},true),'Corre en Spark 3.');
+assert.match(d.launchMessage({where:'Spark3', state:'down', launch_reason:'x'},true),/^Está parada en Spark 3\./);
+assert.equal(d.launchMessage({where:'PC', state:'down', launch_reason:'x'},false),'It stayed on the PC.');
 const isolatedApp = {family, launch_reason:`${unsupported.en} ${unsupported.es}`};
 assert.equal(d.launchMessage(isolatedApp,true),unsupported.es);
 assert.equal(d.launchMessage(isolatedApp,false),unsupported.en);

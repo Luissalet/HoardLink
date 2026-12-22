@@ -472,7 +472,9 @@
     $(".purpose", el).textContent = window.HubDiscovery.description(a, lang === "es");
     $(".purpose", el).title = a.purpose;
     const reason = $(".reason", el);
-    if (!a.launchable) { reason.hidden = false; reason.textContent = window.HubDiscovery.launchMessage(a,lang==='es'); } else { reason.hidden = true; }
+    const up = a.asleep || a.state === "running" || a.state === "starting";      // it answers: how it would start does not matter
+    reason.hidden = a.launchable || (up && !a.where);
+    reason.textContent = reason.hidden ? "" : window.HubDiscovery.launchMessage(a, lang === "es");
     const proc = $(".proc", el);
     if (p) {
       proc.hidden = false;

@@ -51,6 +51,12 @@
   window.HubDiscovery = {
     description(app, spanish) { const e=entry(app); return e ? e[spanish ? 1 : 2] : app.purpose || app.name; },
     launchMessage(app, spanish) {
+      if (app.where === 'PC') return spanish ? 'Se ha quedado en el PC.' : 'It stayed on the PC.';
+      if (app.where) {                                 // on another machine: where it is, not how it would start here
+        const place = app.where.replace(/^spark\s*(\d)/i, 'Spark $1');
+        if (app.state !== 'down') return spanish ? `Corre en ${place}.` : `It runs on ${place}.`;
+        return spanish ? `Está parada en ${place}. Se mueve desde «Ejecutar en».` : `It is stopped on ${place}. “Run on” moves it.`;
+      }
       const isolated = app.family?.isolated_instance?.unsupported;
       if (isolated?.en && isolated?.es && app.launch_reason === `${isolated.en} ${isolated.es}`) {
         return spanish ? isolated.es : isolated.en;
