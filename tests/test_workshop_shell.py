@@ -96,6 +96,29 @@ def test_code_goes_and_comes_back(shell):
     assert shell.bring("writer-notas", push=False)["commits"] == []
 
 
+def test_another_fetch_in_between_does_not_change_what_enters(shell, monkeypatch):
+    shell.carry("writer", "w", 1)
+    commit(shell.there / "work/src/w", "mine.txt", "x\n", "Mine")
+    elsewhere = shell.pc.parent / "elsewhere"
+    git(shell.pc.parent, "clone", "-q", str(shell.pc), str(elsewhere))
+    commit(elsewhere, "theirs.txt", "x\n", "Theirs")
+    real, pushes = shell._git, []
+
+    def meanwhile(folder, *args, **kw):
+        if args[0] == "push" and args[1:] == ("origin", "main") and not pushes:
+            pushes.append(1)
+            return "1 ! [remote rejected] main -> main (cannot lock ref)"
+        res = real(folder, *args, **kw)
+        if args[0] == "fetch" and "work/src/w" in " ".join(args):
+            git(folder, "fetch", "-q", str(elsewhere), "main")                 # another program, in the same repository
+        return res
+
+    monkeypatch.setattr(shell, "_git", meanwhile)
+    monkeypatch.setattr("hoard_link.hub.workshop_shell.time.sleep", lambda s: None)
+    assert [c.split(" ", 1)[1] for c in shell.bring("w")["commits"]] == ["Mine"]
+    assert git(shell.pc, "log", "-1", "--format=%s") == "Mine" == git(shell.origin, "log", "-1", "--format=%s", "main") and "refs/workshop" not in git(shell.pc, "for-each-ref")
+
+
 def test_commits_of_somebody_else_do_not_enter(shell):
     shell.carry("writer", "w", 1)
     there = shell.there / "work/src/w"

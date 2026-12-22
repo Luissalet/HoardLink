@@ -357,8 +357,9 @@ class Shell:
             raise WorkshopError(f"The repository of {row['repo']} on the PC is not on {branch}", "wrong_branch")
         spark = self.spark(row["spark"])
         with one_at_a_time(self.folder / f".bring-{row['repo']}.lock"):
-            self._git(folder, "fetch", "-q", f"{spark['ssh']}:work/src/{row['copy']}", branch, timeout=1800)
-            new, old = self._git(folder, "rev-parse", "FETCH_HEAD"), self._git(folder, "rev-parse", "HEAD")
+            mine = f"refs/workshop/{row['copy']}"            # a name of its own: FETCH_HEAD belongs to whoever fetched last in that repository
+            self._git(folder, "fetch", "-q", "--no-write-fetch-head", f"{spark['ssh']}:work/src/{row['copy']}", f"+{branch}:{mine}", timeout=1800)
+            new, old = self._git(folder, "rev-parse", mine), self._git(folder, "rev-parse", "HEAD")
             if not self._git(folder, "merge-base", "--is-ancestor", old, new, ok=False).startswith("0"):
                 raise WorkshopError("The PC has commits this copy does not have: catch up («taller alinea»), test and repeat.", "behind")
             wrong = sorted({ln for ln in self._git(folder, "log", "--format=%an <%ae>%n%cn <%ce>", f"{old}..{new}").splitlines() if ln and ln != f"{AUTHOR[0]} <{AUTHOR[1]}>"})
@@ -366,11 +367,16 @@ class Shell:
                 raise WorkshopError(f"Commits signed by {', '.join(wrong)}: on the Spark, git rebase pc --exec 'git commit --amend --reset-author --no-edit'", "author")
             commits = [ln for ln in self._git(folder, "log", "--reverse", "--format=%h %s", f"{old}..{new}").splitlines() if ln]
             if commits:
-                self._git(folder, "merge", "--ff-only", new)
+                moved = self._git(folder, "merge", "--ff-only", new, ok=False)
+                if not moved.startswith("0"):
+                    if self._git(folder, "rev-parse", "HEAD") != old:       # somebody else integrated in between
+                        raise WorkshopError("The PC has commits this copy does not have: catch up («taller alinea»), test and repeat.", "behind")
+                    raise WorkshopError(f"git merge: {moved[-500:]}", "git")
+            self._git(folder, "update-ref", "-d", mine, ok=False)
             for part in dist if dist is not None else row.get("dist") or []:
                 self._bring_built(row, folder, part)
             if push:
-                self._git(folder, "push", "origin", branch, timeout=600)
+                self._push(folder, branch, new)
             self._git(folder, "push", "--no-verify", "-q", "-f", f"{spark['ssh']}:work/src/{row['copy']}", "HEAD:refs/heads/pc", timeout=600, ok=False)   # the copy knows its commits are safe
         self.remember(row["copy"], brought=time.time(), seen=time.time())
         return {"copy": row["copy"], "repo": row["repo"], "commits": commits, "tip": self._git(folder, "log", "-1", "--format=%h %s"), "dist": dist if dist is not None else row.get("dist") or [], "pushed": push}
@@ -404,6 +410,19 @@ class Shell:
                     raise
                 tell("the PC moved on: aligning again")
         raise WorkshopError("The PC moved on each time. Repeat it in a moment.", "behind")
+
+    def _push(self, folder: str, branch: str, tip: str) -> None:
+        """Up to GitHub. Two people pushing the same branch at once is not a failure when what was wanted is already there."""
+        for wait in (0, 1, 3, None):
+            said = self._git(folder, "push", "origin", branch, timeout=600, ok=False)
+            if said.startswith("0"):
+                return
+            self._git(folder, "fetch", "-q", "--no-write-fetch-head", "origin", branch, timeout=600, ok=False)
+            if self._git(folder, "merge-base", "--is-ancestor", tip, f"refs/remotes/origin/{branch}", ok=False).startswith("0"):
+                return
+            if wait is None:
+                raise WorkshopError(f"The commits are on the PC but not on GitHub: {said[-400:]}", "push")
+            time.sleep(wait)
 
     def _bring_built(self, row: dict[str, Any], folder: str, part: str) -> None:
         """A built folder that is not in git, swapped in one step."""
