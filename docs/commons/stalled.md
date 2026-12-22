@@ -41,6 +41,11 @@ lifts it alone. An unattended `POST /api/dispatch` answers 429 with the same obj
 | Answer | Meaning | What to do |
 | --- | --- | --- |
 | `ok: false`, `status: null`, `code: app_away`, `paused: true` | The app is closed. The call was not sent. | Nothing, or start it (`fix`). Calls resume when it starts. |
-| `ok: false`, `status: null`, `code: repeated_failure`, `paused: true` | This same call kept failing with `error`. | Change it, or ask again after `retry_after_s`. |
+| `ok: false`, `status: null`, `code: repeated_failure`, `paused: true` | This same call kept failing with `error`. | Change it, or ask again after `retry_after_s`. It also goes through as soon as the app is another run of itself. |
 
 A rule step that is held is recorded as `skipped` with its `reason`.
+
+While something of an app is held, the Hub looks at it once a minute: its tools (`GET /api/agent/tools`) and when it started
+and from which commit (`GET /api/family/faults/version`). When either changes, or the app was away and answers again,
+everything held against it goes through and its line leaves the faults, on this PC or on another machine, whoever updated or
+restarted it.

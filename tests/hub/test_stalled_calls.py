@@ -196,6 +196,48 @@ def test_a_real_hub_holds_the_calls_of_a_closed_app_and_its_rules(tmp_path):
         hub.close()
 
 
+class Versioned(Pong):
+    """An app whose version of yesterday lacks a tool that the one of today has."""
+    has = ["ping"]
+
+    def _say(self, status, body):
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def do_GET(self):
+        self._say(*((200, {"tools": [{"name": n, "inputSchema": {"type": "object", "properties": {}}} for n in self.has]}) if self.path == "/api/agent/tools" else (404, {"error": "Not found"})))
+
+    def do_POST(self):
+        tool = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}").get("tool")
+        self._say(*((200, {"ok": True, "tool": tool, "result": {"proposals": []}}) if tool in self.has else (404, {"ok": False, "error": f"unknown tool: {tool}"})))
+
+
+def test_a_real_hub_asks_again_by_itself_once_the_app_has_what_it_lacked(tmp_path):
+    port = free_port()
+    write_manifest(tmp_path / "apps" / "kafka", "kafka", port, name="Kafka's Hoard")
+    hub = Hub(HubConfig(port=free_port(), data_dir=str(tmp_path / "data"), roots=[str(tmp_path / "apps")], icon_dirs=[],
+                        faustus_urls=[], jobs_enabled=False), gpu_fn=lambda: [])
+    now = type("Today", (Versioned,), {"has": ["ping"]})
+    server = HTTPServer(("127.0.0.1", port), now)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    facet = hub.facet("stalled_calls")
+    try:
+        facet._look = lambda app_id: None                            # looked at by hand, not once a minute
+        assert not any(hub.call_app("kafka", "proposal_list", {}, caller="hub")["ok"] for _ in range(AFTER))
+        assert hub.call_app("kafka", "proposal_list", {}, caller="hub")["code"] == "repeated_failure"
+        assert facet._look_now("kafka") is False and facet._look_now("kafka") is False and len(facet.attention()) == 1
+        now.has = ["ping", "proposal_list"]                          # updated by somebody else: the Hub has not started it
+        assert facet._look_now("kafka") is True and facet.attention() == []
+        assert hub.call_app("kafka", "proposal_list", {}, caller="hub")["ok"]
+    finally:
+        hub.close()
+        server.shutdown()
+        server.server_close()
+
+
 def test_what_is_held_is_one_line_of_what_is_wrong_now(box):
     for caller in ("tantalus", "ledger", "tantalus", "ledger"):
         box.call(caller=caller)
