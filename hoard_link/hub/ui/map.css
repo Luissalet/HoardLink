@@ -110,7 +110,7 @@
 .viaja{position:absolute!important;z-index:5!important;left:0;top:0;width:40px;height:28px;border-radius:2px;overflow:hidden;box-shadow:0 5px 14px rgba(0,0,0,.6);pointer-events:none;background:var(--hoard-papel-2)}
 .viaja hoard-preview{display:block;width:100%;height:100%}
 
-.mapa.horario .m-casa,.mapa.horario .m-lado{visibility:hidden}.mapa.horario .m-horas{z-index:3}
+.mapa.horario .m-casa,.mapa.horario .m-lado{visibility:hidden;opacity:0;pointer-events:none}.mapa.horario .m-horas{z-index:3}
 
 /* Plain light, without WebGL. */
 .sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,221,168,calc(.44*var(--l,0))),transparent 72%),#212120;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:background-color .3s}
