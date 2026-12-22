@@ -10,14 +10,18 @@ makes it one more thing of the family.
   process of Faustus, so the person is signed in once; pinned to the taskbar, it comes back to that app.
 - Any table, recipe, character, place or text can become one: «Makes a mini app with this» asks what it has to do.
 - «Make me an app that…» is one of the things «What can I do» offers.
+- «Note a coloured wash» writes in the kept app of that name without opening it, from Ctrl K or out loud (`can.md`, `talk.md`), with Undo beside it. It goes to an app
+  only when the sentence says so («… in expenses») or what is noted is what the app is called by; «note that…» is a note. Faustus writes what its own buttons would,
+  and asks back when something is missing.
 
 | Route | What it does |
 |---|---|
 | `GET /api/miniapps` | the apps, latest first, and the ones being made |
 | `POST /api/miniapps/make` `{request, context?, uris?, open?}` | asks Faustus for one and answers with a job; opens the window that follows it unless `open` is false. `uris`: the things it is about |
+| `POST /api/miniapps/tell` `{uri?, text}` | writes a sentence in an app that is closed: `{said: {es, en}, undo: {path, body}}`; `POST /api/miniapps/untell {id, ops}` takes it back |
 | `GET /api/miniapps/jobs/<id>` | how it goes; at the end, `result` with its `uri` |
 
-Tools: `hub_miniapp_make`, `hub_miniapps`. When an app changes, Faustus says it on the bus (`faustus.miniapp.changed`,
+Tools: `hub_miniapp_make`, `hub_miniapp_tell`, `hub_miniapps`. When an app changes, Faustus says it on the bus (`faustus.miniapp.changed`,
 `faustus.miniapp.removed`) and the Desk asks again.
 
 ## A guest that has things of its own
