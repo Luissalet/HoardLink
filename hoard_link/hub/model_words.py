@@ -15,6 +15,7 @@ WHOLE = {
     "vision": ("Mirar imágenes", "Looking at pictures"), "agora-threads": ("Títulos del Ágora", "Agora titles"), "agora-review": ("Revisión del Ágora", "Agora review"),
     "agora-router": ("Repartir en el Ágora", "Agora routing"), "fix-memory": ("Memoria de arreglos", "Fix memory"), "bg-monitor": ("Vigilancia de fondo", "Background watch"),
     "task-scheduler": ("Tareas programadas", "Scheduled tasks"), "instincts": ("Aprender de lo que haces", "Learning from what you do"), "extract": ("Sacar datos", "Extracting"),
+    "miniapps": ("Hacer miniapps", "Making mini apps"),
 }
 DO = {
     "generate": "generar", "create": "crear", "make": "hacer", "write": "escribir", "rewrite": "reescribir", "draft": "redactar", "edit": "editar", "fix": "corregir", "repair": "arreglar",
