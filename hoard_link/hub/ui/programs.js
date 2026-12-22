@@ -41,6 +41,12 @@
       : row.source === 'configured' ? `${version} · ${missing}` : missing;
     about.append(element('h2', row.name), element('p', description));
 
+    if (row.id === 'blender' && row.path) {
+      const mesa = element('a', tr('Poner la Mesa en Blender', 'Put the Mesa in Blender'));
+      mesa.href = '/blender';
+      about.append(mesa);
+    }
+
     if (row.source === 'manual') {
       const undo = element('button', tr('Deshacer alta', 'Undo registration'));
       undo.type = 'button';

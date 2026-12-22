@@ -206,6 +206,11 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
             wait = max(90.0, call_many.budget(args) + 20.0)
         elif name == KNOWLEDGE_SCAN_TOOL:
             wait = KNOWLEDGE_SCAN_TIMEOUT
+        elif name.startswith("hub_blender"):                     # it waits for what Blender is doing
+            try:
+                wait = min(1860.0, max(240.0, float(args.get("timeout_s") or 0) + 45.0))
+            except (TypeError, ValueError):
+                wait = 345.0
         elif name == "hub_agora_console_worker" and args.get("leader_id") == "faustus":
             # An explicit PC worker may first start its own headless runtime.
             wait = 180.0
@@ -224,7 +229,11 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
             else:
                 error = "hub refused the token: check HOARD_HUB_TOKEN_FILE / data/mcp-token"
             result = {"ok": False, "error": error}
-        return {"jsonrpc": "2.0", "id": msg_id, "result": {**_text(result), "isError": is_error}}
+        images = result.pop("_images", None) if isinstance(result, dict) else None
+        content = _text(result)
+        for image in images or []:                               # a picture goes as one, not as a page of letters
+            content["content"].append({"type": "image", "data": image["data"], "mimeType": image["mimeType"]})
+        return {"jsonrpc": "2.0", "id": msg_id, "result": {**content, "isError": is_error}}
     if msg_id is None:
         return None
     return {"jsonrpc": "2.0", "id": msg_id, "error": {"code": -32601, "message": f"method not found: {method}"}}

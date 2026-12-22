@@ -912,6 +912,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return self._file(os.path.join(UI_DIR, "map.html"))
             if path == "/api/map/stream":
                 return self._map_stream()
+            if path == "/blender":
+                return self._file(os.path.join(UI_DIR, "blender.html"))
             if path == "/api/copilot/info":
                 if hub.config.isolated or hub.config.isolated_catalog:
                     return self._json({"ok": False, "code": "isolated_catalog"}, 503)
@@ -1230,7 +1232,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                 limit = CAPTURE_MAX_BODY
             elif path == CAPTURE + "/add" and self._family_caller() is not None:
                 limit = CAPTURE_MAX_BODY
-            elif path in AGORA_BIG_BODIES or path == TRAY_FILE:      # a file or a picture, from the family only
+            elif path in AGORA_BIG_BODIES or path == TRAY_FILE or path.startswith("/api/blender/"):      # a file or a picture, from the family only
                 if self._family_caller() is None:
                     self.close_connection = True
                     return self._json({"ok": False, "error": "send the hub's bearer token or use the hub's page"}, 401)

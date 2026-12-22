@@ -1182,12 +1182,23 @@ class Hub:
                 **({"error": "; ".join(str(e) for e in errors)} if errors else {})}
 
     # -- the family: calls between apps, backups, audit -------------------------
+    def guest(self, app_id: str) -> Any:
+        """The facet that stands for a program which is not an app (Blender), or None."""
+        return next((f for f in getattr(self, "facets", None) or [] if f.guest and f.guest["id"] == app_id), None)
+
     def call_app(self, app_id: str, tool: str, arguments: Optional[dict[str, Any]] = None, *,
                  caller: str = "hub", timeout: float = 120.0, reason: Optional[str] = None,
                  agent: Optional[str] = None, session: Optional[str] = None) -> dict[str, Any]:
         """Route shared tools while preserving explicit calls to unrelated app tools."""
         context = {"caller": caller, "timeout": timeout, "reason": reason, "agent": agent, "session": session}
         tool = str(tool or "").strip()
+        guest = self.guest(app_id)
+        if guest is not None:
+            run = guest.handlers().get(tool)
+            if run is None:
+                return {"ok": False, "app": app_id, "tool": tool, "status": 404, "error": f"unknown tool: {tool}"}
+            result = run(arguments if isinstance(arguments, dict) else {})
+            return {"ok": True, "app": app_id, "tool": tool, "result": result}
         if app_id in LEGACY_EMBED_IDS and tool in SERVICE_TOOLS["embed"]:
             owner = OWNERS["embed"]
             res = self._call_app_direct(owner, tool, arguments, **context)

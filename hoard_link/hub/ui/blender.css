@@ -1,0 +1,36 @@
+body.h { margin: 0; }
+body.h > .h-barra { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px 0 6px; border-bottom: 1px solid var(--hoard-linea); }
+.bl { max-width: 1080px; margin: 0 auto; padding: 12px 16px 48px; }
+.bl section + section { margin-top: 28px; }
+.bl h2 { margin: 0 0 6px; font-size: var(--hoard-f3, 15px); font-weight: 600; }
+.bl table { width: 100%; }
+.bl td .h-btn { margin: -2px 0; }
+.bl .path { color: var(--hoard-tinta-3); overflow-wrap: anywhere; }
+.bl .act { text-align: right; white-space: nowrap; }
+.window { border-top: 1px solid var(--hoard-linea); padding: 10px 0 14px; }
+.window > header { display: flex; gap: 12px; align-items: baseline; }
+.window > header b { font-weight: 600; }
+.window > header small { color: var(--hoard-tinta-2); }
+.window dl { display: grid; grid-template-columns: 132px 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.window dt { color: var(--hoard-tinta-3); }
+.window dd { margin: 0; min-width: 0; }
+.line { display: flex; gap: 8px; align-items: center; min-height: 28px; }
+.line.sub { padding-left: 16px; }
+.line .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.back { display: grid; grid-template-columns: 96px 96px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-top: 1px solid var(--hoard-linea-suave); }
+.back img, .back i { width: 96px; height: 72px; object-fit: contain; background: var(--hoard-pozo); border-radius: 2px; display: block; }
+.back figure { margin: 0; }
+.back figcaption { color: var(--hoard-tinta-3); font-size: var(--hoard-f0, 11.5px); }
+.back small { display: block; color: var(--hoard-tinta-2); }
+#said { color: var(--hoard-tinta-2); }
+#said.bad { color: var(--hoard-peligro-tinta, var(--hoard-peligro)); }
+@media (max-width: 640px) {
+  .bl { padding: 8px 12px 40px; }
+  .bl .path { display: none; }
+  .bl .h-btn { min-height: 40px; }
+  .window > header { flex-wrap: wrap; gap: 2px 12px; }
+  .window dl { grid-template-columns: 1fr; gap: 0; }
+  .window dt { margin-top: 8px; }
+  .back { grid-template-columns: 1fr 1fr; }
+  .back img, .back i { width: 100%; }
+}

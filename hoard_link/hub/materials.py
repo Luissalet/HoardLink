@@ -139,8 +139,13 @@ class MaterialsFacet(Facet):
     def registry(self) -> Registry:
         found = self._registry
         if found is None:
-            found = self._registry = Registry([{"id": a.id, "name": a.name, "family": a.family} for a in self.hub.apps])
+            guests = [f.guest for f in getattr(self.hub, "facets", None) or [] if f.guest]
+            found = Registry([{"id": a.id, "name": a.name, "family": a.family} for a in self.hub.apps]
+                             + [{"id": g["id"], "name": g["name"], "family": {"materials": g["materials"]}} for g in guests])
+            for g in guests:                                     # it takes things; it has no list of its own to be asked for
+                found.declared.pop(g["id"], None)
             found.fields = self._fields
+            self._registry = found
         return found
 
     # -- the store -----------------------------------------------------------------------------------------------------------
@@ -225,6 +230,9 @@ class MaterialsFacet(Facet):
 
     def status(self, app_id: str) -> dict[str, Any]:
         """``{running, can_start, reason, remote?}`` without asking the app anything."""
+        guest = self.hub.guest(app_id)
+        if guest is not None:
+            return guest.guest_status()
         app = self.host(app_id)
         if app is None:
             return {"running": False, "can_start": False, "reason": "not_installed"}

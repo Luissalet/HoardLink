@@ -465,6 +465,8 @@ class Runner:
 
     def _ensure_running(self, app_id: str) -> Optional[str]:
         """Start the app a step needs; the reason when it cannot be."""
+        if self.hub.guest(app_id) is not None:                   # its own tool opens it
+            return None
         app = self.facet.host(app_id)
         if app is None:
             return f"{app_id} is not installed"
@@ -727,7 +729,7 @@ class Runner:
             return
         source, last = meta["start"], None
         options = json.dumps({k: meta.get(k) for k in ("title", "args", "lang", "project", "to") if meta.get(k)}, ensure_ascii=False)
-        near = {k: source.get(k) or "" for k in ("uri", "revision", "title")}
+        near = {k: (source if source.get("uri") else source.get("origin") or {}).get(k) or "" for k in ("uri", "revision", "title")}
         columns = ("flow_id, result_uri, result_path, result_type, result_title, result_rev, app, into_uri, ts, source_uri, source_path, source_title, source_rev, "
                    "route, options, whole, source_at, reads, used, offer, offers")
         insert = f"INSERT INTO made({columns}) VALUES({','.join('?' * 21)})"
@@ -737,6 +739,8 @@ class Runner:
         for step in flow["steps"]:
             result, final = step.get("result") or {}, step is flow["steps"][-1]
             if not final and not result.get("uri"):
+                continue
+            if self.hub.guest(str(result.get("app") or "")) is not None:      # a scene that was given a piece is not made from it
                 continue
             into = meta.get("into") if (step["arguments"].get("entry") or {}).get("into") else ""
             row = (flow["flow_id"], result.get("uri") or "", result.get("path") or "", result.get("type") or "data", result.get("title") or "",
