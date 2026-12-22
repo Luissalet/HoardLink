@@ -113,9 +113,16 @@ async function detail() {
   v.innerHTML = `<div class="ca-cab">${back()}<div class="crece"><h2 class="corta">${esc(title)}</h2><div class="t3 corta">${esc([subOf(g), changesN(g.changes), S.by === 'time' ? '' : tr('desde ', 'since ') + when(g.first)].filter(Boolean).join(', '))}</div></div>
     ${g.uri ? `<button type="button" class="h-btn h-btn-0" data-v="abre">${tr('Abrir', 'Open')}</button>` : ''}<button type="button" class="h-btn ${can ? 'h-btn-1' : ''}" data-v="todo" ${can ? '' : 'disabled'}>${can > 1 ? tr(`Deshacer los ${can}`, `Undo all ${can}`) : tr('Deshacer', 'Undo')}</button></div>
     <div class="ca-rueda" data-k="${esc(g.key)}">${S.rows.map(change).join('')}${r.more ? `<p class="t3">${tr(`Y ${r.total - S.rows.length} anteriores`, `And ${r.total - S.rows.length} before these`)}</p>` : ''}</div>`;
-  $('.ca-rueda', v).scrollTop = top;
+  $('.ca-rueda', v).scrollTop = top; if (g.uri) compare(g, () => mine === detail.n && !S.plan);
 }
 detail.n = 0;
+/** A thing the Hub had seen before these changes is compared with how it is now. */
+async function compare(g, here) {
+  const G = window.hoardGestures; if (!G?.compare) return;
+  const r = await api('/api/things/versions?uri=' + encodeURIComponent(g.uri)), old = (r.versions || []).find(x => !x.now && Date.parse(x.since) / 1000 < g.first - 2); if (!old || !here()) return;
+  const b = el(`<button type="button" class="h-btn h-btn-0" data-v="compara">${tr('Comparar', 'Compare')}</button>`); $('[data-v=todo]', host)?.before(b);
+  b.onclick = e => { e.stopPropagation(); G.compare(`${g.uri}?revision=${encodeURIComponent(old.revision)}`, g.uri, {title: g.title, labels: [when(Date.parse(old.since) / 1000), tr('Ahora', 'Now')], from: b}); };
+}
 function change(c) {
   const several = S.by !== 'thing' && c.things.length ? c.things.map(t => t.title).filter(Boolean).join(', ') : '', gone = c.state === 'undone', undo = c.what === 'undo';
   const head = undo ? tr('Se deshizo', 'Undone') + (c.agent ? ' ' + tr('por', 'by') + ' ' + agentName(c.agent) : '') : `${esc(reasonOf(c))}`;

@@ -1510,6 +1510,9 @@ export function palette({ things = null, query = '', form = null, into = null, o
     if (only) return only;
     const said = new Set(plans.map((p) => p.id + (p.into?.uri || '')));
     plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length && (!p.with || p.guessed || on.some((x) => x.uri === p.with.uri)) ? on : null }), always: true, weight: 62 - i * 3 }));
+    // Two of the same kind are mostly there to be compared: it goes first.
+    const pair = on.length === 2 && on.every((x) => x.uri || x.text) && { id: 'compare', title: t('compare'), detail: on.map((x) => x.title).filter(Boolean).join(', '), icon: 'compare', weight: 9, keywords: 'comparar diferencias cambios antes despues compare diff changes before after', run: () => compareThings(...on) };
+    const sort = (x) => x.type || (x.kind ? `${x.app}/${x.kind}` : ''); const alike = pair && sort(on[0]) && sort(on[0]) === sort(on[1]); if (alike) out.push({ ...pair, group: lang() === 'es' ? 'Con las dos' : 'With both' });
     // Used first in each group; what was never tried behind it, in sight. The first few of each, and the rest at a press.
     for (const g of on.length && goals ? goals : []) {
       const used = g.plans.some((p) => p.used); const list = g.plans.filter((p) => !said.has(p.id + (p.into?.uri || ''))); const cut = text || spread.has(g.id) || list.length <= 5 ? list.length : 4;
@@ -1523,7 +1526,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     if (on.length) out.push(
       one && (one.uri || one.preview) && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
       one && one.uri && !one.page && { id: 'open', title: one.app && one.app !== info.app ? t('openIn', appName(one.app)) : t('open'), icon: 'open', keywords: 'abrir ir open go', run: () => openThing(one) },
-      on.length === 2 && on.every((x) => x.uri || x.text) && { id: 'compare', title: t('compare'), detail: on.map((x) => x.title).filter(Boolean).join(', '), icon: 'compare', weight: 9, keywords: 'comparar diferencias cambios antes despues compare diff changes before after', run: () => compareThings(...on) },
+      !alike && pair,
       one && one.uri && earlier.length > 0 && { id: 'changed', title: t('changedIn'), detail: t('since', when(earlier[0].since)), icon: 'compare', keywords: 'comparar diferencias cambios antes version anterior historia compare diff changes before earlier history', run: () => compareSince(one, earlier[0]) },
       ...(one && (one.uri || one.text) ? held.map(heldThing).filter((x) => (x.uri || x.text) && x.uri !== one.uri).slice(0, 4).map((x) => ({ id: 'compare:' + x.tray, title: t('compareWith', x.title || appName(x.app)), icon: 'compare', keywords: 'comparar diferencias bandeja compare diff tray', quiet: true, run: () => compareThings(x, one) })) : []),
       { id: 'ask', title: t('ask'), icon: 'faustus', keywords: 'preguntar chat ayuda ask help agente', run: () => askFaustus(on, '') },

@@ -61,6 +61,14 @@ def test_two_things_are_compared_from_the_palette(world):  # noqa: F811
     assert row.startswith("CompararLa casa, Las cuentas")
 
 
+def test_two_of_the_same_kind_offer_the_comparison_first(world):  # noqa: F811
+    page = world.page
+    page.evaluate("() => { for (const n of [...document.querySelectorAll('li')].slice(0, 2)) { n.dataset.hoardType = 'text'; n.setAttribute('aria-selected', 'true'); } }")
+    page.keyboard.press("Control+k")
+    page.wait_for_function("document.querySelector('hoard-gestures').shadowRoot.querySelector('.pal-l .h-fila')?.textContent.startsWith('Comparar')")
+    assert page.evaluate("document.querySelector('hoard-gestures').shadowRoot.querySelector('.pal-l h4').textContent") == "Con las dos"
+
+
 SOLID = """(count) => { const n = Math.ceil(Math.sqrt(count / 2)); const make = (tall) => { const at = (i, j) => { const u = 0.001 + (i / n) * 3.139, v = (j / n) * 6.28318; const r = 20 + (u < 0.4 ? tall : 0); return [r * Math.sin(u) * Math.cos(v), r * Math.sin(u) * Math.sin(v), r * Math.cos(u)]; };
   const bytes = new DataView(new ArrayBuffer(84 + n * n * 2 * 50)); bytes.setUint32(80, n * n * 2, true); let o = 84; for (let i = 0; i < n; i += 1) for (let j = 0; j < n; j += 1) { const [a, b, c, d] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]; for (const face of [[a, b, c], [a, c, d]]) { face.flat().forEach((v, k) => bytes.setFloat32(o + 12 + k * 4, v, true)); o += 50; } }
   return URL.createObjectURL(new Blob([bytes])); }; return [make(0), make(2)]; }"""

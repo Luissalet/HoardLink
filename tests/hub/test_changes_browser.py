@@ -89,3 +89,21 @@ def test_on_a_phone_the_list_and_the_detail_take_turns(page):
     assert small == []
     tab.locator(".ca-ver [data-v=lista]").click()
     assert tab.locator(".ca-lista [data-k]").first.is_visible()
+
+
+def test_a_thing_seen_before_the_changes_is_compared_with_now(page):
+    tab, _hub, demo = page
+    say = lambda title: {"ok": True, "uri": demo.uri, "type": "text", "title": "Informe", "blocks": [{"as": "text", "text": f"{title}. Lo demás sigue igual.", "format": "plain"}]}  # noqa: E731
+    seen = {"ok": True, "uri": demo.uri, "versions": [{"revision": "r2", "since": "2100-01-01T10:00:00Z", "now": True}]}
+    tab.route("**/api/things/versions*", lambda r: r.fulfill(json=seen))
+    tab.route("**/api/things/preview*", lambda r: r.fulfill(json={**say("Ventas del año"), "revision": "r1", "asked": "r1"} if "revision=r1" in r.request.url else say("Uno")))
+    go(tab, "#hub/changes?since=hoy")
+    tab.locator(".ca-ver [data-v=todo]").wait_for()
+    tab.wait_for_timeout(400)
+    assert not tab.locator(".ca-ver [data-v=compara]").count()                    # nothing older was ever seen
+    seen["versions"].append({"revision": "r1", "since": "2020-05-01T10:00:00Z", "until": "2100-01-01T10:00:00Z", "now": False})
+    go(tab, "#hub/changes?since=7d")
+    tab.locator(".ca-ver [data-v=compara]").click()
+    tab.wait_for_function("document.querySelector('hoard-gestures')?.shadowRoot.querySelector('hoard-compare')?.result")
+    found = tab.evaluate("(() => { const n = document.querySelector('hoard-gestures').shadowRoot.querySelector('hoard-compare'); return [n.result.changes.length, n.getAttribute('after-label'), n.result.changes[0].before]; })()")
+    assert found == [1, "Ahora", "Ventas del año."]
