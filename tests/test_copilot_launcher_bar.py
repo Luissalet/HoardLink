@@ -46,3 +46,23 @@ def test_the_place_the_page_gives_it_is_respected():
         page.wait_for_selector('.hoard-copilot-toggle')
         page.wait_for_timeout(700)
         assert page.evaluate("innerHeight - document.querySelector('.hoard-copilot-toggle').getBoundingClientRect().bottom") == 90
+
+
+ACTIONS = '<div id="acts" style="flex:none;height:100px;display:grid;grid-template-columns:1fr 1fr"><button>Adelante</button><button>Luego</button><button>Ya se hace</button><button id="none">No interesa</button></div>'
+
+
+def test_it_rests_over_the_actions_of_the_page_too_and_the_end_of_the_list_can_be_read():
+    rows = '<div>' + ''.join(f'<p class="row" style="height:60px;margin:0">{n}</p>' for n in range(30)) + '</div>'
+    rig = Rig(body=RESET + FULL % (rows, ACTIONS + TABS))
+    with opened(rig, viewport=(390, 844)) as page:
+        page.goto(rig.url + '/')
+        page.wait_for_selector('.hoard-copilot-toggle')
+        page.wait_for_function(f"!({OVER})('none') && !({OVER})('last')", timeout=4000)
+        page.locator('#none').click(timeout=2000)
+        page.wait_for_selector('[data-hoard-rest]', state='attached')
+        page.evaluate("document.querySelector('main').scrollTo(0, 1e6)")
+        page.wait_for_timeout(300)
+        last, key = page.evaluate("[[...document.querySelectorAll('.row')].at(-1).getBoundingClientRect().bottom, document.querySelector('.hoard-copilot-toggle').getBoundingClientRect().top]")
+        assert last <= key
+        page.evaluate("document.querySelector('#acts').hidden = true; document.querySelector('#acts').style.display = 'none'")      # the bar goes: it comes down
+        page.wait_for_function("innerHeight - document.querySelector('.hoard-copilot-toggle').getBoundingClientRect().bottom < 80", timeout=4000)

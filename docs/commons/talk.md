@@ -5,7 +5,8 @@ what changes something waits for a yes, and what was done can be undone in one g
 connection to anywhere else.
 
 * **On a keyboard**: hold **Ctrl K** (a short press is the palette, as always) or press the microphone of the palette.
-* **On a phone**: the *Talk* key on the bottom edge, or any button of the page with `data-hoard-talk`. Sliding the finger away cancels.
+* **On a phone**: hold the button of Faustus, or any button of the page with `data-hoard-talk`. Sliding the finger away cancels. A tap on
+  Faustus still opens it; the first time, a line beside it says that it can be held.
 * A tap instead of a hold listens until the person stops talking.
 * **Hands free** keeps listening, answers aloud and takes "yes", "no" and "stop listening". A question only Faustus can answer is left with
   him, and what he finds waits with the rest. *Answer aloud* alone reads the short answer.
@@ -30,7 +31,7 @@ with its name.
 <button class="h-btn h-btn-0 h-btn-i" data-hoard-talk aria-label="Talk"></button>
 ```
 
-With one of these the edge key does not appear. The palette rows of the page (`hoardGestures.actions`) are understood by voice too:
+A page with a button of its own for Faustus marks it with `data-hoard-hold`: held, it talks. Nothing floats for the voice alone. The palette rows of the page (`hoardGestures.actions`) are understood by voice too:
 what they are called and their `keywords` are what a person says.
 
 ```js
@@ -42,7 +43,7 @@ hoardGestures.handsFree(true)
 ```
 
 `dictate` writes at the caret and tells the field with `input`. Events on `document`: `hoard-talk-done` `{plan}`, after something was done.
-`hoardGestures.off` takes `'talk'`, and `'talkKey'` for the key of the phone alone. A page with its own way to Faustus gives it as `hoardGestures.ask(things, text)`.
+`hoardGestures.off` takes `'talk'`, and `'talkKey'` for holding the button of Faustus alone. A page with its own way to Faustus gives it as `hoardGestures.ask(things, text)`.
 
 ## The Hub
 

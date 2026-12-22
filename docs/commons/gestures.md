@@ -17,7 +17,9 @@ Three gestures, the same in every app, and one theme. The code is `hoard_link/ui
   row as they were, the focus on the row.
 
 On touch, a long press opens the look with its actions below; the tray stays folded, above the app's bar of destinations when it has one
-(`--hoard-tray-bottom` on `:root` moves it by hand).
+(`--hoard-tray-bottom` on `:root` moves it by hand). On a phone one thing floats at most: the tray is joined to the button of Faustus. That
+button rests on top of the bars at the bottom of the page (tabs, and actions over them), and the list under it gets as much room at its end
+as it covers (`data-hoard-rest`), so its last row can be read and pressed.
 
 ## Bring it to an app
 

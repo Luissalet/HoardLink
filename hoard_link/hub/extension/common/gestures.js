@@ -297,7 +297,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta)}.h-toast .reloj{font-size:var(--hoard-f0);min-width:26px;text-align:right}.h-toast .reloj:empty{display:none}
 .h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}.h-toast[role=alert] .corta,.h-toast .entera{white-space:normal;max-width:min(56ch,460px);line-height:1.4;padding:5px 0}.h-toast .entera small{display:block;color:var(--hoard-tinta-2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:9em;overflow:auto}
 .avisos.dentro{bottom:3px}.avisos.dentro>.h-toast:not(:last-child){display:none}
-.bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,0px);transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
+.bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,var(--sobre,0px));transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
 .bandeja .asa{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
 .bandeja .asa:hover{color:var(--hoard-tinta)}
 .bandeja .asa .h-ic{width:14px;height:14px}
@@ -328,11 +328,11 @@ dialog.capa>.h-suelto:focus{outline:none}
 .h-vistazo[data-bajo]{top:14vh;bottom:auto;height:min(500px,72vh)}      /* little to see: a smaller window */
 @media (max-width:760px),(pointer:coarse){
   .h-vistazo,.h-vistazo[data-bajo]{inset:0;width:100%;height:100%;border-radius:0}.cab{height:52px}.cuerpo{grid-template-columns:minmax(0,1fr)}.ficha{display:none}
-  .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}
+  .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}.acc .mal{flex:none;position:sticky;right:0;box-shadow:-10px 0 10px -4px var(--hoard-panel,var(--hoard-fondo))}
   .cab .no-m{display:none}
   .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-fila>.h-tecl{display:none}.pal-l .h-fila>.otra{display:none!important}.h-paleta input{height:52px;font-size:16px}
-  .vuelta{left:calc(12px + var(--voz,0px));height:38px;max-width:calc(100vw - 72px - var(--voz,0px));bottom:calc(var(--hoard-back-bottom,var(--hoard-tray-bottom,0px)) + var(--sube-vuelta,0px))}.vuelta button{padding-left:12px}.vuelta button+button{padding:0 12px 0 8px}
-  .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:calc(12px + var(--voz,0px));transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
+  .vuelta{left:12px;height:38px;max-width:calc(100vw - 80px);bottom:calc(var(--hoard-back-bottom,var(--hoard-tray-bottom,0px)) + var(--sube-vuelta,0px))}.vuelta button{padding-left:12px}.vuelta button+button{padding:0 12px 0 8px}
+  .bandeja .asa{height:40px;padding:0 13px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:auto;right:14px;transform:none;bottom:calc(var(--hoard-tray-bottom,var(--sobre,0px)) + 10px);border-radius:7px;max-width:calc(100vw - 80px)}.bandeja[data-junta]:not(.abierta){right:var(--junta-x);bottom:var(--junta-y);border-radius:7px 0 0 7px}.bandeja[data-junta]:not(.abierta) .asa{height:44px}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
 }
 `);
 
@@ -1388,7 +1388,7 @@ export function preview(what, options = {}) {
     const view = !data && old ? old : el('div.ver'); const card = el('aside.ficha');
     if (data) last?.(); else slow = setTimeout(() => { if (mine !== turn) return; last?.(); view.replaceChildren(el('div.espera', null, el('span.h-carga', null, t('loading')))); }, old ? 140 : 180);
     const button = (title, ic, run) => el('button.h-btn', { type: 'button', onclick: run }, icon(ic), title);
-    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), canHear(thing) ? button(t('hear'), 'audio', () => listen([thing])) : null, button(t('open'), 'open', leaveTo(() => openThing(thing), 'open')), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
+    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), canHear(thing) ? button(t('hear'), 'audio', () => listen([thing])) : null, button(t('open'), 'open', leaveTo(() => openThing(thing), 'open')), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : el('button.h-btn.h-btn-i.mal', { type: 'button', 'aria-label': lang() === 'es' ? 'Está mal' : 'It is wrong', title: lang() === 'es' ? 'Está mal' : 'It is wrong', onclick: leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260)) }, icon(WARN)));
     panel.replaceChildren(el('div.cab', null, kind, name, sub, el('span.crece'), seg, nav(-1, t('previous'), 'previous'), nav(1, t('next'), 'next'),
       el('button.h-btn.no-m', { type: 'button', onpointerdown: noFocus, onclick: leaveTo(() => askFaustus([thing])) }, t('ask')), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onpointerdown: noFocus, onclick: () => box.close() }, icon('x'))), el('div.cuerpo', null, view, card), acts);
     panel.focus({ preventScroll: true });
@@ -1730,12 +1730,30 @@ function above() {
   }
   return '';
 }
+/** What floats keeps its room: the end of the list scrolls out from under the tray (the button of Faustus does the same in copilot_launcher.py). */
+let resting = null; let room = null;
+function reserve(r) {
+  let n = r ? doc.elementsFromPoint(r.left + r.width / 2, r.top + r.height / 2).find((x) => x !== host) : null;
+  while (n && n !== doc.body && n !== root && !/auto|scroll/.test(getComputedStyle(n).overflowY)) n = n.parentElement; if (n === root) n = doc.body;
+  if (n && (n.localName === 'textarea' || (!n.hasAttribute('data-hoard-rest') && !/^(none|normal)$/.test(getComputedStyle(n, '::after').content)))) n = null;
+  if (resting && resting !== n) { resting.removeAttribute('data-hoard-rest'); resting.style.removeProperty('--hoard-rest'); } resting = n; if (!n) return;
+  if (!room) { room = new CSSStyleSheet(); room.replaceSync('[data-hoard-rest]::after{content:"";display:block;flex:none;grid-column:1/-1;width:1px;height:var(--hoard-rest,0px);pointer-events:none}'); doc.adoptedStyleSheets = [...doc.adoptedStyleSheets, room]; }
+  n.style.setProperty('--hoard-rest', `${Math.max(0, Math.round((n === doc.body ? innerHeight : Math.min(innerHeight, n.getBoundingClientRect().bottom)) - r.top + 10))}px`); n.setAttribute('data-hoard-rest', '');
+}
+/** On a phone one thing floats: the folded tray goes with the button of Faustus, as one piece. */
+function join(open) {
+  const key = coarse() && !open ? [...doc.querySelectorAll('.hoard-copilot-toggle')].find((b) => b.getClientRects().length) : null; const at = key?.getBoundingClientRect(); const on = Boolean(at && trayBox);
+  for (const b of doc.querySelectorAll('.hoard-copilot-toggle')) b.toggleAttribute('data-joined', on && b === key); if (!trayBox) { reserve(null); return; }
+  trayBox.toggleAttribute('data-junta', on); trayBox.style.setProperty('--sobre', above() || '0px'); if (on) { trayBox.style.setProperty('--junta-x', `${Math.round(innerWidth - at.left)}px`); trayBox.style.setProperty('--junta-y', `${Math.round(innerHeight - at.bottom)}px`); }
+  reserve(coarse() && !open && !on ? trayBox.getBoundingClientRect() : null);
+}
+const rejoin = () => { if (trayBox) join(trayBox.classList.contains('abierta')); }; addEventListener('hoard:copilot-rest', rejoin); for (const type of ['hashchange', 'popstate', 'resize']) addEventListener(type, () => setTimeout(rejoin, 500));
 function drawTray() {
   const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging || folded.size > 0);
   raiz?.style.setProperty('--sube-vuelta', !wanted ? '0px' : trayOpen || dragging ? '100px' : '44px');
-  if (!wanted) { trayBox?.remove(); trayBox = null; toasts?.style.removeProperty('--sube'); return; }
+  if (!wanted) { trayBox?.remove(); trayBox = null; join(false); toasts?.style.removeProperty('--sube'); return; }
   layer(); if (!trayBox) { trayBox = el('div.bandeja.h-suelto', { role: 'region', 'aria-label': t('tray') }); raiz.append(trayBox); wireTray(trayBox); }
-  const open = (trayOpen && (held.length > 0 || !folded.size)) || Boolean(dragging); const was = trayBox.classList.contains('abierta'); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
+  const open = (trayOpen && (held.length > 0 || !folded.size)) || Boolean(dragging); const was = trayBox.classList.contains('abierta'); trayBox.classList.toggle('abierta', open); join(open); toasts.style.setProperty('--sube', open ? '92px' : '26px');
   if (open !== was && M && !M.still()) { for (const a of trayBox.getAnimations()) a.cancel(); if (open) trayBox.animate([{ translate: '0px 68px' }, { translate: '0px 0px' }], { duration: M.MOVE, easing: M.CURVE }); }
   if (!open) { trayBox.replaceChildren(...[held.length ? el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length))) : null, ...folded.values()].filter(Boolean)); return; }
   const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.k, n])); const pieces = held.map((item) => had.get(faceOf(item)) || piece(item));

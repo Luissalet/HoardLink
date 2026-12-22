@@ -277,14 +277,17 @@ def test_without_permission_it_says_how_to_give_it(browser):
     hub.close()
 
 
-def test_on_a_phone_the_edge_has_a_key_to_hold(talk, browser):
+def test_on_a_phone_the_button_of_faustus_talks_when_it_is_held(talk, browser):
     page = browser.new_page(permissions=["microphone"], viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True)
-    page.add_init_script("addEventListener('DOMContentLoaded', () => document.querySelector('#mic').remove())")
+    page.add_init_script("""addEventListener('DOMContentLoaded', () => { document.querySelector('#mic').remove(); window.opened = 0;
+        document.body.insertAdjacentHTML('beforeend', '<button class="hoard-copilot-toggle" style="position:fixed;right:14px;bottom:14px;width:44px;height:44px" onclick="opened++">F</button>'); })""")
     hub = Hub(page, plan(KEEP))
-    key = page.locator(".asa-voz")
-    key.wait_for(timeout=8000)
+    key = page.locator(".hoard-copilot-toggle")
+    page.locator(".pista-voz").get_by_text("Mantén pulsado para hablar").wait_for(timeout=8000)          # said once
     box = key.bounding_box()
-    assert box["height"] >= 38 and box["x"] >= 8 and page.evaluate("document.documentElement.scrollWidth") <= 390
+    page.mouse.click(box["x"] + 10, box["y"] + 10)
+    page.locator(".pista-voz").wait_for(state="detached")
+    assert page.evaluate("opened") == 1 and not hub.window.count()                                       # a tap is still Faustus
     page.mouse.move(box["x"] + 10, box["y"] + 10)
     page.mouse.down()
     hub.window.get_by_text("Suelta para verlo").wait_for()
@@ -293,7 +296,8 @@ def test_on_a_phone_the_edge_has_a_key_to_hold(talk, browser):
     hub.window.get_by_text("Suelta para cancelar").wait_for()
     page.mouse.up()
     hub.window.wait_for(state="detached")
-    assert not any(p["final"] for p in hub.pieces)
+    assert not any(p["final"] for p in hub.pieces) and page.evaluate("opened") == 1
+    assert page.evaluate("[...document.querySelector('hoard-gestures').shadowRoot.querySelectorAll('*')].filter((n) => getComputedStyle(n).position === 'fixed' && n.offsetHeight > 20 && n.offsetHeight < 60).length") == 0
     page.close()
     hub.close()
 
