@@ -419,6 +419,18 @@ def test_the_handler_of_a_tool_still_works_and_can_be_redone(w):
     assert w.doc()["theme"] == "azul" and w.states()[one] == "active"
 
 
+def test_a_rehearsed_tool_can_keep_its_own_undo(w):
+    """Its steps are seen and it is still proposed place by place, but what goes back is what its own undo knows."""
+    asked = []
+    w.e.tools["slide_update"] = replace(w.e.tools["slide_update"], undo=lambda ctx, record: asked.append(record["tool"]) or ctx.patch("b", title="Ventas") or {"ok": True})
+    w.p._own_undo = frozenset({"slide_update"})
+    one = w.write("slide_update", slide_id="b", title="Uno")
+    [line] = [x for x in w.e.lines() if x["id"] == one]
+    assert line["count"] == 1 and line["seen"] == "part"
+    done = w.undo(one)
+    assert asked == ["slide_update"] and w.slide("b")["title"] == "Ventas" and done["redo"] and w.states()[one] == "undone"
+
+
 def test_a_handler_does_not_step_on_a_later_write_of_another(w):
     one = w.write("theme_set", session="s1", deck_id=D1, theme="azul")
     w.write("theme_set", session="s2", agent="codex", deck_id=D1, theme="rojo")
@@ -443,6 +455,7 @@ def test_a_handler_that_refuses_when_its_turn_comes_is_told_in_the_session(w):
     done = w.e.undo_session("run-1")
     assert [x["id"] for x in done["undone"]] == [two] and [x["id"] for x in done["conflicts"]] == [one]
     assert done["complete"] is False and done["conflicts"][0]["message"] == "The person changed the title."
+    assert all(line["session"] == "run-1" for line in w.e.lines() if line["kind"] == "undo")                 # the diary of the session tells it too
 
 
 # ------------------------------------------------------------------------------------------------ proposals that were kept

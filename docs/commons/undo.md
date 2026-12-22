@@ -40,7 +40,8 @@ record, list and undo. Worth adding:
 - `ann(open_world=True)` on what leaves this computer. It is said before it is used (`x-undo: no` in the catalogue, `why: sent`
   in the lists).
 - `with proposals.changes.recording(tool=…, agent=…, session=…, reason=…, uris=[…]):` around the moment a background job writes.
-- `undo` / `capture` / `track` hooks still work, and are used when the tool is not in `rehearse`.
+- `undo` / `capture` / `track` hooks still work, and are used when the tool is not in `rehearse`. A tool that is rehearsed but
+  also writes something `load` does not show keeps its own `undo` with `proposals.tools(…, own_undo={"doc_update"})`.
 
 Routes, with the app's token: `GET /api/agent/changes`, `POST /api/agent/changes/plan {select, choices}`,
 `POST /api/agent/changes/apply {op, select, choices, digest}`. The Hub is the one that calls them.

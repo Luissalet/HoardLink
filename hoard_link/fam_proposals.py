@@ -464,6 +464,7 @@ class Proposals:
         self._covers: Optional[tuple[str, ...]] = None
         self._things: Optional[Callable[..., Iterable[str]]] = None
         self._creates: dict[str, str] = {}
+        self._own_undo: frozenset[str] = frozenset()
         self._undoing: Any = None
         self._translate: Optional[Callable[[Any, str, dict], Any]] = None
         self._says: Optional[Callable[[str, dict], str]] = None
@@ -501,7 +502,8 @@ class Proposals:
     def tools(self, tools: Union[Sequence[Any], Mapping[str, Any]] = (), *, call: Optional[Callable[[Any, str, dict], Any]] = None,
               rehearse: Union[Iterable[str], Callable[[str], bool]] = (), covers: Optional[Iterable[str]] = None,
               things: Optional[Callable[..., Iterable[str]]] = None, propose: Optional[Callable[[Any, str, dict], Any]] = None,
-              says: Optional[Callable[[str, dict], str]] = None, creates: Optional[Mapping[str, str]] = None) -> None:
+              says: Optional[Callable[[str, dict], str]] = None, creates: Optional[Mapping[str, str]] = None,
+              own_undo: Iterable[str] = ()) -> None:
         """The app's tools for the interceptor. ``call(ctx, name, arguments)`` runs one (uncapped). ``rehearse`` names those
         that write nothing but the app's database. ``covers``: the tables ``load`` reflects (``*`` allowed); a rehearsal that
         writes elsewhere is stored as a whole call instead of losing it. ``things(name, arguments, result)`` lists the
@@ -509,7 +511,9 @@ class Proposals:
         changes a call means, for an app that cannot rehearse: a list as for :meth:`add`, or ``{"uri", "changes"}``; None
         leaves the call to the rest. ``says(name, arguments)`` words a call stored whole for the person ("" keeps the first
         line of the tool's description). ``creates`` says which tools make a whole thing and of which type
-        (``{"deck_create": "deck"}``), so that undoing one takes that thing away (:mod:`hoard_link.fam_undo`). An app wired
+        (``{"deck_create": "deck"}``), so that undoing one takes that thing away (:mod:`hoard_link.fam_undo`).
+        ``own_undo`` names rehearsed tools that also write something ``load`` does not show (a mark, a date worked out again):
+        what they did goes back with the ``undo`` of the tool, whole. An app wired
         with ``family.install_fastapi(proposals=...)`` leaves ``tools`` and
         ``call`` out: they are its ``/api/agent/<tool>`` routes."""
         self._listed = dict(tools) if isinstance(tools, Mapping) else {t.name: t for t in tools}
@@ -519,6 +523,7 @@ class Proposals:
         self._covers = tuple(covers) if covers is not None else None
         self._things, self._translate, self._says = things, propose, says
         self._creates = dict(creates or {})
+        self._own_undo = frozenset(own_undo)
 
     @property
     def changes(self) -> Any:
