@@ -41,7 +41,7 @@ export function current() {
 
 // ------------------------------------------------------------------------------------------------------------ what the page asks
 
-const ours = (url) => { try { const u = new URL(url, location.href); return u.origin === location.origin && u.pathname.startsWith('/api/') && !u.pathname.startsWith(FAMILY) && !/\/(events|stream|health)$/.test(u.pathname); } catch { return false; } };
+const ours = (url) => { try { const u = new URL(url, location.href); return u.origin === location.origin && u.pathname.startsWith('/api/') && (!u.pathname.startsWith(FAMILY) || u.pathname.startsWith(FAMILY + 'hub/')) && !/\/(events|stream|health)$/.test(u.pathname); } catch { return false; } };
 const pending = new Map(); let n = 0;
 function begin(id) { const key = ++n; pending.set(key, Date.now()); setTimeout(look, QUIET_MS, id); return key; }
 function end(key, method) { pending.delete(key); if (method !== 'GET') { after = Date.now() + 6000; setTimeout(look, 1200); } }      // a job it left running may be the one that waits

@@ -253,6 +253,7 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
         query = request.scope.get("query_string", b"").decode("latin-1")
         headers = {k: v for k, v in (("Range", request.headers.get("range")), ("If-None-Match", request.headers.get("if-none-match")),
                                      ("Accept-Language", request.headers.get("accept-language"))) if v}
+        headers.update(_modelq.passing())
         body = None
         if request.method == "POST":
             if int(request.headers.get("content-length") or 0) > MAX_BODY:

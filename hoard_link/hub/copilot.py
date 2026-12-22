@@ -10,6 +10,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
+from .. import modelq
+
 
 class CopilotProxy:
     def __init__(self, urls, token=None, placement=None):
@@ -65,7 +67,7 @@ class CopilotProxy:
         method = str(envelope.get("method", "GET")).upper()
         if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
             raise ValueError("Unsupported copilot request method")
-        headers = {**self.headers(), "X-Hoard-Caller": caller}
+        headers = {**self.headers(), "X-Hoard-Caller": caller, **modelq.passing()}
         content_type = envelope.get("content_type") or "application/json"
         headers["Content-Type"] = content_type
         for name in ("X-Faustus-Client-Version", "X-Odysseus-Run-Id"):

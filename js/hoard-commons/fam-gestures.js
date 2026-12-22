@@ -8,7 +8,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { status as familyStatus } from "../hoard-link.js";
+import { modelQueue, status as familyStatus } from "../hoard-link.js";
 import { FAULTS_PUBLIC_PATHS, injectWatch, installFaults } from "./fam-faults.js";
 import { installModelq } from "./fam-modelq.js";
 
@@ -135,6 +135,7 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
     if (!(req.method === "POST" ? POST_ALLOWED : GET_ALLOWED).test(where) || clean.includes("..")) return res.status(404).json({ ok: false, error: "Not found.", code: "not_found" });
     const headers = { "User-Agent": "hoard-link", ...token() };
     for (const h of ["range", "if-none-match", "accept-language"]) if (req.headers[h]) headers[h] = req.headers[h];
+    Object.assign(headers, modelQueue.passing());
     try {
       const init = { method: req.method, headers, redirect: "manual", signal: AbortSignal.timeout(where.endsWith("/open") || where === "/api/search" || where.startsWith("/api/talk/") ? 90000 : 30000) };
       if (req.method === "POST") { init.body = await bodyOf(req); headers["Content-Type"] = req.headers["content-type"] || "application/json"; }

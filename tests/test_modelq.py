@@ -328,3 +328,28 @@ def hub_for_chat(tmp_path, monkeypatch):
         server.shutdown()
         server.server_close()
         service.close()
+
+
+def test_the_turn_goes_through_the_relays_to_the_hub_and_to_the_assistant(queue, tmp_path, monkeypatch):
+    """A click in an app that ends in Faustus, or in the Hub, is still somebody waiting when it gets there."""
+    from starlette.testclient import TestClient
+
+    from hoard_link import fam_gestures
+    from hoard_link.hub.copilot import CopilotProxy
+
+    fastapi = pytest.importorskip("fastapi")
+    monkeypatch.setattr(family, "_hub", lambda: queue["url"].removesuffix("/v1"))
+    app = fastapi.FastAPI()
+    fam_gestures.install_fastapi(app, app_id="demo", name="Demo", root=tmp_path)
+    turn = modelq.new_turn("page", "demo")
+    client = TestClient(app)
+    client.post(fam_gestures.HUB_PATH + "/api/talk/say", json={"text": "hola"}, headers={"X-Hoard-Turn": turn})
+    assert queue["headers"][-1]["x-hoard-turn"] == turn and queue["headers"][-1]["x-hoard-class"] == "person"
+    client.post(fam_gestures.HUB_PATH + "/api/talk/say", json={"text": "hola"})
+    assert "x-hoard-turn" not in queue["headers"][-1]
+
+    proxy = CopilotProxy([], token="t")
+    proxy.resolve = lambda: queue["url"].removesuffix("/v1")
+    with modelq.incoming({"X-Hoard-Turn": turn}):
+        proxy.open("demo", {"path": "/api/chat_stream", "method": "POST", "body": {"message": "hola"}}).read()
+    assert queue["headers"][-1]["x-hoard-turn"] == turn and queue["headers"][-1]["x-hoard-caller"] == "demo"

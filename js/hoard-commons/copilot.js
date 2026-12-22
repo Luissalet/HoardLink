@@ -14,6 +14,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
+import { modelQueue } from "../hoard-link.js";
 import { GESTURES_PUBLIC_PATHS } from "./fam-gestures.js";
 import { currentPlacement, faustusCandidates, faustusDestination, forgetPlacement, hubUrl } from "./placement.js";
 
@@ -222,7 +223,7 @@ export function buildCopilot({ appId, appName = "", dataDir, legacyDataDir = nul
     let upstream;
     try {
       upstream = await transport(base + route, { method, body, signal: controller.signal,
-        headers: { ...auth, ...headers, "Content-Type": contentType } });
+        headers: { ...auth, ...modelQueue.passing(), ...headers, "Content-Type": contentType } });
     } catch (cause) {
       if (selected === base && completedCheck === publication) {
         selected = null;
