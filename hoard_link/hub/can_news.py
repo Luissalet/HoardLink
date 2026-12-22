@@ -269,6 +269,7 @@ class News:
         his = next(iter(self.can.latest([str(note["try"]["with"])], 1)), None) if note["try"].get("with") else None      # one of his, to open it there or to ask about it
         card = self.can.card(cat, his) if his else None
         path = str(note["try"].get("open") or "")
+        path = path[1:] if item["app"] == "hub" and path.startswith("/#") else path
         if path.startswith(("/", "#")) and (card or "$" not in path):
             spot = fm.parse_uri(card["uri"]) if card else None
             item["example"] = {"act": "open", "app": item["app"], "path": path.replace("$id", quote(spot.id, safe="")).replace("$uri", quote(card["uri"], safe="")) if spot else path, "with": card}

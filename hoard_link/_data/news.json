@@ -34,5 +34,17 @@
   "try": {"open": "#hub/changes"}, "words": "deshacer cambios agentes volver atras undo changes"},
  {"app": "hub", "id": "yearbook", "since": "2026-12-22", "weight": 1.3,
   "says": {"es": "Tu año cabe en un libro: lo que escribiste, imprimiste, jugaste y leíste, para leerlo o imprimirlo", "en": "Your year fits in a book: what you wrote, printed, played and read, to read it or print it"},
-  "try": {"open": "/yearbook"}, "words": "anuario resumen del año 2026 libro recuerdos year review"}
+  "try": {"open": "/yearbook"}, "words": "anuario resumen del año 2026 libro recuerdos year review"},
+ {"app": "faustus", "id": "miniapps", "since": "2026-12-22",
+  "says": {"es": "Pide una app pequeña con una frase y se queda en la Mesa", "en": "Ask for a small app in a sentence and it stays on the Desk"},
+  "try": {"ask": {"es": "Hazme un contador de lavadoras", "en": "Make me a laundry counter"}}, "words": "miniapp contador ruleta marcador tablero counter wheel scoreboard"},
+ {"app": "hub", "id": "comeback", "since": "2026-12-22",
+  "says": {"es": "Al volver, qué espera tu decisión y qué ha pasado desde que te fuiste, por asuntos", "en": "On coming back, what waits for you and what happened since you left, by matter"},
+  "try": {"open": "/#mesa/vuelta"}, "words": "ponme al dia novedades desde que me fui vuelta viaje vacaciones catch up away since"},
+ {"app": "hub", "id": "matters", "since": "2026-12-22",
+  "says": {"es": "Los asuntos en los que andas salen solos en la Mesa, con lo suyo de todas las apps", "en": "The matters you are busy with come up by themselves on the Desk, with what belongs to each from every app"},
+  "try": {"open": "/#mesa"}, "words": "asuntos proyectos en que ando mudanza novela matters busy working on"},
+ {"app": "hub", "id": "places", "since": "2026-12-22",
+  "says": {"es": "Lo que abres después de unos días vuelve donde lo dejaste, y dice qué te quedaba", "en": "What you open after a few days goes back to where you left it, and says what was left to do"},
+  "try": {"ask": {"es": "¿Por dónde iba con el último capítulo?", "en": "Where was I with the last chapter?"}}, "words": "por donde iba retomar seguir continuar cursor resume continue left off"}
 ]
