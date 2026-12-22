@@ -239,7 +239,7 @@ def test_an_app_tells_its_page_what_waits_and_stops_it(queue):
         row = client.get("/api/family/model/waits").json()["waits"][0]
         assert (row["ticket"], row["place"], row["es"]) == ("q_1", 3, "Tercero, 40 s") and "base" not in row
         assert client.post("/api/family/model/cancel", json={"ticket": "q_1"}).json() == {"ok": True}
-        assert queue["posts"] == [("/hoard/cancel", {"ticket": "q_1"})]
+        assert queue["posts"] == [("/hoard/cancel", {"ticket": "q_1", "mine": True})]
     assert client.post("/api/family/model/cancel", json={"ticket": "q_1"}).status_code == 404
 
 

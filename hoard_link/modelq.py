@@ -350,7 +350,7 @@ def cancel(ticket: str) -> bool:
     if row is None:
         return False
     if row["base"]:
-        _post(row["base"], "cancel", {"ticket": ticket})
+        _post(row["base"], "cancel", {"ticket": ticket, "mine": True})
     if row["stop"] is not None:
         row["stop"]()
     return True
