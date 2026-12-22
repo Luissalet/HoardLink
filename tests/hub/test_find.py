@@ -375,6 +375,7 @@ def test_the_memory_says_each_thing_once_and_in_words():
     told = fmem.tell(MEMORY, asked, [paper], limit=9)
     assert [(t["app"], t["title"]) for t in told] == [("darwin", "uno/dos"), ("faustus", "Acuerdo con la gestoría")]
     note = told[1]["found"]
+    assert told[0]["found"]["text"] == "Capa propia de avisos."
     assert note["text"] == "Los avisos los manda Inés Robledo los lunes. Ver" and [note["text"][a:b] for a, b in note["marks"]] == ["avisos"]
     head = _card("note", "Compromisos", '… 49ad-a36e-7c4fb8c38611" --- - 2026-12-10 19:33 · Inés revisará los avisos antes del jueves', "cc" * 32)
     dated = _card("note", "Prueba de avisos", "Fecha: 2026-12 …", "dd" * 32)

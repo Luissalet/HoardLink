@@ -171,7 +171,7 @@
     const where = hit.open || {};
     // The origin app; an app hosted inside another is named with its host (it is hidden from the app list).
     const place = hit.locator && window.HubWords?.where(hit.locator);
-    const parts = [hit.own ? tr('Memoria', 'Memory') : where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app),
+    const parts = [hit.own ? tr('Memoria', 'Memory') : where.hosted_in ? `${where.guest_name || hit.app} · ${where.app_name || where.hosted_in}` : appName(hit.app).replace(/['’]s Hoard$| Hoard$/, ''),
       place !== hit.locator && place];                    // a place that nobody has words for is not said
     const cmd = {id: 'hit:' + hit.uri + (hit.locator ? '#' + hit.locator : ''), mode: 'go', group, title: hit.title || hit.uri,
       detail: parts.filter(Boolean).join(', '), piece: hit.found?.text ? hit.found : null, keywords: '', icon: 'memory', hit, always: true,
@@ -242,9 +242,9 @@
   function row(cmd, {actions = false, always = false} = {}) {
     const content = cmd.id === 'search:content';
     return {id: cmd.id, group: cmd.group, title: cmd.title, detail: cmd.detail || '', keywords: cmd.keywords || '', badge: cmd.badge, after: cmd.after, piece: cmd.piece, danger: cmd.danger, confirm: cmd.confirm, confirmLabel: cmd.confirmLabel,
-      always: always || !!cmd.always, weight: content ? -60 : cmd.recent ? 9 : cmd.id.startsWith('pin:') ? 7 : cmd.below ? -1 : cmd.hit ? 2 : cmd.id.startsWith('go:') ? 5 : 1,
+      always: always || !!cmd.always, weight: content ? -60 : cmd.recent ? 9 : cmd.id.startsWith('pin:') ? 7 : cmd.below ? -1 : cmd.hit ? 2 : cmd.id.startsWith('go:') ? -12 : 1,      // a page whose section has the word comes after the things that do
       quiet: !cmd.recent && !actions && (cmd.mode === 'actions' || cmd.id.startsWith('open:')), ...(cmd.hit ? {thing: {uri: cmd.hit.uri, title: cmd.hit.title, app: cmd.hit.app}} : {}),
-      icon: {search: 'search', projects: 'note', memory: 'data'}[cmd.icon] || (cmd.app ? 'app' : 'go'), run: () => { remember(cmd); return cmd.run(); }, ...(cmd.memory ? {alt: {run: cmd.memory}} : {})};
+      icon: cmd.below && cmd.hit.type || {search: 'search', projects: 'note', memory: 'data'}[cmd.icon] || (cmd.app ? 'app' : 'go'), run: () => { remember(cmd); return cmd.run(); }, ...(cmd.memory ? {alt: {run: cmd.memory}} : {})};
   }
   function open(mode = 'go') {
     wantActions = mode === 'actions';

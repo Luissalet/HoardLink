@@ -77,7 +77,7 @@ def test_palette_memory_and_open_by_uri(tmp_path, width, monkeypatch):
                 ask('letter')
                 first = rows.filter(has_text='Insurance letter')
                 first.wait_for()
-                assert "Kafka's Hoard" in first.inner_text() and 'página 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'the roof' in first.locator('.trozo').inner_text()
+                assert 'Kafka' in first.inner_text() and 'página 2' in first.inner_text() and 'hace 3 días' in first.inner_text() and 'the roof' in first.locator('.trozo').inner_text()
                 assert not any(word in palette.inner_text() for word in ('exacto', 'portada', 'Memoria central'))
                 content = rows.filter(has_text='todo el contenido')
                 assert '3 resultados en la memoria' in content.inner_text() and "Kafka's Hoard 1" in content.inner_text()

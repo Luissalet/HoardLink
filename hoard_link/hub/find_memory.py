@@ -134,7 +134,7 @@ def tell(hits: Iterable[dict[str, Any]], asked: Asked, shown: Iterable[dict[str,
             continue
         seen.append((uri, app, name))
         pieces.add(piece)
-        text = re.sub(r"^\d+\s*\|\s*", "", text)
+        text = re.sub(r"^(?:\d+\.\s+|\d+\s*\|\s*)", "", text)
         text = text[len(title):].lstrip(" |·—–:.-➖") if text.startswith(title) else text       # it is said already, right above
         out.append({"uri": uri, "app": app, "kind": uri.split("/")[3] if uri.count("/") > 3 else h.get("kind") or "", "title": title, "locator": "" if of or uri != str(h.get("ref") or uri) else h.get("locator") or "",
                     "updated": h.get("date") or None, "found": marked(text if len(more) >= 3 else "", asked), "memory": True, "own": app in OWN,
