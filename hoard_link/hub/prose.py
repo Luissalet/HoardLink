@@ -223,7 +223,7 @@ class ProseFacet(Facet):
             status, got = self.hub.link.chat("hoard-hub", {"messages": [{"role": "system", "content": system}, {"role": "user", "content": f"{asked}\n\n<<<\n{now}\n>>>"}],
                                                           "need": "person", "effort": "low", "max_tokens": min(8000, 400 + len(now)), "temperature": 0.5, "timeout_s": 300, "task": "prose-rewrite"})
             if status != 200 or not got.get("ok"):
-                failed.append({"ok": False, "status": status if status >= 400 else 502, "error": str(got.get("detail") or got.get("error") or "the model did not answer")})
+                failed.append({"ok": False, "status": status if status >= 400 else 502, "error": str(got.get("detail") or got.get("error") or "the model did not answer"), "code": str(got.get("error") or "no_model")})
                 return now
             return _plain(str(got.get("text") or got.get("content") or ""))
         seen = fam_prose.check(text, genre=genre, lang=lang, voice=voice)
@@ -232,7 +232,7 @@ class ProseFacet(Facet):
             new = again(text, said)
             best = new if _keeps(text, new) else text
         done = fam_prose.polish(best, again, genre=genre, lang=lang, voice=voice, tries=1)
-        if failed and done["text"].strip() == text.strip():
+        if failed and best == text:                                # nothing of the model's: the fixes that need none are the check's
             return failed[0]
         return {"ok": True, "text": done["text"], "changed": done["text"].strip() != text.strip(), "genre": genre, "lang": lang,
                 "before": seen["counts"], "after": fam_prose.check(done["text"], genre=genre, lang=lang, voice=voice)["counts"]}

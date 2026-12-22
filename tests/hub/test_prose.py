@@ -86,7 +86,7 @@ def test_the_model_writes_it_again_twice_at_most_and_a_bad_version_is_thrown_awa
     said[:], asked[:] = [good], []
     assert run({"text": good, "voice": "correo", "ask": "más corto"})["ok"] and "más corto" in asked[0][1]["content"] and "Correo" in asked[0][0]["content"]
     facet.hub.link = SimpleNamespace(chat=lambda app, body: (503, {"ok": False, "error": "unavailable", "detail": "no hay modelo"}))
-    assert run({"text": good, "voice": "correo"}) == {"ok": False, "status": 503, "error": "no hay modelo"}
+    assert run({"text": good, "voice": "correo"}) == {"ok": False, "status": 503, "error": "no hay modelo", "code": "unavailable"} and run({"text": text, "genre": "mail"})["ok"] is False
     assert run({"text": "a" * 30_000})["status"] == 413 and run({"text": good, "voice": "nadie"})["status"] == 404
     assert ask(facet, "POST", "/api/prose/text", {"uri": "hoard://writer/chapter/7"})["lang"] == "es"
 

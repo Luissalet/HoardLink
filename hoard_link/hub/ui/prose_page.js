@@ -160,7 +160,7 @@ async function rewrite() {
   const button = part('otra'), text = S.text; button.disabled = true; say(tr('Escribiendo', 'Writing'));
   const got = await api('/api/prose/rewrite', {text, genre: S.genre, voice: S.voice || undefined});
   if (!field()) return; button.disabled = false;
-  if (!got.ok) return say(got.error || tr('El modelo no contesta', 'The model does not answer'), true);
+  if (!got.ok) { part('dice').title = got.error || ''; return say(!got.error || got.code ? tr('El modelo no contesta ahora', 'The model is not answering now') : got.error, true); }
   say('');
   if (!got.changed) return notice(tr('El modelo lo deja como está', 'The model leaves it as it is'));
   const {compare, merge} = await import('/api/family/compare.js'), result = compare(text, got.text);

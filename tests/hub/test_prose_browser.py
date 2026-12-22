@@ -4,8 +4,13 @@ keyboard, a voice worked out from pasted text, and the text written again by a m
 from __future__ import annotations
 
 import os
+from types import SimpleNamespace
 
 import pytest
+
+from hoard_link.errors import Unavailable
+from hoard_link.hub.linkchat import LinkService
+from hoard_link.types import ChatResult, Usage
 
 from ._hub_fakes import make_hub, serve, ui_url, watch_console
 from .test_prose import PAGE
@@ -18,13 +23,17 @@ MAIL = ("Espero que este correo te encuentre bien. Te mando la factura 114 de ma
 def prose(tmp_path):
     api = pytest.importorskip("playwright.sync_api")
     hub = make_hub(tmp_path)
-    hub.asked = []
+    hub.asked, hub.awake = [], True
 
-    def chat(app, body):
-        hub.asked.append(body)
-        said = body["messages"][-1]["content"].split("<<<\n")[1].split("\n>>>")[0]
-        return 200, {"ok": True, "text": said.replace("Espero que este correo te encuentre bien. ", "").replace("No es solo un cambio de fechas, es una nueva forma de trabajar.", "Cambian las fechas.")}
-    hub.link.chat = chat
+    async def write(messages, **call):                               # the model itself: all the way to it is the Hub's
+        if not hub.awake:
+            raise Unavailable("llm", ["nobody serves it"])
+        hub.asked.append({"messages": messages, **call})
+        said = messages[-1]["content"].split("<<<\n")[1].split("\n>>>")[0]
+        text = "<<<\n" + said.replace("Espero que este correo te encuentre bien. ", "").replace("No es solo un cambio de fechas, es una nueva forma de trabajar.", "Cambian las fechas.") + "\n>>>"
+        return ChatResult(text=text, model="invented", provider="fake", usage=Usage(1, 2, 3), elapsed_ms=12.0, effort="low")
+    hub.link.close()
+    hub.link = LinkService(hub.config, emit=lambda t, d: None, link_factory=lambda app: SimpleNamespace(chat=write))
     server = serve(hub)
     with api.sync_playwright() as p:
         try:
@@ -37,7 +46,7 @@ def prose(tmp_path):
         tab.evaluate("location.hash = '#hub/prose'")
         tab.locator(".pr-hoja textarea").wait_for()
         yield tab, hub
-        assert not tab.said
+        assert not [line for line in tab.said if "503" not in line]
         browser.close()
         server.shutdown()
 
@@ -84,10 +93,15 @@ def test_marks_are_kept_or_left_and_the_text_is_never_dressed(prose):
 def test_the_model_writes_it_again_and_each_change_is_chosen(prose):
     tab, hub = prose
     write(tab, MAIL)
+    hub.awake = False
+    tab.locator(".pr-otra").click()
+    tab.locator(".pr-dice.mal", has_text="no contesta").wait_for()
+    assert text(tab) == MAIL
+    hub.awake = True
     tab.locator(".pr-otra").click()
     tab.locator(".pr-cambio").first.wait_for()
     shot(tab, "otra")
-    assert "114" in hub.asked[0]["messages"][-1]["content"]
+    assert "114" in hub.asked[0]["messages"][-1]["content"] and hub.asked[0]["effort"] == "low" and hub.asked[0]["max_tokens"] >= 400
     rows = tab.locator(".pr-cambio")
     assert rows.count() == 2
     tab.keyboard.press("j")
