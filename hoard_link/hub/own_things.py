@@ -25,13 +25,21 @@ LABELS = frozenset("""fin garantia garantias warranty factura facturas invoice i
 pedidos order orders envio envios shipment entrega delivery pago pagos payment payments plazo plazos deadline vencimiento vence renovacion renewal renueva suscripcion
 subscription contrato contract poliza seguro cuota importe total presupuesto extracto devolucion refund reserva booking entrada resuelto resuelta resueltos resueltas
 solved blanco blank corregido corregida pendiente pendientes pending hecho hecha done enviado sent terminado finished modelo model tipo type numero number codigo code
+sprite sprites layer layers capa capas render renders preview previsualizacion montaje background fondo removed draw demo prueba pruebas test tests ensayo
 fecha date anexo original escaneado scanned firmado signed adjunto attachment captura screenshot pantallazo post story reel status likes comments""".split())
+#: What a paper of a shop says it is: whoever is named before it sold or billed something.
+_BILLS = frozenset("""garantia warranty factura facturas invoice ticket recibo receipt compra purchase pedido order pago payment suscripcion subscription poliza cuota
+extracto devolucion refund renovacion presupuesto""".split())
 _SMALL = frozenset("de del la el los las un una y o a en por para con sin al su sus the of and or for to in on with by at my".split())
 #: What a person makes or keeps to work with. Movements, contacts, stock and dates are records.
 WORKS = frozenset("text document deck image audio video voice mesh print page link code design style character quote table recipe game place".split())
 #: Kinds of record that name who sold or billed: the first piece of the title is a shop, a company or a person.
 _BILLED = {"document", "expense", "deadline", "product"}
+_FOR = re.compile(r"^(?:para|for)\s", re.I)
 _TOLD = re.compile(r"^(?:le[ií]d|read\b|abiert|opened\b|guardad|saved\b|visto|seen\b|capturad|captured\b|recogid|encontrad|found\b)", re.I)
+#: Kinds that are a robot's finds, for apps whose manifest does not say it yet.
+GATHERED = frozenset({("darwin", "source"), ("coase", "source")})
+_PAGES = frozenset("reel reels watch shorts status search p i post posts article articles blog product products item es en index.html".split())
 MANY = 20                       # fewer than this of a kind says nothing about the kind
 
 
@@ -47,11 +55,12 @@ def is_address(title: Any) -> bool:
     return bool(ADDRESS.match(str(title or "").strip()))
 
 
-def kind_apart(n: int, names: int, addresses: int, *, gathered: bool = False, type_: str = "") -> str:
+def kind_apart(n: int, names: int, addresses: int, *, gathered: bool = False, type_: str = "", key: tuple[str, str] = ("", "")) -> str:
     """What a whole kind of an app is, from how many it has, how many different titles and how many are addresses."""
-    if gathered or n >= MANY and addresses >= .5 * n:
+    if gathered or key in GATHERED or n >= MANY and addresses >= .5 * n:
         return "found"
-    if n >= MANY and names <= .2 * n and type_.split("/")[0] in ("text", "document", "data", "card"):
+    base = type_.split("/")[0]
+    if n >= MANY and (names <= .2 * n and base in ("text", "document", "data", "card") or names <= .05 * n and base not in ("expense", "deadline", "contact", "product", "task")):
         return "log"
     return ""
 
@@ -62,11 +71,11 @@ def title_of(title: str, summary: str = "") -> str:
         return title
     for said in re.split(r"(?<=[.!?])\s+", " ".join(str(summary or "").split())):
         said = re.sub(r"\s*\((?:https?://|www\.)?[\w.-]+\.\w{2,}[^)]*\)?", "", said).strip(" .:;,·-")
-        if len(said) >= 6 and not _TOLD.match(said) and not is_address(said):
+        if len(said) >= 6 and not _TOLD.match(said) and not is_address(said) and not (len(said) < 48 and _FOR.match(said)):
             return said if len(said) <= 90 else said[:89].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
     at = urlsplit(title if "://" in title else "https://" + title)
     host, parts = (at.hostname or "").removeprefix("www."), [p for p in at.path.split("/") if p]
-    return ", ".join([*(parts[:1] if parts and not parts[0].isdigit() else []), host]) or title
+    return ", ".join([*(parts[:1] if parts and re.search("[a-z]", parts[0], re.I) and parts[0].lower() not in _PAGES else []), host]) or title
 
 
 def issuers(rows: Iterable[Mapping[str, Any]]) -> set[str]:
@@ -78,7 +87,7 @@ def issuers(rows: Iterable[Mapping[str, Any]]) -> set[str]:
             continue
         head, _, tail = title.partition(",")
         words = set(_WORD.findall(fold(tail))) | set(_WORD.findall(fold(str(r.get("summary") or "").partition(",")[0])))
-        if kind == "expense" or words & LABELS:
+        if kind == "expense" or words & _BILLS:
             name = plain(head)
             if name and not set(name.split()) <= LABELS | _SMALL:
                 out.add(name)

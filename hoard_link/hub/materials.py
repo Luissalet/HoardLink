@@ -232,7 +232,7 @@ class MaterialsFacet(Facet):
         kinds, whole = self.registry().kinds, {}
         for r in self.rows("SELECT app, kind, max(type) AS type, count(*) AS n, count(DISTINCT title) AS names, "
                            "sum(title LIKE 'http://%' OR title LIKE 'https://%' OR title LIKE 'www.%') AS addresses FROM things GROUP BY app, kind"):
-            whole[(r["app"], r["kind"])] = own_things.kind_apart(r["n"], r["names"], r["addresses"] or 0, type_=r["type"],
+            whole[(r["app"], r["kind"])] = own_things.kind_apart(r["n"], r["names"], r["addresses"] or 0, type_=r["type"], key=(r["app"], r["kind"]),
                                                                  gathered=bool((kinds.get((r["app"], r["kind"])) or {}).get("gathered")))
         return lambda r: whole.get((r["app"], r["kind"])) or ("found" if own_things.is_address(r["title"]) else "")
 

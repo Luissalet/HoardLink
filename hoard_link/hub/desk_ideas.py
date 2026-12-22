@@ -10,6 +10,7 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any, Iterable, Mapping, Sequence
 
+from .matter_groups import phrases
 from .own_things import LABELS, is_billed, issuers, names_nothing
 
 #: What a person makes or keeps to work with. Movements, contacts, stock and dates are records: they never start a project.
@@ -37,6 +38,7 @@ _COUNTED = {"examen": ("Exámenes de {}", "es"), "ejercicio": ("Ejercicios de {}
             "photo": ("{} photos", "en"), "report": ("{} reports", "en"), "recipe": ("{} recipes", "en"), "trip": ("{} trips", "en")}
 _MONTHS = ("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(),
            "january february march april may june july august september october november december".split())
+_WITH_ARTICLE = {"el", "la", "los", "las", "del", "al", "the"}
 _ARTICLES = {"el", "la", "los", "las", "un", "una", "the", "a", "an"}
 
 
@@ -82,6 +84,27 @@ def subject(title: str, root: str) -> bool:
     words = [m.group(0) for m in _WORD.finditer(title)]
     first = next((w for w in words if fold(w) not in _ARTICLES), "")
     return stem(first) == root or any(stem(w) == root and (w[:1].isupper() or fold(before) in _ARTICLES) for before, w in zip(words, words[1:]))
+
+
+def called(titles: Sequence[str], root: str) -> str:
+    """The longest run of words with that one that most of them share: «La cartógrafa bajo la lluvia» and not «Cartógrafa»."""
+    count: Counter = Counter()
+    written: dict[str, Counter] = defaultdict(Counter)
+    for title in titles:
+        for key, raw in phrases(title).items():
+            if root in {stem(w) for w in key.split()}:
+                count[key] += 1
+                written[key][raw] += 1
+    good = [k for k, n in count.items() if n >= .5 * len(titles)]
+    if not good:
+        return ""
+    best = max(sorted(good), key=lambda k: (sum(fold(w) not in _STOP and len(w) > 2 for w in k.split()), len(k)))
+    return written[best].most_common(1)[0][0]
+
+
+def with_article(title: str, root: str) -> bool:
+    words = [m.group(0) for m in _WORD.finditer(title)]
+    return any(stem(w) == root and fold(before) in _WITH_ARTICLE for before, w in zip(words, words[1:]))
 
 
 def key_of(project: str, words: Sequence[str]) -> str:
@@ -130,6 +153,8 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
         if names_nothing(written[words].most_common(1)[0][0], billed) or sum(
                 len(words) > 1 or subject(str(r.get("title") or ""), words[0]) for r in rows_) < .5 * len(rows_):      # «resuelto», a shop: they share it and it names nothing
             continue
+        if len(words) == 1 and sum(with_article(str(r.get("title") or ""), words[0]) for r in rows_) < .25 * len(rows_):       # «Luis», «Draw»: a word alone is the name of something when it has its article
+            continue
         rows_ = _together(rows_, day_of)
         apps = {(r["app"], r["kind"]) for r in rows_}
         if len({re.sub(r"[\W\d_]+", " ", fold(r.get("title"))).strip() for r in rows_}) < FEW:      # «Factura 12», «Factura 13»: a series
@@ -152,6 +177,11 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
             continue
         used.update(uris)
         title = str(project["title"]) if project else written[words].most_common(1)[0][0]
+        if not project and len(words) == 1:
+            longer = called([str(r.get("title") or "") for r in rows_], words[0])
+            title = longer if longer and not names_nothing(longer, billed) else title
+            if fold(title.split()[0]) in LABELS:                             # «Draw the person shown»: what was asked for, not what it is
+                continue
         out.append({"id": key, "title": title[:1].upper() + title[1:], "uris": uris, "project": project["id"] if project else None})
         if len(out) >= limit:
             break
