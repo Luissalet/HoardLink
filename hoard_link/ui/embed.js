@@ -175,6 +175,7 @@ button.i{width:26px;padding:0;justify-content:center}
 button.si{background:var(--luz);color:var(--hoard-sobre-acento,#201500);font-weight:600}
 button.si:hover{filter:brightness(1.06)}
 button svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round;flex:none}
+:host([against]){contain:inline-size;margin:0}
 .cambio{margin-top:8px;padding:8px 0 2px;border-top:1px solid var(--luz)}
 .cambio .fila{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:12.5px}
 .cambio .fila span{flex:1 1 200px}
@@ -268,11 +269,14 @@ function wordDiff(a, b) {
   for (const [pi, pj] of [...pairs, [x.length, y.length]]) { const out = x.slice(i, pi).join(''), add = y.slice(j, pj).join(''); if (out) box.append(el('del', null, out)); if (out && add) box.append(' '); if (add) box.append(el('ins', null, add)); if (pi < x.length) box.append(x[pi]); i = pi + 1; j = pj + 1; }
   return box;
 }
+/** What each kind gives to <hoard-compare>: only what is seen, never the numbers and files behind a drawing. */
+const only = (...keys) => (block) => ({ blocks: [Object.fromEntries(['as', ...keys].filter((k) => block[k] !== undefined).map((k) => [k, block[k]]))] });
+const COMPARED = { text: only('text', 'format'), table: only('columns', 'rows'), mesh: only('src', 'size_mm', 'image') };
 function difference(before, after, later) {
-  if (before && customElements.get('hoard-compare')) {              // the family's own before and after, when the page has it
-    const view = el('hoard-compare', { bare: true, 'before-label': t('before'), 'after-label': t('after') }); view.data = { before, after }; const box = el('div', null, view); box.dataset.compara = ''; return box;
+  const a = before?.blocks || [], b = after.blocks || []; const alone = a.length === 1 && b.length === 1 && a[0].as === b[0].as ? a[0].as : '';
+  if (COMPARED[alone] && customElements.get('hoard-compare')) {       // the family's own before and after, when the page has it
+    const view = el('hoard-compare', { bare: true, 'before-label': t('before'), 'after-label': t('after') }); view.data = { before: COMPARED[alone](a[0]), after: COMPARED[alone](b[0]) }; const box = el('div', null, view); box.dataset.compara = ''; return box;
   }
-  const a = before?.blocks || [], b = after.blocks || [];
   if (a.length === 1 && b.length === 1 && a[0].as === 'table' && b[0].as === 'table') return tableDiff(a[0], b[0]);
   if (a.length === 1 && b.length === 1 && a[0].as === 'text' && b[0].as === 'text' && a[0].text.length + b[0].text.length < 9000) return wordDiff(a[0].text, b[0].text);
   return el('div.dos', null, before ? el('div', null, el('small', null, t('before')), painted(before, later)) : null, el('div', null, el('small', null, t('after')), painted(after, later)));
@@ -282,7 +286,7 @@ function difference(before, after, later) {
 
 const alive = new Set();
 class HoardEmbed extends HTMLElement {
-  static get observedAttributes() { return ['uri', 'part', 'mode', 'seen', 'host', 'title']; }
+  static get observedAttributes() { return ['uri', 'part', 'mode', 'seen', 'host', 'title', 'against']; }
   #later = []; #near = null; #turn = 0; #open = false; #turning = false; #shown = ''; #words = null;
   connectedCallback() {
     if (!this.shadowRoot) {
@@ -299,6 +303,7 @@ class HoardEmbed extends HTMLElement {
   /** The mark this element shows. */
   get mark() { const at = (k) => this.getAttribute(k) || ''; return { uri: at('uri'), part: at('part'), mode: at('mode') === 'fixed' ? 'fixed' : 'live', revision: at('revision'), seen: at('seen'), width: at('width'), title: this.textContent.trim() }; }
   get host() { return hostOf(this); }
+  set host(value) { if (value) this.setAttribute('host', value); else this.removeAttribute('host'); }   // a framework writes attributes as properties
   get key() { return `${this.getAttribute('uri')}|${this.getAttribute('part') || ''}|${this.getAttribute('seen') || ''}`; }
   #clear() { this.#later.forEach((f) => { try { f(); } catch { /* it was already gone */ } }); this.#later = []; }
   #start() {
@@ -337,16 +342,21 @@ class HoardEmbed extends HTMLElement {
   paint() { const s = kept.get(this.getAttribute('seen')); if (s && this.shadowRoot) this.#paint(s); }
   async #paint(data) {
     this.#near?.disconnect(); const st = this.state || {}; const m = this.mark; const p = parse(m.uri) || {}; const name = appName(p.app) || data.app_name;
-    const pending = st.state === 'changed' && st.decided !== 'discarded' && m.mode === 'live'; const other = st.state === 'changed' && !pending; const showing = pending || (other && this.#open);
-    const print = JSON.stringify([m, data.seen, st.state, st.now, st.decided, st.why, showing, this.#can(), this.#turning, lang()]); if (print === this.#shown) return; this.#shown = print;
+    const pending = st.state === 'changed' && st.decided !== 'discarded' && m.mode === 'live'; const other = st.state === 'changed' && !pending; const brief = this.hasAttribute('brief'); const showing = (pending && !brief) || ((other || pending) && this.#open);
+    const print = JSON.stringify([m, data.seen, st.state, st.now, st.decided, st.why, showing, this.#can(), this.#turning, this.#open, brief, lang()]); if (print === this.#shown) return; this.#shown = print;
     let after = null; if (showing && st.now) { after = kept.get(st.now); if (!after) { this.#shown = ''; snapshotOf(st.now).then(() => this.isConnected && this.paint(), () => {}); } }
+    const against = this.getAttribute('against');
+    if (against) {                                      // in a proposal: only what changes from the version there was
+      const before = kept.get(against) || await snapshotOf(against).catch(() => null); if (!this.isConnected || print !== this.#shown) return;
+      this.#clear(); this.shadowRoot.replaceChildren(el('figure', null, before ? difference(before, data, this.#later) : painted(data, this.#later))); this.style.minHeight = ''; return;
+    }
     this.#clear(); const view = painted(data, this.#later);
     if (this.#turning) { const b = data.blocks.find((x) => x.as === 'mesh'); view.querySelector('[data-pieza]')?.replaceWith(...live(b, data, this.#later, 'giro')); }
-    const words = st.state === 'gone' ? t('gone') : st.state === 'lost' ? t('lost') : st.why === 'stopped' || st.why === 'never_seen' ? t('stopped', name, day(data.taken)) : st.why === 'not_installed' ? t('missing', name) + '. ' + day(data.taken) : st.why === 'hub_down' ? '' : other ? (st.decided === 'discarded' ? t('kept') : t('changed')) : m.mode === 'fixed' ? `${t('fixed')}, ${day(data.taken)}` : '';
+    const words = st.state === 'gone' ? t('gone') : st.state === 'lost' ? t('lost') : st.why === 'stopped' || st.why === 'never_seen' ? t('stopped', name, day(data.taken)) : st.why === 'not_installed' ? t('missing', name) + '. ' + day(data.taken) : st.why === 'hub_down' ? '' : pending && brief ? t('changed') : other ? (st.decided === 'discarded' ? t('kept') : t('changed')) : m.mode === 'fixed' ? `${t('fixed')}, ${day(data.taken)}` : '';
     const tool = (ic, label, run) => el('button.i', { type: 'button', title: label, 'aria-label': label, onclick: (e) => { e.stopPropagation(); run(); } }, icon(ic));
     const mesh = data.blocks?.find((b) => b.as === 'mesh' && b.src && b.image); const can = this.#can();
     const pie = el('figcaption.pie', null, el('span.nombre', null, [m.title || data.title, partLabel(m.part)].filter(Boolean).join(', ')), el('span.de', { style: `--tono:${toneOf(p.app)}` }, el('i'), name), words ? el('span.aviso', null, words) : null,
-      other && !this.#open ? el('button', { type: 'button', onclick: () => { this.#open = true; this.paint(); } }, t('see')) : null, el('span.hueco'),
+      (other || (pending && brief)) && !this.#open ? el('button', { type: 'button', onclick: () => { this.#open = true; this.paint(); } }, t('see')) : null, el('span.hueco'),
       el('span.ac', null, mesh ? tool('mesh', t(this.#turning ? 'still' : 'turn'), () => { this.#turning = !this.#turning; this.paint(); }) : null, tool('open', t('open'), () => openThing({ uri: m.uri, title: m.title, app: p.app })),
         can ? tool('design', t('part'), () => this.edit()) : null, can ? tool(m.mode === 'fixed' ? 'play' : 'pause', t(m.mode === 'fixed' ? 'toLive' : 'toFixed'), () => this.#say({ ...m, mode: m.mode === 'fixed' ? 'live' : 'fixed' })) : null, can ? tool('trash', t('remove'), () => this.#say(null)) : null));
     let change = null;
@@ -358,7 +368,7 @@ class HoardEmbed extends HTMLElement {
     }
     // With the difference on screen the one before is already in it: a table or a passage is not shown twice.
     const twice = change && data.blocks?.length === 1 && /^(table|text)$/.test(data.blocks[0].as);
-    this.shadowRoot.replaceChildren(el('figure', null, this.hasAttribute('brief') || twice || (change && change.querySelector('.dos,[data-compara]')) ? null : view, change, pie));
+    this.shadowRoot.replaceChildren(el('figure', null, brief || twice || (change && change.querySelector('.dos,[data-compara]')) ? null : view, change, pie));
     this.style.minHeight = ''; this.setAttribute('aria-label', [m.title || data.title, name].join(', ')); if (data.seen) requestAnimationFrame(() => { if (this.isConnected && this.offsetHeight) heights.set(data.seen, this.offsetHeight); });
   }
   /** Keep what the original is now, or stay with the one before. */
@@ -605,11 +615,14 @@ window.hoardEmbeds = api;
 if (!customElements.get('hoard-embed')) customElements.define('hoard-embed', HoardEmbed);
 if (!customElements.get('hoard-embedded')) customElements.define('hoard-embedded', HoardEmbedded);
 // A proposed change that is an embed is shown as what it is, and not as the text of its mark.
-const describe = (value) => {
-  const m = typeof value === 'string' && /^\s*<hoard-embed\b[^]*<\/hoard-embed\s*>\s*$/i.test(value) ? marksIn(value)[0] : value && typeof value === 'object' && value.embed && parse(value.embed.uri) ? value.embed : null;
-  if (!m) return null; const node = el('hoard-embed'); for (const k of KEYS) if (m[k]) node.setAttribute(k, m[k]); node.setAttribute('still', ''); node.textContent = m.title || ''; return node;
+const embedOf = (value) => typeof value === 'string' && /^\s*<hoard-embed\b[^]*<\/hoard-embed\s*>\s*$/i.test(value) ? marksIn(value)[0] : value && typeof value === 'object' && value.embed && parse(value.embed.uri) ? value.embed : null;
+const describe = (value, change) => {
+  const m = embedOf(value);
+  if (!m) return null; const other = change && value !== change.before && change.before ? embedOf(change.before) : null;
+  if (change && value === change.before && change.op !== 'delete' && embedOf(change.after)) return el('span', { hidden: true });     // it is told once, with what comes
+  const node = el('hoard-embed'); if (other?.seen) node.setAttribute('against', other.seen); for (const k of KEYS) if (m[k]) node.setAttribute(k, m[k]); node.setAttribute('still', ''); node.textContent = m.title || ''; return node;
 };
-const joinProposals = () => { const p = window.hoardProposals; if (!p || p.describesEmbeds) return; const before = p.describe; p.describesEmbeds = true; p.describe = (value, change) => describe(value) ?? (before ? before(value, change) : null); };
+const joinProposals = () => { const p = window.hoardProposals; if (!p || p.describesEmbeds) return; const before = p.describe; p.describesEmbeds = true; p.describe = (value, change) => describe(value, change) ?? (before ? before(value, change) : null); };
 joinProposals(); doc.addEventListener('hoard-proposals', joinProposals); addEventListener('load', joinProposals);
 doc.dispatchEvent(new CustomEvent('hoard-embeds', { detail: api }));
 export { snapshotOf, gestures, palette, preview, when };

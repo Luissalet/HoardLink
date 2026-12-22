@@ -127,7 +127,7 @@ Limits: no music generation through probing, no websocket progress for ComfyUI, 
 
 ## Run it
 
-Hoard Link requires Python 3.11 or newer and `httpx`. Use the `[hub]` extra for Hub process control, workbook checks and icon thumbnails, `[desktop]` for the optional native window, or `[dev]` for test dependencies. The optional Hoard Window shell uses Node and dependencies from `shell/`.
+Hoard Link requires Python 3.11 or newer and `httpx`. Use the `[hub]` extra for Hub process control, workbook checks, icon thumbnails and the pictures of embedded pieces, charts and pages, `[desktop]` for the optional native window, or `[dev]` for test dependencies. The optional Hoard Window shell uses Node and dependencies from `shell/`.
 
 ```powershell
 git clone https://github.com/Luissalet/HoardLink.git

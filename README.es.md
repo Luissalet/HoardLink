@@ -126,7 +126,7 @@ Límites: sin generación de música por sondeo, sin progreso por websocket en C
 
 ## Cómo ejecutarlo
 
-Hoard Link requiere Python 3.11 o superior y `httpx`. Usa el extra `[hub]` para el control de procesos, las comprobaciones de hojas de cálculo y las miniaturas de iconos, `[desktop]` para la ventana nativa opcional o `[dev]` para las dependencias de pruebas. El shell opcional de Hoard Window usa Node y las dependencias de `shell/`.
+Hoard Link requiere Python 3.11 o superior y `httpx`. Usa el extra `[hub]` para el control de procesos, las comprobaciones de hojas de cálculo, las miniaturas de iconos y las imágenes de piezas, gráficos y páginas incrustados, `[desktop]` para la ventana nativa opcional o `[dev]` para las dependencias de pruebas. El shell opcional de Hoard Window usa Node y las dependencias de `shell/`.
 
 ```powershell
 git clone https://github.com/Luissalet/HoardLink.git

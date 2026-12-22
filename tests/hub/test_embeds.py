@@ -10,6 +10,7 @@ import time
 import urllib.error
 import urllib.request
 from io import BytesIO
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -325,3 +326,10 @@ def test_a_table_is_read_from_each_format():
     assert embeds.read_table(out.getvalue(), "table/xlsx") == (["a", "b"], [[1.5, "x"]])
     with pytest.raises(embeds.Lost):
         embeds.cut_table(["a"], [["1"]], {"rows": (4, 6)})
+
+
+def test_the_element_takes_every_attribute_also_as_a_property():
+    script = (Path(fam_inlays.__file__).parent / "ui" / "embed.js").read_text(encoding="utf-8")
+    body = script[script.index("class HoardEmbed extends"):script.index("class HoardEmbedded extends")]
+    for name in ("uri", "part", "mode", "revision", "seen", "width", "host", "still", "brief", "editable"):
+        assert not re.search(rf"^\s*get {name}\(", body, re.M) or re.search(rf"^\s*set {name}\(", body, re.M), name
