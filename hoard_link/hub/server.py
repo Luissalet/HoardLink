@@ -71,7 +71,9 @@ POST /api/repos/<name>/folder  open its folder in the file manager
 
 from __future__ import annotations
 
+import contextlib
 import email.utils
+import hashlib
 import io
 import json
 import logging
@@ -144,6 +146,20 @@ def _icon_thumbnail(path: str, revision: str, size: int) -> Optional[bytes]:
         return None
 #: The family's shared theme (hoard_link/ui/hoard-theme.css), served as /ui/hoard-theme.css.
 THEME_CSS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "hoard-theme.css")
+
+
+@lru_cache(maxsize=1)
+def ui_mark() -> str:
+    """Which pages this Hub serves: another mark after a start means that those already open are old (``ui/stream.js``)."""
+    seen = []
+    for folder, _, names in os.walk(UI_DIR):
+        for name in names:
+            with contextlib.suppress(OSError):
+                stat = os.stat(os.path.join(folder, name))
+                seen.append(f"{os.path.relpath(os.path.join(folder, name), UI_DIR)}:{stat.st_size}:{stat.st_mtime_ns}")
+    return hashlib.sha256("\n".join(sorted(seen)).encode("utf-8", "replace")).hexdigest()[:12]
+
+
 PAGE_STREAM_BACK = 2000            # a page that missed more events than these reads everything again instead of hearing them
 MAX_BODY = 256 * 1024
 HUB_APP_CALLS = frozenset(f"/api/apps/{app}/call" for app in HUB_IDS)
@@ -562,7 +578,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         gap = since_id is not None and newest - since_id > PAGE_STREAM_BACK
         last = since_id if since_id is not None and 0 <= since_id <= newest and not gap else newest
         try:
-            write(f"event: hub.stream\ndata: {json.dumps({'last': newest, 'from': last, 'gap': gap})}\n\n".encode("utf-8"))
+            write(f"event: hub.stream\ndata: {json.dumps({'last': newest, 'from': last, 'gap': gap, 'ui': ui_mark()})}\n\n".encode("utf-8"))
             if facet is not None:
                 threading.Thread(target=draw, name="hub-page-map", daemon=True).start()
             while not log.closed:
@@ -1072,7 +1088,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                     return self._json({"ok": True, "isolated": True, "items": [], "gpus": [], "config_path": ""})
                 return self._json(hub.services())
             if path == "/api/memory":
-                return self._json(hub.gpu_memory())
+                return self._json(hub.gpu_memory_seen())
             if path == "/api/lane":
                 # lease ids are capabilities for the hub page and for authenticated callers, not for an anonymous reader
                 return self._json(hub.lanes.status(ids=self._family_caller() is not None))

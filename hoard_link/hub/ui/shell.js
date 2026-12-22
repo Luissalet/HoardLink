@@ -81,8 +81,12 @@ function faustus() {
   const word = p.moving ? tr('trasladándose', 'moving') : on ? tr('en marcha', 'running') : far ? f.remote_state === 'starting' ? tr('arrancando', 'starting') : tr('no responde', 'not answering') : f.listening ? tr('ocupado', 'busy') : tr('apagado', 'off');
   return {f, far, node, on, busy, word, url: far ? f.remote_url : f.url};
 }
-let late = 0;
+let late = 0, reading = false;
 async function machine() {
+  if (reading) { machine.again = true; return; } reading = true;
+  try { await look(); } finally { reading = false; } if (machine.again) { machine.again = false; clearTimeout(machine.t); machine.t = setTimeout(machine, 1500); }      // many apps start at once: one reading at a time
+}
+async function look() {
   const [a, m] = await Promise.all([api('/api/apps?brief=1'), api('/api/memory')]);
   if (a.ok !== false && a.apps) { M.apps = a; const f = a.faustus, was = D.faustus; if (f) D.faustus = !!(f.reachable || f.listening || f.remote_state === 'running'); if (D.faustus && was === false) import('/ui/desk_data.js').then(m => m.loadNight()); } if (m.ok !== false) M.mem = m; status();
   late = a.status_stale ? late + 1 : 0; if (late && late < 5) setTimeout(machine, 400 * late);      // the last look; the new one is coming

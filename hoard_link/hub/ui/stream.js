@@ -16,15 +16,23 @@
   const shared = !!(navigator.locks?.request && window.BroadcastChannel), air = shared ? new BroadcastChannel(NAME) : null;
   let last = -1, target = 0, live = false, leading = false, awake = false, filling = false;
   let asking = null, letGo = null, source = null, withMap = false, resting = 0, retry = 0, again = 0;
-  let heard = Date.now(), spoke = 0, looked = Date.now();
+  let heard = Date.now(), spoke = 0, looked = Date.now(), touched = Date.now(), pages = '', old = false;
 
   const wanted = () => subs.size + maps.size + hears.size > 0, mapWanted = () => maps.size + viewers.size > 0;
   const say = (k, more) => { try { air?.postMessage({k, id: me, ...more}); } catch (_) { /* the page is going */ } };
   const run = (fn, ...a) => { try { fn(...a); } catch (error) { console.error(error); } };
-  const now = (lost = false) => say('live', {live, last, lost});
+  const now = (lost = false) => say('live', {live, last, lost, ui: pages});
   function up(on, missed = false) { if (on === live && !missed) return; live = on; for (const fn of [...hears]) run(fn, live, missed); }
   function take(event) { if (event.id <= last) return; last = event.id; for (const s of [...subs]) if (s.fits(event.type)) run(s.fn, event); }
   function draw(what, data) { for (const fn of [...maps]) run(fn, what, data); }
+  // The Hub has started with newer pages than this one: again with them, when nobody is using it and nothing would be lost.
+  function newer(mark) { if (!mark || mark === pages) return; if (pages) old = true; pages = mark; renew(); }
+  function renew() {
+    if (!old || !document.hidden && Date.now() - touched < 60000 || document.querySelector('dialog[open],[aria-modal=true]') || navigator.mediaSession?.playbackState === 'playing') return;
+    if ([...document.querySelectorAll('audio,video')].some(m => !m.paused)) return;
+    if ([...document.querySelectorAll('textarea,[contenteditable=true],input:not([type=checkbox],[type=radio],[type=search],[type=range],[type=hidden])')].some(n => n.isContentEditable ? n.textContent.trim() : n.value !== n.defaultValue)) return;
+    old = false; location.reload();
+  }
 
   // -- the page that listens ---------------------------------------------------------------------------------------------
   function shut() { clearTimeout(retry); source?.close(); source = null; }
@@ -32,7 +40,7 @@
     shut(); withMap = mapWanted(); spoke = Date.now();
     const mine = source = new EventSource('/api/events/stream?page=1' + (last < 0 ? '' : '&since_id=' + last) + (withMap ? '&map=1' : ''));
     const on = (name, fn) => mine.addEventListener(name, m => { if (source !== mine) return; spoke = Date.now(); let d; try { d = JSON.parse(m.data); } catch (_) { return; } fn(d); });
-    on('hub.stream', d => { const lost = last >= 0 && (d.gap || d.last < last); again = 0; if (last < 0 || lost) last = d.from; up(true, lost); now(lost); });
+    on('hub.stream', d => { const lost = last >= 0 && (d.gap || d.last < last); again = 0; if (last < 0 || lost) last = d.from; up(true, lost); now(lost); newer(d.ui); });
     on('hub.beat', () => {});
     on('message', event => { const prev = last; if (event.id <= prev) return; say('event', {prev, event}); take(event); });
     for (const what of ['all', 'state', 'moves']) on('map.' + what, data => { if (viewers.size) say('map', {what, data}); draw(what, data); });
@@ -62,6 +70,7 @@
   function look() { if (!document.hidden) wake(); else if (awake) { clearTimeout(resting); if (leading || !shared) resting = setTimeout(sleep, REST); else sleep(); } }
   function tick() {
     const t = Date.now(); if (t - looked > BEAT * 3) heard = t; looked = t;      // this page or the computer slept: what was not heard means nothing
+    if (old) renew();
     if (!awake) return;
     if (leading || !shared) {
       for (const [id, at] of viewers) if (t - at > 2 * LOST) viewers.delete(id);
@@ -89,7 +98,7 @@
     if (leading) return; heard = Date.now();
     if (m.k === 'who') { if (awake && maps.size) say('hello', {map: true}); } else if (m.k === 'map') draw(m.what, m.data);
     else if (m.k === 'event') { if (last >= 0 && m.prev > last) need(m.event.id); else take(m.event); }
-    else if (m.k === 'live') { if (last < 0 || m.lost) last = m.last; else if (m.last > last) need(m.last); up(m.live, !!m.lost); }
+    else if (m.k === 'live') { if (last < 0 || m.lost) last = m.last; else if (m.last > last) need(m.last); up(m.live, !!m.lost); newer(m.ui); }
   };
   const sub = (set, item) => { set.add(item); if (!document.hidden) wake(); return () => { set.delete(item); }; };
   window.hubEvents = {
@@ -107,5 +116,6 @@
   };
   document.addEventListener('visibilitychange', look); document.addEventListener('freeze', sleep); document.addEventListener('resume', look);
   addEventListener('pagehide', sleep); addEventListener('pageshow', look);
+  for (const kind of ['pointerdown', 'keydown', 'wheel']) addEventListener(kind, () => { touched = Date.now(); }, {capture: true, passive: true});
   setTimeout(() => setInterval(tick, BEAT), Math.random() * BEAT);      // not all of them at the same moment
 })();

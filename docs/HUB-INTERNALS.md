@@ -379,3 +379,9 @@ the Hub never opens an `EventSource` of its own.
   2000 events it is told `missed`, and reads what it shows again.
 - With no page looked at there is no connection. Without locks (plain HTTP from another computer) each page has its own while
   it is looked at.
+- Five connections are left for everything else, so what a page asks for on an event has to answer at once. `GET /api/memory`
+  serves the last look (`Hub.gpu_memory_seen`) and takes another in the background when it is older than five seconds, one at
+  a time; it is waited for only when the last one is older than a minute.
+- The first message of the connection carries `ui`, a mark of the files of the pages. When the Hub comes back with another
+  one, a page already open loads again by itself if it is hidden or nobody has touched it for a minute, and never with
+  something typed, a dialog open or sound playing.

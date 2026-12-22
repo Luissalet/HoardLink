@@ -42,6 +42,8 @@ from .voice_identity import VOICE_APP_ALIASES, equivalent_ids
 
 BACKENDS_CACHE_S = 8.0
 FAUSTUS_CACHE_S = 6.0
+MEMORY_KEPT_S = 5.0                # what the GPUs hold: older than this another look is taken while the last one is served
+MEMORY_OLD_S = 60.0                # and older than this it is waited for
 #: Who stopped an app. The person's stop (the Hub page, the tray) holds until the person starts it again and the
 #: app leaves the remembered running set. Any other stop (an agent's tool call, a script with the bearer token, a
 #: rule, the stop half of a restart) keeps the app remembered and only holds automatic starts for
@@ -127,6 +129,9 @@ class Hub:
         self._stop_all_lock = threading.Lock()
         self._manual_stops: set[str] = set()
         self._backends_cache: tuple[float, dict[str, Any]] = (0.0, {})
+        self._memory_turn = threading.Lock()
+        self._memory_seen: tuple[float, Optional[dict[str, Any]]] = (float("-inf"), None)
+        self._memory_look: Optional[threading.Event] = None
         self._faustus_cache: tuple[float, dict[str, Any]] = (0.0, {})
         self._faustus_refreshing = threading.Event()
         self.started_at = time.time()
@@ -1618,6 +1623,30 @@ class Hub:
         from ..launch import memory
 
         return {"ok": True, **memory(self.launcher)}
+
+    def gpu_memory_seen(self) -> dict[str, Any]:
+        """The same for the pages, which ask whenever an app starts or stops: the last look, while another is taken when it is
+        old. One look at a time: each runs ``nvidia-smi`` and reads every process, and a page has few connections to wait with."""
+        with self._memory_turn:
+            at, kept = self._memory_seen
+            if time.monotonic() - at > MEMORY_KEPT_S and self._memory_look is None:
+                self._memory_look = threading.Event()
+                threading.Thread(target=self._look_at_memory, args=(self._memory_look,), name="hub-gpu-memory", daemon=True).start()
+            look = self._memory_look
+        if look is not None and (kept is None or time.monotonic() - at > MEMORY_OLD_S):
+            look.wait(20.0)
+            kept = self._memory_seen[1]
+        return kept or {"ok": False, "error": "La memoria no se ha podido leer / the memory could not be read"}
+
+    def _look_at_memory(self, done: threading.Event) -> None:
+        try:
+            found = self.gpu_memory()
+        except Exception:  # noqa: BLE001 - the last look stays
+            log.warning("the GPU memory could not be read", exc_info=True)
+            found = self._memory_seen[1]
+        with self._memory_turn:
+            self._memory_seen, self._memory_look = (time.monotonic(), found), None
+        done.set()
 
     def service_start(self, service_id: str, gpu: Any = None, wait_s: float = 0.0, *,
                       automatic: bool = False, lease_id: str | None = None,

@@ -197,6 +197,54 @@ def test_the_panels_of_every_monitor_share_it_too(tabs):
     assert tabs.problems == []
 
 
+def test_many_apps_starting_at_once_do_not_leave_the_tabs_without_a_connection(tabs, monkeypatch):
+    looks = []
+
+    def slow():                                                                      # nvidia-smi and every process of the computer
+        looks.append(time.monotonic())
+        time.sleep(1.2)
+        return {"ok": True, "gpus": []}
+    monkeypatch.setattr(tabs.hub, "gpu_memory", slow)
+    for path in ("/", "/#hub/home", "/#hub/pending_decisions", "/#hub/apps", "/#hub/map", "/#hub/today", "/#hub/projects", "/#hub/events"):
+        tabs.add(path)
+    began, waits = time.monotonic(), []
+    while time.monotonic() - began < 6:
+        tabs.hub.events.emit("hub.app.started", source="hub", data={"app": f"a{len(waits)}"})
+        waits += [page.evaluate("async () => { const t = performance.now(); await (await fetch('/api/events?limit=1&n=' + Math.random())).json(); return performance.now() - t; }") for page in tabs.pages[::3]]
+    assert max(waits) < 1500, sorted(waits)[-5:]
+    assert len([at for at in looks if at >= began]) <= 3 and tabs.problems == []
+
+
+def test_when_the_hub_comes_back_with_other_pages_the_open_ones_start_again(tabs, monkeypatch):
+    from hoard_link.hub import server
+    for path in ("/#hub/today", "/#hub/projects", "/#hub/events", "/#hub/home"):
+        tabs.add(path)
+    hidden, writing, busy, idle = tabs.pages
+    hidden.evaluate("() => { Object.defineProperty(document, 'hidden', {configurable: true, get: () => true}); document.dispatchEvent(new Event('visibilitychange')); }")
+    for page in (writing, idle):                                                     # nobody has touched it for more than a minute
+        page.evaluate("() => { const real = Date.now, gone = 61000; Date.now = () => real() + gone; }")
+    writing.evaluate("() => { const box = document.createElement('textarea'); document.body.append(box); box.value = 'a medias'; }")
+    for page in tabs.pages:
+        page.evaluate("window.__before = true")
+
+    def again():
+        tabs.cut()
+        for page in tabs.pages[1:]:
+            page.wait_for_function("() => !hubEvents.live", timeout=5000)
+        tabs.serve()
+        for page in tabs.pages[1:]:
+            page.wait_for_function("() => window.hubEvents?.live", timeout=20000)
+        time.sleep(3)
+        return [page.evaluate("window.__before === true") for page in tabs.pages]
+
+    assert all(again()), "the same pages: nothing to do"
+    monkeypatch.setattr(server, "ui_mark", lambda: "another")
+    assert again()[1:] == [True, True, False]
+    busy.evaluate("() => { const real = Date.now; Date.now = () => real() + 61000; }")
+    busy.wait_for_function("() => window.__before === undefined && window.hubEvents?.live", timeout=20000)
+    assert writing.evaluate("document.body.lastElementChild.value") == "a medias"
+
+
 def test_without_locks_each_page_has_one_while_it_is_looked_at(tabs):
     tabs.context.add_init_script("Object.defineProperty(Navigator.prototype, 'locks', {get: () => undefined})")
     tabs.add("/#hub/map")
