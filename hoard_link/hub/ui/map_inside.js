@@ -38,7 +38,7 @@ export function inside({S, root, called, title, verb, clock, times, shares, smal
       return line(t, w.state === 'queued' ? '' : span(clock() - (w.since || clock())), `${sub ? `<small>${esc(sub)}</small>` : ''}${w.p != null ? bar(w.p, false) : ''}`);
     });
     if (p.bad) items.unshift(`<div class="hace"><b class="mal">${esc(L(p.bad.text))}</b>${p.bad.e ? `<small style="grid-column:1/-1">${esc(p.bad.e)}</small>` : ''}<div class="bot">${p.bad.away && p.launch ? btn('start', tr('Encender', 'Start'), 'h-btn-s') : ''}${p.bad.ids?.length ? btn('again', tr('Reintentar', 'Try again'), 'h-btn-s') : ''}${btn('log', tr('Ver el registro', 'See the log'), 'h-btn-s')}</div></div>`);
-    const mine = S.shot.waiting.filter(w => w.app === cur.id).map(w => line(w.x, L(w.sub)));
+    const mine = S.shot.waiting.filter(w => w.app === cur.id).map(w => line(L(w.xl) || w.x, L(w.kind), L(w.sub) ? `<small class="bajo">${esc(L(w.sub))}</small>` : ''));
     return items.join('') + (mine.length ? `<h3>${tr('Te espera', 'Waits for you')}</h3>${mine.join('')}` : '');
   }
   function talks() {

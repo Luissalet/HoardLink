@@ -93,7 +93,7 @@
 .it .t:hover{text-decoration:underline;text-underline-offset:3px}
 .it small{font-size:var(--hoard-f1);line-height:17px;color:var(--hoard-tinta-3);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .it .h-prog{grid-column:2;margin-top:5px}.it.sin{grid-template-columns:minmax(0,1fr)}.it.sin .h-prog,.it.sin .bot{grid-column:1}
-.it .bot{grid-column:2;display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.it.mal small{color:var(--hoard-peligro-tinta)}
+.it .pide{display:flex;gap:6px;flex:1;min-width:0}.it .pide .h-campo{flex:1;min-width:60px;height:26px}.it .bot{grid-column:2;display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}.it.mal small{color:var(--hoard-peligro-tinta)}
 
 /* Time. Folded it is the day in a strip; unfolded, a timetable: one line per app and the light that goes between them. */
 .m-horas{grid-area:horas;margin:0 14px 10px;height:var(--alto-horas,104px);transition:height var(--hoard-t3) var(--hoard-curva);min-height:0}

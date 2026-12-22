@@ -114,6 +114,25 @@ def ago(seconds: float) -> dict[str, str]:
     return {"es": f"{s // 86400} días" if s >= 172800 else "1 día", "en": f"{s // 86400} days" if s >= 172800 else "1 day"}
 
 
+def since_when(ts: Optional[float], now: float) -> dict[str, str]:
+    """«desde las 0:55», «desde ayer a las 23:10»: with its space in front, or nothing when it is not known."""
+    if not ts:
+        return {"es": "", "en": ""}
+    then = datetime.fromtimestamp(ts)
+    days, hour = (datetime.fromtimestamp(now).date() - then.date()).days, f"{then:%H:%M}"
+    if days <= 0:
+        return {"es": f" desde las {hour}", "en": f" since {hour}"}
+    return {"es": f" desde ayer a las {hour}" if days == 1 else f" desde hace {days} días", "en": f" since yesterday at {hour}" if days == 1 else f" for {days} days"}
+
+
+def _machine(name: str) -> str:
+    return re.sub(r"(?i)^spark\s*(\d)", r"Spark \1", str(name))
+
+
+def _machine_id(name: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(name).lower())
+
+
 class _Sources:
     """Slow things asked in the background and answered from the last answer: the map never waits for an app."""
 
@@ -184,6 +203,8 @@ class LiveMapFacet(Facet):
         self._runs: dict[str, dict[str, Any]] = {}
         self._homes: tuple[float, dict[str, tuple[str, str]], dict[str, Any]] = (0.0, {}, {})
         self._seen: set[str] = set()
+        self._over: "deque[str]" = deque(maxlen=200)
+        self._heard: dict[str, float] = {}        # when each machine last answered
         self._next = 0
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -331,7 +352,7 @@ class LiveMapFacet(Facet):
         return moves
 
     def _freshen(self, kind: str) -> None:
-        for prefix, names in (("materials.", ("errands", "things")), ("night.", ("night", "waiting")), ("proposal.", ("waiting",)), ("materials.failed", ("waiting",)), ("hub.summary", ("waiting",)), ("agora.", ("agents",)), ("agora.thread", ("waiting",)),
+        for prefix, names in (("materials.", ("errands", "things")), ("night.", ("night",)), ("waiting.", ("waiting",)), ("agora.", ("agents",)),
                               ("hub.app.", ("apps",)), ("hub.keepalive", ("apps",)), ("hub.placement", ("apps", "serving", "sparks")), ("hub.lease", ("lease",)),
                               ("hub.service", ("memory",))):
             if kind.startswith(prefix):
@@ -343,10 +364,15 @@ class LiveMapFacet(Facet):
         if not session:
             return
         with self._lock:
+            run = str(data.get("id") or "")
             if kind.endswith("started"):
+                if run and run in self._over:          # a short turn whose end came first
+                    return
                 origin = data.get("origin") if isinstance(data.get("origin"), dict) else {}
                 self._runs[session] = {"id": session, "since": float(event.get("ts") or self._now()), "model": data.get("model") or "", "origin": origin}
             elif kind.endswith(("completed", "ended")):
+                if run and kind.endswith("ended"):
+                    self._over.append(run)
                 self._runs.pop(session, None)
             for key in [k for k, r in self._runs.items() if self._now() - r["since"] > 3 * 3600]:
                 self._runs.pop(key, None)
@@ -536,6 +562,9 @@ class LiveMapFacet(Facet):
         sparks = (get("sparks", 12.0, self._sparks, default={}) or {}) if up else {}
         held = self._held_calls()
         jobs = self._jobs()
+        machines = self._machines(lease, sparks, rows)
+        gone_ = self._not_answering(machines, rows)
+        lost = any("faustus" in g["apps"] for g in gone_)          # what was going on there has been cut
         work: dict[str, list[dict[str, Any]]] = {}
         flows: dict[tuple[str, str, str], dict[str, Any]] = {}
 
@@ -580,7 +609,7 @@ class LiveMapFacet(Facet):
                 if not any(w["k"] in ("job", "gpu") for w in work.get(window, [])):
                     work.setdefault(window, []).append({"k": "gpu", "since": l.get("granted_at") or l.get("created") or now, "x": l.get("purpose") or "", "gpu": l.get("gpu"), "mb": l.get("vram_mb")})
                 flow(window, "machine", "gpu", now)
-        turns = self._turns(runs, queue_)
+        turns = self._turns(runs, queue_) if not lost else []
         for t in turns:
             flow(t["who"], "faustus", "turn", t["since"])
         if turns:
@@ -590,14 +619,14 @@ class LiveMapFacet(Facet):
                 work.setdefault(a["app"], []).append({"k": "agent", "since": a["since"], "x": a["title"], "who": a["name"], "id": f"{a['space']}/{a['task']}"})
 
         waiting = self._waiting(listed)
-        trouble = self._trouble(rows, held, jobs)
+        trouble = gone_ + [t for t in self._trouble(rows, held, jobs) if not any(t.get("app") in g["apps"] for g in gone_)]
         on_way = self._on_the_way(errands, jobs, lease, rows, turns, serving, {w["id"] for w in waiting})
         places: dict[str, Any] = {}
         waits: dict[str, int] = {}
         for w in waiting:
             if w.get("app"):
                 waits[w["app"]] = waits.get(w["app"], 0) + 1
-        bad = {t["app"]: t for t in reversed(trouble) if t.get("app")}
+        bad = {t["app"]: t for t in reversed(trouble) if t.get("app")} | {a: {**g, "app": a} for g in gone_ for a in g["apps"]}
         for app_id, app in windows.items():
             row = rows.get(app_id) or {}
             state = "asleep" if row.get("asleep") else str(row.get("state") or "unknown")
@@ -614,10 +643,10 @@ class LiveMapFacet(Facet):
                 self._seen.add(app_id)
         faustus = rows.get("faustus") or {}
         on = bool(faustus.get("reachable") or faustus.get("remote_state") == "running")
-        places["faustus"] = {"name": "Faustus", "state": "running" if on else ("starting" if faustus.get("listening") else "down"), "where": faustus.get("where") or "PC", "work": work.get("faustus", [])}
+        places["faustus"] = {"name": "Faustus", "state": "running" if on else ("starting" if faustus.get("listening") else "down"), "where": faustus.get("where") or "PC", "work": work.get("faustus", []), **({"bad": bad["faustus"]} if "faustus" in bad else {})}
         places["hub"] = {"name": "Hub", "state": "running", "where": "PC", "work": work.get("hub", [])}
         out = {"ok": True, "v": 1, "at": round(now, 3), "floors": self.plan(), "places": places, "flows": sorted(flows.values(), key=lambda f: (f["a"], f["b"])), "turns": turns,
-               "model": self._model(serving, turns, now), "machines": self._machines(lease, sparks, rows), "agents": agents, "waiting": waiting, "way": on_way, "trouble": trouble,
+               "model": self._model(serving, turns, now), "machines": machines, "agents": agents, "waiting": waiting, "way": on_way, "trouble": trouble,
                "night": {k: night.get(k) for k in ("state", "window", "enabled", "waiting") if k in night} or None, "first": self._first()}
         out["say"] = self.say(out)
         return out
@@ -690,7 +719,7 @@ class LiveMapFacet(Facet):
         out = [{"id": "pc", "name": "PC", "on": True, "gpus": cards, "apps": sum(1 for app_id, r in rows.items() if app_id in self._registry()[1] and r.get("state") in UP and not r.get("where"))}]
         for n in sparks.get("nodes") or []:
             mem, gpu = n.get("memory") or {}, n.get("gpu") or {}
-            out.append({"id": n.get("id"), "name": re.sub(r"(?i)^spark\s*(\d)", r"Spark \1", str(n.get("name") or n.get("id"))), "on": bool(n.get("online")),
+            out.append({"id": _machine_id(n.get("name") or n.get("id")), "name": _machine(n.get("name") or n.get("id")), "on": bool(n.get("online")),
                         "used": mem.get("used"), "total": mem.get("total"), "util": gpu.get("util"), "temp": gpu.get("temp") or gpu.get("temp_c"), "watts": gpu.get("power_w"),
                         "serves": [d.get("title") for d in n.get("deployments") or [] if d.get("state") == "running"][:3]})
         if len(out) == 1:
@@ -698,19 +727,60 @@ class LiveMapFacet(Facet):
             state = place.state() if place is not None else {}
             if state.get("location") == "sparks" and state.get("node"):
                 name = str(state["node"].get("name") or "Spark")
-                out.append({"id": name.lower(), "name": re.sub(r"(?i)^spark\s*(\d)", r"Spark \1", name), "on": True, "apps": sum(1 for r in rows.values() if r.get("where") == name)})
+                out.append({"id": _machine_id(name), "name": _machine(name), "on": place.remote_health().get("ok") is not False,
+                            "apps": sum(1 for r in rows.values() if r.get("where") == name and r.get("state") in UP)})
         return out
+
+    def _not_answering(self, machines: list[dict[str, Any]], rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+        """The machines that have stopped answering, since when, and which apps went with them; and what is down on one that does."""
+        now, out = self._now(), []
+        place = getattr(self.hub, "placement", None)
+        state = place.state() if place is not None else {}
+        node = str((state.get("node") or {}).get("name") or "") if state.get("location") == "sparks" and not (state.get("job") or {}).get("running") else ""
+        health = place.remote_health() if node else {}
+        for m in machines:
+            holds = bool(node) and m["id"] == _machine_id(node)
+            silent = health.get("checked") and health.get("ok") is False if holds else not m["on"] and m["id"] in self._heard
+            apps = sorted((a for a, r in rows.items() if r.get("where") == node and (a == "faustus" or a in self._registry()[1])), key=lambda a: (a != "faustus", a)) if holds else []
+            if m["id"] != "pc" and not silent:
+                if m["on"] and (not holds or health.get("ok")):
+                    self._heard[m["id"]] = now
+                fallen = [a for a in apps if (rows[a].get("remote_state") or rows[a].get("state")) == "down"] if holds and health.get("ok") else []
+                if fallen:
+                    names = {lang: _join((self.called(a, lang) for a in fallen), "y" if lang == "es" else "and") for lang in ("es", "en")}
+                    many = len(fallen) > 1
+                    out.append({"k": "machine", "app": m["id"], "apps": fallen, "since": None, "n": 0, "callers": [], "ids": [], "away": True, "short": {"es": "Parada", "en": "Stopped"}, "at": m["name"],
+                                "text": {"es": f"{names['es']} {'están parados' if many else 'está parado'} en {m['name']}", "en": f"{names['en']} {'are' if many else 'is'} stopped on {m['name']}"}})
+            elif silent:
+                m["on"] = False
+                since = self._heard.get(m["id"]) or (self.sources.get("last-heard", 60.0, self._last_heard, wait=0.3) if holds else None)
+                names = {lang: _join((self.called(a, lang) for a in apps), "y" if lang == "es" else "and") for lang in ("es", "en")}
+                when = since_when(since, now)
+                m["lost"] = {"since": since}
+                out.append({"k": "machine", "app": m["id"], "apps": apps, "since": since, "n": 0, "callers": [], "ids": [], "away": True, "e": str(health.get("error") or "")[:200] if holds else "", "at": m["name"],
+                            "short": {"es": "No responde", "en": "Not answering"},
+                            "detail": {"es": f"No responde{when['es']}" + (f". Allí {'están' if len(apps) > 1 else 'está'} {names['es']}" if apps else ""),
+                                       "en": f"Not answering{when['en']}" + (f". {names['en']} {'live' if len(apps) > 1 else 'lives'} there" if apps else "")},
+                            "text": {"es": f"{m['name']} no responde{when['es']}" + (f". Allí {'están' if len(apps) > 1 else 'está'} {names['es']}" if apps else ""),
+                                     "en": f"{m['name']} is not answering{when['en']}" + (f". {names['en']} {'live' if len(apps) > 1 else 'lives'} there" if apps else "")}})
+        return out
+
+    def _last_heard(self) -> Optional[float]:
+        """The last sign of life of what runs away from this PC, for a Hub that started when it was already silent."""
+        said = [e["ts"] for app in ("faustus", "hermes", "tantalus", "prometheus") for e in self.hub.events.query(source=app, limit=1)]
+        return max(said) if said else None
 
     # -- what waits, what is on its way, what is wrong -------------------------------------------------------------------------------------
     def _waiting(self, listed: dict[str, Any]) -> list[dict[str, Any]]:
         """What waits for a decision, from the one list of the Hub (``GET /api/waiting``), with the window it belongs to."""
         out = []
-        for w in listed.get("items") or listed.get("waiting") or []:
-            uri = w.get("uri") or ""
+        for w in listed.get("waiting") or []:
+            uri, title = w.get("uri") or "", w.get("title") or ""
             app = str(w.get("app") or app_of(uri) or "")
-            out.append({"k": str(w.get("kind") or ""), "id": str(w.get("id") or uri), "app": self.home(app)[0] or (app if app in OUTSIDE else ""), "x": w.get("title") or "", "sub": w.get("sub") or w.get("detail") or {},
-                        "u": uri or None, "t": _epoch(w.get("ts") or w.get("at")), "until": _epoch(w.get("expires")), "img": w.get("image"), "open": w.get("open") or w.get("url") or uri or None,
-                        "do": [a for a in w.get("actions") or [] if isinstance(a, dict) and a.get("path")][:4]})
+            told = isinstance(title, dict)
+            out.append({"k": str(w.get("kind") or ""), "id": str(w.get("id") or uri), "app": self.home(app)[0] or (app if app in OUTSIDE else ""), "x": str(title.get("es") or title.get("en") or "") if told else str(title),
+                        **({"xl": title} if told else {}), "kind": w.get("kind_name") or {}, "sub": w.get("text") or {}, "u": uri or None, "t": w.get("at") or None, "until": w.get("expires"), "img": w.get("image"),
+                        "open": w.get("open") or uri or None, "do": [{k: a[k] for k in ("id", "label", "ask") if a.get(k)} for a in w.get("actions") or [] if isinstance(a, dict) and a.get("id")][:4]})
         return out[:60]
 
     def _trouble(self, rows: dict[str, Any], held: list[dict[str, Any]], jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -890,8 +960,10 @@ class LiveMapFacet(Facet):
             if shot["agents"]:
                 n = len({a["id"] for a in shot["agents"]})
                 parts.append((f"{n} agente{'s' if n > 1 else ''} en el Ágora" if es else f"{n} agent{'s' if n > 1 else ''} in the Agora"))
+            lost = [t for t in shot["trouble"] if t["k"] == "machine"]
+            parts[:0] = [t["text"][lang] for t in lost]
             wrong = next((t for t in shot["trouble"] if t["k"] in ("held", "failing")), None)
-            if wrong:
+            if wrong and not lost:
                 name = self.called(wrong["app"], lang)
                 parts.append((f"{name} está cerrada y la siguen llamando" if wrong["away"] else f"{name} falla") if es else (f"{name} is closed and still being called" if wrong["away"] else f"{name} is failing"))
             if not parts:
@@ -988,7 +1060,7 @@ class LiveMapFacet(Facet):
                 "down": sorted(a for a, p in shot["places"].items() if p["state"] not in UP), "wrong": [{"app": t["app"], "text": t["text"]} for t in shot["trouble"][:3]],
                 "model": {"name": shot["model"]["name"], "state": shot["model"]["state"], "who": [{"who": u["who"], "name": {lang: self.called(u["who"], lang) for lang in ("es", "en")}, "share": round((u["tok"] or u["n"]) / total, 1)} for u in use[:4]],
                           "now": sorted({t["who"] for t in shot["turns"]})},
-                "waiting": [{"app": w.get("app"), "x": w["x"], "sub": w.get("sub") or {}} for w in shot["waiting"][:4]], "waits": len(shot["waiting"]),
+                "waiting": [{"app": w.get("app"), "x": w.get("xl") or w["x"], "sub": w.get("sub") or {}} for w in shot["waiting"][:4]], "waits": len(shot["waiting"]),
                 "way": [{"x": r["x"], "state": r["state"], "app": r["app"]} for r in shot["way"][:4]], "agents": len({a["id"] for a in shot["agents"]})}
 
     def stop_run(self, session: str) -> dict[str, Any]:

@@ -6,7 +6,7 @@ import {glue, span} from '/ui/map.js';
 
 const DAY = 86400, NAMES = 104, ROOM = 156, WORK = new Set(['call', 'turn', 'job', 'made', 'thing', 'gpu', 'news', 'power', 'rule', 'mail', 'agent', 'stall', 'notice']);
 const loc = () => tr('es-ES', 'en-GB'), hhmm = t => new Date(t * 1000).toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'});
-const dayName = t => { const d = new Date(t * 1000), n = new Date(), k = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return k === 0 ? tr('Hoy', 'Today') : k === 1 ? tr('Ayer', 'Yesterday') : d.toLocaleDateString(loc(), {weekday: 'short', day: 'numeric', month: 'short'}).replace(/[.,]/g, ''); };
+const dayName = t => { const d = new Date(t * 1000), n = new Date(), k = Math.round((new Date(n.getFullYear(), n.getMonth(), n.getDate()) - new Date(d.getFullYear(), d.getMonth(), d.getDate())) / 864e5); return k === 0 ? tr('Hoy', 'Today') : k === 1 ? tr('Ayer', 'Yesterday') : k === -1 ? tr('Mañana', 'Tomorrow') : d.toLocaleDateString(loc(), {weekday: 'short', day: 'numeric', month: 'short'}).replace(/[.,]/g, ''); };
 const cut = (c, text, w) => { let t = text; while (t.length > 1 && c.measureText(t + '…').width > w) t = t.slice(0, -1); return t.trimEnd() + '…'; };
 const machine = id => id === 'machine' ? 'pc' : id;
 
@@ -75,6 +75,7 @@ export class Time {
   born(t, n) { const out = []; for (let i = (this.day?.marks.length || 0) - 1; i >= 0 && out.length < n; i--) { const m = this.day.marks[i]; if (m.t <= t + 1 && m.x && (['made', 'thing'].includes(m.k) || m.k === 'job' && ['done', 'failed'].includes(m.w)) && !out.some(o => o.u && o.u === m.u)) out.push(m); } return out; }
   made(id, t) { const out = []; for (let i = (this.day?.marks.length || 0) - 1; i >= 0 && out.length < 5; i--) { const m = this.day.marks[i]; if (m.b === id && m.u && m.t <= t + 1 && ['made', 'thing'].includes(m.k) && !out.some(o => o.u === m.u)) out.push({u: m.u, x: m.x, w: m.w, t: m.t}); } return out; }
   wrong(t) { return this.around(t).filter(r => r.k === 'call' && r.bad / r.n > .5).sort((a, b) => b.bad - a.bad); }
+  until(t) { const day = dayName(t); return day === dayName(this.clock()) ? tr(`Caduca a las ${hhmm(t)}`, `Expires at ${hhmm(t)}`) : tr(`Caduca ${day.toLowerCase()} a las ${hhmm(t)}`, `Expires ${day} at ${hhmm(t)}`); }
   hour(t) { return dayName(t) === dayName(this.clock()) ? hhmm(t) : `${dayName(t).toLowerCase()} ${hhmm(t)}`; }
   marks(t) { const d = this.day; if (!d) return []; const reach = Math.max(d.step, this.rate * .4); return d.marks.filter(m => m.t <= t + d.step / 2 && m.t > t - reach); }
   stateAt(id, t) { const list = this.states?.[id], now = this.S.shot.places[id], live = !now || ['running', 'starting', 'asleep'].includes(now.state) ? 'running' : 'off'; if (!list) return this.day?.open?.[id] ? (this.day.open[id] === 'on' ? 'running' : 'off') : live; let s = this.day.open[id]; for (const c of list) if (c.t <= t) s = c.state; return s === 'off' ? 'off' : 'running'; }

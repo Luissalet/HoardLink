@@ -23,7 +23,7 @@ void main(){
   vec2 d=(p-vec2(z.x*.34,z.y*1.03))/(m*mix(.95,.62,smoothstep(500.*dpr,1400.*dpr,m)));float r=length(d*vec2(1.,1.12));
   float glow=.62*exp(-r*r*2.1)+.42*exp(-r*5.2)+.10;
   vec3 warm=mix(vec3(1.,.865,.655),vec3(1.,.44,.36),red);
-  c+=mix(warm*glow*.50,(vec3(1.,.965,.88)-c)*glow*1.25,day)*lum;
+  c+=mix(warm*glow*.50,(mix(vec3(1.,.965,.88),vec3(.93,.62,.55),red)-c)*glow*1.25,day)*lum;
   // The edge catches it: a thread of light on top, a shadow below.
   float top=1.-smoothstep(0.,1.4*dpr,abs(p.y-.8*dpr));c+=top*mix(.045,.105,on)*mix(1.,1.4,day)*(1.+lum*.9);
   c-=(1.-smoothstep(0.,2.*dpr,z.y-p.y))*.035;

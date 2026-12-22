@@ -10,6 +10,7 @@ import {Time} from '/ui/map_time.js';
 
 export const span = s => { s = Math.max(0, Math.round(s || 0)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min` : `${Math.floor(s / 86400)} ${tr('d', 'd')}`; };
 export const gb = mb => num(mb / 1024, mb < 102400 ? 1 : 0);
+const hhmm = t => new Date(t * 1000).toLocaleTimeString(tr('es-ES', 'en-GB'), {hour: '2-digit', minute: '2-digit'});
 const RATIO = {text: .78, document: .75, deck: 1.78, table: 1.5, image: 1.4, audio: 2.7, video: 1.78, voice: 1.6, mesh: 1.3, print: 1.3, page: .78, design: 1.6, style: 1.6, character: .9, recipe: .78};
 export const ratioOf = t => Math.min(2.8, Math.max(.6, t.r || RATIO[String(t.w || '').split('/')[0]] || 1.35));
 export const bar = (v, neutral = true) => `<div class="h-prog ${neutral ? 'h-neutro' : ''}" style="--v:${Math.max(0, Math.min(1, v || 0)).toFixed(3)}"></div>`;
@@ -73,7 +74,7 @@ export function mount(root, opts = {}) {
     }
     const agent = p.work.find(x => x.k === 'agent'); if (!out.q && agent) { out.q = tr(`${agent.who} la está cambiando`, `${agent.who} is changing it`); out.q2 = agent.x; }
     if (p.bad && !out.lit) {
-      const b = p.bad, who = (b.callers || []).map(called), few = who.slice(0, 2).join(tr(' y ', ' and ')); out.bad = true; out.q = b.k === 'job' ? tr('Falló', 'Failed') : b.away ? tr('Cerrada', 'Closed') : tr('Falla', 'Failing');
+      const b = p.bad, who = (b.callers || []).map(called), few = who.slice(0, 2).join(tr(' y ', ' and ')); out.bad = true; if (b.k === 'machine') return Object.assign(out, {q: L(b.short), q2: b.at, more: b.since ? tr(`, desde las ${hhmm(b.since)}`, `, since ${hhmm(b.since)}`) : ''}); out.q = b.k === 'job' ? tr('Falló', 'Failed') : b.away ? tr('Cerrada', 'Closed') : tr('Falla', 'Failing');
       out.q2 = b.k === 'job' ? b.job : few ? (who.length > 1 ? tr('La llaman ', 'Called by ') : tr('La llama ', 'Called by ')) + few : ''; out.more = b.k !== 'job' && b.n ? `, ${times(b.n)}` : '';
     }
     if (!out.q && p.state === 'starting') out.q = tr('Se está encendiendo', 'Starting');
@@ -87,6 +88,7 @@ export function mount(root, opts = {}) {
   function special(id) {
     const s = S.shot, past = S.at != null, said = past ? time.said(id, S.at) || {} : null;
     if (id === 'faustus') {
+      if (!past && place('faustus')?.bad && !s.turns.length) { const d = doing('faustus'); return {name: 'Faustus', off: true, bad: true, html: `<span class="q mal">${esc(d.q)}</span>` + under(d.q2, d.more)}; }
       const on = s.turns.filter(x => x.state !== 'queued'), q = s.turns.length - on.length, off = !past && place('faustus')?.state === 'down';
       const text = on.length === 1 ? tr('Una conversación', 'One conversation') : tr(`${on.length} conversaciones a la vez`, `${on.length} conversations at once`);
       return {name: 'Faustus', off, lit: past ? said.lit : on.length > 0, html: past ? line(said.q) + under(said.q2) : on.length ? line(text + (q ? tr(`, ${q} en cola`, `, ${q} queued`) : '')) + `<div class="lista">${on.slice(0, 12).map(x => row([title(x.who), x.x].filter(Boolean).join(', '), span(clock() - x.since))).join('')}</div>` : line(off ? tr('Apagado', 'Off') : free())};
@@ -99,10 +101,11 @@ export function mount(root, opts = {}) {
       return {name: m.name || tr('Modelo', 'Model'), off: !past && m.state === 'off', lit: past ? said.lit : busy, html: line(past ? said.q : text) + (use.length ? `<div class="reparto">${use.slice(0, 5).map(u => `<i style="width:${(100 * u.share).toFixed(1)}%"></i>`).join('')}</div>` + under(use.slice(0, 3).map(u => `${title(u.who)} ${Math.round(100 * u.share)} %`).join(', ') + (past ? '' : m.use.hour.length ? tr(' en la última hora', ' in the last hour') : tr(' hoy', ' today'))) : '')};
     }
     const m = s.machines.find(x => x.id === id); if (!m) return null; if (past) { const on = id === 'pc' ? Object.keys(s.places).filter(a => s.places[a].where === 'PC' && time.stateAt(a, S.at) === 'running').length : 0; return {name: m.name, off: false, lit: said.lit, level: .5, html: said.q ? line(said.q) + under(said.q2) : under(on ? apps(on) : '')}; }
+    if (m.lost) return {name: m.name, off: true, bad: true, html: `<span class="q mal">${tr('No responde', 'Not answering')}</span>` + under(m.lost.since ? tr(`desde las ${hhmm(m.lost.since)}`, `since ${hhmm(m.lost.since)}`) : '')};
     const util = (m.util || 0) / 100, using = Object.values(s.places).some(p => p.work.some(w => w.gpu != null && w.state !== 'queued')), meter = (v, t) => `<div class="medidor">${bar(v)}<span>${t}</span></div>`;
     return {name: m.name, off: !m.on, lit: !past && (m.gpus ? using : util > .05), level: m.gpus ? .5 : .25 + util * .6, html: (m.gpus || []).slice(0, 3).map(g => meter(g.used / g.total, `${gb(g.used)} ${tr('de', 'of')} ${gb(g.total)} GB`) + under(g.by.map(title).join(', '))).join('') + (m.total ? meter(m.used / m.total, `${num(m.used / 2 ** 30)} ${tr('de', 'of')} ${num(m.total / 2 ** 30)} GB`) + under([m.temp ? `${num(m.temp)} °C` : '', m.watts ? `${num(m.watts)} W` : ''].filter(Boolean).join(', ')) : '') + under(m.apps ? apps(m.apps) : '') + (m.on ? '' : line(tr('Apagada', 'Off')))};
   }
-  const steady = {};
+  const wrongAt = id => place(id)?.bad || S.shot.machines.find(m => m.id === id)?.lost, steady = {};
   function paint(id) {
     const v = S.box[id]; if (!v) return; const p = place(id), own = !p || id === 'faustus' || id === 'hub' ? special(id) : null; if (!p && !own) return;
     const d = own || doing(id), past = S.at != null, state = past ? time.stateAt(id, S.at) : own ? (own.off ? 'off' : 'running') : UP.has(p.state) ? p.state : 'off', name = own ? own.name : p.name, waits = !past && p?.waits;
@@ -140,19 +143,25 @@ export function mount(root, opts = {}) {
     if (S.at != null) { fill(before_then()); return; }
     const s = S.shot, btn = (a, t, main) => `<button class="h-btn h-btn-s ${main ? 'h-btn-1' : ''}" type="button" data-do="${a}">${esc(t)}</button>`, thing = w => w.u ? `data-hoard-thing="${esc(w.u)}" data-hoard-title="${esc(w.x)}"` : '';
     const pic = w => w.img ? `<img alt="" src="${esc(w.img)}">` : w.u ? `<hoard-preview small fill uri="${esc(w.u)}"></hoard-preview>` : '', head = (w, name) => `<button type="button" class="t" data-do="where">${esc(name)}</button>`;
-    const wait = s.waiting.slice(0, 7).map((w, i) => `<div class="it ${pic(w) ? '' : 'sin'}" data-k="waiting" data-i="${i}" ${thing(w)}>${pic(w) ? `<i>${pic(w)}</i>` : ''}${head(w, w.x)}<small>${esc([L(w.sub), w.app && w.app !== 'agora' ? title(w.app) : ''].filter(Boolean).join(', '))}</small><div class="bot">${w.do.length ? w.do.map((d, j) => btn(`act${j}`, L(d.label) || d.id)).join('') : w.open ? btn('see', tr('Ver', 'See')) : ''}</div></div>`);
+    const wait = s.waiting.slice(0, 7).map((w, i) => `<div class="it ${pic(w) ? '' : 'sin'}" data-k="waiting" data-i="${i}" ${thing(w)}>${pic(w) ? `<i>${pic(w)}</i>` : ''}${head(w, L(w.xl) || w.x)}<small>${esc([L(w.sub) || L(w.kind), w.app && w.app !== 'agora' ? title(w.app) : ''].filter(Boolean).join(', '))}${w.until ? `<br>${esc(time.until(w.until))}` : ''}</small><div class="bot">${w.do.slice(0, 3).map((d, j) => btn(`act${j}`, L(d.label) || d.id)).join('')}${w.do.length < 3 && w.open ? btn('see', tr('Ver', 'See')) : ''}</div></div>`);
     const way_ = s.way.slice(0, 8).map((w, i) => `<div class="it sin ${w.state === 'failed' ? 'mal' : ''}" data-k="way" data-i="${i}" ${thing(w)}>${head(w, w.x || tr('Conversación con Faustus', 'Conversation with Faustus'))}<small>${w.state === 'failed' ? tr('No ha salido. ', 'It did not come out. ') : ''}${esc(L(w.why))}</small>${w.p != null && !['done', 'failed'].includes(w.state) ? bar(w.p, false) : ''}${w.do?.length || w.state === 'done' && w.open ? `<div class="bot">${(w.do || []).map(d => btn(d, {retry: tr('Reintentar', 'Try again'), stop: tr('Parar', 'Stop')}[d])).join('')}${w.state === 'done' && w.open ? btn('see', tr('Abrir', 'Open')) : ''}</div>` : ''}</div>`);
-    const bad = s.trouble.slice(0, 5).map((t, i) => `<div class="it sin mal" data-k="trouble" data-i="${i}">${head(t, title(t.app))}<small>${esc(L(t.text))}${t.e && t.k === 'job' ? `. ${esc(String(t.e).slice(0, 90))}` : ''}</small><div class="bot">${t.away && place(t.app)?.launch ? btn('start', tr('Encender', 'Start')) : ''}${t.ids?.length ? btn('again', tr('Reintentar', 'Try again')) : ''}${t.url ? btn('see', tr('Ver', 'See')) : ''}</div></div>`);
+    const bad = s.trouble.slice(0, 5).map((t, i) => `<div class="it sin mal" data-k="trouble" data-i="${i}">${head(t, title(t.app))}<small>${esc(L(t.detail || t.text))}${t.e && t.k === 'job' ? `. ${esc(String(t.e).slice(0, 90))}` : ''}</small><div class="bot">${t.away && place(t.app)?.launch ? btn('start', tr('Encender', 'Start')) : ''}${t.ids?.length ? btn('again', tr('Reintentar', 'Try again')) : ''}${t.url ? btn('see', tr('Ver', 'See')) : ''}</div></div>`);
     fill([['waiting', wait.length ? `<h2>${tr('Te espera', 'Waits for you')} <span class="h-ins h-ins-on">${s.waiting.length}</span></h2>${wait.join('')}` : ''], ['way', way_.length ? `<h2>${tr('En camino', 'On its way')}</h2>${way_.join('')}` : ''], ['bad', bad.length ? `<h2>${tr('Falla', 'Failing')}</h2>${bad.join('')}` : '']]);
   }
+  /** Asks for what an answer needs, in the place of its buttons. null when it is let go. */
+  const wanted = (b, ask) => new Promise(done => {
+    const row = b.parentElement, was = [...row.children], form = document.createElement('form'), field = document.createElement(ask.options ? 'select' : 'input'), name = L(ask.label); form.className = 'pide'; field.className = 'h-campo'; field.setAttribute('aria-label', name);
+    if (ask.options) for (const o of ask.options) field.add(new Option(L(o.label) || o.name || o.id || o.value || o, o.id ?? o.value ?? o)); else field.placeholder = name; const end = v => { row.replaceChildren(...was); done(v); };
+    form.innerHTML = `<button class="h-btn h-btn-s h-btn-1" type="submit">${tr('Enviar', 'Send')}</button><button class="h-btn h-btn-s h-btn-0" type="button">${tr('Dejarlo', 'Leave it')}</button>`; form.prepend(field); form.onsubmit = e => { e.preventDefault(); if (field.value) end(field.value); }; form.lastChild.onclick = () => end(null); form.onkeydown = e => { if (e.key === 'Escape') { e.stopPropagation(); end(null); } }; row.replaceChildren(form); field.focus();
+  });
   async function act(b) {
     if (b.dataset.do === 'then') { open(S.box[b.dataset.app] ? b.dataset.app : 'faustus', b.dataset.u || null); return; }
     const it = b.closest('.it'), k = it.dataset.k, w = S.shot[k]?.[+it.dataset.i], a = b.dataset.do; if (!w) return;
     if (a === 'where') { S.trail = w.path?.length > 1 ? {path: w.path, bad: w.state === 'failed'} : w.callers ? {path: [w.callers[0], w.app], bad: true} : null; open(S.box[w.app] ? w.app : 'faustus', w.u && place(w.app) && w.u.startsWith(`hoard://${w.app}/`) ? w.u : null, true); return; }
     if (a === 'see') { const url = String(w.open || w.url || ''); if (url.startsWith('hoard://')) gestures()?.openThing?.({uri: url}); else if (url) (url.startsWith('/#') ? location.assign(url) : window.open(url, '_blank', 'noopener')); return; }
-    b.disabled = true; const todo = a.startsWith('act') ? w.do[+a.slice(3)] : null;
-    const r = todo ? await api(todo.path, todo.body || {}) : a === 'retry' ? await api('/api/materials/convert/resume', {id: w.id, confirm: true}) : a === 'stop' ? await api('/api/map/stop-run', {session: w.id}) : a === 'start' ? await api(`/api/apps/${encodeURIComponent(w.app)}/start`, {}) : await api('/api/stalled-calls/retry', {app: w.via || w.app});
-    b.disabled = false; note(r.ok ? (todo ? L(todo.done) || L(todo.label) : {retry: tr('Otra vez en marcha', 'Under way again'), stop: tr('Parado', 'Stopped'), start: tr('Encendiendo', 'Starting'), again: tr('Se vuelve a intentar', 'Trying again')}[a]) : L(r.error) || tr('No se ha podido', 'It could not be done')); if (todo && r.ok) it.remove();
+    const todo = a.startsWith('act') ? w.do[+a.slice(3)] : null; let value; if (todo?.ask) { value = await wanted(b, todo.ask); if (value == null) return; }
+    b.disabled = true; const r = todo ? await api('/api/waiting/act', {id: w.id, action: todo.id, ...(value != null ? {value} : {})}) : a === 'retry' ? await api('/api/materials/convert/resume', {id: w.id, confirm: true}) : a === 'stop' ? await api('/api/map/stop-run', {session: w.id}) : a === 'start' ? await api(`/api/apps/${encodeURIComponent(w.app)}/start`, {}) : await api('/api/stalled-calls/retry', {app: w.via || w.app});
+    b.disabled = false; note(r.ok ? (todo ? L(todo.label) : {retry: tr('Otra vez en marcha', 'Under way again'), stop: tr('Parado', 'Stopped'), start: tr('Encendiendo', 'Starting'), again: tr('Se vuelve a intentar', 'Trying again')}[a]) : L(r.error) || tr('No se ha podido', 'It could not be done')); if (todo && r.ok) it.remove();
   }
 
   // -- where everything goes ---------------------------------------------------------------------------------------------------------------------
@@ -215,7 +224,7 @@ export function mount(root, opts = {}) {
     if (S.trail?.path) S.trail.path.forEach((b, i, l) => { if (i) seg(l[i - 1], b, .85, S.trail.bad && i === l.length - 1 ? 1 : 2, 1.6); });
   }
   function frame(now) {
-    raf = 0; if (!S.shot || document.hidden) { before = 0; return; }
+    raf = 0; if (!S.shot && light && !document.hidden) light.draw({panes: [], lines: [], day: day()}); if (!S.shot || document.hidden) { before = 0; return; }
     // Thirty pictures a second are enough for a screen across the room, and for what the Hub asks by itself all day.
     if (before && now - before < 30 && S.now === S.to && !time.playing() && (S.far || S.pulses.every(u => u.i < .5))) { wake(); return; }
     const real = before ? (now - before) / 1000 : .016, dt = Math.min(.1, real); before = now; let fast = false, slow = false;
@@ -223,8 +232,8 @@ export function mount(root, opts = {}) {
     if (time.playing()) { time.step(Math.min(1, real)); fast = true; } S.look += (S.lookTo - S.look) * Math.min(1, dt * 7); if (Math.abs(S.lookTo - S.look) > .003) fast = true;
     const past = S.at != null ? time.levels(S.at) : null, panes = [];
     for (const id in S.box) {
-      const r = S.now.rects[id], bad = !past && place(id)?.bad; if (!r) continue; S.imp[id] = past ? 0 : (S.imp[id] || 0) * Math.exp(-dt / 2.6); if (S.imp[id] < .004) S.imp[id] = 0; S.red[id] = Math.max(bad && !steady[id] ? 1 : 0, (S.red[id] || 0) * Math.exp(-dt / 2.2));
-      const goal = past ? past[id]?.l || 0 : Math.min(1.15, Math.max(steady[id] || 0, bad ? .16 : 0) + S.imp[id] * .8), was = S.lum[id] || 0, l = was + (goal - was) * (1 - Math.exp(-dt / (past ? .10 : goal > was ? .07 : .45))); S.lum[id] = Math.abs(goal - l) < .003 ? goal : l; if (S.lum[id] !== goal || S.imp[id]) slow = true;
+      const r = S.now.rects[id], bad = !past && wrongAt(id); if (!r) continue; S.imp[id] = past ? 0 : (S.imp[id] || 0) * Math.exp(-dt / 2.6); if (S.imp[id] < .004) S.imp[id] = 0; S.red[id] = Math.max(bad && !steady[id] ? 1 : 0, (S.red[id] || 0) * Math.exp(-dt / 2.2));
+      const goal = past ? past[id]?.l || 0 : Math.min(1.15, Math.max(steady[id] || 0, bad ? (bad.k === 'job' ? .16 : .3) : 0) + S.imp[id] * .8), was = S.lum[id] || 0, l = was + (goal - was) * (1 - Math.exp(-dt / (past ? .10 : goal > was ? .07 : .45))); S.lum[id] = Math.abs(goal - l) < .003 ? goal : l; if (S.lum[id] !== goal || S.imp[id]) slow = true;
       const e = S.box[id].dataset.e; panes.push({x: r.x, y: r.y, w: Math.max(0, r.w), h: Math.max(0, r.h), on: e === 'off' ? 0 : e === 'asleep' ? .74 : 1, lum: S.lum[id] * (S.focus === id ? 1 - .78 * S.z : 1), red: past ? past[id]?.red || 0 : S.red[id], tilt: tiltOf(id), near: S.near === id ? 1 : 0}); if (!light) S.box[id].style.setProperty('--l', S.lum[id].toFixed(2));
     }
     if (light) { const o = stage.getBoundingClientRect(), p = root.getBoundingClientRect(), segs = []; if (!time.tall()) lines(now, segs); light.draw({panes: time.tall() ? [] : panes, lines: segs, day: day(), look: S.look, dx: o.left - p.left, dy: o.top - p.top}); }
@@ -240,12 +249,18 @@ export function mount(root, opts = {}) {
 
   // -- news from the Hub ---------------------------------------------------------------------------------------------------------------------------
   function all(shot) {
-    const first = !S.shot; S.skew = shot.at - Date.now() / 1000; S.shot = shot; S.verbs = (shot.verbs || []).map(([r, es, en]) => [new RegExp(r), es, en]); S.ring = shot.recent || []; windows(); column(); size(); say(); pane.news();
+    const first = !S.shot || !!S.shot.drawn; S.skew = shot.at - Date.now() / 1000; S.shot = shot; S.verbs = (shot.verbs || []).map(([r, es, en]) => [new RegExp(r), es, en]); S.ring = shot.recent || []; windows(); column(); size(); say(); pane.news(); keep();
     if (first) { time.load(); if (opts.app) open(opts.app); if (opts.uri) open(/^hoard:\/\/([a-z0-9_-]+)/.exec(opts.uri)?.[1], opts.uri); if (opts.at) time.go(+opts.at); }
   }
   function patch(p) {
     const {places = {}, gone = [], ...rest} = p, touched = new Set(Object.keys(places)); Object.assign(S.shot, rest); Object.assign(S.shot.places, places); gone.forEach(k => delete S.shot.places[k]); if (rest.at) S.skew = rest.at - Date.now() / 1000; if (rest.floors || rest.machines || gone.length) windows();
     if (rest.turns || rest.model) touched.add('faustus').add('model'); if (rest.agents) touched.add('agora'); rest.machines?.forEach(m => touched.add(m.id)); if (S.at == null) touched.forEach(paint); if (S.at == null && (rest.waiting || rest.way || rest.trouble)) column(); if (rest.say) say(); pane.news(touched); wake();
+  }
+  const KEPT = 'hub.map';
+  function keep() { try { const s = S.shot; localStorage.setItem(KEPT, JSON.stringify({floors: s.floors, places: Object.fromEntries(Object.entries(s.places).map(([k, p]) => [k, {name: p.name, state: p.state, where: p.where}])), machines: s.machines.map(m => ({id: m.id, name: m.name})), model: s.model.name})); } catch (_) { /* this visit only */ } }
+  function drawn() {
+    let k = null; try { k = JSON.parse(localStorage.getItem(KEPT) || 'null'); } catch (_) { /* nothing kept */ } if (!k?.floors || S.shot) return;
+    S.shot = {drawn: true, at: Date.now() / 1000, floors: k.floors, places: Object.fromEntries(Object.entries(k.places).map(([id, p]) => [id, {...p, work: []}])), machines: k.machines.map(m => ({...m, on: true, gpus: []})), model: {name: k.model, state: 'unknown', busy: 0, servers: [], use: {hour: [], day: []}}, turns: [], flows: [], agents: [], waiting: [], way: [], trouble: [], say: {es: '', en: ''}}; windows(); size();
   }
   function connect() {
     source?.close(); source = new EventSource('/api/map/stream'); const on = (n, f) => source.addEventListener(n, e => { try { f(JSON.parse(e.data)); } catch (x) { console.error(x); } });
@@ -274,5 +289,5 @@ export function mount(root, opts = {}) {
   const far = () => { const on = !!opts.screen || document.fullscreenElement === root; root.classList.toggle('lejos', on); S.far = on; requestAnimationFrame(size); }; document.addEventListener('fullscreenchange', far);
   const hand = () => { if (!S.far) return; root.classList.add('mano'); clearTimeout(hand.t); hand.t = setTimeout(() => root.classList.remove('mano'), 4000); }; root.addEventListener('pointermove', hand, {passive: true}); root.addEventListener('pointerdown', hand, {passive: true});
   const themed = () => { time.draw(); wake(); }, ready = () => { for (const id in S.box) S.box[id]._k = ''; paintAll(); }, ro = new ResizeObserver(size); ro.observe(root); addEventListener('hub:theme', themed); document.addEventListener('visibilitychange', seen); document.addEventListener('hoard-gestures', ready, {once: true});
-  if (opts.screen) document.documentElement.requestFullscreen?.().catch(() => {}); connect(); const self = {S, open, back, time, light: () => light, close() { clearInterval(beat); clearTimeout(seen.t); source?.close(); source = null; ro.disconnect(); document.removeEventListener('visibilitychange', seen); document.removeEventListener('fullscreenchange', far); clearTimeout(hand.t); document.removeEventListener('hoard-gestures', ready); removeEventListener('hub:theme', themed); cancelAnimationFrame(raf); root.replaceChildren(); root.className = ''; }}; window.hoardMap = self; return self;
+  if (opts.screen) document.documentElement.requestFullscreen?.().catch(() => {}); drawn(); connect(); const self = {S, open, back, time, light: () => light, close() { clearInterval(beat); clearTimeout(seen.t); source?.close(); source = null; ro.disconnect(); document.removeEventListener('visibilitychange', seen); document.removeEventListener('fullscreenchange', far); clearTimeout(hand.t); document.removeEventListener('hoard-gestures', ready); removeEventListener('hub:theme', themed); cancelAnimationFrame(raf); root.replaceChildren(); root.className = ''; }}; window.hoardMap = self; return self;
 }

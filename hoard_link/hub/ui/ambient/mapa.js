@@ -29,13 +29,13 @@ export default {
   events: ['faustus.turn.*', 'materials.*', '*.job.*', 'hub.calls.*', 'hub.app.*', 'hub.lease.*', 'proposal.*', 'night.*', 'waiting.*', 'agora.task.*'],
   load: ctx => ctx.api('/api/map/now'),
   paint(root, d, ctx) {
-    if (!d?.floors) return; const say = v => esc(ctx.L(v)), lit = new Set(d.lit), down = new Set(d.down), wrong = new Set(d.wrong.map(w => w.app)), busy = new Map(d.working.map(w => [w.app, w])), wide = ctx.w >= ctx.h;
+    if (!d?.floors) return; const say = v => esc(typeof v === 'string' ? v : ctx.L(v)), lit = new Set(d.lit), down = new Set(d.down), wrong = new Set(d.wrong.map(w => w.app)), busy = new Map(d.working.map(w => [w.app, w])), wide = ctx.w >= ctx.h;
     const pane = (id, name, on, bad, off) => `<div class="am-v ${on ? 'luz' : bad ? 'mal' : off ? 'no' : ''}">${on || bad ? `<span>${esc(name)}</span>` : ''}</div>`;
     const wing = (apps, row, col) => `<div class="am-ala" style="grid-row:${row};grid-column:${col}">${apps.map(a => pane(a, d.names[a], lit.has(a), wrong.has(a), down.has(a))).join('')}</div>`, n = d.floors.length;
     const talking = d.model.now.length > 0, house = d.floors.map((f, i) => wing(f[0] || [], i + 1, 1) + wing(f[1] || [], i + 1, 3)).join('') +
       `<div class="am-eje" style="grid-row:1/${n + 1}">${pane('faustus', 'Faustus', talking)}${pane('hub', 'Hub', false)}${pane('agora', ctx.L({es: 'Ágora', en: 'Agora'}), d.agents > 0)}</div><div class="am-suelo" style="grid-row:${n + 1}">${pane('model', d.model.name || ctx.L({es: 'Modelo', en: 'Model'}), talking, false, d.model.state === 'off')}${pane('pc', 'PC', false)}</div>`;
     const lines = [];
-    if (d.waits) lines.push(`<li class="toca"><b>${d.waits}</b><span>${say(d.waits === 1 ? {es: 'te espera', en: 'waits for you'} : {es: 'te esperan', en: 'wait for you'})}${d.waiting[0]?.x ? `: ${esc(d.waiting[0].x)}` : ''}</span></li>`);
+    if (d.waits) lines.push(`<li class="toca"><b>${d.waits}</b><span>${say(d.waits === 1 ? {es: 'te espera', en: 'waits for you'} : {es: 'te esperan', en: 'wait for you'})}${d.waiting[0]?.x ? `: ${say(d.waiting[0].x)}` : ''}</span></li>`);
     for (const w of d.working.slice(0, 4)) lines.push(`<li><b>${esc(w.name)}</b><span>${say(w.text)}</span>${w.p != null ? `<i style="--v:${w.p}"></i>` : ''}</li>`);
     if (d.model.who.length > 1 || d.model.who.length && d.model.who[0].who !== 'faustus') lines.push(`<li><b>${esc(d.model.name || 'Modelo')}</b><span>${d.model.who.slice(0, 3).map(w => `${say(w.name)} ${Math.round(w.share * 100)} %`).join(', ')}</span></li>`);
     for (const w of d.wrong.slice(0, 2)) if (!busy.has(w.app)) lines.push(`<li><b>${esc(d.names[w.app] || w.app)}</b><span>${say(w.text)}</span></li>`);

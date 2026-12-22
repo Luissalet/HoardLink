@@ -150,8 +150,12 @@ def test_who_uses_the_model_and_a_turn_that_goes_on(house):
     shot = wait_for(lambda: next((s for s in [facet.build(wait=1)] if s["turns"] and s["model"]["use"]["hour"]), None), 8, .1)
     assert [(u["who"], u["tok"]) for u in shot["model"]["use"]["hour"]] == [("you", 3000), ("kafka", 1000)]
     assert [(t["who"], t["x"]) for t in shot["turns"]] == [("kafka", "Leer un papel")] and shot["say"]["es"].startswith("Faustus atiende a Kafka")
-    hub.events.emit("faustus.turn.completed", {"session_id": "c", "model": "big", "origin": {"kind": "app", "name": "kafka"}}, source="faustus")
+    hub.events.emit("faustus.turn.ended", {"id": "c:1", "session_id": "c", "status": "error"}, source="faustus")          # it left no reply, and it is over all the same
     assert wait_for(lambda: not facet.build()["turns"], 5, .1)
+    hub.events.emit("faustus.turn.ended", {"id": "d:1", "session_id": "d", "status": "ok"}, source="faustus")
+    hub.events.emit("faustus.turn.started", {"id": "d:1", "session_id": "d", "model": "big"}, source="faustus")
+    time.sleep(.8)
+    assert not facet.build()["turns"]
 
 
 def test_a_conversion_shows_on_its_way_and_where_it_came_from(family):  # noqa: F811
@@ -168,6 +172,21 @@ def test_a_conversion_shows_on_its_way_and_where_it_came_from(family):  # noqa: 
     assert row["path"] == ["reader", "slides"] and "→" not in row["x"] and row["why"]["es"].startswith("Hecho en")
     assert any(m["k"] == "made" and (m["a"], m["b"]) == ("reader", "slides") for m in facet.past.moves(time.time() - 600, time.time() + 1))
     assert http_free(hub, "/api/map/why", uri=row["u"])["way"] and tools.call(hub, "hub_map", {"about": "cafe"})["way"][0]["id"] == row["id"]
+
+
+def test_what_waits_is_the_one_list_of_the_hub_with_its_answers(house, monkeypatch):
+    from hoard_link.hub import waiting as w
+    hub, _gate = house
+    rows = [w.row("proposal:links/1", "proposal", {"es": "Cambios en una nota", "en": "Changes to a note"}, app="links", uri="hoard://links/note/1", at=time.time(), expires=time.time() + 3600, text={"es": "2 cambios", "en": "2 changes"},
+                  actions=[w.action("keep", w.KEEP, "/api/x/decide", {"d": "keep"}), w.action("answer", {"es": "Contestar", "en": "Answer"}, "/api/x/decide", ask={"arg": "text", "label": {"es": "Qué", "en": "What"}})])]
+    monkeypatch.setattr(hub.facet("night"), "waiting", lambda: rows, raising=False)
+    facet = hub.facet("live_map")
+    shot = wait_for(lambda: next((s for s in [facet.build(wait=1)] if s["waiting"]), None), 10, .1)
+    mine = shot["waiting"][0]
+    assert (mine["app"], mine["x"], mine["xl"]["en"], mine["kind"]["es"], mine["sub"]["en"]) == ("links", "Cambios en una nota", "Changes to a note", "Propuesta", "2 changes")
+    assert [a["id"] for a in mine["do"]] == ["keep", "answer"] and mine["do"][1]["ask"]["arg"] == "text" and mine["until"]
+    assert shot["places"]["links"]["waits"] == 1 and "1 cosa te espera" in shot["say"]["es"] and facet.now()["waits"] == 1
+    assert http_free(hub, "/api/map/why", app="links")["text"]["es"] == "Cambios en una nota: 2 cambios"
 
 
 def test_the_tool_answers_now_one_app_and_an_earlier_moment(house):
@@ -231,3 +250,28 @@ const calm = layout({floors, cellar, W: 1100, H: 720}); assert.equal(next(calm, 
     assert done.returncode == 0, done.stderr[-1500:]
     for name in ("map.js", "map_inside.js", "map_time.js", "map_light.js"):
         assert subprocess.run(["node", "--check", "--input-type=module"], input=(UI / name).read_text(encoding="utf-8"), capture_output=True, text=True, timeout=30).returncode == 0, name
+
+
+def test_a_machine_that_stops_answering_is_said_first_with_what_lives_there(house, monkeypatch):
+    hub, _gate = house
+    facet, healthy = hub.facet("live_map"), {"ok": True}
+    away = {"kafka", "faustus"}
+    monkeypatch.setattr(hub.placement, "_refresh_urls_later", lambda: None)
+    monkeypatch.setattr(hub.placement, "state", lambda: {"location": "sparks", "node": {"name": "Spark3", "ssh": "x"}, "job": {"running": False}})
+    monkeypatch.setattr(hub.placement, "remote_health", lambda since=0: {"checked": time.time(), "ok": healthy["ok"], "apps": {a: {"service": "active", "http": "200", "healthy": True} for a in away}, "error": "" if healthy["ok"] else "timed out"})
+    monkeypatch.setattr(hub.placement, "remote_app", lambda a: {"state": "running" if healthy["ok"] else "down", "where": "Spark3", "url": "", "detail": "", "checked": 1} if a in away else None)
+
+    def shot():
+        facet.sources.stale("apps")
+        hub.invalidate_snapshot()
+        return facet.build(wait=2)
+    before = wait_for(lambda: next((s for s in [shot()] if s["places"]["kafka"]["where"] == "Spark3"), None), 10, .1)
+    assert not any(t["k"] == "machine" for t in before["trouble"]) and next(m for m in before["machines"] if m["id"] == "spark3")["on"]
+    healthy["ok"] = False
+    after = wait_for(lambda: next((s for s in [shot()] if any(t["k"] == "machine" for t in s["trouble"])), None), 10, .1)
+    lost = after["trouble"][0]
+    assert lost["at"] == "Spark 3" and lost["apps"] == ["faustus", "kafka"] and abs(lost["since"] - time.time()) < 60
+    assert after["say"]["es"].startswith("Spark 3 no responde desde las ") and "Faustus y Kafka" in after["say"]["es"]
+    assert after["places"]["kafka"]["bad"]["short"]["en"] == "Not answering" and after["places"]["faustus"]["bad"]["at"] == "Spark 3"
+    machine = next(m for m in after["machines"] if m["id"] == "spark3")
+    assert machine["on"] is False and machine["lost"]["since"] == lost["since"]

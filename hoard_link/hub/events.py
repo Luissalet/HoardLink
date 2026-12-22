@@ -32,7 +32,7 @@ MAX_DATA_BYTES = 16 * 1024
 DEFAULT_KEEP = 20000        # non-trace rows kept after a prune
 DEFAULT_KEEP_INTERNAL = 5000   # of the machinery's own rows below, kept apart so they never push out what the apps say
 INTERNAL_TYPES = ("hub.call", "agent.call", "web.fetch", "web.search", "faustus.turn.completed",
-                  "agora.usage.reported", "agora.agent.heartbeat", "faustus.turn.started")
+                  "agora.usage.reported", "agora.agent.heartbeat", "faustus.turn.started", "faustus.turn.ended")
 #: What stays of these once their rows are gone: how many there were in each minute, told apart by these fields of their data
 #: (``EventLog.minutes``). Enough to see how a day went months later, for a few bytes a minute.
 COUNTED: dict[str, tuple[str, ...]] = {"hub.call": ("caller", "app", "tool"), "agent.call": ("caller", "tool"), "web.fetch": ("caller",),
