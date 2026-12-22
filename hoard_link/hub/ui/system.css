@@ -61,7 +61,7 @@
 :is(#sys,dialog) textarea{height:auto;min-height:64px;padding:6px 9px;resize:vertical;line-height:19px}
 :is(#sys,dialog) :is(input:not([type=checkbox],[type=radio],[type=range]),textarea,select):hover{box-shadow:inset 0 0 0 1px var(--hoard-tinta-off)}
 :is(#sys,dialog) :is(input:not([type=checkbox],[type=radio],[type=range]),textarea,select):focus{box-shadow:inset 0 0 0 1px var(--hoard-acento),0 0 0 1px var(--hoard-acento)}
-:is(#sys,dialog) select:not(.h-sel):not([multiple]){appearance:none;cursor:pointer;padding-right:24px;background:linear-gradient(45deg,transparent 50%,var(--hoard-tinta-2) 50%) calc(100% - 13px) 55%/4px 4px no-repeat,linear-gradient(-45deg,transparent 50%,var(--hoard-tinta-2) 50%) calc(100% - 9px) 55%/4px 4px no-repeat,linear-gradient(var(--hoard-tecla-alta),var(--hoard-tecla));box-shadow:inset 0 1px 0 var(--hoard-filo),0 0 0 1px var(--hoard-borde),var(--hoard-s1)}
+:is(#sys,dialog) select:not([multiple]){appearance:none;cursor:pointer;padding-right:24px;background:linear-gradient(45deg,transparent 50%,var(--hoard-tinta-2) 50%) calc(100% - 13px) 55%/4px 4px no-repeat,linear-gradient(-45deg,transparent 50%,var(--hoard-tinta-2) 50%) calc(100% - 9px) 55%/4px 4px no-repeat,linear-gradient(var(--hoard-tecla-alta),var(--hoard-tecla));box-shadow:inset 0 1px 0 var(--hoard-filo),0 0 0 1px var(--hoard-borde),var(--hoard-s1)}
 :is(#sys,dialog) select option{background:var(--hoard-alza);color:var(--hoard-tinta)}
 :is(#sys,dialog) ::placeholder{color:var(--hoard-tinta-3)}
 :is(#sys,dialog) input[type=checkbox]{appearance:none;width:15px;height:15px;min-height:0;margin:0;padding:0;border:0;border-radius:var(--hoard-r1);flex:none;cursor:pointer;background:var(--hoard-pozo);box-shadow:inset 0 0 0 1px var(--hoard-tinta-off);vertical-align:-3px}

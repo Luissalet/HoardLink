@@ -42,4 +42,4 @@
 .en-cab,.en-enc{grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 4px;min-height:44px}.en-cab .en-va{grid-column:1/-1;grid-row:2}.en-cab>small{display:none}.en-cab b{white-space:normal}
 .en-cuerpo{padding-left:4px}.en-det,.en-parte{padding-left:4px;padding-right:4px;margin-left:0}
 .en-acc .h-btn,.en-sec .h-btn,.en-elige .h-btn,.en-sigue .h-btn,.en-sigue .h-campo,.en-hoja footer .h-btn,.en-hoja .h-campo:not(textarea),.en-hoja .h-sel{height:40px}
-.en-hoja{width:100vw;border-radius:0}.en-tres{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.en-hoja{width:100vw;border-radius:0}.en-tres{grid-template-columns:repeat(2,minmax(0,1fr))}.en-tres>:first-child:not([data-n]){grid-column:1/-1}}
