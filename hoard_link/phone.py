@@ -75,7 +75,8 @@ def private_network(port: int, *, https: Optional[int] = None, run: Optional[Run
 
     ``state``: ``missing`` (no client on this computer), ``off`` (installed, not connected) or ``ready``. ``published``
     is true when this machine's name already leads to ``port``; ``url`` is then where. ``public`` is true when that
-    address is also open to the internet."""
+    address is also open to the internet, and ``door`` when who leads there is the Hub, which has opened this whole
+    computer to the phone (``hub/travel_phone.py``): the address is the same and closing it is not this app's business."""
     run = run or _run
     https = https or port
     code, text = run(["status", "--json"], STATUS_TIMEOUT_S)
@@ -88,13 +89,14 @@ def private_network(port: int, *, https: Optional[int] = None, run: Optional[Run
         return {**out, "state": "off"}
     out.update(state="ready", name=name)
     served = _json(run(["serve", "status", "--json"], STATUS_TIMEOUT_S)[1])
-    wanted = re.compile(rf"^https?://(?:127\.0\.0\.1|localhost|\[::1\]):{port}/?$")
+    door = f"http://127.0.0.1:{20000 + port % 10000}"
+    wanted = re.compile(rf"^(?:https?://(?:127\.0\.0\.1|localhost|\[::1\]):{port}|{re.escape(door)})/?$")
     for host, site in (served.get("Web") or {}).items():
         proxy = str(((site.get("Handlers") or {}).get("/") or {}).get("Proxy") or "")
         host_name, _, host_port = str(host).rpartition(":")
         if host_name.lower() == name and wanted.match(proxy):
             out.update(published=True, url=f"https://{name}" + ("" if host_port == "443" else f":{host_port}"),
-                       public=bool((served.get("AllowFunnel") or {}).get(host)))
+                       public=bool((served.get("AllowFunnel") or {}).get(host)), **({"door": True} if proxy.rstrip("/") == door else {}))
             if host_port == str(https):
                 break
     return out
@@ -117,10 +119,10 @@ def publish(port: int, *, https: Optional[int] = None, run: Optional[Runner] = N
 
 
 def withdraw(port: int, *, https: Optional[int] = None, run: Optional[Runner] = None) -> dict[str, Any]:
-    """Close what :func:`publish` opened. Anything else the machine serves stays."""
+    """Close what :func:`publish` opened. Anything else the machine serves stays, the Hub's door too."""
     run = run or _run
     now = private_network(port, https=https, run=run)
-    if now["published"]:
+    if now["published"] and not now.get("door"):
         served = now["url"].rpartition(":")[2] if now["url"].count(":") == 2 else "443"
         run(["serve", f"--https={served}", "off"], SERVE_TIMEOUT_S)
         now = private_network(port, https=https, run=run)

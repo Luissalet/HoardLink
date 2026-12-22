@@ -40,6 +40,15 @@ def test_publish_and_withdraw_touch_only_this_app():
     assert list(client.web) == ["pc.tail1.ts.net:443"]
 
 
+def test_the_door_of_the_hub_is_already_the_address_of_the_app():
+    client = Client()
+    client.web["pc.tail1.ts.net:5196"] = {"Handlers": {"/": {"Proxy": "http://127.0.0.1:25196"}}}      # the whole computer, open to the phone
+    found = phone.publish(5196, run=client)
+    assert (found["published"], found["url"], found["door"]) == (True, "https://pc.tail1.ts.net:5196", True)
+    assert phone.withdraw(5196, run=client)["published"] is True and list(client.web) == ["pc.tail1.ts.net:5196"]
+    assert not any(call[0] == "serve" and call[1] != "status" for call in client.calls)
+
+
 def test_what_is_missing_is_said():
     assert phone.private_network(5196, run=lambda args, timeout: (127, ""))["state"] == "missing"
     assert phone.publish(5196, run=Client(state="Stopped"))["state"] == "off"
