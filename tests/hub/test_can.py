@@ -279,6 +279,17 @@ def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
     assert opened["ok"] and opened["url"].endswith("/#/maps/m1") and can.begin({"id": "open", "app": "book", "path": "javascript:x"})["ok"] is False
 
 
+def test_several_pieces_in_a_sentence_are_an_order(house, monkeypatch):
+    hub, _, _ = house
+    can, orders = hub.facet("can"), hub.facet("orders")
+    monkeypatch.setattr(orders, "plan", lambda args: {"ok": True, "time": "minutes", "things": [{"uri": "hoard://book/map/m1", "used": True}], "pieces": [
+        {"name": says("Cartel", "Poster"), "type": "image", "app": "book", "does": says("Dibuja el cartel")}, {"name": says("Maqueta", "Scale model"), "type": "mesh", "app": "workshop", "does": says("Recorta la imagen")}]})
+    first = can.plans("un cartel del mapa y su modelo 3D")["plans"][0]
+    assert first["id"] == "order" and first["does"]["es"] == "Encarga 2 piezas: cartel y maqueta" and first["path"].startswith("#orders/new?words=un+cartel") and first["with"]["title"] == "Costa de Valdehierro"
+    assert can.begin({"id": "open", "app": "hub", "path": first["path"]})["url"].endswith(first["path"])
+    assert all(p["id"] != "order" for t in ("imprimir el mapa", "un cartel del mapa") for p in can.plans(t)["plans"])
+
+
 def test_everything_there_is_and_ranking_the_options_of_others(house):
     hub, _, _ = house
     can = hub.facet("can")

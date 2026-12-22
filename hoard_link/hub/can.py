@@ -29,10 +29,10 @@ import urllib.error
 import urllib.request
 from datetime import date, datetime
 from typing import Any, Iterable, Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from .. import fam_materials as fm
-from . import dojo
+from . import desktop, dojo, order_words, ui_session
 from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, through_a_picture
 from .can_meaning import Meaning
 from .can_news import News
@@ -41,6 +41,7 @@ from .can_things import rank
 from .can_trial import Trials
 from .core import hosted_module
 from .facets import Facet, Request, deny_anonymous
+from .find_words import low
 from .say_words import Item, Names
 
 logger = logging.getLogger("hoard_hub.can")
@@ -365,8 +366,35 @@ class CanFacet(Facet):
         found = search(near)
         if near is None and not (found and found[0].sure) and (hint := self.meaning.near(asked.text)):
             found = search(hint)                                      # its words were not enough: what it means
-        return {"ok": True, "q": asked.text, "plans": [self.shown(cat, p, asked.text, used) for p in found], "named": [self.card(cat, t) for t in things[:5]],
+        shown = [self.shown(cat, p, asked.text, used) for p in found]
+        several = self._several(cat, asked.text, uri)
+        return {"ok": True, "q": asked.text, "plans": ([several] if several else []) + shown[:limit - 1 if several else limit], "named": [self.card(cat, t) for t in things[:5]],
                 "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+
+    def _several(self, cat: Catalogue, text: str, uri: str) -> Optional[dict[str, Any]]:
+        """«El arte de Inés, su modelo 3D y una figura» are several pieces: an order (facet ``orders``), which is shown whole in
+        its page before anything starts."""
+        orders = self.hub.facet("orders")
+        if orders is None or not re.search(r",|\b(?:y|e|and)\b", low(text)):
+            return None
+        if len({w.noun.es for w in order_words.read(text, nouns=order_words.own_nouns(self.hub.apps)).wants}) < 2:
+            return None
+        try:
+            made = orders.plan({"words": text, "things": [uri] if uri else []})
+        except Exception:  # noqa: BLE001 - what one thing alone can be done is still answered
+            logger.exception("could not plan an order from a sentence")
+            return None
+        pieces = [p for p in made.get("pieces") or [] if not p.get("implicit")]
+        if len(pieces) < 2 or made.get("unclear"):
+            return None
+        names = {lang: [str((p.get("name") or {}).get(lang) or p.get("title") or "").lower() for p in pieces] for lang in ("es", "en")}
+        thing = next((t for t in made.get("things") or [] if t.get("used") and t.get("uri")), None)
+        row = self.materials.look(thing["uri"]) if thing else None
+        return {"id": "order", "key": "order", "act": "open", "app": "hub", "path": "#orders/new?" + urlencode([("words", text), *([("u", uri)] if uri else [])]),
+                "does": {"es": f"Encarga {len(pieces)} piezas: {', '.join(names['es'][:-1])} y {names['es'][-1]}", "en": f"Orders {len(pieces)} pieces: {', '.join(names['en'][:-1])} and {names['en'][-1]}"},
+                "goal": "draw", "with": self.card(cat, row), "others": [], "into": None, "guessed": False, "gives": pieces[-1].get("type"), "gives_label": pieces[-1].get("name"),
+                "apps": [{"id": a, "name": cat.reg.names.get(a, a)} for a in dict.fromkeys(str(p.get("app")) for p in pieces)], "steps": [p.get("does") or {} for p in pieces], "time": made.get("time") or "minutes",
+                "needs": [], "starts": [], "asks": [], "safety": "safe", "sure": True, "missed": [], "used": 0, "score": 1.0}
 
     def with_thing(self, uri: str, *, limit: int = 60) -> dict[str, Any]:
         """Everything that can be done with one thing, grouped by what one gets: what is used first, what has never been
@@ -566,6 +594,13 @@ class CanFacet(Facet):
         opener = self.hub.facet("open_uri")
         if uri:
             return opener.open(uri, start=True)
+        if app_id in ("hub", "hoardhub") and path.startswith("#"):        # a page of the Hub, asked from the window of an app
+            cfg = self.hub.config
+            url = str(cfg.url).rstrip("/") + "/" + path
+            shown = {"ok": False} if getattr(cfg, "isolated", False) or opener._elsewhere() else desktop.open_window(
+                url, desktop.HUB_WINDOW_ID, cfg.profiles_dir, name="Hoard Hub", browser=cfg.browser, size=(int(cfg.window_size[0]), int(cfg.window_size[1])), engine=cfg.window_engine,
+                home=str(cfg.url), icon=os.path.join(os.path.dirname(desktop.SHELL_DIR), "app-icon.png"), browser_url=lambda: ui_session.launch_url(url, cfg.data_dir))
+            return {"ok": True, "app": "hub", "url": url, "opened": bool(shown.get("ok")), "mode": (shown.get("mode") or "window") if shown.get("ok") else "url"}
         app = self.hub.get(app_id)
         if app is None or path and not path.startswith("/"):
             return {"ok": False, "status": 404, "error": "that page is not known"}

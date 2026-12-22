@@ -41,7 +41,9 @@ goes to a tool that reads, through Faustus, and not to a conversion.
    "trial": true, "safety": "safe", "sure": true, "used": 0, "score": 0.93}]}
 ```
 
-- `act`: `convert` (the Hub does it), `ask` (Faustus, with `text`; `tool` is the one that fits), `mode`, `procedure`, `facet`.
+- `act`: `convert` (the Hub does it), `ask` (Faustus, with `text`; `tool` is the one that fits), `mode`, `procedure`, `facet`, `open` (a page: `app` and
+  `path`). A sentence that names several pieces («el arte de Inés, su modelo 3D y una figura») gives first an order, that opens
+  whole in its page before anything starts.
 - `guessed`: the thing was not named; it is the last one that fits. Ask which before starting (`with` and `others`).
 - `sure`: good enough to put first. `safety`: `safe`, `asks` (something only the person knows, or a tool that writes), `outside`.
 - With `uri` alone: `{ok, from, groups: [{id, name, plans}], total}`. What has been used comes first; what never was, behind it.

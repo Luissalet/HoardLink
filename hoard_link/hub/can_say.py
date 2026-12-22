@@ -697,6 +697,10 @@ class _Reader:
             return self.night(c, said, words, target)
         plans = self.around.plans(words, str((target or {}).get("uri") or ""))
         best = next((p for p in plans if p.get("act") == "convert" and p.get("with") and p.get("sure")), None)
+        if plans and plans[0].get("id") == "order" and not tonight:
+            order = plans[0]
+            self.add("open", order["does"]["es"], order["does"]["en"], with_=order.get("with"), sure=True, plan="order", path=order["path"], start={"path": "/api/can/start", "body": {"id": "open", "app": "hub", "path": order["path"]}})
+            return
         if best is not None and (c.do == "make" or target is not None):
             self.converts(best, plans)
             return
