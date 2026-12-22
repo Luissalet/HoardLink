@@ -219,3 +219,26 @@ def test_the_house_is_asked_to_bring_a_window(outside):
     assert outside.post(_request("/api/outside/front", "POST", {"window": 66048}, caller="hub")) == {"ok": True}
     assert outside.sent == [("outside.front", {"window": 66048})]
     assert outside.front({"window": "x"})["ok"] is False
+
+
+@pytest.mark.parametrize("own_start,own_edge,told", [(False, False, True), (False, True, True), (True, True, False), (True, False, True)])
+def test_a_drag_between_windows_of_the_family_is_left_to_their_own_tray(own_start, own_edge, told):
+    module = _helper()
+    module.IDLE_S = module.DRAG_S = 0.005
+    said = []
+    began = time.monotonic()
+
+    class Desk(module.Desk):
+        def pointer(self):                                               # still, then pressed at the top, then at the edge
+            t = time.monotonic() - began
+            return (300, 300, t > 0.1) if t < 0.3 else (900, 1010, True)
+
+        def over(self, x, y, program):
+            return program == "electron" and (own_edge if y > 1000 else own_start)
+
+    def lines():
+        yield json.dumps({"id": 1, "do": "watch", "own": "electron", "zones": [{"id": "low", "rect": [500, 1000, 1400, 1032], "dwell": 0.05}]})
+        time.sleep(0.7)
+
+    module.Helper(Desk(), SimpleNamespace(write=lambda line: said.append(json.loads(line)), flush=lambda: None)).run(lines())
+    assert any(m.get("event") == "near" for m in said) is told

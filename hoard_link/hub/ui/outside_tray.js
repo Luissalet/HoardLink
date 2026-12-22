@@ -19,6 +19,8 @@ function leave(ms = STAY) {
   leaving = setTimeout(() => { if (over || carrying || big) leave(); else say('done'); }, ms);
 }
 const takes = (e) => [...(e.dataTransfer?.types || [])].some((x) => [G.DRAG_TYPE, 'Files', 'text/plain', 'text/uri-list'].includes(x));
+/** The words of a link that a browser drags with only its address. */
+const linked = (html) => (html ? new DOMParser().parseFromString(html, 'text/html').body.textContent.replace(/\s+/g, ' ').trim().slice(0, 120) : '');
 const lit = (yes) => { document.body.classList.toggle('recibe', yes); };
 addEventListener('dragover', (e) => { if (!takes(e) || carrying) return; e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; clearTimeout(leaving); lit(true); }, true);
 addEventListener('dragleave', (e) => { if (!e.relatedTarget) lit(false); }, true);
@@ -26,10 +28,10 @@ addEventListener('drop', async (e) => {
   if (!takes(e) || carrying) return;
   e.preventDefault(); e.stopPropagation(); lit(false);
   const things = G.dragData(e).filter((x) => x.uri || x.text || x.url || x.path); const files = [...(e.dataTransfer.files || [])];
-  const words = e.dataTransfer.getData('text/plain'); const web = e.dataTransfer.getData('text/uri-list').split('\n').map((x) => x.trim()).find((x) => /^https?:/i.test(x));
+  const words = e.dataTransfer.getData('text/plain'); const html = e.dataTransfer.getData('text/html'); const web = e.dataTransfer.getData('text/uri-list').split('\n').map((x) => x.trim()).find((x) => /^https?:/i.test(x));
   say('kept');
   if (things.length) await G.tray.add(things); else if (files.length) await G.tray.addFiles(files);
-  else if (web) await G.tray.add([{ url: web, title: words && words.trim() !== web ? words.trim().slice(0, 120) : '', type: 'link/url' }]);
+  else if (web) await G.tray.add([{ url: web, title: words && words.trim() !== web ? words.trim().slice(0, 120) : linked(html), type: 'link/url' }]);
   else if (words.trim()) await G.tray.add([{ text: words, title: words.trim().slice(0, 60), type: 'text/plain' }]);
   G.tray.open(); leave();
 }, true);

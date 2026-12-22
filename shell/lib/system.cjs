@@ -117,7 +117,7 @@ class System extends EventEmitter {
 
   /** From now on 'near', 'far' and 'free' tell of something dragged to a zone, and 'full' of a game on the whole screen. */
   watch(zones, full = true) {
-    this.watching = { zones, full };
+    this.watching = { zones, full, own: process.execPath };
     this.send({ do: 'watch', ...this.watching });
   }
 

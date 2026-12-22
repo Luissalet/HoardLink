@@ -15,9 +15,10 @@ Orders ``{"id": 1, "do": …}``:
 * ``clip``: what was copied last, if any program may read it. ``{clip: {paths?, text?, image?, age}}``
 * ``allow``: let the next program that opens a window put it in front.
 * ``dress`` ``{window}``: that window appears and goes without the system's animation.
-* ``watch`` ``{zones: [{id, rect: [left, top, right, bottom], dwell}], full}``: from then on ``{event: "near", zone, x, y}`` when
+* ``watch`` ``{zones: [{id, rect: [left, top, right, bottom], dwell}], full, own?}``: from then on ``{event: "near", zone, x, y}`` when
   something dragged stays in a zone (real pixels), ``{event: "far"}`` when it leaves, ``{event: "free"}`` when the button is let go, and
-  ``{event: "full", on}`` when a game takes the whole screen or leaves it.
+  ``{event: "full", on}`` when a game takes the whole screen or leaves it. From a window of the program ``own`` to
+  another of them nothing is said: its pages have their own tray.
 
 :class:`Desk` is all it knows of the system; ``win32.py`` is the one of Windows, and a test brings its own (``HOARD_DESK``).
 """
@@ -75,6 +76,10 @@ class Desk:
 
     def moving(self) -> bool:
         """A window is being moved or sized."""
+        return False
+
+    def over(self, x: int, y: int, program: str) -> bool:
+        """The window under that point belongs to ``program``."""
         return False
 
     def full(self) -> bool:
@@ -182,10 +187,12 @@ class Helper:
         elif do == "watch":
             self.watch.zones = [z for z in message.get("zones") or [] if len(z.get("rect") or []) == 4]
             self.watch_full = bool(message.get("full"))
+            self.own = str(message.get("own") or "")
         elif do == "ping":
             self.say({"id": key, "ok": True})
 
     watch_full = False
+    own = ""
 
     def _grab(self, message: dict[str, Any]) -> None:
         began = time.perf_counter()
@@ -225,13 +232,15 @@ class Helper:
             (self._grab if message["do"] == "grab" else self._clip)(message)
 
     def _watcher(self) -> None:
-        look_full = 0.0
+        look_full, began_own = 0.0, False
         self.copied = (self.desk.copies(), 0.0)
         while not self.ends.is_set():
             now, pause = time.monotonic(), IDLE_S
             try:
                 x, y, down = self.desk.pointer()
-                event = self.watch.look(x, y, down and bool(self.watch.zones), now, self.desk.moving)
+                if down and self.watch.down_at is None:
+                    began_own = bool(self.own) and bool(self.watch.zones) and self.desk.over(x, y, self.own)
+                event = self.watch.look(x, y, down and bool(self.watch.zones), now, lambda: self.desk.moving() or began_own and self.desk.over(x, y, self.own))
                 if event:
                     self.say(event)
                 if down and self.watch.zones:

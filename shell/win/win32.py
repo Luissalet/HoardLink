@@ -77,6 +77,7 @@ _Ancestor = _sign(user32, "GetAncestor", w.HWND, w.HWND, w.UINT)
 _FindChild = _sign(user32, "FindWindowExW", w.HWND, w.HWND, w.HWND, w.LPCWSTR, w.LPCWSTR)
 _EnumChildren = _sign(user32, "EnumChildWindows", w.BOOL, w.HWND, CHILDPROC, w.LPARAM)
 _WindowRect = _sign(user32, "GetWindowRect", w.BOOL, w.HWND, POINTER(w.RECT))
+_FromPoint = _sign(user32, "WindowFromPoint", w.HWND, w.POINT)
 _CursorPos = _sign(user32, "GetCursorPos", w.BOOL, POINTER(w.POINT))
 _KeyState = _sign(user32, "GetAsyncKeyState", ctypes.c_short, ctypes.c_int)
 _Metric = _sign(user32, "GetSystemMetrics", ctypes.c_int, ctypes.c_int)
@@ -472,6 +473,11 @@ def desk(base: type) -> Any:                                 # noqa: C901 - one 
         def moving(self) -> bool:
             info = GUITHREADINFO(cbSize=ctypes.sizeof(GUITHREADINFO))
             return bool(_ThreadInfo(_ThreadProcess(_Foreground(), None), byref(info)) and info.flags & 2)
+
+        def over(self, x: int, y: int, program: str) -> bool:
+            pid = w.DWORD(0)
+            _ThreadProcess(_FromPoint(w.POINT(x, y)), byref(pid))
+            return os.path.normcase(_path_of(pid.value)) == os.path.normcase(program)
 
         def full(self) -> bool:
             state = ctypes.c_int(0)

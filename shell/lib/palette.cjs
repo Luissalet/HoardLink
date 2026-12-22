@@ -4,6 +4,7 @@
 const { screen } = require('electron');
 const { Little } = require('./little.cjs');
 const { SIZES, boundsOf } = require('./spots.cjs');
+const { numberOf } = require('./system.cjs');
 
 const FRONT_MS = 45;            // what the program in front may take to be known before the palette is shown anyway
 const COPIED_S = 90;            // what was copied this long ago is still at hand
@@ -35,6 +36,8 @@ class Palette {
     this.area = this.where(front);
     this.page.show(boundsOf('palette', this.area));
     this.began = began;
+    // Should Windows leave the keyboard where it was, it is brought here.
+    setTimeout(() => { if (turn === this.turn && this.mode !== 'hidden' && !this.page.win.isFocused()) this.system.bring(numberOf(this.page.win)); }, 70);
     this.page.tell({ do: 'open', n: turn, again: true, ...more });
     if (more.things) return;
     const chosen = await asked.chosen;

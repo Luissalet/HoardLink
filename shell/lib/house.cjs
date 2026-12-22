@@ -53,7 +53,7 @@ class House {
     const same = this.now && JSON.stringify(now) === JSON.stringify(this.now);
     this.now = now;
     if (same) return;
-    if (this.asked !== now.keys) { this.asked = now.keys; this.keys.hold(now.keys, () => this.palette.press()); }
+    if (this.asked !== now.keys) { this.asked = now.keys; this.keys.hold(now.keys, () => this.pressed()); }
     this.menu();
     this.count();
     this.look();
@@ -61,6 +61,14 @@ class House {
   }
 
   changed() { this.set(); }
+
+  /** The key of the palette. Held down it comes many times: once is enough. */
+  pressed() {
+    const now = Date.now();
+    const held = now - (this.last || 0) < 200;
+    this.last = now;
+    if (!held) this.palette.press();
+  }
 
   /** What is watched: a game on the whole screen, and what is dragged to the edges. */
   look() { this.system.watch(this.edge.zones(), true); }
