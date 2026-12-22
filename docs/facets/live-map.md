@@ -30,7 +30,8 @@ hears each window: name, state, what it does and for whom. Arrow keys go from wi
 
 It keeps no record of its own.
 
-- **Now**: calls the Hub is passing on, jobs (`worktrack`), conversions (`materials`), GPU leases, turns of Faustus
+- **Now**: calls the Hub is passing on, jobs (`worktrack`), conversions (`materials`), orders (`orders`: one line each, their conversions are
+  not told again), GPU leases, turns of Faustus
   (`faustus.turn.started|completed|ended`, with who they are for), the Agora, what waits (`/api/waiting`), calls that stopped
   being repeated (`stalled_calls`), the machines (Prometheus and placement).
 - **Before**: the bus (`events.py`) and what changed in each thing (`desk.changes`). When the bus prunes the machinery's rows

@@ -195,6 +195,16 @@ def moves_of(event: dict[str, Any], home: Callable[[str], tuple[str, str]]) -> l
     if kind in ("hub.calls.stopped", "hub.calls.resumed"):
         return [move("stall", data.get("caller") or "hub", data.get("app"), "held" if kind.endswith("stopped") else "resumed", ok=kind.endswith("resumed"),
                      x=_text(data.get("tool")) or None, e=_text(data.get("error")) or None, id=_text(data.get("id"), 80) or None)]
+    if kind in ("order.started", "order.done", "order.piece.stopped"):          # its pieces are told by their conversions
+        begun, title, key = kind == "order.started", _text(data.get("title")) or None, _text(data.get("order"), 80) or None
+        return [move("news", "you", "hub", kind, x=title, id=key) if begun else move("wait", "hub", "you", kind, x=title, id=key, e=_text(data.get("error")) or None)]
+    if kind in ("capture.placed", "blender.returned"):          # what the person hands in goes from them to the app that keeps it
+        return [move("made", "you", data.get("app"), kind.split(".")[0], x=_text(data.get("title")) or None, u=_text(data.get("uri"), 400) or None)]
+    if kind in ("capture.waiting", "shortcut.waiting"):
+        return [move("wait", "hub", "you", kind, x=_text(data.get("title")) or None)]
+    if kind == "shortcut.ran":
+        name = data.get("name")
+        return [move("rule", "hub", "hub", "shortcut", ok=data.get("ok") is not False, x=_text(name.get("es") if isinstance(name, dict) else name) or None)]
     if kind == "hub.rule.ran":
         return [move("rule", str(data.get("event_type") or "").split(".")[0] or "hub", "hub", "rule", ok=data.get("ok") is not False, x=_text(data.get("name")) or None)]
     if kind in ("proposal.ready", "night.ready", "night.piece.ready", "proposal.closed"):

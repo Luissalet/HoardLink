@@ -353,7 +353,7 @@ class LiveMapFacet(Facet):
         return moves
 
     def _freshen(self, kind: str) -> None:
-        for prefix, names in (("materials.", ("errands", "things")), ("night.", ("night",)), ("faustus.turn.completed", ("last-model", "use-hour")), ("waiting.", ("waiting",)), ("agora.", ("agents",)),
+        for prefix, names in (("materials.", ("errands", "orders", "things")), ("order.", ("orders", "errands", "waiting")), ("night.", ("night",)), ("faustus.turn.completed", ("last-model", "use-hour")), ("waiting.", ("waiting",)), ("agora.", ("agents",)),
                               ("hub.app.", ("apps",)), ("hub.keepalive", ("apps",)), ("hub.placement", ("apps", "serving", "sparks")), ("hub.lease", ("lease",)),
                               ("hub.service", ("memory",))):
             if kind.startswith(prefix):
@@ -522,6 +522,14 @@ class LiveMapFacet(Facet):
             out.append(c)
         return out
 
+    def _orders(self) -> list[dict[str, Any]]:
+        """The orders being made or paused, whole. What is out or has stopped is already among what waits for the person."""
+        facet, now = self.hub.facet("orders"), self._now()
+        if facet is None:
+            return []
+        going = [o["id"] for o in facet.orders(limit=30)["orders"] if o["state"] in ("working", "paused") and now - o["updated"] < 7 * 86400]
+        return [seen["order"] for seen in map(facet.view, going[:6]) if seen.get("ok")]
+
     def _things(self) -> dict[str, Any]:
         """The last things of each window and how many it holds, from what the Hub keeps."""
         materials = self.hub.facet("materials")
@@ -562,6 +570,7 @@ class LiveMapFacet(Facet):
         rows = get("apps", 3.0, self._apps, wait=wait, default={}) or {}
         shelf = get("things", 12.0, self._things, wait=min(wait, 1.0), default={}) or {}
         errands = get("errands", 4.0, self._errands, wait=min(wait, 1.0), default=[]) or []
+        orders = get("orders", 4.0, self._orders, wait=min(wait, 1.0), default=[]) or []
         lease = get("lease", 5.0, lambda: self.hub.leases.status(), wait=min(wait, .5), default={}) or {}
         agents = get("agents", 6.0, self._agents, wait=min(wait, .5), default=[]) or []
         listed = get("waiting", 20.0, lambda: self._route("/api/waiting"), default={}) or {}
@@ -630,7 +639,7 @@ class LiveMapFacet(Facet):
 
         waiting = self._waiting(listed)
         trouble = gone_ + [t for t in self._trouble(rows, held, jobs) if not any(t.get("app") in g["apps"] for g in gone_)]
-        on_way = self._on_the_way(errands, jobs, lease, rows, turns, serving, {w["id"] for w in waiting})
+        on_way = self._on_the_way(errands, orders, jobs, lease, rows, turns, serving, {w["id"] for w in waiting})
         places: dict[str, Any] = {}
         waits: dict[str, int] = {}
         for w in waiting:
@@ -861,13 +870,13 @@ class LiveMapFacet(Facet):
         app = self._registry()[1].get(place)
         return short_name(place, getattr(app, "name", ""))
 
-    def _on_the_way(self, errands: list[dict[str, Any]], jobs: list[dict[str, Any]], lease: dict[str, Any], rows: dict[str, Any], turns: list[dict[str, Any]],
+    def _on_the_way(self, errands: list[dict[str, Any]], orders: list[dict[str, Any]], jobs: list[dict[str, Any]], lease: dict[str, Any], rows: dict[str, Any], turns: list[dict[str, Any]],
                     serving: dict[str, Any], listed: set[str]) -> list[dict[str, Any]]:
         """What was asked for and is not here yet, with the reason when it is stuck."""
         out = []
         now = self._now()
         for c in errands:
-            if any(c["id"] in ident for ident in listed):        # it waits for the person: it is already among those
+            if c.get("by") == "orders" or any(c["id"] in ident for ident in listed):        # its order says it, or it waits for the person and is already among those
                 continue
             steps = c.get("steps") or []
             step = next((s for s in steps if s.get("state") != "done"), steps[-1] if steps else {})
@@ -880,6 +889,19 @@ class LiveMapFacet(Facet):
             row["why"] = self._why_errand(c, step, window, rows, lease, serving, now)
             if c.get("state") in ("failed", "needs_confirm"):
                 row["do"] = ["retry"]
+            out.append(row)
+        for o in orders:
+            pieces = sorted(o["pieces"], key=lambda p: p.get("level") or 0)
+            making = [p for p in pieces if p["state"] == "making"]
+            held = next((c for c in errands if c.get("by") == "orders" and c.get("state") in ("running", "waiting") and making and (c.get("from") or {}).get("title") and c["steps"]
+                         and c["steps"][-1].get("app") == (making[0]["steps"] or [{}])[-1].get("app")), None)
+            path = [self.home(s["app"])[0] for p in pieces for s in p["steps"]]
+            step = next((s for s in (held or {}).get("steps") or [] if s.get("state") != "done"), None)
+            window = self.home((step or (making[0]["steps"] or [{}])[-1] if making else {}).get("app") or "")[0]
+            row = {"k": "order", "id": o["id"], "x": o["title"], "state": "paused" if o["state"] == "paused" else "running" if making else "queued", "app": window or "hub",
+                   "p": round((o["made"] + sum((p.get("progress") or {}).get("part") or 0 for p in making)) / max(1, o["total"]), 3),
+                   "path": ["you", *(p for i, p in enumerate(path) if p and (i == 0 or p != path[i - 1]))], "since": o["created"], "t": o["updated"], "open": f"/#orders/{o['id']}"}
+            row["why"] = self._why_order(o, making, self._why_errand(held, step, window, rows, lease, serving, now) if held and step else None)
             out.append(row)
         for j in jobs:
             window = self.home(j["app"])[0]
@@ -904,6 +926,22 @@ class LiveMapFacet(Facet):
             kept.append(r)
         return kept[:30]
 
+    @staticmethod
+    def _why_order(order: dict[str, Any], making: list[dict[str, Any]], held: Optional[dict[str, str]]) -> dict[str, str]:
+        """«Dibuja al personaje, 40 s. 1 de 3 hechas, quedan 4 min»."""
+        made, total, left = order["made"], order["total"], ago(order["left_s"]) if order.get("left_s") else None
+        out = {}
+        for lang in ("es", "en"):
+            es = lang == "es"
+            count = "" if total < 2 else f"{made} de {total} hecha{'s' if made != 1 else ''}" if es else f"{made} of {total} made"
+            if order["state"] == "paused":
+                out[lang] = ("En pausa" if es else "Paused") + (f". {count}" if count else "")
+                continue
+            now = (held or {}).get(lang) or (((making[0].get("progress") or {}).get("step") or {}).get(lang) if making else "") or ("Espera su turno" if es else "Waits for its turn")
+            rest = ", ".join(t for t in (count, (f"quedan {left['es']}" if es else f"{left['en']} left") if left and making else "") if t)
+            out[lang] = now + (f". {rest[:1].upper()}{rest[1:]}" if rest else "")
+        return out
+
     def _why_errand(self, c: dict[str, Any], step: dict[str, Any], window: str, rows: dict[str, Any], lease: dict[str, Any], serving: dict[str, Any], now: float) -> dict[str, str]:
         name = {lang: self.called(window, lang) if window else "" for lang in ("es", "en")}
         what = step.get("does") or {}
@@ -923,8 +961,8 @@ class LiveMapFacet(Facet):
             return {"es": f"{name['es']} se está encendiendo", "en": f"{name['en']} is starting"}
         if "model" in (step.get("needs") or []) and serving.get("endpoints") is not None and not any(e.get("ok") for e in serving.get("endpoints") or []):
             return {"es": "El modelo está apagado: sigue cuando se encienda", "en": "The model is off: it goes on when it is back"}
-        passed = ago(now - since)
-        return {"es": f"{what.get('es') or 'En ello'}, {passed['es']}", "en": f"{what.get('en') or 'On it'}, {passed['en']}"}
+        passed = ago(now - since) if now - since >= 3 else {"es": "", "en": ""}
+        return {lang: ", ".join(t for t in (what.get(lang) or ("En ello" if lang == "es" else "On it"), passed[lang]) if t) for lang in ("es", "en")}
 
     @staticmethod
     def _read_error(error: str, window: str) -> Optional[dict[str, str]]:

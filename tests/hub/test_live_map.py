@@ -18,6 +18,7 @@ from hoard_link.hub.live_map_moves import HOUSE, Dedupe, Past, fold, moves_of
 
 from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, wait_for
 from .test_materials import READER, _slides, family  # noqa: F401 - the fixture
+from .test_orders import house as order_house  # noqa: F401
 
 UI = Path(__file__).resolve().parents[2] / "hoard_link" / "hub" / "ui"
 INSIDE = {"tantalus": "hermes"}
@@ -181,6 +182,26 @@ def test_the_day_is_never_under_its_last_hour(house):
     assert wait_for(lambda: use("day") == {"you": 1000}, 8, .1)
     said(2)
     assert wait_for(lambda: use("hour") == {"you": 2000}, 8, .1) and use("day") == {"you": 2000}
+
+
+def test_an_order_is_one_line_with_what_is_left_and_who_makes_it(order_house):  # noqa: F811
+    hub, gate = order_house["hub"], threading.Event()
+    draw = order_house["studio"].handlers["actor_draw"]
+    order_house["studio"].handlers["actor_draw"] = lambda a: gate.wait(20) and draw(a)
+    facet, orders = hub.facet("live_map"), hub.facet("orders")
+    key = orders.begin({"words": "el modelo 3D y un render de Odila Brenn"})["order"]["id"]
+    row = wait_for(lambda: next((w for w in facet.build(wait=1)["way"] if w["k"] == "order" and w["app"] == "studio"), None), 15, .1)
+    assert (row["id"], row["state"], row["open"]) == (key, "running", f"/#orders/{key}") and row["path"][0] == "you" and "forge" in row["path"] and "0 de " in row["why"]["es"], row
+    assert [w["k"] for w in facet.build(wait=1)["way"]] == ["order"]          # its conversions are not told again
+    assert facet.build(wait=1)["places"]["studio"]["work"]
+    orders.pause({"id": key})
+    assert wait_for(lambda: next((w for w in facet.build(wait=1)["way"] if w["state"] == "paused" and w["why"]["en"].startswith("Paused")), None), 8, .1)
+    orders.pause({"id": key, "paused": False})
+    gate.set()
+    shot = wait_for(lambda: next((s for s in [facet.build(wait=1)] if not s["way"] and s["waiting"]), None), 30, .2)
+    assert shot and any(w["open"] == f"/#orders/{key}" for w in shot["waiting"]), facet.build(wait=1)["way"]          # what is out waits for the person
+    said = [m["w"] for e in reversed(hub.events.query(type="order.*", limit=50)) for m in moves_of(e, home)]
+    assert said[0] == "order.started" and said[-1] == "order.done"
 
 
 def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn(house, monkeypatch):
