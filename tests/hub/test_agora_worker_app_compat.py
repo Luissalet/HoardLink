@@ -44,6 +44,7 @@ def test_worker_catalogue_and_app_call_match_the_general_agent_contract(tmp_path
                                             "counts": {"total": 1}, "faustus": {}})
     hub.call_app = Hub.call_app.__get__(hub)
     hub.reachable = lambda app: app
+    hub.guest = lambda app_id: None
     hub._service_with_fallback = Hub._service_with_fallback.__get__(hub)
     hub._call_app_direct = Hub._call_app_direct.__get__(hub)
     console = facets["agora_console"] = AgoraConsoleFacet(hub)
