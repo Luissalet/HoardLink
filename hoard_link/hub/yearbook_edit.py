@@ -616,6 +616,8 @@ class Editor:
             text = bool(a.get("text") and b.get("text"))
             seen = {k: self.pictures.get(f"{t['app']}|{v['picture']}") if v.get("picture") else None for k, v in (("a", a), ("b", b))}
             shown = all((seen[k] or {}).get("file") for k in seen)
+            if last and (last - self.last).days > 31:                     # the latest one belongs to another book: this is April's, and it is from December
+                continue
             if not first or not last or (last - first).days < 10 or not (shown or text) or (text and not shown and fm._fold(a["text"]) == fm._fold(b["text"])):
                 continue
 

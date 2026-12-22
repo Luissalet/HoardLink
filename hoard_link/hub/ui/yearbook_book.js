@@ -426,7 +426,7 @@
     for (const s of book.stories) order.push([`story:${s.id}`, s.title.text, places[`story:${s.id}`], "yb-tale"]);
     const tail = [...contents.children].filter((n) => n.dataset.ybGo !== "ribbon");
     tail.forEach((n) => n.remove());
-    for (const [key, text, , cls] of order.sort((a, b) => a[2] - b[2] || (a[3] ? 1 : -1))) line(key, text, cls);
+    for (const [key, text, , cls] of order.sort((a, b) => a[2] - b[2] || !!a[3] - !!b[3])) line(key, text, cls);
     contents.append(...tail);
     for (const page of pages) {
       for (const n of page.querySelectorAll("[data-yb-ref]")) n.textContent = places[n.dataset.ybRef] ?? "";

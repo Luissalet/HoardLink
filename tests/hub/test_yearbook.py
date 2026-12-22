@@ -119,6 +119,7 @@ def test_a_month_is_told_by_weeks_and_in_english_too():
                                                      "From the 27th to the 30th of April"]
     assert book["chapters"][0]["lead"]["text"] == "Six days away: Lisboa, from the 3rd to the 8th."
     assert "Money, health, and mail are not here. Nothing left this computer." in book["colophon"]["text"]
+    assert not any(p["title"] == invented.NOVEL for p in book["pairs"]), "a page from December has no place in April's book"
 
 
 def test_more_of_a_month_is_what_was_left_out():
