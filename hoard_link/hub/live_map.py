@@ -352,7 +352,7 @@ class LiveMapFacet(Facet):
         return moves
 
     def _freshen(self, kind: str) -> None:
-        for prefix, names in (("materials.", ("errands", "things")), ("night.", ("night",)), ("waiting.", ("waiting",)), ("agora.", ("agents",)),
+        for prefix, names in (("materials.", ("errands", "things")), ("night.", ("night",)), ("faustus.turn.completed", ("last-model", "use-hour")), ("waiting.", ("waiting",)), ("agora.", ("agents",)),
                               ("hub.app.", ("apps",)), ("hub.keepalive", ("apps",)), ("hub.placement", ("apps", "serving", "sparks")), ("hub.lease", ("lease",)),
                               ("hub.service", ("memory",))):
             if kind.startswith(prefix):
@@ -929,6 +929,12 @@ class LiveMapFacet(Facet):
         left = ago(job["eta_s"]) if job.get("eta_s") else None
         return {"es": f"{passed['es']}" + (f", quedan {left['es']}" if left else ""), "en": f"{passed['en']}" + (f", {left['en']} left" if left else "")}
 
+    def _works_for(self, who: Iterable[str], lang: str) -> str:
+        """«atiende a ti y a Hermes»."""
+        es = lang == "es"
+        names = [("ti" if es else "you") if w == "you" else self.called(w, lang) for w in sorted(dict.fromkeys(who), key=lambda w: w != "you")]
+        return "atiende a " + _join((("a " if i else "") + n for i, n in enumerate(names)), "y").replace("a el ", "al ") if es else "working for " + _join(names, "and")
+
     def _last_done(self) -> Optional[dict[str, Any]]:
         return next((m for m in reversed(self._recent) if m["k"] in ("made", "thing", "job", "turn") and m["ok"]), None)
 
@@ -938,11 +944,9 @@ class LiveMapFacet(Facet):
         out = {}
         for lang in ("es", "en"):
             es, parts = lang == "es", []
-            who = list(dict.fromkeys(t["who"] for t in shot["turns"] if t.get("state") != "queued"))
+            who = [t["who"] for t in shot["turns"] if t.get("state") != "queued"]
             if who:
-                who.sort(key=lambda w: w != "you")
-                names = [("ti" if es else "you") if w == "you" else self.called(w, lang) for w in who]
-                parts.append("Faustus atiende a " + _join((("a " if i else "") + n for i, n in enumerate(names)), "y").replace("a el ", "al ") if es else "Faustus is working for " + _join(names, "and"))
+                parts.append(("Faustus " if es else "Faustus is ") + self._works_for(who, lang))
             busy = []
             for app_id, p in shot["places"].items():
                 if app_id in ("faustus", "hub"):
@@ -1057,9 +1061,11 @@ class LiveMapFacet(Facet):
         last = None if working or shot["turns"] else self._last_done()
         return {"ok": True, "say": self.say(shot, clock=False), "last": {"t": round(last["t"]), "x": last.get("x") or ""} if last else None, "working": working[:6], "lit": sorted(set(lit) | {f["b"] for f in shot["flows"] if f["b"] in shot["places"]}),
                 "floors": [[[a for a in wing["apps"]] for wing in floor] for floor in shot["floors"]], "names": {a: p["name"] for a, p in shot["places"].items()},
-                "down": sorted(a for a, p in shot["places"].items() if p["state"] not in UP), "wrong": [{"app": t["app"], "text": t["text"]} for t in shot["trouble"][:3]],
+                "down": sorted(a for a, p in shot["places"].items() if p["state"] not in UP), "wrong": [{"app": t["app"], **({"name": t["at"]} if t.get("at") else {}), "text": t.get("detail") or t["text"]} for t in shot["trouble"][:3]]
+                + [{"app": a, "name": t["at"], "text": t.get("short") or t["text"]} for t in shot["trouble"] if t["k"] == "machine" for a in t["apps"]],
+                "machines": [{"id": m["id"], "on": bool(m["on"]), "lost": bool(m.get("lost")), "busy": (m.get("util") or 0) > 25} for m in shot["machines"]],
                 "model": {"name": shot["model"]["name"], "state": shot["model"]["state"], "who": [{"who": u["who"], "name": {lang: self.called(u["who"], lang) for lang in ("es", "en")}, "share": round((u["tok"] or u["n"]) / total, 1)} for u in use[:4]],
-                          "now": sorted({t["who"] for t in shot["turns"]})},
+                          "now": sorted({t["who"] for t in shot["turns"]}), "for": {lang: self._works_for([t["who"] for t in shot["turns"]], lang) for lang in ("es", "en")}},
                 "waiting": [{"app": w.get("app"), "x": w.get("xl") or w["x"], "sub": w.get("sub") or {}} for w in shot["waiting"][:4]], "waits": len(shot["waiting"]),
                 "way": [{"x": r["x"], "state": r["state"], "app": r["app"]} for r in shot["way"][:4]], "agents": len({a["id"] for a in shot["agents"]})}
 

@@ -34,8 +34,19 @@ def line(section, title, app, until=None):
 THINGS = [{"uri": f"hoard://vulcan/model/{n}", "title": t, "app": a, "type": "mesh", "kind": {}, "summary": "61 g", "at": NOON - 600 * (n + 1) ** 2, "aspect": s, "revision": "r", "stale": n == 3}
           for n, (t, a, s) in enumerate([("Soporte del casco, versión 3", "Vulcan", 1.5), ("Capítulo 12. La casa del puerto", "Writer", .7), ("Consejo de enero", "Cicero", 1.78),
                                          ("Factura de la luz", "Kafka", None), ("Mapa de la costa", "Gulliver", None), ("Entrevista del martes", "Baird", None)])]
+HOUSE = [[["writer", "cicero", "drucker"], ["boltagon", "hyde", "dorian"]], [["prospero", "daguerre", "baird", "kinect"], ["vulcan", "phidias", "nikias", "seurat"]],
+         [["mopple", "links", "magellan", "atlas"], ["nightingale", "dantzig", "maxwell", "shannon"]], [["hypatia", "darwin", "coase"], ["home", "cook", "people"]],
+         [["kafka", "ledger", "mercator"], ["hermes", "jobhunter"]], [["gamer", "silver"], ["vitruvius", "gargantua", "talos", "pygmalion", "prometheus"]]]
+MAP = {"ok": True, "floors": HOUSE, "names": {a: a.title() for floor in HOUSE for wing in floor for a in wing}, "agents": 2, "waits": 3, "last": None,
+       "say": {"es": "Faustus atiende a ti y a Hermes. Vulcan está con «Render de la carcasa del sensor de la terraza» y Talos trabaja. Ledger está cerrada y la siguen llamando.", "en": "Busy."},
+       "working": [{"app": a, "name": a.title(), "text": {"es": "Una tarea con un título bastante largo para caber", "en": "A task"}, "p": .4} for a in ("vulcan", "talos", "cicero", "hermes")],
+       "lit": ["vulcan", "talos", "cicero", "hermes", "prometheus"], "down": ["drucker", "kinect", "ledger", "gamer"], "wrong": [{"app": "ledger", "text": {"es": "Cerrada: Kafka la ha llamado 20 veces", "en": "Closed"}}],
+       "model": {"name": "Un modelo de nombre largo", "state": "on", "who": [{"who": "hermes", "name": {"es": "Hermes", "en": "Hermes"}, "share": .8}, {"who": "you", "name": {"es": "ti", "en": "you"}, "share": .2}], "now": ["hermes", "you"], "for": {"es": "atiende a ti y a Hermes", "en": "working for you and Hermes"}},
+       "machines": [{"id": "pc", "on": True, "lost": False, "busy": False}, {"id": "spark1", "on": True, "lost": False, "busy": True}, {"id": "spark2", "on": False, "lost": True, "busy": False}],
+       "waiting": [{"app": "kafka", "x": "Seguro del hogar, renovación de enero", "sub": {}}], "way": []}
 #: What each route answers: ``path?view=…`` first, then the path.
 SAMPLES = {
+    "/api/map/now": MAP,
     "/api/screens/feed?view=dia": {"ok": True, "due": [line("due", "Recoger el paquete en la tienda de la esquina antes de que cierren", "Phileas", NOON + 5400), line("due", "Pagar el seguro", "Kafka", NOON + 40000)],
                                    "events": [{"title": f"Cita {n} con un nombre bastante largo", "at": NOON + 3600 * n, "tomorrow": n > 4, "until": NOON + 3600 if n == 1 else None, "app": "Home"} for n in range(1, 7)],
                                    "rest": [line("news", f"Novedad número {n} de una app", "Tantalus") for n in range(6)], "more": 9},
