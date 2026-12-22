@@ -30,6 +30,7 @@ from . import procs, travel_apps, travel_carry as carry, travel_power
 from .config import REPO_DIR
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 from .isolation import passive_error
+from .live_map import short_name
 from .travel_phone import Phone
 from .travel_run import Job, Trip
 from .travel_state import FOLDER, HUB, Record, node_home
@@ -274,6 +275,7 @@ class TravelFacet(Facet):
         bags = {item.app.id: item for item in self._bags()}
         going = [bags[app] for app in chosen if app in bags and bags[app].stays is None]
         rows = travel_apps.pairs(going, home)
+        self.hub.invalidate_snapshot()                            # what runs now decides what gets closed
         states = {a["id"]: a for a in self.hub.snapshot()["apps"]}
         apps, overrides, routes, urls, taken = [], {}, [], {}, {}
         listen, url = self._public(plan, port)
@@ -287,7 +289,7 @@ class TravelFacet(Facet):
                 while listen in taken:
                     listen += 1
                 taken[listen] = app.id
-                routes.append({"app": app.id, "name": app.name, "port": app.port, "listen": listen, "public": address, "health": app.health_path,
+                routes.append({"app": app.id, "name": short_name(app.id, app.name), "port": app.port, "listen": listen, "public": address, "health": app.health_path,
                                "data": [f"{travel_apps.place(home, app.id)}/{part.into}" for part in item.parts],
                                **({"screen": travel_apps.WRITER_SCREEN} if item.kind == "writer" else {})})
                 urls[app.id] = address
@@ -459,11 +461,11 @@ class TravelFacet(Facet):
         app = self.hub.get("writer")
         if app is None:
             return {"ok": False, "status": 404, "error": "Writer no está instalado."}
-        state = next((a for a in self.hub.snapshot()["apps"] if a["id"] == app.id), {})
-        pid = (state.get("process") or {}).get("pid")
+        procs.forget_listeners()                                   # started a moment ago, perhaps
+        window = procs.find_app_process(app)
         try:
-            if pid:
-                Trip._close_window({"name": app.name, "pid": pid})
+            if window is not None:
+                Trip._close_window({"name": short_name(app.id, app.name), "pid": window.pid})
         except RuntimeError as exc:
             return {"ok": False, "status": 409, "error": str(exc).rpartition(" / ")[2]}
         self.hub.invalidate_snapshot()

@@ -20,6 +20,7 @@ from typing import Any, Optional
 
 from ..atomic import read_json
 from . import travel_apps, travel_carry as carry, travel_front, travel_serve
+from .live_map import short_name
 from .travel_state import HUB
 
 log = logging.getLogger("hoard_hub.travel")
@@ -84,8 +85,8 @@ class Phone:
 
     def _live(self, stop: threading.Event) -> None:
         awake, before = _stay_awake(True), os.environ.get(SWITCHES_ENV)
-        if before is None:
-            os.environ[SWITCHES_ENV] = WINDOW_SWITCHES
+        if "--remote-debugging-port" not in (before or ""):
+            os.environ[SWITCHES_ENV] = f"{before or ''} {WINDOW_SWITCHES}".strip()
         try:
             while not stop.is_set():
                 name = self._name()
@@ -99,6 +100,8 @@ class Phone:
         finally:
             if before is None:
                 os.environ.pop(SWITCHES_ENV, None)
+            else:
+                os.environ[SWITCHES_ENV] = before
             if awake:
                 _stay_awake(False)
 
@@ -136,7 +139,7 @@ class Phone:
             if not app.port or app.port in seen or isinstance(family.get("absorbed_by"), dict) or f"http://127.0.0.1:{app.port}" in also:
                 continue
             seen.add(app.port)
-            rows.append(route(app.id, app.name, app.port, **({"screen": travel_apps.WRITER_SCREEN} if app.id == "writer" else {})))
+            rows.append(route(app.id, short_name(app.id, app.name), app.port, **({"screen": travel_apps.WRITER_SCREEN} if app.id == "writer" else {})))
         config = {"routes": rows, "also": also, "home": True,
                   "hub": {"port": port, "token_file": str(data / "mcp-token"), "launch_file": str(data / "hub-ui-launch-token")}}
         self._routes = (time.monotonic(), config)

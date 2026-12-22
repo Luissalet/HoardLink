@@ -23,6 +23,7 @@ import json
 import logging
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
@@ -372,10 +373,12 @@ class Trip:
     def _close_window(item: dict[str, Any]) -> None:
         """Ask its window to close, as the person would, so it saves what it was doing; never by force. The window can belong to
         a child of the process that the Hub started."""
-        if os.name != "nt":
-            return
         from . import procs
-        run_hidden(["taskkill", "/T", "/PID", str(item["pid"])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        if os.name == "nt":
+            run_hidden(["taskkill", "/T", "/PID", str(item["pid"])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        else:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(item["pid"]), signal.SIGTERM)
         for _ in range(60):
             if not procs.pid_running(int(item["pid"])):
                 return
