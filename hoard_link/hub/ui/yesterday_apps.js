@@ -48,7 +48,7 @@
   }
   function address() {
     const id = /^#hub\/apps\?version=([\w.-]+)$/.exec(location.hash)?.[1];
-    if (id) open(id);
+    if (id) open(id); else if (/^#hub\/apps\?versions=/.test(location.hash)) list();
   }
   const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/ui/yesterday.css'; document.head.append(css);
   const page = document.getElementById('hub-apps');

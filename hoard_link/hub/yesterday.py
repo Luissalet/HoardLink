@@ -604,6 +604,16 @@ class YesterdayFacet(Facet):
                  "text": n["text"], "reason_text": {"es": n["cause"], "en": n["cause"]}, "href": f"#hub/apps?version={n['app']}"}
                 for n in self.state["news"] if not n.get("seen")]
 
+    def can_do(self) -> list[dict[str, Any]]:
+        """Found by what somebody whose app got worse would say."""
+        if self.overview()["photo"] is None:
+            return []
+        return [{"id": "versions", "does": _text("Volver una app a la versión de ayer", "Put an app back to yesterday's version"), "url": "#hub/apps?versions=1",
+                 "words": "deshacer la actualización restaurar como estaba antes va peor no abre no arranca rollback undo the update restore as it was got worse does not open"}]
+
+    def can_start(self, _id: str, _args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        return {"ok": True, "url": "#hub/apps?versions=1"}
+
     def waiting(self) -> list[dict[str, Any]]:
         """An app that does not start and may have things of the person made with its new version: what to do is theirs to say."""
         from .waiting import action, row

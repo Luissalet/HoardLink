@@ -18,7 +18,7 @@ function sheet(title) {
   shut?.();
   const w = el(`<div class="mz-dlg ay h"><div class="h-velo"></div><div class="h-dialogo h-suelto" role="dialog" aria-modal="true" aria-label="${esc(title)}" tabindex="-1"><h2>${esc(title)}</h2><div class="ay-rueda"></div><div class="h-pie"></div></div></div>`);
   const back = document.activeElement;
-  const close = () => { if (!w.isConnected) return; w.remove(); shut = null; back?.isConnected && back.focus?.(); if (/^#hub\/apps\?version=/.test(location.hash)) history.replaceState(history.state, '', '#hub/apps'); };
+  const close = () => { if (!w.isConnected) return; w.remove(); shut = null; back?.isConnected && back.focus?.(); if (/^#hub\/apps\?versions?=/.test(location.hash)) history.replaceState(history.state, '', '#hub/apps'); };
   w.addEventListener('keydown', e => { if (e.key === 'Escape') close(); e.stopPropagation(); });
   $('.h-velo', w).onclick = close;
   document.body.append(w); $('.h-dialogo', w).focus({preventScroll: true});

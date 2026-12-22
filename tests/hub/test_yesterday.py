@@ -118,6 +118,7 @@ def test_the_page_goes_back_and_returns_through_the_hub(family):
     family.load()
     assert family.hub.start("toy")["ok"]
     family.toy.add("Contrato de alquiler")
+    assert any("hub/apps?versions=1" in str(p) for p in family.ask("/api/can?q=deshacer+la+actualizacion").get("plans") or [])
     row = family.ask("/api/yesterday?fresh=1")["apps"][0]
     assert row["id"] == "toy" and row["changed"] and not row["on_yesterday"] and row["then"]["subject"] == "Version first"
     seen = family.ask("/api/yesterday/app?id=toy&wait=20")
