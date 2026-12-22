@@ -468,7 +468,8 @@ class AgendaFacet(Facet):
             if app is None:
                 raise AgendaError("Esa app ya no está instalada", "That app is no longer installed", "gone")
             name = app.name
-            if not self.today._alive(app):
+            app, alive = self.today.where(app)
+            if not alive:
                 started = self.hub.start(app.id, wait=True)
                 if not started.get("ok"):
                     raise AgendaError(f"{app.name} no arranca, así que no se ha cambiado nada", f"{app.name} does not start, so nothing was changed", "unavailable")

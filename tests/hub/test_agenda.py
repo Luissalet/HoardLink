@@ -67,6 +67,17 @@ def titles(view, day=None):
 
 # ---- everything in one place, once -------------------------------------------------------------------------------------
 
+def test_an_app_that_runs_on_a_spark_is_asked_there(vera, monkeypatch):
+    from dataclasses import replace
+    far, alive = vera.hub.get("hermes"), vera.today._alive
+    here = far.url
+    monkeypatch.setattr(vera.hub, "reachable", lambda app: replace(app, url=here) if app.id == "hermes" else app)
+    monkeypatch.setattr(vera.today, "_alive", lambda app: app.id != "hermes" and alive(app))                 # nobody listens for it on this PC
+    view = vera.view("2026-12-01", "2027-12-01")
+    source = next(s for s in view["sources"] if s["id"] == "hermes")
+    assert source["items"] and not source.get("saved_at")
+
+
 def test_today_brings_every_source(vera):
     view = vera.view("2026-12-22", "2026-12-22")
     assert set(titles(view)) == {"Hablar con Nora", "Bobinas de PLA mate", "Imprimiendo: maqueta de la torre", "Reunión de equipo", "Comida con Tomás", "Dentista", "Yoga",

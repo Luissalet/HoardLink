@@ -464,6 +464,19 @@ class TodayFacet(Facet):
                 self._listeners = cached
         return procs.health(app, cached[1]).state == "healthy"
 
+    def where(self, app: App) -> tuple[App, bool]:
+        """``(app, alive)``, with the address that reaches it now. One that runs on a Spark has no port here to look at: it is asked."""
+        try:
+            there = self.hub.reachable(app)
+        except Exception:  # noqa: BLE001
+            there = app
+        if there is not app:
+            return there, True
+        try:
+            return app, bool(self._alive(app))
+        except Exception:  # noqa: BLE001
+            return app, False
+
     def _known(self, key: tuple, now: float, near: bool) -> Optional[tuple[float, list[dict[str, Any]]]]:
         """What an app answered a moment ago about these days; with ``near``, also what it said about more days a while ago:
         enough to read a phrase or look for a gap without asking forty apps at each letter."""
@@ -480,10 +493,7 @@ class TodayFacet(Facet):
         hit = None if refresh else self._known(key, now, near)
         if hit:
             return {"app": app.id, "items": hit[1], "cached": True}
-        try:
-            alive = self._alive(app)
-        except Exception:  # noqa: BLE001
-            alive = False
+        app, alive = self.where(app)
         if not alive:
             return {"app": app.id, "items": [], "skipped": "not running", **self._last_answer(app.id, d0, d1)}
         query = {"from": d0.isoformat(), "to": d1.isoformat()}
