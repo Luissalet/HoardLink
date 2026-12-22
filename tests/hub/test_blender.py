@@ -146,11 +146,11 @@ def test_blender_is_one_more_receiver_of_the_family(family):  # noqa: F811
     parts.put("part", "1", "Carcasa", "v1")
     hub, stop, brought = new_hub(), threading.Event(), []
     hub.facet("materials").refresh_all()
-    routes = lambda: tools.call(hub, "hub_routes", {"uri": "hoard://parts/part/1", "to": "blender"})["routes"]  # noqa: E731
+    routes = lambda: tools.call(hub, "hub_routes", {"uri": "hoard://parts/part/1", "to": "blender"}).get("routes", [])  # noqa: E731
     assert routes() == []                                                                            # no Blender here: nothing to offer
     _window(hub, {"bring": lambda c: brought.append(c["thing"]) or {"ok": True, "objects": ["Carcasa"]}}, stop)
     try:
-        assert routes()[0]["app"] == "blender"
+        assert routes()[0]["through"] == "blender"
         done = tools.call(hub, "hub_convert", {"uri": "hoard://parts/part/1", "to": "blender"})
         assert done["state"] == "done" and brought[0]["uri"] == "hoard://parts/part/1" and brought[0]["formats"] == ["mesh/stl"]
         assert hub.facet("materials").lineage("hoard://parts/part/1")["made"] == []                  # a scene is not something made from it
