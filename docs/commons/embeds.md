@@ -55,7 +55,7 @@ picture beside, a model as a picture from the chosen angle with its size. Never 
 The element inherits font and colour, so it sits on paper and on a dark page. It paints from memory when it was painted before, loads the rest near
 the screen, and asks once per document whether the originals have changed. A page that cleans its HTML lets `hoard-embed` through with its attributes.
 
-`hoardEmbeds.attach(editor, {host, insert, change})` takes things from a drop, a pasted `hoard://` address and Ctrl K; `hoardEmbeds.choose({uri, host, part})`
+`hoardEmbeds.attach(editor, {host, insert, change})` takes things from a drop, a pasted `hoard://` address and Ctrl K (`links: false` when the editor cannot hold a bare address); `hoardEmbeds.choose({uri, host, part})`
 is the window that picks a thing and its part. `<hoard-embedded uri>` lists the documents that show a thing and what it has inside.
 
 ## The Hub

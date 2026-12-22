@@ -444,7 +444,7 @@ async function place(root, thing, at, address = '') {
     const got = await make(thing.uri, { part, host }); await o.insert(got.mark, { ...(at || {}), snapshot: got.snapshot, embed: got.embed });
     note.update({ text: t('done', got.embed.title || thing.title || ''), ms: 9000, actions: [
       { title: t('choosePart'), quiet: true, run: async () => { const other = await choose({ uri: thing.uri, host, part: got.embed.part || '', mode: 'live', editing: true }); if (other) o.change?.({ host, from: got.mark, to: other.mark, mark: other.embed }); } },
-      address && o.change && { title: t('link'), quiet: true, run: () => o.change({ host, from: got.mark, to: address, mark: null }) }].filter(Boolean) });
+      address && o.change && o.links !== false && { title: t('link'), quiet: true, run: () => o.change({ host, from: got.mark, to: address, mark: null }) }].filter(Boolean) });
   } catch (error) { note.update({ text: error.message, bad: true, ms: 8000 }); if (address) o.insert(address, at || {}); }
 }
 const partOf = (uri) => { const at = String(uri).indexOf('#'); const hash = at < 0 ? '' : String(uri).slice(at + 1).replace(/&/g, ';'); return hash.includes('=') ? writePart(readPart(hash)) : ''; };
