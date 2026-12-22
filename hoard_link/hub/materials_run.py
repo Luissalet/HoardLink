@@ -542,13 +542,14 @@ class Runner:
         got = held
         if held.get("uri"):
             # The format the route chose, or another the tool takes: not every thing of a kind can be had in all of them.
-            holder, _ = self.facet.holder(held["uri"])
-            others = self.facet.registry().ways_in(holder, entry) if holder else []
             whole = held["uri"] + (f"#at:{held['at']['id']}" if held.get("at") else "")
-            for wanted in dict.fromkeys([args["takes"], *others]):
-                got = self.facet.take(whole, wanted)
-                if got.get("ok") or got.get("reason") not in ("no_format", "not_found"):
-                    break
+            got = self.facet.take(whole, args["takes"])
+            if got.get("reason") in ("no_format", "not_found"):
+                holder, _ = self.facet.holder(held["uri"])
+                for wanted in self.facet.registry().ways_in(holder, entry) if holder else []:
+                    if wanted != args["takes"] and (another := self.facet.take(whole, wanted)).get("ok"):
+                        got = another
+                        break
             if not got.get("ok"):
                 raise NoMaterial(f"{held.get('title') or held['uri']}: {got.get('error') or 'could not be taken out'}")
         type_ = got.get("type") or args["takes"]

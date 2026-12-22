@@ -313,7 +313,8 @@ class Registry:
         return out
 
     def steps_from(self, held: Holder, *, last_app: str = "", into: Optional[tuple[str, str]] = None, outside: bool = False, halfway: bool = False,
-                   views: bool = True) -> Iterable[Step]:
+                   views: bool = True, wary: bool = False) -> Iterable[Step]:
+        """The tools that take ``held``. ``wary``: with the extra cost of what only makes sense for some contents or only files them."""
         for app, entry in self.accepts:
             if entry["outside"] and not outside:
                 continue
@@ -332,8 +333,8 @@ class Registry:
                 continue
             for i, give in enumerate(entry["gives"]):
                 out = self._out(app, entry, give)
-                more = 0.45 if entry["into"] is None and out.base not in PIVOTS and taken in GENERIC and out.base != taken else 0.0
-                if entry["into"] is None and entry["time"] == "seconds" and not entry["needs"] and \
+                more = 0.45 if wary and entry["into"] is None and out.base not in PIVOTS and taken in GENERIC and out.base != taken else 0.0
+                if wary and entry["into"] is None and entry["time"] == "seconds" and not entry["needs"] and \
                         ((taken in SENSED and out.base in WRITTEN) or (taken in WRITTEN and out.base in SENSED)):
                     more += ONLY_FILED
                 yield Step(app, entry["tool"], entry, way[0], i, out, way[1] + 0.05 * i + more + (0.8 if lacks else 0.0), lacks)
@@ -398,7 +399,7 @@ class Registry:
             guesses = sum(1 for s in path if s.entry["quality"] == "guess")
             before = {start.base, *(s.out.base for s in path[:-1])} - {held.base}
             for step in self.steps_from(held, last_app=path[-1].app if path and path[-1].entry["side"] == "accepts" else "", into=into, outside=outside,
-                                        halfway=bool(path), views=not many):
+                                        halfway=bool(path), views=not many, wary=True):
                 ends_into = step.entry["into"] is not None
                 if path and step.takes != "@" and split_type(step.takes)[0] in before:
                     continue                                             # back to what it already was
