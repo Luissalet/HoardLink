@@ -21,7 +21,7 @@
       psutil_missing: "psutil missing: no pid/stop",
       gpu_none: "No NVIDIA GPU found (nvidia-smi); leases are granted without a memory check.",
       gpu_probe_failed: "GPU detection failed. Memory could not be verified; new requests remain queued.",
-      gpu_summary: (n, l, q) => `${n} GPU · ${l} lease${l === 1 ? "" : "s"} · ${q} queued`,
+      gpu_summary: (n, l, q) => `${n}, ${l} lease${l === 1 ? "" : "s"}, ${q} queued`,
       used: "used", reserved: "reserved", available: "available", release: "Release", released: "lease released",
       queued: "queued", granted: "granted", no_leases: "No GPU leases.", expires: "expires in", owner: "owner",
       any_gpu: "any",
@@ -60,7 +60,7 @@
       psutil_missing: "falta psutil: sin pid ni parar",
       gpu_none: "No se encontró GPU NVIDIA (nvidia-smi); las reservas se conceden sin comprobar memoria.",
       gpu_probe_failed: "Falló la detección de GPU. No se pudo verificar la memoria; las nuevas solicitudes siguen en cola.",
-      gpu_summary: (n, l, q) => `${n} GPU · ${l} reserva${l === 1 ? "" : "s"} · ${q} en cola`,
+      gpu_summary: (n, l, q) => `${n}, ${l} reserva${l === 1 ? "" : "s"}, ${q} en cola`,
       used: "usada", reserved: "reservada", available: "disponible", release: "Liberar", released: "reserva liberada",
       queued: "en cola", granted: "concedida", no_leases: "Sin reservas de GPU.", expires: "caduca en", owner: "dueño",
       any_gpu: "cualquiera",
@@ -471,7 +471,7 @@
     pill.title = a.asleep ? (lang === "es" ? "No ocupa memoria. Se carga al abrirla o usarla." : "Uses no memory. It loads when it is opened or used.") : "";
     $(".port", el).textContent = a.port ? `:${a.port}` : "";
     const live = $(".live-meta", el);
-    if (live) live.textContent = a.process ? [a.process.uptime_s != null ? fmtUptime(a.process.uptime_s) : "", a.process.rss_mb != null ? `${Math.round(a.process.rss_mb)} MB` : ""].filter(Boolean).join(" · ") : (a.port ? `:${a.port}` : "");
+    if (live) live.textContent = a.process ? [a.process.uptime_s != null ? fmtUptime(a.process.uptime_s) : "", a.process.rss_mb != null ? `${Math.round(a.process.rss_mb)} MB` : ""].filter(Boolean).join(", ") : (a.port ? `:${a.port}` : "");
     const p = a.process;
     $(".pid", el).textContent = p ? `pid ${p.pid}` : "";
     $(".purpose", el).textContent = window.HubDiscovery.description(a, lang === "es");

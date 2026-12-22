@@ -69,7 +69,7 @@
     if (line.folded) {
       const more = el('details', 'sm-fold');
       const head = el('summary', 'sm-title', text(line.title));
-      more.append(head, el('span', 'sm-meta', `${line.app_name} · ${line.detail}`));
+      more.append(head, el('span', 'sm-meta', `${line.app_name}, ${line.detail}`));
       const list = el('ul', 'sm-list');
       for (const item of line.children) list.append(lineRow(item, true));
       more.append(list); main.append(more);
@@ -80,7 +80,7 @@
       if (line.count > 1) bits.push(tr(`${line.count} cambios`, `${line.count} changes`));
       if (line.told) bits.push(tr('ya te avisé', 'already told you'));
       if (line.snoozed) bits.push(tr('lo pospusiste', 'you put it off'));
-      const meta = el('span', 'sm-meta', bits.filter(Boolean).join(' · '));
+      const meta = el('span', 'sm-meta', bits.filter(Boolean).join(', '));
       if (line.expires) meta.prepend(el('b', 'sm-expires', expires(line.expires)), document.createTextNode(' · '));
       main.append(meta);
       if (line.detail) main.append(el('span', 'sm-detail', line.detail.replace(/\s+/g, ' ').slice(0, 220)));

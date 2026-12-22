@@ -31,7 +31,7 @@
     resume: ['Seguir donde lo dejaste', 'Pick up where you left off'],
     freshness: ['Frescura de la memoria', 'Memory freshness'],
     apps: ['Aplicaciones', 'Applications'],
-    activity: ['Actividad de la familia · 24 h', 'Family activity · 24 h'],
+    activity: ['Actividad en 24 h', 'Activity in 24 h'],
   };
   const ORDER = ['attention', 'memory', 'resume', 'freshness', 'apps', 'activity'];
   const EMPTY = {

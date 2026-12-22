@@ -18,7 +18,7 @@
       edit_rule_hint: "JSON. when: {type: glob, source?, where?}. then: [{kind: tool, app, tool, args} | {kind: hub, tool, args} | {kind: event, type, data} | {kind: start_app|stop_app|restart_app, app} | {kind: profile_start|profile_stop, name} | {kind: brain, key, entity: {name, type}, note: {folder, title, text, mode, date}, links: [{to, type, rel}]}]. ${event.data.x}, ${today}, ${now} in strings.",
       edit_job_hint: "JSON. every: '30m'|'6h'|'1d' or at: 'HH:MM' (+ days: [mon..sun|weekdays]). then: the same action list as rules.",
       confirm_remove: "Remove?", confirm_restore: (s, a) => `Restore ${a} from ${s} to a side folder next to its data?`,
-      backup_summary: (s) => `${s.snapshots} snapshot${s.snapshots === 1 ? "" : "s"} · ${fmtBytes(s.store_bytes)} in store · ${s.objects} files${s.last ? " · last " + fmtTs(s.last.ts) : ""}`,
+      backup_summary: (s) => `${s.snapshots} backup${s.snapshots === 1 ? "" : "s"}, ${s.objects} files, ${fmtBytes(s.store_bytes)}${s.last ? ". Last " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Atlas shared files are unavailable for backup. Check its storage configuration." : `${issue.source}: ${issue.error}`,
       backup_running: "backing up…", backup_done: (r) => `snapshot ${r.snapshot}: ${r.totals.files} files, ${fmtBytes(r.totals.new_bytes)} new`,
       backup_incomplete: (n) => `SQLite databases omitted: ${n}`,
@@ -55,7 +55,7 @@
       edit_rule_hint: "JSON. when: {type: patrón, source?, where?}. then: [{kind: tool, app, tool, args} | {kind: hub, tool, args} | {kind: event, type, data} | {kind: start_app|stop_app|restart_app, app} | {kind: profile_start|profile_stop, name} | {kind: brain, key, entity: {name, type}, note: {folder, title, text, mode, date}, links: [{to, type, rel}]}]. ${event.data.x}, ${today}, ${now} dentro de cadenas.",
       edit_job_hint: "JSON. every: '30m'|'6h'|'1d' o at: 'HH:MM' (+ days: [mon..sun|weekdays]). then: la misma lista de acciones que las reglas.",
       confirm_remove: "¿Quitar?", confirm_restore: (s, a) => `¿Restaurar ${a} desde ${s} en una carpeta aparte junto a sus datos?`,
-      backup_summary: (s) => `${s.snapshots} copia${s.snapshots === 1 ? "" : "s"} · ${fmtBytes(s.store_bytes)} en el almacén · ${s.objects} ficheros${s.last ? " · última " + fmtTs(s.last.ts) : ""}`,
+      backup_summary: (s) => `${s.snapshots} copia${s.snapshots === 1 ? "" : "s"}, ${s.objects} ficheros, ${fmtBytes(s.store_bytes)}${s.last ? ". Última " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Los archivos compartidos de Atlas no están disponibles para la copia. Revisa su configuración de almacenamiento." : `${issue.source}: ${issue.error}`,
       backup_running: "copiando…", backup_done: (r) => `copia ${r.snapshot}: ${r.totals.files} ficheros, ${fmtBytes(r.totals.new_bytes)} nuevos`,
       backup_incomplete: (n) => `Bases SQLite omitidas: ${n}`,
@@ -270,10 +270,10 @@
         const names={'links.watch.new':['Cuando se encuentra un enlace nuevo','When a watch finds a new link'],'hub.app.started':['Cuando se inicia una aplicación','When an application starts'],'hub.app.stopped':['Cuando se para una aplicación','When an application stops'],'agent.write':['Cuando un agente guarda un cambio','When an agent saves a change'],'agent.undo':['Cuando un agente deshace un cambio','When an agent undoes a change']};
         left.appendChild(el('div','r-when',names[r.when?.type]?.[langOf()==='es'?0:1] || (langOf()==='es'?'Evento personalizado · consulta los detalles':'Custom event · see details')));
       }
-      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${daysOf(r.days)}`) + (r.next_run_ts ? ` · ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
+      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${daysOf(r.days)}`) + (r.next_run_ts ? `, ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
       left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
       const last = r.last;
-      left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)} · ${last.ok ? "ok" : (last.error || "failed")} · ${last.ms} ms · ${t("ran")} ${r.runs}${r.skipped ? ` · ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
+      left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)}, ${last.ok ? (langOf() === "es" ? "bien" : "ok") : (last.error || (langOf() === "es" ? "falló" : "failed"))}, ${last.ms} ms. ${t("ran")} ${r.runs}${r.skipped ? `, ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
       if (r.note) left.appendChild(el("div", "hint", r.note));
       const technical=el('details','hub-rule-tech');technical.appendChild(el('summary','',langOf()==='es'?'Detalles técnicos':'Technical details'));technical.appendChild(el('pre','',JSON.stringify(stripRuntime(r),null,2)));left.appendChild(technical);
       card.appendChild(left);
@@ -319,7 +319,7 @@
   // ---- backups -----------------------------------------------------------------------------------------
   async function loadBackups() {
     const r = await api("/api/backups"); if (!r.ok) return;
-    $("#backup-summary").textContent = t("backup_summary", { ...r, snapshots: r.snapshots.length }) + ` · ${r.root}`;
+    $("#backup-summary").textContent = t("backup_summary", { ...r, snapshots: r.snapshots.length }) + `. ${r.root}`;
     const list = $("#backups-list"); list.innerHTML = "";
     for (const issue of r.source_errors || []) {
       list.appendChild(el("div", "hint", t("backup_source_error", issue)));
@@ -330,7 +330,7 @@
       const card = el("div", "rule" + (s.ok ? "" : " off"));
       const left = el("div");
       left.appendChild(el("div", "r-name", `${s.id}${s.label ? " · " + s.label : ""}`));
-      left.appendChild(el("div", "r-then", `${fmtTs(s.ts)} · ${s.files} files · ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} new) · ${s.skipped} skipped · ${s.apps.join(", ")}`));
+      left.appendChild(el("div", "r-then", langOf() === "es" ? `${fmtTs(s.ts)}. ${s.files} ficheros, ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} nuevos)${s.skipped ? `, ${s.skipped} omitidos` : ""}. ${s.apps.join(", ")}` : `${fmtTs(s.ts)}. ${s.files} files, ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} new)${s.skipped ? `, ${s.skipped} skipped` : ""}. ${s.apps.join(", ")}`));
       if (s.sqlite_omitted) left.appendChild(el("div", "hint", t("backup_incomplete", s.sqlite_omitted)));
       card.appendChild(left);
       const acts = el("div", "r-actions");
@@ -463,7 +463,7 @@
       }
       row.appendChild(sync);
       const ch = el("td", r.dirty.total ? "info" : "muted", r.dirty.total ? String(r.dirty.total) + (r.stash ? ` · ⚑${r.stash}` : "") : (r.stash ? `⚑${r.stash}` : "—"));
-      ch.title = `${r.dirty.staged} staged · ${r.dirty.modified} modified · ${r.dirty.untracked} untracked${r.stash ? " · " + r.stash + " stash" : ""}`;
+      ch.title = langOf() === "es" ? `${r.dirty.staged} preparados, ${r.dirty.modified} modificados, ${r.dirty.untracked} sin seguir${r.stash ? `, ${r.stash} apartados` : ""}` : `${r.dirty.staged} staged, ${r.dirty.modified} modified, ${r.dirty.untracked} untracked${r.stash ? ", " + r.stash + " stash" : ""}`;
       row.appendChild(ch);
       const br = el("td", r.stray_branches.length ? "warn" : "muted", r.extra_branches ? String(r.extra_branches) + (r.stray_branches.length ? ` (${r.stray_branches.length} ${t("r_stray")})` : "") : "—");
       if (r.stray_branches.length) br.title = r.stray_branches.join(", ");
