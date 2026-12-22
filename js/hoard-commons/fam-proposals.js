@@ -297,6 +297,25 @@ function places(doc, limit = 12) {
   return out.join(", ");
 }
 
+/** What there is where a path stops being right: the ids of that list with how each one begins, or the names there. */
+function nearby(doc, parts, limit = 12) {
+  let here = doc; const good = [];
+  for (const part of parts) {
+    const inner = Array.isArray(here) ? here[indexOf(here, part)] : isObject(here) && Object.hasOwn(here, part) ? here[part] : undefined;
+    if (!Array.isArray(inner) && !isObject(inner)) break;
+    here = inner; good.push(part);
+  }
+  let shown;
+  if (isItems(here)) {
+    shown = here.map((row) => {
+      const place = joinPath([...good, row.id]); const text = Object.entries(row).find(([k, v]) => k !== "id" && typeof v === "string" && v.trim())?.[1];
+      return text ? `${place} («${text.trim().split(/\s+/).join(" ").slice(0, 40)}»)` : place;
+    });
+  } else if (good.length && isObject(here)) shown = Object.entries(here).filter(([k]) => k !== "id").map(([k, v]) => joinPath([...good, k]) + (isItems(v) ? "/<id>" : ""));
+  else shown = places(doc, limit).split(", ").filter(Boolean);
+  return `Places: ${shown.slice(0, limit).join(", ")}${shown.length > limit ? ` and ${shown.length - limit} more` : ""}.`;
+}
+
 function placed(order, item, after) {
   const rest = order.filter((i) => i !== item); const at = gone(after) ? 0 : rest.indexOf(String(after)) + 1 || rest.length;
   return [...rest.slice(0, at), item, ...rest.slice(at)];
@@ -481,6 +500,20 @@ export class Proposals {
     const kind = this.kinds.get(at.kind);
     if (!kind) throw fail("invalid_arguments", `${this.app} has no proposals for «${at.kind}».`, { hint: `Types: ${[...this.kinds.keys()].sort().join(", ")}.` });
     return { kind, id: at.id };
+  }
+
+  /** The address of what a tool was told: an address stays as it is, and a bare id is looked up among this app's types, since
+   *  an app's own tools answer with ids. An id of more than one type is not guessed. */
+  async address(said) {
+    const text = String(said ?? "").trim();
+    if (text.startsWith("hoard://")) return text;
+    const found = [];
+    for (const name of text ? this.kinds.keys() : []) {
+      const uri = this.uri(name, text);
+      try { if (await this.look(uri) !== MISSING) found.push(uri); } catch { /* an id that another type cannot even read is not one of its own */ }
+    }
+    if (found.length === 1) return found[0];
+    throw fail("invalid_arguments", `«${text}» is not an address of ${this.app}: ${found.length ? `it can be ${found.join(" or ")}` : `use ${[...this.kinds.keys()].map((k) => `hoard://${this.app}/${k}/<id>`).join(" or ")}`}.`);
   }
 
   norm(uri) { const { kind, id } = this.kindOf(uri); return this.uri(kind.name, id); }
@@ -710,7 +743,7 @@ export class Proposals {
         const place = isObject(item.position) ? item.position : { after: parent.length ? parent[parent.length - 1].id : null };
         return [{ ...base, op: "insert", after: { id: last, ...after }, position: { after: place.after ?? null, index: parent.length } }];
       }
-      if (!isObject(parent)) throw fail("not_found", "That place does not exist.", { hint: `Places: ${places(doc)}` });
+      if (!isObject(parent)) throw fail("not_found", "That place does not exist.", { hint: nearby(doc, parts) });
     } else if (op === "insert") throw fail("conflict", "There is already something in that place.");
     if (!gone(item.quote) || isObject(item.anchor)) return this.passage(base, now, after, item);
     if (same(now, after)) return [];
@@ -1461,7 +1494,7 @@ export class Proposals {
       return { ...out, tables: tablesIn(doc), places: places(doc).split(", ").filter(Boolean), ...(shown ? { document: doc } : {}) };
     }
     const value = walk(doc, parts);
-    if (value === MISSING) throw fail("not_found", "That place does not exist.", { hint: `Places: ${places(doc)}` });
+    if (value === MISSING) throw fail("not_found", "That place does not exist.", { hint: nearby(doc, parts) });
     if (!isItems(value) && !(Array.isArray(value) && !value.length)) return { ...out, path: joinPath(parts), value };
     const from = Math.max(0, Math.trunc(Number(offset) || 0)), size = Math.max(1, Math.min(Math.trunc(Number(limit) || 200), 1000));
     return { ...out, path: joinPath(parts), columns: columnsOf(value), rows: value.slice(from, from + size), offset: from, total: value.length, next: from + size < value.length ? from + size : null };
@@ -1480,11 +1513,11 @@ export class Proposals {
     const other = this.extra.find((one) => one.hasTool(name));
     if (other) return other.callTool(name, args);
     const pid = String(args.proposal ?? "");
-    if (name === "proposal_document") return this.read(args.uri, args.path ?? "", { offset: args.offset ?? 0, limit: args.limit ?? 200 });
+    if (name === "proposal_document") return this.read(await this.address(args.uri), args.path ?? "", { offset: args.offset ?? 0, limit: args.limit ?? 200 });
     if (!["proposal_open", "proposal_list"].includes(name) && !pid) throw fail("invalid_arguments", "Say which proposal.", { hint: "proposal_list gives the ids." });
     switch (name) {
       case "proposal_open": {
-        const made = await this.open(args.uri, args.request, { title: args.title ?? "", agent, session, changes: args.changes });
+        const made = await this.open(await this.address(args.uri), args.request, { title: args.title ?? "", agent, session, changes: args.changes });
         return { ...made, ...await this.advice(made.id, made.changes.map((c) => c.n)) };
       }
       case "proposal_add": {
@@ -1560,7 +1593,7 @@ export function proposalTools(z) {
     return s.description ? t.describe(s.description) : t;
   };
   const shape = (s) => Object.fromEntries(Object.entries(s.properties ?? {}).map(([k, v]) => [k, (s.required ?? []).includes(k) ? of(v) : of(v).optional()]));
-  return Object.entries(COMMON_TOOLS).map(([name, t]) => ({ name, description: t.description.replace(" uri is {kinds}.", ""), schema: z.object(shape(t.inputSchema)),
+  return Object.entries(COMMON_TOOLS).map(([name, t]) => ({ name, description: t.description.replace("{kinds}", "hoard://<app>/<type>/<id>, or the id its own tools give"), schema: z.object(shape(t.inputSchema)),
     annotations: { readOnlyHint: t.readOnly, destructiveHint: false, idempotentHint: t.readOnly, openWorldHint: false } }));
 }
 

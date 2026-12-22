@@ -186,6 +186,8 @@ several apps can show them once.
 
 In `proposal_add`, `path` and `after` are enough: the app fills in `before`, the anchor and the label. `quote` picks a
 passage; a long text without `quote` is split into one change per sentence (`"split": false` keeps it whole).
+A `path` that is not there answers with the ones that are, next to it: the ids of that list and how each item begins.
+`uri` in `proposal_open` and `proposal_document` also takes the bare id that the app's own tools give.
 `"op": "delete"` takes an item out; a `path` to an id that does not exist inside a list, with an object in `after`, is a
 new item (`position: {"after": id}`).
 

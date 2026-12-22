@@ -598,6 +598,25 @@ class Proposals:
                            hint="Types: " + ", ".join(sorted(self.kinds)) + ".")
         return found, ident
 
+    def address(self, said: Any) -> str:
+        """The address of what a tool was told: an address stays as it is, and a bare id is looked up among this app's types,
+        since an app's own tools answer with ids. An id of more than one type is not guessed."""
+        said = str(said or "").strip()
+        if said.startswith("hoard://"):
+            return said
+        found = []
+        for name in self.kinds if said else ():
+            uri = _uri(self.app, name, said)
+            try:
+                if self.document(uri) is not MISSING:
+                    found.append(uri)
+            except Exception:  # noqa: BLE001 - an id that another type cannot even read is not one of its own
+                continue
+        if len(found) == 1:
+            return found[0]
+        raise AppError("invalid_arguments", f"«{said}» is not an address of {self.app}: " + (
+            "it can be " + " or ".join(found) if found else "use " + " or ".join(f"hoard://{self.app}/{k}/<id>" for k in self.kinds)) + ".")
+
     def document(self, uri: str) -> Any:
         """The thing as its app reads it now (:data:`MISSING` when it does not exist)."""
         kind, ident = self._kind_of(uri)
@@ -630,7 +649,7 @@ class Proposals:
             return {**out, "tables": tables, "places": _places(doc), "document": doc}
         value = walk(doc, parts)
         if value is MISSING:
-            raise AppError("not_found", "That place does not exist.", hint="Places: " + ", ".join(_places(doc)))
+            raise AppError("not_found", "That place does not exist.", hint=_nearby(doc, parts))
         if not is_items(value) and value != []:
             return {**out, "path": join_path(parts), "value": value}
         offset, limit = max(0, offset), max(1, min(limit, 1000))
@@ -901,7 +920,7 @@ class Proposals:
                 after = {"id": parts[-1], **after}
                 return [{**base, "op": "insert", "after": after, "position": {"after": position.get("after"), "index": len(parent)}}]
             if not isinstance(parent, dict):
-                raise AppError("not_found", "That place does not exist.", hint="Places: " + ", ".join(_places(doc)))
+                raise AppError("not_found", "That place does not exist.", hint=_nearby(doc, parts))
         elif op == "insert":
             raise AppError("conflict", "There is already something in that place.")
         if item.get("quote") is not None or isinstance(item.get("anchor"), Mapping):
@@ -1951,11 +1970,11 @@ class Proposals:
                 return one.call_tool(name, a)
         pid = str(a.get("proposal") or "")
         if name == "proposal_document":
-            return self.read(str(a.get("uri") or ""), str(a.get("path") or ""), offset=int(a.get("offset") or 0), limit=int(a.get("limit") or 200))
+            return self.read(self.address(a.get("uri")), str(a.get("path") or ""), offset=int(a.get("offset") or 0), limit=int(a.get("limit") or 200))
         if name != "proposal_open" and name != "proposal_list" and not pid:
             raise AppError("invalid_arguments", "Say which proposal.", hint="proposal_list gives the ids.")
         if name == "proposal_open":
-            made = self.open(str(a.get("uri") or ""), str(a.get("request") or ""), title=str(a.get("title") or ""), agent=agent,
+            made = self.open(self.address(a.get("uri")), str(a.get("request") or ""), title=str(a.get("title") or ""), agent=agent,
                              session=session, changes=a.get("changes"))
             return {**made, **self._advice(made["id"], made["uri"], [c["n"] for c in made["changes"]])}
         if name == "proposal_add":
@@ -2213,6 +2232,26 @@ def _places(doc: Any, limit: int = 12) -> list[str]:
 
     visit(doc, ())
     return out
+
+
+def _nearby(doc: Any, parts: Sequence[str], limit: int = 12) -> str:
+    """What there is where a path stops being right: the ids of that list with how each one begins, or the names there."""
+    here, good = doc, []
+    for part in parts:
+        at = _index_of(here, part) if isinstance(here, list) else -1
+        inner = here.get(part) if isinstance(here, dict) else here[at] if at >= 0 else None
+        if not isinstance(inner, (dict, list)):
+            break
+        here = inner
+        good.append(part)
+    if is_items(here):
+        rows = [(join_path((*good, str(row["id"]))), next((v for k, v in row.items() if k != "id" and isinstance(v, str) and v.strip()), "")) for row in here]
+        shown = [f"{place} («{' '.join(text.split())[:40]}»)" if text else place for place, text in rows]
+    elif good and isinstance(here, dict):
+        shown = [join_path((*good, str(key))) + ("/<id>" if is_items(inner) else "") for key, inner in here.items() if key != "id"]
+    else:
+        shown = _places(doc, limit)
+    return "Places: " + ", ".join(shown[:limit]) + (f" and {len(shown) - limit} more" if len(shown) > limit else "") + "."
 
 
 #: name -> (description, read only, input schema); the text is shared with the Node apps (``proposal-tools.json``)
