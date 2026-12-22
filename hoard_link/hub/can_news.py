@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import time
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
@@ -179,10 +180,20 @@ class News:
         if not q:
             self._affinity(cat, pool)
             pool.sort(key=lambda i: (-i["_score"], i["id"]))
-        chosen = pool[:max(1, limit)] if all_ or q else self._varied(pool, limit)
         used: set[str] = set()
-        for item in chosen:
-            self._ready(cat, item, used)
+        if all_ or q:
+            chosen = pool[:max(1, limit)]
+            for item in chosen:
+                self._ready(cat, item, used)
+        else:                                                         # in sight, only what he can try with something of his; the rest is found by searching
+            chosen, left = [], list(pool)
+            while left and len(chosen) < limit:
+                batch = self._varied(left, limit - len(chosen), chosen)
+                left = [i for i in left if i not in batch]
+                for item in batch:
+                    self._ready(cat, item, used)
+                    if item["example"] is not None:
+                        chosen.append(item)
         for item in items:
             for private in ("_score", "_ability", "_note"):
                 item.pop(private, None)
@@ -218,9 +229,10 @@ class News:
                 item["_score"] += 0.6 * apps.get(item["app"], 0.5)
 
     @staticmethod
-    def _varied(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    def _varied(items: list[dict[str, Any]], limit: int, before: Iterable[dict[str, Any]] = ()) -> list[dict[str, Any]]:
         """No more than two of the same app or for the same end, while there is something else to tell."""
-        out, apps, goals = [], {}, {}
+        out: list[dict[str, Any]] = []
+        apps, goals = Counter(i["app"] for i in before), Counter(i["goal"] for i in before)
         for item in items:
             if len(out) >= limit:
                 break
@@ -259,7 +271,7 @@ class News:
         path = str(note["try"].get("open") or "")
         if path.startswith(("/", "#")) and (card or "$" not in path):
             spot = fm.parse_uri(card["uri"]) if card else None
-            item["example"] = {"act": "open", "app": item["app"], "path": path.replace("$id", quote(spot.id, safe="")) if spot else path, "with": card}
+            item["example"] = {"act": "open", "app": item["app"], "path": path.replace("$id", quote(spot.id, safe="")).replace("$uri", quote(card["uri"], safe="")) if spot else path, "with": card}
         elif _both(note["try"].get("ask")):
             item["example"] = {"act": "ask", "text": _both(note["try"]["ask"]), "with": card}
         elif card:

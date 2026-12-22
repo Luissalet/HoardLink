@@ -280,6 +280,15 @@ def test_a_sentence_may_name_something_else_than_what_is_chosen(house):
     assert can.plans("imprimir esto", uri="hoard://book/map/m1")["plans"][0]["with"]["uri"] == "hoard://book/map/m1"
 
 
+def test_the_notes_that_come_with_the_hub_are_short_and_say_it_twice():
+    from hoard_link.hub.can_news import SHIPPED, read_notes
+    rows = json.loads(SHIPPED.read_text(encoding="utf-8"))
+    notes = read_notes(rows)
+    assert len(notes) == len(rows) == len({n["id"] for n in notes})
+    for note in notes:
+        assert all(20 < len(note["says"][lang]) <= 120 for lang in ("es", "en")) and note["says"]["es"] != note["says"]["en"] and note["try"]
+
+
 def test_words_that_only_look_alike_are_told_apart():
     from hoard_link.hub.can_plans import read, roots_of
     assert not roots_of("listen aloud") & roots_of("list the pages") and not roots_of("un cuento corto") & roots_of("las cuentas") and not roots_of("payment page") & roots_of("pagar")
@@ -332,7 +341,7 @@ def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
     can.news.add({"app": "hub", "id": "undo", "says": says("Deshaz lo que hicieron los agentes"), "try": {"open": "#hub/changes"}})
     can.news.add({"app": "book", "id": "none", "says": says("Una página de algo que no tiene"), "try": {"open": "/#/x/$id", "with": "book/nothing"}})
     told = {n["id"]: n["example"] for n in can.news.rows(limit=9)["news"]}
-    assert told["book:walk"]["path"] == "/#/maps/m1" and told["book:walk"]["with"]["title"] == "Costa de Valdehierro" and told["hub:undo"]["path"] == "#hub/changes" and told["book:none"] is None
+    assert told["book:walk"]["path"] == "/#/maps/m1" and told["book:walk"]["with"]["title"] == "Costa de Valdehierro" and told["hub:undo"]["path"] == "#hub/changes" and "book:none" not in told
     opened = can.begin({"id": "open", "app": "book", "path": "/#/maps/m1"})
     assert opened["ok"] and opened["url"].endswith("/#/maps/m1") and can.begin({"id": "open", "app": "book", "path": "javascript:x"})["ok"] is False
 

@@ -666,9 +666,9 @@ class CanFacet(Facet):
         opener = self.hub.facet("open_uri")
         if uri:
             return opener.open(uri, start=True)
-        if app_id in ("hub", "hoardhub") and path.startswith("#"):        # a page of the Hub, asked from the window of an app
+        if app_id in ("hub", "hoardhub") and path.startswith(("#", "/")):        # a page of the Hub, asked from the window of an app
             cfg = self.hub.config
-            url = str(cfg.url).rstrip("/") + "/" + path
+            url = str(cfg.url).rstrip("/") + "/" + path.lstrip("/")
             shown = {"ok": False} if getattr(cfg, "isolated", False) or opener._elsewhere() else desktop.open_window(
                 url, desktop.HUB_WINDOW_ID, cfg.profiles_dir, name="Hoard Hub", browser=cfg.browser, size=(int(cfg.window_size[0]), int(cfg.window_size[1])), engine=cfg.window_engine,
                 home=str(cfg.url), icon=os.path.join(os.path.dirname(desktop.SHELL_DIR), "app-icon.png"), browser_url=lambda: ui_session.launch_url(url, cfg.data_dir))

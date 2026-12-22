@@ -72,7 +72,7 @@
       if (job.http === 404) { jobs.delete(key); go.disabled = false; out.hidden = true; return; }
       if (job.state === 'running' || job.state === 'waiting' || job.http === 0) {
         const step = (job.steps || []).find(s => s.state === 'running');
-        T.$('.h-prog', bar).style.setProperty('--v', Math.max(.06, Math.min(.96, ((job.done || 0) + .4) / Math.max(1, job.total || 1)))); T.$('.cn-t3', bar).textContent = step ? L(step.does) : tr('En marcha', 'Running');
+        T.$('.h-prog', bar).style.setProperty('--v', Math.max(.06, Math.min(.96, ((job.done || 0) + .4) / Math.max(1, job.total || 1)))); T.$('.cn-t3', bar).textContent = step && (job.total || 1) > 1 ? L(step.does) : tr('En marcha', 'Running');
         await new Promise(ok => setTimeout(ok, wait)); wait = Math.min(4000, wait * 1.2); continue;
       }
       if (job.state === 'needs_input') { form(out, job.asks || [], async v => { await T.api('/api/materials/convert/resume', {id, args: v}); follow(id, out, go, key); }); return; }
