@@ -31,6 +31,7 @@ class World:
 
     def __init__(self, page, *, before=None, tray=()):
         self.asked, self.tray, self.page = [], list(tray), page
+        self.can = None                                   # (path, body) -> what the Hub says can be done; without it, an older Hub
         if before:
             before(page)
         page.route("http://demo.test/**", self.answer)
@@ -54,6 +55,10 @@ class World:
         if packed := fam_gestures.serve_file(path):
             return send(packed[0], packed[1])
         path = path.removeprefix(fam_gestures.HUB_PATH)
+        if self.can and path.startswith("/api/can"):
+            body = route.request.post_data_json if method == "POST" else query
+            self.asked.append((path, body))
+            return send(self.can(path, body or {}))
         if method == "POST":
             body = route.request.post_data_json or {}
             self.asked.append((path, body))

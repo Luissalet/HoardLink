@@ -1,0 +1,558 @@
+"""What can I do? From an intention, from a thing, and what is new (facet ``can``).
+
+* ``GET /api/can?q=quiero imprimir el mapa de mi novela`` the ways to do it, best first, with the person's own things
+  already in them (:mod:`can_plans`); ``&uri=`` fixes the thing;
+* ``GET /api/can?uri=hoard://…`` everything that can be done with that thing, grouped by what one gets;
+* ``POST /api/can/start {id, uri?, into?, args?, text?, trial?}`` starts one; with ``trial`` its result waits for
+  ``POST /api/can/settle {id, keep}`` and discarding it leaves nothing behind (:mod:`can_trial`);
+* ``GET /api/can/news``, ``POST /api/can/news/seen {ids}`` what can be done today and could not yesterday (:mod:`can_news`);
+* ``GET /api/can/all?goal=&q=`` everything there is, to look through.
+
+It all comes from what is declared: the materials every app takes and gives, the tools of its catalogue (kept on disk, so
+an app that is stopped still counts), the modes of the Hub, the procedures Faustus has compiled, and whatever another
+facet offers through ``can_do() -> [{id, does, words?, act?, …}]`` and ``can_start(id, args)``. No model is called.
+
+State: ``<data>/can.db``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import sqlite3
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import date
+from typing import Any, Iterable, Optional
+from urllib.parse import quote
+
+from .. import fam_materials as fm
+from . import dojo
+from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read
+from .can_news import News
+from .can_things import rank
+from .can_trial import Trials
+from .facets import Facet, Request, deny_anonymous
+
+logger = logging.getLogger("hoard_hub.can")
+
+TOOLS_S = 1800.0          # how often the catalogue of a running app is read again
+STATE_S = 20.0            # how long the ways out of a thing hold before looking at which apps run
+WHOLE = 4000              # up to here every thing is weighed; beyond, only those that share a word
+START_S = 8.0
+MAX_Q = 600
+MODE_WORDS = "modo mode ponerme concentrarme empezar trabajar rato start focus work"
+
+
+class CanFacet(Facet):
+    id = "can"
+    ui_scripts = ("can.js",)
+
+    def __init__(self, hub: Any):
+        super().__init__(hub)
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(os.path.join(hub.config.data_dir, "can.db"), check_same_thread=False)
+        self._db.executescript("""
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE IF NOT EXISTS tools (app TEXT PRIMARY KEY, body TEXT NOT NULL, seen REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, body TEXT NOT NULL, seen REAL NOT NULL);
+        """)
+        self._db.commit()
+        self._built: tuple[Any, ...] = ()
+        self._cat: Optional[Catalogue] = None
+        self._state: tuple[float, frozenset[str]] = (0.0, frozenset())
+        self._tools_rev = 0
+        self._closing = threading.Event()
+        self.trials, self.news = Trials(self), News(self)
+
+    # -- life ---------------------------------------------------------------------------------------------------------------
+    def start(self) -> None:
+        threading.Thread(target=self._loop, name="can", daemon=True).start()
+
+    def close(self) -> None:
+        self._closing.set()
+        with self._lock:
+            try:
+                self._db.close()
+            except sqlite3.Error:
+                pass
+
+    def _rows(self, sql: str, args: tuple = ()) -> list[tuple]:
+        with self._lock:
+            return self._db.execute(sql, args).fetchall()
+
+    def _write(self, sql: str, args: tuple = ()) -> None:
+        with self._lock:
+            self._db.execute(sql, args)
+            self._db.commit()
+
+    def _loop(self) -> None:
+        if self._closing.wait(START_S):
+            return
+        while True:
+            try:
+                self.read_tools()
+                self.read_procedures()
+                self.news.compare(self.catalogue())
+            except Exception:  # noqa: BLE001 - what is kept goes on answering
+                if not self._closing.is_set():
+                    logger.exception("could not read what the apps can do")
+            if self._closing.wait(120.0):
+                return
+
+    @property
+    def materials(self) -> Any:
+        return self.hub.facet("materials")
+
+    # -- what the apps say ---------------------------------------------------------------------------------------------------
+    def read_tools(self, *, now: bool = False) -> list[str]:
+        """Keep the catalogue of every running app that has not been read lately. Nothing is started for it."""
+        seen, out = {app: when for app, when in self._rows("SELECT app, seen FROM tools")}, []
+        for app in list(self.hub.apps):
+            if self._closing.is_set():
+                break
+            if not app.agent_contract or (not now and time.time() - seen.get(app.id, 0.0) < TOOLS_S) or not self.materials.status(app.id)["running"]:
+                continue
+            try:
+                answer = self.hub.app_tools(app.id)
+            except Exception:  # noqa: BLE001
+                continue
+            rows = [{"name": t["name"], "description": str(t.get("description") or "")[:900], "annotations": {"readOnlyHint": (t.get("annotations") or {}).get("readOnlyHint") is True},
+                     "required": [a for a in (t.get("inputSchema") or {}).get("required") or [] if isinstance(a, str)][:12]}
+                    for t in answer.get("tools") or [] if isinstance(t, dict) and t.get("name") and not t.get("x-common")] if answer.get("ok") else []
+            if rows:
+                self.keep_tools(app.id, rows)
+                out.append(app.id)
+        return out
+
+    def keep_tools(self, app: str, rows: list[dict[str, Any]]) -> None:
+        body = json.dumps(rows, ensure_ascii=False, sort_keys=True)
+        old = self._rows("SELECT body FROM tools WHERE app=?", (app,))
+        self._write("INSERT OR REPLACE INTO tools(app, body, seen) VALUES(?,?,?)", (app, body, time.time()))
+        if not old or old[0][0] != body:
+            self._tools_rev += 1
+
+    def tools_of(self, app: str) -> list[dict[str, Any]]:
+        """The kept catalogue of an app, running or not; read now when it runs and there is none."""
+        rows = self._rows("SELECT body FROM tools WHERE app=?", (app,))
+        if not rows and self.materials.status(app)["running"]:
+            answer = self.hub.app_tools(app)
+            return [{**t, "required": (t.get("inputSchema") or {}).get("required") or []} for t in answer.get("tools") or [] if isinstance(t, dict)] if answer.get("ok") else []
+        return json.loads(rows[0][0]) if rows else []
+
+    def read_procedures(self) -> None:
+        """The procedures Faustus runs without a model, kept for when it is off."""
+        rows = self._faustus("GET", "/api/procedures", timeout=6).get("procedures")
+        if isinstance(rows, list):
+            self._keep("procedures", [{k: p.get(k) for k in ("id", "name", "intent", "phrases", "params")} for p in rows if isinstance(p, dict) and p.get("status") in (None, "active")])
+
+    def _faustus(self, method: str, path: str, body: Any = None, timeout: float = 30.0) -> dict[str, Any]:
+        """One request to Faustus with the Hub's token."""
+        base = dojo._url(self.hub)
+        if not base:
+            return {"ok": False, "status": 503, "code": "faustus_unavailable", "error": "Faustus no contesta ahora / Faustus does not answer now"}
+        request = urllib.request.Request(base + path, method=method, data=json.dumps(body or {}).encode() if method == "POST" else None, headers={
+            "Authorization": "Bearer " + self.hub.token, "Accept": "application/json", "Content-Type": "application/json"})
+        try:
+            with urllib.request.build_opener(urllib.request.ProxyHandler({}), dojo._NoRedirect()).open(request, timeout=timeout) as answer:
+                data = json.loads(answer.read() or b"{}")
+            return data if isinstance(data, dict) else {"ok": True, "procedures": data}
+        except urllib.error.HTTPError as exc:
+            with exc:
+                return {"ok": False, "status": exc.code, "error": f"HTTP {exc.code}"}
+        except (OSError, ValueError):
+            return {"ok": False, "status": 503, "code": "faustus_unavailable", "error": "Faustus no contesta ahora / Faustus does not answer now"}
+
+    def _keep(self, key: str, value: Any) -> None:
+        body = json.dumps(value, ensure_ascii=False, sort_keys=True)
+        if self._kept_body(key) != body:
+            self._write("INSERT OR REPLACE INTO kept(key, body, seen) VALUES(?,?,?)", (key, body, time.time()))
+            self._tools_rev += 1
+
+    def _kept_body(self, key: str) -> str:
+        rows = self._rows("SELECT body FROM kept WHERE key=?", (key,))
+        return rows[0][0] if rows else ""
+
+    def _more(self) -> list[Ability]:
+        """What can be done besides materials and tools: modes, procedures and what other facets offer."""
+        out: list[Ability] = []
+
+        def put(key: str, app: str, source: str, does: dict[str, str], words: str, **extra: Any) -> None:
+            bag: dict[str, float] = {}
+            add_words(bag, words, 0.8)
+            add_words(bag, " ".join(does.values()), 1.0)
+            out.append(Ability(key, app, does, source, extra.pop("goal", "") or goal_of(does.get("es", ""), ""), words=bag, extra=extra))
+        modes = self.hub.facet("modes")
+        for mode in (modes.list() if modes is not None and hasattr(modes, "list") else []):
+            name = mode.get("name") if isinstance(mode.get("name"), dict) else {"es": str(mode.get("name") or mode.get("id")), "en": str(mode.get("name") or mode.get("id"))}
+            put(f"mode:{mode['id']}", "hub", "mode", {"es": f"Entra en el modo {name.get('es')}", "en": f"Goes into {name.get('en')} mode"}, MODE_WORDS, mode=mode["id"], goal="write")
+        for p in json.loads(self._kept_body("procedures") or "[]"):
+            name = str(p.get("name") or p.get("id"))
+            put(f"procedure:{p.get('id')}", "faustus", "procedure", {"es": name, "en": name}, " ".join([str(p.get("intent") or ""), *map(str, p.get("phrases") or [])]), procedure=p)
+        for facet in list(getattr(self.hub, "facets", None) or []):
+            offered = getattr(facet, "can_do", None)
+            if facet is self or not callable(offered):
+                continue
+            try:
+                for row in offered() or []:
+                    put(f"{facet.id}:{row['id']}", str(row.get("app") or "hub"), "facet", dict(row["does"]), str(row.get("words") or ""), facet=facet.id, row=row, goal=str(row.get("goal") or ""))
+            except Exception:  # noqa: BLE001 - one that fails does not take the rest with it
+                logger.exception("could not read what %s offers", facet.id)
+        return out
+
+    def catalogue(self) -> Catalogue:
+        """The catalogue of now, built again only when something it comes from has changed."""
+        reg, more = self.materials.registry(), self._more()
+        built = (reg, self._tools_rev, tuple((a.key, a.does.get("es")) for a in more))
+        with self._lock:
+            if self._cat is None or self._built != built:
+                tools = {app: json.loads(body) for app, body in self._db.execute("SELECT app, body FROM tools").fetchall() if app in reg.names}
+                self._cat = Catalogue(reg, tools, more, {a.id: " ".join([a.purpose, *a.capabilities]) for a in self.hub.apps})
+                self._built = built
+            now = time.monotonic()
+            if now - self._state[0] > STATE_S:
+                up = frozenset(a for a in reg.names if self.materials.status(a)["running"])
+                if up != self._state[1]:
+                    self._cat.forget_routes()
+                self._state = (now, up)
+            return self._cat
+
+    # -- the person's things ---------------------------------------------------------------------------------------------------
+    @staticmethod
+    def _slim(row: dict[str, Any]) -> dict[str, Any]:
+        return {**{k: row[k] for k in ("uri", "app", "kind", "type", "title", "summary", "updated")}, "formats": json.loads(row["formats"]),
+                "project": {"uri": row["project_uri"], "title": row["project_title"]} if row["project_title"] else None}
+
+    _SELECT = "SELECT uri, app, kind, type, title, summary, updated, formats, project_uri, project_title FROM things"
+
+    def named(self, cat: Catalogue, asked: Asked) -> list[dict[str, Any]]:
+        """The things the text may be about, best first: what the search of the family finds, and what shares a word."""
+        known = list(cat.reg.names) or [""]
+        among = f"app IN ({','.join('?' * len(known))})"
+        total = self.materials.rows(f"SELECT count(*) AS n FROM things WHERE {among}", tuple(known))[0]["n"]
+        if total <= WHOLE:
+            rows = self.materials.rows(f"{self._SELECT} WHERE {among} ORDER BY updated DESC", tuple(known))
+        else:
+            found: dict[str, dict[str, Any]] = {}
+            for _, many in asked.terms[:8]:
+                for root in sorted(many, key=lambda r: -many[r])[:4]:
+                    if len(root) > 2:
+                        for row in self.materials.rows(f"{self._SELECT} WHERE {among} AND folded LIKE ? ORDER BY updated DESC LIMIT 80", (*known, f"%{root}%")):
+                            found[row["uri"]] = row
+            for (app, kind), thing in cat.reg.kinds.items():
+                bag: dict[str, float] = {}
+                add_words(bag, " ".join(thing["label"].values()), 1.0)
+                if any(root in bag for _, many in asked.terms for root in many):
+                    for row in self.materials.rows(f"{self._SELECT} WHERE app=? AND kind=? ORDER BY updated DESC LIMIT 12", (app, kind)):
+                        found[row["uri"]] = row
+            rows = sorted(found.values(), key=lambda r: r["updated"], reverse=True)
+        listed = [self._slim(r) for r in rows]
+        find = self.hub.facet("find")
+        if find is not None:
+            have = {r["uri"] for r in listed}
+            try:
+                hits = find.find(asked.text, limit=12).get("things") or []
+            except Exception:  # noqa: BLE001 - the words still find what shares them
+                hits = []
+            listed += [{**{k: h.get(k) for k in ("uri", "app", "kind", "type", "title", "summary", "updated", "project")}, "formats": h.get("formats") or []} for h in hits
+                       if h.get("uri") not in have and h.get("app") in cat.reg.names]
+        return rank(cat, asked, listed)
+
+    def latest(self, wants: Iterable[str], limit: int) -> list[dict[str, Any]]:
+        where, args = [], []
+        for want in dict.fromkeys(wants):
+            app, slash, kind = want.partition("/")
+            if slash:
+                where.append("(app=? AND kind=?)")
+                args += [app, kind]
+            else:
+                where.append("(type=? OR type LIKE ?)")
+                args += [want, want + "/%"]
+        if not where:
+            return []
+        return [self._slim(r) for r in self.materials.rows(f"{self._SELECT} WHERE {' OR '.join(where)} ORDER BY updated DESC LIMIT ?", (*args, limit))]
+
+    def used(self, cat: Catalogue) -> dict[str, int]:
+        """How many times each thing has been done, from what the conversions left written."""
+        out: dict[str, int] = {}
+        for row in self.materials.rows("SELECT route, into_uri, count(*) AS n FROM made WHERE whole=1 AND route<>'' GROUP BY route, into_uri<>''"):
+            parts = [p for p in row["route"].split(">") if ":" in p]
+            if parts:
+                spot = fm.parse_uri(row["into_uri"]) if row["into_uri"] else None
+                key = re.sub(r"#\d+$", "", parts[-1]) + (f"@{spot.kind}" if spot else "")
+                out[key] = out.get(key, 0) + int(row["n"])
+        return out
+
+    # -- answers -------------------------------------------------------------------------------------------------------------------
+    def _card(self, cat: Catalogue, row: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        if row is None:
+            return None
+        return {"uri": row["uri"], "title": row["title"], "type": row["type"], "kind": row["kind"], "app": row["app"], "app_name": cat.reg.names.get(row["app"], row["app"]),
+                "summary": row.get("summary") or "", "updated": row.get("updated") or None}
+
+    def shown(self, cat: Catalogue, plan: Plan, text: str = "", used: Optional[dict[str, int]] = None) -> dict[str, Any]:
+        """A plan as the answers show it."""
+        ability = plan.ability
+        out: dict[str, Any] = {
+            "id": ability.key, "key": ability.key, "does": ability.does, "goal": ability.goal, "with": self._card(cat, plan.thing), "others": [self._card(cat, t) for t in plan.others],
+            "into": self._card(cat, plan.into), "guessed": plan.guessed, "apps": [], "gives": None, "gives_label": None, "time": "seconds", "needs": [], "starts": [], "asks": [],
+            "safety": "safe", "sure": plan.score >= (0.62 if ability.source != "tool" else 0.8) and plan.act >= 0.12, "used": (used or {}).get(re.sub(r"~\d+$", "", ability.key), 0), "score": round(max(0.0, min(1.0, plan.score)), 2)}
+        if plan.route is not None:
+            seen = cat.reg.describe(plan.route, self.materials.status)
+            out.update(id="route:" + plan.route.id, act="convert", gives=seen["to"], gives_label=seen["to_label"], time=seen["time"], needs=seen["needs"], starts=seen["starts"], asks=seen["asks"],
+                       apps=[{"id": a, "name": cat.reg.names.get(a, a)} for a in dict.fromkeys(s["app"] for s in seen["steps"])], steps=[s["does"] for s in seen["steps"]],
+                       trial=self.trials.possible(plan.route))
+            if plan.loose:
+                out["loose"] = plan.loose
+            if out["asks"] and any(a["required"] for a in out["asks"]):
+                out["safety"] = "asks"
+            if any(s.entry["outside"] for s in plan.route.steps):
+                out["safety"] = "outside"
+            if seen.get("blocked"):
+                out["blocked"] = seen["blocked"]
+        elif ability.source == "mode":
+            out.update(act="mode", mode=ability.extra["mode"], apps=[{"id": "hub", "name": "Hub"}])
+        elif ability.source == "procedure":
+            p = ability.extra["procedure"]
+            out.update(act="procedure", apps=[{"id": "faustus", "name": "Faustus"}], time="seconds",
+                       asks=[{"arg": q["name"], "label": {"es": q.get("description") or q["name"], "en": q.get("description") or q["name"]}, "required": bool(q.get("required")), "app": "faustus"}
+                             for q in p.get("params") or [] if isinstance(q, dict) and q.get("name")])
+        elif ability.source == "facet":
+            out.update(act=str(ability.extra["row"].get("act") or "facet"), apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, "Hub")}],
+                       **{k: v for k, v in ability.extra["row"].items() if k in ("url", "asks", "time", "text", "safety")})
+        else:                                                         # a tool of an app: Faustus does it, or the person in the app
+            out.update(act="ask", tool=ability.tool, text=text or ability.does["es"], apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, ability.app)}],
+                       safety="safe" if ability.reads else "asks", needs=["model"])
+            if ability.source == "material":                          # known how, with nothing of his to do it with
+                entry = ability.entry or {}
+                out["wants"] = [fm.label_of(t) for t in dict.fromkeys(fm.split_type(t)[0] for t in entry.get("types") or [])]
+        return out
+
+    def plans(self, text: str, *, uri: str = "", limit: int = 6, near: Optional[dict[str, float]] = None) -> dict[str, Any]:
+        """The ways to do what ``text`` says. For the routes, the palette, the voice, and any facet that has a sentence."""
+        started = time.perf_counter()
+        cat, asked = self.catalogue(), read(str(text or "")[:MAX_Q], date.today())
+        things, fixed = [], False
+        if uri:
+            row = self.materials.look(uri)
+            if row is None:
+                return {"ok": False, "status": 404, "error": "that thing is not known"}
+            things, fixed = [self._slim(row)], True
+        elif asked.terms:
+            things = self.named(cat, asked)
+        used = self.used(cat)
+        found = cat.plan(asked, things, status=self.materials.status, trust=self.materials.trust(), used=used, near=near, latest=self.latest, limit=max(1, min(30, limit)), fixed=fixed)
+        return {"ok": True, "q": asked.text, "plans": [self.shown(cat, p, asked.text, used) for p in found], "named": [self._card(cat, t) for t in things[:5]],
+                "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+
+    def with_thing(self, uri: str, *, limit: int = 60) -> dict[str, Any]:
+        """Everything that can be done with one thing, grouped by what one gets: what is used first, what has never been
+        tried behind it, in sight."""
+        started = time.perf_counter()
+        cat, row = self.catalogue(), self.materials.look(uri)
+        if row is None:
+            return {"ok": False, "status": 404, "error": "that thing is not known"}
+        thing = self._slim(row) if isinstance(row.get("formats"), str) else row
+        holder, used, groups = cat.holder(thing), self.used(cat), {}
+        plans = [Plan(cat.ability_of(r.steps[-1]), r.score, 0.0, thing, route=r) for r in cat.reach(holder, self.materials.status, self.materials.trust()).values()
+                 if not r.blocked and not cat.ability_of(r.steps[-1]).entry["into"]]
+        far = {p.ability.key for p in plans if len(p.route.steps) > 1}
+        near_types = {fm.split_type(str(p.ability.extra.get("gives") or ""))[0] for p in plans if p.ability.key not in far}
+        # Two apps in a row is only worth showing for what one alone does not give.
+        plans = [p for p in plans if p.ability.key not in far or fm.split_type(str(p.ability.extra.get("gives") or ""))[0] not in near_types or used.get(p.ability.key)]
+        for ability in cat.order:
+            if ability.entry is not None and ability.entry["into"] and not ability.entry["outside"]:
+                route = cat.way_into(holder, ability, self.materials.status, self.materials.trust())
+                spots = [t for t in self.latest([f"{ability.app}/{ability.entry['into']}"], 7) if t["uri"] != thing["uri"]] if route is not None and not route.blocked else []
+                if spots:
+                    plans.append(Plan(ability, route.score - 0.05, 0.0, thing, spots[0], route, others=spots[1:6]))
+        seen = set()
+        for plan in sorted(plans, key=lambda p: (-used.get(re.sub(r"~\d+$", "", p.ability.key), 0), bool(p.ability.extra.get("far")), -p.score, p.ability.key))[:limit]:
+            same = (plan.ability.app, plan.ability.does["es"])
+            if same in seen:
+                continue
+            seen.add(same)
+            groups.setdefault(plan.ability.goal, []).append(self.shown(cat, plan, used=used))
+        order = [g[0] for g in GOALS]
+        rows = [{"id": g, "name": GOAL_NAMES[g], "plans": plans_} for g, plans_ in groups.items()]
+        rows.sort(key=lambda g: (-max(p["used"] for p in g["plans"]), order.index(g["id"])))
+        for g in rows:
+            for p in g["plans"]:
+                if p["into"]:
+                    p["targets"], p["others"] = [p["into"], *p["others"]], []
+        return {"ok": True, "from": self._card(cat, thing), "groups": rows, "total": sum(len(g["plans"]) for g in rows), "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+
+    def example(self, cat: Catalogue, ability: Ability, args: dict[str, Any], wanted: str = "") -> Optional[dict[str, Any]]:
+        """An ability with the last of his things that fits already in it, to be tried where it is told."""
+        entry = ability.entry or {}
+        accepts = ability.extra.get("side") == "accepts"
+        wants = [wanted] if wanted else [*(fm.split_type(t)[0] for t in entry.get("types") or []), *(entry.get("kinds") or [])] if accepts else [f"{ability.app}/{k}" for k in entry.get("from") or []]
+        fits: list[tuple[dict[str, Any], Any]] = []
+        for row in self.latest(wants, 40):
+            route = cat.way_into(cat.holder(row), ability, self.materials.status, self.materials.trust()) if entry.get("into") else \
+                cat.reach(cat.holder(row), self.materials.status, self.materials.trust()).get(id(ability))
+            if route is not None and len(route.steps) == 1 and not route.blocked:
+                fits.append((row, route))
+                if len(fits) >= 6:
+                    break
+        if not fits:
+            return None
+        into = next(iter(self.latest([f"{ability.app}/{entry['into']}"], 1)), None) if entry.get("into") else None
+        if entry.get("into") and into is None:
+            return None
+        shown = self.shown(cat, Plan(ability, 1.0, 1.0, fits[0][0], into, fits[0][1], others=[r for r, _ in fits[1:]]))
+        shown["args"] = args
+        return shown
+
+    def everything(self, *, goal: str = "", q: str = "", limit: int = 400) -> dict[str, Any]:
+        """All that can be done with things, by what one gets, with how many times it has been done."""
+        cat, used = self.catalogue(), self.used(self.catalogue())
+        rows, count = [], {}
+        asked = read(q) if q else None
+        for ability in cat.order:
+            if ability.source == "tool":
+                continue
+            if asked is not None and sum(cat.answers(ability.words, asked)) < 0.6 * max(1, len(asked.terms)):
+                continue
+            count[ability.goal] = count.get(ability.goal, 0) + 1
+            if goal and ability.goal != goal:
+                continue
+            entry = ability.entry or {}
+            takes = [fm.label_of(t) for t in dict.fromkeys(fm.split_type(t)[0] for t in entry.get("types") or [])] or \
+                [cat.reg.kinds[(ability.app, k)]["label"] for k in entry.get("from") or [] if (ability.app, k) in cat.reg.kinds]
+            rows.append({"id": ability.key, "app": ability.app, "app_name": cat.reg.names.get(ability.app, "Hub"), "does": ability.does, "goal": ability.goal, "source": ability.source,
+                         "takes": takes[:6], "used": used.get(re.sub(r"~\d+$", "", ability.key), 0)})
+        seen: dict[tuple[str, str], dict[str, Any]] = {}
+        for row in rows:
+            same = seen.setdefault((row["app"], row["does"]["es"]), row)
+            if same is not row:
+                same["takes"] += [t for t in row["takes"] if t not in same["takes"]]
+        out = sorted(seen.values(), key=lambda r: (-r["used"], r["app_name"], r["does"]["es"]))
+        return {"ok": True, "goals": [{"id": g[0], "name": g[1], "count": count[g[0]]} for g in GOALS if g[0] in count], "rows": out[:limit], "total": len(out)}
+
+    def one(self, key: str) -> dict[str, Any]:
+        """An ability of the list with his last thing that fits in it."""
+        cat = self.catalogue()
+        ability = cat.abilities.get(key)
+        if ability is None:
+            return {"ok": False, "status": 404, "error": "that can no longer be done"}
+        found = self.example(cat, ability, {}) if ability.entry is not None else self.shown(cat, Plan(ability, 1.0, 1.0))
+        if found is None:
+            found = self.shown(cat, Plan(ability, 1.0, 1.0))
+        return {"ok": True, "plan": found}
+
+    def rank(self, text: str, options: list[dict[str, Any]]) -> list[float]:
+        """How well each option answers a text, 0 to 1, with the same words as the plans. ``options`` are ``{title?, does?,
+        type?, app?}``: for whoever has its own list of what can be done at a point."""
+        asked = read(str(text or "")[:MAX_Q])
+        out = []
+        for option in options:
+            bag: dict[str, float] = {}
+            for field, worth in (("does", 1.0), ("title", 0.95), ("words", 0.85)):
+                value = option.get(field)
+                add_words(bag, " ".join(map(str, value.values())) if isinstance(value, dict) else value, worth)
+            add_words(bag, " ".join(fm.label_of(fm.split_type(option["type"])[0]).values()) if fm.is_type(option.get("type")) else "", 0.8)
+            add_words(bag, self.materials.registry().names.get(str(option.get("app") or ""), option.get("app")), 0.6)
+            answers = Catalogue.answers(bag, asked)
+            whole = sum(asked.lean) or 1.0
+            out.append(round(min(1.0, sum(w * a for w, a in zip(asked.lean, answers)) / whole), 3))
+        return out
+
+    # -- doing it ------------------------------------------------------------------------------------------------------------------
+    def begin(self, args: dict[str, Any], by: str = "hub") -> dict[str, Any]:
+        """Start a plan by its ``id``. Conversions answer as ``/api/materials/convert``; the rest say what was done or what
+        the page has to open."""
+        wanted = str(args.get("id") or "").strip()
+        given = args.get("args") if isinstance(args.get("args"), dict) else {}
+        if wanted.startswith("route:"):
+            body = {k: args[k] for k in ("uri", "url", "text", "path", "into", "title", "lang", "project") if args.get(k)}
+            body.update(route=wanted[6:], args=given)
+            return self.trials.begin(body, wanted) if args.get("trial") is True else self.materials.runner.convert(body, by=by)
+        ability = self.catalogue().abilities.get(wanted)
+        if ability is None:
+            return {"ok": False, "status": 404, "error": "that can no longer be done: ask again"}
+        if ability.source == "mode":
+            return self.hub.facet("modes").set(ability.extra["mode"], by="agent" if by == "agent" else "person")
+        if ability.source == "procedure":
+            return self._faustus("POST", f"/api/procedures/{quote(str(ability.extra['procedure']['id']), safe='')}/run", {"inputs": given}, timeout=120)
+        if ability.source == "facet":
+            facet = self.hub.facet(ability.extra["facet"])
+            return facet.can_start(ability.extra["row"]["id"], {**given, **{k: args[k] for k in ("uri", "into", "text") if args.get(k)}})
+        return {"ok": True, "state": "open", "act": "ask", "app": ability.app, "tool": ability.tool, "text": str(args.get("text") or ability.does["es"]), "uri": args.get("uri")}
+
+    # -- routes ------------------------------------------------------------------------------------------------------------------------
+    def get(self, req: Request) -> Optional[Any]:
+        if req.path not in ("/api/can", "/api/can/news", "/api/can/all", "/api/can/one", "/api/can/trials"):
+            return None
+        denied = deny_anonymous(req)
+        if denied:
+            return denied
+        text, uri = str(req.q("q") or "").strip(), str(req.q("uri") or "").strip()
+        if req.path == "/api/can/news":
+            return self.news.rows(q=text, all_=req.q_bool("all"), limit=max(1, min(200, req.q_int("limit", 200 if text or req.q_bool("all") else 6))))
+        if req.path == "/api/can/all":
+            return self.everything(goal=str(req.q("goal") or ""), q=text)
+        if req.path == "/api/can/one":
+            return self.one(str(req.q("id") or ""))
+        if req.path == "/api/can/trials":
+            return {"ok": True, "trials": self.trials.waiting()}
+        if not text and not uri:
+            return {"ok": False, "status": 400, "error": "q or uri is required"}
+        return self.plans(text, uri=uri, limit=req.q_int("limit", 6)) if text else self.with_thing(uri, limit=req.q_int("limit", 60))
+
+    def post(self, req: Request) -> Optional[Any]:
+        if req.path not in ("/api/can", "/api/can/start", "/api/can/settle", "/api/can/news", "/api/can/news/seen"):
+            return None
+        denied = deny_anonymous(req)
+        if denied:
+            return denied
+        if req.path == "/api/can":                                    # the same question, without the words in the address
+            text, uri = str(req.body.get("q") or "").strip(), str(req.body.get("uri") or "").strip()
+            if not text and not uri:
+                return {"ok": False, "status": 400, "error": "q or uri is required"}
+            return self.plans(text, uri=uri, limit=int(req.body.get("limit") or 6)) if text else self.with_thing(uri)
+        if req.path == "/api/can/settle":
+            return self.trials.settle(str(req.body.get("id") or ""), req.body.get("keep") is True)
+        if req.path == "/api/can/news/seen":
+            return self.news.mark(req.body.get("ids") or [])
+        if req.path == "/api/can/news":
+            return self.news.add(req.body)
+        return self.begin(req.body, by="agent" if req.agent() else "person")
+
+    @classmethod
+    def tools(cls) -> list[dict[str, Any]]:
+        return [
+            {"name": "hub_can", "description": "What can be done, from a sentence or from a thing, with every installed app and the person's own things already in it. ¿Qué puedo hacer con esto?, ¿cómo hago…? "
+             "q is said as people talk («imprimir el mapa de mi novela»); uri alone gives everything that can be done with that thing, grouped by what one gets. Each plan has the id hub_can_start takes. "
+             "Uses no model and starts nothing. Sinónimos: qué puedo hacer, cómo se hace, con qué app, para qué sirve, imprimir, convertir, enseñar, escuchar.",
+             "inputSchema": {"type": "object", "properties": {"q": {"type": "string", "maxLength": MAX_Q}, "uri": {"type": "string", "description": "hoard://app/kind/id"}, "limit": {"type": "integer", "minimum": 1, "maximum": 60}},
+                             "additionalProperties": False}, "annotations": {"readOnlyHint": True}},
+            {"name": "hub_can_start", "description": "Start one of the plans of hub_can by its id. Empezar lo que propone hub_can. Pass uri (its «with»), into (when it adds to another thing), args (its «asks»). "
+             "A conversion goes on by itself: follow it with hub_convert_status. trial=true keeps the result apart until hub_can_settle. Sinónimos: hazlo, empieza, adelante, pruébalo.",
+             "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "uri": {"type": "string"}, "into": {"type": "string"}, "url": {"type": "string"}, "text": {"type": "string"},
+                                                              "args": {"type": "object"}, "title": {"type": "string"}, "trial": {"type": "boolean"}}, "required": ["id"], "additionalProperties": False}},
+            {"name": "hub_can_settle", "description": "Keep or discard the result of a trial. Conservar o descartar una prueba. Discarding deletes only what the trial made and says what could not be taken away. "
+             "Sinónimos: me lo quedo, quítalo, no me vale.",
+             "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "keep": {"type": "boolean"}}, "required": ["id", "keep"], "additionalProperties": False}},
+            {"name": "hub_news", "description": "What the house can do today that it could not do before, what touches the person first, with one of his things to try it. Qué hay de nuevo. "
+             "Sinónimos: novedades, qué sabe hacer ahora, qué ha cambiado.",
+             "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, "additionalProperties": False},
+             "annotations": {"readOnlyHint": True}},
+            {"name": "hub_news_add", "description": "Tell something new the house can do, in a person's words. Contar una novedad. says {es, en}: what can be done today, up to 120 characters, without technical names; "
+             "try {tool, app?, with?, args?} | {open: path} | {ask: {es, en}}: how it is tried. Sinónimos: añadir novedad.",
+             "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "app": {"type": "string"}, "says": {"type": "object"}, "try": {"type": "object"}, "words": {"type": "string"},
+                                                              "since": {"type": "string"}}, "required": ["says"], "additionalProperties": False}},
+        ]
+
+    def handlers(self) -> dict[str, Any]:
+        def can(a: dict[str, Any]) -> dict[str, Any]:
+            text, uri = str(a.get("q") or "").strip(), str(a.get("uri") or "").strip()
+            if not text and not uri:
+                return {"ok": False, "error": "q or uri is required"}
+            return self.plans(text, uri=uri, limit=int(a.get("limit") or 6)) if text else self.with_thing(uri, limit=int(a.get("limit") or 60))
+        return {"hub_can": can, "hub_can_start": lambda a: self.begin(a, by="agent"), "hub_can_settle": lambda a: self.trials.settle(str(a.get("id") or ""), a.get("keep") is True),
+                "hub_news": lambda a: self.news.rows(q=str(a.get("q") or "").strip(), all_=a.get("all") is True, limit=int(a.get("limit") or 6)), "hub_news_add": self.news.add}

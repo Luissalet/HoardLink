@@ -191,6 +191,8 @@ class Runner:
                 **({"propose": True} if args.get("propose") is True else {}), **({"say": say} if say else {})}
         if chosen:
             meta["chosen"] = True
+        if args.get("trial") is True:
+            meta["trial"] = True
         if start.get("traits"):
             meta["reads"] = fw.reads_for(route.export or shown["to_type"], args.get("reads") or (route.steps[0].entry.get("reads") if route.steps else None))
         # Letters after the day: its folder is named so, and a long run of digits in a path reads as a card number to whoever hides them.
@@ -333,6 +335,8 @@ class Runner:
                "total": view["total"], "time": meta.get("time"), "steps": steps, "result": None, "created": fm.iso(flow.get("created")), "updated": fm.iso(flow.get("updated"))}
         if meta.get("left"):
             out["left"] = meta["left"]
+        if meta.get("trial"):
+            out["trial"] = True
         if asks:
             out["asks"] = asks
         if state in ("failed", "needs_confirm", "needs_input"):
@@ -713,8 +717,8 @@ class Runner:
     def flow_finished(self, flow: dict[str, Any]) -> None:
         """Called by ``flows`` when a run of an errand ends: keep where each result came from, and say so."""
         meta = flow.get("material")
-        if not meta or meta.get("recorded") or self.facet.closing.is_set() or self._another_way(flow):
-            return
+        if not meta or meta.get("recorded") or self.facet.closing.is_set() or self._another_way(flow) or meta.get("trial"):
+            return                                                       # a trial is nobody's result until it is kept (can_trial.py)
         shown = self.conversion(flow["flow_id"])
         if shown.get("state") != "done":
             if shown.get("state") in ("failed", "needs_input", "needs_confirm"):

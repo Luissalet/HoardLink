@@ -1,0 +1,87 @@
+# What can I do
+
+From a sentence, from a thing, and what is new. The Hub answers; no app writes code for it and no model is called. Facet
+`can` (`hoard_link/hub/can.py`), with the search in `can_plans.py`, trials in `can_trial.py` and news in `can_news.py`.
+
+## Where the answers come from
+
+Nothing is a list of answers. An **ability** is one thing that can be done, read from:
+
+- the materials every app takes and gives (`x-family.materials`): its `does` sentence, its result and what goes in;
+- the tools of its catalogue, kept on disk so a stopped app still counts: the short title and the synonyms every
+  description of the family carries («… Guardar objeto nuevo. Sinónimos: apunta que tengo, guarda en»);
+- the modes of the Hub, the procedures Faustus has compiled, and what other facets offer.
+
+`does` is what the person reads and what the ability is found by: say what is obtained, in their words.
+
+## The Hub
+
+| | |
+|---|---|
+| `POST /api/can {q, uri?, limit?}` (also `GET /api/can?q=`) | the ways to do what a sentence says, best first, with the person's things already in them |
+| `GET /api/can?uri=hoard://…` | everything that can be done with a thing, in groups by what one gets |
+| `POST /api/can/start {id, uri?, into?, args?, text?, trial?}` | starts a plan; conversions answer as `/api/materials/convert` |
+| `POST /api/can/settle {id, keep}` | keeps or discards the result of a trial |
+| `GET /api/can/trials` | trials that wait for a decision |
+| `GET /api/can/news?q=&all=&limit=`, `POST /api/can/news/seen {ids}`, `POST /api/can/news` | what is new, what has been looked at, and telling something new |
+| `GET /api/can/all?goal=&q=`, `GET /api/can/one?id=` | everything there is, to look through |
+
+```json
+{"ok": true, "q": "quiero imprimir el mapa de mi novela", "plans": [
+  {"id": "route:writer/map>image/png>vulcan:vulcan_silhouette_from_image", "key": "vulcan:vulcan_silhouette_from_image", "act": "convert",
+   "does": {"es": "Recorta la silueta de la imagen y le da grosor para imprimirla", "en": "…"}, "goal": "print",
+   "with": {"uri": "hoard://writer/map/8", "title": "Mapa de la costa", "type": "image", "kind": "map", "app": "writer", "app_name": "Writer's Hoard"},
+   "others": [], "guessed": false, "into": null, "apps": [{"id": "vulcan", "name": "Vulcan's Hoard"}], "steps": [{"es": "…", "en": "…"}],
+   "gives": "design", "gives_label": {"es": "Silueta", "en": "Silhouette"}, "time": "seconds", "needs": [], "starts": ["vulcan"], "asks": [],
+   "trial": true, "safety": "safe", "sure": true, "used": 0, "score": 0.93}]}
+```
+
+- `act`: `convert` (the Hub does it), `ask` (Faustus, with `text`; `tool` is the one that fits), `mode`, `procedure`, `facet`.
+- `guessed`: the thing was not named; it is the last one that fits. Ask which before starting (`with` and `others`).
+- `sure`: good enough to put first. `safety`: `safe`, `asks` (something only the person knows, or a tool that writes), `outside`.
+- With `uri` alone: `{ok, from, groups: [{id, name, plans}], total}`. What has been used comes first; what never was, behind it.
+  A plan with `targets` adds the thing to one of them (`into`).
+
+Inside the Hub: `hub.facet("can").plans(text, uri="", limit=6)`, `.with_thing(uri)`, `.begin({...})` and
+`.rank(text, options) -> [0..1]`, for whoever has its own list of what can be done at a point (`{title, does, type, app}`).
+A facet adds its own with `can_do() -> [{id, does: {es, en}, words?, goal?, url?, asks?}]` and `can_start(id, args)`.
+
+Tools: `hub_can`, `hub_can_start`, `hub_can_settle`, `hub_news`, `hub_news_add`.
+
+## Telling something new
+
+What an app declares today and did not a day ago is new by itself, told with its `does`. What deserves a person's sentence
+goes in the manifest, one to three per app:
+
+```json
+"x-family": {"news": [
+  {"id": "map-to-print", "since": "2026-12-22",
+   "says": {"es": "El mapa de tu novela ya se puede imprimir en relieve", "en": "The map of your novel can be printed in relief"},
+   "try": {"tool": "vulcan_silhouette_from_image", "with": "writer/map"}, "words": "maqueta fantasia"}]}
+```
+
+- `says`: up to 120 characters, from one person to another. No technical names.
+- `try`: `{tool, app?, with?, args?}` (a tool of `accepts` or `delivers`; `with` is a type or `app/kind` to try it on), `{open: "/#/route"}`
+  or `{ask: {es, en}}`. A note whose tool is not installed is not told. `apps`: others that have to be there. `image`: an address.
+- The Hub's own go in `hoard_link/_data/news.json`, in the same shape with `app`.
+
+Five or six are shown, the ones that touch what the person has and uses. What has been looked at makes way; it is found by
+searching for fourteen days.
+
+## Trials
+
+`trial: true` runs the plan for real and keeps its result apart: it does not count as used nor enter the lineage until it is
+kept. Discarding asks each app to undo the session, deletes what is left with the tool the app declares, and checks that it is
+gone. What was there before the trial is never touched. A plan says `trial: false` when its result could not be taken away.
+The Hub finds `<kind>_delete` by itself; an app that deletes in another way says how in its manifest:
+
+```json
+"things": [{"kind": "trainer", "type": "character", "label": {}, "formats": [], "discard": {"tool": "trash", "args": {"kind": "trainer", "ids": ["$id"]}}}]
+```
+
+## On screen
+
+- **Ctrl K**, in every app (`gestures.js`): what the sentence asks for comes first and Enter starts it; with something
+  selected, what can be done with it in groups by what one gets.
+- **What I can do** (`#hub/can`, in Apps): the same with a sentence, what is new to try where it is told, and everything there is.
+- **The Desk**: one line while there is something new that has not been looked at. Block for the modes: `news`.

@@ -1,0 +1,235 @@
+"""What can I do: from a sentence, from a thing, and started for real between two apps that do not know each other."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from hoard_link.hub import can_plans as cp
+from hoard_link.hub.can_things import rank
+from hoard_link.hub.materials_graph import Registry
+
+from ._hub_fakes import http, serve, ui_headers, wait_for
+from .test_materials import family  # noqa: F401 - the running apps of the materials tests
+
+
+def says(es, en="It does it"):
+    return {"es": es, "en": en}
+
+
+BOOK = {"things": [{"kind": "map", "type": "image", "label": says("Mapa", "Map"), "formats": ["image/png"]},
+                   {"kind": "chapter", "type": "text", "label": says("Capítulo", "Chapter"), "formats": ["text/markdown"]}]}
+WORKSHOP = {"things": [{"kind": "piece", "type": "mesh", "label": says("Pieza", "Part"), "formats": ["mesh/stl"]}],
+            "accepts": [{"type": "image", "tool": "relief", "args": {"path": "$path"}, "gives": {"kind": "piece", "id": "id"}, "does": says("Recorta la imagen y le da grosor para imprimirla", "Gives the picture thickness to print it")},
+                        {"type": "image", "into": "piece", "tool": "engrave", "args": {"id": "$into", "path": "$path"}, "does": says("Graba la imagen en la pieza", "Engraves the picture on the part")}],
+            "delivers": [{"kind": "piece", "tool": "lighten", "args": {"id": "$id"}, "gives": {"kind": "piece", "id": "id"}, "does": says("Hace una copia más ligera", "Makes a lighter copy")}]}
+SLIDES = {"things": [{"kind": "deck", "type": "deck", "label": says("Presentación", "Presentation"), "formats": ["deck/pptx", "document/pdf"]}],
+          "accepts": [{"type": "text/markdown", "tool": "deck_from_markdown", "args": {"markdown": "$text"}, "gives": {"kind": "deck", "id": "id"}, "does": says("Crea una presentación con el texto", "Creates a presentation from the text")}]}
+WATCH = {"accepts": [{"type": "link/url", "tool": "watch", "args": {"url": "$url"}, "gives": {"type": "text/plain", "text": "t"}, "does": says("Vigila el precio de esa página", "Watches the price of that page"), "needs": ["internet"]}]}
+UP = {"running": True, "can_start": True}
+
+
+def _catalogue(tools=None, more=()):
+    reg = Registry([{"id": a, "name": a.title(), "family": {"materials": m}} for a, m in {"book": BOOK, "workshop": WORKSHOP, "slides": SLIDES, "shop": WATCH}.items()])
+    return cp.Catalogue(reg, tools or {}, more, {"book": "Write novels and manuscripts"})
+
+
+def _thing(n, app, kind, type_, title, formats, project=""):
+    return {"uri": f"hoard://{app}/{kind}/{n}", "app": app, "kind": kind, "type": type_, "title": title, "summary": "", "updated": f"2026-12-{20 - n:02d}T10:00:00Z", "formats": formats,
+            "project": {"uri": "", "title": project} if project else None}
+
+
+THINGS = [_thing(1, "slides", "deck", "deck", "Presentación de la novela", ["deck/pptx", "document/pdf"]), _thing(2, "book", "chapter", "text", "Capítulo 3. El faro", ["text/markdown"], "La sal"),
+          _thing(3, "book", "map", "image", "Costa de Valdehierro", ["image/png"], "La sal"), _thing(4, "workshop", "piece", "mesh", "Soporte de auriculares", ["mesh/stl"])]
+
+
+def _plans(text, cat=None, things=None, **kw):
+    cat, asked = cat or _catalogue(), cp.read(text)
+    things = THINGS if things is None else things
+    fits = lambda wants, n: [t for t in things if t["type"] in wants or f"{t['app']}/{t['kind']}" in wants][:n]     # noqa: E731
+    return cat.plan(asked, rank(cat, asked, things), status=lambda a: UP, latest=fits, **kw)
+
+
+def test_the_map_of_the_novel_is_the_map_and_not_the_slides_about_it():
+    best = _plans("quiero imprimir el mapa de mi novela")[0]
+    assert best.ability.key == "workshop:relief" and best.thing["title"] == "Costa de Valdehierro" and not best.guessed
+    assert best.route.id == "book/map>image/png>workshop:relief"
+
+
+@pytest.mark.parametrize("text, key, thing", [
+    ("hazme una presentación con el capítulo 3", "slides:deck_from_markdown", "Capítulo 3. El faro"),
+    ("make slides from chapter 3", "slides:deck_from_markdown", "Capítulo 3. El faro"),
+    ("aligera el soporte de auriculares", "workshop:lighten", "Soporte de auriculares"),
+])
+def test_said_as_people_talk(text, key, thing):
+    best = _plans(text)[0]
+    assert (best.ability.key, best.thing["title"]) == (key, thing)
+
+
+def test_two_things_named_one_goes_into_the_other():
+    best = _plans("graba el mapa de Valdehierro en el soporte de auriculares")[0]
+    assert best.ability.key == "workshop:engrave@piece" and best.thing["kind"] == "map" and best.into["kind"] == "piece"
+
+
+def test_an_address_in_the_sentence_is_what_it_works_on():
+    best = _plans("vigila el precio de https://tienda.example/lampara, por favor")[0]
+    assert best.ability.key == "shop:watch" and best.loose == {"url": "https://tienda.example/lampara"}
+
+
+def test_with_nothing_named_it_offers_the_last_that_fits_and_says_so():
+    best = _plans("quiero una presentación", things=THINGS[1:])[0]
+    assert best.ability.key == "slides:deck_from_markdown" and best.guessed and best.thing["kind"] == "chapter"
+
+
+def test_a_tool_is_found_by_its_synonyms_when_nothing_ready_does_it():
+    tools = {"book": [{"name": "timeline_check", "description": "Check the dates of the story. Comprobar la cronología. Sinónimos: fechas que no cuadran, edades de los personajes"}]}
+    best = _plans("no me cuadran las edades de los personajes", _catalogue(tools))[0]
+    assert best.ability.source == "tool" and best.ability.does["es"] == "Comprobar la cronología"
+
+
+def test_reading_a_sentence():
+    asked = cp.read("pásame a pdf la foto: «el faro por la noche»")
+    assert "format:pdf" in asked.into and any(word == "foto" for word, _ in asked.terms)
+    assert cp.read("").terms == [] and _plans("") == []
+    assert cp.goal_of("Lee el texto en voz alta", "audio/mp3") == "listen" and cp.goal_of("Añade la imagen al álbum", "image", True) == "keep"
+
+
+# ---- the facet, with apps that answer ------------------------------------------------------------------------------------------
+
+APPS = {}
+
+
+@pytest.fixture
+def house(family):  # noqa: F811
+    add, new_hub = family
+    made = []
+
+    def relief(args):
+        shop.put("piece", "p1", "Costa en relieve", "solid")
+        made.append(args)
+        return {"id": "p1"}
+    book, shop = add("book", BOOK), add("workshop", WORKSHOP, {"relief": relief})
+    book.put("map", "m1", "Costa de Valdehierro", "png")
+    book.put("chapter", "c1", "Capítulo 3. El faro", "# El faro")
+    APPS.update(book=book, workshop=shop)
+    hub = new_hub()
+    hub.facet("materials").read_ports()
+    for app in ("book", "workshop"):
+        assert hub.facet("materials").refresh(app)["ok"]
+    server = serve(hub)
+    yield hub, hub.config.url, made
+    server.shutdown()
+    server.server_close()
+
+
+def test_from_the_sentence_to_the_piece(house):
+    hub, base, made = house
+    ui = ui_headers(hub)
+    status, answer = http(base + "/api/can?q=imprimir%20el%20mapa%20de%20Valdehierro", headers=ui)
+    plan = answer["plans"][0]
+    assert status == 200 and plan["act"] == "convert" and plan["with"]["title"] == "Costa de Valdehierro" and plan["goal"] == "print"
+    status, job = http(base + "/api/can/start", {"id": plan["id"], "uri": plan["with"]["uri"]}, headers=ui)
+    assert status == 200 and job["id"]
+    done = wait_for(lambda: (lambda c: c if c["state"] == "done" else None)(hub.facet("materials").runner.conversion(job["id"])))
+    assert done["result"]["title"] == "Costa en relieve" and len(made) == 1
+    assert wait_for(lambda: hub.facet("can").plans("imprimir el mapa de Valdehierro")["plans"][0]["used"] == 1)
+
+
+def test_everything_that_can_be_done_with_a_thing(house):
+    hub, base, _ = house
+    status, answer = http(base + "/api/can?uri=hoard%3A%2F%2Fbook%2Fmap%2Fm1", headers=ui_headers(hub))
+    assert status == 200 and [g["id"] for g in answer["groups"]] == ["print"] and answer["groups"][0]["plans"][0]["used"] == 0
+    assert http(base + "/api/can?q=x")[0] == 401 and http(base + "/api/can", headers=ui_headers(hub))[0] == 400
+
+
+def test_what_a_stopped_app_can_do_is_remembered_and_other_parts_of_the_hub_add_theirs(house):
+    hub, _, _ = house
+    can = hub.facet("can")
+    can.keep_tools("book", [{"name": "timeline_check", "description": "Check the dates. Comprobar la cronología. Sinónimos: edades de los personajes"}])
+    found = can.plans("edades de los personajes")["plans"][0]
+    assert found["act"] == "ask" and found["tool"] == "timeline_check" and found["text"] == "edades de los personajes"
+    notes = hub.facet("tray")
+    notes.can_do = lambda: [{"id": "sweep", "does": says("Recoge la bandeja", "Tidies the tray"), "words": "ordenar limpiar"}]
+    notes.can_start = lambda id_, args: {"ok": True, "did": id_}
+    plan = can.plans("recoge la bandeja")["plans"][0]
+    assert plan["act"] == "facet" and can.begin({"id": plan["id"]}) == {"ok": True, "did": "sweep"}
+    writing = can.plans("quiero entrar en el modo escribir")["plans"][0]
+    assert writing["act"] == "mode" and writing["mode"] == "escribir"
+
+
+def test_the_tools_for_agents(house):
+    hub, _, _ = house
+    from hoard_link.hub import tools
+    answer = tools.call(hub, "hub_can", {"q": "imprimir el mapa"})
+    body = answer.get("result", answer) if isinstance(answer, dict) else json.loads(answer)
+    assert body["plans"][0]["id"].startswith("route:")
+
+
+# ---- trying it, and what is new ---------------------------------------------------------------------------------------------------
+
+def _done(hub, job):
+    return wait_for(lambda: (lambda c: c if c["state"] in ("done", "failed") else None)(hub.facet("materials").runner.conversion(job["id"])))
+
+
+def test_a_trial_is_discarded_without_a_trace_and_what_was_there_stays(house):
+    hub, _, made = house
+    can, materials = hub.facet("can"), hub.facet("materials")
+    can.keep_tools("workshop", [{"name": "piece_delete", "description": "Delete a part. Borrar pieza.", "required": ["piece", "reason"]}])
+    fake = APPS["workshop"]
+    deleted = []
+    fake.handlers["piece_delete"] = lambda args: (deleted.append(args["piece"]), fake.things.pop(("piece", args["piece"])), {"ok": True})[-1]
+    plan = can.plans("imprimir el mapa de Valdehierro")["plans"][0]
+    assert plan["trial"] is True
+    job = can.begin({"id": plan["id"], "uri": plan["with"]["uri"], "trial": True})
+    assert _done(hub, job)["state"] == "done" and materials.rows("SELECT count(*) AS n FROM made")[0]["n"] == 0
+    assert [t["id"] for t in can.trials.waiting()] == [job["id"]]
+    answer = can.trials.settle(job["id"], False)
+    assert answer["state"] == "discarded" and deleted == ["p1"] and ("piece", "p1") not in fake.things
+    assert can.trials.waiting() == [] and can.plans("imprimir el mapa de Valdehierro")["plans"][0]["used"] == 0
+    # The app answers with something it already had: discarding does not touch it.
+    fake.put("piece", "p1", "Costa en relieve", "solid")
+    materials.refresh("workshop", full=True)
+    job = can.begin({"id": plan["id"], "uri": plan["with"]["uri"], "trial": True})
+    _done(hub, job)
+    assert can.trials.settle(job["id"], False)["state"] == "discarded" and deleted == ["p1"] and ("piece", "p1") in fake.things
+    # Kept: from then on it is a result like any other.
+    job = can.begin({"id": plan["id"], "uri": plan["with"]["uri"], "trial": True})
+    _done(hub, job)
+    assert can.trials.settle(job["id"], True)["state"] == "kept" and materials.rows("SELECT count(*) AS n FROM made WHERE whole=1")[0]["n"] == 1
+
+
+def test_what_cannot_be_taken_away_is_not_offered_as_a_trial():
+    from hoard_link.hub.can_trial import discard_tool
+    assert discard_tool("deck", None, [{"name": "deck_delete", "required": ["deck_id", "reason"]}]) == ("deck_delete", {"deck_id": "$id"})
+    assert discard_tool("document", None, [{"name": "doc_delete", "required": ["doc"]}]) == ("doc_delete", {"doc": "$id"})
+    assert discard_tool("deck", None, [{"name": "slide_delete", "required": ["deck_id", "slide_id"]}, {"name": "source_remove", "required": ["id"]}]) is None
+    assert discard_tool("trainer", {"tool": "trash", "args": {"kind": "trainer", "ids": ["$id"]}}, []) == ("trash", {"kind": "trainer", "ids": ["$id"]})
+
+
+def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
+    hub, base, _ = house
+    can = hub.facet("can")
+    old = {"materials": {**WORKSHOP, "accepts": WORKSHOP["accepts"][1:]}}                # yesterday it could not turn a picture into a part
+    monkeypatch.setattr(can.news, "_before", lambda app: set(cp.Catalogue(Registry([{"id": app, "name": app, "family": old if app == "workshop" else {}}])).abilities) if app == "workshop" else None)
+    monkeypatch.setattr("hoard_link.hub.can_news.SHIPPED", __import__("pathlib").Path("/nowhere"))
+    status, answer = http(base + "/api/can/news", headers=ui_headers(hub))
+    assert status == 200 and [n["id"] for n in answer["news"]] == ["workshop:relief"]
+    news = answer["news"][0]
+    assert news["example"]["with"]["title"] == "Costa de Valdehierro" and news["example"]["act"] == "convert" and news["told"] is False
+    can.news.add({"app": "workshop", "id": "map", "says": says("El mapa de tu novela ya se imprime en relieve", "The map of your novel can be printed"), "try": {"tool": "relief"}, "words": "maqueta"})
+    told = can.news.rows()["news"]
+    assert [n["says"]["es"] for n in told] == ["El mapa de tu novela ya se imprime en relieve"] and told[0]["example"]["with"]["kind"] == "map"
+    http(base + "/api/can/news/seen", {"ids": [told[0]["id"]]}, headers=ui_headers(hub))
+    assert can.news.rows()["news"] == [] and [n["seen"] for n in can.news.rows(q="maqueta")["news"]] == [True]
+    assert can.news.add({"says": ""})["ok"] is False
+
+
+def test_everything_there_is_and_ranking_the_options_of_others(house):
+    hub, _, _ = house
+    can = hub.facet("can")
+    all_ = can.everything()
+    assert {r["id"] for r in all_["rows"]} >= {"workshop:relief", "workshop:lighten"} and can.one("workshop:relief")["plan"]["with"]["kind"] == "map"
+    assert can.everything(q="ligera")["rows"][0]["id"] == "workshop:lighten"
+    notes = can.rank("que lo lea en voz alta", [{"does": says("Lee el texto en voz alta")}, {"does": says("Crea una presentación")}])
+    assert notes[0] > 0.8 and notes[1] == 0.0

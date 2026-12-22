@@ -2,6 +2,7 @@
 import {$, $$, addDays, api, appName, ask, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today} from '/ui/desk_text.js';
 import {all, chosen, convert, D, editProject, forget, goTo, grouping, hiddenThing, hide, inMode, loadThings, mode, newProject, on, place, quiet, remember, running, say, setMode, shown, start, thing, V} from '/ui/desk_data.js';
 import * as Board from '/ui/desk_board.js';
+import * as News from '/ui/desk_news.js';
 import * as Night from '/ui/desk_night.js';
 import * as Panel from '/ui/desk_panel.js';
 import * as Time from '/ui/desk_time.js';
@@ -15,12 +16,12 @@ export function mount(host) {
   host.innerHTML = `
   <aside class="col-izq h-panel" aria-label="${tr('Proyectos y tipos', 'Projects and kinds')}"><div class="rueda"></div><i class="tira" data-ancho="izq"></i></aside>
   <section class="mz-cen">
-    <div class="mz-lz" tabindex="-1"><div class="mz-antes" hidden></div><div class="mz-noche"></div><div class="mz-grid" role="listbox" aria-multiselectable="true" aria-label="${tr('Mesa', 'Desk')}"></div><div class="mz-nada"></div></div>
+    <div class="mz-lz" tabindex="-1"><div class="mz-antes" hidden></div><div class="mz-noche"></div><div class="mz-nuevo"></div><div class="mz-grid" role="listbox" aria-multiselectable="true" aria-label="${tr('Mesa', 'Desk')}"></div><div class="mz-nada"></div></div>
     <div class="mz-herr h-barra"></div><div class="mz-flot h-suelto" hidden></div><div class="mz-tiempo h-barra"></div>
   </section>
   <aside class="col-der h-panel insp" aria-label="${tr('Datos y acciones', 'Details and actions')}"><i class="tira" data-ancho="der"></i><div class="asa solo-m"><div></div><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="ve" aria-label="${tr('Vistazo', 'Quick look')}">${icon('eye')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="abre" aria-label="${tr('Más', 'More')}">${icon('down')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="x" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="rueda"></div></aside>`;
   lz = $('.mz-lz', host); grid = $('.mz-grid', host);
-  Board.mount(lz, grid); Night.mount($('.mz-noche', host)); Panel.mount($('.col-der', host), {go, tray, hide: () => { hide([...V.sel]); clear(); }});
+  Board.mount(lz, grid); News.mount($('.mz-nuevo', host), {past: () => !!D.day, mode}); Night.mount($('.mz-noche', host)); Panel.mount($('.col-der', host), {go, tray, hide: () => { hide([...V.sel]); clear(); }});
   Time.mount($('.mz-tiempo', host)); widths(); pointer(); keys(); drops();
   $('.mz-noche', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); u ? go(u.dataset.uriGo) : Night.click(e); });
   $('.col-der', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); if (u) go(u.dataset.uriGo); const m = e.target.closest('[data-m]')?.dataset.m; if (m === 'x') clear(); if (m === 've') look(); if (m === 'abre') $('.col-der', host).classList.toggle('abre'); });
@@ -31,6 +32,7 @@ export function mount(host) {
   on('modes', () => { bar(); left(); Night.draw(); Board.draw({move: true}); empty(); }); on('jobs', () => { Board.draw({move: true}); Panel.draw(); say('machine'); });
   on('changes', () => { if (!root.hidden) { clearTimeout(changes.t); changes.t = setTimeout(Panel.again, 500); } });
   on('day', () => { const a = $('.mz-antes', root); a.hidden = !D.day; if (D.day) a.innerHTML = `<b>${esc(dayName(D.day))}</b><span class="t2 crece corta">${D.past ? tr(`${D.past.length} cosas`, `${D.past.length} things`) : ''}${D.since && D.day < D.since ? ', ' + tr('por la fecha que da cada app', 'by the date each app gives') : ''}</span><button type="button" class="h-btn h-btn-0 h-btn-s" data-agentes>${since().select ? tr('Dejarlo como estaba', 'Leave it as it was') : tr('Qué hicieron los agentes después', 'What agents did after')}</button><button type="button" class="h-btn h-btn-s">${tr('Volver a hoy', 'Back to today')}</button>`; Night.draw(); Time.follow(); Panel.draw(true); bar(); });
+  on('day modes', () => News.draw());
   on('ideas things day view', Night.ideas); on('go', go); on('pile', p => filter({pile: p})); on('settled', j => { Panel.settled(j); if (j.state === 'done' && j.result?.uri) { Board.fresh.add(j.result.uri); const t = D.by.get(j.result.uri); if (t && !t.pid) { const s = D.by.get(j.from?.uri); if (s?.pid) place([t.uri], s.pid); } Board.draw({move: true}); notice(tr('Listo: ', 'Ready: ') + (j.result.title || j.title), {label: tr('Ver', 'See'), run: () => go(j.result.uri)}); } else if (j.state !== 'done') notice((j.title || '') + ': ' + (j.error || L(j.steps?.find(s => s.error)?.error) || tr('se ha parado', 'it stopped')), null, {bad: true}); });
   on('open', open); on('review', p => p && Night.review({id: 'p', prop: p, app: p.app, uri: p.uri, title: p.title, type: D.by.get(p.uri)?.type, n: p.counts?.pending, text: p.summary || p.request}));
   phone.addEventListener('change', () => { bar(); Night.draw(); Board.draw(); Panel.draw(true); });

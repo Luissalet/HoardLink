@@ -86,7 +86,8 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 
 /* What the night left */
 .mz-noche{border-bottom:1px solid var(--hoard-linea);background:var(--hoard-alza)}
-.mz-noche:empty{display:none}
+.mz-noche:empty,.mz-nuevo:empty{display:none}
+.mz-nuevo{border-bottom:1px solid var(--hoard-linea);background:var(--hoard-alza)}.mz-nuevo .mz-idea{border-top:0}
 .mz-noche>header{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 14px}
 .mz-noche>header b{font-weight:600}.mz-noche>header .ic{color:var(--hoard-tinta-3)}
 .nf{position:relative;display:grid;grid-template-columns:36px 52px minmax(0,1fr) auto;gap:10px;align-items:center;height:41px;padding:0 12px 0 14px;border-top:1px solid var(--hoard-linea-suave);overflow:hidden;transition:height var(--hoard-t3) var(--hoard-curva),opacity var(--hoard-t2)}

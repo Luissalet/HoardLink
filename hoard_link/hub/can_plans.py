@@ -1,0 +1,604 @@
+"""From «quiero imprimir el mapa de mi novela» to what does it, with the person's own map already in it.
+
+Nothing here is a list of answers. The :class:`Catalogue` reads what the installed apps declare — the materials they take
+and give (:mod:`materials_graph`), their tools with the title and the synonyms every description carries, and whatever
+the facet adds (modes, procedures, shortcuts) — and every word of it leads to what declared it. :meth:`Catalogue.plan`
+takes a text apart, looks at once for the things it names and for what can be done with them, and keeps the pairs that
+cover the most of what was said: «mapa» and «novela» belong to a thing, «imprimir» to an ability, and only a route that
+joins both answers for the three.
+
+No model is needed. When the family's text encoder is installed (:mod:`hoard_link.encoder`) the facet passes how near each
+ability is in meaning, and it is one more hint. Pure: no network, no disk.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Callable, Iterable, Optional
+
+from .. import fam_materials as fm
+from .materials_graph import Route, Step
+from .find_words import _ALIKE, FORMATS, STOP, TYPE_WORDS, WORD, low, read_when, stem
+
+# ---------------------------------------------------------------------------------------------------------------- words
+#: What people call the same doing. A language, not answers: any ability that says one of them is found by the others.
+_DOING = """
+imprimir impreso impresion impresora imprimible print printed printable printer|
+escuchar oir oyendo audiolibro locutar narrar listen hear audiobook aloud|podcast audio sonido|leer lectura lector read reading|
+transcribir transcripcion transcribe|subtitulos subtitular srt subtitles captions|traducir traduccion translate|
+resumir resumen acta minutes summary summarize|vender venta vendo sell sale listing|publicar publicacion redes post publish share|
+estudiar repasar repaso examen aprender aprobar temario oposicion tarjetas test preguntas asignatura leccion study learn quiz exam|
+avisar aviso recordar recordatorio olvidar olvide plazo vence vencimiento caduca alarma remind reminder deadline|
+vigilar vigila rastrear pendiente watch track monitor|comprar compra pedido conseguir buy purchase|precio oferta barato rebaja baje cheaper price|
+paquete envio pedido llega mensajero parcel shipment delivery|guardar archivar conservar meter keep save store|
+ensenar presentar exponer presentacion diapositivas powerpoint slides charla present presentation show|pintar colorear color colores paint colour|
+dibujar ilustrar ilustracion dibujo draw illustrate|retrato cara aspecto portrait face|animar animacion mover animate|video corto trailer pelicula videoclip clip film|
+montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|
+investigar averiguar informe research investigate report|gastar gasto pagar pago cuentas dinero presupuesto spend expense money budget|
+cocinar receta cenar comer cena comida plato cook recipe dinner|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
+casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift present birthday|quedar amigo amiga conocido friend meet|
+web pagina sitio website site page|grabar grabacion record recording|reunion junta llamada meeting call|grafico grafica graficos chart graph plot|tabla hoja excel csv columnas filas spreadsheet table|
+figura miniatura muneco estatuilla personaje figure miniature|maqueta relieve terreno ciudad edificio terrain city|pieza soporte carcasa caja tapa part bracket case|
+mapa plano territorio map|novela libro manuscrito novel book manuscript|capitulo escena chapter scene|cuento relato historia story|cancion musica song music|voz hablar voice speak|
+foto imagen fotografia photo picture image|documento papel pdf word document paper|enlace url link|articulo noticia article|apuntes notas nota note notes|idea ocurrencia|
+empleo trabajo oferta curriculum cv candidatura job|modelo entrenar entrenamiento training model|servidor ordenador pc computer|disco espacio disk space|pantalla monitor captura screen screenshot|
+factura recibo ticket invoice receipt|contrato poliza seguro contract insurance|impuestos renta hacienda declaracion tax taxes|empresa compania negocio company business|bolsa acciones cartera stocks portfolio|
+convertir pasar transformar sacar convert turn extract|firmar firma sign signature|juntar unir combinar merge join|comprimir ligero aligerar reducir pesa compress lighter smaller|descargar bajar download|
+organizar ordenar limpiar organize sort tidy|comparar diferencias diferencia compare difference|decidir elegir choose decide|planificar plan planear schedule|lista listado list
+"""
+#: Verb forms a stem does not bring together.
+_FORMS: dict[str, str] = {}
+for _root, _said in {
+    "leer": "lee lea lean leeme leame leanme lees leo leido leida leyendo leyera", "oir": "oye oiga oido oyendo oyera", "decir": "di dime diga digo dicho", "ver": "ve vea veo visto",
+    "imprimir": "impreso impresa impresos impresas", "vender": "vendo venda vendes", "jugar": "juego juegue jugamos", "seguir": "sigue siga sigo siguiendo", "pedir": "pide pida pido",
+    "traer": "trae traiga traigo", "aprender": "aprenda aprendo",
+}.items():
+    for _word in _said.split():
+        _FORMS[_word] = stem(_root)
+#: Names whose ending is not one.
+_FORMS.update({w: w for w in "poster papel cartel pastel carcel control panel personal animal manual portal general".split()})
+#: Set phrases whose words say nothing one by one.
+_IDIOMS = tuple((re.compile(p), said) for p, said in (
+    (r"\b(?:que|lo que|cuanto) (?:se|sabemos|sabes)(?: ya)? (?:de|sobre|del)\b", "sabe"), (r"\bwhat (?:do )?(?:i|we) know (?:about|of)\b", "sabe"),
+    (r"\bque no se me (?:olvide|pase|escape)\b|\bdon'?t let me forget\b", "avisar"), (r"\bdonde (?:esta|anda|viene)\b", "seguir"),
+    (r"\ben la mano\b|\ben 3d\b", "imprimir"), (r"\ben alto\b|\ba viva voz\b|\bout loud\b", "escuchar"), (r"\bpor escrito\b", "transcribir"),
+    (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
+))
+_CLITIC = re.compile(r"^(.{3,}?(?:ar|er|ir|ando|iendo|a|e))(?:me|te|se|nos)?(?:lo|la|le|los|las|les|me|te|se|nos)$")
+
+ALIKE: dict[str, dict[str, float]] = {}
+for _group in re.split(r"[|\n]", _DOING.strip()):
+    _roots = tuple(dict.fromkeys(_FORMS.get(w) or stem(w) for w in _group.split()))
+    for _root in _roots:
+        for _other in _roots:
+            if _other != _root:
+                ALIKE.setdefault(_root, {}).setdefault(_other, 0.72)
+for _root, _others in _ALIKE.items():
+    for _other in _others:
+        ALIKE.setdefault(_root, {}).setdefault(_other, 0.7)
+
+#: Said around what is wanted, never what is wanted.
+EMPTY = STOP | frozenset("""
+puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas ayudame ayuda favor porfa manera forma modo saber algo alguna algun
+poner pon ponme dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
+todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar parece creo ver mira quiera would could want need please make let get put some something way able like
+""".split())
+
+
+def ways(word: str) -> dict[str, float]:
+    """The stems that answer a word, each with how much it is worth."""
+    out = {_FORMS.get(word) or stem(word): 1.0}
+    stripped = _CLITIC.match(word)
+    if stripped and word not in FORMATS:                              # imprimirla, guardalo, leermelo
+        bare = _FORMS.get(stripped.group(1)) or stem(stripped.group(1))
+        out.setdefault(bare, 0.95)
+    for known in list(out):
+        for other, worth in ALIKE.get(known, {}).items():
+            out[other] = max(out.get(other, 0.0), worth * out[known])
+    return out
+
+
+def add_words(bag: dict[str, float], text: Any, worth: float) -> None:
+    for word in WORD.findall(low(text)):
+        if len(word) < 2 and not word.isdigit() or word in EMPTY and word not in FORMATS:
+            continue
+        root, stripped = _FORMS.get(word) or stem(word), _CLITIC.match(word)
+        if bag.get(root, 0.0) < worth:
+            bag[root] = worth
+        if stripped and re.search(r"(?:[aei]r|ndo)$", stripped.group(1)):     # «para imprimirla»
+            bare = _FORMS.get(stripped.group(1)) or stem(stripped.group(1))
+            if bag.get(bare, 0.0) < worth:
+                bag[bare] = worth
+
+
+def roots_of(text: Any) -> frozenset[str]:
+    """The stems of what a text says, without the empty words."""
+    bag: dict[str, float] = {}
+    add_words(bag, text, 1.0)
+    return frozenset(bag)
+
+
+#: What is done with a thing does not name it.
+_DONE = roots_of("imprimir impreso imprimi cocinar comprar compra pagar pago pague cobro escrito vender")
+#: The words of each type, from the vocabulary of the search and from what the type is called.
+_OF_TYPE: dict[str, dict[str, float]] = defaultdict(dict)
+for _root, _types in TYPE_WORDS.items():
+    if _root in _DONE:
+        continue
+    for _type, _much in _types.items():
+        _OF_TYPE[_type][_root] = 0.8 * _much
+for _type in fm.TYPES:
+    _named: dict[str, float] = {}
+    add_words(_named, " ".join(fm.label_of(_type).values()), 0.9)
+    for _root, _much in _named.items():
+        _OF_TYPE[_type].setdefault(_root, _much)
+
+
+# --------------------------------------------------------------------------------------------------------- what it is for
+#: What a person gets, in the order it is shown: ``(id, name, words of the sentence that settle it, else its result)``.
+GOALS = (
+    ("print", {"es": "Imprimir", "en": "Print"}, r"imprim|laminar|maqueta|cuadernillo", ("print", "mesh")),
+    ("listen", {"es": "Escuchar", "en": "Listen"}, r"voz alta|escuch|\bvoces\b|cancion|sonido", ("audio", "voice")),
+    ("sell", {"es": "Vender y publicar", "en": "Sell and publish"}, r"\bvent|vend|publica|lanzamiento|escaparate", ()),
+    ("study", {"es": "Estudiar", "en": "Study"}, r"pregunt|leccion|repas|estudi|examen|simulacro|asignatura|cuaderno", ("card",)),
+    ("play", {"es": "Jugar", "en": "Play"}, r"combate|entrenador|partida|jug(?:ar|ador)|retar|gimnasio|medalla|juego", ("game",)),
+    ("dates", {"es": "Que no se pase", "en": "Not to miss it"}, r"plazo|avisa|recordatorio|vigila|preparativos|\bviaje|caduc", ("deadline", "task")),
+    ("money", {"es": "Compras y cuentas", "en": "Shopping and accounts"}, r"gasto|\bpago|recibo|movimiento|compra|precio|extracto|cartera|envio", ("expense", "product")),
+    ("home", {"es": "Casa y cocina", "en": "Home and kitchen"}, r"receta|despensa|\bcasa\b|objeto", ("recipe", "item")),
+    ("people", {"es": "Con alguien", "en": "With somebody"}, r"persona|contacto|regalo|\bamig|prometido|entrega", ("contact",)),
+    ("show", {"es": "Enseñar", "en": "Show"}, r"presentacion|diapositiva|video|pagina web|poster|recorrido|clip|anima", ("deck", "video", "design")),
+    ("draw", {"es": "Ilustrar y pintar", "en": "Illustrate and paint"}, r"dibuj|retrato|color|pinta|figura|personaje|tablero|foto", ("image", "style", "character")),
+    ("data", {"es": "Sacar los datos", "en": "Get the data out"}, r"tabla|grafico|cifras|serie|columnas", ("table", "data", "model")),
+    ("write", {"es": "Escribir y leer", "en": "Write and read"}, r"texto|capitulo|transcri|acta|borrador|nota|resum|informe|lugar", ("text", "quote", "document", "page", "place", "code")),
+    ("keep", {"es": "Guardar con lo suyo", "en": "Keep with the rest"}, r"^(?:guarda|anade|archiva|enlaza|lo guarda|lo anade)", ("link",)),
+)
+GOAL_NAMES = {g[0]: g[1] for g in GOALS}
+_GOAL_RX = tuple((g[0], re.compile(g[2])) for g in GOALS)
+_GOAL_TYPE = {t: g[0] for g in reversed(GOALS) for t in g[3]}
+
+
+def goal_of(does: str, gives: str, into: bool = False) -> str:
+    said = low(does)
+    if into and _GOAL_RX[-1][1].search(said) and not re.search(r"plazo|avisa", said):
+        return "keep"
+    for goal, pattern in _GOAL_RX[:-1]:
+        if pattern.search(said):
+            return goal
+    return _GOAL_TYPE.get(fm.split_type(gives)[0] if gives else "", "keep")
+
+
+#: What only some texts hold. A tool that reads one of these out of any text is right when that is what was asked, and a
+#: poor thing to offer with a chapter in hand.
+_HELD_BY_FEW = frozenset(("expense", "deadline", "contact", "product", "recipe", "task", "place", "item", "game", "mesh", "card"))
+
+
+def far_fetched(entry: Optional[dict[str, Any]], gives: str) -> bool:
+    if not entry or entry.get("side") == "delivers" or not entry.get("types"):
+        return False
+    return all(fm.split_type(t)[0] in ("text", "page", "document") for t in entry["types"]) and fm.split_type(gives)[0] in _HELD_BY_FEW if gives else False
+
+
+# ------------------------------------------------------------------------------------------------------------- abilities
+@dataclass
+class Ability:
+    """One thing that can be done. ``key`` is the same from one version to the next: what is new today is told by it."""
+    key: str
+    app: str
+    does: dict[str, str]
+    source: str                                                       # material | tool | mode | procedure | shortcut | page
+    goal: str = "keep"
+    tool: str = ""
+    entry: Optional[dict[str, Any]] = None                            # the declared material entry
+    words: dict[str, float] = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
+    reads: bool = False
+
+
+_SYNONYMS = re.compile(r"(?:sin[oó]nimos|keywords|palabras clave|synonyms)\s*:\s*([^.\n]*(?:\.[^\s.][^.\n]*)*)", re.I)
+_SPANISH = re.compile(r"[áéíóúñ¿¡]|\b(?:el|la|los|las|una?|de|del|con|para|por|que|al|en|mis?|sus?|sin|crear|ver|abrir|guardar|quitar|poner|editar|borrar|listar|buscar|importar|exportar|estado)\b", re.I)
+_ENGLISH = re.compile(r"\b(?:the|of|and|with|from|to|an?|for|its?|every|new|this|that|by|is|are|or|one|set)\b", re.I)
+
+
+def tool_says(tool: dict[str, Any]) -> tuple[dict[str, str], str]:
+    """The short sentence of a tool in each language and its synonyms, from the way the family writes descriptions:
+    «Add an object to a room. Guardar objeto nuevo. … Sinónimos: apunta que tengo, guarda en»."""
+    text = " ".join(str(tool.get("description") or "").split())
+    synonyms = " ".join(m.group(1) for m in _SYNONYMS.finditer(text))
+    text = _SYNONYMS.split(text)[0]
+    sentences = [s.strip(" .") for s in re.split(r"(?<=[.!?])\s+", text)[:6] if s.strip(" .")]
+    es = next((s for s in sentences if len(s) <= 110 and _SPANISH.search(s) and len(_ENGLISH.findall(s)) <= 1 and "_" not in s and "`" not in s), "")
+    en = next((s for s in sentences if s != es and "_" not in s and not re.search(r"[áéíóúñ]", s)), sentences[0] if sentences else str(tool.get("name") or ""))
+    en = en.split(": ")[0] if len(en) > 110 else en
+    return {"es": es or en[:110], "en": en[:110]}, synonyms
+
+
+@dataclass
+class Asked:
+    text: str
+    terms: list[tuple[str, dict[str, float]]] = field(default_factory=list)
+    lean: list[float] = field(default_factory=list)                   # what each word weighs for its place: «el mapa de mi novela» is a map
+    into: set[str] = field(default_factory=set)                       # types named after «a», «en», «como»: what it must become
+    source: set[str] = field(default_factory=set)                     # types named after «de», «del», «con»: what there is
+    at: list[bool] = field(default_factory=list)                      # words said after «en», «al», «con»: where something goes
+    latest: bool = False
+    url: str = ""
+    body: str = ""                                                    # the words given to work on: «apunta: comprar pan»
+
+
+_URL = re.compile(r"https?://\S+", re.I)
+_OF = re.compile(r"\b(?:de|del|of|sobre|about)\s+(?:(?:el|la|los|las|mi|mis|tu|su|un|una|este|esta|the|my|a|an)\s+)?$")
+_AT = re.compile(r"\b(?:en|al|a|con|dentro|como|in|into|to|on|with|as)\s+(?:(?:el|la|los|las|mi|mis|tu|su|un|una|este|esta|the|my|a|an)\s+)?$")
+_LATEST = re.compile(r"\b(?:ultim[oa]s?|mas recientes?|latest|newest|last)\b")
+_BECOMES = re.compile(r"\b(?:a|en|como|into|to|as)\s+(?:formato\s+)?(?:una?\s+|unos\s+|unas\s+|el\s+|la\s+|an?\s+|the\s+)?([a-z0-9]+)")
+_FROM = re.compile(r"\b(?:de|del|con|from|with|este|esta|estos|estas|ese|esa|this|my|mi|mis)\s+(?:el\s+|la\s+|los\s+|las\s+|mi\s+|mis\s+|una?\s+|este\s+|esta\s+|my\s+|the\s+|an?\s+)?([a-z0-9]+)")
+
+
+def read(text: Any, today: Optional[date] = None) -> Asked:
+    raw = " ".join(str(text or "").split())[:600]
+    found = _URL.search(raw)
+    asked = Asked(raw, url=found.group().rstrip(").,;»\"'") if found else "")
+    spoken = _URL.sub(" ", raw)
+    head, colon, tail = spoken.partition(": ")
+    if colon and len(tail) > 3 and len(head) < 90:
+        asked.body, spoken = tail.strip(), head
+    quoted = re.search(r"«([^»]{12,})»|“([^”]{12,})”|\"([^\"]{12,})\"", raw)
+    if quoted and not asked.body:
+        asked.body = next(g for g in quoted.groups() if g)
+    folded = low(spoken)
+    asked.latest = bool(_LATEST.search(folded))
+    when = read_when(folded, today) if today else None
+    folded += "".join(" " + said for pattern, said in _IDIOMS if pattern.search(folded))
+    for word in _BECOMES.findall(folded):
+        asked.into.update(TYPE_WORDS.get(_FORMS.get(word) or stem(word), {}))
+        if word in FORMATS:
+            asked.into.add("format:" + FORMATS[word])
+    for word in _FROM.findall(folded):
+        asked.source.update(TYPE_WORDS.get(_FORMS.get(word) or stem(word), {}))
+    seen: set[str] = set()
+    for hit in WORD.finditer(folded):
+        word = hit.group()
+        if (word in EMPTY and word not in FORMATS) or len(word) < 2 and not word.isdigit():
+            continue
+        if when and when.start <= hit.start() and hit.end() <= when.end:
+            continue
+        many = ways(word)
+        root = next(iter(many))
+        if root not in seen:
+            seen.add(root)
+            asked.terms.append((word, many))
+            asked.at.append(bool(_AT.search(folded[:hit.start()])))
+            asked.lean.append(0.6 if _OF.search(folded[:hit.start()]) else 1.0)
+    return asked
+
+
+# ------------------------------------------------------------------------------------------------------------ the search
+@dataclass
+class Plan:
+    ability: Ability
+    score: float
+    act: float                                                        # how much of what was said is about doing
+    thing: Optional[dict[str, Any]] = None
+    into: Optional[dict[str, Any]] = None
+    route: Any = None                                                 # materials_graph.Route
+    guessed: bool = False                                             # the thing was not named: it is the last one that fits
+    others: list[dict[str, Any]] = field(default_factory=list)
+    loose: Optional[dict[str, str]] = None                            # {"url"} or {"text"}
+    covers: tuple[float, ...] = ()
+
+
+def _kind_words(row: dict[str, Any]) -> frozenset[str]:
+    return frozenset(_OF_TYPE.get(fm.split_type(row["type"])[0], ()))
+
+
+class Catalogue:
+    """Everything that can be done with the installed apps. ``tools`` is ``{app: [tool, …]}``, ``more`` ready abilities,
+    ``about`` what each app is for, in its own words."""
+
+    def __init__(self, registry: Any, tools: Optional[dict[str, list[dict[str, Any]]]] = None, more: Iterable[Ability] = (),
+                 about: Optional[dict[str, str]] = None):
+        self.reg = registry
+        self.about: dict[str, dict[str, float]] = {}
+        for app, text in (about or {}).items():
+            bag = self.about.setdefault(app, {})
+            add_words(bag, text, 0.42)
+            add_words(bag, f"{registry.names.get(app, app)} {app}", 0.6)
+        self.abilities: dict[str, Ability] = {}
+        self._entry: dict[int, Ability] = {}
+        for side, app, entry in [("accepts", a, e) for a, e in registry.accepts] + [("delivers", a, e) for a, rows in registry.delivers.items() for e in rows]:
+            self._add_entry(side, app, entry)
+        declared: dict[tuple[str, str], list[Ability]] = defaultdict(list)
+        for ability in self.abilities.values():
+            declared[(ability.app, ability.tool)].append(ability)
+        for app, rows in (tools or {}).items():
+            for tool in rows or ():
+                if not isinstance(tool, dict) or not tool.get("name"):
+                    continue
+                if (app, tool["name"]) not in declared:
+                    self._add_tool(app, tool)
+                for ability in declared.get((app, tool["name"]), ()):      # what its own catalogue also calls it
+                    says, synonyms = tool_says(tool)
+                    several = 0.7 if len(declared[(app, tool["name"])]) > 1 else 1.0
+                    add_words(ability.words, synonyms, 0.85 * several)
+                    add_words(ability.words, says["es"], 0.8 * several)
+        for ability in more:
+            self.abilities[ability.key] = ability
+        self.order = list(self.abilities.values())
+        self.at = {a.key: i for i, a in enumerate(self.order)}
+        self.posts: dict[str, list[tuple[int, float]]] = defaultdict(list)
+        for i, ability in enumerate(self.order):
+            for root, worth in ability.words.items():
+                self.posts[root].append((i, worth))
+        self._next: dict[tuple, list[Any]] = {}
+        self._reach: dict[tuple, dict[int, Any]] = {}
+        self._into: dict[tuple, Any] = {}
+        self._things: dict[tuple, dict[str, float]] = {}
+
+    # -- reading the declarations ------------------------------------------------------------------------------------------
+    def _add_entry(self, side: str, app: str, entry: dict[str, Any]) -> None:
+        if entry.get("handoff"):
+            return                                                    # the old way in: only the app's name, no sentence to find it by
+        gives = entry["gives"][0] if entry["gives"] else {}
+        kind = gives.get("kind") or entry.get("into") or ""
+        type_ = gives.get("type") or (self.reg.type_of_kind(app, kind) if kind else "")
+        bag: dict[str, float] = {}
+        add_words(bag, " ".join(entry["does"].values()), 1.0)
+        add_words(bag, entry["tool"].replace("_", " "), 0.65)
+        label = (self.reg.kinds.get((app, kind)) or {}).get("label") or {}
+        add_words(bag, " ".join(label.values()), 0.85)
+        for root, worth in _OF_TYPE.get(fm.split_type(type_)[0] if type_ else "", {}).items():
+            bag.setdefault(root, worth * 0.8)
+        if type_ and "/" in type_:
+            add_words(bag, type_.split("/")[1], 0.9)
+        for root, worth in self.about.get(app, {}).items():
+            bag.setdefault(root, worth)
+        key, n = f"{app}:{entry['id']}" + (f"@{entry['into']}" if entry.get("into") else ""), 1
+        while key in self.abilities:                                  # the same tool for other materials: another way in
+            n += 1
+            key = re.sub(r"~\d+$", "", key) + f"~{n}"
+        self.abilities[key] = self._entry[id(entry)] = Ability(
+            key, app, dict(entry["does"]), "material", goal_of(entry["does"]["es"], type_, bool(entry.get("into"))), entry["tool"], entry, bag,
+            {"side": side, "gives": type_, "core": roots_of(entry["does"]["es"]), "far": far_fetched(entry, type_)})
+
+    def _add_tool(self, app: str, tool: dict[str, Any]) -> None:
+        name = str(tool["name"])
+        says, synonyms = tool_says(tool)
+        bag: dict[str, float] = {}
+        add_words(bag, synonyms, 0.95)
+        add_words(bag, says["es"], 1.0)
+        add_words(bag, says["en"], 0.95)
+        add_words(bag, name.replace("_", " "), 0.7)
+        for root, worth in self.about.get(app, {}).items():
+            bag.setdefault(root, worth)
+        notes = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
+        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag,
+                                                 reads=notes.get("readOnlyHint") is True)
+
+    def ability_of(self, step: Any) -> Optional[Ability]:
+        return self._entry.get(id(step.entry))
+
+    # -- how to get there, kept: it depends on what the thing is, not on which ------------------------------------------------------
+    def _steps(self, held: Any, start: Any) -> list[Any]:
+        """The tools that take ``held``, with their cost. Unlike the graph, what the thing's own app does with it counts
+        too, also when it gives the same type: a shorter model, a mock exam, the tables of a document."""
+        key = (held.key, held.formats)
+        if key not in self._next:
+            rows = list(self.reg.steps_from(held))
+            for app, entry in self.reg.accepts:
+                if app == held.app and entry["into"] is None and not entry["outside"] and not entry.get("handoff"):
+                    way = self.reg.enters(held, app, entry)
+                    rows += [Step(app, entry["tool"], entry, way[0], i, self.reg._out(app, entry, give), way[1]) for i, give in enumerate(entry["gives"][:1])
+                             if way and (app, give.get("kind")) != (held.app, held.kind)]
+            self._next[key] = [s for s in rows if s.give == 0 and self.ability_of(s) is not None]
+        return self._next[key]
+
+    def reach(self, start: Any, status: Callable[[str], dict[str, Any]], trust: Any = None) -> dict[int, Any]:
+        """``{id of an ability: its best route}`` for all that can be done from ``start`` in one or two steps."""
+        key = (start.key, start.formats)
+        if key in self._reach:
+            return self._reach[key]
+        cost, best = {}, {}
+        firsts = sorted(((self.reg._cost(s, status, trust), n, s) for n, s in enumerate(self._steps(start, start))), key=lambda r: r[:2])
+        for much, _, step in firsts:
+            name = id(self.ability_of(step))
+            if much < cost.get(name, 99.0):
+                cost[name], best[name] = much, (step,)
+        halfway: set[str] = set()
+        for much, _, step in firsts:
+            held = step.out
+            if held.base not in fm.PIVOTS or held.base == start.base or held.key in halfway:
+                continue
+            halfway.add(held.key)
+            for after in self._steps(held, start):
+                if after.out.base == start.base and not after.out.thing or after.app == start.app and after.entry["side"] == "accepts" and after.out.base == start.base:
+                    continue
+                if after.entry["quality"] == "guess" and step.entry["quality"] == "guess":
+                    continue
+                name, total = id(self.ability_of(after)), much + self.reg._cost(after, status, trust) + 0.6
+                if total < cost.get(name, 99.0):
+                    cost[name], best[name] = total, (step, after)
+        apps = [start.app] if start.thing else []
+        self._reach[key] = {name: Route(start, list(steps), steps[-1].out, "", cost[name], self.reg._blocked([*apps, *(s.app for s in steps)], status)) for name, steps in best.items()}
+        return self._reach[key]
+
+    def way_into(self, holder: Any, ability: Ability, status: Any, trust: Any = None) -> Any:
+        """``holder`` added to a thing by an ability of the kind «add to»."""
+        key = (holder.key, holder.formats, ability.key)
+        if key not in self._into:
+            way = self.reg.enters(holder, ability.app, ability.entry)
+            entry = ability.entry
+            out = self.reg._out(ability.app, entry, entry["gives"][0]) if entry["gives"] else self.reg.holder(ability.app, entry["into"])
+            step = Step(ability.app, ability.tool, entry, way[0], 0, out, way[1]) if way else None
+            self._into[key] = Route(holder, [step], out, "", self.reg._cost(step, status, trust), self.reg._blocked([holder.app, ability.app], status)) if step else None
+        return self._into[key]
+
+    def forget_routes(self) -> None:
+        """The state of the apps is another, or something failed: work the ways out again."""
+        self._reach, self._into = {}, {}
+
+    def holder(self, row: dict[str, Any]) -> Any:
+        return self.reg.holder(row["app"], row["kind"], type_=row["type"], formats=row.get("formats") or ())
+
+    # -- an intention -----------------------------------------------------------------------------------------------------------
+    def cover(self, asked: Asked) -> tuple[list[float], dict[int, list[float]]]:
+        """The weight of each word asked and, for every ability that answers some, how well it answers each."""
+        total, weights = max(1, len(self.order)), []
+        rows: dict[int, list[float]] = {}
+        for n, (_, many) in enumerate(asked.terms):
+            seen = 0
+            for root, worth in many.items():
+                for i, much in self.posts.get(root, ()):
+                    seen += worth == 1.0 and much >= 0.7
+                    row = rows.setdefault(i, [0.0] * len(asked.terms))
+                    row[n] = max(row[n], worth * much)
+            weights.append((0.35 + 0.65 * math.log(1 + total / (1 + seen)) / math.log(1 + total)) * asked.lean[n])
+        return weights, rows
+
+    def thing_words(self, row: dict[str, Any]) -> dict[str, float]:
+        key = (row["uri"], row.get("title"), row.get("summary"), (row.get("project") or {}).get("title"))
+        kept = self._things.get(key)
+        if kept is not None:
+            return kept
+        if len(self._things) > 60_000:
+            self._things.clear()
+        bag = self._things[key] = {}
+        add_words(bag, row.get("title"), 1.0)
+        add_words(bag, " ".join(((self.reg.kinds.get((row["app"], row["kind"])) or {}).get("label") or {}).values()), 0.9)
+        add_words(bag, (row.get("project") or {}).get("title"), 0.75)
+        add_words(bag, row.get("summary"), 0.6)
+        for root, worth in _OF_TYPE.get(fm.split_type(row["type"])[0], {}).items():
+            bag.setdefault(root, worth)
+        for root, worth in self.about.get(row["app"], {}).items():
+            bag.setdefault(root, 1.4 * worth)
+        return bag
+
+    @staticmethod
+    def answers(bag: dict[str, float], asked: Asked) -> list[float]:
+        return [max((worth * bag.get(root, 0.0) for root, worth in many.items()), default=0.0) for _, many in asked.terms]
+
+    def plan(self, asked: Asked, things: list[dict[str, Any]], *, status: Callable[[str], dict[str, Any]], trust: Any = None, used: Optional[dict[str, int]] = None,
+             near: Optional[dict[str, float]] = None, latest: Callable[[Iterable[str], int], list[dict[str, Any]]] = lambda wants, n: [], limit: int = 6,
+             fixed: bool = False) -> list[Plan]:
+        """The best things to do for what was said. ``things`` are the ones it may be about (rows of the materials facet,
+        best first); ``fixed`` when they are chosen already and nothing else will do."""
+        if not asked.terms and not asked.url and not asked.body and not fixed:
+            return []
+        weights, rows = self.cover(asked)
+        whole, used, near = sum(weights) or 1.0, used or {}, near or {}
+        nothing = [0.0] * len(asked.terms)
+        spoken = frozenset(root for _, many in asked.terms for root in many)
+        act_of = {i: sum(w * v for w, v in zip(weights, row)) / whole for i, row in rows.items()}
+        for key, close in near.items():                               # what means the same without sharing a word
+            i = self.at.get(key)
+            if i is not None and close > 0:
+                act_of[i] = act_of.get(i, 0.0) + 0.45 * close
+                rows.setdefault(i, nothing)
+        found: dict[str, Plan] = {}
+        held = [(t, self.answers(self.thing_words(t), asked)) for t in things[:14]]
+
+        def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
+            ability, act = self.order[i], act_of.get(i, 0.0)
+            pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(row or rows.get(i) or nothing, said or nothing, into_said or nothing)]
+            score = sum(w * v for w, v in zip(weights, pairs)) / whole + 0.45 * near.get(ability.key, 0.0)
+            gives = str(ability.extra.get("gives") or "")
+            base = fm.split_type(gives)[0] if gives else ""
+            if base in asked.into or f"format:{gives.partition('/')[2]}" in asked.into:
+                score += 0.14
+            if thing is not None:
+                own = fm.split_type(thing["type"])[0]
+                score += (0.08 if own in asked.source else 0.0) - (0.12 if own in asked.into and base not in asked.into else 0.0)
+                score -= 0.015 * min(place, 12) + (0.10 if guessed else 0.0)
+            if route is not None:
+                score += 0.10 * route.score - 0.05 * (len(route.steps) - 1) - (0.25 if route.blocked else 0.0)
+            elif ability.source == "material":
+                score -= 0.12
+            if loose is not None:
+                score += 0.35
+            core = ability.extra.get("core")
+            if core:                                                  # the rest of its sentence was asked for too, or is it about something else
+                score += 0.14 * len(core & (spoken | (_kind_words(thing) if thing else frozenset()))) / len(core)
+            if thing is not None and thing["app"] == ability.app:      # what its own app does with it comes first to mind
+                score += 0.08
+            if ability.source == "tool":
+                score -= 0.10 + (0.04 if ability.reads else 0.0)
+            score += min(0.06, 0.02 * used.get(ability.key, 0))
+            plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs)), found.get(ability.key)
+            if before is None or score > before.score + 1e-9:
+                if before is not None:
+                    plan.others = ([before.thing] if before.thing else []) + before.others
+                found[ability.key] = plan
+            elif thing:
+                before.others.append(thing)
+
+        best = sorted((i for i, act in act_of.items() if act > (0.0 if fixed else 0.10)), key=lambda i: -act_of[i])
+        doable = [i for i in best if self.order[i].source == "material"][:60]
+        for place, (thing, said) in enumerate(held):                  # with the things it names
+            holder = self.holder(thing)
+            reach = self.reach(holder, status, trust)
+            for i in doable:
+                ability = self.order[i]
+                if ability.entry["into"]:                             # added to another thing it names: both have to be named
+                    for other_place, (target, target_said) in enumerate(held):
+                        if target["uri"] == thing["uri"] or (ability.app, ability.entry["into"]) != (target["app"], target["kind"]):
+                            continue
+                        route = self.way_into(holder, ability, status, trust)
+                        own = [w * (a - max(b, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
+                        its = [w * (b - max(a, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
+                        if route is not None and any(own) and any(its):
+                            put(i, thing=thing, said=said, into=target, into_said=target_said, route=route, place=place + other_place + (0 if asked.at[its.index(True)] else 8))
+                    continue
+                route = reach.get(id(ability))
+                if route is not None:
+                    row = rows[i]
+                    for step in route.steps[:-1]:                     # what it goes through also answers
+                        other = self.ability_of(step)
+                        if other is not None:
+                            row = [max(a, 0.6 * b) for a, b in zip(row, self.answers(other.words, asked))]
+                    put(i, row=row, thing=thing, said=said, route=route, place=place)
+        if not fixed:
+            for loose, type_ in (({"url": asked.url}, "link/url"), ({"text": asked.body}, "text/plain")):    # with what was pasted
+                if not next(iter(loose.values())):
+                    continue
+                for route in self.reach(self.reg.loose(type_), status, trust).values():
+                    put(self.at[self.ability_of(route.steps[-1]).key], route=route, loose=loose)
+            for i in best[:14]:                                       # nothing named will do: the last thing that fits
+                ability = self.order[i]
+                if ability.source != "material" or ability.key in found or ability.entry["into"] or act_of[i] < 0.2:
+                    continue
+                accepts = ability.extra["side"] == "accepts"
+                wants = [*(fm.split_type(t)[0] for t in ability.entry["types"]), *ability.entry["kinds"]] if accepts else [f"{ability.app}/{k}" for k in ability.entry["from"]]
+                fits = []
+                for row in latest(wants, 12):
+                    route = self.reach(self.holder(row), status, trust).get(id(ability))
+                    if route is not None and len(route.steps) == 1:
+                        fits.append((row, route))
+                if fits:
+                    put(i, thing=fits[0][0], route=fits[0][1], guessed=True)
+                    found[ability.key].others = [r for r, _ in fits[1:6]]
+                else:
+                    put(i)
+            named = held[0] if held and max(held[0][1], default=0.0) >= 0.9 else None
+            for i in best[:40]:
+                if self.order[i].source != "material":
+                    near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.6
+                    put(i, thing=named[0] if named else None, said=[near_it * v for v in named[1]] if named else None)
+        out = sorted(found.values(), key=lambda p: (-p.score, p.ability.key))
+        out = [p for p in out if fixed or p.score > out[0].score - 0.3]     # what answers much worse than the best is noise
+        shown, seen = [], set()
+        for plan in out:                                              # one tool that takes two materials is one thing to do
+            same = (plan.ability.app, plan.ability.tool, plan.ability.does["es"])
+            if same in seen:
+                continue
+            seen.add(same)
+            uris = {plan.thing["uri"]} if plan.thing else set()
+            plan.others = [t for t in plan.others if not (t["uri"] in uris or uris.add(t["uri"]))][:6]
+            shown.append(plan)
+            if len(shown) >= limit:
+                break
+        return shown
+
+
+__all__ = ["Ability", "Asked", "Catalogue", "GOALS", "GOAL_NAMES", "Plan", "add_words", "far_fetched", "goal_of", "read", "roots_of", "tool_says", "ways"]

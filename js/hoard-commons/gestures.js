@@ -1351,6 +1351,35 @@ function take(route, things, into) {
   convert(things, { route: route.id, to: route.to, ...(into ? { into } : {}) });
 }
 
+// ------------------------------------------------------------------------------------------------------------ what can be done
+// The Hub joins a sentence («imprimir el mapa de mi novela»), or a thing, with what every app declares, and answers with
+// plans: what it does, with which thing of the person, through which apps (docs/commons/can.md).
+
+const plansFor = (text, uri, signal, limit = 4) => ask('/api/can', { method: 'POST', body: { q: text, limit, ...(uri ? { uri } : {}) }, signal }).then((d) => (d.plans || []).filter((p) => p.sure));
+const appsIn = (p) => (p.apps || []).map((a) => names[a.id] || shortName(a.name) || appName(a.id)).join(', ');
+/** Start a plan. Which thing, when it was not said, and what only the person knows are asked first. */
+export async function begin(p, { things = null, into = p.into, args = null } = {}) {
+  const list = things || (p.with ? [asThing(p.with)] : p.loose ? [asThing(p.loose)] : []); const asks = p.asks || [];
+  if (p.act === 'convert') { const route = { id: p.id.replace(/^route:/, ''), to: p.gives, to_label: p.gives_label, does: p.does, asks }; take(route, list, into?.uri); return; }
+  if (p.act === 'ask') { askFaustus(list, p.text || both(p.does)); return; }
+  if (!args && asks.some((a) => a.required)) { palette({ things: list, form: { to_label: p.does, asks, submit: (more) => begin(p, { things: list, into, args: more }) } }); return; }
+  const done = await ask('/api/can/start', { method: 'POST', body: { id: p.id, args: args || {}, ...(list[0]?.uri ? { uri: list[0].uri } : {}), ...(into ? { into: into.uri } : {}) } });
+  if (done.url || done.open) window.open(done.url || done.open, '_blank', 'noopener'); else toast(both(p.does), { iconName: 'ok' });
+}
+const whichOf = (p, list, put) => palette({ title: both(p.does), only: list.map((x) => ({ id: 'which:' + x.uri, title: x.title || x.uri, detail: x.app_name ? shortName(x.app_name) : appName(x.app), after: x.updated ? when(x.updated) : '', icon: x.type || x.kind, run: () => begin(p, put(x)) })) });
+/** A plan as a row of the palette. {things}: it is for those; {group}: it goes under what one gets with it. */
+function planRow(p, { things = null, group = null, dim = false } = {}) {
+  const targets = p.targets && p.targets.length > 1 ? p.targets : null; const guess = !things && p.guessed && p.others?.length ? [p.with, ...p.others] : null;
+  const run = targets ? () => whichOf(p, targets, (x) => ({ things, into: x })) : guess ? () => whichOf(p, guess, (x) => ({ things: [asThing(x)] })) : () => begin(p, { things });
+  const words = lang() === 'es' ? { in: 'en', which: 'elegir cuál' } : { in: 'in', which: 'choose which' };
+  const what = things ? '' : guess ? words.which : p.with?.title || p.loose?.url || p.loose?.text || ''; const where = targets ? '' : p.into?.title || '';
+  const slow = p.act === 'convert' && p.time !== 'seconds' && !p.loose; const other = !things && !guess && p.others?.length ? [p.with, ...p.others] : null;
+  return { id: `can:${p.id}:${p.into?.uri || ''}`, group: group || t('actions'), title: p.does, detail: [[what, where && `${words.in} ${where}`].filter(Boolean).join(' '), p.act === 'mode' ? '' : p.act === 'ask' ? 'Faustus' : appsIn(p)].filter(Boolean).join(', '),
+    after: p.act === 'convert' ? timeOf(p) : '', icon: p.act === 'ask' ? 'faustus' : p.into?.type || p.gives || p.with?.type || 'go', hint: (p.steps || []).map(both).join('. '), dim, plan: p,
+    keywords: [allWords(p.gives_label), ALSO[bare(p.gives)], allWords(p.does), appsIn(p), 'convertir convert turn into pasar'].join(' '), run,
+    ...(slow ? { alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(things || [asThing(p.with)], both(p.does), { convert: { to: p.gives, route: p.id.replace(/^route:/, '') } }) } } : other ? { alt: { title: { es: 'Con otra', en: 'With another' }, run: () => whichOf(p, other, (x) => ({ things: [asThing(x)] })) } } : {}) };
+}
+
 // ------------------------------------------------------------------------------------------------------------ Ctrl K: the palette
 
 const WARN = 'M8 2.500 14 13H2zM8 6.500v3M8 11.200v.1';
@@ -1365,9 +1394,10 @@ function actionRows(things) {
     .map((a) => ({ weight: 10, ...a, id: 'app:' + (a.id || allWords(a.title)), group: a.group || pageName(), run: () => a.run(things) }));
 }
 /** palette({things, query, form}) opens it; pressing Ctrl K again closes it. */
-export function palette({ things = null, query = '', form = null, into = null } = {}) {
+export function palette({ things = null, query = '', form = null, into = null, only = null, title = '' } = {}) {
   if (pal) { pal.close(); return null; }
-  let on = things ? (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean) : selected();
+  let on = only ? [] : things ? (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean) : selected();
+  let plans = []; let goals = null; const spread = new Set();                     // what the sentence asks for, and what can be done with the thing
   const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let stepped = false; let asking = null; let routes = []; let apps = []; let formats = []; let found = []; const fromProviders = new Map();
   const box = windowed('h-paleta', t('actions'), { onclose: () => { pal = null; controller?.abort(); clearTimeout(timer); if (before && before.isConnected && !look) before.focus?.({ preventScroll: true }); } });
   const { panel } = box;
@@ -1375,14 +1405,23 @@ export function palette({ things = null, query = '', form = null, into = null } 
   const head = el('div.pal-s'); const listing = el('div.pal-l', { id: 'lista', role: 'listbox' });
   const lead = () => on.find((x) => x.uri || x.path || x.url || x.text);
   const header = () => {
-    input.placeholder = on.length ? t('placeholder') : t('placeholderAll'); input.setAttribute('aria-label', input.placeholder); head.hidden = !on.length; if (!on.length) return;
+    input.placeholder = title || (on.length ? t('placeholder') : t('placeholderAll')); input.setAttribute('aria-label', input.placeholder); head.hidden = !on.length; if (!on.length) return;
     head.replaceChildren(icon(on[0].type || on[0].kind), el('span.corta', { style: 'color:var(--hoard-tinta)' }, on.length === 1 ? on[0].title || appName(on[0].app) : t('things', on.length)), on.length === 1 && on[0].app ? el('span', null, appName(on[0].app)) : '',
       el('button.h-btn.h-btn-0', { type: 'button', title: t('unselect'), 'aria-label': t('unselect'), onclick: () => drop() }, icon('x')));
   };
-  const drop = () => { on = []; routes = []; formats = []; header(); later(); render(); input.focus(); };
+  const drop = () => { on = []; routes = []; formats = []; goals = null; plans = []; header(); later(); render(); input.focus(); };
   const collect = () => {
     const text = input.value.trim(); const out = []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
-    for (const r of on.length ? destinations(routes) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
+    if (only) return only;
+    const said = new Set(plans.map((p) => p.id + (p.into?.uri || '')));
+    plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length ? on : null }), always: true, weight: 62 - i * 3 }));
+    // Used first in each group; what was never tried behind it, in sight. The first few of each, and the rest at a press.
+    for (const g of on.length && goals ? goals : []) {
+      const used = g.plans.some((p) => p.used); const list = g.plans.filter((p) => !said.has(p.id + (p.into?.uri || ''))); const cut = text || spread.has(g.id) || list.length <= 5 ? list.length : 4;
+      list.slice(0, cut).forEach((p) => out.push({ ...planRow(p, { things: on, group: g.name, dim: used && !p.used }), weight: 8 + Math.min(6, 2 * p.used) }));
+      if (cut < list.length) out.push({ id: 'more:' + g.id, group: g.name, title: lang() === 'es' ? `${list.length - cut} más` : `${list.length - cut} more`, icon: 'down', dim: true, stay: true, run: () => spread.add(g.id) });
+    }
+    for (const r of on.length && !goals ? destinations(routes) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
       run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`, { convert: { to: r.to, route: r.id } }) } });
     out.push(...actionRows(on));
     if (on.length) out.push(
@@ -1417,12 +1456,12 @@ export function palette({ things = null, query = '', form = null, into = null } 
     if (!rows.length) nodes.push(el('div.nada', null, controller ? el('span.h-carga', null, t('loading')) : t('none'))); listing.replaceChildren(...nodes); marker(!keep);
   }
   const line2 = (r, i) => el('div.h-fila' + (r.piece ? '.dos' : ''), { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: () => { if (active !== i) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
-    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', null, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: r.alt.keys || `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')), r.piece ? passage(r.piece) : null);
+    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', { style: r.dim ? 'color:var(--hoard-tinta-2);font-weight:400' : null }, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: r.alt.keys || `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')), r.piece ? passage(r.piece) : null);
   function marker(quiet) { [...listing.querySelectorAll('.h-fila')].forEach((x, i) => { x.setAttribute('aria-selected', String(i === active)); if (i === active && !quiet) x.scrollIntoView({ block: 'nearest' }); }); input.setAttribute('aria-activedescendant', rows.length ? 'o' + active : ''); }
   const act = (run) => { box.close(); try { Promise.resolve(run()).catch(complain); } catch (error) { complain(error); } };
   const back = () => { if (asking) { asking.replaceWith(listing); asking = null; } input.hidden = false; input.focus(); render(); };
   const pick = (i, other = false) => {
-    const r = rows[i]; if (!r) return; const run = other && r.alt ? r.alt.run : r.run; if (!r.confirm) { act(run); return; }
+    const r = rows[i]; if (!r) return; if (r.stay) { r.run(); render(); input.focus(); return; } const run = other && r.alt ? r.alt.run : r.run; if (!r.confirm) { act(run); return; }
     asking = el('div.pide', null, el('b', null, both(r.confirm)), el('div.h-pie', null, el('button.h-btn', { type: 'button', onclick: back }, t('cancel')), el('button.h-btn' + (r.danger ? '.h-btn-x.h-lleno' : '.h-btn-1'), { type: 'button', onclick: () => act(run) }, both(r.confirmLabel || r.title)))); listing.replaceWith(asking); asking.querySelector('.h-pie').lastChild.focus();
   };
   const showForm = (route) => {
@@ -1442,10 +1481,11 @@ export function palette({ things = null, query = '', form = null, into = null } 
   };
   /** What has to be asked for: the page's providers, the family's things and, a little later, everything else it holds. */
   function later() {
-    controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
+    if (only) return; controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
     const settle = () => { open -= 1; if (!open && controller === mine) { controller = null; render(); } };
     const load = (promise, put) => { open += 1; Promise.resolve(promise).then((v) => { if (controller === mine) { put(v); render(); } }).catch(() => {}).finally(settle); };
     for (const [id, source] of providers) load((async () => source(text, on, mine.signal))(), (v) => fromProviders.set(id, (v || []).map((r, i) => ({ weight: 4, id: `${id}:${i}`, ...r }))));
+    if (text.length >= 4) load(plansFor(text, on.length === 1 ? on[0].uri : '', mine.signal), (list) => { plans = list; }); else plans = [];
     if (text.length >= 2) {
       const find = () => ask('/api/find', { method: 'POST', body: { q: text, limit: 8 }, signal: mine.signal }).catch((error) => { if (error.status === 404) return ask(`/api/things?limit=8&q=${q(text)}`, { signal: mine.signal }); throw error; });
       const put = (d) => {
@@ -1462,7 +1502,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
     } else found = [];
     settle();
   }
-  input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); render(); clearTimeout(timer); timer = setTimeout(later, 80); });
+  input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); plans = []; render(); clearTimeout(timer); timer = setTimeout(later, 80); });
   box.key = (e) => {
     const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); box.close(); return; } if (asking || e.isComposing) return;
     if (key === 'arrowdown' || key === 'arrowup') { e.preventDefault(); moved = stepped = true; if (rows.length) active = (active + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length; marker(); }
@@ -1476,10 +1516,12 @@ export function palette({ things = null, query = '', form = null, into = null } 
   panel.append(head, input, listing); header(); render(); input.focus(); input.select();
   pal = { close: box.close, input };
   if (form) { showForm(form); return pal; }
+  if (only) return pal;
   loadNames().then((list) => { apps = list; if (pal) { header(); render(); } });
   const one = lead();
   if (one && one.uri) {
     routesOf(one.uri).then((r) => { routes = r; render(); }, () => {});
+    ask('/api/can?uri=' + q(one.uri)).then((d) => { if (d.groups?.length && lead()?.uri === one.uri) { goals = d.groups; render(); } }, () => {});     // an older Hub does not say: the routes stay
     if (on.length === 1) thingOf(one.uri).then((x) => { formats = x.formats || []; one.title = one.title || x.title; one.type = one.type || x.type; header(); render(); }, () => {});
   } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then((d) => { routes = d.routes || []; render(); }, () => {});
   later(); ask('/api/find').catch(() => {});                              // the model of meaning is ready by the time there are words
@@ -1737,7 +1779,7 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 
 /** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
 export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
-const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+const api = { version: VERSION, preview, palette, tray, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 /** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */
