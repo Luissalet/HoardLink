@@ -704,12 +704,12 @@ export async function polish(text, again, { genre = "general", lang, voice, trie
   let best = done.text, seen = check(best, options);
   const rounds = [{ round: 0, score: seen.score, faults: seen.counts.fault, checks: seen.counts.check, fixed: done.applied.length }];
   for (let n = 1; n <= Math.max(0, Math.min(2, tries)); n++) {
-    if (["clean", "short"].includes(seen.verdict) && !seen.counts.fault) break;
+    if (["clean", "short"].includes(seen.verdict) && !seen.counts.fault && new Set(seen.findings.filter((f) => f.grade === "check").map((f) => f.id)).size < 2) break;
     const said = advice(seen);
     if (!said) break;
     let next;
     try { next = String((await again(best, said)) || "").trim(); } catch (error) { rounds.push({ round: n, error: String(error?.message || error).slice(0, 200) }); break; }
-    if (!next || !whole(best, next) || next.length < 0.6 * best.length || next.length > 1.6 * best.length) { rounds.push({ round: n, rejected: next && !whole(best, next) ? "facts" : "length" }); continue; }
+    if (!next || !whole(best, next) || next.length < (best.length > 800 ? 0.6 : 0.4) * best.length || next.length > 1.6 * best.length) { rounds.push({ round: n, rejected: next && !whole(best, next) ? "facts" : "length" }); continue; }
     next = fix(next, null, { genre, lang }).text;
     const then = check(next, options), better = then.counts.fault < seen.counts.fault || (then.counts.fault === seen.counts.fault && loadOf(then) < loadOf(seen));
     rounds.push({ round: n, score: then.score, faults: then.counts.fault, checks: then.counts.check, kept: better });

@@ -278,6 +278,23 @@ def test_the_clock_puts_things_together_with_the_model(family, monkeypatch):
     given = asked[0]["messages"][1]["content"]
     assert given.startswith("Resume\n\n---\n\n# La semana, ") and given.index("## Uno") < given.index("## Dos") and "### Dentro" in given
     assert podcast.calls[0][1]["text"] == "Esta semana: uno y dos." and run["held"]["app"] == "podcast"
+    assert len(asked) == 1                                                # nothing to correct: the model is not asked again
+
+
+def test_what_the_model_writes_is_corrected_once_before_it_goes_on(family, monkeypatch):
+    add, new_hub = family
+    reader = add("reader", READER)
+    reader.put("article", "1", "Café", "# Café\n\nSubió un 12 %.", updated=_iso())
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    asked, slop = [], "¡Claro! Aquí tienes el resumen:\n\nEs crucial destacar que el café no es solo una bebida, es una forma de vida. Subió un 12 %, un testamento del cambiante panorama actual."
+    monkeypatch.setattr(hub.link, "chat", lambda app, body: (asked.append(body["messages"]), (200, {"ok": True, "text": slop if len(asked) == 1 else "El café subió un 12 % en un año, según el artículo. No dice por qué."}))[1])
+    facet = hub.facet("shortcuts")
+    doc = facet.save({"name": "Resumen", "when": {"on": "button"}, "with": {"from": "thing", "uri": "hoard://reader/article/1"}, "steps": [{"do": "write", "text": "Resume"}, {"do": "tray"}]})["shortcut"]["doc"]
+    run = facet.runner.new(facet.get_doc(doc["id"]), {"kind": "button"}, None, by="person")
+    facet.runner.start()
+    assert _run(hub, run["id"])["held"]["text"] == "El café subió un 12 % en un año, según el artículo. No dice por qué."
+    assert len(asked) == 2 and asked[1][2]["role"] == "assistant" and "«" in asked[1][3]["content"]
 
 
 def test_it_goes_on_after_a_restart(family):

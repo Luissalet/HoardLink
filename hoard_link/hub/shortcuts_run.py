@@ -28,6 +28,7 @@ from typing import Any, Iterable, Optional
 from urllib.parse import quote
 
 from .. import fam_materials as fm
+from .. import fam_prose
 from . import actions
 from .materials_graph import Holder, Route
 from .shortcuts_model import both, data_word, first_unmet, holds, to_action
@@ -625,11 +626,17 @@ class Runner:
                   if lang == "es" else "You write clearly and directly. Return only the text asked for, in Markdown, with no introduction and no comments. Do not make up facts that are not in the material.")
         material = fair(self.text_of(held, 40 * TEXT_LIMIT), TEXT_LIMIT)
         asked = str(actions.render(step.get("text") or "", ctx))
-        status, answer = self.hub.link.chat("hub-shortcuts", {"task": "shortcut-text", "need": "person" if run["by"] in ("person", "agent") else "back", "work": run["id"], "messages": [{"role": "system", "content": system}, {"role": "user", "content": asked + (f"\n\n---\n\n{material}" if material else "")}],
-                                                              "max_tokens": 6000, "effort": "low", "timeout_s": MODEL_TIMEOUT_S})
-        text = str(answer.get("text") or "").strip()
-        if status != 200 or not answer.get("ok") or not text:
+        said = [{"role": "system", "content": system}, {"role": "user", "content": asked + (f"\n\n---\n\n{material}" if material else "")}]
+
+        def ask(messages: list[dict[str, str]]) -> str:
+            status, answer = self.hub.link.chat("hub-shortcuts", {"task": "shortcut-text", "need": "person" if run["by"] in ("person", "agent") else "back", "work": run["id"], "messages": messages,
+                                                                  "max_tokens": 6000, "effort": "low", "timeout_s": MODEL_TIMEOUT_S})
+            return str(answer.get("text") or "").strip() if status == 200 and answer.get("ok") else ""
+        text = ask(said)
+        if not text:
             raise Failed("El modelo de lenguaje no contesta ahora", "The language model does not answer now", code="no_model")
+        again = "Vuelve a escribir el texto entero con esto corregido y nada más:" if lang == "es" else "Write the whole text again with this corrected and nothing else:"
+        text = fam_prose.polish(text, lambda now, advice: ask([*said, {"role": "assistant", "content": now}, {"role": "user", "content": f"{again}\n\n{advice}"}]), genre="general", lang=lang, tries=1)["text"]
         title = str(actions.render(step.get("title") or "", ctx)) or (held or {}).get("title") or run["name"][lang]
         return {"type": "text/markdown", "text": text, "title": title, "origin": (held or {}).get("uri")}
 

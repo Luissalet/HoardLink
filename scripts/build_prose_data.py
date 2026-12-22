@@ -139,7 +139,7 @@ rule("close-moral", "closing", "CCCCCFFC",
          r"(?:el|la) (?:verdader[oa]|auténtic[oa]) (?:tesoro|significado|magia|riqueza|valor|regalo|viaje|fuerza|esencia)"), en=(
          r"nothing would (?:ever )?be the same(?: again)?", p(r"(?:perhaps|maybe),? just (?:perhaps|maybe),", nb=1),
          r"and (?:for now|somehow|that night|maybe|perhaps|in that moment),? (?:that|it) (?:was|is) (?:enough|everything|all that mattered)", r"(?:that|it) was (?:only |just )?the beginning",
-         r"(?:a|serves as a|stands as a) (?:poignant |powerful |stark |gentle )?reminder (?:that|of)", r"the (?:true|real) (?:treasure|meaning|magic|value|gift|power|journey|strength) (?:of|was|is|lies|lay)",
+         r"(?:a|serves as a|stands as a) (?:\w+ )?reminder (?:that|of)", r"the (?:true|real) (?:treasure|meaning|magic|value|gift|power|journey|strength) (?:of|was|is|lies|lay)",
          r"a new (?:chapter|beginning|dawn) (?:in|of|for|had)", r"(?:their|his|her|our|the) (?:journey|adventure|story) (?:was|had|is|has) (?:only |just )(?:just )?(?:begun|beginning|started|starting)",
          r"together,? (?:we|they) (?:can|could|will|would)", r"one (?:step|day|breath|moment) at a time"))
 
@@ -198,7 +198,8 @@ rule("empty-role", "empty", "CCCCCFFC",
 rule("empty-phrase", "empty", "CCCCCFFC",
      ("Suena importante y no dice nada.", "It sounds important and says nothing."), ("Pon el dato, el ejemplo o el verbo concreto.", "Put the fact, the example or the plain verb."), weight=1.6, es=(
          r"una (?:amplia|vasta) (?:gama|variedad) de", r"un amplio abanico de", r"en constante (?:evolución|cambio|crecimiento|transformación|movimiento)",
-         r"marca(?:r|n|ndo)? (?:la|una) (?:gran )?diferencia", r"(?:un|el) (?:testimonio|testamento) (?:vivo |silencioso |mudo |elocuente )?(?:de|del|a) (?:la|el|su|los|las|una?)",
+         r"marca(?:r|n|ndo)? (?:la|una) (?:gran )?diferencia", r"(?:un|el) (?:testimonio|testamento) (?:vivo |silencioso |mudo |elocuente )?(?:del|(?:de|a) (?:la|el|su|los|las|una?))\b",
+         r"(?:un|como|constante) (?:\w+ )?recordatorio (?:\w+ )?(?:de|del)\b", r"(?:cambiante|complejo|competitivo) panorama\b",
          r"(?:un|el) (?:\w+ )?(?:tapiz|mosaico|crisol|caleidoscopio) (?:de|del|cultural|vibrante)", r"(?:un|una|el|la) (?:delicada |compleja |eterna |intrincada )?(?:danza|sinfonía|melodía) (?:de|entre)",
          r"soluciones (?:innovadoras|robustas|creativas)", r"(?:un )?enfoque (?:holístico|integral|multidisciplinar|multidisciplinario|proactivo|estratégico|equilibrado|innovador)",
          r"(?:aprovech|maximiz|liber|desbloque|desat|explot)\w+ (?:al máximo |todo )?(?:el|su|tu|sus|nuestro) (?:máximo |verdadero |pleno )?potencial", r"(?:todo )?el poder (?:transformador|de la (?:ia|tecnología|colaboración|comunidad|narrativa))",

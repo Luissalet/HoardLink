@@ -31,8 +31,8 @@ given: code points in Python, string positions in JavaScript.
 - Markdown, code, links and HTML tags are read around. A text wrapped at a column is read as paragraphs. Dialogue is found by its
   dash (`—`, `–`, `--`, `-`) or its quotation marks.
 - In `ui`, each line is one label or message, and the two tables of words of [the glossary](glossary.md) apply.
-- `polish` throws away a version that loses a figure, one under two thirds of the length and one that is no better. Two rounds is
-  the limit: the third makes a text worse.
+- `polish` throws away a version that loses a figure, one that loses too much of the length (two fifths; three in a short text) and one that is no better. It asks
+  for another version when there is a fault, a verdict, or two kinds of thing to check. Two rounds is the limit: the third makes a text worse.
 
 `written(changes, genre=…)` is for an agent that proposes changes (`{"n", "before", "after"}`): what it has just written that reads so and was
 not there before. [Proposals](proposals.md) call it on their own.
