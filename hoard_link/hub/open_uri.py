@@ -114,10 +114,11 @@ def deliver_open(app: Any, route: str, payload: dict[str, Any], state: str) -> d
 
 
 #: Faustus is not one of the Hub's apps (it has no manifest of its own), yet it owns ``hoard://faustus/...`` addresses.
-#: Its pages, as Studio serves them (``src/family_memory.py``): a brain note and a saved family example open exactly;
+#: Its pages, as Studio serves them (``src/family_memory.py``): a conversation, a brain note and a saved family example open exactly;
 #: any other kind (a memory, an indexed document, a concept) opens Studio's home, with the central memory's page.
 FAUSTUS_APP = "faustus"
 FAUSTUS_OPEN = (
+    {"uri": "hoard://faustus/chat/{id}", "path": "/studio?s={id}"},
     {"uri": "hoard://faustus/note/{id}", "path": "/api/brain/family-note/{id}?locator={locator}"},
     {"uri": "hoard://faustus/note/{id}", "path": "/api/brain/family-note/{id}"},
     {"uri": "hoard://faustus/example/{id}", "path": "/library?type=family&example={id}"},

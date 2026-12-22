@@ -41,3 +41,8 @@ def test_the_facet_adds_faustus_from_the_snapshot():
     ids = [a["id"] for a in facet._apps()]
     assert ids == ["kafka", "faustus"]
     assert facet.resolve("hoard://faustus/memory/1")["ok"] is True
+
+
+def test_a_conversation_opens_in_studio():
+    res = resolve("hoard://faustus/chat/7f3a-11", "", [faustus_entry(LOCAL)])
+    assert res["ok"] and res["exact"] and res["url"].endswith("/studio?s=7f3a-11")

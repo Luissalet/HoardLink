@@ -66,7 +66,7 @@ declared after the Hub started is used at once; see [manifests.md](manifests.md)
 
 Faustus has no manifest on the Hub, yet its addresses resolve like any app's: the snapshot's Faustus status says
 where it runs (this PC, or the Spark's published address while it runs there) and `FAUSTUS_OPEN` in `open_uri.py`
-holds its pages. `hoard://faustus/note/<id>` opens `/api/brain/family-note/<id>` (with `?locator=` when given) and
+holds its pages. `hoard://faustus/chat/<id>` opens the conversation, `hoard://faustus/note/<id>` opens `/api/brain/family-note/<id>` (with `?locator=` when given) and
 `hoard://faustus/example/<id>` opens `/library?type=family&example=<id>`, both exact. Any other kind (`memory`,
 `document`, `concept`) opens Studio's home with `reason: no_match` and, when the central memory runs, its
 `memory_page`. Faustus is never started from here (`launchable: false`): stopped, the answer is `unavailable`.
