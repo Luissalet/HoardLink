@@ -35,15 +35,24 @@ It is filled by one thread at the lowest priority:
 4. what Mopple keeps (`GET /api/store/feed`), newest first, then what is new;
 5. vectors, eight passages at a time.
 
+The index is made of what the apps hold: when its tables change shape it is made again by itself, and only what was picked stays. A thing that
+cannot be read or kept is tried again an hour later and the others go on.
+
 After each step it rests four times what the step took, and it stops while somebody searches or the processor is above 60 %. The encoder and
 the vectors leave the memory after 15 minutes without use.
 
 ## Ranking
 
-Candidates come from words (BM25), from meaning (the sign of each number picks 700 passages, their stored vectors order them) and from type, app
-and date. Each candidate gets one score: how much of what was asked it has, weighing rare words more and the title more than the content; how
+Candidates come from words (BM25), from meaning (every passage is compared, in whole numbers of 8 bits; above 80,000 passages a third of each
+vector chooses which to compare whole) and from type, app and date. Each candidate gets one score: how much of what was asked it has, weighing rare words more and the title more than the content; how
 close it is in meaning, against what an unrelated thing would be; and small pushes for the type, the app, the date, being recent and having been
 picked. The weights are `W` in `find_index.py`.
+
+## The encoder
+
+`python -m hoard_link.encoder install`, the button of the Search page or `hub_find_index {action: "install"}` add `onnxruntime`, `tokenizers`
+and `numpy` to the environment of the Hub if they are missing (with `pip`, `uv` or `ensurepip`, whichever there is) and download the model, some
+160 MB, checked against its hash. Without it things are found by words only.
 
 ## Measuring
 
