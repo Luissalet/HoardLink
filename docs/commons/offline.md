@@ -9,7 +9,7 @@ import '/api/family/offline.js';            // leaves window.hoardOffline; the s
 const off = window.hoardOffline;
 ```
 
-**Read.** The network first. If it does not answer, or takes more than 3.5 s and something was kept, the last good answer.
+**Read.** The network first. If it does not answer, or takes more than 3.5 s and something was kept, the last good answer; for the next 8 s the rest of the page does not wait for the same silence again. A page that answers with `X-Hoard-Build` equal to the build the worker keeps gets its scripts and styles from there, without asking for each one.
 
 ```js
 const { data, at, kept } = await off.read('listening', () => api('/api/listening'));   // kept: true when it is the one from `at` (ms)
@@ -72,6 +72,8 @@ installOffline(app, { name: "Links Hoard", staticDir: DIST, reads: [/^\/api\/lin
 ## Only once
 
 An answer can be lost after the work was done. `install_fastapi` and `installOffline` remember the good answers by `X-Hoard-Once` (in `<data>/sent-once.jsonl`, 2,000 or 30 days) and give the same one to a repeated request, with `X-Hoard-Again: 1`, without doing it twice. Errors are not remembered. `fam_offline.did_at(request.headers)` / `didAt(req)` says when the person did it.
+
+`send(url, {first: true})` keeps what cannot be made again (a photo, a recording) before it leaves: closing the page half way loses nothing. A server has to refuse a body that does not arrive whole, or the repeated request gets the answer of the half one.
 
 ## The Hub
 

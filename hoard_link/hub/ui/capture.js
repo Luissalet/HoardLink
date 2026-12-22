@@ -281,9 +281,10 @@ function mount(node) {
 // -- the Hub's page: a side panel, and whatever is dropped or pasted on it ----------------------------------------------------
 export function open(quiet = false) {
   if (root) { if (!quiet) $('.cap-escribe', root).focus(); return; }
-  if (!quiet) summoned = false; const n = el(`<aside class="cap-panel h h-suelto" role="region" aria-label="${tr('Capturar', 'Capture')}"></aside>`); document.body.append(n);
+  if (!quiet) summoned = false;      // on a phone nothing is written until the field is pressed: the keyboard would cover what came in
+  const n = el(`<aside class="cap-panel h h-suelto" role="region" aria-label="${tr('Capturar', 'Capture')}"></aside>`); document.body.append(n);
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches) n.animate([{opacity: 0, transform: 'translateX(12px)'}, {opacity: 1, transform: 'none'}], {duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)'});
-  mount(n).then(() => { if (!quiet) (S.entries.length ? $('.cap-f[aria-current]', root) : $('.cap-escribe', root))?.focus({preventScroll: true}); }); $$('[data-hub-capture]').forEach(b => b.setAttribute('aria-expanded', 'true'));
+  mount(n).then(() => { if (!quiet && !small()) (S.entries.length ? $('.cap-f[aria-current]', root) : $('.cap-escribe', root))?.focus({preventScroll: true}); }); $$('[data-hub-capture]').forEach(b => b.setAttribute('aria-expanded', 'true'));
 }
 export function close() { if (recorder) recorder.stop(); root?.remove(); root = null; summoned = false; $$('[data-hub-capture]').forEach(b => b.setAttribute('aria-expanded', 'false')); $('[data-hub-capture]')?.focus({preventScroll: true}); }
 export const count = () => S.counts.waiting;
