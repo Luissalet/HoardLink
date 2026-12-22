@@ -99,6 +99,8 @@ function lay(W) {
     }
     // One or two that did not fit by little: everybody moves up instead of leaving them alone on a shelf.
     if (all.length > 1 && !cut) { const two = [...all.at(-2), ...all.at(-1)], room = W - gap * (two.length - 1), f = room / two.reduce((n, i) => n + i.w, 0); if (f > .84) { all.length -= 2; all.push(two.map(i => ({...i, w: Math.floor(i.w * f), oh: Math.round(i.oh * f)}))); } }
+    // A full shelf reaches the edge: what is left over is shared out, when it is little.
+    all.forEach((row, n) => { if (n === all.length - 1 && !cut) return; const f = Math.min(1.14, (W - gap * (row.length - 1)) / row.reduce((n, i) => n + i.w, 0)); if (f > 1) for (const i of row) { i.w = Math.floor(i.w * f); i.oh = Math.round(i.oh * f); } });
     all.forEach((row, n) => {
       if (!row.length) return; const H = Math.max(...row.map(i => i.oh)); let x = 0;
       for (const i of row) { i.x = x; x += i.w + gap; i.y = y + H - i.oh; i.h = i.oh + CAP; items.push(i); }

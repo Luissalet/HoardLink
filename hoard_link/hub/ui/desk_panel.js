@@ -1,6 +1,6 @@
 // The inspector: what a thing is, where it came from, what it can become, and its earlier versions.
 import {$, $$, api, appName, dayName, el, esc, icon, L, mark, menu, notice, phone, plural, takes, tr, when, whenLong, steps, write} from '/ui/desk_text.js';
-import {chosen, convert, D, editProject, goTo, loadJobs, loadQueue, loadThings, newProject, place, running, say, thing, tonight, V} from '/ui/desk_data.js';
+import {chosen, convert, D, facts, editProject, goTo, loadJobs, loadQueue, loadThings, newProject, place, running, say, thing, tonight, V} from '/ui/desk_data.js';
 import {ask} from '/ui/desk_text.js';
 import {gestures} from '/ui/desk.js';
 import {working as lit} from '/api/family/motion.js';
@@ -45,7 +45,7 @@ function head(t, small) {
   const can = !D.day && S.can?.title;
   return `<div class="cuerpo">${can ? `<input class="nom" data-f="title" value="${esc(t.title)}" aria-label="${tr('Título', 'Title')}" maxlength="200">` : `<h2 class="nom">${esc(t.title)}</h2>`}${small}</div>`;
 }
-const kindOf = t => esc([L(t.type_label), t.summary].filter(Boolean).join(', '));
+const kindOf = t => { const f = t.past ? t.summary : facts(t); return esc([L(t.type_label), f].filter(Boolean).join(', ')); };
 function projects(t) {
   const pid = t.length ? (t.every(x => x.pid === t[0].pid) ? t[0].pid : '') : t.pid;
   return `<select class="h-sel" data-f="project" aria-label="${tr('Proyecto', 'Project')}">${pid === '' ? `<option value="" selected disabled>${tr('Varios', 'Several')}</option>` : ''}<option value="none" ${pid === null ? 'selected' : ''}>${tr('Ninguno', 'None')}</option>${D.projects.map(p => `<option value="${esc(p.id)}" ${p.id === pid ? 'selected' : ''}>${esc(p.title)}</option>`).join('')}<option value="new">${tr('Nuevo…', 'New…')}</option></select>`;
