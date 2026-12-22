@@ -212,7 +212,8 @@ export async function loadStale() { const s = await api('/api/materials/stale');
 export async function loadModes() { const m = await api('/api/modes'); if (m.ok) { D.modes = m; say('modes'); } }
 export async function setMode(id) { if (D.modes) { D.modes.active = id; say('modes'); } const m = await api('/api/modes/set', {id}); if (m.ok) { D.modes = m.modes ? m : D.modes; say('modes'); } else { notice(m.error || tr('No se ha podido cambiar de modo', 'The mode could not be changed'), null, {bad: true}); loadModes(); } }
 export async function loadQueue() { const q = await api('/api/night/queue'); if (q.ok) { D.queue = q.queue || q.marks || q.items || []; say('jobs'); } }
-export async function loadMatters() { const m = await api('/api/matters'); if (m.ok) { D.matters = m.matters || []; D.closedMatters = m.closed || []; D.matterOf = new Map(D.matters.map(x => [x.id, new Set(x.uris)])); if (V.matter && !D.matterOf.has(V.matter)) V.matter = null; say('matters'); } }
+export async function loadMatters() { const m = await api('/api/matters'); if (m.ok) { D.matters = m.matters || []; D.closedMatters = m.closed || []; matters(); say('matters'); } }
+function matters() { D.matterOf = new Map((D.matters || []).map(x => [x.id, new Set(x.uris)])); if (V.matter && !D.matterOf.has(V.matter)) V.matter = null; }
 export async function loadSummary() { const s = await api('/api/summary/last'); if (s.ok) { D.summary = s; say('summary'); } }
 
 let jobTimer = 0; const settled = new Set();
@@ -259,13 +260,18 @@ export async function goTo(day) {
 }
 
 // -- start and stay fresh --------------------------------------------------------------
+// What stands above and beside the shelves is kept as well: the page opens whole and nothing comes in late to push it down.
+const TOP = ['night', 'proposals', 'ideas', 'modes', 'queue', 'matters', 'closedMatters', 'summary']; let kept = 0;
+on('night ideas modes jobs matters summary', () => { clearTimeout(kept); kept = setTimeout(() => put('kv', 'top', Object.fromEntries(TOP.map(k => [k, D[k]]))), 600); });
 export async function start() {
-  const [things, desk, looks, known] = await Promise.all([get('kv', 'things'), get('kv', 'desk'), get('kv', 'looks2'), get('kv', 'facts')]);
+  const [things, desk, looks, known, top] = await Promise.all([get('kv', 'things'), get('kv', 'desk'), get('kv', 'looks2'), get('kv', 'facts'), get('kv', 'top')]);
   Object.assign(LOOKS, looks || {}); Object.assign(FACTS, known || {});
   if (desk) setDesk(desk);
-  if (things) { adopt(things); say('things'); }
-  await Promise.all([loadDesk(), loadThings(), loadModes()]);
-  loadNight(); loadStale(); loadQueue(); loadJobs(true); loadSummary(); loadMatters(); setTimeout(loadIdeas, 1200);
+  if (top) { for (const k of TOP) if (top[k] !== undefined) D[k] = top[k]; matters(); for (const n of ['modes', 'matters', 'night', 'ideas', 'summary', 'jobs']) say(n); }
+  if (things) { adopt(things); say('things'); say('first', false); }             // the very first time it is held until it can come in whole
+  const above = Promise.all([loadNight(), loadMatters(), loadIdeas()]), wait = new Promise(ok => setTimeout(ok, 1200));
+  await Promise.all([loadDesk(), loadThings(), loadModes(), ...(things ? [] : [Promise.race([above, wait])])]); say('first', false);
+  loadStale(); loadQueue(); loadJobs(true); loadSummary();
   listen();
   setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
   setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); } }, 90000);

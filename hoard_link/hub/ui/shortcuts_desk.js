@@ -1,9 +1,10 @@
 // The shortcuts that are a button on the Desk: a group in its left column, and a menu on the phone.
 import {api, esc, icon, L, menu, notice, tr} from '/ui/desk_text.js';
 
-let list = [], tell = () => {};
+const KEPT = 'hub.desk.shortcuts';
+let list = (() => { try { return JSON.parse(localStorage.getItem(KEPT)) || []; } catch (_) { return []; } })(), tell = () => {};
 export const some = () => list.length > 0;
-export async function load() { const r = await api('/api/shortcuts/buttons?place=home'); if (r.ok && JSON.stringify(r.buttons) !== JSON.stringify(list)) { list = r.buttons || []; tell(); } }
+export async function load() { const r = await api('/api/shortcuts/buttons?place=home'); if (r.ok && JSON.stringify(r.buttons) !== JSON.stringify(list)) { list = r.buttons || []; try { localStorage.setItem(KEPT, JSON.stringify(list)); } catch (_) { /* this page only */ } tell(); } }
 export function start(changed) { tell = changed; load(); setInterval(() => { if (!document.hidden) load(); }, 60000); addEventListener('hashchange', () => { if (/^#mesa|^$/.test(location.hash)) load(); }); }
 const mark = b => b.icon === 'play' ? 'bolt' : b.icon;
 export const group = () => list.length ? `<div class="lado-g"><h3>${tr('Atajos', 'Shortcuts')}</h3>${list.map(b => `<button type="button" class="h-fila" data-at="${esc(b.id)}" title="${esc(L(b.does))}">${icon(mark(b))}<span class="h-crece">${esc(L(b.name))}</span></button>`).join('')}</div>` : '';

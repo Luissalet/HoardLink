@@ -360,3 +360,5 @@ body[data-section=mesa] #facet-modes{display:none}
  /* The tray and the talk key stand on the bar, on the sheet of what is chosen, and go when that sheet is open */
  :root{--hoard-tray-bottom:var(--est)}:root:has(#mz:not([hidden]) .col-der.sube){--hoard-tray-bottom:calc(var(--est) + 64px)}:root:has(#mz:not([hidden]) .col-der.sube.abre){--hoard-tray-bottom:-120px}
 }
+#mz.naciendo :is(.mz-grid,.mz-noche,.mz-junta,.mz-nuevo,.lado-g,.mz-herr>*,.insp,.sec){visibility:hidden}
+#sphere-slot{display:flex;box-sizing:border-box}
