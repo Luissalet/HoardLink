@@ -139,6 +139,13 @@ def test_the_page_dressed_by_the_shared_package_is_the_one_on_disk():
         assert not compiled_ui._entry_matches(app, build, local, served)
 
 
+def test_a_script_the_app_answers_itself_is_not_part_of_the_build():
+    from hoard_link.hub import compiled_ui
+
+    page = b'<html><head><script type="module" src="/assets/index-1.js"></script></head><body><script type="module" src="/api/family/proposals.js"></script></body></html>'
+    assert compiled_ui._entry_assets(compiled_ui.Build("dist", ("src",)), page) == {"assets/index-1.js": "/assets/index-1.js"}
+
+
 def test_console_requires_matching_served_html_as_well_as_assets(demo):
     commit(demo.repo, {
         ".gitignore": b"/apps/agora/dist/\n",

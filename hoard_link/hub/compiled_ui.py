@@ -218,6 +218,8 @@ def _entry_assets(build: Build, body: bytes, *, module: bool = False) -> dict[st
         if parts.netloc or parts.scheme or not parts.path or parts.path.startswith("/ui/browser-session.js"):
             continue
         path = unquote(parts.path)
+        if path.startswith("/api/"):      # the app answers it itself: it is not part of the build
+            continue
         if path.startswith(prefix):
             relative, served_path = path[len(prefix):], parts.path
         elif not path.startswith("/"):
