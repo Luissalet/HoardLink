@@ -33,6 +33,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 from typing import Any, Iterator, Optional
 
@@ -183,8 +184,8 @@ def _typst(job: dict) -> dict:
         info = json.loads(compiler.query(job["label"], field="value", one=True))
     except typst.TypstError as exc:
         raise BookError(str(getattr(exc, "diagnostic", "") or exc)[:1500]) from exc
-    if job.get("boxes"):
-        raw = page_boxes(raw, job["boxes"]["slug"], job["boxes"]["bleed"])
+    boxes = job.get("boxes") or {}
+    raw = finish_pdf(raw, boxes.get("slug", 0), boxes.get("bleed", 0))
     out = Path(job["out"])
     out.parent.mkdir(parents=True, exist_ok=True)
     part = out.with_name(out.name + ".part")
@@ -274,26 +275,52 @@ def cover(book: dict, out: Any, *, pages: int, kind: str = "print", assets: Any 
     return {"path": target, "bytes": result["bytes"], **{k: result["info"][k] for k in ("spine", "width", "height")}}
 
 
-def page_boxes(pdf: bytes, slug_mm: float, bleed_mm: float) -> bytes:
-    """Say where the paper is cut: ``TrimBox`` and ``BleedBox`` on every page, as an update at the end of the file."""
+def _searchable(cmap: bytes) -> bytes:
+    """The letters of a font as they are searched: the sign that keeps a dash with its word is not one of them."""
+    def keep(m: "re.Match[bytes]") -> bytes:
+        codes = [m[1][i:i + 4] for i in range(0, len(m[1]), 4)]
+        kept = [c for c in codes if c != b"2060"]
+        return b"<" + b"".join(kept or codes) + b">"
+    return re.sub(rb"<((?:[0-9A-Fa-f]{4}){2,})>", keep, cmap)
+
+
+def finish_pdf(pdf: bytes, slug_mm: float = 0, bleed_mm: float = 0) -> bytes:
+    """The last touches to a file, as an update at its end: where the paper is cut (``TrimBox`` and ``BleedBox``
+    on every page, when there are marks), and in every font the letters as they are searched and copied."""
     k = 72 / 25.4
-    page = re.compile(rb"(?m)^(\d+) 0 obj\s*<<(/Type\s*/Page\b(?!s).*?)>>\s*endobj", re.S)
-    media = re.compile(rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]")
     start = re.search(rb"startxref\s+(\d+)\s+%%EOF\s*$", pdf)
     trailer = pdf.rfind(b"trailer")
     if not start or trailer < 0:
         return pdf
     out, entries = bytearray(pdf if pdf.endswith(b"\n") else pdf + b"\n"), []
-    for m in page.finditer(pdf):
-        box = media.search(m[2])
-        if not box or b"/TrimBox" in m[2]:
+
+    def update(number: bytes, body: bytes) -> None:
+        entries.append((int(number), len(out)))
+        out.extend(b"%s 0 obj\n%s\nendobj\n" % (number, body))
+
+    if slug_mm:
+        media = re.compile(rb"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]")
+        for m in re.finditer(rb"(?m)^(\d+) 0 obj\s*<<(/Type\s*/Page\b(?!s).*?)>>\s*endobj", pdf, re.S):
+            box = media.search(m[2])
+            if not box or b"/TrimBox" in m[2]:
+                continue
+            w, h = float(box[3]), float(box[4])
+            rects = b"".join(b"/%s[%.4f %.4f %.4f %.4f]" % (name, d, d, w - d, h - d)
+                             for name, d in ((b"TrimBox", slug_mm * k), (b"BleedBox", (slug_mm - bleed_mm) * k)))
+            update(m[1], b"<<%s%s>>" % (m[2], rects))
+    for number in dict.fromkeys(re.findall(rb"/ToUnicode\s+(\d+) 0 R", pdf)):
+        m = re.search(rb"(?m)^" + number + rb" 0 obj\s*<<(.*?)>>\s*stream\r?\n", pdf, re.S)
+        size = m and re.search(rb"/Length\s+(\d+)(?!\s+\d+\s+R)", m[1])
+        if not size:
             continue
-        w, h = float(box[3]), float(box[4])
-        entries.append((int(m[1]), len(out)))
-        out += b"%s 0 obj\n<<%s" % (m[1], m[2])
-        for name, d in ((b"TrimBox", slug_mm * k), (b"BleedBox", (slug_mm - bleed_mm) * k)):
-            out += b"/%s[%.4f %.4f %.4f %.4f]" % (name, d, d, w - d, h - d)
-        out += b">>\nendobj\n"
+        raw = pdf[m.end():m.end() + int(size[1])]
+        try:
+            cmap = zlib.decompress(raw) if b"/FlateDecode" in m[1] else raw
+        except zlib.error:
+            continue
+        clean = _searchable(cmap)
+        if clean != cmap:
+            update(number, b"<</Length %d>>\nstream\n%s\nendstream" % (len(clean), clean))
     if not entries:
         return pdf
     at = len(out)

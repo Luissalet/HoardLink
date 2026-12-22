@@ -140,3 +140,11 @@ def test_a_map_goes_whole_on_one_page_or_across_two(tmp_path):
     across = fam_book.render({**book, "chapters": [{**one, "spread": True}, *book["chapters"]]}, tmp_path / "b.pdf", assets=tmp_path)
     assert across["places"]["m"]["page"] % 2 == 0
     assert across["pages"] >= alone["pages"]
+
+
+def test_dialogue_is_searched_with_its_dash(tmp_path):
+    fam_book.render(_novel(1), tmp_path / "a.pdf")
+    pdf = (tmp_path / "a.pdf").read_bytes()
+    update = pdf[int(re.search(rb"/Prev (\d+)>>", pdf)[1]):]
+    assert b"begincmap" in update
+    assert not re.search(rb"<(?=[0-9A-F]{8})(?:[0-9A-F]{4})*2060(?:[0-9A-F]{4})*>", update)
