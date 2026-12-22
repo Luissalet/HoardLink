@@ -129,6 +129,10 @@ MUTE, TOOL, HOUSE, TWICE, THERE, FOR = 0.15, 0.06, 0.1, 0.3, 0.3, 0.85
 
 _ENDS = frozenset(_FORMS.get(w) or stem(w) for w in "quitar borrar eliminar descartar vaciar purgar olvidar desvincular cancelar delete remove trash purge discard forget unlink cancel erase".split())
 
+#: What a result is for, by its type.
+_GOOD_FOR = {"mesh": "imprimir", "audio": "escuchar", "deck": "presentar"}
+GOOD = 0.75
+
 #: Verbs half of the abilities begin with.
 _COMMON = frozenset(stem(w) for w in """anadir anade guardar guarda leer lee abrir abre apuntar apunta anotar anota quitar quita borrar cambiar cambia editar edita meter mete
 add save read open note write remove delete change edit list set put busca buscar buscame search find""".split())
@@ -247,6 +251,11 @@ def through_a_picture(route: Any) -> bool:
     return route.start.base not in _A_PICTURE_OF and any(s.takes.startswith("image") for s in route.steps)
 
 
+def by_its_description(route: Any) -> bool:
+    """Whether what is seen of something (a character, a place) is made out of the words that describe it."""
+    return route.start.base in _A_PICTURE_OF and route.steps[0].takes.startswith("text") and route.end.base in ("mesh", "image", "design")
+
+
 _WORDS = {"document": "text", "page": "text", "quote": "text", "task": "text", "deadline": "text"}
 
 
@@ -344,6 +353,7 @@ _OF = re.compile(r"\b(?:de|del|of|sobre|about)\s+(?:(?:el|la|los|las|mi|mis|tu|s
 _AT = re.compile(r"\b(?:en|al|a|con|dentro|como|in|into|to|on|with|as)\s+(?:(?:el|la|los|las|mi|mis|tu|su|un|una|este|esta|the|my|a|an)\s+)?$")
 _LATEST = re.compile(r"\b(?:ultim[oa]s?|mas recientes?|latest|newest|last)\b")
 _BECOMES = re.compile(r"\b(?:a|en|como|into|to|as)\s+(?:formato\s+)?(?:una?\s+|unos\s+|unas\s+|el\s+|la\s+|an?\s+|the\s+)?([a-z0-9]+)")
+_WANTED = re.compile(r"^(?:una?|an?)\s+([a-z0-9]+)\b")                   # «una figura de Inés», without saying to make it
 _FROM = re.compile(r"\b(?:de|del|con|from|with|este|esta|estos|estas|ese|esa|this|my|mi|mis)\s+(?:el\s+|la\s+|los\s+|las\s+|mi\s+|mis\s+|una?\s+|este\s+|esta\s+|my\s+|the\s+|an?\s+)?([a-z0-9]+)")
 
 
@@ -370,6 +380,7 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
         asked.into.update(TYPE_WORDS.get(word, {}))
         if word in FORMATS:
             asked.into.add("format:" + FORMATS[word])
+    asked.into.update(TYPE_WORDS.get(said.group(1), {}) if (said := _WANTED.match(folded)) else {})
     ends = WORD.findall(folded)
     if not asked.into and len(ends) > 1 and ends[-2] not in STOP and (_FORMS.get(ends[0]) or stem(ends[0])) in _MAKING:      # «pásalo audio», as it is heard
         asked.into.update(TYPE_WORDS.get(ends[-1], {}))
@@ -482,6 +493,8 @@ class Catalogue:
             bag.setdefault(root, worth * 0.8)
         if type_ and "/" in type_:
             add_words(bag, type_.split("/")[1], 0.9)
+        for root in roots_of(_GOOD_FOR.get(fm.split_type(type_)[0] if type_ else "", "")):       # a part is there to be printed, whether its sentence says it or not
+            bag[root] = max(bag.get(root, 0.0), GOOD)
         for root, worth in self.about.get(app, {}).items():
             bag.setdefault(root, worth)
         key, n = f"{app}:{entry['id']}" + (f"@{entry['into']}" if entry.get("into") else ""), 1
@@ -694,7 +707,7 @@ class Catalogue:
                     done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))
                     less += MUTE * max(0.0, 1.0 - done / max(1e-6, 0.6 * sum(left))) if sum(left) > 0.04 * whole else 0.0
             if route is not None:
-                less += (0.22 if through_a_picture(route) else 0.0) + 0.14 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0) + (TWICE if goes_over_it_again(route) else 0.0)      # with a picture of it is not with it
+                less += (0.22 if through_a_picture(route) else 0.0) + 0.14 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0) + (TWICE if goes_over_it_again(route) else 0.0) + (0.08 if by_its_description(route) else 0.0)      # with a picture of it is not with it
                 more += 0.10 * route.score + (THERE if about and thing is held[0][0] and ability.app == about and len(route.steps) == 1 and route.steps[0].takes.split("/")[0] == own else 0.0)
             elif ability.source == "material":                        # known how, with nothing of his to do it with
                 less += 0.22
