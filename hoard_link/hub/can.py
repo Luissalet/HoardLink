@@ -304,7 +304,7 @@ class CanFacet(Facet):
         return out
 
     # -- answers -------------------------------------------------------------------------------------------------------------------
-    def _card(self, cat: Catalogue, row: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    def card(self, cat: Catalogue, row: Optional[dict[str, Any]]) -> Optional[dict[str, Any]]:
         if row is None:
             return None
         return {"uri": row["uri"], "title": row["title"], "type": row["type"], "kind": row["kind"], "app": row["app"], "app_name": cat.reg.names.get(row["app"], row["app"]),
@@ -314,8 +314,8 @@ class CanFacet(Facet):
         """A plan as the answers show it."""
         ability = plan.ability
         out: dict[str, Any] = {
-            "id": ability.key, "key": ability.key, "does": ability.does, "goal": ability.goal, "with": self._card(cat, plan.thing), "others": [self._card(cat, t) for t in plan.others],
-            "into": self._card(cat, plan.into), "guessed": plan.guessed, "apps": [], "gives": None, "gives_label": None, "time": "seconds", "needs": [], "starts": [], "asks": [],
+            "id": ability.key, "key": ability.key, "does": ability.does, "goal": ability.goal, "with": self.card(cat, plan.thing), "others": [self.card(cat, t) for t in plan.others],
+            "into": self.card(cat, plan.into), "guessed": plan.guessed, "apps": [], "gives": None, "gives_label": None, "time": "seconds", "needs": [], "starts": [], "asks": [],
             "safety": "safe", "sure": plan.sure, "missed": list(plan.missed), "used": (used or {}).get(re.sub(r"~\d+$", "", ability.key), 0), "score": round(max(0.0, min(1.0, plan.score)), 2)}
         if plan.route is not None:
             seen = cat.reg.describe(plan.route, self.materials.status)
@@ -365,7 +365,7 @@ class CanFacet(Facet):
         found = search(near)
         if near is None and not (found and found[0].sure) and (hint := self.meaning.near(asked.text)):
             found = search(hint)                                      # its words were not enough: what it means
-        return {"ok": True, "q": asked.text, "plans": [self.shown(cat, p, asked.text, used) for p in found], "named": [self._card(cat, t) for t in things[:5]],
+        return {"ok": True, "q": asked.text, "plans": [self.shown(cat, p, asked.text, used) for p in found], "named": [self.card(cat, t) for t in things[:5]],
                 "took_ms": round((time.perf_counter() - started) * 1000, 1)}
 
     def with_thing(self, uri: str, *, limit: int = 60) -> dict[str, Any]:
@@ -403,7 +403,7 @@ class CanFacet(Facet):
             for p in g["plans"]:
                 if p["into"]:
                     p["targets"], p["others"] = [p["into"], *p["others"]], []
-        return {"ok": True, "from": self._card(cat, thing), "groups": rows, "total": sum(len(g["plans"]) for g in rows), "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+        return {"ok": True, "from": self.card(cat, thing), "groups": rows, "total": sum(len(g["plans"]) for g in rows), "took_ms": round((time.perf_counter() - started) * 1000, 1)}
 
     def example(self, cat: Catalogue, ability: Ability, args: dict[str, Any], wanted: str = "", used: Iterable[str] = ()) -> Optional[dict[str, Any]]:
         """An ability with the last of his things that fits already in it, to be tried where it is told; one that is not
@@ -528,7 +528,7 @@ class CanFacet(Facet):
         for one in list(selected or [])[:30]:
             given = one if isinstance(one, dict) else {"uri": str(one)}
             row = self.materials.look(given.get("uri")) if given.get("uri") else None
-            chosen.append(self._card(cat, row) if row is not None else {"title": given.get("uri") or "", "app": "", "type": "", **given})
+            chosen.append(self.card(cat, row) if row is not None else {"title": given.get("uri") or "", "app": "", "type": "", **given})
         modes = self.hub.facet("modes")
         modes = [{"id": m["id"], "names": tuple(m["name"].values()) if isinstance(m.get("name"), dict) else (str(m.get("name")),)} for m in (modes.list() if modes is not None else [])]
         around = Around((now or datetime.now()).astimezone(), self._waiting(cat), chosen, self._apps(), modes, self._called(cat), lambda said, uri: self.plans(said, uri=uri, limit=6).get("plans") or [],
@@ -546,6 +546,8 @@ class CanFacet(Facet):
             body = {k: args[k] for k in ("uri", "url", "text", "path", "into", "title", "lang", "project") if args.get(k)}
             body.update(route=wanted[6:], args=given)
             return self.trials.begin(body, wanted) if args.get("trial") is True else self.materials.runner.convert(body, by=by)
+        if wanted == "open":
+            return self.open_place(str(args.get("app") or ""), str(args.get("path") or ""), str(args.get("uri") or ""))
         ability = self.catalogue().abilities.get(wanted)
         if ability is None:
             return {"ok": False, "status": 404, "error": "that can no longer be done: ask again"}
@@ -557,6 +559,26 @@ class CanFacet(Facet):
             facet = self.hub.facet(ability.extra["facet"])
             return facet.can_start(ability.extra["row"]["id"], {**given, **{k: args[k] for k in ("uri", "into", "text") if args.get(k)}})
         return {"ok": True, "state": "open", "act": "ask", "app": ability.app, "tool": ability.tool, "text": str(args.get("text") or ability.does["es"]), "uri": args.get("uri")}
+
+    def open_place(self, app_id: str, path: str, uri: str = "") -> dict[str, Any]:
+        """An app at one of its own pages, started when it is not running: where something new is. ``mode: "url"`` when the
+        page that asks has to go there itself."""
+        opener = self.hub.facet("open_uri")
+        if uri:
+            return opener.open(uri, start=True)
+        app = self.hub.get(app_id)
+        if app is None or path and not path.startswith("/"):
+            return {"ok": False, "status": 404, "error": "that page is not known"}
+        if app.kind == "window-app" or not path:
+            return self.hub.open(app.id)
+        remote = self.hub._on_spark(app)
+        if remote is None and not self.materials.status(app.id)["running"] and not getattr(self.hub.config, "isolated", False):
+            started = self.hub.start(app.id, wait=True)
+            if not started.get("ok"):
+                return {"ok": False, "status": 409, "error": str(started.get("error") or "the app did not start")}
+        url = str((remote or {}).get("url") or self.hub.reachable(app).url).rstrip("/") + path
+        shown = {"ok": False} if getattr(self.hub.config, "isolated", False) or opener._elsewhere() else opener._show(url, app.id, app.name, "window")
+        return {"ok": True, "app": app.id, "url": url, "opened": True, "mode": shown.get("mode") or "window"} if shown.get("ok") else {"ok": True, "app": app.id, "url": url, "opened": False, "mode": "url"}
 
     # -- routes ------------------------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:

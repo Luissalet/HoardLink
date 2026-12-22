@@ -19,6 +19,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
+from urllib.parse import quote
 
 from .. import fam_materials as fm
 from .can_plans import Ability, Catalogue, add_words, goal_of, tells_itself
@@ -252,10 +253,17 @@ class News:
             item["example"] = self.can.example(cat, ability, note["try"].get("args") or {}, str(note["try"].get("with") or ""), used)
             if item["example"] is not None and item["example"]["with"]:
                 used.add(item["example"]["with"]["uri"])
-        elif note["try"].get("open"):
-            item["example"] = {"act": "open", "app": item["app"], "path": str(note["try"]["open"])}
+            return
+        his = next(iter(self.can.latest([str(note["try"]["with"])], 1)), None) if note["try"].get("with") else None      # one of his, to open it there or to ask about it
+        card = self.can.card(cat, his) if his else None
+        path = str(note["try"].get("open") or "")
+        if path.startswith(("/", "#")) and (card or "$" not in path):
+            spot = fm.parse_uri(card["uri"]) if card else None
+            item["example"] = {"act": "open", "app": item["app"], "path": path.replace("$id", quote(spot.id, safe="")) if spot else path, "with": card}
         elif _both(note["try"].get("ask")):
-            item["example"] = {"act": "ask", "text": _both(note["try"]["ask"])}
+            item["example"] = {"act": "ask", "text": _both(note["try"]["ask"]), "with": card}
+        elif card:
+            item["example"] = {"act": "open", "app": card["app"], "path": "", "with": card, "uri": card["uri"]}
 
     def mark(self, ids: Any) -> dict[str, Any]:
         for id_ in ids if isinstance(ids, list) else [ids]:
