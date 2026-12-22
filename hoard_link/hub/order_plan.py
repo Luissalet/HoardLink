@@ -30,12 +30,17 @@ WORDS_ARGS = ("instructions", "instruction", "prompt", "brief", "request", "dire
 #: Of the closed vocabulary: what is worth seeing on the way, what somebody has to make, and what usually goes in what.
 SEEN = frozenset({"image", "mesh", "text", "audio", "video", "deck", "document", "design", "table"})
 MEDIA = frozenset({"image", "video", "audio", "mesh", "voice"})
+_SEEN, _WRITTEN = frozenset({"image", "video", "mesh"}), frozenset({"text", "quote", "document", "page", "deck", "link", "recipe", "data", "table", "code"})
 GOES_IN = {("image", "video"), ("audio", "video"), ("character", "video"), ("image", "product"), ("mesh", "product"), ("video", "product"), ("text", "product")}
+#: What is made by looking at a picture.
+LOOKS_AT = {"mesh": frozenset({"image"})}
 PRINT_FORMATS = ("mesh/3mf", "mesh/stl", "mesh/step", "mesh/obj")
 SECONDS = {"seconds": 6.0, "minutes": 150.0, "hours": 5400.0}
 MAX_PIECES = 60
 _KEEPS = re.compile(r"(?:^|\| )(guarda|anade|archiva|importa|recibe|registra|apunta|mete|pone|adjunta|lleva|trae|deja|crea una nota|"
                     r"save|keep|add|import|file|store|receive|record|attach|put|bring|create a note|creates a note)")
+
+_LOOKS = re.compile(r"^(busca|abre|mira|comprueba|revisa|find|look|open|check|search)")
 
 
 @dataclass
@@ -210,6 +215,12 @@ class Planner:
     def _heavy(step: Step) -> bool:
         return step.entry["time"] != "seconds" or bool(set(step.entry["needs"]) & {"model", "gpu"}) or step.entry["quality"] == "guess"
 
+    @staticmethod
+    def shows(end: Holder) -> str:
+        """The material a result really is: a clip that its app keeps among its pictures is a video."""
+        bases = {split_type(f)[0] for f in end.formats}
+        return end.base if not bases or end.base in bases or not bases <= MEDIA else next(iter(bases)) if len(bases) == 1 else end.base
+
     def says(self, step: Step) -> Optional[str]:
         return words_arg(step.entry, self.properties(step.app, step.tool))
 
@@ -219,7 +230,7 @@ class Planner:
         base = split_type(to)[0] if to.partition("/")[0] not in self.reg.names else ""
         if not route.steps:
             return 0.4 if want.format and origin.base == base else None       # it is already that: saved in the format asked
-        if base and route.end.base != base and not (route.end.base in ("deck", "document") and base in ("deck", "document") and want.format):
+        if base and self.shows(route.end) != base and not (route.end.base in ("deck", "document") and base in ("deck", "document") and want.format):
             return None                                                        # a picture of a presentation is not art
         last = route.steps[-1]
         cost = route.cost
@@ -229,6 +240,8 @@ class Planner:
             cost += min(1.5, 0.12 * max(0, len(last.entry["types"]) - 7))      # and one that takes anything makes nothing in particular
         if origin.id == "words" and not any(self._heavy(s) for s in route.steps):
             return None                                                        # somebody has to make it out of a sentence
+        if base in _SEEN and origin.base not in _WRITTEN and route.steps[0].takes.startswith("text"):
+            cost += 1.2                                                        # made from what is written of it, not from what it looks like
         if want.printable and base == "mesh":
             offers = route.end.formats or (route.end.type,)
             if not any(f in PRINT_FORMATS for f in offers):
@@ -237,12 +250,19 @@ class Planner:
                 cost -= 0.15
         if want.format and route.export and not fits(route.export, want.format):
             return None
-        told = _stems(" ".join([last.entry["does"].get("es", ""), last.entry["does"].get("en", ""), last.tool.replace("_", " "), *self.reg.end_label(route.end).values()]))
+        does = _stems(" ".join(last.entry["does"].values()))
+        told = does | _stems(" ".join([last.tool.replace("_", " "), *self.reg.end_label(route.end).values()]))
         own = {s[:5] for say in want.noun.say for s in say.split() if len(s) > 3}
-        if want.printable and re.search(r"imprim|print", fold(" ".join(last.entry["does"].values()))):
+        makes = not _LOOKS.match(fold(last.entry["does"].get("es") or last.entry["does"].get("en", "")))
+        if not makes:
+            cost += 0.8                                                        # it opens it or looks at it: nothing is made yet
+        if makes and want.printable and re.search(r"imprim|print", fold(" ".join(last.entry["does"].values()))):
             cost -= 1.0
+        if base in MEDIA and not own & told and any(e["into"] == route.end.kind and a == route.end.app and any(split_type(t)[0] == base for t in e["types"]) for a, e in self.reg.accepts):
+            cost += 1.5                                                        # an album is where pictures go, not the picture
         if own & told:
             cost -= 1.2 if all(self._heavy(s) or self.keeps(s) for s in route.steps[:-1]) else 1.2 / len(route.steps)
+            cost -= 0.75 if makes and own & does and self._heavy(last) else 0.0           # it says it makes that, in as many words
         elif base and (_TYPE_WORDS.get(base, set()) - own) & told:
             cost += 0.12                                                       # it says it makes another thing of the kind
         if (self.reading.details or origin.id == "words") and self.says(last):
@@ -300,6 +320,12 @@ class Planner:
             pool = others or pool
         elif wanted:
             pool = [o for o in pool if o.base in wanted]
+        elif job.spec.noun.type in LOOKS_AT and not pieces and pool and not any(o.base in LOOKS_AT[job.spec.noun.type] for o in pool if o.piece is None):
+            # A model of a character is made from the picture the same order draws of them, so what is said of it reaches the model.
+            drawn = LOOKS_AT[job.spec.noun.type]
+            if not relax and any(j.spec.noun.type in drawn and not j.spec.noun.made_from and j is not job and (j.of == job.of or j.of is None) for j in left):
+                return None
+            pool = [o for (w, of, n), p in placed.items() if (o := self.origins[p]).base in drawn and not self.reading.wants[w].noun.made_from and (of == job.of or of is None or job.of is None)] or pool
         if not pool and "words" in self.origins:
             pool = [self.origins["words"]]
         return pool

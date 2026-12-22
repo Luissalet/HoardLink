@@ -24,7 +24,11 @@ day it is installed, and its things can be ordered by the name it gives them (`t
 
 `does` decides between two tools that give the same thing, so it says what comes out with the noun a person would use
 («Saca un render del modelo», «Prepara la figura para imprimir»). A tool that only files what it is given says so («Guarda…»,
-«Añade…») and is not taken for one that makes it.
+«Añade…») and is not taken for one that makes it; nor is one that opens or looks («Abre…», «Busca…», «Comprueba…»). A `gives.formats` of only
+video formats makes a clip that an app keeps among its pictures count as a video.
+
+A 3D model of something that is not a picture is made from the picture the same order draws of it, though the thing brings one: what the person
+says of the picture has to reach the model.
 
 ## The plan
 
@@ -80,6 +84,7 @@ State of an order: `working`, `deciding` (all made, the person has to look), `st
 * **«Not like that».** `change` goes to the piece, or to the nearest one it came from whose tool takes words (`hears`). Only what comes from it is made
   again. Its details («the dress blue») replace the ones they contradict and travel to every later piece. What was there stays in `versions`.
   Pieces of the same subject that did not come from it are marked `behind`, not touched.
+  A measure said of a piece («de 12 cm», «of 20 seconds») goes to the nearest step that asks for it, and only that one is made again.
 * **Cut short.** Each piece is made of conversions of the materials facet, whose state is on disk: a closed Hub goes on where it was.
 
 Events: `order.started`, `order.piece.started`, `order.piece.ready {order, piece, title, type, uri, ok}`, `order.piece.stopped`, `order.done {ready, stopped}`, `order.changed`.

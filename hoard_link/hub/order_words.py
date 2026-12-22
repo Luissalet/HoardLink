@@ -369,11 +369,11 @@ def read(words: str, things: Iterable[dict[str, Any]] = (), *, nouns: Iterable[N
             continue
         before = [k for k in range(n) if k in index]
         owners = [index[before[-1]]] if before else []
-        if m.strong and before:                                      # «un render y una figura a partir de…»: both
+        if m.strong and before:                                      # «un render y una figura a partir de…»: both, but not the one it names nor one that has its own origin
             k = before[-1]
             while True:
                 prior = max((j for j in before if j < k and index[j] != index[k]), default=None)
-                if prior is None or not re.fullmatch(rf"[^,;.]*\b(?:y|e|and)\s+(?:(?:{_AN}|{_THE}|\d+|{_NUM})\s+)?(?:\w+\s+)?", plain[found[prior].end:found[k].start]):
+                if prior is None or wants[index[prior]].noun.es == m.noun.es or any(found[j].role == "ref" for j in range(prior + 1, k)) or not re.fullmatch(rf"[^,;.]*\b(?:y|e|and)\s+(?:(?:{_AN}|{_THE}|\d+|{_NUM})\s+)?(?:\w+\s+)?", plain[found[prior].end:found[k].start]):
                     break
                 owners.append(index[prior])
                 k = prior

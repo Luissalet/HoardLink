@@ -29,7 +29,7 @@ from ..sqlkit import Database, dumps, loads
 from .facets import Facet, Reply, Request, deny_anonymous
 from .materials_graph import Holder
 from .order_kinds import KINDS
-from .order_plan import Planner, words_arg
+from .order_plan import Planner, value_for, words_arg
 from .order_run import Changed, Crew
 from .order_words import MODEL_SCHEMA, Noun, Reading, Want, details_in, fold, merge, own_nouns, read
 
@@ -569,6 +569,23 @@ class OrdersFacet(Facet):
             piece = by_id.get(piece["from"].get("piece") or "")
         return None
 
+    def _spec(self, order_id: str, piece_id: str, args: dict[str, Any]) -> dict[str, Any]:
+        """What a piece is made with, with other values."""
+        spec = loads(self.db.scalar("SELECT spec FROM pieces WHERE order_id=? AND id=?", (order_id, piece_id)), {})
+        return {**spec, "args": {**(spec.get("args") or {}), **args}}
+
+    @staticmethod
+    def measured(order: dict[str, Any], piece: dict[str, Any], note: str) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
+        """A measure said of a piece («de 12 cm», «of 20 seconds») goes to the nearest step that asks for it: ``(piece, values)``."""
+        given = read(note).params
+        by_id = {p["id"]: p for p in order["pieces"]}
+        while given and piece is not None:
+            new = {arg: v for arg, old in (piece.get("args") or {}).items() if (v := value_for(arg, given)) is not None and v != old}
+            if new:
+                return piece, new
+            piece = by_id.get(piece["from"].get("piece") or "")
+        return None
+
     def decide(self, args: dict[str, Any], by: str = "person") -> dict[str, Any]:
         """``{id, pieces, decision: keep | discard | change | again, note?}``. ``change`` says what has to be otherwise."""
         order, decision = self.order(args.get("id") or args.get("order")), str(args.get("decision") or "")
@@ -594,19 +611,24 @@ class OrdersFacet(Facet):
                     self.db.execute("UPDATE pieces SET state='discarded', version=version+1, decided=? WHERE order_id=? AND id=?", (time.time(), order["id"], key))
             elif decision in ("change", "again"):
                 piece = pieces[0]
-                target = piece
+                target, exact = piece, None
                 if decision == "change":
                     if not note:
                         return _no("Di qué cambia", "Say what changes")
-                    target = self.listener(order, piece)
+                    exact = self.measured(order, piece, note)
+                    target = exact[0] if exact and not details_in(note) and len(note.split()) <= 6 else self.listener(order, piece) or (exact[0] if exact else None)
                     if target is None:
                         origin = next((t for t in order["things"] if t["id"] == piece["from"].get("thing")), None)
                         name = (origin or {}).get("title") or ""
                         return _no(f"Quien lo hace no admite indicaciones. Cambia «{name}» y vuelve a hacerla" if name else "Quien lo hace no admite indicaciones",
                                    f"What makes it takes no directions. Change “{name}” and make it again" if name else "What makes it takes no directions", 409, reason="nobody_listens",
                                    **({"origin": {k: origin[k] for k in ("uri", "title") if origin.get(k)}} if origin else {}))
+                if exact and exact[0]["id"] not in (target["id"], *self._below(order, [target["id"]])):
+                    target = exact[0]
                 also = [k for k in self._below(order, [target["id"]]) if next(p for p in order["pieces"] if p["id"] == k)["state"] != "discarded"]
                 token = self._remember(order, [target["id"], *also, *(p["id"] for p in order["pieces"])])
+                if exact:
+                    self.db.execute("UPDATE pieces SET spec=? WHERE order_id=? AND id=?", (dumps(self._spec(order["id"], exact[0]["id"], exact[1])), order["id"], exact[0]["id"]))
                 if note:
                     self._note(order, target, piece, note)
                     for other in order["pieces"]:                              # the rest of the same subject does not carry it: said, not done
@@ -770,7 +792,7 @@ class OrdersFacet(Facet):
             old = [t["title"] for t in order["things"] if t["id"] in (p.get("made_from") or {}) and now.get(t["id"], {}).get("revision") and p["made_from"][t["id"]] and
                    now[t["id"]]["revision"] != p["made_from"][t["id"]]] if p["state"] in ("ready", "kept") else []
             pieces.append({**{k: p.get(k) for k in ("id", "name", "title", "type", "of", "implicit", "from", "adds", "after", "level", "words", "app", "app_name", "does", "machine", "seconds", "time",
-                                                    "state", "version", "started", "finished", "error", "asks", "behind", "printable")},
+                                                    "state", "version", "started", "finished", "error", "asks", "behind", "printable", "args")},
                            "steps": [{k: s[k] for k in ("app", "app_name", "tool", "does", "time")} for s in p["steps"]], "checks": {k: v for k, v in (p.get("checks") or {}).items() if k != "measures"} or None,
                            "notes": p.get("notes") or [], "result": self._result(order["id"], p, p.get("result")), "progress": self._progress(p), "versions": versions.get(p["id"], []),
                            "hears": {"piece": hears["id"], "title": hears["title"]} if hears else None, "outdated": old, "stuck": p["state"] == "waiting" and self._stuck(p, by_id),

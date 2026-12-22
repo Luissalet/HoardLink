@@ -15,6 +15,8 @@ from PIL import Image, ImageDraw
 from hoard_link import fam_materials as fm
 from hoard_link.hub import tools
 from hoard_link.hub.order_checks import mesh_colours, share
+from hoard_link.hub.materials_graph import Registry
+from hoard_link.hub.order_plan import Planner
 from hoard_link.hub.order_words import details_in, merge, read
 
 from ._hub_fakes import http, serve, ui_headers, wait_for
@@ -247,6 +249,57 @@ def test_an_order_makes_itself_and_not_like_that_goes_where_it_is_heard(house):
     assert _piece(back, "Render")["state"] == "kept" and _piece(back, "Arte")["result"]["uri"] == art["result"]["uri"] and [d["text"] for d in back["details"]] == ["vestido rojo"]
     gone = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [_piece(back, "Modelo 3D")["id"]], "decision": "discard"})
     assert [(p["name"]["es"], p["state"]) for p in gone["order"]["pieces"]] == [("Arte", "ready"), ("Modelo 3D", "discarded"), ("Render", "kept"), ("Figura", "discarded")]
+
+
+def test_a_measure_goes_to_the_step_that_asks_for_it(house):
+    hub = house["hub"]
+    begun = tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})
+    order = _until(hub, begun["order"]["id"], "deciding")
+    figure = _piece(order, "Figura")
+    said = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [figure["id"]], "decision": "change", "note": "de 12 cm"})
+    assert said["on"] == [figure["id"]] and not said["also"]
+    order = _until(hub, order["id"], "deciding")
+    assert dict(house["forge"].calls)["statue_make"]["size_mm"] == 120 and len(house["told"]) == 1 and _piece(order, "Arte")["version"] == 1
+    back = tools.call(hub, "hub_order_undo", {"undo": said["undo"]})["order"]
+    assert _piece(back, "Figura")["args"]["size_mm"] == 80 and _piece(back, "Figura")["result"]["uri"] == figure["result"]["uri"]
+    both = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [figure["id"]], "decision": "change", "note": "de 10 cm y con el vestido azul"})
+    assert both["on"] == [_piece(order, "Arte")["id"]]                                 # the dress is heard by the portrait, the height by the figure
+    _until(hub, order["id"], "deciding")
+    assert dict(house["forge"].calls)["statue_make"]["size_mm"] == 100 and "azul" in house["told"][-1]
+
+
+def _plan(apps, words, *things):
+    registry = Registry([{"id": key, "name": key.title(), "family": {"materials": {"v": 1, **family_}}} for key, family_ in apps.items()])
+    rows = [{"uri": f"hoard://{app}/{kind}/1", "title": title, "holder": registry.holder(app, kind), "type": registry.holder(app, kind).type} for app, kind, title in things]
+    return Planner(registry, read(words, rows), rows, status=lambda app: {"running": True, "can_start": True}).build()
+
+
+def test_a_model_of_a_character_is_made_from_the_picture_of_the_same_order():
+    """Though the card of the character brings a portrait that would do: what is said of the picture has to reach the model."""
+    novel = {**NOVEL, "things": [{**NOVEL["things"][0], "formats": ["character/json", "image/png"]}]}
+    plan = _plan({"novel": novel, "studio": STUDIO, "forge": FORGE}, "haz el arte de este personaje y su modelo 3D", ("novel", "character", "Marina"))
+    art, model = plan["pieces"]
+    assert art["name"]["es"] == "Arte" and model["from"] == {"piece": art["id"]}
+    alone = _plan({"novel": novel, "studio": STUDIO, "forge": FORGE}, "haz un modelo 3D de este personaje", ("novel", "character", "Marina"))
+    assert [p["from"] for p in alone["pieces"]] == [{"thing": "t0"}]                    # and by itself, from the portrait it has
+
+
+def test_what_opens_or_looks_does_not_make_and_a_clip_kept_as_a_picture_is_a_video():
+    kinds = {"things": [{"kind": "asset", "type": "image", "label": _label("Archivo"), "formats": ["image/png", "video/mp4"]}],
+             "accepts": [{"type": "text", "tool": "trailer_make", "args": {"text": "$text"}, "gives": {"kind": "asset", "id": "id", "formats": ["video/mp4"]}, "does": _does("Hace el tráiler del texto", "Makes the trailer of the text"),
+                          "time": "minutes"}]}
+    plan = _plan({"novel": NOVEL, "studio": kinds}, "haz el tráiler de este capítulo", ("novel", "chapter", "3. La lámpara"))
+    assert [p["tool"] for p in plan["pieces"][0]["steps"]] == ["trailer_make"]
+    looks = {"things": [{"kind": "split", "type": "mesh", "label": _label("Partición"), "formats": ["mesh/3mf"]}],
+             "accepts": [{"type": "mesh", "tool": "cut_open", "args": {"path": "$path"}, "gives": {"kind": "split", "id": "id"}, "does": _does("Busca por dónde partir la figura para imprimirla", "Looks for where to split the figure to print it"), "time": "minutes"}]}
+    plan = _plan({"looks": looks, "forge": FORGE}, "haz una figura para imprimir de este modelo", ("forge", "model", "Marina"))
+    assert plan["pieces"][0]["steps"][-1]["tool"] == "statue_make"
+
+
+def test_from_the_minutes_reaches_only_what_it_was_said_of():
+    wants = read("saca el acta de esta reunión y una presentación a partir del acta", []).wants
+    assert [w.noun.es for w in wants] == ["Acta", "Presentación"]
+    assert not any("want" in r for r in wants[0].refs) and any(r.get("want") == 0 for r in wants[1].refs)
 
 
 def test_a_weak_piece_is_made_again_before_it_is_shown(house):
