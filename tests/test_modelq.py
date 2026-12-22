@@ -165,7 +165,7 @@ async def test_with_the_model_away_it_is_said_at_once_or_it_waits(queue):
 
 
 async def test_nothing_is_said_to_a_server_that_is_not_ours(queue):
-    assert all(modelq.near(u) for u in ("http://192.168.0.185:8887/v1", "http://127.0.0.1:1", "http://spark3:8887", "http://spark3.tail1.ts.net", "http://100.101.3.4/v1"))
+    assert all(modelq.near(u) for u in ("http://192.168.0.50:8887/v1", "http://127.0.0.1:1", "http://spark3:8887", "http://spark3.tail1.ts.net", "http://100.101.3.4/v1"))
     assert not any(modelq.near(u) for u in ("https://api.example.com/v1", "http://8.8.8.8", ""))
     queue["signed"] = False
     link = link_to(queue)
