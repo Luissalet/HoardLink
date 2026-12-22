@@ -532,12 +532,25 @@ def write_units(env: dict[str, str], memory_max_mb: int = 0) -> None:
         systemctl("daemon-reload")
 
 
+def _stay() -> None:
+    """The services of a person end with their last session unless the machine is told to keep them, as the Sparks of the family's
+    services already are. Asked before the handover: without it the trip would end when the PC's connection closes."""
+    if settings()["runtime_units"] or linger():
+        return
+    user = pwd.getpwuid(os.getuid()).pw_name
+    if run(["loginctl", "enable-linger"], timeout=15).returncode or not linger():
+        run(["sudo", "-n", "loginctl", "enable-linger", user], timeout=15)
+    if not linger():
+        raise RuntimeError("this Spark would stop everything when nobody has a session on it / esta Spark lo pararía todo en cuanto nadie tuviera una sesión abierta")
+
+
 def configure(spec: dict[str, Any]) -> dict[str, Any]:
     """``{files: {path under ~/hoard-travel: text or JSON}, gone: [paths], front, env, memory_max_mb, node}``."""
     if RECORD.away():
         return {"ok": False, "error": "a trip is on / hay un viaje en marcha"}
     if spec.get("node"):
         carry.write_json(HOME / "node.json", {**(carry.read_json(HOME / "node.json", {}) or {}), **spec["node"]})
+    _stay()
     for rel in spec.get("gone") or []:
         target = (HOME / rel).resolve()
         if HOME.resolve() in target.parents:
