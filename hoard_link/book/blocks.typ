@@ -107,7 +107,7 @@
       for half in (0, 1) {
         silent; [#metadata((src: p.src)) <plate>]
         if half == 0 { mark(get(p, "id"), kind: "image") }
-        block(width: 100%, height: d.block-h, breakable: false, {
+        block(width: 100%, height: d.block-h, breakable: false, context {
           let w = d.W + d.bleed; let h = d.H + 2 * d.bleed
           place(top + left, dx: if half == 0 { edge-x(d, false) } else { -mm(d.inside) }, dy: -mm(d.top) - d.bleed,
             block(width: w, height: h, clip: true, place(top + left, dx: if half == 0 { 0pt } else { -w }, cropped(p, 2 * w, h))))
