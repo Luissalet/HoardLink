@@ -142,6 +142,17 @@ def http_free(hub, path, **query):
     return dispatch(hub.facets, Request(method="GET", path=path, query={k: [str(v)] for k, v in query.items()}, body={}, caller=lambda: "ui", agent=lambda: True, headers={}))
 
 
+def test_who_faustus_is_with_and_what_holds_the_gpu_in_words(house):
+    hub, _gate = house
+    facet = hub.facet("live_map")
+    said = [facet._works_for(who, "es") for who in (["you"], ["kafka"], ["kafka", "you"], ["hub"])]
+    assert said == ["te atiende", "atiende a Kafka", "os atiende a ti y a Kafka", "atiende al Hub"] and facet._works_for(["you", "kafka"], "en") == "working for you and Kafka"
+    talking = {"running": ["s1", "s2"], "details": {"s1": {"label": "Kafka · Una factura · 22-12 04:32"}, "s2": {"label": "Cena · ideas"}}}
+    assert {t["id"]: t["who"] for t in facet._turns([], talking)} == {"s1": "kafka", "s2": "you"}
+    shot = {"turns": [], "agents": [], "trouble": [], "waiting": [], "way": [], "places": {a: {"name": a.title(), "work": [{"k": "gpu", "x": "resident model"}]} for a in ("kafka", "ledger")}}
+    assert facet.say(shot)["es"] == "Kafka y Ledger tienen la gráfica ocupada."
+
+
 def test_who_uses_the_model_and_a_turn_that_goes_on(house):
     hub, _gate = house
     facet = hub.facet("live_map")

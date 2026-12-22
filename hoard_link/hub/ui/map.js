@@ -63,7 +63,7 @@ export function mount(root, opts = {}) {
     const p = place(id); if (!p) return {}; const w = p.work.filter(x => x.k !== 'agent'), one = w.find(x => x.state !== 'queued') || w[0], out = {};
     if (one) {
       const more = w.length > 1 ? tr(` y ${w.length - 1} más`, ` and ${w.length - 1} more`) : ''; out.lit = one.state !== 'queued';
-      out.q = one.k === 'step' || one.k === 'call' ? L(one.text) : one.x || (one.k === 'gpu' ? tr('Usa la gráfica', 'Uses the GPU') : tr('Trabaja', 'Works'));
+      out.q = one.k === 'step' || one.k === 'call' ? L(one.text) : one.k === 'gpu' && /^resident\b/i.test(one.x || '') ? tr('Modelo cargado', 'Model loaded') : one.x || (one.k === 'gpu' ? tr('Usa la gráfica', 'Uses the GPU') : tr('Trabaja', 'Works'));
       out.q2 = (one.state === 'queued' ? tr('En cola', 'Queued') : one.k === 'call' ? tr('para ', 'for ') + called(one.for) : one.k === 'step' ? one.x : one.k === 'gpu' ? `${tr('Gráfica', 'GPU')} ${one.gpu}` : one.p != null ? `${Math.round(one.p * 100)} %` : span(clock() - (one.since || clock())));
       out.more = (one.k === 'gpu' && one.mb ? `, ${gb(one.mb)} GB` : one.k === 'job' && one.eta && one.state !== 'queued' ? tr(`, quedan ${span(one.eta)}`, `, ${span(one.eta)} left`) : '') + more;
       if (one.p != null && one.k === 'job') out.p = one.p;
@@ -85,6 +85,8 @@ export function mount(root, opts = {}) {
   const free = () => { const m = S.ring.findLast(x => x.k === 'turn'); return m ? tr(`Libre desde hace ${span(clock() - m.t)}`, `Free for ${span(clock() - m.t)}`) : tr('Libre', 'Free'); };
   const apps = n => n === 1 ? tr('1 app encendida', '1 app on') : tr(`${n} apps encendidas`, `${n} apps on`);
   const shares = use => { const sum = use.reduce((t, u) => t + (u.tok || u.n), 0) || 1; return use.map(u => ({...u, share: (u.tok || u.n) / sum})); };
+  /** So many agents, and in how many tasks when some have several. */
+  const agents = l => { const n = new Set(l.map(x => x.id || x.name)).size, more = l.length > n ? tr(`, ${l.length} tareas`, `, ${l.length} tasks`) : ''; return (n === 1 ? more ? tr('Un agente', 'One agent') : tr('Un agente trabaja', 'One agent at work') : more ? tr(`${n} agentes`, `${n} agents`) : tr(`${n} agentes trabajan`, `${n} agents at work`)) + more; };
   /** The windows that are not apps. */
   function special(id) {
     const s = S.shot, past = S.at != null, said = past ? time.said(id, S.at) || {} : null;
@@ -92,12 +94,12 @@ export function mount(root, opts = {}) {
       if (!past && place('faustus')?.bad && !s.turns.length) { const d = doing('faustus'); return {name: 'Faustus', off: true, bad: true, html: `<span class="q mal">${esc(d.q)}</span>` + under(d.q2, d.more)}; }
       const on = s.turns.filter(x => x.state !== 'queued'), q = s.turns.length - on.length, off = !past && place('faustus')?.state === 'down';
       const text = on.length === 1 ? tr('Una conversación', 'One conversation') : tr(`${on.length} conversaciones a la vez`, `${on.length} conversations at once`);
-      const n = !past && !off && s.night?.enabled !== false ? s.night : null, night = ['planning', 'working'].includes(n?.state), later = n?.window?.start && !night ? tr(`Turno de noche a las ${n.window.start}`, `Night turn at ${n.window.start}`) : '';
+      const n = !past && !off && s.night?.enabled !== false ? s.night : null, night = ['planning', 'working'].includes(n?.state) && !n.waits, later = n?.window?.start && !night ? tr(`Turno de noche a las ${n.window.start}`, `Night turn at ${n.window.start}`) : '';
       if (night && !on.length) return {name: 'Faustus', lit: true, html: line(tr('Turno de noche en marcha', 'Night turn under way')) + under(n.waiting ? tr(`${n.waiting} ${n.waiting === 1 ? 'pieza hecha' : 'piezas hechas'}`, `${n.waiting} piece${n.waiting === 1 ? '' : 's'} made`) : '')};
       return {name: 'Faustus', off, lit: past ? said.lit : on.length > 0, html: past ? line(said.q) + under(said.q2) : on.length ? line(text + (q ? tr(`, ${q} en cola`, `, ${q} queued`) : '')) + `<div class="lista">${on.slice(0, 12).map(x => row([title(x.who), x.x].filter(Boolean).join(', '), span(clock() - x.since))).join('')}</div>` : line(off ? tr('Apagado', 'Off') : free()) + under(later)};
     }
-    if (id === 'hub') { const d = doing(id), who = [...new Set(since(60).filter(m => m.a === 'hub' && m.k === 'call').map(m => title(m.b)))]; return {...d, name: 'Hub', html: d.q ? line(d.q) + under(d.q2, d.more) : !past && who.length ? line(tr('Pregunta a ', 'Asks ') + who.slice(0, 3).join(', ')) : ''}; }
-    if (id === 'agora') { const a = past ? [] : s.agents; return {name: tr('Ágora', 'Agora'), lit: past ? said.lit : a.length > 0, html: a.length ? line(a.length === 1 ? tr('Un agente trabaja', 'One agent at work') : tr(`${a.length} agentes trabajan`, `${a.length} agents at work`)) + `<div class="lista">${a.slice(0, 14).map(x => row(`${x.name}: ${x.title}`, span(clock() - x.since))).join('')}</div>` : line(past ? said.q : tr('Nadie trabajando', 'Nobody at work'))}; }
+    if (id === 'hub') { const d = doing(id), who = [...new Set(since(60).filter(m => m.a === 'hub' && m.k === 'call').map(m => title(m.b)))]; return {...d, name: 'Hub', html: d.q ? line(d.q) + under(d.q2, d.more) : !past && who.length ? line(tr('Pregunta a ', 'Asks ') + who.slice(0, 3).join(', ').replace(/, ([^,]*)$/, tr(' y $1', ' and $1'))) : ''}; }
+    if (id === 'agora') { const a = past ? [] : s.agents; return {name: tr('Ágora', 'Agora'), lit: past ? said.lit : a.length > 0, html: a.length ? line(agents(a)) + `<div class="lista">${a.slice(0, 14).map(x => row(`${x.name}: ${x.title}`, span(clock() - x.since))).join('')}</div>` : line(past ? said.q : tr('Nadie trabajando', 'Nobody at work'))}; }
     if (id === 'model') {
       const m = s.model, all_ = past ? time.use(S.at) : m.use.hour.length ? m.use.hour : m.use.day, use = shares(all_.some(u => u.who !== 'faustus') ? all_ : []), busy = !past && m.busy > 0, main = m.servers.find(x => x.main) || m.servers[0];
       const text = past ? '' : m.state === 'off' ? tr('Apagado', 'Off') : busy ? (m.busy === 1 ? tr('Una petición', 'One request') : tr(`${m.busy} peticiones a la vez`, `${m.busy} requests at once`)) + (main?.tps ? `, ${num(main.tps)} tokens/s` : '') : tr('Libre', 'Free');

@@ -38,7 +38,7 @@ HOUSE = [[["writer", "cicero", "drucker"], ["boltagon", "hyde", "dorian"]], [["p
          [["mopple", "links", "magellan", "atlas"], ["nightingale", "dantzig", "maxwell", "shannon"]], [["hypatia", "darwin", "coase"], ["home", "cook", "people"]],
          [["kafka", "ledger", "mercator"], ["hermes", "jobhunter"]], [["gamer", "silver"], ["vitruvius", "gargantua", "talos", "pygmalion", "prometheus"]]]
 MAP = {"ok": True, "floors": HOUSE, "names": {a: a.title() for floor in HOUSE for wing in floor for a in wing}, "agents": 2, "waits": 3, "last": None,
-       "say": {"es": "Faustus atiende a ti y a Hermes. Vulcan está con «Render de la carcasa del sensor de la terraza» y Talos trabaja. Ledger está cerrada y la siguen llamando.", "en": "Busy."},
+       "say": {"es": "Faustus os atiende a ti y a Hermes. Vulcan está con «Render de la carcasa del sensor de la terraza» y Talos trabaja. Ledger está cerrada y la siguen llamando.", "en": "Busy."},
        "working": [{"app": a, "name": a.title(), "text": {"es": "Una tarea con un título bastante largo para caber", "en": "A task"}, "p": .4} for a in ("vulcan", "talos", "cicero", "hermes")],
        "lit": ["vulcan", "talos", "cicero", "hermes", "prometheus"], "down": ["drucker", "kinect", "ledger", "gamer"], "wrong": [{"app": "ledger", "text": {"es": "Cerrada: Kafka la ha llamado 20 veces", "en": "Closed"}}],
        "model": {"name": "Un modelo de nombre largo", "state": "on", "who": [{"who": "hermes", "name": {"es": "Hermes", "en": "Hermes"}, "share": .8}, {"who": "you", "name": {"es": "ti", "en": "you"}, "share": .2}], "now": ["hermes", "you"], "for": {"es": "atiende a ti y a Hermes", "en": "working for you and Hermes"}},

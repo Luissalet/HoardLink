@@ -40,6 +40,7 @@ from .. import fam_materials as fm
 from ..atomic import write_json_atomic
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub, dispatch
 from .live_map_moves import Dedupe, HOUSE, OUTSIDE, Past, WINGS, WING_OF_TYPE, app_of, fold, moves_of, plain_title, who_asks, whose_turn
+from .stalled_calls import missing_tool
 from .voice_identity import canonical_voice_id
 
 logger = logging.getLogger("hoard_hub.live_map")
@@ -677,7 +678,7 @@ class LiveMapFacet(Facet):
         places["hub"] = {"name": "Hub", "state": "running", "where": "PC", "work": work.get("hub", [])}
         out = {"ok": True, "v": 1, "at": round(now, 3), "floors": self.plan(), "places": places, "flows": sorted(flows.values(), key=lambda f: (f["a"], f["b"])), "turns": turns,
                "model": self._model(serving, turns, now), "machines": machines, "agents": agents, "waiting": waiting, "way": on_way, "trouble": trouble,
-               "night": {k: night.get(k) for k in ("state", "window", "enabled", "waiting") if k in night} or None, "first": self._first()}
+               "night": {k: night.get(k) for k in ("state", "window", "enabled", "waiting", "waits") if k in night} or None, "first": self._first()}
         out["say"] = self.say(out)
         return out
 
@@ -718,10 +719,17 @@ class LiveMapFacet(Facet):
             detail = (talking.get("details") or {}).get(key) or {}
             held = out.setdefault(key, {"id": key, "who": "you", "since": detail.get("started_at") or now, "x": "", "model": "", "state": "running"})
             held["x"] = held["x"] or str(detail.get("label") or "")[:120]
+            if held["who"] == "you" and " · " in held["x"]:                         # an app that starts a conversation puts its name before the title
+                held["who"] = self._named(held["x"].partition(" · ")[0]) or "you"
             place = (talking.get("queued") or {}).get(key) or detail.get("queued_position")
             if place:
                 held.update(state="queued", position=place)
         return sorted(out.values(), key=lambda t: (t["state"] == "queued", t.get("position") or 0, t["since"]))
+
+    def _named(self, name: str) -> str:
+        """The window of the app called so, or ''."""
+        said = name.strip().casefold()
+        return next((a for a, app in self._registry()[1].items() if said and said in (short_name(a, app.name).casefold(), str(app.name).casefold())), "")
 
     def _model(self, serving: dict[str, Any], turns: list[dict[str, Any]], now: float) -> dict[str, Any]:
         """The model: whether it is serving, how busy, and whose tokens the last hour and the last day were."""
@@ -880,6 +888,8 @@ class LiveMapFacet(Facet):
         if row["away"]:
             return {"es": f"Cerrada: {who['es']} la {'ha' if len(row['callers']) < 2 else 'han'} llamado {_count(n, 'es')} {'vez' if n == 1 else 'veces'}",
                     "en": f"Closed: {who['en']} called it {_count(n, 'en')} time{'' if n == 1 else 's'}"}
+        if missing_tool(row.get("e")):
+            return {"es": f"{who['es'][:1].upper() + who['es'][1:]} le {'pide' if len(row['callers']) < 2 else 'piden'} algo que esta versión no sabe hacer", "en": f"{who['en'][:1].upper() + who['en'][1:]} {'asks' if len(row['callers']) < 2 else 'ask'} for something this version cannot do"}
         return {"es": f"Falla lo que le pide {who['es']}, {_count(n, 'es')} {'vez' if n == 1 else 'veces'}", "en": f"What {who['en']} asks fails, {_count(n, 'en')} time{'' if n == 1 else 's'}"}
 
     def called(self, place: str, lang: str) -> str:
@@ -1023,10 +1033,14 @@ class LiveMapFacet(Facet):
         return {"es": f"{passed['es']}" + (f", quedan {left['es']}" if left else ""), "en": f"{passed['en']}" + (f", {left['en']} left" if left else "")}
 
     def _works_for(self, who: Iterable[str], lang: str) -> str:
-        """«atiende a ti y a Hermes»."""
+        """«te atiende», «atiende a Hermes», «os atiende a ti y a Hermes»."""
         es = lang == "es"
         names = [("ti" if es else "you") if w == "you" else self.called(w, lang) for w in sorted(dict.fromkeys(who), key=lambda w: w != "you")]
-        return "atiende a " + _join((("a " if i else "") + n for i, n in enumerate(names)), "y").replace("a el ", "al ") if es else "working for " + _join(names, "and")
+        if es and names == ["ti"]:
+            return "te atiende"
+        if not es:
+            return "working for " + _join(names, "and")
+        return ("os " if "ti" in names else "") + ("atiende " + _join(("a " + n for n in names), "y")).replace("a el ", "al ")
 
     def _last_done(self) -> Optional[dict[str, Any]]:
         return next((m for m in reversed(self._recent) if m["k"] in ("made", "thing", "job", "turn") and m["ok"]), None)
@@ -1043,20 +1057,25 @@ class LiveMapFacet(Facet):
             elif shot["turns"]:
                 n = len(shot["turns"])
                 parts.append(f"{n} {'conversaciones esperan' if n > 1 else 'conversación espera'} a Faustus" if es else f"{n} conversation{'s wait' if n > 1 else ' waits'} for Faustus")
-            busy = []
+            busy, holding = [], []
             for app_id, p in shot["places"].items():
                 if app_id in ("faustus", "hub"):
                     continue
                 found = next((w for w in p["work"] if w["k"] in ("step", "job", "gpu", "call") and w.get("state") != "queued"), None)
-                if found:
+                if found and found["k"] == "gpu":
+                    holding.append(p["name"])
+                elif found:
                     text = (found.get("text") or {}).get(lang) or ""
-                    if found["k"] in ("job", "gpu", "step") and found.get("x"):
+                    if found["k"] in ("job", "step") and found.get("x"):
                         busy.append(f"{p['name']} está con «{_clip(found['x'])}»" if es else f"{p['name']} is on “{_clip(found['x'])}”")
                     else:
                         busy.append(f"{p['name']} {text[:1].lower() + text[1:] or ('trabaja' if es else 'is at work')}")
             if busy:
                 more = len(busy) - 2
                 parts.append(", ".join(busy[:2]) + (f" y {more} más trabaja{'n' if more > 1 else ''}" if es else f" and {more} more at work") if more > 0 else _join(busy, "y" if es else "and"))
+            if holding:                     # a model kept on the GPU, ready: that is not working
+                one, those = len(holding) == 1, _join(holding[:3], "y" if es else "and") if len(holding) <= 3 else f"{len(holding)} apps"
+                parts.append(f"{those} {'tiene' if one else 'tienen'} la gráfica ocupada" if es else f"{those} {'has' if one else 'have'} the GPU taken")
             order = next((w for w in shot["way"] if w["k"] == "order" and w["state"] in ("running", "queued")), None)
             if order and not busy:          # between one piece and the next no app is working, and it is not over
                 parts.append(f"En marcha la orden «{_clip(order['x'])}»" if es else f"The order “{_clip(order['x'])}” is under way")
