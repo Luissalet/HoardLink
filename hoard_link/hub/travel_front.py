@@ -31,6 +31,11 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote
 
+try:
+    from . import travel_screen
+except ImportError:                 # on the Spark the files stand side by side
+    import travel_screen  # type: ignore[no-redef]
+
 log = logging.getLogger("hoard_travel.front")
 
 HEAD_LIMIT = 256 * 1024
@@ -157,6 +162,7 @@ class Route:
     def __init__(self, row: dict[str, Any]):
         self.app, self.name, self.port = str(row["app"]), str(row.get("name") or row["app"]), int(row["port"])
         self.listen, self.public = int(row["listen"]), str(row["public"]).rstrip("/")
+        self.screen = int(row.get("screen") or 0)           # a desktop app: the port its window can be seen through
 
 
 class Front:
@@ -230,6 +236,15 @@ class Front:
                 pass
             await self._away(route, method, headers, writer, keep=keep, why=str(up_reader or ""))
             return keep
+        if route.screen and (path == travel_screen.PATH if socket else method == "GET" and path == "/"):
+            up_writer.close()
+            if not socket:
+                page = Path(travel_screen.__file__).with_suffix(".html").read_text(encoding="utf-8")
+                await self._answer(writer, 200, page.replace("{{NAME}}", html.escape(route.name.replace("’", "'").replace("'", "’"))), keep=keep, kind="text/html")
+                return keep
+            if not await travel_screen.join(route.screen, _get(headers, "sec-websocket-key"), reader, writer):
+                await self._answer(writer, 503, {"ok": False, "code": "app_starting", "error": f"{route.name}: no window yet / aún sin ventana"}, keep=False)
+            return False
         try:
             sent: Headers = [("Host", f"127.0.0.1:{route.port}")]
             for name, value in headers:

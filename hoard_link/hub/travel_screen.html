@@ -1,0 +1,121 @@
+<!doctype html>
+<!-- The window of a desktop app on the phone (travel_screen.py): pictures in, touches and text out. -->
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,interactive-widget=resizes-content">
+<meta name="theme-color" content="#212120"><title>{{NAME}}</title><style>
+html,body{margin:0;height:100%;overflow:hidden;background:#212120;color:#ecebe8;font:400 15px/22px "Radio Canada",system-ui,sans-serif;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;left:0;top:0;display:block;touch-action:none}
+textarea{position:fixed;left:0;top:0;width:2px;height:20px;padding:0;border:0;opacity:.01;font-size:16px;resize:none;color:transparent;background:none;outline:none;caret-color:transparent}
+#note{position:fixed;left:50%;top:40%;translate:-50% -50%;padding:8px 14px;border-radius:6px;background:#2b2b29;color:#ecebe8;box-shadow:0 0 0 1px #3f3f3c;white-space:nowrap}
+#copy{position:fixed;right:12px;bottom:12px;height:44px;padding:0 16px;border:0;border-radius:6px;background:#3a3a39;color:#ecebe8;font:500 15px/20px inherit;box-shadow:0 1px 6px #0006,0 0 0 1px #4a4a47}
+#list{position:fixed;inset:0;display:flex;align-items:flex-end;background:#0008}
+#list div{box-sizing:border-box;width:100%;max-width:520px;max-height:70%;margin:0 auto;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;padding:6px 0;background:#2b2b29;border-radius:10px 10px 0 0}
+#list button{display:block;width:100%;min-height:46px;padding:8px 18px;border:0;background:none;color:#ecebe8;font:inherit;text-align:left}
+#list button[aria-current]{background:#3f3f3c;font-weight:600}#list button:disabled{color:#8c8b86}
+[hidden]{display:none!important}
+</style></head><body><canvas id="view"></canvas><textarea id="keys" autocapitalize="sentences" autocomplete="off" spellcheck="true" aria-label="{{NAME}}"></textarea>
+<div id="note" role="status"></div><button id="copy" type="button" hidden></button><div id="list" hidden><div role="listbox"></div></div>
+<script>
+(() => {
+  'use strict';
+  const es = (navigator.language || 'es').startsWith('es'), tr = (a, b) => es ? a : b; document.documentElement.lang = es ? 'es' : 'en';
+  const view = document.getElementById('view'), pen = view.getContext('2d', {alpha: false}), keys = document.getElementById('keys'), note = document.getElementById('note'), copy = document.getElementById('copy');
+  const coarse = matchMedia('(pointer:coarse)').matches, dense = Math.min(devicePixelRatio || 1, 2);
+  // Something to delete before the first letter: without it the phone's keyboard does not say that «delete» was pressed.
+  const SEED = '\u200b'.repeat(24);
+  let ws = null, id = 0, box = {w: 0, h: 0}, tries = 0, first = false, prev = SEED, field = null, composing = false;
+  const waits = new Map();
+  const say = t => { note.textContent = t; note.hidden = !t; };
+  const send = m => { if (ws?.readyState === 1) { ws.send(JSON.stringify({id: ++id, ...m})); return id; } return 0; };
+  const call = (method, params = {}) => send({method, params});
+  const ask = (what, more) => new Promise(done => { const n = send({ask: what, ...more}); if (!n) return done(null); waits.set(n, d => done(d.result?.result?.value ?? null)); setTimeout(() => { if (waits.delete(n)) done(null); }, 4000); });
+
+  // ------------------------------------------------------------------ the picture
+  function size() {
+    const w = Math.max(200, Math.round(innerWidth)), h = Math.max(160, Math.round(Math.min(innerHeight, visualViewport?.height || innerHeight)));
+    if (w === box.w && h === box.h && first) return;
+    box = {w, h}; view.style.width = w + 'px'; view.style.height = h + 'px';
+    call('Emulation.setDeviceMetricsOverride', {width: w, height: h, deviceScaleFactor: dense, mobile: coarse});
+    call('Page.stopScreencast'); call('Page.startScreencast', {format: 'jpeg', quality: 74, maxWidth: Math.round(w * dense), maxHeight: Math.round(h * dense)});
+  }
+  let resizing = 0; const later = () => { clearTimeout(resizing); resizing = setTimeout(size, 120); };
+  addEventListener('resize', later); visualViewport?.addEventListener('resize', later);
+  async function draw({data, sessionId}) {
+    try {
+      const raw = atob(data), bytes = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      const picture = await createImageBitmap(new Blob([bytes], {type: 'image/jpeg'}));
+      if (view.width !== picture.width || view.height !== picture.height) { view.width = picture.width; view.height = picture.height; }
+      pen.drawImage(picture, 0, 0); picture.close(); if (!first) { first = true; say(''); }
+    } catch (_) { /* the next one will do */ }
+    call('Page.screencastFrameAck', {sessionId});
+  }
+  function connect() {
+    first = false; if (!tries) say(tr('Abriendo {{NAME}}', 'Opening {{NAME}}'));
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/__screen`);
+    ws.onopen = () => { box = {w: 0, h: 0}; call('Page.enable'); call('Emulation.setTouchEmulationEnabled', {enabled: coarse, maxTouchPoints: 5}); size(); };
+    ws.onmessage = e => { const d = JSON.parse(e.data); if (d.method === 'Page.screencastFrame') { tries = 0; draw(d.params); } else if (d.method === 'Page.javascriptDialogOpening') call('Page.handleJavaScriptDialog', {accept: d.params.type === 'alert' || confirm(d.params.message)}); else if (waits.has(d.id)) { const f = waits.get(d.id); waits.delete(d.id); f(d); } };
+    ws.onclose = () => { ws = null; tries++; if (tries > 1) say(navigator.onLine === false ? tr('Sin conexión', 'Offline') : tr('Abriendo {{NAME}}', 'Opening {{NAME}}')); setTimeout(connect, Math.min(6000, 400 * tries)); };
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) call('Page.stopScreencast'); else if (ws) { first = false; size(); } });
+
+  // ------------------------------------------------------------------ fingers and mouse
+  const at = t => ({x: Math.round(t.clientX), y: Math.round(t.clientY)});
+  const points = list => [...list].map(t => ({...at(t), id: t.identifier, force: 1}));
+  let start = null, moved = null;
+  view.addEventListener('touchstart', e => { e.preventDefault(); start = e.touches.length === 1 ? {...at(e.touches[0]), t: Date.now()} : null; call('Input.dispatchTouchEvent', {type: 'touchStart', touchPoints: points(e.touches)}); }, {passive: false});
+  view.addEventListener('touchmove', e => { e.preventDefault(); if (start && Math.hypot(e.touches[0].clientX - start.x, e.touches[0].clientY - start.y) > 10) start.far = true; const first = !moved; moved = points(e.touches); if (first) requestAnimationFrame(() => { if (moved) call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: moved}); moved = null; }); }, {passive: false});
+  view.addEventListener('touchend', e => { e.preventDefault(); if (moved) { call('Input.dispatchTouchEvent', {type: 'touchMove', touchPoints: moved}); moved = null; } call('Input.dispatchTouchEvent', {type: 'touchEnd', touchPoints: points(e.touches)}); if (start && !start.far) landed(Date.now() - start.t > 450); start = null; }, {passive: false});
+  view.addEventListener('touchcancel', () => { moved = null; start = null; call('Input.dispatchTouchEvent', {type: 'touchCancel', touchPoints: []}); });
+  const MOUSE = ['left', 'middle', 'right'];
+  const mod = e => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+  const mouse = (type, e, more) => call('Input.dispatchMouseEvent', {type, ...at(e), modifiers: mod(e), buttons: e.buttons, ...more});
+  view.addEventListener('mousedown', e => { e.preventDefault(); mouse('mousePressed', e, {button: MOUSE[e.button] || 'none', clickCount: e.detail || 1}); });
+  addEventListener('mouseup', e => { if (e.target !== view) return; mouse('mouseReleased', e, {button: MOUSE[e.button] || 'none', clickCount: e.detail || 1}); landed(false); });
+  let over = null; view.addEventListener('mousemove', e => { const none = !over; over = e; if (none) requestAnimationFrame(() => { mouse('mouseMoved', over, {button: over.buttons & 1 ? 'left' : 'none'}); over = null; }); });
+  view.addEventListener('wheel', e => { e.preventDefault(); mouse('mouseWheel', e, {button: 'none', deltaX: e.deltaX, deltaY: e.deltaY}); }, {passive: false});
+  view.addEventListener('contextmenu', e => e.preventDefault());
+
+  // ------------------------------------------------------------------ text
+  const fresh = text => { prev = SEED + (text || ''); keys.value = prev; keys.setSelectionRange(prev.length, prev.length); };
+  /** After a touch: is there text to write where it landed? Then the keyboard, with what is before it so that it can suggest. */
+  async function landed(long) {
+    await new Promise(r => setTimeout(r, long ? 250 : 90)); field = await ask('field');
+    if (field?.select) { keys.blur(); choices(field); }
+    else if (field) { keys.inputMode = field.mode || 'text'; keys.autocapitalize = field.many ? 'sentences' : 'off'; keys.spellcheck = !field.secret; fresh(field.secret ? '' : field.before); if (document.activeElement !== keys) keys.focus({preventScroll: true}); }
+    else if (document.activeElement === keys) keys.blur();
+    if (long) chosen();
+  }
+  async function chosen() { const t = String(await ask('chosen') || '').trim(); copy.hidden = !t; copy.textContent = tr('Copiar', 'Copy'); copy.onclick = async () => { try { await navigator.clipboard.writeText(t); copy.textContent = tr('Copiado', 'Copied'); } catch (_) { copy.textContent = tr('No se ha podido', 'Could not'); } setTimeout(() => { copy.hidden = true; }, 1200); }; }
+  /** A list to choose from: its menu opens outside the picture, so it is shown here. */
+  const list = document.getElementById('list'); list.onclick = e => { if (e.target === list) list.hidden = true; };
+  function choices({select, at}) {
+    press('Escape'); const box = list.firstElementChild; box.replaceChildren(...select.map((o, i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'option'); b.textContent = o.text || '–'; b.disabled = !!o.off; if (i === at) b.setAttribute('aria-current', 'true');
+      b.onclick = () => { list.hidden = true; if (i !== at) ask('choose', {at: i}); }; return b; }));
+    list.hidden = false; box.children[at]?.scrollIntoView({block: 'center'});
+  }
+  const KEY = {Backspace: 8, Tab: 9, Enter: 13, Escape: 27, PageUp: 33, PageDown: 34, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46};
+  function press(key, modifiers = 0) {
+    const code = KEY[key] || key.toUpperCase().charCodeAt(0), one = {key, code: KEY[key] ? key : 'Key' + key.toUpperCase(), windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, modifiers};
+    call('Input.dispatchKeyEvent', {type: key === 'Enter' && !(modifiers & 2) ? 'keyDown' : 'rawKeyDown', ...one, ...(key === 'Enter' && !(modifiers & 2) ? {text: '\r'} : {})}); call('Input.dispatchKeyEvent', {type: 'keyUp', ...one});
+  }
+  /** What the keyboard changed, as deletions and new text: suggestions, corrections and swipes all come down to that. */
+  function typed() {
+    const now = keys.value; let n = 0; while (n < now.length && n < prev.length && now[n] === prev[n]) n++;
+    while (n > 0 && /[\ud800-\udbff]/.test(prev[n - 1] || '')) n--;
+    for (const _ of prev.slice(n)) press('Backspace');
+    const parts = now.slice(n).replace(/\u200b/g, '').split('\n'); parts.forEach((part, i) => { if (i) press('Enter'); if (part) call('Input.insertText', {text: part}); });
+    prev = now; if (!composing && (now.includes('\n') || !now.startsWith(SEED.slice(0, 6)) || now.length > 1500)) fresh(now.replace(/\u200b/g, '').split('\n').pop().slice(-120));
+  }
+  keys.addEventListener('compositionstart', () => { composing = true; }); keys.addEventListener('compositionend', () => { composing = false; setTimeout(typed); });
+  keys.addEventListener('input', typed);
+  keys.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return; const m = mod(e);
+    if (e.key in KEY && !['Backspace', 'Enter'].includes(e.key)) { e.preventDefault(); press(e.key, m); }
+    else if ((m & 6) && /^[a-z]$/i.test(e.key) && !/^v$/i.test(e.key)) { e.preventDefault(); if (/^[cx]$/i.test(e.key)) ask('chosen').then(t => { if (t) navigator.clipboard?.writeText(t).catch(() => {}); if (/x/i.test(e.key)) press('Backspace'); }); else press(e.key.toLowerCase(), 2 | (m & 9)); }
+  });
+  addEventListener('keydown', e => { if (e.target === keys || e.isComposing) return; if (e.key in KEY) { e.preventDefault(); press(e.key, mod(e)); } });
+  addEventListener('online', () => { tries = 0; if (!ws) connect(); });
+  window.travelScreen = {get state() { return {first, box, field, open: ws?.readyState === 1}; }};
+  connect();
+})();
+</script></body></html>

@@ -6,6 +6,7 @@ The trips here are whole ones. The Spark is a folder of this machine reached thr
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 import multiprocessing
@@ -14,6 +15,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+import tarfile
 import threading
 import time
 from pathlib import Path
@@ -312,6 +314,41 @@ def world(tmp_path, monkeypatch):
 
 
 @linux
+def test_packages_go_next_to_the_program_that_asks_for_them(tmp_path):
+    one = app(tmp_path, "games")
+    one.launch.argv[:] = ["server/index.mjs"]
+    here = Path(one.folder)
+    (here / "server").mkdir(exist_ok=True)
+    (here / "package.json").write_text(json.dumps({"workspaces": ["apps/mobile"]}))
+    (here / "server/package.json").write_text(json.dumps({"dependencies": {"express": "4"}}))
+    git = ["git", "-C", str(here), "-c", "user.name=x", "-c", "user.email=x@x"]
+    for step in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "one"]):
+        subprocess.run([*git, *step], check=True)
+    first = travel_apps.packages(travel_apps.bag(one))
+    assert first["kind"] == "node" and first["folders"] == ["server"]
+    (here / "other.txt").write_text("x")
+    for step in (["add", "-A"], ["commit", "-qm", "two"]):
+        subprocess.run([*git, *step], check=True)
+    assert travel_apps.packages(travel_apps.bag(one))["key"] != first["key"], "new code arrives without the packages inside its folders"
+
+
+
+def test_a_program_that_stops_says_why(tmp_path, monkeypatch):
+    pytest.importorskip("fcntl")
+    monkeypatch.setenv(travel_state.HOME_ENV, str(tmp_path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    loader = importlib.util.spec_from_file_location("travel_node_here", Path(travel_apps.__file__).with_name("travel_node.py"))
+    travel_node = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(travel_node)
+    node = ("node:internal/modules/package_json_reader:314\n  throw new ERR_MODULE_NOT_FOUND(packageName, x);\n        ^\n\n"
+            "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'express' imported from /x/server/app.mjs\n    at a (node:1:2)\n\nNode.js v22.24.0\n")
+    assert travel_node._why(node) == "Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'express' imported from /x/server/app.mjs"
+    python = "Traceback (most recent call last):\n  File \"a.py\", line 1, in <module>\nValueError: one\n\nDuring handling:\nModuleNotFoundError: No module named 'fitz'\n"
+    assert travel_node._why(python) == "ModuleNotFoundError: No module named 'fitz'"
+    assert travel_node._why("listening\nbye\n") == "listening\nbye"
+
+
 def test_out_use_and_back(world):
     trip = world.trip()
     before = (world.notes_dir / "notes.db").read_bytes()
@@ -543,6 +580,27 @@ def test_the_start_command_is_written_for_the_spark(tmp_path):
     assert start["left"] == ["TOOL"]
     trial = travel_apps.trial(bag, "/home/x/hoard-travel", pairs)
     assert trial["env"]["PEOPLE_DATA_DIR"] == "{DATA_DIR}" and trial["env"]["PEOPLE_PORT"] == "{PORT}"
+
+
+def test_the_pages_made_here_travel_wherever_they_are(tmp_path):
+    ignored = {"dist/index.html": 1, "bridge/web/index.html": 1, "bridge/web/a/b.js": 1, "pkg/static/index.html": 1, "pkg/static/assets/x.js": 1,
+               "native/dist/tool.exe": 0, "node_modules/thing/dist/index.html": 0, "data/page/index.html": 0, "build/lib/x.py": 0, ".env": 1}
+    for name in [*ignored, "pkg/static/logo.svg", "server.py"]:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(name)
+    (tmp_path / ".gitignore").write_text("dist/\nbridge/web/\npkg/static/index.html\npkg/static/assets/\nnode_modules/\ndata/\nbuild/\n.env\n")
+    for step in (["init", "-q"], ["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "one"]):
+        subprocess.run(["git", "-C", str(tmp_path), *step], check=True)
+    out = io.BytesIO()
+    travel_apps.write_code(str(tmp_path), out)
+    out.seek(0)
+    with tarfile.open(fileobj=out) as tar:
+        names = tar.getnames()
+    assert {n for n in names if n in ignored} == {n for n, goes in ignored.items() if goes}
+    assert "pkg/static/logo.svg" in names and len(names) == len(set(names))
+    before = travel_apps.revision(str(tmp_path))
+    os.utime(tmp_path / "bridge/web/a/b.js", (time.time() + 60, time.time() + 60))
+    assert travel_apps.revision(str(tmp_path)) != before
 
 
 def test_what_stays_says_why(tmp_path):

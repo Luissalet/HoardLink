@@ -285,7 +285,8 @@ class TravelFacet(Facet):
                     listen += 1
                 taken[listen] = app.id
                 routes.append({"app": app.id, "name": app.name, "port": app.port, "listen": listen, "public": address, "health": app.health_path,
-                               "data": [f"{travel_apps.place(home, app.id)}/{part.into}" for part in item.parts]})
+                               "data": [f"{travel_apps.place(home, app.id)}/{part.into}" for part in item.parts],
+                               **({"screen": travel_apps.WRITER_SCREEN} if item.kind == "writer" else {})})
                 urls[app.id] = address
             apps.append({"id": app.id, "name": app.name, "kind": item.kind, "folder": app.folder, "parts": self._parts(item), "port": app.port,
                          "running": state.get("state") == "running", "alone": item.alone, "window": app.kind == "window-app",

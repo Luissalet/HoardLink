@@ -9,6 +9,7 @@ import json
 
 import pytest
 
+from hoard_link.hub import travel_screen
 from hoard_link.hub.loopback_ports import free_loopback_ports
 from hoard_link.hub.travel_front import Front, Stream, Swap
 
@@ -209,3 +210,67 @@ async def test_the_desk_can_write_from_the_phone(door):
     status, _, got = await ask(door.at["hub_door"], "POST", "/api/ui/ticket", b"{}")
     assert status == 200 and json.loads(got)["ticket"] == "t-1" and "Bearer launch" in seen[-1][0]
     server.close()
+
+
+# ============================================================================================ a desktop app on the phone
+def test_only_looking_and_touching_goes_through():
+    assert travel_screen.accept("dGhlIHNhbXBsZSBub25jZQ==") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+    touch = json.dumps({"id": 3, "method": "Input.insertText", "params": {"text": "ñ"}}).encode()
+    assert json.loads(travel_screen.allowed(touch)) == {"id": 3, "method": "Input.insertText", "params": {"text": "ñ"}}
+    asked = json.loads(travel_screen.allowed(b'{"id": 4, "ask": "field", "params": {"expression": "steal()"}}'))
+    assert asked["method"] == "Runtime.evaluate" and asked["params"]["expression"] == travel_screen.ASKS["field"]
+    assert "e.selectedIndex = 7;" in json.loads(travel_screen.allowed(b'{"id": 6, "ask": "choose", "at": 7}'))["params"]["expression"]
+    for no in (b'{"id": 6, "ask": "choose", "at": "0;steal()"}', b'{"id": 6, "ask": "choose", "at": true}', b'{"id": 5, "method": "Runtime.evaluate", "params": {"expression": "1"}}', b'{"id": 5, "method": "Page.navigate"}', b'{"method": "Page.enable"}', b"[]", b"x"):
+        assert travel_screen.allowed(no) is None
+
+
+@pytest.mark.parametrize("size", [5, 200, 70000])
+async def test_messages_of_any_size_are_read_as_they_were_written(size):
+    data = (b"abcdefg" * (size // 7 + 1))[:size]
+    for mask in (True, False):
+        reader = asyncio.StreamReader()
+        whole = travel_screen.frame(data, mask=mask)
+        reader.feed_data(travel_screen.frame(b"!", 9, mask=mask) + whole)
+        assert await travel_screen.message(reader) == (9, b"!") and await travel_screen.message(reader) == (1, data)
+
+
+async def test_the_window_of_a_desktop_app_reaches_the_phone(tmp_path):
+    app, listen, port = free_loopback_ports(3)
+    got: list = []
+
+    async def debugging(reader, writer):
+        head = (await reader.readuntil(b"\r\n\r\n")).decode()
+        if head.startswith("GET /json/list"):
+            body = json.dumps([{"type": "worker", "url": "http://x"}, {"type": "page", "url": "http://127.0.0.1:1/", "webSocketDebuggerUrl": f"ws://127.0.0.1:{port}/devtools/page/A"}]).encode()
+            writer.write(f"HTTP/1.1 200 OK\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+            await writer.drain()
+            return writer.close()
+        got.append(head.split(" ")[1])
+        writer.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n")
+        while True:
+            try:
+                got.append(json.loads((await travel_screen.message(reader))[1]))
+            except asyncio.IncompleteReadError:
+                return writer.close()
+            writer.write(travel_screen.frame(json.dumps({"id": got[-1]["id"], "result": {}}).encode(), mask=False))
+
+    async def running(_reader, writer):
+        writer.close()
+    servers = [await asyncio.start_server(debugging, "127.0.0.1", port), await asyncio.start_server(running, "127.0.0.1", app)]
+    front = Front({"routes": [{"app": "writer", "name": "Writer's Hoard", "port": app, "listen": listen, "public": f"{NAME}:8766", "screen": port}]}, state=lambda: {"phase": "active"})
+    await front.open()
+    try:
+        status, fields, page = await ask(listen, "GET", "/", Accept="text/html")
+        assert status == 200 and "Writer’s Hoard" in page.decode() and "{{" not in page.decode() and "no-store" in fields["cache-control"]
+        reader, writer = await asyncio.open_connection("127.0.0.1", listen)
+        writer.write(b"GET /__screen HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n")
+        assert b"s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" in await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 10)
+        for said in ({"id": 1, "method": "Page.enable"}, {"id": 2, "method": "Page.navigate", "params": {"url": "x"}}, {"id": 3, "method": "Input.insertText", "params": {"text": "hola"}}):
+            writer.write(travel_screen.frame(json.dumps(said).encode(), mask=True))
+        answers = [json.loads((await asyncio.wait_for(travel_screen.message(reader), 10))[1])["id"] for _ in range(2)]
+        assert answers == [1, 3] and got[0] == "/devtools/page/A" and [m["method"] for m in got[1:]] == ["Page.enable", "Input.insertText"]
+        writer.close()
+    finally:
+        await front.close()
+        for server in servers:
+            server.close()

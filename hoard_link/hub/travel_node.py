@@ -254,6 +254,13 @@ def _last(text: str, n: int = 400) -> str:
     return "\n".join(line for line in text.strip().splitlines() if line.strip())[-n:]
 
 
+def _why(text: str, n: int = 300) -> str:
+    """The line that says what went wrong, out of what a program wrote before it stopped."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    said = [line for line in lines if re.search(r"^(\w+\.)*\w*(Error|Exception)\b.*:|^npm (error|ERR!) (?!code|A complete log)|cannot find|not found", line, re.I)]
+    return said[-1 if said and lines and lines[0].startswith("Traceback") else 0][:n] if said else _last(text, n)
+
+
 def install(app: str, spec: dict[str, Any]) -> dict[str, Any]:
     """``spec``: ``{key, kind: python | node | none, python, requirements, project, extras, skip, npm, after}``."""
     folder, env, left = app_dir(app), tool_env(), []
@@ -280,10 +287,12 @@ def install(app: str, spec: dict[str, Any]) -> dict[str, Any]:
                 (site / "travel-app.pth").write_text(str(folder) + "\n")
     if spec["kind"] in ("node", "both"):
         say("paquetes de Node", app=app)
-        locked = (folder / "package-lock.json").is_file()
-        done = run(["npm", "ci" if locked else "install", *(spec.get("npm") or ["--omit=dev"]), "--no-audit", "--no-fund"], timeout=2400, env=env, cwd=folder)
-        if done.returncode:
-            raise RuntimeError(_last(done.stdout))
+        for where in spec.get("folders") or ["."]:
+            locked = (folder / where / "package-lock.json").is_file()
+            done = run(["npm", "ci" if locked else "install", *(spec.get("npm") or ["--omit=dev"]), "--no-audit", "--no-fund"], timeout=2400,
+                       env=env, cwd=folder / where)
+            if done.returncode:
+                raise RuntimeError(_why(done.stdout))
     for step in spec.get("after") or []:
         say(" ".join(step)[:80], app=app)
         done = run(step, timeout=2400, env=env, cwd=folder)
@@ -360,10 +369,10 @@ def probe(app: str, spec: dict[str, Any]) -> dict[str, Any]:
             if status is not None and status < 500:
                 break
             if process.poll() is not None:
-                return {"ok": False, "error": _last(log.read_text(errors="replace"), 600) or f"exit {process.returncode}"}
+                return {"ok": False, "error": _why(log.read_text(errors="replace")) or f"exit {process.returncode}"}
             time.sleep(0.3)
         else:
-            return {"ok": False, "error": _last(log.read_text(errors="replace"), 600) or "no answer"}
+            return {"ok": False, "error": _why(log.read_text(errors="replace")) or "no answer"}
         ready_s = round(time.monotonic() - started, 1)
         page, html, kind = _ask(url + "/", 10.0, Accept="text/html")
         time.sleep(float(spec.get("rest_s") or 6))

@@ -65,7 +65,8 @@ KNOWN: dict[str, dict[str, Any]] = {
         "ai/image-models", "ai/sd-runtime", "Cache", "Code Cache", "GPUCache", "DawnWebGPUCache", "DawnGraphiteCache", "GrShaderCache", "ShaderCache",
         "Crashpad", "blob_storage", "SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile", "Network/*-journal", "Shared Dictionary",
         "backups/*.placement*", "logs", "Partitions/*/Cache", "Partitions/*/Code Cache", "component_crx_cache", "window-state.json"],
-        "loses": [_t("Generar imágenes y la lectura en voz alta.", "Generating images and reading aloud.")]},
+        "loses": [_t("Abrir y guardar ficheros del móvil, generar imágenes y leer en voz alta.",
+                     "Opening and saving files of the phone, generating images and reading aloud.")]},
     "talos": {"loses": [_t("Vigilar el PC (ventanas, portapapeles, discos): queda lo guardado, para consultarlo.",
                            "Watching the PC (windows, clipboard, disks): what it saved stays, to look things up.")]},
     "hypatia": {"left": ["tools"], "folders": [{"name": "resources", "path": "{folder}/resources", "into": "resources"}],
@@ -170,11 +171,21 @@ def built(folder: str, app_id: str = "") -> list[str]:
     """Built pages that the repository does not keep: they were made here and travel as they are."""
     if app_id == "writer":
         return []                       # it builds its own on starting
-    listed = _git(folder, "ls-files", "-o", "-i", "--exclude-standard", "--directory").decode("utf-8", "replace").splitlines()
-    out = [row.rstrip("/") for row in listed if re.search(r"(^|/)dist(-hoard)?/$", row) and "node_modules" not in row]
-    if any(row == ".env" for row in listed):
+    listed = [row for row in _git(folder, "-c", "core.quotepath=off", "ls-files", "-o", "-i", "--exclude-standard", "--directory").decode("utf-8", "replace").splitlines()
+              if not re.search(r"(^|/)(node_modules|\.?venv|data|coverage|\.[^/]+)/", row)]
+    out = []
+    for row in listed:
+        there = Path(folder) / row
+        if row.endswith("/"):
+            deep = there.name.startswith("dist") and any((sub / "index.html").is_file() for sub in there.iterdir() if sub.is_dir())
+            if (deep or (there / "index.html").is_file()) and not any(row.startswith(one + "/") for one in out):
+                out.append(row.rstrip("/"))
+        elif row.endswith("/index.html"):           # only some files of a folder are made here: its page and what it loads
+            beside = row[:-len("index.html")]
+            out += [other.rstrip("/") for other in listed if other.startswith(beside)]
+    if ".env" in listed:
         out.append(".env")
-    return out
+    return list(dict.fromkeys(out))
 
 
 def _files(folder: str, rel: str) -> list[str]:
@@ -230,15 +241,34 @@ def _requirements(folder: str, name: str, seen: Optional[set[str]] = None) -> tu
     return out, project
 
 
+def _node_folders(item: Bag) -> list[str]:
+    """Where the app's Node packages go: next to the program it starts, which can be a part of the repository with a
+    ``package.json`` of its own, and at the top when that one asks for something too."""
+    folder, top = item.app.folder, json.loads(_show(item.app.folder, "package.json") or "{}")
+    script = next((a for a in item.app.launch.argv if a.endswith((".mjs", ".js", ".cjs"))), "")
+    script = re.sub(r"[\\/]+", "/", script)
+    base = re.sub(r"[\\/]+", "/", folder).rstrip("/") + "/"
+    rel = script[len(base):] if script.lower().startswith(base.lower()) else script
+    near = next((p.as_posix() for p in Path(rel).parents if p.as_posix() not in (".", "/") and not p.is_absolute()
+                 and _show(folder, f"{p.as_posix()}/package.json") is not None), "")
+    spaces = top.get("workspaces") or []
+    if not near or near in (spaces if isinstance(spaces, list) else spaces.get("packages") or []):
+        return ["."] if top.get("dependencies") or spaces or item.kind == "writer" else []
+    return [near, *(["."] if top.get("dependencies") else [])]
+
+
 def packages(item: Bag, *, python: str = "3.13") -> dict[str, Any]:
     """What ``travel_node.py install`` needs to leave the app ready on another machine."""
     app, folder = item.app, item.app.folder
     if item.kind in ("node", "writer"):
-        lock = _show(folder, "package-lock.json")
-        manifest = json.loads(_show(folder, "package.json") or "{}")
-        kind = "node" if item.kind == "writer" or manifest.get("dependencies") or manifest.get("workspaces") else "none"
-        spec: dict[str, Any] = {"kind": kind, "npm": ["--include=dev"] if item.kind == "writer" else ["--omit=dev"]}
-        mark = lock or json.dumps(manifest.get("dependencies"))
+        folders = _node_folders(item)
+        spec: dict[str, Any] = {"kind": "node" if folders else "none", "npm": ["--include=dev"] if item.kind == "writer" else ["--omit=dev"]}
+        if folders not in ([], ["."]):
+            spec["folders"] = folders
+        mark = "".join(_show(folder, f"{sub}/package-lock.json".removeprefix("./")) or json.dumps(
+            json.loads(_show(folder, f"{sub}/package.json".removeprefix("./")) or "{}").get("dependencies")) for sub in folders)
+        if spec.get("folders"):
+            mark += revision(folder, app.id)                        # new code replaces the packages inside its folders
     else:
         wanted, project = _requirements(folder, "requirements.txt")
         toml = _show(folder, "pyproject.toml")

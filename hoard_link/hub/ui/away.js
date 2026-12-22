@@ -33,8 +33,14 @@ body.aw-abierta{overflow:hidden}`;
       <iframe name="hoard-away" title="${esc(title)}" allow="clipboard-read; clipboard-write; microphone; camera; fullscreen; geolocation; web-share; autoplay" allowfullscreen></iframe>`;
     frame.querySelector('button').onclick = () => close(true);
     document.body.append(frame); document.body.classList.add('aw-abierta'); frame.querySelector('iframe').src = u.href;
-    frame.querySelector('button').focus({preventScroll: true});
+    frame.querySelector('button').focus({preventScroll: true}); fit();
   }
+  /** With the phone's keyboard open, the app gets the part of the screen that is left. */
+  function fit() {
+    const v = window.visualViewport; if (!frame || !v) return;
+    const less = v.scale < 1.05 && innerHeight - v.height > 80; frame.style.bottom = less ? 'auto' : ''; frame.style.height = less ? v.height + 'px' : ''; frame.style.top = less ? v.offsetTop + 'px' : '';
+  }
+  window.visualViewport?.addEventListener('resize', fit); window.visualViewport?.addEventListener('scroll', fit);
   function close(own) {
     if (!frame) return;
     frame.remove(); frame = null; document.body.classList.remove('aw-abierta'); back?.focus?.({preventScroll: true});
