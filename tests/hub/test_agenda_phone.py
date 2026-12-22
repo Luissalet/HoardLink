@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
@@ -85,6 +85,24 @@ def test_one_hand_is_enough(phone):
     page.get_by_role("button", name="Crear", exact=True).tap()
     page.locator(".cl-lf", has_text="Fisio").wait_for()
     assert page.errors == []
+
+
+def test_the_weeks_are_kept_though_only_the_desk_was_opened(phone):
+    page, hub, _apps, line = phone
+    page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
+    page.evaluate("indexedDB.databases && hoardOffline.last('agenda:ahead')")
+    page.goto(ui_url(hub, "/#mesa"))
+    page.reload()
+    assert wait_for(lambda: page.evaluate("hoardOffline.last('agenda:ahead').then(d => !!d)"), timeout=30)
+    line.up = False
+    context = page.context
+    page.close()
+    again = context.new_page()                                                     # the phone opens it days later, with no signal
+    again.clock.set_system_time(datetime.fromisoformat("2026-12-29T08:00:00+01:00"))
+    again.goto(ui_url(hub, "/#hub/today"))
+    again.locator(".cl-li h3.hoy", has_text="Hoy").wait_for()
+    again.locator('section[data-cell="2026-12-29"] .cl-lf', has_text="devolver el proyector").wait_for()
+    again.locator('section[data-cell="2026-12-30"] .cl-lf', has_text="Presentar la justificación").wait_for()
 
 
 def test_without_a_connection_it_is_read_and_changed(phone):
