@@ -36,8 +36,13 @@ class Rec:
 @pytest.fixture
 def fx(hub):
     """The notify facet with a recorded desktop channel, no quiet hours and a clock both facets share."""
-    hub.facet("today_home")._ops.close()               # the disk and backup watch of this machine sends notices of its own
-    f = hub.facet("notify")
+    ops, f = hub.facet("today_home")._ops, hub.facet("notify")
+    ops.close()                                        # the disk and backup watch of this machine sends notices of its own
+    if ops._thread is not None:
+        ops._thread.join(20)
+    f._db.execute("DELETE FROM notifications")         # and may have sent one already
+    f._db.execute("DELETE FROM sqlite_sequence WHERE name = 'notifications'")
+    f._db.commit()
     f.senders = {c: Rec() for c in CHANNELS}
     f.update_config({"channels": {"windows": {"enabled": True}}})
     hub.facet("spheres").upsert({"id": "personal", "quiet_hours": {"start": "", "end": "", "days": "daily"}})
