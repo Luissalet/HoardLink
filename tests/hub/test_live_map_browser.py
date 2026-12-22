@@ -54,6 +54,26 @@ def test_open_a_window_come_back_and_unfold_the_day(visit):
     page.keyboard.press("Escape")
 
 
+def test_the_windows_say_how_many_work_and_a_night_that_waits_is_not_under_way(visit, monkeypatch):
+    hub, go = visit
+    facet, whole = hub.facet("live_map"), hub.facet("live_map").build
+
+    def build(**more):
+        shot = whole(**more)
+        shot["agents"] = [{"id": f"a{i // 2}", "name": f"agent-{i // 2}", "title": f"Tarea {i}", "since": shot["at"] - 60, "app": "", "space": "s", "task": str(i)} for i in range(4)]
+        shot["night"] = {"state": "working", "window": {"start": "01:30", "end": "07:30"}, "enabled": True, "waiting": 0, "waits": "person"}
+        shot["places"]["kafka"]["work"] = [{"k": "gpu", "since": shot["at"] - 60, "x": "resident reader", "gpu": 1}]
+        shot["places"]["faustus"]["state"] = "running"
+        shot["say"] = facet.say(shot)
+        return shot
+    monkeypatch.setattr(facet, "build", build)
+    page = go("/map")
+    said = lambda app: page.inner_text(f".v[data-app={app}] .v-t")  # noqa: E731
+    page.wait_for_function("document.querySelector('.v[data-app=agora] .v-t').innerText.includes('Tarea')")
+    assert "2 agentes, 4 tareas" in said("agora") and "Modelo cargado" in said("kafka") and "en marcha" not in said("faustus") and "Turno de noche en espera" in said("faustus")
+    assert "Kafka tiene la gráfica ocupada" in page.inner_text(".m-di") and "2 agentes en el Ágora" in page.inner_text(".m-di")
+
+
 def test_a_phone_and_a_browser_without_webgl(visit):
     _hub, go = visit
     phone = go("/map?app=kafka", 390, 844)
