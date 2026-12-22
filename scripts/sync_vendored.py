@@ -139,6 +139,8 @@ JS_COMPANIONS = {
     "tz.py": ("_data/zones.json",),
     "materials.js": ("family-materials.json",),
     "family-materials.json": ("materials.js",),
+    "fam_milestones.py": ("fam_materials.py", "milestones.js", "materials.js", "family-materials.json"),
+    "milestones.js": ("materials.js", "family-materials.json"),
     "fam_prose.py": ("_data/prose.json", "text.py", "prose.js", "prose-data.js"),      # both written by build_prose_data.py
     "prose.js": ("prose-data.js",),
     "prose-data.js": ("prose.js",),
