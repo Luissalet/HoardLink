@@ -56,7 +56,7 @@ export const suffixOf = (type) => { const fmt = splitType(type)?.[1] ?? ""; retu
 
 // ---- the manifest ---------------------------------------------------------------------------------------------------
 const CONTENT_MARKS = ["path", "text", "url", "json"];
-const MARKS = new Set([...CONTENT_MARKS, "uri", "origin", "id", "revision", "title", "name", "type", "format", "into", "project", "lang", "folder", "job"]);
+const MARKS = new Set([...CONTENT_MARKS, "uri", "origin", "source", "source_url", "author", "license", "id", "revision", "title", "name", "type", "format", "into", "project", "lang", "folder", "job"]);
 /** The names of the marks anywhere in `value`. */
 export function marksIn(value) {
   if (typeof value === "string") {

@@ -240,7 +240,9 @@ def is_textual(type_: str) -> bool:
 # ---------------------------------------------------------------------------------------------------------------------
 CONTENT_MARKS = frozenset({"path", "text", "url", "json"})
 THING_MARKS = frozenset({"uri", "origin"})
-MARKS = CONTENT_MARKS | THING_MARKS | {"id", "revision", "title", "name", "type", "format", "into", "project", "lang", "folder", "job"}
+#: Where a material that was on a web page comes from; unknown for one that comes out of an app.
+WEB_MARKS = frozenset({"source", "source_url", "author", "license"})
+MARKS = CONTENT_MARKS | THING_MARKS | WEB_MARKS | {"id", "revision", "title", "name", "type", "format", "into", "project", "lang", "folder", "job"}
 _WHOLE = re.compile(r"^\$([a-z_]+)(\?)?$")
 _INSIDE = re.compile(r"\$\{([a-z_]+)\}")
 _DROP = object()

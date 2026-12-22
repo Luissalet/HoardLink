@@ -87,6 +87,14 @@ def put(target: dict[str, Any], path: str, value: Any) -> None:
     target[parts[-1]] = value
 
 
+def web_source(value: Any) -> dict[str, str]:
+    """Where a loose material was on the web: ``{url, title, author, site, published, license}``, only what is known."""
+    if not isinstance(value, dict) or not re.match(r"^https?://\S+$", str(value.get("url") or "")):
+        return {}
+    return {k: " ".join(str(value[k]).split())[:1000 if k == "url" else 300] for k in ("url", "title", "author", "site", "published", "license")
+            if isinstance(value.get(k), str) and value[k].strip()}
+
+
 class Runner:
     def __init__(self, facet: Any):
         self.facet = facet
@@ -144,6 +152,8 @@ class Runner:
             source = args.get("origin")
             if isinstance(source, dict) and fm.parse_uri(source.get("uri")):
                 start["origin"] = {k: source[k] for k in ("uri", "title", "revision") if source.get(k)}
+            if source := web_source(args.get("source")):
+                start["source"] = source
             holder = reg.loose(start["type"])
         wanted, chosen = str(args.get("to") or "").strip(), str(args.get("route") or "").strip()
         spot = fm.parse_uri(into) if into else None
@@ -540,6 +550,8 @@ class Runner:
         known: dict[str, Any] = {"title": title, "uri": origin.get("uri"), "id": held.get("id") if held.get("uri") else None, "revision": origin.get("revision"),
                                  "into": spot.id if spot else None, "lang": meta.get("lang"), "project": meta.get("project"),
                                  "origin": {"uri": origin["uri"], "revision": str(origin.get("revision") or "")} if origin.get("uri") else None}
+        if source := meta["start"].get("source"):
+            known.update(source=source, source_url=source["url"], author=source.get("author"), license=source.get("license"))
         asked = fm.marks_in(entry["args"])
         if "folder" in asked:                                            # where a tool may leave what it makes, away from the source
             known["folder"] = self.facet.room(flow["flow_id"])
@@ -762,6 +774,8 @@ class Runner:
         if source.get("traits"):
             self.hub.events.emit("world.offer" if meta.get("offers") else "world.changed", {"source": source["uri"], "what": "made", "title": source.get("title"), "id": last,
                                                                                            "result": result.get("uri") or result.get("path"), "type": result.get("type")})
+        if result.get("uri") and (page := (source.get("source") or {}).get("url") or source.get("url")):
+            self.facet.on_web(result["uri"], [{"url": page, "how": "made"}], keep=True)
         self.hub.events.emit("materials.converted", {"id": flow["flow_id"], "title": flow.get("title"), "from": source.get("uri") or source.get("path"),
                                                      "result": result.get("uri") or result.get("path") or result.get("url"), "type": result.get("type"), "app": result.get("app")})
         self._tell(flow, shown)

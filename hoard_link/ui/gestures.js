@@ -1149,8 +1149,17 @@ export async function openThing(thing) {
 const follow_ = (url) => { if (coarse()) location.assign(url); else window.open(url, '_blank', 'noopener'); };
 const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: 'window' } }).catch(complain);
 
-/** How the Hub is told what to convert: a thing by its address, or what the tray holds that is no app's yet. */
-const sourceOf = (thing) => (thing.uri ? { uri: thing.uri } : thing.path ? { path: thing.path } : thing.url ? { url: thing.url } : { text: thing.text });
+/** How the Hub is told what to convert: a thing by its address, or what is no app's yet, with its material and where it was. */
+const sourceOf = (thing) => (thing.uri ? { uri: thing.uri } : { ...(thing.path ? { path: thing.path } : thing.url ? { url: thing.url } : { text: thing.text }),
+  ...(thing.type ? { type: thing.type } : {}), ...(thing.title ? { title: thing.title } : {}), ...(thing.source ? { source: thing.source } : {}) });
+/** What leaves for an app: a page may still have to make it (hoardGestures.prepare(thing, 'convert' | 'tray' | 'night') → thing). */
+const prepared = async (things, purpose) => (typeof g.prepare === 'function' ? (await Promise.all(things.map((thing) => g.prepare(thing, purpose)))).map(asThing).filter(Boolean) : things);
+/** The same way from what the thing has become: through the same tool, to the same kind of result. */
+async function sameWay(route, thing, into) {
+  const last = (r) => [...(r.steps || [])].reverse().find((s) => s.tool !== 'family_material')?.tool; const where = into ? '&into=' + q(into) : '&to=' + q(route.app);
+  const list = thing.uri ? await routesOf(thing.uri, where) : (await ask(`/api/materials/routes?from=${q(thing.type)}${where}`)).routes || [];
+  return (list.find((r) => last(r) === last(route) && r.to === route.to) || {}).id;
+}
 const jobs = new Map();
 const running = () => store.get('jobs') || [];
 const dispatch = (name, detail) => doc.dispatchEvent(new CustomEvent(name, { detail }));
@@ -1190,10 +1199,12 @@ function follow(id, title) {
 const remember = (id, title) => { store.set('jobs', [...running().filter((x) => x.id !== id), { id, title, at: Date.now() }].slice(-8)); return follow(id, title); };
 
 /** convert('hoard://…' | things, {to: 'deck', route, into, args, title}). Resolves with the finished job of each. */
-export async function convert(things, { to, route, into, args, title } = {}) {
+export async function convert(things, { to, route, into, args, title, way } = {}) {
   const list = (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean); const out = [];
-  for (const thing of list) {
+  for (const given of list) {
     try {
+      const [thing] = await prepared([given], 'convert'); if (!thing) continue;
+      if (way && (thing.uri !== given.uri || (!thing.uri && thing.type !== given.type))) route = await sameWay(way, thing, into);
       const job = await ask('/api/materials/convert', { method: 'POST', body: { ...sourceOf(thing), ...(to ? { to } : {}), ...(route ? { route } : {}), ...(into ? { into } : {}), ...(args ? { args } : {}), ...(title ? { title } : {}), lang: lang() } });
       if (job.state === 'needs_input' && !job.id) { answer(thing.title, job, (more) => convert([thing], { to, route: job.route || route, into, title, args: { ...(args || {}), ...more } })); out.push(null); continue; }
       out.push(remember(job.id, job.title || thing.title));
@@ -1203,11 +1214,17 @@ export async function convert(things, { to, route, into, args, title } = {}) {
 }
 /** What only the person knows: a short form, and on with it. */
 const answer = (title, job, submit) => palette({ things: [], form: { to_label: title, does: job.steps?.find((s) => s.state === 'failed')?.does || '', asks: job.asks || [], submit } });
-/** tonight(things, 'what to do', {convert?: {to, route, args}}): the night shift takes it; with `convert`, it runs that conversion. */
+/** tonight(things, 'what to do', {convert?: {to, route, args}, way?}): the night shift takes it; with `convert`, it runs that conversion. */
 export async function tonight(things, instruction = '', extra = {}) {
-  const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && x.uri);
+  const list = []; const { way, ...more } = extra;
   try {
-    for (const thing of list) await ask('/api/night/queue', { method: 'POST', body: { uri: thing.uri, ...(thing.title ? { title: thing.title } : {}), ...(instruction ? { instruction } : {}), ...extra } });
+    for (const given of (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean)) {
+      const [thing] = await prepared([given], 'night'); if (!thing?.uri) continue; const asked = { ...more }; list.push(thing);
+      if (asked.convert && way && thing.uri !== given.uri) { const route = await sameWay(way, thing); if (route) asked.convert = { ...asked.convert, route }; else delete asked.convert; }
+      const what = [instruction, thing.instruction].filter(Boolean).join('\n');
+      await ask('/api/night/queue', { method: 'POST', body: { uri: thing.uri, ...(thing.title ? { title: thing.title } : {}), ...(what ? { instruction: what } : {}), ...asked } });
+    }
+    if (!list.length) return;
     toast(t('queued') + (list.length === 1 && list[0].title ? ': ' + list[0].title : ''), { iconName: 'moon' });
   } catch (error) { complain(error); }
 }
@@ -1233,10 +1250,10 @@ export function askFaustus(things = [], text = '') {
 }
 const copy = (text) => navigator.clipboard?.writeText(text).then(() => toast(t('copied')), complain);
 /** The best way to each kind of result: a person picks what they want, not which app makes it. */
-function destinations(routes) {
-  const best = new Map();
+function destinations(routes, things) {
+  const best = new Map(); const more = (r) => { try { return typeof g.prefer === 'function' ? Number(g.prefer(r, things)) || 0 : 0; } catch { return 0; } };      // a page may know better what one wants of its things
   for (const r of routes) { const key = `${bare(r.to)}|${r.into || ''}|${r.to_label ? plain(allWords(r.to_label)) : ''}`; const known = best.get(key); if (!known || (r.score ?? 0) > (known.score ?? 0)) best.set(key, r); }
-  return [...best.values()].sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  return [...best.values()].sort((a, b) => (b.score ?? 0) + more(b) - (a.score ?? 0) - more(a));
 }
 const pathOf = (r) => { const seen = []; for (const s of r.steps || []) { const n = names[s.app] || shortName(s.app_name) || appName(s.app); if (seen[seen.length - 1] !== n) seen.push(n); } return seen.join(', '); };
 const timeOf = (r) => (r.seconds ? (r.seconds < 90 ? `${Math.max(1, Math.round(r.seconds))} s` : `${Math.round(r.seconds / 60)} min`) : r.time ? t(r.time) : '');
@@ -1341,7 +1358,7 @@ export function preview(what, options = {}) {
         row(t('project'), one?.project?.title), row(t('from'), from ? from.title || appName((parse(from.uri) || {}).app) : ''),
         ...(one?.embedded_in?.length ? [el('h3', null, t('within')), ...one.embedded_in.slice(0, 6).map((x) => el('button.h-fila', { type: 'button', title: x.title, onclick: leaveTo(() => openThing({ uri: x.uri, title: x.title, app: x.app })) }, mark(x.app), el('span.h-crece', null, x.title), el('small', null, appName(x.app))))] : []),
         ...(earlier.length ? [el('h3', null, t('earlier')), ...earlier.slice(0, 5).map((v) => el('button.h-fila', { type: 'button', title: t('compare'), onclick: () => compareSince(thing, v) }, icon('compare'), el('span.h-crece', null, when(v.since)), v.title && v.title !== thing.title ? el('small', null, v.title) : null))] : []),
-        ...(routes.length ? [el('h3', null, t('convert')), ...destinations(routes).slice(0, 9).map((r) => el('button.h-fila', { type: 'button', title: [both(r.does), pathOf(r)].filter(Boolean).join('. '), onclick: () => take(r, [thing]) }, icon(r.to), el('span.h-crece', null, labelOf(r)), el('small', null, timeOf(r))))] : [])].filter(Boolean));
+        ...(routes.length ? [el('h3', null, t('convert')), ...destinations(routes, [thing]).slice(0, 9).map((r) => el('button.h-fila', { type: 'button', title: [both(r.does), pathOf(r)].filter(Boolean).join('. '), onclick: () => take(r, [thing]) }, icon(r.to), el('span.h-crece', null, labelOf(r)), el('small', null, timeOf(r))))] : [])].filter(Boolean));
     };
     paintCard();
     if (thing.uri) { thingOf(thing.uri).then((x) => { one = x; paintCard(); }, () => {}); routesOf(thing.uri).then((r) => { routes = r; paintCard(); }, () => {}); earlierOf(thing.uri).then((v) => { earlier = v; if (v.length) paintCard(); }); }
@@ -1381,7 +1398,7 @@ const blockName = (b) => ({ image: ['Imagen', 'Image'], gallery: ['Imágenes', '
 /** Take a route: at once, or after the data only the person knows. */
 function take(route, things, into) {
   if ((route.asks || []).some((a) => a.required)) { pal?.close(); palette({ things, form: route, into }); return; }
-  convert(things, { route: route.id, to: route.to, ...(into ? { into } : {}) });
+  convert(things, { route: route.id, to: route.to, way: route, ...(into ? { into } : {}) });
 }
 
 // ------------------------------------------------------------------------------------------------------------ what can be done
@@ -1431,7 +1448,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
   if (pal) { pal.close(); return null; }
   let on = only ? [] : things ? (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean) : selected();
   let plans = []; let goals = null; const spread = new Set();                     // what the sentence asks for, and what can be done with the thing
-  const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let stepped = false; let asking = null; let routes = []; let apps = []; let formats = []; let earlier = []; let found = []; const fromProviders = new Map();
+  const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let stepped = false; let asking = null; let routes = []; let apps = []; let formats = []; let earlier = []; let found = []; let spots = []; const fromProviders = new Map();
   const box = windowed('h-paleta', t('actions'), { onclose: () => { pal = null; controller?.abort(); clearTimeout(timer); if (before && before.isConnected && !look) before.focus?.({ preventScroll: true }); } });
   const { panel } = box;
   const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'lista' }); input.value = query;
@@ -1446,7 +1463,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     head.replaceChildren(icon(on[0].type || on[0].kind), el('span.corta', { style: 'color:var(--hoard-tinta)' }, on.length === 1 ? on[0].title || appName(on[0].app) : t('things', on.length)), on.length === 1 && on[0].app ? el('span', null, appName(on[0].app)) : on[0].from ? el('span.corta', null, both(on[0].from)) : '',
       el('button.h-btn.h-btn-0', { type: 'button', title: t('unselect'), 'aria-label': t('unselect'), onclick: () => drop() }, icon('x')));
   };
-  const drop = () => { on = []; routes = []; formats = []; earlier = []; goals = null; plans = []; header(); later(); render(); input.focus(); };
+  const drop = () => { on = []; routes = []; formats = []; spots = []; earlier = []; goals = null; plans = []; header(); later(); render(); input.focus(); };
   const collect = () => {
     const text = input.value.trim(); const out = way ? [{ id: 'back', group: t('goto'), title: wayText(), detail: wayFrom(), icon: 'previous', keys: BACK_KEYS(), keywords: 'volver atras regresar anterior back return', weight: on.length ? -1 : 20, run: goBack }] : []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
     if (only) return only;
@@ -1458,17 +1475,18 @@ export function palette({ things = null, query = '', form = null, into = null, o
       list.slice(0, cut).forEach((p) => out.push({ ...planRow(p, { things: on, group: g.name, dim: used && !p.used }), weight: 8 + Math.min(6, 2 * p.used) }));
       if (cut < list.length) out.push({ id: 'more:' + g.id, group: g.name, title: lang() === 'es' ? `${list.length - cut} más` : `${list.length - cut} more`, icon: 'down', dim: true, stay: true, run: () => spread.add(g.id) });
     }
-    for (const r of on.length && !goals ? destinations(routes) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
-      run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`, { convert: { to: r.to, route: r.id } }) } });
+    for (const r of on.length && !goals ? destinations(routes, on) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
+      run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`, { convert: { to: r.to, route: r.id }, way: r }) } });
     out.push(...actionRows(on));
+    for (const p of on.length ? spots : []) out.push({ id: 'into:' + p.uri, group: t('add'), title: p.title, detail: [appName(p.app), both(p.route.does)].filter(Boolean).join(', '), icon: p.type, hint: both(p.route.does), weight: 3, keywords: [allWords(p.route.does), ALSO[bare(p.type)], 'anadir meter add into'].join(' '), run: () => take(p.route, on, p.uri) });
     if (on.length) out.push(
-      one && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
+      one && (one.uri || one.preview) && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
       one && one.uri && !one.page && { id: 'open', title: one.app && one.app !== info.app ? t('openIn', appName(one.app)) : t('open'), icon: 'open', keywords: 'abrir ir open go', run: () => openThing(one) },
       on.length === 2 && on.every((x) => x.uri || x.text) && { id: 'compare', title: t('compare'), detail: on.map((x) => x.title).filter(Boolean).join(', '), icon: 'compare', weight: 9, keywords: 'comparar diferencias cambios antes despues compare diff changes before after', run: () => compareThings(...on) },
       one && one.uri && earlier.length > 0 && { id: 'changed', title: t('changedIn'), detail: t('since', when(earlier[0].since)), icon: 'compare', keywords: 'comparar diferencias cambios antes version anterior historia compare diff changes before earlier history', run: () => compareSince(one, earlier[0]) },
       ...(one && (one.uri || one.text) ? held.map(heldThing).filter((x) => (x.uri || x.text) && x.uri !== one.uri).slice(0, 4).map((x) => ({ id: 'compare:' + x.tray, title: t('compareWith', x.title || appName(x.app)), icon: 'compare', keywords: 'comparar diferencias bandeja compare diff tray', quiet: true, run: () => compareThings(x, one) })) : []),
       { id: 'ask', title: t('ask'), icon: 'faustus', keywords: 'preguntar chat ayuda ask help agente', run: () => askFaustus(on, '') },
-      movable.some((x) => x.uri) && { id: 'night', title: t('tonight'), icon: 'moon', keywords: 'noche turno terminar acabar night later finish luego', run: () => tonight(on) },
+      movable.some((x) => x.uri || g.prepare) && { id: 'night', title: t('tonight'), icon: 'moon', keywords: 'noche turno terminar acabar night later finish luego', run: () => tonight(on) },
       movable.some((x) => canHear(x, one ? formats : [])) && { id: 'listen', title: t('hear'), icon: 'audio', keywords: 'escuchar oir audio podcast leer voz alta camino lista viaje luego listen later hear read aloud road', run: () => listen(movable) },
       movable.length > 0 && !isOff('tray') && !on[0].tray && { id: 'tray', title: t('toTray'), icon: 'tray', keywords: 'bandeja guardar llevar mover tray keep carry move', run: () => tray.add(on) },
       one && one.uri && { id: 'copy', title: t('copy'), icon: 'copy', keywords: 'copiar enlace direccion copy link address', run: () => copy(one.uri) },
@@ -1476,7 +1494,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     const listed = new Set(found.map((r) => r.uri)); for (const list of fromProviders.values()) out.push(...list.filter((r) => !(r.thing?.uri && listed.has(r.thing.uri))));
     for (const a of apps) if (a.id !== info.app) out.push({ id: 'app-' + a.id, group: t('goto'), title: shortName(a.name), icon: mark(a.id), detail: both(a.tagline || a.short || ''), keywords: `${a.id} ${allWords(a.description || '')} app`, weight: -2, quiet: on.length > 0, run: () => openApp(a.id) });
     out.push(...found);
-    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: /^¿|\?$/.test(text) ? 60 : -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
+    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: /^¿|\?$/.test(text) ? 60 : -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri || g.prepare) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
     return out.filter(Boolean);
   };
   const rank = (row, words, whole) => {
@@ -1524,6 +1542,8 @@ export function palette({ things = null, query = '', form = null, into = null, o
     if (only) return; controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
     const settle = () => { open -= 1; if (!open && controller === mine) { controller = null; render(); } };
     const load = (promise, put) => { open += 1; Promise.resolve(promise).then((v) => { if (controller === mine) { put(v); render(); } }).catch(() => {}).finally(settle); };
+    const from = lead(); const many = text.length >= 2;
+    if (from) load(ask(`/api/materials/places?limit=${many ? 8 : 5}&${from.uri ? 'uri=' + q(from.uri) : 'from=' + q(from.type || (from.url ? 'link/url' : 'text/plain'))}${many ? '&q=' + q(text) : ''}`, { signal: mine.signal }), (d) => { const more = d.places || []; spots = many ? [...more, ...spots.filter((x) => !more.some((y) => y.uri === x.uri))] : more; });
     for (const [id, source] of providers) load((async () => source(text, on, mine.signal))(), (v) => fromProviders.set(id, (v || []).map((r, i) => ({ weight: 4, id: `${id}:${i}`, ...r }))));
     if (text.length >= 4) load(plansFor(text, on.length === 1 ? on[0].uri : '', mine.signal), (list) => { plans = list; }); else plans = [];
     if (text.length >= 2) {
@@ -1584,10 +1604,10 @@ export const tray = {
   items: () => held.map((x) => ({ ...x })),
   async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } else soon(); } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
   async add(things) {
-    const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
+    let list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
     // What is seen of each thing sets off from where it is. It is not moved: a copy of its picture travels to the place it now has below.
     const setOff = M && !M.still() ? list.slice(0, 6).map((x) => { const picture = M.pictureIn(look && x.uri === look.uri ? null : x.el); const r = picture && M.boxOf(picture); if (x.uri && r) lately.set(x.uri, paintedIn(picture)); return r ? { uri: x.uri, flight: null, picture, r } : null; }).filter(Boolean) : [];
-    if (list.length) try { await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); setOff.forEach(carry); } catch (error) { complain(error); }
+    if (list.length) try { list = await prepared(list, 'tray'); await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); setOff.forEach(carry); } catch (error) { complain(error); }
     return tray.items();
   },
   async addFiles(files) {

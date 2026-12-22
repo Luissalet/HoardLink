@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 
 from .. import fam_materials as fm
 from .. import fam_world as fw
+from ..web.urls import normalize_url
 from .contract import app_request, read_token
 from .core import hosted_module
 from .facets import Facet, Reply, Request, deny_anonymous
@@ -59,6 +60,42 @@ _COLUMNS = "uri, app, kind, type, title, summary, updated, created, revision, pr
 
 
 MAX_LIST = 5000
+
+
+#: What a web address is to a thing when its app does not say it.
+_WEB_HOW = {"page": "saved", "link": "saved", "video": "saved", "quote": "highlight", "contact": "about", "product": "watched", "recipe": "saved"}
+WEB_HOWS = ("saved", "highlight", "cites", "about", "watched", "made")
+
+
+def address_key(url: Any) -> str:
+    """A web address as it is compared: no scheme, ``www.``, tracking, fragment or mobile host."""
+    text = str(url or "").strip()
+    host = re.match(r"(?i)^https?://(?:[^/?#@]*@)?([^/?#:]+)", text)
+    if host and host[1].count(".") > 1:
+        parts = host[1].split(".")
+        text = text[:host.start(1)] + ".".join(p for i, p in enumerate(parts) if p.lower() not in ("m", "mobile", "amp") or i >= len(parts) - 2) + text[host.end(1):]
+    return normalize_url(text, strip_www=True).partition("://")[2].rstrip("/")
+
+
+def site_keys(url: Any) -> list[str]:
+    """The keys of the whole site a page is in: the home page of a person is about them on every page of it."""
+    host = address_key(url).split("/", 1)[0].split("?", 1)[0]
+    return [f"site:{host}"] if host else []
+
+
+def web_pages(web: Any, type_: str = "") -> list[tuple[str, str]]:
+    """``(key, how)`` of what an app says in ``web``: an address, ``{url, how}`` or a list of them."""
+    out: list[tuple[str, str]] = []
+    for item in (web if isinstance(web, list) else [web])[:200]:
+        row = item if isinstance(item, dict) else {"url": item}
+        how = str(row.get("how") or "") if row.get("how") in WEB_HOWS else _WEB_HOW.get(fm.split_type(type_)[0], "cites")
+        key = address_key(row.get("url")) if isinstance(row.get("url"), str) else ""
+        if not key:
+            continue
+        out.append((key, how))
+        if how == "about" and "/" not in key and "?" not in key:
+            out.append((f"site:{key}", how))
+    return list(dict.fromkeys(out))
 
 
 class MaterialsFacet(Facet):
@@ -91,6 +128,8 @@ class MaterialsFacet(Facet):
             CREATE INDEX IF NOT EXISTS made_source ON made(source_uri);
             CREATE INDEX IF NOT EXISTS made_result ON made(result_uri);
             CREATE TABLE IF NOT EXISTS receivers (app TEXT PRIMARY KEY, fields TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS webs (key TEXT NOT NULL, uri TEXT NOT NULL, how TEXT NOT NULL, own INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(key, uri, how));
+            CREATE INDEX IF NOT EXISTS webs_uri ON webs(uri);
         """)
         # What the facet ``world`` keeps: the traits of a thing by moment, and of each result the moment and the traits it was made with.
         for table, column in (("things", "traits TEXT NOT NULL DEFAULT ''"), ("made", "source_at TEXT NOT NULL DEFAULT ''"), ("made", "reads TEXT NOT NULL DEFAULT ''"),
@@ -362,7 +401,28 @@ class MaterialsFacet(Facet):
         old = self.rows(f"SELECT {_COLUMNS} FROM things WHERE uri=?", (uri,))
         self.write("DELETE FROM things WHERE uri=?", (uri,))
         self.write("DELETE FROM previews WHERE uri=?", (uri,))
+        self.write("DELETE FROM webs WHERE uri=?", (uri,))
         self._changed([self._plain_row(r, gone=True) for r in old])
+
+    # -- the web page a thing is, or speaks of -------------------------------------------------------------------------------------
+    def on_web(self, uri: str, web: Any, *, type_: str = "", keep: bool = False) -> None:
+        """Keep the web addresses of a thing: ``web`` as its app sends it (an address, or ``{url, how}``, or a list). Those of
+        a conversion (``keep``) stay when the app sends its own."""
+        found = web_pages(web, type_)
+        with self._lock:
+            if not keep:
+                self._db.execute("DELETE FROM webs WHERE uri=? AND own=0", (uri,))
+            self._db.executemany("INSERT OR IGNORE INTO webs(key, uri, how, own) VALUES(?,?,?,?)", [(key, uri, how, int(keep)) for key, how in found])
+            self._db.commit()
+
+    def at_web(self, url: str) -> list[dict[str, Any]]:
+        """The things that are at a web address or speak of it: kept rows with ``how``."""
+        keys = [address_key(url), *site_keys(url)]
+        if not keys[0]:
+            return []
+        rows = self.rows(f"SELECT w.how, w.key, {', '.join('t.' + c for c in _COLUMNS.split(', '))} FROM webs w JOIN things t ON t.uri=w.uri "
+                         f"WHERE w.key IN ({','.join('?' * len(keys))}) ORDER BY t.updated DESC LIMIT 200", tuple(keys))
+        return [{**self._plain_row(r), "how": r["how"]} for r in rows]
 
     def _keep(self, app: str, rows: list[dict[str, Any]]) -> list[str]:
         """Store the rows; the addresses whose revision is another than the one known."""
@@ -387,6 +447,8 @@ class MaterialsFacet(Facet):
                 stages = fw.clean_stages(r.get("traits"))
                 if stages:
                     self._db.execute("UPDATE things SET traits=? WHERE uri=?", (json.dumps({"stages": stages}, ensure_ascii=False), r["uri"]))
+                if r.get("web") or before is not None:
+                    self.on_web(r["uri"], r.get("web"), type_=str(r["type"]))
             self._db.commit()
         self._changed(told)
         return changed
@@ -832,6 +894,35 @@ class MaterialsFacet(Facet):
                 "routes": [r for r in shown if "blocked" not in r], "unavailable": [r for r in shown if "blocked" in r],
                 **({} if into or (to and to not in reg.names) else {"adds": reg.receivers(start, to)})}
 
+    def places(self, *, uri: str = "", from_: str = "", q: str = "", limit: int = 8) -> dict[str, Any]:
+        """The things that can take a material inside («add it to…»), the ones touched last first, each with the way there."""
+        reg = self.registry()
+        start = self.holder(uri)[0] if uri else reg.loose("/".join(p for p in fm.split_type(from_) if p)) if fm.is_type(from_) else None
+        if start is None:
+            return {"ok": False, "status": 400, "reason": "bad_request", "error": "uri or from is required"}
+        ways: dict[tuple[str, str], Any] = {}
+        for app, entry in reg.accepts:
+            spot = (app, entry["into"])
+            if entry["into"] and spot not in ways:
+                ways[spot] = next(iter(reg.routes(start, "", into=spot, status=self.status, trust=self.trust(), limit=1, outside=False)), None)
+        ways = {spot: route for spot, route in ways.items() if route is not None and not route.blocked}
+        if not ways:
+            return {"ok": True, "places": []}
+        words = [w for w in fm._fold(q).split() if w][:6]
+        where = " OR ".join("(app=? AND kind=?)" for _ in ways)
+        rows = self.rows(f"SELECT {_COLUMNS} FROM things WHERE ({where}) {' '.join('AND folded LIKE ?' for _ in words)} ORDER BY updated DESC LIMIT 200",
+                         (*(part for spot in ways for part in spot), *(f"%{w}%" for w in words)))
+        out, each = [], {}
+        for r in rows:
+            if r["uri"] == uri or (each.get((r["app"], r["kind"]), 0) >= 3 and not words):
+                continue
+            each[(r["app"], r["kind"])] = each.get((r["app"], r["kind"]), 0) + 1
+            out.append({"uri": r["uri"], "title": r["title"], "type": r["type"], "app": r["app"], "app_name": reg.names.get(r["app"], r["app"]), "kind": r["kind"],
+                        "updated": r["updated"], "route": reg.describe(ways[(r["app"], r["kind"])], self.status)})
+            if len(out) >= max(1, min(40, limit)):
+                break
+        return {"ok": True, "places": out}
+
     # -- what flows asks of this facet ------------------------------------------------------------------------------------------------------
     def flow_step(self, *args: Any) -> dict[str, Any]:
         return self.runner.flow_step(*args)
@@ -967,6 +1058,8 @@ class MaterialsFacet(Facet):
         if path == "/api/materials/routes":
             return self.routes(uri=req.q("uri") or "", from_=req.q("from") or "", to=req.q("to") or "", into=req.q("into") or "", limit=req.q_int("limit", 0),
                                outside=req.q_bool("outside"))
+        if path == "/api/materials/places":
+            return self.places(uri=req.q("uri") or "", from_=req.q("from") or "", q=req.q("q") or "", limit=req.q_int("limit", 8))
         if path == "/api/materials/convert":
             return self.runner.conversion(req.q("id")) if req.q("id") else self.runner.conversions(req.q_int("limit", 20))
         if path == "/api/materials/convert/file":
