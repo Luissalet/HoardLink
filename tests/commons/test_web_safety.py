@@ -114,6 +114,12 @@ def test_pinned_transport_connects_to_the_checked_address_whatever_the_name_says
         assert site.hits[0][2]["host"] == f"never-resolves.invalid:{site.port}"      # the name stays in the Host header
 
 
+def test_the_list_of_authorities_is_read_once_for_every_request_with_the_same_settings():
+    from hoard_link.web.safety import _tls_context
+    assert _tls_context(True, False) is _tls_context(True, False)
+    assert _tls_context(True, True) is not _tls_context(True, False)      # the pool writes the protocols it offers into it
+
+
 def test_pinned_transport_streams_the_body():
     httpx = pytest.importorskip("httpx")
     with Site({"/big": (200, {"Content-Type": "text/plain"}, b"x" * 100_000)}) as site:
