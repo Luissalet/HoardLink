@@ -178,6 +178,12 @@ class ProposalsFacet(Facet):
             self._read[str(path)] = (mark, now, rows)
         return rows
 
+    def _has_them(self, app_id: str) -> bool:
+        """Whether the app has proposals at all. Not knowing it, it is asked."""
+        listed = self.hub.app_tools(app_id)
+        rows = listed.get("tools") if listed.get("ok") else None
+        return not isinstance(rows, list) or not rows or any(isinstance(t, dict) and t.get("name") == "proposal_list" for t in rows)
+
     def _ask(self, app_id: str) -> None:
         """Ask an app on another machine, in the background; its last answer serves meanwhile."""
         with self._lock:
@@ -188,6 +194,10 @@ class ProposalsFacet(Facet):
 
         def work() -> None:
             try:
+                if not self._has_them(app_id):
+                    with self._lock:
+                        self._remote[app_id] = {**self._remote.get(app_id, {}), "asked": time.time()}
+                    return
                 res = self.hub.call_app(app_id, "proposal_list", {"status": ",".join(STATUSES), "limit": 200}, timeout=20.0)
                 found = (res.get("result") or {}).get("proposals") if res.get("ok") else None
                 with self._lock:

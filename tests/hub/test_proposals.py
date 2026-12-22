@@ -23,7 +23,7 @@ def store(hub, app_id, docs, **more):
 @pytest.fixture
 def family(tmp_path):
     docs = {"1": {"title": "Lista", "text": "Uno"}}
-    live = FakeApp("notes", tools=[{"name": n, "annotations": {"readOnlyHint": n.endswith("get")}} for n in ("proposal_open", "note_set", "note_get")])
+    live = FakeApp("notes", tools=[{"name": n, "annotations": {"readOnlyHint": n.endswith("get")}} for n in ("proposal_open", "proposal_list", "note_set", "note_get")])
     old = FakeApp("old", tools=[{"name": "note_set", "annotations": {}}, {"name": "note_get", "annotations": {"readOnlyHint": True}}],
                   handlers={"note_set": lambda a: {"done": a}, "note_get": lambda a: {"seen": a}})
     hub = make_hub(tmp_path, [live, old], extra_apps=["asleep"])
@@ -132,6 +132,17 @@ def test_the_mode_travels_and_an_app_without_proposals_is_not_written(family):
     assert status == 409 and no["code"] == "proposals_unsupported"
     assert http(url + "/api/apps/old/call", {"tool": "note_get", "arguments": {"b": 1}}, head)[1]["result"] == {"seen": {"b": 1}}
     assert http(url + "/api/apps/old/call", {"tool": "note_set", "arguments": {"c": 1}}, {"Authorization": head["Authorization"]})[1]["result"] == {"done": {"c": 1}}
+
+
+def test_an_app_that_has_no_proposals_is_not_asked_for_them(family, monkeypatch):
+    hub, *_ = family
+    facet, asked = hub.facet("proposals"), []
+    monkeypatch.setattr(facet, "_away", lambda app: app.id == "old")
+    monkeypatch.setattr(hub, "call_app", lambda *a, **k: asked.append(a) or {"ok": False, "error": "Unknown tool"})
+    facet.list({})
+    assert wait_for(lambda: (facet._remote.get("old") or {}).get("asked")) and not facet._asking
+    facet.list({})
+    assert asked == [] and facet._has_them("notes") and facet._has_them("asleep")              # not knowing it, it is asked
 
 
 def test_an_app_on_another_machine_is_asked_and_remembered(family, monkeypatch, tmp_path):

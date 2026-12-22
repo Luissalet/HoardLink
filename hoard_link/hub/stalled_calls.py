@@ -51,6 +51,9 @@ _MOMENT = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z
 _AWAY = re.compile(r"not reachable|connection ?refused|connecterror|winerror 100(?:60|61)|timed out|not_running|app[-_]closed|"
                    r"is not running, so its data|actively refused|failed to establish|no route to host", re.I)
 
+_MISSING = re.compile(r"unknown tool|no such tool|tool not found|has no tool", re.I)
+OVER_S = 1800.0             # a held call nobody has asked for again in this long, and twice its wait, is no longer a fault
+
 _TEXT = {
     "es": {"away_title": "{app} está cerrada", "away_body": "{callers} la necesita. Al abrirla se reanuda solo.",
            "call_title": "{caller}: falla siempre lo mismo en {app}", "call_body": "{tool}: {error}"},
@@ -76,6 +79,11 @@ def _steady(value: Any) -> Any:
 def call_key(caller: str, app: str, tool: str, args: Any) -> str:
     text = json.dumps(_steady(args or {}), ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(f"{caller}\0{app}\0{tool}\0{text}".encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def missing_tool(error: Any) -> bool:
+    """The app does not have what it is asked for: an older version of it, or a caller that should not ask."""
+    return bool(_MISSING.search(str(error or "")))
 
 
 def app_away(res: dict[str, Any]) -> bool:
@@ -360,8 +368,18 @@ class StalledCallsFacet(Facet):
         return len(rows)
 
     # -- what is held ----------------------------------------------------------
+    def _forget_over(self, now: float) -> None:
+        """Whoever called has stopped calling: nothing is failing any more."""
+        with self._lock:
+            over = [k for k, r in self._rows.items() if r["held"] and r["kind"] == "call"
+                    and now - max(r["last_at"], r["last_asked"] or 0.0) > max(OVER_S, 2 * WAITS_S[min(r["step"], len(WAITS_S)) - 1])]
+            rows = [self._rows.pop(k) for k in over]
+        for row in rows:
+            self._resumed(row)
+
     def status(self) -> dict[str, Any]:
         now = self.clock()
+        self._forget_over(now)
         with self._lock:
             rows = [dict(r) for r in self._rows.values() if r["held"]]
         out = []
@@ -385,14 +403,23 @@ class StalledCallsFacet(Facet):
             if not rows[0]["checks_itself"]:
                 self._look(app)                         # it may be another one by now, even if nobody has called since
             who, away = list(dict.fromkeys(self._who(c) for r in rows for c in r["callers"]))[:3], any(r["checks_itself"] for r in rows)
-            es, en = ", ".join(who[:-1]) + (" y " if len(who) > 1 else "") + who[-1], ", ".join(who[:-1]) + (" and " if len(who) > 1 else "") + who[-1]
-            some = len(who) > 1
-            text = ({"es": f"Está cerrada y {es} la {'necesitan' if some else 'necesita'}", "en": f"It is closed and {en} {'need' if some else 'needs'} it"} if away
-                    else {"es": f"Falla siempre igual lo que le {'piden' if some else 'pide'} {es}; se reintenta al actualizarla o reiniciarla", "en": f"What {en} {'ask' if some else 'asks'} of it always fails the same way; it is tried again when it is updated or restarted"})
+            both = {"es": [{"Hub": "el Hub"}.get(w, w) for w in who], "en": [{"Hub": "the Hub"}.get(w, w) for w in who]}
+            es, en = (", ".join(l[:-1]) + (f" {link} " if len(l) > 1 else "") + l[-1] for l, link in ((both["es"], "y"), (both["en"], "and")))
+            lacks = not away and all(missing_tool(r["error"]) for r in rows)
+            some, name = len(who) > 1, re.sub(r"['’]s Hoard$", "", str(rows[0]["app_name"]))
+            if away:
+                text = {"es": f"Está cerrada y {es} la {'necesitan' if some else 'necesita'}", "en": f"It is closed and {en} {'need' if some else 'needs'} it"}
+                brief = {"es": f"{name} está cerrada y {es} la {'necesitan' if some else 'necesita'}", "en": f"{name} is closed and {en} {'need' if some else 'needs'} it"}
+            elif lacks:
+                text = {"es": f"No sabe hacer lo que le {'piden' if some else 'pide'} {es}: hay que actualizarla", "en": f"It cannot do what {en} {'ask' if some else 'asks'} of it: it has to be updated"}
+                brief = {"es": f"{name} no sabe hacer lo que le {'piden' if some else 'pide'} {es}: actualízala", "en": f"{name} cannot do what {en} {'ask' if some else 'asks'} of it: update it"}
+            else:
+                text = {"es": f"Falla lo que le {'piden' if some else 'pide'} {es}. Puedes volver a intentarlo, y se intenta solo cuando se actualice o se reinicie", "en": f"What {en} {'ask' if some else 'asks'} of it fails. You can try again, and it is tried by itself when it is updated or restarted"}
+                brief = {"es": f"{name} falla en lo que le {'piden' if some else 'pide'} {es}: volver a intentar", "en": f"{name} fails at what {en} {'ask' if some else 'asks'} of it: try again"}
             error = str(rows[0]["error"] or "")[:200]
-            out.append({"kind": "calls", "code": "calls_held", "app": app, "name": rows[0]["app_name"], "text": text, "reason_text": None if away or not error else {"es": error, "en": error},
-                        "href": "#hub/trace_graph", "launchable": away,
-                        **({} if away else {"act": {"label": {"es": "Volver a intentar", "en": "Try again"}, "path": "/api/stalled-calls/retry", "body": {"app": app}}})})
+            out.append({"kind": "calls", "code": "calls_held", "app": app, "name": rows[0]["app_name"], "text": text, "brief": brief, "reason_text": None if away or not error else {"es": error, "en": error},
+                        "href": "#hub/apps" if lacks else "#hub/trace_graph", "launchable": away,
+                        **({} if away or lacks else {"act": {"label": {"es": "Volver a intentar", "en": "Try again"}, "path": "/api/stalled-calls/retry", "body": {"app": app}}})})
         return out
 
     def get(self, req: Request) -> Optional[Any]:

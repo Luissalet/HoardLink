@@ -254,3 +254,16 @@ def test_what_is_held_is_one_line_of_what_is_wrong_now(box):
     (row,) = box.facet.attention()
     assert not row["launchable"] and row["act"]["path"] == "/api/stalled-calls/retry" and row["act"]["body"] == {"app": "kafka"}
     assert "no such column" in row["reason_text"]["es"]
+    assert row["brief"]["es"].startswith("Kafka falla en lo que le pide ") and row["brief"]["es"].endswith(": volver a intentar")
+
+
+def test_a_tool_an_app_does_not_have_asks_for_an_update_and_what_nobody_asks_for_is_no_fault(box):
+    lacks = {"ok": False, "status": 404, "error": "Unknown tool: proposal_list"}
+    for _ in range(3):
+        box.call(tool="proposal_list", caller="hub", res=lacks)
+    (row,) = box.facet.attention()
+    assert row["brief"] == {"es": "Kafka no sabe hacer lo que le pide el Hub: actualízala", "en": "Kafka cannot do what the Hub asks of it: update it"} and "act" not in row
+    box.state.now += 1700
+    assert box.facet.attention()
+    box.state.now += 200
+    assert box.facet.attention() == [] and box.hub.emitted[-1][0] == "hub.calls.resumed"           # it has stopped asking
