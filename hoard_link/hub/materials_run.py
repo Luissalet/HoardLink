@@ -332,7 +332,7 @@ class Runner:
             state = "running" if flow["flow_id"] in self._threads else "waiting"
         out = {"ok": True, "id": flow["flow_id"], "state": state, "title": flow.get("title") or "", "to": meta["to"], "route": meta["route"],
                "from": {k: meta["start"][k] for k in ("uri", "path", "url", "type", "title", "revision") if meta["start"].get(k)}, "done": view["completed"],
-               "total": view["total"], "time": meta.get("time"), "steps": steps, "result": None, "created": fm.iso(flow.get("created")), "updated": fm.iso(flow.get("updated"))}
+               "total": view["total"], "time": meta.get("time"), "by": meta.get("by") or "hub", "steps": steps, "result": None, "created": fm.iso(flow.get("created")), "updated": fm.iso(flow.get("updated"))}
         if meta.get("left"):
             out["left"] = meta["left"]
         if meta.get("trial"):

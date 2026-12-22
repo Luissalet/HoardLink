@@ -213,7 +213,7 @@ export async function loadJobs(first = false) {
   const fresh = [];
   for (const j of list) if (j.state !== 'running' && !settled.has(j.id)) { settled.add(j.id); if (!first && D.jobs.some(x => x.id === j.id && x.state === 'running')) fresh.push(j); }
   D.jobs = list; say('jobs');
-  for (const j of fresh) { if (j.state === 'done') { await loadThings(true); loadStale(); } say('settled', j); }
+  for (const j of fresh) { if (j.state === 'done') { await loadThings(true); loadStale(); } if (j.by !== 'orders') say('settled', j); }
   watchJobs();
 }
 export function watchJobs() { clearTimeout(jobTimer); if (D.jobs.some(j => j.state === 'running')) jobTimer = setTimeout(() => loadJobs(), document.hidden ? 5000 : 1100); }
@@ -265,6 +265,7 @@ function listen() {
     'proposal.ready': loadNight, 'proposal.changed': loadNight, 'proposal.closed': loadNight, 'night.ready': loadNight, 'night.piece.ready': loadNight,
     'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'desk.changed': loadDesk, 'hub.agenda.changed': () => say('agenda'),
     'agent.write': () => say('changes'), 'agent.undo': () => say('changes'), 'changes.undone': () => { say('changes'); loadThings(); }, 'changes.cut': () => say('changes'),
+    'order.started': () => say('orders'), 'order.piece.ready': () => say('orders'), 'order.piece.stopped': () => say('orders'), 'order.changed': () => say('orders'), 'order.done': () => { say('orders'); loadThings(); },
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),
   };
   for (const [n, fn] of Object.entries(names)) es.addEventListener(n, () => soon(n, () => fn()));

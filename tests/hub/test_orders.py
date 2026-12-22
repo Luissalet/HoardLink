@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import struct
 import threading
 import time
 from pathlib import Path
@@ -349,3 +351,28 @@ def test_colours_are_measured_in_pictures_and_models(tmp_path):
         box.writestr("3D/3dmodel.model", '<model><resources><basematerials id="1"><base name="a" displaycolor="#C01420FF"/></basematerials></resources></model>')
     assert mesh_colours(str(tmp_path / "m.3mf")) == [(192, 20, 32)]
     assert Path(tmp_path / "m.3mf").exists()
+
+
+def test_colours_painted_on_the_points_of_a_model_count(tmp_path):
+    red, points = (0.7, 0.1, 0.12), 9
+    blob = struct.pack("<3f", *red) * points
+    scene = json.dumps({"asset": {"version": "2.0"}, "bufferViews": [{"buffer": 0, "byteLength": len(blob)}], "accessors": [{"bufferView": 0, "componentType": 5126, "count": points, "type": "VEC3"}],
+                        "meshes": [{"primitives": [{"attributes": {"COLOR_0": 0}}]}]}).encode()
+    scene += b" " * (-len(scene) % 4)
+    path = tmp_path / "m.glb"
+    path.write_bytes(struct.pack("<4sII", b"glTF", 2, 20 + len(scene) + 8 + len(blob)) + struct.pack("<I4s", len(scene), b"JSON") + scene + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
+    assert mesh_colours(str(path)) == [(178, 26, 31)]
+
+
+def test_the_original_goes_before_its_copies_and_what_is_named_can_be_taken_away(house):
+    hub = house["hub"]
+    facet, words = hub.facet("orders"), "haz el retrato de Odila Brenn"
+    first = facet.plan({"words": words})
+    assert [t["uri"] for t in first["things"]] == ["hoard://novel/character/1"] and first["things"][0]["named"] is True
+    done = _until(hub, facet.begin({"words": words})["order"]["id"], "deciding", "stopped")
+    assert done["state"] == "deciding" and ("actor", "1") in house["studio"].things          # the studio has its own copy of her now
+    hub.facet("materials").refresh_all()
+    assert [t["uri"] for t in facet.plan({"words": words})["things"]] == ["hoard://novel/character/1"]
+    assert next(k for k in facet.kinds()["kinds"] if k["id"] == "figure")["things"] == ["hoard://novel/character/1"]
+    left = facet.plan({"words": words, "without": ["hoard://novel/character/1"]})
+    assert "hoard://novel/character/1" not in [t["uri"] for t in left["things"]]

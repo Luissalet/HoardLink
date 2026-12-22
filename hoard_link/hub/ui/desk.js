@@ -5,11 +5,13 @@ import * as Board from '/ui/desk_board.js';
 import * as News from '/ui/desk_news.js';
 import * as Night from '/ui/desk_night.js';
 import * as Panel from '/ui/desk_panel.js';
+import * as Made from '/ui/order_strip.js';
 import * as Time from '/ui/desk_time.js';
 import * as Shortcuts from '/ui/shortcuts_desk.js';
 
 let root, lz, grid, G = null;
 export const gestures = () => G;
+export const other = {selection: () => [], actions: () => []}; // what another page of this frame has chosen and can do
 
 export function mount(host) {
   root = host;
@@ -38,6 +40,7 @@ export function mount(host) {
   phone.addEventListener('change', () => { bar(); Night.draw(); Board.draw(); Panel.draw(true); });
   Shortcuts.start(() => { left(); bar(); }); bar(); left(); Panel.draw(); fromHash(); start().then(() => { Night.draw(); empty(); fromHash(); });
   import('/api/family/gestures.js').then(m => { G = {...window.hoardGestures, ...m}; Board.setPainter(G); Night.setPainter(G); Night.draw(); hook(); }).catch(e => console.error('gestures', e));
+  Made.start($('.mz-noche', host));
 }
 export const shownNow = () => !root.hidden;
 export function show(yes) { root.hidden = !yes; if (yes) { Board.draw(); Time.draw(); fromHash(); } }
@@ -93,6 +96,7 @@ function acts() {
     {id: 'look', title: {es: 'Vistazo', en: 'Quick look'}, icon: 'eye', keys: tr('Espacio', 'Space'), when: l => l.length > 0, go: look},
     {id: 'open', title: {es: 'Abrir en su app', en: 'Open in its app'}, icon: 'open', keys: 'Intro', when: l => l.length === 1 && !D.day, go: () => open([...V.sel][0])},
     {id: 'ask', title: {es: 'Preguntar', en: 'Ask'}, icon: 'ask', keys: 'P', when: l => l.length > 0 && !D.day, go: question},
+    {id: 'order', title: {es: 'Encargar…', en: 'Have it done…'}, icon: 'orders', keys: 'E', when: () => !D.day, go: () => { location.hash = '#orders/new' + (V.sel.size ? '?' + new URLSearchParams([...V.sel].slice(0, 30).map(u => ['u', u])) : ''); }},
     {id: 'move', title: {es: 'Llevar a…', en: 'Move to…'}, icon: 'move', keys: 'L', when: l => l.length > 0 && !D.day, go: at => toProject(at)},
     {id: 'tray', title: {es: 'A la bandeja', en: 'To the tray'}, icon: 'tray', keys: 'B', when: l => l.length > 0 && !D.day, go: tray},
     {id: 'memory', title: {es: 'Ver en la memoria', en: 'See in the memory'}, icon: 'data', keys: '', when: l => l.length === 1 && !D.day, go: () => memory([...V.sel][0])},
@@ -112,7 +116,7 @@ function toProject(at) {
 }
 function float() {
   const f = $('.mz-flot', root), l = chosen(); f.hidden = !l.length; if (!l.length) return;
-  const h = `<b class="corta">${esc(l.length === 1 ? l[0].title : `${l.length} ${tr('cosas', 'things')}`)}</b>` + acts().filter(a => a.when(l) && ['look', 'ask', 'move', 'open'].includes(a.id)).filter(a => a.id !== 'open' || l.length === 1).map(a => `<button type="button" class="h-btn h-btn-0" data-f="${a.id}">${icon(a.icon)}${esc(L(a.title).replace(' en su app', '').replace(' in its app', ''))}${a.keys ? `<span class="h-tecl">${esc(a.keys)}</span>` : ''}</button>`).join('') + `<button type="button" class="h-btn h-btn-0 h-btn-i" data-f="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-f="x" aria-label="${tr('Soltar', 'Clear')}">${icon('x')}</button>`;
+  const h = `<b class="corta">${esc(l.length === 1 ? l[0].title : `${l.length} ${tr('cosas', 'things')}`)}</b>` + acts().filter(a => a.when(l) && ['look', 'ask', 'order', 'move', 'open'].includes(a.id)).filter(a => a.id !== 'open' || l.length === 1).map(a => `<button type="button" class="h-btn h-btn-0" data-f="${a.id}">${icon(a.icon)}${esc(L(a.title).replace(' en su app', '').replace(' in its app', ''))}${a.keys ? `<span class="h-tecl">${esc(a.keys)}</span>` : ''}</button>`).join('') + `<button type="button" class="h-btn h-btn-0 h-btn-i" data-f="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-f="x" aria-label="${tr('Soltar', 'Clear')}">${icon('x')}</button>`;
   if (f._h !== h) { f.innerHTML = h; f._h = h; }
 }
 
@@ -205,7 +209,7 @@ function keys() {
     if (mod && k.toLowerCase() === 'f' || k === '/') { e.preventDefault(); find(); return; }
     if (mod || e.altKey) return;
     if (k === 'Escape') { if (V.sel.size) clear(); else if (V.pile || V.q) filter({pile: null, q: ''}); else if (D.day) goTo(null); return; }
-    const l = chosen(); if (!l.length) return; const hit = {' ': 'look', Enter: 'open', p: 'ask', l: 'move', b: 'tray', F2: 'title', Delete: 'hide'}[k] || {P: 'ask', L: 'move', B: 'tray'}[k]; const a = hit && acts().find(x => x.id === hit);
+    const l = chosen(); if (!l.length) return; const hit = {' ': 'look', Enter: 'open', p: 'ask', l: 'move', b: 'tray', e: 'order', F2: 'title', Delete: 'hide'}[k] || {P: 'ask', L: 'move', B: 'tray', E: 'order'}[k]; const a = hit && acts().find(x => x.id === hit);
     if (a?.when(l)) { e.preventDefault(); a.go($(`.mz-flot [data-f=${a.id}]`, root)); }
   });
 }
@@ -241,8 +245,8 @@ function hook() {
   const g = window.hoardGestures || (window.hoardGestures = {});
   g.off = [...(Array.isArray(g.off) ? g.off : []), 'search']; // the memory answers through palette.js, with more to say about each hit
   g.ctrlK = true; // the Hub has one palette: this one, with every command of the older one inside (palette.js)
-  g.selection = () => root.hidden ? [] : [...V.sel];
+  g.selection = () => root.hidden ? other.selection() : [...V.sel];
   // What Ctrl K finds is shown on the table; what is already chosen opens in its app.
   g.open = t => { if (!root.hidden && !V.sel.has(t.uri) && D.by.has(t.uri)) go(t.uri); else open(t.uri); return true; };
-  g.actions = () => root.hidden ? [] : acts().filter(a => !['look', 'open', 'ask', 'tray'].includes(a.id)).map(a => ({id: 'desk:' + a.id, title: a.title, icon: a.icon, keys: a.keys, when: () => a.when(chosen()), run: () => a.go()}));
+  g.actions = () => root.hidden ? other.actions() : acts().filter(a => !['look', 'open', 'ask', 'tray'].includes(a.id)).map(a => ({id: 'desk:' + a.id, title: a.title, icon: a.icon, keys: a.keys, when: () => a.when(chosen()), run: () => a.go()}));
 }

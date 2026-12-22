@@ -308,7 +308,7 @@ class Crew:
     @staticmethod
     def _plain(error: Any, app: Optional[str] = None) -> dict[str, str]:
         """An error as the person reads it: what happened and, when it is known, with whom."""
-        text = str(error or "")
+        text, app = str(error or ""), re.sub(r"(?:['’]s)? Hoard$", "", app or "")
         who = app or "la app"
         if "did not start" in text or "cannot be started" in text or "stopped" in text:
             return {"es": f"{app or 'Una app'} no se ha encendido", "en": f"{app or 'An app'} did not start"}
@@ -316,7 +316,9 @@ class Crew:
             return {"es": f"Falta instalar {who}", "en": f"{app or 'An app'} is not installed"}
         if text.startswith("refused: "):
             text = text[9:]
-        return {"es": f"{app or 'La app'} no ha podido: {text[:180]}" if text else f"{app or 'La app'} no ha podido", "en": f"{app or 'The app'} could not: {text[:180]}" if text else f"{app or 'The app'} could not"}
+        if text:
+            return dict.fromkeys(("es", "en"), f"{app}: {text[:200]}" if app else text[:200])
+        return {"es": f"{app or 'La app'} no ha podido", "en": f"{app or 'The app'} could not"}
 
 
 __all__ = ["AT_ONCE", "Changed", "Crew", "HEAVY_AT_ONCE", "TRIES"]

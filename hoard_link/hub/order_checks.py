@@ -101,11 +101,24 @@ def mesh_colours(path: str) -> list[tuple[int, int, int]]:
             factor = (material.get("pbrMetallicRoughness") or {}).get("baseColorFactor")
             if factor:
                 out.append(tuple(round(255 * (c ** (1 / 2.2))) for c in factor[:3]))
+        for listed in {prim["attributes"]["COLOR_0"] for m in scene.get("meshes") or [] for prim in m["primitives"] if "COLOR_0" in prim["attributes"]}:
+            out += _vertex_colours(scene, blob, scene["accessors"][listed])
         for image in scene.get("images") or []:
             if "bufferView" in image:
                 view = scene["bufferViews"][image["bufferView"]]
                 pixels(blob[view.get("byteOffset", 0):view.get("byteOffset", 0) + view["byteLength"]])
     return list(dict.fromkeys(out))
+
+
+def _vertex_colours(scene: dict[str, Any], blob: bytes, accessor: dict[str, Any], most: int = 400) -> list[tuple[int, int, int]]:
+    """The colours painted on the points of a GLB, a sample of them, as every preview of the family shows them."""
+    code, size, top = {5126: ("f", 4, 1.0), 5121: ("B", 1, 255.0), 5123: ("H", 2, 65535.0)}[accessor["componentType"]]
+    view, wide = scene["bufferViews"][accessor["bufferView"]], 4 if accessor["type"] == "VEC4" else 3
+    start, stride, count = view.get("byteOffset", 0) + accessor.get("byteOffset", 0), view.get("byteStride") or size * wide, accessor["count"]
+    out = []
+    for i in range(0, count, max(1, count // most)):
+        out.append(tuple(max(0, min(255, round(255 * v / top))) for v in struct.unpack_from(f"<3{code}", blob, start + i * stride)))
+    return out
 
 
 def _frames(path: str, seconds: float, count: int = 5) -> list[Any]:

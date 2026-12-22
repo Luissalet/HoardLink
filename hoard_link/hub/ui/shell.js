@@ -10,14 +10,14 @@ export const SECTIONS = [
   {id: 'mesa', href: '#mesa', icon: 'shelves', name: ['Mesa', 'Desk']},
   {id: 'agenda', href: '#hub/today', icon: 'deadline', name: ['Agenda', 'Calendar'], routes: ['today']},
   {id: 'map', href: '#map', icon: 'map', name: ['Mapa', 'Map'], routes: ['map']},
-  {id: 'orders', href: '#hub/orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['orders', 'pending_decisions']},
+  {id: 'orders', href: '#orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['making', 'orders', 'pending_decisions']},
   {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
   {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
   {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps', 'can']},
   {id: 'automation', href: '#hub/shortcuts', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'shortcuts', 'jobs', 'rules', 'work', 'flows']},
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
 ];
-const route = () => /^#map(\?|$)/.test(location.hash) ? 'map' : /^#(hub\/|agora)/.test(location.hash) || /^#agora/.test(location.hash) ? (/^#agora/.test(location.hash) ? 'agora' : /^#hub\/([a-z_]+)/.exec(location.hash)?.[1] || 'home') : 'mesa';
+const route = () => /^#orders\b/.test(location.hash) ? 'making' : /^#map(\?|$)/.test(location.hash) ? 'map' : /^#(hub\/|agora)/.test(location.hash) || /^#agora/.test(location.hash) ? (/^#agora/.test(location.hash) ? 'agora' : /^#hub\/([a-z_]+)/.exec(location.hash)?.[1] || 'home') : 'mesa';
 export const section = (r = route()) => r === 'mesa' ? 'mesa' : SECTIONS.find(s => s.routes?.includes(r))?.id || 'system';
 const badges = {};
 export function badge(id, n, on = true) { const v = n ? String(n) : ''; if (badges[id]?.v === v) return; badges[id] = {v, on}; $$(`[data-cuenta="${id}"]`).forEach(b => { b.textContent = v; b.classList.toggle('on', on); }); }
@@ -96,11 +96,18 @@ function here() {
   const r = route(), mesa = r === 'mesa', vivo = r === 'map', agenda = r === 'today'; document.body.dataset.section = section(r);
   $('#sys').hidden = mesa || vivo || agenda; Desk.show(mesa); Agenda.show(agenda); map(vivo); current(); status();
   if (mesa) document.title = tr('Mesa', 'Desk') + ' · Hoard Hub'; else if (agenda) document.title = tr('Agenda', 'Calendar') + ' · Hoard Hub'; else if (!vivo) loadSystem();
+  const making = r === 'making'; if (making) { $('#sys').hidden = true; document.title = tr('Órdenes', 'Orders') + ' · Hoard Hub'; } orders(making);
+}
+let od = null;
+async function orders(yes) { // the page of orders: loaded the first time it is opened
+  if (!od) { if (!yes) return; od = import('/ui/order_desk.js').then(async m => { const host = el('<main id="od" hidden></main>'); $('#mz').after(host); await m.mount(host); return m; }); }
+  (await od).show(route() === 'making');
 }
 export function boot() {
   window.hubSetTheme = theme;
   document.documentElement.lang = lang(); frame(); $('#est').onclick = statusClick; Desk.mount($('#mz')); Agenda.mount($('#ag')); here();
   addEventListener('hashchange', here); addEventListener('popstate', here);
+  on('ordered', n => badge('orders', n));
   on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
   on('summary', () => badge('communication', D.summary?.interrupting?.count || 0));
   Line.start(status, () => { machine(); import('/ui/desk_data.js').then(m => { m.loadThings(); m.loadDesk(); m.loadNight(); m.loadSummary(); }); });

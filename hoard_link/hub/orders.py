@@ -124,12 +124,16 @@ class OrdersFacet(Facet):
         rows = self.materials.rows("SELECT uri, title, type, updated FROM things WHERE length(title) BETWEEN 4 AND 80 ORDER BY length(title) DESC, updated DESC LIMIT 20000")
         order = {t: i for i, t in enumerate(("character", "place", "text", "mesh", "image", "audio", "video", "deck", "table", "document"))}
         found: dict[str, dict[str, Any]] = {}
+        made = self._made()
+
+        def rank(row: dict[str, Any]) -> tuple[bool, int]:
+            return row["uri"] in made, order.get(row["type"].split("/")[0], 99)
         for row in rows:
             title = " ".join(re.findall(r"[a-z0-9ñ]+", fold(row["title"])))
             if len(title) < 4 or f" {title} " not in plain or row["uri"] in taken:
                 continue
             best = found.get(title)
-            if best is None or order.get(row["type"].split("/")[0], 99) < order.get(best["type"].split("/")[0], 99):
+            if best is None or rank(row) < rank(best):
                 found[title] = row
         for title, row in sorted(found.items(), key=lambda p: -len(p[0])):
             if f" {title} " in plain:
@@ -144,8 +148,13 @@ class OrdersFacet(Facet):
         near = {(t.get("project") or {}).get("title") for t in have} - {None}
         rows = self.materials.things(type_=",".join(types), limit=40)["things"]
         rows = [r for r in rows if r["uri"] not in {t.get("uri") for t in have}]
-        rows.sort(key=lambda r: ((r.get("project") or {}).get("title") not in near, r["title"].startswith("_")))
+        made = self._made()
+        rows.sort(key=lambda r: (r["uri"] in made, (r.get("project") or {}).get("title") not in near, r["title"].startswith("_")))
         return rows[:6]
+
+    def _made(self) -> set[str]:
+        """What came out of a conversion: the copy of a character in another app is a worse answer than the character."""
+        return {r["result_uri"] for r in self.materials.rows("SELECT DISTINCT result_uri FROM made WHERE result_uri<>''")}
 
     # -- the plan -------------------------------------------------------------------------------------------------------------------------
     def _registry(self) -> tuple[Any, dict[Any, Any], list[Noun]]:
@@ -222,8 +231,10 @@ class OrdersFacet(Facet):
         answers = args.get("answers") if isinstance(args.get("answers"), dict) else {}
         things = [t for t in (self._thing(r) for r in (args.get("things") or [])[:60]) if t]
         lang = self.lang(args.get("lang")) if args.get("lang") else ""
+        without = {str(u) for u in args.get("without") or []}                  # named in the sentence, and taken away by the person
         for t in self._named(words, things) if words else ():
-            things.append(t)
+            if t["uri"] not in without:
+                things.append(t)
         found = self.reading(words, things, lang)
         questions = []
         for ref in [r for w in found.wants for r in w.refs if "types" in r] + found.refs:
@@ -313,11 +324,9 @@ class OrdersFacet(Facet):
         return [{**{k: v for k, v in t.items() if k not in ("holder", "text", "unused")}, **({"text": t["text"][:200]} if t.get("text") else {})} for t in things]
 
     def _title(self, found: Reading, things: list[dict[str, Any]], pieces: list[dict[str, Any]]) -> str:
-        es, names = found.lang == "es", []
-        for want in found.wants:
-            name = (want.noun.es if es else want.noun.en)
-            if name not in names:
-                names.append(name)
+        es = found.lang == "es"
+        named = [p["name"] for p in sorted(pieces, key=lambda p: p["want"]) if not p["implicit"]] or [{"es": w.noun.es, "en": w.noun.en} for w in found.wants]
+        names = list(dict.fromkeys(n["es" if es else "en"] for n in named))
         used = [t for t in things if not t.get("guessed")] or things
         subject = used[0].get("title") if len(used) == 1 else (used[0].get("project") or {}).get("title") if used else ""
         subject = subject or (f"{len(used)} cosas" if es else f"{len(used)} things") if used else ""
@@ -743,7 +752,7 @@ class OrdersFacet(Facet):
         spent = time.time() - (piece.get("started") or time.time())
         stage = {"check": {"es": "La mira antes de enseñarla", "en": "Looks at it before showing it"}}.get(work.get("stage"))
         return {"step": stage or (now or {}).get("does") or {"es": "Empieza", "en": "Starting"}, "app_name": (now or {}).get("app_name"), "spent_s": round(spent), "try": work.get("try", 1),
-                "part": round(min(0.95, spent / max(1.0, piece["seconds"] * work.get("try", 1))), 3)}
+                "part": 0.97 if stage else round(min(0.95, spent / max(1.0, piece["seconds"] * work.get("try", 1))), 3)}
 
     def view(self, key: str) -> dict[str, Any]:
         order = self.order(key)
@@ -788,10 +797,10 @@ class OrdersFacet(Facet):
 
     def _left(self, order: dict[str, Any]) -> float:
         """How long the longest chain still has."""
-        done: dict[str, float] = {}
+        done, by_id = {}, {p["id"]: p for p in order["pieces"]}
         for p in sorted(order["pieces"], key=lambda p: p["level"]):
             spent = time.time() - p["started"] if p["state"] == "making" and p.get("started") else 0.0
-            own = 0.0 if p["state"] not in OPEN_STATES else max(2.0, p["seconds"] - spent)
+            own = 0.0 if p["state"] not in OPEN_STATES or self._stuck(p, by_id) else max(2.0, p["seconds"] - spent)
             done[p["id"]] = own + max((done.get(a, 0.0) for a in p["after"]), default=0.0)
         return round(max(done.values(), default=0.0), 1)
 
@@ -802,7 +811,8 @@ class OrdersFacet(Facet):
             order = self.order(r["id"])
             shown = [p for p in order["pieces"] if p.get("result") and p["state"] in ("ready", "kept")]
             out.append({**{k: order[k] for k in ("id", "title", "words", "kind", "created", "updated")}, "state": self._state(order), "left_s": self._left(order), **self._counts(order),
-                        "shows": [{"piece": p["id"], "title": p["title"], "type": p["type"], "uri": p["result"].get("uri"), "preview": f"{ROUTE}/preview?order={r['id']}&piece={p['id']}"} for p in shown[:6]]})
+                        "shows": [{"piece": p["id"], "title": p["title"], "type": p["type"], "uri": p["result"].get("uri"), "preview": f"{ROUTE}/preview?order={r['id']}&piece={p['id']}"} for p in shown[:6]]
+                        or [{"title": t["title"], "type": t["type"], "uri": t["uri"], "preview": f"/api/things/preview?uri={quote(t['uri'], safe='')}"} for t in order["things"] if t.get("uri")][:1]})
         body = json.dumps(out, ensure_ascii=False)
         return {"ok": True, "orders": out, "ready": sum(o["ready"] for o in out), "making": sum(o["making"] for o in out), "stopped": sum(o["stopped"] for o in out),
                 "version": hashlib.sha1(body.encode()).hexdigest()[:16]}
@@ -903,11 +913,11 @@ class OrdersFacet(Facet):
 
     # -- orders that are usually given --------------------------------------------------------------------------------------------------------------------------------------------
     def kinds(self) -> dict[str, Any]:
-        """The usual orders, each with things of the person that fit and whether something here can do it."""
-        out = []
+        """The usual orders, each with things of the person that fit."""
+        out, made = [], self._made()
         for kind in KINDS:
             rows = self.materials.things(type_=",".join(kind["of"]), app=kind.get("app", ""), limit=30)["things"]
-            fits = [r for r in rows if not kind.get("kinds") or r["kind"] in kind["kinds"]]
+            fits = sorted((r for r in rows if not kind.get("kinds") or r["kind"] in kind["kinds"]), key=lambda r: r["uri"] in made)
             chosen = [r["uri"] for r in fits[:kind.get("many", 1)]]
             out.append({"id": kind["id"], "name": kind["name"], "words": kind["words"], "of": kind["of"], "many": kind.get("many", 1), "things": chosen,
                         "with": [{k: r[k] for k in ("uri", "title", "app_name", "type")} for r in fits[:6]]})

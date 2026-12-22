@@ -28,10 +28,10 @@ day it is installed, and its things can be ordered by the name it gives them (`t
 
 ## The plan
 
-`POST /api/orders/plan {words, things?, answers?, drop?, lang?, think?}` starts nothing and answers in milliseconds.
+`POST /api/orders/plan {words, things?, without?, answers?, drop?, lang?, think?}` starts nothing and answers in milliseconds.
 
 * `things`: `hoard://` addresses, file paths, web addresses, or `{path|text|url|uri, title?}`. A thing called by its title in the
-  sentence is found by itself (`"named": true`).
+  sentence is found by itself (`"named": true`); `without` lists the addresses of those the person took away.
 * `answers`: by question id. `drop`: pieces to leave out; what is made only from them goes too.
 * `think: true` also asks the language model to read the sentence. Without a model the words are enough for most.
 
