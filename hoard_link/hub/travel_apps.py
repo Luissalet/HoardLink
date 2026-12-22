@@ -6,6 +6,7 @@ what stops working away from the PC. An app can say it itself with ``x-family.tr
 
     "travel": {"ok": false, "why": {"es": "…", "en": "…"}}
     "travel": {"left": ["cache"], "loses": [{"es": "…", "en": "…"}], "folders": [{"name": "media", "path": "%USERPROFILE%/Downloads/X", "env": "X_MEDIA_DIR"}]}
+    "travel": {"ok": true, "extras": ["processor"], "env": {"X_ENGINE": "cpu", "X_MODELS": "{data}/models"}, "after": [["venv/bin/python", "-m", "x.models"]]}
 """
 
 from __future__ import annotations
@@ -82,7 +83,7 @@ KNOWN: dict[str, dict[str, Any]] = {
     "nightingale": {}, "silver": {"left": ["avatar_refs"]}, "vitruvius": {}, "nikias": {}, "seurat": {"left": ["models", "trash"]}, "phidias": {},
     "daguerre": {"left": ["models"], "loses": [_t("Generar imágenes: usa las gráficas del PC.", "Generating images: it uses the PC's graphics cards.")]},
     "baird": {"stays": DEVICE}, "kinect-hoard": {"stays": DEVICE},
-    "boltagon": {"stays": GPU}, "hyde": {"stays": GPU}, "prospero": {"stays": GPU}, "pygmalion": {"stays": GPU},
+    "hyde": {"stays": GPU}, "prospero": {"stays": GPU}, "pygmalion": {"stays": GPU},
     "vulcan": {"stays": _t("Usa Blender y el laminador del PC.", "It uses the PC's Blender and slicer.")},
     "magellan": {"stays": WINDOWS}, "dorian-demo": {"stays": _t("Es una demostración.", "It is a demo.")},
 }
@@ -143,7 +144,8 @@ def bag(app: App) -> Bag:
             stays = stays or WINDOWS
     if app.kind == "window-app" and app.id != "writer":
         stays = stays or WINDOWS
-    return Bag(app, parts, stays, [*known.get("loses", []), *(said.get("loses") or [])], bool(known.get("suggested")), bool(known.get("alone")), kind, known)
+    return Bag(app, parts, stays, [*known.get("loses", []), *(said.get("loses") or [])], bool(said.get("suggested", known.get("suggested"))),
+               bool(known.get("alone")), kind, {**known, **{key: said[key] for key in ("extras", "after", "env") if said.get(key)}})
 
 
 def travellers(apps: Iterable[App], *, placed: Iterable[str] = ()) -> list[Bag]:
@@ -281,8 +283,8 @@ def packages(item: Bag, *, python: str = "3.13") -> dict[str, Any]:
         described = tomllib.loads(toml).get("project", {}) if toml else {}
         if not wanted:
             wanted = [r for r in described.get("dependencies") or [] if not SKIPPED.match(r)]
-        if item.note.get("embed"):
-            wanted += (described.get("optional-dependencies") or {}).get("embed") or []
+        for extra in [*(["embed"] if item.note.get("embed") else []), *(item.note.get("extras") or [])]:
+            wanted += (described.get("optional-dependencies") or {}).get(extra) or []
         if app.id == "atlas":
             wanted += ["openpyxl", "pypdf", "reportlab"]
         isolated = bool(app.launch and "-I" in app.launch.argv)
@@ -359,6 +361,7 @@ def launch(item: Bag, home: str, rows: list[list[str]], *, port: Optional[int] =
         if part.env:
             env[part.env] = f"{there}/{part.into}"
     env = {k: v for k, v in env.items() if not re.search(r"(_GPU|_CUDA)", k)}
+    env.update({k: str(v).replace("{data}", data) for k, v in (item.note.get("env") or {}).items()})
     if item.kind == "writer":
         argv = [f"{there}/scripts/dev-desktop.mjs", "--hub"]
         env.update(WH_USER_DATA_DIR=data, WH_HEADLESS="1", WH_ELECTRON_ARGS=WRITER_SWITCHES)

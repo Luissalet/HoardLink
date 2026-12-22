@@ -81,6 +81,7 @@ Nothing is needed when the manifest has `launch_hint` and `x-family.isolated_ins
 ```json
 "travel": {"ok": false, "why": {"es": "Necesita la impresora.", "en": "It needs the printer."}}
 "travel": {"left": ["cache"], "loses": [{"es": "…", "en": "…"}], "folders": [{"name": "media", "path": "%USERPROFILE%/Downloads/X", "env": "X_MEDIA_DIR"}]}
+"travel": {"ok": true, "suggested": true, "extras": ["processor"], "env": {"X_ENGINE": "cpu", "X_MODELS": "{data}/models"}, "after": [["venv/bin/python", "-m", "x.models"]]}
 ```
 
 `left`: folders that do not travel. `loses`: what it will not do. `folders`: data kept outside its own folder, and the variable that tells
@@ -88,6 +89,9 @@ the app where it is. The built page of an app travels as it is on the PC, wherev
 `index.html`. When the program that starts is a part of the repository with its own `package.json`, its packages go next to it.
 What the PC encrypts with its own key (web sessions, keys of other services) stays on the PC and is not replaced on the way back.
 A LevelDB store, where the page of a desktop app keeps its data, always travels whole, whatever the patterns say.
+For an app that works in another way with no graphics card: `extras`, the optional packages of its `pyproject.toml` that it needs there;
+`env`, its settings there (`{data}` is its folder of data); `after`, commands run once in its folder when it is installed, such as
+fetching its models. `suggested` ticks it on the screen of the trip.
 
 ---
 

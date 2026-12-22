@@ -637,11 +637,28 @@ def test_the_pages_made_here_travel_wherever_they_are(tmp_path):
 
 
 def test_what_stays_says_why(tmp_path):
-    assert travel_apps.bag(app(tmp_path, "boltagon")).stays["es"].startswith("Trabaja con las gráficas")
+    assert travel_apps.bag(app(tmp_path, "hyde")).stays["es"].startswith("Trabaja con las gráficas")
     assert travel_apps.bag(app(tmp_path, "thing", executable="C:\\Apps\\thing.exe")).stays == travel_apps.WINDOWS
     said = app(tmp_path, "other")
     said.family = {"travel": {"ok": False, "why": {"es": "Porque no.", "en": "Because not."}}}
     assert travel_apps.bag(said).stays["es"] == "Porque no."
+
+
+def test_an_app_says_how_it_runs_with_no_graphics_card(tmp_path):
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "1"\ndependencies = ["fastapi"]\n[project.optional-dependencies]\n'
+                                             'processor = ["onnxruntime>=1.22"]\nspeech = ["ctranslate2"]\n')
+    for step in (["init", "-q"], ["add", "-A"], ["-c", "user.name=x", "-c", "user.email=x@x", "commit", "-qm", "one"]):
+        subprocess.run(["git", "-C", str(tmp_path), *step], check=True)
+    voice = app(tmp_path, "boltagon", executable="python3", env={"VOICE_ENGINE": "auto"})
+    voice.folder = str(tmp_path)
+    voice.family = {"travel": {"ok": True, "suggested": True, "left": ["models"], "extras": ["processor"], "after": [["venv/bin/python", "-m", "models"]],
+                               "env": {"VOICE_ENGINE": "cpu", "VOICE_MODELS": "{data}/models"}}}
+    bag = travel_apps.bag(voice)
+    assert bag.stays is None and bag.suggested and "models" in bag.parts[0].patterns
+    spec = travel_apps.packages(bag)
+    assert spec["requirements"] == ["fastapi", "onnxruntime>=1.22"] and spec["after"] == [["venv/bin/python", "-m", "models"]]
+    env = travel_apps.launch(bag, "/home/x/hoard-travel", travel_apps.pairs([bag], "/home/x/hoard-travel"))["env"]
+    assert env["VOICE_ENGINE"] == "cpu" and env["VOICE_MODELS"] == "/home/x/hoard-travel/apps/boltagon/data/models"
 
 
 # ============================================================================================ switching the PC on and off
