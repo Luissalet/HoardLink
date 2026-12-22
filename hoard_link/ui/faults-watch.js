@@ -92,7 +92,9 @@
   // ---------------------------------------------------------------------------------------------- requests
   const local = (url) => { try { const u = new URL(url, location.href); return u.origin === location.origin ? u.pathname + u.search : u.href.split('?')[0]; } catch { return String(url); } };
   const AWAY = /unavailable|not_running|not_built|app_away|offline|no_model|not_configured|hub_|faustus_/i;
-  const mine = (path) => !path.startsWith(here) && !path.startsWith('/api/copilot/');
+  // An app has routes of its own beside those of the common code.
+  const COMMON = /^(faults|gestures|related|known|uri-links|offline|proposals|open|things|embeds?|agenda|theme|player|place|motion|fast|world|modelq?|milestones|material|hub|fonts|voice|caller|undo|spans|comeback)\b|\.(js|css|woff2?)$/;
+  const mine = (path) => !path.startsWith('/api/copilot/') && !(path.startsWith(here) && COMMON.test(path.slice(here.length)));
   function answered(row, status, header, read) {
     row.status = status; row.ms = now() - row.t; row.type = (header('content-type') || '').split(';')[0];
     if (status < 400) { if (row.method === 'GET' && /json/.test(row.type) && row.path.startsWith('/')) { W.asked.delete(row.path); W.asked.set(row.path, now()); if (W.asked.size > 120) W.asked.delete(W.asked.keys().next().value); } else if (row.method === 'POST' && /json/.test(row.type) && row.path.startsWith('/') && mine(row.path)) Promise.resolve(read()).then((text) => { if (text && text.length < 200000) replied(`POST ${row.path} ${row.sent || ''}`, text); }, () => {}); passed(row); return; }

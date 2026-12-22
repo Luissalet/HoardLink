@@ -166,6 +166,19 @@ def test_the_place_of_an_error_in_a_build_without_names(source):
     assert found[0]["file"] == "client/src/Papers.jsx" and abs(found[0]["line"] - 7) <= 3
 
 
+def test_what_a_build_reads_keeps_its_names_and_a_colour_can_come_from_around(source):
+    (source / "client/src/Papers.jsx").write_text((source / "client/src/Papers.jsx").read_text() + "\n" * 40 + "export const Row = ({ uri }) => <b className=\"row-name\">{uri.value.id}</b>;\n", encoding="utf-8")
+    text = "var a=1;" * 80 + "function q({uri:n}){return n.value.id}" + "var b=2;" * 80
+    (source / "client/dist/assets/index-DAVezr12.js").write_text(text, encoding="utf-8")
+    event = {"kind": "page", "name": "TypeError", "message": "Cannot read properties of undefined (reading 'id')", "stack": f"TypeError: x\n    at q (http://127.0.0.1:5200/assets/index-DAVezr12.js:1:{text.index('.id}') + 2})"}
+    found = fault_where.locate(source, {"event": event})[0]
+    assert found["file"] == "client/src/Papers.jsx" and "uri.value.id" in found["text"]
+    rules = [{"selector": ".papers", "sheet": "/assets/i.css", "css": "padding: 8px; color: #333;", "above": True}, {"selector": ".note-line", "sheet": "/assets/i.css", "css": "width: 80px;"}]
+    (source / "client/src/app.css").write_text(".note-line { width: 80px; }\n" + "\n" * 30 + ".papers { padding: 8px; color: #333; }\n", encoding="utf-8")
+    place = {"tag": "b", "role": "b", "name": "", "texts": [], "attrs": {}, "line": [], "rules": rules, "wrong": [{"kind": "contrast"}]}
+    assert fault_where.locate(source, {"place": place})[0]["line"] == 32
+
+
 def test_the_place_of_a_button_whose_text_is_in_a_table(source):
     place = {"tag": "button", "role": "button", "name": "Guardar todos", "texts": ["Guardar todos"], "attrs": {"class": "h-btn save-all"}, "line": [{"tag": "section", "class": "papers"}], "wrong": [{"kind": "dead"}], "rules": []}
     assert fault_where.locate(source, {"place": place})[0]["file"] == "client/src/Papers.jsx"

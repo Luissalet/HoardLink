@@ -157,10 +157,11 @@ export function installFaults(app, { app: appId = "", folder = process.cwd(), ma
   app.use(function hoardFaults(req, res, next) {
     const url = String(req.originalUrl || req.url || ""); const where = url.split("?")[0];
     if (!where.startsWith(`${ROUTE}/`)) {
-      if (where.startsWith("/api/family/") || typeof res.once !== "function") return next();
+      const family = where.startsWith("/api/family/");               // shared code or the app's own: only when it breaks
+      if ((family && /\.(js|css|woff2)$/.test(where)) || typeof res.once !== "function") return next();
       const asked = { site, req, status: 0 }; const chunks = []; const { write, end } = res; const keep = (c) => { if (res.statusCode >= 500 && c && typeof c !== "function" && chunks.length < 3) chunks.push(Buffer.isBuffer(c) ? c.subarray(0, 600).toString("utf8") : String(c).slice(0, 600)); };
       res.write = function (chunk, ...rest) { keep(chunk); return write.call(this, chunk, ...rest); }; res.end = function (chunk, ...rest) { keep(chunk); return end.call(this, chunk, ...rest); };
-      res.once("finish", () => { asked.status = res.statusCode; const text = chunks.join(""); if (asked.status >= 500 && !asked.told && (asked.status === 500 || !AWAY.test(text))) { try { site.saw(null, asked, said(text)); } catch { /* same */ } } });
+      res.once("finish", () => { asked.status = res.statusCode; const text = chunks.join(""); if (asked.status >= 500 && !asked.told && (asked.status === 500 || (!family && !AWAY.test(text)))) { try { site.saw(null, asked, said(text)); } catch { /* same */ } } });
       return asking.run(asked, next);
     }
     const what = where.slice(ROUTE.length + 1);

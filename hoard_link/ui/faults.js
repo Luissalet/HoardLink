@@ -76,6 +76,11 @@ function* rulesOf(sheet) {
 const file = (url) => { try { const u = new URL(url, location.href); return u.origin === location.origin ? u.pathname : u.href; } catch { return ''; } };
 /** The rules of the page that draw it: what somebody would look for in its styles. */
 function drawnBy(node) {
+  const own = rulesFor(node); const paints = (r) => /(^|;)\s*color:/.test(r.css);
+  if (!own.some(paints)) for (let n = up(node); n && n !== doc.body && n !== root; n = up(n)) { const above = rulesFor(n).filter(paints).pop(); if (above) { own.unshift({ ...above, above: true }); break; } }      // its colour comes from around it
+  return own;
+}
+function rulesFor(node) {
   const scope = node.getRootNode(); const sheets = [...(scope.styleSheets || []), ...(scope.adoptedStyleSheets || [])]; const out = [];
   for (const sheet of sheets) {
     const where = sheet.href ? file(sheet.href) : sheet.ownerNode ? '<style>' : '(script)'; if (/family\/theme\.css/.test(where)) continue;

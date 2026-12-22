@@ -153,6 +153,16 @@ def _around(finds: _Finds, text: str, line: int, column: int, score: float) -> N
     if len(row) < 400:                                                # not a minified line: take its neighbours too
         row = "\n".join(rows[max(0, line - 6):line + 5])
         column = sum(len(r) + 1 for r in rows[max(0, line - 6):line - 1]) + column
+    # What is read there keeps its names in a build: «n.value.id» is «uri.value.id» in the source.
+    read = next((m for m in re.finditer(r"[\w$]+((?:\??\.[A-Za-z_$][\w$]*)+)", row[max(0, column - 160):column + 80]) if m.start() <= min(column, 160) <= m.end()), None)
+    if read:
+        reach = min(column, 160) - read.start(1)
+        names = [m.group(0) for m in re.finditer(r"[A-Za-z_$][\w$]*", read.group(1)) if m.start() <= reach]
+        if len(names) > 1 and sum(map(len, names)) > 5:
+            chain = re.compile(r"\??\." + r"\??\.".join(map(re.escape, names)) + r"(?![\w$])")
+            spots = [(name, m.start()) for name, body in finds.texts.items() if Path(name).suffix in CODE - {".py"} and names[-1] in body for m in chain.finditer(body)]
+            for name, where in spots if len(spots) < 5 else []:
+                finds.add(name, finds.line_of(name, where), "bundle", score * 1.4 / len(spots))
     at = max(0, column - 420)
     votes: dict[tuple[str, int], float] = {}
     for m in _WORDS.finditer(row, at, min(len(row), column + 420)):
@@ -254,6 +264,10 @@ def _styles(finds: _Finds, place: dict[str, Any], wrong: list[dict[str, Any]]) -
     sheets = {name: [(m.start(1) + len(m.group(1)) - len(m.group(1).lstrip()), _squeeze(m.group(1)), m.group(2)) for m in _RULE.finditer(text)]
               for name, text in finds.texts.items() if Path(name).suffix in {".css", ".scss"} or (Path(name).suffix in {".html", ".vue", ".svelte", ".js", ".py", ".j2"} and "{" in text and ("<style" in text or ".replaceSync" in text or "css" in name.lower()))}
     for rank, rule in enumerate(reversed(rules)):                     # the last one that applies wins
+        if rule.get("above"):                                         # the colour an element takes from around it
+            if "color" not in props:
+                continue
+            rank = 0
         wanted = _squeeze(rule["selector"])
         named = [p for p in re.findall(r"(?:^|;)\s*([\w-]+)\s*:", rule.get("css") or "")]
         hit = [p for p in named if p in props] or [p for p in named if p.split("-")[0] in base]
