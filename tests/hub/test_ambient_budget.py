@@ -122,11 +122,12 @@ def shot(page):
 @pytest.mark.parametrize("size", SIZES)
 def test_it_can_be_read_from_afar_and_nothing_is_cut(view_page, view, size):
     page = view_page(view, SIZES[size])
-    seen = page.evaluate("""() => { const root = document.getElementById('view'), out = {over: [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight], small: [], animations: document.getAnimations().length, text: root.innerText.length + root.querySelectorAll('img, canvas, svg').length};
+    seen = page.evaluate("""() => { const root = document.getElementById('view'), out = {over: [root.scrollWidth - root.clientWidth, root.scrollHeight - root.clientHeight], small: [], halved: [], animations: document.getAnimations().length, text: root.innerText.length + root.querySelectorAll('img, canvas, svg').length};
         const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
         while (walk.nextNode()) { const e = walk.currentNode.parentElement; if (walk.currentNode.data.trim() && e.getClientRects().length) { const px = parseFloat(getComputedStyle(e).fontSize); if (px < Math.min(%f, innerWidth / 190, innerHeight / 150) * 12) out.small.push([walk.currentNode.data.slice(0, 30), px]); } }
+        for (const e of root.querySelectorAll('.una, .dos')) { const lines = e.clientHeight / parseFloat(getComputedStyle(e).lineHeight); if (Math.abs(lines - Math.round(lines)) > .1) out.halved.push([e.innerText.slice(0, 30), lines]); }
         return out; }""" % ARC)
-    assert seen["over"][0] <= 1 and seen["over"][1] <= 1 and seen["small"] == [] and seen["animations"] == 0 and seen["text"] > 0
+    assert seen["over"][0] <= 1 and seen["over"][1] <= 1 and seen["small"] == [] and seen["halved"] == [] and seen["animations"] == 0 and seen["text"] > 0
 
 
 @pytest.mark.parametrize("view", VIEWS)

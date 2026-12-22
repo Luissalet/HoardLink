@@ -18,7 +18,7 @@ export default {
       img.onerror = () => { picture.remove(); }; picture.append(ctx.tame(img));
     } else if (main.summary) picture.append(el('p', 'gris', main.summary));
     const waits = data.waits.map((w, i) => { const row = el('p', 'dos', w.title, w.expires ? el('span', 'menor aviso', ' ', when(w.expires, 'left')) : null); row.dataset.ambLeast = 2 + i; return row; });
-    const asks = data.waiting ? el('div', 'grupo', el('p', 'aviso una', data.waiting === 1 ? tr('1 espera tu decisión', '1 waits for you') : tr(`${data.waiting} esperan tu decisión`, `${data.waiting} wait for you`)), waits) : null;
+    const asks = data.waiting ? el('div', 'grupo', el('p', 'aviso dos', data.waiting === 1 ? tr('1 espera tu decisión', '1 waits for you') : tr(`${data.waiting} esperan tu decisión`, `${data.waiting} wait for you`)), waits) : null;
     const others = data.things.filter(t => t !== main).map((t, i) => {
       const row = el('div', 'fila', el('span', 'crece una gris', t.title), el('span', 'menor tenue', t.stale ? old() : t.at ? when(t.at, 'ago') : '')); row.dataset.ambLeast = 7 + i; return row;
     });

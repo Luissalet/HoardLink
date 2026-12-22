@@ -13,6 +13,7 @@
   --amb-acento: #cfa14a; --amb-mal: #d0705f; --amb-foto: 1;
 }
 * { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
 html, body { height: 100%; overflow: hidden; background: var(--amb-fondo); }
 body { font-family: "Radio Canada", system-ui, sans-serif; font-size: calc(20 * var(--u)); line-height: 1.24; font-weight: 450; color: var(--amb-tinta);
   font-variant-numeric: tabular-nums; cursor: default; user-select: none; }
@@ -30,6 +31,8 @@ b, strong { font-weight: 600; }
 .aviso { color: var(--amb-acento); }
 .mal { color: var(--amb-mal); }
 .cifra { font-size: calc(46 * var(--u)); line-height: 1; font-weight: 500; letter-spacing: -.01em; }
+/* A row is as high as its words: without room it goes over, the frame sees it and takes away a whole one. */
+.pila, .grupo { grid-auto-rows: max-content; }
 .pila { display: grid; align-content: start; gap: calc(11 * var(--u)); }
 .pila > * { min-width: 0; }
 .grupo { display: grid; gap: calc(11 * var(--u)); padding-top: calc(20 * var(--u)); }

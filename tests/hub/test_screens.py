@@ -14,7 +14,7 @@ from hoard_link.hub import screens_plan as sp
 from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 from hoard_link.hub.screens import ScreensFacet
-from hoard_link.hub.screens_layer import MAX, MIN, Monitor, SimLayer, parse_edid, parse_keys
+from hoard_link.hub.screens_layer import MAX, MIN, Layer, Monitor, SimLayer, parse_edid, parse_keys
 from hoard_link.hub.screens_views import day, desk as desk_view
 from hoard_link.hub.server import make_server
 from hoard_link.hub.waiting import row
@@ -39,7 +39,8 @@ def desk():
 
 
 @pytest.fixture
-def hub(tmp_path):
+def hub(tmp_path, monkeypatch):
+    monkeypatch.setattr("hoard_link.hub.screens.system_layer", Layer)          # its own facet does not look at the monitors of this computer
     for app_id in ("writer", "vulcan", "kafka", "baird"):
         write_manifest(tmp_path / "apps" / app_id, app_id, free_port())
     h = Hub(HubConfig(port=free_port(), data_dir=str(tmp_path / "data"), roots=[str(tmp_path / "apps")], icon_dirs=[], faustus_urls=["http://127.0.0.1:1"],

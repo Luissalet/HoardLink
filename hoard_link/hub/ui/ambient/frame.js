@@ -105,16 +105,22 @@ function paint() {
   try { module.paint(root, data, ctx); fit(); } catch (error) { console.error(view, error); }
   html.dataset.painted = String(Number(html.dataset.painted || 0) + 1);
 }
-/** What does not fit goes away whole, the least important first (data-amb-least="1" is the last to go). */
+/** What does not fit goes away whole, the least important first (data-amb-least="1" is the last to go) of those that make
+    room: with two columns, what is in the short one is not in the way. */
 function fit() {
   const extra = [...root.querySelectorAll('[data-amb-least]')].sort((a, b) => b.dataset.ambLeast - a.dataset.ambLeast);
   const over = () => root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1;
   size(1);
-  for (const one of extra) { if (!over()) break; const group = one.parentElement; one.remove(); if (group.classList.contains('grupo') && !group.children.length) group.remove(); }
+  while (extra.length && over()) {
+    const high = root.scrollHeight, wide = root.scrollWidth;
+    const helps = extra.findIndex(one => { one.hidden = true; const room = root.scrollHeight < high || root.scrollWidth < wide; one.hidden = false; return room; });
+    const [one] = extra.splice(Math.max(0, helps), 1), group = one.parentElement;
+    one.remove(); if (group.classList.contains('grupo') && !group.children.length) group.remove();
+  }
   if (module.grows === false || over()) return;
-  // With room to spare the letters grow: a short list is read from farther away.
-  const cut = () => [...root.querySelectorAll('.una, .dos')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).length, had = cut();
-  for (const more of [1.6, 1.45, 1.3, 1.15]) { size(more); if (!over() && cut() <= had) return; }
+  // With room to spare the letters grow, but never at the cost of a word: a short list is read from farther away.
+  const cut = () => [...root.querySelectorAll('.una, .dos')].filter(e => e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1).length;
+  for (const more of [1.6, 1.45, 1.3, 1.15]) { size(more); if (!over() && !cut()) return; }
   size(1);
 }
 const size = more => html.style.setProperty('--u', `${(ctx.u * more).toFixed(3)}px`);

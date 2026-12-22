@@ -11,8 +11,8 @@ export default {
     const bad = data.alerts.map((a, i) => { const row = el('p', 'mal una', a.kind === 'node' ? tr(`${a.name} no contesta`, `${a.name} does not answer`) : a.name); row.dataset.ambLeast = 1 + i; return row; });
     const nodes = data.nodes.map(n => {
       const hot = n.level === 'pause' || n.level === 'slow', bar = el('div', 'barra', el('i')); bar.style.setProperty('--v', n.memory ?? 0);
-      const says = !n.online ? (n.power === 'off' || n.power === 'sleep' ? tr('apagada', 'off') : tr('no contesta', 'no answer')) : n.loaded.join(', ') || (n.starting ? tr('cargando un modelo', 'loading a model') : tr('libre', 'free'));
-      const figures = el('span', 'menor', n.online ? [n.memory === null ? '' : low ? `${Math.round(n.memory * 100)} %` : tr(`memoria ${Math.round(n.memory * 100)} %`, `memory ${Math.round(n.memory * 100)} %`), n.temp ? el('span', hot ? 'mal' : '', `   ${n.temp} °C`) : ''] : '');
+      const says = !n.online ? (n.power === 'off' || n.power === 'sleep' ? tr('apagada', 'off') : tr('no contesta', 'no answer')) : low && n.loaded.length ? '' : n.loaded.join(', ') || (n.starting ? tr('cargando un modelo', 'loading a model') : tr('libre', 'free'));
+      const figures = el('span', 'menor', n.online ? [n.memory === null || low ? '' : tr(`memoria ${Math.round(n.memory * 100)} %`, `memory ${Math.round(n.memory * 100)} %`), n.temp ? el('span', hot ? 'mal' : '', `   ${n.temp} °C`) : ''] : '');
       figures.style.whiteSpace = 'pre';
       const row = el('div', 'pila', el('div', 'fila', el('b', '', n.name), el('span', 'crece una menor', says), figures), n.online ? bar : null);
       row.style.gap = 'calc(7 * var(--u))'; return row;

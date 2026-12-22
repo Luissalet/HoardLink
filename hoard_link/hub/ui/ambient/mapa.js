@@ -2,6 +2,7 @@
 // wrong, what is being done and who has the model: as many lines as fit. Data without clocks (/api/map/now): while nothing changes, nothing is drawn.
 const CSS = `
 .am{position:absolute;inset:0;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:calc(30*var(--u));color:var(--amb-tinta);font-variant-numeric:tabular-nums}
+.am.baja{grid-template-columns:minmax(0,.86fr) minmax(0,1fr)}
 .am.alta{grid-template-columns:none;grid-template-rows:minmax(0,.62fr) minmax(0,1fr)}
 .am-casa{display:grid;gap:calc(2.6*var(--u));min-height:0;grid-template-columns:1fr .42fr 1fr}
 .am-ala{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:inherit;min-width:0;min-height:0}
@@ -34,12 +35,12 @@ export default {
     const wing = (apps, row, col) => `<div class="am-ala" style="grid-row:${row};grid-column:${col}">${apps.map(a => pane(a, lit.has(a) && !wrong.has(a), wrong.has(a), down.has(a))).join('')}</div>`, n = d.floors.length, talking = d.model.now.length > 0;
     const house = d.floors.map((f, i) => wing(f[0] || [], i + 1, 1) + wing(f[1] || [], i + 1, 3)).join('') + `<div class="am-eje" style="grid-row:1/${n + 1}">${pane('faustus', talking, wrong.has('faustus'))}${pane('hub')}${pane('agora', d.agents > 0)}</div>
       <div class="am-suelo" style="grid-row:${n + 1}">${pane('model', talking, false, d.model.state === 'off')}${(d.machines || [{id: 'pc'}]).map(m => pane(m.id, m.busy, m.lost, !m.on && !m.lost)).join('')}</div>`;
-    const lines = [], say2 = (name, text, more = '', cls = '') => lines.push(`<div class="${cls}"><b>${name}</b><p>${text}</p>${more}</div>`), one = {es: '1 cosa te espera', en: '1 thing waits for you'}, many = {es: `${d.waits} cosas te esperan`, en: `${d.waits} things wait for you`};
+    const lines = [], say2 = (name, text, more = '', cls = '') => lines.push(`<div class="${cls}"><b class="una">${name}</b><p>${text}</p>${more}</div>`), one = {es: '1 cosa te espera', en: '1 thing waits for you'}, many = {es: `${d.waits} cosas te esperan`, en: `${d.waits} things wait for you`};
     if (d.waits) say2(say(d.waits === 1 ? one : many), say(d.waiting[0]?.x || ''), '', 'toca');
     for (const w of d.wrong.slice(0, 2)) say2(esc(w.name || d.names[w.app] || w.app), say(w.text));
     if (talking) say2('Faustus', say(d.model.for).replace(/^./, c => c.toUpperCase()));
     for (const w of d.working.slice(0, 5)) say2(esc(w.name), say(w.text), w.p != null ? `<i style="--v:${w.p}"></i>` : '');
     if (d.model.who.length > 1) say2(esc(d.model.name || ctx.L({es: 'Modelo', en: 'Model'})), d.model.who.slice(0, 3).map(w => `${say(w.title || w.name)} ${Math.round(w.share * 100)} %`).join(', '));
-    root.innerHTML = `<style>${CSS}</style><div class="am ${wide ? '' : 'alta'}"><div class="am-casa" style="grid-template-rows:repeat(${n},minmax(0,1fr)) minmax(0,1.1fr)" aria-hidden="true">${house}</div><div class="am-dice">${lines.length ? lines.join('') : `<h1>${say(d.say)}</h1>${d.last ? `<p>${esc(d.last.x || '')} <time data-amb-at="${d.last.t}"></time></p>` : ''}`}</div></div>`;
+    root.innerHTML = `<style>${CSS}</style><div class="am ${!wide ? 'alta' : ctx.h < 300 * ctx.u ? 'baja' : ''}"><div class="am-casa" style="grid-template-rows:repeat(${n},minmax(0,1fr)) minmax(0,1.1fr)" aria-hidden="true">${house}</div><div class="am-dice">${lines.length ? lines.join('') : `<h1>${say(d.say)}</h1>${d.last ? `<p>${esc(d.last.x || '')} <time data-amb-at="${d.last.t}"></time></p>` : ''}`}</div></div>`;
   },
 };
