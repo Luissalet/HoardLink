@@ -55,7 +55,12 @@ export const modelQueue = (globalThis[Symbol.for("hoard.modelq")] ||= {
     return Object.fromEntries(Object.entries({ "X-Hoard-App": app, "X-Hoard-For": c.task, "X-Hoard-Class": c.need, "X-Hoard-Turn": c.turn, "X-Hoard-Due": c.due, "X-Hoard-Work": c.work, "X-Hoard-Fresh": c.fresh ? "1" : "", "X-Hoard-Ticket": c.ticket }).filter(([, v]) => v).map(([k, v]) => [k, plain(v)]));
   },
   passing() { const c = this.said(); const need = c.need || c.turn ? this.need(c) : ""; return { ...(c.turn && ["person", "sight"].includes(need) ? { "X-Hoard-Turn": c.turn } : {}), ...(need ? { "X-Hoard-Class": need } : {}), ...(c.work ? { "X-Hoard-Work": String(c.work).slice(0, 200) } : {}) }; },
-  known() { try { return Boolean(JSON.parse(fs.readFileSync(path.join(process.env.HOARD_HOME || path.join(os.homedir(), ".hoard"), "model-queue.json"), "utf8")).base); } catch { return false; } },
+  at: 0, base: "",
+  /** The address of the queue, or "": whoever went through it on this machine left it written. */
+  known() {
+    if (Date.now() - this.at > 2000) { this.at = Date.now(); try { this.base = String(JSON.parse(fs.readFileSync(path.join(process.env.HOARD_HOME || path.join(os.homedir(), ".hoard"), "model-queue.json"), "utf8")).base || ""); } catch { this.base = ""; } }
+    return this.base;
+  },
   waits() { return [...this.calls.values()].filter((r) => r.told).map(({ stop, told, ...r }) => r); },
   cancel(ticket) { const row = this.calls.get(ticket); if (!row) return false; row.stop(); this.calls.delete(ticket); return true; },
 });

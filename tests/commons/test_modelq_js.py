@@ -56,7 +56,7 @@ def node(tmp_path):
             (home / "model-queue.json").write_text('{"base": "http://127.0.0.1:1/v1", "model": "m"}')
         (tmp_path / "t.mjs").write_text('import { configure, chat, call, streamChat, modelQueue } from "./server/hoard-link.js";\n'
                                         'import { task, modelHeaders, nobody, personTurn, installModelq, nameOf } from "./server/hoard-commons/fam-modelq.js";\n'
-                                        f'configure({{ app: "gamerhoard", hub: "http://127.0.0.1:{server.server_address[1]}" }});\n' + script)
+                                        f'configure({{ app: "gamerhoard", hub: "http://127.0.0.1:{server.server_address[1]}" }});\n' + script.replace("PORT", str(server.server_address[1])))
         done = subprocess.run(["node", "t.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=40, env={"PATH": __import__("os").environ["PATH"], "HOARD_HOME": str(home), "HOME": str(home)})
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout), asked
@@ -94,6 +94,16 @@ def test_what_it_waits_is_not_time_of_the_call(node):
     assert asked[0][1]["stream"] and asked[0][1]["task"] == "resumen"
     assert out["person"]["ok"] and "stream" not in asked[1][1] and asked[1][1]["need"] == "person" and asked[1][1]["turn"].startswith("voice.gamerhoard.")
     assert "x-hoard-turn" not in asked[2][2] and asked[3][2]["x-hoard-class"] == "person"
+
+
+def test_what_an_app_asks_with_fetch_goes_with_who_waits(node):
+    out, asked = node("""
+      const base = "http://127.0.0.1:" + new URL(modelQueue.hubUrl).port; modelQueue.known = () => base + "/v1";
+      installModelq({ use() {}, _router: { stack: [] } }); installModelq({ use() {} });
+      await task({ task: "cover-letter", need: "back" }, () => fetch(base + "/v1/chat/completions", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+      console.log("{}");""".replace("new URL(modelQueue.hubUrl).port", "PORT"))
+    said = asked[0][2]
+    assert (said["x-hoard-app"], said["x-hoard-for"], said["x-hoard-class"], said["content-type"]) == ("gamerhoard", "cover-letter", "back", "application/json")
 
 
 def test_without_a_queue_nothing_changes(node):

@@ -40,6 +40,8 @@ await task({ task: "beta-reader", need: "night" }, () => chat({ messages }));
 - `work` is the piece of work the call is part of. Without one, each request and each run of a job is a piece of its own. A proposal remembers the piece it came out of, and what the person keeps or discards of it goes on the account of the function that spent the model on it; for anything else, `modelq.served(work, kept=1)`.
 - `fresh=True` asks for another answer to the same question. Without it, two equal requests at once get one answer, and a repeated one comes from memory.
 
+An app that asks the model with a client of its own (`httpx` in Python, `fetch` in Node) needs nothing either: what it sends to the queue gets the headers on the way out, and only that.
+
 `POST /api/link/chat` of the Hub takes the same names in the body: `task`, `need`, `turn`, `due`, `work`, `fresh`, `title`. Any other client sends headers: `X-Hoard-App`, `X-Hoard-For`, `X-Hoard-Class`, `X-Hoard-Turn`, `X-Hoard-Due`, `X-Hoard-Work`, `X-Hoard-Fresh`, `X-Hoard-Ticket`. They are only sent to machines of the house.
 
 ## While it waits

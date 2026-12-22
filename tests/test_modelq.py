@@ -243,6 +243,28 @@ def test_an_app_tells_its_page_what_waits_and_stops_it(queue):
     assert client.post("/api/family/model/cancel", json={"ticket": "q_1"}).status_code == 404
 
 
+async def test_an_app_with_a_client_of_its_own_says_it_too(queue, monkeypatch):
+    import httpx
+
+    monkeypatch.setitem(family._state, "app", "seurat")
+    modelq.watch_httpx()
+    assert modelq.watch_httpx() is False, "once is enough"
+    url, ask = queue["url"] + "/chat/completions", {"model": "m1", "messages": ASK}
+    turn = modelq.new_turn("page", "seurat")
+    with modelq.incoming({"X-Hoard-Turn": turn}), modelq.within("scene-plan"):
+        httpx.post(url, json=ask)
+        assert "x-hoard-app" not in queue["headers"][0] and modelq.is_queue(url), "the first answer says whose it is"
+        httpx.post(url, json=ask)
+        async with httpx.AsyncClient() as client:
+            async with client.stream("POST", url, json={**ask, "stream": True}) as r:
+                assert "hoard" not in (await r.aread()).decode()
+            await client.post(url, json=ask, headers={"X-Hoard-App": "otra"})
+            await client.post(queue["url"].replace("/v1", "/hoard/cancel"), json={})
+    for said in queue["headers"][1:3]:
+        assert (said["x-hoard-app"], said["x-hoard-for"], said["x-hoard-turn"]) == ("seurat", "scene-plan", turn)
+    assert queue["headers"][3]["x-hoard-app"] == "otra" and "x-hoard-turn" not in queue["headers"][3], "who says it itself is left alone"
+
+
 def test_through_the_hub_it_waits_the_same(queue, hub_for_chat):
     """``family.chat`` of an app that has no client of its own: its words reach the queue, and the wait is not a timeout."""
     call, link = hub_for_chat(queue)
