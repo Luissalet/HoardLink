@@ -1441,10 +1441,26 @@ class Proposals:
                 return row
         if not uris:                                               # maybe it makes something new: seen once it is rehearsed
             now, pid = self.clock(), new_ulid()
-            self.db.insert("proposals", {"id": pid, "uri": "", "request": reason or name.replace("_", " "), "agent": agent[:80],
+            self.db.insert("proposals", {"id": pid, "uri": "", "request": self._asked(name, arguments, reason), "agent": agent[:80],
                                          "session": session[:120], "bound": int(bool(session)), "created_ts": now, "updated_ts": now})
             return self._row(pid)
-        return self._row(self.open(uris[0], reason or name.replace("_", " "), agent=agent, session=session)["id"])
+        return self._row(self.open(uris[0], self._asked(name, arguments, reason), agent=agent, session=session)["id"])
+
+    def _asked(self, name: str, arguments: Mapping[str, Any], reason: str) -> str:
+        """What a proposal opened by a call says it is for: its reason, or the app's own words for that call. Never the tool's
+        name; with neither, "" and :meth:`_propose` names what changes."""
+        if reason:
+            return reason
+        try:
+            return str(self._says(name, dict(arguments)) or "").strip() if self._says is not None else ""
+        except Exception:  # noqa: BLE001 - a wording never stops a change
+            log.debug("no words for %s", name, exc_info=True)
+            return ""
+
+    def _named(self, pid: str) -> str:
+        """The places a proposal changes, for one that was opened without saying what for (``proposals.js`` has the same)."""
+        labels = list(dict.fromkeys(c["label"] for c in self._changes(pid) if c["label"]))
+        return ", ".join(labels[:3]) + (f" (+{len(labels) - 3})" if len(labels) > 3 else "")
 
     def _about(self, pid: str, touched: Sequence[dict[str, Any]], after: Mapping[str, Any]) -> None:
         """A proposal opened by a call that makes something new is about what it made."""
@@ -1465,6 +1481,7 @@ class Proposals:
                 about, said = str(said.get("uri") or ""), said.get("changes") or []
             row = self._target(bound, name, arguments, agent, session, reason, about)
             pid = row["id"]
+            unsaid = row["request"] == self._named(pid)
             rehearsed = None
             try:
                 if said is None and self._sandbox is not None and self._call is not None and self._rehearse(name):
@@ -1489,7 +1506,8 @@ class Proposals:
                     touched = self._fold(pid, steps, base, after, reason)
                     if not row["uri"] and touched:
                         self._about(pid, touched, after)
-                self._touch(pid, **({"status": OPEN, "ready_ts": None} if row["status"] == CLOSED else {}))
+                self._touch(pid, **({"status": OPEN, "ready_ts": None} if row["status"] == CLOSED else {}),
+                            **({"request": self._named(pid)} if unsaid else {}))
             self._schedule()
             counts = self._counts(pid)
         result = dict(result) if isinstance(result, dict) else {"result": result}

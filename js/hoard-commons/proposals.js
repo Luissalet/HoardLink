@@ -503,6 +503,12 @@ const inPlace = (s, change) => [...watches.values()].some((w) => w.store === s &
   || [...texts].some((el) => el.store === s && el.shows?.includes(change.id));
 const repaintBrief = (s) => { for (const panel of [...marksChanged]) if (panel.store === s) panel.paint(); };
 
+/** What a proposal says when nobody said what it was for: the places it changes. The list below already tells them. */
+const named = (changes) => {
+  const labels = [...new Set(changes.map((x) => x.label).filter(Boolean))];
+  return labels.slice(0, 3).join(', ') + (labels.length > 3 ? ` (+${labels.length - 3})` : '');
+};
+
 class Panel extends Base {
   static get observedAttributes() { return ['uri', 'proposal', 'endpoint', 'lang', 'brief']; }
 
@@ -542,6 +548,7 @@ class Panel extends Base {
 
   one(s, p, t) {
     const c = p.counts;
+    const asked = p.summary || p.request;
     const ids = p.changes.filter((x) => x.status === PENDING).map((x) => x.id);
     const brief = this.hasAttribute('brief');
     const placed = brief ? p.changes.filter((x) => WAITING.has(x.status) && inPlace(s, x)) : [];
@@ -555,7 +562,7 @@ class Panel extends Base {
           c.kept + c.discarded ? h('button', { type: 'button', 'data-key': `${p.id}undo`, class: 'plain', onclick: () => s.undo('', p) }, t.undo, h('kbd', {}, 'Z')) : null,
           ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}discard`, class: 'plain', onclick: () => s.decide({ discard: ids }) }, t.discardAll) : null,
           ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null)),
-      p.summary || p.request ? h('p', { class: 'asked' }, p.summary || p.request) : null,
+      asked && asked !== named(p.changes) ? h('p', { class: 'asked' }, asked) : null,
       problem(s, t),
       ...this.lists(s, p, listed, placed, t));
   }

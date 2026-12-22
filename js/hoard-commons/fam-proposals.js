@@ -1058,10 +1058,23 @@ export class Proposals {
     if (!uris.length) {                                                // maybe it makes something new: seen once it is rehearsed
       const pid = newUlid(); const now = this.clock();
       this.db.run("INSERT INTO proposals(id, uri, request, agent, session, bound, created_ts, updated_ts) VALUES (?, '', ?, ?, ?, ?, ?, ?)",
-        pid, reason || name.replaceAll("_", " "), agent, session, session ? 1 : 0, now, now);
+        pid, this.asked(name, args, reason), agent, session, session ? 1 : 0, now, now);
       return this.row(pid);
     }
-    return this.row((yield* this.opening(uris[0], reason || name.replaceAll("_", " "), { agent, session })).id);
+    return this.row((yield* this.opening(uris[0], this.asked(name, args, reason), { agent, session })).id);
+  }
+
+  /** What a proposal opened by a call says it is for: its reason, or the app's own words for that call. Never the tool's name;
+   *  with neither, "" and `proposing` names what changes. */
+  asked(name, args, reason) {
+    if (reason) return reason;
+    try { return String(this.says?.(name, { ...args }) || "").trim(); } catch { return ""; }
+  }
+
+  /** The places a proposal changes, for one that was opened without saying what for (`proposals.js` has the same). */
+  named(pid) {
+    const labels = [...new Set(this.changesOf(pid).map((c) => c.label).filter(Boolean))];
+    return labels.slice(0, 3).join(", ") + (labels.length > 3 ? ` (+${labels.length - 3})` : "");
   }
 
   * proposing(bound, name, args, who) {
@@ -1072,6 +1085,7 @@ export class Proposals {
     if (isObject(said)) { about = String(said.uri || ""); said = said.changes ?? []; }
     const row = yield* this.target(bound, name, args, who, about);
     const pid = row.id; let result = { ok: true, proposed: true }; let made;
+    const unsaid = row.request === this.named(pid);
     if (said) made = said.length ? (yield* this.adding(pid, said.map((c) => ({ reason: who.reason, ...(about ? { uri: about } : {}), ...c })))).added : [];
     else {
       const tool = this.toolIndex.get(name);
@@ -1088,7 +1102,7 @@ export class Proposals {
         this.touch(pid, { uri, title: String(doc.title || doc.name || "").slice(0, 200), url: String(kind.url?.(id, "") ?? "").slice(0, 500) });
       }
     }
-    this.touch(pid, row.status === CLOSED ? { status: OPEN, ready_ts: null } : {});
+    this.touch(pid, { ...(row.status === CLOSED ? { status: OPEN, ready_ts: null } : {}), ...(unsaid ? { request: this.named(pid) } : {}) });
     this.schedule();
     return { ...(isObject(result) ? result : { result: result ?? null }), proposal: { id: pid, changes: made.map((c) => c.n), pending: this.counts(pid).pending, applied: false } };
   }

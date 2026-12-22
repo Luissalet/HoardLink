@@ -461,6 +461,24 @@ def test_which_calls_are_proposals(p, app):
     assert run(p, "slide_update", {"slide_id": "b", "title": "Y", "_proposal": first})["proposal"]["id"] == first
 
 
+def test_a_proposal_nobody_explained_never_shows_the_name_of_a_tool(p, app):
+    p.kind("deck", load=lambda ctx, i: ctx.load(i), apply=lambda ctx, ref, v: ctx.apply(ref, v),
+           label=lambda doc, path: {"a": "Portada", "b": "Ventas", "c": "Margen", "d": "Cierre"}.get(path.split("/")[1], path))
+    pid = run(p, "slide_update", {"deck_id": "d1", "slide_id": "a", "title": "Uno"}, mode="propose")["proposal"]["id"]
+    assert p.get(pid)["request"] == "Portada"                                          # what changes, while nobody says why
+    for slide in "bcd":
+        run(p, "slide_update", {"slide_id": slide, "title": "Otro", "_proposal": pid})
+    assert p.get(pid)["request"] == "Portada, Ventas, Margen (+1)"
+    p.withdraw(pid)
+    listed = tools(app)
+    p.tools(listed, call=lambda ctx, n, a: call_tool(listed, ctx, n, a, cap=False), rehearse={"slide_update"},
+            says=lambda name, a: f"Cambiar el título por «{a['title']}»" if name == "slide_update" else "")
+    out = p.plan("slide_update", {"deck_id": "d1", "slide_id": "a", "title": "Dos"}, write=True, mode="propose", session="s2")()
+    assert p.get(out["proposal"]["id"])["request"] == "Cambiar el título por «Dos»"     # or the words the app has for that call
+    out = p.plan("slide_update", {"deck_id": "d1", "slide_id": "a", "title": "Tres"}, write=True, mode="propose", session="s3", reason="Más corto")()
+    assert p.get(out["proposal"]["id"])["request"] == "Más corto"
+
+
 def test_an_app_may_say_what_a_call_means(p, app):
     p.tools(tools(app), call=lambda ctx, n, a: None, propose=lambda ctx, name, a: {
         "uri": URI, "changes": [{"path": f"slides/{a['slide_id']}/title", "after": a["title"]}]} if name == "slide_update" else None)

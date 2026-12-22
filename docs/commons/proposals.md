@@ -165,6 +165,8 @@ What it cannot do:
   `{"uri", "changes"}`, or `None` to store the call whole.
 - A stored call shows no «after», only what it would run with, and later calls do not see its effect.
   `says(name, arguments)` in `proposals.tools` words it for the person instead of the tool's description.
+- A proposal opened by a normal call is for what its `reason` says; without one, for what `says` says, and with neither it
+  carries the names of the places it changes (`label`). The name of the tool is never shown.
 
 ## Common tools
 

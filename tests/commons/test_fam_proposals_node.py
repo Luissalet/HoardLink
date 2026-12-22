@@ -105,6 +105,12 @@ const tests = {
   },
   async rehearsal() {
     const app = sync("rehearsal"); const { p } = app;
+    const unsaid = (await p.plan("slide_update", { deck_id: "d1", slide_id: "a", title: "Uno" }, { write: true, mode: "propose", session: "s0" })()).proposal.id;
+    assert.equal((await p.get(unsaid)).request, "slides, a, title");                   // what changes, never "slide update"
+    p.says = (name, a) => (name === "slide_update" ? `Cambiar el título por «${a.title}»` : "");
+    const worded = (await p.plan("slide_update", { deck_id: "d1", slide_id: "a", title: "Uno" }, { write: true, mode: "propose", session: "s9" })()).proposal.id;
+    assert.equal((await p.get(worded)).request, "Cambiar el título por «Uno»");
+    p.says = null; await p.withdraw(unsaid); await p.withdraw(worded);
     const { id } = await p.open(URI, "x", { session: "s1" });
     const run = async (name, args, more = {}) => { const go = p.plan(name, args, { write: name !== "deck_get", agent: "f", session: "s1", ...more }); return go ? go() : null; };
     assert.equal((await run("slide_add", { id: "r", title: "Riesgos", after: "b" })).slide_id, "r");
