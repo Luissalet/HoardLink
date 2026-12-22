@@ -14,6 +14,7 @@ from subprocess import TimeoutExpired
 from urllib.parse import unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from .. import copilot, fam_faults, fam_gestures
 from .config import REPO_DIR
 from .facets import Facet
 from .integration_git import IntegrationError, ancestor, git, resolve_commit
@@ -249,6 +250,17 @@ def _read_url(base: str, route: str) -> bytes:
     return content
 
 
+def _dressed(expected: bytes) -> set[bytes]:
+    """The trusted entry as the shared package serves it: the watcher of faults first in the head and the gestures before
+    ``</body>``, with the launcher of the copilot before or after them. Nothing is ever taken out of the response."""
+    at = expected.lower().rfind(b"</body>")
+    if at < 0:
+        return set()
+    launcher, moves = copilot._LAUNCHER_TAG, fam_gestures.TAG
+    pages = {expected[:at] + tags + expected[at:] for tags in (moves, moves + launcher, launcher + moves)}
+    return pages | {fam_faults.inject_watch(page) for page in (*pages, expected[:at] + launcher + expected[at:], expected)}
+
+
 def _entry_matches(app: AppUI, build: Build, expected: bytes, served: bytes) -> bool:
     if build.html_inserts:
         # Locate every boundary in the trusted local document, never in the response.
@@ -269,7 +281,7 @@ def _entry_matches(app: AppUI, build: Build, expected: bytes, served: bytes) -> 
                 return False
             local, remote = at, remote + size
         return expected[local:] == served[remote:]
-    if served == expected:
+    if served == expected or (build.entry.lower().endswith(".html") and served in _dressed(expected)):
         return True
     # Express installSpa may inject the common launcher at response time. Reproduce
     # that one transformation on the trusted entry, never strip markup from HTTP.

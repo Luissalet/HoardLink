@@ -124,6 +124,21 @@ def test_express_launcher_matches_only_exact_injection_and_current_assets(demo):
     assert _status(demo.app)["reason"] == "mismatch"
 
 
+def test_the_page_dressed_by_the_shared_package_is_the_one_on_disk():
+    from hoard_link import copilot, fam_gestures
+    from hoard_link.hub import compiled_ui
+
+    app = compiled_ui.AppUI("x", "X", None, ())
+    build = compiled_ui.Build("dist", ("src",))
+    local = b"<!doctype html><html><head><title>X</title></head><body><div id=root></div></body></html>"
+    dressed = fam_gestures.inject_script(local)
+    assert b"faults-watch.js" in dressed and b"gestures.js" in dressed
+    for served in (local, dressed, copilot.inject_launcher(dressed), fam_gestures.inject_script(copilot.inject_launcher(local))):
+        assert compiled_ui._entry_matches(app, build, local, served)
+    for served in (dressed.replace(b"id=root", b"id=other"), dressed.replace(b"</body>", b"<script>1</script></body>"), dressed + b" "):
+        assert not compiled_ui._entry_matches(app, build, local, served)
+
+
 def test_console_requires_matching_served_html_as_well_as_assets(demo):
     commit(demo.repo, {
         ".gitignore": b"/apps/agora/dist/\n",
