@@ -74,6 +74,32 @@ SPOKEN = {
 }
 
 
+JOINS = {"de", "del", "la", "las", "los", "el", "y", "of", "the", "and"}
+
+
+def names_in(title: str) -> list[str]:
+    """What is worth recognising of a title: its names. A whole sentence would be heard again whenever another one begins like it."""
+    words = re.sub(r"[«»\"“”()\[\]/\\|_#]", " ", title).split()
+    if len(words) < 3:
+        return [" ".join(words).strip(" .,:;-")]
+    out: list[str] = []
+    run: list[str] = []
+    for n, word in enumerate([*words, ""]):
+        named = word[:1].isupper() or (any(c.isdigit() for c in word) and any(c.isalpha() for c in word))
+        ahead = next((w for w in words[n + 1:] if w.lower() not in JOINS), "")
+        if named or (run and word.lower() in JOINS and ahead[:1].isupper()):
+            run.append(word)
+        elif run:
+            while run and run[0].lower() in JOINS:
+                run.pop(0)
+            out.append(" ".join(run[:5]).strip(" .,:;-"))
+            run = []
+        if word.endswith((".", ":", ";", ",")) and run:
+            out.append(" ".join(run[:5]).strip(" .,:;-"))
+            run = []
+    return [name for name in out if len(name) > 2]
+
+
 def two(es: str, en: str) -> dict[str, str]:
     return {"es": es, "en": en}
 
@@ -323,9 +349,8 @@ class TalkFacet(Facet):
                 logger.debug("the names of the things could not be read", exc_info=True)
         apps = [re.sub(r"['’]s? Hoard$| Hoard$", "", str(a.name)) for a in self.hub.apps]
         out: list[str] = []
-        for name in [*found[:40], *SPOKEN["en" if context.get("lang") == "en" else "es"], *apps, *found[40:]]:
-            # A long title is said by its first words.
-            short = " ".join(re.sub(r"[«»\"“”()\[\]/\\|_#]", " ", name).split()[:5]).strip(" .,:;-")
+        first, rest = ([name for title in some for name in names_in(title)] for some in (found[:40], found[40:]))
+        for short in [*first, *SPOKEN["en" if context.get("lang") == "en" else "es"], *apps, *rest]:
             if len(short) > 2 and not short.isdigit() and short.lower() not in {o.lower() for o in out}:
                 out.append(short[:128])
         return out[:MAX_NAMES]

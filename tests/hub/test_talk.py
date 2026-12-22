@@ -9,7 +9,7 @@ import pytest
 from hoard_link.hub import contract, talk as talk_module
 from hoard_link.hub.agenda_store import AgendaStore as Book
 from hoard_link.hub.facets import Facet, Reply, Request
-from hoard_link.hub.talk import TalkFacet, day_name, listed, two
+from hoard_link.hub.talk import TalkFacet, day_name, listed, names_in, two
 
 NOW = datetime(2026, 12, 22, 10, 0)      # a Tuesday
 CHAPTER = {"uri": "hoard://writer/chapter/7", "title": "La casa del puerto", "type": "text", "app": "writer", "app_name": "Writer"}
@@ -153,7 +153,14 @@ def test_what_waits_for_a_decision_and_its_changes(house):
     answer = ask(house, "read", {"text": "?"})["plan"]["steps"][0]
     assert answer["title"]["es"] == "1 cambio en «La casa del puerto»: La lluvia ya estaba." and answer["lines"][0]["title"] == "1. Párrafo 3"
     names = house.talk.names({"selected": []})
-    assert names[:3] == ["La casa del puerto", "Memoria", "Conserva"] and "Kafka" in names and "caduca" in names
+    assert names[:2] == ["Memoria", "Conserva"] and "Kafka" in names and "caduca" in names
+
+
+def test_the_recogniser_is_given_names_and_not_sentences():
+    given = {"Falta comprar filamento brillante": ["Falta"], "Clara Montes": ["Clara Montes"], "El faro de Nereida": ["Nereida"], "Memoria": ["Memoria"],
+             "Factura de la luz de Valdehierro, marzo": ["Factura", "Valdehierro"], "Reunión con Clara de la Montaña el viernes": ["Reunión", "Clara de la Montaña"],
+             "Carcasa del sensor X1C": ["Carcasa", "X1C"], "": [""]}
+    assert {title: names_in(title) for title in given} == given
 
 
 @pytest.fixture
@@ -302,7 +309,7 @@ def test_a_spoken_turn_from_the_first_piece_to_the_plan(house, monkeypatch):
     monkeypatch.setattr(contract, "app_request", boltagon)
     house.understands(step("open", CHAPTER))
     opened = ask(house, "turn", {"encoding": "adpcm", "selected": [CASE], "rows": [{"id": "x", "title": "Marcar pagado", "run": "no"}]}, caller="kafka")
-    assert opened == {"ok": True, "turn": "a" * 32, "encoding": "adpcm", "max_seconds": 180} and "Kafka" in sent[0][2]["vocabulary"] and "Carcasa del sensor" in sent[0][2]["vocabulary"]
+    assert opened == {"ok": True, "turn": "a" * 32, "encoding": "adpcm", "max_seconds": 180} and "Kafka" in sent[0][2]["vocabulary"] and "Carcasa" in sent[0][2]["vocabulary"]
     assert ask(house, f"turn/{'a' * 32}/audio", {"seq": 0, "data_base64": "AAAA"})["text"] == "abre el"
     last = ask(house, f"turn/{'a' * 32}/audio", {"seq": 1, "final": True})
     assert last["text"] == "abre el capítulo" and last["plan"]["steps"][0]["do"] == "open" and last["plan"]["spoken"]
