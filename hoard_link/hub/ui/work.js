@@ -42,8 +42,7 @@
       .wk-sub { color: var(--muted); font-size: var(--hub-fs-1, 12px); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       .wk-bar { height: 8px; width: 160px; border-radius: 999px; background: var(--hoard-elevated); overflow: hidden; }
       .wk-bar i { display: block; height: 100%; background: var(--accent); }
-      .wk-bar.idle i { width: 30%; background: var(--blue); opacity: .6; animation: wk-slide 1.6s ease-in-out infinite; }
-      @keyframes wk-slide { 0% { margin-left: 0; } 50% { margin-left: 70%; } 100% { margin-left: 0; } }
+      .wk-bar.idle { height: 5px; width: 24px; border-radius: 1px; background: none; } .wk-bar.idle i { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 5px); animation: h-segundero 5s steps(5, jump-none) infinite; }
       .wk-right { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; font-family: var(--mono); font-size: var(--hub-fs-1, 12px); color: var(--muted); }
       .wk-err { color: var(--red); font-size: var(--hub-fs-1, 12px); grid-column: 2 / 4; }
       .wk-head { margin: 10px 0 4px; color: var(--muted); font-size: var(--hub-fs-1, 12px); text-transform: uppercase; letter-spacing: .4px; }

@@ -1,5 +1,6 @@
 // The Hub's frame: sections on top, the machine at the bottom, and the older screens loaded when one is opened.
 import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, num, phone, tr, write} from '/ui/desk_text.js';
+import {view} from '/api/family/motion.js';
 import {D, on, V} from '/ui/desk_data.js';
 import * as Desk from '/ui/desk.js';
 import * as Line from '/ui/connection.js';
@@ -47,7 +48,8 @@ function hears() {
 // What the older screens put in their own header (the sphere, the mode) moves up here.
 function headerSlots() { const bar = $('#sphere-slot'); for (const n of $$('.top-actions .facet-slot')) bar.append(n); }
 function palette() { const g = Desk.gestures(); if (g?.palette) g.palette({}); else window.HubPalette?.open(); }
-export function theme(next) {
+export const theme = next => view(() => dress(next));      // from dark to light in a blink, not at a stroke
+function dress(next) {
   const light = next === 'light', d = document.documentElement; if (light) { d.dataset.theme = d.dataset.hubTheme = 'light'; } else { d.dataset.theme = 'dark'; delete d.dataset.hubTheme; }
   try { localStorage.setItem('hub.theme', light ? 'light' : 'dark'); } catch (_) { /* this page only */ }
   $('meta[name="theme-color"]').content = light ? '#ececea' : '#212120'; dispatchEvent(new CustomEvent('hub:theme', {detail: {theme: light ? 'light' : 'dark'}})); dispatchEvent(new Event('resize'));

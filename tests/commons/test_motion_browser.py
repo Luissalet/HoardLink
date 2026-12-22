@@ -221,6 +221,14 @@ def test_what_is_made_starts_where_it_was_being_made(world):
       return d.firstChild.getAnimations().length === 1 && parseFloat(getComputedStyle(d.firstChild).translate.split(' ')[1]) > 20; })()""")
 
 
+def test_rows_never_cross_and_nothing_repeats_by_itself(world):
+    world.open()
+    kinds = world.page.evaluate("""(() => { const m = hoardGestures.motion; const d = document.createElement('div'); d.style.cssText = 'display:grid;grid-template-columns:200px 200px'; document.body.prepend(d); d.innerHTML = '<p>a</p><p>b</p><p>c</p><p>d</p>';
+      m.leave(d.firstChild, 'discard'); return [...d.children].map((n) => n.getAnimations().map((a) => ('translate' in a.effect.getKeyframes()[0] ? 'goes' : 'comes out')).join()); })()""")
+    assert kinds == ["goes", "comes out", "goes"]      # b, one place to the left; c, up a line and over; d, to the left
+    world.page.wait_for_function(MOVING + " === 0")
+
+
 def test_a_working_key_stays_lit_when_the_page_is_written_again(world):
     world.open()
     assert world.page.evaluate("""(async () => { const m = hoardGestures.motion; const d = document.createElement('div'); document.body.append(d); const html = '<button class="h-btn">Encargar</button>'; m.patch(d, html); let end; const key = d.firstChild;

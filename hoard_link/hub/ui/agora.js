@@ -259,10 +259,8 @@
       .ag-filterbar input, .ag-filterbar select, .ag-spacebar select { background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; min-width: 0; }
       .ag-filterbar input { flex: 1 1 220px; }
       .ag-card:focus-visible, .ag-th:focus-visible, .ag-dec:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      .ag-skel { border-radius: 8px; background: linear-gradient(90deg, var(--card-2) 25%, var(--line) 50%, var(--card-2) 75%); background-size: 200% 100%; animation: ag-skel 1.4s linear infinite; min-height: 34px; }
+      .ag-skel { border-radius: 5px; background: var(--card-2); min-height: 34px; }
       .ag-skel.tall { min-height: 60px; }
-      @keyframes ag-skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-      @media (prefers-reduced-motion: reduce) { .ag-skel { animation: none; } }
       .ag-error { border: 1px solid #6a3b2f; background: rgba(224, 122, 110, .08); border-radius: 12px; padding: 8px 10px; display: grid; gap: 6px; }
       .ag-error b { color: var(--red); }
       @media (min-width: 1200px) {

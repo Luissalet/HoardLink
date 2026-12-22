@@ -55,21 +55,30 @@ export function draw() {
   const done = (D.night?.pieces || []).filter(p => ['kept', 'discarded', 'continued'].includes(p.state)), asked = (D.night?.not_delivered || []).filter(x => x.asked), quiet = D.night?.questions || [];
   const key = JSON.stringify([list.map(x => [x.id, x.n, x.text]), idea?.id, done.length, more, phone.matches, asked.length, quiet.length, document.documentElement.lang, innerWidth >= 1700]);
   if (host._key === key) return; host._key = key; const come = back; back = '';
-  motion.flip(() => under(host), () => paintRows(m, list, vis, rest, done, asked, quiet, idea)); const n = come && $(`.nf[data-id="${CSS.escape(come)}"]`, host); if (n) motion.enter(n, {below: () => $$('.nf', n.parentNode).slice([...n.parentNode.children].indexOf(n) + 1)});
+  // What is under it makes room at the same pace as it comes back. While the page loads, things are put in their place without a show.
+  const paint = () => paintRows(m, list, vis, rest, done, asked, quiet, idea), was = $('.mz-turno', host); if (!come && performance.now() < 5000) return paint();
+  motion.flip(() => [...$$('.mz-idea', host), ...under(host)], paint); if (!come) return; const now = $('.mz-turno', host), n = $(`.nf[data-id="${CSS.escape(come)}"]`, host);
+  if (now && !was) motion.enter(now, {below: () => []}); else if (n) { if (phone.matches) n.parentNode.scrollLeft = n.offsetLeft; else motion.enter(n, {below: () => $$('.nf', n.parentNode).slice([...n.parentNode.children].indexOf(n) + 1)}); }
 }
+// On a phone the next one comes to the place of the one that goes: the track does not follow it while it moves.
+let moved = -1e4;
+function loose(rows) { const left = 280 - (performance.now() - moved); if (!phone.matches || left <= 0) return; rows.style.scrollSnapType = 'none'; setTimeout(() => rows.style.removeProperty('scroll-snap-type'), left); }
 function paintRows(m, list, vis, rest, done, asked, quiet, idea) {
   if (!list.length && !idea && !quiet.length && !asked.length) { host.replaceChildren(); host._none = true; return; }
-  const old = new Map($$('.nf', host).map(n => [n.dataset.id, n]));
+  const old = new Map($$('.nf', host).map(n => [n.dataset.id, n])), said = new Map($$('.mz-idea', host).map(n => [n._k, n])), line = html => { const n = said.get(html) || el(html); n._k = html; host.append(n); };      // the same line is the same node
+  const on = document.activeElement?.closest?.('.nf'), key = on && document.activeElement.dataset.n, along = $('.nf-dos', host)?.scrollLeft || 0;      // where the person was
   host.replaceChildren();
   if (list.length) {
-    host.append(el(`<header>${icon(D.night?.pieces?.some(p => p.state === 'ready') ? 'moon' : 'pencil')}<b>${D.night?.pieces?.some(p => p.state === 'ready') ? tr('Turno de noche', 'Night turn') : tr('Cambios propuestos', 'Proposed changes')}</b><span class="h-ins h-ins-on">${list.length} ${tr('por decidir', 'to decide')}</span><span class="crece"></span>${done.length ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="hechas" type="button">${tr('Decididas', 'Decided')} ${done.length}</button>` : ''}${list.length > 1 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="no-todo" type="button">${tr('Descartar todo', 'Discard all')}</button><button class="h-btn h-btn-s" data-n="si-todo" type="button">${tr('Conservar todo', 'Keep all')}</button>` : ''}</header>`));
-    const rows = el('<div class="nf-dos"></div>'); for (const x of vis) rows.append(row(x, old.get(x.id))); host.append(rows);
-    if (phone.matches && list.length > 1) { const dots = el(`<div class="mz-puntos" aria-hidden="true">${vis.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>`); host.append(dots); rows.addEventListener('scroll', () => { const i = Math.round(rows.scrollLeft / rows.clientWidth); [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i)); }, {passive: true}); }
-    if (rest > 0) host.append(el(`<button class="mz-mas" data-n="mas" type="button">${tr(`Ver ${rest} más`, `See ${rest} more`)}</button>`));
+    const box = el('<div class="mz-turno"></div>'); host.append(box);
+    box.append(el(`<header>${icon(D.night?.pieces?.some(p => p.state === 'ready') ? 'moon' : 'pencil')}<b>${D.night?.pieces?.some(p => p.state === 'ready') ? tr('Turno de noche', 'Night turn') : tr('Cambios propuestos', 'Proposed changes')}</b><span class="h-ins h-ins-on">${list.length} ${tr('por decidir', 'to decide')}</span><span class="crece"></span>${done.length ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="hechas" type="button">${tr('Decididas', 'Decided')} ${done.length}</button>` : ''}${list.length > 1 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="no-todo" type="button">${tr('Descartar todo', 'Discard all')}</button><button class="h-btn h-btn-s" data-n="si-todo" type="button">${tr('Conservar todo', 'Keep all')}</button>` : ''}</header>`));
+    const rows = el('<div class="nf-dos"></div>'); for (const x of vis) rows.append(row(x, old.get(x.id))); box.append(rows);
+    if (phone.matches && list.length > 1) { const dots = el(`<div class="mz-puntos" aria-hidden="true">${vis.map(() => '<i></i>').join('')}</div>`), mark = () => { const i = Math.round(rows.scrollLeft / rows.clientWidth); [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i)); }; box.append(dots); loose(rows); rows.scrollLeft = along; mark(); rows.addEventListener('scroll', mark, {passive: true}); }
+    const n = on && $(`.nf[data-id="${CSS.escape(on.dataset.id)}"]`, rows); if (n) (key && $(`[data-n="${key}"]`, n) || n).focus({preventScroll: true});
+    if (rest > 0) box.append(el(`<button class="mz-mas" data-n="mas" type="button">${tr(`Ver ${rest} más`, `See ${rest} more`)}</button>`));
   }
-  for (const q of quiet) host.append(el(`<div class="mz-idea">${icon('ask')}<p><b>${esc(q.title)}</b> ${esc(q.question)}</p><button class="h-btn h-btn-s" data-n="contesta" data-id="${esc(q.id)}" type="button">${tr('Contestar', 'Answer')}</button></div>`));
-  for (const x of asked) host.append(el(`<div class="mz-idea">${icon('clock')}<p>${tr('No ha salido', 'Not delivered')}: <b>${esc(x.title)}</b>. ${esc(x.reason || '')}</p></div>`));
-  if (idea) host.append(el(`<div class="mz-idea">${icon('idea')}<p>${withLinks(L(idea.text), idea.things)}</p><button class="h-btn h-btn-0 h-btn-s" data-n="idea-no" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-n="idea-noche" type="button">${tr('Esta noche', 'Tonight')}</button><button class="h-btn h-btn-s" data-n="idea-si" type="button">${esc(L(idea.action))}</button></div>`));
+  for (const q of quiet) line(`<div class="mz-idea">${icon('ask')}<p><b>${esc(q.title)}</b> ${esc(q.question)}</p><button class="h-btn h-btn-s" data-n="contesta" data-id="${esc(q.id)}" type="button">${tr('Contestar', 'Answer')}</button></div>`);
+  for (const x of asked) line(`<div class="mz-idea">${icon('clock')}<p>${tr('No ha salido', 'Not delivered')}: <b>${esc(x.title)}</b>. ${esc(x.reason || '')}</p></div>`);
+  if (idea) line(`<div class="mz-idea">${icon('idea')}<p>${withLinks(L(idea.text), idea.things)}</p><button class="h-btn h-btn-0 h-btn-s" data-n="idea-no" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-n="idea-noche" type="button">${tr('Esta noche', 'Tonight')}</button><button class="h-btn h-btn-s" data-n="idea-si" type="button">${esc(L(idea.action))}</button></div>`);
 }
 // Loose things that look like one project: one at a time, taken in a touch.
 let junta = null;
@@ -119,18 +128,22 @@ export async function decide(x, keep, changes, {silent = false} = {}) {
   if (!silent) notice(failed ? tr('Parte ya no encaja: ha cambiado desde entonces', 'Part of it no longer fits: it changed since') : note || (keep ? tr('Conservado', 'Kept') : out ? tr('Descartado y quitado de su app', 'Discarded and taken out of its app') : tr('Descartado', 'Discarded')), out ? null : {label: tr('Deshacer', 'Undo'), run: () => undo(x)});
   if (keep || out) loadThings(true); return res;
 }
-export async function undo(x) {
-  const id = x.id || (x.night ? 'n:' + x.night.id : 'p:' + x.prop.app + '/' + x.prop.id); names({...x, id}).forEach(i => gone.delete(i)); back = id;
-  const r = x.night ? await api(`/api/night/deliveries/${encodeURIComponent(x.night.id)}/decide`, {decision: 'undo'}) : await api(`/api/proposals/${x.prop.app}/${encodeURIComponent(x.prop.id)}/undo`, {});
-  if (!r.ok) notice(r.error || r.detail || tr('Ya no se puede deshacer: lo has cambiado después', 'It can no longer be undone: you changed it since'), null, {bad: true});
+export async function undo(...list) {
+  let bad = null;
+  for (const x of list) {
+    const id = x.id || (x.night ? 'n:' + x.night.id : 'p:' + x.prop.app + '/' + x.prop.id); names({...x, id}).forEach(i => gone.delete(i)); back = id;
+    const r = x.night ? await api(`/api/night/deliveries/${encodeURIComponent(x.night.id)}/decide`, {decision: 'undo'}) : await api(`/api/proposals/${x.prop.app}/${encodeURIComponent(x.prop.id)}/undo`, {}); if (!r.ok) bad = r;
+  }
+  if (bad) notice(bad.error || bad.detail || tr('Ya no se puede deshacer: lo has cambiado después', 'It can no longer be undone: you changed it since'), null, {bad: true});
   host._key = ''; await loadNight(); loadThings(true);
 }
 /** Everything under a row, down to the shelves: what comes up when it goes and makes room when it is back. */
-function under(n) { const out = []; for (let e = n.nextElementSibling; e; e = e.nextElementSibling) out.push(e); if (n !== host) for (let e = n.closest('.nf-dos')?.nextElementSibling; e; e = e.nextElementSibling) out.push(e); for (let e = host.nextElementSibling; e; e = e.nextElementSibling) out.push(e); return out; }
+function under(n) { const out = []; for (let e = n; e && e !== host.parentNode; e = e.parentNode) for (let x = e.nextElementSibling; x; x = x.nextElementSibling) out.push(x); return out; }
 /** Decided on the page at once, and the next row is ready for the next key. The Hub is told meanwhile; if it says no, the row is back. */
 async function leave(n, x, keep) {
   const next = n.nextElementSibling || n.previousElementSibling, focus = n.contains(document.activeElement), list = under(n);
-  names(x).forEach(i => gone.add(i)); const cancel = motion.leave(n, keep ? 'keep' : 'discard', {to: () => x.uri && cellOf(x.uri)?.querySelector('.ob'), below: () => list, z: 8}); if (focus) next?.focus({preventScroll: true});
+  const rows = n.parentNode, along = rows.scrollLeft; moved = performance.now(); loose(rows);
+  names(x).forEach(i => gone.add(i)); const cancel = motion.leave(n, keep ? 'keep' : 'discard', {to: () => x.uri && cellOf(x.uri)?.querySelector('.ob'), below: () => list, z: 8}); rows.scrollLeft = along; if (focus) next?.focus({preventScroll: true});
   const count = $('header .h-ins', host), left = waiting().length; if (count && left) count.textContent = `${left} ${tr('por decidir', 'to decide')}`;
   const r = await decide(x, keep); if (!r) { cancel?.(); names(x).forEach(i => gone.delete(i)); back = x.id; }
   host._key = ''; if (r?.queued) draw(); else await loadNight();
@@ -148,11 +161,11 @@ export function click(e, go) {
   else if (a.startsWith('idea')) order(idea, a);
 }
 async function every(keep) {
-  const l = waiting(), list = under(host); for (const x of l) names(x).forEach(i => gone.add(i));
-  motion.leave(host, keep ? 'keep' : 'discard', {below: () => list, remove: () => host.replaceChildren(), z: 8});
+  const l = waiting(), turn = $('.mz-turno', host), list = under(turn); for (const x of l) names(x).forEach(i => gone.add(i));
+  motion.leave(turn, keep ? 'keep' : 'discard', {below: () => list, z: 8});
   const done = []; for (const x of l) if (await decide(x, keep, null, {silent: true})) done.push(x); else names(x).forEach(i => gone.delete(i));
   host._key = ''; await loadNight(); loadThings(true);
-  if (done.length) notice(keep ? tr(`${done.length} conservadas`, `${done.length} kept`) : tr(`${done.length} descartadas`, `${done.length} discarded`), {label: tr('Deshacer', 'Undo'), run: async () => { for (const x of done) await undo(x); }});
+  if (done.length) notice(keep ? tr(`${done.length} conservadas`, `${done.length} kept`) : tr(`${done.length} descartadas`, `${done.length} discarded`), {label: tr('Deshacer', 'Undo'), run: () => undo(...done)});
 }
 async function order(idea, a) {
   const yes = a !== 'idea-no', r = await api(`/api/night/suggestion/${encodeURIComponent(idea.id)}/decide`, yes ? {decision: 'order', when: a === 'idea-si' ? 'now' : 'tonight'} : {decision: 'dismiss'});

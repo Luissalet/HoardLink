@@ -88,8 +88,8 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 .mz-noche{border-bottom:1px solid var(--hoard-linea);background:var(--hoard-alza)}
 .mz-noche:empty,.mz-nuevo:empty{display:none}
 .mz-nuevo{border-bottom:1px solid var(--hoard-linea);background:var(--hoard-alza)}.mz-nuevo .mz-idea{border-top:0}
-.mz-noche>header{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 14px}
-.mz-noche>header b{font-weight:600}.mz-noche>header .ic{color:var(--hoard-tinta-3)}
+.mz-turno>header{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 14px}
+.mz-turno>header b{font-weight:600}.mz-turno>header .ic{color:var(--hoard-tinta-3)}
 .nf{position:relative;display:grid;grid-template-columns:36px 52px minmax(0,1fr) auto;gap:10px;align-items:center;height:41px;padding:0 12px 0 14px;border-top:1px solid var(--hoard-linea-suave);overflow:hidden}
 .nf:hover{background:var(--hoard-pasar)}.nf:focus-visible{outline-offset:-2px}
 .nf .mm{width:52px;height:33px;border-radius:3px;overflow:hidden;position:relative;background:var(--hoard-pozo);display:grid;place-items:center;color:var(--hoard-tinta-3)}
@@ -280,7 +280,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .mz-flot{display:none}
 
  /* The night first: one piece per page, decided with the thumb */
- .mz-noche>header{height:46px;padding:0 14px}.mz-noche>header .h-btn{height:32px}.mz-noche>header .ic{width:18px;height:18px}
+ .mz-turno>header{height:46px;padding:0 14px}.mz-turno>header .h-btn{height:32px}.mz-turno>header .ic{width:18px;height:18px}
  .nf-dos{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:0}
  .nf{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:0;padding:0 14px 12px;border-top:0;transition:opacity var(--hoard-t2)}
  .nf:hover{background:none}

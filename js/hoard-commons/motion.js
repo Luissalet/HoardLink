@@ -24,6 +24,8 @@ export const still = () => quiet.matches || doc.hidden;
 
 const box = (node) => { const r = node && node.isConnected ? node.getBoundingClientRect() : null; return r && r.width > 1 && r.height > 1 ? r : null; };
 const seen = (r) => Boolean(r && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight);
+/** Seen, or so close that it is seen arriving. */
+const near = (r) => Boolean(r && r.right > -innerWidth && r.bottom > -innerHeight && r.left < innerWidth * 2 && r.top < innerHeight * 2);
 /** The box of a node when it can be seen, and nothing otherwise. */
 export const boxOf = (node) => { const r = box(node); return seen(r) ? r : null; };
 const ours = (node, id) => node.getAnimations().filter((a) => a.id === id);
@@ -34,10 +36,11 @@ const pose = (a, b, size) => ({ translate: `${(a.left + a.width / 2 - b.left - b
 
 /** flip(() => list.children, () => { change the page }, {key, size, ms, born, was}). `find` is asked before and after; what is in
  *  both goes from one place to the other, what is new appears, what is gone is gone. `key` names a node when the page makes new ones;
- *  `was` gives the name of what a new one takes over from, and it starts there. */
-export function flip(find, change, { key = (n) => n, size = false, ms = MOVE, born = false, was = null } = {}) {
+ *  `was` gives the name of what a new one takes over from, and it starts there. With `cross: false`, for rows of text, what would go
+ *  across the others (from one column to the other, a line up) comes out in its new place instead. */
+export function flip(find, change, { key = (n) => n, size = false, ms = MOVE, born = false, was = null, cross = true } = {}) {
   if (still()) return change();
-  const before = new Map(); for (const n of find()) { const r = boxOf(n); if (r) before.set(key(n), r); }
+  const before = new Map(); for (const n of find()) { const r = box(n); if (near(r)) before.set(key(n), r); }
   const play = () => {
     const now = [...find()]; for (const n of now) for (const a of ours(n, 'hoard-flip')) a.cancel();
     const after = now.map((n) => [n, box(n)]);
@@ -46,6 +49,7 @@ export function flip(find, change, { key = (n) => n, size = false, ms = MOVE, bo
       if (!a) { if (born && seen(b)) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIGHT * 1.5, easing: 'linear', id: 'hoard-flip' }); continue; }
       if (!seen(b) && !seen(a)) continue;
       if (Math.abs(a.left - b.left) < 0.5 && Math.abs(a.top - b.top) < 0.5 && (!size || (Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5))) continue;
+      if (!cross && Math.abs(a.left - b.left) > 4 && Math.abs(a.top - b.top) > 4) { n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIGHT, delay: LIGHT, easing: 'linear', fill: 'backwards', id: 'hoard-flip' }); continue; }
       n.animate([pose(a, b, size), { translate: '0px 0px', ...(size ? { scale: '1 1' } : {}) }], { duration: ms, easing: CURVE, id: 'hoard-flip' });
     }
   };
@@ -114,11 +118,11 @@ export function leave(row, how = 'gone', { to = null, below = null, remove = () 
   const where = () => (typeof to === 'function' ? to() : to) || null; const aim = how === 'keep' && where(); const picture = aim && boxOf(aim) && pictureIn(row); const from = picture && boxOf(picture);
   const flight = from && fly(picture, from, boxOf(aim), { ms: 220, bare: !/[1-9]/.test(getComputedStyle(aim).backgroundColor) });      // a thing without a box of its own flies without one
   const after = []; if (!below) for (let n = row.nextElementSibling; n; n = n.nextElementSibling) after.push(n); const rest = below || (() => after);      // told before it goes: once out, it has nobody below
-  const next = box(rest()[0]); const covered = Boolean(next && Math.abs(next.top - r.bottom) < 4 && Math.abs(next.left - r.left) < 4);      // side by side, or alone: nothing comes to cover it
+  const next = rest().map(box).find(Boolean); const by = !next ? '' : Math.abs(next.top - r.bottom) < 4 && Math.abs(next.left - r.left) < 4 ? 'inset(0 0 100% 0)' : Math.abs(next.left - r.right) < 4 && Math.abs(next.top - r.top) < 4 ? 'inset(0 100% 0 0)' : '';      // from below or from its side; if nothing comes to cover it, it goes out
   let place = null, target = null;      // where it lives is asked for once the page is as it will be
-  flip(rest, () => { remove(); for (const n of rest()) for (const a of ours(n, 'hoard-flip')) a.cancel(); place = flight && where(); target = boxOf(place); });
+  flip(rest, () => { remove(); for (const n of rest()) for (const a of ours(n, 'hoard-flip')) a.cancel(); place = flight && where(); target = boxOf(place); }, { cross: false });
   let held = null; if (flight) { if (target) land(flight, target, place, (h) => { held = h; }); else flight.end(); }
-  const g = ghost.node; const shutting = g.animate(covered ? { clipPath: ['inset(0)', 'inset(0 0 100% 0)'] } : { opacity: [1, 0] }, { duration: covered ? MOVE : LIGHT, easing: covered ? CURVE : 'linear', fill: 'forwards' });
+  const g = ghost.node; const shutting = g.animate(by ? { clipPath: ['inset(0)', by] } : { opacity: [1, 0] }, { duration: by ? MOVE : LIGHT, easing: by ? CURVE : 'linear', fill: 'forwards' });
   if (how === 'keep') g.animate({ filter: ['brightness(1.5)', 'none'] }, { duration: CLOSE, easing: 'linear' });
   if (how === 'discard') g.animate({ translate: ['0px 0px', '-24px 0px'], opacity: [1, 0] }, { duration: 130, easing: 'cubic-bezier(.3,0,.8,.5)', fill: 'forwards' });
   shutting.onfinish = shutting.oncancel = ghost.end; setTimeout(ghost.end, MOVE + 160);
@@ -201,8 +205,9 @@ export function working(key, promise) {
 // ------------------------------------------------------------------------------------------------------------ one view for another
 
 let current = null;
-/** view(change, {pairs: [[element, name]]}): `change` alters the page at once; the browser draws the passage. A second one
- *  takes the place of the first. Without View Transitions, or with something open over the page, it is just the change. */
+/** view(change, {ms, name}): `change` alters the page at once; the browser draws the passage, and what is under it can be pressed
+ *  meanwhile. A second one takes the place of the first. Without View Transitions, or with something open over the page, it is just
+ *  the change. `name` is said in `data-hoard-vista`, for a page that names its own parts (`view-transition-name`). */
 export function view(change, { ms = CLOSE, name = '' } = {}) {
   if (still() || typeof doc.startViewTransition !== 'function' || doc.querySelector('dialog:modal')) return Promise.resolve(change());
   current?.skipTransition(); let value; const t = doc.startViewTransition(() => { value = change(); return value; }); current = t;

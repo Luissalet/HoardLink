@@ -163,10 +163,9 @@ a[aria-busy="true"] { opacity: .65; }
 .snip mark { background: var(--_soft); color: var(--_text); border-radius: 2px; padding: 0 1px; }
 .meta, .scope { display: block; overflow-wrap: anywhere; margin-top: 2px; color: var(--_dim); font-size: 12px; }
 .sk { padding: 8px 12px; }
-.sk i { display: block; height: 10px; margin: 6px 0; border-radius: 4px; background: var(--_raised); animation: pulse 1.2s ease-in-out infinite; }
+.sk i { display: block; height: 10px; margin: 6px 0; border-radius: 4px; background: var(--_raised); }
 .sk i:nth-child(1) { width: 55%; } .sk i:nth-child(2) { width: 92%; } .sk i:nth-child(3) { width: 70%; }
-@keyframes pulse { 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .sk i { animation: none; } .chev { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 .live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .status { margin: 0; padding: 4px 12px 6px; color: var(--_dim); font-size: 12px; }
 .status:empty { display: none; }
