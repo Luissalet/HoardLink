@@ -44,6 +44,7 @@ def test_words_types_and_apps_apart():
     assert "image" in asked.types and asked.apps == {"daguerre": 1.0}
     assert "auricular" in fw.read("cascos", TODAY).terms[0].ways
     assert fw.stem("mandaron") == fw.stem("mandado") and fw.stem("miente") == fw.stem("mentir") and fw.stem("facturas") == fw.stem("factura")
+    assert set(fw.read("cumpleaños", TODAY).terms[0].ways) == {fw.stem("cumpleanos")} < set(fw.read("cumple", TODAY).terms[0].ways)
     for one, many in (("historia", "historias"), ("precio", "precios"), ("librería", "librerías"), ("noticia", "noticias")):
         assert fw.stem(fw.low(one)) == fw.stem(fw.low(many))
     assert fw.stem("libreria") != fw.stem("libro") and fw.stem("panaderia") != fw.stem("pan")

@@ -107,6 +107,7 @@ for _group in re.split(r"[|\n]", _SAME.strip()):
     _roots = tuple(dict.fromkeys(stem(w) for w in _group.split()))
     for _root in _roots:
         _ALIKE[_root] = tuple(dict.fromkeys((*_ALIKE.get(_root, ()), *(r for r in _roots if r != _root))))
+_ALIKE[stem("cumpleanos")] = ()                    # what a contract «cumple» is no birthday; who says «el cumple» still finds the whole word
 
 #: Short names people use: «Javi» is written Javier in the contract.
 _NAMES = """javi javier|paco francisco fran curro|pepe jose|nacho ignacio|rafa rafael|dani daniel|alex alejandro alejandra|manu manuel manolo|lola dolores|concha concepcion|pili pilar|tere teresa|mari maria|merche mercedes
