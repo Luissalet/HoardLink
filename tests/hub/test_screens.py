@@ -401,3 +401,23 @@ def test_over_http_and_with_the_tools(hub):
     assert tools["hub_screens_show"]({"monitor": "taller", "what": "negro", "save": True})["scenes"]["todo"]["m4"][0]["what"] == "negro"
     assert tools["hub_screens_show"]({"monitor": "taller", "clear": True, "save": True})["scenes"]["todo"].get("m4", []) == []
     assert MIN and tools["hub_screens"]({})["mode"] == "todo"
+
+
+def test_a_view_goes_to_its_place_and_below_the_rest_once(hub, monkeypatch):
+    d = Desk(hub)
+    main = d.id["Central"]
+    d.f.save({"mode": "todo", "monitors": {main: ["dia"]}, "wait": True})
+    panel = d.f.panels()[0]
+    d.layer.open("hoard:_panels", panel["title"])
+    view = next(w.handle for w in d.layer.windows() if w.title == panel["title"])
+    asked = []
+    real = d.f._panel_windows
+    monkeypatch.setattr(d.f, "_panel_windows", lambda windows: asked.append(1) or real(windows))
+    d.pass_(8)
+    assert d.layer._bottom == [view] and next(w for w in d.layer.windows() if w.handle == view).rect == tuple(panel["rect"])
+    before = len(asked)
+    d.pass_(40)
+    assert len(asked) == before                                       # still, it asks Windows for nothing else
+    d.layer.place(view, (10, 10, 400, 300))
+    d.pass_(8)
+    assert next(w for w in d.layer.windows() if w.handle == view).rect == tuple(panel["rect"]) and d.layer._bottom == [view, view]

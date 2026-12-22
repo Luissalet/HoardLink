@@ -715,8 +715,17 @@ class ScreensFacet(Facet):
 
     def _sink(self, windows: list[Window]) -> None:
         """Each panel exactly in its place and under every other window, once for each place it has."""
-        found = self._panel_windows(windows)
-        for panel in self.panels():
+        panels = self.panels()
+        titles = {p["title"] for p in panels}
+        seen = [w for w in windows if w.title in titles]
+        put = {handle: rect for handle, rect in self._sunk.values()}
+        under = [p for p in panels if not p.get("top")]
+        if not seen or (len(put) == len(under) and all(w.handle in put and sp.near(w.rect, put[w.handle], 2) for w in seen)
+                        and all(self._sunk.get(p["key"], (0, None))[1] == tuple(p["rect"]) for p in under)):
+            return                                                    # nothing has changed: no need to ask who owns what
+        found = self._panel_windows(seen)
+        self._sunk = {k: v for k, v in self._sunk.items() if k in {p["key"] for p in panels}}
+        for panel in panels:
             w = found.get(panel["title"])
             rect = tuple(panel["rect"])
             if w is None or panel.get("top") or (self._sunk.get(panel["key"]) == (w.handle, rect) and sp.near(w.rect, rect, 2)):
