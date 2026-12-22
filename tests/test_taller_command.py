@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_workshop_hub import prometheus  # noqa: F401
 from tests.test_workshop_shell import commit, git, pytestmark, shell  # noqa: F401
 
 spec = importlib.util.spec_from_file_location("taller_command", Path(__file__).resolve().parents[1] / "scripts" / "taller.py")
@@ -59,7 +60,7 @@ def test_from_a_copy_to_the_pc_with_the_hub_closed(run, shell, tmp_path):  # noq
     assert "Parado: web" in run("@writer-x", "para", "web")
     assert "@writer-x: writer en Spark1" in run("copias")
     assert "1 ficheros sin commit" in run("@writer-x", "borra", rc=1) and "Borrada" in run("@writer-x", "borra", "--aunque")
-    assert "no contesta" in run("estado", rc=1) and "Prometheus no contesta" in run("ficha")
+    assert "no contesta" in run("estado", rc=1)
 
 
 def test_the_pc_moves_on_while_the_tests_run(run, shell, monkeypatch):  # noqa: F811
@@ -110,3 +111,13 @@ def test_a_long_output_is_kept_whole_in_a_file(run, shell):  # noqa: F811
 
 def test_what_is_not_understood_is_said(run):
     assert "Di qué copia" in run("alinea", rc=1) and "nada" in run("@nada", "alinea", rc=1) and "taller lleva" in run("ayuda")
+
+
+def test_with_the_hub_closed_the_machines_are_asked_to_prometheus(prometheus, shell, monkeypatch, capsys):  # noqa: F811
+    monkeypatch.setenv("HOARD_WORKSHOP_URL", prometheus)
+    monkeypatch.setenv("HOARD_HUB_DATA_DIR", str(shell.data))                 # no Hub ran here
+    monkeypatch.setattr(taller, "Shell", lambda data: shell)
+    assert taller.main(["estado"]) == 0 and "Spark1: workshop, 90 GB libres" in capsys.readouterr().out
+    (shell.data / "url").write_text("http://127.0.0.1:9")                     # it ran, and is closed now
+    assert taller.main(["ficha"]) == 0 and "Spark1 es taller" in capsys.readouterr().out
+    assert taller.main(["encargos"]) == 1 and "El Hub no contesta" in capsys.readouterr().err

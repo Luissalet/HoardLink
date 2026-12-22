@@ -38,6 +38,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Optional
 
 REPO = Path(__file__).resolve().parents[1]
@@ -61,17 +62,33 @@ def data_dir() -> Path:
     return Path(os.environ.get("HOARD_HUB_DATA_DIR") or REPO / "data")
 
 
+def without_hub(tool: str) -> Optional[Any]:
+    """The machines and the heavy jobs are Prometheus': with the Hub closed they are asked to it directly."""
+    if tool not in ("status", "brief", "open", "close", "job"):
+        return None
+    from hoard_link import workshop as family
+    from hoard_link.hub.workshop import WorkshopFacet
+
+    base = family.base_url()
+    here = SimpleNamespace(config=SimpleNamespace(data_dir=str(data_dir()), isolated=True, language="es", url=""), events=SimpleNamespace(emit=lambda *a: None), facet=lambda i: None,
+                           get=lambda i: SimpleNamespace(url=base), reachable=lambda app: app)
+    return WorkshopFacet(here, launcher=object()).handlers()[f"hub_workshop_{tool}"]
+
+
 def hub(tool: str, arguments: Optional[dict[str, Any]] = None, timeout: float = 120.0) -> dict[str, Any]:
-    """A tool of the Hub. Only orders, jobs and the machines need it: copies and commands work with the Hub closed."""
+    """A tool of the Hub. Only orders need it: copies and commands work with the Hub closed, and the machines and jobs go straight to Prometheus."""
+    arguments = {k: v for k, v in (arguments or {}).items() if v not in (None, "", [])}
     env = os.environ.get("HOARD_HUB_DATA_DIR") or os.environ.get("HOARD_HUB_URL") or os.environ.get("HOARD_AGORA_WORKER_TOKEN")
     try:
-        client = Client(**({} if env else {"data_dir": data_dir()}))
-    except ValueError as exc:                                # it never ran here, or a worker without its credential
-        raise WorkshopError(str(exc), "hub") from None
-    status, body = client.tool(f"hub_workshop_{tool}", {k: v for k, v in (arguments or {}).items() if v not in (None, "", [])}, timeout=timeout)
+        status, body = Client(**({} if env else {"data_dir": data_dir()})).tool(f"hub_workshop_{tool}", arguments, timeout=timeout)
+    except ValueError as exc:                                # no Hub ever ran here, or an agent without its credential
+        status, body = None, {"error": str(exc)}
     result = body.get("result") if isinstance(body.get("result"), dict) else body
-    if status is None:
-        raise WorkshopError("El Hub no contesta: ábrelo. Las copias y las órdenes funcionan sin él.", "hub")
+    if status is None or "unknown tool" in str(result.get("error")):
+        direct = without_hub(tool)
+        if direct is None:
+            raise WorkshopError("El Hub no contesta: ábrelo. Lo demás funciona sin él." if status is None else "Este Hub es de antes del taller: ciérralo y ábrelo.", "hub")
+        result = direct(arguments)
     if result.get("ok") is False or result.get("error"):
         raise WorkshopError(str(result.get("error") or body.get("error") or f"HTTP {status}"), str(result.get("code") or "hub"), **{k: v for k, v in result.items() if k not in ("ok", "error", "code")})
     return result
@@ -251,15 +268,8 @@ def act(a: argparse.Namespace, copy_name: str) -> int:
         return shell.copy(copy_name)
 
     if do == "ficha":
-        try:
-            r = hub("brief", {"copy": copy_name})
-            return show(r, r["brief"])
-        except WorkshopError as exc:
-            if exc.code != "hub":
-                raise
-            from hoard_link.hub import workshop_brief
-
-            return show({}, workshop_brief.general(None, copy=shell.copy(copy_name) if copy_name else None, repos=sorted(shell.repos())))
+        r = hub("brief", {"copy": copy_name})
+        return show(r, r["brief"])
     if do == "estado":
         r = hub("status")
         return show(r, show_status(r))
@@ -272,7 +282,7 @@ def act(a: argparse.Namespace, copy_name: str) -> int:
         try:                                                 # with the Hub up the page of the workshop shows who is there
             r = hub("copy", {"repo": a.repo, "copy": name, "node": a.en, "who": who}, timeout=1900)
         except WorkshopError as exc:
-            if exc.code not in ("hub", "not found") and "unknown tool" not in str(exc):
+            if exc.code != "hub":
                 raise
             r = shell.carry(a.repo, name, a.en or None, by=who)
         warn = f"\nOJO: en el PC hay cambios sin commit, no viajan:\n  " + "\n  ".join(r["pc_dirty"]) if r.get("pc_dirty") else ""
