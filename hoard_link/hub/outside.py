@@ -21,10 +21,13 @@ import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Optional
-from urllib.parse import parse_qs, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from ..ids import new_ulid
+from .config import system_language
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
+from .first_window import relaunch_line
+from .notice_rules import TOPICS
 from .tray import _URI, material_of, serve
 
 ROUTE = "/api/outside"
@@ -163,17 +166,20 @@ class OutsideFacet(Facet):
         what = str(args.get("what") or "palette")
         if what not in PAGES:
             return {"ok": False, "status": 400, "error": f"what: {', '.join(PAGES)}"}
+        shown = self._asked("outside.show", {"what": what, "query": str(args.get("query") or "")[:500], "things": [x for x in args.get("things") or [] if isinstance(x, (dict, str))][:20]})
+        return {"ok": True, "shown": what} if shown else {"ok": False, "status": 409, "error": "The Hub's window is closed / La ventana del Hub está cerrada"}
+
+    def _asked(self, event: str, data: dict[str, Any]) -> bool:
+        """Ask the window for something and wait a moment for it to say that it did."""
         key, waits = new_ulid(), threading.Event()
         with self._lock:
             self._waits[key] = waits
         try:
-            self.hub.events.emit("outside.show", {"what": what, "key": key, "query": str(args.get("query") or "")[:500],
-                                                  "things": [x for x in args.get("things") or [] if isinstance(x, (dict, str))][:20]}, source="hub")
-            shown = waits.wait(SHOWN_S)
+            self.hub.events.emit(event, {**data, "key": key}, source="hub")
+            return waits.wait(SHOWN_S)
         finally:
             with self._lock:
                 self._waits.pop(key, None)
-        return {"ok": True, "shown": what} if shown else {"ok": False, "status": 409, "error": "The Hub's window is closed / La ventana del Hub está cerrada"}
 
     def act(self, args: dict[str, Any]) -> dict[str, Any]:
         """An address of the family is opened; ``hoard://hub/notice/<id>?do=``, ``hoard://hub/waiting?id=&do=`` and
@@ -198,8 +204,41 @@ class OutsideFacet(Facet):
 
     def _open_page(self, url: str) -> bool:
         """A page a notice leads to: of the Hub, in its own window; of an app, in the app's; anything else, in the browser."""
-        self.hub.events.emit("outside.open", {"url": url}, source="hub")
-        return True
+        if urlsplit(url).scheme == "hoard":
+            return bool(self.hub.facet("open_uri").open(url, start=True).get("ok"))
+        where = "{0.scheme}://{0.netloc}".format(urlsplit(url))
+        app = next((a for a in self.hub.apps if a.id != "hub" and str(getattr(a, "url", "") or "").startswith(where)), None)
+        if app is not None and not url.startswith(self.hub.config.url):
+            return bool(self.hub.facet("open_uri")._show(url, app.id, app.name, "window").get("ok"))
+        if self._asked("outside.open", {"url": url}):
+            return True
+        from .desktop import open_in_browser
+        return bool(open_in_browser(url).get("ok"))
+
+    # ---- the notices of Windows
+    def toast(self, note: dict[str, Any]) -> dict[str, Any]:
+        """What the toast of a notice offers besides its text: the answers of what it is about, or to leave it for later."""
+        if getattr(self.hub.config, "isolated", False) or not note.get("id"):
+            return {}
+        said = str(getattr(self.hub.config, "language", "") or "auto")
+        lang = said if said in ("es", "en") else system_language()
+        handler = relaunch_line() + ' --uri "%1"'
+        if note.get("group") in ("digest", "mode"):
+            return {"handler": handler, "buttons": [({"es": "Lo que espera", "en": "What waits"}[lang], "hoard://hub/show/waiting")]}
+        mine = f"hoard://hub/notice/{note['id']}?do="
+        thing, waits = str(note.get("thing") or ""), self.hub.facet("waiting")
+        row = next((r for r in (waits.rows() if waits is not None else []) if r["kind"] != "notice" and thing and thing in (r.get("uri"), r.get("open"))), None)
+        if row is not None:
+            buttons = [(a["label"][lang], f"hoard://hub/waiting?id={quote(row['id'], safe='')}&do={quote(a['id'], safe='')}") for a in row["actions"] if not a.get("ask")][:2]
+        else:
+            _, _, section, *verb = TOPICS.get(str(note.get("topic") or ""), ("", "", "", "", ""))
+            does = verb[lang == "en"] if note.get("url") else ""
+            buttons = [(does, mine + "open")] if does else []
+            if note.get("expires") or section in ("due", "waiting"):
+                buttons += [({"es": "Hecho", "en": "Done"}[lang], mine + "done"), ({"es": "Mañana", "en": "Tomorrow"}[lang], mine + "snooze&until=tomorrow")]
+            else:
+                buttons += [({"es": "Luego", "en": "Later"}[lang], mine + "snooze&until=%2B3h"), ({"es": "No avisar de esto", "en": "Do not tell me this"}[lang], mine + "mute")]
+        return {"handler": handler, "buttons": buttons, "opens": mine + "open"}
 
     # ---- routes and tools
     def get(self, req: Request) -> Optional[Any]:

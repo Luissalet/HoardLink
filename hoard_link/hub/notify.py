@@ -832,7 +832,7 @@ class NotifyFacet(Facet):
             url = f"{self.hub.config.url.rstrip('/')}/n/{note['id']}"     # the Hub notes that it was opened and goes there
         script = build_toast_ps1(note["title"], nc.toast_text(note.get("body", "")), url, None,
                                  nc.toast_app_id(note.get("icon_app") or note.get("app") or "hub"),
-                                 display_name=name, icon=icon_path)
+                                 display_name=name, icon=icon_path, **self._toast_answers(note))
         if not self.toast_async:
             return self._run_toast(script)
         nid = note.get("id")
@@ -844,6 +844,15 @@ class NotifyFacet(Facet):
 
         threading.Thread(target=run, name="hoard-hub-toast", daemon=True).start()
         return {"ok": True, "async": True}
+
+    def _toast_answers(self, note: dict[str, Any]) -> dict[str, Any]:
+        """The buttons of a toast and where a press on it leads, when the Hub answers for them on this computer (``outside``)."""
+        facet = self.hub.facet("outside")
+        try:
+            return facet.toast(note) if facet is not None and note.get("group") != "test" else {}
+        except Exception:  # noqa: BLE001 - the notice goes without buttons rather than not at all
+            logger.info("toast buttons failed", exc_info=True)
+            return {}
 
     def _toast_identity(self, app_id: str) -> tuple[str, Optional[str]]:
         """Name and icon a toast shows as its source: the app's own (from the registry), the hub's for the hub itself.

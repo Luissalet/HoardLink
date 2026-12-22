@@ -34,7 +34,7 @@ def outside(tmp_path):
         "waiting": SimpleNamespace(act=lambda id, action, value=None: done.append((id, action, value)) or {"ok": True}),
         "open_uri": SimpleNamespace(open=lambda uri, start: done.append((uri, start)) or {"ok": True}),
     }
-    hub = SimpleNamespace(config=SimpleNamespace(data_dir=str(tmp_path)), events=SimpleNamespace(emit=lambda kind, data, source: sent.append((kind, data))), facet=facets.get)
+    hub = SimpleNamespace(apps=[], config=SimpleNamespace(data_dir=str(tmp_path), url="http://127.0.0.1:8810"), events=SimpleNamespace(emit=lambda kind, data, source: sent.append((kind, data))), facet=facets.get)
     tray = facets["tray"] = TrayFacet(hub)
     facet = OutsideFacet(hub)
     facet.sent, facet.done = sent, done
@@ -94,6 +94,7 @@ def test_showing_says_whether_a_window_did(outside, monkeypatch):
 
 def test_a_button_of_a_notice_does_what_it_says(outside):
     assert outside.act({"uri": "hoard://hub/notice/41?do=snooze&until=tomorrow"})["ok"]
+    threading.Timer(0.1, lambda: outside.now({"shown": outside.sent[-1][1]["key"]})).start()
     assert outside.act({"uri": "hoard://hub/notice/41?do=open"})["opened"] and outside.sent[-1][0] == "outside.open"
     outside.act({"uri": "hoard://hub/waiting?id=proposal%3Acicero%2F01KD&do=keep"})
     outside.act({"uri": "hoard://cicero/deck/7"})
@@ -156,3 +157,40 @@ def test_the_helper_says_who_is_in_front_before_asking_what_is_chosen():
     mine = [m for m in said if m.get("id") == 1]
     assert "front" in mine[0] and mine[1]["chosen"] == {"text": "ñandú"}
     assert said.index(mine[0]) < said.index(mine[1]) and {"id": 2, "ok": True} in said and {"id": 3, "ok": True} in said
+
+
+# ---- the notices of Windows
+def test_a_toast_can_be_answered_from_the_toast(outside):
+    hub = outside.hub
+    hub.config.language = "es"
+    keep = {"id": "keep", "label": {"es": "Conservar", "en": "Keep"}}
+    hub.facet("waiting").rows = lambda: [{"id": "proposal:cicero/01KD", "kind": "proposal", "uri": "hoard://cicero/deck/7", "open": None,
+                                          "actions": [keep, {"id": "change", "label": {"es": "Así no", "en": "Not so"}, "ask": {"arg": "why"}}]}]
+    got = outside.toast({"id": 41, "thing": "hoard://cicero/deck/7"})
+    assert got["buttons"] == [("Conservar", "hoard://hub/waiting?id=proposal%3Acicero%2F01KD&do=keep")] and got["opens"] == "hoard://hub/notice/41?do=open"
+    assert [b[0] for b in outside.toast({"id": 42, "expires": 1.0})["buttons"]] == ["Hecho", "Mañana"]
+    assert [b[0] for b in outside.toast({"id": 44, "topic": "flight", "url": "https://example.org"})["buttons"]] == ["Registrarse", "Hecho", "Mañana"]
+    assert outside.toast({"id": 43, "topic": "outage"})["buttons"][0] == ("Luego", "hoard://hub/notice/43?do=snooze&until=%2B3h")
+    outside.act({"uri": outside.toast({"id": 43, "topic": "outage"})["buttons"][0][1]})
+    outside.act({"uri": got["buttons"][0][1]})
+    assert outside.done == [("43", "snooze", "+3h"), ("proposal:cicero/01KD", "keep", None)]
+    assert outside.toast({"id": 0}) == {}
+    hub.config.isolated = True
+    assert outside.toast({"id": 41}) == {}                               # a copy for tests never touches the person's Windows
+
+
+def test_the_buttons_go_in_the_toast_and_the_protocol_is_registered_once():
+    from hoard_link.notify_channels import build_toast_ps1
+    from xml.etree import ElementTree
+
+    plain = build_toast_ps1("t", "b", "http://127.0.0.1:1/z")
+    assert "<actions>" not in plain and "Classes\\hoard'" not in plain
+    script = build_toast_ps1("Vence & sube", "b", "http://127.0.0.1:1/z", app_id="Hoard.kafka", display_name="Kafka", handler='"C:\\py\\pythonw.exe" "E:\\hub\\relaunch.py" --uri "%1"',
+                             buttons=[("Hecho", "hoard://hub/notice/4?do=done"), ("Mañana", "hoard://hub/notice/4?do=snooze&until=tomorrow"), ("No", "https://example.org")],
+                             opens="hoard://hub/notice/4?do=open")
+    toast = ElementTree.fromstring(script.split("$xml = @'\n")[1].split("\n'@")[0])
+    assert toast.get("launch") == "hoard://hub/notice/4?do=open" and toast.get("activationType") == "protocol"
+    assert [(a.get("content"), a.get("arguments"), a.get("activationType")) for a in toast.iter("action")] == [
+        ("Hecho", "hoard://hub/notice/4?do=done", "protocol"), ("Mañana", "hoard://hub/notice/4?do=snooze&until=tomorrow", "protocol")]
+    assert "'\"C:\\py\\pythonw.exe\" \"E:\\hub\\relaunch.py\" --uri \"%1\"'" in script and "if ($now -ne $c)" in script
+    assert "AppUserModelId\\Hoard.kafka" in script

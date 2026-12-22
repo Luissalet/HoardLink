@@ -75,7 +75,7 @@ class House {
   heard({ type, data }) {
     if (type === 'waiting.changed') { this.count(data); this.waiting.changed(); } else if (type === 'outside.changed') this.set();
     else if (type === 'outside.show') this.show(data || {});
-    else if (type === 'outside.open' && data?.url) this.go(data.url);
+    else if (type === 'outside.open' && data?.url) { this.go(data.url); this.tell({ shown: data.key }); }
   }
 
   show({ what, key, things, query }) {
