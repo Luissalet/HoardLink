@@ -368,7 +368,7 @@ def launch(item: Bag, home: str, rows: list[list[str]], *, port: Optional[int] =
 
 #: Writer draws in a screen that does not exist; what the phone sees comes through its debugging port (``travel_screen.py``).
 WRITER_SCREEN = 8767
-WRITER_SWITCHES = f"--ozone-platform=headless --no-sandbox --disable-gpu --remote-debugging-port={WRITER_SCREEN} --remote-allow-origins=*"
+WRITER_SWITCHES = f"--ozone-platform=headless --no-sandbox --disable-gpu --remote-debugging-port={WRITER_SCREEN}"
 
 
 def trial(item: Bag, home: str, rows: list[list[str]]) -> Optional[dict[str, Any]]:

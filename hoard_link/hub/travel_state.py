@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import os
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Optional
 
@@ -29,6 +30,10 @@ else:
 HOME_ENV = "HOARD_TRAVEL_HOME"        # set in the services of the Spark: this process runs on the travelling side
 FOLDER = "travel"                     # inside the Hub's data on the PC; never leaves it
 HUB = "hub"
+#: The request being answered came through the phone's door (``travel_front.py`` says so in this header, and takes it out of what
+#: the phone sends): whoever asks is not in front of this machine, so nothing opens on its screen.
+DOOR_HEADER = "X-Hoard-Door"
+FROM_DOOR: ContextVar[bool] = ContextVar("hoard_from_door", default=False)
 #: The Spark waits this long without news of the PC during a return, and then carries on by itself.
 LEASE_S = 600.0
 

@@ -53,6 +53,7 @@ from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, unquote, urlsplit
 
 from . import contract, desktop
+from .travel_state import FROM_DOOR
 from .facets import Facet, Reply, Request, deny_anonymous
 
 URI_RE = re.compile(r"^hoard://([a-z0-9][a-z0-9_-]{0,63})/([^#\s]+)(?:#(.*))?$")
@@ -770,8 +771,8 @@ class OpenUriFacet(Facet):
                            icon=getattr(app, "icon_path", None))
 
     def _elsewhere(self) -> bool:
-        """Nobody sits at this machine (the Hub is on a trip): the page that asked goes to the address itself."""
-        return bool(getattr(getattr(self.hub, "placement", None), "here", False))
+        """Whoever asks is not at this machine (the Hub is on a trip, or it is the phone): the page that asked goes to the address itself."""
+        return FROM_DOOR.get() or bool(getattr(getattr(self.hub, "placement", None), "here", False))
 
     def show_small(self, url: str, app_id: str, own: dict[str, Any]) -> dict[str, Any]:
         """A page of an app in a small window beside its main one, with the same session: ``own`` is ``{window, name, size, icon, uri}``."""

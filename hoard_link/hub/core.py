@@ -37,6 +37,7 @@ from .linkchat import LinkService
 from .repos import RepoMonitor, RepoSettings
 from .rules import RuleEngine
 from .faustus import FaustusRuntime
+from .travel_state import FROM_DOOR
 from .voice_identity import VOICE_APP_ALIASES, equivalent_ids
 
 BACKENDS_CACHE_S = 8.0
@@ -994,8 +995,8 @@ class Hub:
                 return {"ok": False, "app": target.id, "mode": "app", "error": "app has no open_route to focus its window"}
             return {**deliver_open(target, route, {}, state), "app": target.id}
 
-        if getattr(self.placement, "here", False):
-            # Nobody sits at this machine: whoever asks opens it in their own page, at the address that reaches it.
+        if getattr(self.placement, "here", False) or FROM_DOOR.get():
+            # Whoever asks is not at this machine: they open it in their own page, at the address that reaches it.
             if self._on_spark(app) is None and procs.health(app).state != "healthy":
                 started = self.start(app_id, wait=True, automatic=automatic)
                 if not started.get("ok"):

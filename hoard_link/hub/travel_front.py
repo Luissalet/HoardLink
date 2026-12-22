@@ -46,8 +46,9 @@ IDLE_S = 90.0
 TEXT = ("text/html", "application/json", "application/javascript", "text/javascript", "text/event-stream", "text/css",
         "application/manifest+json", "image/svg+xml", "text/plain", "text/markdown", "application/x-ndjson")
 HOP = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "te", "trailer", "upgrade"}
-#: What the private network adds about the person: the apps have no use for it.
-NOT_PASSED = ("tailscale-", "x-forwarded-")
+#: What the private network adds about the person: the apps have no use for it. And what only this door may say.
+DOOR_HEADER = "X-Hoard-Door"
+NOT_PASSED = ("tailscale-", "x-forwarded-", DOOR_HEADER.lower())
 Headers = list[tuple[str, str]]
 
 
@@ -172,6 +173,8 @@ class Front:
         self.state = state
         self.routes = [Route(row) for row in config.get("routes") or []]
         self.hub = dict(config.get("hub") or {})
+        self.home = bool(config.get("home"))                # on the PC: a port somebody else has does not close the others
+        self.shut: list[str] = []
         outward: dict[str, str] = {}
         for route in self.routes:
             for host in ("127.0.0.1", "localhost"):
@@ -189,8 +192,14 @@ class Front:
     # -- life
     async def open(self) -> None:
         for route in self.routes:
-            self._servers.append(await asyncio.start_server(
-                lambda r, w, route=route: self._client(route, r, w), "127.0.0.1", route.listen, limit=HEAD_LIMIT))
+            try:
+                self._servers.append(await asyncio.start_server(
+                    lambda r, w, route=route: self._client(route, r, w), "127.0.0.1", route.listen, limit=HEAD_LIMIT))
+            except OSError as exc:
+                if not self.home or route.app == "hub":
+                    raise
+                self.shut.append(route.app)
+                log.warning("the door of %s could not take port %s: %s", route.app, route.listen, exc)
 
     async def close(self) -> None:
         for server in self._servers:
@@ -230,6 +239,12 @@ class Front:
             ticket = await self._ticket()
             await self._answer(writer, 200 if ticket else 503, {"ok": bool(ticket), "ticket": ticket}, keep=keep)
             return keep
+        if route.screen and path == travel_screen.AGAIN and method == "POST":
+            async for _ in _pieces(reader, headers, to_end=False):
+                pass
+            answer = await self._hub_post("/api/travel/window", START_WAIT_S + 60)
+            await self._answer(writer, 200 if answer.get("ok") else 503, answer, keep=keep)
+            return keep
         up_reader, up_writer = await self._reach(route, path, method, headers)
         if up_writer is None:
             async for _ in _pieces(reader, headers, to_end=False):
@@ -238,6 +253,9 @@ class Front:
             return keep
         if route.screen and (path == travel_screen.PATH if socket else method == "GET" and path == "/"):
             up_writer.close()
+            if not socket and self.home and await travel_screen.window(route.screen) is None:
+                await self._unseen(route, headers, writer, keep=keep)
+                return keep
             if not socket:
                 page = Path(travel_screen.__file__).with_suffix(".html").read_text(encoding="utf-8")
                 await self._answer(writer, 200, page.replace("{{NAME}}", html.escape(route.name.replace("’", "'").replace("'", "’"))), keep=keep, kind="text/html")
@@ -253,6 +271,8 @@ class Front:
                 if low in ("host", "accept-encoding") or low in HOP or low.startswith(NOT_PASSED):
                     continue
                 sent.append((name, self.inward.text(value) if low in ("origin", "referer", "destination") else value))
+            if route.app == "hub":
+                sent.append((DOOR_HEADER, "1"))
             if socket:
                 sent += [("Connection", "Upgrade"), ("Upgrade", "websocket")]
             else:
@@ -459,6 +479,19 @@ class Front:
         button = "" if again or phase == "home" else f'<p><button onclick="location.reload()">{"Reintentar" if spanish else "Try again"}</button></p>'
         await self._answer(writer, 503, PAGE.format(lang="es" if spanish else "en", title=html.escape(title), text=html.escape(text), button=button,
                                                     again='<meta http-equiv="refresh" content="3">' if again else ""), keep=keep, kind="text/html")
+
+
+    async def _unseen(self, route: Route, headers: Headers, writer: asyncio.StreamWriter, *, keep: bool) -> None:
+        """A desktop app that was already open on the PC, started without the port through which its window can be seen."""
+        spanish = not _get(headers, "accept-language").lower().startswith("en")
+        title = f"{route.name} está abierto en el PC" if spanish else f"{route.name} is open on the PC"
+        text = ("Para verlo aquí hay que cerrarlo y volver a abrirlo. Guarda lo que tenga antes de cerrarse." if spanish
+                else "To see it here it has to be closed and opened again. It saves its work before closing.")
+        label, wait, bad = (("Volver a abrirlo", "Abriendo…", "No se ha podido") if spanish else ("Open it again", "Opening…", "It could not be done"))
+        button = (f'<p><button onclick="this.disabled=true;this.textContent=\'{wait}\';fetch(\'{travel_screen.AGAIN}\',{{method:\'POST\'}}).then(r=>r.json()).then(d=>{{'
+                  f'if(d.ok)location.reload();else{{this.disabled=false;this.textContent=\'{label}\';document.querySelector(\'p\').textContent=\'{bad}. \'+(d.error||\'\')}}}})">{label}</button></p>')
+        await self._answer(writer, 200, PAGE.format(lang="es" if spanish else "en", title=html.escape(title), text=html.escape(text), button=button, again=""), keep=keep,
+                           kind="text/html")
 
 
 #: The Hub's page asks its desktop window for a session; here the door plays that part. It keeps the plain `fetch`: the

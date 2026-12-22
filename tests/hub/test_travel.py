@@ -106,7 +106,7 @@ def test_a_file_that_changes_during_the_copy_ends_it(tmp_path):
     out, back = io.BytesIO(), io.BytesIO()
     carry.put_message(back, {"send": ["x.bin"]})
     back.seek(0)
-    with pytest.raises(carry.CarryError, match="late.txt"):
+    with pytest.raises(carry.Moved, match="late.txt"):
         carry.give(source, [], back, out, before=before)
 
 

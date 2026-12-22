@@ -53,6 +53,14 @@ opened from there.
 While the Hub is away, `POST /api/apps/<id>/open` and `POST /api/open` answer `{"ok": true, "mode": "url", "url": …}`: nobody sits at
 the machine, so the page that asked goes to the address itself.
 
+## With the PC on
+
+**Open to the phone**, on the same page, gives the Hub and every app of the PC an address on the private network without moving
+anything (`travel_phone.py`: the same door, inside the PC's Hub; `POST /api/travel/phone {open}`, `hub_phone_access`). What is opened
+from the phone opens on the phone, never on the PC's screen: the door marks what comes through it (`X-Hoard-Door`). It stays open or
+closed as it was left when the Hub starts again. While it is open the PC does not go to sleep by itself. Writer is seen as on a trip; when it was
+already open, the phone offers to close it, as the person would, and open it again.
+
 ## Paths
 
 Some apps keep the full path of their files in their database. In the Spark's copy those values are written for the Spark, only when
@@ -102,6 +110,9 @@ botón lo trae todo de vuelta con sus cambios. Está en **Sistema › Viaje**.
 
 Writer, que no tiene página para el móvil, se ve y se toca tal como es: colocado al tamaño del teléfono, con su teclado y sus
 sugerencias. Lo que no hace desde ahí es abrir ni guardar ficheros del móvil.
+
+Si el PC se queda encendido no hace falta mover nada: **Abrir al móvil**, en la misma pantalla, da al Hub y a todas las apps del PC
+una dirección en tu red privada. Lo que abras desde el móvil se abre en el móvil, y mientras esté abierto el PC no se duerme solo.
 
 Nunca mandan dos a la vez. Si se va la luz a mitad, cada app está entera en uno de los dos sitios y el traslado sigue solo al
 encender; si el PC no vuelve, la Spark sigue trabajando a los 10 minutos. Un PC que se enciende sin haber vuelto no toca sus datos: enseña

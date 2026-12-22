@@ -46,6 +46,10 @@ Meta = list                       # [size, mtime_ns] or [size, mtime_ns, checksu
 Manifest = dict[str, Meta]
 
 
+class Moved(RuntimeError):
+    """Something of the folder changed while it was being copied: the copy does not count, and it can be tried again."""
+
+
 class CarryError(RuntimeError):
     pass
 
@@ -184,7 +188,7 @@ def send_files(root: str | Path, files: list[str], out: IO[bytes], progress: Opt
             while left:
                 chunk = fh.read(min(CHUNK, left))
                 if not chunk:
-                    raise CarryError(f"{rel}: changed while it was being copied / cambió mientras se copiaba")
+                    raise Moved(f"{rel}: changed while it was being copied / cambió mientras se copiaba")
                 total.update(chunk)
                 out.write(chunk)
                 left -= len(chunk)
@@ -193,7 +197,7 @@ def send_files(root: str | Path, files: list[str], out: IO[bytes], progress: Opt
                     progress(len(chunk))
             now = os.fstat(fh.fileno())
             if fh.read(1) or (now.st_size, now.st_mtime_ns) != (st.st_size, st.st_mtime_ns):
-                raise CarryError(f"{rel}: changed while it was being copied / cambió mientras se copiaba")
+                raise Moved(f"{rel}: changed while it was being copied / cambió mientras se copiaba")
         put_message(out, {"checksum": total.hexdigest()})
     put_message(out, {"end": len(files)})
     return sent
@@ -500,7 +504,7 @@ def give(root: str | Path, patterns: Iterable[str], stream_in: IO[bytes], stream
     moved = differences(mine, manifest(root, patterns, known=mine))
     put_message(stream_out, {"moved": moved[:20]})
     if moved:
-        raise CarryError("changed during the copy / cambió durante la copia: " + ", ".join(moved[:5]))
+        raise Moved(f"{', '.join(moved[:5])} changed during the copy / {', '.join(moved[:5])}: ha cambiado durante la copia")
     answer = get_message(stream_in)
     return {**answer, "sent": sent, "asked": len(files), "manifest": mine}
 

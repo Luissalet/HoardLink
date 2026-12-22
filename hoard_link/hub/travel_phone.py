@@ -1,0 +1,195 @@
+"""The phone with the PC on: the Hub and every app of this PC at one address of the person's private network, moving nothing.
+
+It is the same door that the Spark opens on a trip (``travel_front.py``), here inside the Hub. The person opens it and closes
+it from the page of the trip; it stays as it was left when the Hub starts again. While it is open the PC does not go to sleep
+by itself (the screen does), and a desktop app that starts can be seen from the phone (``travel_screen.py``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import os
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+from typing import Any, Optional
+
+from ..atomic import read_json
+from . import travel_apps, travel_carry as carry, travel_front, travel_serve
+from .travel_state import HUB
+
+log = logging.getLogger("hoard_hub.travel")
+
+LOOK_S = 20.0
+#: So that the phone sees a window of the PC that is behind others, or with the session locked.
+WINDOW_SWITCHES = (f"--remote-debugging-port={travel_apps.WRITER_SCREEN} --disable-features=CalculateNativeWinOcclusion "
+                   "--disable-backgrounding-occluded-windows --disable-renderer-backgrounding")
+SWITCHES_ENV = "WH_ELECTRON_ARGS"
+
+
+def _t(es: str, en: str) -> dict[str, str]:
+    return {"es": es, "en": en}
+
+
+class Phone:
+    def __init__(self, hub: Any, folder: Path, also: Any):
+        self.hub, self.folder, self._also = hub, folder, also
+        self.saved, self.ports = folder / "phone.json", folder / "phone-ports.json"
+        self._lock = threading.RLock()
+        self._thread: Optional[threading.Thread] = None
+        self._stop = threading.Event()
+        self._row: dict[str, Any] = {}
+        self._routes: tuple[float, dict[str, Any]] = (0.0, {})
+
+    # ---------------------------------------------------------------------------------------- what the page sees
+    @property
+    def wanted(self) -> bool:
+        return bool((read_json(self.saved, {}) or {}).get("open"))
+
+    def view(self) -> dict[str, Any]:
+        row = dict(self._row) if self._thread is not None and self._thread.is_alive() else {}
+        return {"open": self.wanted, "state": row.get("state") or ("closed" if not self.wanted else "opening"), "url": row.get("url") or "", "error": row.get("error"),
+                "taken": row.get("taken") or [], "done": row.get("done") or 0, "total": row.get("total") or 0, "reached": row.get("reached"), "phones": row.get("phones") or []}
+
+    def set(self, wanted: bool) -> dict[str, Any]:
+        with self._lock:
+            carry.write_json(self.saved, {"open": bool(wanted), "at": time.time()})
+            if wanted:
+                self.start()
+            else:
+                self.close(forget=True)
+        return {"ok": True, **self.view()}
+
+    # ---------------------------------------------------------------------------------------- life
+    def start(self) -> None:
+        with self._lock:
+            if self.wanted and (self._thread is None or not self._thread.is_alive()):
+                self._stop, self._row = threading.Event(), {"state": "opening"}
+                self._thread = threading.Thread(target=self._live, args=(self._stop,), name="hoard-phone-door", daemon=True)
+                self._thread.start()
+
+    def close(self, *, forget: bool = False) -> None:
+        """``forget``: the person closes it. Otherwise the Hub ends and will open it again: the addresses stay as they are."""
+        with self._lock:
+            thread, self._thread = self._thread, None
+            self._stop.set()
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(8)
+        if forget and not os.environ.get("HOARD_TRAVEL_PUBLIC"):
+            threading.Thread(target=travel_serve.unpublish, args=(self.ports,), name="hoard-phone-unpublish", daemon=True).start()
+
+    def _live(self, stop: threading.Event) -> None:
+        awake, before = _stay_awake(True), os.environ.get(SWITCHES_ENV)
+        if before is None:
+            os.environ[SWITCHES_ENV] = WINDOW_SWITCHES
+        try:
+            while not stop.is_set():
+                name = self._name()
+                if not name:
+                    stop.wait(LOOK_S)
+                    continue
+                asyncio.run(self._open(name, stop))
+        except Exception:  # noqa: BLE001 - said on the page
+            log.exception("the door for the phone")
+            self._row.update(state="error", error=_t("La puerta del móvil se ha cerrado sola. Vuelve a abrirla.", "The phone's door closed by itself. Open it again."))
+        finally:
+            if before is None:
+                os.environ.pop(SWITCHES_ENV, None)
+            if awake:
+                _stay_awake(False)
+
+    def _name(self) -> str:
+        """How the PC is called on the private network; empty, with the reason written down, while it is not on it."""
+        base = os.environ.get("HOARD_TRAVEL_PUBLIC")                      # a rig without a private network
+        if base:
+            return base
+        info = travel_serve.machine()
+        phones = [d for d in info.get("devices") or [] if str(d.get("os")).lower() in ("android", "ios")]
+        self._row["phones"] = phones
+        if info["state"] == "ready":
+            self._row.update(error=None)
+            return f"https://{info['name']}"
+        why = _t("Este PC no tiene Tailscale instalado.", "This PC does not have Tailscale installed.") if info["state"] == "missing" else _t(
+            "Este PC no está conectado a Tailscale. Ábrelo y entra.", "This PC is not connected to Tailscale. Open it and sign in.")
+        self._row.update(state="error", error=why)
+        return ""
+
+    def config(self, name: str) -> dict[str, Any]:
+        """The door's settings, from the apps the Hub knows now."""
+        at, last = self._routes
+        if last and time.monotonic() - at < LOOK_S:
+            return last
+        rig = bool(os.environ.get("HOARD_TRAVEL_PUBLIC"))
+
+        def route(app: str, label: str, port: int, **more: Any) -> dict[str, Any]:
+            listen = int(os.environ.get("HOARD_TRAVEL_DOOR") or 20000) + port % 10000
+            return {"app": app, "name": label, "port": port, "listen": listen, "public": f"{name}:{listen if rig else port}", **more}
+        port, data = int(self.hub.config.port), Path(self.hub.config.data_dir)
+        rows, seen = [route(HUB, "Hoard Hub", port)], {port}
+        also = self._also()
+        for app in sorted(self.hub.apps, key=lambda a: a.id):
+            family = app.family if isinstance(app.family, dict) else {}
+            if not app.port or app.port in seen or isinstance(family.get("absorbed_by"), dict) or f"http://127.0.0.1:{app.port}" in also:
+                continue
+            seen.add(app.port)
+            rows.append(route(app.id, app.name, app.port, **({"screen": travel_apps.WRITER_SCREEN} if app.id == "writer" else {})))
+        config = {"routes": rows, "also": also, "home": True,
+                  "hub": {"port": port, "token_file": str(data / "mcp-token"), "launch_file": str(data / "hub-ui-launch-token")}}
+        self._routes = (time.monotonic(), config)
+        return config
+
+    async def _open(self, name: str, stop: threading.Event) -> None:
+        loop, ended = asyncio.get_running_loop(), asyncio.Event()
+        rig, seen = bool(os.environ.get("HOARD_TRAVEL_PUBLIC")), ""
+
+        async def follow() -> None:
+            nonlocal seen
+            while not stop.is_set():
+                config = await loop.run_in_executor(None, self.config, name)
+                text = json.dumps(config["routes"], sort_keys=True)
+                if text != seen:
+                    seen = text
+                    url = config["routes"][0]["public"] + "/"
+                    self._row.update(state="opening", url=url, total=len(config["routes"]), done=0)
+                    await asyncio.sleep(0.5)                                 # the door has just taken its ports
+                    done = {"taken": []} if rig else await loop.run_in_executor(
+                        None, lambda: travel_serve.publish(config["routes"], self.ports, lambda n: self._row.update(done=n)))
+                    reached = await loop.run_in_executor(None, _reached, url)
+                    self._row.update(state="open", taken=done["taken"], reached=reached, done=len(config["routes"]) - len(done["taken"]))
+                for _ in range(int(LOOK_S * 4)):
+                    if stop.is_set():
+                        break
+                    await asyncio.sleep(0.25)
+            ended.set()
+        following = asyncio.ensure_future(follow())
+        try:
+            await travel_front.run(lambda: self._routes[1] or self.config(name), lambda: {"phase": "active", "home": True}, ended)
+        finally:
+            following.cancel()
+
+
+def _reached(url: str) -> bool:
+    for _ in range(4):
+        try:
+            with urllib.request.urlopen(url + "api/health", timeout=8) as answer:
+                if json.loads(answer.read()).get("service") == "hoard-hub":
+                    return True
+        except (OSError, ValueError):
+            time.sleep(1.5)
+    return False
+
+
+def _stay_awake(on: bool) -> bool:
+    """Ask Windows not to put the PC to sleep while this thread lives; the person's settings are not touched."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(0x80000001 if on else 0x80000000))
+    return True
+
+
+__all__ = ["Phone", "SWITCHES_ENV"]

@@ -6,7 +6,8 @@ says that the family is travelling and can wake the PC.
 
 ``GET /api/travel`` where everything is and the move under way · ``GET /api/travel/plan?node=&fresh=1`` what can go, sizes,
 memory, phone and power · ``POST /api/travel/prepare|go {apps, orders?}`` · ``POST /api/travel/return {decisions?}`` ·
-``POST /api/travel/wake`` · ``POST /api/travel/power-off|power-cancel`` (once everything is over there)
+``POST /api/travel/wake`` · ``POST /api/travel/power-off|power-cancel`` (once everything is over there) ·
+``POST /api/travel/phone {open}`` the same address for the phone with the PC on, moving nothing (:mod:`travel_phone`)
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from . import procs, travel_apps, travel_carry as carry, travel_power
 from .config import REPO_DIR
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 from .isolation import passive_error
+from .travel_phone import Phone
 from .travel_run import Job, Trip
 from .travel_state import FOLDER, HUB, Record, node_home
 
@@ -102,6 +104,7 @@ class TravelFacet(Facet):
         self._plan: dict[str, Any] = {}
         self._planning = False
         self._error: Optional[dict[str, str]] = None
+        self.phone = Phone(hub, self.folder, self._also)
 
     # ---------------------------------------------------------------------------------------- what core.py asks
     def elsewhere(self, app_id: str) -> Optional[dict[str, Any]]:
@@ -292,13 +295,7 @@ class TravelFacet(Facet):
                          "running": state.get("state") == "running", "alone": item.alone, "window": app.kind == "window-app",
                          "pid": (state.get("process") or {}).get("pid"), "revision": travel_apps.revision(app.folder, app.id), "packages": travel_apps.packages(item),
                          "trial": travel_apps.trial(item, home, rows), "launch": start})
-        placement = self.hub.placement.state()
-        also = {}
-        for app, address in (placement.get("urls") or {}).items():
-            from .placement import PORTS
-            parts = urlsplit(address)
-            if app in PORTS and parts.netloc:
-                also[f"http://127.0.0.1:{PORTS[app]}"] = f"{parts.scheme}://{parts.netloc}"
+        placement, also = self.hub.placement.state(), self._also()
         going_ids = {item.app.id for item in going}
         inside = {app.id for app in self.hub.apps if isinstance(app.family.get("absorbed_by"), dict) and app.family["absorbed_by"].get("id") in going_ids}
         staying = [app for app in self.hub.apps if app.id not in going_ids | inside | {"hub", "hoardhub", "hermes", "prometheus", "faustus"}
@@ -330,6 +327,16 @@ class TravelFacet(Facet):
                     "env": self._env(home, going, port), "memory_max_mb": max(3072, int(needs * 2)), "node": self._node_settings(port)}}
         carry.write_json(self.folder / "trip.json", trip)
         return trip
+
+    def _also(self) -> dict[str, str]:
+        """The apps that already live on a Spark with an address of their own: Faustus, Hermes and Prometheus."""
+        from .placement import PORTS
+        out = {}
+        for app, address in (self.hub.placement.state().get("urls") or {}).items():
+            parts = urlsplit(address)
+            if app in PORTS and parts.netloc:
+                out[f"http://127.0.0.1:{PORTS[app]}"] = f"{parts.scheme}://{parts.netloc}"
+        return out
 
     def _node_settings(self, port: int) -> dict[str, Any]:
         given = {k: v for k, v in json.loads(os.environ.get("HOARD_TRAVEL_NODE") or "{}").items() if k != "env"}
@@ -447,6 +454,21 @@ class TravelFacet(Facet):
         control = getattr(self.hub, "lifecycle", None)
         return control.request("stop", force=True) if control is not None else {"ok": False, "status": 409, "error": "Este Hub no se puede cerrar así."}
 
+    def show_window(self) -> dict[str, Any]:
+        """Writer, open on the PC since before the phone's door: closed as the person would close it, and opened so that it can be seen."""
+        app = self.hub.get("writer")
+        if app is None:
+            return {"ok": False, "status": 404, "error": "Writer no está instalado."}
+        state = next((a for a in self.hub.snapshot()["apps"] if a["id"] == app.id), {})
+        pid = (state.get("process") or {}).get("pid")
+        try:
+            if pid:
+                Trip._close_window({"name": app.name, "pid": pid})
+        except RuntimeError as exc:
+            return {"ok": False, "status": 409, "error": str(exc).rpartition(" / ")[2]}
+        self.hub.invalidate_snapshot()
+        return self.hub.start(app.id, wait=True)
+
     def wake_pc(self) -> dict[str, Any]:
         if self.home is None:
             return {"ok": False, "status": 409, "error": "El PC es este."}
@@ -457,6 +479,7 @@ class TravelFacet(Facet):
         """A trip that was cut before the handover: say so, and start again what it had closed."""
         if self.home is not None or getattr(self.hub.config, "isolated", False):
             return
+        self.phone.start()
         job = Job(self.folder)
         if job.data.get("state") != "running" or job.alive() or self.record.away():
             return
@@ -472,12 +495,21 @@ class TravelFacet(Facet):
             again = [item["id"] for item in trip.get("apps") or [] if item["id"] in closed and item.get("running")]
             threading.Thread(target=lambda: [self.hub.start(app) for app in again], name="travel-again", daemon=True).start()
 
+    def close(self) -> None:
+        self.phone.close()
+
     # ---------------------------------------------------------------------------------------- HTTP
+    def look(self) -> dict[str, Any]:
+        """Where everything is; on the PC, also whether the phone reaches it."""
+        return view(self.hub.config.data_dir) if self.home is not None else {**view(self.hub.config.data_dir), "phone": self.phone.view()}
+
     def get(self, req: Request) -> Optional[Any]:
         if req.path == "/api/travel":
-            return deny_anonymous(req) or view(self.hub.config.data_dir)
+            return deny_anonymous(req) or self.look()
         if req.path == "/api/travel/qr.svg":
-            return deny_anonymous(req) or Reply(body=qr(str(view(self.hub.config.data_dir).get("url") or "")), content_type="image/svg+xml")
+            now = self.look()
+            url = now.get("url") if now["place"] == "node" else (now.get("phone") or {}).get("url")
+            return deny_anonymous(req) or Reply(body=qr(str(url or "")), content_type="image/svg+xml")
         if req.path == "/api/travel/plan":
             if self.home is not None:
                 return {"ok": False, "status": 409, "error": "Ya estás de viaje."}
@@ -496,6 +528,10 @@ class TravelFacet(Facet):
             return self.wake_pc() if what == "wake" else {"ok": False, "status": 409, "error": "La vuelta se pulsa en el PC."}
         if what in ("prepare", "go"):
             return self.begin(what, body)
+        if what == "phone":
+            return self.phone.set(body.get("open") is not False)
+        if what == "window":
+            return self.show_window()
         if what == "return":
             return self.bring(body.get("decisions") or {})
         if what == "leave":
@@ -522,13 +558,20 @@ class TravelFacet(Facet):
             {"name": "hub_travel_prepare", "description": "Get the Spark ready for a trip without moving any data or closing anything: code, packages for its processor and a trial "
                                                           "start of each app. The trip itself is started by the person, on the Hub's page.",
              "inputSchema": {"type": "object", "properties": {"apps": apps}, "additionalProperties": False}},
+            {"name": "hub_phone_access", "description": "Use this PC from the phone, moving nothing: whether the Hub and the apps have their address on the person's private network "
+                                                        "(Tailscale), and which. With open: true or false, open it or close it. Keywords: móvil, desde fuera, acceso remoto.",
+             "inputSchema": {"type": "object", "properties": {"open": {"type": "boolean"}}, "additionalProperties": False}},
         ]
 
     def handlers(self) -> dict[str, Any]:
         def strip(answer: dict[str, Any]) -> dict[str, Any]:
             answer.pop("status", None)
             return answer
-        return {"hub_travel_status": lambda _a: view(self.hub.config.data_dir),
+        def phone(args: dict[str, Any]) -> dict[str, Any]:
+            if self.home is not None:
+                return {"ok": False, "error": "travelling"}
+            return self.phone.set(bool(args["open"])) if "open" in (args or {}) else {"ok": True, **self.phone.view()}
+        return {"hub_travel_status": lambda _a: self.look(), "hub_phone_access": phone,
                 "hub_travel_plan": lambda a: self.plan(str(a.get("node") or ""), bool(a.get("fresh"))) if self.home is None else {"ok": False, "error": "travelling"},
                 "hub_travel_prepare": lambda a: strip(self.begin("prepare", a or {})) if self.home is None else {"ok": False, "error": "travelling"}}
 

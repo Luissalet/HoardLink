@@ -49,6 +49,17 @@
 :is(.vj,#vj) .vj-pie .h-btn{width:100%;justify-content:center}
 :is(.vj,#vj) .h-error{color:var(--hoard-peligro-tinta)}
 
+/* This PC from the phone, moving nothing */
+:is(.vj,#vj) .vj-movil{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--hoard-linea)}
+:is(.vj,#vj) .vj-movil>div{display:grid;gap:2px;min-width:0}
+:is(.vj,#vj) .vj-movil b{font-weight:600}
+:is(.vj,#vj) .vj-movil span{color:var(--hoard-tinta-2);text-wrap:pretty}
+:is(.vj,#vj) .vj-movil span.vj-mal{color:var(--hoard-peligro-tinta)}
+:is(.vj,#vj) .vj-movil a{color:var(--hoard-tinta);overflow-wrap:anywhere}
+:is(.vj,#vj) .vj-movil img{display:block;background:#fff;border-radius:2px;flex:none}
+:is(.vj,#vj) .vj-movil .h-btn-s{margin-left:4px}
+:is(.vj,#vj) .vj-abierto{align-items:flex-start}
+
 /* Under way */
 :is(.vj,#vj) .vj-marcha{max-width:760px;padding:16px 20px}
 :is(.vj,#vj) .vj-marcha>header{display:flex;gap:12px;align-items:center;min-height:44px}
@@ -109,6 +120,9 @@
  :is(.vj,#vj) .vj-op{min-height:40px;align-items:center}
  :is(.vj,#vj) .h-btn{min-height:44px}:is(.vj,#vj) .h-seg{height:44px}
  :is(.vj,#vj) summary{min-height:40px;display:flex;align-items:center}
+ :is(.vj,#vj) .vj-movil{flex-wrap:wrap;gap:12px;padding:12px 14px}
+ :is(.vj,#vj) .vj-movil>.h-crece{flex:1 1 200px}
+ :is(.vj,#vj) .vj-movil>.h-btn{flex:1 1 100%;justify-content:center}
  :is(.vj,#vj) .vj-marcha{padding:12px 14px}
  :is(.vj,#vj)>.h-aviso{margin:10px 14px 0}
  :is(.vj,#vj) .vj-fuera{grid-template-columns:minmax(0,1fr);gap:20px;padding:16px 14px}

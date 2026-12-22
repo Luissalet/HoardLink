@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterator, Optional
 
 from .. import _process
 from .._process import popen_hidden
-from . import placement_remote, travel_carry, travel_front, travel_paths, travel_screen, travel_state
+from . import placement_remote, travel_carry, travel_front, travel_paths, travel_screen, travel_serve, travel_state
 
 PROTOCOL = 1
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=4", "-o", "TCPKeepAlive=yes"]
@@ -51,7 +51,7 @@ def helper_files() -> dict[str, bytes]:
     """What runs on the Spark, from this very copy of the Hub. ``travel_node.py`` is read, never imported: it is for Linux."""
     modules = {"travel_node.py": Path(__file__).with_name("travel_node.py"), "travel_front.py": travel_front.__file__, "travel_carry.py": travel_carry.__file__,
                "travel_paths.py": travel_paths.__file__, "travel_state.py": travel_state.__file__, "placement_remote.py": placement_remote.__file__,
-               "placement_process.py": _process.__file__, "travel_screen.py": travel_screen.__file__,
+               "placement_process.py": _process.__file__, "travel_screen.py": travel_screen.__file__, "travel_serve.py": travel_serve.__file__,
                "travel_screen.html": Path(__file__).with_name("travel_screen.html")}
     return {name: Path(file).read_bytes().replace(b"\r\n", b"\n") for name, file in modules.items()}
 

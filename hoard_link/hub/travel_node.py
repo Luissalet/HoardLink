@@ -49,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import placement_remote as pr                                                              # noqa: E402
 import travel_carry as carry                                                               # noqa: E402
 import travel_paths as paths                                                               # noqa: E402
+import travel_serve as network                                                             # noqa: E402
 from travel_state import HOME_ENV, HUB, LEASE_S, Record                                    # noqa: E402
 
 PROTOCOL = 1
@@ -94,19 +95,6 @@ def memory() -> dict[str, int]:
     return {"total_mb": int(rows["MemTotal"].split()[0]) // 1024, "available_mb": int(rows["MemAvailable"].split()[0]) // 1024}
 
 
-def tailnet() -> dict[str, Any]:
-    if not shutil.which("tailscale"):
-        return {"state": "missing"}
-    try:
-        data = json.loads(run(["tailscale", "status", "--json"], timeout=10).stdout or "{}")
-    except (ValueError, subprocess.TimeoutExpired):
-        return {"state": "off"}
-    name = str((data.get("Self") or {}).get("DNSName") or "").rstrip(".")
-    devices = [{"name": str(p.get("DNSName") or p.get("HostName") or "").split(".")[0], "os": p.get("OS"), "online": bool(p.get("Online")),
-                "seen": p.get("LastSeen")} for p in (data.get("Peer") or {}).values()]
-    return {"state": "ready" if data.get("BackendState") == "Running" and name else "off", "name": name, "devices": devices}
-
-
 def busiest() -> list[dict[str, Any]]:
     """The programs that hold most memory, so a machine that is full can say of what."""
     rows = []
@@ -134,7 +122,7 @@ def hello() -> dict[str, Any]:
     HOME.mkdir(parents=True, exist_ok=True)
     user_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
     return {"ok": True, "protocol": PROTOCOL, "host": platform.node(), "arch": platform.machine(), "home": str(HOME), "memory": memory(),
-            "busiest": busiest(), "disk_free": shutil.disk_usage(HOME).free, "tailnet": tailnet(), "record": RECORD.read(), "services": services(),
+            "busiest": busiest(), "disk_free": shutil.disk_usage(HOME).free, "tailnet": network.machine(), "record": RECORD.read(), "services": services(),
             "stack": (user_home / "faustus-stack" / "faustus").is_dir(), "stack_mb": stack_mb(), "user_home": str(user_home), "ready": ready(),
             "linger": linger()}
 
@@ -716,53 +704,16 @@ def retire() -> dict[str, Any]:
 
 
 # ============================================================================================ private network
-def _serve(*args: str) -> subprocess.CompletedProcess:
-    done = run(["tailscale", "serve", *args], timeout=25)
-    if done.returncode:
-        done = run(["sudo", "-n", "tailscale", "serve", *args], timeout=25)
-    return done
-
-
-def _served() -> dict[int, str]:
-    try:
-        web = json.loads(run(["tailscale", "serve", "status", "--json"], timeout=10).stdout or "{}").get("Web") or {}
-    except ValueError:
-        return {}
-    out = {}
-    for host, site in web.items():
-        port = str(host).rpartition(":")[2]
-        out[int(port) if port.isdigit() else 443] = str(((site.get("Handlers") or {}).get("/") or {}).get("Proxy") or "")
-    return out
-
-
 def publish() -> dict[str, Any]:
     """Open each port of the door on this machine's private name. A port somebody else uses is left alone and named."""
     if not settings()["serve"]:
         return {"ok": True, "open": [], "taken": []}
-    front, open_now, taken, mine = carry.read_json(HOME / "front.json", {}) or {}, _served(), [], []
-    for route in front.get("routes") or []:
-        port, target = int(route["public"].rpartition(":")[2]), f"http://127.0.0.1:{route['listen']}"
-        if open_now.get(port) not in (None, target) and not re.search(r":2\d{4}$", open_now[port]):
-            taken.append({"app": route["app"], "port": port, "by": open_now[port]})
-            continue
-        if open_now.get(port) != target:
-            done = _serve("--bg", f"--https={port}", target)
-            if done.returncode:
-                taken.append({"app": route["app"], "port": port, "by": done.stdout.strip()[-200:]})
-                continue
-        mine.append(port)
-    carry.write_json(HOME / "published.json", sorted(mine))
-    return {"ok": True, "open": mine, "taken": taken}
+    return network.publish((carry.read_json(HOME / "front.json", {}) or {}).get("routes") or [], HOME / "published.json")
 
 
 def unpublish() -> None:
-    if not settings()["serve"]:
-        return
-    now = _served()
-    for port in carry.read_json(HOME / "published.json", []) or []:
-        if re.search(r"127\.0\.0\.1:2\d{4}$", now.get(port, "")):
-            _serve(f"--https={port}", "off")
-    (HOME / "published.json").unlink(missing_ok=True)
+    if settings()["serve"]:
+        network.unpublish(HOME / "published.json")
 
 
 # ============================================================================================ looks

@@ -114,6 +114,7 @@ from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CA
 from .app_source import MAX_BODY as SOURCE_MAX_BODY, ROUTE_RE as SOURCE_ROUTE
 from .tray import FILE_ROUTE as TRAY_FILE, MAX_BODY as TRAY_MAX_BODY
 from . import browser_extension
+from .travel_state import DOOR_HEADER, FROM_DOOR
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
 logger = logging.getLogger("hoard_hub")
@@ -861,6 +862,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         self.do_GET()
 
     def do_GET(self) -> None:  # noqa: N802
+        FROM_DOOR.set(DOOR_HEADER in self.headers)
         if not self._guard():
             return
         url = urlsplit(self.path)
@@ -1155,6 +1157,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                     pass
 
     def do_POST(self) -> None:  # noqa: N802
+        FROM_DOOR.set(DOOR_HEADER in self.headers)
         control = getattr(self.hub, "lifecycle", None)
         if control is None:
             return self._post_request()

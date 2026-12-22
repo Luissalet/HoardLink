@@ -224,7 +224,7 @@ class Trip:
                 work(item)
             except BaseException as exc:  # noqa: BLE001 - each app answers for itself
                 wrong[item["id"]] = exc
-                if not isinstance(exc, (Stays, Conflict, LinkError, carry.CarryError)):
+                if not isinstance(exc, (Stays, Conflict, LinkError, carry.CarryError, carry.Moved)):
                     log.exception("%s", item["id"])
         with ThreadPoolExecutor(SIDE_BY_SIDE) as pool:
             list(pool.map(one, items))
@@ -355,6 +355,10 @@ class Trip:
         answer = self.hub.ask(f"/api/apps/{app}/stop", {})
         if not answer.get("ok"):
             raise Stays(f"it did not stop: {answer.get('error')} / no se ha parado: {answer.get('error')}")
+        self._quiet(item)
+
+    @staticmethod
+    def _quiet(item: dict[str, Any]) -> None:
         for part in item["parts"]:
             for attempt in range(20):
                 held = carry.in_use(part["path"], part["patterns"])
@@ -393,21 +397,20 @@ class Trip:
         """Copy a closed app and check it at both ends. The PC's folder is only read (and its databases closed properly)."""
         app, listings = item["id"], {}
         self.job.app(app, state="copying")
-        for part in item["parts"]:
-            carry.fold_journals(part["path"], part["patterns"])
-            listings[part["into"]] = carry.manifest(part["path"], part["patterns"])
-        base, total = 0, sum(carry.size(listing) for listing in listings.values())
-        for part in item["parts"]:
-            listing = listings[part["into"]]
-            for attempt in (1, 2, 3):
-                try:
-                    self.node.send(app, part, listing, self._progress(app))
-                    break
-                except LinkError as exc:
-                    if not exc.dropped or attempt == 3:
-                        raise
-                    time.sleep(3 * attempt)
-            base += carry.size(listing)
+        for turn in range(5):
+            for part in item["parts"]:
+                carry.fold_journals(part["path"], part["patterns"])
+                listings[part["into"]] = carry.manifest(part["path"], part["patterns"])
+            try:
+                for part in item["parts"]:
+                    self._send(app, part, listings[part["into"]])
+                break
+            except carry.Moved:                         # somebody looked at one of its databases: that alone brings a journal and takes it away
+                if turn == 4:
+                    raise
+                time.sleep(1.0 + turn)
+                self._quiet(item)
+        total = sum(carry.size(listing) for listing in listings.values())
         self.job.app(app, state="checking", done=total, total=total, bytes=total)
         ask = {"pairs": self.plan["pairs"] if app != HUB else [], "patterns": item["parts"][0]["patterns"]}
         try:
@@ -424,6 +427,16 @@ class Trip:
             "trip": self.plan["id"], "at": time.time(), "parts": listings, "item": {k: v for k, v in item.items() if k not in ("trial", "packages")},
             **({"hub_json": self.plan["configure"]["files"]["hub/data/hub.json"]} if app == HUB else {})})
         self.job.app(app, state="copied")
+
+    def _send(self, app: str, part: dict[str, Any], listing: dict[str, Any]) -> None:
+        for attempt in (1, 2, 3):
+            try:
+                self.node.send(app, part, listing, self._progress(app))
+                return
+            except LinkError as exc:
+                if not exc.dropped or attempt == 3:
+                    raise
+                time.sleep(3 * attempt)
 
     def _leave(self, apps: list[dict[str, Any]]) -> bool:
         """The Hub closes, travels, and everything is handed over at once."""

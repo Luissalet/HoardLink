@@ -22,6 +22,7 @@ import struct
 from typing import Any, Optional
 
 PATH = "/__screen"
+AGAIN = "/__screen/again"          # close the app and open it so that it can be seen (only on the PC)
 MESSAGE_LIMIT = 1 << 20
 CONNECT_S = 5.0
 PASSES = {"Page.enable", "Page.startScreencast", "Page.stopScreencast", "Page.screencastFrameAck", "Page.handleJavaScriptDialog",
@@ -204,4 +205,4 @@ async def join(port: int, key: str, reader: asyncio.StreamReader, writer: asynci
             back.close()
 
 
-__all__: list[Any] = ["PATH", "accept", "again", "allowed", "frame", "join", "message", "window"]
+__all__: list[Any] = ["AGAIN", "PATH", "accept", "again", "allowed", "frame", "join", "message", "window"]

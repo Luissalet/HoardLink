@@ -40,6 +40,23 @@
   }
   const fail = r => { S.said = L(r.error_es && lang() === 'es' ? r.error_es : r.error) || tr('No se ha podido', 'It could not be done'); draw(); };
 
+  // ---------------------------------------------------------------------------------------------- the phone, with the PC on
+  /** This PC from the phone, moving nothing: its Hub and its apps at one address of the person's private network. */
+  function phone() {
+    const p = S.v.phone; if (!p) return '';
+    const url = p.url || '', shown = url.replace(/^https?:\/\//, '').replace(/\/$/, ''), last = [...(p.phones || [])].sort((a, b) => String(b.seen).localeCompare(String(a.seen)))[0];
+    const from = !!window.hoardAway;                  // this very page is on the phone: closing it from here would leave the person outside
+    const state = p.error ? `<span class="vj-mal">${esc(L(p.error))}</span>` : p.state === 'opening' ? `${tr('Abriendo', 'Opening')}${p.total ? `, ${num(p.done)} ${tr('de', 'of')} ${num(p.total)}` : ''}`
+      : p.reached === false ? `<span class="vj-mal">${tr('La dirección no contesta todavía.', 'The address does not answer yet.')}</span>` : '';
+    if (!p.open) return `<section class="vj-movil"><div class="h-crece"><b>${tr('Usar este PC desde el móvil', 'Use this PC from the phone')}</b><span>${tr('El Hub y las apps en tu Tailscale, con el PC encendido. No se mueve nada.', 'The Hub and the apps on your Tailscale, with the PC on. Nothing moves.')}</span></div>
+      <button type="button" class="h-btn" data-do="phone" ${S.sent ? 'disabled' : ''}>${tr('Abrir al móvil', 'Open to the phone')}</button></section>`;
+    return `<section class="vj-movil vj-abierto">${p.state === 'open' && !from ? `<img src="/api/travel/qr.svg?${encodeURIComponent(url)}" alt="${esc(url)}" width="116" height="116">` : ''}<div class="h-crece"><b>${tr('Este PC, en el móvil', 'This PC, on the phone')}</b>
+      ${url ? `<span><a href="${esc(url)}" target="_blank" rel="noopener">${esc(shown)}</a>${from ? '' : `<button type="button" class="h-btn h-btn-0 h-btn-s" data-do="copy-phone">${tr('Copiar', 'Copy')}</button>`}</span>` : ''}${state ? `<span>${state}</span>` : ''}
+      ${last && !last.online && !from ? `<span>${esc(device(last.name))}, ${tr('sin entrar en Tailscale desde el', 'not on Tailscale since')} ${day(last.seen)}. ${tr('Abre Tailscale en el móvil y entra.', 'Open Tailscale on the phone and sign in.')}</span>` : ''}
+      ${p.taken?.length ? `<span class="vj-mal">${tr('Sin dirección: ', 'No address: ')}${p.taken.map(t => `${esc(t.app)} (${tr('puerto', 'port')} ${t.port})`).join(', ')}</span>` : ''}
+      <span>${tr('Mientras esté abierto, el PC no se duerme solo.', 'While it is open, the PC does not go to sleep by itself.')}</span></div>${from ? '' : `<button type="button" class="h-btn" data-do="phone-off" ${S.sent ? 'disabled' : ''}>${tr('Cerrar', 'Close')}</button>`}</section>`;
+  }
+
   // ---------------------------------------------------------------------------------------------- choosing
   const can = () => (S.plan?.apps || []).filter(a => a.can);
   const chosen = () => can().filter(a => S.on.has(a.id));
@@ -103,7 +120,7 @@
       return `${esc(t)}${a.state === 'copying' && a.total ? ` ${num(100 * a.done / a.total)} %` : ''}${a.why ? `<small class="vj-por">${esc(L(a.why))}</small>` : ''}`;
     };
     return `<section class="vj-marcha"><header><div class="h-crece"><b>${esc(title)}</b><span>${esc(L({es: PHASE[j.phase]?.[0], en: PHASE[j.phase]?.[1]}))}, ${ended} ${tr('de', 'of')} ${list.length}${total && j.phase !== 'prepare' ? `, ${size(done)} ${tr('de', 'of')} ${size(total)}` : ''}</span></div>
-      ${['prepare', 'copy', 'hub'].includes(j.phase) && !j.cancel ? `<button type="button" class="h-btn" data-do="cancel">${tr('Cancelar', 'Cancel')}</button>` : ''}</header><div class="h-prog" style="--v:${Math.max(.02, share)}"></div>
+      ${['prepare', 'copy', 'hub'].includes(j.phase) && !j.cancel ? `<button type="button" class="h-btn" data-do="cancel">${tr('Cancelar', 'Cancel')}</button>` : ''}</header><div class="h-prog" style="--v:${Math.max(.02, share)}"></div>${window.hoardAway && j.kind === 'go' && S.plan?.node?.tailnet ? `<p>${tr('Cuando termine, sigue aquí: ', 'When it ends, go on here: ')}<a href="https://${esc(S.plan.node.tailnet)}:8810/">${esc(S.plan.node.tailnet)}:8810</a></p>` : ''}
       <table class="h-tabla vj-t"><tbody>${rows.map(([id, a]) => `<tr><td><span class="vj-n">${id === 'hub' ? '<i class="h-canal"></i>' : mark(id)}<b>${id === 'hub' ? tr('Hub y Mesa', 'Hub and Desk') : esc(name(a.name))}</b></span></td><td class="h-num no-m">${a.total ? size(a.total) : ''}</td><td class="${['stays', 'failed', 'conflict'].includes(a.state) ? 'vj-mal' : ''}">${state([id, a])}</td></tr>`).join('')}</tbody></table></section>`;
   }
 
@@ -164,7 +181,7 @@
   function draw() {
     const v = S.v; if (!S.box || !v) return;
     const run = v.job?.state === 'running';
-    const html = v.here === 'node' ? travelling() : run ? moving() : v.place === 'node' ? away() : `${notices()}${waiting()}${choose()}`;
+    const html = v.here === 'node' ? travelling() : run ? moving() : v.place === 'node' ? away() : `${notices()}${waiting()}${phone()}${choose()}`;
     if (S.box._h === html) return;
     const at = document.activeElement?.closest?.('.vj') === S.box ? document.activeElement.dataset.k || document.activeElement.dataset.do || document.activeElement.dataset.keep : null, wheel = S.box.querySelector('.vj-lista')?.scrollTop || 0, open = S.box.querySelector('details')?.open;
     S.box.innerHTML = html; S.box._h = html;
@@ -192,7 +209,7 @@
     if (p.apps && !S.on) { let kept = null; try { kept = JSON.parse(localStorage.getItem('hub.travel.apps') || 'null'); } catch (_) { /* first time */ } S.on = new Set(p.apps.filter(a => a.can && (kept ? kept.includes(a.id) : a.suggested)).map(a => a.id)); }
   }
   const save = () => { try { localStorage.setItem('hub.travel.apps', JSON.stringify([...S.on])); } catch (_) { /* this page only */ } };
-  const every = () => { clearTimeout(S.timer); const busy = S.v?.job?.state === 'running' || S.plan?.busy || S.sent; S.timer = setTimeout(async () => { if (S.box?.offsetParent && !document.hidden) await look(); every(); }, busy ? 900 : 5000); };
+  const every = () => { clearTimeout(S.timer); const busy = S.v?.job?.state === 'running' || S.plan?.busy || S.sent || S.v?.phone?.open && S.v.phone.state === 'opening'; S.timer = setTimeout(async () => { if (S.box?.offsetParent && !document.hidden) await look(); every(); }, busy ? 900 : 5000); };
 
   async function act(what, e) {
     S.said = '';
@@ -203,8 +220,9 @@
     else if (what === 'off') { const r = await api('/api/travel/power-off', {}); if (!r.ok) return fail(r); S.off = Date.now() + (r.in_s || 30) * 1000; draw(); clearInterval(S.count); S.count = setInterval(() => { const n = document.getElementById('vj-off'); if (n) n.textContent = Math.max(0, Math.ceil((S.off - Date.now()) / 1000)); }, 500); }
     else if (what === 'stay') { const r = await api('/api/travel/power-cancel', {}); if (!r.ok) return fail(r); clearInterval(S.count); S.off = 0; draw(); }
     else if (what === 'wake') { S.sent = true; const r = await api('/api/travel/wake', {}); S.sent = false; S.said = r.ok ? tr('Orden enviada. En un par de minutos estará en la pantalla de entrada.', 'Sent. In a couple of minutes it will be at the sign-in screen.') : L(r.error); draw(); }
+    else if (what === 'phone' || what === 'phone-off') { S.sent = true; draw(); const r = await api('/api/travel/phone', {open: what === 'phone'}); S.sent = false; if (!r.ok) return fail(r); await look(); every(); }
     else if (what === 'again') { S.plan = null; draw(); await plan(true); draw(); every(); }
-    else if (what === 'copy') { try { await navigator.clipboard.writeText(S.v.url); e.textContent = tr('Copiada', 'Copied'); setTimeout(() => { e.textContent = tr('Copiar', 'Copy'); }, 1800); } catch (_) { /* the address is on screen */ } }
+    else if (what === 'copy' || what === 'copy-phone') { try { await navigator.clipboard.writeText(what === 'copy' ? S.v.url : S.v.phone.url); e.textContent = tr('Copiada', 'Copied'); setTimeout(() => { e.textContent = tr('Copiar', 'Copy'); }, 1800); } catch (_) { /* the address is on screen */ } }
   }
   function change(e) {
     const k = e.target.dataset.k; if (!k) return;
