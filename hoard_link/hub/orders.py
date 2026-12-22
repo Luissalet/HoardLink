@@ -63,6 +63,10 @@ def _no(es: str, en: str, status: int = 400, **more: Any) -> dict[str, Any]:
     return {"ok": False, "status": status, "error": {"es": es, "en": en}, **more}
 
 
+#: What goes before something that is not there yet.
+_ONE = frozenset("un una unos unas otro otra otros otras dos tres cuatro cinco an another some two three four five".split())
+
+
 class OrdersFacet(Facet):
     id = "orders"
     ui_scripts = ()
@@ -133,7 +137,7 @@ class OrdersFacet(Facet):
             return row["uri"] in made, order.get(row["type"].split("/")[0], 99)
         for row in rows:
             title = " ".join(re.findall(r"[a-z0-9ñ]+", fold(row["title"])))
-            if len(title) < 4 or f" {title} " not in plain or row["uri"] in taken:
+            if len(title) < 4 or f" {title} " not in plain or row["uri"] in taken or self._is_new(plain, title):
                 continue
             best = found.get(title)
             if best is None or rank(row) < rank(best):
@@ -145,6 +149,13 @@ class OrdersFacet(Facet):
                 if thing:
                     out.append({**thing, "named": True})
         return out[:6]
+
+    @staticmethod
+    def _is_new(plain: str, title: str) -> bool:
+        """«Un gancho para la puerta» asks for one that is not there yet, though something is already called that."""
+        before = plain[:plain.index(f" {title} ") + 1].split()
+        one = _ONE | {"a"} if re.search(r" (?:the|of|for|with|and|make|from) ", plain) else _ONE         # «dibuja a Odila Brenn» is about her
+        return title.split()[0] in one or bool(before) and before[-1] in one or f" {title} " == plain
 
     def _candidates(self, types: Iterable[str], have: list[dict[str, Any]], words: str) -> list[dict[str, Any]]:
         """What the person may mean by «this character» when none is in front, the likeliest first."""

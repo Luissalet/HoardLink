@@ -612,6 +612,18 @@ def test_a_file_is_called_by_its_heading_or_by_its_name(tmp_path):
         assert titled(str(tmp_path / name), fm.type_of_file(name)) == title
 
 
+def test_what_is_asked_for_is_not_what_is_already_called_that(house):
+    house["forge"].put("model", "77", "Gancho para la puerta", "")
+    house["studio"].put("picture", "78", "Un faro de noche", "")
+    hub = house["hub"]
+    hub.facet("materials").refresh_all()
+    plan = lambda words: tools.call(hub, "hub_order_plan", {"words": words})  # noqa: E731
+    assert not [t for t in plan("un gancho para la puerta para imprimir")["things"] if t.get("named")]
+    assert not [t for t in plan("un faro de noche")["things"] if t.get("named")]
+    assert [t["title"] for t in plan("un render de Gancho para la puerta")["things"]] == ["Gancho para la puerta"]
+    assert [t["title"] for t in plan("dibuja a Odila Brenn, un retrato")["things"]] == ["Odila Brenn"]
+
+
 def test_the_original_goes_before_its_copies_and_what_is_named_can_be_taken_away(house):
     hub = house["hub"]
     facet, words = hub.facet("orders"), "haz el retrato de Odila Brenn"
