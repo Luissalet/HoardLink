@@ -1,0 +1,13 @@
+/* Hoard Hub: the small windows outside the Hub's own (outside.html). Each fills its window: the window has the corners, the
+   shadow and, on Windows 11, the glass. */
+html,body{margin:0;height:100%;overflow:hidden}
+body{background:var(--hoard-alza)}
+#outside{position:fixed;inset:0;display:flex;flex-direction:column}
+#outside:empty{display:none}
+[data-outside] .hub-session-recovery{position:fixed;z-index:9;inset:auto 8px 8px}
+
+/* Faustus, answering in the same window */
+#faustus{position:fixed;inset:0;display:flex;background:var(--hoard-alza);--hoard-copilot-inline-height:100%}
+#faustus[hidden]{display:none}
+#faustus>.hoard-copilot{flex:1;min-height:0;height:100%}
+[data-outside] .hoard-copilot-toggle{display:none!important}

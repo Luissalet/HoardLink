@@ -1,0 +1,247 @@
+"""The house outside its windows (facet ``outside``): the palette over any program, the tray at the edge of the screen, what
+waits next to the clock, and how all that is set.
+
+The window shell of the Hub (``shell/lib/house.cjs``) opens the pages served here and tells what it could do with the settings
+(another program may have the key, Windows may give no glass). The settings are a file, ``<data>/outside.json``, which the shell
+watches: they are read and written the same with no window open.
+
+``GET /outside/<palette|tray|waiting>`` the three small pages · ``GET /api/outside`` settings and what the window says of itself ·
+``POST /api/outside`` changes them · ``/look {paths|text|url}`` what those things are, with a preview · ``/file/<key>`` the bytes of
+one of them · ``/show {what, things?}`` opens one of the three on the screen · ``/act {uri}`` what a button of a notice says ·
+``/now`` (the shell's own word).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any, Optional
+from urllib.parse import parse_qs, unquote, urlsplit
+
+from ..ids import new_ulid
+from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
+from .tray import _URI, material_of, serve
+
+ROUTE = "/api/outside"
+PAGES = ("palette", "tray", "waiting")
+EDGES = ("bottom", "top", "left", "right", "off")
+DEFAULTS: dict[str, Any] = {"keys": "Ctrl+Alt+K", "edge": "bottom", "notices": True, "glass": "auto", "theme": "system"}
+CHOICES = {"edge": EDGES, "glass": ("auto", "off"), "theme": ("system", "dark", "light")}
+#: The window answers in a moment or it is not there.
+SHOWN_S = 2.5
+_MODIFIER = {"ctrl": "Ctrl", "control": "Ctrl", "alt": "Alt", "shift": "Shift", "mayus": "Shift", "mayús": "Shift", "win": "Super", "windows": "Super",
+             "super": "Super", "cmd": "Super", "meta": "Super"}
+_KEY = re.compile(r"[A-Z0-9]|F([1-9]|1\d|2[0-4])|Space|Tab|Insert|Delete|Home|End|PageUp|PageDown|Up|Down|Left|Right|Plus|numadd|num\d", re.IGNORECASE)
+_NAMED = {"espacio": "Space", "arriba": "Up", "abajo": "Down", "izquierda": "Left", "derecha": "Right", "+": "Plus", "supr": "Delete", "inicio": "Home", "fin": "End"}
+
+
+def keys_of(value: Any) -> Optional[str]:
+    """``ctrl + alt + k`` as the shell takes it (``Ctrl+Alt+K``), "" for none, or None when it is not a shortcut."""
+    parts = [p.strip() for p in re.split(r"\+(?!$)", str(value or "").strip()) if p.strip()]
+    if not parts:
+        return ""
+    held = [_MODIFIER.get(p.lower()) for p in parts[:-1]]
+    key = _NAMED.get(parts[-1].lower(), parts[-1])
+    if None in held or not _KEY.fullmatch(key) or parts[-1].lower() in _MODIFIER:
+        return None
+    if not {"Ctrl", "Alt", "Super"} & set(held) and not re.fullmatch(r"F\d+", key, re.IGNORECASE):
+        return None                                                     # a bare letter would no longer be written anywhere
+    held = [m for m in ("Ctrl", "Alt", "Shift", "Super") if m in held]
+    return "+".join([*held, key.upper() if len(key) == 1 or re.fullmatch(r"[fF]\d+", key) else key[0].upper() + key[1:]])
+
+
+class OutsideFacet(Facet):
+    id = "outside"
+    ui_scripts = ()
+
+    def __init__(self, hub: Any):
+        super().__init__(hub)
+        self.settings_file = Path(hub.config.data_dir) / "outside.json"
+        self._lock = threading.Lock()
+        self._now: dict[str, Any] = {}
+        self._files: OrderedDict[str, Path] = OrderedDict()
+        self._waits: dict[str, threading.Event] = {}
+
+    # ---- settings
+    def settings(self) -> dict[str, Any]:
+        try:
+            kept = json.loads(self.settings_file.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            kept = {}
+        return {**DEFAULTS, **(kept if isinstance(kept, dict) else {})}
+
+    def view(self, _args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+        with self._lock:
+            now = dict(self._now)
+        return {"ok": True, "settings": self.settings(), "defaults": DEFAULTS, "choices": {k: list(v) for k, v in CHOICES.items()}, "window": now or None}
+
+    def change(self, args: dict[str, Any]) -> dict[str, Any]:
+        new: dict[str, Any] = {}
+        for name, value in args.items():
+            if name.endswith("keys"):
+                keys = keys_of(value)
+                if keys is None:
+                    return {"ok": False, "status": 400, "error": "Ctrl, Alt o Win, y una tecla más / Ctrl, Alt or Win, and one more key"}
+                new[name] = keys
+            elif name in CHOICES:
+                if value not in CHOICES[name]:
+                    return {"ok": False, "status": 400, "error": f"{name}: {', '.join(CHOICES[name])}"}
+                new[name] = value
+            elif name == "notices":
+                new[name] = bool(value)
+        if not new:
+            return {"ok": False, "status": 400, "error": "keys, edge, notices, glass, theme"}
+        with self._lock:
+            kept = {**self.settings(), **new}
+            draft = self.settings_file.with_suffix(".tmp")
+            draft.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
+            os.replace(draft, self.settings_file)
+        self.hub.events.emit("outside.changed", {"changed": sorted(new)}, source="hub")
+        return self.view()
+
+    def now(self, args: dict[str, Any]) -> dict[str, Any]:
+        """What the shell says of itself, and that it has shown what it was asked for."""
+        shown = str(args.pop("shown", "") or "")
+        with self._lock:
+            if args:
+                self._now = {**self._now, **{k: args[k] for k in ("keys", "taken", "glass", "helper", "edge", "version", "capture_keys") if k in args}, "at": time.time()}
+            waits = self._waits.get(shown)
+        if waits:
+            waits.set()
+        return {"ok": True, "settings": self.settings()}
+
+    # ---- what was chosen in another program
+    def look(self, args: dict[str, Any]) -> dict[str, Any]:
+        """``{paths?, text?, url?, title?}`` as things with their type and what they look like."""
+        things, folders = [], 0
+        for one in (args.get("paths") or [])[:200]:
+            path = Path(str(one))
+            if not path.is_absolute():
+                continue
+            try:
+                size = -1 if path.is_dir() else path.stat().st_size
+            except OSError:
+                continue
+            if size < 0:
+                folders += 1
+                continue
+            things.append(self._thing({"path": str(path), "title": path.name, "type": material_of(path.name), "bytes": size}))
+        text, url = str(args.get("text") or "").strip(), str(args.get("url") or "").strip()
+        if text and _URI.fullmatch(text):
+            tray = self.hub.facet("tray")
+            known = tray._known(text) if tray is not None else {}
+            things.append({"uri": text, "title": known.get("title") or "", "type": known.get("type") or ""})
+        elif text and re.fullmatch(r"https?://\S+", text):
+            things.append(self._thing({"url": text, "title": str(args.get("title") or "") if text == url else urlsplit(text).hostname or text, "type": "link/url"}))
+        elif text:
+            things.append(self._thing({"text": text, "title": " ".join(text.split())[:80], "type": "text/plain"}))
+        elif url and urlsplit(url).scheme in ("http", "https"):
+            things.append(self._thing({"url": url, "title": str(args.get("title") or urlsplit(url).hostname or url), "type": "link/url"}))
+        return {"ok": True, "things": things, "folders": folders}
+
+    def _thing(self, thing: dict[str, Any]) -> dict[str, Any]:
+        tray, src = self.hub.facet("tray"), ""
+        if thing.get("path"):
+            key = new_ulid()
+            with self._lock:
+                self._files[key] = Path(thing["path"])
+                while len(self._files) > 400:
+                    self._files.popitem(last=False)
+            src = f"{ROUTE}/file/{key}"
+        if tray is not None:
+            thing["preview"] = tray._preview({"id": "", "text": None, "url": None, "path": None, "bytes": 0, **thing}, src)
+        return thing
+
+    # ---- showing and answering
+    def show(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Open one of the three on the person's screen; it says whether a window did."""
+        what = str(args.get("what") or "palette")
+        if what not in PAGES:
+            return {"ok": False, "status": 400, "error": f"what: {', '.join(PAGES)}"}
+        key, waits = new_ulid(), threading.Event()
+        with self._lock:
+            self._waits[key] = waits
+        try:
+            self.hub.events.emit("outside.show", {"what": what, "key": key, "query": str(args.get("query") or "")[:500],
+                                                  "things": [x for x in args.get("things") or [] if isinstance(x, (dict, str))][:20]}, source="hub")
+            shown = waits.wait(SHOWN_S)
+        finally:
+            with self._lock:
+                self._waits.pop(key, None)
+        return {"ok": True, "shown": what} if shown else {"ok": False, "status": 409, "error": "The Hub's window is closed / La ventana del Hub está cerrada"}
+
+    def act(self, args: dict[str, Any]) -> dict[str, Any]:
+        """An address of the family is opened; ``hoard://hub/notice/<id>?do=``, ``hoard://hub/waiting?id=&do=`` and
+        ``hoard://hub/show/<what>`` do what a button of a notice says."""
+        uri = str(args.get("uri") or "").strip()
+        parts = urlsplit(uri)
+        if parts.scheme != "hoard":
+            return {"ok": False, "status": 400, "error": "uri: hoard://…"}
+        said = {k: v[-1] for k, v in parse_qs(parts.query).items()}
+        kind, _, rest = parts.path.strip("/").partition("/")
+        if parts.netloc == "hub" and kind == "notice":
+            facet = self.hub.facet("summaries")
+            res = facet.act(rest, said.get("do") or "open", until=said.get("until"))
+            if res.get("ok") and res.get("action") == "open" and res.get("url"):
+                return {**res, "opened": self._open_page(res["url"])}
+            return res
+        if parts.netloc == "hub" and kind == "waiting":
+            return self.hub.facet("waiting").act(unquote(said.get("id") or rest), said.get("do"), said.get("value"))
+        if parts.netloc == "hub" and kind == "show":
+            return self.show({"what": rest})
+        return self.hub.facet("open_uri").open(uri, start=True)
+
+    def _open_page(self, url: str) -> bool:
+        """A page a notice leads to: of the Hub, in its own window; of an app, in the app's; anything else, in the browser."""
+        self.hub.events.emit("outside.open", {"url": url}, source="hub")
+        return True
+
+    # ---- routes and tools
+    def get(self, req: Request) -> Optional[Any]:
+        if req.path.startswith("/outside/") and req.path[9:] in PAGES:
+            page = (Path(__file__).parent / "ui" / "outside.html").read_text(encoding="utf-8").replace("{{what}}", req.path[9:])
+            return Reply(body=page.encode(), content_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+        if req.path == ROUTE:
+            return deny_anonymous(req) or self.view()
+        if req.path.startswith(ROUTE + "/file/"):
+            if denied := deny_anonymous(req):
+                return denied
+            with self._lock:
+                path = self._files.get(req.path[len(ROUTE) + 6:])
+            return serve(path, req) if path is not None and path.is_file() else {"ok": False, "status": 404, "error": "that file is no longer there"}
+        return None
+
+    def post(self, req: Request) -> Optional[Any]:
+        does = {"": self.change, "/look": self.look, "/show": self.show, "/act": self.act, "/now": self.now}
+        run = does.get(req.path.removeprefix(ROUTE)) if req.path.startswith(ROUTE) else None
+        return None if run is None else deny_unless_hub(req) or run(dict(req.body) if isinstance(req.body, dict) else {})
+
+    @classmethod
+    def tools(cls) -> list[dict[str, Any]]:
+        return [
+            {"name": "hub_outside", "description": "How the house works outside its windows: the key that opens the palette over any program, the tray at the edge of the "
+                                                   "screen, the notices next to the clock, glass and theme, and what the window managed to do with it. Keywords: atajo "
+                                                   "global, paleta, bandeja del borde, cristal, global shortcut.",
+             "inputSchema": {"type": "object", "properties": {}}, "annotations": {"readOnlyHint": True}},
+            {"name": "hub_outside_set", "description": "Change it, only what the person asks for. The window takes it in a few seconds. Keywords: cambia el atajo, quita "
+                                                       "la bandeja del borde, change the shortcut.",
+             "inputSchema": {"type": "object", "properties": {
+                 "keys": {"type": "string", "description": "Such as Ctrl+Alt+K; empty for none."},
+                 "edge": {"type": "string", "enum": list(EDGES), "description": "Where the tray comes out while something is dragged."},
+                 "notices": {"type": "boolean", "description": "The panel of what waits next to the clock."},
+                 "glass": {"type": "string", "enum": list(CHOICES["glass"])}, "theme": {"type": "string", "enum": list(CHOICES["theme"])}}}},
+            {"name": "hub_outside_show", "description": "Open the palette, the tray or what waits on the person's screen, over what they are doing: only when they ask. "
+                                                        "things come in front in the palette. Keywords: ábreme la paleta, enséñame lo que espera, show the palette.",
+             "inputSchema": {"type": "object", "properties": {
+                 "what": {"type": "string", "enum": list(PAGES)}, "query": {"type": "string", "description": "What to write in the palette."},
+                 "things": {"type": "array", "items": {"type": "object", "properties": {"uri": {"type": "string"}, "text": {"type": "string"}, "url": {"type": "string"},
+                                                                                        "path": {"type": "string"}, "title": {"type": "string"}, "type": {"type": "string"}}}}}}},
+        ]
+
+    def handlers(self) -> dict[str, Any]:
+        return {"hub_outside": self.view, "hub_outside_set": self.change, "hub_outside_show": self.show}

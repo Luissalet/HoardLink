@@ -52,6 +52,24 @@ def material_of(name: str, mime: str = "") -> str:
     return "text/plain" if kind == "text" else "data/" + (Path(name).suffix.lstrip(".").lower() or "bin")
 
 
+def serve(path: Path, req: Request, mime: str = "") -> Reply:
+    """A file of this computer as an answer, whole or the part that was asked for."""
+    size, kind = path.stat().st_size, mime or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    headers = {"Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff"}
+    if kind.split(";")[0] in ("text/html", "image/svg+xml", "application/xhtml+xml"):
+        headers["Content-Security-Policy"] = "sandbox"
+    asked = re.fullmatch(r"bytes=(\d*)-(\d*)", str((req.headers or {}).get("Range") or ""))
+    with open(path, "rb") as fh:
+        if not asked or not any(asked.groups()):
+            return Reply(body=fh.read(), content_type=kind, headers=headers)
+        first = int(asked[1]) if asked[1] else max(0, size - int(asked[2]))
+        last = min(size - 1, int(asked[2])) if asked[1] and asked[2] else size - 1
+        if first > last:
+            return Reply(status=416, body=b"", headers={"Content-Range": f"bytes */{size}"})
+        fh.seek(first)
+        return Reply(status=206, body=fh.read(last - first + 1), content_type=kind, headers={**headers, "Content-Range": f"bytes {first}-{last}/{size}"})
+
+
 class TrayFacet(Facet):
     id = "tray"
 
@@ -94,8 +112,9 @@ class TrayFacet(Facet):
             for row in self.db.query(f"SELECT * FROM tray WHERE uri IS NULL AND id IN ({','.join('?' * len(keys))})", tuple(keys)):
                 capture.from_tray(dict(row))
 
-    def _preview(self, row: Any) -> dict[str, Any]:
-        src, kind, name = f"{FILE_ROUTE}/{quote(row['id'])}", row["type"].split("/")[0], row["title"]
+    def _preview(self, row: Any, src: str = "") -> dict[str, Any]:
+        """What a loose thing looks like. ``src``: the address of its bytes, when it is not in the tray."""
+        src, kind, name = src or f"{FILE_ROUTE}/{quote(row['id'])}", row["type"].split("/")[0], row["title"]
         if row["text"]:
             block: dict[str, Any] = {"as": "text", "text": row["text"][:6000], "format": "markdown" if row["type"] == "text/markdown" else "plain",
                                      "truncated": len(row["text"]) > 6000}
@@ -243,21 +262,7 @@ class TrayFacet(Facet):
         row = self.db.one("SELECT * FROM tray WHERE id=?", (key,))
         if row is None or not row["path"] or not Path(row["path"]).is_file():
             return {"ok": False, "status": 404, "error": "that file is no longer in the tray"}
-        path, size = Path(row["path"]), Path(row["path"]).stat().st_size
-        kind = row["mime"] or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        headers = {"Accept-Ranges": "bytes", "X-Content-Type-Options": "nosniff"}
-        if kind.split(";")[0] in ("text/html", "image/svg+xml", "application/xhtml+xml"):
-            headers["Content-Security-Policy"] = "sandbox"
-        asked = re.fullmatch(r"bytes=(\d*)-(\d*)", str((req.headers or {}).get("Range") or ""))
-        with open(path, "rb") as fh:
-            if not asked or not any(asked.groups()):
-                return Reply(body=fh.read(), content_type=kind, headers=headers)
-            first = int(asked[1]) if asked[1] else max(0, size - int(asked[2]))
-            last = min(size - 1, int(asked[2])) if asked[1] and asked[2] else size - 1
-            if first > last:
-                return Reply(status=416, body=b"", headers={"Content-Range": f"bytes */{size}"})
-            fh.seek(first)
-            return Reply(status=206, body=fh.read(last - first + 1), content_type=kind, headers={**headers, "Content-Range": f"bytes {first}-{last}/{size}"})
+        return serve(Path(row["path"]), req, row["mime"])
 
     # ---- routes and tools
     def get(self, req: Request) -> Optional[Any]:

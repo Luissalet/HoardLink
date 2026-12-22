@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'self'">
+<title>Hoard</title>
+<style>
+:root{--alza:#2b2b2a;--tinta:#ecebe8;--tinta-3:#a5a4a0;--linea:rgba(255,255,255,.09);--elegido:rgba(255,255,255,.08)}
+@media (prefers-color-scheme:light){:root{--alza:#f4f4f2;--tinta:#1c1d1c;--tinta-3:#575855;--linea:rgba(0,0,0,.12);--elegido:rgba(0,0,0,.07)}}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--alza);color:var(--tinta);font:400 13px/20px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+html[data-hoard-glass],html[data-hoard-glass] body{background:transparent}
+html[data-hoard-glass] body{background:rgba(38,38,37,.58)}
+@media (prefers-color-scheme:light){html[data-hoard-glass] body{background:rgba(244,245,243,.66)}}
+input{box-sizing:border-box;width:100%;height:56px;border:0;outline:0;background:none;color:inherit;font:inherit;font-size:18px;padding:0 18px}
+input::placeholder{color:var(--tinta-3)}
+#rows{border-top:1px solid var(--linea);padding:6px 8px}
+button{display:flex;align-items:center;gap:8px;width:100%;height:32px;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;padding:0 10px}
+button[aria-selected=true]{background:var(--elegido)}
+button b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+p{margin:0;padding:6px 10px;color:var(--tinta-3)}
+</style>
+</head>
+<body>
+<input id="text" type="text" autocomplete="off" spellcheck="false">
+<div id="rows"></div>
+<script src="palette.js"></script>
+</body>
+</html>

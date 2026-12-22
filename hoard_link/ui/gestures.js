@@ -18,6 +18,7 @@
 //   actions: [{ id, title: {es, en}, keywords, icon, keys, when(things), run(things) }]     rows of the app in Ctrl K
 //   onDrop: (things, target) => true          the app takes the drop itself
 //   place: () => ({title, uri})               where the person is, when the page's title does not say it
+//   calm: () => true                          nothing opens by itself now: a detail that is missing waits in its notice
 //   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch', 'back']   or  true  for all of them
 //
 // and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), shortcut(), toast(), paint(), ratio(), here(), goBack().
@@ -987,6 +988,8 @@ Object.defineProperty(window, 'hoardGestures', { configurable: true, enumerable:
 /** A page inside another page of ours: the outer one draws the tray. */
 const nested = (() => { try { return window.parent !== window && Boolean(window.parent.document.querySelector('hoard-gestures,script[src$="/gestures.js"]')); } catch { return false; } })();
 const isOff = (name) => (nested && name === 'trayUI') || root.dataset.hoardGestures === 'off' || g.off === true || (Array.isArray(g.off) && g.off.includes(name));
+/** The page is out of sight, or shows only its notices: nothing opens by itself. */
+const calm = () => { try { return Boolean(typeof g.calm === 'function' ? g.calm() : g.calm); } catch { return false; } };
 const THING = '[data-hoard-thing]';
 const MARKED = '[aria-selected="true"],[aria-current]:not([aria-current="false"]),[aria-pressed="true"],[data-selected="true"],[data-state="selected"],.is-selected,.selected';
 const shown = (node) => node.isConnected && node.getClientRects().length > 0;
@@ -1171,7 +1174,7 @@ function follow(id, title) {
         wait = Math.min(4000, wait * 1.15); setTimeout(look, wait); return;
       }
       const again = (body) => ask('/api/materials/convert/resume', { method: 'POST', body: { id, ...body } }).then(() => remember(id, title)).then(resolve, complain);
-      if (job.state === 'needs_input') { forgetJob(); const form = () => { note.close(); answer(name, job, (args) => again({ args })); }; note.update({ text: `${name}. ${t('confirm')}`, ms: 0, actions: [{ title: t('answer'), run: form }] }); if (!windows.length && !doc.hidden) form(); return; }
+      if (job.state === 'needs_input') { forgetJob(); const form = () => { note.close(); answer(name, job, (args) => again({ args })); }; note.update({ text: `${name}. ${t('confirm')}`, ms: 0, actions: [{ title: t('answer'), run: form }] }); if (!windows.length && !doc.hidden && !calm()) form(); return; }
       if (job.state === 'needs_confirm') { forgetJob(); note.update({ text: `${name}. ${t('lost')}`, ms: 0, actions: [{ title: t('repeat'), run: () => again({ confirm: true }) }] }); return; }
       if (job.state !== 'done') { failed(new Failure(both(job.error) || both(steps.find((s) => s.state === 'failed')?.error) || t('failed')), name); return; }
       forgetJob(); const result = job.result || {}; const thing = result.uri ? asThing({ uri: result.uri, title: result.title, type: result.type }) : null;
@@ -1440,7 +1443,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
   const lead = () => on.find((x) => x.uri || x.path || x.url || x.text);
   const header = () => {
     input.placeholder = title || (on.length ? t('placeholder') : t('placeholderAll')); input.setAttribute('aria-label', input.placeholder); head.hidden = !on.length; if (!on.length) return;
-    head.replaceChildren(icon(on[0].type || on[0].kind), el('span.corta', { style: 'color:var(--hoard-tinta)' }, on.length === 1 ? on[0].title || appName(on[0].app) : t('things', on.length)), on.length === 1 && on[0].app ? el('span', null, appName(on[0].app)) : '',
+    head.replaceChildren(icon(on[0].type || on[0].kind), el('span.corta', { style: 'color:var(--hoard-tinta)' }, on.length === 1 ? on[0].title || appName(on[0].app) : t('things', on.length)), on.length === 1 && on[0].app ? el('span', null, appName(on[0].app)) : on[0].from ? el('span.corta', null, both(on[0].from)) : '',
       el('button.h-btn.h-btn-0', { type: 'button', title: t('unselect'), 'aria-label': t('unselect'), onclick: () => drop() }, icon('x')));
   };
   const drop = () => { on = []; routes = []; formats = []; earlier = []; goals = null; plans = []; header(); later(); render(); input.focus(); };
@@ -1473,7 +1476,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     const listed = new Set(found.map((r) => r.uri)); for (const list of fromProviders.values()) out.push(...list.filter((r) => !(r.thing?.uri && listed.has(r.thing.uri))));
     for (const a of apps) if (a.id !== info.app) out.push({ id: 'app-' + a.id, group: t('goto'), title: shortName(a.name), icon: mark(a.id), detail: both(a.tagline || a.short || ''), keywords: `${a.id} ${allWords(a.description || '')} app`, weight: -2, quiet: on.length > 0, run: () => openApp(a.id) });
     out.push(...found);
-    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
+    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: /^¿|\?$/.test(text) ? 60 : -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
     return out.filter(Boolean);
   };
   const rank = (row, words, whole) => {
@@ -1492,7 +1495,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     const nodes = []; for (const [name, items] of groups) { nodes.push(el('h4', null, name)); for (const r of items) nodes.push(line2(r, i++)); }
     if (!rows.length) nodes.push(el('div.nada', null, controller ? el('span.h-carga', null, t('loading')) : t('none'))); listing.replaceChildren(...nodes); marker(!keep);
   }
-  const line2 = (r, i) => el('div.h-fila' + (r.piece ? '.dos' : ''), { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: () => { if (active !== i) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
+  const line2 = (r, i) => el('div.h-fila' + (r.piece ? '.dos' : ''), { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: (e) => { if (active !== i && (e.movementX || e.movementY)) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
     r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', { style: r.dim ? 'color:var(--hoard-tinta-2);font-weight:400' : null }, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: r.alt.keys || `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')), r.piece ? passage(r.piece) : null);
   function marker(quiet) { [...listing.querySelectorAll('.h-fila')].forEach((x, i) => { x.setAttribute('aria-selected', String(i === active)); if (i === active && !quiet) x.scrollIntoView({ block: 'nearest' }); }); input.setAttribute('aria-activedescendant', rows.length ? 'o' + active : ''); }
   const act = (run) => { box.close(); try { Promise.resolve(run()).catch(complain); } catch (error) { complain(error); } };
@@ -1551,17 +1554,23 @@ export function palette({ things = null, query = '', form = null, into = null, o
   };
   box.escape = () => { if (asking && !form) { back(); return true; } return false; };
   panel.append(head, field, listing); header(); render(); input.focus(); input.select();
-  pal = { close: box.close, input };
+  /** What can be done with what is in front, asked for once it is known. */
+  const learn = () => {
+    const one = lead(); const mine = on; const put = (does) => (v) => { if (on === mine) { does(v); header(); render(); } };
+    if (one && one.uri) {
+      routesOf(one.uri).then(put((r) => { routes = r; }), () => {});
+      ask('/api/can?uri=' + q(one.uri)).then(put((d) => { if (d.groups?.length) goals = d.groups; }), () => {});     // an older Hub does not say: the routes stay
+      if (on.length === 1) thingOf(one.uri).then(put((x) => { formats = x.formats || []; one.title = one.title || x.title; one.type = one.type || x.type; }), () => {});
+      if (on.length === 1) earlierOf(one.uri).then(put((v) => { earlier = v; }), () => {});
+    } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then(put((d) => { routes = d.routes || []; }), () => {});
+  };
+  /** Something else comes in front while it is open: what is written stays, and the first row is the first again. */
+  const take = (list) => { on = (list || []).map(asThing).filter(Boolean); routes = []; formats = []; earlier = []; goals = null; plans = []; if (!stepped) { active = 0; moved = false; } header(); render(); learn(); later(); };
+  pal = { close: box.close, input, take, things: () => on };
   if (form) { showForm(form); return pal; }
   if (only) return pal;
   loadNames().then((list) => { apps = list; if (pal) { header(); render(); } });
-  const one = lead();
-  if (one && one.uri) {
-    routesOf(one.uri).then((r) => { routes = r; render(); }, () => {});
-    ask('/api/can?uri=' + q(one.uri)).then((d) => { if (d.groups?.length && lead()?.uri === one.uri) { goals = d.groups; render(); } }, () => {});     // an older Hub does not say: the routes stay
-    if (on.length === 1) thingOf(one.uri).then((x) => { formats = x.formats || []; one.title = one.title || x.title; one.type = one.type || x.type; header(); render(); }, () => {});
-    if (on.length === 1) earlierOf(one.uri).then((v) => { earlier = v; if (v.length) render(); });
-  } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then((d) => { routes = d.routes || []; render(); }, () => {});
+  learn();
   later(); ask('/api/find').catch(() => {});                              // the model of meaning is ready by the time there are words
   return pal;
 }

@@ -119,6 +119,7 @@ FACET_MODULES = (
     "shortcuts",
     "waiting",
     "coming_back",
+    "outside",
 )
 
 #: ``(agent, session)`` of the tool call being answered, for a facet that treats what an agent did itself differently.
