@@ -75,7 +75,8 @@ export const steps = (done = 0, total = 1, part = 0) => { const n = Math.max(1, 
 // app made at home, gets a stable one from its id.
 export const tint = app => { const id = String(app || ''); let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360; return `var(--hoard-tono-${id.replace(/[^\w-]/g, '')}, oklch(.74 .08 ${h}))`; };
 export const mark = app => `<i class="h-canal" style="--hoard-tono:${tint(app)};--tono:${tint(app)}"></i>`;
-export const appName = n => String(n || '').replace(/['’]s Hoard$/i, '').replace(/ ?Hoard$/i, '') || String(n || '');
+/** «Kafka's Hoard» is Kafka, and what an app took in («Phileas's Hoard · Hermes») goes by the name of the app it lives in. */
+export const appName = n => String(n || '').replace(/^.+ · (?=\S)/, '').replace(/['’]s Hoard$/i, '').replace(/ ?Hoard$/i, '') || String(n || '');
 
 // Plural names for the "What it is" column; the Hub's own label (singular) is the fallback.
 const PLURAL = {text: ['Textos', 'Texts'], quote: ['Citas', 'Quotes'], document: ['Documentos', 'Documents'], deck: ['Presentaciones', 'Presentations'], table: ['Tablas', 'Tables'], image: ['Imágenes', 'Images'], audio: ['Audios', 'Audio'], video: ['Vídeos', 'Videos'], voice: ['Voces', 'Voices'], mesh: ['Piezas 3D', '3D parts'], print: ['Impresiones', 'Prints'], page: ['Páginas web', 'Web pages'], link: ['Enlaces', 'Links'], code: ['Código', 'Code'], design: ['Diseños', 'Designs'], miniapp: ['Miniapps', 'Mini apps'], style: ['Estilos', 'Styles'], character: ['Personajes', 'Characters'], place: ['Lugares', 'Places'], task: ['Tareas', 'Tasks'], deadline: ['Plazos', 'Deadlines'], contact: ['Personas', 'People'], expense: ['Gastos', 'Expenses'], product: ['Productos y envíos', 'Products and parcels'], item: ['Objetos', 'Objects'], recipe: ['Recetas', 'Recipes'], game: ['Juegos', 'Games'], card: ['Tarjetas', 'Cards'], model: ['Modelos', 'Models'], data: ['Datos', 'Data']};

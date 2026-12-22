@@ -1,5 +1,5 @@
 // The calendar page: what day it shows, what it loads, and every change with its way back.
-import {$, $$, api, el, esc, icon, L, menu, notice, phone, tr} from '/ui/desk_text.js';
+import {$, $$, api, appName, el, esc, icon, L, menu, notice, phone, tr} from '/ui/desk_text.js';
 import {add, dayText, lasting, long, mondayOf, monthOf, monthText, plus, short} from '/ui/agenda_time.js';
 import {on} from '/ui/desk_data.js';
 import * as Grid from '/ui/agenda_grid.js';
@@ -126,7 +126,7 @@ export async function move(i, to, at) {
   }
   const s = await scope(i, at); if (!s) { draw(); return; }
   i.all_day = to.all_day; i.wall = {start: to.start, end: to.end || (to.all_day ? to.start : i.wall.end)}; Grid.draw();
-  const where = i.app === 'hub' || i.app === 'faustus' ? '' : `${i.app_name.replace(/['’]s Hoard$| ?Hoard$/i, '')}: `;
+  const where = i.app === 'hub' || i.app === 'faustus' ? '' : `${appName(i.app_name)}: `;
   await change({id: i.id, action: 'move', start: to.start, ...(to.end ? {end: to.end} : {}), all_day: to.all_day, near: own.start, scope: s, clock: S.clock},
     where + (to.start === own.wall.start && to.end ? to.all_day ? tr('hasta el ', 'until ') + short(to.end) : tr('ahora dura ', 'now it lasts ') + long(lasting(to.start, to.end)) : tr('ahora, ', 'now ') + short(to.start)), {before: () => Object.assign(i, own)});
 }
@@ -147,7 +147,7 @@ function bar() {
   const z = (S.data?.zones || [])[0], c = $('.cl-reloj', root); c.hidden = !z && S.clock === 'auto';
   c.setAttribute('aria-pressed', String(S.clock === 'home')); c.textContent = tr('Hora de casa', 'Home time');
 }
-export function more(b) { menu(b, [{label: tr('Calendarios de fuera', 'Calendars from outside'), icon: 'link', run: () => share('outside')}, {label: tr('Llevar al móvil', 'Take to the phone'), icon: 'deadline', run: () => share('feeds')}, {label: tr('Horas y zona', 'Hours and zone'), icon: 'clock', run: () => share('hours')}, '-', ...(phone.matches && ((S.data?.zones || []).length || S.clock === 'home') ? [{label: S.clock === 'home' ? tr('Hora del viaje', 'Time of the trip') : tr('Hora de casa', 'Home time'), icon: 'place', run: () => { S.clock = S.clock === 'home' ? 'auto' : 'home'; load(); }}] : []), {label: tr('Volver a leer las apps', 'Read the apps again'), icon: 'redo', run: () => load({refresh: true})}, ...(phone.matches ? ['-', {head: tr('Se ven', 'Shown')}, ...(S.data?.sources || []).filter(s => s.items || S.off.has(s.id)).map(s => ({label: s.name.replace(/['’]s Hoard$| ?Hoard$/i, ''), icon: S.off.has(s.id) ? 'x' : 'check', run: () => toggle(s.id)}))] : [])]); }
+export function more(b) { menu(b, [{label: tr('Calendarios de fuera', 'Calendars from outside'), icon: 'link', run: () => share('outside')}, {label: tr('Llevar al móvil', 'Take to the phone'), icon: 'deadline', run: () => share('feeds')}, {label: tr('Horas y zona', 'Hours and zone'), icon: 'clock', run: () => share('hours')}, '-', ...(phone.matches && ((S.data?.zones || []).length || S.clock === 'home') ? [{label: S.clock === 'home' ? tr('Hora del viaje', 'Time of the trip') : tr('Hora de casa', 'Home time'), icon: 'place', run: () => { S.clock = S.clock === 'home' ? 'auto' : 'home'; load(); }}] : []), {label: tr('Volver a leer las apps', 'Read the apps again'), icon: 'redo', run: () => load({refresh: true})}, ...(phone.matches ? ['-', {head: tr('Se ven', 'Shown')}, ...(S.data?.sources || []).filter(s => s.items || S.off.has(s.id)).map(s => ({label: appName(s.name), icon: S.off.has(s.id) ? 'x' : 'check', run: () => toggle(s.id)}))] : [])]); }
 export const share = tab => import('/ui/agenda_share.js').then(m => m.open(tab));
 
 export function mount(host) {

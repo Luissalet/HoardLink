@@ -120,7 +120,7 @@ def test_without_a_connection_it_is_read_and_changed(phone):
     page.locator('section[data-cell="2026-12-29"] .cl-lf', has_text="Llamar al hotel").wait_for()
     assert page.evaluate("hoardOffline.waiting().then(l => l.length)") == 3
     line.up = True
-    page.evaluate("hoardOffline.flush()")
+    assert wait_for(lambda: page.evaluate("hoardOffline.flush().then(r => r.ok)"), timeout=30, step=0.5)       # the page may be in the middle of a try that fails
     assert wait_for(lambda: apps["kafka"].row("kafka:deadline:3")["start"] == "2027-01-06")
     book = {e["title"]: e["start"][:16] for e in hub.facet("today").book.events_between(date(2026, 12, 22), date(2027, 1, 31))}
     assert book["Llamar al hotel"] == "2026-12-29T18:00" and book["Comprar adaptador de enchufe"] == "2026-12-23T09:30"
