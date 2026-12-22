@@ -97,7 +97,7 @@ from .core import Hub
 from .agora_http import AgoraBusy, AgoraHTTP
 from .directory import AppDirectory
 from .hub_app_calls import HUB_IDS
-from . import desktop, tools, autostart, profile_editor, portable_profiles, proposals
+from . import desktop, tools, autostart, offline, profile_editor, portable_profiles, proposals
 from .isolation import passive_error
 from . import agent_routes, agora_orders, agora_worker_credentials, app_catalogue, stream_gateway, ui_session, voice_routing
 from .browser_lanes import LaneError
@@ -105,7 +105,7 @@ from .lease import LeaseError
 from .rules import example_rules
 from .jobs import example_jobs
 from .events import canonical_type, event_types_help
-from .. import fam_gestures
+from .. import fam_gestures, fam_offline
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
 from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CAPTURE_SHARE
 from .app_source import MAX_BODY as SOURCE_MAX_BODY, ROUTE_RE as SOURCE_ROUTE
@@ -187,6 +187,7 @@ class _HubServer(ThreadingHTTPServer):
         self.agora_work = AgoraHTTP()
         self.directory = AppDirectory(hub)
         self.directory.start()
+        self.sent_once = fam_offline.Once(os.path.join(hub.config.data_dir, "sent-once.jsonl"))
 
     def shutdown(self):
         self.draining = True
@@ -252,6 +253,7 @@ class _HubHandler(BaseHTTPRequestHandler):
 
     def _json(self, payload: Any, status: int = 200, *, headers: Optional[dict[str, str]] = None) -> None:
         body = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        self._answered = (status, body)
         try:
             self.send_response(status)
             self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -887,7 +889,16 @@ class _HubHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/family/gestures/info":
                 return self._json(self._gestures_info())
-            if path.startswith("/api/family/") and (packed := fam_gestures.serve_file(path)) is not None:
+            if path in (fam_offline.WORKER_PATH, fam_offline.MANIFEST_PATH):
+                body, ctype, headers = offline.serve(path, capture=hub.facet("capture") is not None)
+                self.send_response(200)
+                for name, value in {"Content-Type": ctype, "Content-Length": str(len(body)), **headers}.items():
+                    self.send_header(name, value)
+                self.end_headers()
+                if self.command != "HEAD":
+                    self.wfile.write(body)
+                return None
+            if path.startswith("/api/family/") and (packed := fam_gestures.serve_file(path) or fam_offline.serve_file(path)) is not None:
                 body, ctype, cache = packed
                 mark = fam_gestures.etag(body)
                 if self.headers.get("If-None-Match") == mark:
@@ -1087,9 +1098,27 @@ class _HubHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             return self._json({"ok": False, "error": "Hub closing"}, 503)
         try:
-            return self._post_request()
+            return self._post_once()
         finally:
             control.finish_post()
+
+    def _post_once(self) -> Any:
+        """What a phone kept without a connection may arrive twice: the second time gets the first answer."""
+        key = fam_offline.valid_id(self.headers.get(fam_offline.ONCE_HEADER))
+        if not key:
+            return self._post_request()
+        key, once = f"{key} {urlsplit(self.path).path}", self.server.sent_once
+        known = once.begin(key)
+        if known is not None:
+            self._discard_body()
+            status, _, body = (425, "", b'{"ok": false, "error": "still working on it", "code": "busy"}') if known == "busy" else known
+            return self._json(json.loads(body), status, headers={"X-Hoard-Again": "1"}) if self._guard() else None
+        self._answered = None
+        try:
+            return self._post_request()
+        finally:
+            status, body = self._answered or (0, b"")
+            once.finish(key, status, "application/json", body)
 
     def _post_request(self):
         if not self._guard():

@@ -1,0 +1,76 @@
+"""The Desk on a phone that loses its connection: what was kept is shown, and what is decided leaves when it is back."""
+from __future__ import annotations
+
+import threading
+
+import pytest
+
+pytest.importorskip("playwright")
+from hoard_link.hub.server import make_server                                    # noqa: E402
+
+from ..commons.line import Line                                                  # noqa: E402
+from ._hub_fakes import http, ui_headers, ui_url, wait_for                       # noqa: E402
+from .test_desk import A, _desk                                                  # noqa: E402
+from .test_materials import family  # noqa: E402,F401
+
+
+@pytest.fixture
+def page():
+    from playwright.sync_api import Error, sync_playwright
+    with sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch()
+        except Error as exc:
+            pytest.skip(f"no browser: {str(exc)[:80]}")
+        shown = browser.new_page(viewport={"width": 390, "height": 844}, locale="es-ES")
+        shown.add_init_script("localStorage.setItem('hub.offline', '1')")
+        yield shown
+        browser.close()
+
+
+@pytest.fixture
+def line(family):  # noqa: F811
+    _reader, hub, desk = _desk(family)
+    server = make_server(hub, port=0)                                             # the Hub believes it is at the port of the line
+    threading.Thread(target=lambda: server.serve_forever(poll_interval=0.05), daemon=True).start()
+    out = Line(server.server_port, hub.config.port)
+    out.hub, out.desk = hub, desk
+    yield out
+    out.sock.close()
+    server.shutdown()
+
+
+def test_the_desk_opens_without_a_connection_and_decisions_leave_later(line, page):
+    page.goto(ui_url(line.hub))
+    page.wait_for_selector("text=Café")
+    page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
+    page.reload()                                                                  # from here on the worker sees what the page asks
+    page.wait_for_selector("text=Café")
+    page.wait_for_function("caches.match('/api/things?limit=5000').then(() => caches.keys()).then((k) => k.length >= 2)")
+    line.up = False
+    page.reload()
+    page.wait_for_selector("text=Café")
+    page.wait_for_selector("#est-hub >> text=Sin conexión", state="attached")
+    said = page.evaluate("""(uri) => fetch('/api/desk/place', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({uris: [uri], title: 'Cocina'})})
+        .then(async (r) => [r.status, await r.json()])""", A)
+    assert said[0] == 202 and said[1]["queued"] is True and not line.desk.desk()["projects"]
+    page.wait_for_selector("#est-hub >> text=1 por enviar", state="attached")
+    line.up = True
+    page.evaluate("hoardOffline.flush()")
+    assert [p["title"] for p in line.desk.desk()["projects"]] == ["Cocina"]
+    page.wait_for_function("!document.querySelector('#est-hub').textContent.includes('Sin conexión')")
+    assert page.evaluate("hoardOffline.waiting()") == []
+
+
+def test_a_decision_that_arrives_twice_is_done_once(line):
+    url, headers = line.hub.config.url, {**ui_headers(line.hub), "X-Hoard-Once": "b1f0c2d4-0000-4000-8000-0123456789ab"}
+    first, again = (http(url + "/api/desk/project", {"title": "Reforma"}, headers) for _ in range(2))
+    assert first[0] == again[0] == 200 and first[1]["project"] == again[1]["project"]
+    assert len(line.desk.desk()["projects"]) == 1
+    assert http(url + "/api/desk/project", {"title": "Reforma"}, {**headers, "Origin": "http://otro.sitio", "Sec-Fetch-Site": "cross-site"})[0] == 403
+
+
+def test_the_phone_can_install_it(line):
+    status, manifest = http(line.hub.config.url + "/manifest.webmanifest")
+    assert status == 200 and manifest["start_url"] == "/" and {i["sizes"] for i in manifest["icons"]} >= {"128x128", "512x512"}
+    assert wait_for(lambda: ("share_target" in manifest) == (line.hub.facet("capture") is not None))

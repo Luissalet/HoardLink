@@ -1,0 +1,62 @@
+"""The Hub on a phone without a connection: what its page shows from what was kept, and what may leave when it is back.
+
+How it is done is the family's (``hoard_link/fam_offline.py``, ``docs/commons/offline.md``). Here is only which addresses of
+the Hub take part. On this computer the page does not install the worker: there is always a Hub to ask.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from .. import fam_offline
+
+UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+
+#: What the Desk and the screens a phone opens read (whole paths, without the query).
+READS = (
+    r"/api/(apps|modes|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo)",
+    r"/api/desk(/(timeline|at|versions))?",
+    r"/api/things/(one|preview|thumb)",
+    r"/api/proposals/(count|[^/]+/[^/]+)",
+    r"/api/night/(plan|queue|deliveries/[^/]+(/preview(\.png)?)?)",
+    r"/api/summary/(last|hours)",
+    r"/api/today/(home|agenda|return)",
+    r"/api/(places/recent|matters/(one|of)|comeback|materials/(stale|lineage|routes))",
+    r"/api/capture(/(one|count|habits|file/[^/]+))?",
+    r"/api/family/gestures/info",
+)
+#: What can be repeated or undone: deciding, noting, putting aside, leaving something at the door.
+SENDS = (
+    r"/api/proposals/[^/]+/[^/]+/(decide|undo)",
+    r"/api/night/(deliveries|suggestion)/[^/]+/decide",
+    r"/api/night/queue(/[^/]+/remove)?",
+    r"/api/summary/act",
+    r"/api/tray(/.*)?",
+    r"/api/desk/(place|project|order|hide|title|undo)",
+    r"/api/capture(/.*)?",
+    r"/api/(places|matters/edit|comeback/(settle|close))",
+)
+#: The door of ``capture``: it answers by itself while there is a Hub, and what arrives without one waits here.
+SHARE = {"at": "/capture/share", "to": "/api/capture/add", "then": "/capture?saved=1"}
+SHELL = ("/", "/capture")
+ICONS = (
+    {"src": "/ui/hub-icon-128.png", "sizes": "128x128", "type": "image/png", "purpose": "any"},
+    {"src": "/ui/hub-icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+    {"src": "/ui/hub-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"},
+)
+
+
+def serve(path: str, *, capture: bool = True) -> Any:
+    """``(body, content type, headers)`` of the worker or of the manifest, or None. ``capture``: whether this Hub takes in
+    what the phone shares."""
+    share = SHARE if capture else None
+    if path == fam_offline.WORKER_PATH:
+        text = fam_offline.worker(name="the Hub", prefix="hub", mark=fam_offline.build_mark(UI_DIR), reads=READS, sends=SENDS, share=share,
+                                  shell=SHELL if capture else SHELL[:1])
+        return text.encode("utf-8"), "application/javascript; charset=utf-8", {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"}
+    if path == fam_offline.MANIFEST_PATH:
+        import json
+        text = json.dumps(fam_offline.manifest(name="Hoard Hub", short_name="Mesa", icons=ICONS, theme="#212120", background="#212120", share=share), ensure_ascii=False)
+        return text.encode("utf-8"), "application/manifest+json; charset=utf-8", {"Cache-Control": "no-cache"}
+    return None
