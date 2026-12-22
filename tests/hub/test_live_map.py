@@ -194,6 +194,10 @@ def test_an_order_is_one_line_with_what_is_left_and_who_makes_it(order_house):  
     assert (row["id"], row["state"], row["open"]) == (key, "running", f"/#orders/{key}") and row["path"][0] == "you" and "forge" in row["path"] and "0 de " in row["why"]["es"], row
     assert [w["k"] for w in facet.build(wait=1)["way"]] == ["order"]          # its conversions are not told again
     assert facet.build(wait=1)["places"]["studio"]["work"]
+    other = {"id": "x1", "by": "orders", "state": "running", "steps": [{"app": "studio", "state": "running", "does": {"es": "Otra cosa", "en": "Something else"}}]}
+    assert "Otra cosa" not in str(facet._on_the_way([other], facet._orders(), [], {}, {}, [], {}, set()))          # nor is what another order is doing said of this one
+    shot = facet.build(wait=1)
+    assert facet.say({**shot, "places": {}, "turns": []})["es"].startswith("En marcha la orden «Odila Brenn")          # between two pieces it is not at rest
     orders.pause({"id": key})
     assert wait_for(lambda: next((w for w in facet.build(wait=1)["way"] if w["state"] == "paused" and w["why"]["en"].startswith("Paused")), None), 8, .1)
     orders.pause({"id": key, "paused": False})

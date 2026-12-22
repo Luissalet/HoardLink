@@ -103,6 +103,11 @@ def _count(n: int, lang: str) -> str:
     return text.replace(",", ".") if lang == "es" and n >= 1000 else text
 
 
+def _clip(text: str, size: int = 64) -> str:
+    """A title inside a sentence, cut at a word."""
+    return text if len(text) <= size else text[:size].rsplit(" ", 1)[0].rstrip(" ,.:;") + "…"
+
+
 def ago(seconds: float) -> dict[str, str]:
     s = max(0, int(seconds))
     if s < 60:
@@ -528,7 +533,13 @@ class LiveMapFacet(Facet):
         if facet is None:
             return []
         going = [o["id"] for o in facet.orders(limit=30)["orders"] if o["state"] in ("working", "paused") and now - o["updated"] < 7 * 86400]
-        return [seen["order"] for seen in map(facet.view, going[:6]) if seen.get("ok")]
+        out = []
+        for key in going[:6]:
+            seen, held = facet.view(key), facet.order(key) or {"pieces": []}
+            if seen.get("ok"):
+                work = {p["id"]: p.get("work") or {} for p in held["pieces"] if p["state"] == "making"}
+                out.append({**seen["order"], "runs": {k: (w.get("jobs") or {}).get(w.get("stage") or "main") for k, w in work.items()}})          # the conversion of each piece
+        return out
 
     def _things(self) -> dict[str, Any]:
         """The last things of each window and how many it holds, from what the Hub keeps."""
@@ -902,8 +913,8 @@ class LiveMapFacet(Facet):
         for o in orders:
             pieces = sorted(o["pieces"], key=lambda p: p.get("level") or 0)
             making = [p for p in pieces if p["state"] == "making"]
-            held = next((c for c in errands if c.get("by") == "orders" and c.get("state") in ("running", "waiting") and making and (c.get("from") or {}).get("title") and c["steps"]
-                         and c["steps"][-1].get("app") == (making[0]["steps"] or [{}])[-1].get("app")), None)
+            runs = [r for r in (o["runs"].get(p["id"]) for p in making) if r]
+            held = next((c for c in errands if c["id"] in runs and c.get("state") in ("running", "waiting")), None)
             path = [self.home(s["app"])[0] for p in pieces for s in p["steps"]]
             step = next((s for s in (held or {}).get("steps") or [] if s.get("state") != "done"), None)
             window = self.home((step or (making[0]["steps"] or [{}])[-1] if making else {}).get("app") or "")[0]
@@ -1040,17 +1051,20 @@ class LiveMapFacet(Facet):
                 if found:
                     text = (found.get("text") or {}).get(lang) or ""
                     if found["k"] in ("job", "gpu", "step") and found.get("x"):
-                        busy.append(f"{p['name']} está con «{found['x']}»" if es else f"{p['name']} is on “{found['x']}”")
+                        busy.append(f"{p['name']} está con «{_clip(found['x'])}»" if es else f"{p['name']} is on “{_clip(found['x'])}”")
                     else:
                         busy.append(f"{p['name']} {text[:1].lower() + text[1:] or ('trabaja' if es else 'is at work')}")
             if busy:
                 more = len(busy) - 2
                 parts.append(", ".join(busy[:2]) + (f" y {more} más trabaja{'n' if more > 1 else ''}" if es else f" and {more} more at work") if more > 0 else _join(busy, "y" if es else "and"))
+            order = next((w for w in shot["way"] if w["k"] == "order" and w["state"] in ("running", "queued")), None)
+            if order and not busy:          # between one piece and the next no app is working, and it is not over
+                parts.append(f"En marcha la orden «{_clip(order['x'])}»" if es else f"The order “{_clip(order['x'])}” is under way")
             if shot["agents"]:
                 n, one = len({a["id"] for a in shot["agents"]}), shot["agents"][0]
                 if len(shot["agents"]) == 1 and one["title"]:
                     where = self.called(one["app"], lang) if one["app"] else ""
-                    parts.append(f"{one['name']} está con «{one['title']}»" + (f" en {where}" if where else "") if es else f"{one['name']} is on “{one['title']}”" + (f" in {where}" if where else ""))
+                    parts.append(f"{one['name']} está con «{_clip(one['title'])}»" + (f" en {where}" if where else "") if es else f"{one['name']} is on “{_clip(one['title'])}”" + (f" in {where}" if where else ""))
                 else:
                     parts.append((f"{n} agente{'s' if n > 1 else ''} en el Ágora" if es else f"{n} agent{'s' if n > 1 else ''} in the Agora"))
             lost = [t for t in shot["trouble"] if t["k"] == "machine"]
