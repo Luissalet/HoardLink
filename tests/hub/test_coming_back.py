@@ -303,3 +303,19 @@ def test_an_app_that_goes_down_half_way_leaves_the_rest(weekend):
     assert failed["settled"] == [] and failed["failed"][0]["error"]["es"] and dated["id"] in lines(since.view(fresh=True))
     seen = next(i for i in after.values() if i["what"] == "arrived" and i["app"] != dated["app"])
     assert since.settle({"ids": [seen["id"]], "action": "seen"})["settled"] == [seen["id"]]
+
+
+def test_opening_a_thing_does_not_read_all_of_them(weekend, monkeypatch):
+    facet = weekend.hub.facet("coming_back")
+    whole = facet.place("hoard://writer/chapter/c3")
+    facet._rows = (0.0, {})
+    monkeypatch.setattr(facet, "things", lambda: pytest.fail("every kept thing was read"))
+    alone = facet.place("hoard://writer/chapter/c3")
+    assert (alone["title"], alone["last"], alone["left"], alone["beside"]) == (whole["title"], whole["last"], whole["left"], whole["beside"])
+    assert facet.recent(5)["places"]
+
+
+def test_dates_are_read_as_they_are_kept():
+    from hoard_link.hub.coming_back import fm_seconds
+    assert fm_seconds("2026-12-22T01:00:00Z") == fm_seconds("2026-12-22T02:00:00+01:00") == fm_seconds("2026-12-22T01:00:00.000Z") == 1797901200.0
+    assert fm_seconds("") == fm_seconds(None) == fm_seconds("nada") == 0.0 and fm_seconds(1797901200) == 1797901200.0

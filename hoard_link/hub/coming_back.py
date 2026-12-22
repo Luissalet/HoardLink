@@ -27,11 +27,13 @@ from __future__ import annotations
 import logging
 import math
 import os
+import re
 import secrets
 import sys
 import threading
 import time
 from collections import Counter, defaultdict
+from datetime import datetime
 from typing import Any, Callable, Iterable, Optional
 
 from .. import fam_materials as fm
@@ -48,6 +50,7 @@ AWAY_S = 2 * 3600.0              # a shorter gap is not being away
 SAME_VISIT_S = 20 * 60.0         # signs of life closer than this are one visit
 SITTING_GAP_S = 40 * 60.0
 GLANCE_S = 120.0                 # less than this on a thing says nothing about what goes with it
+ROWS_S = 120.0                   # the things in memory are read again after this long, changed or not
 MEMORY_S = 75 * DAY              # what counts to know what one is busy with
 KEEP_S = 200 * DAY
 ALIVE_DAYS = 18                  # a matter not touched in more days of being here is not live any more
@@ -97,7 +100,12 @@ def seconds_of(value: Any, now: float) -> float:
     return min(ts, now) if ts > 0 else now
 
 
+ISO = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?(Z|[+-]\d\d:\d\d)")
+
+
 def fm_seconds(value: Any) -> float:
+    if isinstance(value, str) and ISO.fullmatch(value):                       # as nearly all are kept: there may be a hundred thousand
+        return datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
     text = fm.iso(value)
     if not text:
         return 0.0
@@ -191,7 +199,7 @@ class ComingBackFacet(Facet):
     def things(self) -> dict[str, dict[str, Any]]:
         """Every kept thing by address, with the project the person or its app gave it."""
         when, rows = self._rows
-        if rows and time.monotonic() - when < 5:
+        if rows and time.monotonic() - when < ROWS_S:                          # forgotten as soon as something changes (_noted, _heard)
             return rows
         materials = self.facet("materials")
         rows = {r["uri"]: dict(r) for r in materials.all_rows()} if materials is not None else {}
@@ -215,15 +223,23 @@ class ComingBackFacet(Facet):
             name = name.removesuffix(tail)
         return "Faustus" if app == "faustus" else name
 
+    def thing(self, uri: str) -> dict[str, Any]:
+        """One kept thing: from memory when they are there, else only that one."""
+        if self._rows[1]:
+            return self._rows[1].get(uri) or {}
+        materials = self.facet("materials")
+        found = materials.rows("SELECT uri, app, kind, type, title, summary FROM things WHERE uri=?", (uri,)) if materials is not None else []
+        return dict(found[0]) if found else {}
+
     def title_of(self, uri: str) -> str:
-        row = self.things().get(uri)
+        row = self.thing(uri)
         if row:
             return row["title"]
         kept = self.db.one("SELECT title FROM places WHERE uri=?", (uri,))
         return kept["title"] if kept else ""
 
     def card(self, uri: str) -> dict[str, Any]:
-        row, ref = self.things().get(uri) or {}, fm.parse_uri(uri)
+        row, ref = self.thing(uri), fm.parse_uri(uri)
         app = row.get("app") or (ref.app if ref else "")
         return {"uri": uri, "title": row.get("title") or self.title_of(uri) or (ref.id if ref else uri), "app": app, "app_name": self.app_name(app),
                 "type": row.get("type") or "data", "kind": row.get("kind") or (ref.kind if ref else ""), "summary": row.get("summary") or ""}
@@ -255,7 +271,11 @@ class ComingBackFacet(Facet):
         materials, desk = self.facet("materials"), self.facet("desk")
         born: dict[str, float] = {}
         if materials is not None:
-            for r in materials.rows("SELECT uri, created, updated FROM things" + (" WHERE uri=?" if uri else ""), (uri,) if uri else ()):
+            # The dates are kept as text: what is outside the stretch by a day or more is not even read.
+            first, final = (datetime.fromtimestamp(t).strftime("%Y-%m-%d") for t in (max(DAY, since - DAY), until + 2 * DAY))
+            dated = "(created>=? AND created<?)" + (" OR (updated>=? AND updated<?)" if desk is None else "")
+            for r in materials.rows(f"SELECT uri, created, updated FROM things WHERE ({dated} OR typeof(created)<>'text')" + (" AND uri=?" if uri else ""),
+                                    (first, final, *((first, final) if desk is None else ()), *((uri,) if uri else ()))):
                 made, last = fm_seconds(r["created"]), fm_seconds(r["updated"])
                 if made:
                     born[r["uri"]] = made
@@ -744,12 +764,12 @@ class ComingBackFacet(Facet):
         for t in self.attributed(start - 1800, end + 1800):
             if t["who"] == "me" and t["uri"] != uri and t["what"] != "open":
                 near[t["uri"]] += 1.5
-        rows, chat, beside = self.things(), None, []
+        chat, beside = None, []
         for u in sorted(near, key=lambda u: -near[u]):
             ref = fm.parse_uri(u)
             if ref and ref.app == "faustus" and ref.kind in ("chat", "session", "conversation"):
                 chat = chat or {"uri": u, "id": ref.id, "title": self.title_of(u), "at": self.db.scalar("SELECT max(end) FROM stays WHERE uri=?", (u,))}
-            elif len(beside) < 3 and (u in rows or self.db.one("SELECT 1 FROM places WHERE uri=?", (u,))):
+            elif len(beside) < 3 and (self.thing(u) or self.db.one("SELECT 1 FROM places WHERE uri=?", (u,))):
                 beside.append(self.card(u))
         return beside, chat
 
@@ -762,10 +782,11 @@ class ComingBackFacet(Facet):
 
     def recent(self, limit: int = 12) -> dict[str, Any]:
         """The last things left, each with a sentence."""
-        out, rows = [], self.things()
+        out, materials = [], self.facet("materials")
+        listed = {r["app"] for r in materials.rows("SELECT DISTINCT app FROM things")} if materials is not None else set()
         for r in self.db.query("SELECT * FROM places ORDER BY at DESC LIMIT 60"):
             ref = fm.parse_uri(r["uri"])
-            if ref and ref.app == "faustus" and ref.kind != "document" or rows and r["uri"] not in rows and ref and ref.app in {x["app"] for x in rows.values()}:
+            if ref is None or ref.app == "faustus" and ref.kind != "document" or ref.app in listed and not self.thing(r["uri"]):       # a thing that is gone
                 continue
             body = loads(r["body"], {})
             out.append({**self.card(r["uri"]), "at": r["at"], "last": self._did(body, [], r["at"]) if body.get("did") or body.get("before") else None, "left": body.get("left") or []})
