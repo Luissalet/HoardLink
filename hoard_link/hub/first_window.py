@@ -11,6 +11,7 @@ when the shell is not installed: then the window opens as always, once the Hub i
 from __future__ import annotations
 
 import base64
+import importlib.util
 import json
 import os
 import subprocess
@@ -96,6 +97,14 @@ def encoded(line: str) -> str:
     return base64.urlsafe_b64encode(line.encode("utf-8")).decode("ascii")
 
 
+def _processes() -> Any:
+    """How the family starts a program (``_process.py``), read by itself: the package around it takes longer than the window."""
+    spec = importlib.util.spec_from_file_location("hoard_link_process_alone", os.path.join(REPO, "hoard_link", "_process.py"))
+    module = importlib.util.module_from_spec(spec)          # type: ignore[arg-type]
+    spec.loader.exec_module(module)                         # type: ignore[union-attr]
+    return module
+
+
 def at_once(argv: Sequence[str]) -> Optional[subprocess.Popen]:
     """Open the window now if this start has one. Never raises: the Hub opens it later if this fails."""
     global process
@@ -104,8 +113,8 @@ def at_once(argv: Sequence[str]) -> Optional[subprocess.Popen]:
         if what is None:
             return None
         env = {k: v for k, v in os.environ.items() if k != "ELECTRON_RUN_AS_NODE"}
-        flags = {"creationflags": 0x08000000 | 0x00000200} if sys.platform.startswith("win") else {"start_new_session": True}     # no console, its own group
-        process = subprocess.Popen(what["cmd"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
+        flags = {"creationflags": 0x00000200} if sys.platform.startswith("win") else {"start_new_session": True}     # its own group
+        process = _processes().popen_hidden(what["cmd"], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **flags)
     except Exception:  # noqa: BLE001
         process = None
     return process

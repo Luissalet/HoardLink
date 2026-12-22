@@ -492,13 +492,16 @@ def test_shell_window_gets_a_pin_command_on_windows(tmp_path, monkeypatch):
 
 
 def test_relaunch_script_asks_the_hub_to_open_the_app(monkeypatch):
-    from hoard_link.hub import __main__ as hub_main, procs, relaunch
+    from hoard_link.hub import __main__ as hub_main, first_window, procs, relaunch
 
     calls = []
+    monkeypatch.setattr(first_window, "at_once", lambda argv: calls.append("window"))      # never a real one
     monkeypatch.setattr(hub_main, "_already_running", lambda url: True)
     monkeypatch.setattr(procs, "fetch_json_post", lambda url, body, **kw: calls.append(url) or (200, {"ok": True}))
     monkeypatch.setattr(relaunch.os, "chdir", lambda p: None)
     assert relaunch.main(["--app", "links"]) == 0
     assert calls and calls[0].endswith("/api/apps/links/open")
     monkeypatch.setattr(hub_main, "main", lambda argv=None: 7)
-    assert relaunch.main([]) == 7                # no app: the Hub's own start-or-open path
+    assert "window" not in calls
+    assert relaunch.main([]) == 7                # no app: the Hub's own start-or-open path, its window first
+    assert calls[-1] == "window"
