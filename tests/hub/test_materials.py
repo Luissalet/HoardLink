@@ -376,6 +376,22 @@ def _slides(add):
     return app
 
 
+def test_a_table_or_a_page_whose_view_is_empty_says_so(family):
+    add, new_hub = family
+    reader = add("reader", READER)
+    reader.provider = fm.Provider("reader", reader._things, lambda ref: [fm.text(reader.things[(ref.kind, ref.id)]["body"])], reader._material, str(reader.folder / "faustus-plugin.json"))
+    for key, text in (("1", " "), ("2", "Una tarde larga y sin viento, de esas que no se acaban nunca del todo.")):
+        reader.put("article", key, f"Ficha {key}", text)
+    hub = new_hub()
+    facet = hub.facet("materials")
+    facet.refresh_all()
+    told = lambda: {t["title"]: t.get("bare", False) for t in facet.things()["things"]}  # noqa: E731
+    assert told() == {"Ficha 1": False, "Ficha 2": False}                           # nobody has looked yet
+    for key in "12":
+        assert facet.preview(f"hoard://reader/article/{key}")["ok"]
+    assert told() == {"Ficha 1": True, "Ficha 2": False}
+
+
 def test_things_previews_and_a_stopped_app(family):
     add, new_hub = family
     reader = add("reader", READER)

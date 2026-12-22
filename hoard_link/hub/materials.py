@@ -231,8 +231,8 @@ class MaterialsFacet(Facet):
         apart = self.apart()
         return [{**self._plain_row(r), "apart": apart(r)} for r in self.rows(f"SELECT {_COLUMNS} FROM things ORDER BY updated DESC, uri")]
 
-    def _without_view(self) -> frozenset[tuple[str, str]]:
-        """The tables and pages whose view, already seen, has nothing in it. Each view is read once."""
+    def _without_view(self) -> dict[str, str]:
+        """The tables and pages whose view, already seen, has nothing in it, with the revision it was seen in. Each view is read once."""
         seen: dict[tuple[str, str, float], bool] = getattr(self, "_bare", {})
         now = {(r["uri"], r["revision"], r["ts"]) for r in self.rows("SELECT p.uri, p.revision, p.ts FROM previews p JOIN things t ON t.uri=p.uri "
                                                                     "WHERE t.type='table' OR t.type LIKE 'table/%' OR t.type='page' OR t.type LIKE 'page/%'")}
@@ -245,7 +245,7 @@ class MaterialsFacet(Facet):
                 body = {}
             out[(uri, revision, ts)] = own_things.is_bare(body.get("blocks") if isinstance(body, dict) else body)
         self._bare = out
-        return frozenset((uri, revision) for (uri, revision, _ts), empty in out.items() if empty)
+        return {uri: revision for (uri, revision, _ts), empty in out.items() if empty}
 
     def apart(self) -> Callable[[Mapping[str, Any]], str]:
         """What tells ``found`` (a robot gathered it) and ``log`` (a machine wrote it down) from what is somebody's: '' ."""
@@ -522,7 +522,7 @@ class MaterialsFacet(Facet):
         remade = self._remade() if made else set()
         aspects = {r["uri"]: r["aspect"] for r in self.rows("SELECT uri, aspect FROM previews WHERE aspect IS NOT NULL")} if rows else {}
         states = {app: self.status(app) for app in {r["app"] for r in rows}}
-        bare = self._without_view() if rows else frozenset()
+        bare = self._without_view() if rows else {}
         origin, behind = {}, {}
         for m in made:
             late = self._late(m)
@@ -534,7 +534,7 @@ class MaterialsFacet(Facet):
         for r in rows:
             state, aside = states[r["app"]], apart(r)
             out.append({
-                **({"apart": aside} if aside else {}), **({"bare": True} if (r["uri"], r["revision"]) in bare else {}),
+                **({"apart": aside} if aside else {}), **({"bare": True} if r["uri"] in bare and (bare[r["uri"]] == r["revision"] or not r["summary"]) else {}),
                 "uri": r["uri"], "app": r["app"], "app_name": reg.names.get(r["app"], r["app"]), "kind": r["kind"], "type": r["type"],
                 "type_label": (reg.kinds.get((r["app"], r["kind"])) or {}).get("label") or fm.label_of(r["type"]),
                 "title": own_things.title_of(r["title"], r["summary"]), "summary": r["summary"], "updated": r["updated"] or None, "created": r["created"] or None, "revision": r["revision"],
