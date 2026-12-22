@@ -30,10 +30,12 @@ export function dayName(day) {
   const s = short(d, near ? {weekday: 'long', day: 'numeric'} : {weekday: 'short', day: 'numeric', month: 'short', ...(same ? {} : {year: 'numeric'})});
   return s[0].toUpperCase() + s.slice(1);
 }
-export const when = v => { if (!v) return ''; const day = dayOf(v); return day === today() ? hour(v) : day === addDays(today(), -1) ? tr('ayer', 'yesterday') + ' ' + hour(v) : short(new Date(ms(v)), {day: 'numeric', month: 'short', ...(day.slice(0, 4) === today().slice(0, 4) ? {} : {year: 'numeric'})}); };
 /** «2026-03-05» as «5 mar», with its year when it is not this one. */
 export const dayShort = x => new Date(x + 'T12:00').toLocaleDateString(lang() === 'es' ? 'es-ES' : 'en-GB', {day: 'numeric', month: 'short', ...(x.slice(0, 4) === today().slice(0, 4) ? {} : {year: 'numeric'})});
-export const whenLong = v => { if (!v) return ''; const n = dayName(dayOf(v)); return n + ', ' + hour(v); };
+const DAY = /^\d{4}-\d{2}-\d{2}$/;                  // a day with no time: it has no hour to show, and no time zone to cross
+const dayWord = day => ({[today()]: tr('Hoy', 'Today'), [addDays(today(), 1)]: tr('Mañana', 'Tomorrow'), [addDays(today(), -1)]: tr('Ayer', 'Yesterday')})[day] || dayShort(day);
+export const when = v => { if (!v) return ''; if (DAY.test(v)) return dayWord(v); const day = dayOf(v); return day === today() ? hour(v) : day === addDays(today(), -1) ? tr('ayer', 'yesterday') + ' ' + hour(v) : short(new Date(ms(v)), {day: 'numeric', month: 'short', ...(day.slice(0, 4) === today().slice(0, 4) ? {} : {year: 'numeric'})}); };
+export const whenLong = v => { if (!v) return ''; if (DAY.test(v)) return dayName(v); const n = dayName(dayOf(v)); return n + ', ' + hour(v); };
 export const lasts = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 export const TIMES = {seconds: ['segundos', 'seconds'], minutes: ['minutos', 'minutes'], hours: ['horas', 'hours']};
 export const takes = t => typeof t === 'number' ? (t < 60 ? Math.max(1, Math.round(t)) + ' s' : t < 3600 ? Math.round(t / 60) + ' min' : num(t / 3600, 1) + ' h') : TIMES[t] ? tr(...TIMES[t]) : String(t || '');
