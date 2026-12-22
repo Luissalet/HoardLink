@@ -48,6 +48,7 @@ LIST_ALL_S = 86400.0
 MEMORY_S = 120.0
 MEMORY_URIS_S = 7 * 86400.0
 SURE, NEAR = 0.65, 0.08        # :meth:`FindFacet.which`: good enough by itself, and too close to the next to choose
+NAMED = 0.85                    # this much of what was asked is in the title: the phrase is the name of that thing
 #: Formats whose text says it all, best first.
 READABLE = ("text/markdown", "page/markdown", "recipe/markdown", "document/md", "text/plain", "document/txt", "text/srt", "text/vtt", "text/html", "page/html", "code/text")
 #: Types whose preview costs the app real work (waves, meshes, slides): only the preview somebody already looked at is read.
@@ -538,7 +539,8 @@ class FindFacet(Facet):
             vector = model.encode([asked.meaning], kind="query")[0] if model is not None else None
         got = self.index.search(asked, vector, limit=max(1, min(100, int(limit or 12))), today=today, types=types, apps=apps, since=since, until=until, people=self._relations())
         things = self._dress(got["hits"])
-        return {"ok": True, "q": asked.text, "things": things, "understood": self._understood(asked), "meaning": self._meaning_state(ready),
+        return {"ok": True, "q": asked.text, "things": things, "named": self._clear(things) and got["hits"][0]["words"] >= NAMED,
+                "understood": self._understood(asked), "meaning": self._meaning_state(ready),
                 "took_ms": round((time.perf_counter() - started) * 1000, 1)}
 
     def which(self, text: Any, *, types: Any = (), apps: Any = ()) -> dict[str, Any]:
@@ -549,8 +551,12 @@ class FindFacet(Facet):
         things = found["things"]
         if not things:
             return {"ok": True, "sure": False, "thing": None, "others": [], "understood": found["understood"], "meaning": found["meaning"]}
-        first, rest = things[0], [t for t in things[1:] if t["score"] >= things[0]["score"] - NEAR]
-        return {"ok": True, "sure": first["score"] >= SURE and not rest, "thing": first, "others": things[1:], "understood": found["understood"], "meaning": found["meaning"]}
+        return {"ok": True, "sure": self._clear(things), "thing": things[0], "others": things[1:], "understood": found["understood"], "meaning": found["meaning"]}
+
+    @staticmethod
+    def _clear(things: list[dict[str, Any]]) -> bool:
+        """Whether the first is good enough and none comes close."""
+        return bool(things) and things[0]["score"] >= SURE and not any(t["score"] >= things[0]["score"] - NEAR for t in things[1:])
 
     def embed(self, texts: Any, kind: str = "document") -> dict[str, Any]:
         """Vectors for the apps (``fam_embed`` with ``model="hub"``)."""

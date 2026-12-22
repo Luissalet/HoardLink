@@ -287,6 +287,8 @@ def test_which_thing_is_it(family):
     assert ask("faros costa")["sure"] and ask("faros costa")["thing"]["title"] == "Faros de la costa"
     both = ask("consejo")
     assert not both["sure"] and {both["thing"]["title"], both["others"][0]["title"]} == {"Consejo de enero", "Consejo de abril"}
+    named = lambda q: http(hub.config.url + "/api/find", {"q": q}, ui_headers(hub))[1]["named"]  # noqa: E731
+    assert named("los faros de la costa") and not named("convierte los faros de la costa en un mapa") and not named("consejo") and not named("zzzz")
     nothing = ask("zzzz qqqq")
     assert nothing["ok"] and nothing["thing"] is None and not nothing["sure"]
     assert http(hub.config.url + "/api/find/which", {}, ui_headers(hub))[0] == 400

@@ -1559,7 +1559,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
       const find = () => ask('/api/find', { method: 'POST', body: { q: text, limit: 8 }, signal: mine.signal }).catch((error) => { if (error.status === 404) return ask(`/api/things?limit=8&q=${q(text)}`, { signal: mine.signal }); throw error; });
       const put = (d) => {
         lastFound = { q: text, uris: (d.things || []).map((x) => x.uri), at: Date.now() };
-        const list = (d.things || []).map((x) => foundRow(asThing(x), x.summary, x.updated, { weight: Math.round((x.score || 0) * 20), ...(x.found?.text ? { piece: x.found } : {}) })); found = [...list, ...found.filter((r) => r.deep && !list.some((x) => x.uri === r.uri))];
+        const list = (d.things || []).map((x, i) => foundRow(asThing(x), x.summary, x.updated, { weight: d.named && !i ? 66 : Math.round((x.score || 0) * 20), ...(x.found?.text ? { piece: x.found } : {}) })); found = [...list, ...found.filter((r) => r.deep && !list.some((x) => x.uri === r.uri))];
         if (d.meaning === 'loading' && !put.again) { put.again = true; load(new Promise((resolve) => { setTimeout(resolve, 1000); }).then(() => (mine.signal.aborted ? d : find())), put); }
         // Little found: what no list has reached yet is asked to each app's own search.
         if (list.length < 3 && !put.deep && !isOff('search')) { put.deep = true; load(ask('/api/search', { method: 'POST', body: { q: text, limit: 6 }, signal: mine.signal }), (deep) => {

@@ -755,7 +755,7 @@ function compareImage(a, b) {
   const changes = []; const out = []; const add = (weight, es, en) => out.push({ weight, es, en }); const px = (p) => p && (p.full || (p.width && [p.width, p.height])); const sa = px(a.pixels) || px(a); const sb = px(b.pixels) || px(b);
   const by = (s) => `${s[0]} × ${s[1]}`;
   if (sa && sb && (sa[0] !== sb[0] || sa[1] !== sb[1])) { changes.push({ op: 'change', how: 'size', path: 'size', label: say('Tamaño', 'Size'), before: by(sa), after: by(sb) }); add(5, `de ${by(sa)} a ${by(sb)}`, `from ${by(sa)} to ${by(sb)}`); }
-  if (!a.pixels || !b.pixels) return { changes, clauses: out, plan: {}, measures: {}, unknown: !changes.length && a.src !== b.src };
+  if (!a.pixels || !b.pixels || a.lost || b.lost) return { changes, clauses: out, plan: {}, measures: {}, unknown: !changes.length && Boolean(a.src !== b.src || a.lost || b.lost) };
   const r = comparePixels(a.pixels, b.pixels);
   if (r.tone) { const t = r.tone; const es = []; const en = []; if (Math.abs(t.light) >= 4) { es.push(t.light > 0 ? 'más clara' : 'más oscura'); en.push(t.light > 0 ? 'lighter' : 'darker'); } const warm = t.red - t.blue; if (Math.abs(warm) >= 5) { es.push(warm > 0 ? 'más cálida' : 'más fría'); en.push(warm > 0 ? 'warmer' : 'cooler'); } if (!es.length) { es.push('con otro color'); en.push('in another colour'); }
     changes.push({ op: 'change', how: 'tone', path: 'tone', label: say('Luz y color', 'Light and colour'), before: null, after: say(listed(es, 'es'), listed(en, 'en')), amount: t }); out.push({ weight: 7, es: listed(es, 'es'), en: listed(en, 'en'), lone: ['imagen ', 'picture '] }); }
@@ -764,6 +764,99 @@ function compareImage(a, b) {
   if (spots.length) { const c = changes.find((x) => x.how === 'region'); const place = (l) => { const s = both(c.label, l); return s[0].toLowerCase() + s.slice(1); }; const wide = /toda/.test(c.label.es); const main = spots.length === 1 || spots[0].share > r.share * 0.6;
     add(8, wide ? 'cambia casi toda la imagen' : `cambia ${amount('es')} de la imagen, ${spots.length === 1 ? '' : main ? 'sobre todo ' : `en ${spots.length} sitios`}${main ? place('es') : ''}`, wide ? 'nearly the whole picture changes' : `${amount('en')} of the picture changes, ${spots.length === 1 ? '' : main ? 'mostly ' : `in ${spots.length} places`}${main ? place('en') : ''}`); }
   return { changes, clauses: out, plan: { pixels: r }, measures: { share: r.share, size: [sa, sb] } };
+}
+
+// ------------------------------------------------------------------------------------------------------------ slides and albums
+
+const LOOK = [32, 24];
+/** What a picture looks like from afar: 32 × 24 points of light and colour. */
+function lookOf(p) {
+  const s = shrink(p, ...LOOK); const out = new Float32Array(LOOK[0] * LOOK[1] * 3); for (let i = 0; i < out.length / 3; i += 1) { const al = s.data[i * 4 + 3] / 255; for (let c = 0; c < 3; c += 1) out[i * 3 + c] = s.data[i * 4 + c] * al + 128 * (1 - al); } return out;
+}
+/** A list of pictures against another: which is which, what is new, what is out, what moved, and what changes inside each pair. */
+function compareGallery(x, y, deck) {
+  const A = x.images || []; const B = y.images || []; const word = deck ? ['diapositiva', 'slide'] : ['imagen', 'picture']; const plural = deck ? ['diapositivas', 'slides'] : ['imágenes', 'pictures'];
+  const looks = [A, B].map((list) => list.map((b) => (b.pixels ? lookOf(b.pixels) : null))); const all = looks.flat().filter(Boolean);
+  const blind = A.some((p) => p.lost) || B.some((p) => p.lost) || (all.length < A.length + B.length && stable(A.map((p) => p.src)) !== stable(B.map((p) => p.src)));
+  if (blind) return { changes: [], clauses: [], plan: {}, measures: {}, unknown: true };
+  // what every slide shares, the template, says nothing of which is which
+  const rest = new Float32Array(LOOK[0] * LOOK[1] * 3); if (all.length > 3) for (let k = 0; k < rest.length; k += 1) { const v = all.map((l) => l[k]).sort((p, q) => p - q); rest[k] = v[v.length >> 1]; }
+  const alikeness = (i, j) => {
+    const [a, b] = [looks[0][i], looks[1][j]]; if (!a || !b) return A[i].src === B[j].src ? 1 : 0; let far = 0; let [ma, mb] = [0, 0]; for (let k = 0; k < rest.length; k += 1) { far += Math.abs(a[k] - b[k]); ma += a[k] - rest[k]; mb += b[k] - rest[k]; } ma /= rest.length; mb /= rest.length;
+    let [ab, aa, bb] = [0, 0, 0]; for (let k = 0; k < rest.length; k += 1) { const p = a[k] - rest[k] - ma; const q = b[k] - rest[k] - mb; ab += p * q; aa += p * p; bb += q * q; } const s = far < rest.length * 0.6 ? 1 : Math.max(0, ab / Math.sqrt(aa * bb || 1)); const named = both(A[i].alt); return named && named === both(B[j].alt) && !/^\D*\d*$/.test(named) ? Math.min(1, s + 0.25) : s;
+  };
+  const n = A.length; const m = B.length; const S = new Float32Array(n * m); for (let i = 0; i < n; i += 1) for (let j = 0; j < m; j += 1) S[i * m + j] = alikeness(i, j);
+  const toB = new Int32Array(n).fill(-1); const toA = new Int32Array(m).fill(-1); const T = new Float64Array((n + 1) * (m + 1)); const w = m + 1;
+  for (let i = n - 1; i >= 0; i -= 1) for (let j = m - 1; j >= 0; j -= 1) { const s = S[i * m + j]; const skip = Math.max(T[(i + 1) * w + j], T[i * w + j + 1]); T[i * w + j] = s >= 0.5 ? Math.max(skip, T[(i + 1) * w + j + 1] + s * s) : skip; }
+  for (let i = 0, j = 0; i < n && j < m;) { const s = S[i * m + j]; if (s >= 0.5 && Math.abs(T[i * w + j] - (T[(i + 1) * w + j + 1] + s * s)) < 1e-9) { toB[i] = j; toA[j] = i; i += 1; j += 1; } else if (T[(i + 1) * w + j] >= T[i * w + j + 1]) i += 1; else j += 1; }
+  const moved = new Set(); const jumps = []; for (let i = 0; i < n; i += 1) if (toB[i] < 0) for (let j = 0; j < m; j += 1) if (toA[j] < 0 && S[i * m + j] >= 0.8) jumps.push([S[i * m + j], i, j]);
+  for (const [, i, j] of jumps.sort((p, q) => q[0] - p[0] || p[1] - q[1] || p[2] - q[2])) if (toB[i] < 0 && toA[j] < 0) { toB[i] = j; toA[j] = i; moved.add(j); }
+  // one out and one in at the same place: it was made again
+  for (let i = 0, j = 0; i <= n && j <= m;) {
+    let u = i; while (u < n && (toB[u] < 0 || moved.has(toB[u]))) u += 1; let v = j; while (v < m && (toA[v] < 0 || moved.has(v))) v += 1;
+    const gone = []; for (let k = i; k < u; k += 1) if (toB[k] < 0) gone.push(k); const come = []; for (let k = j; k < v; k += 1) if (toA[k] < 0) come.push(k); if (gone.length === come.length) gone.forEach((k, q) => { toB[k] = come[q]; toA[come[q]] = k; }); i = u + 1; j = v + 1;
+  }
+  const changes = []; const label = (k, list) => { const said = both(list[k].alt); const name = said && !new RegExp(`^(${word[0]}|${word[1]}|p[áa]gina|page)?\\s*\\d*$`, 'i').test(said) ? `, ${cut(said, 40)}` : ''; return say(`${word[0][0].toUpperCase()}${word[0].slice(1)} ${k + 1}${name}`, `${word[1][0].toUpperCase()}${word[1].slice(1)} ${k + 1}${name}`); };
+  const pairs = []; const drop = (at) => { for (let i = 0; i < n; i += 1) if (toB[i] < 0 && after[i] === at) { const c = { op: 'remove', how: 'picture', path: `images/${i + 1}`, label: label(i, A), before: both(A[i].alt) || String(i + 1), after: null, pair: [i, -1] }; changes.push(c); pairs.push({ i, j: -1, c }); } };
+  const after = []; let seat = -1; for (let i = 0; i < n; i += 1) { if (toB[i] >= 0 && !moved.has(toB[i])) seat = toB[i]; after[i] = seat; } drop(-1);
+  for (let j = 0; j < m; j += 1) {
+    const i = toA[j]; let c = null; let pixels = null; if (i < 0) c = { op: 'add', how: 'picture', path: `images/${j + 1}`, label: label(j, B), before: null, after: both(B[j].alt) || String(j + 1), pair: [-1, j] };
+    else {
+      if (A[i].pixels && B[j].pixels && (A[i].src !== B[j].src || !B[j].src)) { pixels = comparePixels(A[i].pixels, B[j].pixels); if (!pixels.regions.length && !pixels.tone && !pixels.shape) pixels = null; }
+      const inside = pixels ? { share: Math.round(pixels.share * 1e4) / 1e4, ...(pixels.regions[0] ? { box: pixels.regions[0].box.map((v) => Math.round(v * 1e4) / 1e4) } : {}) } : {};
+      if (moved.has(j)) c = { op: 'move', how: 'picture', path: `images/${j + 1}`, label: label(j, B), before: i + 1, after: j + 1, pair: [i, j], ...inside }; else if (pixels) c = { op: 'change', how: 'picture', path: `images/${j + 1}`, label: label(j, B), before: both(A[i].alt) || String(i + 1), after: both(B[j].alt) || String(j + 1), pair: [i, j], ...inside };
+    }
+    if (c) changes.push(c); pairs.push({ i, j, c, pixels }); drop(j);
+  }
+  const clauses = []; const of = (op) => changes.filter((c) => c.op === op); const num1 = (c) => (c.pair[1] < 0 ? c.pair[0] : c.pair[1]) + 1; const tell = (weight, list, es, en) => { if (list.length) clauses.push({ weight, es: list.length === 1 ? es[0](list[0]) : es[1](list.length), en: list.length === 1 ? en[0](list[0]) : en[1](list.length) }); };
+  tell(8, of('change'), [(c) => `cambia la ${word[0]} ${num1(c)}`, (k) => `${k} ${plural[0]} cambiadas`], [(c) => `${word[1]} ${num1(c)} changes`, (k) => `${k} ${plural[1]} changed`]); tell(7, of('add'), [(c) => `nueva la ${num1(c)}`, (k) => `${k} nuevas`], [(c) => `${num1(c)} is new`, (k) => `${k} new`]);
+  tell(6, of('remove'), [(c) => `fuera la ${num1(c)}`, (k) => `${k} fuera`], [(c) => `${num1(c)} is out`, (k) => `${k} out`]); tell(5, of('move'), [(c) => `la ${c.before} pasa a la ${c.after}`, (k) => `${k} cambian de sitio`], [(c) => `${c.before} moves to ${c.after}`, (k) => `${k} move`]);
+  if (clauses.length && !of('change').length) { clauses[0].es = clauses[0].es.replace(/^(\d+) (nuevas|fuera)/, `$1 ${plural[0]} $2`).replace(/^(nueva|fuera) la /, `$1 la ${word[0]} `).replace(/^la (\d)/, `la ${word[0]} $1`).replace(/^(\d+) cambian/, `$1 ${plural[0]} cambian`); clauses[0].en = clauses[0].en.replace(/^(\d+) (new|out|move)$/, `$1 ${plural[1]} $2`).replace(/^(\d+) (is|moves)/, `${word[1]} $1 $2`); }
+  return { changes, clauses, plan: { pairs, moved }, partial: (x.total || n) > n || (y.total || m) > m, measures: { pictures: [x.total || n, y.total || m] } };
+}
+function mergeGallery(x, y, plan, keep) {
+  const { pairs } = plan; const A = x.images || []; const B = y.images || []; const on = (p) => !p.c || keep.has(p.c.id); const out = [];
+  for (const p of pairs) { if (p.j < 0 || (p.c && p.c.op === 'move' && !on(p)) || (p.i < 0 && !on(p))) continue; out.push({ i: p.i, v: p.i >= 0 && !on(p) ? A[p.i] : B[p.j] }); }
+  const back = pairs.filter((p) => p.i >= 0 && !on(p) && (p.j < 0 || p.c.op === 'move')).sort((p, q) => p.i - q.i); for (const p of back) { let at = -1; let near = -1; out.forEach((o, k) => { if (o.i >= 0 && o.i < p.i && o.i > near) { near = o.i; at = k; } }); out.splice(at + 1, 0, { i: p.i, v: A[p.i] }); }
+  return { ...y, images: out.map((o) => o.v), total: out.length };
+}
+
+// ------------------------------------------------------------------------------------------------------------ documents with their pages
+
+/** Two documents read page by page (`sheets`, from hoard_link/hub/compare_pages.py): their text compared as a text, and each change with its boxes on
+ *  the page; the pictures by their content; which page is which. Where the lines happened to break is not a change. */
+function compareDocument(x, y) {
+  const [P, Q] = [x.sheets, y.sheets]; if (!P || !Q || x.lost || y.lost) return { changes: [], clauses: [], plan: {}, measures: {}, unknown: x.src !== y.src || Boolean(x.lost || y.lost) };
+  const r = compareText(P.text, Q.text); const { plan } = r; plan.flow = plan.flow.filter((f) => !f.brk); const changes = r.changes.filter((c) => c.how !== 'split' && c.how !== 'joined');
+  const starts = [plan.A, plan.B].map((units, k) => { let at = plan.head[k].length; return units.map((u) => { const s = at; at += u.t.length + u.tail.length; return s; }); });
+  const from = (W, at) => { let [lo, hi] = [0, W.length]; while (lo < hi) { const m = (lo + hi) >> 1; if (W[m][1] > at) hi = m; else lo = m + 1; } return lo; };
+  const boxes = (sheet, spans) => { const out = []; for (const [a, b] of spans) { let last = null; for (let k = from(sheet.words, a); k < sheet.words.length && sheet.words[k][0] < b; k += 1) { const [s, e, p, l, y0, r, y1] = sheet.words[k]; const wide = (r - l) / Math.max(1, e - s); const x0 = l + Math.max(0, a - s) * wide; const x1 = r - Math.max(0, e - b) * wide; if (last && last[0] === p && Math.abs(y0 - last[2]) < 0.004 && x0 > last[1] && x0 - last[3] < 0.04) { last[3] = Math.max(last[3], x1); last[4] = Math.max(last[4], y1); } else { last = [p, x0, y0, x1, y1]; out.push(last); } } } return out; };
+  const page = (sheet, at) => { const w = sheet.words[Math.min(sheet.words.length - 1, from(sheet.words, at))]; return w ? w[2] : 0; }; const named = (n) => [`Página ${n + 1}`, `Page ${n + 1}`];
+  for (const c of changes) {
+    const whole = [c.ga, c.gb].map((g, k) => { if (!g) return null; const units = k ? plan.B : plan.A; return [starts[k][g[0]], starts[k][g[1]] + units[g[1]].t.length]; }); const spans = [[], []];
+    [0, 1].forEach((k) => { if (!whole[k]) return; if (!c.parts || c.how === 'rewritten') { spans[k].push(whole[k]); return; } let at = whole[k][0]; for (const [op, s] of c.parts) { if (op === (k ? '-' : '+')) continue; if (op !== '=') spans[k].push([at, at + s.length]); at += s.length; } });
+    c.boxes = [whole[0] ? boxes(P, spans[0]) : [], whole[1] ? boxes(Q, spans[1]) : []]; c.pages = [whole[0] ? page(P, whole[0][0]) + 1 : 0, whole[1] ? page(Q, whole[1][0]) + 1 : 0];
+    const [es, en] = named((c.pages[1] || c.pages[0]) - 1); c.label = c.op === 'move' && c.pages[0] !== c.pages[1] ? say(`${es}, antes en la ${c.pages[0]}`, `${en}, before on ${c.pages[0]}`) : say(es, en);
+  }
+  // which page is which: the ones that share the most sentences, in order
+  const [n, m] = [P.pages.length, Q.pages.length]; const share = new Map(); for (const f of plan.flow) if (f.same || (f.ga && f.gb && f.side === 'whole')) { const a = page(P, starts[0][f.ga[0]]); const b = page(Q, starts[1][f.gb[0]]); share.set(a * m + b, (share.get(a * m + b) || 0) + (f.gb[1] - f.gb[0] + 1)); }
+  const T = new Float64Array((n + 1) * (m + 1)); for (let i = n - 1; i >= 0; i -= 1) for (let j = m - 1; j >= 0; j -= 1) { const s = (share.get(i * m + j) || 0) + (i === j ? 0.01 : 0); T[i * (m + 1) + j] = Math.max(T[(i + 1) * (m + 1) + j], T[i * (m + 1) + j + 1], s > 0 ? T[(i + 1) * (m + 1) + j + 1] + s : 0); }
+  const sheets = []; let i = 0; let j = 0; while (i < n || j < m) { const s = i < n && j < m ? (share.get(i * m + j) || 0) + (i === j ? 0.01 : 0) : 0; const here = T[i * (m + 1) + j]; if (s > 0 && Math.abs(here - T[(i + 1) * (m + 1) + j + 1] - s) < 1e-9) { sheets.push([i, j]); i += 1; j += 1; } else if (j >= m || (i < n && T[(i + 1) * (m + 1) + j] >= here - 1e-9)) { sheets.push([i, -1]); i += 1; } else { sheets.push([-1, j]); j += 1; } }
+  const mate = new Map(sheets.filter((s) => s[0] >= 0 && s[1] >= 0).map((s) => [s[1], s[0]]));
+  // pictures by what they hold: one in the place of another is a change
+  const left = P.pictures.slice(); const fresh = []; for (const q of Q.pictures) { const k = left.findIndex((p) => p[1] === q[1]); if (k >= 0) left.splice(k, 1); else fresh.push(q); }
+  const over = (p, q) => { const w = Math.min(p[4], q[4]) - Math.max(p[2], q[2]); const h = Math.min(p[5], q[5]) - Math.max(p[3], q[3]); if (w <= 0 || h <= 0) return 0; const s = w * h; return s / ((p[4] - p[2]) * (p[5] - p[3]) + (q[4] - q[2]) * (q[5] - q[3]) - s); }; const spot = (p) => [p[0], ...p.slice(2)]; const pics = [];
+  for (const q of fresh) { const k = left.findIndex((p) => mate.get(q[0]) === p[0] && over(p, q) > 0.4); const p = k >= 0 ? left.splice(k, 1)[0] : null; pics.push({ op: p ? 'change' : 'add', how: 'picture', path: `pages/${q[0] + 1}`, label: say(`Imagen de la página ${q[0] + 1}`, `Picture on page ${q[0] + 1}`), before: null, after: null, pages: [p ? p[0] + 1 : 0, q[0] + 1], boxes: [p ? [spot(p)] : [], [spot(q)]] }); }
+  for (const p of left) pics.push({ op: 'remove', how: 'picture', path: `pages/${p[0] + 1}`, label: say(`Imagen de la página ${p[0] + 1}`, `Picture on page ${p[0] + 1}`), before: null, after: null, pages: [p[0] + 1, 0], boxes: [[spot(p)], []] }); changes.push(...pics);
+  const clauses = r.clauses.filter((c) => !/párrafo|título/.test(c.es)); const of = (list, op, how) => list.filter((c) => c.op === op && c.how === how); const add = (weight, es, en) => clauses.push({ weight, es, en }); const at = (c, k) => c.pages[k];
+  const tell = (weight, list, k, one, many) => { if (list.length === 1) add(weight, one[0].replace('#', at(list[0], k)), one[1].replace('#', at(list[0], k))); else if (list.length) add(weight, many[0].replace('#', list.length), many[1].replace('#', list.length)); };
+  tell(7, of(changes, 'remove', 'paragraph'), 0, ['fuera un párrafo de la página #', 'a paragraph of page # is out'], ['fuera # párrafos', '# paragraphs are out']); tell(6, of(changes, 'add', 'paragraph'), 1, ['un párrafo nuevo en la página #', 'a new paragraph on page #'], ['# párrafos nuevos', '# new paragraphs']); tell(5, of(changes, 'move', 'paragraph'), 1, ['un párrafo cambia de sitio', 'a paragraph moves'], ['# párrafos cambian de sitio', '# paragraphs move']);
+  tell(6.5, of(pics, 'change', 'picture'), 1, ['otra imagen en la página #', 'another picture on page #'], ['# imágenes distintas', '# different pictures']); tell(6.4, of(pics, 'add', 'picture'), 1, ['una imagen nueva en la página #', 'a new picture on page #'], ['# imágenes nuevas', '# new pictures']); tell(6.3, of(pics, 'remove', 'picture'), 0, ['fuera la imagen de la página #', 'the picture of page # is out'], ['fuera # imágenes', '# pictures are out']);
+  if (n !== m) { const d = Math.abs(n - m); add(4.5, `${d} ${d === 1 ? 'página' : 'páginas'} ${m > n ? 'más' : 'menos'}`, `${d} ${d === 1 ? 'page' : 'pages'} ${m > n ? 'more' : 'fewer'}`); }
+  if (!changes.length) { let off = P.words.length === Q.words.length ? 0 : Infinity; if (!off) P.words.forEach((w, k) => { const v = Q.words[k]; if (w[2] !== v[2] || Math.abs(w[3] - v[3]) > 0.006 || Math.abs(w[4] - v[4]) > 0.006) off += 1; }); if (n !== m || off > Math.max(3, P.words.length * 0.02)) { changes.push({ op: 'change', how: 'layout', path: 'layout', label: say('Maquetación', 'Layout'), before: n, after: m, pages: [1, 1], boxes: [[], []] }); add(9, 'el mismo texto con otra maquetación', 'the same text laid out in another way'); } }
+  // where something went from inside a sentence that stays: the point, on the page of now
+  const after = (c) => { if (!c.gb || !c.parts) return null; let at = starts[1][c.gb[0]]; for (const [op, s] of c.parts) { if (op === '-') { const w = Q.words[Math.min(Q.words.length - 1, from(Q.words, at))]; return w ? [w[2], w[3], w[4], w[3], w[6]] : null; } at += s.length; } return null; };
+  return { changes, clauses, plan: { ...plan, sheets, after }, measures: { pages: [n, m], words: r.measures.words } };
 }
 
 // ------------------------------------------------------------------------------------------------------------ solids
@@ -824,7 +917,7 @@ const NEW = { text: ['texto', 'text'], code: ['código', 'code'], table: ['tabla
 /** Kinds that need their file read first (a page and Python know how) are added here: kind → (blockA, blockB) => {changes, clauses, plan, measures}. */
 export const readers = {};
 
-function compareBlocks(x, y) {
+function compareBlocks(x, y, deck = false) {
   const kind = KIND[y ? y.as : x.as] || 'json';
   if (!x || !y) { const c = { op: x ? 'remove' : 'add', how: 'block', path: kind, label: say(NEW[kind][0], NEW[kind][1]), before: x ? x.text ?? null : null, after: y ? y.text ?? null : null }; c.label = each((l) => c.label[l][0].toUpperCase() + c.label[l].slice(1)); const n = x || y;
     const size = (l) => (kind === 'table' ? ` (${(n.rows || []).length} ${l === 'es' ? 'filas' : 'rows'})` : kind === 'text' ? ` (${num(wordsOf(n.text || '').length, l)} ${l === 'es' ? 'palabras' : 'words'})` : '');
@@ -835,6 +928,7 @@ function compareBlocks(x, y) {
     case 'code': return { kind, ...compareCode(x.text, y.text) };
     case 'table': return { kind, ...compareTable(x, y) };
     case 'image': return { kind, ...compareImage(x, y) };
+    case 'gallery': return { kind, ...compareGallery(x, y, deck) };
     case 'mesh': return { kind, ...compareMesh(x, y) };
     case 'json': return { kind, ...compareFields(x.as === 'json' ? x.value : without(x), y.as === 'json' ? y.value : without(y)) };
     case 'facts': case 'colors': {
@@ -844,6 +938,9 @@ function compareBlocks(x, y) {
       if (heavy && Math.abs(heavy.delta) >= 0.1) { const u = /\d\s*kg\b/.test(both(heavy.after)) ? 'kg' : 'g'; clauses.push({ weight: 12, es: `${num(Math.abs(heavy.delta), 'es', 1)} ${u} ${heavy.delta > 0 ? 'más' : 'menos'}`, en: `${num(Math.abs(heavy.delta), 'en', 1)} ${u} ${heavy.delta > 0 ? 'more' : 'less'}` }); }
       return { kind, changes, clauses, plan: {}, measures: {} };
     }
+    case 'document': return { kind, ...compareDocument(x, y) };
+    case 'audio': case 'video': if (y.against) return { kind, ...y.against };                        // measured apart: compare-sound.js, compare-film.js
+    // falls through
     default: return { kind, changes: [], clauses: [], plan: {}, measures: {}, unknown: stable({ ...x, src: 0 }) !== stable({ ...y, src: 0 }) || x.src !== y.src };
   }
 }
@@ -869,7 +966,7 @@ export function compare(a, b, { names = {} } = {}) {
   if (X.title && Y.title && both(X.title) !== both(Y.title)) { const c = { op: 'change', how: 'title', path: 'title', label: say('Título', 'Title'), before: both(X.title), after: both(Y.title), parts: pieces(both(X.title), both(Y.title)), part: -1 }; changes.push(c); clauses.push({ weight: 7.6, es: `se llama ahora «${cut(Y.title, 40)}»`, en: `now called “${cut(Y.title, 40)}”` }); }
   for (const [i, j] of pairs) {
     let [x, y] = [i < 0 ? null : ba[i], j < 0 ? null : bb[j]]; if (x && y && x.as !== y.as && [x.as, y.as].includes('gallery')) { x = x.as === 'image' ? { as: 'gallery', images: [x], total: 1 } : x; y = y.as === 'image' ? { as: 'gallery', images: [y], total: 1 } : y; }
-    const r = compareBlocks(x, y); const n = parts.length; r.changes.forEach((c) => { c.part = n; changes.push(c); }); const main = parts.length === 0 || r.kind !== 'facts';
+    const r = compareBlocks(x, y, String(Y.type || X.type || '').startsWith('deck')); const n = parts.length; r.changes.forEach((c) => { c.part = n; changes.push(c); }); const main = parts.length === 0 || r.kind !== 'facts';
     clauses.push(...r.clauses.map((c) => ({ ...c, ...(c.lone && pairs.length > 1 ? { es: c.lone[0] + c.es, en: c.lone[1] + c.en } : {}), weight: main ? c.weight - n * 0.01 : c.weight * 0.6 })));
     parts.push({ as: r.kind, a: i, b: j, same: !r.changes.length && !r.unknown, unknown: Boolean(r.unknown), ...(r.partial ? { partial: true } : {}), count: r.changes.length, summary: inOneLine(r.clauses), measures: r.measures, plan: r.plan });
   }
@@ -883,7 +980,7 @@ export function compare(a, b, { names = {} } = {}) {
 }
 const isBlankChange = (x, y) => x.some((b, i) => y[i] && (b.text ?? '') !== (y[i].text ?? ''));
 
-const HIDDEN = new Set(['ga', 'gb', 'rows', 'kept', 'items', 'keys', 'edited', 'size']);
+const HIDDEN = new Set(['ga', 'gb', 'rows', 'kept', 'items', 'keys', 'edited', 'size', 'boxes']);
 /** The result as JSON for another program: without the plans the page draws with. `limit` keeps the first changes (counts stay whole). */
 export function plain(result, { limit = 0 } = {}) {
   const list = limit > 0 ? result.changes.slice(0, limit) : result.changes;
@@ -902,6 +999,7 @@ export function merge(a, b, keep = 'all', result = null) {
     if (p.as === 'text') blocks.push({ ...y, text: mergeText(String(x.text ?? ''), String(y.text ?? ''), { ...p.plan, changes: mine }, ids) });
     else if (p.as === 'code') blocks.push({ ...y, text: mergeCode(String(x.text ?? ''), String(y.text ?? ''), { ...p.plan, changes: mine }, ids) });
     else if (p.as === 'table') blocks.push(mergeTable(x, y, p.plan, mine, ids));
+    else if (p.as === 'gallery' && p.plan.pairs) blocks.push(mergeGallery(x, y, p.plan, ids));
     else if (p.as === 'json' && y.as === 'json') blocks.push({ ...y, value: mergeFields(x.value, y.value, mine, ids) });
     else if (p.as === 'facts' || p.as === 'colors') { const by = new Map(mine.map((c) => [c.path, c])); const was = factsOf(x); const items = (y.items || []).filter((f) => { const c = by.get(both(f.label ?? f.name)); return !(c && c.op === 'add' && !ids.has(c.id)); }).map((f) => { const c = by.get(both(f.label ?? f.name)); return c && c.op === 'change' && !ids.has(c.id) ? was[c.path] : f; }); for (const c of mine) if (c.op === 'remove' && !ids.has(c.id)) items.push(was[c.path]); blocks.push({ ...y, items }); }
     else blocks.push(some ? y : x);
