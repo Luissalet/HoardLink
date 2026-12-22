@@ -372,7 +372,7 @@ body[data-section=mesa] #facet-modes{display:none}
 #mz.naciendo :is(.mz-grid,.mz-noche,.mz-junta,.mz-nuevo,.lado-g,.mz-herr>*,.insp,.sec){visibility:hidden}
 #sphere-slot{display:flex;box-sizing:border-box}
 .mz-est .luz{width:6px;height:6px;border-radius:2px;background:var(--hoard-tinta-off);flex:none}.mz-est .luz.si{background:var(--hoard-bien)}.mz-est .luz.va{background:var(--hoard-acento)}
-@media (max-width:760px){.mz-top .logo-a{width:40px;height:44px;margin-left:-10px;justify-content:center}.mz-top .fin .h-btn-i{width:38px}}
+@media (max-width:760px){.mz-top .logo-a{width:40px;height:44px;margin-left:-10px;justify-content:center}.mz-top .fin :is(.h-btn-i,[data-hub-capture]){width:38px;padding:0;justify-content:center}}
 .hub-skip{background:var(--hoard-tecla)!important;color:var(--hoard-tinta)!important;border-radius:5px;box-shadow:inset 0 1px 0 var(--hoard-filo),var(--hoard-s3)}
 @media (max-width:760px){.mz-top .sphere-chip,.mz-top .md-current{height:40px!important}}
 /* The photo of a page, seen from its corner: lines of text and not dust */

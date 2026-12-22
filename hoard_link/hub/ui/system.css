@@ -247,3 +247,5 @@ dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{b
  #sys :is(.hub-local-nav a[aria-current],#hub-context-tools .h-fila[aria-pressed=true]){color:var(--hoard-tinta);box-shadow:inset 0 -2px 0 var(--hoard-tinta);background:none}
 }
 @media (max-width:980px) and (min-width:761px){#sys #hub-context-tools>select:not(#_){width:320px;height:var(--hoard-alto);margin:8px 20px}#sys .hub-local-nav,#sys #hub-context-tools .hub-app-categories,#sys :is(.hub-local-nav a,#hub-context-tools .h-fila){height:36px}#sys .hub-local-nav,#sys #hub-context-tools .hub-app-categories{padding:0 12px}}
+/* A finger needs 36 px, also on what is only a line of text */
+@media (max-width:760px){#sys :is(a,button).ht-main,#sys .ht-count,#sys summary:not(.h-btn,.hub-btn){min-height:36px;box-sizing:border-box}#sys :is(a,button).ht-main{display:flex;align-items:center}#sys .ht-count{display:inline-flex;align-items:center;gap:4px}#sys summary:not(.h-btn,.hub-btn){padding-block:8px}}
