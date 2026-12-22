@@ -118,7 +118,7 @@ class CapabilitiesFacet(Facet):
     @classmethod
     def tools(cls):
         return [
-          {'name':'hub_capability_find','description':'Find capabilities across ALL installed Hoards, optionally inspect live tool schemas (at most 8 probes). Buscar herramientas y capacidades de toda la familia con evidencia; no arranca apps.','inputSchema':{'type':'object','properties':{'query':{'type':'string','maxLength':200},'limit':{'type':'integer','minimum':1,'maximum':50},'check':{'type':'boolean'}},'additionalProperties':False},'annotations':{'readOnlyHint':True}},
+          {'name':'hub_capability_find','description':'Find capabilities across ALL installed Hoards, optionally inspect live tool schemas (at most 8 probes). Buscar herramientas y capacidades de toda la familia con evidencia; no arranca apps. For the tool that does one thing, hub_tool_find.','inputSchema':{'type':'object','properties':{'query':{'type':'string','maxLength':200},'limit':{'type':'integer','minimum':1,'maximum':50},'check':{'type':'boolean'}},'additionalProperties':False},'annotations':{'readOnlyHint':True}},
           {'name':'hub_recipe_plan','description':'Plan cross-Hoard design, AI, 3D, research, meetings, purchases, writing, PC and career workflows using declared capabilities. Ver proveedores y carencias por etapa; no afirma ejecución.','inputSchema':{'type':'object','properties':{'id':{'type':'string'}},'additionalProperties':False},'annotations':{'readOnlyHint':True}},
         ]
 

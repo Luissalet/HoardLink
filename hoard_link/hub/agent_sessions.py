@@ -236,7 +236,7 @@ class AgentSessionsFacet(Facet):
         return [{"name": "hub_agent_sessions",
                  "description": "What the agents wrote in the family apps that keep a write journal: one row per app, agent and session "
                                 "(writes, reasons, tools, how many can still be undone). Pass app and session to read every line of one "
-                                "session. Read only: undoing a session is done from the Hub page.",
+                                "session. Read only. What changed in each thing, with its before and after: hub_changes; undoing it: hub_undo_plan.",
                  "inputSchema": {"type": "object", "properties": {
                      "app": {"type": "string"}, "session": {"type": "string"}, "agent": {"type": "string"},
                      "refresh": {"type": "boolean", "default": False}}, "additionalProperties": False},

@@ -120,17 +120,17 @@
   const COLUMNS = {
     orders: [[null, ['orders']]],
     projects: [[null, ['projects']]],
-    communication: [[null, ['pending_decisions', 'summaries', 'changes', 'mailgate', 'chats', 'purchases', 'browser', 'notify']], [['Encontrar', 'Find'], ['search', 'refs']]],
-    apps: [[null, ['apps', 'can']]],
-    automation: [[null, ['shortcuts', 'work', 'taste', 'prose']]],
-    system: [[['Máquina', 'Machine'], ['home', 'model', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
-      [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
+    communication: [[null, ['pending_decisions', 'summaries', 'changes', 'mailgate', 'chats', 'purchases', 'notify']], [['Encontrar', 'Find'], ['search', 'refs']]],
+    apps: [[null, ['apps', 'can', 'app_host']]],
+    automation: [[null, ['shortcuts', 'work']], [['A tu manera', 'Your way'], ['taste', 'prose']]],
+    system: [[['Máquina', 'Machine'], ['home', 'faults', 'model', 'workshop', 'travel', 'screens', 'services', 'web', 'browser', 'backups']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
+      [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration']], [null, ['help']]],
   };
   const PAGE_LABEL = {home: ['Estado', 'State'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Apps', 'Apps'],
     shortcuts: ['Atajos', 'Shortcuts'], today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], notify: ['Todos los avisos', 'All notifications'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
   // Pages that are part of another one: their address still opens them, and the line of the other is the lit one.
-  const WITHIN = {flows: 'work', resources: 'home', rules: 'shortcuts', jobs: 'shortcuts', audit: 'faults'};
-  const ALSO = {automation: ['rules', 'jobs']};      // opened from inside their page; Ctrl K still takes one straight there
+  const WITHIN = {flows: 'work', resources: 'home', rules: 'shortcuts', jobs: 'shortcuts', audit: 'faults', compiled_ui: 'repos'};
+  const ALSO = {automation: ['rules', 'jobs'], system: ['compiled_ui']};      // opened from inside their page; Ctrl K still takes one straight there
   const hasPage = id => ['home', 'projects', 'apps', 'help', 'today', 'pending_decisions', 'resources'].includes(id) || facetButtons().some(b => b.dataset.tab === id);
   const pageLabel = id => PAGE_LABEL[id] ? labels(PAGE_LABEL[id]) : facetLabel(id);
   function columnOf(id) {
@@ -202,7 +202,7 @@
     const box = $('#hub-context-tools'), key = columnOf(activeView()); box.replaceChildren();
     if (key === 'apps' && activeView() === 'apps' && appsColumn && matchMedia('(max-width:980px)').matches) {
       box.hidden = false; box.append(appsColumn);
-      if (hasPage('can') && !appsColumn.querySelector('a')) appsColumn.append(link(pageLabel('can'), '#hub/can'));
+      for (const id of columnGroups(key).flatMap(([, ids]) => ids)) if (id !== 'apps' && !appsColumn.querySelector(`a[href="#hub/${id}"]`)) appsColumn.append(link(pageLabel(id), '#hub/' + id));
       return;
     }
     const pages = ['project', 'agora'].includes(route) ? ['project', 'agora'] : columnGroups(key).flatMap(([, ids]) => ids);

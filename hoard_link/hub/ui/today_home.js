@@ -26,7 +26,7 @@
   const PERIOD_TEXT = {'24h': ['en las últimas 24 horas', 'in the last 24 hours'], '7d': ['en los últimos 7 días', 'in the last 7 days']};
   function period() { try { const p = localStorage.getItem(PERIOD_KEY); return PERIOD_LABEL[p] ? p : '24h'; } catch (_) { return '24h'; } }
   const TITLES = {
-    attention: ['Necesita atención', 'Needs attention'],
+    attention: ['Averías', 'Faults'],
     memory: ['Novedades en la memoria', 'New in the memory'],
     resume: ['Seguir donde lo dejaste', 'Pick up where you left off'],
     freshness: ['Frescura de la memoria', 'Memory freshness'],
@@ -135,7 +135,8 @@
 
   // -- cards ----------------------------------------------------------------------------------------------------------------
   function attentionCard(block, list) {
-    for (const item of block.items || []) {
+    const all = block.items || [], few = all.length > 5 ? all.slice(0, 4) : all;      // the whole list is one page: Averías
+    for (const item of few) {
       const li = row('is-bad');
       const label = item.kind === 'memory' && item.app === 'mopple' && item.source ? `${item.name} · ${item.source}` : item.lane ? `${item.name} · ${item.lane}` : item.name;
       li.append(linkTo(label, item.href || '#hub/knowledge_status'), meta(say(item.text)));
@@ -143,6 +144,7 @@
       if (why) li.append(meta(why, 'ht-detail'));
       list.append(li);
     }
+    if (few.length < all.length) { const li = row(); li.append(linkTo(tr(`Ver las ${all.length}`, `See all ${all.length}`), '#hub/faults')); list.append(li); }
     if (block.partial?.memory === 'warming') {
       const li = el('li', 'ht-note ht-warming', tr('Comprobando la memoria central y las aplicaciones… Los avisos de la memoria aparecen en unos segundos.', 'Checking the central memory and the applications… Memory warnings show up in a few seconds.'));
       li.setAttribute('aria-busy', 'true');

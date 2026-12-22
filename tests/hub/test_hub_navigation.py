@@ -92,24 +92,25 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 # On the phone: a strip of pages, or one list when there are too many to walk along.
                 pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools :is(.hub-local-nav a, option)')
                 for route, expected in [('communication', {'pending_decisions', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
-                                        ('shortcuts', {'shortcuts', 'work', 'taste', 'prose'}),
+                                        ('shortcuts', {'shortcuts', 'work', 'taste', 'prose'}), *([('apps', {'apps', 'can', 'app_host'})] if width > 760 else []),
                                         ('home', {'home', 'faults', 'services', 'backups', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
-                                                  'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'compiled_ui', 'help', 'app_host'})]:
+                                                  'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'help', 'browser'})]:
                     page.goto(base + '/#hub/' + route)
                     pages.first.wait_for(state='attached')
                     options = pages.evaluate_all("(items) => items.map(item => item.value || item.hash.replace('#hub/', ''))")
                     assert set(options) >= expected
                     for option in options:
-                        shown = {'home': '#hub-resources', 'help': '#hub-landing', 'pending_decisions': '#hub-landing .wt'}.get(option, '#tab-' + option)
+                        shown = {'home': '#hub-resources', 'help': '#hub-landing', 'apps': '#hub-apps', 'pending_decisions': '#hub-landing .wt'}.get(option, '#tab-' + option)
                         if pages.first.evaluate("(item) => item.tagName") == 'OPTION':
                             page.locator('#hub-context-tools > select').select_option(option)
                         else:
                             pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
                         page.wait_for_url('**/#hub/' + option)
                         page.locator(shown).wait_for()
+                        assert page.locator('#foot').is_visible() == (option == 'help')          # where the Hub runs is said once, in Settings
                 # what is part of another page keeps its address, and lights the line of that page
                 for alone, within, shown in (('flows', 'work', '#tab-flows'), ('resources', 'home', '#hub-resources'), ('rules', 'shortcuts', '#tab-rules'),
-                                             ('jobs', 'shortcuts', '#tab-jobs'), ('audit', 'faults', '#tab-faults .av-repaso[open] #audit-run')):
+                                             ('jobs', 'shortcuts', '#tab-jobs'), ('compiled_ui', 'repos', '#tab-compiled_ui'), ('audit', 'faults', '#tab-faults .av-repaso[open] #audit-run')):
                     page.goto(base + '/#hub/' + alone)
                     page.locator(shown).wait_for(state='attached')
                     if width > 760:

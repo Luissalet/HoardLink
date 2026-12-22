@@ -1206,7 +1206,7 @@ class SearchFacet(Facet):
                            "item). The memory options (match, order, offset, filters) page its hits and add total, "
                            "has_more, terms and freshness; facets adds exact counts per origin app and type; dates and "
                            "matched_terms add each hit's dates and the words it matched. "
-                           "Use it to find where something is before opening one app.",
+                           "To locate one thing from how one says it, hub_find is better; this one is for counts, filters and mail.",
             "inputSchema": {"type": "object", "properties": {
                 "q": {"type": "string", "description": "What to look for."},
                 "sources": {"type": "string", "enum": ["all", "memory", "apps"],

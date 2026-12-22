@@ -11,10 +11,10 @@ El Hub enseña primero las cosas de la persona. Las secciones van arriba, lo de 
 | Mapa (`#map`) | La familia como una casa, encendida donde se está haciendo algo. |
 | Órdenes (`#orders`) | Encargar algo, seguir sus piezas y decidir lo que espera respuesta. |
 | Ágora (`#hub/projects`) | Espacios de trabajo, tareas, conversaciones y decisiones de cada proyecto. |
-| Avisos (`#hub/pending_decisions`) | Por decidir (todo lo que espera tu respuesta, de cualquier app, con las entregas del Ágora debajo), Resumen, Cambios de los agentes, Correo, Chats, Compras, Navegador, Todos los avisos, Buscar, Relaciones y enlaces. Su número es el de lo que espera. |
-| Apps (`#hub/apps`) | Catálogo por categorías, búsqueda, estado y Gestionar; grupos de arranque y restaurado; qué se puede hacer. |
-| Automatizar (`#hub/shortcuts`) | Atajos, En marcha (los encargos entre apps y los trabajos de cada una), Lo que conservas. Las reglas y las programaciones, una a una, se abren desde el final de la lista de Atajos (`#hub/rules`, `#hub/jobs`). |
-| Sistema (`#hub/home`) | Estado (lo que falla, y debajo todas las apps, los motores y la gráfica), Averías, Viaje, Sparks, Pantallas, Apps en reposo, Servicios, Web y Copias; memoria (central, Cerebro); agentes (Capacidades, Skills, Permisos, Quién llama a quién, Eventos), código (Repositorios, Integraciones, Interfaces compiladas) y Ajustes. |
+| Avisos (`#hub/pending_decisions`) | Por decidir (todo lo que espera tu respuesta, de cualquier app, con las entregas del Ágora debajo), Resumen, Cambios de los agentes, Correo, Chats, Compras, Todos los avisos, Buscar, Relaciones y enlaces. Su número es el de lo que espera. |
+| Apps (`#hub/apps`) | Catálogo por categorías, búsqueda, estado y Gestionar; grupos de arranque y restaurado; Qué puedo hacer; Apps en reposo. |
+| Automatizar (`#hub/shortcuts`) | Atajos, En marcha (los encargos entre apps y los trabajos de cada una); a tu manera, Lo que conservas y Prosa. Las reglas y las programaciones, una a una, se abren desde el final de la lista de Atajos (`#hub/rules`, `#hub/jobs`). |
+| Sistema (`#hub/home`) | Estado (lo primero de lo que falla, y debajo todas las apps, los motores y la gráfica), Averías (todo lo que va mal), Modelo, Sparks, Viaje, Pantallas, Servicios, Web, Navegador y Copias; memoria (central, Cerebro); agentes (Capacidades, Skills, Permisos, Quién llama a quién, Eventos), código (Repositorios, y desde su pie qué versión de su página sirve cada app, `#hub/compiled_ui`; Integraciones) y Ajustes. |
 
 Ctrl K llega a todas las páginas. Una faceta nueva con pestaña y sin sitio asignado sale al final de Sistema. Las acciones de cada página van a la derecha de su título. La esfera, el modo, capturar, preguntar a Faustus, el tema, el idioma y los ajustes están arriba a la derecha.
 

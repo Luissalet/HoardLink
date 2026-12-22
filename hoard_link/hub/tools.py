@@ -431,7 +431,8 @@ def catalogue() -> list[dict[str, Any]]:
         },
         {
             "name": "hub_rules",
-            "description": "List automation rules (when an event → then actions) and their last runs. Keywords: reglas, automatizaciones.",
+            "description": "List automation rules (when an event → then actions) and their last runs. Keywords: reglas, automatizaciones.\n"
+                           "hub_shortcuts lists them with the scheduled jobs and the shortcuts, in sentences.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         },
@@ -477,7 +478,8 @@ def catalogue() -> list[dict[str, Any]]:
         },
         {
             "name": "hub_jobs",
-            "description": "List scheduled jobs (every 6h / at 04:00) with next and last runs. Keywords: tareas programadas, cron.",
+            "description": "List scheduled jobs (every 6h / at 04:00) with next and last runs. Keywords: tareas programadas, cron.\n"
+                           "hub_shortcuts lists them with the rules and the shortcuts, in sentences.",
             "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         },

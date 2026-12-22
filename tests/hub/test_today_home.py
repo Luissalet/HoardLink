@@ -686,9 +686,13 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                 memory_card.locator('.ht-period-btn[data-period="24h"]').click()
                 memory_card.locator(".ht-row", has_text="Marta, the adjuster").wait_for(state="detached")
                 attention = page.locator('.ht-card[data-block="attention"]')
-                assert "Writer" in attention.inner_text()
-                assert "El almacén de copias comparte unidad con los datos" in attention.inner_text()
-                assert "No hay una copia completa de las últimas 30 h" in attention.inner_text()
+                assert "Ver las 7" in attention.inner_text() and attention.locator(".is-bad").count() == 4      # the first ones here, and all of them in Averías
+                whole = browser.new_page(locale="es-ES")
+                whole.goto(ui_url(hub, "/#hub/faults"))
+                whole.locator("#tab-faults", has_text="No hay una copia completa de las últimas 30 h").wait_for()
+                assert "Writer" in whole.locator("#tab-faults").inner_text()
+                assert "El almacén de copias comparte unidad con los datos" in whole.locator("#tab-faults").inner_text()
+                whole.close()
                 # what was opened in the memory is also «where you left off»
                 left_off("Marta, the adjuster")
                 if width < 600:

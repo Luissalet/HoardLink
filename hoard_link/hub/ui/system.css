@@ -35,6 +35,7 @@
 #sys :is(#hub-landing,#hub-resources,#hub-apps,.facet-top,#family-panel){margin:0;padding:16px 20px;border:0;background:none;box-shadow:none;border-radius:0;max-width:none}
 #sys #family-panel>.family-head{display:none}
 #sys :is(#family-body,.tab-body,.facet-body){padding:0;margin:0;border:0;background:none;max-width:none}
+body:not(:has(#hub-navigation [href="#hub/help"][aria-current])) #sys footer.foot{display:none}
 #sys footer.foot{margin:12px 20px 0;padding:8px 0 0;border:0;border-top:1px solid var(--hoard-linea-suave);font-size:var(--hoard-f0);color:var(--hoard-tinta-3);background:none}
 
 #sys:not(.listo) :is(#hub-content,footer.foot){visibility:hidden}
