@@ -204,6 +204,7 @@ class LiveMapFacet(Facet):
         self._homes: tuple[float, dict[str, tuple[str, str]], dict[str, Any]] = (0.0, {}, {})
         self._seen: set[str] = set()
         self._over: "deque[str]" = deque(maxlen=200)
+        self._closed_at: dict[str, float] = {}    # when each conversation was last heard to end
         self._heard: dict[str, float] = {}        # when each machine last answered
         self._next = 0
         self._stop = threading.Event()
@@ -373,7 +374,9 @@ class LiveMapFacet(Facet):
             elif kind.endswith(("completed", "ended")):
                 if run and kind.endswith("ended"):
                     self._over.append(run)
+                self._closed_at[session] = self._now()
                 self._runs.pop(session, None)
+                self._closed_at = {k: at for k, at in self._closed_at.items() if self._now() - at < 60}
             for key in [k for k, r in self._runs.items() if self._now() - r["since"] > 3 * 3600]:
                 self._runs.pop(key, None)
 
@@ -690,6 +693,8 @@ class LiveMapFacet(Facet):
             with self._lock:
                 self._runs.pop(key, None)
         for key in going:
+            if key not in out and now - self._closed_at.get(key, 0.0) < 12:          # the list is from before it ended
+                continue
             detail = (talking.get("details") or {}).get(key) or {}
             held = out.setdefault(key, {"id": key, "who": "you", "since": detail.get("started_at") or now, "x": "", "model": "", "state": "running"})
             held["x"] = held["x"] or str(detail.get("label") or "")[:120]
@@ -1092,6 +1097,7 @@ class LiveMapFacet(Facet):
         if status == 200 and body.get("stopped"):
             with self._lock:
                 self._runs.pop(session, None)
+                self._closed_at[session] = self._now()
             self.sources.stale("faustus")
             return {"ok": True, "stopped": True}
         return {"ok": False, "status": 409 if status == 200 else 503, "error": str(body.get("reason") or body.get("detail") or body.get("error") or "Faustus no contesta / Faustus does not answer")[:200]}

@@ -174,6 +174,7 @@ def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn
     turns = wait_for(lambda: next((s["turns"] for s in [facet.build(wait=1)] if [t["id"] for t in s["turns"]] == ["b", "c"]), None), 8, .1) or []
     assert [(t["id"], t["who"], t["x"], t["state"], t.get("position")) for t in turns] == [("b", "you", "Una carta", "running", None), ("c", "kafka", "Leer un papel", "queued", 1)]
     assert facet.stop_run("c")["stopped"] and asked[-1] == ("POST", "/api/chat/stop/c", "r7") and not facet.stop_run("../x")["ok"]
+    assert [t["id"] for t in facet.build()["turns"]] == ["b"]          # the list Faustus gave a moment ago still had it
 
 
 def test_a_conversion_shows_on_its_way_and_where_it_came_from(family):  # noqa: F811
