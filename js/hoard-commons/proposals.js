@@ -853,6 +853,7 @@ class Watch {
       if (path === '*') return !covered(c.path);
       if (c.path === path || c.path === `${path}/@after`) return true;
       if (c.op === 'insert') {
+        if (this.root.querySelector(`[data-proposal-path="${CSS.escape(c.path)}"]`)) return false;   // the app draws the new item itself
         const list = c.path.slice(0, c.path.lastIndexOf('/'));
         const after = c.position?.after;
         if (after !== null && after !== undefined && path === `${list}/${String(after).replaceAll('%', '%25').replaceAll('/', '%2F')}`) return true;

@@ -238,6 +238,9 @@ no element of the page shows in its place, and its Next button (J) goes through 
 under one line while the page has something of its own to show. Listen to `hoard-proposal-select` to open the thing of the change that
 Next reached.
 
+A new item is marked on the one it goes behind, or on its list. An app that already draws it before it is kept (a dashed highlight in
+the text) puts the path of the new item there, and only that place is marked.
+
 `hoardProposals.describe = (value, change) => string | Node | null` says how the app's own values read (a figure, a new item); where it
 says nothing for both sides the change keeps its word by word comparison. The elements carry their styles as constructed sheets, so a page
 with a strict `style-src 'self'` needs no exception.
