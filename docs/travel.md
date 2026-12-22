@@ -78,6 +78,8 @@ Nothing is needed when the manifest has `launch_hint` and `x-family.isolated_ins
 `left`: folders that do not travel. `loses`: what it will not do. `folders`: data kept outside its own folder, and the variable that tells
 the app where it is. The built page of an app travels as it is on the PC, wherever it is: every folder that git ignores and has an
 `index.html`. When the program that starts is a part of the repository with its own `package.json`, its packages go next to it.
+What the PC encrypts with its own key (web sessions, keys of other services) stays on the PC and is not replaced on the way back.
+A LevelDB store, where the page of a desktop app keeps its data, always travels whole, whatever the patterns say.
 
 ---
 

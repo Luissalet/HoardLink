@@ -39,7 +39,7 @@ GPU = _t("Trabaja con las gráficas del PC.", "It works with the PC's graphics c
 WINDOWS = _t("Su programa es solo de Windows.", "Its program only runs on Windows.")
 #: Folders that never pay their way: they are made again, or belong to one machine.
 #: No «*.log» here: that is also how a LevelDB store calls the file that holds what was written last.
-LEFT = ["logs", "backups", "legacy-material", "cache", "*/cache", "*.bak", "*.bak-*", "app-url", "url", "scheduler.json.lock"]
+LEFT = ["logs", "backups", "legacy-material", "*/legacy-material", "cache", "*/cache", "*.bak", "*.bak-*", "app-url", "url", "scheduler.json.lock"]
 #: The Hub's own data that belongs to one machine, or is only of use where the agents work.
 HUB_LEFT = [FOLDER, "profiles", "logs", "backups", "placement-trash", "host", "agora-console", "integration", "executors", "isolated-apps",
             "hub.json*", "agora.backup*", "agora.db.bak*", "*.bak", "*.bak-*", "url", "app-host.json", "app-ports.json", "running-apps.json",
@@ -64,16 +64,21 @@ KNOWN: dict[str, dict[str, Any]] = {
     "atlas": {"suggested": True, "folders": [{"name": "storage", "setting": ["storage.json", "root"]}]},
     "writer": {"suggested": True, "data": "%APPDATA%/writers-hoard", "left": [
         "ai/image-models", "ai/sd-runtime", "Cache", "Code Cache", "GPUCache", "DawnWebGPUCache", "DawnGraphiteCache", "GrShaderCache", "ShaderCache",
-        "Crashpad", "blob_storage", "SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile", "Network/*-journal", "Shared Dictionary",
-        "backups/*.placement*", "logs", "Partitions/*/Cache", "Partitions/*/Code Cache", "component_crx_cache", "window-state.json"],
-        "loses": [_t("Abrir y guardar ficheros del móvil, generar imágenes y leer en voz alta.",
-                     "Opening and saving files of the phone, generating images and reading aloud.")]},
+        "Crashpad", "blob_storage", "SingletonLock", "SingletonCookie", "SingletonSocket", "lockfile", "Shared Dictionary",
+        "backups/*.placement*", "logs", "Partitions/*/Cache", "Partitions/*/Code Cache", "component_crx_cache", "window-state.json",
+        # What the PC encrypts with its own key (sessions of web pages, keys of other services): there nobody could read it, and
+        # what the Spark writes in its place would come back over the good one.
+        "Local State", "Network", "Partitions/*/Network", "Cookies*", "Trust Tokens*", "DIPS*", "SharedStorage*", "Network Persistent State"],
+        "loses": [_t("Abrir y guardar ficheros del móvil, generar imágenes, leer en voz alta y usar las claves de otras IA.",
+                     "Opening and saving files of the phone, generating images, reading aloud and using the keys of other AIs.")]},
     "talos": {"loses": [_t("Vigilar el PC (ventanas, portapapeles, discos): queda lo guardado, para consultarlo.",
                            "Watching the PC (windows, clipboard, disks): what it saved stays, to look things up.")]},
     "hypatia": {"left": ["tools"], "folders": [{"name": "resources", "path": "{folder}/resources", "into": "resources"}],
                 "loses": [_t("Las herramientas de Windows de los laboratorios.", "The Windows tools of the labs.")]},
     "cicero": {"after": [["venv/bin/python", "-m", "playwright", "install", "chromium"]]},
-    "darwin": {"alone": True}, "mercator": {"alone": True}, "gamerhoard": {}, "jobhunter": {}, "coase": {}, "dorian": {"slow": True},
+    "darwin": {"alone": True}, "mercator": {"alone": True}, "gamerhoard": {}, "jobhunter": {}, "coase": {},
+    "dorian": {"slow": True, "loses": [_t("Los proveedores con clave: el PC la guarda cifrada y solo él la lee.",
+                                          "The providers with a key: the PC keeps it encrypted and only it can read it.")]},
     "nightingale": {}, "silver": {"left": ["avatar_refs"]}, "vitruvius": {}, "nikias": {}, "seurat": {"left": ["models", "trash"]}, "phidias": {},
     "daguerre": {"left": ["models"], "loses": [_t("Generar imágenes: usa las gráficas del PC.", "Generating images: it uses the PC's graphics cards.")]},
     "baird": {"stays": DEVICE}, "kinect-hoard": {"stays": DEVICE},
