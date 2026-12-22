@@ -1,0 +1,367 @@
+# The Hub from the inside
+
+How its pages, bridges and workers behave, for whoever changes the Hub or looks into a problem. What an agent can ask of it is in [FAUSTUS.md](../FAUSTUS.md), and how it is run in [OPERATIONS.md](OPERATIONS.md).
+
+## Production decisions
+
+Home brings each decision awaiting the person into view. Orders and draft passes load independently of the
+global production measures, which appear at the foot of Orders. See [studio admission](STUDIO-ADMISSION.md).
+The pending list in the Hub and each Agora space shares `hub_agora_pending_decisions`, which returns open
+order gates, early passes and counts per space. The person can inspect the pieces, enlarge images, and decide
+with a note in the list. The choice enters the space's production record. Keeping an output releases eligible
+next jobs with the person's note. Production gates require passing piece checks and resolved required defects.
+For a difference caused by an open defect on a visual reference, `hub_agora_piece_check` records `reference_defect`
+with `reference_defect_id`. The candidate's title discloses the difference, and closing the defect or retaining a
+replacement requires a fresh comparison. See [kept references](ORDER-REFERENCES.md).
+An open gate fixes the piece title. Keeping the piece rechecks its current defects and any required declarations.
+Any non-required defect shown for a decision is disclosed on the affected piece. The Orders page can undo the
+last choice made on that page while its affected work is still current. The Hub desktop window gets a write
+session on load and can restore it in place. A desktop window from an earlier version can still display decisions
+and asks the person to close and reopen the Hub to restore writes. The native Agora console opens its own
+write session, and the local launcher and desktop browser handoff give the browser a fresh ticket. Studio
+choices use the dedicated relay credential. Integration compiles changed console and Studio assets from the
+reviewed merge and rebuilds the Windows console when its sources or session protocol change.
+See [production orders](ORDERS.md) and [integration](INTEGRATION.md).
+
+## Live Agora activity
+
+The Agora console and Studio's server navigation provide **En directo**, sharing
+one view of task columns, repository path locks, observed commands and edit
+excerpts, and a selectable channel. Each active member has a cursor using the
+App Dock arrow, coloured name stripe and note appearance. Cursor destinations
+carry existing source timestamps. Heartbeats refresh availability, cursors dim
+after sixty seconds without a signal, and observed ended turns leave the view.
+Session details, task threads, following, reduced motion and connection recovery
+are available from the view.
+
+Each observed member also has an agent loop ring (plan, act, observe, lit by its
+transcript lines), the steps of its turn with each tool's readable name and a short
+summary of its arguments, and the practices of the kind of work the turn did (code,
+research, files, operations; none for a plain conversation); task cards show the
+owner's phase, tool, kind of work and practice count.
+`hub_agora_task_submit` leaves that checklist in the task thread for the review and
+`hub_agora_practices` reads or posts it.
+
+`GET /api/agora/live` and read-only MCP tool `hub_agora_live` expose the same
+server-scoped projection. Observer sessions retain sanitized `last_action` and
+`last_text_at` metadata. The view does not read repository files or create new
+activity records. It requires a current `apps/agora` build. See
+[the live activity guide](AGORA_LIVE.md).
+
+## Threads, pins and Brain links in the Agora
+
+Studio's Agora starts a thread from any message or from a stretch of messages (the title is suggested by the family's
+model and can be changed), shows how many answers each thread has under its origin message, and lists the threads a
+reader follows in **Threads**, with what is new. Threads can be renamed, followed, closed and archived; messages can be
+pinned, and the pins of a conversation are a button in its header. `[[Page]]` in a message opens the Brain page and shows
+a preview when hovered, and a Brain page lists the messages and tasks of the Agora that cite it. The same operations are
+the hub's `hub_agora_thread_from|thread_title|thread_set|thread_follow|thread_list|message_pin|pins|brain_links|
+brain_backlinks` tools, also reachable from Faustus's own `agora_read` and `agora_write`.
+
+## Delivery review in the Agora
+
+A managed worker can use `commits_by_repo` on `hub_agora_task_submit` to deliver work from several repositories.
+The console checks each group in its registered repository and warns about groups it could not check because their
+repository is unregistered. See [the Agora reference](AGORA.md). The [isolated Hub](ISOLATION.md)
+uses temporary data and starts fixture apps only through `hub_isolated_app`.
+
+The Agora console and space page display provider quotas and when they were measured. Space leads can set
+and undo weekly quota floors for Claude and Codex. A measured dip posts to the space's general channel,
+mentions its directing lead, and requires explicit confirmation to create another worker of that provider.
+
+A task whose submission lists commits can be read as a real diff. The task page
+in the Hub's Agora tab shows **Revisión de la entrega** with **Revisar el diff**
+and **Revisión guiada**. The diff reader lists each commit's files, hunks and lines
+with their old and new numbers; any line takes a comment (new or old side). The
+comments are queued, sent together with an optional general note, and arrive as one
+message in the task's thread that mentions the agent that delivered, quoting the
+code line each one refers to. If that agent runs as a console session, the delivery
+reports it. Comments are stored per submission revision and show as outdated after
+a resubmission.
+
+**Revisión guiada** asks the family's language model (the Sparks, through Hoard
+Link) to order the diff into chapters, each with a summary, what to check and its
+files, shown beside the real diff. A file the model leaves out falls into a last
+chapter, so the guide always covers the whole diff. The guide is kept per
+submission revision.
+
+HTTP: `GET /api/agora/review_diff`, `GET /api/agora/review_comments`,
+`POST /api/agora/review_comment_send`, `POST /api/agora/review_guide`. MCP:
+`hub_agora_review_diff`, `hub_agora_review_comments`,
+`hub_agora_review_comment_send`, `hub_agora_review_guide`. Terminal:
+`scripts/agora.py delivery diff|comments|comment|guide <task>`. Commenting does not
+vote; approval and requested changes stay with `hub_agora_task_review`.
+
+## App Dock page bridge
+
+The shared copilot launcher includes the App Dock bridge on FastAPI, standard-library
+HTTP and Node hosts. It activates when a framed page receives `dock/hello` from its
+parent, then binds subsequent messages to that parent's origin.
+
+The bridge reports title, relative URL, selected text and optional app context.
+`app_read` returns visible text and stable control refs. `app_click`, `app_fill`,
+`app_select`, `app_navigate`, `app_scroll`, `app_highlight` and `app_wait` operate on
+the live page. Text matching ignores case and accents. Ambiguous or missing targets
+return candidate labels and refs.
+
+Each actor has a named, coloured cursor with eased travel, press feedback, visible
+typing and highlight notes. Multiple actors can act concurrently. Cursor annotations
+fit the viewport, idle cursors fade after twenty seconds and reduced-motion skips
+travel and typing animation.
+
+Apps register custom tools with `window.HoardApp.registerTool`, supply live context
+with `setContext` and refresh through `onChanged`. Registrations queued before the
+bridge loads are replayed. `HoardApp.message(text, send)` forwards an app question
+to the host. The bridge supports up to 64 tools and a 45-second call deadline.
+Custom handlers receive an abort signal for cooperative cancellation.
+
+The Faustus host and server consume the bridge protocol. This repository supplies
+the page component. App-specific tool handlers are registered by each application.
+Only pages that set `HoardApp.reloadOnChange = true` opt into the default reload.
+
+Run `python -m pytest tests/test_app_bridge.py` for browser-based protocol, schema,
+target matching, navigation, form events, concurrent cursor and mobile-bound checks.
+`tests/commons/app_bridge_live.py` exercises a live Links Hoard through a host iframe
+and writes its results and screenshots to the requested evidence directory.
+
+Distribute the shared files with `scripts/sync_vendored.py --files app_bridge.py
+copilot.py copilot_stdlib.py app-bridge.js copilot.js`. Running processes adopt the
+updated library on their next ordinary restart.
+
+## App and worker priorities
+
+On Windows the Hub starts service apps at Normal priority and Agora worker trees at BelowNormal. When a new Hub observes a verified local service listener or recovers a verified worker, it corrects the priority of that process and its existing descendants. Unknown or protected processes keep their existing priority. Priority errors are logged and readoption continues. Profile commands inherit their usual priority.
+
+En Windows, el Hub arranca las apps de servicio con prioridad Normal y los árboles de trabajadores del Ágora con BelowNormal. Al recuperar un servicio local o un trabajador identificado, corrige la prioridad del proceso y de sus descendientes existentes. Los procesos desconocidos o protegidos conservan su prioridad. Si falla el ajuste, el Hub lo registra y completa la readopción. Los comandos de perfil siguen heredando la prioridad habitual.
+
+## Restore at startup
+
+The Hub remembers the local apps that were running (`data/running-apps.json`). An app joins when it is started
+(page, tool, agent) or seen answering, and leaves only on an explicit stop; a crash, a watchdog restart or a PC
+restart keeps it. When the serving Hub starts it waits `HOARD_HUB_RESTORE_SETTLE_S` (10 s), then adopts every
+remembered or kept-alive app that already answers and starts the others without a window through the normal
+per-app start lock: the central memory, the family service owners, apps named in another manifest's `uses` and
+apps declaring `"service": true` first, then the rest, three at a time, each with a health wait and one retry. One
+failure never blocks the others. Hosted apps (`x-family.absorbed_by`) bring back their host; placed apps,
+`auto_start: false` apps, window apps and `apps.never_restore` are skipped. `hub.json` `apps.restore_on_start`
+(`on`/`off`) is the switch on the Applications page. The report (`data/app-restore-last.json`) is read with
+`hub_restore_status` or `GET /api/app-restore`; `hub_restore_apps` or `POST /api/app-restore` (`only_failed`,
+`wait`) runs a pass on demand, idempotently. Each pass emits `hub.apps.restored`. On Windows apps start with
+`CREATE_NO_WINDOW` and try to leave the Hub's job object (`CREATE_BREAKAWAY_FROM_JOB`) so they outlive a Hub
+restart.
+
+## Hub page and command palette
+
+Facets can describe a deferred tab in `GET /api/facets` so its destination is
+available before the browser loads its script. Mail, chats, run history,
+purchases, web and the central memory panel use this mechanism.
+
+Clients can request a small app icon with `GET /api/apps/<id>/icon?size=64`
+or `size=128`. The latter is shared by the Hub's cards and lists. The Hub
+revalidates thumbnails by icon revision. Omitting `size` returns the original.
+
+The Hub page groups its sidebar in three sections and puts each page's actions
+next to its title. Ctrl+K (⌘K) opens a command palette that goes to any page,
+tab, app or project, or searches all content; its quick-actions mode opens,
+starts, stops, restarts or keeps alive an app, starts or stops everything,
+starts or stops Faustus, and switches theme (dark by default, light per
+browser) or language. Everything the palette runs is also an MCP tool of the Hub.
+While typing, the palette also asks the central memory and lists its passages;
+Enter opens the exact place in the owning app through Open by URI: apps declare
+`x-family.open` patterns (`{uri, path, locator?}`) and `hub_open_uri` (read only)
+returns the address, whether it is exact, and whether the app must be started
+first. A worker can also resolve declared routes directly with `GET /api/open`
+and the `uri` and optional `locator` parameters. When the app has no exact place for an item and the central memory is
+running, the answer also offers the memory's own page of the item
+(`memory_page`); `hub_describe_uri` (read only) says what a URI names, its
+title and app. The palette, the Search tab and «Hoy» show each hit's time ago
+and matched words, the Search tab filters by several origin apps with the
+memory's exact counts, and «Hoy» lists what the memory recorded in the last
+24 hours or 7 days (`hub_today_home {period}`). Its cards load independently.
+Use `hub_today_home {period, block}` or the corresponding GET query parameter
+to read one card. The Hub page shows the time of the last good data when a
+card's source fails. The activity card counts app events and omits routine
+transport calls and heartbeats. The `hoard://` addresses
+written in the Agora, notifications, chats, mail and notes of the Hub, and in
+the assistant's panel of every app that serves the family links script, are
+links that open the item. Contract and the patterns each app declares:
+`docs/facets/open-uri.md`.
+
+Search and the command palette show a preview with the excerpt, passage locator
+and dates already returned by the search. It reuses the result's scope and
+opens without a second request or starting the owning app.
+The preview copies a family URI, with an encoded locator in the fragment for a
+passage. Press C on a focused Search result to copy that same address. The
+resolver accepts it as `uri`. The `hub_today_home` resume block
+keeps an optional `locator` on recently opened items so Home can reopen the
+same passage.
+
+To work on an app's data without changing it, call `hub_call_app` with
+`mode: "propose"` (or the app's own `proposal_open`, `proposal_add` and
+`proposal_ready`). The changes wait apart until the person keeps or discards
+each one. `hub_proposals {status, app, uri}` lists those of every app, also of
+stopped ones; `hub_proposal_get`, `hub_proposal_decide {keep, discard}` and
+`hub_proposal_undo` act on one. Decide only when the person asks for it. An app
+without proposals answers 409 `proposals_unsupported` and changes nothing.
+Contract: `docs/commons/proposals.md`.
+
+`hub_taste {uri}` (or `{app, kind}`) gives the few lines the Hub has learned about
+what the person keeps and discards in that place; read it before proposing. The
+answer to `proposal_open` already brings them as `preferences`, and `reconsider`
+says which of the changes just added go against them. The request wins when it
+says otherwise. `hub_taste_edit` writes down, corrects, pauses or deletes a
+preference when the person says so («no más adverbios en -mente en la novela»). When
+they say why they discard something, pass it as `why` to `hub_proposal_decide`.
+Contract: `docs/commons/taste.md`.
+
+Before handing over anything written for the person, pass it over `hub_prose_check {text, genre}` (novel, mail, report, essay, diary, ui, docs),
+correct what it says and pass it again: twice at most, a third time makes a text worse. `hub_voice {do: "brief", voice, about}` says how they write,
+when they have had a voice worked out; ask for it before writing in their name. In a proposal the answer brings `prose` on its own.
+`hub_prose_rewrite {text or uri, genre, voice?, ask?}` has the family's model write a text of the person's again, for when you are not the one who
+writes it; nothing is saved. `#hub/prose?uri=hoard://…` opens the text of a thing on the page where they go over it themselves, and
+`#hub/prose?voice=<id>` a voice. Contract: `docs/commons/prose.md`.
+
+## Family MCP through the Hub link
+
+When Faustus runs on another machine, the PC Hub serves each installed app's
+manifest-declared stdio MCP over Streamable HTTP at
+`/api/mcp/apps/<id>/mcp`, authenticated with the existing Hub-link token.
+Each HTTP session reuses its own hidden bridge process and closes it on session
+termination or Hub shutdown. Initialization instructions, tools, skills, prompts,
+resources, structured results and bidirectional JSON-RPC messages pass through.
+Connecting starts the bridge. Starting the app remains an explicit Hub action: bridges
+that would open a closed app to read its tool list are told not to
+(`<APP>_BRIDGE_AUTOSTART=0`), so listing tools never wakes an app.
+
+`GET /api/mcp/apps` and `GET /api/mcp/apps/<id>?check=1` describe the available
+relays (id, name, install folder, address) and optional health at the app's current location. MCP `hub_mcp_apps` exposes the same discovery.
+Faustus resolves the transport when connecting and checks health through the Hub.
+Saved connector commands, environment, disabled preferences and PC browser URLs
+retain their meaning. Legacy MCP rows whose command exactly matches a family
+manifest can use the relay through `/api/mcp/resolve`.
+
+The separate HTTP tool proxy supports array and envelope catalogues and preserves
+tool-level not-found replies. `hub_proxy_check` reports catalogue reachability
+across the installed Hoards without starting them. `hub_station_catalog` reads
+manifest handoffs, links supported piece types to their technical checks, and
+proposes compatible chains. `hub_piece_validate` reports measurements from the
+file or registered revision. Checked looks and Orders gates display the
+technical verdict alongside the piece. XLSX checks measure the headers, rows and cell types of
+the retained workbook. They can compare those measurements with the chosen Nightingale dataset
+version and verify the export fingerprint. See [production piece checks](piece-checks.md).
+The Writer station takes an editorial brief through its dossier, manuscript and continuity review
+to PDF or EPUB. The narrative PDF checker compares the retained review with the full export,
+counts words and pages, inspects embedded fonts and reports continuity defects and their disposition.
+Writer starts from its source launcher. Use a distinct `WH_USER_DATA_DIR`, `WH_AIBRIDGE_PORT`,
+`WH_RENDERER_PORT` and `MEDIA_DOWNLOADER_PORT` for a separate profile; `WH_HEADLESS=1`
+keeps its Electron window hidden. Point the Hub's app roots at the source checkout.
+`hub_agora_order_create` and `hub_agora_order_update` record a [production dossier](order-dossier.md)
+with the audience, constraints, starting material fingerprints and any context compiled by the source station.
+`hub_agora_job` delivers it with the worker's brief. Orders can select a [native source dossier](order-intake.md)
+in the form. Plans record the station and repository on the job, and `hub_order_metrics` groups returns and median
+task durations by station and repository. Construction tasks can be attributed to the repository in their delivery.
+`hub_agora_order`, `hub_agora_plan_set` and `hub_agora_job` report live app reference checks. The Orders
+plan shows which references were found, which are missing, and which could not be verified.
+The [integration station](INTEGRATION.md) compares focused tests against the committed main branch, preserves
+overlapping Git changes, creates a merge commit for each repository, verifies the merged case and closes the
+approved delivery in the Agora.
+A delivery across multiple repositories has one receipt with the results for each repository. The receipts appear
+under System → Integrations, which also reports when the station is running an earlier Hub revision. Repositories
+can set their contract test timeout. An agent can close a manually verified merge or reconcile a historical
+fast-forward with the published merge, recording who verified it and why. The station leaves the person's production
+gates to their existing interface.
+Failure comparisons normalize temporary paths and Python object addresses. Integration receipts flag deferred
+reloads when a desktop app is running or has a Hub window open.
+`hub_integration_suite_failures` reads the measured failures for all repositories or one repository.
+For repositories with baseline measurements, a new failure in the submitted focal tests blocks closure.
+Recorded failures remain visible in the receipt and the task's closing message.
+
+[Compiled interfaces](compiled-ui.md) in System and `hub_compiled_ui_status` compare the
+registered build with the interface source revision and the response from the installed app.
+?gora checks freshness when closing deliveries that touch a detected compiled interface.
+
+`hub_modules`
+and `hub_module_set` use declared native module switches and return an undo
+request for a change. Restarting an app that declares module switches turns on again the modules that were on and
+reports what it restored or could not restore. See [the Hub reference](HUB.md#production-stations). `hub_eyes_look` turns any
+piece (image, video, model, web page, document, Godot scene or an app's object) into views to open, with an
+optional vision check of details to keep, and repeats the same camera on a new revision. Mesh looks report the
+front axis used to orient the render ([docs/eyes.md](eyes.md)).
+
+## Faustus workers from Agora
+
+The console discovers Faustus through the same placement state published by
+`GET /api/placement`. A worker uses its Agora space's workspace and a separate
+native project/session, with its own coordination identity and the selected
+Sparks model. The existing local controller workflow remains available.
+
+Windows repositories execute on the PC. When the main Faustus runs on a Spark,
+an explicit worker launch automatically starts a hidden PC Faustus with separate
+data under `<hub-data>/agora-console/faustus/<agent>`, an ephemeral loopback port
+and that Spark's configured model endpoint. It connects to the real Hub URL and
+Hub MCP with the existing token file. Its server and connector processes end
+with the worker. Browsing the model catalog starts no worker runtime.
+
+The console launches Faustus workers with no wall-clock deadline or approval leg
+limit. A worker stops after an hour without turn events by default. Set
+`HOARD_AGORA_WORKER_IDLE_SECONDS` on the Hub to change that interval. Stop
+cancels the exact native run. After an interruption the console attempts one
+automatic continuation when it confirms the original session is idle. The
+worker receipt also offers **Continuar** for that same session and workspace
+(`action: continue` over HTTP and MCP).
+After a Hub restart, the console resumes monitoring workers whose stored PID and
+start time match the live process, checking the recorded command when available.
+The same session and its delivery remain attached. The console lists verified live
+orphan processes separately from their turn outcomes, with the assignment, process
+age and last recorded activity. The person or directing agent can confirm termination
+of a verified orphan. Unverified identities appear with a reason and no process controls.
+
+Managed workers are told to commit changes and submit their Agora task. The
+console checks the submission against the commits named in the submit: they are
+located in the task's repository and its worktrees, wherever the worker worked
+and whether or not the console knows the worker's folder, and only the worktrees
+holding those commits are checked for uncommitted files. Claude workers start in
+a folder that is not a repository and make their own worktree in the repository
+of the task, so no worktree of the Hub is created for them. A leftover
+`.claude/worktrees/agora-claude-*` worktree of a finished Claude worker is
+retired: its uncommitted changes are written into the task thread first, and one
+whose branch holds commits found nowhere else stays. Incomplete or interrupted
+work is reported in the worker receipt and task thread. The task keeps its owner
+and locks so it can be resumed.
+
+Worker details show the actual server URL, workspace and observed tool counts.
+**Detener turno** reads that session's current run ID and cancels it through
+`POST /api/chat/stop/<session_id>` with the native run identity and work scope.
+The durable receipt reports cancellation separately from task completion.
+HTTP `/api/agora/console/worker` and MCP `hub_agora_console_worker` share this
+flow, including `action=stop`. A follow-up with `action=continue` reopens the
+original idle child session after a turn ends. When the original session is
+unavailable, `action=replace` starts another worker with the prior report and
+transfers the selected task after the worker checks in. Native Spark workspaces can use the placed
+instance directly with its connected Agora connector.
+
+### Apps placed on a Spark
+
+For apps managed by placement, the relay resolves the declared bridge on the
+current machine. On a Spark it uses placement's existing SSH connection, the
+app's native venv and token file, with bridge autostart disabled. Health is read
+on that Spark and metadata carries the tailnet URL. Reconnecting after a move
+back to the PC resolves the installed local command again. A move in progress
+reports that the connector can reconnect when placement finishes.
+
+### Hoards on the PC while Faustus is on a Spark
+
+The family commons (`hoard_link/where.py`, `js/hoard-commons/placement.js`) read `GET /api/placement` through a
+short cache. Faustus addresses that apps configure (`127.0.0.1:7000` by default) are tried first and the address the
+Hub published for the Spark follows, so a Hoard on the PC reaches the copilot, and can reach the global model through `faustus_origin()`, with Faustus
+switched off on the PC. `LinkConfig.faustus_candidates()` lists the addresses in that order and `faustus_origin()`
+returns the first one whose health check passes, falling back to the configured address. The Hub itself reads its own
+placement state instead of calling its own API. `Link.resolve` finds Faustus the same way (the placed address is read
+with `where.placed`, the one rule every Hoard shares). `where.app_url("hermes")` and `appUrl("prometheus")` answer the same
+for the other apps that move.
+
+### Local monitor capture policy
+
+The opt-in [monitor capture policy](CAPTURE-POLICY.md) lets a worker validate each
+acquisition against the screen-memory database. Changes and issued permissions
+share the database's ordering. Provisioning and removal are explicit operator actions.
