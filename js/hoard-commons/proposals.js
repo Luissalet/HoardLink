@@ -420,6 +420,7 @@ li[aria-current="true"]{border-left-color:var(--lit);background:var(--pass)}
 li .where{display:flex;gap:8px;justify-content:space-between;align-items:center;min-height:24px}
 li .where .go{padding:0;height:auto;min-height:24px;background:none;box-shadow:none;font-weight:500;text-align:left;white-space:normal;line-height:1.4}
 li .where .go:hover{text-decoration:underline}
+@media (max-width:640px),(pointer:coarse){li .where .go{min-height:40px}}
 li .value{max-height:16em;overflow:auto;margin:4px 0;max-width:80ch}
 li .why{margin:0 0 6px;max-width:72ch}
 li>.row>button.plain:first-child{margin-left:-8px}
