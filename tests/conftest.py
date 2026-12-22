@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import subprocess
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -181,6 +182,28 @@ def _no_real_toasts():
         os.environ.pop("HOARD_NOTIFY_DRY_RUN", None)
     else:
         os.environ["HOARD_NOTIFY_DRY_RUN"] = old
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _no_real_windows():
+    """A test that forgets its stand-in opens nothing on the desktop of whoever runs the suite: neither a window of the Hub, nor
+    a folder, nor a browser tab. Where Electron is installed, that window stayed there after the test. A test with its own
+    ``subprocess.Popen`` still sees the command that would open it."""
+    import webbrowser
+
+    from hoard_link.hub import desktop
+    real, launch = subprocess.Popen, desktop.popen_hidden
+
+    def nothing(*_args, **_options):
+        raise OSError("a test does not open windows")
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(desktop, "popen_hidden", lambda *args, **options: (nothing if subprocess.Popen is real else launch)(*args, **options))
+        patch.setattr(desktop, "open_browser_tab", lambda _url: False)
+        patch.setattr(webbrowser, "open", lambda *_args, **_options: False)
+        if hasattr(os, "startfile"):
+            patch.setattr(os, "startfile", nothing)
+        yield
 
 
 @pytest.fixture(autouse=True)
