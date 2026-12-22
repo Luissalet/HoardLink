@@ -166,6 +166,14 @@ def test_the_place_of_an_error_in_a_build_without_names(source):
     assert found[0]["file"] == "client/src/Papers.jsx" and abs(found[0]["line"] - 7) <= 3
 
 
+def test_a_router_with_a_prefix_is_found_behind_whoever_calls_it(source):
+    (source / "client/src/find.js").write_text("export const find = (q) => fetch('/api/family/sources?' + q);\n", encoding="utf-8")
+    (source / "kafka_hoard/sources.py").write_text("router = APIRouter()\n\n\n@router.get('/family/sources')\ndef sources(query: str):\n    return {}\n", encoding="utf-8")
+    asked = [{"method": "GET", "path": "/api/family/sources?query=a", "status": 404, "ago": 900}]
+    found = fault_where.locate(source, {"requests": asked})
+    assert (found[0]["file"], found[0]["kind"]) == ("kafka_hoard/sources.py", "route") and found[1]["file"] == "client/src/find.js"
+
+
 def test_what_a_build_reads_keeps_its_names_and_a_colour_can_come_from_around(source):
     (source / "client/src/Papers.jsx").write_text((source / "client/src/Papers.jsx").read_text() + "\n" * 40 + "export const Row = ({ uri }) => <b className=\"row-name\">{uri.value.id}</b>;\n", encoding="utf-8")
     text = "var a=1;" * 80 + "function q({uri:n}){return n.value.id}" + "var b=2;" * 80

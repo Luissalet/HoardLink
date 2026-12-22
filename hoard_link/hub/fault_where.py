@@ -227,21 +227,31 @@ def _requests(finds: _Finds, asked: list[dict[str, Any]], score: float) -> None:
         if not fixed:
             continue
         # The longest run of fixed parts that somebody writes in the source, from the most of the path to the least.
+        # A router with a prefix writes less of it than whoever calls it: after the callers, whoever answers.
+        called = False
         for size in range(len(parts), 0, -1):
+            if called and size < max(1, len(parts) - 2):
+                break
             runs = ["/".join(parts[i:i + size]) for i in range(len(parts) - size + 1) if all(p in fixed for p in parts[i:i + size])]
             hits = [(run, name, at) for run in runs for name, at in finds.spots(run, CODE, 6)]
             if not hits:
                 continue
-            for run, name, at in hits[:14]:
+            answered = False
+            for run, name, at in hits if called else hits[:14]:
                 text = finds.texts[name]
                 start = text.rfind("\n", 0, at) + 1
                 around = text[max(0, start - 90):text.find("\n", at) if text.find("\n", at) > 0 else at + 120].lower()
                 serves = re.search(r"@\w+\.(get|post|put|patch|delete|api_route)|\b(app|router|r|api)\.(get|post|put|patch|delete|all)\(|add_route|route\(", around)
+                if called and not (serves and path.endswith("/" + run)):
+                    continue
+                answered = answered or bool(serves)
                 same = verb in around
                 end = path.endswith(run) or path.rstrip("/").endswith(run)
                 worth = score * (0.35 + 0.65 * len(run.split("/")) / len(parts)) * (1 if serves else 0.55) * (1 if same else 0.55) * (1 if end else 0.7)
                 finds.add(name, finds.line_of(name, at), "route" if serves else "call", worth)
-            break
+            if answered:
+                break
+            called = True
 
 
 # -- something somebody pointed at -------------------------------------------------------------------------------------
