@@ -302,6 +302,7 @@ export async function start() {
   await Promise.all([loadDesk(things && desk), loadThings(), loadModes(things && top?.modes), ...(things ? [] : [Promise.race([above, wait])])]); say('first', false);
   loadStale(); loadQueue(top?.queue); loadJobs(true); loadSummary(); loadWaiting();
   listen();
+  if (!things || !D.by.size) { let n = 0; const filling = setInterval(() => { if (++n > 12) clearInterval(filling); loadThings(); }, 3000); }   // the first time, the apps are still saying what they have
   setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
   setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); loadWaiting(); } }, 90000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadThings(); loadNight(); } });
