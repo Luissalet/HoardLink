@@ -179,7 +179,29 @@ export async function review(x) {
     } else { const r = await api(`/api/proposals/${x.prop.app}/${encodeURIComponent(x.prop.id)}`), p = r.proposal || r; x.via = {app: x.prop.app, id: x.prop.id}; list = (p.changes || []).map(norm); summary = p.summary || p.request; }
     side(); paintAll();
   };
-  const norm = c => ({id: c.id, n: c.n, where: c.label || c.path, before: str(c.before), after: str(c.after), why: c.reason, status: c.status, stale: c.stale_reason, kind: c.op});
+  const norm = c => ({id: c.id, n: c.n, where: c.label || c.path, before: str(c.before), after: str(c.after), why: c.reason, status: c.status, stale: c.stale_reason, kind: c.op, raw: c});
+  // What changed inside a change, told by the comparer: words lit in a sentence, and cells and fields one by one.
+  const told = new Map(), both = c => { const p = c.raw || c, a = p.before, b = p.after; return a == null || b == null || a === '' || b === '' || c.kind === 'call' || a.$blob || b.$blob || typeof a !== typeof b || !['string', 'object'].includes(typeof a) ? null : [a, b]; };
+  const file = c => { const [a, b] = [c.raw?.before, c.raw?.after]; return a?.$blob && b?.$blob && [a, b].every(v => /^image\//.test(v.mime || '')) ? [a, b].map(v => ({as: 'image', src: `/api/proposals/${x.via.app}/blob/${v.$blob}?mime=${encodeURIComponent(v.mime)}`, alt: v.name || ''})) : null; };
+  const inside = c => {
+    const p = both(c), key = c.id; if (!p || !G?.compare?.glance) return '';
+    if (!told.has(key)) { told.set(key, null); G.compare.glance(p[0], p[1], {most: 6}).then(r => { told.set(key, r); paintAll(); }, () => told.set(key, null)); }
+    const r = told.get(key); if (!r?.lines.length) return '';
+    const put = ([k, v]) => k === '-' ? `<del>${esc(L(v))}</del>` : k === '+' ? `<ins>${esc(L(v))}</ins>` : k === '>' ? `<span class="mv" title="${tr('Estaba en otro sitio', 'It was somewhere else')}">${esc(L(v))}</span>` : esc(L(v));
+    return r.lines.map(l => l.label ? `<div><span class="t2">${esc(L(l.label))}:</span> ${l.parts.map(put).join(' ')}</div>` : `<div class="tal">${l.parts.map(put).join('')}</div>`).join('') + (r.more ? `<div class="t3">${tr(`y ${r.more} más`, `and ${r.more} more`)}</div>` : '');
+  };
+  const large = c => { const p = both(c); return !!p && (typeof p[0] === 'object' || p[0].length + p[1].length > 700); };
+  async function open(i) {
+    const c = list[i], p = file(c) || both(c), mix = x.via && c.status === 'pending' && !file(c); if (!p) return;
+    G.compare(p[0], p[1], {title: c.where, labels: [tr('Ahora', 'Now'), tr('Propuesto', 'Proposed')], ...(mix ? {apply: (merged, chosen) => chosen.discarded.length ? some(c, merged) : pick(i, 'si')} : {})});
+  }
+  // Only some of a change: the mix takes its place in the proposal and is kept.
+  async function some(c, merged) {
+    const r = c.raw, to = `/api/proposals/${x.via.app}/${encodeURIComponent(x.via.id)}`, made = await api(to + '/changes', {changes: [{uri: r.uri, path: r.path, label: r.label, after: merged, reason: r.reason, split: false, ...(r.anchor ? {anchor: r.anchor} : {})}]});
+    const ids = (made.changes || []).map(y => y.id), done = !made.ok ? made : await api(to + '/decide', ids.length ? {keep: ids} : {discard: [c.id]});
+    if (!done.ok) return notice(done.error || tr('No se ha podido aplicar', 'It could not be applied'), null, {bad: true});
+    const now = await api(to), p = now.proposal || now; if (p.changes) list = p.changes.map(norm); x.touched = true; paintAll();
+  }
   const str = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : v.$blob ? v.name || tr('fichero', 'file') : v.title || v.name || v.text || JSON.stringify(v);
   const side = async () => {
     const z = $('.rv-ve', w), img = x.night?.preview?.image;
@@ -194,7 +216,7 @@ export async function review(x) {
     z.replaceChildren(...(summary ? [el(`<p>${esc(summary)}</p>`)] : []), ...list.map((c, i) => {
       const st = {kept: 'si', discarded: 'no', stale: 'no'}[c.status] || '', live = c.status === 'pending';
       const words = !c.before && !c.after && c.words ? `${c.kind === 'added' ? tr('Escribe', 'Writes') : tr('Cambia', 'Changes')} ${c.words} ${tr('palabras', 'words')}` : '';
-      return el(`<div class="cb ${lit ? 'lit' : ''} ${st}" tabindex="-1" data-i="${i}" ${i === at ? 'aria-current="true"' : ''}><div class="de"><span class="corta crece">${esc(c.where || '')}</span>${c.status === 'kept' ? tr('Conservado', 'Kept') : c.status === 'discarded' ? tr('Descartado', 'Discarded') : c.status === 'stale' ? tr('Ya no encaja', 'No longer fits') : ''}</div><div class="txt">${c.before ? `<del>${esc(c.before)}</del> ` : ''}${c.after ? `<ins>${esc(c.after)}</ins>` : words ? `<span class="t2">${esc(words)}</span>` : c.before ? '' : ''}</div>${c.why ? `<div class="por">${esc(c.why)}</div>` : ''}${list.length > 1 ? `<div class="bb">${live ? `<button class="h-btn h-btn-s" data-c="si" type="button">${tr('Conservar', 'Keep')}</button><button class="h-btn h-btn-s" data-c="no" type="button">${tr('Descartar', 'Discard')}</button>` : c.status !== 'stale' ? `<button class="h-btn h-btn-0 h-btn-s" data-c="undo" type="button">${tr('Deshacer', 'Undo')}</button>` : ''}</div>` : ''}</div>`);
+      return el(`<div class="cb ${lit ? 'lit' : ''} ${st}" tabindex="-1" data-i="${i}" ${i === at ? 'aria-current="true"' : ''}><div class="de"><span class="corta crece">${esc(c.where || '')}</span>${c.status === 'kept' ? tr('Conservado', 'Kept') : c.status === 'discarded' ? tr('Descartado', 'Discarded') : c.status === 'stale' ? tr('Ya no encaja', 'No longer fits') : ''}${G?.compare && (large(c) || file(c)) ? `<button class="h-btn h-btn-0 h-btn-s" data-c="ver" type="button">${tr('Comparar', 'Compare')}</button>` : ''}</div><div class="txt">${inside(c) || `${c.before ? `<del>${esc(c.before)}</del> ` : ''}${c.after ? `<ins>${esc(c.after)}</ins>` : words ? `<span class="t2">${esc(words)}</span>` : ''}`}</div>${c.why ? `<div class="por">${esc(c.why)}</div>` : ''}${list.length > 1 ? `<div class="bb">${live ? `<button class="h-btn h-btn-s" data-c="si" type="button">${tr('Conservar', 'Keep')}</button><button class="h-btn h-btn-s" data-c="no" type="button">${tr('Descartar', 'Discard')}</button>` : c.status !== 'stale' ? `<button class="h-btn h-btn-0 h-btn-s" data-c="undo" type="button">${tr('Deshacer', 'Undo')}</button>` : ''}</div>` : ''}</div>`);
     }));
     z.scrollTop = keepTop; const many = list.length > 1;
     $('.rv-n', w).textContent = many ? tr(`${left} de ${list.length} por decidir`, `${left} of ${list.length} to decide`) : '';
@@ -231,12 +253,12 @@ export async function review(x) {
   }
   w.addEventListener('click', async e => {
     const r = e.target.closest('[data-r]')?.dataset.r, c = e.target.closest('[data-c]'), box = e.target.closest('.cb');
-    if (e.target.classList.contains('h-velo') || r === 'x') close(); else if (c) pick(+box.dataset.i, c.dataset.c); else if (box) { at = +box.dataset.i; paintAll(); }
+    if (e.target.classList.contains('h-velo') || r === 'x') close(); else if (c?.dataset.c === 'ver') open(+box.dataset.i); else if (c) pick(+box.dataset.i, c.dataset.c); else if (box) { at = +box.dataset.i; paintAll(); }
     else if (r === 'si' || r === 'no') finish(r === 'si'); else if (r === 'abre') { say('open', x.uri); }
     else if (r === 'sigue') { const a = await api(`/api/night/deliveries/${encodeURIComponent(x.night.id)}/decide`, {decision: 'continue'}); if (a.ok) { const u = a.result?.uri; if (u) say('open', u); else if (a.result?.url || a.result?.open) say('faustus', a.result.open || a.result.url); close(); } else notice(a.error || a.detail || 'error', null, {bad: true}); }
   });
   const key = e => {
-    if (e.target.closest('input,textarea')) return; const k = e.key.toLowerCase(); let hit = true;
+    if (e.target.closest?.('input,textarea,hoard-gestures')) return; const k = e.key.toLowerCase(); let hit = true;
     if (k === 'escape' || k === ' ') close(); else if (k === 'j' || k === 'arrowdown') move(1); else if (k === 'k' && !e.ctrlKey && !e.metaKey || k === 'arrowup') move(-1); else if (k === 'a') list.length > 1 ? pick(at, 'si') : finish(true); else if (k === 'x') list.length > 1 ? pick(at, 'no') : finish(false); else if (k === 'z') pick(at, 'undo'); else hit = k === 'k';
     if (hit) { e.preventDefault(); e.stopPropagation(); }
   };

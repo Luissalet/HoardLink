@@ -400,7 +400,7 @@ const TEXT = {
     keep: 'Conservar', discard: 'Descartar', keepAll: 'Conservar todo', discardAll: 'Descartar todo', undo: 'Deshacer', elsewhere: (n) => `En otros sitios: ${n}`,
     sayWhy: 'Decir por qué', because: 'Por qué no', save: 'Guardar',
     kept: 'Conservado', discarded: 'Descartado', stale: 'Caducado', now: 'Ahora', newItem: 'Se añade', gone: 'Se quita', empty: 'vacío', first: 'al principio',
-    behind: 'detrás de', moves: 'Cambia de sitio', runs: 'Se hará al conservarlo', next: 'Siguiente', previous: 'Anterior', close: 'Cerrar', and: (n) => `y ${n} más`,
+    behind: 'detrás de', moves: 'Cambia de sitio', runs: 'Se hará al conservarlo', next: 'Siguiente', previous: 'Anterior', close: 'Cerrar', and: (n) => `y ${n} más`, compare: 'Comparar', proposed: 'Propuesto',
     why: { changed: 'Lo cambiaste después de la propuesta', gone: 'Ya no existe', ambiguous: 'El texto aparece en varios sitios', already: 'Ya está así',
       dependency: 'Depende de un cambio que ya no encaja' },
     failed: 'No se pudo aplicar', offline: 'La app no responde. No se ha cambiado nada.', yes: 'sí', no: 'no',
@@ -411,7 +411,7 @@ const TEXT = {
     keep: 'Keep', discard: 'Discard', keepAll: 'Keep all', discardAll: 'Discard all', undo: 'Undo', elsewhere: (n) => `Elsewhere: ${n}`,
     sayWhy: 'Say why', because: 'Why not', save: 'Save',
     kept: 'Kept', discarded: 'Discarded', stale: 'Out of date', now: 'Now', newItem: 'Added', gone: 'Removed', empty: 'empty', first: 'first',
-    behind: 'after', moves: 'Moves', runs: 'Runs when you keep it', next: 'Next', previous: 'Previous', close: 'Close', and: (n) => `and ${n} more`,
+    behind: 'after', moves: 'Moves', runs: 'Runs when you keep it', next: 'Next', previous: 'Previous', close: 'Close', and: (n) => `and ${n} more`, compare: 'Compare', proposed: 'Proposed',
     why: { changed: 'You changed it after the proposal', gone: 'It no longer exists', ambiguous: 'The text is in several places', already: 'It is already so',
       dependency: 'It depends on a change that no longer fits' },
     failed: 'It could not be applied', offline: 'The app is not answering. Nothing was changed.', yes: 'yes', no: 'no',
@@ -609,6 +609,19 @@ class Store {
     return this.act([...by].map(([id, body]) => [`/${id}/decide`, body, id]), hopes);
   }
 
+  /** Only some of a change: `value`, the mix of what was chosen inside it, takes its place and is kept. */
+  async part(change, value) {
+    const p = this.proposalOf(change.id);
+    if (!p || this.busy) return null;
+    const item = { uri: change.uri, path: change.path, label: change.label, after: value, reason: change.reason, split: false, ...(change.anchor ? { anchor: change.anchor } : {}) };
+    try {
+      const out = await this.ask(`/${p.id}/changes`, { changes: [item] });
+      const made = (out.changes ?? []).map((c) => c.id);
+      if (!made.length) return this.decide({ discard: [change.id] });
+      return await this.act([[`/${p.id}/decide`, { keep: made }, p.id]]);
+    } catch (error) { this.error = error.code ? error.message : 'offline'; this.tell(); return null; }
+  }
+
   /** The last decision, or that of one change. */
   async undo(change = '', of = null) {
     const p = of ?? (change ? this.proposalOf(change) : null) ?? this.proposals.find((x) => x.id === this.last) ?? this.proposals.find((x) => x.counts.kept + x.counts.discarded);
@@ -763,8 +776,55 @@ function lines(value, t, depth = 0) {
   return Object.entries(value).filter(([k, v]) => !/^(id|.*_id|kind|type|layout|status)$/.test(k) && typeof v !== 'boolean').flatMap(([, v]) => lines(v, t, depth + 1));
 }
 
+/** What two columns of words tell badly: pictures and solids in files, items and tables, long texts. The page's comparer takes them (docs/commons/compare.md). */
+function weighty(change) {
+  const { before, after } = change;
+  if (change.op !== 'set' || before === null || after === null || before === undefined || after === undefined || change.path.endsWith('/@after')) return '';
+  if (before.$blob || after.$blob) return before.$blob && after.$blob && fileKind(before) && fileKind(before) === fileKind(after) ? 'file' : '';
+  if (typeof before === 'object' && typeof after === 'object') return 'data';
+  return typeof before === 'string' && typeof after === 'string' && before.length + after.length > 700 ? 'text' : '';
+}
+const SOLID = /\.(stl|obj|glb|3mf)$/i;
+const fileKind = (value) => (/^image\//.test(value.mime || '') ? 'image' : SOLID.test(value.name || '') ? 'mesh' : '');
+const fileBlock = (value, s) => ({ as: fileKind(value), src: `${s.endpoint}/blob/${value.$blob}?mime=${encodeURIComponent(value.mime || '')}`, alt: value.name || '', ...(fileKind(value) === 'mesh' ? { format: SOLID.exec(value.name)[1].toLowerCase() } : {}) });
+const comparer = () => window.hoardGestures?.compare;
+const sideOf = (value, change, s) => (weighty(change) === 'file' ? fileBlock(value, s) : value);
+
+/** The two versions of a change in a window; of what still waits, only some of it can be kept. */
+function openCompare(s, change, t, from) {
+  const mixes = change.status === PENDING && weighty(change) !== 'file';
+  comparer()(sideOf(change.before, change, s), sideOf(change.after, change, s), { title: change.label || change.path, labels: [t.now, t.proposed], from,
+    ...(mixes ? { apply: (merged, chosen) => (chosen.discarded.length ? s.part(change, merged) : s.decide({ keep: [change.id] })) } : {}) });
+}
+
+const glances = new Map();       // change id → what the comparer said of it, once
+/** The changes inside a weighty one, one per line, or nothing while they are being told. */
+function glanced(s, change, t, lang) {
+  const kind = weighty(change);
+  if (!kind || !comparer()?.glance) return null;
+  if (kind === 'file') {
+    if (!glances.has(change.id)) {
+      const node = document.createElement('hoard-compare');
+      node.setAttribute('bare', ''); node.setAttribute('lang', lang); node.data = { before: fileBlock(change.before, s), after: fileBlock(change.after, s) };
+      glances.set(change.id, node);
+    }
+    return h('div', { class: 'value file' }, glances.get(change.id));
+  }
+  const known = glances.get(change.id);
+  if (!known) {
+    glances.set(change.id, 'asked');
+    comparer().glance(change.before, change.after, { most: kind === 'text' ? 8 : 6 }).then((told) => { glances.set(change.id, told); s.tell(); }, () => glances.set(change.id, 'none'));
+    return null;
+  }
+  if (typeof known === 'string' || !known.lines.length) return null;
+  const say = (v) => (v && typeof v === 'object' ? v[lang] ?? v.es : v);
+  const put = ([k, text]) => (k === '=' ? say(text) : k === '>' ? h('span', { class: 'moved' }, say(text)) : h(k === '-' ? 'del' : 'ins', {}, say(text)));
+  return h('div', { class: 'value' }, ...known.lines.map((l) => h('div', { class: l.label ? 'line' : '' }, l.label ? h('span', { class: 'tag' }, `${say(l.label)}: `) : null, ...l.parts.map(put))),
+    known.more ? h('div', { class: 'tag' }, t.and(known.more)) : null);
+}
+
 /** The before and after of a change as nodes. */
-function body(change, t) {
+function body(change, t, s = null, lang = 'es') {
   const custom = api.describe;
   const show = (value) => {
     const own = custom ? custom(value, change) : null;
@@ -780,6 +840,8 @@ function body(change, t) {
   if (change.op === 'delete') return h('div', { class: 'value' }, h('del', {}, ...show(change.before)));
   if (change.path.endsWith('/@after')) return h('div', { class: 'value' }, h('span', { class: 'tag' }, t.moves));
   const own = custom && [change.before, change.after].some((v) => (custom(v, change) ?? null) !== null);
+  const short = own || !s ? null : glanced(s, change, t, lang);
+  if (short) return short;
   const before = own ? null : lines(change.before, t).join('\n');
   const after = own ? null : lines(change.after, t).join('\n');
   if (before !== null && before && after) return h('div', { class: 'value' }, ...pieces(words(before, after)));
@@ -837,8 +899,10 @@ li .where .go{padding:0;height:auto;min-height:24px;background:none;box-shadow:n
 li .where .go:hover{text-decoration:underline}
 @media (max-width:640px),(pointer:coarse){li .where .go{min-height:40px}}
 li .value{max-height:16em;overflow:auto;margin:4px 0;max-width:80ch}
+li .value.file{max-height:none;max-width:none;white-space:normal}
+.value .moved{box-shadow:inset 0 -1px 0 var(--ink-3)}
 li .why{margin:0 0 6px;max-width:72ch}
-li>.row>button.plain:first-child{margin-left:-8px}
+li>.row>button.plain:first-child,li>.row>.row:first-child>button.plain:first-child{margin-left:-8px}
 li.done{padding-top:3px;padding-bottom:3px}
 .because{gap:6px;margin:2px 0 4px}
 .because input{flex:1;min-width:0;height:28px;padding:0 8px;border:1px solid var(--line);border-radius:5px;background:transparent;color:inherit;font:inherit}
@@ -984,10 +1048,10 @@ class Panel extends Base {
       h('div', { class: 'where' },
         h('button', { type: 'button', class: 'go', 'data-key': change.id, onclick: (e) => { e.stopPropagation(); s.current = ''; s.select(change.id); } }, change.label || change.path, tag ? `. ${tag}` : ''),
         waits && change.status !== 'stale' ? null : h('span', { class: 'row' }, h('span', { class: 'state' }, state), waits ? null : buttons(s, change, t))),
-      waits ? body(change, t) : null,
+      waits ? body(change, t, s, langOf(this)) : null,
       change.status === 'stale' ? h('p', { class: 'why' }, t.why[change.stale_reason] ?? t.stale,
         change.current !== null && change.stale_reason === 'changed' ? `. ${t.now}: ${lines(change.current, t).join(' ').slice(0, 200)}` : '') : null,
-      waits ? buttons(s, change, t) : null,
+      waits ? h('span', { class: 'row' }, buttons(s, change, t), weighty(change) && comparer() ? h('button', { type: 'button', class: 'plain', 'data-key': `${change.id}compare`, onclick: (e) => { e.stopPropagation(); s.select(change.id); openCompare(s, change, t, e.currentTarget); } }, t.compare) : null) : null,
       waits && change.reason && !sameReason ? h('p', { class: 'why' }, change.reason) : null,
       waits ? null : reason(s, change, t));
   }
@@ -1208,7 +1272,7 @@ class Watch {
     dress(this.host.shadowRoot, NOTE);
     this.host.shadowRoot.replaceChildren(h('div', { class: 'note', role: 'group', 'aria-label': t.title },
       h('div', { class: 'where' }, change.label || change.path, change.op === 'insert' ? `. ${t.newItem}` : change.op === 'delete' ? `. ${t.gone}` : ''),
-      body(change, t),
+      body(change, t, this.store, this.lang || langOf(this.at)),
       change.status === 'stale' ? h('p', { class: 'why' }, t.why[change.stale_reason] ?? t.stale) : null,
       change.reason ? h('p', { class: 'why' }, change.reason) : null, problem(s, t),
       h('div', { class: 'row' }, buttons(s, change, t), more ? h('button', { type: 'button', class: 'plain', onclick: () => s.step(1) }, t.and(more)) : null)));

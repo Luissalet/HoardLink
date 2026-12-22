@@ -313,8 +313,8 @@ class _Bag:
         self.bag, self.total, self.solid = bag, total, solid
 
 
-def _weigh(w: str) -> float:
-    return 0.3 if w in _LITTLE else 1.0
+def _weigh(w: str) -> int:
+    return 3 if w in _LITTLE else 10                  # whole numbers: the same sum in any order
 
 
 def _bag_of(text: str) -> _Bag:
@@ -1161,7 +1161,10 @@ def _compare_table(a: Mapping[str, Any], b: Mapping[str, Any]) -> dict[str, Any]
                 return k
         return -1
 
-    name_a, name_b = key_col or (wordy(RA, len(CA)), wordy(RB, len(CB)))
+    named = key_col                                    # followed by its id, called by its name
+    if key_col and re.match(r"^(id|uid|uuid|key|clave)$", _fold(_squash(both(CB[key_col[1]])))):
+        named = next((pair for pair in linked if re.match(r"^(name|nombre|title|titulo|label|etiqueta)$", _fold(_squash(both(CB[pair[1]]))))), key_col)
+    name_a, name_b = named or (wordy(RA, len(CA)), wordy(RB, len(CB)))
 
     def row_name(r: Sequence[Any], k: int, n: int) -> dict[str, str]:
         v = at(r, k) if k >= 0 else None

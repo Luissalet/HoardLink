@@ -151,8 +151,8 @@ export function sentences(text, wide = null) {
   return { head, units, paragraphs: p + 1 };
 }
 
-const weigh = (w) => (LITTLE.has(w) ? 0.3 : 1);
-function bagOf(text) { const bag = new Map(); let total = 0; let solid = 0; for (const word of wordsOf(fold(text))) { bag.set(word, (bag.get(word) || 0) + 1); total += weigh(word); if (weigh(word) === 1) solid += 1; } return { bag, total, solid }; }
+const weigh = (w) => (LITTLE.has(w) ? 3 : 10);                         // whole numbers: the same sum in any order
+function bagOf(text) { const bag = new Map(); let total = 0; let solid = 0; for (const word of wordsOf(fold(text))) { bag.set(word, (bag.get(word) || 0) + 1); total += weigh(word); if (weigh(word) === 10) solid += 1; } return { bag, total, solid }; }
 function alike(a, b, near = false) {
   if (!a.total || !b.total) return 0;
   const [x, y] = a.bag.size <= b.bag.size ? [a, b] : [b, a]; let shared = 0;
@@ -509,7 +509,8 @@ function compareTable(a, b) {
   const { RA, RB } = plan;
   const colName = (c, k) => each((l) => squash(both(c, l)) || (l === 'es' ? `columna ${k + 1}` : `column ${k + 1}`));
   const wordy = (rows, width) => { for (let k = 0; k < width; k += 1) { const seen = rows.slice(0, 200).map((r) => cellText(r[k])).filter(Boolean); if (seen.length && seen.filter((v) => parseNumber(v) === null).length > seen.length * 0.7) return k; } return -1; };
-  const nameA = keyCol ? keyCol[0] : wordy(RA, CA.length); const nameB = keyCol ? keyCol[1] : wordy(RB, CB.length);
+  const called = (k) => fold(squash(both(CB[k]))); const said = keyCol && /^(id|uid|uuid|key|clave)$/.test(called(keyCol[1])) ? plan.linked.find(([, j]) => /^(name|nombre|title|titulo|label|etiqueta)$/.test(called(j))) : null; const named = said || keyCol;      // followed by its id, called by its name
+  const nameA = named ? named[0] : wordy(RA, CA.length); const nameB = named ? named[1] : wordy(RB, CB.length);
   const rowName = (r, k, n) => { const v = k >= 0 ? r[k] : null; const t = v === null || v === undefined ? '' : cut(cellText(v), 40); return each((l) => (t && !(keyCol && /^#?\d+$/.test(t) && t.length < 7) ? (typeof valueOf(v) === 'number' ? showCell(v, l) : t) : l === 'es' ? `fila ${n + 1}` : `row ${n + 1}`)); };
   const recordA = (r) => Object.fromEntries(CA.map((c, k) => [both(c) || String(k + 1), valueOf(r[k]) ?? null])); const recordB = (r) => Object.fromEntries(CB.map((c, k) => [both(c) || String(k + 1), valueOf(r[k]) ?? null]));
   const usedA = new Set(colB.filter((i) => i >= 0));
@@ -910,5 +911,33 @@ export function merge(a, b, keep = 'all', result = null) {
   const title = r.changes.find((c) => c.how === 'title'); return { ...Y, title: title && !ids.has(title.id) ? X.title : Y.title, blocks };
 }
 
+/** Long stretches that did not change, cut at a word: `side` -1 keeps the end, 1 the beginning, 0 both. */
+function around(text, side, room) {
+  const chars = [...text]; if (chars.length <= room * (side ? 1 : 2) + 12) return text;
+  const head = () => chars.slice(0, room).join('').replace(/\s+\S*$/, ''); const tail = () => chars.slice(-room).join('').replace(/^\S*\s+/, '');
+  return side < 0 ? '…' + tail() : side > 0 ? head() + '…' : head() + ' … ' + tail();
+}
+/** The changes short, for a card or a row: {summary, unknown, lines: [{id, label, parts}], more}. A text is one line, with what did not change
+ *  cut when it is long; `parts` as in a change, and '>' for what came from another place. `result` spares comparing again. */
+export function glance(a, b, { result = null, most = 6, chars = 420, room = 60, names = {} } = {}) {
+  const r = result || compare(a, b, { names }); const out = { summary: r.summary, unknown: r.unknown, same: r.same, lines: [], more: 0 }; const one = r.parts.length === 1 ? r.parts[0] : null;
+  if (one && one.as === 'text' && one.plan && one.plan.flow) {
+    const { flow, A, B } = one.plan; const full = (units, g) => textOf(units, ...g) + units[g[1]].tail; const parts = []; const seen = new Set(); let last = false;
+    const put = (k, s) => { const end = parts[parts.length - 1]; if (end && end[0] === k) end[1] += s; else if (s) parts.push([k, s]); };
+    for (const f of flow) {
+      if (f.same) { put('=', full(B, f.gb)); continue; } if (f.brk || f.side === 'from') continue; const { c } = f; if (!seen.has(c) && seen.size >= most) { last = true; break; } seen.add(c);
+      if (f.side === 'to') put('>', full(B, f.gb)); else if (c.op === 'remove') { const end = parts[parts.length - 1]; if (end && !/\s$/.test(end[1])) put('=', ' '); put('-', full(A, f.ga)); } else if (c.op === 'add') put('+', full(B, f.gb)); else { c.parts.forEach(([k, t]) => put(k, t)); put('=', B[f.gb[1]].tail); }
+    }
+    const size = parts.reduce((n, p) => n + p[1].length, 0); const cutting = size > chars;
+    out.lines = seen.size ? [{ id: '', label: null, parts: parts.map(([k, t], i) => [k, k === '=' && (cutting || last) ? around(t, i === 0 ? -1 : i === parts.length - 1 ? 1 : 0, room) : k === '=' ? t : around(t, 0, 200)]) }] : [];
+    out.more = r.changes.length - seen.size; return out;
+  }
+  const real = r.changes.filter((c) => !c.minor); const list = real.length ? real : r.changes;
+  const show = (v, called = '') => each((l) => cut(isObject(v) ? Object.entries(v).filter(([k, x]) => x !== null && x !== '' && !isObject(x) && !Array.isArray(x) && k !== 'id' && String(x) !== called).map(([, x]) => showValue(x, l)).join(', ') || called : showValue(v, l), 160));
+  out.lines = list.slice(0, most).map((c) => ({ id: c.id, label: c.label, parts: c.op === 'move' ? [['>', say('cambia de sitio', 'moves')]] : c.formula ? c.formula.map((f, k) => [k ? '+' : '-', f || show([c.before, c.after][k])])
+    : c.parts ? c.parts.map(([k, t]) => [k, around(t, 0, k === '=' ? room : 160)]) : [...(c.before !== null && c.before !== undefined ? [['-', show(c.before, both(c.label))]] : []), ...(c.after !== null && c.after !== undefined ? [['+', show(c.after, both(c.label))]] : [])] }));
+  out.more = r.changes.length - out.lines.length; return out;
+}
+
 export { LANGS, pieces as words };
-export default { compare, merge, plain, pieces, comparePixels };
+export default { compare, merge, plain, glance, pieces, comparePixels };

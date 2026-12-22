@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -22,12 +23,14 @@ from typing import Any, Iterable, Mapping, Optional
 from urllib.parse import unquote
 
 from ..atomic import write_text_atomic
-from ..fam_proposals import CLOSED, IDLE_READY_S, OPEN, PENDING, READY, STORE_FILE, WITHDRAWN, Proposals, _iso, _public
+from ..fam_proposals import BLOBS, CLOSED, IDLE_READY_S, OPEN, PENDING, READY, STORE_FILE, WITHDRAWN, Proposals, _iso, _mime, _public
 from .facets import Facet, Reply, Request, deny_anonymous
 
 logger = logging.getLogger("hoard_hub.proposals")
 
 ROUTE = "/api/proposals"
+#: What a person does to a proposal from the Hub's pages, by the tool of the app that does it. ``changes`` puts what they chose in place of a change.
+VERBS = {"decide": "proposal_decide", "why": "proposal_decide", "undo": "proposal_undo", "changes": "proposal_add"}
 REMOTE_EVERY_S = 60.0
 CATALOGUE_S = 120.0
 STATUSES = (OPEN, READY, CLOSED, WITHDRAWN)
@@ -331,7 +334,18 @@ class ProposalsFacet(Facet):
             return self.count()
         if len(parts) == 1:                      # an app's own list, so that <hoard-proposal endpoint="/api/proposals/cicero"> works here
             return self.list({"app": parts[0], "uri": req.q("uri"), "status": req.q("status") or f"{OPEN},{READY}", "limit": req.q("limit")})
+        if len(parts) == 3 and parts[1] == "blob":
+            return self.blob(parts[0], parts[2], req.q("mime"))
         return self.one(parts[0], parts[1]) if len(parts) == 2 else None
+
+    def blob(self, app_id: str, sha: str, mime: Any = "") -> Any:
+        """A proposed file, from the app's own folder: also when the app is stopped."""
+        app = self.hub.get(app_id) if re.fullmatch(r"[0-9a-f]{64}", sha) else None
+        file = Path(app.data_dir) / BLOBS / sha if app is not None and app.data_dir else None
+        if file is None or not file.is_file():
+            return {"ok": False, "status": 404, "code": "not_found", "error": "That file is no longer kept."}
+        return Reply(body=file.read_bytes(), content_type=_mime(mime), headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
+                                                                                "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})
 
     def post(self, req: Request) -> Optional[Any]:
         if not req.path.startswith(ROUTE + "/"):
@@ -341,11 +355,11 @@ class ProposalsFacet(Facet):
             return denied
         parts = [unquote(p) for p in req.path[len(ROUTE):].split("/") if p]
         body = req.body if isinstance(req.body, dict) else {}
-        if len(parts) != 3 or parts[2] not in ("decide", "undo", "why"):
+        if len(parts) != 3 or parts[2] not in VERBS:
             return {"ok": False, "status": 404, "error": "Not found."}
         who = req.caller()
         fields = {"decide": ("keep", "discard", "why"), "why": ("why", "changes")}.get(parts[2], ("changes",))
-        return self.act("proposal_undo" if parts[2] == "undo" else "proposal_decide", parts[0], parts[1], {k: body.get(k) for k in fields}, "person" if who == "ui" or body.get("by") == "person" else str(who))
+        return self.act(VERBS[parts[2]], parts[0], parts[1], {k: body.get(k) for k in fields}, "person" if who == "ui" or body.get("by") == "person" else str(who))
 
     # ------------------------------------------------------------------ tools
     @classmethod

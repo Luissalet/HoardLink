@@ -191,7 +191,7 @@ function update(n, i, born) {
 let settle = 0; const born0 = performance.now();
 function paint(n) {
   const t = n._t; if (!t) return; const ob = $('.ob', n), p = $('.p', n);
-  if (!G || t.past && !seen(t) && t.now !== 'same') { if (G) show(n, t, sketch(t)); return; }
+  if (!G || t.past && !seen(t) && t.now !== 'same') { if (G) show(n, t, sketch(t)); if (!G || !t.revision) return; }
   // Its place is held in its own material until it arrives, and it comes in where it was held.
   if (p && !p.firstChild) { ob.classList.add('espera'); p.innerHTML = icon(t.type); }
   preview(t, data => { if (n._t?.uri === t.uri && !n._gone) show(n, t, data); }, n);

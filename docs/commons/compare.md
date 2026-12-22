@@ -16,6 +16,8 @@ Nothing to load: `/api/family/gestures.js`, already in every page, defines the e
 const c = document.createElement('hoard-compare');
 c.data = { before, after };                                                   // both in the hand
 hoardGestures.compare(before, after, { title, labels: ['18:00', 'Now'], choose, onChoose, view, from });   // in a window
+hoardGestures.compare(before, after, { apply: (merged, { kept, discarded }) => save(merged) });           // chosen part by part, handed over with a button
+await hoardGestures.compare.glance(before, after, { most: 6 });     // short, for a card: {summary, lines: [{label, parts}], more}
 ```
 
 Each side is an address, a text, a block of a preview (`{as: 'table', columns, rows}`), a whole preview answer (`{type, title, blocks}`), a list of
@@ -32,6 +34,18 @@ records, any object, or `null` (there was nothing).
 Events: `hoard-compare` `{result, error?}`, `hoard-compare-go` `{change}`, `hoard-compare-choose` `{kept, discarded, merged}`. Members: `result`,
 `merged`, `next()`, `previous()`, `go(id)`, `keep(ids | 'all')`, `discard(ids | 'all')`. Keys, with the focus inside: J and K go through the changes, A keeps,
 X discards (as in the proposals), the arrows move the curtain or turn the solid, `+ - 0` zoom.
+
+`glance` (also exported by `compare.js`) gives a text as one line, with what did not change cut when it is long, and the rest as one line per change.
+`parts` is what a change has, plus `'>'` for what came from another place.
+
+## Where it already is
+
+- **The look** (Space): earlier versions in the card, each against the one of now. **Ctrl K**: «Compare» with two things selected, «What changed» with
+  one that has earlier versions, and «Compare with …» for what the tray holds.
+- **`<hoard-proposal>` and the Hub's review**: what changes inside an item, a table or a long text is listed one by one, pictures and solids
+  proposed as files are compared, and «Compare» opens the window, where only some of it can be kept: the mix takes the place of the change
+  (`POST …/<id>/changes`) and is kept.
+- **The desk's time bar**: on an earlier day things look as they were, when their app or the Hub kept that revision, and «See what changed» compares with now.
 
 ## The changes as data
 

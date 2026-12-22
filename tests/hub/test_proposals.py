@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -70,6 +71,23 @@ def test_every_app_in_one_list_and_a_decision_from_the_page(family):
     assert http(url + "/api/proposals/notes/zz", headers=page)[0] == 404
     own = http(url + "/api/proposals/notes?uri=hoard://notes/note/1", headers=page)[1]      # what <hoard-proposal> asks
     assert own["proposals"][0]["id"] == one
+
+
+def test_only_some_of_a_change_and_the_files_proposed(family):
+    hub, docs, p, asleep, _live = family
+    docs["1"]["meta"] = {"a": 1, "b": 1}
+    pid = p.open("hoard://notes/note/1", "Dos datos", changes=[{"path": "meta", "after": {"a": 2, "b": 2}, "split": False}])["id"]
+    p.ready(pid)
+    url, page = hub.config.url + "/api/proposals/notes", ui_headers(hub)
+    status, made = http(f"{url}/{pid}/changes", {"changes": [{"path": "meta", "after": {"a": 2, "b": 1}, "split": False}]}, page)      # what was chosen inside it
+    assert status == 200 and made["proposal"]["counts"]["total"] == 1                                    # in the place of the first one
+    assert http(f"{url}/{pid}/decide", {"keep": [made["changes"][0]["id"]]}, page)[0] == 200 and docs["1"]["meta"] == {"a": 2, "b": 1}
+    file = asleep.add_blob(b"\x89PNG", name="p.png", mime="image/png")
+    got = urllib.request.urlopen(urllib.request.Request(hub.config.url + f"/api/proposals/asleep/blob/{file['$blob']}?mime=image/png", headers=page))
+    assert got.read() == b"\x89PNG" and got.headers["Content-Type"] == "image/png"                        # its app is stopped
+    for wrong in (f"/api/proposals/asleep/blob/{'0' * 64}", "/api/proposals/asleep/blob/..%2Fproposals.db", f"/api/proposals/nadie/blob/{file['$blob']}"):
+        assert http(hub.config.url + wrong, headers=page)[0] == 404
+    assert http(hub.config.url + f"/api/proposals/asleep/blob/{file['$blob']}")[0] == 401
 
 
 def test_the_tools(family):

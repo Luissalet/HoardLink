@@ -14,12 +14,12 @@ const { el, icon, lang, reduced, shade, windowed } = kit;
 const TEXT = {
   es: { before: 'Antes', after: 'Después', together: 'Juntos', sides: 'Lado a lado', curtain: 'Cortina', blink: 'Parpadeo', difference: 'Diferencia', distance: 'Distancia', of: (a, b) => `${a} de ${b}`, next: 'Siguiente cambio', previous: 'Cambio anterior',
     all: 'Ver todo', only: 'Solo los cambios', loading: 'Comparando', down: 'pasa más abajo', up: 'pasa más arriba', above: 'estaba más arriba', below: 'estaba más abajo', was: (n) => `estaba en la fila ${n}`, field: 'Dato', keep: 'Conservar', discard: 'Descartar',
-    keepAll: 'Conservar todo', discardAll: 'Descartar todo', staying: (a, b) => `Se conservan ${a} de ${b}`, lost: 'Esa versión ya no está guardada', gone: 'Ya no existe', failed: 'No se pudo abrir', empty: 'vacío', change: 'Cambio', compare: 'Comparar',
+    keepAll: 'Conservar todo', discardAll: 'Descartar todo', apply: 'Conservar lo elegido', staying: (a, b) => `Se conservan ${a} de ${b}`, lost: 'Esa versión ya no está guardada', gone: 'Ya no existe', failed: 'No se pudo abrir', empty: 'vacío', change: 'Cambio', compare: 'Comparar',
     close: 'Cerrar', split: 'Aquí se parte', joined: 'Aquí se unía', dont: 'No sé comparar esto por dentro. Estas son las dos.', partial: 'Solo está comparado el principio.', none: 'No había nada', now: 'Ya no está',
     same: { paragraph: (n) => (n === 1 ? '1 párrafo igual' : `${n} párrafos iguales`), row: (n) => (n === 1 ? '1 fila igual' : `${n} filas iguales`), line: (n) => (n === 1 ? '1 línea igual' : `${n} líneas iguales`) } },
   en: { before: 'Before', after: 'After', together: 'Together', sides: 'Side by side', curtain: 'Curtain', blink: 'Blink', difference: 'Difference', distance: 'Distance', of: (a, b) => `${a} of ${b}`, next: 'Next change', previous: 'Previous change',
     all: 'Show all', only: 'Changes only', loading: 'Comparing', down: 'moves further down', up: 'moves further up', above: 'was further up', below: 'was further down', was: (n) => `was in row ${n}`, field: 'Field', keep: 'Keep', discard: 'Discard',
-    keepAll: 'Keep all', discardAll: 'Discard all', staying: (a, b) => `Keeping ${a} of ${b}`, lost: 'That version is no longer kept', gone: 'It no longer exists', failed: 'It could not be opened', empty: 'empty', change: 'Change', compare: 'Compare',
+    keepAll: 'Keep all', discardAll: 'Discard all', apply: 'Keep what I chose', staying: (a, b) => `Keeping ${a} of ${b}`, lost: 'That version is no longer kept', gone: 'It no longer exists', failed: 'It could not be opened', empty: 'empty', change: 'Change', compare: 'Compare',
     close: 'Close', split: 'Split here', joined: 'Joined here', dont: 'I cannot compare the inside of this. These are the two.', partial: 'Only the beginning is compared.', none: 'There was nothing', now: 'It is not there any more',
     same: { paragraph: (n) => (n === 1 ? '1 paragraph the same' : `${n} paragraphs the same`), row: (n) => (n === 1 ? '1 row the same' : `${n} rows the same`), line: (n) => (n === 1 ? '1 line the same' : `${n} lines the same`) } },
 };
@@ -39,6 +39,7 @@ sheet.replaceSync(`
 .pi .que{flex:1;min-width:0;padding-left:6px;color:var(--hoard-tinta-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pi .cuantos{color:var(--hoard-tinta-3);white-space:nowrap;min-width:46px;text-align:center}
 ins{text-decoration:none;color:inherit;background:var(--hoard-acento-velo);box-shadow:0 1px 0 var(--hoard-acento-bajo);box-decoration-break:clone;-webkit-box-decoration-break:clone;border-radius:1px}
 del{color:var(--hoard-quitado);text-decoration:line-through;text-decoration-thickness:1px}
+del+ins{margin-left:3px}
 [data-c]{cursor:pointer;scroll-margin:96px}
 .aqui{outline:2px solid var(--hoard-acento);outline-offset:2px;border-radius:2px}
 .tx .aqui,.dos .aqui{outline:none;background:var(--hoard-elegido);box-decoration-break:clone;-webkit-box-decoration-break:clone}.aqui ins{background:color-mix(in srgb,var(--hoard-acento) 34%,transparent)}.aqui del{background:var(--hoard-peligro-velo)}
@@ -408,10 +409,13 @@ export class CompareView {
   }
 }
 
-/** The comparison in a window over the page, like the look of Space. */
-export function openWindow(before, after, { title = '', choose = false, onChoose = null, labels = null, from = null, view = '' } = {}) {
-  const box = windowed('h-vistazo', title || t('compare'), {}); const node = document.createElement('hoard-compare'); node.style.height = '100%'; if (choose) node.setAttribute('choose', ''); if (view) node.setAttribute('view', view); if (labels) { node.setAttribute('before-label', labels[0]); node.setAttribute('after-label', labels[1]); }
-  if (onChoose) node.addEventListener('hoard-compare-choose', (e) => onChoose(e.detail)); node.data = { before, after };
-  box.panel.replaceChildren(el('div.cab', null, el('b.corta', null, title || t('compare')), el('span.crece'), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onclick: () => box.close() }, icon('x'))), el('div', { style: 'flex:1;min-height:0' }, node)); box.panel.style.display = 'flex'; box.panel.style.flexDirection = 'column'; box.panel.focus({ preventScroll: true });
-  box.key = (e) => { if (!e.composedPath().includes(node)) node.key(e); }; box.after = () => { if (from && from.isConnected && from.focus) from.focus({ preventScroll: true }); }; return { close: box.close, element: node };
+/** The comparison in a window over the page, like the look of Space. With `apply(merged, {kept, discarded})` a button hands over the mix of what was chosen and the window closes. */
+export function openWindow(before, after, { title = '', choose = false, onChoose = null, apply = null, applyLabel = '', labels = null, from = null, view = '' } = {}) {
+  const box = windowed('h-vistazo', title || t('compare'), {}); const node = document.createElement('hoard-compare'); node.style.height = '100%'; if (choose || apply) node.setAttribute('choose', ''); if (view) node.setAttribute('view', view); if (labels) { node.setAttribute('before-label', labels[0]); node.setAttribute('after-label', labels[1]); }
+  let chosen = null; const take = () => { if (!node.result) return; const every = node.result.changes.map((c) => c.id); const detail = chosen || { kept: every, discarded: [] }; if (!detail.kept.length) return; const { merged } = node; box.close(); apply(merged, detail); };
+  const hand = apply ? el('button.h-btn.h-btn-1', { type: 'button', disabled: true, title: 'Ctrl Enter', onclick: take }, applyLabel || t('apply')) : '';
+  if (apply) node.addEventListener('hoard-compare', () => { hand.disabled = !node.result || node.result.same; });
+  node.addEventListener('hoard-compare-choose', (e) => { chosen = e.detail; if (apply) hand.disabled = !chosen.kept.length; onChoose?.(e.detail); }); node.data = { before, after };
+  box.panel.replaceChildren(el('div.cab', null, el('b.corta', null, title || t('compare')), el('span.crece'), hand, el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onclick: () => box.close() }, icon('x'))), el('div', { style: 'flex:1;min-height:0' }, node)); box.panel.style.display = 'flex'; box.panel.style.flexDirection = 'column'; box.panel.focus({ preventScroll: true });
+  box.key = (e) => { if (apply && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); take(); } else if (!e.composedPath().includes(node)) node.key(e); }; box.after = () => { if (from && from.isConnected && from.focus) from.focus({ preventScroll: true }); }; return { close: box.close, element: node };
 }

@@ -91,3 +91,19 @@ def test_fields_have_their_name_and_a_picture_its_place():
         const inside = spot && x > 150 && x < 180 && y > 10 && y < 40; data.set(inside ? [200, 30, 30, 255] : [90 + x / 4 + n, 120 + n, 140 + y / 3 + n, 255], i * 4); } return { as: 'image', pixels: { width: w, height: h, data } }; };
       const same = pic(false); const r = c.compare(same, pic(true)); return { r: c.plain(r), none: c.compare(same, { ...same }).same };""")
     assert got["none"] and [c["how"] for c in got["r"]["changes"]] == ["region"] and got["r"]["changes"][0]["label"]["es"] == "Arriba a la derecha"
+
+
+def test_the_same_short_for_a_card():
+    look = "return c.glance(v[0], v[1], v[2]).lines.map((l) => [l.label && l.label.es, l.parts])"
+    assert run(look, "Hola a todos. Llueve. No hay llave.", "Hola a todas. Llueve.") == [[None, [["=", "Hola a "], ["-", "todos"], ["+", "todas"], ["=", ". Llueve. "], ["-", "No hay llave."]]]]
+    long = [f"La frase número {n} dice una cosa distinta de las otras {n * 7}." for n in range(40)]
+    after = [*long[:20], long[20].replace("distinta", "igual"), *long[21:]]
+    (_, parts), = run(look, " ".join(long), " ".join(after))
+    assert parts[1:3] == [["-", "distinta"], ["+", "igual"]] and parts[0][1].startswith("…") and parts[3][1].endswith("…") and len(parts[0][1]) < 70
+    # an item is called by its name, though it is followed by its id
+    was = [{"id": "a", "name": "Marta", "edad": 34}, {"id": "b", "name": "Hugo", "edad": 40}]
+    now = [{"id": "a", "name": "Marta", "edad": 35}, {"id": "c", "name": "Ana", "edad": 20}]
+    assert run(look, was, now) == [["Marta, edad", [["-", {"es": "34", "en": "34"}], ["+", {"es": "35", "en": "35"}]]], ["Hugo", [["-", {"es": "40", "en": "40"}]]],
+                                   ["Ana", [["+", {"es": "20", "en": "20"}]]]]
+    got = run("return c.glance(v[0], v[1], {most: 1})", was, now)
+    assert len(got["lines"]) == 1 and got["more"] == 2 and got["summary"]["es"] == "Marta, edad: 34 → 35, fila nueva, «Ana», fuera «Hugo»"

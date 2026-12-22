@@ -75,6 +75,10 @@ A change:
 | `GET /api/family/proposals/blob/<sha256>?mime=` | the content of a proposed file |
 | `GET /api/family/proposals.js` | the web element |
 
+To keep only some of a change, `POST …/<id>/changes` with the same `path` (and `anchor`, for a passage), the mixed value in `after` and
+`"split": false`: it takes the place of the waiting one, and then it is kept like any other. `<hoard-proposal>` does it from its «Compare»
+(`compare.md`).
+
 A decision answers `{"ok", "kept", "also_kept", "discarded", "also_discarded", "stale", "failed", "proposal"}`. What a
 kept change depends on is kept too; what depends on a discarded one is discarded too; undoing brings them back together.
 Besides the ones given in `depends_on`, a change depends on a new item of the same proposal when it lives inside it, moves
@@ -196,7 +200,8 @@ answer is kept.
 | `GET /api/proposals?status=&app=&uri=&limit=` | `{ok, counts: {proposals, pending}, apps, proposals}`, the latest first; `ready` ones without `status` |
 | `GET /api/proposals/count` | `{ok, proposals, pending, by_app}`, cheap, for a counter |
 | `GET /api/proposals/<app>/<id>` | whole; `"checked": false` when the app is stopped and the statuses are the last ones it left |
-| `POST /api/proposals/<app>/<id>/decide` · `/undo` | as in the app, which is started when it is stopped |
+| `POST /api/proposals/<app>/<id>/decide` · `/undo` · `/changes` | as in the app, which is started when it is stopped |
+| `GET /api/proposals/<app>/blob/<sha256>?mime=` | a proposed file, also when the app is stopped |
 | `GET /api/proposals.js` | the web element; `<hoard-proposal proposal="<id>" endpoint="/api/proposals/<app>">` works in the Hub's pages |
 
 Each entry adds `app_name`, `app_state` (`running`, `stopped`, `remote`) and `open`, an address for `POST /api/open`.

@@ -148,7 +148,9 @@ export const chosen = () => [...V.sel].map(thing).filter(Boolean);
 
 // -- previews: only what is in view, eight at a time ------------------------------------
 const PV = new Map(), waiting = new Map(); let busy = 0;
-export const seen = t => { const p = PV.get(t.uri); return p && p.rev === (t.revision || '') ? p.data : null; };
+// On an earlier day, what a thing looked like then: what the Hub or its app kept of that revision.
+const OLD = new Map(), old = t => t.past && t.now !== 'same' && t.revision ? t.uri + '|' + t.revision : '';
+export const seen = t => { if (old(t)) return OLD.get(old(t)) || null; const p = PV.get(t.uri); return p && p.rev === (t.revision || '') ? p.data : null; };
 export function preview(t, fn, who = t.uri) {
   const now = seen(t); if (now) return fn(now);
   waiting.set(who, {t, fn}); pump();
@@ -176,6 +178,10 @@ async function turn() {
   }
 }
 async function one(t) {
+  if (old(t)) {
+    if (!OLD.has(old(t))) { const was = await api('/api/things/preview?uri=' + encodeURIComponent(t.uri) + '&revision=' + encodeURIComponent(t.revision)); OLD.set(old(t), was.ok && was.blocks?.length ? was : null); }
+    return OLD.get(old(t));
+  }
   const rev = t.revision || '', kept = await get('pv', t.uri);
   if (kept?.rev === rev && kept.data?.blocks?.length) { PV.set(t.uri, kept); return kept.data; }
   const res = await api('/api/things/preview?uri=' + encodeURIComponent(t.uri));
