@@ -208,16 +208,17 @@ def tidy(raw: Any) -> dict[str, Any]:
     doc.pop("enabled", None)
     doc["when"] = dict(doc["when"]) if isinstance(doc.get("when"), dict) else {}
     doc["with"] = dict(doc["with"]) if isinstance(doc.get("with"), dict) and doc["with"].get("from") else None
-    doc["only"] = [dict(c) for c in doc.get("only") or [] if isinstance(c, dict) and c.get("field")]
+    listed = {k: doc[k] if isinstance(doc.get(k), (list, tuple)) else [] for k in ("only", "steps")}
+    doc["only"] = [dict(c) for c in listed["only"] if isinstance(c, dict) and c.get("field")]
     steps, seen = [], set()
-    for step in doc.get("steps") or []:
+    for step in listed["steps"]:
         if not isinstance(step, dict):
             continue
         step = dict(step)
         sid = str(step.get("id") or "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", sid) or sid in seen:
             n = 1
-            while f"s{n}" in seen or any(isinstance(s, dict) and s.get("id") == f"s{n}" for s in doc["steps"]):
+            while f"s{n}" in seen or any(isinstance(s, dict) and s.get("id") == f"s{n}" for s in listed["steps"]):
                 n += 1
             sid = f"s{n}"
         seen.add(sid)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -222,6 +223,42 @@ def test_a_proposal_waits_for_a_yes(family):
     assert facet.decide({"run": run["id"], "decision": "keep"})["status"] == 409
     names = [b["name"]["es"] for b in facet.buttons("palette", uri="hoard://reader/article/1")["buttons"]]
     assert names == ["Propón"] and facet.buttons("palette")["buttons"] == [] and facet.buttons("palette", uri="hoard://slides/deck/1")["buttons"] == []
+
+
+def test_a_yes_said_several_times_at_once_is_done_once(family):
+    add, new_hub = family
+    reader, slides = add("reader", READER), _slides(add)
+    reader.put("article", "1", "Café", "# Café", updated=_iso())
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    facet = hub.facet("shortcuts")
+    doc = {"name": "Propón", "when": {"on": "button"}, "with": {"from": "selected", "app": "reader", "kind": "article", "type": "page"}, "steps": [TO_DECK], "result": "propose", "on": True}
+    ident = facet.save(doc)["shortcut"]["id"]
+    read, seen = facet.store.run, threading.Barrier(6)
+
+    def together(run_id):                                                # everyone reads it before anyone writes, if nothing prevents it
+        run = read(run_id)
+        try:
+            seen.wait(0.3)
+        except threading.BrokenBarrierError:
+            pass
+        return run
+    run = _run(hub, facet.run({"id": ident, "uri": "hoard://reader/article/1"})["run"]["id"], "waiting")
+    facet.store.run, got = together, []
+    threads = [threading.Thread(target=lambda: got.append(facet.decide({"run": run["id"], "decision": "keep"}))) for _ in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    facet.store.run = read
+    assert sorted(bool(g["ok"]) for g in got) == [False] * 5 + [True]
+    _run(hub, run["id"])
+    assert len(slides.calls) == 1
+
+
+def test_a_document_written_wrong_is_told_and_not_an_error(family):
+    _add, new_hub = family
+    facet = new_hub().facet("shortcuts")
+    for doc in ({"steps": 5}, {"steps": {"a": 1}, "only": 3}, {"steps": "no"}, 7):
+        assert facet.check(doc)["doc"]["steps"] == [] and facet.attempt({"doc": doc})["status"] == 400
 
 
 def test_look_before_and_after_trying_it(family):

@@ -42,6 +42,11 @@ def test_projects_places_and_undo(family):  # noqa: F811
     assert not desk.undo({"undo": named["undo"]})["ok"] and not desk.place({"uris": []})["ok"] and not desk.place({"uris": [A], "project": "no"})["ok"]
 
 
+def test_a_list_with_other_things_in_it_takes_the_addresses(family):  # noqa: F811
+    desk = _desk(family)[2]
+    assert desk._uris([1, None, {"a": 1}, "x", "hoard://a/b/c", "hoard://a/b/c"]) == ["hoard://a/b/c"]
+
+
 def test_order_and_hidden_things(family):  # noqa: F811
     _reader, _hub, desk = _desk(family)
     one, two = desk.project({"title": "Uno"})["project"], desk.project({"title": "Dos"})["project"]

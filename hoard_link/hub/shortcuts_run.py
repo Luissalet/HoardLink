@@ -184,6 +184,7 @@ class Runner:
         self._wake = threading.Condition(self._lock)
         self._threads: list[threading.Thread] = []
         self._active: set[str] = set()
+        self._deciding = threading.Lock()
         self._closing = False
 
     # -- life -----------------------------------------------------------------------------------------------------------
@@ -370,6 +371,10 @@ class Runner:
     def decide(self, run_id: str, decision: str, args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         """``keep`` (do it), ``discard``, ``undo`` (a discarded one waits again), ``again`` (a failed or lost step), ``skip`` (take the lost
         step as done) and ``answer`` (``args`` has what it asked for)."""
+        with self._deciding:                                             # said twice at once, it is done once
+            return self._decide(run_id, decision, args)
+
+    def _decide(self, run_id: str, decision: str, args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         run = self.store.run(run_id)
         if run is None:
             return {"ok": False, "status": 404, "error": "Ese encargo ya no está / that run is gone"}

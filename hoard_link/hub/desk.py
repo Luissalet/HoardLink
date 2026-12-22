@@ -336,7 +336,7 @@ class DeskFacet(Facet):
     @staticmethod
     def _uris(value: Any) -> list[str]:
         value = [value] if isinstance(value, str) else value if isinstance(value, list) else []
-        return [u for u in dict.fromkeys(value) if isinstance(u, str) and u.startswith("hoard://")][:5000]
+        return list(dict.fromkeys(u for u in value if isinstance(u, str) and u.startswith("hoard://")))[:5000]
 
     def _place(self, uris: list[str], project: Optional[str]) -> list[list[Any]]:
         steps = []
