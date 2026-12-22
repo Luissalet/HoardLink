@@ -40,7 +40,7 @@ be taken out. Enter keeps it.
 | Console, failed requests | the last 30 and 20, with what was sent and what came back |
 | Version, window | version, commit and build; size, density, theme and language |
 | State of the page | what it keeps in the browser, its fields and where it was scrolled |
-| Data on screen | the answers of the app that this screen was drawn with, asked again on the spot: with them the screen can be drawn the same in another copy |
+| Data on screen | the answers of the app that this screen was drawn with (what it read is asked again on the spot): with them the screen can be drawn the same in another copy |
 
 Passwords, tokens and keys are never read.
 

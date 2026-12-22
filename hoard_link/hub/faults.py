@@ -172,6 +172,8 @@ class FaultsFacet(Facet):
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect())
         self._stop = threading.Event()
         self._wake = threading.Event()
+        self._ask_again = 0.0
+        self._looked = 0.0
         self.own = _OwnSite(self, Path(__file__).resolve().parents[2])
 
     def start(self) -> None:
@@ -191,6 +193,7 @@ class FaultsFacet(Facet):
         while not self._stop.is_set():
             try:
                 self._hand_over()
+                self._follow()
                 if time.time() - swept > 3600:
                     swept = time.time()
                     self.sweep()
@@ -388,7 +391,7 @@ class FaultsFacet(Facet):
                 "closed_by": row["closed_by"], "first_at": row["first_at"], "last_at": row["last_at"], "times": row["times"], "days": len(json.loads(row["days"])), "back": bool(row["back"]),
                 "affects": list(json.loads(row["affects"]))[:4], "after": [s.split("|", 1)[1] for s in steps][:3], "place": detail.get("place") or {}, "version": row["version"], "commit": row["commit_last"],
                 "picture": f"{ROUTE}/{row['id']}/picture" if report.get("picture") else None, "box": report.get("zone"), "wrong": [w.get("kind") for w in (report.get("place") or {}).get("wrong") or []][:4],
-                "how": event.get("how") or "", "work": {k: work.get(k) for k in ("state", "text", "repeated", "cause", "summary", "piece", "branch", "commit", "refusal", "tried", "missing", "at", "before", "after", "files") if work.get(k) is not None}}
+                "how": event.get("how") or "", "work": {k: work.get(k) for k in ("state", "text", "repeated", "cause", "summary", "piece", "branch", "commit", "refusal", "tried", "missing", "at", "when", "before", "after", "files") if work.get(k) is not None}}
 
     def listing(self, app: str = "", everything: bool = False, closed: bool = False, limit: int = SHOWN) -> dict[str, Any]:
         """The short list: ``faults`` bother somebody, ``minor`` is how many are left out, ``closed`` what stopped lately."""
@@ -488,6 +491,9 @@ class FaultsFacet(Facet):
         with self._lock:
             row = self._row(ident)
             kept = {**json.loads(row["work"]), **work}
+            if status in (CLOSED, FIXED) and kept.get("state") == "queued":
+                self._withdraw(kept)
+                kept = {k: v for k, v in kept.items() if k not in ("state", "mark", "when")}
             self.db.execute("UPDATE faults SET status = ?, closed_by = ?, told = ?, passes = 0, changed_at = ?, work = ?, back = back + ? WHERE id = ?",
                             (status, by if status in (CLOSED, FIXED) else "", None if status != CLOSED else row["told"], time.time(), json.dumps(kept, ensure_ascii=False), int(status == OPEN and row["status"] in (FIXED, CLOSED)), ident))
             for cause in json.loads(row["detail"]).get("causes") or [] if status in (CLOSED, FIXED) else []:
@@ -497,7 +503,7 @@ class FaultsFacet(Facet):
 
     def forget(self, ident: str) -> dict[str, Any]:
         with self._lock:
-            self._row(ident)
+            self._withdraw(json.loads(self._row(ident)["work"]))
             self.db.execute("DELETE FROM faults WHERE id = ?", (ident,))
         shutil.rmtree(self.folder / ident, ignore_errors=True)
         self.hub.events.emit("faults.changed", {"id": ident}, source="hub")
@@ -531,31 +537,118 @@ class FaultsFacet(Facet):
             return None
 
     def _hand_over(self) -> None:
-        """Reports nobody has taken yet go to Faustus; while it is off they wait here."""
-        rows = self.db.query("SELECT id, app, es, en, work FROM faults WHERE status = 'open' AND by = 'person' AND work = '{}' ORDER BY first_at LIMIT 20")
+        """Reports nobody has taken yet go to Faustus; while it is off, or does not know how to take them, they wait here."""
+        if time.time() < self._ask_again:
+            return
+        rows = self.db.query("SELECT * FROM faults WHERE status = 'open' AND by = 'person' AND work = '{}' ORDER BY first_at LIMIT 20")
         for row in rows:
-            answer = self._faustus("/api/faults/take", {"id": row["id"], "app": row["app"], "title": {"es": row["es"], "en": row["en"]}})
-            if answer is None:
+            answer = self._give(row, "tonight")
+            if answer is None or not answer.get("ok"):
+                self._ask_again = time.time() + (300 if answer is None or answer.get("status") == 503 else 3600)
                 return
-            if answer.get("ok"):
-                with self._lock:
-                    self.db.execute("UPDATE faults SET work = ? WHERE id = ? AND work = '{}'", (json.dumps({"state": answer.get("state") or "queued", "at": time.time()}), row["id"]))
-            elif answer.get("status") == 404:                         # a Faustus that does not know how yet
-                return
+            work = {"state": answer.get("state") or "queued", "at": time.time(), **({"mark": answer["mark"], "when": "tonight"} if answer.get("mark") else {})}
+            with self._lock:
+                self.db.execute("UPDATE faults SET work = ? WHERE id = ? AND work = '{}'", (json.dumps(work), row["id"]))
+                left = self.db.one("SELECT status FROM faults WHERE id = ?", (row["id"],))
+            if left is None or left["status"] in (CLOSED, FIXED):      # taken back while it was on its way
+                self._withdraw(work)
+        if rows:
+            self.hub.events.emit("faults.changed", {}, source="hub")
+
+    def _give(self, row: Any, when: str, **more: Any) -> Optional[dict[str, Any]]:
+        """One fault to Faustus: to be repeated and mended by a Faustus that knows how, else to its night queue, from where it
+        comes back in writing: the cause, the place and the change."""
+        answer = self._faustus("/api/faults/take", {"id": row["id"], "app": row["app"], "title": {"es": row["es"], "en": row["en"]}, "when": when, **more})
+        if answer is None or answer.get("status") not in (401, 403, 404):
+            return answer
+        night = self.hub.facet("night")
+        if night is None:
+            return answer
+        es = getattr(self.hub.config, "language", "es") != "en"
+        sent = night._json("POST", "/queue", {"title": f"{row['app_name'] or row['app']}: {row['es' if es else 'en']}"[:180], "instruction": self.brief(row, es), "when": when, "source": "fault"})
+        mark = str((sent.get("mark") or {}).get("id") or "")
+        return {"ok": True, "state": "queued", "mark": mark} if sent.get("ok") and mark else {**sent, "ok": False}
+
+    def _withdraw(self, work: dict[str, Any]) -> None:
+        """What is over, or was taken back, does not wait for the night any more."""
+        night = self.hub.facet("night") if work.get("mark") and work.get("state") == "queued" else None
+        if night is not None:
+            threading.Thread(target=night._json, args=("POST", f"/queue/{work['mark']}/remove"), daemon=True, name="hub-faults-withdraw").start()
+
+    def _follow(self) -> None:
+        """What the night made of the faults it was given."""
+        waiting = {w["mark"]: r["id"] for r in self.db.query("SELECT id, work FROM faults WHERE status = 'open' AND work LIKE '%\"mark\"%'") if (w := json.loads(r["work"])).get("state") == "queued" and w.get("mark")}
+        night = self.hub.facet("night") if waiting else None
+        if night is None or time.time() - self._looked < 110:
+            return
+        self._looked = time.time()
+        found = night._json("GET", "/deliveries", timeout=12)
+        for piece in found.get("pieces") or []:
+            if piece.get("mark") in waiting:
+                self.work(waiting[piece["mark"]], {"state": "written", "piece": piece["id"]})
+        for piece in [*(found.get("questions") or []), *(found.get("not_delivered") or [])]:
+            if piece.get("mark") in waiting:
+                why = str(piece.get("question") or piece.get("reason") or "")[:600]
+                self.work(waiting[piece["mark"]], {"state": "no_change", "refusal": {"es": why, "en": why}})
+
+    def brief(self, row: Any, es: bool = True) -> str:
+        """A fault told in the words of whoever has to mend it, with the code of the places that explain it."""
+        t = (lambda a, b: a) if es else (lambda a, b: b)
+        detail = json.loads(row["detail"])
+        report = detail.get("report") or {}
+        place, window, lang = report.get("place") or {}, report.get("window") or {}, 0 if es else 1
+        causes = [json.loads(r["detail"]).get("event") for c in detail.get("causes") or [] if (r := self.db.one("SELECT detail FROM faults WHERE id = ?", (c,)))]
+        events = [e for e in (detail.get("event"), *causes) if e]
+        out = [t(f"Algo va mal en {row['app_name'] or row['app']}: «{row['es']}». Escribe la causa, el fichero y la línea, el cambio exacto (el código de antes y el de después) y cómo comprobarlo. "
+                 "Usa solo el código y los datos de aquí. Si no bastan para saberlo, dilo y di qué falta.",
+                 f"Something is wrong in {row['app_name'] or row['app']}: “{row['en']}”. Write the cause, the file and the line, the exact change (the code before and after) and how to check it. "
+                 "Use only the code and the data given here. If they are not enough to know, say so and say what is missing.")]
+        size = "×".join(str(window[k]) for k in ("width", "height") if window.get(k))
+        out.append("\n".join(f"{k}: {v}" for k, v in (
+            (t("Pantalla", "Screen"), report.get("screen") or ", ".join(list(json.loads(row["affects"]))[:3])), (t("Versión", "Version"), " ".join(filter(None, (row["version"], row["commit_last"][:9])))),
+            (t("Ventana", "Window"), " ".join(filter(None, (size, str(window.get("theme") or ""), str(window.get("lang") or ""))))),
+            (t("Cómo verlo", "How to see it"), str((detail.get("event") or {}).get("how") or "")[:500])) if v))
+        if place:
+            named = " ".join(filter(None, (str(place.get("role") or place.get("tag") or ""), f"«{str(place['name'])[:80]}»" if place.get("name") else "", f"({str(place['sel'])[:160]})" if place.get("sel") else "")))
+            wrong = [": ".join(filter(None, (_WRONG.get(w.get("kind"), (str(w.get("kind")),) * 2)[lang], ", ".join(f"{k} {str(v)[:80]}" for k, v in w.items() if k not in ("kind", "sel") and isinstance(v, (str, int, float))))))
+                     for w in place.get("wrong") or [] if isinstance(w, dict)][:4]
+            out.append(f"{t('Elemento', 'Element')}: {named}" + "".join(f"\n- {w}" for w in wrong))
+        for event in events[:2]:
+            if event.get("kind") != "note":
+                trace = str(event.get("trace") or event.get("stack") or "").strip()
+                out.append(f"{t('Error', 'Error')}: {event.get('name') or ''} {str(event.get('message') or '')[:300]}".rstrip() + (f"\n```\n{trace[-700:]}\n```" if trace else ""))
+        asked = [r for r in [*(report.get("requests") or [])[-3:], *[e["request"] for e in events if e.get("request")]] if isinstance(r, dict)]
+        if asked:
+            out.append(t("Peticiones que fallaron", "Requests that failed") + "".join(f"\n- {line}" for line in dict.fromkeys(f"{r.get('method')} {str(r.get('path') or '')[:160]} {r.get('status') or r.get('error') or ''}".rstrip() for r in asked)))
+        steps = [str(s.get("text") or "")[:120] for s in (report.get("steps") or [])[-8:] if isinstance(s, dict) and s.get("text")] or [s.replace("|", " «", 1) + "»" for s in list(json.loads(row["steps"]))[:4]]
+        if steps:
+            out.append(t("Lo que se hizo antes", "What was done before") + "".join(f"\n{n}. {s}" for n, s in enumerate(steps, 1)))
+        room, folder = 3900 - len("\n\n".join(out)), self._folder_of(row["app"])
+        for spot in self.where(row, detail)[:3]:
+            code = _around(folder, spot)
+            piece = f"{spot['file']}:{spot['line']} ({spot['why'][t('es', 'en')]})" + (f"\n```\n{code}\n```" if code else "")
+            if len(piece) + 2 > room:
+                break
+            room -= len(piece) + 2
+            out.append(piece)
+        return "\n\n".join(out)[:3990]
 
     def repair(self, ident: str, body: dict[str, Any]) -> dict[str, Any]:
         row = self._row(ident)
-        answer = self._faustus("/api/faults/take", {"id": ident, "app": row["app"], "title": {"es": row["es"], "en": row["en"]}, "when": body.get("when") or "now", "asked": True})
+        when = "tonight" if body.get("when") == "tonight" else "now"
+        answer = self._give(row, when, asked=True)
         if answer is None:
             return {"ok": False, "status": 503, "code": "faustus_unavailable", "error": "Faustus no contesta ahora / Faustus does not answer now"}
+        if answer.get("status") in (401, 403, 404):
+            return {"ok": False, "status": 409, "code": "faustus_older", "error": "Este Faustus todavía no arregla averías / This Faustus does not mend faults yet"}
         if not answer.get("ok"):
             return {"ok": False, "status": 409, "error": str(answer.get("error") or f"HTTP {answer.get('status')}")}
-        return self.set_status(ident, WORKING if answer.get("state") == "working" else row["status"], state=answer.get("state") or "queued", at=time.time())
+        return self.set_status(ident, WORKING if answer.get("state") == "working" else row["status"], state=answer.get("state") or "queued", at=time.time(), **({"mark": answer["mark"], "when": when} if answer.get("mark") else {}))
 
     def work(self, ident: str, body: dict[str, Any]) -> dict[str, Any]:
         """How it goes, from Faustus: ``{state, repeated?, cause?, summary?, piece?, branch?, commit?, refusal?, before?, after?}``."""
         state = str(body.get("state") or "")
-        status = {"queued": OPEN, "repeating": WORKING, "mending": WORKING, "proposed": PROPOSED, "kept": KEPT, "not_repeated": OPEN, "no_change": OPEN, "discarded": OPEN, "undone": PROPOSED, "failed": OPEN}.get(state)
+        status = {"queued": OPEN, "repeating": WORKING, "mending": WORKING, "written": OPEN, "proposed": PROPOSED, "kept": KEPT, "not_repeated": OPEN, "no_change": OPEN, "discarded": OPEN, "undone": PROPOSED, "failed": OPEN}.get(state)
         if status is None:
             return {"ok": False, "status": 400, "error": "unknown state"}
         row = self._row(ident)
@@ -671,7 +764,7 @@ class FaultsFacet(Facet):
              "inputSchema": {"type": "object", "properties": {"app": text, "words": {**text, "description": "What is wrong, one sentence in Spanish."}, "words_en": text, "by": {**text, "description": "Who found it: usuarios, guardia…"},
                                                               "screen": text, "how": {**text, "description": "How to see it."}, "key": {**text, "description": "What makes it the same one next time."},
                                                               "severity": {"type": "integer", "enum": [1, 2, 3]}, "commit": text}, "required": ["app", "words"]}},
-            {"name": "hub_fault_repair", "description": "Have Faustus repeat a fault in a copy of the app and mend it in a branch, now or tonight. Keywords: arregla esa avería, fix it.",
+            {"name": "hub_fault_repair", "description": "Give a fault to Faustus, now or for tonight. It comes back with the cause, the place in the source and the change, to keep or discard. Keywords: arregla esa avería, fix it.",
              "inputSchema": {"type": "object", "properties": {"id": text, "when": {"type": "string", "enum": ["now", "tonight"]}}, "required": ["id"]}},
             {"name": "hub_fault_close", "description": "Close a fault that is over, or open it again.",
              "inputSchema": {"type": "object", "properties": {"id": text, "open": {"type": "boolean", "description": "true opens it again."}}, "required": ["id"]}},
@@ -689,6 +782,18 @@ class FaultsFacet(Facet):
                                       {**self.listing(str(a.get("app") or ""), bool(a.get("all")), bool(a.get("closed"))), "now": self.now(str(a.get("app") or ""))}),
                 "hub_fault_note": guarded(lambda a: self.note(str(a.get("app") or ""), a)), "hub_fault_repair": guarded(lambda a: self.repair(str(a.get("id") or ""), a)),
                 "hub_fault_close": guarded(lambda a: self.set_status(str(a.get("id") or ""), OPEN if a.get("open") else CLOSED))}
+
+
+def _around(folder: Optional[Path], spot: dict[str, Any], before: int = 5, after: int = 7) -> str:
+    """The lines of the source around a place."""
+    try:
+        path = (folder / spot["file"]).resolve()
+        path.relative_to(folder.resolve())
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except (OSError, ValueError, AttributeError):
+        return ""
+    first = max(0, int(spot["line"]) - 1 - before)
+    return "\n".join(line[:180] for line in lines[first:int(spot["line"]) + after])[:1100]
 
 
 def _top(counts: dict[str, int], limit: int = 12) -> dict[str, int]:

@@ -24,7 +24,7 @@
     if (f.status === 'fixed' || f.status === 'closed') return L({es: (ENDED[f.closed_by] || ENDED.person)[0], en: (ENDED[f.closed_by] || ENDED.person)[1]});
     if (f.status === 'proposed') return tr('hay un arreglo', 'there is a fix');
     if (f.status === 'kept') return tr('arreglada, falta volver a abrir la app', 'fixed, the app has to be opened again');
-    return ({queued: tr('en cola para arreglar', 'waiting to be mended'), repeating: tr('repitiéndola en una copia', 'repeating it in a copy'), mending: tr('buscando el arreglo', 'looking for the fix'),
+    return ({queued: w.when === 'tonight' ? tr('en la cola de esta noche', 'in the queue for tonight') : tr('en cola para arreglar', 'waiting to be mended'), written: tr('el arreglo está escrito', 'the fix is written'), repeating: tr('repitiéndola en una copia', 'repeating it in a copy'), mending: tr('buscando el arreglo', 'looking for the fix'),
       not_repeated: tr('no se ha podido repetir', 'it could not be repeated'), no_change: tr('sin arreglo todavía', 'no fix yet'), failed: tr('no se pudo intentar', 'it could not be tried'), discarded: tr('arreglo descartado', 'fix discarded')})[w.state] || '';
   }
   const post = async (path, body = {}) => { const res = await api(path, body).catch(error => ({ok: false, error: String(error)})); if (!res?.ok) toast(res?.error || tr('No se pudo', 'It could not be done'), 'err'); await load(); return res; };
@@ -36,7 +36,7 @@
   function actions(f) {
     const row = el('span', 'av-acts'), w = f.work || {};
     if (f.status === 'proposed' && w.piece) row.append(button(tr('Conservar', 'Keep'), 'h-btn h-btn-1 h-btn-s', b => decide(f, 'keep', b)), button(tr('Descartar', 'Discard'), 'h-btn h-btn-0 h-btn-s', b => decide(f, 'discard', b)));
-    else if (f.status === 'open') row.append(...(['queued'].includes(w.state) ? [] : [button(tr('Arreglar', 'Mend'), 'h-btn h-btn-s', b => { b.disabled = true; post(`/api/faults/${f.id}/repair`, {when: 'now'}); })]), button(tr('Cerrar', 'Close'), 'h-btn h-btn-0 h-btn-s', () => post(`/api/faults/${f.id}/close`)));
+    else if (f.status === 'open') row.append(...(['queued', 'written'].includes(w.state) ? [] : [button(tr('Arreglar', 'Mend'), 'h-btn h-btn-s', b => { b.disabled = true; post(`/api/faults/${f.id}/repair`, {when: 'now'}); })]), button(tr('Cerrar', 'Close'), 'h-btn h-btn-0 h-btn-s', () => post(`/api/faults/${f.id}/close`)));
     else if (f.status === 'kept') row.append(button(tr('Abrir la app', 'Open the app'), 'h-btn h-btn-s', () => window.hubOpenApplication?.(f.app)));
     else if (f.status !== 'working') row.append(button(tr('Sigue mal', 'Still wrong'), 'h-btn h-btn-0 h-btn-s', () => post(`/api/faults/${f.id}/reopen`)));
     else row.append(el('span', 'h-carga', ''));
@@ -67,11 +67,12 @@
       else for (const [src, label] of [[w.before, tr('Antes', 'Before')], [w.after, tr('Después', 'After')]]) { const fig = el('figure'), img = el('img'); img.src = src; img.alt = label; fig.append(img, el('figcaption', '', label)); pair.append(fig); }
       left.append(pair);
     } else if (f.picture) {
-      const frame = el('div', 'av-foto'), img = el('img'); img.src = f.picture; img.alt = L(f.title); frame.append(img); const p = r.picture || {}, zone = r.zone;
+      const frame = el('div', 'av-foto'), img = el('img'); img.src = f.picture; img.alt = L(f.title); frame.append(img); const p = r.picture || {}, zone = r.zone; if (p.whole && p.size) frame.style.maxWidth = `${Math.round(560 * p.size[0] / p.size[1])}px`;
       if (zone && p.whole && p.size) { const m = el('i'); m.style.cssText = `left:${100 * zone[0] / p.size[0]}%;top:${100 * zone[1] / p.size[1]}%;width:${100 * zone[2] / p.size[0]}%;height:${100 * zone[3] / p.size[1]}%`; frame.append(m); }
       left.append(frame);
     }
     if (w.summary) right.append(section(tr('El arreglo', 'The fix'), el('p', '', L(w.summary)), ...(w.files?.length ? [rows(w.files)] : [])));
+    if (w.state === 'written' && w.piece) { const page = el('iframe', 'av-escrito'); page.src = `/api/night/deliveries/${w.piece}/preview`; page.title = tr('El arreglo', 'The fix'); page.setAttribute('sandbox', ''); right.append(section(tr('El arreglo', 'The fix'), page)); }
     if (w.cause) right.append(section(tr('La causa', 'The cause'), el('p', '', L(w.cause))));
     if (w.state === 'not_repeated') right.append(section(tr('Lo que se probó', 'What was tried'), ...(w.tried?.length ? [rows(w.tried.map(L))] : []), ...(w.missing ? [el('p', '', L(w.missing))] : [])));
     else if (w.refusal) right.append(section(tr('Por qué no hay arreglo', 'Why there is no fix'), el('p', '', L(w.refusal))));

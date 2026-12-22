@@ -36,10 +36,17 @@ sets the property that looks off; the component that writes that text, also thro
 | `POST /api/faults/note` `{app, words, by, how?, screen?, severity?, key?}` | |
 | `POST /api/faults/<id>/repair` `{when: "now" \| "tonight"}` | hands it to Faustus |
 | `POST /api/faults/<id>/close`, `/reopen` | |
-| `POST /api/faults/<id>/work` | how the repair goes, from Faustus: `state` is `queued`, `repeating`, `mending`, `proposed`, `kept`, `not_repeated`, `no_change`, `discarded`, `undone` or `failed` |
+| `POST /api/faults/<id>/work` | how the repair goes, from Faustus: `state` is `queued`, `written`, `repeating`, `mending`, `proposed`, `kept`, `not_repeated`, `no_change`, `discarded`, `undone` or `failed` |
 
-Apps use `/report`, `/seen`, `/here`, `/told`, `/still` and `/forget` with their own token. Reports are handed to Faustus on their
-own (`POST /api/faults/take`), and wait while it is off.
+Apps use `/report`, `/seen`, `/here`, `/told`, `/still` and `/forget` with their own token.
+
+## To Faustus
+
+What somebody pointed at goes to Faustus on its own, and waits here while it is off; anything else in the list goes with
+«Mend» (`/repair`). A Faustus that takes faults (`POST /api/faults/take`) repeats it and leaves a change to keep. Any other gets it in its
+night queue ([night.md](night.md)) as `brief()` tells it: what is wrong, the element, the error, the requests, the steps and the code around the
+three likeliest places. `work.mark` is its place in that queue; it leaves it when the fault is closed or taken back. In the
+morning `work.state` is `written` and `work.piece` the night's page with the cause and the change, which opens inside the line.
 
 Tools: `hub_faults`, `hub_fault_note`, `hub_fault_repair`, `hub_fault_close`. Events: `fault.reported` `{id, app, title}`,
 `faults.changed`. Data: `<data>/faults.db` and `<data>/faults/<id>/`; what ended leaves after 45 days.

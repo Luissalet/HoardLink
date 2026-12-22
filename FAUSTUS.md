@@ -309,8 +309,8 @@ only when the person decides. `docs/facets/workshop.md`.
 
 The person points at it with F8 in any page; errors of pages and servers join the same list by themselves, one line per cause. `hub_faults`
 gives the short list and, with `id`, one whole: element, steps, failed requests, traceback and `where` (file and line in the source). Read it before
-looking for a bug somebody mentions. `hub_fault_note {app, words, key?, how?, severity?}` writes down one you find; `hub_fault_repair {id}` has it
-repeated in a copy of the app and mended in a branch; `hub_fault_close {id}` ends it. `docs/facets/faults.md`.
+looking for a bug somebody mentions. `hub_fault_note {app, words, key?, how?, severity?}` writes down one you find; `hub_fault_repair {id, when}` gives one to
+Faustus, now or for tonight, and it comes back with the cause, the place in the source and the change (what the person points at goes by itself); `hub_fault_close {id}` ends it. `docs/facets/faults.md`.
 ## Coming back
 Three questions about the person, answered by the facet `coming_back` ([docs/commons/coming-back.md](docs/commons/coming-back.md)):
 - «Ponme al día», «¿qué ha pasado desde el viernes?»: `hub_comeback` (`since` in words, `format: "text"` to read it out). Lines are settled with

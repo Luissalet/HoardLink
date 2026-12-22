@@ -81,6 +81,7 @@ class _Finds:
         self.texts = texts
         self.rows: dict[tuple[str, int], dict[str, Any]] = {}
         self._starts: dict[str, list[int]] = {}
+        self.pages = any(name.endswith((".jsx", ".tsx", ".vue", ".svelte")) for name in texts)
 
     def line_of(self, name: str, at: int) -> int:
         return self.texts[name].count("\n", 0, at) + 1
@@ -88,6 +89,8 @@ class _Finds:
     def add(self, name: str, line: int, why: str, score: float) -> None:
         if name not in self.texts or line < 1:
             return
+        if self.pages and why in ("element", "text") and name.endswith(".py"):
+            score *= 0.4                                              # it is drawn by the page: the server only has the words
         near = next((key for key in self.rows if key[0] == name and abs(key[1] - line) <= 2), (name, line))
         row = self.rows.setdefault(near, {"file": name, "line": near[1], "why": why, "score": 0.0, "best": 0.0})
         row["score"] += score if row["score"] == 0 else score * 0.4
@@ -125,6 +128,9 @@ def _bundle(folder: Path, url: str) -> Optional[str]:
             continue
         direct = root / url.lstrip("/")
         found = direct if direct.is_file() else next((p for p in root.glob(f"assets/{name}")), None)
+        if base == "." and not found:                                 # a package that carries its page: app/static/assets
+            for top in (p for p in folder.iterdir() if p.is_dir() and p.name not in ("node_modules", ".venv", ".git")):
+                found = found or next((p for depth in ("", "*/", "*/*/") for p in top.glob(f"{depth}assets/{name}") if "node_modules" not in p.parts), None)
         if found:
             try:
                 return found.read_text(encoding="utf-8")
@@ -311,8 +317,10 @@ def _element(finds: _Finds, place: dict[str, Any], score: float) -> None:
         seen.add(text)
         spots = finds.spots(text, CODE | {".json"}, 6, word)
         part = text
-        while not spots and " " in part and len(part) > 9:            # the text has a value inside: its longest fixed end
+        while not spots and " " in part:                              # the text has a value inside: most of it is fixed
             part = part.rsplit(" ", 1)[0]
+            if len(part) < max(8, 0.55 * len(text)):
+                break
             spots = finds.spots(part, CODE | {".json"}, 6)
             weight *= 0.75
         if not spots or len(spots) > 60:
@@ -383,7 +391,8 @@ def locate(folder: str | Path, detail: dict[str, Any], limit: int = 8) -> list[d
                 for file, at in finds.spots(str(w.get("value") or w["text"]).rstrip("…"), CODE | {".json"}, 5):
                     finds.add(file, finds.line_of(file, at), "text", 70)
         have = max((r["score"] for r in finds.rows.values()), default=0)
-        _element(finds, place, 78 if have < 60 else 46)
+        drawn = any(r["why"] == "rule" and r["best"] > 40 for r in finds.rows.values())
+        _element(finds, place, 78 if have < 40 else 46 if have < 60 or not drawn else 36)
     step = next((s for s in reversed(detail.get("steps") or []) if s.get("do") in ("click", "double", "choose", "key") and s.get("on")), None)
     if step and not place:
         on = step["on"]

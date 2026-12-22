@@ -33,8 +33,29 @@ class _Hub:
         self.events = _Events()
         self._app = type("A", (), {"folder": str(app), "name": "Kafka's Hoard"})()
 
+        self.night = None
+
     def get(self, ident):
         return self._app if ident == "kafka" else None
+
+    def facet(self, ident):
+        return self.night if ident == "night" else None
+
+
+class _Night:
+    """The queue and the deliveries of Faustus, as the ``night`` facet gives them."""
+
+    def __init__(self):
+        self.queue, self.removed, self.found = [], [], {"ok": True}
+
+    def _json(self, method, path, body=None, timeout=0):
+        if path == "/queue":
+            self.queue.append(body)
+            return {"ok": True, "mark": {"id": f"m_{len(self.queue):012x}"}}
+        if path.endswith("/remove"):
+            self.removed.append(path.split("/")[2])
+            return {"ok": True}
+        return self.found
 
 
 def _git(folder: Path, *args: str) -> str:
@@ -165,6 +186,65 @@ def test_a_fix_is_told_once_and_only_when_the_app_that_runs_has_it(facet, source
     facet.told({"ids": [fixed[0]["id"]]})
     assert facet.here("kafka", commit)["fixed"] == []
     assert facet.set_status("f_0123456789ab", OPEN)["fault"]["back"]
+
+
+def test_a_faustus_that_does_not_take_reports_is_asked_once(facet):
+    facet.report("kafka", _report())
+    asked = []
+    facet._faustus = lambda path, body, timeout=0: asked.append(body["id"]) or {"ok": False, "status": 401}
+    facet._hand_over()
+    facet._hand_over()
+    assert asked == ["f_0123456789ab"] and facet.repair("f_0123456789ab", {})["code"] == "faustus_older"
+    facet._ask_again, facet._faustus = 0, lambda path, body, timeout=0: {"ok": True, "state": "queued"}
+    facet._hand_over()
+    assert facet.listing()["faults"][0]["work"]["state"] == "queued"
+
+
+def _until(true, seconds=3.0):
+    end = time.time() + seconds
+    while not true() and time.time() < end:
+        time.sleep(0.01)
+    return true()
+
+
+def test_what_somebody_points_at_waits_for_the_night_and_comes_back_written(facet):
+    night = facet.hub.night = _Night()
+    facet._faustus = lambda path, body, timeout=0: {"ok": False, "status": 401}
+    error = {"kind": "page", "name": "TypeError", "message": "Cannot read properties of undefined (reading 'save')", "stack": "", "ago": 900, "step": {"do": "click", "name": "Guardar todos"}, "screen": "/"}
+    facet.report("kafka", _report(errors=[error], steps=[{"do": "click", "text": "Pulsar «Guardar todos»"}], requests=[{"method": "GET", "path": "/api/papers", "status": 500}], window={"width": 390, "height": 844, "theme": "dark"}))
+    facet._hand_over()
+    facet._hand_over()
+    assert len(night.queue) == 1 and facet.listing()["faults"][0]["work"] == {"state": "queued", "when": "tonight", "at": facet.listing()["faults"][0]["work"]["at"]}
+    sent = night.queue[0]
+    assert sent["title"] == "Kafka: se corta" and sent["when"] == "tonight" and len(sent["instruction"]) < 4000
+    for said in ("«se corta»", "/papers/91", "390×844 dark", "texto cortado", "reading 'save'", "GET /api/papers 500", "1. Pulsar «Guardar todos»", "client/src/app.css:", "overflow: hidden;"):
+        assert said in sent["instruction"], said
+    night.found = {"ok": True, "pieces": [{"id": "p_00000000000a", "mark": "m_000000000001"}, {"id": "p_00000000000b", "mark": "m_other"}]}
+    facet._follow()
+    fault = facet.listing()["faults"][0]
+    assert (fault["status"], fault["work"]["state"], fault["work"]["piece"]) == (OPEN, "written", "p_00000000000a")
+    facet._faustus = lambda path, body, timeout=0: None
+    assert facet.repair("f_0123456789ab", {})["code"] == "faustus_unavailable"
+
+
+def test_what_is_taken_back_or_closed_leaves_the_queue_of_the_night(facet):
+    night = facet.hub.night = _Night()
+    facet._faustus = lambda path, body, timeout=0: {"ok": False, "status": 404}
+    facet.report("kafka", _report())
+    facet._hand_over()
+    facet.forget("f_0123456789ab")
+    assert _until(lambda: night.removed == ["m_000000000001"])
+    noted = facet.note("kafka", {"words": "El aviso queda detrás del fondo", "by": "usuarios", "how": "Abrir Ajustes con el aviso puesto"})["id"]
+    facet._hand_over()
+    assert len(night.queue) == 1                              # only what a person pointed at goes by itself
+    assert facet.repair(noted, {"when": "now"})["fault"]["work"]["state"] == "queued" and night.queue[1]["when"] == "now" and "Abrir Ajustes" in night.queue[1]["instruction"]
+    facet.set_status(noted, CLOSED)
+    assert _until(lambda: night.removed[1:] == ["m_000000000002"]) and "state" not in facet.whole(noted)["work"]
+    facet.set_status(noted, OPEN)
+    facet.repair(noted, {})
+    facet._looked, night.found = 0, {"ok": True, "questions": [{"id": "p_1", "mark": "m_000000000003", "question": "¿Qué ventana tapa el aviso?"}]}
+    facet._follow()
+    assert facet.whole(noted)["work"]["refusal"]["es"] == "¿Qué ventana tapa el aviso?"
 
 
 def test_a_note_from_a_test_run_joins_the_list_once(facet):
