@@ -129,7 +129,7 @@ def test_unreachable_faustus_is_a_clear_503(tmp_path):
 def test_launcher_guesses_open_objects_from_the_route(tmp_path):
     script = tmp_path / "probe.mjs"
     script.write_text(
-        "globalThis.window = globalThis; globalThis.document = {readyState: 'loading', addEventListener() {}};\n"
+        "globalThis.window = globalThis; globalThis.document = {readyState: 'loading', addEventListener() {}}; globalThis.matchMedia = () => ({matches: false, addEventListener() {}});\n"
         + LAUNCHER_JS + "\n"
         "const g = window.hoardCopilotGuessObjects;\n"
         "console.log(JSON.stringify([g('/p/proj_01M4PME5M12QYJ9E89PBXDTVM2/overview'), g('/watchers/new'),"
