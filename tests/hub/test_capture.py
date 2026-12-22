@@ -127,6 +127,34 @@ def test_the_photo_of_a_phone_that_keeps_heic_is_read_and_kept_as_a_jpeg(house, 
     assert voice["title"].startswith("Nota de voz, ") and "weba" not in voice["title"]
 
 
+def test_the_photos_of_the_pages_of_a_paper_become_one(house, tmp_path):
+    hub, facet = house
+    letter = {"b.jpg": "Pagina 2 de 3\nLa cuota mensual de enero sera de 41,20 EUR", "a.jpg": "SEGUROS EL CABO S.A.\nPoliza de hogar 778812\nTomador\nPágina 1 de 3", "c.jpg": "Página 3 de 3\nFirma del tomador en Villamar"}
+    ids = []
+    for n, (name, text) in enumerate(letter.items()):
+        ids += facet.add({"path": _photo(tmp_path, facet, name, text, seed=n + 3), "wait": 10})["ids"]
+    b, a, c = ids
+    assert facet.view(b)["pages"] == facet.view(c)["pages"] == {"ids": [a, b, c], "sure": True}
+    server = serve(hub)
+    status, got = http(hub.config.url + "/api/capture/join", {"ids": ids, "wait": 10}, headers=ui_headers(hub))
+    paper = got["entry"]
+    assert status == 200 and got["pages"] == 3 and (paper["type"], paper["what"], paper["joined"]) == ("document/pdf", "paper", 3) and paper["title"].startswith("Seguros el Cabo")
+    assert [facet._row(i)["state"] for i in ids] == ["discarded"] * 3 and got["counts"]["waiting"] == 1
+    row = facet._row(paper["id"])
+    assert row["text"].index("Poliza") < row["text"].index("cuota") < row["text"].index("Firma") and Path(row["path"]).read_bytes()[:4] == b"%PDF"
+    assert facet.join({"id": paper["id"], "apart": True})["ok"] and [facet._row(i)["state"] for i in ids] == ["waiting"] * 3 and facet._row(paper["id"])["state"] == "discarded"
+    two = facet.join({"ids": [a, b], "wait": 10})["entry"]                                                    # two, and then the third one
+    assert facet.join({"ids": [two["id"], c], "wait": 10})["entry"]["id"] == paper["id"] and [e["id"] for e in facet.list()["entries"]] == [paper["id"]]
+    assert facet.join({"ids": [a]})["status"] == 409 and facet.place({"id": paper["id"], "wait": 20})["entry"]["state"] == "placed"
+    server.shutdown()
+
+
+def test_two_receipts_of_the_same_shop_are_not_taken_for_one_paper(house, tmp_path):
+    _hub, facet = house
+    ids = [facet.add({"path": _photo(tmp_path, facet, f"r{n}.jpg", bank.RECEIPT_WASHER + f"\nTicket {n}", seed=n), "wait": 10})["ids"][0] for n in (1, 2)]
+    assert facet.view(ids[0])["pages"] == {"ids": ids, "sure": False} and capture_read.page_mark("Pagina 1 de 1") == capture_read.page_mark("pag. 7 de 3") == (0, 0)
+
+
 def test_the_same_yes_three_times_goes_alone_and_undo_asks_again(house, tmp_path):
     hub, facet = house
     pages = [u for u in bank.PAGES if "diariodelnorte" in u]

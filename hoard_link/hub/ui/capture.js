@@ -91,6 +91,14 @@ async function drop(id) {
   const e = one(id); if (!e) return; S.entries = S.entries.filter(x => x.id !== id); next(id); draw(); const r = await api(BASE + '/discard', {id}); counts(r.counts); if (r.entry) return told(r.entry);
   notice(tr('Descartado', 'Discarded'), {label: tr('Deshacer', 'Undo'), run: async () => { const b = await api(BASE + '/restore', {id}); if (b.entry) { arrived(b.entry); S.sel = id; counts(b.counts); draw(); } }});
 }
+// Several photos are the pages of one paper: they become one entry, and can be taken apart again.
+async function join(ids) {
+  for (const id of ids) { const e = one(id); if (e) e.state = 'placing'; } draw();
+  const r = await api(BASE + '/join', {ids, wait: 10}); if (!r.entry) { notice(r.error || tr('No se han podido juntar', 'They could not be joined'), null, {bad: true}); return load(); }
+  S.entries = S.entries.filter(e => !ids.includes(e.id)); arrived(r.entry); S.sel = r.id; counts(r.counts); draw(); follow();
+  notice(tr(`Un papel de ${r.pages} páginas`, `One paper of ${r.pages} pages`), {label: tr('Deshacer', 'Undo'), run: () => apart(r.id)});
+}
+async function apart(id) { const r = await api(BASE + '/join', {id, apart: true}); if (r.ok === false) return notice(r.error, null, {bad: true}); S.sel = r.entries[0]?.id; await load(); }
 async function undo(id) {
   const r = await api(BASE + '/undo', {id}); if (r.queued) return notice(tr('Se deshace al volver la conexión', 'It is undone when the connection is back')); if (!r.entry) return notice(r.error || 'error', null, {bad: true});
   arrived(r.entry); S.sel = id; S.tab = 'waiting'; S.placed = null; api(BASE + '/count').then(c => c.ok && counts(c)); if (!root) open(true); draw();
@@ -140,7 +148,8 @@ function detail(e) {
   const key = n => small() ? '' : ` <kbd class="h-tecl">${n}</kbd>`;
   const buttons = e.ask ? e.ask.options.map((o, i) => `<button type="button" class="h-btn" data-a="answer" data-i="${i}">${esc(L(o.label))}${key(i + 1)}</button>`).join('')
     : p.slice(0, 3).map((x, i) => `<button type="button" class="h-btn ${i ? '' : 'h-btn-1'}" data-a="place" data-c="${esc(x.id)}">${esc(L(x.label))}${key(i ? i + 1 : tr('Intro', 'Enter'))}</button>`).join('');
-  return `<div class="cap-d">${kept}${same}${facts}${also}<div class="cap-b">${buttons}<button type="button" class="h-btn h-btn-0" data-a="other" ${e.ask?.rest ? 'hidden' : ''}>${tr('Otro sitio', 'Somewhere else')}</button><button type="button" class="h-btn h-btn-0" data-a="drop">${e.ask?.rest ? tr('Dejarlo sin eso', 'Leave it without that') : tr('Descartar', 'Discard')}</button></div>${e.missing?.includes('ocr') ? `<p class="cap-ya">${tr('No se ha podido leer la foto: Kafka no contesta.', 'The photo could not be read: Kafka is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Leer otra vez', 'Read again')}</button></p>` : ''}${e.missing?.includes('hear') ? `<p class="cap-ya">${tr('No se ha podido escuchar: Boltagon no contesta.', 'It could not be heard: Boltagon is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Escuchar otra vez', 'Listen again')}</button></p>` : ''}</div>`;
+  const n = e.pages?.ids.length, paper = n ? `<button type="button" class="h-btn ${e.pages.sure ? 'h-btn-1' : ''}" data-a="join">${tr(`Juntar las ${n} fotos en un papel`, `Make one paper of the ${n} photos`)}</button>` : '';
+  return `<div class="cap-d">${kept}${same}${facts}${also}<div class="cap-b">${e.pages?.sure ? paper + buttons.replace('h-btn-1', '') : buttons + paper}<button type="button" class="h-btn h-btn-0" data-a="other" ${e.ask?.rest ? 'hidden' : ''}>${tr('Otro sitio', 'Somewhere else')}</button><button type="button" class="h-btn h-btn-0" data-a="drop">${e.ask?.rest ? tr('Dejarlo sin eso', 'Leave it without that') : tr('Descartar', 'Discard')}</button></div>${e.missing?.includes('ocr') ? `<p class="cap-ya">${tr('No se ha podido leer la foto: Kafka no contesta.', 'The photo could not be read: Kafka is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Leer otra vez', 'Read again')}</button></p>` : ''}${e.missing?.includes('hear') ? `<p class="cap-ya">${tr('No se ha podido escuchar: Boltagon no contesta.', 'It could not be heard: Boltagon is not answering.')} <button type="button" class="h-btn h-btn-0 h-btn-s" data-a="again">${tr('Escuchar otra vez', 'Listen again')}</button></p>` : ''}</div>`;
 }
 function placedRow(e) {
   const done = (e.placed || []).filter(p => p.state === 'done');
@@ -193,11 +202,16 @@ async function click(ev) {
   const a = b.dataset.a, e = one(id) || S.placed?.find(x => x.id === id), h = S.habits?.[f?.dataset.h];
   const q = f?.dataset.q; if (a === 'unsend' || a === 'resend') { await window.hoardOffline[a === 'unsend' ? 'drop' : 'retry'](q); return load(); }
   if (a === 'close') close(); else if (a === 'clip') takeClip(); else if (a === 'reload') load(); else if (a === 'file' || a === 'photo') $(`[data-f=${a}]`, root).click(); else if (a === 'voice') voice(b);
-  else if (a === 'take') { S.sel = id; take(id); } else if (a === 'place') take(id, {choice: b.dataset.c}); else if (a === 'answer') answer(e, +b.dataset.i); else if (a === 'other') elsewhere(id, b); else if (a === 'drop') drop(id);
-  else if (a === 'more') menu(b, [{label: tr('Cambiar el nombre', 'Rename'), icon: 'pencil', run: () => rename(id)}, ...(e.preview ? [{label: tr('Vistazo', 'Quick look'), icon: 'eye', run: () => look(e, f)}] : []), {label: tr('Otro sitio', 'Somewhere else'), icon: 'move', run: () => elsewhere(id, $(`.cap-f[data-id="${id}"]`, root))}, '-', {label: tr('Descartar', 'Discard'), icon: 'trash', run: () => drop(id)}]);
+  else if (a === 'take') { S.sel = id; take(id); } else if (a === 'place') take(id, {choice: b.dataset.c}); else if (a === 'answer') answer(e, +b.dataset.i); else if (a === 'join') join(e.pages.ids); else if (a === 'other') elsewhere(id, b); else if (a === 'drop') drop(id);
+  else if (a === 'more') menu(b, [{label: tr('Cambiar el nombre', 'Rename'), icon: 'pencil', run: () => rename(id)}, ...withNext(e), ...(e.preview ? [{label: tr('Vistazo', 'Quick look'), icon: 'eye', run: () => look(e, f)}] : []), {label: tr('Otro sitio', 'Somewhere else'), icon: 'move', run: () => elsewhere(id, $(`.cap-f[data-id="${id}"]`, root))}, '-', {label: tr('Descartar', 'Discard'), icon: 'trash', run: () => drop(id)}]);
   else if (a === 'all') takeAll(S.entries.filter(x => x.state === 'waiting' && x.settled && !x.ask && x.places?.length && !x.same)); else if (a === 'undo') undo(id); else if (a === 'open') openIt(e.placed.find(p => p.uri)); else if (a === 'same') openIt(e.same.placed[0]);
   else if (a === 'again') { const r = await api(BASE + '/restore', {id, again: true}); if (r.entry) { arrived(r.entry); draw(); follow(); } }
   else if (a === 'forget') { S.habits = (await api(BASE + '/habits', {forget: h.sig, to: h.to})).habits; draw(); }
+}
+// The photo under this one in the list, when only those two go together.
+function withNext(e) {
+  const photo = x => x?.state === 'waiting' && (x.joined || String(x.type).startsWith('image/')), next = S.entries[S.entries.indexOf(e) + 1];
+  return [...(photo(e) && photo(next) ? [{label: tr(`Juntar con «${next.title}»`, `Join with “${next.title}”`), icon: 'document', run: () => join([next.id, e.id])}] : []), ...(e.joined ? [{label: tr('Separar las fotos', 'Take the photos apart'), icon: 'image', run: () => apart(e.id)}] : [])];
 }
 async function answer(e, i) {
   const o = e.ask?.options?.[i]; if (!o) return;

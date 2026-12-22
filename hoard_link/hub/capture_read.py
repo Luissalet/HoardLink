@@ -97,6 +97,27 @@ def as_jpeg(path: str, folder: Path, name: str) -> Optional[Path]:
         return None
 
 
+def page_mark(text: str) -> tuple[int, int]:
+    """``(2, 3)`` for a paper that says «Página 2 de 3»; ``(0, 0)`` when it does not."""
+    found = re.search(r"\bpag(?:ina|e|\.)?\s*(\d{1,2})\s*(?:de|of|/)\s*(\d{1,2})\b", fold(text))
+    n, total = (int(found[1]), int(found[2])) if found else (0, 0)
+    return (n, total) if 1 <= n <= total and total > 1 else (0, 0)
+
+
+def one_pdf(paths: list[str]) -> bytes:
+    """The photos of the pages of one paper as a PDF, upright and at the size of a scan."""
+    from PIL import Image, ImageOps
+    pages = []
+    for path in paths:
+        with Image.open(path) as img:
+            page = ImageOps.exif_transpose(img).convert("RGB")
+            page.thumbnail((2480, 2480))
+            pages.append(page)
+    out = io.BytesIO()
+    pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=max(72, round(max(pages[0].size) / 11.7)), quality=88)
+    return out.getvalue()
+
+
 def image_facts(path: str, name: str) -> dict[str, Any]:
     """Size, camera, place and whether it is a screenshot, a landscape or a flat drawing."""
     out: dict[str, Any] = {}

@@ -450,7 +450,8 @@ Anything that has to be kept and says no app goes through it: `hub_capture {text
 is and proposes where it goes, without a model. With `place: true` it is also taken there when it is clear; what is not clear comes back
 with `ask`, one question with its options, which only the person answers. `hub_captures {state: waiting | placed}` lists; `hub_capture_place
 {id, choice?, set?, to?}` takes one to the proposal, to another of its places or to any `app/kind`, with corrected facts;
-`hub_capture_undo {id}` takes it back out and says in `left` what an app keeps. `hub_capture_habits` shows what already goes by itself
+`hub_capture_undo {id}` takes it back out and says in `left` what an app keeps. `hub_capture_join {ids}` makes one paper of the photos of its
+pages (`pages` in an entry says which came together). `hub_capture_habits` shows what already goes by itself
 and forgets it. When the person names the app, call that app's own tool instead. Everything else: `docs/commons/capture.md`.
 
 ## Shortcuts

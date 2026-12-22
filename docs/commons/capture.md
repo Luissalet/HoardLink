@@ -49,6 +49,8 @@ can only leave an entry waiting; the answer is `303 /capture?id=…`, or `/captu
 - `ask.rest`: the entry is kept already (`placed`) and one of its things lacks what only the person knows (the account of the
   expense). It is answered the same way; `discard` leaves that thing out and keeps the rest. The same answer twice in a row is used from then on.
 - `same`: this very thing was kept before, and where.
+- `pages`: `{ids, sure}`, the photos with words that came with this one within three minutes, in order: perhaps they are the pages of one
+  paper. `sure` when they number themselves («Página 2 de 3»). `joined`: of how many photos this paper is made.
 - `missing`: what could not be used to read it (`ocr`, `extract`, `hear`, `web`).
 - `placed`: `[{what, app, app_name, uri, title, state, auto, at, job}]`; `auto` when it went by itself.
 
@@ -58,12 +60,13 @@ can only leave an entry waiting; the answer is `303 /capture?id=…`, or `/captu
 | `GET /api/capture/one?id=` · `/count` · `/file/<id>?w=` | one; only the numbers; its bytes, or a small picture |
 | `POST /api/capture/place` | `{id, choice?, also?, title?, set?, to?, into?, args?, wait?}`. Without `choice`, the proposal. `set` corrects facts (`amount`, `due`, `price`…). `to`: any other `app/kind`, or the id of a material route |
 | `POST /api/capture/place_many` | `{ids}`: each to its proposal |
+| `POST /api/capture/join` | `{ids, wait?}`: those photos are the pages of one paper; they become one PDF, one entry. `{id, apart: true}` takes them apart |
 | `POST /api/capture/undo` | `{id}`: out of where it went and waiting again. `left` lists what an app keeps because it has no way back |
 | `POST /api/capture/discard` · `/restore` | `{id}`; discarded entries can come back for two weeks. `restore` with `again: true` reads a waiting one again |
 | `GET /api/capture/habits`, `POST` | what goes by itself: `{sig, to?, direct: true\|false}`, `{forget: sig, to?}` |
 
 Events: `capture.waiting {id, title, what}`, `capture.placed {id, title, app, uri, auto, things}`.
-Tools: `hub_capture`, `hub_captures`, `hub_capture_place`, `hub_capture_undo`, `hub_capture_habits`.
+Tools: `hub_capture`, `hub_captures`, `hub_capture_place`, `hub_capture_undo`, `hub_capture_join`, `hub_capture_habits`.
 In a page of the Hub: `import {capture, open, count} from '/ui/capture.js'`, or `window.HubCapture`; `capture` takes files, a
 `DataTransfer`, `{text}` or `{url}`. Any element with `data-hub-capture` opens the panel and shows the count in its `.cuenta`.
 

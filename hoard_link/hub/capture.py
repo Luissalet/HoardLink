@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import copy
 import hashlib
 import json
 import logging
@@ -38,7 +39,7 @@ from . import capture_sort as S
 from . import capture_ways as W
 from . import contract
 from .capture_model import ask_model
-from .capture_read import Reader, Reading, as_jpeg
+from .capture_read import Reader, Reading, as_jpeg, one_pdf, page_mark
 from .capture_show import app_label, day, does, facts_of
 from .facets import Facet, Reply, Request, deny_anonymous
 
@@ -60,6 +61,8 @@ COMES = {"text": {"es": "por escrito", "en": "in writing"}, "url": {"es": "por e
 ALONE_AFTER = 3
 KEEP_PLACED_S, KEEP_DISCARDED_S = 90 * 86400, 14 * 86400
 SAME_S = 60 * 86400
+TOGETHER_S = 180                                                          # photos taken in one go: perhaps the pages of one paper
+JOINED = "paper:"
 SOURCES = ("drop", "paste", "share", "shortcut", "voice", "camera", "tray", "agent", "api")
 STAYS = "se queda en la app: bórralo allí si no lo quieres"
 _SCHEMA = (
@@ -310,7 +313,11 @@ class CaptureFacet(Facet):
         if row["mime"].startswith("audio/") and not type_.startswith("audio/"):      # a voice note recorded by a browser
             type_ = "audio/" + row["mime"][6:].removeprefix("x-")
         said = " ".join(x for x in (row["note"], row["text"].replace(row["url"], "")) if x) if row["url"] else row["note"] if row["path"] else row["text"]
-        reading = self.reader.read(text=said, url=row["url"], path=row["path"], name=row["name"], title=row["title"], type_=type_ if "/" in type_ else "")
+        reader = self.reader
+        if str(row["key"] or "").startswith(JOINED):                     # its pages were read one by one
+            reader = copy.copy(reader)
+            reader.extract = lambda _path: {"ok": True, "text": row["text"]}
+        reading = reader.read(text=said, url=row["url"], path=row["path"], name=row["name"], title=row["title"], type_=type_ if "/" in type_ else "")
         guesses = S.sort(reading, today=min(self.today(), date.fromtimestamp(row["at"])), names=self.names())
         self._remember(reading, guesses)
         title = row["title"] or (guesses[0].title if guesses else reading.title)
@@ -387,7 +394,7 @@ class CaptureFacet(Facet):
 
     def _alone(self, reading: Reading, guesses: list[S.Guess]) -> Optional[dict[str, Any]]:
         """The place this goes to without asking, when it has been the answer often enough."""
-        if not S.certain(guesses):
+        if not S.certain(guesses) or reading.form == "image" and page_mark(reading.text)[1]:     # a page alone waits for the others
             return None
         g = guesses[0]
         for i, sig in enumerate(self._sigs(g, reading)):
@@ -535,6 +542,10 @@ class CaptureFacet(Facet):
             main = next((g for g in guesses if places and g.what == places[0]["what"]), None)
             out["also"] = self._extras(main, reading) if main else []
             out["ask"] = needs.get("ask") or self._question(guesses, reading, places)
+            if row["state"] == "waiting" and (pages := self._pages(row, reading)):
+                out["pages"] = pages
+            if row["key"] and row["key"].startswith(JOINED):
+                out["joined"] = len(row["key"][len(JOINED):].split(","))
             if needs.get("same"):
                 out["same"] = {"id": needs["same"], "placed": [p for p in self._placed(needs["same"]) if p["state"] == "done"]}
         if reading.missing:
@@ -885,6 +896,64 @@ class CaptureFacet(Facet):
                 logger.debug("could not undo %s in %s", p["flow"], p["app"], exc_info=True)
         return STAYS
 
+    # ---- the pages of one paper ----------------------------------------------------------------------------------------------------------------------------------
+    def _pages(self, row: Any, reading: Reading) -> Optional[dict[str, Any]]:
+        """The other photos with words that came with this one, in order; ``sure`` when they number themselves."""
+        if reading.form != "image" or len(reading.text) < 20:
+            return None
+        if self.db.one("SELECT 1 FROM entries WHERE state='reading' AND path<>'' AND abs(at-?)<?", (row["at"], TOGETHER_S)):
+            return None                                                  # not until the last one has been read
+        found = [(r["id"], self._reading(r)) for r in self.db.query("SELECT * FROM entries WHERE state='waiting' AND path<>'' AND abs(at-?)<? ORDER BY at, id LIMIT 13", (row["at"], TOGETHER_S))]
+        found = [(id_, page_mark(r.text)) for id_, r in found if r.form == "image" and len(r.text) >= 20]
+        total = page_mark(reading.text)[1]
+        same = [(id_, n) for id_, (n, of) in found if of == total] if total else []
+        if len(same) > 1 and len({n for _, n in same}) == len(same):
+            return {"ids": [id_ for id_, _ in sorted(same, key=lambda x: x[1])], "sure": len(same) == total}
+        return {"ids": [id_ for id_, _ in found], "sure": False} if 1 < len(found) <= 8 else None
+
+    def _parts(self, ids: Iterable[Any]) -> list[Any]:
+        """The photos themselves: one that was already joined counts as its pages."""
+        rows = []
+        for id_ in ids:
+            row = self._row(id_)
+            for one in self._parts(row["key"][len(JOINED):].split(",")) if row is not None and str(row["key"] or "").startswith(JOINED) else [row]:
+                if one is not None and all(one["id"] != r["id"] for r in rows):
+                    rows.append(one)
+        return rows
+
+    def join(self, args: dict[str, Any]) -> dict[str, Any]:
+        """``{ids}``: several photos are the pages of one paper, which becomes one entry; ``{id, apart: true}`` takes them apart."""
+        if args.get("apart"):
+            row = self._row(args.get("id"))
+            if row is None or not str(row["key"] or "").startswith(JOINED) or row["state"] != "waiting":
+                return {"ok": False, "status": 409, "error": self._say("No es un papel de varias fotos sin guardar", "It is not a paper of several photos still unplaced")}
+            self._set(row["id"], state="discarded")
+            parts = self._parts([row["id"]])
+            for one in parts:
+                self._set(one["id"], state="waiting")
+            return {"ok": True, "entries": [self.view(one["id"]) for one in parts], "counts": self.count()}
+        asked = [str(i) for i in args.get("ids") or []]
+        rows = self._parts(asked)
+        if len(rows) < 2 or any(self._reading(r).form != "image" or not Path(r["path"]).is_file() for r in rows) or any((self._row(i) or {"state": ""})["state"] != "waiting" for i in asked):
+            return {"ok": False, "status": 409, "error": self._say("Hacen falta dos fotos o más que sigan sin sitio", "Two or more photos that are still unplaced are needed")}
+        marks = [page_mark(self._reading(r).text)[0] for r in rows]
+        if all(marks) and len(set(marks)) == len(marks):
+            rows = [r for _, r in sorted(zip(marks, rows), key=lambda x: x[0])]
+        key = JOINED + ",".join(r["id"] for r in rows)
+        known = self.db.one("SELECT id FROM entries WHERE key=?", (key,))
+        if known is None:
+            text = "\n".join(self._reading(r).text for r in rows)[:MAX_TEXT]
+            name = f"{re.sub(r'[^0-9A-Za-zÀ-ÿ ,.-]', '', rows[0]['title'])[:60].strip(' .') or 'papel'}.pdf"
+            id_ = self._new(source=rows[0]["source"], at=rows[0]["at"], key=key, text=text, note=" ".join(dict.fromkeys(r["note"] for r in rows if r["note"]))[:600],
+                            file={"name": name, "type": "application/pdf", "data": one_pdf([r["path"] for r in rows])})
+        else:
+            id_ = str(known["id"])
+            self._set(id_, state="waiting")
+        for one in {*asked, *(r["id"] for r in rows)} - {id_}:
+            self._set(one, state="discarded")
+        self._wait([id_], ("reading",), min(20.0, float(args.get("wait") or 0)))
+        return {"ok": True, "id": id_, "pages": len(rows), "entry": self.view(id_), "counts": self.count()}
+
     def discard(self, args: dict[str, Any]) -> dict[str, Any]:
         row = self._row(args.get("id"))
         if row is None:
@@ -1015,7 +1084,7 @@ class CaptureFacet(Facet):
         if req.path == ROUTE + "/add":                                                     # what a phone kept without a connection: once, and with the hour it was said
             did = did_at(req.headers or {})
             body = {"key": str((req.headers or {}).get("X-Hoard-Once") or ""), "source": req.q("source"), **({"at": did.timestamp()} if did else {}), **{k: v for k, v in body.items() if v}}
-        does_ = {"add": self.add, "place": self.place, "place_many": self.place_many, "undo": self.undo, "discard": self.discard, "restore": self.restore, "habits": self.habits}
+        does_ = {"add": self.add, "place": self.place, "place_many": self.place_many, "undo": self.undo, "discard": self.discard, "restore": self.restore, "join": self.join, "habits": self.habits}
         run = does_.get(req.path[len(ROUTE) + 1:]) if req.path.startswith(ROUTE + "/") else None
         return None if run is None else deny_anonymous(req) or run(body)
 
@@ -1038,7 +1107,7 @@ class CaptureFacet(Facet):
             got = self.view(a["id"])
             return {"ok": True, "entry": got} if got else {"ok": False, "error": "no such entry"}
         return {"hub_capture": capture, "hub_captures": captures, "hub_capture_place": lambda a: _short(self.place({**a, "wait": 60})),
-                "hub_capture_undo": lambda a: _short(self.discard(a) if a.get("discard") else self.undo(a)), "hub_capture_habits": self.habits}
+                "hub_capture_undo": lambda a: _short(self.discard(a) if a.get("discard") else self.undo(a)), "hub_capture_join": lambda a: _short(self.join({**a, "wait": 20})), "hub_capture_habits": self.habits}
 
 
 # ---- helpers ------------------------------------------------------------------------------------------------------------------------------------------------------
