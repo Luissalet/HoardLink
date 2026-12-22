@@ -86,6 +86,12 @@ def test_one_thing_goes_into_another_however_it_is_said():
         assert (plan.ability.tool, plan.thing["title"], plan.into["title"]) == ("engrave", "Dibujo de la lámpara", "Lámpara"), said
 
 
+def test_the_words_an_ability_shares_with_a_name_are_still_its_name():
+    wall = _thing(7, "workshop", "piece", "mesh", "Pieza del muro", ["mesh/stl"])
+    plan = _plans("usa el mapa de la costa como imagen de la pieza", things=[THINGS[2], wall])[0]      # «Graba la imagen en la pieza» says both
+    assert (plan.ability.tool, plan.thing["title"], plan.into["title"]) == ("engrave", "Costa de Valdehierro", "Pieza del muro")
+
+
 def test_a_question_is_answered_by_a_tool_that_reads_and_not_by_making_something():
     tools = {"workshop": [{"name": "spool_list", "description": "Spools left. Filamento que queda. Sinónimos: cuánto queda de filamento, rollos", "annotations": {"readOnlyHint": True}},
                           {"name": "spool_add", "description": "Add a spool. Añadir filamento."}]}

@@ -756,6 +756,8 @@ class Catalogue:
                 more += 0.08
             if ability.app in houses:                                 # and what is done where such things are kept
                 more += HOUSE
+            if into is not None and into["uri"] in places:            # it says where it has to go
+                more += 0.15
             if ability.source == "place":                             # it is one touch away, and needs nobody
                 more += 0.08
             if ability.source == "tool":                              # and later still one whose only sentence is written for a model
@@ -801,7 +803,10 @@ class Catalogue:
                         route = self.way_into(holder, ability, status, trust)
                         own = [w * (a - max(b, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
                         its = [w * (b - max(a, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
-                        if route is not None and any(own) and (any(its) or target["uri"] in places and thing["uri"] not in places):
+                        # What the ability says too («Guarda el papel: factura o manual») does not stop it from being their name.
+                        one = any(own) or any(w * (a - b) > 0.12 and a >= 0.9 for w, a, b in zip(weights, said, target_said))
+                        two = any(its) or any(w * (b - a) > 0.12 and b >= 0.9 for w, a, b in zip(weights, said, target_said)) or target["uri"] in places and thing["uri"] not in places
+                        if route is not None and one and two:
                             put(i, thing=thing, said=said, into=target, into_said=target_said, route=route, place=place + other_place + (0 if (asked.at[its.index(True)] if any(its) else True) else 8))
                     continue
                 route = reach.get(id(ability))
