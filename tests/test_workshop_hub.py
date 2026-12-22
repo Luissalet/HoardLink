@@ -1,6 +1,7 @@
 """The workshop in the Hub: orders from the goal to the PC's branch, over a make-believe Spark and agents, and what the page and the tools read."""
 
 import json
+import re
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -260,7 +261,8 @@ def test_the_page_says_everything_in_both_languages_and_stands_next_to_the_machi
     assert "H.register('workshop'" in js and WorkshopFacet.ui_scripts == ("workshop.js",)
     for state in ("waiting", "preparing", "working", "collecting", "delivered", "conflict", "tests_failed", "kept", "discarded", "stopped", "failed"):
         assert f"{state}: " in js, state
-    assert "'resources', 'workshop'" in (ui / "navigation.js").read_text(encoding="utf-8")
+    machine = re.search(r"\['Máquina', 'Machine'\], \[([^\]]*)\]", (ui / "navigation.js").read_text(encoding="utf-8"))
+    assert machine and "'workshop'" in machine[1]
 
 
 def test_an_agent_reports_through_a_tool(shell, prometheus):  # noqa: F811

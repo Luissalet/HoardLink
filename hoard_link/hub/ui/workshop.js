@@ -133,7 +133,9 @@
     sharing = import('/workshop/ui.js').then(m => {
       sheet('/workshop/ui.css');
       const top = root.querySelector('.en-maq'), bottom = root.querySelector('.en-tra');
-      const call = async (name, args = {}) => { const r = await api('/api/workshop/call', {name, arguments: args}); if (r?.ok === false || r?.error) throw Object.assign(new Error(r?.error || tr('No se pudo', 'It could not be done')), r); return r; };
+      let status = null, asked = 0;                                  // both parts read the same status at the same time: one request
+      const call = (name, args = {}) => { if (name !== 'workshop_status') return tool(name, args); if (!status || Date.now() - asked > 900) { asked = Date.now(); status = tool(name, args); } return status; };
+      const tool = async (name, args) => { const r = await api('/api/workshop/call', {name, arguments: args}); if (r?.ok === false || r?.error) throw Object.assign(new Error(r?.error || tr('No se pudo', 'It could not be done')), r); return r; };
       const common = {lang: lang(), call, upload, link: u => `/api/workshop/file?u=${encodeURIComponent(u)}`};
       top.replaceChildren(); bottom.replaceChildren();
       const a = m.mount(top, {...common, parts: ['machines']}), b = m.mount(bottom, {...common, parts: ['tasks']});

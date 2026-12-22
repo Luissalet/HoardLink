@@ -826,7 +826,7 @@ class _HubHandler(BaseHTTPRequestHandler):
     # -- routing --------------------------------------------------------------
     def _workshop_relay(self, url) -> bool:
         """What goes to and comes from a heavy job of the workshop, without holding it here (``workshop_relay``)."""
-        method = "POST" if self.command == "POST" else "GET"
+        method = "POST" if getattr(self, "command", "GET") == "POST" else "GET"
         if not workshop_relay.match(method, url.path.rstrip("/")):
             return False
         facet = self.hub.facet("workshop")
