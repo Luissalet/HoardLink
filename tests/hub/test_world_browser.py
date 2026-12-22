@@ -95,6 +95,8 @@ def test_choose_somebody_and_make_again_what_was_left_behind(family, tmp_path, p
         _shot(page, "aviso")
         notice.get_by_role("button", name="Rehacer").click()
         notice.get_by_text("Hay una versión nueva").wait_for()
+        page.wait_for_function("document.querySelector('hoard-made-from').shadowRoot.querySelector('hoard-compare')?.result")
+        assert notice.locator("hoard-compare").bounding_box()["height"] > 60
         _shot(page, "oferta")
         notice.get_by_role("button", name="Conservar la nueva").click()
         notice.get_by_text("Se conservó otra más nueva").wait_for()

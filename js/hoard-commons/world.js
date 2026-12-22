@@ -16,7 +16,7 @@ const WORDS = {
   isOffer: ['Versión nueva, por decidir', 'New version, to decide'], redoing: ['Rehaciendo', 'Making it again'], redone: ['Hay una versión nueva al lado de la anterior', 'There is a new version beside the old one'],
   choose: ['Elegir', 'Choose'], search: ['Buscar personaje, lugar u objeto', 'Find a character, a place or an object'], empty: ['Ningún personaje con ese nombre', 'No character with that name'],
   none: ['Aún no hay personajes. Se crean en Writer', 'There are no characters yet. Writer has them'], openWriter: ['Abrir Writer', 'Open Writer'], pick: ['Elegir del mundo', 'Choose from the world'], undo: ['Deshacer', 'Undo'],
-  replaced: ['Se conservó otra más nueva', 'A newer one was kept'], before: ['Antes', 'Before'], now: ['Ahora', 'Now'], make: ['Hacer', 'Make'], upToDate: ['Al día', 'Up to date'], redoAll: ['Rehacer lo que se ha quedado atrás', 'Make again what was left behind'],
+  replaced: ['Se conservó otra más nueva', 'A newer one was kept'], make: ['Hacer', 'Make'], upToDate: ['Al día', 'Up to date'], redoAll: ['Rehacer lo que se ha quedado atrás', 'Make again what was left behind'],
   nothing: ['Ninguna app ha hecho nada con esto todavía', 'No app has made anything of it yet'], start: ['Al principio', 'At the start'], accepted: ['Se da por bueno', 'Taken as right'], open: ['Abrir', 'Open'], gone: ['Ya no está en su app', 'No longer in its app'],
 };
 const t = (key, more = {}) => Object.entries(more).reduce((text, [k, v]) => text.replace(`{${k}}`, v), WORDS[key][lang() === 'es' ? 0 : 1]);
@@ -32,7 +32,7 @@ look.replaceSync(`
 .w{display:grid;gap:8px;font:400 13px/20px var(--hoard-sans)}.w .fila{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}.w .crece{flex:1 1 160px;min-width:0}
 .w .t2{color:var(--hoard-tinta-2)}.w .t3{color:var(--hoard-tinta-3)}.w ul{margin:0;padding:0;list-style:none;display:grid;gap:2px}.w b{font-weight:600}
 .w .aviso{border-left:2px solid var(--hoard-acento);padding:2px 0 2px 10px}
-.w .par{display:grid;grid-template-columns:repeat(2,minmax(0,220px));gap:12px}.w .par figure{margin:0;display:grid;gap:6px;align-content:start}.w .par hoard-preview{width:100%}.w figcaption{color:var(--hoard-tinta-2)}
+.w hoard-compare{display:block;max-width:560px}
 .w select{max-width:240px}.lista{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0;flex:1}
 .lista .gente{overflow:auto;border-right:1px solid var(--hoard-linea);padding:4px}.lista .gente .h-fila{width:100%;height:44px}.lista .gente hoard-preview{width:34px;height:34px;flex:none;border-radius:2px;overflow:hidden}
 .lista .perfil{overflow:auto;padding:14px 16px;display:grid;gap:12px;align-content:start}.lista dl{margin:0;display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 12px}.lista dt{color:var(--hoard-tinta-3)}.lista dd{margin:0}
@@ -77,9 +77,8 @@ async function decide(offer, keep, done) {
 }
 const accept = (row, done) => post('accept', { id: row.id }).then(() => { toast(t('accepted'), { iconName: 'ok' }); done(); }, said);
 const small = (uri) => (uri ? el('hoard-preview', { uri, small: true, 'data-hoard-thing': uri }) : null);
-const pair = (old, fresh, done) => el('div.w', null, el('b', null, t('offerHere')), el('div.par', null,
-  el('figure', null, small(old.uri), el('figcaption', null, t('before'))), el('figure', null, small(fresh.result.uri), el('figcaption', null, t('now')))),
-el('div.fila', null, button(t('keepNew'), () => decide(fresh, true, done), { first: true }), button(t('keepOld'), () => decide(fresh, false, done))));
+const pair = (old, fresh, done) => el('div.w', null, el('b', null, t('offerHere')), el('hoard-compare', { before: old.uri, after: fresh.result.uri, bare: '' }),
+  el('div.fila', null, button(t('keepNew'), () => decide(fresh, true, done), { first: true }), button(t('keepOld'), () => decide(fresh, false, done))));
 
 class Element extends HTMLElement {
   connectedCallback() { if (!this.box) this.box = dressed(this); this.load(); this.back = () => { if (!document.hidden && Date.now() - (this.asked || 0) > 4000) this.load(); }; this.heard = (e) => { if (e.target !== this) this.load(); }; addEventListener('focus', this.back); document.addEventListener('hoard-world-changed', this.heard); }
