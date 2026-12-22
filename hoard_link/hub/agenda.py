@@ -75,12 +75,15 @@ class Clock:
     @classmethod
     def of(cls, items: Iterable[dict[str, Any]], home: str) -> "Clock":
         """From the journeys in the agenda: one that lands on another clock makes it count until the next one lands. A trip
-        with a zone and no journeys counts from its first to its last day; one that never comes back ends with its trip."""
+        with a zone and no journeys counts from its first to its last day; one that never comes back ends with its trip, unless the
+        next journey leaves from where the last one landed: whoever keeps the bookings may have cut one trip in several."""
         def midnight(day: str, zone: str, after: int = 0) -> datetime:
             return zones.localize(datetime.combine(date.fromisoformat(day[:10]) + timedelta(days=after), dtime()), zone)
-        landed, trips = [], []
+        landed, trips, leaves = [], [], []
         for item in items:
             try:
+                if item["kind"] == "travel" and not item["all_day"] and item.get("tz") and datetime.fromisoformat(item["start"]).tzinfo:
+                    leaves.append((datetime.fromisoformat(item["start"]), item["tz"]))
                 if item["kind"] == "travel" and item.get("end") and not item["all_day"]:
                     moment = datetime.fromisoformat(item["end"])
                     if moment.tzinfo:
@@ -91,12 +94,13 @@ class Clock:
             except (ValueError, KeyError, TypeError):
                 continue
         landed.sort(key=lambda turn: turn[0])
+        leaves.sort(key=lambda leave: leave[0])
         turns = list(landed)
         for begin, end, zone, place in trips:
             inside = [turn for turn in landed if begin <= turn[0] <= end + timedelta(days=1)]
             if not inside and zone != home:
                 turns += [(begin, zone, place), (end, home, "")]
-            elif inside and inside[-1][1] != home:
+            elif inside and inside[-1][1] != home and next((tz for when, tz in leaves if when > inside[-1][0]), "") != inside[-1][1]:
                 turns.append((max(end, inside[-1][0] + timedelta(hours=1)), home, ""))
         return cls(home, turns)
 

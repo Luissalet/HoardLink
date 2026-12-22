@@ -149,6 +149,20 @@ def test_a_clock_without_journeys_lasts_what_the_trip_lasts():
     assert dial.days(date(2027, 6, 28), date(2027, 7, 10)) == [{"from": "2027-07-01", "to": "2027-07-05", "tz": "America/New_York", "place": "Nueva York", "ahead": -360}]
 
 
+def test_one_journey_kept_as_several_trips_stays_on_the_clock_of_the_place():
+    fly = {"kind": "travel", "all_day": False}
+    legs = [{**fly, "start": "2026-12-23T19:00:00+00:00", "end": "2026-12-24T17:55:00+09:00", "tz": "Europe/London", "end_tz": "Asia/Tokyo"},
+            {**fly, "start": "2027-01-02T09:40:00+09:00", "end": "2027-01-02T14:10:00+00:00", "tz": "Asia/Tokyo", "end_tz": "Europe/London"},
+            {**fly, "start": "2027-01-02T19:20:00+00:00", "end": "2027-01-02T22:45:00+01:00", "tz": "Europe/London", "end_tz": "Europe/Madrid"}]
+    trips = [{"kind": "trip", "all_day": True, "title": t, "start": a, "end": b, "tz": tz} for t, a, b, tz in (
+        ("Londres", "2026-12-23", "2026-12-24", "Europe/London"), ("Tokio", "2026-12-24", "2026-12-31", "Asia/Tokyo"), ("Londres", "2027-01-02", "2027-01-02", "Europe/London"))]
+    days = Clock.of(legs + trips, "Europe/Madrid").days(date(2026, 12, 22), date(2027, 1, 5))
+    assert [(d["tz"], d["from"], d["to"]) for d in days if d["tz"] == "Asia/Tokyo"] == [("Asia/Tokyo", "2026-12-24", "2027-01-02")]
+    assert Clock.of(legs + trips, "Europe/Madrid").at(datetime.fromisoformat("2027-01-03T10:00:00+01:00"))[0] == "Europe/Madrid"
+    gone = Clock.of(legs[:1] + trips[:1], "Europe/Madrid")                          # no way back is known: it ends with its trip
+    assert gone.at(datetime.fromisoformat("2026-12-28T10:00:00+01:00"))[0] == "Europe/Madrid"
+
+
 def test_repetitions_keep_their_hour_and_their_exceptions(vera):
     yoga = [i["wall"]["start"] for i in vera.view("2026-12-01", "2027-07-31")["items"] if i["title"] == "Yoga"]
     assert yoga[:4] == ["2026-12-01T19:00", "2026-12-08T19:00", "2026-12-15T19:00", "2026-12-22T19:00"] and "2026-12-29T19:00" not in yoga
