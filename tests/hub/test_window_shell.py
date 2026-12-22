@@ -257,8 +257,8 @@ def test_hub_shell_without_ticket_can_reload_and_recover_a_write_session(
             assert decided.value.json()["gate"]["status"] == "decided"
 
             token_path.unlink()
-            page.evaluate("lang => { localStorage.setItem('hub.lang', lang); "
-                          "localStorage.setItem('hub.ui.session', 'stale'); }", lang)
+            hub.config.language = lang                      # one for the whole Hub: the page takes it from there
+            page.evaluate("localStorage.setItem('hub.ui.session', 'stale')")
             page.goto(url + "/?space_id=ecosystem#hub/pending_decisions")
             page.reload()
             row = page.locator(".hub-decision-row").filter(has_text=gate["title"])
