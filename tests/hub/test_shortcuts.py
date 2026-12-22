@@ -421,3 +421,21 @@ def test_a_button_for_the_phone_the_desk_and_the_palette_of_any_app(family):
     server.shutdown()
     assert GET_ALLOWED.fullmatch("/api/shortcuts/buttons") and POST_ALLOWED.fullmatch("/api/shortcuts/run") and not POST_ALLOWED.fullmatch("/api/shortcuts/save")
 
+
+def test_a_button_is_found_by_what_it_does_and_a_sentence_is_kept_switched_off(family):
+    add, new_hub = family
+    reader = add("reader", READER)
+    _slides(add)
+    reader.put("article", "a1", "El cobre", "Texto")
+    hub = new_hub()
+    sc, can = hub.facet("shortcuts"), hub.facet("can")
+    made = sc.save({"name": "Ponerme a leer", "on": True, "when": {"on": "button"}, "places": ["palette"], "steps": [{"do": "event", "type": "read.now", "data": {}}]})["shortcut"]
+    sc.save({"name": "Sin botón", "on": True, "when": {"on": "event", "type": "a.b"}, "steps": [{"do": "event", "type": "c.d", "data": {}}]})
+    assert [r["id"] for r in sc.can_do()] == [made["id"]]
+    plan = next(p for p in can.plans("ponme a leer")["plans"] if p["id"] == "shortcuts:" + made["id"])
+    assert plan["act"] == "shortcut" and plan["does"]["es"] == "Ponerme a leer"
+    begun = can.begin({"id": plan["id"]})
+    assert begun["ok"] and _run(hub, begun["run"]["id"])["state"] == "done"
+    kept = sc.write("cuando entre un artículo, haz una presentación con el texto", "es", model=False, keep=True)
+    assert kept["saved"]["on"] is False and kept["url"].endswith("/#hub/shortcuts?id=" + kept["saved"]["id"])
+

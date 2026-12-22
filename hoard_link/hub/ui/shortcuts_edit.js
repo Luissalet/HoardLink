@@ -34,6 +34,7 @@ function frame() {
   const name = h('input.at-nombre', {type: 'text', value: E.doc.name, maxlength: 120, placeholder: tr('Ponle nombre', 'Name it'), 'aria-label': tr('Nombre', 'Name'), oninput: e => { E.doc.name = e.target.value; changed(false); }});
   E.ui = {name, bar: h('div.at-barra-d'), says: h('p.at-dice'), chain: h('div.at-cadena'), side: h('aside.at-lado'), note: h('div')};
   E.box.replaceChildren(h('div.at-ed', null, h('div.at-barra', null, iconBtn('left', tr('Todos los atajos', 'All shortcuts'), () => go('')), name, E.ui.bar), E.ui.note, h('div.at-dos', null, h('div.at-izq', null, E.ui.chain), E.ui.side)));
+  E.box.onkeydown = e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (E && dirty()) save(E.id ? E.doc.on : false); } };
   notes();
 }
 function notes() {

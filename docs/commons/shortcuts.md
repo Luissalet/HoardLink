@@ -61,8 +61,10 @@ All under `/api/shortcuts`. Reading: `GET` (everything; `?version=` answers `sam
 
 `/run` without a thing answers `{needs: "thing", takes, recent}` when the person has to choose one; `latest: true` takes the last.
 
-An app reaches `/buttons`, `/run` and `/decide` through its own `/api/family/hub/…`; `window.hoardGestures.shortcut(id, things)` runs
-one from any page and follows it to its end.
+An app reaches `/buttons`, `/run`, `/decide` and `/write` through its own `/api/family/hub/…`; `window.hoardGestures.shortcut(id, things)` runs
+one from any page and follows it to its end. In Ctrl K, a sentence that starts with «cuando», «cada» or «when» offers to build one:
+`/write {text, save: true}` keeps it switched off and answers with the `url` where it opens. The ones that are a button somewhere are also found by what
+they do, and by voice, through `can_do()` (facet `can`).
 
 ## Events and tools
 

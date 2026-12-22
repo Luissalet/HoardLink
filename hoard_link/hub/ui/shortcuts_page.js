@@ -144,10 +144,19 @@ async function fresh(box) {
   if (!S.gallery) { S.names ||= Object.fromEntries(((await get('/catalogue')).apps || []).map(a => [a.id, a.name])); }
   S.gallery = await get('/gallery'); if (!holder.isConnected) return;
   if (!S.gallery.ok) return holder.replaceChildren(h('p.at-nada', null, said(S.gallery)));
-  holder.replaceChildren(group(tr('Listos para usar', 'Ready to use'), S.gallery.gallery.map(ready)), S.gallery.templates.length ? group(tr('Del Hub', 'From the Hub'), S.gallery.templates.map(ready), S.gallery.templates.length) : '');
+  const rows = S.gallery.gallery.map(ready); would(rows);
+  holder.replaceChildren(group(tr('Listos para usar', 'Ready to use'), rows), S.gallery.templates.length ? group(tr('Del Hub', 'From the Hub'), S.gallery.templates.map(ready), S.gallery.templates.length) : '');
+}
+// How often each would have run, asked one after another behind the list.
+async function would(rows) {
+  for (const [i, g] of S.gallery.gallery.entries()) {
+    if (g.lacks?.length || g.problems.length || g.kind === 'button') continue;
+    g.past ??= await post('/past', {doc: g.doc, days: 30}); if (!rows[i].isConnected) return;
+    if (g.past.total) rows[i].querySelector('.at-u').textContent = tr(`${g.past.total} ${g.past.total === 1 ? 'vez' : 'veces'} el último mes`, `${g.past.total} ${g.past.total === 1 ? 'time' : 'times'} last month`);
+  }
 }
 function ready(g) {
   const take = () => g.taken ? go('id=' + encodeURIComponent(g.taken)) : begin({...g.doc, name: g.name, id: undefined, store: undefined}, {ready: true});
   const lacks = g.lacks?.length ? tr('Falta ', 'Needs ') + g.lacks.join(', ') : '';
-  return h('div.at-f.at-l', null, ic(g.icon || KIND[g.kind] || 'bolt'), h('button.at-n.is-plain', {type: 'button', onclick: take}, h('b', null, T(g.name)), h('span', null, lacks ? h('em', null, lacks) : T(g.says))), h('span.at-marcas', null, g.apps.slice(0, 4).map(a => h('span', {title: names.app(a)}, appMark(a)))), button(g.taken ? tr('Abrir', 'Open') : tr('Usar', 'Use'), take, '.h-btn-s'));
+  return h('div.at-f.at-l', null, ic(g.icon || KIND[g.kind] || 'bolt'), h('button.at-n.is-plain', {type: 'button', onclick: take}, h('b', null, T(g.name)), h('span', null, lacks ? h('em', null, lacks) : T(g.says))), h('span.at-u'), h('span.at-marcas', null, g.apps.slice(0, 4).map(a => h('span', {title: names.app(a)}, appMark(a)))), button(g.taken ? tr('Abrir', 'Open') : tr('Usar', 'Use'), take, '.h-btn-s'));
 }

@@ -847,7 +847,7 @@ class ShortcutsFacet(Facet):
             "/switch": lambda: self.switch(ident, body.get("on") is True), "/place": lambda: self.place(ident, body.get("places")), "/run": lambda: self.run(body, by), "/try": lambda: self.attempt(body, by),
             "/decide": lambda: self.decide(body), "/preview": lambda: self.look.preview(body.get("doc"), body.get("input")), "/past": lambda: self.look.past(body.get("doc"), float(body.get("days") or 7)),
             "/options": lambda: self.look.options(body.get("doc"), str(body.get("after") or "")), "/fields": lambda: self.look.fields(body.get("doc")), "/check": lambda: self.check(body.get("doc")),
-            "/write": lambda: self.write(str(body.get("text") or ""), str(body.get("lang") or ""), body.get("model") is not False), "/procedure": lambda: self.procedure(body),
+            "/write": lambda: self.write(str(body.get("text") or ""), str(body.get("lang") or ""), body.get("model") is not False, keep=body.get("save") is True), "/procedure": lambda: self.procedure(body),
         }
         way = ways.get(req.path[len(ROUTE):])
         return way() if way else None
@@ -857,11 +857,31 @@ class ShortcutsFacet(Facet):
         asks = {s["id"]: self.look._asks(s) for s in doc["steps"] if s.get("do") == "make"} if self.hub.facet("materials") else {}
         return {"ok": True, "doc": doc, "problems": self.wrong(doc), "parts": self.words().parts(doc), "asks": {k: v for k, v in asks.items() if v}}
 
-    def write(self, text: str, lang: str = "", model: bool = True) -> dict[str, Any]:
+    def write(self, text: str, lang: str = "", model: bool = True, keep: bool = False) -> dict[str, Any]:
+        """A document from a sentence; ``keep`` saves it, switched off, and says where it opens."""
         res = self.reader.write(text, lang if lang in ("es", "en") else self.lang(), model=model)
         if res.get("ok"):
             res.update({k: v for k, v in self.check(res["doc"]).items() if k != "ok"})
+            if keep:
+                res["saved"] = self.save({**res["doc"], "on": False}).get("shortcut")
+                res["url"] = self._address(f"id={res['saved']['id']}") if res["saved"] else ""
         return res
+
+    def _address(self, query: str = "") -> str:
+        base = str(getattr(self.hub.config, "url", "") or "").rstrip("/")
+        return f"{base}/#hub/shortcuts" + (f"?{query}" if query else "")
+
+    # -- what can be done (facet ``can``) -------------------------------------------------------------------------------------------------------
+    def can_do(self) -> list[dict[str, Any]]:
+        """The ones that are a button somewhere, to be found by what they do and asked for out loud."""
+        words = self.words()
+        return [{"id": d["id"], "does": both(d["name"]), "words": " ".join(words.parts(d)["whole"].values()), "act": "shortcut", "safety": "asks" if d["result"] == "propose" else "safe"}
+                for d in self.everything() if d["places"] and (d["on"] or d["when"].get("on") != "button")]
+
+    def can_start(self, ident: str, args: dict[str, Any]) -> dict[str, Any]:
+        res = self.run({"id": ident, "latest": True, **({"uri": args["uri"]} if args.get("uri") else {}), **({"text": args["text"]} if args.get("text") else {})})
+        run = res.get("run")
+        return {**res, **({"state": run["state"], "url": ""} if run else {})}
 
     def _page(self, doc_id: str) -> Any:
         """A page with one button, to keep on the phone's home screen."""
@@ -933,10 +953,7 @@ class ShortcutsFacet(Facet):
             return found
 
         def write(a: dict[str, Any]) -> dict[str, Any]:
-            res = self.write(str(a.get("text") or ""), str(a.get("lang") or ""))
-            if res.get("ok") and a.get("save"):
-                res["saved"] = self.save({**res["doc"], "on": False}).get("shortcut")
-            return res
+            return self.write(str(a.get("text") or ""), str(a.get("lang") or ""), keep=bool(a.get("save")))
 
         def run(a: dict[str, Any]) -> dict[str, Any]:
             res = self.run(a, by="agent")
