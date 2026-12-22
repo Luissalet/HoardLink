@@ -506,6 +506,17 @@ def test_a_thing_named_before_its_job_ends_is_the_result(family):
     assert done["state"] == "done" and done["result"]["uri"] == "hoard://studio/film/f7", done
 
 
+def test_the_id_of_the_job_is_not_the_id_of_what_it_made(family):
+    add, new_hub = family
+    says = {"things": [{"kind": "part", "type": "mesh", "label": _label("Pieza"), "formats": ["mesh/stl"]}],
+            "accepts": [{"type": "text", "tool": "part_new", "args": {"text": "$text"}, "gives": {"kind": "part", "id": "id"}, "does": DOES,
+                         "wait": {"job": "job_id", "tool": "job_get", "args": {"id": "$job"}, "state": "state", "done": "done", "every_s": 1}}]}
+    shop = add("shop", says)
+    shop.handlers = {"part_new": lambda a: (shop.put("part", "p7", "Bisagra", ""), {"id": "p7", "job_id": "j1"})[1], "job_get": lambda a: {"state": "done", "id": "j1", "part": "p7"}}
+    done = tools.call(new_hub(), "hub_convert", {"text": "Bisagra", "to": "shop/part"})
+    assert done["state"] == "done" and done["result"]["uri"] == "hoard://shop/part/p7", done
+
+
 def test_a_conversion_goes_on_after_a_closed_hub_and_a_stopped_app(family, tmp_path):
     add, new_hub = family
     asked, state = threading.Event(), {"now": "working"}

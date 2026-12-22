@@ -500,7 +500,7 @@ class Runner:
     def _collect(self, flow: dict[str, Any], step: dict[str, Any], held: dict[str, Any], answer: Any, started: float, mark: Any, again: bool = False) -> dict[str, Any]:
         """Wait for the job when there is one, and read the result where the manifest says it is."""
         args = step["arguments"]
-        entry, wait = args["entry"], args["entry"].get("wait")
+        entry, wait, job = args["entry"], args["entry"].get("wait"), None
 
         def failed(error: str, retryable: bool) -> dict[str, Any]:
             self.facet.record(args["step"], False, (time.perf_counter() - started) * 1000, error)
@@ -517,7 +517,9 @@ class Runner:
                     return failed(error, True)
         give, first = entry["gives"][args["give"]], step.pop("first", None)
         try:
-            if first and self._named(self._plain(answer), give) is None:
+            named = self._named(self._plain(answer), give) if first else None
+            # What the job says of itself has its own id: that is not what it made.
+            if first and (named is None or job not in (None, "") and str(named.get("id")) == str(job) and str(first.get("id")) != str(job)):
                 answer, give = first, {**give, "id": ["id"], "uri": ["uri"]}
             result = self._result(flow, step, held, answer, give)
         except NoMaterial as exc:
