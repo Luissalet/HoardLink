@@ -6,6 +6,9 @@ the stations deliver **pieces**, check them and send defects back to the job tha
 art, video, a model, a render, a playable scene and a printable figure; a report and its slides; a web; a feature of the
 ecosystem itself.
 
+This is the way for work that agents claim and discuss. What the apps can make by themselves out of a sentence is an order of the other kind, on the same page:
+[orders of the family](commons/orders.md).
+
 Code: `hoard_link/hub/agora_orders.py` (store and operations, folded into the Agora like `agora_threads.py`), the page
 `hoard_link/hub/ui/orders.js` and `orders.css`. Tables live in the Agora database (`agora_orders`, `agora_order_jobs`,
 `agora_pieces`, `agora_piece_checks`, `agora_piece_defects`, `agora_gates`, `agora_gate_pieces`,

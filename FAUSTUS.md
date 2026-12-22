@@ -37,6 +37,14 @@ Following a handover, `hub_order_attempt` lets the current owner or coordinator 
 attempt with a reason. The receipt records both agents, the outcome and GPU time, and includes an undo token.
 See [studio admission](docs/STUDIO-ADMISSION.md).
 
+## Several things out of one sentence
+
+When the person asks for something that takes several apps («the art of this character, its 3D model and a figure to print», «the minutes of this meeting and
+a presentation from them»), call `hub_order_plan` with their words and the `hoard://` addresses in front: it starts nothing and says what would come out, of what
+and what is left to decide. `hub_order_start` makes it, and `hub_order` says how it goes. Do not chain the apps by hand: the order repeats what comes out weak, makes
+pieces in parallel, goes on after a restart and leaves everything on the person's Desk. Their corrections go in `hub_order_decide` with `decision: "change"` and
+`note` in their words («older, with the blue dress», «12 cm tall»); it reaches the piece that can hear it. See [orders](docs/commons/orders.md).
+
 ## Task chronology
 
 Use `hub_agora_timeline` with `task_id` for the latest submission revision and the index of events
