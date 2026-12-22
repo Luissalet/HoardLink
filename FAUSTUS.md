@@ -351,7 +351,9 @@ Contract: `docs/commons/taste.md`.
 Before handing over anything written for the person, pass it over `hub_prose_check {text, genre}` (novel, mail, report, essay, diary, ui, docs),
 correct what it says and pass it again: twice at most, a third time makes a text worse. `hub_voice {do: "brief", voice, about}` says how they write,
 when they have had a voice worked out; ask for it before writing in their name. In a proposal the answer brings `prose` on its own.
-Contract: `docs/commons/prose.md`.
+`hub_prose_rewrite {text or uri, genre, voice?, ask?}` has the family's model write a text of the person's again, for when you are not the one who
+writes it; nothing is saved. `#hub/prose?uri=hoard://…` opens the text of a thing on the page where they go over it themselves, and
+`#hub/prose?voice=<id>` a voice. Contract: `docs/commons/prose.md`.
 
 ## Embeds
 
