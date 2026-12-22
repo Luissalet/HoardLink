@@ -227,7 +227,8 @@ def test_what_an_extra_lacks_is_asked_and_the_usual_answer_is_remembered(house, 
         if n == 2:                                                       # twice the same: now it knows
             break
         assert done["state"] == "waiting" and done["ask"]["rest"] and [p["app"] for p in done["placed"] if p["state"] == "done"] == ["kafka", "homehoard"]
-        assert [o["label"]["es"] for o in done["ask"]["options"]] == ["Corriente", "Tarjeta azul"] and hub.facet("waiting").rows(kind="capture")[0]["actions"][1]["body"]["args"] == {"account": "2"}
+        assert [o["label"]["es"] for o in done["ask"]["options"]] == ["Corriente", "Tarjeta azul"]
+        assert wait_for(lambda: hub.facet("waiting").rows(kind="capture", fresh=True)[0]["actions"][1]["body"].get("args")) == {"account": "2"}      # read in the background
         assert facet.place({"id": entry["id"]})["reason"] == "needs_answer"
         done = facet.place({"id": entry["id"], "args": {"account": "2"}, "wait": 30})["entry"]
         assert done["state"] == "placed" and done["placed"][-1]["app"] == "ledger"

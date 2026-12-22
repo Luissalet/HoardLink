@@ -279,7 +279,7 @@ def test_node_and_python_write_steps_that_go_back(tmp_path):
     script = tmp_path / "s.mjs"
     script.write_text(f'import {{ stepsBetween }} from "{(JS_DIR / "fam-undo.js").as_uri()}"; import fs from "node:fs";\n'
                       'console.log(JSON.stringify(JSON.parse(fs.readFileSync(0, "utf8")).map(([a, b]) => stepsBetween(a, b, "hoard://demo/deck/d1"))));')
-    out = json.loads(subprocess.run([node(), str(script)], input=json.dumps(pairs), capture_output=True, text=True, check=True, timeout=60).stdout)
+    out = json.loads(subprocess.run([node(), str(script)], input=json.dumps(pairs), capture_output=True, text=True, encoding="utf-8", check=True, timeout=60).stdout)
     for (old, new), steps in zip(pairs, out):
         doc = new
         for _n, step in fu.way_back(list(enumerate(steps))):
