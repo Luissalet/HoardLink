@@ -1,7 +1,7 @@
 // «Por decidir»: everything that waits for the person, from every app and every part of the Hub (GET /api/waiting), and its
 // answer where it is. Below, the deliveries of the Agora with their pieces, and what is only news.
 import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, tr, when, write} from '/ui/desk_text.js';
-import {on, say} from '/ui/desk_data.js';
+import {D, on, say} from '/ui/desk_data.js';
 
 const S = {rows: null, counts: {}, kind: '', bad: false, busy: new Set(), last: null};
 let box = null, news = null, turn = 0;
@@ -22,6 +22,7 @@ export async function load(fresh = false) {
   if (mine !== turn) return;
   S.bad = !r.ok; if (r.ok) { S.rows = r.waiting.filter(x => x.kind !== 'gate'); S.counts = r.counts; }      // the Agora's come below, with their pieces
   draw();
+  if (r.ok && r.counts?.total !== undefined && D.waiting?.total !== r.counts.total) { D.waiting = {...D.waiting, ...r.counts}; say('waiting'); }      // the number beside the page's name says what the page shows
 }
 const row = node => S.rows?.find(x => x.id === node.closest('[data-id]')?.dataset.id);
 const soon = x => x.expires && x.expires * 1000 < Date.now() + 36 * 36e5;

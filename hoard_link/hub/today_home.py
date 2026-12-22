@@ -742,22 +742,23 @@ class TodayHomeFacet(Facet):
 
     def _with_places(self, opened: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """What was opened from the Hub together with what was used in the apps themselves, the last thing first, each with
-        what was done last in it (:mod:`coming_back`)."""
+        what was done last in it (:mod:`coming_back`). Two passages of one thing are two rows, as they were opened."""
         facet = self._facet("coming_back")
         try:
             places = facet.recent(HISTORY_SHOWN * 2)["places"] if facet is not None else []
         except Exception:  # noqa: BLE001 - the Hub's own record is enough
             logger.debug("today_home: the places did not answer", exc_info=True)
             places = []
-        rows = {e["uri"]: e for e in reversed(opened)}
+        rows, newest = list(opened), {e["uri"]: e for e in reversed(opened)}
         for p in places:
-            kept = rows.get(p["uri"])
-            row = kept if kept is not None else {"uri": p["uri"], "title": p["title"], "app": p["app"], "ts": 0.0}
+            row = newest.get(p["uri"])
+            if row is None:
+                row = {"uri": p["uri"], "title": p["title"], "app": p["app"], "ts": 0.0}
+                rows.append(row)
             row["ts"] = max(float(row.get("ts") or 0), float(p["at"]))
             if p.get("last"):
                 row["last"] = p["last"]["text"]
-            rows[p["uri"]] = row
-        return sorted(rows.values(), key=lambda e: -float(e.get("ts") or 0))[:HISTORY_SHOWN]
+        return sorted(rows, key=lambda e: -float(e.get("ts") or 0))[:HISTORY_SHOWN]
 
     def _resume(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         with self._lock:
