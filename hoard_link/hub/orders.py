@@ -63,6 +63,8 @@ def _no(es: str, en: str, status: int = 400, **more: Any) -> dict[str, Any]:
     return {"ok": False, "status": status, "error": {"es": es, "en": en}, **more}
 
 
+#: Words that are to be written on what comes out.
+_WRITES = re.compile(r"\b(?:diga|dice|decir|ponga|pone|lea|says?|saying|reads?|with the (?:text|title|words)|con el (?:texto|t[ií]tulo|lema)|titulad[oa]s?|titled|called)\s*:?\s*[«“\"][^«»“”\"]{1,120}[»”\"]", re.I)
 #: What goes before something that is not there yet.
 _ONE = frozenset("un una unos unas otro otra otros otras dos tres cuatro cinco an another some two three four five".split())
 
@@ -127,6 +129,7 @@ class OrdersFacet(Facet):
 
     def _named(self, words: str, have: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Things called by their title in the sentence («el retrato de Odila Brenn»)."""
+        words = _WRITES.sub(" ", words)                                      # what a poster has to say is no thing of anybody's
         plain, taken, out = f" {' '.join(re.findall(r'[a-z0-9ñ]+', fold(words)))} ", {t.get("uri") for t in have}, []
         rows = self.materials.rows("SELECT uri, title, type, updated FROM things WHERE length(title) BETWEEN 4 AND 80 ORDER BY length(title) DESC, updated DESC LIMIT 20000")
         order = {t: i for i, t in enumerate(("character", "place", "text", "mesh", "image", "audio", "video", "deck", "table", "document"))}

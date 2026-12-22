@@ -409,6 +409,15 @@ def test_minutes_wait_for_a_model_and_nothing_else_passes_for_them(house, monkey
     assert order["pieces"][0]["held"] is None and len(words) >= 2
 
 
+def test_what_an_app_says_when_nobody_can_think():
+    from hoard_link.hub.order_run import Crew
+    steps = {"steps": [{"needs": []}]}
+    assert Crew._no_model(steps, {"detail": "HTTP 400: No language model answered (Unavailable: llm unavailable)"}) is True
+    assert Crew._no_model(steps, {"detail": "the model is not available: download it first"}) is False         # one that draws, not one that writes
+    assert Crew._plain("Para leer esto hace falta otra cosa / Reading this takes something else", "Vulcan's Hoard") == {
+        "es": "Vulcan: Para leer esto hace falta otra cosa", "en": "Vulcan: Reading this takes something else"}
+
+
 def test_from_the_minutes_reaches_only_what_it_was_said_of():
     wants = read("saca el acta de esta reunión y una presentación a partir del acta", []).wants
     assert [w.noun.es for w in wants] == ["Acta", "Presentación"]
@@ -622,6 +631,7 @@ def test_what_is_asked_for_is_not_what_is_already_called_that(house):
     assert not [t for t in plan("un faro de noche")["things"] if t.get("named")]
     assert [t["title"] for t in plan("un render de Gancho para la puerta")["things"]] == ["Gancho para la puerta"]
     assert [t["title"] for t in plan("dibuja a Odila Brenn, un retrato")["things"]] == ["Odila Brenn"]
+    assert not [t for t in plan("un cartel que diga «Gancho para la puerta»")["things"] if t.get("named")]
 
 
 def test_the_original_goes_before_its_copies_and_what_is_named_can_be_taken_away(house):

@@ -27,6 +27,8 @@ TICK_S = 2.0
 _PASSING = ("did not start", "still starting", "not running", "app_away", "HTTP 503", "connection", "timed out")
 
 _NO_MODEL = re.compile(r"no_model|no (?:local |language )*model|model\w* (?:is |are )?(?:not |un)(?:running|available|loaded|reachable)|none is resident|no llama\.cpp|no hay (?:ning[uú]n )?modelo|llm_(?:un|not_)", re.I)
+#: The same, said of a language model in so many words: it counts for any step (another way to the piece may think where the first did not).
+_NO_WRITER = re.compile(r"no language model|language model (?:is |did |does )?not|llm unavailable|hace falta el modelo de lenguaje|sin modelo de lenguaje", re.I)
 #: A piece that waits for a model looks again this often, and gives up after a day.
 HOLD_S, HOLD_MOST_S = 120.0, 86400.0
 
@@ -171,8 +173,9 @@ class Crew:
     @staticmethod
     def _no_model(piece: dict[str, Any], trouble: dict[str, Any]) -> bool:
         """Whether a step that thinks found nobody to think with: the piece waits for one instead of making do with something else."""
+        said = str(trouble.get("detail") or "")
         needs = any("model" in (s.get("needs") or []) for s in piece["steps"])
-        return needs and bool(_NO_MODEL.search(str(trouble.get("detail") or "")))
+        return bool(_NO_WRITER.search(said)) or needs and bool(_NO_MODEL.search(said))
 
     def _called(self, order: dict[str, Any], piece: dict[str, Any]) -> str:
         """The title its app gets. Where the title is read on the thing itself (a deck, a poster, a video, a listing) it is that of what it is
@@ -355,7 +358,9 @@ class Crew:
         if text.startswith("refused: "):
             text = text[9:]
         if text:
-            return dict.fromkeys(("es", "en"), f"{app}: {text[:200]}" if app else text[:200])
+            es, slash, en = text.partition(" / ")                              # some apps say it in both languages at once
+            said = {"es": es, "en": en} if slash and " / " not in en and len(es) > 12 < len(en) else dict.fromkeys(("es", "en"), text)
+            return {k: f"{app}: {v[:200]}" if app else v[:200] for k, v in said.items()}
         return {"es": f"{app or 'La app'} no ha podido", "en": f"{app or 'The app'} could not"}
 
 
