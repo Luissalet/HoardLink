@@ -438,19 +438,24 @@ def check_databases(root: str | Path, only: Optional[Iterable[str]] = None, patt
 
 def in_use(root: str | Path, patterns: Iterable[str] = ()) -> list[str]:
     """Databases of ``root`` that some process has open now (the app did not close, or another program reads them)."""
-    names = [*databases(root, patterns), *_browser_stores(root, patterns)]
     if sys.platform == "win32":
-        return [rel for rel in names if _held_windows(str(_inside(Path(root), rel)))]
-    paths, held = {os.path.realpath(_inside(Path(root), rel)): rel for rel in names}, set()
+        return [rel for rel in [*databases(root, patterns), *_browser_stores(root, patterns)] if _held_windows(str(_inside(Path(root), rel)))]
+    return sorted(holders(root, patterns))
+
+
+def holders(root: str | Path, patterns: Iterable[str] = ()) -> dict[str, set[int]]:
+    """On Linux, the databases of ``root`` that are open and the processes that have them."""
+    names, held = [*databases(root, patterns), *_browser_stores(root, patterns)], {}
+    paths = {os.path.realpath(_inside(Path(root), rel)): rel for rel in names}
     for pid in (p for p in os.listdir("/proc") if p.isdigit() and int(p) != os.getpid()) if os.path.isdir("/proc") else ():
         try:
             for fd in os.listdir(f"/proc/{pid}/fd"):
                 target = os.readlink(f"/proc/{pid}/fd/{fd}")
                 if target in paths:
-                    held.add(paths[target])
+                    held.setdefault(paths[target], set()).add(int(pid))
         except OSError:
             continue
-    return sorted(held)
+    return held
 
 
 def _browser_stores(root: str | Path, patterns: Iterable[str]) -> list[str]:

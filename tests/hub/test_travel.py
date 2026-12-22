@@ -528,6 +528,29 @@ def test_a_return_that_nobody_finishes_leaves_the_spark_working(world):
 
 
 @linux
+@pytest.mark.parametrize("ours", [True, False])
+def test_an_app_outside_the_service_is_given_time_and_asked_to_close(world, ours):
+    """A desktop app leaves the group of the service: it is still there when the Hub has stopped. Somebody else's program is not touched."""
+    trip = world.trip()
+    assert trip.go() is True
+    trip.stand.close()
+    path = world.there / "apps/ledger/data/ledger.db"
+    env = {k: v for k, v in os.environ.items() if k != travel_state.HOME_ENV} | ({travel_state.HOME_ENV: str(world.there)} if ours else {})
+    holder = subprocess.Popen([sys.executable, "-c", f"import sqlite3,time; c=sqlite3.connect({str(path)!r}); c.execute('select 1 from notes'); print('open', flush=True); time.sleep(120)"],
+                              stdout=subprocess.PIPE, env=env)
+    holder.stdout.readline()
+    try:
+        if ours:
+            assert world.call("begin-return", "1")["ok"] and holder.wait(5) is not None
+            return
+        with pytest.raises(travel_link.LinkError, match=r"ledger \(ledger\.db\)"):
+            world.call("begin-return", "1")
+        assert holder.poll() is None and world.over_there()["phase"] == "active"
+    finally:
+        holder.kill()
+
+
+@linux
 def test_a_handover_called_off_cannot_start_later(world):
     trip = world.trip()
     trip.node.hello()

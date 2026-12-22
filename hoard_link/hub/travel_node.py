@@ -43,7 +43,7 @@ import time
 import urllib.request
 import uuid
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import placement_remote as pr                                                              # noqa: E402
@@ -612,13 +612,30 @@ def begin_return(epoch: int) -> dict[str, Any]:
     if stopped.returncode or systemctl("is-active", unit("hub")).stdout.strip() in ("active", "activating", "deactivating"):
         cancel_return(ticket)
         return {"ok": False, "error": "the Hub did not stop on the Spark / el Hub no se ha parado en la Spark: " + stopped.stdout.strip()[-200:]}
-    held = {app: carry.in_use(app_dir(app) / "data")[:3] for app in [HUB, *(a for a, where in data["apps"].items() if where == "node")]}
-    held = {app: names for app, names in held.items() if names}
-    if held:
+    if held := _still_open([HUB, *(a for a, where in data["apps"].items() if where == "node")]):
         cancel_return(ticket)
         return {"ok": False, "error": "still open on the Spark / siguen abiertos en la Spark: " + ", ".join(f"{app} ({', '.join(files)})" for app, files in held.items())}
     refused = {app: carry.fold_journals(app_dir(app) / "data") for app in [HUB, *data["apps"]]}
     return {"ok": True, "pass": ticket, "record": RECORD.read(), "journals": {a: r for a, r in refused.items() if r}}
+
+
+def _still_open(apps: Iterable[str], patience: float = 25.0) -> dict[str, list[str]]:
+    """What has the data open after the Hub stopped, once it has had time to close. A desktop app leaves the group of the service
+    that started it, so it closes a moment later, or has to be asked to; only what this trip started is asked."""
+    began, asked = time.monotonic(), False
+    while True:
+        open_now = {app: carry.holders(app_dir(app) / "data") for app in apps}
+        held = {app: sorted(rows)[:3] for app, rows in open_now.items() if rows}
+        waited = time.monotonic() - began
+        if not held or waited > patience:
+            return held
+        if waited > patience / 5 and not asked:
+            asked = True
+            for pid in {pid for rows in open_now.values() for pids in rows.values() for pid in pids}:
+                with contextlib.suppress(OSError):
+                    if f"HOARD_TRAVEL_HOME={HOME}".encode() in Path(f"/proc/{pid}/environ").read_bytes().split(b"\0"):
+                        os.kill(pid, signal.SIGTERM)
+        time.sleep(0.25)
 
 
 def renew(ticket: str) -> dict[str, Any]:
@@ -799,6 +816,8 @@ def main(argv: list[str]) -> int:
     if command not in commands:
         print(__doc__)
         return 2
+    if command in ("tools", "code", "install", "probe"):
+        os.nice(10)                                    # getting ready waits for whatever already works on this Spark
     try:
         answer = commands[command]()
     except Exception as exc:  # noqa: BLE001 - the PC reads the reason
