@@ -16,7 +16,7 @@
   }
   const BLOCKS = {
     back: ['Desde que te fuiste', 'Since you left'], resume: ['Seguir donde lo dejaste', 'Pick up where you left off'], news: ['Lo que ahora se puede hacer', 'What can be done now'],
-    night: ['Turno de noche', 'Night shift'], suggestion: ['Propuesta del día', 'Suggestion of the day'], time: ['Barra del tiempo', 'Timeline'],
+    night: ['Turno de noche', 'Night turn'], suggestion: ['Propuesta del día', 'Suggestion of the day'], time: ['Barra del tiempo', 'Timeline'],
   };
   const WHY = {window: ['tiene una ventana abierta', 'it has an open window'], working: ['está trabajando', 'it is working'], gpu: ['usa la gráfica', 'it uses the GPU'],
     calls: ['la están usando', 'someone is using it'], keep_alive: ['siempre en marcha', 'always running'], service: ['da servicio a otras', 'other apps lean on it'],

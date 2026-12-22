@@ -185,8 +185,8 @@ function update(n, i, born) {
   if (i.kind === 'lf') {
     const st = waitingOn(t.uri), h = [t.title, L(t.type_label), t.app, t.app_name, t.pid, facts(t), st, i.pile?.n].join('|');
     if (n._h !== h) {
-      n._h = h; const c = n.children; c[1].textContent = i.pile ? `${i.pile.n} ${i.pile.label.toLowerCase()}` : t.title; c[2].textContent = L(t.type_label); c[3].innerHTML = mark(t.app) + `<span class="corta">${esc(appName(t.app_name))}</span>`;
-      c[4].textContent = t.pid ? D.pby.get(t.pid)?.title || '' : ''; c[5].innerHTML = st ? `<span class="mz-marca">${esc(st)}</span>` : esc(facts(t)); c[6].textContent = hour(t.at / 1000);
+      n._h = h; const c = n.children; c[1].textContent = i.pile ? `${i.pile.n} ${i.pile.label.toLowerCase()}` : t.title; c[2].textContent = i.pile ? '' : L(t.type_label); c[3].innerHTML = mark(t.app) + `<span class="corta">${esc(appName(t.app_name))}</span>`;
+      c[4].textContent = t.pid ? D.pby.get(t.pid)?.title || '' : ''; c[5].innerHTML = st ? `<span class="mz-marca">${esc(st)}</span>` : i.pile ? '' : esc(facts(t)); c[5].title = c[5].textContent; c[6].textContent = hour(t.at / 1000);
     }
   } else {
     if (n._w !== i.w) { n.style.width = i.w + 'px'; n._w = i.w; }

@@ -153,10 +153,10 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 
 /* Day list */
 .mz-dia{position:absolute;top:0;left:0;right:0;height:36px;padding-top:10px;display:flex;align-items:center;gap:8px;font-weight:600}
-.mz-lf{position:absolute;top:0;left:-8px;right:-8px;display:grid;grid-template-columns:48px minmax(140px,1.7fr) 104px 112px minmax(90px,1fr) minmax(80px,132px) 48px;gap:12px;align-items:center;height:36px;padding:0 8px;border-radius:var(--hoard-r2);font-size:var(--hoard-f1);color:var(--hoard-tinta-2);transition:background-color var(--hoard-t1);cursor:default;outline:none;user-select:none;-webkit-user-select:none}
+.mz-lf{position:absolute;top:0;left:-8px;right:-8px;display:grid;grid-template-columns:48px minmax(140px,1.35fr) 104px 104px minmax(80px,1fr) minmax(80px,1.1fr) 48px;gap:12px;align-items:center;height:36px;padding:0 8px;border-radius:var(--hoard-r2);font-size:var(--hoard-f1);color:var(--hoard-tinta-2);transition:background-color var(--hoard-t1);cursor:default;outline:none;user-select:none;-webkit-user-select:none}
 .mz-lf::after{content:"";position:absolute;inset:0 8px auto;height:1px;background:var(--hoard-linea-suave)}
 .mz-lf>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mz-lf b{font-weight:500;font-size:var(--hoard-f2);color:var(--hoard-tinta)}
+.mz-lf>b{font-weight:500;font-size:var(--hoard-f2);color:var(--hoard-tinta)}
 .mz-lf:hover{background:var(--hoard-pasar)}.mz-lf[aria-selected=true]{background:var(--hoard-elegido);box-shadow:inset 2px 0 0 var(--hoard-acento)}
 .mz-lf.cae{background:var(--hoard-acento-velo);box-shadow:inset 0 0 0 1.5px var(--hoard-acento)}
 .mz-lf:focus-visible{outline:2px solid var(--hoard-tinta);outline-offset:-2px}
@@ -352,7 +352,7 @@ body[data-section=mesa] #facet-modes{display:none}
 }
 /* A deck told by its titles, set as a slide */
 .lam{position:absolute;inset:0;background:var(--hoard-papel);border-radius:inherit;container-type:inline-size;display:flex;flex-direction:column;justify-content:center;gap:1.4cqw;padding:0 9%;color:#1f1e1a;overflow:hidden;text-align:left}
-.lam b{font:600 max(9px,8.4cqw)/1.16 var(--hoard-sans);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-wrap:balance}.lam span{font:400 max(6px,4.3cqw)/1.35 var(--hoard-sans);color:#6b6962;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lam b+span{margin-top:3cqw;padding-top:3cqw;border-top:1px solid rgba(0,0,0,.14)}
+.lam b{font:600 max(5px,8.4cqw)/1.16 var(--hoard-sans);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-wrap:balance}.lam span{font:400 max(4px,4.3cqw)/1.35 var(--hoard-sans);color:#6b6962;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lam b+span{margin-top:3cqw;padding-top:3cqw;border-top:1px solid rgba(0,0,0,.14)}
 .nav-m{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-cristal-denso) 93%,transparent)!important}
 
 /* The section you are in is one key that slides along the bar */
