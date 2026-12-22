@@ -88,6 +88,7 @@ _PHRASES = tuple((re.compile(p), said) for p, said in (
 #: It wants to know, or to see, and not to have something made.
 _ASKS = re.compile(r"^(?:y |oye |dime |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|busca|buscame|buscar|encuentra|encuentrame|search|find|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
 _LET = re.compile(r"^que (?:me|nos|se|lo|la|los|las|le|les|te) ")
+_PLEASE = re.compile(r"^(?:puedes|podrias|quieres|can you|could you|will you|would you|haz|make)\b")
 _CLITIC = re.compile(r"^(.{3,}?(?:ar|er|ir|ando|iendo|a|e))(?:me|te|se|nos)?(?:lo|la|le|los|las|les|me|te|se|nos)$")
 
 ALIKE: dict[str, dict[str, float]] = {}
@@ -114,19 +115,21 @@ _MADE = re.compile(r"\b(?:haz(?:me)?|hacer(?:me)?|haga|prepara(?:r|me)?|crea(?:r
 NEAR = 0.3
 #: What it costs to answer for the thing and to say nothing of what is to be done; to be a tool that Faustus has to use; and
 #: what it is worth that the app keeps things called like that.
-MUTE, TOOL, HOUSE = 0.15, 0.06, 0.1
+MUTE, TOOL, HOUSE, TWICE, THERE = 0.15, 0.06, 0.1, 0.2, 0.3
 
 #: Verbs half of the abilities begin with.
 _COMMON = frozenset(stem(w) for w in """anadir anade guardar guarda leer lee abrir abre apuntar apunta anotar anota quitar quita borrar cambiar cambia editar edita meter mete
-add save read open note write remove delete change edit list set put""".split())
+add save read open note write remove delete change edit list set put busca buscar buscame search find""".split())
 
 #: Said around what is wanted, never what is wanted.
-EMPTY = STOP | frozenset("""
+EMPTY = STOP - frozenset("guarda abre abreme open busca buscame buscar search find".split()) | frozenset("""
 puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas ayudame ayuda favor porfa manera forma modo saber algo alguna algun
 poner pon ponme dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
 todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar parece creo ver mira quiera would could want need please make let get put some something way able like
 lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
 dado dada dan doy hecho hecha hacen hace haya
+the a an and or of for from with its it this that these those is are was be been to in on at by as my your our i me we you he she they them their there do does did have has had
+how what when where which who whose about into out up still much many any just only also then than but not no if so can will shall should may might
 """.split())
 
 
@@ -226,6 +229,11 @@ _A_PICTURE_OF = frozenset(("image", "design", "character", "style", "place", "ga
 def through_a_picture(route: Any) -> bool:
     """Whether a route goes on with a picture of something that is more than its picture."""
     return route.start.base not in _A_PICTURE_OF and any(s.takes.startswith("image") for s in route.steps)
+
+
+def goes_over_it_again(route: Any) -> bool:
+    """Whether a route makes something only to work on it again: to print a figure of somebody nobody asked to cut it in parts."""
+    return len(route.steps) > 1 and route.steps[-1].takes.split("/")[0] == route.steps[-1].out.base
 
 
 def far_fetched(entry: Optional[dict[str, Any]], gives: str) -> bool:
@@ -348,6 +356,8 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
     seen: set[str] = set()
     first = next((h.group() for h in WORD.finditer(folded) if h.group() not in EMPTY or h.group() in _MAKING_SAID), "")
     asked.verb = bool(_IMPERATIVE.match(first)) and (_FORMS.get(first) or stem(first)) not in _MAKING
+    if "?" in spoken and not asked.verb and (_FORMS.get(first) or stem(first)) not in _MAKING and not _LET.match("que " + folded) and not _PLEASE.match(folded):
+        asked.asks = True                                             # «¿esta frase suena a mí?», «is it still under warranty?»
     for hit in WORD.finditer(folded):
         word = hit.group()
         if (word in EMPTY and word not in FORMATS) or len(word) < 2 and not word.isdigit():
@@ -630,6 +640,14 @@ class Catalogue:
         held = [(t, self.answers(self.thing_words(t), asked)) for t in things[:14]]
         houses = {app for app, roots in self._houses().items() if any(root in roots and worth == 1.0 for _, many in asked.terms for root, worth in many.items())}
 
+        # The app the rest of the sentence is about, when it does not have the thing that is named: «Bastián en un combate» is to take him there.
+        about = ""
+        if held and max(held[0][1], default=0.0) >= 0.9:
+            rest = [w * (v < 0.6) for w, v in zip(weights, held[0][1])]
+            near_to = sorted(((sum(w * v for w, v in zip(rest, self.answers(bag, asked))), app) for app, bag in self.about.items()), reverse=True)
+            if near_to and near_to[0][0] >= 0.2 * sum(rest) > 0 and (len(near_to) < 2 or near_to[0][0] >= 1.25 * near_to[1][0]) and near_to[0][1] != held[0][0]["app"]:
+                about = near_to[0][1]
+
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
             ability, act, does = self.order[i], act_of.get(i, 0.0), row or rows.get(i) or nothing
             pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(does, said or nothing, into_said or nothing)]
@@ -650,8 +668,8 @@ class Catalogue:
                     done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))
                     less += MUTE * max(0.0, 1.0 - done / max(1e-6, 0.6 * sum(left))) if sum(left) > 0.04 * whole else 0.0
             if route is not None:
-                less += (0.22 if through_a_picture(route) else 0.0) + 0.08 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0)      # with a picture of it is not with it
-                more += 0.10 * route.score
+                less += (0.22 if through_a_picture(route) else 0.0) + 0.08 * (len(route.steps) - 1) + (0.25 if route.blocked else 0.0) + (TWICE if goes_over_it_again(route) else 0.0)      # with a picture of it is not with it
+                more += 0.10 * route.score + (THERE if about and thing is held[0][0] and ability.app == about and len(route.steps) == 1 and route.steps[0].takes.split("/")[0] == own else 0.0)
             elif ability.source == "material":                        # known how, with nothing of his to do it with
                 less += 0.22
             if loose is not None:
