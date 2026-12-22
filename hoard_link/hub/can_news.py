@@ -255,6 +255,7 @@ class News:
             score = sum(Catalogue.answers(bag, asked)) / max(1, len(asked.terms))
             if score >= 0.5:
                 out.append((score, item))
+                item["match"] = round(min(1.0, score), 2)
         return [i for _, i in sorted(out, key=lambda r: -r[0])]
 
     def _ready(self, cat: Catalogue, item: dict[str, Any], used: set[str]) -> None:

@@ -109,6 +109,10 @@ class Trials:
             out.append({"id": flow_id, "key": key, "began": began, "state": job["state"], "title": job["title"], "result": job.get("result")})
         return out
 
+    def quiet(self) -> set[str]:
+        """The trials that are not told among what the agents have done: the ones that wait and the ones taken back."""
+        return {i for (i,) in self.can._rows("SELECT id FROM trials WHERE state IN ('waiting','discarded')")}
+
     def _mark(self, flow_id: str, state: str, said: str = "") -> None:
         self.can._write("UPDATE trials SET state=?, said=? WHERE id=?", (state, said, flow_id))
 
@@ -133,6 +137,8 @@ class Trials:
                 return {"ok": True, "id": flow_id, "state": "kept", "result": job.get("result")}
             left = self._take_away(row, flow) if flow is not None else []
             self._mark(flow_id, "left" if left else "discarded", "; ".join(x["title"] for x in left))
+            if not left:
+                runner.flows.drop(flow_id)
             return {"ok": not left, "id": flow_id, "state": "left" if left else "discarded", "left": left,
                     **({"error": "part of it could not be taken away"} if left else {})}
 
@@ -142,7 +148,7 @@ class Trials:
         for app in dict.fromkeys(m["app"] for m in made if m.get("uri")):
             self._undo_session(app, flow["flow_id"])
         for one in reversed(made):
-            if one.get("uri") and not self._gone(one, known, row["began"]):
+            if one.get("uri") and not self._gone(one, known, row["began"], flow["flow_id"]):
                 left.append({"uri": one["uri"], "title": one.get("title") or one["uri"], "app": one.get("app")})
             path = str(one.get("path") or "")
             if path and self._ours(path, flow["flow_id"], row["began"]):
@@ -160,7 +166,7 @@ class Trials:
         if app is not None:
             app_request(self.can.hub.reachable(app), "POST", "/api/agent/undo", {"session": session, "confirm": True, "reason": "Prueba descartada"}, timeout=30.0)
 
-    def _gone(self, one: dict[str, Any], known: set[str], began: float) -> bool:
+    def _gone(self, one: dict[str, Any], known: set[str], began: float, session: str) -> bool:
         """Whether a thing the trial made is no longer there, deleting it when it is still there and it is ours."""
         materials, ref = self.can.materials, fm.parse_uri(one["uri"])
         if ref is None or any(form in known for form in ref.forms()):
@@ -177,7 +183,7 @@ class Trials:
         tool, args = found
         takes = self._takes(ref.app, tool)                            # the person has just said it: what asks to be sure is told so
         sent = {**fm.fill(args, {"id": ref.id, "uri": ref.uri}), **({"confirm": True} if "confirm" in takes else {}), **({"reason": "Prueba descartada"} if "reason" in takes else {})}
-        answer = self.can.hub.call_app(ref.app, tool, sent, caller="hub", timeout=60.0, reason="Prueba descartada", agent="hub")
+        answer = self.can.hub.call_app(ref.app, tool, sent, caller="hub", timeout=60.0, reason="Prueba descartada", agent="hub", session=session)
         if not answer.get("ok"):
             logger.warning("%s could not delete %s: %s", ref.app, ref.uri, answer.get("error"))
         return materials.look(one["uri"], fresh=True) is None

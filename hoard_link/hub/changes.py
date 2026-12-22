@@ -256,6 +256,9 @@ class ChangesFacet(Facet):
                     out += tail.shown[1]
             except OSError:
                 logger.warning("the journal of %s could not be read", app.id, exc_info=True)
+        can = self.hub.facet("can")
+        quiet = can.trials.quiet() if can is not None else ()
+        out = [r for r in out if r["session"] not in quiet] if quiet else out      # trying something is not a change until it is kept
         self._from_errands(out)
         out.sort(key=lambda r: (r["at"], r["id"]))
         return out

@@ -243,6 +243,7 @@ def test_a_trial_is_discarded_without_a_trace_and_what_was_there_stays(house):
     assert [t["id"] for t in can.trials.waiting()] == [job["id"]]
     answer = can.trials.settle(job["id"], False)
     assert answer["state"] == "discarded" and deleted == ["p1"] and ("piece", "p1") not in fake.things
+    assert job["id"] in can.trials.quiet() and materials.runner.conversion(job["id"])["ok"] is False       # nor in the book of errands, nor among what the agents did
     assert can.trials.waiting() == [] and can.plans("imprimir el mapa de Valdehierro")["plans"][0]["used"] == 0
     # The app answers with something it already had: discarding does not touch it.
     fake.put("piece", "p1", "Costa en relieve", "solid")

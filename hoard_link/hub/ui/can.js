@@ -123,8 +123,9 @@
       again.onclick = search; p.append(again); found.replaceChildren(p); return;
     }
     const plans = d.plans || [], told = new Set(plans.map(p => p.key)), more = (fresh.news || []).filter(x => x.told && x.example && !told.has(x.example.key)), rest = (list.rows || []).filter(r => !told.has(r.id)).slice(0, 12);
-    found.replaceChildren(...(plans.length ? plans.map((p, i) => row(p, {first: !i && p.sure, key: 'q:' + p.id})) : [row({act: 'ask', key: 'faustus', id: 'faustus', text, does: {es: text, en: text}, apps: [{id: 'faustus', name: 'Faustus'}]}, {first: true})]));      // no app says it does that: he can still be asked
-    if (more.length) found.append(h(`<h2>${tr('Nuevo', 'New')}</h2>`), ...more.map(x => row(x.example, {says: x.says, trying: true, key: x.id})));
+    const said = more.filter(x => x.match >= .9), news_ = more.filter(x => !said.includes(x)), told_ = x => row(x.example, {says: x.says, trying: true, key: x.id});
+    found.replaceChildren(...said.map(told_), ...(plans.length ? plans.map((p, i) => row(p, {first: !i && p.sure, key: 'q:' + p.id})) : [row({act: 'ask', key: 'faustus', id: 'faustus', text, does: {es: text, en: text}, apps: [{id: 'faustus', name: 'Faustus'}]}, {first: true})]));      // no app says it does that: he can still be asked
+    if (news_.length) found.append(h(`<h2>${tr('Nuevo', 'New')}</h2>`), ...news_.map(told_));
     if (rest.length) found.append(h(`<h2>${tr('También', 'Also')}</h2>`), table(rest));
   }
   async function loadNews() {

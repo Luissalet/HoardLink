@@ -209,6 +209,13 @@ class FlowsFacet(Facet):
                     flows.pop(old, None)
             write_json_atomic(self.path, {"flows": flows})
 
+    def drop(self, flow_id: str) -> None:
+        """Take an errand out of the book: what it did has been taken back and nobody has to see it again."""
+        with self._lock:
+            flows = self._load()
+            if flows.pop(flow_id, None) is not None:
+                write_json_atomic(self.path, {"flows": flows})
+
     def _get(self, flow_id: str) -> Optional[dict[str, Any]]:
         with self._lock:
             return self._load().get(flow_id)
