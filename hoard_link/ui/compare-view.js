@@ -15,12 +15,12 @@ const TEXT = {
   es: { before: 'Antes', after: 'Después', together: 'Juntos', sides: 'Lado a lado', curtain: 'Cortina', blink: 'Parpadeo', difference: 'Diferencia', distance: 'Distancia', of: (a, b) => `${a} de ${b}`, next: 'Siguiente cambio', previous: 'Cambio anterior',
     all: 'Ver todo', only: 'Solo los cambios', loading: 'Comparando', down: 'pasa más abajo', up: 'pasa más arriba', above: 'estaba más arriba', below: 'estaba más abajo', was: (n) => `estaba en la fila ${n}`, field: 'Dato', keep: 'Conservar', discard: 'Descartar',
     keepAll: 'Conservar todo', discardAll: 'Descartar todo', apply: 'Conservar lo elegido', staying: (a, b) => `Se conservan ${a} de ${b}`, lost: 'Esa versión ya no está guardada', gone: 'Ya no existe', failed: 'No se pudo abrir', empty: 'vacío', change: 'Cambio', compare: 'Comparar',
-    close: 'Cerrar', split: 'Aquí se parte', joined: 'Aquí se unía', dont: 'No sé comparar esto por dentro. Estas son las dos.', partial: 'Solo está comparado el principio.', none: 'No había nada', now: 'Ya no está',
+    close: 'Cerrar', split: 'Aquí se parte', joined: 'Aquí se unía', dont: 'No sé comparar esto por dentro. Estas son las dos.', partial: 'Solo está comparado el principio.', none: 'No había nada', now: 'Ya no está', unkept: 'El fichero de entonces no se guardó',
     same: { paragraph: (n) => (n === 1 ? '1 párrafo igual' : `${n} párrafos iguales`), row: (n) => (n === 1 ? '1 fila igual' : `${n} filas iguales`), line: (n) => (n === 1 ? '1 línea igual' : `${n} líneas iguales`) } },
   en: { before: 'Before', after: 'After', together: 'Together', sides: 'Side by side', curtain: 'Curtain', blink: 'Blink', difference: 'Difference', distance: 'Distance', of: (a, b) => `${a} of ${b}`, next: 'Next change', previous: 'Previous change',
     all: 'Show all', only: 'Changes only', loading: 'Comparing', down: 'moves further down', up: 'moves further up', above: 'was further up', below: 'was further down', was: (n) => `was in row ${n}`, field: 'Field', keep: 'Keep', discard: 'Discard',
     keepAll: 'Keep all', discardAll: 'Discard all', apply: 'Keep what I chose', staying: (a, b) => `Keeping ${a} of ${b}`, lost: 'That version is no longer kept', gone: 'It no longer exists', failed: 'It could not be opened', empty: 'empty', change: 'Change', compare: 'Compare',
-    close: 'Close', split: 'Split here', joined: 'Joined here', dont: 'I cannot compare the inside of this. These are the two.', partial: 'Only the beginning is compared.', none: 'There was nothing', now: 'It is not there any more',
+    close: 'Close', split: 'Split here', joined: 'Joined here', dont: 'I cannot compare the inside of this. These are the two.', partial: 'Only the beginning is compared.', none: 'There was nothing', now: 'It is not there any more', unkept: 'Its file from back then was not kept',
     same: { paragraph: (n) => (n === 1 ? '1 paragraph the same' : `${n} paragraphs the same`), row: (n) => (n === 1 ? '1 row the same' : `${n} rows the same`), line: (n) => (n === 1 ? '1 line the same' : `${n} lines the same`) } },
 };
 const PART = { text: ['Texto', 'Text'], code: ['Código', 'Code'], table: ['Tabla', 'Table'], image: ['Imagen', 'Picture'], gallery: ['Imágenes', 'Pictures'], audio: ['Audio', 'Audio'], video: ['Vídeo', 'Video'], mesh: ['Pieza', 'Model'], document: ['Documento', 'Document'],
@@ -104,17 +104,18 @@ async function read(value) {
 /** kind → async (block) => the block with its file read. A file that cannot be read leaves the block as it came. */
 export const loaders = {
   async image(block) {
-    if (block.pixels || !block.src) return block; const img = new Image(); img.decoding = 'async'; img.src = block.src; await img.decode();
-    const [w, h] = [img.naturalWidth || block.width || 1024, img.naturalHeight || block.height || 1024]; const k = Math.min(1, 1100 / Math.max(w, h)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
+    if (block.pixels || !block.src || block.lost) return block; const img = new Image(); img.decoding = 'async'; img.src = block.src; await img.decode();
+    const [w, h] = [img.naturalWidth || block.width || 1024, img.naturalHeight || block.height || 1024]; const k = Math.min(1, (block.side || 1100) / Math.max(w, h)); const canvas = document.createElement('canvas'); canvas.width = Math.max(1, Math.round(w * k)); canvas.height = Math.max(1, Math.round(h * k));
     const pen = canvas.getContext('2d', { willReadFrequently: true }); pen.drawImage(img, 0, 0, canvas.width, canvas.height); const got = pen.getImageData(0, 0, canvas.width, canvas.height); return { ...block, pixels: { width: got.width, height: got.height, data: got.data, full: [w, h] } };
   },
 };
 /** kind → async (x, y) => y with what comes of measuring one against the other (`against`), when both were read. */
 export const pairers = {};
 /** Kinds whose reading and painting live in their own file, loaded the first time one is compared. */
-const APART = { mesh: 'compare-solid.js' };
+const APART = { mesh: 'compare-solid.js', gallery: 'compare-slides.js', audio: 'compare-wave.js' };
 async function withFiles(X, Y) {
   const kinds = new Set((X.blocks || []).map((b) => b.as).filter((as) => (Y.blocks || []).some((b) => b.as === as || (GROUP.has(as) && GROUP.has(b.as)))));
+  if ([...X.blocks || [], ...Y.blocks || []].some((b) => b.as === 'gallery') && kinds.has('image')) kinds.add('gallery'); if (kinds.has('gallery')) kinds.add('image');
   await Promise.all([...kinds].filter((as) => APART[as] && !painters[as]).map((as) => import(new URL(APART[as], import.meta.url).href).then((m) => m.install?.({ loaders, pairers, painters, sheets }), () => {})));
   const [P, Q] = await Promise.all([X, Y].map(async (view) => ({ ...view, blocks: await Promise.all((view.blocks || []).map((b) => (loaders[b.as] && kinds.has(b.as) ? loaders[b.as](b).catch(() => b) : b))) })));
   for (const as of kinds) if (pairers[as]) { const mine = P.blocks.filter((b) => b.as === as); let n = 0; for (let j = 0; j < Q.blocks.length; j += 1) if (Q.blocks[j].as === as && mine[n]) { const x = mine[n]; n += 1; Q.blocks[j] = await pairers[as](x, Q.blocks[j]).catch(() => Q.blocks[j]); } }
@@ -274,7 +275,7 @@ painters.image = {
     const { x, y, view } = ctx; const px = ctx.part.plan.pixels; const [wa, ha] = px ? px.sizes[0] : [x.width || 4, x.height || 3]; const [wb, hb] = px ? px.sizes[1] : [y.width || wa, y.height || ha]; const same = !px || !px.shape; const W = same ? wb : Math.max(wa, wb); const H = same ? hb : Math.max(ha, hb);
     const box = el('div.im', { style: `--alto:${Math.round((H / W) * Math.max(300, ctx.host.clientWidth))}px` }); ctx.box.append(box); const twin = view === 'sides';
     const layer = (block, w, h, kind = '') => { const img = el('img', { src: block.src, alt: block.alt || '', draggable: false }); if (!same) img.style.cssText = `inset:auto;left:0;top:0;width:${(w / W) * 100}%;height:${(h / H) * 100}%`; const lz = el('div.lz' + kind, null, img); return { node: el('div.capa', null, lz), lz }; };
-    const under = layer(x, wa, ha); const over = layer(y, wb, hb, view === 'difference' ? '.gris' : ''); const cam = { k: 1, x: 0, y: 0 }; let zone = null; let curtain = 0.5; let timer = 0; let showing = true;
+    const under = layer(x, wa, ha); const over = layer(y, wb, hb, view === 'difference' ? '.gris' : ''); const cam = { k: 1, x: 0, y: 0 }; let zone = null; const main = px && px.regions && px.regions[0]; let curtain = main ? Math.max(0.1, Math.min(0.9, (main.box[0] + main.box[2]) / 2)) : 0.5; let timer = 0; let showing = true;
     const names = [el('span.et', { style: 'left:10px' }, ctx.names[0]), el('span.et', { style: 'right:10px' }, ctx.names[1])]; const hand = el('button.mano', { type: 'button', role: 'slider', 'aria-label': t('curtain'), 'aria-valuemin': '0', 'aria-valuemax': '100' });
     if (view === 'difference') {
       box.append(over.node); if (px) { const canvas = el('canvas'); [canvas.width, canvas.height] = px.size; const pen = canvas.getContext('2d'); const picture = pen.createImageData(...px.size); px.map.forEach((v, i) => { if (v) picture.data.set([236, Math.max(60, 190 - v * 0.5), 60, Math.min(235, 60 + v)], i * 4); }); pen.putImageData(picture, 0, 0); over.lz.append(canvas); }
@@ -318,7 +319,7 @@ painters.image = {
 const pair = {
   views: [],
   paint(ctx) {
-    const stops = []; const side = (block, view, name, said) => { if (!block) return el('div', null, el('div.cl', null, name), el('div.nada', null, said)); const hold = el('div', { style: 'position:absolute;inset:0' }); stops.push(paint(hold, { ...view, blocks: [block] }, { block: 0 })); return el('div', null, el('div.cl', null, name), el('div.ver', null, hold)); };
+    const stops = []; const side = (block, view, name, said) => { if (!block || block.lost) return el('div', null, el('div.cl', null, name), el('div.nada', null, block ? t('unkept') : said)); const hold = el('div', { style: 'position:absolute;inset:0' }); stops.push(paint(hold, { ...view, blocks: [block] }, { block: 0 })); return el('div', null, el('div.cl', null, name), el('div.ver', null, hold)); };
     if (ctx.part.unknown) ctx.box.append(el('div.dice', null, t('dont'))); ctx.box.append(el('div.par', null, side(ctx.x, ctx.X, ctx.names[0], t('none')), side(ctx.y, ctx.Y, ctx.names[1], t('now')))); return { stop: () => stops.forEach((f) => f()) };
   },
 };

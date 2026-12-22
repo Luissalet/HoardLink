@@ -53,6 +53,9 @@ PORTS_S = 5.0
 TICK_S = 1.0
 ASSET_KEEP_BYTES = 2_000_000
 ASSET_KEEP_FILES = 3000
+FILE_KEEP_BYTES = 16_000_000          # a solid, a sound or a PDF somebody looked at: its earlier version can be compared later
+KEPT_BYTES = 2_000_000_000            # what each of the two folders of kept files may take
+KEPT_KINDS = ("model/", "audio/", "application/pdf", "application/sla", "application/octet-stream")
 RANGE_BYTES = 8 * 1024 * 1024
 KEEP_VERSIONS = 30        # earlier views of each thing
 RESUME_DELAY_S = 12.0
@@ -628,7 +631,10 @@ class MaterialsFacet(Facet):
             for k, v in node.items():
                 if k in ("src", "poster", "image") and isinstance(v, str) and v.startswith("/api/things/asset?app="):
                     query = parse_qs(urlsplit(v).query)
-                    out[k] = self._archive_asset(query["app"][0], query["src"][0]) or v
+                    kept = self._archive_asset(query["app"][0], query["src"][0])
+                    out[k] = kept or v
+                    if not kept and k == "src" and "/asset?uri=" in query["src"][0]:      # that address gives today's file
+                        out["lost"] = True
                 else:
                     out[k] = keep(v) if k in ("blocks", "images") else v
             return out
@@ -657,6 +663,7 @@ class MaterialsFacet(Facet):
             for path, data in ((target + ".type", kind.encode("utf-8")), (target, body)):
                 with open(path, "wb") as fh:
                     fh.write(data)
+            self._prune(os.path.dirname(target))
         return f"/api/things/asset?kept={name}"
 
     def kept_asset(self, name: str) -> Any:
@@ -737,7 +744,8 @@ class MaterialsFacet(Facet):
             if status in (200, 206):
                 kind = headers.get("content-type") or "application/octet-stream"
                 extra = {k: headers[n] for k, n in (("Content-Range", "content-range"), ("Accept-Ranges", "accept-ranges")) if headers.get(n)}
-                if status == 200 and kind.startswith("image/") and len(body) <= ASSET_KEEP_BYTES:
+                whole = status == 200 or headers.get("content-range") == f"bytes 0-{len(body) - 1}/{len(body)}"
+                if whole and len(body) <= (ASSET_KEEP_BYTES if kind.startswith("image/") else FILE_KEEP_BYTES if kind.startswith(KEPT_KINDS) else 0):
                     self._keep_asset(kept, kind, body)
                 return Reply(status=status, body=body, content_type=kind, headers=extra)
             if status is not None and status != 404:
@@ -756,12 +764,23 @@ class MaterialsFacet(Facet):
                 fh.write(body)
             with open(path + ".type", "w", encoding="utf-8") as fh:
                 fh.write(kind)
-            if secrets.randbelow(100) == 0:
-                files = sorted((e for e in os.scandir(folder) if not e.name.endswith(".type")), key=lambda e: e.stat().st_mtime)
-                for entry in files[:max(0, len(files) - ASSET_KEEP_FILES)]:
-                    os.remove(entry.path)
-                    if os.path.exists(entry.path + ".type"):
-                        os.remove(entry.path + ".type")
+            if secrets.randbelow(100 if len(body) < ASSET_KEEP_BYTES else 5) == 0:
+                MaterialsFacet._prune(folder)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _prune(folder: str) -> None:
+        """The oldest files go when there are too many or they take too much."""
+        try:
+            files = sorted(((e.stat().st_mtime, e.stat().st_size, e.path) for e in os.scandir(folder) if not e.name.endswith(".type")), reverse=True)
+            total = 0
+            for n, (_when, size, path) in enumerate(files):
+                total += size
+                if n >= ASSET_KEEP_FILES or total > KEPT_BYTES:
+                    os.remove(path)
+                    if os.path.exists(path + ".type"):
+                        os.remove(path + ".type")
         except OSError:
             pass
 

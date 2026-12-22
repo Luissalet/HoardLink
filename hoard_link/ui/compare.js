@@ -755,7 +755,7 @@ function compareImage(a, b) {
   const changes = []; const out = []; const add = (weight, es, en) => out.push({ weight, es, en }); const px = (p) => p && (p.full || (p.width && [p.width, p.height])); const sa = px(a.pixels) || px(a); const sb = px(b.pixels) || px(b);
   const by = (s) => `${s[0]} × ${s[1]}`;
   if (sa && sb && (sa[0] !== sb[0] || sa[1] !== sb[1])) { changes.push({ op: 'change', how: 'size', path: 'size', label: say('Tamaño', 'Size'), before: by(sa), after: by(sb) }); add(5, `de ${by(sa)} a ${by(sb)}`, `from ${by(sa)} to ${by(sb)}`); }
-  if (!a.pixels || !b.pixels) return { changes, clauses: out, plan: {}, measures: {}, unknown: !changes.length && a.src !== b.src };
+  if (!a.pixels || !b.pixels || a.lost || b.lost) return { changes, clauses: out, plan: {}, measures: {}, unknown: !changes.length && Boolean(a.src !== b.src || a.lost || b.lost) };
   const r = comparePixels(a.pixels, b.pixels);
   if (r.tone) { const t = r.tone; const es = []; const en = []; if (Math.abs(t.light) >= 4) { es.push(t.light > 0 ? 'más clara' : 'más oscura'); en.push(t.light > 0 ? 'lighter' : 'darker'); } const warm = t.red - t.blue; if (Math.abs(warm) >= 5) { es.push(warm > 0 ? 'más cálida' : 'más fría'); en.push(warm > 0 ? 'warmer' : 'cooler'); } if (!es.length) { es.push('con otro color'); en.push('in another colour'); }
     changes.push({ op: 'change', how: 'tone', path: 'tone', label: say('Luz y color', 'Light and colour'), before: null, after: say(listed(es, 'es'), listed(en, 'en')), amount: t }); out.push({ weight: 7, es: listed(es, 'es'), en: listed(en, 'en'), lone: ['imagen ', 'picture '] }); }
@@ -764,6 +764,61 @@ function compareImage(a, b) {
   if (spots.length) { const c = changes.find((x) => x.how === 'region'); const place = (l) => { const s = both(c.label, l); return s[0].toLowerCase() + s.slice(1); }; const wide = /toda/.test(c.label.es); const main = spots.length === 1 || spots[0].share > r.share * 0.6;
     add(8, wide ? 'cambia casi toda la imagen' : `cambia ${amount('es')} de la imagen, ${spots.length === 1 ? '' : main ? 'sobre todo ' : `en ${spots.length} sitios`}${main ? place('es') : ''}`, wide ? 'nearly the whole picture changes' : `${amount('en')} of the picture changes, ${spots.length === 1 ? '' : main ? 'mostly ' : `in ${spots.length} places`}${main ? place('en') : ''}`); }
   return { changes, clauses: out, plan: { pixels: r }, measures: { share: r.share, size: [sa, sb] } };
+}
+
+// ------------------------------------------------------------------------------------------------------------ slides and albums
+
+const LOOK = [32, 24];
+/** What a picture looks like from afar: 32 × 24 points of light and colour. */
+function lookOf(p) {
+  const s = shrink(p, ...LOOK); const out = new Float32Array(LOOK[0] * LOOK[1] * 3); for (let i = 0; i < out.length / 3; i += 1) { const al = s.data[i * 4 + 3] / 255; for (let c = 0; c < 3; c += 1) out[i * 3 + c] = s.data[i * 4 + c] * al + 128 * (1 - al); } return out;
+}
+/** A list of pictures against another: which is which, what is new, what is out, what moved, and what changes inside each pair. */
+function compareGallery(x, y, deck) {
+  const A = x.images || []; const B = y.images || []; const word = deck ? ['diapositiva', 'slide'] : ['imagen', 'picture']; const plural = deck ? ['diapositivas', 'slides'] : ['imágenes', 'pictures'];
+  const looks = [A, B].map((list) => list.map((b) => (b.pixels ? lookOf(b.pixels) : null))); const all = looks.flat().filter(Boolean);
+  const blind = A.some((p) => p.lost) || B.some((p) => p.lost) || (all.length < A.length + B.length && stable(A.map((p) => p.src)) !== stable(B.map((p) => p.src)));
+  if (blind) return { changes: [], clauses: [], plan: {}, measures: {}, unknown: true };
+  // what every slide shares, the template, says nothing of which is which
+  const rest = new Float32Array(LOOK[0] * LOOK[1] * 3); if (all.length > 3) for (let k = 0; k < rest.length; k += 1) { const v = all.map((l) => l[k]).sort((p, q) => p - q); rest[k] = v[v.length >> 1]; }
+  const alikeness = (i, j) => {
+    const [a, b] = [looks[0][i], looks[1][j]]; if (!a || !b) return A[i].src === B[j].src ? 1 : 0; let far = 0; let [ma, mb] = [0, 0]; for (let k = 0; k < rest.length; k += 1) { far += Math.abs(a[k] - b[k]); ma += a[k] - rest[k]; mb += b[k] - rest[k]; } ma /= rest.length; mb /= rest.length;
+    let [ab, aa, bb] = [0, 0, 0]; for (let k = 0; k < rest.length; k += 1) { const p = a[k] - rest[k] - ma; const q = b[k] - rest[k] - mb; ab += p * q; aa += p * p; bb += q * q; } const s = far < rest.length * 0.6 ? 1 : Math.max(0, ab / Math.sqrt(aa * bb || 1)); const named = both(A[i].alt); return named && named === both(B[j].alt) && !/^\D*\d*$/.test(named) ? Math.min(1, s + 0.25) : s;
+  };
+  const n = A.length; const m = B.length; const S = new Float32Array(n * m); for (let i = 0; i < n; i += 1) for (let j = 0; j < m; j += 1) S[i * m + j] = alikeness(i, j);
+  const toB = new Int32Array(n).fill(-1); const toA = new Int32Array(m).fill(-1); const T = new Float64Array((n + 1) * (m + 1)); const w = m + 1;
+  for (let i = n - 1; i >= 0; i -= 1) for (let j = m - 1; j >= 0; j -= 1) { const s = S[i * m + j]; const skip = Math.max(T[(i + 1) * w + j], T[i * w + j + 1]); T[i * w + j] = s >= 0.5 ? Math.max(skip, T[(i + 1) * w + j + 1] + s * s) : skip; }
+  for (let i = 0, j = 0; i < n && j < m;) { const s = S[i * m + j]; if (s >= 0.5 && Math.abs(T[i * w + j] - (T[(i + 1) * w + j + 1] + s * s)) < 1e-9) { toB[i] = j; toA[j] = i; i += 1; j += 1; } else if (T[(i + 1) * w + j] >= T[i * w + j + 1]) i += 1; else j += 1; }
+  const moved = new Set(); const jumps = []; for (let i = 0; i < n; i += 1) if (toB[i] < 0) for (let j = 0; j < m; j += 1) if (toA[j] < 0 && S[i * m + j] >= 0.8) jumps.push([S[i * m + j], i, j]);
+  for (const [, i, j] of jumps.sort((p, q) => q[0] - p[0] || p[1] - q[1] || p[2] - q[2])) if (toB[i] < 0 && toA[j] < 0) { toB[i] = j; toA[j] = i; moved.add(j); }
+  // one out and one in at the same place: it was made again
+  for (let i = 0, j = 0; i <= n && j <= m;) {
+    let u = i; while (u < n && (toB[u] < 0 || moved.has(toB[u]))) u += 1; let v = j; while (v < m && (toA[v] < 0 || moved.has(v))) v += 1;
+    const gone = []; for (let k = i; k < u; k += 1) if (toB[k] < 0) gone.push(k); const come = []; for (let k = j; k < v; k += 1) if (toA[k] < 0) come.push(k); if (gone.length === come.length) gone.forEach((k, q) => { toB[k] = come[q]; toA[come[q]] = k; }); i = u + 1; j = v + 1;
+  }
+  const changes = []; const label = (k, list) => { const said = both(list[k].alt); const name = said && !new RegExp(`^(${word[0]}|${word[1]}|p[áa]gina|page)?\\s*\\d*$`, 'i').test(said) ? `, ${cut(said, 40)}` : ''; return say(`${word[0][0].toUpperCase()}${word[0].slice(1)} ${k + 1}${name}`, `${word[1][0].toUpperCase()}${word[1].slice(1)} ${k + 1}${name}`); };
+  const pairs = []; const drop = (at) => { for (let i = 0; i < n; i += 1) if (toB[i] < 0 && after[i] === at) { const c = { op: 'remove', how: 'picture', path: `images/${i + 1}`, label: label(i, A), before: both(A[i].alt) || String(i + 1), after: null, pair: [i, -1] }; changes.push(c); pairs.push({ i, j: -1, c }); } };
+  const after = []; let seat = -1; for (let i = 0; i < n; i += 1) { if (toB[i] >= 0 && !moved.has(toB[i])) seat = toB[i]; after[i] = seat; } drop(-1);
+  for (let j = 0; j < m; j += 1) {
+    const i = toA[j]; let c = null; let pixels = null; if (i < 0) c = { op: 'add', how: 'picture', path: `images/${j + 1}`, label: label(j, B), before: null, after: both(B[j].alt) || String(j + 1), pair: [-1, j] };
+    else {
+      if (A[i].pixels && B[j].pixels && (A[i].src !== B[j].src || !B[j].src)) { pixels = comparePixels(A[i].pixels, B[j].pixels); if (!pixels.regions.length && !pixels.tone && !pixels.shape) pixels = null; }
+      const inside = pixels ? { share: Math.round(pixels.share * 1e4) / 1e4, ...(pixels.regions[0] ? { box: pixels.regions[0].box.map((v) => Math.round(v * 1e4) / 1e4) } : {}) } : {};
+      if (moved.has(j)) c = { op: 'move', how: 'picture', path: `images/${j + 1}`, label: label(j, B), before: i + 1, after: j + 1, pair: [i, j], ...inside }; else if (pixels) c = { op: 'change', how: 'picture', path: `images/${j + 1}`, label: label(j, B), before: both(A[i].alt) || String(i + 1), after: both(B[j].alt) || String(j + 1), pair: [i, j], ...inside };
+    }
+    if (c) changes.push(c); pairs.push({ i, j, c, pixels }); drop(j);
+  }
+  const clauses = []; const of = (op) => changes.filter((c) => c.op === op); const num1 = (c) => (c.pair[1] < 0 ? c.pair[0] : c.pair[1]) + 1; const tell = (weight, list, es, en) => { if (list.length) clauses.push({ weight, es: list.length === 1 ? es[0](list[0]) : es[1](list.length), en: list.length === 1 ? en[0](list[0]) : en[1](list.length) }); };
+  tell(8, of('change'), [(c) => `cambia la ${word[0]} ${num1(c)}`, (k) => `${k} ${plural[0]} cambiadas`], [(c) => `${word[1]} ${num1(c)} changes`, (k) => `${k} ${plural[1]} changed`]); tell(7, of('add'), [(c) => `nueva la ${num1(c)}`, (k) => `${k} nuevas`], [(c) => `${num1(c)} is new`, (k) => `${k} new`]);
+  tell(6, of('remove'), [(c) => `fuera la ${num1(c)}`, (k) => `${k} fuera`], [(c) => `${num1(c)} is out`, (k) => `${k} out`]); tell(5, of('move'), [(c) => `la ${c.before} pasa a la ${c.after}`, (k) => `${k} cambian de sitio`], [(c) => `${c.before} moves to ${c.after}`, (k) => `${k} move`]);
+  if (clauses.length && !of('change').length) { clauses[0].es = clauses[0].es.replace(/^(\d+) (nuevas|fuera)/, `$1 ${plural[0]} $2`).replace(/^(nueva|fuera) la /, `$1 la ${word[0]} `).replace(/^la (\d)/, `la ${word[0]} $1`).replace(/^(\d+) cambian/, `$1 ${plural[0]} cambian`); clauses[0].en = clauses[0].en.replace(/^(\d+) (new|out|move)$/, `$1 ${plural[1]} $2`).replace(/^(\d+) (is|moves)/, `${word[1]} $1 $2`); }
+  return { changes, clauses, plan: { pairs, moved }, partial: (x.total || n) > n || (y.total || m) > m, measures: { pictures: [x.total || n, y.total || m] } };
+}
+function mergeGallery(x, y, plan, keep) {
+  const { pairs } = plan; const A = x.images || []; const B = y.images || []; const on = (p) => !p.c || keep.has(p.c.id); const out = [];
+  for (const p of pairs) { if (p.j < 0 || (p.c && p.c.op === 'move' && !on(p)) || (p.i < 0 && !on(p))) continue; out.push({ i: p.i, v: p.i >= 0 && !on(p) ? A[p.i] : B[p.j] }); }
+  const back = pairs.filter((p) => p.i >= 0 && !on(p) && (p.j < 0 || p.c.op === 'move')).sort((p, q) => p.i - q.i); for (const p of back) { let at = -1; let near = -1; out.forEach((o, k) => { if (o.i >= 0 && o.i < p.i && o.i > near) { near = o.i; at = k; } }); out.splice(at + 1, 0, { i: p.i, v: A[p.i] }); }
+  return { ...y, images: out.map((o) => o.v), total: out.length };
 }
 
 // ------------------------------------------------------------------------------------------------------------ solids
@@ -824,7 +879,7 @@ const NEW = { text: ['texto', 'text'], code: ['código', 'code'], table: ['tabla
 /** Kinds that need their file read first (a page and Python know how) are added here: kind → (blockA, blockB) => {changes, clauses, plan, measures}. */
 export const readers = {};
 
-function compareBlocks(x, y) {
+function compareBlocks(x, y, deck = false) {
   const kind = KIND[y ? y.as : x.as] || 'json';
   if (!x || !y) { const c = { op: x ? 'remove' : 'add', how: 'block', path: kind, label: say(NEW[kind][0], NEW[kind][1]), before: x ? x.text ?? null : null, after: y ? y.text ?? null : null }; c.label = each((l) => c.label[l][0].toUpperCase() + c.label[l].slice(1)); const n = x || y;
     const size = (l) => (kind === 'table' ? ` (${(n.rows || []).length} ${l === 'es' ? 'filas' : 'rows'})` : kind === 'text' ? ` (${num(wordsOf(n.text || '').length, l)} ${l === 'es' ? 'palabras' : 'words'})` : '');
@@ -835,6 +890,7 @@ function compareBlocks(x, y) {
     case 'code': return { kind, ...compareCode(x.text, y.text) };
     case 'table': return { kind, ...compareTable(x, y) };
     case 'image': return { kind, ...compareImage(x, y) };
+    case 'gallery': return { kind, ...compareGallery(x, y, deck) };
     case 'mesh': return { kind, ...compareMesh(x, y) };
     case 'json': return { kind, ...compareFields(x.as === 'json' ? x.value : without(x), y.as === 'json' ? y.value : without(y)) };
     case 'facts': case 'colors': {
@@ -844,6 +900,8 @@ function compareBlocks(x, y) {
       if (heavy && Math.abs(heavy.delta) >= 0.1) { const u = /\d\s*kg\b/.test(both(heavy.after)) ? 'kg' : 'g'; clauses.push({ weight: 12, es: `${num(Math.abs(heavy.delta), 'es', 1)} ${u} ${heavy.delta > 0 ? 'más' : 'menos'}`, en: `${num(Math.abs(heavy.delta), 'en', 1)} ${u} ${heavy.delta > 0 ? 'more' : 'less'}` }); }
       return { kind, changes, clauses, plan: {}, measures: {} };
     }
+    case 'audio': case 'video': case 'document': if (y.against) return { kind, ...y.against };                        // measured apart: compare-sound.js, compare-pages.js, compare-film.js
+    // falls through
     default: return { kind, changes: [], clauses: [], plan: {}, measures: {}, unknown: stable({ ...x, src: 0 }) !== stable({ ...y, src: 0 }) || x.src !== y.src };
   }
 }
@@ -869,7 +927,7 @@ export function compare(a, b, { names = {} } = {}) {
   if (X.title && Y.title && both(X.title) !== both(Y.title)) { const c = { op: 'change', how: 'title', path: 'title', label: say('Título', 'Title'), before: both(X.title), after: both(Y.title), parts: pieces(both(X.title), both(Y.title)), part: -1 }; changes.push(c); clauses.push({ weight: 7.6, es: `se llama ahora «${cut(Y.title, 40)}»`, en: `now called “${cut(Y.title, 40)}”` }); }
   for (const [i, j] of pairs) {
     let [x, y] = [i < 0 ? null : ba[i], j < 0 ? null : bb[j]]; if (x && y && x.as !== y.as && [x.as, y.as].includes('gallery')) { x = x.as === 'image' ? { as: 'gallery', images: [x], total: 1 } : x; y = y.as === 'image' ? { as: 'gallery', images: [y], total: 1 } : y; }
-    const r = compareBlocks(x, y); const n = parts.length; r.changes.forEach((c) => { c.part = n; changes.push(c); }); const main = parts.length === 0 || r.kind !== 'facts';
+    const r = compareBlocks(x, y, String(Y.type || X.type || '').startsWith('deck')); const n = parts.length; r.changes.forEach((c) => { c.part = n; changes.push(c); }); const main = parts.length === 0 || r.kind !== 'facts';
     clauses.push(...r.clauses.map((c) => ({ ...c, ...(c.lone && pairs.length > 1 ? { es: c.lone[0] + c.es, en: c.lone[1] + c.en } : {}), weight: main ? c.weight - n * 0.01 : c.weight * 0.6 })));
     parts.push({ as: r.kind, a: i, b: j, same: !r.changes.length && !r.unknown, unknown: Boolean(r.unknown), ...(r.partial ? { partial: true } : {}), count: r.changes.length, summary: inOneLine(r.clauses), measures: r.measures, plan: r.plan });
   }
@@ -902,6 +960,7 @@ export function merge(a, b, keep = 'all', result = null) {
     if (p.as === 'text') blocks.push({ ...y, text: mergeText(String(x.text ?? ''), String(y.text ?? ''), { ...p.plan, changes: mine }, ids) });
     else if (p.as === 'code') blocks.push({ ...y, text: mergeCode(String(x.text ?? ''), String(y.text ?? ''), { ...p.plan, changes: mine }, ids) });
     else if (p.as === 'table') blocks.push(mergeTable(x, y, p.plan, mine, ids));
+    else if (p.as === 'gallery' && p.plan.pairs) blocks.push(mergeGallery(x, y, p.plan, ids));
     else if (p.as === 'json' && y.as === 'json') blocks.push({ ...y, value: mergeFields(x.value, y.value, mine, ids) });
     else if (p.as === 'facts' || p.as === 'colors') { const by = new Map(mine.map((c) => [c.path, c])); const was = factsOf(x); const items = (y.items || []).filter((f) => { const c = by.get(both(f.label ?? f.name)); return !(c && c.op === 'add' && !ids.has(c.id)); }).map((f) => { const c = by.get(both(f.label ?? f.name)); return c && c.op === 'change' && !ids.has(c.id) ? was[c.path] : f; }); for (const c of mine) if (c.op === 'remove' && !ids.has(c.id)) items.push(was[c.path]); blocks.push({ ...y, items }); }
     else blocks.push(some ? y : x);

@@ -654,7 +654,8 @@ def image(source: Any, alt: str = "", *, width: Optional[int] = None, height: Op
 
 def gallery(images: Iterable[Any], *, total: Optional[int] = None) -> dict[str, Any]:
     rows = [i if isinstance(i, dict) else image(i) for i in images if i]
-    return {"as": "gallery", "images": [{k: v for k, v in r.items() if k != "as"} for r in rows[:MAX_IMAGES]], "total": total if total is not None else len(rows)}
+    rows = [{k: v for k, v in r.items() if k != "as"} for r in rows]
+    return {"as": "gallery", "images": rows[:MAX_IMAGES], "total": total if total is not None else len(rows), **_rest("images", rows, MAX_IMAGES)}
 
 
 def text(value: Any, *, format: str = "plain") -> dict[str, Any]:

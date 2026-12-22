@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 import shutil
 import subprocess
 
@@ -114,3 +115,78 @@ def test_a_cut_text_or_table_does_not_lose_what_was_never_sent():
 def test_what_it_does_not_know_it_says():
     got = fc.compare({"as": "video", "src": "/a.mp4"}, {"as": "video", "src": "/b.mp4"})
     assert got["unknown"] and not got["same"] and got["summary"]["es"] == "No sé comparar esto por dentro"
+
+
+def _deck(image, numbers):
+    """Slides that share a template: the same head and foot, and their own lines and bars."""
+    draw = pytest.importorskip("PIL.ImageDraw")
+    out = []
+    for n, extra in numbers:
+        rnd, im = random.Random(n), image.new("RGB", (320, 180), "white")
+        d = draw.Draw(im)
+        d.rectangle((0, 0, 320, 22), fill=(30, 40, 60))
+        for k in range(rnd.randint(2, 6)):
+            d.rectangle((20, 34 + k * 20, 20 + rnd.randint(60, 260), 41 + k * 20), fill=(40, 40, 40))
+        if extra:
+            d.rectangle((200, 140, 260, 160), fill=(220, 40, 40))
+        out.append({"image": im, "src": f"{n}{extra}", "alt": f"Slide {n}"})
+    return {"type": "deck", "blocks": [{"as": "gallery", "images": out}]}
+
+
+def test_slides_are_followed_when_one_moves_and_another_comes():
+    image = pytest.importorskip("PIL.Image")
+    pytest.importorskip("numpy")
+    a = _deck(image, [(n, "") for n in range(1, 9)])
+    b = _deck(image, [(1, ""), (2, ""), (4, ""), (5, "x"), (19, ""), (6, ""), (3, ""), (8, "")])
+    got = fc.compare(a, b)
+    assert got["summary"] == {"es": "Cambia la diapositiva 4, nueva la 5, fuera la 7", "en": "Slide 4 changes, 5 is new, 7 is out"}
+    assert [(c["op"], c["pair"]) for c in got["changes"]] == [("change", [4, 3]), ("add", [-1, 4]), ("remove", [6, -1]), ("move", [2, 6])]
+    kept = fc.merge(a, b, [c["id"] for c in got["changes"] if c["op"] == "add"], got)["blocks"][0]["images"]
+    assert [p["src"] for p in kept] == ["1", "2", "3", "4", "5", "19", "6", "7", "8"]
+    assert fc.compare(a, a)["same"] and fc.compare(a, {**b, "blocks": [{"as": "gallery", "images": [{"src": "x", "lost": True}]}]})["unknown"]
+
+
+def _voice(np, words, pause=0.1, gain=0.25, after=None):
+    """Something like speech: syllables of a few formants, each word always the same."""
+    out, noise = [], np.random.default_rng(3)
+    for k, n in enumerate(words):
+        rnd = np.random.default_rng(n)
+        for _ in range(2):
+            t = np.arange(int(8000 * (0.1 + (n % 5) * 0.03))) / 8000
+            pitch, formants = 110 + rnd.random() * 60, 300 + rnd.random(3) * (600, 1500, 900) + (0, 600, 2000)
+            v = sum(np.exp(-((pitch * h - formants[:, None]) / 140) ** 2).sum() * np.sin(2 * np.pi * pitch * h * t + h) for h in range(1, 28))
+            out.append(v * np.sqrt(np.sin(np.pi * t / t[-1]).clip(0)) * gain * 0.4)
+        out.append(noise.normal(0, 0.0004, int(8000 * (after or {}).get(k, pause))))
+    return {"as": "audio", "src": repr((words, pause, gain, after)), "samples": np.concatenate(out)}
+
+
+def test_two_sounds_are_aligned_before_they_are_compared():
+    np = pytest.importorskip("numpy")
+    words = list(range(1, 41))
+    base = _voice(np, words)
+    out = fc.compare(base, _voice(np, words[:14] + words[20:]))
+    assert [(c["op"], c["how"]) for c in out["changes"]] == [("remove", "stretch")] and "s más corto, fuera lo que iba de 0:0" in out["summary"]["es"]
+    new = fc.compare(base, _voice(np, words[:25] + [101, 102, 103, 104] + words[25:], gain=0.12))
+    assert [(c["op"], c["how"]) for c in new["changes"]] == [("add", "stretch"), ("change", "level")] and new["summary"]["es"].endswith("6 dB más bajo")
+    rest = fc.compare(_voice(np, words, after={19: 2.1}), _voice(np, words, after={19: 0.5}))
+    assert [c["how"] for c in rest["changes"]] == ["pause"] and abs(rest["changes"][0]["delta"] + 1.6) < 0.1
+    other = fc.compare(base, _voice(np, [n + 300 if 20 <= n < 24 else n for n in words]))["changes"]
+    assert [(c["op"], c["how"]) for c in other] == [("change", "stretch")] and other[0]["at"][1][0] > 5
+    assert fc.compare(base, _voice(np, words))["same"] and fc.compare({"as": "audio", "src": "a"}, {"as": "audio", "src": "b"})["unknown"]
+
+
+def test_node_aligns_them_too(tmp_path):
+    np = pytest.importorskip("numpy")
+    if not shutil.which("node"):
+        pytest.skip("node is not installed")
+    words = list(range(1, 41))
+    pairs = [(_voice(np, words), _voice(np, words[:14] + words[20:] + [77, 78, 79]))]
+    for n, block in enumerate(pairs[0]):
+        (tmp_path / f"{n}.f32").write_bytes(np.asarray(block["samples"], "<f4").tobytes())
+    script = f"""import fs from "node:fs"; import {{ compareSamples }} from {json.dumps((JS_DIR / "compare-sound.js").as_uri())};
+      const read = (n) => {{ const b = fs.readFileSync({json.dumps(str(tmp_path))} + "/" + n + ".f32"); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)); }};
+      console.log(JSON.stringify(compareSamples(read(0), read(1)).changes.map((c) => [c.op, c.how, c.at])));"""
+    node = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    mine = [[c["op"], c["how"], c["at"]] for c in fc.compare(*pairs[0])["changes"]]
+    assert [c[:2] for c in node] == [c[:2] for c in mine] == [["remove", "stretch"], ["add", "stretch"]]
+    assert all(abs(p - q) <= 0.2 for x, y in zip(node, mine) for r, s in zip(x[2], y[2]) for p, q in zip(r, s))

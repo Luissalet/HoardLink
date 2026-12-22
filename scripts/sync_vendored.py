@@ -82,6 +82,9 @@ COPIED_JS = {
     "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>, and below what it loads for solids
     "compare-mesh.js": "ui/compare-mesh.js",
     "compare-solid.js": "ui/compare-solid.js",
+    "compare-slides.js": "ui/compare-slides.js",                 # decks and albums
+    "compare-sound.js": "ui/compare-sound.js",
+    "compare-wave.js": "ui/compare-wave.js",
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "fast.js": "ui/fast.js",
     "motion.js": "ui/motion.js",                                 # how things move; gestures.js loads it

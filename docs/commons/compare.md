@@ -2,7 +2,8 @@
 
 Two versions of a thing, one against the other: what changed as data, in one line, and on screen, piece by piece. No model is called: everything
 is counted. Code: `hoard_link/fam_compare.py` (Python), `hoard_link/ui/compare.js` (Node and browser; both run `tests/vectors/compare.json`),
-`compare-view.js` (`<hoard-compare>`), `compare-mesh.js` and `compare-solid.js` (3D), `hoard_link/hub/compare.py` (the Hub). `hoard_link/ui/` is
+`compare-view.js` (`<hoard-compare>`), `compare-mesh.js` and `compare-solid.js` (3D), `compare-slides.js` (decks and albums), `compare-sound.js` and
+`compare-wave.js` (sound), `hoard_link/hub/compare.py` (the Hub). `hoard_link/ui/` is
 canonical; `js/hoard-commons/` holds the copies (`scripts/sync_vendored.py`).
 
 ## In a page
@@ -33,7 +34,7 @@ records, any object, or `null` (there was nothing).
 
 Events: `hoard-compare` `{result, error?}`, `hoard-compare-go` `{change}`, `hoard-compare-choose` `{kept, discarded, merged}`. Members: `result`,
 `merged`, `next()`, `previous()`, `go(id)`, `keep(ids | 'all')`, `discard(ids | 'all')`. Keys, with the focus inside: J and K go through the changes, A keeps,
-X discards (as in the proposals), the arrows move the curtain or turn the solid, `+ - 0` zoom.
+X discards (as in the proposals), the arrows move the curtain or turn the solid, `+ - 0` zoom. In a sound, Space plays and B goes to the other one at the same moment.
 
 `glance` (also exported by `compare.js`) gives a text as one line, with what did not change cut when it is long, and the rest as one line per change.
 `parts` is what a change has, plus `'>'` for what came from another place.
@@ -67,7 +68,8 @@ import { compare, merge, plain } from './hoard-commons/compare.js';       // pla
 - `how`. Text: `shorter longer words rewritten divided fused punctuation spelling paragraph sentence split joined`. Table: `cell formula recalculated row
   column sorted`, with `row` and `col` as `[before, now]` (−1: it was not there), `delta` and `formula`. Picture: `region` (`box`, 0 to 1), `tone`, `size`.
   Solid: `width depth height weight volume closed turned place` (`box` in millimetres, `delta`: more than zero sticks out). Code: `lines indent`.
-  Objects: `field item`; `minor: true` is a saving date and the like, which the summary leaves out.
+  Deck or album: `picture`, with `pair: [before, now]` (−1: it was not there). Sound: `stretch pause level length`, with `at: [[from, to], [from, to]]` in
+  seconds of each. Objects: `field item`; `minor: true` is a saving date and the like, which the summary leaves out.
 - `names` calls the fields of an object: `{"eyes": "Ojos"}` or `{"eyes": {"es": …, "en": …}}`. The usual ones have a name already.
 - `unknown: true`: it cannot compare the inside; the page shows the two and says so. `parts[n].partial`: only the beginning of a side came.
 - Texts are cut where the proposals cut them (`sentences` of `fam_proposals`), joining the passages of one sentence («El Sr. Ortiz»).
@@ -78,6 +80,10 @@ texts, code, tables, records, objects and facts; of a picture or a solid it take
 
 A solid is laid on the other before measuring (another origin, another side down). The page measures the distance point by point in a worker;
 Python gives sizes, volume, surface and whether it is closed (STL, OBJ and GLB, with numpy). A block may carry `grams`.
+
+A deck is followed slide by slide: what every slide shares (the template) says nothing of which is which, and one that moved is not one out and one in.
+Two sounds are aligned by what is heard in them, so what comes after a cut is still compared with itself; the grain of another take or of noise is not a
+change. The page listens in a worker; Python reads WAV by itself and the rest with ffmpeg, when it is there.
 
 ## Earlier versions
 
@@ -91,7 +97,8 @@ installMaterials(app, { app: "links", things, preview, material, past: (ref, { r
 ```
 
 It gets the revision or the date (the other one is empty) and answers blocks, `{title, revision, summary, updated, blocks}` or nothing. For the apps that do not keep them, the
-Hub keeps the last thirty views it has shown of each thing, with their pictures. `GET /api/things/preview?uri=&revision=` (or `at=`), 404 `no_version`;
+Hub keeps the last thirty views it has shown of each thing, with the pictures, solids, sounds (up to 16 MB) and PDFs somebody looked at; a file nobody
+opened back then comes with `lost: true` and is not compared. `GET /api/things/preview?uri=&revision=` (or `at=`), 404 `no_version`;
 `GET /api/things/versions?uri=` → `{versions: [{revision, title, since, until, now}]}`; `full=1` brings texts and tables whole.
 
 ## In the Hub

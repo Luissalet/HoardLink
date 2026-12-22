@@ -186,16 +186,16 @@ export function iso(value) {
 export const thing = (kind, id, title, more = {}) => ({ ...more, kind, id: String(id), title });
 const src = (source) => (source && typeof source === "object" ? source : /^(https?:\/\/|\/api\/|data:)/.test(String(source)) ? { src: String(source) } : { file: path.resolve(String(source)) });
 export const image = (source, alt = "", { width, height } = {}) => ({ as: "image", ...src(source), alt: String(alt ?? ""), ...(width && height ? { width, height } : {}) });
-export function gallery(images, { total } = {}) {
-  const rows = images.filter(Boolean).map((i) => (typeof i === "object" ? i : image(i)));
-  return { as: "gallery", images: rows.slice(0, MAX_IMAGES).map(({ as, ...rest }) => rest), total: total ?? rows.length };
-}
 /** What a cut block leaves out, kept out of sight beside it for whoever asks for it whole (`?full=1`, to compare it). */
 const WHOLE = Symbol.for("hoard.whole");
 const withRest = (block, rest) => (rest ? Object.defineProperty(block, WHOLE, { value: rest, enumerable: false }) : block);
 const uncut = (block) => (block[WHOLE] ? { ...block, ...block[WHOLE], ...("truncated" in block ? { truncated: false } : {}) } : block);
 export const text = (value, { format = "plain" } = {}) => { const body = String(value ?? ""), long = body.length > MAX_TEXT; return withRest({ as: "text", text: body.slice(0, MAX_TEXT), format: format === "markdown" ? "markdown" : "plain", truncated: long }, long && { text: body.slice(0, 2e6) }); };
 export const code = (value, language = "") => { const body = String(value ?? ""), long = body.length > MAX_TEXT; return withRest({ as: "code", text: body.slice(0, MAX_TEXT), language, truncated: long }, long && { text: body.slice(0, 2e6) }); };
+export function gallery(images, { total } = {}) {
+  const rows = images.filter(Boolean).map((i) => (typeof i === "object" ? i : image(i))).map(({ as, ...rest }) => rest);
+  return withRest({ as: "gallery", images: rows.slice(0, MAX_IMAGES), total: total ?? rows.length }, rows.length > MAX_IMAGES && { images: rows.slice(0, 2000) });
+}
 const cell = (v) => (v === null || v === undefined ? null : typeof v === "number" || typeof v === "boolean" ? v : String(v).slice(0, 300));
 export const table = (columns, rows, { total } = {}) => withRest({ as: "table", columns: columns.map(String), rows: rows.slice(0, MAX_ROWS).map((r) => r.map(cell)), total: total ?? rows.length },
   rows.length > MAX_ROWS && { rows: rows.slice(0, 20000).map((r) => r.map(cell)) });

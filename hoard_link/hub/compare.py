@@ -15,7 +15,7 @@ from .. import fam_compare
 from .facets import Facet, Reply, Request, deny_anonymous
 
 MAX_LIMIT = 5000
-FILES = ("image", "mesh")            # blocks whose file is read to compare it
+FILES = ("image", "mesh", "audio")   # blocks whose file is read to compare it
 SHORT = 400
 
 
@@ -34,7 +34,8 @@ class CompareFacet(Facet):
         view = materials.preview(address, asked.get("revision", ""), asked.get("at", ""), True)
         if view.get("ok") is False or not isinstance(view.get("blocks"), list):
             raise LookupError(str(view.get("error") or "that thing could not be read"))
-        return {**view, "blocks": [self._with_file(materials, b) if b.get("as") in FILES else b for b in view["blocks"]]}
+        return {**view, "blocks": [self._with_file(materials, b) if b.get("as") in FILES else {**b, "images": [self._with_file(materials, p) for p in b.get("images") or []]}
+                                   if b.get("as") == "gallery" else b for b in view["blocks"]]}
 
     @staticmethod
     def _with_file(materials: Any, block: dict[str, Any]) -> dict[str, Any]:

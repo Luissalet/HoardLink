@@ -74,7 +74,7 @@ Each area has its own page with the full API, the copies it replaces (with paths
 | One world (traits of a character by moment, what was left behind) | `fam_world`, `ui/world.js` | `world.js` | [commons/world.md](commons/world.md) |
 | Proposals (an agent's changes, kept or discarded one by one) | `fam_proposals` | `fam-proposals.js`, `proposals.js` | [commons/proposals.md](commons/proposals.md) |
 | What the person keeps and discards, for the agents that propose | `fam_taste` | `fam-taste.js` | [commons/taste.md](commons/taste.md) |
-| Compare (two versions of anything: what changed, in one line and piece by piece) | `fam_compare`, `ui/compare*.js` | `compare.js`, `compare-view.js`, `compare-mesh.js`, `compare-solid.js` | [commons/compare.md](commons/compare.md) |
+| Compare (two versions of anything: what changed, in one line and piece by piece) | `fam_compare`, `ui/compare*.js` | `compare*.js` | [commons/compare.md](commons/compare.md) |
 | Embeds (a thing of one app alive inside a document of another) | `fam_inlays` | `fam-inlays.js`, `embed.js` | [commons/embeds.md](commons/embeds.md) |
 | What each agent changed, and undoing any part of it | `fam_undo` | `fam-undo.js` | [commons/undo.md](commons/undo.md) |
 | Prose (does a text read as if a machine had written it, and a writer's own voice) | `fam_prose`, `fam_voice` | `prose.js`, `prose-voice.js` | [commons/prose.md](commons/prose.md) |

@@ -50,7 +50,7 @@ PLACE_PATH = "/api/family/place.js"
 INFO_PATH = "/api/family/gestures/info"
 #: Two versions of a thing, one against the other: what changed and ``<hoard-compare>`` (``docs/commons/compare.md``).
 COMPARE_PATHS = {"/api/family/" + name: name for name in (
-    "compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js",
+    "compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "compare-slides.js", "compare-sound.js", "compare-wave.js",
     "embed.js")}                                      # <hoard-embed> and <hoard-embedded>, for the pages that ask for them
 #: Hold and talk (``docs/commons/talk.md``): the window and the part that runs in the audio thread.
 VOICE_PATHS = {"/api/family/voice.js": "voice.js", "/api/family/voice-mic.js": "voice-mic.js", "/api/family/offline.js": "offline.js"}

@@ -81,3 +81,34 @@ def test_the_app_that_keeps_versions_answers_first_and_long_texts_come_whole(fam
     assert asked[:2] == [("1", "r1", ""), ("1", "", "2026-12-20T18:00:00Z")]
     short = hub.facet("materials").preview(URI)
     assert short["blocks"][1]["truncated"] is True and "_whole" not in short["blocks"][1] and len(short["blocks"][1]["text"]) == 6000
+
+
+def test_a_file_nobody_looked_at_is_not_taken_for_the_one_of_now(family):  # noqa: F811
+    add, new_hub = family
+    reader = add("reader", READER)
+    reader.put("article", "1", "El faro", FIRST)
+    old = reader.things[("article", "1")]["revision"]
+    hub = new_hub()
+    facet = hub.facet("materials")
+    facet.refresh_all()
+    tools.call(hub, "hub_thing_preview", {"uri": URI})                                   # its text was shown, its picture was not
+    reader.put("article", "1", "El faro", SECOND, updated="2026-12-21T12:00:00Z")
+    facet.refresh_all()
+    tools.call(hub, "hub_thing_preview", {"uri": URI})
+    before = facet.preview(URI, old)
+    assert before["blocks"][0]["lost"] is True and before["blocks"][1]["text"] == FIRST
+    got = tools.call(hub, "hub_compare", {"before": f"{URI}?revision={old}", "after": URI})
+    assert got["unknown"] is True and [c["how"] for c in got["changes"]] == ["shorter"] and got["summary"]["es"] == "Una frase más corta"
+
+
+def test_a_sound_is_kept_when_someone_hears_it(family):  # noqa: F811
+    add, new_hub = family
+    add("reader", READER)
+    facet = new_hub().facet("materials")
+    facet.fetch = lambda app, src, headers=None: (206, {"content-type": "audio/wav", "content-range": "bytes 0-9/10"}, b"0123456789")
+    facet.status = lambda app: {"running": True}
+    facet.asset("reader", "/x?n=0", "bytes=0-")
+    facet.fetch = lambda app, src, headers=None: (206, {"content-type": "audio/wav", "content-range": "bytes 0-9/99"}, b"0123456789")
+    facet.asset("reader", "/x?n=1", "bytes=0-")                                          # a piece of it is not the whole
+    facet.status = lambda app: {"running": False}
+    assert facet.asset("reader", "/x?n=0").body == b"0123456789" and facet.asset("reader", "/x?n=1")["status"] == 404
