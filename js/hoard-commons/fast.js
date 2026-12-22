@@ -98,6 +98,20 @@ export function rowsHook({ useState, useRef, useLayoutEffect, createElement }) {
     return { ref: list.attach, rows: a === 0 && b >= items.length ? items : items.slice(a, b), first: a, before: gap(top, 'gap-before'), after: gap(bottom, 'gap-after'), show: list.show };
   };
 }
+
+/** The same as a component, which also serves a list inside another one (a group by day, a section by state):
+ *  `const Long = longList(React)`, `<Long as="tbody" items={papers} list={ref}>{(p, i) => <tr key={p.id}>...</tr>}</Long>`.
+ *  `list` is a ref that receives `{show(i), first}`; `box`, a ref to the element; the rest goes to the element. */
+export function longList(React) {
+  const useRows = rowsHook(React);
+  return function Long({ items, as = 'div', children, list, box, size, over, from, ...rest }) {
+    const own = useRows(items, { as: ROW[as] || 'div', ...(size && { size }), ...(over && { over }), ...(from && { from }) });
+    const ref = React.useCallback((el) => { own.ref(el); if (box) box.current = el; }, [own.ref, box]);
+    if (list) list.current = own;
+    return React.createElement(as, { ...rest, ref }, own.before, own.rows.map((item, i) => children(item, own.first + i)), own.after);
+  };
+}
+const ROW = { tbody: 'tr', table: 'tr', ul: 'li', ol: 'li' };
 const GAP = { padding: 0, margin: 0, border: 0, background: 'none', boxShadow: 'none', listStyle: 'none', gridColumn: '1 / -1', pointerEvents: 'none', minHeight: 0 };
 
 /** The same without a framework. `render(item, index)` gives an element or HTML. `{update(items), show(i), stop()}`. */

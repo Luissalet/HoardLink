@@ -27,6 +27,9 @@ const list = useRows(papers, { as: 'tr' });               // 'li' in a <ul>, 'di
 <tbody ref={list.ref}>{list.before}{list.rows.map((p) => <Row key={p.id} paper={p} />)}{list.after}</tbody>
 ```
 
+`longList(React)` is the same as a component: `<Long as="ul" items={rows} list={ref}>{(row, i) => <Row key={row.id} />}</Long>`.
+Use it for a list inside another one (a section by day or by state) and with the keyboard: `ref.current.show(i)`.
+
 Without a build:
 
 ```js
