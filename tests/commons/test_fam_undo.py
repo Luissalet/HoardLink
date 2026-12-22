@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import random
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -425,6 +426,23 @@ def test_a_handler_does_not_step_on_a_later_write_of_another(w):
     assert w.doc()["theme"] == "rojo" and done["left"][0]["state"] == "conflict"
     w.undo(one, choices={one: "also"})
     assert w.doc()["theme"] is None
+
+
+def test_a_handler_that_refuses_when_its_turn_comes_is_told_in_the_session(w):
+    """Two writes on the same thing: the newer goes back, and then the older finds what the person did meanwhile."""
+    def refuses(ctx, record):
+        if ctx.load(D1)["title"] != "Trimestre":
+            raise AppError("conflict", "The person changed the title.")
+        return {"ok": True}
+    w.e.tools["theme_set"] = replace(w.e.tools["theme_set"], undo=refuses)
+    one = w.write("theme_set", deck_id=D1, theme="azul")
+    two = w.write("slide_update", slide_id="b", title="Uno")
+    w.e.append({"kind": "write", "ts": w.now + 1, "tool": "slide_update", "agent": "cursor", "session": "run-1", "ok": True, "undoable": False,
+                "objects": [f"deck:{D1}"], "seen": "none"})
+    w.app.db.execute("UPDATE decks SET title = 'Mío' WHERE id = ?", (D1,))
+    done = w.e.undo_session("run-1")
+    assert [x["id"] for x in done["undone"]] == [two] and [x["id"] for x in done["conflicts"]] == [one]
+    assert done["complete"] is False and done["conflicts"][0]["message"] == "The person changed the title."
 
 
 # ------------------------------------------------------------------------------------------------ proposals that were kept
