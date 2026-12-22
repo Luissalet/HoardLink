@@ -127,7 +127,7 @@ class MadeFrom extends Element {
     else if (data.state !== 'ok') {
       const target = data.state === 'until' ? data.until.at : '';
       out.push(el('div.aviso.fila', null, el('div.crece', null, data.state === 'until' ? el('b', null, t('until', { x: lower(both(data.until.label)) })) : null, reasons(data)),
-        data.can_redo ? button(t('redo'), () => again(row, target, done), { first: true }) : null, data.via ? null : button(t('fine'), () => accept(row, done))));
+        data.can_redo ? button(t('redo'), () => again(row, target, done)) : null, data.via ? null : button(t('fine'), () => accept(row, done))));
     }
     return [el('div.w', null, ...out)];
   }

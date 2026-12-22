@@ -19,6 +19,12 @@ CROP = {"at": "c7", "label": {"es": "Capítulo 7", "en": "Chapter 7"}, "order": 
 
 # ---- the reckoning ---------------------------------------------------------------------------------------------------------
 
+def test_a_sentence_reads_as_one():
+    said = fw.sentence({"trait": "Voz", "before": "Grave, arrastra las eses", "now": "Ronca de tanto gritar", "since": {"label": {"es": "Capítulo 5", "en": "Chapter 5"}, "order": 5}})
+    assert said == {"es": "Voz: antes grave, arrastra las eses; ahora ronca de tanto gritar, desde el capítulo 5", "en": "Voz: was grave, arrastra las eses; now ronca de tanto gritar, since chapter 5"}
+    assert fw.sentence({"trait": "Casa", "before": "Villa Mercedes", "now": "ONG del puerto", "since": None})["es"] == "Casa: antes Villa Mercedes; ahora ONG del puerto"
+
+
 def test_values_at_a_moment():
     stages = fw.clean_stages({"stages": [CROP, START, SCAR, {"at": ""}, "x"]})
     assert [s["at"] for s in stages] == ["start", "c3", "c7"]
@@ -41,7 +47,7 @@ def test_what_leaves_a_result_behind():
     assert got["state"] == "until" and got["until"]["at"] == "c3"
     eyes = fw.clean_stages([{**START, "set": {**START["set"], "look": {"Ojos": "grises", "Pelo": "Negro; largo"}}}, SCAR])
     got = fw.judge(eyes, used, fw.reads_for("image"), "start")
-    assert got["state"] == "old" and [w["trait"] for w in got["why"]] == ["Ojos"] and got["why"][0]["text"]["es"] == "Ojos: antes verdes, ahora grises"
+    assert got["state"] == "old" and [w["trait"] for w in got["why"]] == ["Ojos"] and got["why"][0]["text"]["es"] == "Ojos: antes verdes; ahora grises"
 
 
 # ---- with apps -----------------------------------------------------------------------------------------------------------------
@@ -49,6 +55,8 @@ def test_what_leaves_a_result_behind():
 BOOK = {"things": [{"kind": "character", "type": "character", "label": _label("Personaje"), "formats": ["character/json", "text/markdown"]}]}
 STUDIO = {"things": [{"kind": "portrait", "type": "image", "label": _label("Retrato"), "formats": ["image/png"]}],
           "accepts": [{"type": "character/json", "tool": "draw", "args": {"card": "$json"}, "gives": {"kind": "portrait", "id": "id"}, "does": DOES}]}
+READS = {"things": [{"kind": "reading", "type": "audio", "label": _label("Lectura"), "formats": ["audio/wav"]}],
+         "accepts": [{"type": "text/markdown", "tool": "read", "args": {"text": "$text"}, "gives": {"kind": "reading", "id": "id"}, "does": DOES}]}
 VOICES = {"things": [{"kind": "voice", "type": "voice", "label": _label("Voz"), "formats": ["voice/json"]}],
           "accepts": [{"type": "character/json", "tool": "cast", "args": {"card": "$json"}, "gives": {"kind": "voice", "id": "id"}, "does": DOES}]}
 
@@ -86,6 +94,7 @@ def test_a_scar_leaves_the_portrait_behind_and_not_the_voice(family, tmp_path): 
     add, new_hub = family
     book = Book("book", tmp_path / "apps" / "book", BOOK)
     studio, voices = _maker(add, "studio", STUDIO, "draw", "portrait"), _maker(add, "voices", VOICES, "cast", "voice")
+    _maker(add, "reader", READS, "read", "reading")              # what reads the card aloud makes nothing of them
     nerea = "hoard://book/character/1"
     book.say("1", "Nerea", [START])
     hub = new_hub()
@@ -147,7 +156,7 @@ def test_moments_the_right_portrait_for_its_chapter(family, tmp_path):  # noqa: 
         rows = {r["result"]["uri"][-1]: r for r in tools.call(hub, "hub_world", {"uri": nerea})["made"]}
         assert rows["1"]["state"] == "ok" and rows["1"]["next"]["id"] == rows["2"]["id"] and rows["1"]["offer"] is None
         assert rows["2"]["at"] == {"id": "c5", "label": _label("Capítulo 5"), "order": 5.0} and rows["2"]["state"] == "until" and rows["2"]["until"]["at"] == "c7"
-        assert rows["2"]["why"][0]["text"]["es"] == "Pelo: antes negro, largo, ahora corto desde el capítulo 7"
+        assert rows["2"]["why"][0]["text"]["es"] == "Pelo: antes negro, largo; ahora corto, desde el capítulo 7"
         tools.call(hub, "hub_world_decide", {"id": rows["2"]["id"], "action": "accept"})     # it will do for the rest of the book
         assert all(r["state"] == "ok" for r in tools.call(hub, "hub_world", {"uri": nerea})["made"])
         assert tools.call(hub, "hub_convert", {"uri": nerea + "#at:nowhere", "to": "image"})["reason"] == "bad_moment"

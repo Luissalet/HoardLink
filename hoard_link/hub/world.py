@@ -162,7 +162,9 @@ class WorldFacet(Facet):
 
     def _can_make(self, row: dict[str, Any], made: list[dict[str, Any]]) -> list[dict[str, Any]]:
         try:
-            routes = self.mat.routes(uri=row["uri"], limit=60).get("routes") or []
+            # from the card itself: a reading or a video of its text says nothing of who they are
+            cards = (f">{str(row['type']).split('/')[0]}/json>", ">data/json>")
+            routes = [r for r in self.mat.routes(uri=row["uri"], limit=60).get("routes") or [] if any(card in r["id"] for card in cards)]
         except Exception:  # noqa: BLE001 - what there is matters more than what there could be
             logger.exception("could not work out what can be made of %s", row["uri"])
             return []

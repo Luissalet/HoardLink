@@ -151,6 +151,12 @@ def _in(label: dict[str, str], lang: str) -> str:
     return text[:1].lower() + text[1:]
 
 
+def _flat(value: str) -> str:
+    """A value inside a sentence: without the capital its field starts with, unless it is a name or an acronym."""
+    first = value.split(" ")[0]
+    return value[:1].lower() + value[1:] if first[1:].islower() and len(value.split()) > 1 and not value.split()[1][:1].isupper() else value
+
+
 def sentence(change: dict[str, Any]) -> dict[str, str]:
     """What happened to a trait, in a short sentence."""
     trait, before, now, since = change["trait"], change.get("before"), change.get("now"), change.get("since")
@@ -166,7 +172,8 @@ def sentence(change: dict[str, Any]) -> dict[str, str]:
     when = {"es": f" desde el {_in(since['label'], 'es')}" if later and since["label"]["es"].lower().startswith("cap") else f" ({_in(since['label'], 'es')})" if later else "",
             "en": f" since {_in(since['label'], 'en')}" if later else ""}
     if len(before) + len(now) <= 90:
-        return {"es": f"{trait}: antes {before}, ahora {now}{when['es']}", "en": f"{trait}: was {before}, now {now}{when['en']}"}
+        a, b = _flat(before), _flat(now)
+        return {"es": f"{trait}: antes {a}; ahora {b}{',' if when['es'].startswith(' desde') else ''}{when['es']}", "en": f"{trait}: was {a}; now {b}{',' if when['en'] else ''}{when['en']}"}
     return {"es": f"{the} {'han' if plural else 'ha'} cambiado{when['es']}", "en": f"{trait} has changed{when['en']}"}
 
 
