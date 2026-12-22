@@ -33,7 +33,7 @@ from urllib.parse import quote, urlencode
 
 from .. import fam_materials as fm
 from . import desktop, dojo, order_words, ui_session
-from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, through_a_picture
+from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, tells_itself, through_a_picture
 from .can_meaning import Meaning
 from .can_news import News
 from .can_say import DECISIONS, Around, Waits, understand
@@ -387,7 +387,7 @@ class CanFacet(Facet):
         pieces = [p for p in made.get("pieces") or [] if not p.get("implicit")]
         if len(pieces) < 2 or made.get("unclear"):
             return None
-        names = {lang: [str((p.get("name") or {}).get(lang) or p.get("title") or "").lower() for p in pieces] for lang in ("es", "en")}
+        names = {lang: [(lambda n: n[:1].lower() + n[1:])(str((p.get("name") or {}).get(lang) or p.get("title") or "")) for p in pieces] for lang in ("es", "en")}
         thing = next((t for t in made.get("things") or [] if t.get("used") and t.get("uri")), None)
         row = self.materials.look(thing["uri"]) if thing else None
         return {"id": "order", "key": "order", "act": "open", "app": "hub", "path": "#orders/new?" + urlencode([("words", text), *([("u", uri)] if uri else [])]),
@@ -423,10 +423,11 @@ class CanFacet(Facet):
             if same in seen:
                 continue
             seen.add(same)
-            groups.setdefault(plan.ability.goal, []).append(self.shown(cat, plan, used=used))
-        order = [g[0] for g in GOALS]
-        rows = [{"id": g, "name": GOAL_NAMES[g], "plans": plans_} for g, plans_ in groups.items()]
-        rows.sort(key=lambda g: (-max(p["used"] for p in g["plans"]), order.index(g["id"])))
+            doubt = not plan.into and not used.get(re.sub(r"~\d+$", "", plan.ability.key)) and holder.base in ("text", "page", "document", "quote") and plan.ability.goal != "keep" and not tells_itself(plan.ability)
+            groups.setdefault("other" if doubt else plan.ability.goal, []).append(self.shown(cat, plan, used=used))      # a ticket read out of a chapter: possible, and the last thing to offer
+        order = [*(g[0] for g in GOALS), "other"]
+        rows = [{"id": g, "name": GOAL_NAMES.get(g) or {"es": "Otras", "en": "Other"}, "plans": plans_} for g, plans_ in groups.items()]
+        rows.sort(key=lambda g: (g["id"] == "other", -max(p["used"] for p in g["plans"]), order.index(g["id"])))
         for g in rows:
             for p in g["plans"]:
                 if p["into"]:

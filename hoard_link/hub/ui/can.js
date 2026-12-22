@@ -8,6 +8,7 @@
   const ready = Promise.all([import('/ui/desk_text.js'), import('/api/family/gestures.js').catch(() => null)]).then(([t, g]) => { T = t; G = g ? {...window.hoardGestures, ...g} : window.hoardGestures; });
   const h = html => T.el(html), esc = s => T.esc(s), L = o => T.L(o), tr = (a, b) => T.tr(a, b), short = n => T.appName(n);
   const apps = p => [...new Set((p.apps || []).map(a => short(a.name)))].join(', ');
+  const mark = app => { const i = h(`<img class="cn-app" src="/api/apps/${encodeURIComponent(app)}/icon" alt="">`); if (app === 'hub') i.src = '/ui/hub-icon.svg'; i.onerror = () => i.replaceWith(h(`<span>${T.icon('bolt')}</span>`)); return i; };
   const cell = html => h(`<table><tbody>${html}</tbody></table>`).querySelector('tr');
 
   // -- one thing to do: with what, and the button -------------------------------------------------------------------
@@ -127,8 +128,8 @@
     parts.push(head);
     if (!items.length) parts.push(h(`<p class="cn-t3 cn-nada">${d.total ? tr('Ya lo has visto todo', 'You have seen it all') : tr('Nada nuevo estos días', 'Nothing new these days')}</p>`));
     for (const x of items) {
-      const n = row(x.example || {act: 'none', does: x.says}, {says: x.says, trying: true, key: x.id, note: x.example ? '' : short(x.app_name)}); if (!x.example) n._go.remove();
-      if (x.image) T.$('.cn-mm', n).replaceChildren(h(`<img src="${esc(x.image)}" alt="">`)); parts.push(n);
+      const n = row(x.example || {act: 'none', does: x.says}, {says: x.says, trying: true, key: x.id, note: x.example?.act === 'convert' ? '' : short(x.app_name)}); if (!x.example) n._go.remove();
+      if (x.image) T.$('.cn-mm', n).replaceChildren(h(`<img src="${esc(x.image)}" alt="">`)); else if (!x.example?.with) T.$('.cn-mm', n).replaceChildren(mark(x.app)); parts.push(n);
     }
     news.replaceChildren(...parts); clearTimeout(timer);                // looked at: next time it makes way for the rest
     if (!whole && items.length) timer = setTimeout(() => { if (!document.hidden && news.offsetParent) { T.api('/api/can/news/seen', {ids: items.map(x => x.id)}); dispatchEvent(new Event('hub:news-seen')); } }, 2500);
