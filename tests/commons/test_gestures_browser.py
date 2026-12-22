@@ -262,3 +262,13 @@ def test_the_palette_goes_to_its_ends_with_control_home_and_end(world):
     assert total > 1 and at == total - 1
     page.keyboard.press("Control+Home")
     assert page.evaluate(where)[0] == 0
+
+
+def test_space_in_the_empty_palette_looks_at_what_is_in_front(world):
+    page = world.page
+    page.evaluate("u => { hoardGestures.palette({things: [u]}); }", ROWS[0][0])
+    page.keyboard.press("Space")
+    page.locator("hoard-gestures dialog .h-vistazo").wait_for()
+    page.keyboard.press("Escape")
+    page.keyboard.type("a b")
+    assert page.evaluate("document.querySelector('hoard-gestures').shadowRoot.querySelector('.h-paleta input').value") == "a b"

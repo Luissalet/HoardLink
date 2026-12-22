@@ -76,15 +76,20 @@ G.provide('outside', async (text, things, signal) => {
   if (signal.aborted) return [];
   const waits = count?.counts?.total ?? count?.total ?? 0;
   if (waits) rows.push({ id: 'waiting', title: tr('Lo que espera', 'What waits'), detail: '', after: String(waits), icon: 'task', group: { es: 'A mano', en: 'At hand' }, keywords: 'espera decidir pendiente waiting decide', run: () => (shell ? say('waiting') : location.assign('/outside/waiting')) });
-  const carried = G.tray.items().length;
-  if (carried && shell) rows.push({ id: 'tray', title: tr('Bandeja', 'Tray'), after: String(carried), icon: 'tray', group: { es: 'A mano', en: 'At hand' }, keywords: 'llevar carry', run: () => say('tray') });
+  const held = G.tray.items().length;
+  if (held && shell) rows.push({ id: 'tray', title: tr('Bandeja', 'Tray'), after: String(held), icon: 'tray', group: { es: 'A mano', en: 'At hand' }, keywords: 'llevar carry', run: () => say('tray') });
   rows.push(...things6);
   rows.push({ id: 'capture', title: tr('Capturar', 'Capture'), icon: 'plus', group: G.appName('hub'), keywords: 'foto pegar portapapeles archivo capture paste clipboard photo', run: () => (shell ? say('capture') : location.assign('/capture')) });
   rows.push({ id: 'desk', title: tr('Abrir la Mesa', 'Open the Desk'), icon: 'app', group: G.appName('hub'), keywords: 'mesa hub inicio desk home', run: () => (shell ? say('desk') : location.assign('/')) });
   return rows;
 });
-document.addEventListener('hoard-tray', (e) => { const n = e.detail.items.length; if (on && n > trayHad && Date.now() - lately < 6000) told(tr(`En la bandeja: ${short(e.detail.items[n - 1].title, 40)}`, `In the tray: ${short(e.detail.items[n - 1].title, 40)}`), [], { ms: 3500 }); trayHad = n; });
-let trayHad = Infinity;
+let carried = null;            // what the tray had last: something new in it is said, when it was put there from here
+document.addEventListener('hoard-tray', (e) => {
+  const { items } = e.detail; const last = items[items.length - 1];
+  if (carried && last && last.id !== carried.last && items.length >= carried.n && Date.now() - lately < 6000) told(tr(`En la bandeja: ${short(last.title, 40)}`, `In the tray: ${short(last.title, 40)}`), [], { ms: 3500 });
+  carried = { last: last?.id, n: items.length };
+});
+G.tray.refresh().then((items) => { carried ||= { last: items[items.length - 1]?.id, n: items.length }; });
 
 // -- opening, and what is seen
 function open({ things = [], query = '' } = {}) {
