@@ -100,6 +100,8 @@ HERMES_KEYS = [("data/native/products/data/tantalus.db", "notify.email.faustus_d
                ("data/native/shipments/data/phileas.db", "notify.email.min_severity", "medium")]
 HERMES_PATH_KEYS = [(db, key) for db, key, _ in HERMES_KEYS]
 PROMETHEUS_PATH_KEYS = ["recipes_dir"]
+# Another Spark may have gone on with the apps while this one was off (Prometheus, docs/RELAY.md). Its folder says who is in charge.
+RELAY_STATUS = "python3 ~/.local/share/prometheus-house/relay/post.py status 2>/dev/null || true"
 MARKER = "placement-elsewhere.json"
 NO_NODE = "No hay una Spark de destino configurada. / No target Spark is configured."
 REMOTE_COPY = ("La Spark conserva la copia vigente. El PC sigue parado hasta completar el retorno de los datos. "
@@ -441,6 +443,7 @@ class Placement:
     def _upload_helper(self) -> None:
         from .. import _process
 
+        self._check_relay()                                 # the first step of every move, refresh and return
         self._ssh_step(f"mkdir -p {STACK}", what="creando la carpeta del stack")
         publish = f"python3 -c {shlex.quote(PUBLISH_HELPER)}"
         for path, source in ((f"{STACK}/placement_process.py", _process.__file__), (REMOTE_HELPER, pr.__file__)):
@@ -1029,6 +1032,19 @@ class Placement:
             if not all(ok.values()):
                 time.sleep(5)
         return ok
+
+    def _check_relay(self) -> None:
+        """The node holds the current data unless another Spark went on with it: then nothing is taken from here, nor sent."""
+        try:
+            said = json.loads((self._ssh_step(RELAY_STATUS, what="preguntando quién manda").strip().splitlines() or ["{}"])[-1])
+            term, me = said.get("term") or {}, said.get("me")
+        except (ValueError, AttributeError):
+            return                                          # no relay there
+        holder = term.get("holder")
+        if me and holder and holder not in (me, "-"):
+            since = time.strftime("%d-%m %H:%M", time.localtime(float(term.get("since") or 0)))
+            raise PlacementError(f"Faustus y Hermes están en la {holder} desde el {since}: ahí está lo último. Tráelos antes a la {me} "
+                                 f"(Prometheus, Vigilancia, Copias). / Faustus and Hermes are on {holder}: bring them back to {me} first.")
 
     def _to_sparks(self) -> None:
         dirs = self.local_dirs()

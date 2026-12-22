@@ -25,6 +25,10 @@ prior state and reports any difference it cannot resolve.
 The Hub checks each remote helper upload before publishing it. It confirms the
 helper protocol before continuing with a move, refresh or return.
 
+If another Spark went on with the apps while this one was off (the relay of
+Prometheus), the current data is there. The Hub asks before moving, refreshing
+or returning, and does nothing until they are back on their Spark.
+
 While Faustus runs on the Spark, the Hub keeps one SSH connection open that
 carries two things: the Hub's own address for Faustus, and the port where
 Faustus waits for the browser extension, so the tabs open on this PC stay within
@@ -60,6 +64,10 @@ el estado previo e informa de cualquier diferencia que no pueda resolver.
 El Hub comprueba cada fichero del ayudante remoto antes de publicarlo.
 Confirma el protocolo del ayudante antes de continuar con el traslado, la
 actualización o el retorno.
+
+Si otra Spark ha seguido con las apps mientras esta estaba apagada (el relevo de
+Prometheus), lo último está allí. El Hub lo pregunta antes de trasladar,
+actualizar o volver, y no hace nada hasta que estén de vuelta en su Spark.
 
 Mientras Faustus corre en la Spark, el Hub mantiene abierta una conexión SSH que
 lleva dos cosas: la dirección del propio Hub para Faustus y el puerto donde

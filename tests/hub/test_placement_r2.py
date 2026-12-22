@@ -28,7 +28,7 @@ def placement(tmp_path, monkeypatch):
                           invalidate_snapshot=lambda: None, emit=lambda *_args: None)
     place = mod.Placement(hub, runner=no_external)
     place._update(location="pc", node={"name": "QA", "ssh": "qa.invalid"})
-    for method in ("_upload_helper", "_mail"):
+    for method in ("_upload_helper", "_check_relay", "_mail"):
         monkeypatch.setattr(place, method, lambda *_args, **_kwargs: None)
     monkeypatch.setattr(place.link, "poke", lambda: None)
     monkeypatch.setattr(mod, "popen_hidden", no_external)
