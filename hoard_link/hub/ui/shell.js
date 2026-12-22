@@ -65,9 +65,11 @@ function faustus() {
   const word = p.moving ? tr('trasladándose', 'moving') : on ? tr('en marcha', 'running') : far ? f.remote_state === 'starting' ? tr('arrancando', 'starting') : tr('no responde', 'not answering') : f.listening ? tr('ocupado', 'busy') : tr('apagado', 'off');
   return {f, far, node, on, busy, word, url: far ? f.remote_url : f.url};
 }
+let late = 0;
 async function machine() {
   const [a, m] = await Promise.all([api('/api/apps?brief=1'), api('/api/memory')]);
   if (a.ok !== false && a.apps) { M.apps = a; const f = a.faustus, was = D.faustus; if (f) D.faustus = !!(f.reachable || f.listening || f.remote_state === 'running'); if (D.faustus && was === false) import('/ui/desk_data.js').then(m => m.loadNight()); } if (m.ok !== false) M.mem = m; status();
+  late = a.status_stale ? late + 1 : 0; if (late && late < 5) setTimeout(machine, 400 * late);      // the last look; the new one is coming
 }
 async function attention() { const r = await api('/api/today/home?block=attention'), b = r.blocks?.attention || r.attention || r; M.att = (b.items || []).filter(x => x && (x.text || x.title || x.name)); status(); }
 function status() {

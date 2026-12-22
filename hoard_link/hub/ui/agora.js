@@ -597,6 +597,12 @@
     }}));
   }
 
+  // What is half written outlives a reload of the page (the language button, a new version of the Hub), in this window only.
+  const written = {
+    get: (key) => { try { return sessionStorage.getItem('hub.draft.' + key) || ''; } catch (_) { return ''; } },
+    set: (key, text) => { try { if (text) sessionStorage.setItem('hub.draft.' + key, text); else sessionStorage.removeItem('hub.draft.' + key); } catch (_) { /* without a store it lives as long as the page */ } },
+  };
+
   function quickReply(th) {
     const sid = activeSpace, key = `${sid}:${th.id}`;
     let draft = quickReplies.get(key);
@@ -625,7 +631,8 @@
     }};
     quickReplies.set(key, draft);
     reply.onclick = () => { form.hidden = false; reply.setAttribute('aria-expanded', 'true'); ta.focus(); };
-    reply.setAttribute('aria-expanded', 'false');
+    ta.value = written.get(key); ta.addEventListener('input', () => written.set(key, ta.value));
+    form.hidden = !ta.value; reply.setAttribute('aria-expanded', String(!!ta.value));
     cancel.onclick = () => { form.hidden = true; reply.setAttribute('aria-expanded', 'false'); reply.focus(); };
     const submit = async (resolve) => {
       const body = ta.value.trim();
@@ -639,7 +646,7 @@
         const result = await rawApi('/api/agora/' + (resolve ? 'resolve' : 'post'),
           {...payload, ...(resolve ? {resolution:body} : {body, kind:'comment'})});
         if (!result?.ok) throw new Error(result?.error || t('quick_error'));
-        ta.value = ''; form.hidden = true;
+        ta.value = ''; written.set(key, ''); form.hidden = true;
         quickReplies.delete(key); node.remove();
         if (sid === activeSpace) {
           inboxFlights.delete(`${sid}:${spaceEpoch}`);
@@ -800,6 +807,8 @@
   function composer(thread, task, draftRevision, controls = {}) {
     const wrap = controls.wrap || el("div", "ag-compose"); wrap.replaceChildren();
     const ta = controls.textarea || el("textarea"); ta.placeholder = t("write"); ta.name = 'body';
+    const key = `${activeSpace}:thread:${thread.id}`, sent = () => { ta.value = ""; written.set(key, ""); };
+    ta.oninput = () => written.set(key, ta.value);
     let reviewRevision = draftRevision ?? (task && task.submission_revision);
     if (task && reviewRevision != null) ta.dataset.reviewRevision = String(reviewRevision);
     const row = el("div", "ag-row");
@@ -813,7 +822,7 @@
       const body = need(); if (!body) return;
       const r = await api("/api/agora/post", { thread_id: thread.id, body, kind: kind.value });
       if (r?.spaceChanged) return;
-      if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+      if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
     };
     row.appendChild(kind); row.appendChild(send);
     if (thread.kind !== "task") {
@@ -823,7 +832,7 @@
           const resolution = need(); if (!resolution) return;
           const r = await api("/api/agora/resolve", { thread_id: thread.id, resolution });
       if (r?.spaceChanged) return;
-          if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+          if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
         };
         row.appendChild(dec);
       } else {
@@ -832,7 +841,7 @@
           const reason = need(); if (!reason) return;
           const r = await api("/api/agora/reopen", { thread_id: thread.id, reason });
       if (r?.spaceChanged) return;
-          if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+          if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
         };
         row.appendChild(ro);
       }
@@ -861,7 +870,7 @@
           const body = need(); if (!body) return;
           const r = await api("/api/agora/task_review", { task_id: task.id, verdict, body, expected_submission_revision: reviewRevision });
       if (r?.spaceChanged) return;
-          if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+          if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
         };
         b.disabled = stale; voteButtons.push(b); row.appendChild(b);
       }
@@ -1052,7 +1061,7 @@
     if (thread.id) {
       const c = composer(thread, task, draftRevision, controls);
       detailBox.appendChild(c);
-      const ta = c.querySelector("textarea"); ta.value = draft;
+      const ta = c.querySelector("textarea"); ta.value = draft || written.get(`${activeSpace}:thread:${thread.id}`);
       if (focused) { ta.focus(); if (caret) ta.setSelectionRange(...caret); }
     }
     const firstNew = msgs.querySelector(".ag-msg.new");

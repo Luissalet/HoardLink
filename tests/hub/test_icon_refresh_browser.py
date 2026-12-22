@@ -22,6 +22,7 @@ from hoard_link.hub.server import make_server
 # machine with five other workers, and 17 s was missed now and then. The ceiling only bounds a failure: each step
 # still returns as soon as the icon shows.
 ICON_POLL_TIMEOUT_MS = 30_000
+COME_BACK_TIMEOUT_MS = 10_000        # half a turn of the page: enough for the second question, not for the next poll
 
 
 def _png(color: tuple[int, int, int]) -> bytes:
@@ -34,6 +35,12 @@ def _png(color: tuple[int, int, int]) -> bytes:
             + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(raw))
             + chunk(b"IEND", b""))
+
+
+def _come_back(page):
+    """The person returns to the window. The first answer is the Hub's last look; the page must ask for the new one."""
+    page.wait_for_timeout(5_200)                             # the last look is old by now (``AppDirectory.MAX_AGE_S``)
+    page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
 
 
 def _app_icon_state(page, *, revision: str | None = None, color: tuple[int, int, int] | None = None,
@@ -88,7 +95,7 @@ def test_hub_browser_refreshes_missing_replaced_and_priority_icons_on_normal_pol
                     if "/api/apps/iconfixture/icon" in request.url else None)
             page.on("framenavigated", lambda frame: navigations.append(frame.url)
                     if frame == page.main_frame else None)
-            page.goto(f"http://127.0.0.1:{server.server_port}/", wait_until="domcontentloaded")
+            page.goto(f"http://127.0.0.1:{server.server_port}/#hub/apps", wait_until="domcontentloaded")
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               return img && img.complete && img.naturalWidth > 0 && new URL(img.currentSrc).searchParams.get('revision') === 'missing';
@@ -107,13 +114,14 @@ def test_hub_browser_refreshes_missing_replaced_and_priority_icons_on_normal_pol
 
             local_lower = app_dir / "icon.png"
             local_lower.write_bytes(_png((25, 55, 220)))
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               if (!img || !img.complete || !img.naturalWidth) return false;
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
               return Array.from(x.getImageData(0, 0, 1, 1).data).slice(0,3).join(',') === '25,55,220';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
+            }""", timeout=COME_BACK_TIMEOUT_MS)
             lower_revision = app.to_dict()["icon_revision"]
             assert lower_revision != shared_revision
 
@@ -123,13 +131,14 @@ def test_hub_browser_refreshes_missing_replaced_and_priority_icons_on_normal_pol
             os.utime(local_higher, ns=(fixed_mtime, fixed_mtime))
             lower_stat = local_lower.stat()
             assert (local_higher.stat().st_size, local_higher.stat().st_mtime_ns) == (lower_stat.st_size, lower_stat.st_mtime_ns)
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               if (!img || !img.complete || !img.naturalWidth) return false;
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
               return Array.from(x.getImageData(0, 0, 1, 1).data).slice(0,3).join(',') === '20,180,55';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
+            }""", timeout=COME_BACK_TIMEOUT_MS)
             higher_revision = app.to_dict()["icon_revision"]
             assert higher_revision != lower_revision  # path identity invalidates identical mtime/size.
 
@@ -139,13 +148,14 @@ def test_hub_browser_refreshes_missing_replaced_and_priority_icons_on_normal_pol
             old_mtime = local_higher.stat().st_mtime_ns
             local_higher.write_bytes(replacement)
             os.utime(local_higher, ns=(old_mtime, old_mtime + 3_000_000_000))
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               if (!img || !img.complete || !img.naturalWidth) return false;
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
               return Array.from(x.getImageData(0, 0, 1, 1).data).slice(0,3).join(',') === '225,135,15';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
+            }""", timeout=COME_BACK_TIMEOUT_MS)
 
             # Shared DOM-contract probe for image nodes used by refs/family/search/work.
             # The central dashboard poll upgrades them without per-image timers.
@@ -159,7 +169,7 @@ def test_hub_browser_refreshes_missing_replaced_and_priority_icons_on_normal_pol
               if (!img.complete || !img.naturalWidth) return false;
               const url = new URL(img.currentSrc);
               return url.searchParams.get('revision') && url.searchParams.get('revision') !== 'missing';
-            })""", timeout=ICON_POLL_TIMEOUT_MS)
+            })""", timeout=COME_BACK_TIMEOUT_MS)
             assert page.evaluate("""() => [...document.querySelectorAll('[data-surface]')].every(img => {
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
@@ -176,36 +186,40 @@ def test_hub_browser_refreshes_missing_replaced_and_priority_icons_on_normal_pol
             # Removing the selected icon falls back to icon.png; removing it falls back to the
             # shared icon. Removing the last candidate shows the UI fallback; reappearance is found.
             local_higher.unlink()
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               if (!img || !img.complete || !img.naturalWidth) return false;
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
               return Array.from(x.getImageData(0, 0, 1, 1).data).slice(0,3).join(',') === '25,55,220';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
+            }""", timeout=COME_BACK_TIMEOUT_MS)
             local_lower.unlink()
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               if (!img || !img.complete || !img.naturalWidth) return false;
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
               return Array.from(x.getImageData(0, 0, 1, 1).data).slice(0,3).join(',') === '220,25,35';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
+            }""", timeout=COME_BACK_TIMEOUT_MS)
             shared.unlink()
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               return img && img.complete && img.naturalWidth && new URL(img.currentSrc).searchParams.get('available') === '0';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
+            }""", timeout=COME_BACK_TIMEOUT_MS)
             reappeared = app_dir / "app-icon.png"
             reappeared.write_bytes(_png((120, 25, 180)))
+            _come_back(page)
             page.wait_for_function("""() => {
               const img = document.querySelector('#grid .card[data-id="iconfixture"] .icon');
               if (!img || !img.complete || !img.naturalWidth) return false;
               const c = document.createElement('canvas'); c.width = c.height = 1;
               const x = c.getContext('2d'); x.drawImage(img, 0, 0, 1, 1);
               return Array.from(x.getImageData(0, 0, 1, 1).data).slice(0,3).join(',') === '120,25,180';
-            }""", timeout=ICON_POLL_TIMEOUT_MS)
-            assert navigations == [f"http://127.0.0.1:{server.server_port}/"]
+            }""", timeout=COME_BACK_TIMEOUT_MS)
+            assert navigations == [f"http://127.0.0.1:{server.server_port}/#hub/apps"]
             assert not page_errors, page_errors
             assert len(icon_requests) <= 16, icon_requests
     finally:

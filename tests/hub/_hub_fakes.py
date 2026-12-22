@@ -177,3 +177,13 @@ def watch_console(page) -> list[str]:
     page.on("console", lambda m: errors.append(m.text) if m.type == "error" and not any(
         path in (m.location or {}).get("url", "") for path in ABSENT_HERE) else None)
     return errors
+
+
+def turn_language(page, width):
+    """Change the language as a person does: the button of the bar or, on a phone, Settings. Both load the page again."""
+    if width >= 900:
+        with page.expect_navigation():
+            page.locator("#hub-lang").click()
+    else:
+        page.evaluate("localStorage.setItem('hub.lang', document.documentElement.lang === 'es' ? 'en' : 'es')")
+        page.reload()

@@ -121,7 +121,7 @@ def test_the_page_reads_and_writes_through_the_same_routes(family):  # noqa: F81
         assert http(base + "/api/desk", None, headers)[1]["placements"] == {A: made["project"]}
         assert http(base + "/api/desk/undo", {"undo": made["undo"]}, headers)[1]["desk"]["projects"] == []
         brief = http(base + "/api/apps?brief=1", None, headers)[1]                # the status bar: how many run, and where Faustus is
-        assert set(brief) == {"ok", "apps", "faustus", "placement"} and set(brief["placement"]) == {"location", "node", "moving"}
+        assert set(brief) == {"ok", "status_stale", "apps", "faustus", "placement"} and set(brief["placement"]) == {"location", "node", "moving"}
         assert all(set(app) <= {"id", "state", "asleep"} for app in brief["apps"])
         seen = http(base + "/api/desk/versions?uri=" + A, None, headers)[1]
         assert seen["can_title"] is False and seen["versions"][0]["current"]

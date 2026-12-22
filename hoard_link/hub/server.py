@@ -875,8 +875,9 @@ class _HubHandler(BaseHTTPRequestHandler):
                 by_id = {app["id"]: app for app in listing["apps"]}
                 if query.get("brief", ["0"])[0] in ("1", "true"):        # what the status bar shows, no more
                     faustus, placement = listing.get("faustus") or {}, listing.get("placement") or {}
-                    return self._json({"ok": True, "apps": [{key: app.get(key) for key in ("id", "state", "asleep") if key in app}
-                                                            for app in listing["apps"]],
+                    return self._json({"ok": True, "status_stale": bool(listing.get("status_stale")),
+                                       "apps": [{key: app.get(key) for key in ("id", "state", "asleep") if key in app}
+                                                for app in listing["apps"]],
                                        "faustus": {key: faustus.get(key) for key in ("reachable", "listening", "url", "available", "startable", "stoppable",
                                                                                      "remote_state", "remote_url") if key in faustus},
                                        "placement": {"location": placement.get("location"), "node": placement.get("node"),
