@@ -20,6 +20,7 @@ USER_OPEN = {
     ("hub/desktop.py", "open_folder", "os.startfile", "path"),
 }
 LINUX_ONLY = {"hub/travel_node.py", "hub/workshop_remote.py"}      # sent alone to a Spark; they import fcntl, so Windows cannot run them
+ALSO_ALONE = {"hub/travel_serve.py"}      # sent alone to a Spark too, without hoard_link, and used on Windows
 IN_BLENDER = {"hub/blender_addon/hoard_mesa/branch.py", "hub/blender_addon/hoard_mesa/core.py"}      # runs in Blender's own Python, without hoard_link
 EMBEDDED = {"launch.py": "_SPAWNER", "hub/integration_checks.py": "REMOTE_RUNNER"}
 LAUNCHERS = {
@@ -174,6 +175,9 @@ def test_process_launches_use_the_shared_boundary():
         source = file.read_text(encoding="utf-8-sig")
         if path in LINUX_ONLY:
             assert re.search(r"^import fcntl$", source, re.M), f"{path} could run on Windows"
+            continue
+        if path in ALSO_ALONE:
+            assert "0x08000000" in source, f"{path} would open a console on Windows"
             continue
         launches = list(_direct_launches(source, path))
         if path in EMBEDDED:
