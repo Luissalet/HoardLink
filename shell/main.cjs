@@ -38,8 +38,10 @@ function start() {
   if (process.platform === 'win32') app.setAppUserModelId(`hoard.${args.id}`);
   const log = logger(path.join(dataDir, 'hoard-window.log'));
 
+  const { again, make } = require('./lib/renew.cjs');
+  const code = make(__dirname);
   // One window per app: a second launch shows the first, at the address it was given, or opens the small window it names.
-  if (!app.requestSingleInstanceLock({ url: args.url, home: args.home, hidden: args.hidden, window: args.window, name: args.name, icon: args.icon, width: args.width, height: args.height, relaunch: args.relaunch })) { app.exit(0); return; }
+  if (!app.requestSingleInstanceLock({ url: args.url, home: args.home, hidden: args.hidden, window: args.window, name: args.name, icon: args.icon, width: args.width, height: args.height, relaunch: args.relaunch, code })) { app.exit(0); return; }
 
   const isHub = args.id === '_hub' && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(new URL(args.url).origin);
   const hubData = dataFolder(dataDir, args.id);
@@ -206,14 +208,25 @@ function start() {
     const folder = path.join(dataDir, 'small', asked.window);
     fs.mkdirSync(folder, { recursive: true });
     const one = { ...args, ...asked, home: asked.url };
-    const it = new AppWindow({ args: one, dataDir: folder, hub, glass: parts.glass, log, openExternal, waiter: (_mine, say) => say({ lang: lang(), since: Date.now(), what: tr(`${args.id === 'faustus' ? 'Faustus' : args.name} no contesta`, `${args.id === 'faustus' ? 'Faustus' : args.name} does not answer`), how: tr('Se abre en cuanto conteste.', 'It opens as soon as it answers.') }), closed: () => { small.delete(asked.window); if (!small.size && !window) { hub.close(); app.quit(); } } });
+    const it = new AppWindow({ args: one, dataDir: folder, hub, glass: parts.glass, log, openExternal, waiter: (_mine, say) => say({ lang: lang(), since: Date.now(), what: tr(`${args.id === 'faustus' ? 'Faustus' : args.name} no contesta`, `${args.id === 'faustus' ? 'Faustus' : args.name} does not answer`), how: tr('Se abre en cuanto conteste.', 'It opens as soon as it answers.') }), closed: () => { small.delete(asked.window); setTimeout(renew, 200); if (!small.size && !window) { hub.close(); app.quit(); } } });
     small.set(asked.window, it);
     makePinnable(it.win, it.icon, one, folder);
     it.show();
   }
 
+  // The Hub has started with newer files than these: again with them, at once if nothing of the house is in sight, else when it is put away.
+  let stale = false;
+  function renew() {
+    if (!stale || quitting || !house || small.size || window?.win?.isVisible()) return;
+    if (house.pages.some((page) => !page.win.isDestroyed() && page.win.isVisible())) { setTimeout(renew, 5000); return; }
+    log('renew', { was: code });
+    app.relaunch({ args: again(process.argv.slice(1)) });
+    quit();
+  }
+
   app.on('second-instance', (_e, argv, _dir, data) => {
     const said = { ...require('./lib/args.cjs').parse(argv), ...data };
+    if (data?.code && data.code !== code) { stale = true; setTimeout(renew, 200); }
     if (said.window) { openSmall(said); return; }
     if (!window && !data?.hidden && parts) { parts.main({ ...args, ...said }); window.show(); return; }      // until now it only had small windows
     const asked = data?.url || said.url;
@@ -249,6 +262,7 @@ function start() {
         closes: () => quitting || !house, closed: () => { window = null; if (small.size && !quitting) return; house?.close(); hub.close(); app.quit(); }, arrived: () => { args.starting = false; },
       });
       makePinnable(window.win, window.icon, one);
+      window.win.on('hide', () => setTimeout(renew, 200));
       window.win.on('query-session-end', () => { quitting = true; window.save(); });
     };
     parts = { glass, main };
