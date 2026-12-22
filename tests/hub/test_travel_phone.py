@@ -152,6 +152,11 @@ def test_it_opens_closes_and_stays_as_it_was_left(tmp_path, monkeypatch, network
     assert str(port) not in json.loads(network.read_text())["web"]
 
 
+def test_the_door_never_waits_on_the_port_of_an_app(monkeypatch):
+    monkeypatch.delenv("HOARD_TRAVEL_DOOR", raising=False)
+    assert travel_serve.door(8810) == 28810 and travel_serve.door(28810) == 28947 and travel_serve.door(5182, {25182, 25319}.__contains__) == 25456
+
+
 def test_the_hub_can_start_with_windows(tmp_path, monkeypatch):
     monkeypatch.setattr(travel_phone.autostart, "_is_windows", lambda: True)
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))

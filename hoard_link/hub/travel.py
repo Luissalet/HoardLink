@@ -26,7 +26,7 @@ from typing import Any, Iterable, Optional
 from urllib.parse import urlsplit
 
 from ..atomic import read_json
-from . import procs, travel_apps, travel_carry as carry, travel_power
+from . import procs, travel_apps, travel_carry as carry, travel_power, travel_serve
 from .config import REPO_DIR
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 from .isolation import passive_error
@@ -263,9 +263,10 @@ class TravelFacet(Facet):
         return rows
 
     # ---------------------------------------------------------------------------------------- writing the trip down
-    def _public(self, plan: dict[str, Any], port: int) -> tuple[int, str]:
+    def _public(self, plan: dict[str, Any], port: int, taken: Iterable[int] = ()) -> tuple[int, str]:
         """``(the port the door listens on, the address of the phone)``."""
-        listen = int(os.environ.get("HOARD_TRAVEL_DOOR") or 20000) + port % 10000
+        own = {int(self.hub.config.port), *(app.port for app in self.hub.apps if app.port), *taken}
+        listen = travel_serve.door(port, own.__contains__)
         base = os.environ.get("HOARD_TRAVEL_PUBLIC")              # a rig without a private network
         return listen, f"{base}:{listen}" if base else f"https://{plan['node']['tailnet']}:{port}"
 
@@ -279,15 +280,14 @@ class TravelFacet(Facet):
         states = {a["id"]: a for a in self.hub.snapshot()["apps"]}
         apps, overrides, routes, urls, taken = [], {}, [], {}, {}
         listen, url = self._public(plan, port)
+        taken[listen] = HUB
         routes.append({"app": HUB, "name": "Hoard Hub", "port": port, "listen": listen, "public": url, "health": "/api/health", "data": [f"{home}/hub/data"]})
         for item in going:
             app, state = item.app, states.get(item.app.id) or {}
             start = travel_apps.launch(item, home, rows)
             overrides[app.id] = {k: v for k, v in start.items() if k != "left"}
             if app.port:
-                listen, address = self._public(plan, app.port)
-                while listen in taken:
-                    listen += 1
+                listen, address = self._public(plan, app.port, taken)
                 taken[listen] = app.id
                 routes.append({"app": app.id, "name": short_name(app.id, app.name), "port": app.port, "listen": listen, "public": address, "health": app.health_path,
                                "data": [f"{travel_apps.place(home, app.id)}/{part.into}" for part in item.parts],

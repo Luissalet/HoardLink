@@ -166,9 +166,8 @@ class Phone:
     def _listen(self, port: int) -> int:
         """Where the door waits for the visits of that port: always the same place, or another when Windows or a program has it."""
         if port not in self._listens:
-            first = int(os.environ.get("HOARD_TRAVEL_DOOR") or 20000) + port % 10000
-            others = (20000 + (port + 137 * n) % 10000 for n in range(1, 60))
-            self._listens[port] = next((p for p in (first, *others) if p not in self._listens.values() and _free(p)), first)
+            own = {int(self.hub.config.port), *(app.port for app in self.hub.apps if app.port), *self._listens.values()}
+            self._listens[port] = travel_serve.door(port, lambda place: place in own or not _free(place))
         return self._listens[port]
 
     async def _open(self, name: str, stop: threading.Event) -> None:

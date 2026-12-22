@@ -265,7 +265,7 @@ def receive_files(root: str | Path, stream: IO[bytes], progress: Optional[Callab
     return {"files": done, "renamed": renamed}
 
 
-def replace(source: str | Path, target: str | Path, tries: int = 25) -> None:
+def replace(source: str | Path, target: str | Path, tries: int = 100) -> None:
     """``os.replace`` that waits a moment for whoever has the file open just now (Windows refuses meanwhile)."""
     for attempt in range(tries):
         try:
@@ -344,7 +344,7 @@ def settle(root: str | Path, staged: str | Path, kept: str | Path, files: list[s
     return {"moved": moved, "removed": removed}
 
 
-def _unlink(path: Path, tries: int = 25) -> None:
+def _unlink(path: Path, tries: int = 100) -> None:
     for attempt in range(tries):
         try:
             path.unlink()

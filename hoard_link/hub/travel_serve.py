@@ -18,6 +18,13 @@ from typing import Any, Callable, Iterable, Optional
 OURS = re.compile(r"^http://127\.0\.0\.1:2\d{4}$")
 
 
+def door(port: int, busy: Callable[[int], bool] = lambda port: False) -> int:
+    """Where the door waits for the visits of ``port``: always the same place, or the next one when it is that very port or is ``busy``."""
+    base = int(os.environ.get("HOARD_TRAVEL_DOOR") or 20000)
+    places = [base + (port + 137 * n) % 10000 for n in range(60)]
+    return next((place for place in places if place != port and not busy(place)), places[0])
+
+
 def program() -> Optional[str]:
     found = shutil.which("tailscale")
     if found or os.name != "nt":
@@ -110,4 +117,4 @@ def unpublish(record: Path) -> None:
     record.unlink(missing_ok=True)
 
 
-__all__ = ["machine", "program", "publish", "served", "unpublish"]
+__all__ = ["door", "machine", "program", "publish", "served", "unpublish"]
