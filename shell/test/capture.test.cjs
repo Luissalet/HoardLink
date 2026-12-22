@@ -16,6 +16,7 @@ class Window {
 }
 const picture = (bytes) => ({ isEmpty: () => !bytes, resize: () => ({ toDataURL: () => 'data:image/png;base64,eA==' }), toPNG: () => Buffer.from(bytes || '') });
 const electron = {
+  nativeImage: { createFromBuffer: (b) => picture(b.toString()) },
   BrowserWindow: Window, clipboard: { readText: () => said.text, readImage: () => picture(said.image), readBuffer: () => Buffer.alloc(0) },
   globalShortcut: { register: (k, fn) => { if (k === 'Control+Alt+G') return false; said.keys[k] = fn; return true; }, unregister: (k) => { delete said.keys[k]; } },
   ipcMain: { handle: (n, fn) => { said.handlers[n] = fn; }, on: (n, fn) => { said.handlers[n] = fn; } },
@@ -37,17 +38,22 @@ test('the clipboard is shown small, handed over whole when asked, and only to th
   await said.keys[door.key]();
   const [win] = said.windows, ours = { sender: win.webContents, senderFrame: win.webContents.mainFrame };
   assert.ok(win.shown && win.webContents.mainFrame.url === 'http://127.0.0.1:5200/capture?mini=1#hub-session=one%20use');
-  assert.equal(said.handlers['hoard:capture-peek'](ours), null);
+  assert.equal(await said.handlers['hoard:capture-peek'](ours), null);
   said.text = `  ${'a'.repeat(900)} `;
-  assert.equal(said.handlers['hoard:capture-peek'](ours).text.length, 300);
-  assert.equal(said.handlers['hoard:capture-take'](ours).text.length, 900);
+  assert.equal((await said.handlers['hoard:capture-peek'](ours)).text.length, 300);
+  assert.equal((await said.handlers['hoard:capture-take'](ours)).text.length, 900);
   said.image = 'png';
-  assert.equal(said.handlers['hoard:capture-peek'](ours).kind, 'image');
-  const whole = said.handlers['hoard:capture-take'](ours);
+  assert.equal((await said.handlers['hoard:capture-peek'](ours)).kind, 'image');
+  const whole = await said.handlers['hoard:capture-take'](ours);
   assert.deepEqual([whole.type, Buffer.from(whole.data, 'base64').toString()], ['image/png', 'png']);
   assert.equal(said.handlers['hoard:capture-take']({ sender: {}, senderFrame: {} }), null);
+  const { readImage } = electron.clipboard;                             // an Electron that reads the clipboard as the web does
+  delete electron.clipboard.readImage;
+  electron.clipboard.read = async () => [{ types: ['text/plain', 'image/png'], getType: async () => ({ arrayBuffer: async () => Buffer.from('new') }) }];
+  assert.equal(Buffer.from((await said.handlers['hoard:capture-take'](ours)).data, 'base64').toString(), 'new');
+  electron.clipboard.readImage = readImage;
   win.webContents.mainFrame.url = 'https://otro.sitio/';
-  assert.equal(said.handlers['hoard:capture-take'](ours), null);
+  assert.equal(await said.handlers['hoard:capture-take'](ours), null);
   win.webContents.mainFrame.url = 'http://127.0.0.1:5200/capture';
   said.handlers['hoard:capture-close'](ours);
   assert.equal(win.shown, false);

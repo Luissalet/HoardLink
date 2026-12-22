@@ -1,7 +1,7 @@
 'use strict';
 // The PC's shortcut to the capture door: a small window over whatever is on screen, with what is on the clipboard at hand.
 // The clipboard is only offered: nothing is sent until the person says so in that window.
-const { BrowserWindow, clipboard, globalShortcut, ipcMain, screen } = require('electron');
+const { BrowserWindow, clipboard, globalShortcut, ipcMain, nativeImage, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { tr } = require('./lib/words.cjs');
@@ -11,29 +11,44 @@ const SIZE = { width: 480, height: 560 };
 const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', pdf: 'application/pdf', csv: 'text/csv', txt: 'text/plain' };
 const MAX_FILE = 60 * 1024 * 1024;
 
-/** What is on the clipboard, small enough to look at: {kind: 'image' | 'file' | 'text', name?, text?, thumb?}. Null when it is empty. */
-function peek() {
+/** What the clipboard holds: {file}, {image} or {text}. Newer Electrons read it as the web does, and answer later. */
+async function held() {
   const file = copiedFile();
+  if (file) return { file };
+  let image = null;
+  if (clipboard.readImage) image = clipboard.readImage();
+  else {
+    for (const item of await clipboard.read()) {
+      const type = item.types.includes('image/png') ? 'image/png' : item.types.find((t) => t.startsWith('image/'));
+      if (!type) continue;
+      image = nativeImage.createFromBuffer(Buffer.from(await (await item.getType(type)).arrayBuffer()));
+      break;
+    }
+  }
+  if (image && !image.isEmpty()) return { image };
+  const text = String(await clipboard.readText()).trim();
+  return text ? { text } : {};
+}
+
+/** What is on it, small enough to look at: {kind: 'image' | 'file' | 'text', name?, text?, thumb?}. Null when it is empty. */
+async function peek() {
+  const { file, image, text } = await held();
   if (file) return { kind: 'file', name: path.basename(file) };
-  const image = clipboard.readImage();
-  if (!image.isEmpty()) return { kind: 'image', name: stamp(tr('Captura', 'Screenshot'), 'png'), thumb: image.resize({ height: 96 }).toDataURL() };
-  const text = clipboard.readText().trim();
+  if (image) return { kind: 'image', name: stamp(tr('Captura', 'Screenshot'), 'png'), thumb: image.resize({ height: 96 }).toDataURL() };
   return text ? { kind: 'text', text: text.slice(0, 300) } : null;
 }
 
 /** The same, whole, once the person has asked for it: {text} or {name, type, data (base64)}. */
-function take() {
-  const file = copiedFile();
+async function take() {
+  const { file, image, text } = await held();
   if (file) return { name: path.basename(file), type: MIME[path.extname(file).slice(1).toLowerCase()] || '', data: fs.readFileSync(file).toString('base64') };
-  const image = clipboard.readImage();
-  if (!image.isEmpty()) return { name: stamp(tr('Captura', 'Screenshot'), 'png'), type: 'image/png', data: image.toPNG().toString('base64') };
-  const text = clipboard.readText().trim();
+  if (image) return { name: stamp(tr('Captura', 'Screenshot'), 'png'), type: 'image/png', data: image.toPNG().toString('base64') };
   return text ? { text } : null;
 }
 
 // A file copied in the Explorer. Only the first one is readable from here; several are dragged to the window.
 function copiedFile() {
-  if (process.platform !== 'win32') return '';
+  if (process.platform !== 'win32' || !clipboard.readBuffer) return '';
   try {
     const name = clipboard.readBuffer('FileNameW').toString('utf16le').replace(/\0.*$/s, '');
     const info = name && path.isAbsolute(name) ? fs.statSync(name) : null;
