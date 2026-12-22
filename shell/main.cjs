@@ -226,13 +226,22 @@ function start() {
     if (window && asked && window.mine(asked) && !plain(asked) && window.view.webContents.getURL() !== asked) window.go(asked);
   });
 
+  let glass = null;
+  /** The settings changed: the theme, the glass and the house follow. */
+  function reread() {
+    const { theme } = settings();
+    nativeTheme.themeSource = ['dark', 'light'].includes(theme) ? theme : 'system';
+    glass?.look();
+    house?.changed();
+  }
+
   app.whenReady().then(() => {
     const { AppWindow, wire } = require('./lib/window.cjs');
     const glassOf = require('./lib/glass.cjs');
     setLanguage(hubData);
     Menu.setApplicationMenu(null);
     nativeTheme.themeSource = ['dark', 'light'].includes(settings().theme) ? settings().theme : 'system';
-    const glass = glassOf.follow(() => settings().glass, (material, why) => { log('glass', material, why); window?.setGlass(material); for (const w of small.values()) w.setGlass(material); house?.setGlass(material); });
+    glass = glassOf.follow(() => settings().glass, (material, why) => { log('glass', material, why); window?.setGlass(material); for (const w of small.values()) w.setGlass(material); house?.setGlass(material); });
     log('start', { url: args.url, id: args.id, electron: process.versions.electron, glass: glass.material, why: glass.why });
     const main = (one) => {
       window = new AppWindow({
@@ -252,17 +261,11 @@ function start() {
       if (args.outside) capture = require('./capture.cjs').install({ origin: hub.url, ticket: () => hub.ticket(), icon: window.icon, keys: [].concat(settings().capture_keys || []), log });
       if (args.outside && window.icon) {
         const { House } = require('./lib/house.cjs');
-        house = new House({ args, dataDir, hubData, hub, glass, log, window, settings, closeHub, refresh, openExternal, capture });
+        house = new House({ args, dataDir, hubData, hub, glass, log, window, settings, closeHub, refresh, openExternal, capture, reread });
       }
     }
     if (!(args.hidden && house)) window?.show();
-    const file = path.join(hubData, 'outside.json');
-    fs.watchFile(file, { interval: 4000, persistent: false }, () => {
-      const now = settings();
-      nativeTheme.themeSource = ['dark', 'light'].includes(now.theme) ? now.theme : 'system';
-      glass.look();
-      house?.changed();
-    });
+    fs.watchFile(path.join(hubData, 'outside.json'), { interval: 4000, persistent: false }, reread);
     app.on('gpu-info-update', () => { const g = app.getGPUFeatureStatus(); if (g.gpu_compositing !== start.gpu) { start.gpu = g.gpu_compositing; log('gpu', start.gpu); } });
   });
   app.on('window-all-closed', () => app.quit());

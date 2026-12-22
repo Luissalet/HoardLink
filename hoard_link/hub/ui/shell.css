@@ -262,6 +262,10 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
 @media (min-width:1700px){:root{--izq:224px;--der:344px}.nf-dos:has(>:nth-child(2)){display:grid;grid-template-columns:1fr 1fr}.nf-dos .nf:nth-child(odd):not(:last-child){border-right:1px solid var(--hoard-linea-suave)}}
 @media (min-width:2200px){:root{--izq:256px;--der:388px;--barra:44px;--est:28px}.mz-herr{height:44px}.mz-lz{padding-top:calc(var(--barra) + 44px)}}
 @media (max-width:1240px) and (min-width:761px){:root{--izq:172px;--der:288px}.mz-secc a{padding:0 7px}.mz-top .hacer{width:170px}}
+/* In its own window the bar is also the title bar: the system's buttons and the menu take 172 px of it */
+@media (max-width:1460px) and (min-width:761px){html[data-hoard-joined]{& .mz-secc a{padding:0 7px}& .mz-top .hacer{width:170px;min-width:0;flex:0 1 auto}}}
+@media (max-width:1340px) and (min-width:761px){html[data-hoard-joined]{& .mz-top{gap:4px}& .mz-secc{flex:none}& .mz-secc a{padding:0 5px}& .mz-top .hacer{width:auto;& .crece{display:none}}& .mz-top .fin .facet-slot{white-space:nowrap}}}
+@media (max-width:1180px) and (min-width:761px){html[data-hoard-joined]{& .mz-secc a{padding:0 4px;font-size:var(--hoard-f1)}& .mz-top .hacer .h-tecl{display:none}}}
 @media (max-width:980px) and (min-width:761px){:root{--izq:0px;--der:0px}.col-izq{display:none}#mz .col-der{width:min(320px,60vw);box-shadow:var(--hoard-s3);background:var(--hoard-alza);backdrop-filter:none}.mz-flot{left:12px;transform:none;max-width:calc(100% - min(320px,60vw) - 24px);overflow:hidden}#mz .col-der:not(.sube){display:none}.mz-top .hacer{display:none}#m-search{display:flex!important}.mz-top .fin{margin-left:auto}}
 
 @media (max-width:760px){

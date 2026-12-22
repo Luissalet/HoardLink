@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#212120">
 <script src="/ui/browser-session.js"></script>
 <script src="/api/family/faults-watch.js"></script>
-<script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';if(localStorage.getItem('hub.theme')==='light'){d.dataset.theme=d.dataset.hubTheme='light';document.querySelector('meta[name="theme-color"]').content='#ececea';}}catch(e){}</script>
+<script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';const l=localStorage,a=l.getItem('hub.theme.auto');if(a==='1'||(!a&&!l.getItem('hub.theme')&&window.hoardWindow)){l.setItem('hub.theme.auto','1');l.setItem('hub.theme',matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}if(l.getItem('hub.theme')==='light'){d.dataset.theme=d.dataset.hubTheme='light';document.querySelector('meta[name="theme-color"]').content='#ececea';}}catch(e){}</script>
 <link rel="stylesheet" href="/ui/hoard-theme.css">
 <style>@import url(/ui/style.css) layer(system);
 @import url(/ui/navigation.css) layer(system);

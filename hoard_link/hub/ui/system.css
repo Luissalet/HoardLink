@@ -133,7 +133,7 @@
 #sys .events :is(.ev,.row,li){padding-block:4px}
 #sys #tab-capabilities details{border-bottom:1px solid var(--hoard-linea-suave);padding:5px 0}
 #sys .hub-help{border:0;padding:0;background:none;max-width:680px}#sys .hub-help .hub-fila{display:grid;grid-template-columns:180px minmax(0,1fr);gap:4px 16px;align-items:center;min-height:44px;border-top:1px solid var(--hoard-linea-suave);padding:6px 0;color:inherit;text-decoration:none}#sys .hub-help .hub-fila:first-child{border-top:0}#sys .hub-help .hub-fila>b{font-weight:500}#sys .hub-help a.hub-fila:hover{background:var(--hoard-pasar)}#sys .hub-help .hub-fila>span{color:var(--hoard-tinta-3)}
-#sys .hub-help .hub-fila>:is(.hub-seg,button){justify-self:start}#sys .hub-person-settings label{font-size:0;line-height:0}
+#sys .hub-help .hub-fila>:is(.hub-seg,button){justify-self:start}.hub-varios{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}#sys .hub-person-settings label{font-size:0;line-height:0}
 #sys .hub-person-settings{display:flex;align-items:center;gap:8px;margin:0;padding:0}#sys .hub-person-settings label{flex:1;max-width:260px;margin:0}#sys .hub-person-settings input{width:100%}#sys .hub-person-settings .hint{margin:0}
 @media (max-width:760px){#sys .hub-help .hub-fila{grid-template-columns:1fr}}
 /* Agenda: columns on the ground, divided by lines */

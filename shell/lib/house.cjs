@@ -14,7 +14,7 @@ const { tr } = require('./words.cjs');
 const DEFAULTS = { keys: 'Ctrl+Alt+K', edge: 'bottom', notices: true };
 
 class House {
-  /** options: {args, dataDir, hubData, hub, glass, log, window, settings(), closeHub(), refresh(), openExternal(url), capture: {open(), key}} */
+  /** options: {args, dataDir, hubData, hub, glass, log, window, settings(), closeHub(), refresh(), openExternal(url), capture: {open(), key}, reread()} */
   constructor(options) {
     Object.assign(this, options);
     this.notesFile = path.join(this.hubData, 'outside-notes.json');
@@ -73,7 +73,7 @@ class House {
 
   // ---- what happens in the family
   heard({ type, data }) {
-    if (type === 'waiting.changed') { this.count(data); this.waiting.changed(); } else if (type === 'outside.changed') this.set();
+    if (type === 'waiting.changed') { this.count(data); this.waiting.changed(); } else if (type === 'outside.changed') this.reread();
     else if (type === 'outside.show') this.show(data || {});
     else if (type === 'outside.open' && data?.url) { this.go(data.url); this.tell({ shown: data.key }); }
   }

@@ -49,10 +49,13 @@ function hears() {
 // What the older screens put in their own header (the sphere, the mode) moves up here.
 function headerSlots() { const bar = $('#sphere-slot'); for (const n of $$('.top-actions .facet-slot')) bar.append(n); bar.style.minWidth = ''; if (section() === 'mesa') requestAnimationFrame(() => { try { localStorage.setItem('hub.sphere.w', bar.offsetWidth); } catch (_) { /* this page only */ } }); }
 function palette() { const g = Desk.gestures(); if (g?.palette) g.palette({}); else window.HubPalette?.open(); }
-export const theme = next => view(() => dress(next));      // from dark to light in a blink, not at a stroke
+const sees = matchMedia('(prefers-color-scheme: light)');
+sees.addEventListener('change', () => { try { if (localStorage.getItem('hub.theme.auto') === '1') view(() => dress('system')); } catch (_) { /* it stays */ } });
+/** 'dark', 'light' or 'system'. The desktop windows are told: their glass and their menus go with it. */
+export const theme = next => { if (window.hoardWindow) api('/api/outside', {theme: next}).catch(() => {}); return view(() => dress(next)); };      // from dark to light in a blink, not at a stroke
 function dress(next) {
-  const light = next === 'light', d = document.documentElement; if (light) { d.dataset.theme = d.dataset.hubTheme = 'light'; } else { d.dataset.theme = 'dark'; delete d.dataset.hubTheme; }
-  try { localStorage.setItem('hub.theme', light ? 'light' : 'dark'); } catch (_) { /* this page only */ }
+  const own = next !== 'system', light = own ? next === 'light' : sees.matches, d = document.documentElement; if (light) { d.dataset.theme = d.dataset.hubTheme = 'light'; } else { d.dataset.theme = 'dark'; delete d.dataset.hubTheme; }
+  try { localStorage.setItem('hub.theme.auto', own ? '0' : '1'); localStorage.setItem('hub.theme', light ? 'light' : 'dark'); } catch (_) { /* this page only */ }
   $('meta[name="theme-color"]').content = light ? '#ececea' : '#212120'; dispatchEvent(new CustomEvent('hub:theme', {detail: {theme: light ? 'light' : 'dark'}})); dispatchEvent(new Event('resize'));
 }
 
@@ -142,4 +145,5 @@ export function boot() {
   if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));
 }
 boot();
+if (window.hoardWindow) api('/api/outside').then(now => { const mine = localStorage.getItem('hub.theme.auto') === '1' ? 'system' : localStorage.getItem('hub.theme') || 'system'; if (now?.ok && now.settings.theme !== mine) return api('/api/outside', {theme: mine}); }).catch(() => {});      // the glass goes with the page
 import('/ui/capture.js').then(m => m.hub()).catch(e => console.error('capture', e));

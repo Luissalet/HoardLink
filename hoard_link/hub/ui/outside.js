@@ -29,7 +29,7 @@ export function dress({ host, raiz }, css) {
 /** The theme of the system, while nobody chose one in the Hub. */
 matchMedia('(prefers-color-scheme: light)').addEventListener('change', (e) => {
   let chosen = null;
-  try { chosen = localStorage.getItem('hub.theme'); } catch { /* the system's */ }
+  try { chosen = localStorage.getItem('hub.theme.auto') === '1' ? null : localStorage.getItem('hub.theme'); } catch { /* the system's */ }
   if (chosen) return;
   if (e.matches) document.documentElement.dataset.theme = 'light'; else delete document.documentElement.dataset.theme;
 });
