@@ -14,7 +14,7 @@ and one line every time a thing changes. All of it lives in `<data>/desk.db` and
 | Top | What the night left and the changes proposed by any app, with the change itself in the row; the day's suggestion; things that look like one project. |
 | Chosen | What it is, what it comes from and what came from it, **Turn into…** with the route and how long it takes, now or tonight, earlier versions, its project, its title where the app allows it. |
 | Nothing chosen | What is under way, what is left for tonight, what is overdue, due today and in the next days, done or moved to tomorrow right there. |
-| Time | The bar at the bottom shows how much changed each day. A day shows the Desk as it was. |
+| Time | The bar at the bottom shows how much changed each day. A day shows the Desk as it was. On a phone, in a low window or in a mode without it, **See another day** (the filter button, or Ctrl K) brings it. |
 | Modes, search, filters | A mode chooses types, apps and projects (`docs/facets/modes.md`). |
 
 Keys: Space looks, Enter opens in its app, P asks Faustus, E has something done, L moves to a project, B leaves it in the tray, F2

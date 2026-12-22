@@ -268,7 +268,7 @@ export async function tonight(t, instruction, extra = {}) {
 export async function loadDays(n, until) { const r = await api(`/api/desk/timeline?days=${n}${until ? '&until=' + until : ''}`); if (r.ok) { D.days = r.days || []; D.since = r.since || null; say('days'); } }
 let dayReq = 0;
 export async function goTo(day) {
-  if (!day || day >= today()) { dayReq++; if (D.day) { D.day = D.past = null; V.sel.clear(); say('day'); say('things'); } return; }
+  if (!day || day >= today()) { dayReq++; if (D.day) { D.day = D.past = null; V.sel = new Set([...V.sel].filter(u => D.by.has(u))); say('day'); say('things'); } return; }
   D.day = day; const mine = ++dayReq; say('day');
   const r = await api('/api/desk/at?day=' + day); if (mine !== dayReq) return;
   D.past = (r.things || []).map(t => { const x = slim(t), n = D.by.get(t.uri); x.type_label ||= n?.type_label || D.labels.get(t.type); x.app_name ||= n?.app_name || D.apps.get(t.app)?.name || t.app; x.past = true; return x; });

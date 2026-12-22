@@ -131,8 +131,10 @@
     const from = none ? null : appsField(tr('Solo de estas apps', 'Only from these apps'), kept.apps);
     const inProjects = none || !(desk.projects.length || kept.projects.length) ? null : checks(withKept(desk.projects, kept.projects), kept.projects, tr('Solo de estos proyectos', 'Only from these projects'));
     if (types) form.append(types.node, from.node); if (inProjects) form.append(inProjects.node);
-    const blocks = checks(Object.entries(BLOCKS).map(([k, name]) => [k, tr(...name)]), mode.home.blocks, tr('Con las cosas (nada marcado: todo)', 'With the things (nothing ticked: everything)'));
-    form.append(blocks.node);
+    // No list means everything, and is shown as it is seen: all ticked.
+    const every = Object.keys(BLOCKS), ticks = checks(every.map(k => [k, tr(...BLOCKS[k])]), mode.home.blocks.length ? mode.home.blocks : every, tr('Con las cosas', 'With the things'));
+    form.append(ticks.node);
+    const blocks = {get: () => { const l = ticks.get(); return l.length === every.length ? [] : [...l, 'things']; }};
     const chosen = () => ({types: types ? types.get() : [], apps: from ? from.get() : [], projects: inProjects ? inProjects.get() : kept.projects});
     let read = () => ({});
     if (!none) {

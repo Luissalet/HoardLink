@@ -125,3 +125,43 @@ def test_on_a_phone(desk):
     small = page.evaluate("""() => [...document.querySelectorAll('#nav-m a, #nav-m button, .mz-herr button, .asa button')].filter(n => n.offsetParent)
       .map(n => [n.textContent.trim() || n.getAttribute('aria-label'), n.getBoundingClientRect()]).filter(([, r]) => r.height < 36).map(([t]) => t)""")
     assert not small and not page.errors
+    page.locator('.col-der [data-m="x"]').tap()
+    page.locator('.mz-herr [data-t="filter"]').tap()                                                            # the time bar comes when it is asked for, and goes with the day
+    page.locator(".mz-menu").get_by_role("menuitem", name="Ver otro día").tap()
+    bar = page.locator(".mz-tiempo")
+    bar.wait_for()
+    bar.locator(".pista").tap(position={"x": 20, "y": 10})
+    page.locator(".mz-antes:not([hidden])").wait_for()
+    bar.get_by_role("button", name="Volver a hoy").tap()
+    bar.wait_for(state="hidden")
+    assert not page.errors
+
+
+def test_what_opens_stays_in_the_window_and_a_mode_shows_what_it_says(desk):
+    visit, hub, *_ = desk
+    page = visit(1280, 720)
+    cell(page, ONE).locator(".ob").click()
+    page.keyboard.press("l")
+    menu = page.locator(".mz-menu")
+    menu.wait_for()
+    assert page.evaluate("(r => r.top >= 0 && r.bottom <= innerHeight)(document.querySelector('.mz-menu').getBoundingClientRect())")
+    page.keyboard.press("Escape")
+    page.wait_for_function("!!window.customElements.get('hoard-place')")
+    page.wait_for_timeout(400)
+    assert page.evaluate("[...document.querySelectorAll('.insp .sec')].filter(n => n.offsetHeight && !n.innerText.trim()).length") == 0      # no section with nothing in it
+    page.keyboard.press("Escape")
+    page.locator('.mz-herr [data-t="modes"]').click()
+    dialog = page.locator("dialog.md-dialog[open]")
+    dialog.wait_for()
+    assert dialog.locator("input[type=checkbox]:not(:checked)").count() == 0                                    # with no list everything is shown, and it says so
+    save, close = dialog.get_by_role("button", name="Guardar"), dialog.get_by_role("button", name="Cerrar")
+    colour = "n => getComputedStyle(n).backgroundColor"
+    assert save.evaluate(colour) != close.evaluate(colour)
+    dialog.get_by_label("Barra del tiempo").uncheck()
+    save.click()
+    page.locator(".mz-tiempo").wait_for(state="hidden")
+    assert hub.facet("modes").mode("todo")["home"]["blocks"] and "time" not in hub.facet("modes").mode("todo")["home"]["blocks"]
+    dialog.get_by_label("Barra del tiempo").check()
+    save.click()
+    page.locator(".mz-tiempo").wait_for()
+    assert hub.facet("modes").mode("todo")["home"]["blocks"] == [] and not page.errors

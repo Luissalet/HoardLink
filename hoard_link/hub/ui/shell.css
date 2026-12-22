@@ -176,7 +176,6 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 
 /* Time */
 .mz-tiempo{position:absolute;inset:auto 0 var(--est);height:46px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;border-top:1px solid var(--hoard-linea);z-index:9}
-.mz-tiempo.sin{display:none}
 .mz-tiempo>button.pag{width:24px;border:0;background:none;color:var(--hoard-tinta-3);cursor:pointer;display:grid;place-items:center;border-right:1px solid var(--hoard-linea-suave)}
 .mz-tiempo>button.pag:hover{color:var(--hoard-tinta);background:var(--hoard-pasar)}
 .pista{position:relative;cursor:ew-resize;touch-action:none;margin:0 10px;outline-offset:-3px}
@@ -283,7 +282,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .mz-lz{padding:calc(var(--barra) + 52px) 0 calc(var(--est) + 24px)}
  .mz-grid{margin:4px 14px 0}.mz-balda,.mz-zona{left:-14px;right:-14px}
  .vis>button{padding:0 11px!important}
- .mz-tiempo{display:none}.mz-tiempo.abre{display:grid;height:52px;inset:auto 0 var(--est)}
+ .mz-tiempo{height:52px}#mz:not(.dias) .mz-tiempo{display:none}.mz-antes b{white-space:nowrap}.mz-antes .h-btn:last-child{display:none}
  .mz-lf{grid-template-columns:44px minmax(0,1fr) auto;height:52px;gap:10px}.lt-t,.lt-a,.lt-p,.lt-h{display:none}
  .mz-gh{height:40px}.mz-gh button{min-height:36px}
  .mz-flot{display:none}
@@ -317,7 +316,8 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .rv-cab{min-height:52px}.rv-pie{min-height:64px;padding:0 12px calc(env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr}.rv-pie .h-btn{height:48px;font-size:15px}.rv-pie .crece{display:none}
  .cb .bb .h-btn{height:40px;flex:1}
 }
-@media (max-height:640px) and (min-width:761px){.mz-tiempo{display:none}.mz-flot{bottom:calc(var(--est) + 12px)}}
+@media (max-height:640px) and (min-width:761px){#mz:not(.dias) .mz-tiempo{display:none}#mz:not(.dias) .mz-flot{bottom:calc(var(--est) + 12px)}}
+#mz.sin-tiempo:not(.dias) .mz-tiempo{display:none}#mz.sin-tiempo:not(.dias) .mz-flot{bottom:calc(var(--est) + 12px)}
 
 /* The assistant opens from the top bar here, so its floating button does not cover the bars. */
 body.h .hoard-copilot-toggle{visibility:hidden;pointer-events:none}
@@ -366,7 +366,7 @@ body[data-section=mesa] #facet-modes{display:none}
 @media (max-width:760px){
  .nav-m,body[data-section=mesa] .mz-top,.mz-herr{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-alza) 90%,transparent)!important}
  /* The tray and the talk key stand on the bar, on the sheet of what is chosen, and go when that sheet is open */
- :root{--hoard-tray-bottom:var(--est)}:root:has(#mz:not([hidden]) .col-der.sube){--hoard-tray-bottom:calc(var(--est) + 64px)}:root:has(#mz:not([hidden]) .col-der.sube.abre){--hoard-tray-bottom:-120px}
+ :root{--hoard-tray-bottom:var(--est)}:root:has(#mz.dias:not([hidden])){--hoard-tray-bottom:calc(var(--est) + 52px)}:root:has(#mz:not([hidden]) .col-der.sube){--hoard-tray-bottom:calc(var(--est) + 64px)}:root:has(#mz:not([hidden]) .col-der.sube.abre){--hoard-tray-bottom:-120px}
 }
 #mz.naciendo :is(.mz-grid,.mz-noche,.mz-junta,.mz-nuevo,.lado-g,.mz-herr>*,.insp,.sec){visibility:hidden}
 #sphere-slot{display:flex;box-sizing:border-box}
