@@ -404,7 +404,7 @@ const waiting = new Map(); const last = new Map();
 function later(host, ms = 500) { if (waiting.has(host)) return; waiting.set(host, setTimeout(() => { waiting.delete(host); (window.requestIdleCallback || setTimeout)(() => check(host)); }, ms)); }
 /** Ask once for every embed of a document on this page. */
 export async function check(host = said(api.host)) {
-  const own = [...alive].filter((x) => !x.hasAttribute('still') && x.host === host && x.getAttribute('seen')); if (!own.length) return [];
+  if (!host) return []; const own = [...alive].filter((x) => !x.hasAttribute('still') && x.host === host && x.getAttribute('seen')); if (!own.length) return [];
   last.set(host, Date.now()); let items = [];
   try { items = (await call('/check', { host, lang: lang(), marks: [...new Set(own.map((x) => markText(x.mark)))] })).items || []; } catch { return []; }
   const by = new Map(items.map((i) => [`${i.uri}|${i.part || ''}|${i.seen || ''}`, i]));
@@ -431,7 +431,8 @@ export function attach(root, options = {}) {
     e.preventDefault(); e.stopPropagation(); place(root, asThing(text) || { uri: text }, null, text);
   };
   root.addEventListener('focusin', enter); root.addEventListener('pointerdown', enter, true); root.addEventListener('dragover', over); root.addEventListener('dragleave', leave); root.addEventListener('drop', drop, true); root.addEventListener('paste', paste, true);
-  if (!current) current = root; for (const x of alive) if (root.contains(x)) x.paint();
+  if (!current) current = root; const inside = [...alive].filter((x) => root.contains(x)); for (const x of inside) x.paint();
+  if (inside.some((x) => !x.hasAttribute('still') && !x.state)) later(said(options.host));      // they were on the page before it said which document it is
   return () => { targets.delete(root); if (current === root) current = null; if (!own) root.removeAttribute('data-hoard-own-drop'); root.removeEventListener('focusin', enter); root.removeEventListener('pointerdown', enter, true); root.removeEventListener('dragover', over); root.removeEventListener('dragleave', leave); root.removeEventListener('drop', drop, true); root.removeEventListener('paste', paste, true); };
 }
 const target = () => { if (current && current.isConnected && targets.has(current)) return current; return [...targets.keys()].reverse().find((r) => r.isConnected && r.getClientRects().length) || null; };
