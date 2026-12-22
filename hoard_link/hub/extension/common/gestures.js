@@ -1538,7 +1538,10 @@ export function palette({ things = null, query = '', form = null, into = null, o
     const text = input.value.trim(); const out = way ? [{ id: 'back', group: t('goto'), title: wayText(), detail: wayFrom(), icon: 'previous', keys: BACK_KEYS(), keywords: 'volver atras regresar anterior back return', weight: on.length ? -1 : 20, run: goBack }] : []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
     if (only) return only;
     const said = new Set(plans.map((p) => p.id + (p.into?.uri || '')));
-    plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length && (!p.with || p.guessed || on.some((x) => x.uri === p.with.uri)) ? on : null }), always: true, weight: 62 - i * 3 }));
+    // Words that only name something («factura») ask for it: it goes first, and what can be done with it after.
+    const asked = plain(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2); const first = !on.length && found[0] && !found[0].deep ? plain(allWords(found[0].title)) : '';
+    const naming = asked.length > 0 && asked.every((w) => first.includes(w.replace(/e?s$/, '')));
+    plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length && (!p.with || p.guessed || on.some((x) => x.uri === p.with.uri)) ? on : null }), always: true, weight: naming ? 6 - i : 62 - i * 3 }));
     // Two of the same kind are mostly there to be compared: it goes first.
     const pair = on.length === 2 && on.every((x) => x.uri || x.text) && { id: 'compare', title: t('compare'), detail: on.map((x) => x.title).filter(Boolean).join(', '), icon: 'compare', weight: 9, keywords: 'comparar diferencias cambios antes despues compare diff changes before after', run: () => compareThings(...on) };
     const sort = (x) => x.type || (x.kind ? `${x.app}/${x.kind}` : ''); const alike = pair && sort(on[0]) && sort(on[0]) === sort(on[1]); if (alike) out.push({ ...pair, group: lang() === 'es' ? 'Con las dos' : 'With both' });
@@ -1574,7 +1577,8 @@ export function palette({ things = null, query = '', form = null, into = null, o
     if (row.always) return row.weight < -50 ? 1 + (100 + row.weight) / 100 : 20 + (row.weight || 0);
     const title = plain(allWords(row.title)); const more = ' ' + plain([title, allWords(row.detail), allWords(row.keywords), allWords(row.group)].join(' ')); let score = 0;
     for (const w of words) { const hit = title.startsWith(w) ? 60 : (' ' + title).includes(' ' + w) ? 42 : more.includes(' ' + w) ? 22 : w.length > 2 && more.includes(w) ? 8 : 0; if (!hit) return 0; score += hit; }
-    return score / words.length + (title === whole ? 40 : 0) + (row.weight || 0) + 20;
+    const said = title === whole ? 40 : on.length && words.length > 1 && (' ' + title + ' ').includes(' ' + whole + ' ') ? 30 : 0;      // with a thing in front, what an action is called goes before what is only found
+    return score / words.length + said + (row.weight || 0) + 20;
   };
   const groupOf = (r) => both(r.group) || t('actions');
   function render() {
@@ -1613,7 +1617,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
   /** What has to be asked for: the page's providers, the family's things and, a little later, everything else it holds. */
   function later() {
     if (only) return; controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
-    const settle = () => { open -= 1; if (!open && controller === mine) { controller = null; render(); } };
+    const settle = () => { open -= 1; if (!open && controller === mine) { controller = null; render(); if (!timer) go(); } };
     const load = (promise, put) => { open += 1; Promise.resolve(promise).then((v) => { if (controller === mine) { put(v); render(); } }).catch(() => {}).finally(settle); };
     const from = lead(); const many = text.length >= 2;
     if (from) load(ask(`/api/materials/places?limit=${many ? 8 : 5}&${from.uri ? 'uri=' + q(from.uri) : 'from=' + q(from.type || (from.url ? 'link/url' : 'text/plain'))}${many ? '&q=' + q(text) : ''}`, { signal: mine.signal }), (d) => { const more = d.places || []; spots = many ? [...more, ...spots.filter((x) => !more.some((y) => y.uri === x.uri))] : more; });
@@ -1635,13 +1639,16 @@ export function palette({ things = null, query = '', form = null, into = null, o
     } else found = [];
     settle();
   }
-  input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); plans = []; render(); clearTimeout(timer); timer = setTimeout(later, 80); });
+  /** Enter came before the answer to what is written: it waits for it, a second at most. Still nothing then, it is left for the person to see: Enter again does the first row. */
+  let hurry = 0; let waited = false; const lone = () => !rows[active] || (rows[active].always && !rows[active].thing);
+  const go = (late) => { if (!hurry) return; clearTimeout(hurry); hurry = 0; if (late && lone()) { waited = true; return; } if (pal) pick(active); };
+  input.addEventListener('input', () => { clearTimeout(hurry); hurry = 0; waited = moved = stepped = false; found = found.filter(() => false); plans = []; render(); clearTimeout(timer); timer = setTimeout(() => { timer = 0; later(); }, 80); });
   box.key = (e) => {
     const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); if (!e.repeat) box.close(); else if (!input.value && !asking) hold(); return; } if (asking || e.isComposing) return;
     if (key === 'arrowdown' || key === 'arrowup') { e.preventDefault(); moved = stepped = true; if (rows.length) active = (active + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length; marker(); }
     else if ((key === 'home' || key === 'end') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); moved = stepped = true; if (rows.length) active = key === 'home' ? 0 : rows.length - 1; marker(); }
     else if (key === 'tab') { e.preventDefault(); const starts = rows.map((r, i) => (i === 0 || groupOf(rows[i - 1]) !== groupOf(r) ? i : -1)).filter((i) => i >= 0); if (!starts.length) return; const now = starts.filter((i) => i <= active).length - 1; active = starts[(now + (e.shiftKey ? -1 : 1) + starts.length) % starts.length]; moved = true; marker(); }
-    else if (key === 'enter') { e.preventDefault(); pick(active, e.shiftKey); }
+    else if (key === 'enter') { e.preventDefault(); if (e.repeat || hurry) return; if (!moved && !e.shiftKey && input.value.trim().length >= 2 && !waited && (timer || controller) && lone()) hurry = setTimeout(() => go(true), 1000); else pick(active, e.shiftKey); }
     else if (key === ' ' && !input.value && !stepped && on.length === 1 && !e.altKey) { e.preventDefault(); if (!e.repeat) preview(on[0]); }                    // nothing written yet: Space looks at what is in front
     else if (key === ' ' && (e.altKey || stepped) && rows[active]?.thing) { e.preventDefault(); if (!e.repeat) preview(rows[active].thing); }              // the arrows left the text: Space looks
     else if (key === 'backspace' && !input.value && on.length) drop();
