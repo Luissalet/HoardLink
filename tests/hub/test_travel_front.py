@@ -202,6 +202,7 @@ async def test_the_desk_can_write_from_the_phone(door):
     server = await upstream(door.at["hub"], reply(b"<html><head><title>x</title></head></html>", "text/html"), seen)
     _, _, page = await ask(door.at["hub_door"], "GET", "/")
     assert b"hoardHubSession" in page and page.index(b"hoardHubSession") < page.index(b"<title>")
+    assert b"(window.fetch.bind(window))" in page, "asking for the session through the page's own fetch waits for ever"
     server.close()
     await asyncio.sleep(0.05)
     server = await upstream(door.at["hub"], reply(b'{"ok": true, "ticket": "t-1"}', "application/json"), seen)

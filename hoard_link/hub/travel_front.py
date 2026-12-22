@@ -445,9 +445,10 @@ class Front:
                                                     again='<meta http-equiv="refresh" content="3">' if again else ""), keep=keep, kind="text/html")
 
 
-#: The Hub's page asks its desktop window for a session; here the door plays that part.
-SESSION = (b"<script>window.hoardHubSession={requestTicket:()=>fetch('/api/ui/ticket',{method:'POST'}).then(r=>r.json())"
-           b".then(r=>r.ticket||''),onRefresh(){}};window.hoardAway=true</script>")
+#: The Hub's page asks its desktop window for a session; here the door plays that part. It keeps the plain `fetch`: the
+#: page's own waits for the session before it sends anything, so asking through it would wait for itself for ever.
+SESSION = (b"<script>(send=>{window.hoardHubSession={requestTicket:()=>send('/api/ui/ticket',{method:'POST'}).then(r=>r.json())"
+           b".then(r=>r.ticket||''),onRefresh(){}};window.hoardAway=true})(window.fetch.bind(window))</script>")
 PAGE = """<!doctype html><html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#212120">{again}<title>{title}</title><style>body{{margin:0;padding:24px;background:#212120;color:#ecebe8;
 font:400 15px/22px "Radio Canada",system-ui,sans-serif}}h1{{font-size:17px;font-weight:600;margin:0 0 6px}}p{{margin:0 0 14px;color:#c2c1bd}}
