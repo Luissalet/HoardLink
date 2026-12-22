@@ -86,27 +86,32 @@
       if (line.detail) main.append(el('span', 'sm-detail', line.detail.replace(/\s+/g, ' ').slice(0, 220)));
     }
     li.append(main);
-    const actions = el('div', 'sm-actions');
-    if (line.action && line.url) actions.append(button(text(line.action), 'small', () => open(line)));
-    actions.append(button(tr('Hecho', 'Done'), 'ghost small', () => act(line, 'done', tr('Hecho', 'Done'))));
-    const later = el('select', 'sm-later'); later.setAttribute('aria-label', tr(`Posponer «${text(line.title)}»`, `Put off “${text(line.title)}”`));
-    for (const [value, label] of [['', tr('Posponer', 'Put off')], ['+3h', tr('Dentro de 3 horas', 'In 3 hours')], ['evening', tr('Esta tarde', 'This evening')],
-      ['tomorrow', tr('Mañana', 'Tomorrow')], ['week', tr('La semana que viene', 'Next week')]]) { const o = el('option', '', label); o.value = value; later.append(o); }
-    later.onchange = () => { if (later.value) act(line, 'snooze', tr('Pospuesto', 'Put off'), {until: later.value}); };
-    actions.append(later, button(tr('Apartar', 'Set aside'), 'ghost small', () => act(line, 'dismiss', tr('Apartado', 'Set aside'))));
-    if (!child) {
-      const mute = button(tr('Silenciar este tipo', 'Silence this type'), 'ghost small sm-mute', () => act(line, 'mute', tr(`«${text(line.kind_name)}» ya no saldrá`, `“${text(line.kind_name)}” will not show again`)));
-      mute.title = text(line.kind_name);
-      actions.append(mute);
-    }
-    li.append(actions);
+    // One button stands out: what the line is for. Done and tomorrow are flat, the rest is in the menu.
+    const actions = el('div', 'sm-actions'), opens = line.action && line.url;
+    if (opens) actions.append(button(text(line.action), 'h-btn h-btn-s', () => open(line)));
+    actions.append(button(tr('Hecho', 'Done'), 'h-btn h-btn-s' + (opens ? ' h-btn-0' : ''), () => act(line, 'done', tr('Hecho', 'Done'))));
+    const later = (until, label, said) => ({label, run: () => act(line, 'snooze', said, {until})});
+    const tomorrow = later('tomorrow', tr('Posponer a mañana', 'Put off to tomorrow'), tr('Pospuesto a mañana', 'Put off to tomorrow'));
+    actions.append(button(tomorrow.label, 'h-btn h-btn-0 h-btn-s sm-later', tomorrow.run));
+    const more = button('…', 'h-btn h-btn-0 h-btn-s h-btn-i sm-more', async () => (await desk).menu(more, [
+      later('+3h', tr('Posponer 3 horas', 'Put off for 3 hours'), tr('Pospuesto 3 horas', 'Put off for 3 hours')),
+      beforeEvening() && later('evening', tr('Posponer a esta tarde', 'Put off to this evening'), tr('Pospuesto a esta tarde', 'Put off to this evening')),
+      later('week', tr('Posponer a la semana que viene', 'Put off to next week'), tr('Pospuesto a la semana que viene', 'Put off to next week')),
+      '-', {label: tr('Apartar', 'Set aside'), run: () => act(line, 'dismiss', tr('Apartado', 'Set aside'))},
+      !child && {label: tr('Silenciar este tipo', 'Silence this type'), detail: text(line.kind_name), run: () => act(line, 'mute', tr(`«${text(line.kind_name)}» ya no saldrá`, `“${text(line.kind_name)}” will not show again`))},
+    ]));
+    more.setAttribute('aria-label', tr(`Más para «${text(line.title)}»`, `More for “${text(line.title)}”`)); more.setAttribute('aria-haspopup', 'menu');
+    desk.then(m => { more.innerHTML = m.icon('more'); }, () => {});
+    actions.append(more); li.append(actions);
     return li;
   }
+  const desk = import('/ui/desk_text.js');
+  const beforeEvening = () => new Date().toTimeString().slice(0, 5) < ((data?.hours || []).find(h => h.sphere === data.sphere)?.evening || '19:00');
   let newsOnly = false;                            // under «Por decidir» what waits is already said above
+  const news = () => (data?.sections || []).filter(s => s.lines.length && !(newsOnly && ['due', 'waiting'].includes(s.id)));
   function sections(target, limit = 0) {
     let left = limit || Infinity;
-    for (const section of data.sections) {
-      if (limit && newsOnly && ['due', 'waiting'].includes(section.id)) continue;
+    for (const section of limit ? news() : data.sections) {
       if (left <= 0) break;
       const sec = el('section', 'sm-section'); sec.dataset.section = section.id;
       const head = el('h3', '', text(section.name)); head.id = `sm-${limit ? 'home-' : ''}${section.id}`; sec.setAttribute('aria-labelledby', head.id);
@@ -258,7 +263,7 @@
   // -- Home -----------------------------------------------------------------------------------------------------------------------
   function renderHome() {
     homeBox.replaceChildren();
-    if (!data?.sections.length && !undone.size) { homeBox.hidden = true; return; }
+    if (!news().length && !undone.size) { homeBox.hidden = true; return; }
     homeBox.hidden = false;
     const head = el('div', 'hub-section-heading'); head.append(el('h2', '', tr('Resumen', 'Summary')));
     const more = el('a', '', tr('Ver entero', 'See it all')); more.href = '#hub/summaries'; head.append(more); homeBox.append(head);

@@ -123,7 +123,7 @@ export function menu(at, rows, {width} = {}) {
   }
   document.body.append(m);
   m._put = () => {                                                     // again when what it holds has grown
-    const b = m.getBoundingClientRect();
+    const b = {width: m.offsetWidth, height: m.offsetHeight};      // its size, not the one it has while it opens
     let x, y;
     if (at instanceof Element) { const r = at.getBoundingClientRect(); x = r.left; y = r.bottom + 4; if (y + b.height > innerHeight - 8) y = Math.max(8, r.top - b.height - 4); } else { x = at.x; y = at.y; if (y + b.height > innerHeight - 8) y = Math.max(8, y - b.height); }
     x = clamp(x, 8, innerWidth - b.width - 8); m.style.left = x + 'px'; m.style.top = y + 'px';

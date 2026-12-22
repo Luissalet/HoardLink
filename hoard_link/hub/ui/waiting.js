@@ -40,12 +40,12 @@ function draw() {
   write(box, seg + (first.length ? `<h3>${tr('Caduca pronto', 'Expires soon')}</h3><ul>${first.map(line).join('')}</ul>` : '') + (rest.length ? `${first.length ? `<h3>${tr('Cuando quieras', 'Whenever you like')}</h3>` : ''}<ul>${rest.map(line).join('')}</ul>` : ''));
 }
 function line(x) {
-  const main = x.actions.filter(a => !a.ask).slice(0, 1).map(a => a.id)[0], some = x.actions.slice(0, 3), more = x.actions.length > 3, ask = x.actions.find(a => a.id === S.ask?.act && x.id === S.ask.id);
+  const main = (x.actions.find(a => !quiet.has(a.id)) || x.actions[0])?.id, some = x.actions.slice(0, 3), more = x.actions.length > 3, ask = x.actions.find(a => a.id === S.ask?.act && x.id === S.ask.id);
   const what = L(x.text), sub = [x.kind === 'proposal' || x.kind === 'notice' ? '' : L(x.kind_name), appName(x.app_name)].filter(Boolean).join(' · ');
   return `<li class="wt-fila" data-id="${esc(x.id)}" tabindex="0" ${x.uri ? `data-hoard-thing="${esc(x.uri)}"` : ''} ${S.busy.has(x.id) ? 'aria-busy="true"' : ''}>
     <span class="wt-foto">${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy">` : icon(x.type?.split('/')[0] || {notice: 'bell', question: 'ask', capture: 'tray', night: 'moon', suggestion: 'moon', shortcut: 'bolt'}[x.kind] || 'document')}</span>
     <span class="wt-que"><b>${x.open ? `<a href="#" data-a="open">${esc(L(x.title))}</a>` : esc(L(x.title))}</b><span class="wt-dice">${esc(what === L(x.title) ? '' : what)}</span><small>${mark(x.app)}${esc(sub)}${x.expires ? `<time class="wt-fin">${tr('hasta', 'until')} ${esc(when(x.expires))}</time>` : x.at ? `<time>${esc(when(x.at))}</time>` : ''}</small></span>
-    <span class="wt-actos">${ask ? '' : some.map(a => `<button type="button" class="h-btn h-btn-s ${quiet.has(a.id) ? 'h-btn-0' : a.id === main ? 'wt-si' : ''}" data-act="${esc(a.id)}">${esc(L(a.label))}</button>`).join('') + (more ? `<button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-a="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button>` : '') + (x.actions.length || !x.open ? '' : `<button type="button" class="h-btn h-btn-s" data-a="open">${tr('Abrir', 'Open')}</button>`)}</span>
+    <span class="wt-actos">${ask ? '' : some.map(a => `<button type="button" class="h-btn h-btn-s ${a.id === main ? '' : 'h-btn-0'}" data-act="${esc(a.id)}">${esc(L(a.label))}</button>`).join('') + (more ? `<button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-a="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button>` : '') + (x.actions.length || !x.open ? '' : `<button type="button" class="h-btn h-btn-s" data-a="open">${tr('Abrir', 'Open')}</button>`)}</span>
     ${ask ? form(x, ask) : ''}</li>`;
 }
 function form(x, a) {

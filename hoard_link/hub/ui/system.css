@@ -87,7 +87,7 @@ html :is(#sys,dialog) :is(button.primary,.hub-btn-primary):not(.act-window):hove
 #sys .nt-meta{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;margin-top:3px;font-size:var(--hoard-f1);color:var(--hoard-tinta-3)}#sys .nt-meta .chip{height:auto;padding:0;background:none;box-shadow:none;font:400 var(--hoard-f1)/18px var(--hoard-sans);color:var(--hoard-tinta-3)}#sys .nt-meta .chip.bad{color:var(--hoard-peligro-tinta)}#sys .nt-meta .chip.warn{color:var(--hoard-tinta-2)}
 #sys .nt-when{font:400 var(--hoard-f1)/20px var(--hoard-sans);color:var(--hoard-tinta-3);white-space:nowrap}
 #sys .sm-open{display:inline;border:0;background:none;box-shadow:none;height:auto;padding:0;font:600 var(--hoard-f2)/20px var(--hoard-sans);color:var(--hoard-tinta);cursor:pointer;text-align:left}#sys .sm-open:hover{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--hoard-tinta-off)}
-#sys .sm-section h3{color:var(--hoard-tinta-3);font-weight:500;margin-top:8px}#sys .sm-line{align-items:center;padding:7px 0}#sys .sm-mute{order:9}
+#sys .sm-section h3{color:var(--hoard-tinta-3);font-weight:500;margin-top:8px}#sys .sm-line{align-items:center;padding:7px 0}
 #sys .hf-summary{display:grid;border:0;border-top:1px solid var(--hoard-linea-suave);background:none;box-shadow:none;padding:8px 4px;font:400 var(--hoard-f2)/20px var(--hoard-sans);color:var(--hoard-tinta);cursor:pointer;height:auto}#sys .hf-summary:hover{background:var(--hoard-pasar)}#sys .hf-back{border:0;background:none;color:var(--hoard-tinta-2);cursor:pointer}
 #sys .hf-panel{border:0;padding:0;background:none;box-shadow:none}
 
@@ -192,7 +192,7 @@ dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{b
  body:not([data-section=mesa],[data-section=map],[data-section=agenda]) .mz-top h1{display:none!important}body:not([data-section=mesa],[data-section=agenda]) .mz-top .fin{flex:1;margin-left:6px}body:not([data-section=mesa]) #sphere-slot{margin-right:auto;display:flex}
  #sys .hub-page-heading{position:static;flex-wrap:nowrap}#sys #hub-page-actions,#sys #hub-page-actions>div{flex-wrap:nowrap}#sys .hub-page-heading>div:first-child{flex:none}#sys #hub-page-actions{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;padding:4px 1px;margin-left:auto}#sys #hub-page-actions>*{flex:none}#sys #hub-page-actions>:first-child{margin-left:auto}#sys #hub-page-actions .h-tecl,#sys #hub-page-actions kbd{display:none}
  #sys .hub-home-status>*,#sys .hub-home-status>*:first-child{padding:12px 0}#sys .hub-home-status>*+*{border-left:0;border-top:1px solid var(--hoard-linea-suave)}
- #sys .sm-actions{flex:1 0 100%;flex-wrap:nowrap;margin-left:-8px;gap:0}#sys .sm-actions button:not(.h-fila){padding:0 8px}#sys .sm-actions select.sm-later:not(.h-sel):not([multiple]):not(#_){width:104px;padding-left:8px}#sys .sm-mute{margin-left:auto}
+ #sys .sm-actions{flex:1 0 100%;flex-wrap:nowrap}#sys .sm-actions .h-btn{flex:1 1 auto;min-height:40px}#sys .sm-actions .h-btn-i{flex:0 0 44px}
  #sys .hub-table:has(.acts) :is(th,td).num{display:none}
 }
 /* The day's cards of the summary: columns on the ground, a line above each */
@@ -228,7 +228,7 @@ dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{b
 .wt-que small{display:flex;gap:6px;align-items:center;font-size:var(--hoard-f1);color:var(--hoard-tinta-3)}.wt-que time{white-space:nowrap}.wt-fin{color:var(--hoard-acento-tinta)}
 .wt-actos{display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap}.wt-pide{grid-column:2/-1;display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;padding:4px 0}.wt-pide label{flex-basis:100%;color:var(--hoard-tinta-2)}.wt-pide [name=value]{flex:1 1 220px;min-width:0}
 .wt-nada{margin:0;color:var(--hoard-tinta-2)}.wt-agora:not(:empty),.wt-news:not([hidden]){margin-top:22px}
-@media (max-width:760px){.wt-fila{grid-template-columns:44px minmax(0,1fr)}.wt-foto{width:44px;height:32px}.wt-actos{grid-column:1/-1;justify-content:stretch}.wt-actos .h-btn{flex:1 1 auto;min-height:40px}.wt-dice{white-space:normal}}
+@media (max-width:760px){.wt-fila{grid-template-columns:44px minmax(0,1fr)}.wt-foto{width:44px;height:32px}.wt-actos{grid-column:1/-1;justify-content:stretch}.wt-actos .h-btn{flex:1 1 auto;min-height:40px}.wt-actos .h-btn-i{flex:0 0 44px}.wt-dice{white-space:normal}}
 /* Lights: small and square, without a halo; focus always seen; what is touched on a phone, at the size of a finger */
 #sys :is(.hub-dot,.hub-tile .hub-dot,.placement-health .hub-dot).hub-dot.hub-dot{width:6px;height:6px;border-radius:2px;box-shadow:none}
 #sys .hub-launch-pic .hub-dot.hub-dot.hub-dot{width:7px;height:7px;border-radius:3px}

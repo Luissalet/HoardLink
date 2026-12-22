@@ -426,8 +426,10 @@ def _notices(facet: Any, now: float) -> list[dict[str, Any]]:
             out.append(row(f"notice:{line['id']}", "notice", line["title"], text=line.get("detail"), at=line.get("ts"), expires=line.get("expires"), app=line.get("app") or "",
                            uri=line["thing"] if str(line.get("thing") or "").startswith("hoard://") else None, open=line.get("url"), ref={"ids": ids}, verb=verb,
                            actions=[action("done", {"es": "Hecho", "en": "Done"}, act, {"ids": ids, "action": "done"}, undo=back),
-                                    action("tomorrow", {"es": "Mañana", "en": "Tomorrow"}, act, {"ids": ids, "action": "snooze", "until": "tomorrow"}, undo=back),
-                                    action("dismiss", {"es": "Apartar", "en": "Put aside"}, act, {"ids": ids, "action": "dismiss"}, undo=back)]))
+                                    action("tomorrow", {"es": "Posponer a mañana", "en": "Put off to tomorrow"}, act, {"ids": ids, "action": "snooze", "until": "tomorrow"}, undo=back),
+                                    action("dismiss", {"es": "Apartar", "en": "Put aside"}, act, {"ids": ids, "action": "dismiss"}, undo=back),
+                                    action("hours", {"es": "Posponer 3 horas", "en": "Put off for 3 hours"}, act, {"ids": ids, "action": "snooze", "until": "+3h"}, undo=back),
+                                    action("week", {"es": "Posponer a la semana que viene", "en": "Put off to next week"}, act, {"ids": ids, "action": "snooze", "until": "week"}, undo=back)]))
     return out
 
 

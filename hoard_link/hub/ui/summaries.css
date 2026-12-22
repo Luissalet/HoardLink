@@ -16,7 +16,7 @@
 .sm-meta, .sm-detail { color: var(--muted); font-size: var(--hub-fs-1, 12px); overflow-wrap: anywhere; }
 .sm-expires { color: var(--amber, #e2b24c); font-weight: 600; }
 .sm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.sm-actions select, .sm-panel select, .sm-panel input[type=text], .sm-panel input[type=number], .sm-panel input[type=time] {
+.sm-panel select, .sm-panel input[type=text], .sm-panel input[type=number], .sm-panel input[type=time] {
   background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; font: inherit;
   font-size: var(--hub-fs-1, 12px); max-width: 240px; }
 .sm-fold > .sm-list { margin-top: 6px; padding-left: 14px; border-left: 1px solid var(--line); }
