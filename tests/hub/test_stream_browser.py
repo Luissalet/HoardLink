@@ -98,7 +98,7 @@ def tabs(tmp_path):
     from playwright.sync_api import Error, sync_playwright
     with sync_playwright() as pw:
         try:
-            browser = pw.chromium.launch()
+            browser = pw.chromium.launch(args=["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"])
         except Error as exc:
             pytest.skip(f"no browser: {str(exc)[:80]}")
         made = Tabs(tmp_path, browser)
@@ -240,7 +240,10 @@ def test_when_the_hub_comes_back_with_other_pages_the_open_ones_start_again(tabs
     assert all(again()), "the same pages: nothing to do"
     monkeypatch.setattr(server, "ui_mark", lambda: "another")
     assert again()[1:] == [True, True, False]
-    busy.evaluate("() => { const real = Date.now; Date.now = () => real() + 61000; }")
+    busy.evaluate("async () => { const real = Date.now; Date.now = () => real() + 61000; window.__mic = await navigator.mediaDevices.getUserMedia({audio: true}); }")
+    time.sleep(4)
+    assert busy.evaluate("window.__before === true"), "somebody is dictating"
+    busy.evaluate("window.__mic.getTracks().forEach(t => t.stop())")
     busy.wait_for_function("() => window.__before === undefined && window.hubEvents?.live", timeout=20000)
     assert writing.evaluate("document.body.lastElementChild.value") == "a medias"
 

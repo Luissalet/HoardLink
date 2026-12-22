@@ -390,6 +390,6 @@ the Hub never opens an `EventSource` of its own.
 - Five connections are left for everything else, so what a page asks for on an event has to answer at once. `GET /api/memory`
   serves the last look (`Hub.gpu_memory_seen`) and takes another in the background when it is older than five seconds, one at
   a time; it is waited for only when the last one is older than a minute.
-- The first message of the connection carries `ui`, a mark of the files of the pages. When the Hub comes back with another
-  one, a page already open loads again by itself if it is hidden or nobody has touched it for a minute, and never with
-  something typed, a dialog open or sound playing.
+- The first message of the connection carries `ui`, the build of the pages the Hub started with (`offline.build`). When the
+  Hub comes back with another one, a page already open loads again by itself if it is hidden or nobody has touched it for a
+  minute, and never with something typed, a dialog open, sound playing or the microphone on.

@@ -25,11 +25,13 @@
   function up(on, missed = false) { if (on === live && !missed) return; live = on; for (const fn of [...hears]) run(fn, live, missed); }
   function take(event) { if (event.id <= last) return; last = event.id; for (const s of [...subs]) if (s.fits(event.type)) run(s.fn, event); }
   function draw(what, data) { for (const fn of [...maps]) run(fn, what, data); }
+  const mics = new Set(), md = navigator.mediaDevices;                       // somebody may be dictating with their hands off the page
+  if (md?.getUserMedia) { const ask = md.getUserMedia.bind(md); md.getUserMedia = async (...a) => { const got = await ask(...a); for (const t of got.getTracks()) mics.add(t); return got; }; }
   // The Hub has started with newer pages than this one: again with them, when nobody is using it and nothing would be lost.
   function newer(mark) { if (!mark || mark === pages) return; if (pages) old = true; pages = mark; renew(); }
   function renew() {
     if (!old || !document.hidden && Date.now() - touched < 60000 || document.querySelector('dialog[open],[aria-modal=true]') || navigator.mediaSession?.playbackState === 'playing') return;
-    if ([...document.querySelectorAll('audio,video')].some(m => !m.paused)) return;
+    if ([...document.querySelectorAll('audio,video')].some(m => !m.paused) || [...mics].some(t => t.readyState === 'live')) return;
     if ([...document.querySelectorAll('textarea,[contenteditable=true],input:not([type=checkbox],[type=radio],[type=search],[type=range],[type=hidden])')].some(n => n.isContentEditable ? n.textContent.trim() : n.value !== n.defaultValue)) return;
     old = false; location.reload();
   }

@@ -71,9 +71,7 @@ POST /api/repos/<name>/folder  open its folder in the file manager
 
 from __future__ import annotations
 
-import contextlib
 import email.utils
-import hashlib
 import io
 import json
 import logging
@@ -150,14 +148,9 @@ THEME_CSS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file_
 
 @lru_cache(maxsize=1)
 def ui_mark() -> str:
-    """Which pages this Hub serves: another mark after a start means that those already open are old (``ui/stream.js``)."""
-    seen = []
-    for folder, _, names in os.walk(UI_DIR):
-        for name in names:
-            with contextlib.suppress(OSError):
-                stat = os.stat(os.path.join(folder, name))
-                seen.append(f"{os.path.relpath(os.path.join(folder, name), UI_DIR)}:{stat.st_size}:{stat.st_mtime_ns}")
-    return hashlib.sha256("\n".join(sorted(seen)).encode("utf-8", "replace")).hexdigest()[:12]
+    """The build of the pages this Hub started with: another one after a start means that those already open are old
+    (``ui/stream.js``). Files that change while it runs are not told: their pages may ask for what only the next Hub has."""
+    return offline.build()
 
 
 PAGE_STREAM_BACK = 2000            # a page that missed more events than these reads everything again instead of hearing them
