@@ -31,7 +31,7 @@ out of each are worked out from there. Two things help:
 
 | Part | Values |
 |---|---|
-| `when.on` | `thing` (`app`+`kind`, or `type` for any app; `change`: `new`, `changed`, `any`), `event` (`type`, `source?`), `time` (`at` with `days?`, `every`, or `date` with `at` for a single day), `button` |
+| `when.on` | `thing` (`app`+`kind`, or `type` for any app; `change`: `new`, `changed`, `any`), `event` (`type`, `source?`), `time` (`at` with `days?`, `at` with `month_day` (1 to 31 or `last`), `every`, or `date` with `at` for a single day), `button` |
 | `with` | for the last three: `{from: "things", app, kind, type, q?, since: last/1d/7d/30d, limit, as: each/together}`, `{from: "one", uri}`, `{from: "selected", type…}` and `{from: "text"}` for a button, `{from: "event"}` |
 | `only[].op` | `contains`, `lacks`, `is`, `not`, `over`, `under`, `exists`. A comma in `value` means «or» |
 | `steps[].do` | `make` (`chain` of `app:entry` ids from the materials, `export?` a format, `into?` a uri or `{latest: "app/kind", q?}`, `args?`), `write` (the language model), `if`, `notify`, `faustus` (`at`: `now`/`tonight`), `order` (several pieces, by the [orders](orders.md); each waits to be kept), `procedure`, `save`, `place` (a project of the Desk), `tray`, `open`, and the actions of the rules: `tool`, `hub`, `event`, `start_app`, `stop_app`, `restart_app`, `profile_start`, `profile_stop`, `brain` |
@@ -40,6 +40,15 @@ out of each are worked out from there. Two things help:
 
 Texts take `${thing.title}`, `${thing.summary}`, `${result.title}`, `${result.text}`, `${result.open}`, `${event.data.<name>}`,
 `${steps.s1.uri}`, `${today}` and `${count}`.
+
+## From a sentence
+
+`/write` reads it with the language model when it answers, checked against what the installed apps really have, and with words when it does
+not. It knows hours in words («a las seis y media» is said of the afternoon), days of the month («a final de mes»), a single day («el viernes
+a las 6»), questions («dime qué plazos tengo» writes the answer and tells it) and things by their name. What no step can do comes in
+`missing`; the page offers to leave it to Faustus.
+
+Things put together go to the language model with a share each when they do not all fit whole.
 
 ## It keeps itself in check
 

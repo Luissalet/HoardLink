@@ -20,7 +20,7 @@ from .. import fam_materials as fm
 from . import actions, jobs
 from .materials_graph import Holder
 from .rules import rule_matches
-from .shortcuts_model import EVENTS, QUIET_EVENTS, a_an, both, data_word, first_unmet, lower, once_at, tidy, _an
+from .shortcuts_model import EVENTS, QUIET_EVENTS, a_an, both, data_word, first_unmet, lower, month_times, once_at, tidy, _an
 from .shortcuts_names import DATA_WORDS
 from .shortcuts_run import view_of
 
@@ -167,7 +167,8 @@ class Looker:
         if spec["from"] == "one":
             row = self.facet.row(spec.get("uri"))
             return [{"held": row}] if row else []
-        limit = max(1, min(50, int(spec.get("limit") or 10)))
+        most = 300 if spec.get("as") == "together" else 60                # those of a whole month fit; what is left out would be left out without a word
+        limit = max(1, min(most, int(spec.get("limit") or most)))
         rows = [r for r in self.rows(spec, since=since, until=until, limit=limit * 3) if self.meets(doc, r) is None][:limit]
         if not rows:
             return []
@@ -717,6 +718,8 @@ class Looker:
     def occurrences(when: dict[str, Any], since: float, now: float) -> Iterable[float]:
         if when.get("date"):
             return [at for at in (once_at(when),) if since <= at <= now]
+        if when.get("month_day"):
+            return month_times(when, since, now)
         every = jobs.parse_every(when.get("every"))
         if every:
             at = now - (now - since) // every * every

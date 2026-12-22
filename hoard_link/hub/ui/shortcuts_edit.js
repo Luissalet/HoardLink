@@ -21,7 +21,7 @@ export async function open(box, q) {
     const r = await get('/one?id=' + encodeURIComponent(id)); if (!r.ok) return lost(box, r);
     view = r.shortcut; runs = r.runs; doc = view.doc; id = view.id; if (run && !runs.some(x => x.id === run.id)) runs.unshift(run);
   } else { const w = waiting || keep.get('new'); waiting = null; if (!w) return go('new'); doc = w.doc; more = w.more || {}; keep.set('new', w); }
-  E = {box, id, view, doc: structuredClone(doc), runs, more, run: run?.id || '', side: run ? 'runs' : 'past', days: 7, input: null, look: null, fields: [], asks: {}, problems: view?.problems || [], parts: view?.parts, tries: {}, outs: {}, turn: 0, slow: {}};
+  E = {box, id, view, doc: structuredClone(doc), runs, more, run: run?.id || '', side: run ? 'runs' : 'past', days: null, input: null, look: null, fields: [], asks: {}, problems: view?.problems || [], parts: view?.parts, tries: {}, outs: {}, turn: 0, slow: {}};
   E.doc.name = T(E.doc.name); delete E.doc.store; E.doc.only ||= []; (E.doc.steps ||= []).forEach(whole); E.doc.places ||= []; E.saved = id ? clean(E.doc) : '';
   const kept = id && keep.get(id); if (kept && clean(kept) !== E.saved) { E.doc = kept; E.kept = true; }
   frame(); side(); changed(true);
@@ -39,7 +39,11 @@ function frame() {
 }
 function notes() {
   const out = [];
-  if (E.more.missing?.length) out.push(h('div.h-aviso', null, h('span.h-crece', null, tr('Sin colocar: ', 'Not placed: ') + E.more.missing.map(m => `«${m}»`).join(', ')), iconBtn('x', tr('Quitar', 'Dismiss'), () => { E.more.missing = null; notes(); })));
+  if (E.more.missing?.length) out.push(h('div.h-aviso', null, h('span.h-crece', null, tr('Sin colocar: ', 'Not placed: ') + E.more.missing.map(m => `«${m}»`).join(', ')),
+    button(tr('Dejárselo a Faustus', 'Leave it to Faustus'), redo(() => {                       // before what only tells or opens it
+      const end = E.doc.steps.findIndex((s, i) => E.doc.steps.slice(i).every(x => ['notify', 'tray', 'open'].includes(x.do))), at = end < 0 ? E.doc.steps.length : end;
+      E.doc.steps.splice(at, 0, ...E.more.missing.map((m, i) => ({id: `f${i + 1}`, do: 'faustus', text: m.charAt(0).toUpperCase() + m.slice(1), at: 'now'}))); E.more.missing = null; notes();
+    }), '.h-btn-s'), iconBtn('x', tr('Quitar', 'Dismiss'), () => { E.more.missing = null; notes(); })));
   if (E.kept) out.push(h('div.h-aviso', null, h('span.h-crece', null, tr('Tenías cambios sin guardar', 'You had unsaved changes')), button(tr('Descartarlos', 'Discard them'), () => { keep.set(E.id, null); E.doc = JSON.parse(JSON.stringify(E.view.doc)); E.doc.name = T(E.doc.name); delete E.doc.store; E.doc.steps.forEach(whole); E.kept = false; frame(); changed(true); }, '.h-btn-s')));
   E.ui.note.replaceChildren(...out);
 }
@@ -94,7 +98,7 @@ async function look() {
   const [r, f] = await Promise.all([post('/preview', {doc: E.doc, input: E.input}), post('/fields', {doc: E.doc})]); if (mine !== E) return;
   E.looking = false; if (f.ok) E.fields = f.fields; if (doc !== JSON.stringify(E.doc)) return later('look', look, 250); if (r.ok) { E.look = r; views(); }
 }
-async function past() { const mine = E; if (E.side !== 'past') { E.past = null; return; } if (blank()) { E.past = {ok: true, none: true}; return side(); } const r = await post('/past', {doc: E.doc, days: E.days}); if (mine !== E) return; E.past = r; side(); }
+async function past() { const mine = E; if (E.side !== 'past') { E.past = null; return; } if (blank()) { E.past = {ok: true, none: true}; return side(); } E.days ??= E.doc.when?.month_day ? 90 : 7; const r = await post('/past', {doc: E.doc, days: E.days}); if (mine !== E) return; E.past = r; side(); }
 export async function tick() {
   if (!E || document.hidden || !E.id) return;
   const live = E.runs.some(r => ['queued', 'running'].includes(r.state)); if (!live && ++E.ticks % 3) return;
@@ -147,15 +151,19 @@ const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], DAY = {es: ['lun
 const daysOf = w => { const l = [w.days || []].flat(); return l.includes('weekdays') ? DAYS.slice(0, 5) : l.includes('weekend') || l.includes('weekends') ? DAYS.slice(5) : l.filter(d => DAYS.includes(d)); };
 function clock(say, w, put) {
   const list = daysOf(w), every = /^(\d+)\s*([mhd])/.exec(w.every || ''), unit = {m: ['minutos', 'minutes'], h: ['horas', 'hours'], d: ['días', 'days']};
-  const mode = w.date ? 'date' : every ? 'every' : list.length === 5 && !list.includes('sat') && !list.includes('sun') ? 'week' : list.length && list.length < 7 ? 'days' : 'daily', at = w.at || '09:00';
+  const mode = w.date ? 'date' : w.month_day ? 'month' : every ? 'every' : list.length === 5 && !list.includes('sat') && !list.includes('sun') ? 'week' : list.length && list.length < 7 ? 'days' : 'daily', at = w.at || '09:00';
   const today = () => { const d = new Date(Date.now() + 864e5); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  const keepUp = w.catch_up === false ? {catch_up: false} : {}, MODES = {daily: [tr('Cada día', 'Every day'), {at}], week: [tr('De lunes a viernes', 'Monday to Friday'), {at, days: ['weekdays']}], days: [tr('Ciertos días', 'Some days'), {at, days: ['fri']}], every: [tr('Cada', 'Every'), {every: '6h'}], date: [tr('Un solo día', 'One day'), {at, date: today()}]};
-  say.append(slot(MODES[mode][0], a => pick(a, [{rows: Object.entries(MODES).map(([k, [t, v]]) => ({label: k === 'every' ? tr('Cada cierto tiempo', 'Every so often') : t, on: k === mode, run: () => k !== mode && put({on: 'time', ...v, ...keepUp})}))}], {width: 220})), ' ');
+  const keepUp = w.catch_up === false ? {catch_up: false} : {}, MODES = {daily: [tr('Cada día', 'Every day'), {at}], week: [tr('De lunes a viernes', 'Monday to Friday'), {at, days: ['weekdays']}], days: [tr('Ciertos días', 'Some days'), {at, days: ['fri']}], month: [tr('Cada mes', 'Every month'), {at, month_day: 1}], every: [tr('Cada', 'Every'), {every: '6h'}], date: [tr('Un solo día', 'One day'), {at, date: today()}]};
+  say.append(slot(MODES[mode][0], a => pick(a, [{rows: Object.entries(MODES).map(([k, [t, v]]) => ({label: k === 'every' ? tr('Cada cierto tiempo', 'Every so often') : t, on: k === mode, run: () => { if (k === mode) return; E.days = null; put({on: 'time', ...v, ...keepUp}); }}))}], {width: 220})), ' ');
   if (mode === 'every') {
     say.append(h('input.h-campo.at-n3', {type: 'number', min: 1, max: 999, value: every[1], 'aria-label': tr('Cada cuánto', 'How often'), onchange: e => put({...w, every: `${Math.max(1, +e.target.value || 1)}${every[2]}`})}), ' ', slot(tr(...unit[every[2]]), a => pick(a, [{rows: Object.entries(unit).map(([k, t]) => ({label: tr(...t), on: k === every[2], run: () => put({...w, every: every[1] + k})}))}], {width: 160})));
     return;
   }
   if (mode === 'date') say.append(h('input.h-campo.at-fecha', {type: 'date', value: w.date, 'aria-label': tr('Día', 'Day'), onchange: e => e.target.value && put({...w, date: e.target.value})}), ' ');
+  if (mode === 'month') {
+    say.append(slot(w.month_day === 'last' ? tr('el último día', 'on the last day') : tr('el día', 'on day'), a => pick(a, [{rows: [[1, tr('El día', 'On day')], ['last', tr('El último día', 'On the last day')]].map(([k, t]) => ({label: t, on: (k === 'last') === (w.month_day === 'last'), run: () => put({...w, month_day: k})}))}], {width: 180, search: false})), ' ');
+    if (w.month_day !== 'last') say.append(h('input.h-campo.at-n3', {type: 'number', min: 1, max: 31, value: w.month_day, 'aria-label': tr('Día del mes', 'Day of the month'), onchange: e => put({...w, month_day: Math.min(31, Math.max(1, Math.round(+e.target.value) || 1))})}), ' ');
+  }
   if (mode === 'days') say.append(h('span.at-dias', {role: 'group'}, DAYS.map((d, i) => h('button.is-plain', {type: 'button', 'aria-pressed': String(list.includes(d)), title: DAY[tr('es', 'en')][i], 'aria-label': DAY[tr('es', 'en')][i], onclick: () => { const n = DAYS.filter(x => x === d ? !list.includes(d) : list.includes(x)); if (n.length) put({...w, days: n}); }}, tr('LMXJVSD', 'MTWTFSS')[i]))), ' ');
   say.append(tr('a las ', 'at '), h('input.h-campo.at-hora', {type: 'text', inputmode: 'numeric', value: at.replace(/^0(\d:)/, '$1'), placeholder: '18:30', 'aria-label': tr('Hora', 'Time'), onchange: e => { const t = hour(e.target.value); t ? put({...w, at: t}) : e.target.setAttribute('aria-invalid', 'true'); }}));
 }
@@ -169,7 +177,7 @@ function withBody() {
     {label: tr('Nada más', 'Nothing else'), on: !from, run: () => put(null)},
     ...(on === 'event' ? [{label: tr('Lo que trae el aviso', 'What the event brings'), detail: tr('Su cosa, su archivo o su dirección', 'Its thing, its file or its address'), on: from === 'event', run: () => put({from: 'event'})}] : []),
     ...(on === 'button' ? [{label: tr('Lo que tenga elegido', 'What I have selected'), detail: tr('Sale en Ctrl K sobre las cosas de ese tipo', 'Shown in Ctrl K on things of that kind'), on: from === 'selected', run: () => pickThings(at, v => ({from: 'selected', ...v}))}, {label: tr('Un texto que escribo al pulsarlo', 'A text I type when I press it'), on: from === 'text', run: () => put({from: 'text'})}] : []),
-    {label: tr('Las cosas de un tipo', 'The things of a kind'), detail: tr('Las nuevas, las de la semana o la última', "The new ones, the week's or the latest"), on: from === 'things', run: () => pickThings(at, v => ({from: 'things', since: on === 'time' ? 'last' : '', limit: on === 'time' ? 10 : 1, as: 'each', ...v}))},
+    {label: tr('Las cosas de un tipo', 'The things of a kind'), detail: tr('Las nuevas, las de la semana o la última', "The new ones, the week's or the latest"), on: from === 'things', run: () => pickThings(at, v => ({from: 'things', since: on === 'time' ? 'last' : '', ...(on === 'time' ? {} : {limit: 1}), as: 'each', ...v}))},
     {label: tr('Una cosa concreta', 'One particular thing'), on: from === 'one', run: () => thing(at, {}, t => put({from: 'one', uri: t.uri, title: t.title}))}]}], {width: 320, search: false});
   if (!from) say.append(slot(tr('nada más', 'nothing else'), start));
   else if (from === 'event') say.append(slot(tr('lo que trae el aviso', 'what the event brings'), start));
@@ -178,9 +186,9 @@ function withBody() {
   else if (from === 'selected') say.append(slot(tr('lo que tenga elegido', 'what I have selected'), start), ', ', slot(oneOf(spec) + (spec.app ? tr(' de ', ' from ') + app(spec.app) : ''), at => pickThings(at, v => ({from: 'selected', ...v}))));
   else {
     const one = spec.limit === 1, SINCE = {last: tr('desde la última vez', 'since the last time'), '1d': tr('del último día', 'of the last day'), '7d': tr('de los últimos 7 días', 'of the last 7 days'), '30d': tr('de los últimos 30 días', 'of the last 30 days'), '': tr('de siempre', 'of all time')};
-    const HOW = {each: tr('cada una por separado', 'each on its own'), together: tr('todas juntas en un texto', 'all together in one text'), latest: tr('solo la última', 'only the latest')}, how = one ? 'latest' : spec.as === 'together' ? 'together' : 'each';
-    say.append(slot(oneOf({app: spec.app, kind: spec.kind, type: spec.type}).replace(/^(una?|an?) /, m => how !== 'each' ? '' : m.startsWith('un') ? 'cada ' : 'each ').replace(/^./, c => how === 'each' ? c : c.toUpperCase()) + (spec.app ? tr(' de ', ' from ') + app(spec.app) : ''), start));
-    say.append(', ', slot(HOW[how], at => pick(at, [{rows: Object.entries(HOW).map(([k, t]) => ({label: t, on: k === how, run: () => put({...spec, limit: k === 'latest' ? 1 : spec.limit === 1 ? 10 : spec.limit, as: k === 'together' ? 'together' : 'each'})}))}], {width: 250})));
+    const HOW = {each: tr('por separado', 'one by one'), together: tr('juntos en un solo texto', 'put together in one text'), latest: tr('solo lo último', 'only the latest')}, how = one ? 'latest' : spec.as === 'together' ? 'together' : 'each';
+    say.append(slot(oneOf({app: spec.app, kind: spec.kind, type: spec.type}).replace(/^(una?|an?) /, m => how === 'latest' ? '' : m.startsWith('un') ? 'cada ' : 'each ').replace(/^./, c => c.toUpperCase()) + (spec.app ? tr(' de ', ' from ') + app(spec.app) : ''), start));
+    say.append(', ', slot(HOW[how], at => pick(at, [{rows: Object.entries(HOW).map(([k, t]) => ({label: t, on: k === how, run: () => put({...spec, limit: k === 'latest' ? 1 : spec.limit === 1 ? undefined : spec.limit, as: k === 'together' ? 'together' : 'each'})}))}], {width: 250})));
     if (!one) say.append(', ', slot(SINCE[spec.since || ''] || spec.since, at => pick(at, [{rows: Object.entries(SINCE).filter(([k]) => k !== 'last' || on === 'time').map(([k, t]) => ({label: t, on: k === (spec.since || ''), run: () => put({...spec, since: k})}))}], {width: 230})));
     const q = h('input.h-campo.at-q', {type: 'text', value: spec.q || '', placeholder: tr('que contengan…', 'containing…'), 'aria-label': tr('Que contengan', 'Containing'), oninput: e => { E.doc.with.q = e.target.value; changed(false); }});
     say.append(' ', q);

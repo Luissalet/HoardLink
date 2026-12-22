@@ -56,6 +56,12 @@ _EVENT_WORDS = (
 #: An event said better as something that happens to a thing, when an app keeps such things: then there is something in hand.
 _AS_THING = {"phileas.shipment.delivered": ("shipment", {"field": "thing.summary", "op": "contains", "value": "entregado, delivered"})}
 _PATH = re.compile(r"(?:[A-Za-z]:\\|~/|/)[^\s,;«»\"]+(?: [A-ZÁÉÍÓÚÑ][^\s,;«»\"]*)*")
+_HOURS = {w: n for n, pair in enumerate((("una", "one"), ("dos", "two"), ("tres", "three"), ("cuatro", "four"), ("cinco", "five"), ("seis", "six"), ("siete", "seven"), ("ocho", "eight"), ("nueve", "nine"),
+                                         ("diez", "ten"), ("once", "eleven"), ("doce", "twelve")), 1) for w in pair}
+_SPELLED = re.compile(rf"\b(a las?|sobre las?|at) (half past |quarter past |quarter to )?({'|'.join(_HOURS)}|\d{{1,2}})\b(?![:.]\d)( y media| y cuarto| menos cuarto| en punto| thirty)?", re.I)
+#: A day of the month: «el día 5 de cada mes», «a primeros de mes», «the last day of the month».
+_MONTH = (r"(?:(?:el |on )?(?:dia (?:\d{1,2}|uno|primero) de cada mes|(?:primer|ultimo) dia (?:de |del )(?:cada )?mes|(?:the )?(?:\d{1,2}(?:st|nd|rd|th)|first|last)(?: day)? of (?:every|each|the) month)|"
+          r"a (?:primeros|principios|final|finales) de (?:cada )?mes|cada mes|todos los meses|una vez al mes|mensualmente|every month|once a month|monthly)")
 _EXTENSION = re.compile(r"\b(pdf|docx|word|epub|pptx|powerpoint|mp3|wav|m4a|mp4|stl|3mf|glb|obj|csv|xlsx|excel|markdown|png|jpe?g|ics|srt)\b")
 _NAMED_FORMAT = {"word": "docx", "powerpoint": "pptx", "excel": "xlsx", "markdown": "md"}
 _DAYS = {"lunes": "mon", "martes": "tue", "miercoles": "wed", "jueves": "thu", "viernes": "fri", "sabado": "sat", "domingo": "sun",
@@ -67,9 +73,11 @@ _DO = (r"(?:apunt|convi[er]|cre|resum|transcrib|traduc|prepar|avis|orden|imprim|
        r"make|turn|read|tell|save|send|add|put|create|write|summari[sz]e|transcribe|translate|open|print|note")
 _HOUR = r"(?:a las?|at|sobre las?)\s+\d{1,2}(?:[:.h]\d{2})?\s*(?:am\b|pm\b|horas\b|h\b|de la manana|de la tarde|de la noche|del mediodia)?"
 _DAY = r"(?:lunes|martes|miercoles|jueves|viernes|sabados?|domingos?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?)"
-_CLOCK = (rf"\b(?:(?:cada|every)\s+\d{{1,3}}\s*(?:minutos?|min|horas?|h|dias?|minutes?|hours?|days?)\b|de lunes a viernes|monday to friday|entre semana|(?:los |at |on )?(?:fines? de semana|weekends?|weekdays)|"
+_CLOCK = (rf"\b(?:{_MONTH}\b|(?:cada|every)\s+\d{{1,3}}\s*(?:minutos?|min|horas?|h|dias?|minutes?|hours?|days?)\b|de lunes a viernes|monday to friday|entre semana|(?:los |at |on )?(?:fines? de semana|weekends?|weekdays)|"
           rf"(?:cada|todos los|todas las|los|every|each|on)\s+{_DAY}(?:(?:\s*,\s*|\s+y\s+|\s+and\s+){_DAY})*|(?:cada|todos los|todas las|every|each)\s+(?:dia|dias|noche|noches|manana|mananas|tarde|tardes|semana|semanas|hora|day|night|morning|evening|week|hour)\b|"
-          rf"\bdaily\b|por las? (?:manana|tarde|noche)s?\b|una vez a la semana|once a week|{_HOUR})")
+          rf"\bdaily\b|a primera hora|(?:a|al) mediodia|a medianoche|first thing(?: in the morning)?|at noon|at midnight|por las? (?:manana|tarde|noche)s?\b|una vez a la semana|once a week|{_HOUR})")
+_HAPPENS = re.compile(r"(?:termin|acab|empiec|empiez|empez|pas[ae]|ocurr|haya|hay|sal[eg]|este|esta|finish|end|start|happen)")
+_ASKS = r"(?:dime|cuentame|explicame|tell me|explain)\s+(?:de que|que|cuant[oa]s?|como|si|cual(?:es)?|quien(?:es)?|what|how|which|who|whether)\b"
 _ASK_FIRST = re.compile(r"\b(pregunt\w*(me)?( antes| primero)?|propon\w*|pide(me)? permiso|(sin hacerlo|antes de hacerlo)|ask me( first| before)?|propose( it)?|let me decide|dejame decidir|que yo decida)\b")
 _STOP = set("""semana semanas mes meses hoy ayer dia dias week month today yesterday archive archives a al algo alguna alguno alguien and antes aquello aqui as at cada como con cosas cuando cuanto da dame de del desde el ella ello en entonces es esa ese eso esta este esto every for from ha haga hagas
  haz hazme hazlo hacer he i if in into is it item la las le lo los luego make me mi mis my new nueva nuevo nuevas nuevos o of on or para pasa pasala pasalo pero por que quiero se si sin sobre su sus tenga tengo that the them then this to todo
@@ -119,6 +127,7 @@ class Reader:
 
     # -- without a model ----------------------------------------------------------------------------------------------------------
     def read(self, text: str, lang: str = "es") -> dict[str, Any]:
+        text = _SPELLED.sub(self._digits, text)
         folders = _PATH.findall(text)
         for n, path in enumerate(folders):                               # a path has the dots and bars a sentence is cut by
             text = text.replace(path, f"ruta{n}x", 1)
@@ -157,8 +166,11 @@ class Reader:
             if step is None:
                 missing.append(self._own_words(raw, text, False))
                 continue
+            told = step.pop("told", False)
             step["id"] = f"s{len(doc['steps']) + 1}"
             doc["steps"].append(step)
+            if told and not re.search(r"\b(avis\w*|bandeja|tray|notif\w*)\b", rest):
+                doc["steps"].append({"do": "notify", "title": "${result.title}", "body": "${result.text}", "id": f"s{len(doc['steps']) + 1}"})
         if ordered and words.strip():
             doc["steps"].append({"do": "order", "text": self._own_words(words.strip(" ,.;"), text, False), "id": f"s{len(doc['steps']) + 1}"})
         self._order(doc)
@@ -167,7 +179,7 @@ class Reader:
 
     def _split(self, plain: str) -> tuple[str, str]:
         """The part that says when, and the part that says what to do."""
-        each = re.search(r"^(.*?)\b(cada|every|each) (?!vez|time|dia|noche|manana|tarde|semana|hora|lunes|martes|miercoles|jueves|viernes|sabado|domingo|day|night|week|hour|\d)(\w+(?: \w+)?) (que|i|we) (\w+)(.*)$", plain)
+        each = re.search(r"^(.*?)\b(cada|every|each) (?!vez|time|mes\b|month|dia|noche|manana|tarde|semana|hora|lunes|martes|miercoles|jueves|viernes|sabado|domingo|day|night|week|hour|\d)(\w+(?: \w+)?) (que|i|we) (\w+)(.*)$", plain)
         if each:                                                         # «transcribe cada vídeo que grabe»
             return f"cuando {each[5]} {each[3]}", f"{each[1].strip()} {each[6].strip(' ,;')}".strip()
         lead = re.search(rf"(?:^|[,;.] *|\b(?:y|and|pero|but) )(?:quiero que |i want (?:you )?to |que )?({_TRIGGER})\b", plain)
@@ -196,6 +208,8 @@ class Reader:
         if clock:
             doc["when"] = {"on": "time", **clock}
             things = self._things(rest)
+            if things and clock.get("month_day") and things.get("since") == "last":
+                things["since"] = "30d"
             if things:
                 doc["with"] = things
             return
@@ -228,7 +242,8 @@ class Reader:
             self._saying(head, doc, quoted, "thing.title", kind)
             return
         best = max(((overlap(words_of(head), es + " " + en + " " + name.replace(".", " ")), name) for name, (es, en) in EVENTS.items()), default=(0.0, ""))
-        if best[0] >= 2.0:
+        said = [w for w in words_of(head) if not _HAPPENS.match(w)]             # «cuando termine un entrenamiento»: only the noun tells which
+        if best[0] >= 2.0 or said and best[0] >= 1.3 and overlap(said, " ".join([*EVENTS[best[1]], best[1].replace(".", " ")])) >= 1.2 * len(said):
             doc["when"] = {"on": "event", "type": best[1]}
         else:
             doc["when"] = {"on": "button"}
@@ -237,6 +252,9 @@ class Reader:
         said = re.search(r"\b(?:con la palabra|que (?:diga|ponga|contenga|lleve|se llame|incluya|mencione)|llamad[oa]s?|titulad[oa]s?|sobre|que hablen? de|containing|called|named|about|that says?)\s+[«\"“']?([a-z0-9 ]{3,60})", head)
         value = next((q for q in quoted if fold(q) in head), None) or (said[1].strip() if said else "")
         value = re.sub(r"\s+(en|in|a|de|of)\s+\S+$", "", value) if value and value not in quoted else value
+        page = bool(kind) and str(kind.get("type") or "").split("/")[0] == "page" and field == "thing.title"      # what a page is about is not in its title
+        if page and not re.search(r"\b(llamad|titulad|se llame|called|named)", head):
+            field = "thing.text"
         if not value and kind and kind.get("kind"):
             # «cuando guarde una receta en Links»: a recipe is not a kind of Links, so it is what the page has to be about.
             label = Words(self.look.materials.registry()).kind(kind.get("app", ""), kind["kind"], kind.get("type", ""), "es") if self.look.materials else ""
@@ -260,6 +278,16 @@ class Reader:
         return {"when": when, "rest": str(said.get("rest") or "").strip(" ,;.")} if once_at(when) > time.time() else None
 
     @staticmethod
+    def _digits(said: "re.Match[str]") -> str:
+        """An hour as people say it, in figures: «a las seis y media», «at quarter past nine»."""
+        hour, before, after = _HOURS.get(said[3].lower()) or int(said[3]), (said[2] or "").strip().lower(), (said[4] or "").strip().lower()
+        minutes = {"half past": 30, "quarter past": 15, "quarter to": -15, "y media": 30, "thirty": 30, "y cuarto": 15, "menos cuarto": -15, "en punto": 0}.get(before or after)
+        if minutes is None:
+            return f"{said[1]} {hour}"
+        hour, minutes = ((hour - 1) or 12, 45) if minutes < 0 else (hour, minutes)
+        return f"{said[1]} {hour}:{minutes:02d}"
+
+    @staticmethod
     def _clock(head: str) -> Optional[dict[str, Any]]:
         every = re.search(r"\b(?:cada|every)\s+(\d{1,3})\s*(minutos?|min|horas?|h|dias?|minutes?|hours?|days?)\b", head)
         if every:
@@ -275,17 +303,24 @@ class Reader:
         daily = re.search(r"\b(cada|todos los|todas las|every|each) (dia|dias|noche|noches|manana|mananas|tarde|tardes|day|night|morning|evening)\b|\bdaily\b|\bdiario\b|\bcada dia\b", head)
         weekly = re.search(r"\b(cada|una vez a la|every|once a) (semana|week)\b", head)
         hour = re.search(r"\b(?:a las?|at|sobre las?)\s+(\d{1,2})(?:[:.h](\d{2}))?\s*(am|pm|de la manana|de la tarde|de la noche|del mediodia)?", head) or re.search(r"\b(\d{1,2}):(\d{2})\b()", head)
-        if not (days or daily or weekly or hour):
+        monthly = re.search(rf"\b{_MONTH}\b", head)
+        named = next((at for words, at in ((r"a primera hora|first thing", (9, 0)), (r"al? mediodia|at noon", (13, 0) if "mediodia" in head else (12, 0)), (r"medianoche|midnight", (0, 0))) if re.search(words, head)), None)
+        if not (days or daily or weekly or hour or monthly or named):
             return None
-        if hour:
+        if named and not hour:
+            h, m = named
+        elif hour:
             h, m, part = int(hour[1]), int(hour[2] or 0), hour[3] or ""
             if part in ("pm", "de la tarde", "de la noche") and h < 12:
                 h += 12
-            elif not part and h < 12 and re.search(r"\b(noche|noches|night|evening|tarde|tardes)\b", head):
-                h += 12
+            elif not part and h < 12 and (re.search(r"\b(noche|noches|night|evening|tarde|tardes)\b", head) or h < 7 and not hour[1].startswith("0") and not re.search(r"\b(mananas?|madrugada|morning|mornings)\b", head)):
+                h += 12                                                  # «a las seis» is said of the afternoon
         else:
             h, m = (22, 0) if re.search(r"noche|night", head) else (8, 30) if re.search(r"manana|morning", head) else (18, 0) if days or weekly or re.search(r"tarde|evening", head) else (9, 0)
         out: dict[str, Any] = {"at": f"{h % 24:02d}:{m:02d}"}
+        if monthly:
+            day = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)? (?:de|of)\b", monthly[0])
+            return {**out, "month_day": int(day[1]) if day and 1 <= int(day[1]) <= 31 else "last" if re.search(r"ultimo|last|final", monthly[0]) else 1}
         if weekly and not days:
             days = ["fri"]
         if days:
@@ -340,15 +375,20 @@ class Reader:
         if latest:                                                       # «el último capítulo»
             kind = self._kind(re.split(r"[,;:]| y | and ", latest[1])[0])
             return {"from": "things", **kind, "limit": 1, "as": "each"} if kind else None
-        about = re.search(r"\b(lo que|los|las|mis|todo lo que|todos los|todas las|what|the|my|everything|all)\b(.*)$", rest)
+        asks = re.search(rf"\b{_ASKS}\s+(.*)$", rest)
+        if asks and not re.search(r"\b(he|hemos|haya|i|we)\b", asks[1]):            # «dime qué plazos tengo», «dime cuánto gasté»
+            kind = self._kind(re.split(r"[,;:]| y | and ", asks[1])[0])
+            if kind:
+                return {"from": "things", **kind, "since": "" if re.search(r"\b(tengo|hay|quedan?|falta\w*|pendientes?|have|are|left)\b", asks[1]) else since if since != "last" else "7d", "as": "together"}
+        about = re.search(r"\b(lo que|los|las|mis|todo lo que|todos los|todas las|what|the|my|everything|all)\b(.*)$", rest) or re.search(r"\b(que )(?=he |hemos |haya )(.*)$", rest)
         if not about:
             return None
         piece = re.split(r"[,;:]| y | and ", about[2])[0]
         kind = self._kind(piece) or ({"type": "page"} if re.search(r"\b(guard\w*|leid\w*|leo|save\w*|read)\b", piece) else None)
         if not kind:
             return None
-        together = bool(re.search(r"\b(junt|reun|un solo|una sola|resum|recopil|together|digest|summar|combine)", rest))
-        return {"from": "things", **kind, "since": since, "limit": 10, "as": "together" if together else "each"}
+        together = bool(re.search(r"\b(junt|reun|un solo|una sola|resum|recopil|dime|cuentame|explicame|tell me|together|digest|summar|combine)", rest))
+        return {"from": "things", **kind, "since": since, "as": "together" if together else "each"}
 
     def _about_things(self, clause: str, doc: dict[str, Any]) -> bool:
         """A clause that only says which things («junta lo que he guardado en Links») and nothing to do with them."""
@@ -359,11 +399,14 @@ class Reader:
 
     # .. what to do
     def _step(self, clause: str, raw: str, text: str, doc: dict[str, Any]) -> Any:
+        if re.search(rf"^\W*{_ASKS}", raw) and (doc.get("with") or doc["when"].get("on") == "thing"):          # «dime qué he escrito hoy»: written, and told
+            return {"do": "write", "text": self._own_words(raw, text), "told": True}
         if re.search(r"\b(avis\w*|dimelo|notific\w*|recuerdame|tell me|let me know|notify|remind)\b", clause) and not re.search(r"\bavisa a\b", clause):
             about = re.sub(r"^.*?\b(avisame|recuerdame|remind me|tell me|let me know|notify me)\b\s*(?:de que|de|que|to|that|about)?\s*", "", raw).strip()
             if len(words_of(about)) and doc["when"].get("on") in ("time", "button") and not doc.get("with"):      # «recuérdame pagar el seguro»
                 return {"do": "notify", "title": self._own_words(about, text)}
-            return {"do": "notify", "title": "${result.title}"} if not any(s["do"] == "notify" for s in doc["steps"]) else "said"
+            wrote = bool(doc["steps"]) and doc["steps"][-1]["do"] == "write"                                          # what was written fits in the notice
+            return {"do": "notify", "title": "${result.title}", **({"body": "${result.text}"} if wrote else {})} if not any(s["do"] == "notify" for s in doc["steps"]) else "said"
         if re.search(r"\b(bandeja|tray)\b", clause):
             return {"do": "tray"}
         mode = re.search(r"\b(?:modo|mode)\s+(?:de\s+)?([a-z]+)|\b([a-z]+) mode\b", clause)
@@ -385,6 +428,7 @@ class Reader:
         groups = {g["id"]: g["options"] for g in found["groups"]}
         told = {stem(w) for w in words_of(" ".join((found.get("holds") or {}).get("label", {}).values()))}
         asked = [w for w in words_of(clause) if stem(w) not in told] or words_of(clause)
+        asked = [w for w in asked if not re.match(r"(?:busca|buscar|mira|mirar|search|find|look)", w)] or asked          # it says how, not what
         adding = bool(re.search(r"\b(anad\w*|mete\w*|ponl\w* en|incluy\w*|adjunt\w*|add|attach|put (it|them) in)\b", clause))
         textual = str((found.get("holds") or {}).get("type") or "").split("/")[0] in ("text", "page", "document", "quote")
         reading = textual and bool(re.search(r"\b(audio|podcast)\b", clause)) or bool(re.search(r"\b(leeme\w*|leemelo|lee\w*lo|leelo|leer\w* en voz|en voz alta|escuch\w*|read (it|them)( aloud)?|listen)\b", clause))
@@ -512,7 +556,7 @@ class Reader:
             return None
         system = f"""You turn a person's request into an automation, as JSON. Use only the ids listed below; never invent one.
 Shape: {{"name": short name in {'Spanish' if lang == 'es' else 'English'},
- "when": {{"on":"thing","app":..,"kind":..,"change":"new"|"changed"}} | {{"on":"event","type":event id}} | {{"on":"time","at":"HH:MM","days":["mon".."sun"|"weekdays"]}} | {{"on":"time","every":"6h"}} | {{"on":"button"}},
+ "when": {{"on":"thing","app":..,"kind":..,"change":"new"|"changed"}} | {{"on":"event","type":event id}} | {{"on":"time","at":"HH:MM","days":["mon".."sun"|"weekdays"]}} | {{"on":"time","at":"HH:MM","month_day":1..31|"last"}} | {{"on":"time","every":"6h"}} | {{"on":"button"}},
  "with": null | {{"from":"things","app":..,"kind":..,"since":"last"|"1d"|"7d"|"30d","as":"each"|"together","limit":10}} (for time and event) | {{"from":"selected","type":material type or "app","kind"}} (a button used on a thing),
  "only": [{{"field":"thing.title"|"thing.summary"|"thing.text"|"event.data.<name>","op":"contains"|"lacks"|"is"|"over"|"under","value":..}}],
  "steps": [{{"do":"make","chain":[ids of CAN DO, in order],"export":"document/pdf" only to save as a format}} | {{"do":"make","chain":[one id with +],"into":{{"latest":"app/kind"}}}} | {{"do":"write","text":what the language model has to write from it}} |

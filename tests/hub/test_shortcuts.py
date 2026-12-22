@@ -12,7 +12,8 @@ import pytest
 from hoard_link.hub import tools
 from hoard_link.hub.jobs import example_jobs
 from hoard_link.hub.rules import example_rules
-from hoard_link.hub.shortcuts_model import Words, clock, data_word, first_unmet, from_job, from_rule, to_job, to_rule
+from hoard_link.hub.shortcuts_run import fair
+from hoard_link.hub.shortcuts_model import Words, clock, data_word, first_unmet, from_job, from_rule, month_due, month_times, to_job, to_rule
 
 from ._hub_fakes import http, serve, ui_headers, wait_for
 from .test_materials import DOES, READER, _label, _slides, family  # noqa: F401
@@ -327,10 +328,49 @@ def test_a_sentence_becomes_one(written, text, when, steps, result):
     assert got["problems"] == []
 
 
+@pytest.mark.parametrize("text, when, things, does", [
+    ("el día 5 de cada mes a las diez y media recuérdame pagar el alquiler", {"at": "10:30", "month_day": 5}, None, ["notify"]),
+    ("a final de mes resúmeme los artículos que haya guardado y avísame", {"at": "09:00", "month_day": "last"}, {"kind": "article", "since": "30d", "as": "together"}, ["write", "notify"]),
+    ("on the 1st of every month at half past six, tell me to pay the rent", {"at": "18:30", "month_day": 1}, None, ["notify"]),
+    ("cada noche a las once dime de qué van los artículos de hoy", {"at": "23:00"}, {"kind": "article", "since": "1d", "as": "together"}, ["write", "notify"]),
+    ("los viernes a las seis junta los artículos que haya guardado y léemelos en voz alta", {"at": "18:00", "days": ["fri"]}, {"kind": "article", "since": "last", "as": "together"}, ["podcast:read_aloud"]),
+    ("todos los días a las 6 de la mañana recuérdame salir a correr", {"at": "06:00"}, None, ["notify"]),
+])
+def test_hours_in_words_days_of_the_month_and_questions(written, text, when, things, does):
+    got = written.facet("shortcuts").write(text, model=False)
+    doc = got["doc"]
+    assert {k: v for k, v in doc["when"].items() if k != "on"} == when and not got["missing"] and got["problems"] == [], got
+    assert (things is None and not doc["with"]) or {k: doc["with"].get(k) for k in things} == things, doc["with"]
+    assert [(s.get("chain") or [s["do"]])[-1] for s in doc["steps"]] == does
+
+
+def test_a_day_of_the_month_comes_round_and_catches_up_within_the_week(family):
+    from datetime import datetime
+    at = lambda *a: datetime(*a).timestamp()                                                                            # noqa: E731
+    last, day31 = {"on": "time", "at": "09:00", "month_day": "last"}, {"on": "time", "at": "09:00", "month_day": 31}
+    assert month_times(last, at(2027, 1, 15), at(2027, 4, 1)) == month_times(day31, at(2027, 1, 15), at(2027, 4, 1)) == [at(2027, 1, 31, 9), at(2027, 2, 28, 9), at(2027, 3, 31, 9)]
+    first = {"on": "time", "at": "09:00", "month_day": 1}
+    assert not month_due(first, at(2027, 1, 1, 8), at(2026, 12, 20)) and month_due(first, at(2027, 1, 1, 9, 1), at(2026, 12, 20))
+    assert month_due(first, at(2027, 1, 4, 12), at(2026, 12, 20)) and not month_due(first, at(2027, 1, 9, 12), at(2026, 12, 20))          # the computer was off
+    assert not month_due(first, at(2027, 1, 4, 12), at(2027, 1, 1, 9, 5)) and not month_due({**first, "catch_up": False}, at(2027, 1, 4, 12), 0)
+    facet = family[1]().facet("shortcuts")
+    saved = facet.save({"name": "Alquiler", "when": first, "steps": [{"do": "notify", "title": "Pagar"}], "on": True})
+    assert saved["ok"] and saved["shortcut"]["says"]["es"].startswith("El día 1 de cada mes a las 9:00") and datetime.fromisoformat(saved["shortcut"]["next"].replace("Z", "+00:00")).astimezone().day == 1
+    assert facet.save({"name": "Mal", "when": {**first, "month_day": 40}, "steps": [{"do": "notify", "title": "Pagar"}]})["problems"]
+
+
+def test_a_long_text_of_many_things_keeps_a_share_of_each():
+    text = "# Todo\n\n" + "\n\n".join(f"## {n}\n\n" + "palabra " * size for n, size in (("uno", 10), ("dos", 5000), ("tres", 5000)))
+    cut = fair(text, 9000)
+    assert len(cut) <= 9000 and cut.count("## ") == 3 and "palabra " * 9 in cut.split("## dos")[0] and len(cut.split("## tres")[1]) > 4000
+    assert fair("corto", 9000) == "corto"
+
+
 def test_a_sentence_with_words_to_look_for_and_something_impossible(written):
     facet = written.facet("shortcuts")
     got = facet.write("cuando guarde un artículo que diga «receta», hazme una presentación y riega las plantas", model=False)
-    assert got["doc"]["only"] == [{"field": "thing.title", "op": "contains", "value": "receta"}] and got["missing"] == ["riega las plantas"]
+    assert got["doc"]["only"] == [{"field": "thing.text", "op": "contains", "value": "receta"}] and got["missing"] == ["riega las plantas"]
+    assert facet.write("cuando guarde un artículo titulado «Consejo», avísame", model=False)["doc"]["only"][0]["field"] == "thing.title"
     got = facet.write("cuando guarde un artículo en Links, hazme una presentación", model=False)                                 # an app this Hub does not have
     assert got["missing"] == ["Links"] and got["doc"]["when"]["kind"] == "article" and got["doc"]["steps"][0]["chain"] == ["slides:deck_from_markdown"]
 

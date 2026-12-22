@@ -101,3 +101,22 @@ def test_it_fits_the_phone_and_its_button_asks_for_a_thing(page_of):
     page.locator(".lista button", has_text="El cobre").click()
     page.locator("p", has_text="El cobre").wait_for()
     assert [r["state"] for r in hub.facet("shortcuts").runs_of(made["id"])] == ["done"]
+
+
+def test_what_nothing_can_do_goes_to_faustus_and_a_month_has_its_day(page_of):
+    hub, open_page = page_of
+    page = open_page("/#hub/shortcuts?new")
+    page.locator(".at-frase input").fill("cuando entre un artículo, riega las plantas y avísame")
+    page.keyboard.press("Enter")
+    page.locator(".h-aviso", has_text="riega las plantas").get_by_role("button", name="Dejárselo a Faustus").click()
+    page.locator(".at-paso", has_text="Se lo encarga a Faustus").wait_for()
+    assert page.locator(".h-aviso").count() == 0 and page.locator(".at-hace").first.locator(".at-t").inner_text().strip() == "Riega las plantas"
+    page.get_by_role("button", name="Una hora", exact=True).click()
+    page.locator(".at-cuando .at-h").first.click()
+    page.locator(".at-pop button", has_text="Cada mes").click()
+    page.get_by_label("Día del mes").fill("15")
+    page.keyboard.press("Tab")
+    page.get_by_role("button", name="Guardar", exact=True).click()
+    page.locator(".at-on", has_text="Apagado").wait_for()
+    kept = [d for d in hub.facet("shortcuts").everything() if d["store"] == "shortcuts"]
+    assert kept[0]["when"] == {"on": "time", "at": "09:00", "month_day": 15} and [s["do"] for s in kept[0]["steps"]] == ["faustus", "notify"]

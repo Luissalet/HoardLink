@@ -464,8 +464,8 @@ and forgets it. When the person names the app, call that app's own tool instead.
 Everything that runs on its own is in one list: shortcuts, rules, scheduled jobs and Faustus's compiled procedures. `hub_shortcuts` gives it, each with what
 it does in one sentence, its last and next run and what waits for the person; with `id`, one whole.
 
-To make one, `hub_shortcut_write {text}` turns a sentence into a document and says what it could not place (`missing`). Check it with
-`hub_shortcut_preview` (the last thing that would have come in and what each step would leave) and `hub_shortcut_past` (the runs it would have had), and
+To make one, `hub_shortcut_write {text}` turns a sentence into a document and says what it could not place (`missing`): put each
+of those in a `faustus` step when Faustus could do it, or say so. Check it with `hub_shortcut_preview` (the last thing that would have come in and what each step would leave) and `hub_shortcut_past` (the runs it would have had), and
 keep it with `hub_shortcut_save`. Leave it switched off unless the person asked for it on. `hub_shortcut_options {doc, after}` lists the steps that
 are possible at a point, each ready to put in the document; never invent a `chain`.
 

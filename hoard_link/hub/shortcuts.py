@@ -38,7 +38,7 @@ from .rules import example_rules
 from .facets import Facet, Reply, Request, deny_anonymous
 from .shortcuts_gallery import GALLERY
 from .shortcuts_look import Looker, iso_of, ts_of
-from .shortcuts_model import PLACES, Words, both, from_job, from_rule, new_id, once_at, problems, tidy, to_job, to_rule
+from .shortcuts_model import PLACES, Words, both, from_job, from_rule, month_due, month_times, new_id, once_at, problems, tidy, to_job, to_rule
 from .shortcuts_run import PAUSE_AFTER, PAUSES_S, Runner, Store, view_of
 from .shortcuts_words import Reader
 
@@ -364,7 +364,7 @@ class ShortcutsFacet(Facet):
             if fails.get("until", 0) > time.time():
                 out["resting"] = {"until": iso_of(fails["until"]), "error": fails.get("error")}
             if doc["when"].get("on") == "time" and doc["on"]:
-                due = once_at(doc["when"]) if doc["when"].get("date") else jobs.next_run(self._as_job(doc), time.time())
+                due = self._next(doc, time.time())
                 out["next"] = iso_of(due) if due else None
         elif store in ("rules", "jobs"):
             raw = (self.hub.rules if store == "rules" else self.hub.jobs).get(doc["id"]) or {}
@@ -627,7 +627,7 @@ class ShortcutsFacet(Facet):
             self._enqueue(doc, {"trigger": Looker._thing_trigger(row, doc["when"]), "held": row}, by="thing", chain=chain)
         for doc in self._live("time"):
             once = once_at(doc["when"]) if doc["when"].get("date") else 0.0
-            if now < once if once else not jobs.is_due(self._as_job(doc), now):
+            if now < once if once else not self._due(doc, now):
                 continue
             since = self.look.since_of(doc, now, float(doc.get("last_run_ts") or doc.get("on_since") or 0))
             self._touch(doc["id"], lambda d: d.update(last_run_ts=now, **({"on": False} if once else {})))   # a single date is over once it has come
@@ -637,6 +637,15 @@ class ShortcutsFacet(Facet):
             for one in found:
                 self._enqueue(doc, {"trigger": {"kind": "time", "ts": now, "title": (one.get("held") or one.get("joined") or {}).get("title") or ""}, **one}, by="time")
         self.runner.look_at_parked()
+
+    def _due(self, doc: dict[str, Any], now: float) -> bool:
+        job = self._as_job(doc)
+        return month_due(doc["when"], now, max(float(job["last_run_ts"] or 0), float(job["created_ts"] or 0))) if doc["when"].get("month_day") else jobs.is_due(job, now)
+
+    def _next(self, doc: dict[str, Any], now: float) -> Optional[float]:
+        if doc["when"].get("date"):
+            return once_at(doc["when"])
+        return next(iter(month_times(doc["when"], now, now + 63 * 86400)), None) if doc["when"].get("month_day") else jobs.next_run(self._as_job(doc), now)
 
     @staticmethod
     def _as_job(doc: dict[str, Any]) -> dict[str, Any]:

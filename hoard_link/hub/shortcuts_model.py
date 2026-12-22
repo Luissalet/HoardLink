@@ -26,6 +26,7 @@ Texts take ``${thing.title}``, ``${result.title}``, ``${event.data.x}``, ``${ste
 
 from __future__ import annotations
 
+import calendar
 import re
 import secrets
 import time
@@ -250,6 +251,8 @@ def problems(doc: dict[str, Any], *, make: Optional[Callable[[dict[str, Any]], O
             out.append(_problem("when", "Pon una fecha", "Give a date"))
         elif doc["on"] and once_at(when) < time.time():
             out.append(_problem("when", "Esa fecha ya ha pasado", "That date has gone by"))
+    elif on == "time" and when.get("month_day") and month_day(when) is None:
+        out.append(_problem("when", "Pon un día del mes, del 1 al 31", "Give a day of the month, from 1 to 31"))
     elif on == "time":
         bad = [p for p in jobs.validate_job({**when, "then": [{"kind": "event", "type": "x"}]})]
         if bad:
@@ -352,7 +355,7 @@ def to_rule(doc: dict[str, Any], before: dict[str, Any]) -> Optional[dict[str, A
 
 
 def to_job(doc: dict[str, Any], before: dict[str, Any]) -> Optional[dict[str, Any]]:
-    if not _plain(doc) or doc["when"].get("on") != "time" or doc["only"]:
+    if not _plain(doc) or doc["when"].get("on") != "time" or doc["only"] or doc["when"].get("month_day"):
         return None
     when = doc["when"]
     return {"name": kept_name(both(doc["name"])["es"], before.get("name")), "at": when.get("at") or None, "every": when.get("every") or None,
@@ -397,6 +400,38 @@ def once_at(when: dict[str, Any]) -> float:
         return 0.0
 
 
+def month_day(when: dict[str, Any]) -> Any:
+    """The day of the month a clock goes by: 1 to 31, ``"last"``, or None. A month without that day uses its last one."""
+    said = when.get("month_day")
+    if said == "last":
+        return said
+    try:
+        return int(said) if 1 <= int(said) <= 31 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def month_times(when: dict[str, Any], since: float, until: float) -> list[float]:
+    """Each time it comes round between two moments, both included."""
+    day, at, out = month_day(when), jobs.parse_at(when.get("at")), []
+    if day is None or not at:
+        return out
+    first = datetime.fromtimestamp(since).replace(day=1, hour=at[0], minute=at[1], second=0, microsecond=0)
+    while first.timestamp() <= until:
+        longest = calendar.monthrange(first.year, first.month)[1]
+        moment = first.replace(day=longest if day == "last" else min(day, longest)).timestamp()
+        if since <= moment <= until:
+            out.append(moment)
+        first = first.replace(year=first.year + first.month // 12, month=first.month % 12 + 1)
+    return out
+
+
+def month_due(when: dict[str, Any], now: float, last: float) -> bool:
+    """Whether its day has come since ``last``. A computer that was off that day catches up within the week."""
+    came = month_times(when, now - 7 * 86400, now)
+    return bool(came) and came[-1] > last and (when.get("catch_up") is not False or datetime.fromtimestamp(came[-1]).date() == datetime.fromtimestamp(now).date())
+
+
 def clock(when: dict[str, Any], lang: str) -> str:
     es = lang == "es"
     if when.get("date"):
@@ -417,6 +452,11 @@ def clock(when: dict[str, Any], lang: str) -> str:
         return "A una hora" if es else "At a time"
     hour = f"{at[0]}:{at[1]:02d}"
     article = "la" if at[0] == 1 else "las"
+    if when.get("month_day"):
+        day = month_day(when)
+        if es:
+            return f"{'El último día' if day == 'last' else f'El día {day}'} de cada mes a {article} {hour}"
+        return f"On {'the last day' if day == 'last' else f'day {day}'} of every month at {hour}"
     days = jobs.parse_days(when.get("days"))
     names = DAY_NAMES[lang]
     if days is None or len(days) == 7:
@@ -682,4 +722,4 @@ def when_text(ts: float, lang: str = "es") -> str:
 
 
 __all__ = ["TRIGGERS", "STEP_KINDS", "OWN_STEPS", "OPS", "PLACES", "FIELDS", "EVENTS", "QUIET_EVENTS", "Words", "both", "clock", "data_word", "first_unmet", "from_job", "from_rule",
-           "holds", "new_id", "problems", "tidy", "to_action", "to_job", "to_rule", "to_step"]
+           "holds", "month_day", "month_due", "month_times", "new_id", "problems", "tidy", "to_action", "to_job", "to_rule", "to_step"]
