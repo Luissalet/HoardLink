@@ -30,6 +30,19 @@ def _agent_watch_sees_no_transcripts(monkeypatch, tmp_path_factory):
     monkeypatch.setenv("HOARD_AGENT_WATCH_HOME", str(tmp_path_factory.mktemp("no-home")))
 
 
+@pytest.fixture(autouse=True)
+def _no_real_faustus(monkeypatch):
+    """A hub of a test that says no address for Faustus would find the one of this computer: here it finds none."""
+    from hoard_link.hub.config import HubConfig
+    made, real = HubConfig.__init__, HubConfig().faustus_urls
+
+    def init(self, *args, **kw):
+        made(self, *args, **kw)
+        if self.faustus_urls == real:
+            self.faustus_urls = ["http://127.0.0.1:1"]
+    monkeypatch.setattr(HubConfig, "__init__", init)
+
+
 def free_port() -> int:
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
