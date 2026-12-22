@@ -1393,7 +1393,7 @@ _QUOTED = re.compile(r"^«.*»$", re.S)
 
 
 def _placed(label: Sequence[Any]) -> dict[str, str]:
-    """The name of a place in an object: «Edad», «Dirección (ciudad)», «Luis (edad)»."""
+    """The name of a place in an object: «Edad», «Dirección (ciudad)», «Hugo (edad)»."""
     def one(l: str) -> str:
         names = [both(p, l) for p in label]
         k = len(names) - 1

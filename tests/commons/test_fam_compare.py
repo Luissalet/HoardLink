@@ -41,7 +41,7 @@ def test_node_says_the_same():
 
 
 def test_a_text_is_put_together_again_whatever_is_kept():
-    text = "—¿Quién va? —dijo el Sr. Ortiz.\n\n\n* * *\n\n  Nadie contestó… Y D. Luis, 3.5 metros más allá, calló.\nOtra línea\n"
+    text = "—¿Quién va? —dijo el Sr. Ortiz.\n\n\n* * *\n\n  Nadie contestó… Y D. Hugo, 3.5 metros más allá, calló.\nOtra línea\n"
     cut = fc.sentences(text)
     assert cut["head"] + "".join(u["t"] + u["tail"] for u in cut["units"]) == text
     assert [u["t"] for u in cut["units"]][0] == "—¿Quién va? —dijo el Sr. Ortiz." and fc.passages is fam_proposals.sentences

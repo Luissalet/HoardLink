@@ -2130,7 +2130,7 @@
     },
     {
      "id": 2,
-     "nombre": "Luis",
+     "nombre": "Hugo",
      "edad": 41
     }
    ],
@@ -2150,7 +2150,7 @@
    "amigos": [
     {
      "id": 2,
-     "nombre": "Luis",
+     "nombre": "Hugo",
      "edad": 42
     },
     {
@@ -2173,8 +2173,8 @@
    "same": false,
    "unknown": false,
    "summary": {
-    "es": "3 campos cambiados: Edad, Dirección (ciudad) y Luis (edad), nuevo: Eva (amigos), D (etiquetas) y Cicatriz, fuera Ana (amigos) y B (etiquetas)",
-    "en": "3 fields changed: Age, Address (city) and Luis (age), new: Eva (amigos), D (tags) and Cicatriz, Ana (amigos) and B (tags) out"
+    "es": "3 campos cambiados: Edad, Dirección (ciudad) y Hugo (edad), nuevo: Eva (amigos), D (etiquetas) y Cicatriz, fuera Ana (amigos) y B (etiquetas)",
+    "en": "3 fields changed: Age, Address (city) and Hugo (age), new: Eva (amigos), D (tags) and Cicatriz, Ana (amigos) and B (tags) out"
    },
    "counts": {
     "total": 9,
@@ -2226,8 +2226,8 @@
      "how": "field",
      "path": "amigos/0/edad",
      "label": {
-      "es": "Luis (edad)",
-      "en": "Luis (age)"
+      "es": "Hugo (edad)",
+      "en": "Hugo (age)"
      },
      "before": 41,
      "after": 42,
@@ -2342,8 +2342,8 @@
      "unknown": false,
      "count": 9,
      "summary": {
-      "es": "3 campos cambiados: Edad, Dirección (ciudad) y Luis (edad), nuevo: Eva (amigos), D (etiquetas) y Cicatriz, fuera Ana (amigos) y B (etiquetas)",
-      "en": "3 fields changed: Age, Address (city) and Luis (age), new: Eva (amigos), D (tags) and Cicatriz, Ana (amigos) and B (tags) out"
+      "es": "3 campos cambiados: Edad, Dirección (ciudad) y Hugo (edad), nuevo: Eva (amigos), D (etiquetas) y Cicatriz, fuera Ana (amigos) y B (etiquetas)",
+      "en": "3 fields changed: Age, Address (city) and Hugo (age), new: Eva (amigos), D (tags) and Cicatriz, Ana (amigos) and B (tags) out"
      },
      "measures": {}
     }
@@ -2366,7 +2366,7 @@
    "amigos": [
     {
      "id": 2,
-     "nombre": "Luis",
+     "nombre": "Hugo",
      "edad": 42
     }
    ],
