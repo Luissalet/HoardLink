@@ -61,6 +61,46 @@ def test_only_text_for_another_machine_is_compressed():
         assert "content-encoding" not in c.get(path, headers={**OUTSIDE, **extra}).headers, path
 
 
+def test_an_app_inside_another_comes_plain_and_is_compressed_once_outside():
+    pytest.importorskip("fastapi")
+    from fastapi import FastAPI
+    from fastapi.responses import HTMLResponse
+    from fastapi.testclient import TestClient
+
+    inside = FastAPI()
+
+    @inside.get("/")
+    def page():
+        return HTMLResponse("<html><head></head><body>" + "text " * 900 + "</body></html>")
+
+    async def shell(scope, receive, send):                       # completes the page of the one inside, as the apps with parts do
+        kept = []
+
+        async def forward(message):
+            if message["type"] == "http.response.start":
+                kept.append({**message, "headers": [(k, v) for k, v in message["headers"] if k != b"content-length"]})
+            else:
+                kept.append(message["body"])
+                if not message.get("more_body"):
+                    await send(kept[0])
+                    await send({"type": "http.response.body", "body": b"".join(kept[1:]).replace(b"<body>", b"<body><nav>Bar</nav>")})
+
+        await inside(dict(scope, path="/", root_path=""), receive, forward)
+
+    fast.install(inside)
+    outside = FastAPI()
+    outside.mount("/part", shell)
+    plain = TestClient(outside).get("/part/", headers=OUTSIDE)
+    assert "content-encoding" not in plain.headers and "<nav>Bar</nav>" in plain.text      # the one outside does not compress: readable all the same
+    outside = FastAPI()
+    outside.mount("/part", shell)
+    assert fast.install(outside)
+    got = TestClient(outside).get("/part/", headers=OUTSIDE)
+    assert got.headers["content-encoding"] == "gzip" and got.text == plain.text
+    pure = TestClient(fast.Shrink(shell)).get("/", headers=OUTSIDE)                         # not a Starlette app
+    assert pure.headers["content-encoding"] == "gzip" and pure.text == plain.text
+
+
 def node(code):
     if not shutil.which("node"):
         pytest.skip("needs Node")

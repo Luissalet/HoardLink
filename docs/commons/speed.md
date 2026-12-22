@@ -10,6 +10,10 @@ request comes from another machine. On this one nothing is compressed: the memor
 images pass untouched. `HOARD_SHRINK=0` turns it off. An app with its own server: `fast.install(app)` or
 `installShrink(app)`.
 
+An app that serves others inside it compresses once, outside: what goes inside another app comes plain, because its page
+is often completed on the way (a bar, addresses, the manifest). So the one outside needs `fast.install(app)`, or
+`fast.Shrink(app)` when it is not a Starlette app.
+
 ## 2. Long lists: `ui/fast.js`
 
 A list of 10,000 rows painted whole costs seconds. `fast.js` paints what is on screen and reserves the space of the
