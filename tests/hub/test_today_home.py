@@ -370,13 +370,23 @@ def test_every_app_is_read_at_once_and_the_hub_warms_the_report(tmp_path, monkey
     monkeypatch.setattr(hub, "snapshot", lambda: {"apps": [{**a.to_dict(check_icon=False), "state": "running"} for a in hub.apps]})
     ks, home = hub.facet("knowledge_status"), hub.facet("today_home")
     monkeypatch.setattr(ks, "call_tool", lambda *a, **k: {"ok": False, "status": 404, "error": "unknown tool"})
-    monkeypatch.setattr(ks, "request", lambda app, method, path, timeout=3.0: (time.sleep(0.4), (200, {"ok": True}))[1])
+    # nobody gets an answer until the twenty have asked: read in waves, the first wave would wait in vain
+    everyone, asked, broken = threading.Barrier(20, timeout=10), set(), []
+
+    def request(app, method, path, timeout=3.0):
+        name = app if isinstance(app, str) else getattr(app, "id", str(app))
+        if name not in asked:
+            asked.add(name)
+            try:
+                everyone.wait()
+            except threading.BrokenBarrierError:
+                broken.append(name)
+        return 200, {"ok": True}
+    monkeypatch.setattr(ks, "request", request)
     try:
-        t0 = time.monotonic()
         report = ks.report(fresh=True)
-        took = time.monotonic() - t0
         assert report["summary"]["running"] == 20 and report["summary"]["unreachable"] == 0
-        assert took < 1.4, took                              # two status paths per app: 0.8 s at once, 1.6 s in waves of 12
+        assert len(asked) == 20 and not broken, broken
         # the warm-up reads it off the request path; a Hub without its scheduler (a test, a one-off) does not
         assert home._warm_timer is None and home._kn_report is None
         home.warm()
