@@ -111,6 +111,14 @@ def test_the_kept_apps_are_things_with_their_picture(house):
     assert all(a[2] == "Bearer " + hub.token for a in faustus.asked if a[0] == "GET" and "/family/" in a[1])
 
 
+def test_opened_by_its_address_it_is_called_by_its_name(house):
+    hub, _ = house
+    hub.facet("materials").refresh("faustus", full=True)
+    home = next(f for f in hub.facets if hasattr(f, "record_open"))
+    home.record_open("hoard://faustus/miniapp/lavadoras", "", "faustus", None)
+    assert [i["title"] for i in home._resume([])["items"]] == ["Lavadoras"]
+
+
 def test_with_faustus_down_what_was_there_stays(house):
     hub, faustus = house
     facet = hub.facet("materials")

@@ -801,8 +801,10 @@ class TodayHomeFacet(Facet):
         searches = saved.list({}, limit=SAVED_SEARCHES_SHOWN)["searches"] if saved else []
         if searches:
             extras["searches"] = searches
-        names = {str(a.get("id")): a for a in apps}
+        names, things = {str(a.get("id")): a for a in apps}, self._facet("materials")
         for e in pins + opened:
+            if not e.get("title") and things is not None:             # opened by its address alone: it is called as it is called now
+                e["title"] = str((things.look(e["uri"]) or {}).get("title") or "")
             where = resolve(e["uri"], e.get("locator"), open_apps)
             e["open"] = {k: where.get(k) for k in ("ok", "exact", "app", "app_name", "action", "reason", "note",
                                                    "memory_page", "hosted_in", "guest_name") if k in where}

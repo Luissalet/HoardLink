@@ -79,7 +79,7 @@ class MiniappsFacet(Facet):
     def base(self, *, wait: bool = True) -> str:
         """Its address, at most some seconds old. Without ``wait`` it is asked for behind the answer."""
         when, found = self._seen
-        if when and time.monotonic() - when < LOOK_S:
+        if when and time.monotonic() - when < (LOOK_S if found or not wait else 2.0):      # not there a moment ago: whoever waits asks again
             return found
         if wait:
             return self._look()
