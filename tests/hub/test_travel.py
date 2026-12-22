@@ -574,6 +574,24 @@ def test_a_witness_can_keep_the_hub_from_starting(world):
 
 
 @linux
+def test_a_spark_without_services_uses_the_hands_left_there(world):
+    """Whoever goes on with the trip on a Spark where the user has no session leaves what answers as systemctl."""
+    trip = world.trip()
+    assert trip.go() is True
+    trip.stand.close()
+    hands, said = world.there / "hands", world.there / "said"
+    hands.mkdir()
+    (hands / "systemctl").write_text(f'#!/bin/sh\necho "$@" >> {said}\n[ "$2" = is-active ] && echo inactive && exit 3\nexit 0\n')
+    (hands / "systemctl").chmod(0o755)
+    assert world.call("adopt", "Spark9")["ok"]
+    told = said.read_text()
+    assert "--user restart test-front.service" in told and "--user start test-hub.service" in told
+    assert f"WorkingDirectory={world.there}/hub" in (world.there / "units" / "test-hub.service").read_text()
+    begun = world.call("begin-return", "1001")
+    assert begun["ok"] and "--user stop test-hub.service" in said.read_text()
+
+
+@linux
 def test_the_stand_in_answers_for_the_hub(world):
     import urllib.request
 

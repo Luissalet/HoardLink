@@ -59,6 +59,10 @@ RECORD = Record.of_node(HOME)
 KEPT_WITH_CODE = {"data", "venv", "node_modules", "extra", ".travel-ready"}
 os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")
 os.environ[HOME_ENV] = str(HOME)
+#: Where this user has no services of their own, whoever goes on with the trip leaves here what answers as ``systemctl`` and ``tailscale``.
+HANDS = HOME / "hands"
+if HANDS.is_dir():
+    os.environ["PATH"] = f"{HANDS}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
 
 
 def settings() -> dict[str, Any]:
@@ -473,6 +477,8 @@ WantedBy=default.target
 
 
 def unit_dir() -> Path:
+    if (HANDS / "systemctl").exists():
+        return HOME / "units"
     if settings()["runtime_units"]:
         return Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd" / "user"
     return Path(pwd.getpwuid(os.getuid()).pw_dir) / ".config" / "systemd" / "user"
@@ -523,7 +529,7 @@ def write_units(env: dict[str, str], memory_max_mb: int = 0) -> None:
 def _stay() -> None:
     """The services of a person end with their last session unless the machine is told to keep them, as the Sparks of the family's
     services already are. Asked before the handover: without it the trip would end when the PC's connection closes."""
-    if settings()["runtime_units"] or linger():
+    if settings()["runtime_units"] or (HANDS / "systemctl").exists() or linger():
         return
     user = pwd.getpwuid(os.getuid()).pw_name
     if run(["loginctl", "enable-linger"], timeout=15).returncode or not linger():

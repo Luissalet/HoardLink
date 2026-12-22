@@ -74,6 +74,11 @@ and what was written away is turned into a path of the PC. The PC's copy is only
 `hoard-travel-front` and `hoard-travel-hub`. The second one only starts while the record says that this side is in charge, and it starts
 again whatever ended it, «Stop Hub» included. `travel_node.py` documents its commands.
 
+Another Spark with a copy of that folder can go on if this one goes off: `travel_node.py adopt <Spark that went off>` there, `yield` here when
+it is back, and the PC brings the copy with the highest number. An executable `witness` in the folder is asked before the Hub starts. On a Spark
+where the user has no services, `hands/systemctl` and `hands/tailscale`, when they are there, are used in place of the real ones. Prometheus's Hoard does all of this
+(its `docs/RELAY.md`).
+
 ## For an app
 
 Nothing is needed when the manifest has `launch_hint` and `x-family.isolated_instance`. What only the app knows goes in `x-family.travel`:
