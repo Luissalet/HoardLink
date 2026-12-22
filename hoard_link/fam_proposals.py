@@ -426,6 +426,7 @@ class Kind:
     whole: bool = False
     split: Optional[Callable[[str, str, str], Optional[Iterable[Mapping[str, Any]]]]] = None
     needs: Optional[Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], Iterable[str]]] = None
+    made: Optional[Callable[[Any, str], Optional[float]]] = None
 
 
 def _uri(app: str, kind: str, ident: Any) -> str:
@@ -491,20 +492,22 @@ class Proposals:
              read: Optional[Callable[[Any, Ref], Any]] = None, title: Optional[Callable[[Any, str], str]] = None,
              label: Optional[Callable[[Any, str], str]] = None, url: Optional[Callable[[str, str], str]] = None,
              whole: bool = False, split: Optional[Callable[[str, str, str], Optional[Iterable[Mapping[str, Any]]]]] = None,
-             needs: Optional[Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], Iterable[str]]] = None) -> None:
+             needs: Optional[Callable[[Mapping[str, Any], Sequence[Mapping[str, Any]]], Iterable[str]]] = None,
+             made: Optional[Callable[[Any, str], Optional[float]]] = None) -> None:
         """Declare a type of thing. ``whole=True``: ``apply`` also creates and deletes the thing itself (empty path).
 
         ``split(path, before, after)`` cuts a changed text its own way (by element in a page, by paragraph in a chapter): it
         yields ``{"start", "end", "after"[, "label", "reason"]}`` over ``before``, in order and without overlaps, or None to
         leave it to the usual cut by sentences. ``needs(change, waiting)`` names the ids of other waiting changes this one
-        cannot do without (a style that a new element uses): keeping it keeps them too."""
-        self.kinds[name] = Kind(name, load, apply, read, title, label, url, whole, split, needs)
+        cannot do without (a style that a new element uses): keeping it keeps them too. ``made(ctx, id)`` says when the thing was
+        made (seconds since 1970), if its id does not: that tells what a call made from what it found."""
+        self.kinds[name] = Kind(name, load, apply, read, title, label, url, whole, split, needs, made)
 
     def tools(self, tools: Union[Sequence[Any], Mapping[str, Any]] = (), *, call: Optional[Callable[[Any, str, dict], Any]] = None,
               rehearse: Union[Iterable[str], Callable[[str], bool]] = (), covers: Optional[Iterable[str]] = None,
               things: Optional[Callable[..., Iterable[str]]] = None, propose: Optional[Callable[[Any, str, dict], Any]] = None,
               says: Optional[Callable[[str, dict], str]] = None, creates: Optional[Mapping[str, Any]] = None,
-              own_undo: Iterable[str] = ()) -> None:
+              own_undo: Iterable[str] = (), near: Optional[Callable[[str, dict], Iterable[str]]] = None) -> None:
         """The app's tools for the interceptor. ``call(ctx, name, arguments)`` runs one (uncapped). ``rehearse`` names those
         that write nothing but the app's database. ``covers``: the tables ``load`` reflects (``*`` allowed); a rehearsal that
         writes elsewhere is stored as a whole call instead of losing it. ``things(name, arguments, result)`` lists the
@@ -514,7 +517,8 @@ class Proposals:
         line of the tool's description). ``creates`` says which tools make a whole thing and of which type
         (``{"deck_create": "deck"}``), so that undoing one takes that thing away (:mod:`hoard_link.fam_undo`); for one that may
         find it already there, a function: ``lambda result, arguments: "deck" if result["created"] else ""``.
-        ``own_undo`` names rehearsed tools that also write something ``load`` does not show (a mark, a date worked out again):
+        ``near(name, arguments)`` lists what a call may change without naming it (the trips a pasted booking may fall into): it
+        is read before the call, for the record only. ``own_undo`` names rehearsed tools that also write something ``load`` does not show (a mark, a date worked out again):
         what they did goes back with the ``undo`` of the tool, whole. An app wired
         with ``family.install_fastapi(proposals=...)`` leaves ``tools`` and
         ``call`` out: they are its ``/api/agent/<tool>`` routes."""
@@ -525,7 +529,7 @@ class Proposals:
         self._covers = tuple(covers) if covers is not None else None
         self._things, self._translate, self._says = things, propose, says
         self._creates = dict(creates or {})
-        self._own_undo = frozenset(own_undo)
+        self._own_undo, self._near = frozenset(own_undo), near
 
     @property
     def changes(self) -> Any:

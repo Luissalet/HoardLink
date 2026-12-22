@@ -41,6 +41,10 @@ record, list and undo. Worth adding:
   that there is no record, instead of offering to delete what was there).
 - An app that only finds out what a call touches when it writes (a JSON file with everything) says how the thing was at that
   moment: `proposals.changes.was(uri, document)` in Node, `watch.docs[uri] = document` in Python. Cook and Home do.
+- `kind(…, made=lambda ctx, id: seconds)` (Node: `made: (id) => seconds`): when a thing was made, for ids that do not carry a
+  time. Then no tool has to be named in `creates`: what was made after the call began was made by it.
+- `proposals.tools(…, near=lambda name, arguments: [uris])`: what a call may change without naming it, such as the trips that
+  a pasted booking may fall into. It is read before the call, for the record only.
 - `ann(open_world=True)` on what leaves this computer. It is said before it is used (`x-undo: no` in the catalogue, `why: sent`
   in the lists).
 - `with proposals.changes.recording(tool=…, agent=…, session=…, reason=…, uris=[…]):` around the moment a background job writes.

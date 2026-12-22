@@ -163,7 +163,8 @@ export class Changes {
   /** Read the things a write may touch, just before it runs. `session` (or the agent) is who writes. */
   async begin(name, args, { session = "", uris = [] } = {}) {
     if (!this.proposals.kinds.size) return null;
-    let wanted = [...new Set([...uris, ...this.things(name, args)])];
+    let near = []; try { near = [...(this.proposals.near?.(name, args ?? {}) ?? [])]; } catch { /* the call goes on */ }
+    let wanted = [...new Set([...uris, ...this.things(name, args), ...near])];
     if (!wanted.length && session) wanted = [...(this.recent.get(session) ?? [])];     // it names a part and not the thing: the last ones of this session
     const watch = { docs: new Map(), started: Date.now(), session };
     this.watches.add(watch);
@@ -182,6 +183,8 @@ export class Changes {
   born(uri, name, started, args, result) {
     const [, , , kind, id] = uri.split("/").map(decodeURIComponent);
     if (this.makes(name, args, result) === kind) return true;
+    const made = this.proposals.kinds.get(kind)?.made;
+    if (made) { const when = made(id); return when !== null && when !== undefined && Number(when) * 1000 >= started - SLACK_MS; }
     if (typeof this.proposals.creates?.[name] === "function") return false;           // the app looked at the answer: that thing was there
     return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(id) && [...id.slice(0, 10).toUpperCase()].reduce((n, c) => n * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c), 0) >= started - SLACK_MS;
   }

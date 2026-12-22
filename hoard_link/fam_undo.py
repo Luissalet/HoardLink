@@ -617,6 +617,14 @@ class Changes:
             log.debug("things of %s not known", name, exc_info=True)
             return []
 
+    def _nearby(self, name: str, arguments: Mapping[str, Any]) -> list[str]:
+        near = getattr(self.proposals, "_near", None)
+        try:
+            return [str(uri) for uri in near(name, dict(arguments)) or []] if near is not None else []
+        except Exception:  # noqa: BLE001 - as with what it touches: the call goes on
+            log.debug("what %s may touch is not known", name, exc_info=True)
+            return []
+
     def looked(self, name: str, arguments: Mapping[str, Any], session: str) -> None:
         """An agent read something: the next write of its session that names only a part is probably about it."""
         if session:
@@ -634,7 +642,7 @@ class Changes:
         """Read the things a write may touch, just before it runs. ``session`` (or the agent) is who writes."""
         if self.proposals is None or not self.proposals.kinds:
             return None
-        wanted = list(dict.fromkeys([*uris, *self._touched(name, arguments)]))
+        wanted = list(dict.fromkeys([*uris, *self._touched(name, arguments), *self._nearby(name, arguments)]))
         if not wanted and session:                                 # it names a part and not the thing: try the last ones of this session
             wanted = list(self._recent.get(session, ()))
         docs = {}
@@ -663,6 +671,10 @@ class Changes:
         kind, ident = _parse(uri)[1:]
         if self._makes(name, arguments, result) == kind:
             return True
+        made = getattr(self._kind(uri), "made", None)
+        if made is not None:
+            when = made(self.proposals.context(), ident)
+            return when is not None and float(when) >= started - CLOCK_SLACK_S
         if callable(getattr(self.proposals, "_creates", {}).get(name)):        # the app looked at the answer: that thing was there
             return False
         return is_ulid(ident) and (id_time(ident) or 0) >= started - CLOCK_SLACK_S

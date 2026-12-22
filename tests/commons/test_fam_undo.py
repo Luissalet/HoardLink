@@ -205,6 +205,19 @@ def test_what_was_already_there_is_never_told_as_made_by_the_call(w):
     assert w.doc()["title"] == "Trimestre" and len(w.app.db.query("SELECT * FROM decks")) == 1
 
 
+def test_when_a_thing_was_made_tells_who_made_it_and_what_is_near_is_read_before(w):
+    made = {D1: 0.0}
+    w.p.kinds["deck"] = replace(w.p.kinds["deck"], made=lambda ctx, ident: made.get(ident))
+    w.p.tools(w.listed, things=lambda name, a, result: [f"hoard://demo/deck/{result['deck_id']}"] if result else [], near=lambda name, a: [URI] if name == "slide_update" else [])
+    w.write("deck_open")
+    assert [(x["steps"], x["why"]) for x in w.e.lines()] == [([], "no_record")]                     # it was made long before
+    was, w.app.make = w.app.make, lambda title: made.setdefault(was(title, "d9"), w.now) and "d9"
+    w.undo(w.write("deck_create", title="Otra"))
+    assert len(w.app.db.query("SELECT * FROM decks")) == 1
+    one = w.write("slide_update", slide_id="b", title="Uno", agent="otro", session="run-2")
+    assert [s["path"] for s in w.e.one(one)["change"]["steps"]] == ["slides/b/title"]               # the call names a slide, and the deck was near
+
+
 def test_only_a_part_of_a_write(w):
     one = w.write("slide_update", slide_id="b", title="Otro título", notes=NOTES.replace("12 %", "9 %"))
     steps = w.e.one(one)["change"]["steps"]
