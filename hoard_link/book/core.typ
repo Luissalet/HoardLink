@@ -138,7 +138,7 @@
     if "br" in c { return linebreak() }
     if "note" in c {
       if d.notes == "foot" { return footnote(inline(d, c.note)) }
-      return [#counter("endnote").step()#context super(typographic: true, str(counter("endnote").get().first()))#metadata((note: c.note)) <endnote>]
+      return { counter("endnote").step(); context super(typographic: true, str(counter("endnote").get().first())); [#metadata((note: c.note))<endnote>] }
     }
     if "c" in c { return inline(d, c.c, prev: prev) }
     return none

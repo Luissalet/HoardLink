@@ -129,3 +129,14 @@ def test_markdown_becomes_blocks():
     assert blocks[5]["align"] == ["left", "right"] and blocks[6]["stanzas"] == [["uno"], ["dos"]] and blocks[7]["fit"] == "page"
     with pytest.raises(fam_book.BookError):
         fam_book.normalize({"title": "x", "chapters": [{"blocks": [{"t": "nada"}]}]})
+
+
+def test_a_map_goes_whole_on_one_page_or_across_two(tmp_path):
+    from PIL import Image
+    Image.new("RGB", (900, 600), "#d8c8a0").save(tmp_path / "map.jpg")
+    one = {"id": "m", "kind": "map", "image": {"src": "map.jpg"}}
+    book = _novel(1)
+    alone = fam_book.render({**book, "chapters": [one, *book["chapters"]]}, tmp_path / "a.pdf", assets=tmp_path)
+    across = fam_book.render({**book, "chapters": [{**one, "spread": True}, *book["chapters"]]}, tmp_path / "b.pdf", assets=tmp_path)
+    assert across["places"]["m"]["page"] % 2 == 0
+    assert across["pages"] >= alone["pages"]

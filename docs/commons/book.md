@@ -53,7 +53,7 @@ Only `title` and `chapters` are required.
 | `lamina` | 190×250 | pictures and words: a 105 mm reading column and a 44 mm outer column of facts: Literata and Radio Canada |
 
 A chapter has `id`, `title`, `subtitle`, `label`, `number`, `head` (for the running head), `epigraph`, `image`, `aside`, and `blocks` or `markdown`.
-`kind` is `chapter`, `matter` (no number), `part`, `plate` (one picture over the whole page) or `sheet`. In `lamina`, a wide `image` opens the
+`kind` is `chapter`, `matter` (no number), `part`, `plate` (one picture over the whole page), `map` (`image` whole inside the margins; with `spread: true`, across two facing pages) or `sheet`. In `lamina`, a wide `image` opens the
 chapter from the top edge, a tall one sits in the outer corner, and `aside` `{date, place, lines: ["…", {k, v}], map, notes}` fills the outer column.
 
 Blocks: `p` (`c`, `align`), `h` (`c`, `level`), `break`, `quote` (`blocks`, `source`), `verse` (`stanzas`, `title`, `source`), `letter` (`place`,

@@ -44,6 +44,31 @@
   place(top, float: true, clearance: 0pt, plate-page(d, p))
 }
 
+// A map: whole, inside the margins, on one page or across two that face each other.
+#let map-pages(d, p, spread: false) = if not spread {
+  block(width: 100%, height: d.block-h, breakable: false, context {
+    silent; mark(get(p, "id"), kind: "image")
+    let (iw, ih) = sized(p); let foot = if get(p, "caption") != none { 2 * d.L } else { 0pt }
+    let k = calc.min(d.block-w / (iw * 1pt), (d.block-h - foot) / (ih * 1pt))
+    set align(center + horizon)
+    image(p.src, width: iw * k * 1pt, height: ih * k * 1pt, alt: get(p, "alt"))
+    if foot > 0pt { block(above: 0.5 * d.L, small(d, italic: true, inline(d, p.caption))) }
+  })
+} else {
+  pagebreak(weak: true, to: "even")
+  for half in (0, 1) {
+    block(width: 100%, height: d.block-h, breakable: false, context {
+      silent; if half == 0 { mark(get(p, "id"), kind: "image") }
+      let (iw, ih) = sized(p)
+      let k = calc.min((2 * d.W - 2 * mm(d.outside)) / (iw * 1pt), d.block-h / (ih * 1pt))
+      let (w, h) = (iw * k * 1pt, ih * k * 1pt)
+      place(horizon + left, dx: if half == 0 { d.W - w / 2 - mm(d.outside) } else { -mm(d.inside) },
+        block(width: w / 2 + if half == 0 { d.bleed } else { 0pt }, height: h, clip: true, place(top + left, dx: if half == 0 { 0pt } else { -w / 2 }, image(p.src, width: w, height: h, alt: get(p, "alt")))))
+    })
+    if half == 0 { pagebreak() }
+  }
+}
+
 // Across the whole width of the sheet, from its top edge down.
 #let top-bleed(d, p, float: true) = context {
   let (iw, ih) = sized(p)

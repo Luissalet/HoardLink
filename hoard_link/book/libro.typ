@@ -174,6 +174,7 @@
     return
   }
   if kind == "plate" { pagebreak(weak: true); plate-page(d, ch.image); pagebreak(weak: true); return }
+  if kind == "map" { pagebreak(weak: true); map-pages(d, (..ch.image, id: get(ch, "id")), spread: get(ch, "spread", default: false)); pagebreak(weak: true); return }
   if kind == "sheet" { pagebreak(weak: true); sheet(d, ch); pagebreak(weak: true); return }
   let to = get(ch, "open", default: d.open)
   if to == "recto" { pagebreak(weak: true, to: "odd") } else if to != "run" { pagebreak(weak: true) } else { block(height: 2 * d.L) }
