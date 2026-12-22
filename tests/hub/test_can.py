@@ -183,6 +183,8 @@ def test_what_a_page_is_for_is_also_an_answer():
     best = _plans("quiero jugar mi novela", cat)[0]
     assert best.ability.key == "place:book:walk" and best.thing["title"] == "Costa de Valdehierro" and best.sure
     assert _plans("elige los colores de las pinturas", cat)[0].thing is None
+    asked = _noted({"app": "book", "id": "part", "says": says("Haz una presentación con tu capítulo"), "try": {"ask": says("Haz una presentación del último capítulo")}})      # what Faustus has to do comes after what is done by itself
+    assert _plans("hazme una presentación con el capítulo 3", _catalogue(more=asked))[0].ability.tool == "deck_from_markdown"
     assert _plans("quiero imprimir el mapa de mi novela", cat)[0].ability.key == "workshop:relief"
     assert "place:book:walk" not in [p.ability.key for p in _plans("quiero jugar mi novela", cat, [t for t in THINGS if t["kind"] != "map"])]      # nothing of his to open it with
 

@@ -763,7 +763,7 @@ class Catalogue:
                 more += HOUSE
             if into is not None and into["uri"] in places:            # it says where it has to go
                 more += 0.15
-            if ability.source == "place":                             # it is one touch away, and needs nobody
+            if ability.source == "place" and ability.extra["note"]["try"].get("open"):      # it is one touch away, and needs nobody
                 more += 0.08
             if ability.source == "tool":                              # and later still one whose only sentence is written for a model
                 less += TOOL + (0.0 if asked.asks else 0.03 if ability.reads else 0.0) + (0.06 if ability.does["es"] == ability.does["en"] else 0.0)
