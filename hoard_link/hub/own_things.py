@@ -40,8 +40,8 @@ _TOLD = re.compile(r"^(?:le[ií]d|read\b|abiert|opened\b|guardad|saved\b|visto|s
 #: Kinds that are a robot's finds, for apps whose manifest does not say it yet.
 GATHERED = frozenset({("darwin", "source"), ("coase", "source")})
 #: What the agents keep for themselves: how they do things and what they say to each other.
-AGENTS = frozenset("skill skills procedure playbook memory memo agent agent-note agent_note prompt rule thread space ticket handoff".split())
-AGENT_APPS = frozenset({"mopple", "hub"})
+AGENTS = frozenset("skill skills procedure playbook agent agent-note agent_note handoff".split())
+AGENT_APPS = frozenset({"mopple", "hub", "agora"})
 #: Who only carries a parcel.
 CARRIERS = ("correos", "correosexpress", "correos express", "seur", "mrw", "gls", "dhl", "ups", "fedex", "tipsa", "nacex", "ctt", "ctt express", "celeritas", "inpost", "dpd",
             "zeleris", "envialia", "sending", "ecoscooting", "paack", "boyaca", "asm", "royal mail", "usps", "chronopost", "colissimo", "evri", "poste italiane")
@@ -140,7 +140,7 @@ def names_nothing(name: Any, billed: Iterable[str] = ()) -> bool:
     real = [w for w in words if w not in SMALL and not w.isdigit()]
     if len(real) == 1 and (real[0] in _PLAIN or real[0].removesuffix("s") in _PLAIN):
         return True
-    if not real or is_address(text) or all(w in LABELS or w in NETWORKS or len(w) < 2 for w in real) or _COMPANY.search(text):
+    if not real or is_address(text) or all(w in LABELS or w in NETWORKS or len(w) < 3 for w in real) or _COMPANY.search(text):
         return True
     if _DOMAIN.search(text) and len(real) <= 3:
         return True

@@ -24,7 +24,7 @@ def test_a_label_a_network_or_a_shop_names_nothing():
     billed = own.issuers([{"type": "document", "title": "Cerezo Mascotas S.L.U., Factura, A-001", "summary": ""}, {"type": "expense", "title": "Frutas Olmo", "summary": "12 €"},
                           {"type": "document", "title": "Luz, más luz", "summary": "Ensayo"}, {"type": "product", "kind": "shipment", "title": "Botica Abedul", "summary": "En camino"}])
     assert billed == {"cerezo mascotas s l u", "frutas olmo", "botica abedul"}
-    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026", "Job", "Tasks", "MRW", "Correos Express", "Correos Express, tarde", "Botica Abedul"):
+    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026", "AI", "Job", "Tasks", "MRW", "Correos Express", "Correos Express, tarde", "Botica Abedul"):
         assert own.names_nothing(bad, billed), bad
     for good in ("La sal y el faro", "Reforma de la cocina", "Exámenes de julio", "Luz", "Correo de la abuela", "El trabajo de Olmo"):
         assert not own.names_nothing(good, billed), good
@@ -32,7 +32,7 @@ def test_a_label_a_network_or_a_shop_names_nothing():
 
 def test_what_the_agents_keep_for_themselves_is_theirs():
     assert own.kind_apart(1, 1, 0, type_="text", key=("mopple", "skill")) == own.kind_apart(3, 3, 0, key=("anyapp", "procedure")) == own.kind_apart(2, 2, 0, key=("hub", "thread")) == "found"
-    assert own.kind_apart(1, 1, 0, type_="text", key=("anyapp", "note")) == ""
+    assert own.kind_apart(1, 1, 0, type_="text", key=("anyapp", "note")) == own.kind_apart(4, 4, 0, key=("anyapp", "space")) == ""
 
 
 def test_a_view_with_nothing_in_it_is_told():
