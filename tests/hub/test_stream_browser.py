@@ -112,7 +112,7 @@ def tabs(tmp_path):
 def test_eight_tabs_share_one_connection_and_none_misses_an_event(tabs):
     for path in ("/", "/#hub/home", "/#hub/pending_decisions", "/#hub/map", "/map", "/#hub/today", "/#hub/projects", "/#hub/events"):
         tabs.add(path)
-    assert tabs.streams() == 1
+    assert tabs.streams() == 1 and tabs.pages[-1].locator("#events-live").inner_text() == "● en vivo"
     for page in tabs.pages:                                                          # with a connection each, the seventh never answered
         assert page.evaluate("fetch('/api/events?limit=1&n=' + Math.random()).then(r => r.status)") == 200
     tabs.tell()

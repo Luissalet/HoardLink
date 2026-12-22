@@ -160,11 +160,10 @@
   // Live tail: the stream of pulse.js says that there is something, and this reads what is new since the last one.
   function connectSse() {
     if (window.__hubEventPoll) return;
+    window.hubEvents?.state((on) => { $("#events-live").textContent = t(on ? "live_on" : "live_off"); $("#events-live").classList.toggle("off", !on); });
     window.__hubEventPoll = hubPulse(2500, async () => {
       let r;
       try { r = await api(`/api/events?since_id=${lastId}&limit=200&order=asc`); } catch (e) { r = { ok: false }; }
-      $("#events-live").textContent = r.ok ? t("live_on") : t("live_off");
-      $("#events-live").classList.toggle("off", !r.ok);
       if (!r.ok || !r.events || !r.events.length) return;
       for (const ev of r.events) { events.unshift(ev); lastId = Math.max(lastId, ev.id); }
       events = events.slice(0, MAX_ROWS);
