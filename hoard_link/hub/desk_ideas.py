@@ -10,12 +10,15 @@ import unicodedata
 from collections import Counter, defaultdict
 from typing import Any, Iterable, Mapping, Sequence
 
+from .own_things import LABELS, is_billed, issuers, names_nothing
+
 #: What a person makes or keeps to work with. Movements, contacts, stock and dates are records: they never start a project.
 WORKS = {"text", "document", "deck", "image", "audio", "video", "voice", "mesh", "print", "page", "link", "code", "design", "style",
          "character", "quote", "table", "recipe", "game"}
 #: Apps whose tables are their own books.
 BOOKS = {"ledger", "homehoard", "people"}
 FEW, MANY, DAYS = 3, 40, 24
+WHOLE = 150                          # the most that a kind of thing in a month («Exámenes de julio») can gather
 _STOP = set("""para como este esta esto estos estas desde hasta sobre entre cada todo toda todos todas pero porque cuando donde quien cual
 con sin por los las del una uno unos unas que mas muy hay fue son ser era sus nos les the and for with from into about your this that these
 those what when where which who how more very was are his her our their hoja nota notas lista tabla foto fotos imagen imagenes video videos
@@ -24,7 +27,17 @@ fichero proyecto audio texto dibujo plano pieza note notes list table photo phot
 part copy new test draft report summary page file project text untitled titulo enero febrero marzo abril mayo junio julio agosto septiembre
 octubre noviembre diciembre january february march april june july august september october november december lunes martes miercoles jueves
 viernes sabado domingo monday tuesday wednesday thursday friday saturday sunday madrid spain""".split())
+_STOP |= LABELS
 _WORD = re.compile(r"[^\W\d_][\w'’-]*", re.U)
+#: What there are many of, and how a month of them is called.
+_COUNTED = {"examen": ("Exámenes de {}", "es"), "ejercicio": ("Ejercicios de {}", "es"), "practica": ("Prácticas de {}", "es"), "apunte": ("Apuntes de {}", "es"),
+            "clase": ("Clases de {}", "es"), "tema": ("Temas de {}", "es"), "acta": ("Actas de {}", "es"), "reunion": ("Reuniones de {}", "es"), "carta": ("Cartas de {}", "es"),
+            "foto": ("Fotos de {}", "es"), "informe": ("Informes de {}", "es"), "receta": ("Recetas de {}", "es"), "trabajo": ("Trabajos de {}", "es"), "viaje": ("Viajes de {}", "es"),
+            "exam": ("{} exams", "en"), "exercise": ("{} exercises", "en"), "lecture": ("{} lectures", "en"), "meeting": ("{} meetings", "en"), "letter": ("{} letters", "en"),
+            "photo": ("{} photos", "en"), "report": ("{} reports", "en"), "recipe": ("{} recipes", "en"), "trip": ("{} trips", "en")}
+_MONTHS = ("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(),
+           "january february march april may june july august september october november december".split())
+_ARTICLES = {"el", "la", "los", "las", "un", "una", "the", "a", "an"}
 
 
 def fold(text: Any) -> str:
@@ -49,6 +62,28 @@ def names(title: str) -> dict[tuple[str, ...], str]:
     return out
 
 
+def month_of_them(title: str) -> dict[tuple[str, ...], str]:
+    """«examen 15 julio modelo C resuelto» is one of the exams of July."""
+    words = [fold(m.group(0)) for m in _WORD.finditer(title)]
+    out: dict[tuple[str, ...], str] = {}
+    for word in words:
+        said = _COUNTED.get(word) or _COUNTED.get(stem(word)) or _COUNTED.get(word.removesuffix("es"))
+        if said is None:
+            continue
+        for months, lang in zip(_MONTHS, ("es", "en")):
+            month = next((m for m in words if m in months), None)
+            if month and said[1] == lang:
+                out[("#" + said[0], month)] = said[0].format(month if lang == "es" else month.capitalize())
+    return out
+
+
+def subject(title: str, root: str) -> bool:
+    """Whether that word is what the title is about: it opens it, it has its article, or it is written as a name in the middle."""
+    words = [m.group(0) for m in _WORD.finditer(title)]
+    first = next((w for w in words if fold(w) not in _ARTICLES), "")
+    return stem(first) == root or any(stem(w) == root and (w[:1].isupper() or fold(before) in _ARTICLES) for before, w in zip(words, words[1:]))
+
+
 def key_of(project: str, words: Sequence[str]) -> str:
     return hashlib.sha1((project + "|" + " ".join(words)).encode("utf-8")).hexdigest()[:12]
 
@@ -58,7 +93,9 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
     """``rows``: loose and placed things alike (``uri, app, kind, type, title, made_from``). ``taken``: the addresses already in a
     project. ``refused``: ids the person said no to. ``day_of(row)`` gives the day number of a row."""
     taken, refused = set(taken), set(refused)
-    loose = [r for r in rows if r["uri"] not in taken and r.get("type") in WORKS and r.get("app") not in BOOKS][:4000]
+    loose = [r for r in rows if r["uri"] not in taken and r.get("type") in WORKS and r.get("app") not in BOOKS]
+    billed = issuers(loose)
+    loose = [r for r in loose if not is_billed(r, billed)][:4000]                      # what a shop sent is kept, not worked on
     found: dict[tuple[str, ...], list[Mapping[str, Any]]] = defaultdict(list)
     written: dict[tuple[str, ...], Counter] = defaultdict(Counter)
     for row in loose:
@@ -73,6 +110,11 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
         if source in by_uri:
             family[source].add(row["uri"])
             family[row["uri"]].add(source)
+    monthly: dict[tuple[str, ...], list[Mapping[str, Any]]] = defaultdict(list)
+    for row in loose:
+        for words, text in month_of_them(str(row.get("title") or "")).items():
+            monthly[words].append(row)
+            written[words][text] += 1
     known = {}
     for p in projects:
         for words in names(str(p.get("title") or "")):
@@ -85,6 +127,9 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
                 continue
             ranked.append((3.0 * len(rows_) + 5 * len(words), words, rows_, known[words]))
             continue
+        if names_nothing(written[words].most_common(1)[0][0], billed) or sum(
+                len(words) > 1 or subject(str(r.get("title") or ""), words[0]) for r in rows_) < .5 * len(rows_):      # «resuelto», a shop: they share it and it names nothing
+            continue
         rows_ = _together(rows_, day_of)
         apps = {(r["app"], r["kind"]) for r in rows_}
         if len({re.sub(r"[\W\d_]+", " ", fold(r.get("title"))).strip() for r in rows_}) < FEW:      # «Factura 12», «Factura 13»: a series
@@ -92,6 +137,10 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
         if not FEW <= len(rows_) <= MANY or len(rows_) > max(12, len(loose) * 0.2) or (len(apps) < 2 and len(rows_) < 4):
             continue
         ranked.append((len(rows_) * (1.8 if len(words) > 1 else 1.0) * (1 + 0.6 * (len(apps) - 1)), words, rows_, None))
+    for words, rows_ in monthly.items():
+        rows_ = _together(rows_, day_of)
+        if FEW < len(rows_) <= WHOLE:
+            ranked.append((len(rows_) * 1.8, words, rows_, None))
     ranked.sort(key=lambda r: (-r[0], r[1]))
     out, used = [], set()
     for _score, words, rows_, project in ranked:

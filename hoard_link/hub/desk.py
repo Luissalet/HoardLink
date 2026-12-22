@@ -465,7 +465,7 @@ class DeskFacet(Facet):
                     logger.debug("the matters could not be read", exc_info=True)
             refused = {r["key"] for r in self.db.query("SELECT key FROM hidden WHERE what='idea'")}
             quiet = set(desk["quiet"])
-            found = groups([r for r in rows if f"{r['app']}/{r['kind']}" not in quiet and r["type"] != "data"], projects, taken=taken, refused=refused,
+            found = groups([r for r in rows if f"{r['app']}/{r['kind']}" not in quiet and r["type"] != "data" and not r.get("apart")], projects, taken=taken, refused=refused,
                            day_of=lambda r: seconds(r.get("updated")) / 86400)
             self._ideas = (time.time(), found)
         return {"ok": True, "ideas": found}
