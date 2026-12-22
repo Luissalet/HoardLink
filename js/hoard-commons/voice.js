@@ -21,14 +21,14 @@ const FAMILY = new URL('.', import.meta.url).pathname;
 // «sí,» ends in a letter that \b does not count as one.
 const TEXT = {
   es: {
-    talk: 'Hablar', hold: 'Mantén pulsado y habla', listening: 'Escuchando', opening: 'Abriendo el micrófono', thinking: 'Entendiendo', doing: 'Haciendo', letGo: 'Suelta para verlo', letGoCancel: 'Suelta para cancelar',
+    talk: 'Hablar', hold: 'Mantén pulsado y habla', listening: 'Escuchando', opening: 'Abriendo el micrófono', thinking: 'Entendiendo', doing: 'Haciendo', letGo: 'Suelta para verlo', orType: 'O escríbelo aquí', letGoCancel: 'Suelta para cancelar',
     said: 'Lo que has dicho', cancel: 'Cancelar', close: 'Cerrar', doIt: 'Hacerlo', doAll: (n) => `Hacer las ${n}`, undo: 'Deshacer', undone: 'Deshecho', free: 'Manos libres', aloud: 'Responder en voz alta', or: 'o', again: 'Reintentar',
     denied: 'El navegador no deja usar el micrófono. Se cambia en el candado de la dirección', none: 'No hay ningún micrófono conectado', insecure: 'El micrófono solo funciona en la dirección segura (https) o en este equipo',
     busy: 'Otro programa está usando el micrófono', off: 'No puedo escuchar ahora', yes: /^(?:s[ií]|vale|hazlo|adelante|venga|ok(?:ay)?|claro|de acuerdo|perfecto|conf[ií]rmalo|eso es)(?![\p{L}\p{N}])/iu, no: /^(?:no|cancela|d[ée]jalo|para|olv[ií]dalo|nada)(?![\p{L}\p{N}])/iu,
     stop: /^(?:termina(?:r)?|para de escuchar|deja de escuchar|adi[óo]s|cierra)(?![\p{L}\p{N}])/iu, dropped: 'Cancelado', alone: 'Sin conexión: se guarda', kept: 'Guardado. Se mira al volver la conexión', saying: 'Respondiendo', ended: 'Fin de manos libres',
   },
   en: {
-    talk: 'Talk', hold: 'Hold and talk', listening: 'Listening', opening: 'Opening the microphone', thinking: 'Understanding', doing: 'Doing it', letGo: 'Let go to see it', letGoCancel: 'Let go to cancel',
+    talk: 'Talk', hold: 'Hold and talk', listening: 'Listening', opening: 'Opening the microphone', thinking: 'Understanding', doing: 'Doing it', letGo: 'Let go to see it', orType: 'Or type it here', letGoCancel: 'Let go to cancel',
     said: 'What you said', cancel: 'Cancel', close: 'Close', doIt: 'Do it', doAll: (n) => `Do all ${n}`, undo: 'Undo', undone: 'Undone', free: 'Hands free', aloud: 'Answer aloud', or: 'or', again: 'Try again',
     denied: 'The browser does not allow the microphone. Change it at the padlock of the address', none: 'No microphone is connected', insecure: 'The microphone only works at the secure address (https) or on this computer',
     busy: 'Another program is using the microphone', off: 'I cannot listen now', yes: /^(?:yes|yeah|yep|do it|go ahead|ok(?:ay)?|sure|fine|please do|confirm)(?![\p{L}\p{N}])/iu, no: /^(?:no|cancel|leave it|stop|forget it|nothing)(?![\p{L}\p{N}])/iu,
@@ -260,7 +260,7 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
   const no = el('button.h-btn.h-btn-0', { type: 'button', onclick: () => box.close() }, t('cancel')); const yes = el('button.h-btn.h-btn-1', { type: 'button', hidden: true, onclick: () => run() }, t('doIt'));
   panel.append(canvas, words, list, el('div.pie-v', null, again, aloud, freeKey, el('span.crece', null, says), no, yes));
   const show = (name, line = '') => {
-    state = name; canvas.hidden = name !== 'listening' && name !== 'opening'; words.readOnly = !['plan', 'error', 'idle'].includes(name); says.textContent = line; yes.hidden = name !== 'plan' || !plan?.confirm;
+    state = name; canvas.hidden = name !== 'listening' && name !== 'opening'; words.readOnly = !['plan', 'error', 'idle'].includes(name); words.placeholder = words.readOnly ? (name === 'listening' ? t('listening') : '…') : t('orType'); says.textContent = line; yes.hidden = name !== 'plan' || !plan?.confirm;
     no.textContent = t(plan && !plan.confirm && name === 'plan' ? 'close' : 'cancel');
   };
   const useful = () => (plan?.steps || []).filter((s) => s.ok && s.waits && !left.has(s.n));
