@@ -376,3 +376,7 @@ body[data-section=mesa] #facet-modes{display:none}
 /* The photo of a page, seen from its corner: lines of text and not dust */
 .nf .mm.hoja{place-items:start}.nf .mm.hoja img{width:240%;height:auto;max-width:none;object-fit:initial}
 .sec.vt-ido:has(>hoard-place:not(:defined)){display:none}
+/* Half a window: the bar of what is chosen loses its keys first and then its words, and the top bar what Settings also has */
+@media (max-width:1420px) and (min-width:761px){.mz-flot .h-tecl{display:none}}
+@media (max-width:1040px) and (min-width:761px){.mz-flot .pal{display:none}.mz-flot .h-btn{padding:0 9px}.mz-top [data-hub-capture]{font-size:0;gap:0;padding:0 8px}.mz-flot b{max-width:140px}#hub-lang,#hub-theme{display:none!important}.mz-secc a{padding:0 6px}}
+@media (max-width:900px) and (min-width:761px){.mz-secc a{padding:0 5px;font-size:var(--hoard-f1)}#hub-talk{display:none!important}.mz-top .md-current{max-width:84px;overflow:hidden}}

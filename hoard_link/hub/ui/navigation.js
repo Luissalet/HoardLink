@@ -198,7 +198,7 @@
   // On a phone the column is out of sight: its pages become a strip under the title.
   function contextTools() {
     const box = $('#hub-context-tools'), key = columnOf(activeView()); box.replaceChildren();
-    if (key === 'apps' && activeView() === 'apps' && appsColumn && matchMedia('(max-width:760px)').matches) {
+    if (key === 'apps' && activeView() === 'apps' && appsColumn && matchMedia('(max-width:980px)').matches) {
       box.hidden = false; box.append(appsColumn);
       if (hasPage('can') && !appsColumn.querySelector('a')) appsColumn.append(link(pageLabel('can'), '#hub/can'));
       return;

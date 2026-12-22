@@ -125,7 +125,7 @@ function toProject(at) {
 }
 function float() {
   const f = $('.mz-flot', root), l = chosen(); f.hidden = !l.length; if (!l.length) return;
-  const h = `<b class="corta">${esc(l.length === 1 ? l[0].title : `${l.length} ${tr('cosas', 'things')}`)}</b>` + acts().filter(a => a.when(l) && ['look', 'ask', 'order', 'move', 'open'].includes(a.id)).filter(a => a.id !== 'open' || l.length === 1).map(a => `<button type="button" class="h-btn h-btn-0" data-f="${a.id}">${icon(a.icon)}${esc(L(a.title).replace(' en su app', '').replace(' in its app', ''))}${a.keys ? `<span class="h-tecl">${esc(a.keys)}</span>` : ''}</button>`).join('') + `<button type="button" class="h-btn h-btn-0 h-btn-i" data-f="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-f="x" aria-label="${tr('Soltar', 'Clear')}">${icon('x')}</button>`;
+  const h = `<b class="corta">${esc(l.length === 1 ? l[0].title : `${l.length} ${tr('cosas', 'things')}`)}</b>` + acts().filter(a => a.when(l) && ['look', 'ask', 'order', 'move', 'open'].includes(a.id)).filter(a => a.id !== 'open' || l.length === 1).map(a => `<button type="button" class="h-btn h-btn-0" data-f="${a.id}" title="${esc(L(a.title))}">${icon(a.icon)}<span class="pal">${esc(L(a.title).replace(' en su app', '').replace(' in its app', ''))}</span>${a.keys ? `<span class="h-tecl">${esc(a.keys)}</span>` : ''}</button>`).join('') + `<button type="button" class="h-btn h-btn-0 h-btn-i" data-f="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-f="x" aria-label="${tr('Soltar', 'Clear')}">${icon('x')}</button>`;
   write(f, h);
 }
 
