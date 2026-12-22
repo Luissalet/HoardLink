@@ -206,7 +206,7 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 page.get_by_label('Cuando…', exact=True).select_option('hub.app.started')
                 page.get_by_label('Aplicación afectada', exact=True).select_option('writer')
                 page.get_by_label('Acción', exact=True).select_option('start_app')
-                page.get_by_label('Aplicación', exact=True).select_option('writer')
+                page.locator('select[name="app"]').select_option('writer')
                 page.get_by_label('Nombre', exact=True).fill('Abrir Writer al iniciar una app')
                 page.get_by_label('Activada', exact=True).uncheck()
                 assert not page.locator('#edit-fields textarea:visible').count()
