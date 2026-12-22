@@ -101,14 +101,22 @@ function group() {
 }
 // Movements, contacts, stock and dates are records: loose, they do not stand beside a chapter or a part.
 const RECORD = new Set(['expense', 'item', 'contact', 'product', 'deadline', 'task', 'card', 'data', 'place', 'link', 'quote']), BOOKS = new Set(['ledger', 'homehoard', 'people']);
-export const record = t => !t.pid && (RECORD.has(t.type) || BOOKS.has(t.app));
+export const record = t => !t.pid && (RECORD.has(t.type) || BOOKS.has(t.app) || t.apart === 'log');
+/** What a robot gathered to read (own_things.py): it is there, after everything of the person's. */
+export const gathered = t => t.apart === 'found' && !t.pid;
+/** Of several kinds, one of each in turn, the most recent of each first: no kind takes the whole place. */
+export function mixed(list, max = Infinity, kind = t => t.app + '/' + t.kind) {
+  const by = new Map(); for (const t of list) { const k = kind(t); by.has(k) ? by.get(k).push(t) : by.set(k, [t]); }
+  const lines = [...by.values()], out = []; for (let i = 0; out.length < Math.min(max, list.length); i++) for (const l of lines) if (l[i] && out.length < max) out.push(l[i]);
+  return out;
+}
 /** How the desk is laid out: what was chosen, or by project once enough of what is made here is in one. */
 let auto = [];
 export function grouping() {
   if (V.group !== 'auto') return V.group; if (auto[0] !== D.turn) auto = [D.turn, natural()]; return auto[1];
 }
 function natural() {
-  let all = 0, placed = 0; for (const t of D.things) if (!record(t) && !hiddenThing(t) && !D.pby.has(t.uri)) { all++; if (t.pid) placed++; }
+  let all = 0, placed = 0; for (const t of D.things) if (!record(t) && !gathered(t) && !hiddenThing(t) && !D.pby.has(t.uri)) { all++; if (t.pid) placed++; }
   return placed >= 6 && placed >= all * .4 ? 'project' : 'recent';
 }
 export const hiddenThing = t => (D.hid ||= new Set(D.desk.hidden || [])).has(t.uri) || (D.qui ||= new Set(D.desk.quiet || [])).has(t.app + '/' + t.kind);
@@ -271,7 +279,7 @@ export async function goTo(day) {
   if (!day || day >= today()) { dayReq++; if (D.day) { D.day = D.past = null; V.sel = new Set([...V.sel].filter(u => D.by.has(u))); say('day'); say('things'); } return; }
   D.day = day; const mine = ++dayReq; say('day');
   const r = await api('/api/desk/at?day=' + day); if (mine !== dayReq) return;
-  D.past = (r.things || []).map(t => { const x = slim(t), n = D.by.get(t.uri); x.type_label ||= n?.type_label || D.labels.get(t.type); x.app_name ||= n?.app_name || D.apps.get(t.app)?.name || t.app; x.past = true; return x; });
+  D.past = (r.things || []).map(t => { const x = slim(t), n = D.by.get(t.uri); x.type_label ||= n?.type_label || D.labels.get(t.type); x.app_name ||= n?.app_name || D.apps.get(t.app)?.name || t.app; x.apart ||= n?.apart; x.past = true; return x; });
   const placed = D.desk.placements || {};
   for (const t of D.past) { const n = D.by.get(t.uri); t.pid = n ? n.pid : t.uri in placed ? placed[t.uri] : [...D.pby.values()].find(p => t.project?.title && norm(p.title) === norm(t.project.title))?.id || null; }
   V.sel = new Set([...V.sel].filter(u => D.past.some(t => t.uri === u))); say('day'); say('things');

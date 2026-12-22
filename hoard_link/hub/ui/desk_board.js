@@ -1,7 +1,7 @@
 // The shelves and the day list. Places are computed for everything; only the rows in view exist in the page.
 import {$, addDays, appName, clamp, dateOf, dayName, el, esc, hour, icon, L, lang, mark, phone, plural, today, tr, steps, write} from '/ui/desk_text.js';
 import {flip, glow} from '/api/family/motion.js';
-import {all, D, facts, forget, grouping, learn, preview, ratioOf, record, underway, heirs, seen, shown, study, V, origin} from '/ui/desk_data.js';
+import {all, D, facts, forget, gathered, grouping, learn, mixed, preview, ratioOf, record, underway, heirs, seen, shown, study, V, origin} from '/ui/desk_data.js';
 
 // Before its preview is known, a thing takes the shape its material usually has. [width/height, area]
 const SHAPE = {text: [.76, 1], quote: [1.35, .8], document: [.72, 1], deck: [1.78, 1.35], table: [1.35, 1.35], image: [1.4, 1.3], audio: [2.3, 1.05], video: [1.78, 1.35], voice: [2.3, .8], mesh: [1.25, 1.25], print: [1.25, 1.2], page: [1.2, 1.1], link: [1.7, .72], code: [1.3, 1.05], design: [1.35, 1.3], miniapp: [.72, 1.1], style: [1.5, .8], character: [.8, .95], place: [1.35, 1.1], task: [1, .9], deadline: [1.55, .72], contact: [1.6, .68], expense: [1.6, .68], product: [1.35, .85], item: [1.2, .85], recipe: [.8, .95], game: [1.5, 1], card: [1.5, .72], model: [1.6, .75], data: [1.5, .75]};
@@ -40,13 +40,32 @@ function buckets(list) {
 // shelf, each app's in one line: «14 gastos, 212 €». Both open in place.
 const free = () => V.pile || V.q || V.type || V.app;
 const where = s => ({from: s.from, to: s.to, where: s.title, pid: s.pid});
-function piles(list, section) {
-  if (free()) return list.map(t => ({t, key: t.uri}));
-  const n = new Map(), kind = t => t.app + '/' + t.kind; for (const t of list) n.set(kind(t), (n.get(kind(t)) || 0) + 1);
-  const done = new Set(), out = [];
+const kindOf = t => t.app + '/' + t.kind, loose = t => ({t, key: t.uri});
+const byKind = list => { const by = new Map(); for (const t of list) { const k = kindOf(t); by.has(k) ? by.get(k).push(t) : by.set(k, [t]); } return by; };
+const pile = (left, all, section) => { const t = left[0], k = kindOf(t); return {t, key: 'pile:' + section.id + ':' + k, pile: {key: section.id + '|' + k, app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), n: left.length, more: left.length < all.length, ...where(section)}}; };
+const FEW = 4; // fewer than these left over are not worth a pile
+/** What stands on the shelves of a section. If everything fits in `rows`, everything, as it came. If not, one of each kind in
+ *  turn until they are full, and what is left of each kind in a pile at the end. */
+function fill(s, rows, W, gap) {
+  const jobs = s.items || [], made = s.made || []; if (free()) return [...jobs, ...made.map(loose)];
+  const shelves = l => { let n = 1, x = 0; for (const i of l) { const [w] = size(i.t, W); if (x && x + w > W) { n++; x = 0; } x += w + gap; } return n; };
+  const most = rows * Math.ceil(W / (V.size * .56 + gap)), kinds = byKind(made);
+  if (made.length <= most) { const whole = [...jobs, ...made.map(loose)]; if (shelves(whole) <= rows) return whole; }
+  const turn = mixed(made, most, kindOf);
+  for (let n = turn.length; ; n--) {
+    const l = turn.slice(0, n), on = new Map(), out = [...jobs, ...l.map(loose)], piles = [];
+    for (const t of l) on.set(kindOf(t), (on.get(kindOf(t)) || 0) + 1);
+    for (const [k, all] of kinds) { const left = all.slice(on.get(k) || 0); if (left.length >= FEW) piles.push(pile(left, all, s)); else out.push(...left.map(loose)); }
+    if (!n || shelves([...out, ...piles]) <= rows) return [...out, ...piles];
+  }
+}
+/** In the list, the last three of a long kind and the rest in one line. */
+function lines(list, section) {
+  if (free()) return list.map(loose);
+  const kinds = byKind(list), seen = new Map(), out = [];
   for (const t of list) {
-    if (n.get(kind(t)) < 9) out.push({t, key: t.uri});
-    else if (!done.has(kind(t))) { done.add(kind(t)); out.push({t, key: 'pile:' + section.id + ':' + kind(t), pile: {key: section.id + '|' + kind(t), app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), n: n.get(kind(t)), ...where(section)}}); }
+    const all = kinds.get(kindOf(t)), n = seen.get(kindOf(t)) || 0; seen.set(kindOf(t), n + 1);
+    if (all.length < 9 || n < 3) out.push(loose(t)); else if (n === 3) out.push(pile(all.slice(3), all, section));
   }
   return out;
 }
@@ -55,27 +74,33 @@ function sum(list) {
   let total = 0, coin = ''; for (const t of list) { const m = AMOUNT.exec(t.summary || ''); if (!m) return ''; if (coin && coin !== m[2]) return ''; coin = m[2]; const x = m[1].replace(/[−]/g, '-').replace(/\s/g, ''); total += Math.abs(parseFloat(/,\d{1,2}$/.test(x) ? x.replace(/\./g, '').replace(',', '.') : x.replace(/,/g, ''))) || 0; }
   return coin ? total.toLocaleString(lang() === 'es' ? 'es-ES' : 'en-GB', {maximumFractionDigits: total < 100 ? 2 : 0, minimumFractionDigits: 0}) + ' ' + (coin === 'EUR' ? '€' : coin) : '';
 }
+// What a machine logs goes by the name its app gives it: «2 incidencias».
+const many = t => { if (t.apart !== 'log') return plural(t.type, t.type_label); const n = L(t.type_label) || plural(t.type); return /s$/i.test(n) ? n : n + (lang() !== 'es' || /[aeiouáéó]$/i.test(n) ? 's' : 'es'); };
 function rest(list, section) {
   const by = new Map(); for (const t of list) { const k = t.app + '|' + t.type; by.has(k) ? by.get(k).push(t) : by.set(k, [t]); }
-  return [...by].map(([k, l]) => { const t = l[0], add = t.type === 'expense' ? sum(l) : '', one = l.length === 1; return {k, t, one, text: one ? t.title : `${l.length.toLocaleString('es-ES')} ${plural(t.type, t.type_label).toLowerCase()}`, more: one ? add || '' : add, pile: {key: section.id + '|' + k, app: t.app, type: t.type, label: plural(t.type, t.type_label), n: l.length, ...where(section)}}; });
+  return [...by].map(([k, l]) => { const t = l[0], add = t.type === 'expense' ? sum(l) : '', one = l.length === 1; return {k, t, one, text: one ? t.title : `${l.length.toLocaleString('es-ES')} ${many(t).toLowerCase()}`, more: one ? add || '' : add, pile: {key: section.id + '|' + k, app: t.app, type: t.type, label: plural(t.type, t.type_label), n: l.length, ...where(section)}}; });
 }
-const part = (l, section) => { if (free()) return {items: piles(l, section)}; const made = [], books = []; for (const t of l) (record(t) ? books : made).push(t); return {items: piles(made, section), rest: books.length ? rest(books, section) : null}; };
+// Loose records stand on the shelf only where there is room left beside what is made; the others stay below it, in words.
+const STANDS = new Set(['link', 'quote', 'place', 'contact', 'product', 'task', 'deadline', 'item', 'card']);
+const part = l => { if (free()) return {made: l, books: []}; const made = [], books = []; for (const t of l) (record(t) ? books : made).push(t); return {made, books}; };
+const inWords = s => s.books?.length ? rest(s.books, s) : null;
+const afterAll = l => l.length ? [{id: 'found', title: tr('Recogido por los agentes', 'Gathered by the agents'), n: l.length, made: l, books: [], from: l.at(-1).day, to: l[0].day, few: true}] : [];
 export function sections() {
-  const list = shown();
-  if (V.view === 'list') { const by = new Map(); for (const t of list) { if (!by.has(t.day)) by.set(t.day, []); by.get(t.day).push(t); } return [...by].map(([d, l]) => { const x = {id: 'l:' + d, title: dayName(d), n: l.length, from: d, to: d}; return {...x, ...part(l, x)}; }); }
+  const every = shown(), list = free() ? every : every.filter(t => !gathered(t)), found = afterAll(free() ? [] : every.filter(gathered));
+  if (V.view === 'list') { const by = new Map(); for (const t of list) { if (!by.has(t.day)) by.set(t.day, []); by.get(t.day).push(t); } return [...by].map(([d, l]) => { const x = {id: 'l:' + d, title: dayName(d), n: l.length, from: d, to: d}; const {made, books} = part(l); return {...x, items: lines(made, x), books}; }).concat(found.map(x => ({...x, items: lines(x.made, x)}))); }
   const pend = underway().map(j => ({job: j, key: 'job:' + j.id, t: {type: j.to?.split('/')[0] || 'data', title: j.title, uri: 'job:' + j.id}, pid: jobProject(j)}));
   if (byProject()) {
     const out = [];
     for (const p of [...D.projects, {id: null, title: tr('Sin proyecto', 'No project')}]) {
       const l = list.filter(t => t.pid === p.id), wait = D.day ? [] : pend.filter(x => x.pid === p.id);
-      if (l.length || wait.length) out.push({id: 'p:' + p.id, pid: p.id, title: p.title, n: l.length, ...(x => ({items: [...wait, ...x.items], rest: x.rest}))(part(l, {id: 'p:' + p.id, pid: p.id, title: p.title})), rows: free() ? 0 : p.id ? 2 : D.projects.some(x => x.n) ? 3 : 0});
+      if (l.length || wait.length) out.push({id: 'p:' + p.id, pid: p.id, title: p.title, n: l.length, items: wait, ...part(l), rows: free() ? 0 : p.id ? 2 : D.projects.some(x => x.n) ? 3 : 0});
     }
-    return out;
+    return out.concat(found);
   }
-  const out = buckets(list).map(b => ({...b, ...part(b.things, b)}));
+  const out = buckets(list).map(b => ({...b, items: [], ...part(b.things), near: ['d:soon', 'd:today', 'd:yesterday', 'd:week'].includes(b.id)}));
   const wait = D.day || V.pile || V.matter ? [] : pend.filter(x => !V.project || x.pid === (V.project === 'none' ? null : V.project));
-  if (wait.length) { if (out[0]?.id === 'd:today') out[0].items.unshift(...wait); else out.unshift({id: 'd:today', title: tr('Hoy', 'Today'), n: wait.length, items: wait}); }
-  return out;
+  if (wait.length) { if (out[0]?.id === 'd:today') out[0].items.unshift(...wait); else out.unshift({id: 'd:today', title: tr('Hoy', 'Today'), n: wait.length, items: wait, made: [], books: []}); }
+  return out.concat(found);
 }
 // With nothing in a project yet, days say more than one endless "no project".
 export const byProject = () => grouping() === 'project' && !V.project && !V.matter && !V.pile && D.projects.some(p => p.n);
@@ -85,18 +110,25 @@ function lay(W) {
   const items = [], S = sections(); let y = 0;
   if (V.view === 'list') {
     const lh = phone.matches ? 52 : 36;
-    for (const s of S) { items.push({key: 'h:' + s.id, kind: 'dia', y, h: 36, s}); y += 38; for (const i of s.items) { items.push({...i, kind: 'lf', y, h: lh}); y += lh; } if (s.rest) { items.push({key: 'r:' + s.id, kind: 'resto', y, h: 34, s, W}); y += 36; } y += 6; }
+    for (const s of S) { items.push({key: 'h:' + s.id, kind: 'dia', y, h: 36, s}); y += 38; for (const i of s.items) { items.push({...i, kind: 'lf', y, h: lh}); y += lh; } s.rest = inWords(s); if (s.rest) { items.push({key: 'r:' + s.id, kind: 'resto', y, h: 34, s, W}); y += 36; } y += 6; }
     return {items, height: y};
   }
   const gap = phone.matches ? 18 : 26, gh = phone.matches ? 42 : 34;
   for (const s of S) {
     const top = y; items.push({key: 'h:' + s.id, kind: 'gh', y, h: gh, s}); y += gh;
-    const all = [[]]; let x = 0, cut = 0;
+    const all = [[]]; let x = 0, cut = 0; s.items = fill(s, s.rows || (s.few ? phone.matches ? 2 : 1 : (phone.matches ? 3 : 2) + (s.id === 'd:today')), W, gap);
     for (let k = 0; k < s.items.length; k++) {
       const [w, h] = size(s.items[k].t, W);
       if (all.at(-1).length && x + w > W) { if (s.rows && all.length >= s.rows) { cut = s.items.length - k; break; } all.push([]); x = 0; }
       all.at(-1).push({...s.items[k], kind: 'cel', w, oh: h}); x += w + gap;
     }
+    // Room left at the end of the last shelf is for the records that can be looked at: a link, a deadline, somebody.
+    if (!cut && !free() && s.books?.length && (all[0].length || s.near)) {
+      const on = new Set(); let tries = 0;
+      for (const t of mixed(s.books.filter(t => STANDS.has(t.type) && !t.apart), 40)) { const [w, h] = size(t, W); if (x + w > W) { if (++tries > 6) break; continue; } all.at(-1).push({...loose(t), kind: 'cel', w, oh: h}); x += w + gap; on.add(t); }
+      if (on.size) s.books = s.books.filter(t => !on.has(t));
+    }
+    s.rest = inWords(s);
     // One or two that did not fit by little: everybody moves up instead of leaving them alone on a shelf.
     if (all.length > 1 && !cut) { const two = [...all.at(-2), ...all.at(-1)], room = W - gap * (two.length - 1), f = room / two.reduce((n, i) => n + i.w, 0); if (f > .84) { all.length -= 2; all.push(two.map(i => ({...i, w: Math.floor(i.w * f), oh: Math.round(i.oh * f)}))); } }
     // A full shelf reaches the edge: what is left over is shared out, when it is little.
@@ -106,7 +138,7 @@ function lay(W) {
       for (const i of row) { i.x = x; x += i.w + gap; i.y = y + H - i.oh; i.h = i.oh + CAP; items.push(i); }
       items.push({key: 'b:' + s.id + ':' + n, kind: 'balda', y: y + H, h: 8}); y += H + CAP + 16;
     });
-    if (s.rest) { const h = phone.matches ? 46 : 32; items.push({key: 'r:' + s.id, kind: 'resto', y: y - (s.items.length ? 4 : 0), h, s, W}); y += h; }
+    if (s.rest) { const h = phone.matches ? 46 : 32; items.push({key: 'r:' + s.id, kind: 'resto', y: y - (all[0].length ? 4 : 0), h, s, W}); y += h; }
     s.cut = cut; y += 6;
     if (s.pid !== undefined) items.push({key: 'z:' + s.id, kind: 'zona', y: top, h: y - top - 8, s});
   }
@@ -138,7 +170,7 @@ function put(i, all) {
   if (n._y !== i.y || n._x !== i.x) { n.style.transform = `translate(${i.x || 0}px,${i.y}px)`; n._y = i.y; n._x = i.x; }
 }
 const caption = (t, pile) => {
-  if (pile) return `<b>${esc(pile.label)}</b><small>${mark(t.app)}<span>${pile.n} ${tr('de', 'from')} ${esc(appName(t.app_name))}</span></small>`;
+  if (pile) return `<b>${esc(pile.label)}</b><small>${mark(t.app)}<span>${pile.n} ${pile.more ? tr('más de', 'more from') : tr('de', 'from')} ${esc(appName(t.app_name))}</span></small>`;
   const p = D.day ? (t.now === 'gone' ? tr('ya no está', 'now gone') : t.now === 'changed' ? tr('cambió después', 'changed since') : '') : D.stale.has(t.uri) ? tr('ha cambiado el original', 'its source changed') : waitingOn(t.uri) || (fresh.has(t.uri) ? tr('nuevo', 'new') : '');
   return `<b>${esc(t.title)}</b><small>${mark(t.app)}${p ? `<span class="mz-marca">${esc(p)}</span>` : ''}<span>${esc((D.day ? t.summary : facts(t)) || L(t.type_label) || appName(t.app_name))}</span></small>`;
 };

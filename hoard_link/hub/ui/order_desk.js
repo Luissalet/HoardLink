@@ -1,6 +1,6 @@
 // Orders: one sentence becomes pieces. The plan is drawn as what will come out, and the same drawing fills in as pieces arrive.
 import {$, $$, api, appName, ask, clamp, el, esc, icon, L, lang, mark, menu, menuOpen, norm, notice, phone, reduced, takes, tr, when} from '/ui/desk_text.js';
-import {D, loadThings, on, say} from '/ui/desk_data.js';
+import {D, loadThings, mixed, on, say} from '/ui/desk_data.js';
 import * as Desk from '/ui/desk.js';
 
 const SHAPE = {image: .8, design: 1.3, character: .8, mesh: 1.12, print: 1.2, video: 1.78, audio: 2.3, voice: 2.3, deck: 1.78, document: .72, text: .78, quote: 1.3, page: 1.25, table: 1.35, product: 1.35, place: 1.35, item: 1.2, card: 1.45, model: 1.2, link: 1.7};
@@ -285,7 +285,9 @@ function ghost(p) {
   const deps = redone(p).filter(x => x.from?.piece === p.id || x.after.includes(p.id));
   return `<div class="cuerpo"><h2 class="nom">${esc(p.title)}</h2>${lineOf(tr('Sale de', 'Made from'), fromOf(p))}${lineOf(tr('Tarda', 'Takes'), esc(takes(p.seconds)))}${lineOf(tr('Máquina', 'Machine'), esc(L(p.machine)))}${deps.length ? lineOf(tr('La usan', 'Used by'), deps.map(x => go_(x.id, nameOf(x))).join(', ')) : ''}</div><div class="sec"><h3>${tr('Cómo se hace', 'How it is made')}</h3>${steps(p)}</div><div class="sec"><div class="dest"><button type="button" class="h-fila" data-a="drop">${icon('x')}<span class="h-crece">${tr('Quitarla de la orden', 'Take it out of the order')}</span><kbd class="h-tecl no-m">X</kbd></button></div></div>${phone.matches ? '' : `<div class="od-dec">${button()}</div>`}`;
 }
-const recent = () => { const l = D.things.filter(t => !['expense', 'deadline', 'task', 'contact', 'item'].includes(t.type) && !N.things.some(x => x.uri === t.uri)).slice(0, 24); return l.length ? `<div class="sec" style="border:0;box-shadow:none"><h3>${tr('Poner delante', 'Put in front')}</h3><div class="dest">${l.map(t => `<button type="button" class="h-fila" data-add="${esc(t.uri)}">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`).join('')}</div></div>` : ''; };
+// What something can be made of, of every kind there is: chapters, parts, papers, recordings, tables.
+const MAKES = new Set(['text', 'document', 'mesh', 'audio', 'voice', 'table', 'deck', 'image', 'video', 'design', 'recipe', 'character', 'page', 'code', 'print', 'place']);
+const recent = () => { const said = new Set(), l = mixed(D.things.filter(t => MAKES.has(t.type) && !t.apart && !N.things.some(x => x.uri === t.uri) && !said.has(t.title) && said.add(t.title)), 24); return l.length ? `<div class="sec" style="border:0;box-shadow:none"><h3>${tr('Poner delante', 'Put in front')}</h3><div class="dest">${l.map(t => `<button type="button" class="h-fila" data-add="${esc(t.uri)}">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`).join('')}</div></div>` : ''; };
 const source = t => `<div class="cuerpo"><h2 class="nom">${esc(t.title || t.text || '')}</h2>${lineOf('App', t.app ? mark(t.app) + esc(appName(t.app_name)) : '')}${lineOf(tr('Cambiada', 'Changed'), t.updated ? esc(when(t.updated)) : '')}</div>${t.uri ? `<div class="sec"><div class="dest"><button type="button" class="h-fila" data-a="openthing" data-u="${esc(t.uri)}">${icon('open')}<span class="h-crece">${tr('Abrir en', 'Open in')} ${esc(appName(t.app_name))}</span></button></div></div>` : ''}`;
 function whole(o) {
   const mach = [...new Set(pieces().map(p => L(p.machine)).filter(Boolean))];

@@ -166,3 +166,20 @@ def test_what_opens_stays_in_the_window_and_a_mode_shows_what_it_says(desk):
     save.click()
     page.locator(".mz-tiempo").wait_for()
     assert hub.facet("modes").mode("todo")["home"]["blocks"] == [] and not page.errors
+
+
+def test_a_shelf_is_filled_before_anything_is_piled_and_what_a_robot_gathers_goes_last(desk):
+    visit, hub, reader, _slides_app = desk
+    now = datetime.now()
+    for i in range(30):
+        reader.put("article", f"a{i}", f"Ficha {i}", f"# Ficha {i}\n\nTexto.", updated=(now - timedelta(minutes=5 + i)).isoformat())
+    for i in range(4):
+        reader.put("article", f"r{i}", f"https://site.example/post/{i}", "Leído.", updated=(now - timedelta(minutes=1 + i)).isoformat())
+    hub.facet("materials").refresh("reader")
+    page = visit(1440, 900)
+    cell(page, ONE.replace("/1", "/a0")).wait_for()
+    first = page.evaluate("""() => { const heads = [...document.querySelectorAll('.mz-gh')].map(n => [n.innerText, n.getBoundingClientRect().top]).sort((a, b) => a[1] - b[1]);
+      const end = heads[1] ? heads[1][1] : 1e9; return [heads.map(h => h[0].split('\\n')[0].trim()), [...document.querySelectorAll('.mz-cel')].filter(n => n.getBoundingClientRect().top < end).map(n => n.dataset.uri || 'pile: ' + n.innerText)]; }""")
+    loose, piles = [u for u in first[1] if u.startswith("hoard:")], [u for u in first[1] if u.startswith("pile:")]
+    assert first[0][0] == "Hoy" and first[0][-1] == "Recogido por los agentes" and len(loose) >= 8 and not any("/r" in u.rsplit("/", 1)[1] for u in loose)
+    assert len(piles) == 1 and "más de" in piles[0] and not page.errors
