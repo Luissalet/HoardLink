@@ -537,13 +537,20 @@ class LiveMapFacet(Facet):
                 held.append({"u": r["uri"], "x": r["title"], "w": r["type"], "t": _epoch(r["updated"]), "v": r["revision"], **({"r": looks[r["uri"]]} if r["uri"] in looks else {})})
         return {"recent": recent, "count": count}
 
-    def _faustus_queue(self) -> list[dict[str, Any]]:
-        console = self.hub.facet("agora_console")
-        ask = getattr(console, "_faustus_session_request", None)
-        if ask is None:
-            return []
-        status, body = ask("GET", "/api/queue")
-        return [i for i in body.get("items") or [] if isinstance(i, dict)] if status == 200 and isinstance(body, dict) else []
+    def _faustus(self, method: str, path: str, body: Any = None) -> tuple[Optional[int], dict[str, Any]]:
+        """Faustus itself, wherever it runs, by the same way as its panel in the apps."""
+        from .copilot import proxy_for
+        try:
+            with proxy_for(self.hub).open("hub", {"path": path, "method": method, **({"body": body} if body is not None else {})}) as answer:
+                got = json.loads(answer.read().decode("utf-8") or "{}")
+                return answer.status, got if isinstance(got, dict) else {}
+        except (OSError, ValueError):
+            return None, {}
+
+    def _faustus_runs(self) -> Optional[dict[str, Any]]:
+        """Its conversations under way, with their place in the queue; None when it does not say."""
+        status, body = self._faustus("GET", "/api/chat/activity")
+        return body if status == 200 and isinstance(body.get("running"), list) else None
 
     def build(self, *, wait: float = 0.0) -> dict[str, Any]:
         """The whole picture. Everything slow comes from :class:`_Sources`, so this takes a few milliseconds."""
@@ -556,7 +563,7 @@ class LiveMapFacet(Facet):
         agents = get("agents", 6.0, self._agents, wait=min(wait, .5), default=[]) or []
         listed = get("waiting", 20.0, lambda: self._route("/api/waiting"), default={}) or {}
         night = get("night", 120.0, lambda: self._route("/api/night"), default={}) or {}
-        queue_ = get("faustus", 4.0, self._faustus_queue, default=[]) or []
+        talking = get("faustus", 3.0, self._faustus_runs) if (rows.get("faustus") or {}).get("reachable") or (rows.get("faustus") or {}).get("remote_state") == "running" else None
         up = str((rows.get("prometheus") or {}).get("state")) in UP
         serving = (get("serving", 4.0, self._serving, default={}) or {}) if up else {}
         sparks = (get("sparks", 12.0, self._sparks, default={}) or {}) if up else {}
@@ -609,7 +616,7 @@ class LiveMapFacet(Facet):
                 if not any(w["k"] in ("job", "gpu") for w in work.get(window, [])):
                     work.setdefault(window, []).append({"k": "gpu", "since": l.get("granted_at") or l.get("created") or now, "x": l.get("purpose") or "", "gpu": l.get("gpu"), "mb": l.get("vram_mb")})
                 flow(window, "machine", "gpu", now)
-        turns = self._turns(runs, queue_) if not lost else []
+        turns = self._turns(runs, talking) if not lost else []
         for t in turns:
             flow(t["who"], "faustus", "turn", t["since"])
         if turns:
@@ -669,18 +676,26 @@ class LiveMapFacet(Facet):
         facet = self.hub.facet("worktrack")
         return facet.active() if facet is not None else []
 
-    def _turns(self, runs: list[dict[str, Any]], listed: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Who is talking to Faustus now: what Faustus says on the bus when a turn starts, and its own queue when it lets the Hub see it."""
+    def _turns(self, runs: list[dict[str, Any]], talking: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Who is talking to Faustus now: what it says on the bus when a turn starts, and its own list of what goes on."""
         out: dict[str, dict[str, Any]] = {}
         for r in runs:
             origin = r.get("origin") or {}
             out[r["id"]] = {"id": r["id"], "who": self._turn_of(origin), "since": r["since"], "x": origin.get("label") or "", "model": r.get("model") or "", "state": "running"}
-        for i in listed:
-            if i.get("kind") != "agent_run":
-                continue
-            key = str(i.get("session_id") or i.get("id"))
-            held = out.setdefault(key, {"id": key, "who": self._turn_of(i.get("origin") or {}), "since": i.get("started_at") or self._now(), "x": "", "model": ""})
-            held.update({"x": held["x"] or i.get("label") or "", "state": i.get("status") or "running", **({"position": i["position"]} if i.get("position") else {})})
+        if talking is None:
+            return sorted(out.values(), key=lambda t: t["since"])
+        going, now = set(talking["running"]), self._now()
+        for key in [k for k, t in out.items() if k not in going and now - t["since"] > 8 and not talking.get("unverified")]:
+            del out[key]                    # it ended without saying so
+            with self._lock:
+                self._runs.pop(key, None)
+        for key in going:
+            detail = (talking.get("details") or {}).get(key) or {}
+            held = out.setdefault(key, {"id": key, "who": "you", "since": detail.get("started_at") or now, "x": "", "model": "", "state": "running"})
+            held["x"] = held["x"] or str(detail.get("label") or "")[:120]
+            place = (talking.get("queued") or {}).get(key) or detail.get("queued_position")
+            if place:
+                held.update(state="queued", position=place)
         return sorted(out.values(), key=lambda t: t["since"])
 
     def _model(self, serving: dict[str, Any], turns: list[dict[str, Any]], now: float) -> dict[str, Any]:
@@ -1072,15 +1087,13 @@ class LiveMapFacet(Facet):
     def stop_run(self, session: str) -> dict[str, Any]:
         if not _SESSION.fullmatch(session or ""):
             return {"ok": False, "status": 400, "error": "session is required"}
-        console = self.hub.facet("agora_console")
-        ask = getattr(console, "_faustus_session_request", None)
-        status, body = ask("POST", "/api/chat/stop/" + quote(session, safe=""), {}) if ask is not None else (None, {})
-        if status == 200 and isinstance(body, dict) and body.get("stopped"):
+        status, body = self._faustus("POST", "/api/chat/stop/" + quote(session, safe=""), {})
+        if status == 200 and body.get("stopped"):
             with self._lock:
                 self._runs.pop(session, None)
             self.sources.stale("faustus")
             return {"ok": True, "stopped": True}
-        return {"ok": False, "status": 409 if status == 200 else 503, "error": str((body or {}).get("reason") or (body or {}).get("error") or "Faustus no contesta / Faustus does not answer")[:200]}
+        return {"ok": False, "status": 409 if status == 200 else 503, "error": str(body.get("reason") or body.get("detail") or body.get("error") or "Faustus no contesta / Faustus does not answer")[:200]}
 
     # -- routes ----------------------------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
