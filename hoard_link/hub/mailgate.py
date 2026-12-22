@@ -1062,7 +1062,8 @@ class MailGate(Facet):
 
     def start(self) -> None:
         try:
-            self._declare_mail_installation()
+            if not getattr(self.hub.placement, "here", False):      # on a trip, the placement already declared it over there
+                self._declare_mail_installation()
         except OSError:
             logger.exception("could not declare the mail helper's Hub in the installation")
         self._ensure_thread()

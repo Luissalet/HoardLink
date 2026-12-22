@@ -664,6 +664,11 @@ class Handle {
       }
       if (done && done.ok && done.opened) {
         notice(detail.exact ? '' : t.notExact(app), lang);
+        // The Hub runs on a machine nobody sits at (a trip, a phone): it names the address and this page goes there.
+        if (done.mode === 'url' && isLocalUrl(done.url)) {
+          if (window.name === 'hoard-away' && window.parent !== window) window.parent.postMessage({ type: 'hoard-open', url: done.url, app: done.app, name: app }, '*');
+          else if (!window.open(done.url, '_blank')) location.assign(done.url);
+        }
         return;
       }
       if (done && done.code === 'unavailable') { notice(t.unavailable(app), lang); return; }

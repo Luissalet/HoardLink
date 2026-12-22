@@ -437,6 +437,9 @@ class Hub:
                       "health": {**d["health"], "state": "hosted_off",
                                  "detail": f"module {module or app.id} is off in {host_id}"},
                       "stoppable": False})
+        travel = self.facet("travel")
+        if travel is not None and travel.at_home(app):
+            d.update({"state": "down", "where": "PC", "launchable": False, "launch_reason": "Se ha quedado en el PC.", "stoppable": False})
         remote = self._on_spark(app)
         if remote is not None:
             # It runs on the Spark (Ejecutar en): its state is the Spark's, not this PC's empty port. Opened there, managed
@@ -651,7 +654,7 @@ class Hub:
         app_id = app.id
         if automatic and app.family.get("auto_start") is False:
             return {"ok": False, "app": app_id, "error": "This app must be started explicitly."}
-        elsewhere = self.placement.local_block(app_id)
+        elsewhere = self.placement.local_block(app_id) or self._travel_block(app)
         if elsewhere:
             return {"ok": False, "app": app_id, "error": elsewhere, "placement": True}
         with self._lock:
@@ -714,6 +717,13 @@ class Hub:
         if app.id == "writer":
             env["HOARD_HUB_DATA_DIR"] = self.config.data_dir
         return procs.app_launch_env(env, self.config.url, app_id=app.id)
+
+    def _travel_block(self, app: App) -> Optional[str]:
+        """Why a trip keeps ``app`` from starting here (its data is on the other side, or on its way)."""
+        travel = self.facet("travel")
+        if travel is None:
+            return None
+        return "Se ha quedado en el PC." if travel.at_home(app) else travel.blocks(app.id)
 
     def start_lock(self, app_id: str) -> Any:
         """The lock that serialises starting, stopping and opening one app."""
@@ -979,6 +989,13 @@ class Hub:
                 return {"ok": False, "app": target.id, "mode": "app", "error": "app has no open_route to focus its window"}
             return {**deliver_open(target, route, {}, state), "app": target.id}
 
+        if getattr(self.placement, "here", False):
+            # Nobody sits at this machine: whoever asks opens it in their own page, at the address that reaches it.
+            if self._on_spark(app) is None and procs.health(app).state != "healthy":
+                started = self.start(app_id, wait=True, automatic=automatic)
+                if not started.get("ok"):
+                    return {**started, "app": app_id}
+            return {"ok": True, "app": app_id, "mode": "url", "url": self.reachable(app).url + "/", "name": app.name}
         remote = self._on_spark(app)
         if remote is not None and remote["url"]:
             # Running on the Spark: open it there (its tailnet address) instead of starting a second copy here.
@@ -1383,6 +1400,8 @@ class Hub:
         """Where ``app`` runs while it is on a Spark («Ejecutar en»), or None when it runs here. A module that lives
         inside another app moves with its host: the host's state and machine, and its own path at the host's address."""
         remote = self.placement.remote_app(app.id)
+        if remote is None and (travel := self.facet("travel")) is not None:
+            remote = travel.elsewhere(app.id)          # it travelled and has not come back yet
         hosted = hosted_module(app) if remote is None else None
         host = self.placement.remote_app(hosted[0]) if hosted is not None else None
         if host is None:
@@ -1558,6 +1577,8 @@ class Hub:
     def faustus_stop(self, *, by: str = STOP_BY_PERSON) -> dict[str, Any]:
         if self.config.isolated:
             return passive_error()
+        if getattr(self.placement, "here", False):
+            return {"ok": True, "skipped": True, "detail": "Faustus has its own service on this Spark"}
         self._manual_stop(["faustus"], by=by)
         self.faustus_runtime.cancel_start()
         with self._lock:

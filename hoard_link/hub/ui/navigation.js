@@ -121,7 +121,7 @@
     communication: [[null, ['summaries', 'today', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'browser']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps', 'can']]],
     automation: [[null, ['shortcuts', 'flows', 'work']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'taste', 'jobs']]],
-    system: [[['Máquina', 'Machine'], ['home', 'resources', 'workshop', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
+    system: [[['Máquina', 'Machine'], ['home', 'resources', 'travel', 'workshop', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
   const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Todas', 'All'],

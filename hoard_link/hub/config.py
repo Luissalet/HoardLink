@@ -23,6 +23,7 @@ from typing import Any, Mapping, Optional
 
 from . import DEFAULT_PORT
 from .isolation import inside, temporary_root
+from .travel_state import node_home
 from ..atomic import write_json_atomic
 
 REPO_DIR = Path(__file__).resolve().parents[2]
@@ -386,8 +387,10 @@ class HubConfig:
             cfg.language = env["HOARD_HUB_LANGUAGE"]
         if env.get("HOARD_HUB_ISOLATED_CATALOG") in ("1", "true", "yes", "on"):
             cfg.isolated_catalog = True
-        cfg.isolated = (cfg.isolated_catalog or cfg.port != DEFAULT_PORT
-                        or Path(cfg.data_dir).resolve() != (REPO_DIR / "data").resolve())
+        # The Hub of a trip is the real one, wherever the trip put it (travel_state.py).
+        travelling = node_home() is not None and Path(cfg.data_dir).resolve() == (REPO_DIR / "data").resolve()
+        cfg.isolated = cfg.isolated_catalog or not travelling and (
+            cfg.port != DEFAULT_PORT or Path(cfg.data_dir).resolve() != (REPO_DIR / "data").resolve())
         if cfg.isolated:
             raw = raw if isinstance(raw, dict) else {}
             cfg._isolation_inputs = [*(_configured_paths(raw)), *_isolation_env_paths(env), ("hub.json", file)]

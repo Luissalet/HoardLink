@@ -40,7 +40,7 @@ from . import DEFAULT_PORT, HUB_VERSION, SERVICE
 from .config import HubConfig
 from .core import Hub
 from .isolation import LinuxJobs, enter_linux_service, service_cgroup
-from . import autostart, desktop, first_window, procs, ui_session, watchdog
+from . import autostart, desktop, first_window, procs, travel_state, ui_session, watchdog
 from .server import make_server
 
 
@@ -64,6 +64,33 @@ def _open_own_window(cfg: HubConfig, mode: str) -> Optional[int]:
     return res.get("pid") if res.get("ok") and res.get("mode") == "app-window" else None
 
 
+def _hold_for_trip(cfg: HubConfig, *, window: bool, mode: str) -> Optional[int]:
+    """While the Hub is away (``travel_state.py``) this process only says so, and brings it back when asked. None: it is here."""
+    from .travel_run import Job, Trip
+    from .travel_stand import StandIn
+
+    while travel_state.away(cfg.data_dir) is None:
+        job = Job(Path(cfg.data_dir) / travel_state.FOLDER)
+        if not (job.alive() and job.data.get("pid") != os.getpid() and job.data.get("phase") == "hub"):
+            return None
+        # The process of the trip is copying the Hub's data right now, and answers on its port in a moment.
+        if _already_running(cfg.url):
+            if window:
+                _open_own_window(cfg, mode)
+            return 0
+        time.sleep(0.5)
+    if _already_running(cfg.url):
+        return None                    # the process that made the trip already answers for the Hub that is away
+    trip = Trip(cfg.data_dir, port=cfg.port)
+    stand = trip.stand = StandIn(trip)
+    stand.open()
+    stand.work(trip.resume)
+    if window:
+        _open_own_window(cfg, mode)
+    stand.wait()
+    return 0
+
+
 def _stop_with_window(hub: Hub, cfg: HubConfig, pid: int) -> None:
     ps = procs._psutil()
     if ps is None:
@@ -77,6 +104,46 @@ def _stop_with_window(hub: Hub, cfg: HubConfig, pid: int) -> None:
         time.sleep(1.0)
         if not desktop.list_windows(cfg.profiles_dir).get("_hub"):
             return hub.lifecycle.window_closed()
+
+
+class _BesideFaustus:
+    """On a trip the Hub is on Faustus's own machine: it also answers on the port where Faustus and Hermes look for it, the one
+    the tunnel to the PC used (which may still be closing when this Hub starts)."""
+
+    def __init__(self, hub: Hub, port: int):
+        self.hub, self.port, self.server, self._stop = hub, port, None, threading.Event()
+        threading.Thread(target=self._serve, name="hoard-hub-http-link", daemon=True).start()
+
+    def _serve(self) -> None:
+        said = False
+        while not self._stop.is_set():
+            try:
+                self.server = make_server(self.hub, port=self.port)
+            except OSError as exc:
+                if not said:
+                    logging.getLogger("hoard_hub").warning("the Hub's port for Faustus (%s) is taken, trying again: %s", self.port, exc)
+                said = True
+                self._stop.wait(5)
+                continue
+            self.server.serve_forever()
+            return
+
+    def shutdown(self) -> None:
+        self._stop.set()
+        if self.server is not None:
+            self.server.shutdown()
+
+    def server_close(self) -> None:
+        if self.server is not None:
+            self.server.server_close()
+
+
+def _beside_faustus(hub: Hub) -> Optional[_BesideFaustus]:
+    from .placement_remote import LINK_PORT
+
+    if hub.placement.state().get("location") != "sparks" or hub.config.port != DEFAULT_PORT:
+        return None
+    return _BesideFaustus(hub, LINK_PORT)
 
 
 def _start_profile(hub: Hub, name: str) -> dict:
@@ -233,6 +300,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     # pythonw (the login autostart) has no console: a rotating hub.log, with the HTTP clients' per-request lines off.
     configure_logging(logging.DEBUG if args.verbose else logging.INFO, cfg.logs_dir, to_file=sys.stderr is None)
 
+    if not cfg.isolated and travel_state.node_home() is None and not _already_running(cfg.url):
+        # The family is on a Spark, or half way: nobody opens the copy of the data that stayed here.
+        held = _hold_for_trip(cfg, window=not args.no_window, mode="browser" if args.browser else "window")
+        if held is not None:
+            return held
+
     if not cfg.isolated and _already_running(cfg.url):
         print(f"hoard-hub already running at {cfg.url}")
         if args.profile:
@@ -258,8 +331,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     watchdog.clear_closed(cfg.data_dir)
     thread = threading.Thread(target=server.serve_forever, name="hoard-hub-http", daemon=True)
     thread.start()
+    beside = _beside_faustus(hub) if hub.placement.here else None
     if not cfg.isolated:
-        hub.placement.link.start()      # Faustus on a Spark reaches this Hub through a tunnel while it is there
+        if not hub.placement.here:
+            hub.placement.link.start()  # Faustus on a Spark reaches this Hub through a tunnel while it is there
         app_host = hub.facet("app_host")
         if app_host is not None:
             app_host.serve()
@@ -282,9 +357,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         except KeyboardInterrupt:
             pass
         finally:
-            server.shutdown()
+            for one in filter(None, (server, beside)):
+                one.shutdown()
             hub.close()
-            server.server_close()
+            for one in filter(None, (server, beside)):
+                one.server_close()
         if action == "restart":
             watchdog._spawn(watchdog.extra_args(cfg.port, cfg.data_dir, args.roots))
         return 0

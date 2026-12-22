@@ -766,6 +766,10 @@ class OpenUriFacet(Facet):
                            engine=cfg.window_engine, name=getattr(app, "name", name), home=home,
                            icon=getattr(app, "icon_path", None))
 
+    def _elsewhere(self) -> bool:
+        """Nobody sits at this machine (the Hub is on a trip): the page that asked goes to the address itself."""
+        return bool(getattr(getattr(self.hub, "placement", None), "here", False))
+
     def open_memory_page(self, res: dict[str, Any], mode: str = "window") -> dict[str, Any]:
         """Open the central memory's page for a resolved URI (``res["memory_page"]``) in the memory's own window.
         ``409 no_memory_page`` when the resolution offers none (an exact place, or the memory is not running)."""
@@ -777,6 +781,8 @@ class OpenUriFacet(Facet):
                "opened_app_name": page["app_name"]}
         if getattr(self.hub.config, "isolated", False):
             return {**out, "opened": False, "mode": "headless"}
+        if self._elsewhere():
+            return {**out, "url": page["url"], "app": page["app"], "opened": True, "mode": "url"}
         shown = self._show(page["url"], page["app"], page["app_name"], mode)
         out.update(opened=bool(shown.get("ok")), mode=shown.get("mode") or mode)
         if not shown.get("ok"):
@@ -812,6 +818,8 @@ class OpenUriFacet(Facet):
         cfg = self.hub.config
         if mode == "page" or getattr(cfg, "isolated", False):
             return {**res, "opened": False, "mode": "page" if mode == "page" else "headless", **({"started": started} if started else {})}
+        if self._elsewhere():
+            return {**res, "opened": True, "mode": "url", **({"started": started} if started else {})}
         app = self.hub.get(res["app"])
         route = open_route_of(app.family) if app else None
         if route:

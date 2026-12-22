@@ -119,6 +119,7 @@ FACET_MODULES = (
     "manifest_watch",
     "trace_graph",
     "shortcuts",
+    "travel",
     "waiting",
     "coming_back",
     "outside",
@@ -134,6 +135,11 @@ _PROCESS_FACETS = frozenset({
     "agent_sessions", "agora_console", "changes", "compiled_ui", "executors", "eyes", "integration",
     "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "screens", "web",
 })
+
+
+#: They watch the PC, its agents and its programs: on a trip (travel_state.py) they answer what they know and do nothing
+#: on their own.
+_HOME_FACETS = frozenset({"agora_console", "agora_foreman", "disks", "fleet", "integration"})
 
 
 @dataclass
@@ -277,7 +283,12 @@ def load_all(hub: Any, modules: tuple[str, ...] = FACET_MODULES) -> list[Facet]:
 
 
 def start_all(facets: list[Facet]) -> None:
+    from .travel_state import node_home
+
+    travelling = node_home() is not None
     for f in facets:
+        if travelling and f.id in _HOME_FACETS:
+            continue
         try:
             f.start()
         except Exception:  # noqa: BLE001

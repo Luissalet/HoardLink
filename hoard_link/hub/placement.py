@@ -35,6 +35,7 @@ from ..atomic import read_json
 from ..mail_helper import INSTALLATION_FILE
 from ..proc import kill_tree, pid_alive
 from . import placement_remote as pr
+from .travel_state import node_home
 
 APPS = ("faustus", "hermes", "prometheus")
 STACK = "~/faustus-stack"
@@ -142,6 +143,8 @@ class Placement:
         self.path = Path(hub.config.data_dir) / "placement.json"
         self.trash_root = Path(hub.config.data_dir) / "placement-trash"
         self.recipes_pc = Path(os.path.expanduser("~")) / "Desktop" / "Proyectos independientes" / "Sparks cluster" / "recipes"
+        # On a trip the Hub itself runs on a Spark: that machine is this one, and it is asked without SSH.
+        self.here = node_home() is not None
         self._run = runner or run_hidden
         self._lock = threading.RLock()
         self._thread: Optional[threading.Thread] = None
@@ -215,6 +218,10 @@ class Placement:
         data = self.state()
         node = data["node"]
         remote = node is not None and data["location"] == "sparks" and not (data.get("job") or {}).get("running")
+        if self.here:
+            return {"ok": True, "location": data["location"], "node": node["name"] if node else None, "since": data.get("since"), "job": {"running": False},
+                    "apps": list(APPS), "urls": self._own_urls(data), "paused_on_spark": PAUSED_ON_SPARK, "nodes": [node["name"]] if node else [],
+                    "remote": self.remote_health(), "travelling": True}
         if remote and not data.get("urls"):
             self._refresh_urls_later()
         out = {"ok": True, "location": data["location"], "node": node["name"] if node else None, "since": data.get("since"),
@@ -227,6 +234,14 @@ class Placement:
             link = self.link.status()
             if link.get("up") or link.get("error"):
                 out["hub_link"] = link                # a link that is failing is worth seeing even while a move runs
+        return out
+
+    @staticmethod
+    def _own_urls(data: dict[str, Any]) -> dict[str, str]:
+        """The three seen from their own machine: the page gets the addresses of the private network from the trip's door."""
+        out = {}
+        for app, url in (data.get("urls") or {}).items():
+            out[app] = f"http://127.0.0.1:{PORTS[app]}{urlsplit(url).path if app != 'faustus' else ''}" if app in PORTS else url
         return out
 
     # ================================================================================= are they up on the Spark?
@@ -311,8 +326,8 @@ class Placement:
             state, detail = "starting", f"Arrancando en {node} (servicio {app['service']}, HTTP {app['http']})"
         else:
             state, detail = "down", f"Parado en {node} (servicio {(app or {}).get('service', 'desconocido')})"
-        return {"state": state, "where": node, "url": (data.get("urls") or {}).get(app_id) or "", "detail": detail,
-                "checked": health.get("checked")}
+        urls = self._own_urls(data) if self.here else data.get("urls") or {}
+        return {"state": state, "where": node, "url": urls.get(app_id) or "", "detail": detail, "checked": health.get("checked")}
 
     def local_block(self, app_id: str) -> Optional[str]:
         """Why ``app_id`` must not start on this PC now (None = it may). The switch itself is always allowed."""
@@ -340,7 +355,7 @@ class Placement:
         # Bytes both ways: text mode on Windows would turn every "\n" sent into "\r\n" and read the Spark's UTF-8 as cp1252.
         # With nothing to send, ssh's own stdin is /dev/null: the remote command sees end-of-input at once instead of
         # waiting on a pipe that never closes, which is what left "sshd: …@notty" sessions behind on the Spark.
-        r = self._run(["ssh", *SSH_OPTS, self._node(), command], capture_output=True, timeout=timeout,
+        r = self._run(["bash", "-c", command] if self.here else ["ssh", *SSH_OPTS, self._node(), command], capture_output=True, timeout=timeout,
                       input=input.encode("utf-8") if input is not None else None,
                       stdin=None if input is not None else subprocess.DEVNULL, creationflags=_flags())
         out = (r.stdout or b"").decode("utf-8", errors="replace")
@@ -893,6 +908,8 @@ class Placement:
     def switch(self, to: str, node: str = "") -> dict[str, Any]:
         if to not in ("pc", "sparks"):
             return {"ok": False, "error": "destino desconocido (pc | sparks)"}
+        if self.here:
+            return {"ok": False, "error": "El Hub está de viaje: se mueven desde el PC, a la vuelta."}
         with self._lock:
             data = self.state()
             if (data.get("job") or {}).get("running"):

@@ -1,0 +1,99 @@
+# Travel mode
+
+The Hub, the Desk and the apps you choose move to a Spark, the PC can be switched off, and everything is used from the phone at
+one address. One button brings it all back with its changes. *Versión en español al final.*
+
+`System › Travel` (`#hub/travel`), `GET /api/travel`, `hub_travel_status`, `hub_travel_plan`, `hub_travel_prepare`.
+
+## What happens
+
+1. **Choose.** The screen lists every app with its data, its memory on the Spark, what it will not do away from the PC, and the
+   ones that stay with the reason. It adds up the time (from the speed measured to that Spark) and says whether it fits with the
+   language model loaded. It also says whether the phone is on the private network and whether the PC can be switched on remotely.
+2. **Get ready** (optional, any day before). Sends each app's program, installs its packages for the Spark's processor and starts it
+   there once with empty data. No data moves and nothing closes.
+3. **Take.** Each app closes, is copied and is checked at both ends, three at a time; then the Hub. It can be cancelled until the
+   handover. An app that cannot be closed or copied stays on the PC, whole, and the rest goes on.
+4. **Away.** On the PC's address a small page says where everything is, offers to switch the PC off (30 seconds, can be stopped),
+   shows the phone's address as a code, and passes the calls of other programs on to the Hub that is in charge.
+5. **Back.** The Spark stops, only what changed is brought and checked next to the PC's folder, then it takes its place. An app that
+   also changed on the PC asks which copy counts; the other one is kept in `travel/kept`.
+
+## Who holds the data
+
+There is one record on each side: `<hub data>/travel/state.json` on the PC, `~/hoard-travel/state.json` on the Spark. They say, for
+the Hub and for each app, `pc` or `node`, with the number of the handover (`epoch`). Each handover is decided by one write of the
+side that holds the data:
+
+| Moment of the cut | Who holds it | What happens next |
+|---|---|---|
+| Preparing or copying | PC | The Hub starts as always and says so. The copies on the Spark are discarded the next time |
+| After the PC's handover, before the Spark starts | Spark | Whoever starts on the PC finishes the trip. A Spark that says it cannot start gives everything back by itself |
+| The connection drops at that moment | Spark | Nobody guesses: the page asks, and **Try again** is safe |
+| On the way back, before the signature | Spark | The PC puts its files back as they were and starts the return again |
+| The PC never comes back during a return | Spark | After 10 minutes without news the Spark goes on working |
+| After the Spark's signature | PC | The PC finishes; asking for the signature again answers the same |
+
+A Hub that starts on the PC while the family is away does not open its copy of the data: it runs the page of step 4.
+
+## The phone
+
+`travel_front.py` is the door: it answers for the Hub and for each app on its own port of the Spark's private name
+(`https://<spark>.<tailnet>.ts.net:8810`, `:5182`…, published with `tailscale serve`, never on the internet). It tells each app that
+the request comes from its own page and turns every `http://127.0.0.1:<port>` that an app writes into the address that works from
+outside. Streams, WebSockets and uploads pass as they come. A stopped app starts when it is opened. On a phone the apps open inside
+the Desk, with a way back (`ui/away.js`). Reading without coverage and sending later is [offline](commons/offline.md).
+
+While the Hub is away, `POST /api/apps/<id>/open` and `POST /api/open` answer `{"ok": true, "mode": "url", "url": …}`: nobody sits at
+the machine, so the page that asked goes to the address itself.
+
+## Paths
+
+Some apps keep the full path of their files in their database. In the Spark's copy those values are written for the Spark, only when
+the whole value is a path of the app itself (or JSON holding one). On the return a value nobody touched comes back letter by letter,
+and what was written away is turned into a path of the PC. The PC's copy is only read on the way out.
+
+## On the Spark
+
+`~/hoard-travel`: `hub/` and `apps/<id>/` (program, packages, `data/`, `extra/<name>/`), `tools/` (uv, Python, Node.js), `front.json`
+(`routes: [{app, name, port, listen, public, health, data}]`), `state.json`, `aside/` (copies that no longer count). Two user services:
+`hoard-travel-front` and `hoard-travel-hub`. The second one only starts while the record says that this side is in charge. `travel_node.py`
+documents its commands.
+
+## For an app
+
+Nothing is needed when the manifest has `launch_hint` and `x-family.isolated_instance`. What only the app knows goes in `x-family.travel`:
+
+```json
+"travel": {"ok": false, "why": {"es": "Necesita la impresora.", "en": "It needs the printer."}}
+"travel": {"left": ["cache"], "loses": [{"es": "…", "en": "…"}], "folders": [{"name": "media", "path": "%USERPROFILE%/Downloads/X", "env": "X_MEDIA_DIR"}]}
+```
+
+`left`: folders that do not travel. `loses`: what it will not do. `folders`: data kept outside its own folder, and the variable that tells
+the app where it is.
+
+---
+
+# Modo viaje
+
+El Hub, la Mesa y las apps que elijas pasan a una Spark, el PC se puede apagar y todo se usa desde el móvil en una sola dirección. Un
+botón lo trae todo de vuelta con sus cambios. Está en **Sistema › Viaje**.
+
+1. **Elegir.** La pantalla enseña cada app con sus datos, su memoria en la Spark, lo que no hará lejos del PC y las que se quedan, con el
+   motivo. Calcula el tiempo con la velocidad medida hasta esa Spark y dice si cabe con el modelo cargado, si el móvil está en
+   tu red privada y si el PC se podrá encender a distancia.
+2. **Preparar** (opcional, cualquier día antes). Envía el programa de cada app, instala sus paquetes para el procesador de la Spark y la
+   arranca allí una vez con datos vacíos. No mueve datos ni cierra nada.
+3. **Llevar.** Cada app se cierra, se copia y se comprueba en los dos lados; después, el Hub. Se puede cancelar hasta el relevo. La app que
+   no se puede cerrar o copiar se queda en el PC, entera, y las demás siguen.
+4. **Fuera.** En la dirección de siempre del PC, una página dice dónde está todo, ofrece apagarlo (30 segundos, se puede parar), enseña la
+   dirección del móvil como código y pasa las llamadas de otros programas al Hub que manda.
+5. **Volver.** La Spark se para; solo viaja lo que ha cambiado, se comprueba al lado de la carpeta del PC y ocupa su sitio. Si una app
+   también ha cambiado en el PC, pregunta cuál de las dos vale; la otra se guarda en `travel/kept`.
+
+Nunca mandan dos a la vez. Si se va la luz a mitad, cada app está entera en uno de los dos sitios y el traslado sigue solo al
+encender; si el PC no vuelve, la Spark sigue trabajando a los 10 minutos. Un PC que se enciende sin haber vuelto no toca sus datos: enseña
+dónde está todo y el botón para traerlo.
+
+Para encender el PC a distancia hace falta cable de red, tener activado el encendido por red en la BIOS y desactivado el inicio rápido
+de Windows. La pantalla dice qué falta; el Hub no cambia ningún ajuste.
