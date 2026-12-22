@@ -213,15 +213,40 @@ class AgendaFacet(Facet):
                             **{k: cal[k] for k in ("error", "colour", "shown", "checked") if cal.get(k) not in (None, "")}})
         days = [d0 + timedelta(days=k) for k in range((d1 - d0).days + 1)]
         return {"ok": True, "from": first, "to": last, "today": dial.wall(now).date().isoformat(), "now": dial.wall(now).isoformat(timespec="minutes"),
-                "home": self.home, "lang": today.lang(), "items": items, "sources": sources, "zones": dial.days(d0, d1), "errors": res["errors"],
+                "home": self.home, "lang": today.lang(), "items": items, "sources": sources, "zones": self._named(dial.days(d0, d1), items), "errors": res["errors"],
                 "holidays": {d.isoformat(): name for d in days if (name := self._holiday(d))}, "modes": [
                     {"id": m.id, "name": m.name, "start": m.start.isoformat(timespec="minutes"), "end": m.end.isoformat(timespec="minutes")} for m in self._modes(d0, d1)]}
+
+    def _zone_at(self, wall: Any) -> str:
+        """The zone in which an hour written on the page is read: the one of the place where the person is then; "" at home."""
+        text = str(wall or "")
+        try:
+            moment = datetime.fromisoformat(text)
+        except ValueError:
+            return ""
+        if len(text) <= 10 or moment.tzinfo:
+            return ""
+        a, b = moment.date() - timedelta(days=1), moment.date() + timedelta(days=1)
+        dial = self._dial(a, b, self.today.agenda(a, b, None, near=True)["items"])
+        for zone in dict.fromkeys([*(turn[1] for turn in reversed(dial.turns)), self.home]):
+            if dial.at(zones.localize(moment, zone))[0] == zone:
+                return "" if zone == self.home else zone
+        return ""
+
+    @staticmethod
+    def _named(days: list[dict[str, Any]], items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The place of each clock as the trip calls it, and as its zone does when no trip says it."""
+        for row in days:
+            trip = next((i for i in items if i["kind"] == "trip" and i.get("tz") == row["tz"] and i["start"][:10] <= row["to"] and str(i.get("end") or i["start"])[:10] >= row["from"]), None)
+            if trip:
+                row["place"] = trip.get("place") or trip["title"]
+        return days
 
     def _dial(self, d0: date, d1: date, items: list[dict[str, Any]]) -> Clock:
         """The clock of these days. A trip that began before them still counts, so the days around are asked too."""
         if not any(i["kind"] in ("travel", "trip") for i in items):
             return Clock(self.home)
-        wide = self.today.agenda(d0 - timedelta(days=45), d1 + timedelta(days=45), None)["items"]
+        wide = self.today.agenda(d0 - timedelta(days=45), d1 + timedelta(days=45), None, near=True)["items"]
         return Clock.of(wide, self.home)
 
     def _wall(self, item: dict[str, Any], dial: Clock) -> dict[str, str]:
@@ -319,7 +344,7 @@ class AgendaFacet(Facet):
     def ground(self, d1: date, *, without: str = "") -> timing.Ground:
         """What is taken between now and ``d1``. ``without``: blocks of this thing do not count (they are being placed again)."""
         now = self._wall_now()
-        items = self.today.agenda(now.date() - timedelta(days=1), d1 + timedelta(days=1), None)["items"]
+        items = self.today.agenda(now.date() - timedelta(days=1), d1 + timedelta(days=1), None, near=True)["items"]
         dial = self._dial(now.date(), d1, items)
         due = {key_of(i): self._due(i) for i in items if i["kind"] in WORK_KINDS and i["all_day"]}
         busy = []
@@ -409,7 +434,10 @@ class AgendaFacet(Facet):
         if when["rule"]:
             out["repeats"] = {lang: recur.describe(when["rule"], lang=lang, start=when["at"]) for lang in ("es", "en")}
         if when["at"] and not when["all_day"]:
-            out["clash"] = self._taken(when["at"], when["end"], when["tz"])
+            there = "" if when["tz"] else self._zone_at(when["at"])
+            out["clash"] = self._taken(when["at"], when["end"], when["tz"] or there)
+            if there:
+                out["clock"] = there                           # on a trip, five in the afternoon is five there
         return out
 
     def _taken(self, start: str, end: Optional[str], tz: Any = "", but: str = "") -> list[dict[str, Any]]:
@@ -417,7 +445,9 @@ class AgendaFacet(Facet):
         a = zones.to_zone(zones.localize(datetime.fromisoformat(start), tz or self.home), self.home).replace(tzinfo=None, fold=0)
         b = zones.to_zone(zones.localize(datetime.fromisoformat(end), tz or self.home), self.home).replace(tzinfo=None, fold=0) if end else a + timedelta(minutes=60)
         ground = self.ground(max(b.date(), a.date()))
-        return [{"id": x["id"], "title": x["title"], "start": lo.isoformat(timespec="minutes"), "end": hi.isoformat(timespec="minutes")}
+        def there(w: datetime) -> str:
+            return zones.to_zone(zones.localize(w, self.home), tz or self.home).replace(tzinfo=None, fold=0).isoformat(timespec="minutes")
+        return [{"id": x["id"], "title": x["title"], "start": there(lo), "end": there(hi)}
                 for lo, hi, x in ground.busy if lo < b and hi > a and x["id"] != but][:5]
 
     # -- writing -------------------------------------------------------------------------------------------------------------------
@@ -468,6 +498,8 @@ class AgendaFacet(Facet):
             raise AgendaError("Falta decir qué es", "What it is is missing")
         if not fields.get("start"):
             raise AgendaError("Falta decir cuándo", "When it is is missing")
+        if not fields.get("tz") and not fields.get("all_day") and raw.get("clock") != "home":
+            fields["tz"] = self._zone_at(fields["start"])
         where = str(fields.get("where") or "calendar")
         known = {p["id"]: p for p in self.places()}
         if where not in known:
@@ -531,6 +563,9 @@ class AgendaFacet(Facet):
             raise AgendaError("No entiendo ese cambio", "That change is not understood")
         if action == "move" and not raw.get("start"):
             raise AgendaError("Falta la fecha", "The date is missing")
+        if action == "move" and not raw.get("all_day") and not raw.get("tz") and raw.get("clock") != "home":
+            there = self._zone_at(raw["start"])
+            raw = {**raw, "tz": there} if there else raw
         scope = str(raw.get("scope") or "one")
         steps: list[dict[str, Any]] = []
         moved: list[str] = []
@@ -665,7 +700,16 @@ class AgendaFacet(Facet):
         ground = self.ground(far.date() + timedelta(days=21 if due else 0), without=key_of(item) if item and raw.get("again") else "")
         found = timing.find(ground, minutes, due=None if due is None or late else far, sphere=(item or {}).get("sphere") or str(raw.get("sphere") or ""),
                             app=self._app_of(item) if item else str(raw.get("app") or ""), limit=int(raw.get("limit") or 6))
+        self._on_page(found, far)
         return {**out, **{k: v for k, v in found.items() if k not in ("minutes", "due")}, "late": late}
+
+    def _on_page(self, found: dict[str, Any], far: datetime) -> None:
+        """The hours found are of home; on a trip the page draws them on the clock of the place."""
+        dial = self._dial(self._wall_now().date(), far.date(), self.today.agenda(self._wall_now().date(), far.date(), None, near=True)["items"])
+        for slot in [*(found.get("slots") or ()), *(found.get("pieces") or ()), *([found["after"]] if found.get("after") else ())]:
+            walls = [dial.wall(zones.localize(datetime.fromisoformat(slot[k]), self.home)).isoformat(timespec="minutes") for k in ("start", "end")]
+            if walls != [slot["start"][:16], slot["end"][:16]]:
+                slot["wall"] = {"start": walls[0], "end": walls[1]}
 
     def place(self, raw: dict[str, Any], *, by: str = "person") -> dict[str, Any]:
         """Reserve one or several stretches for a thing. ``again`` frees the ones it had."""
@@ -683,6 +727,9 @@ class AgendaFacet(Facet):
         ids, kept = [], 0
         for piece in pieces[:20]:
             start = datetime.fromisoformat(str(piece.get("start")))
+            tz = raw.get("tz") or (self._zone_at(piece.get("start")) if raw.get("clock") == "auto" else "")
+            if start.tzinfo or tz:                             # dropped on a day of a trip: kept in the hours of home
+                start = zones.to_zone(start if start.tzinfo else zones.localize(start, tz), self.home).replace(tzinfo=None, fold=0)
             minutes = int(piece.get("minutes") or raw.get("minutes") or 60)
             event, more = self.book.create({"title": title, "start": start.isoformat(timespec="seconds"), "minutes": minutes, "kind": "block", "busy": True,
                                             "thing": key_of(item) if item else str(raw.get("thing") or ""), "thing_title": title, "sphere": (item or {}).get("sphere", ""),
@@ -888,6 +935,11 @@ class AgendaFacet(Facet):
             return self.view(d0, d1, sphere=req.q("sphere"), clock=str(req.q("clock") or "auto"), refresh=req.q_bool("refresh"))
         if rest == "/plan":
             return self.plan()
+        if rest == "/event":                             # everything written about one of the Hub's own appointments
+            event = self.book.event(self.book.split_id(str(req.q("id") or ""))[0])
+            if event is None:
+                raise AgendaError("Esa cita ya no existe", "That appointment is gone", "gone")
+            return {"ok": True, "event": event}
         if rest == "/settings":
             return self.settings()
         if rest == "/calendars":

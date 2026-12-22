@@ -263,7 +263,7 @@ function listen() {
   const names = {
     'materials.converted': () => { loadJobs(); loadThings(); }, 'materials.failed': loadJobs, 'materials.stale': loadStale, 'things.changed': loadThings,
     'proposal.ready': loadNight, 'proposal.changed': loadNight, 'proposal.closed': loadNight, 'night.ready': loadNight, 'night.piece.ready': loadNight,
-    'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'desk.changed': loadDesk,
+    'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'desk.changed': loadDesk, 'hub.agenda.changed': () => say('agenda'),
     'agent.write': () => say('changes'), 'agent.undo': () => say('changes'), 'changes.undone': () => { say('changes'); loadThings(); }, 'changes.cut': () => say('changes'),
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),
   };

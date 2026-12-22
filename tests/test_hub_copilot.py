@@ -28,8 +28,8 @@ def navigate_hub(page, route):
         page.locator('.hub-project-agora').click()
         return
     if route == 'today':
-        page.locator('#hub-sidebar-note a').click()
-        page.locator('.hub-help a[href="#hub/today"]').click()
+        page.locator('.mz-secc a[href="#hub/today"]').click()
+        page.locator('#ag .cl-nav').wait_for()
         return
     group = {'rules':'automation','jobs':'automation','mailgate':'communication','chats':'communication','notify':'communication'}.get(route, route)
     page.locator('#hub-navigation a[href="#hub/' + group + '"]').click()
@@ -343,7 +343,7 @@ def test_native_facet_forms_keep_pending_fields_and_save_only_changes(private_ho
                 cfg=json.load(response);assert cfg['rate_per_app']==33 and cfg['channels']['ntfy']['topic']=='pending-topic'
             page.locator('.nt-settings').click()
             navigate_hub(page, 'today')
-            page.locator('.today-head').get_by_role('button',name='Calendar',exact=True).click()
+            page.locator('#ag [data-share="feeds"]').click();page.locator('.cl-mas-op summary').click()
             folder=page.locator('.today-ics input[name="export_path"]');folder.fill(str(tmp_path/'pending-export'))
             page.evaluate('()=>window.calendarInput=document.querySelector(".today-ics input[name=export_path]")')
             with request(hub,'/api/today/ics/config',{'lan_port':0}) as response:assert json.load(response)['ok']
@@ -358,7 +358,7 @@ def test_native_facet_forms_keep_pending_fields_and_save_only_changes(private_ho
                 page.locator('.today-ics').get_by_role('button',name='Save',exact=True).click()
             assert saved.value.json()['ok']
             with request(hub,'/api/today/ics') as response:assert json.load(response)['export_path']==str(tmp_path/'pending-export')
-            page.locator('.today-head').get_by_role('button',name='Calendar',exact=True).click()
+            page.locator('.cl-x').click();navigate_hub(page, 'apps')
             page.locator('#sphere-chip').click();page.locator('.sphere-menu [data-action="configure"]').click()
             english=page.locator('#spheres-dialog').get_by_label('Name (English)',exact=True)
             english.fill('Pending personal name')
@@ -431,7 +431,7 @@ def test_active_modal_and_top_editors_win_without_losing_background_forms(privat
             # Only the current surface enters context; hidden drafts survive navigation.
             navigate_hub(page, 'today')
             assert page.locator('#family-panel').evaluate('(panel)=>panel.hidden')
-            page.locator('.today-head').get_by_role('button',name='Calendar',exact=True).click()
+            page.locator('#ag [data-share="feeds"]').click();page.locator('.cl-mas-op summary').click()
             folder=page.locator('.today-ics input[name="export_path"]');folder.fill(str(tmp_path/'pending-calendar'))
             calendar=page.evaluate('async()=>await window.hoardCopilot.context()')
             assert calendar['view']['section']=='today' and calendar['active_objects']==[]

@@ -3,14 +3,16 @@ import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, num, ph
 import {D, on, V} from '/ui/desk_data.js';
 import * as Desk from '/ui/desk.js';
 import * as Line from '/ui/connection.js';
+import * as Agenda from '/ui/agenda.js';
 
 const LOGO = '<svg class="logo" viewBox="0 0 17 17" aria-hidden="true" fill="currentColor"><path d="M2 2h3.200v13H2zM6.900 7h3.200v3H6.900zM11.800 2H15v13h-3.200z"/></svg>';
 export const SECTIONS = [
   {id: 'mesa', href: '#mesa', icon: 'shelves', name: ['Mesa', 'Desk']},
+  {id: 'agenda', href: '#hub/today', icon: 'deadline', name: ['Agenda', 'Calendar'], routes: ['today']},
   {id: 'map', href: '#map', icon: 'map', name: ['Mapa', 'Map'], routes: ['map']},
   {id: 'orders', href: '#hub/orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['orders', 'pending_decisions']},
   {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
-  {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'today', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
+  {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
   {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps']},
   {id: 'automation', href: '#hub/jobs', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'jobs', 'rules', 'work', 'flows']},
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
@@ -25,17 +27,17 @@ function frame() {
   $('#bar').innerHTML = `<a class="logo-a" href="#mesa" aria-label="${tr('Mesa', 'Desk')}">${LOGO}</a><h1 class="solo-m">${esc(tr(...SECTIONS.find(s => s.id === now).name))}</h1><nav class="mz-secc" aria-label="${tr('Secciones', 'Sections')}">${SECTIONS.map(s => `<a href="${s.href}" ${s.id === now ? 'aria-current="page"' : ''}>${esc(tr(...s.name))}${c(s)}</a>`).join('')}</nav>
   <button type="button" class="h-btn hacer" id="hub-global-search">${icon('search')}<span class="crece corta">${tr('Hacer, ir o buscar', 'Do, go or find')}</span><span class="h-tecl">Ctrl K</span></button>
   <div class="fin"><span id="sphere-slot"></span><button type="button" class="h-btn h-btn-0 h-btn-i solo-m" id="m-search" aria-label="${tr('Buscar', 'Search')}">${icon('search')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-faustus" aria-label="Faustus" title="${tr('Preguntar a Faustus', 'Ask Faustus')}">${icon('ask')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-theme" aria-label="${tr('Cambiar entre oscuro y claro', 'Switch between dark and light')}" title="${tr('Oscuro o claro', 'Dark or light')}">${icon('theme')}</button><button type="button" class="h-btn h-btn-0 h-btn-s no-m" id="hub-lang" title="Idioma / Language">${lang() === 'es' ? 'EN' : 'ES'}</button><a class="h-btn h-btn-0 h-btn-i no-m" href="#hub/help" aria-label="${tr('Ajustes', 'Settings')}" title="${tr('Ajustes', 'Settings')}">${icon('gear')}</a></div>`;
-  $('#nav-m').innerHTML = ['mesa', 'communication', 'projects', 'apps'].map(id => { const s = SECTIONS.find(x => x.id === id); return `<a href="${s.href}" ${id === now ? 'aria-current="page"' : ''}>${icon(s.icon)}<span>${esc(tr(...s.name))}</span>${c(s)}</a>`; }).join('') + `<button type="button" id="m-more" ${['map', 'orders', 'automation', 'system'].includes(now) ? 'aria-current="page"' : ''}>${icon('more')}<span>${tr('Más', 'More')}</span></button>`;
+  $('#nav-m').innerHTML = ['mesa', 'agenda', 'communication', 'projects'].map(id => { const s = SECTIONS.find(x => x.id === id); return `<a href="${s.href}" ${id === now ? 'aria-current="page"' : ''}>${icon(s.icon)}<span>${esc(tr(...s.name))}</span>${c(s)}</a>`; }).join('') + `<button type="button" id="m-more" ${['map', 'orders', 'apps', 'automation', 'system'].includes(now) ? 'aria-current="page"' : ''}>${icon('more')}<span>${tr('Más', 'More')}</span></button>`;
   $('#hub-faustus').onclick = async e => { const b = e.currentTarget; await loadSystem(); const own = $('.hoard-copilot-toggle'); if (own?.getAttribute('aria-expanded') === 'true') own.click(); else dispatchEvent(new CustomEvent('hoard:copilot-open', {detail: {trigger: b}})); };
   $('#hub-global-search').onclick = $('#m-search').onclick = palette; $('#hub-theme').onclick = () => theme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   $('#hub-lang').onclick = () => { const next = lang() === 'es' ? 'en' : 'es'; try { localStorage.setItem('hub.lang', next); } catch (_) { /* this page only */ } location.reload(); };
-  $('#m-more').onclick = e => menu(e.currentTarget, [...SECTIONS.filter(s => ['map', 'orders', 'automation', 'system'].includes(s.id)).map(s => ({label: tr(...s.name), icon: s.icon, detail: badges[s.id]?.v, run: () => { location.hash = s.href; }})), {label: tr('Ajustes', 'Settings'), icon: 'gear', run: () => { location.hash = '#hub/help'; }}, {label: lang() === 'es' ? 'English' : 'Español', icon: 'text', run: () => $('#hub-lang').onclick()}]);
+  $('#m-more').onclick = e => menu(e.currentTarget, [...SECTIONS.filter(s => ['map', 'orders', 'apps', 'automation', 'system'].includes(s.id)).map(s => ({label: tr(...s.name), icon: s.icon, detail: badges[s.id]?.v, run: () => { location.hash = s.href; }})), {label: tr('Ajustes', 'Settings'), icon: 'gear', run: () => { location.hash = '#hub/help'; }}, {label: lang() === 'es' ? 'English' : 'Español', icon: 'text', run: () => $('#hub-lang').onclick()}]);
 }
 function current() {
   const now = section(); $('#bar h1').textContent = tr(...SECTIONS.find(s => s.id === now).name);
   $$('#bar .mz-secc a').forEach((a, i) => SECTIONS[i].id === now ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $$('#nav-m a').forEach(a => a.getAttribute('href') === SECTIONS.find(s => s.id === now).href ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  ['map', 'orders', 'automation', 'system'].includes(now) ? $('#m-more').setAttribute('aria-current', 'page') : $('#m-more').removeAttribute('aria-current');
+  ['map', 'orders', 'apps', 'automation', 'system'].includes(now) ? $('#m-more').setAttribute('aria-current', 'page') : $('#m-more').removeAttribute('aria-current');
 }
 // What the older screens put in their own header (the sphere, the mode) moves up here.
 function headerSlots() { const bar = $('#sphere-slot'); for (const n of $$('.top-actions .facet-slot')) bar.append(n); }
@@ -90,13 +92,14 @@ async function map(on) {
   const {mount} = await import('/ui/map.js'); if (route() === 'map' && !living) living = mount(at.firstElementChild, {inside: true, app, uri});
 }
 function here() {
-  const r = route(), mesa = r === 'mesa', vivo = r === 'map'; document.body.dataset.section = section(r);
-  $('#sys').hidden = mesa || vivo; Desk.show(mesa); map(vivo); current(); status();
-  if (mesa) document.title = tr('Mesa', 'Desk') + ' · Hoard Hub'; else if (!vivo) loadSystem();
+  if (/^#today\b/.test(location.hash)) history.replaceState(history.state, '', '#hub/' + location.hash.slice(1)); // where the digest used to point
+  const r = route(), mesa = r === 'mesa', vivo = r === 'map', agenda = r === 'today'; document.body.dataset.section = section(r);
+  $('#sys').hidden = mesa || vivo || agenda; Desk.show(mesa); Agenda.show(agenda); map(vivo); current(); status();
+  if (mesa) document.title = tr('Mesa', 'Desk') + ' · Hoard Hub'; else if (agenda) document.title = tr('Agenda', 'Calendar') + ' · Hoard Hub'; else if (!vivo) loadSystem();
 }
 export function boot() {
   window.hubSetTheme = theme;
-  document.documentElement.lang = lang(); frame(); $('#est').onclick = statusClick; Desk.mount($('#mz')); here();
+  document.documentElement.lang = lang(); frame(); $('#est').onclick = statusClick; Desk.mount($('#mz')); Agenda.mount($('#ag')); here();
   addEventListener('hashchange', here); addEventListener('popstate', here);
   on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
   on('summary', () => badge('communication', D.summary?.interrupting?.count || 0));

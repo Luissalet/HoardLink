@@ -7,7 +7,7 @@ body.h{display:block;margin:0;min-height:100%;background:#141414;overscroll-beha
 [data-theme=light] #hub-back{filter:brightness(1.25) contrast(.55) brightness(2.1)}
 .h [hidden]{display:none!important}
 .ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
-:where(.mz-top,.mz-est,.nav-m,#mz,.mz-menu,.mz-toasts,.mz-rev,.mz-dlg,.sys-nav) :where(button,input,select,textarea,h1,h2,h3,p,a){margin:0;min-height:0;min-width:0;letter-spacing:normal;text-transform:none;text-shadow:none;font:inherit;color:inherit}
+:where(.mz-top,.mz-est,.nav-m,#mz,#ag,.cl-nueva,.mz-menu,.mz-toasts,.mz-rev,.mz-dlg,.sys-nav) :where(button,input,select,textarea,h1,h2,h3,p,a){margin:0;min-height:0;min-width:0;letter-spacing:normal;text-transform:none;text-shadow:none;font:inherit;color:inherit}
 .t3{color:var(--hoard-tinta-3)}.t2{color:var(--hoard-tinta-2)}.crece{flex:1;min-width:0}.corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .solo-m{display:none!important}
 

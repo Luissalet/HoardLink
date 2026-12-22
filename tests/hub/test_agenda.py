@@ -497,3 +497,29 @@ def test_tools(vera):
     assert h["hub_agenda_when"]({})["late"] == [] and h["hub_calendars"]({})["calendars"][0]["name"] == "Oficina"
     assert h["hub_agenda_change"]({"id": "nada:1", "action": "done"})["code"] == "gone"
     json.dumps(vera.agenda.tools())
+
+
+def test_an_hour_written_for_a_day_of_the_trip_is_read_there(vera):
+    """On the evening of the stop in London nine is nine in London; in Tokyo, nine there; asked in the hours of home, it is home's."""
+    hub = vera.hub
+    facet = hub.facet("agenda")
+    read = facet.parse("cena con Ana el miércoles a las 21:00")
+    assert read["start"] == "2026-12-23T21:00:00" and read["clock"] == "Europe/London"
+    for day, clock, instant in (("2026-12-23", "auto", "21:00:00+00:00"), ("2026-12-27", "auto", "21:00:00+09:00"), ("2026-12-27", "home", "21:00:00+01:00")):
+        made = facet.add({"title": f"Cena {day} {clock}", "start": f"{day}T21:00", "clock": clock})
+        found = facet._find(made["id"], day)
+        assert datetime.fromisoformat(found["start"]) == datetime.fromisoformat(f"{day}T{instant}")
+    view = facet.view(date(2026, 12, 23), date(2026, 12, 23))
+    assert next(i for i in view["items"] if i["title"] == "Cena 2026-12-23 auto")["wall"]["start"] == "2026-12-23T21:00"
+    assert next(z for z in facet.view(date(2026, 12, 26), date(2026, 12, 26))["zones"])["place"] == "Tokio"
+
+
+def test_the_gaps_found_can_be_drawn_on_the_clock_of_the_trip(vera):
+    hub = vera.hub
+    facet = hub.facet("agenda")
+    found = facet.when({"title": "Leer el contrato", "minutes": 60, "due": "2026-12-28", "limit": 40})
+    away = [s for s in found["slots"] if s.get("wall")]
+    for slot in away:
+        assert datetime.fromisoformat(slot["wall"]["start"]) - datetime.fromisoformat(slot["start"]) in (timedelta(hours=8), -timedelta(hours=1))
+    placed = facet.place({"title": "Leer el contrato", "start": "2026-12-27T10:00", "minutes": 60, "clock": "auto"})
+    assert datetime.fromisoformat(facet._find(placed["ids"][0], "2026-12-27")["start"]) == datetime.fromisoformat("2026-12-27T10:00:00+09:00")

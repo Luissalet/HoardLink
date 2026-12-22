@@ -662,7 +662,8 @@ Their settings live next to the others in the hub's data folder:
 | `screens.json` | screens | System → Screens |
 | `mail.json`, `mail.db`, `mail/attachments/` | mail gateway | Mail tab (off by default; turn it on there) |
 | `chats.json` | chat sources | Chats tab (add Slack / Microsoft 365, device-code login) |
-| `today.json`, `digests/` | Today | Today section (send the digest now, calendar link, export folder, LAN port) |
+| `today.json`, `digests/` | Today | Calendar → Take to the phone → File, port and old link; the digest is sent from Inbox → Summary |
+| `agenda.db` | calendar | Calendar (appointments, calendars from outside, subscriptions, hours, how long things take) |
 | `refs.db`, `purchases.db`, `work.json` | references, purchases, work | their tabs |
 | `rules_meta.json` | recommended rules | removing a recommended rule records it as dismissed; `{"auto_install": false}` stops the automatic install (`HOARD_HUB_AUTO_RULES=0` too) |
 

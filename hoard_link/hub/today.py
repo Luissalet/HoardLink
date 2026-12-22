@@ -50,6 +50,7 @@ logger = logging.getLogger("hoard_hub.today")
 
 AGENDA_TIMEOUT_S = 5.0
 AGENDA_CACHE_S = 60.0
+NEAR_CACHE_S = 600.0
 UNSUPPORTED_MEMO_S = 3600.0
 LLM_TIMEOUT_S = 90.0
 PAST_DAYS = 30                 # how far back Today looks for overdue things
@@ -463,12 +464,21 @@ class TodayFacet(Facet):
                 self._listeners = cached
         return procs.health(app, cached[1]).state == "healthy"
 
-    def _fetch_app(self, app: App, d0: date, d1: date, sphere: Optional[str], refresh: bool) -> dict[str, Any]:
-        key = (app.id, d0.isoformat(), d1.isoformat(), sphere or "")
-        now = self.clock()
+    def _known(self, key: tuple, now: float, near: bool) -> Optional[tuple[float, list[dict[str, Any]]]]:
+        """What an app answered a moment ago about these days; with ``near``, also what it said about more days a while ago:
+        enough to read a phrase or look for a gap without asking forty apps at each letter."""
         with self._lock:
             hit = self._cache.get(key)
-        if hit and not refresh and now - hit[0] < AGENDA_CACHE_S:
+            if hit and now - hit[0] < AGENDA_CACHE_S:
+                return hit
+            wider = [v for k, v in self._cache.items() if near and k[0] == key[0] and k[3] == key[3] and k[1] <= key[1] and k[2] >= key[2] and now - v[0] < NEAR_CACHE_S]
+        return max(wider, key=lambda v: v[0]) if wider else None
+
+    def _fetch_app(self, app: App, d0: date, d1: date, sphere: Optional[str], refresh: bool, near: bool = False) -> dict[str, Any]:
+        key = (app.id, d0.isoformat(), d1.isoformat(), sphere or "")
+        now = self.clock()
+        hit = None if refresh else self._known(key, now, near)
+        if hit:
             return {"app": app.id, "items": hit[1], "cached": True}
         try:
             alive = self._alive(app)
@@ -523,13 +533,13 @@ class TodayFacet(Facet):
         except Exception:  # noqa: BLE001
             logger.warning("the agenda of %s could not be kept", app_id, exc_info=True)
 
-    def _fetch_faustus(self, d0: date, d1: date, refresh: bool) -> dict[str, Any]:
+    def _fetch_faustus(self, d0: date, d1: date, refresh: bool, near: bool = False) -> dict[str, Any]:
         """The calendar of Faustus, wherever it runs, through the same contract and with the Hub's own token."""
         key, now = (FAUSTUS, d0.isoformat(), d1.isoformat(), ""), self.clock()
+        hit = None if refresh else self._known(key, now, near)
         with self._lock:
-            hit = self._cache.get(key)
             quiet = self._unsupported.get(FAUSTUS)
-        if hit and not refresh and now - hit[0] < AGENDA_CACHE_S:
+        if hit:
             return {"app": FAUSTUS, "items": hit[1], "cached": True}
         kept = {"app": FAUSTUS, "items": [], "skipped": "not running", **self._last_answer(FAUSTUS, d0, d1)}
         if quiet is not None and not refresh and now - quiet < FAUSTUS_MEMO_S:
@@ -588,10 +598,10 @@ class TodayFacet(Facet):
         return (d0, 0 if moment is None else 1, moment or datetime.min, PRIORITY_RANK.get(item.get("priority"), 2),
                 str(item.get("title") or "").lower())
 
-    def agenda(self, date_from: Any, date_to: Any, sphere: Optional[str] = None, *, refresh: bool = False) -> dict[str, Any]:
+    def agenda(self, date_from: Any, date_to: Any, sphere: Optional[str] = None, *, refresh: bool = False, near: bool = False) -> dict[str, Any]:
         """The agenda of every running app between two dates. ``{items, errors, apps}``: items sorted by day and
         time, each with ``app`` and ``app_name`` added; ``errors`` lists the apps that failed (not those that
-        simply have no agenda)."""
+        simply have no agenda). ``near`` accepts what they said a few minutes ago."""
         today = self.today_date()
         d0 = _parse_day(date_from, today, today)
         d1 = _parse_day(date_to, today, d0 + timedelta(days=14))
@@ -603,8 +613,8 @@ class TodayFacet(Facet):
             with self._lock:
                 self._unsupported.clear()          # "refresh" asks every app again, the ones without an agenda too
         targets = self._targets(sph)
-        calls: list[Callable[[], dict[str, Any]]] = [lambda a=a: self._fetch_app(a, d0, d1, sph, refresh) for a in targets]
-        calls.append(lambda: self._fetch_faustus(d0, d1, refresh))
+        calls: list[Callable[[], dict[str, Any]]] = [lambda a=a: self._fetch_app(a, d0, d1, sph, refresh, near) for a in targets]
+        calls.append(lambda: self._fetch_faustus(d0, d1, refresh, near))
         with ThreadPoolExecutor(max_workers=min(12, len(calls))) as pool:
             results = list(pool.map(lambda call: call(), calls))
         names = {a.id: a.name for a in self.hub.apps} | {FAUSTUS: "Faustus", "hub": self._own_name()}
@@ -617,6 +627,7 @@ class TodayFacet(Facet):
             apart = set()
         items: list[dict[str, Any]] = []
         seen: set[str] = set()
+        homes: dict[str, str] = {}
         errors: list[dict[str, str]] = []
         apps: list[dict[str, Any]] = []
         for res in results:
@@ -637,7 +648,9 @@ class TodayFacet(Facet):
                 if item["id"] in seen:
                     continue
                 seen.add(item["id"])
-                item["sphere"] = item_sphere or sph or self._sphere_of_app(app_id)
+                if not (item_sphere or sph) and app_id not in homes:
+                    homes[app_id] = self._sphere_of_app(app_id)
+                item["sphere"] = item_sphere or sph or homes[app_id]
                 item["app"] = item.get("app") or app_id
                 item["app_name"] = item.get("app_name") or names.get(item["app"], item["app"])
                 items.append(item)

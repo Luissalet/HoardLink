@@ -102,10 +102,13 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                         if option in ('home', 'help'):
                             shown = '#hub-landing'
                         else:
-                            shown = {'resources': '#hub-resources', 'today': '#facet-today'}.get(option, '#tab-' + option)
+                            shown = {'resources': '#hub-resources', 'today': '#ag'}.get(option, '#tab-' + option)
                         pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
                         page.wait_for_url('**/#hub/' + option)
                         page.locator(shown).wait_for()
+                        if option == 'today':              # the calendar is a page of its own
+                            page.go_back()
+                            pages.first.wait_for()
                 # The header field opens the family's palette with the Hub's rows; its last entry runs the content search.
                 page.locator('#hub-global-search' if width > 760 else '#m-search').click()
                 palette = page.locator('.h-paleta')

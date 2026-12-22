@@ -7,9 +7,7 @@ and the language model is an injected callable (or a fake ``Link``)."""
 from __future__ import annotations
 
 import json
-import shutil
 import socket
-import subprocess
 import threading
 import time
 import urllib.error
@@ -1138,58 +1136,6 @@ def test_real_spheres_and_notify_facets_work_together(tmp_path):
         assert hub.events.query(type="hub.today.digest", since_ts=0)
     finally:
         hub.close()
-
-
-# ---- the page script (a minimal DOM stub, run with node when present) ---------------------------------
-
-UI_SCRIPT = r"""
-import fs from "node:fs";
-class El { constructor(tag){this.tag=tag;this.children=[];this.className="";this._text="";this.dataset={};this.style={};this.attrs={};this.hidden=false;}
-  appendChild(c){c.parentElement=this;this.children.push(c);return c;} get childNodes(){return this.children;} insertBefore(c,b){c.parentElement=this;const i=this.children.indexOf(b);if(i<0)this.children.push(c);else this.children.splice(i,0,c);return c;} set textContent(v){this._text=String(v);this.children=[];} get textContent(){return this._text+this.children.map(c=>c.textContent).join("");}
-  setAttribute(k,v){this.attrs[k]=v;} querySelector(sel){ const cls=sel.startsWith(".")?sel.slice(1):null; const walk=(n)=>{for(const c of n.children){ if(cls && (c.className||"").split(" ").includes(cls)) return c; const r=walk(c); if(r) return r;} return null;}; return walk(this);} remove(){if(this.parentElement)this.parentElement.children=this.parentElement.children.filter(c=>c!==this);} addEventListener(){} select(){} }
-const head = new El("head");
-globalThis.document = { createElement:(t)=>new El(t), head, body:new El("body"), documentElement:{dataset:{sphere:"work"}}, hidden:false, addEventListener(){}, querySelector:(s)=>null, execCommand(){return true}, readyState:"complete" };
-globalThis.location = {origin:"http://x"};
-globalThis.localStorage = { _:{}, getItem(k){return this._[k]??null}, setItem(k,v){this._[k]=v} };
-globalThis.MutationObserver = class { observe(){} };
-Object.defineProperty(globalThis,"navigator",{value:{ clipboard: { writeText: async()=>{} } },configurable:true});
-globalThis.window = globalThis; globalThis.confirm = ()=>true;
-let reg=null; const bus=new EventTarget(); let calls=[];
-const api = async (path, body)=>{ calls.push([path,body]); if(path.startsWith("/api/today/ics")) return {ok:true,url:"/calendar.ics?token=t&sphere=all",urls:{all:"/calendar.ics?token=t&sphere=all",work:"/calendar.ics?token=t&sphere=work"},lan_url:"http://1.2.3.4:5/calendar.ics?token=t",lan_urls:{},export_path:"",lan_port:5,lan_error:""}; if(path.startsWith("/api/today/digest")) return {ok:true,sent:{ok:true}}; return {ok:true,date:"2026-10-05",sphere:"work",last_digest:{ts:1790000000},
-  agenda:{overdue:[{title:"Late",start:"2026-10-01",all_day:true,priority:"high",app_name:"Kafka",url:"http://a/b"}],today:[{title:"Call",start:"2026-10-05T09:30:00+02:00",all_day:false,priority:"urgent",app_name:"Kafka",detail:"d"}],tomorrow:[],week:[{title:"Trip",start:"2026-10-09",all_day:true}]},
-  attention:{mail:[{subject:"S",from_name:"Ana"}],chats:[{text:"hey",from:"bob"}]}, news:[{title:"N",url:"javascript:x",watch:"w"}], system:{incidents:[{app:"kafka",to_state:"down",probable_cause:"c"}],jobs:[{title:"J",progress:0.5,app:"k"}]}, notifications:[{kind:"sent"},{kind:"held"}], errors:{agenda:[{app:"x"}]}}; };
-globalThis.HubFacets = { ctx:{ $:(s)=>null, el:(tag,cls,text)=>{const e=new El(tag); if(cls) e.className=cls; if(text!==undefined&&text!==null) e.textContent=text; return e;}, api, toast:(m)=>calls.push(["toast",m]), L:(o)=>o.es, lang:()=>"es", fmtWhen:(v)=>"when", bus }, register(id,spec){reg=spec;} };
-await import(process.argv[2]);
-const box=new El("section"); reg.mount(box, HubFacets.ctx); await reg.load(HubFacets.ctx);
-const txt=box.textContent; 
-for (const w of ["Hoy","Agenda","Atención","Novedades","Sistema","Vencido","Late","Call","Trip","Ana — S","bob","N","Incidencias abiertas","Trabajos en marcha","50 %","1 enviados, 1 retenidos","Algunas apps no respondieron: x","Enviar resumen ahora","Calendario","urgente","alta"]) if(!txt.includes(w)) throw new Error("missing "+w+" in "+txt);
-// javascript: urls never become links
-const find=(n,f)=>{ if(f(n)) return n; for(const c of n.children){const r=find(c,f); if(r) return r;} return null;};
-if (find(box,(n)=>n.tag==="a"&&String(n.href).startsWith("javascript"))) throw new Error("js link");
-if(!find(box,(n)=>n.tag==="a"&&n.href==="http://a/b")) throw new Error("link missing");
-if(calls[0][0]!=="/api/today?sphere=work") throw new Error("sphere not used "+calls[0][0]);
-bus.dispatchEvent(new CustomEvent("sphere",{detail:"personal"})); await new Promise(r=>setTimeout(r,10));
-if(!calls.some(c=>c[0]==="/api/today?sphere=personal")) throw new Error("did not follow sphere");
-// buttons
-const head2 = box.querySelector(".today-head"); const buttons = head2.children.filter(c=>c.tag==="button");
-await buttons.find(b=>b.textContent.includes("Enviar")).onclick(); 
-if(!calls.some(c=>c[0]==="/api/today/digest"&&c[1].send===true)) throw new Error("digest not posted");
-await buttons.find(b=>b.textContent==="Calendario").onclick(); await new Promise(r=>setTimeout(r,10));
-const t2=box.textContent; if(!t2.includes("Copiar enlace")||!t2.includes("Cambiar el token")) throw new Error("ics panel "+t2);
-console.log("ui ok");
-"""
-
-
-@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
-def test_today_ui_script_renders_and_follows_the_sphere(tmp_path):
-    script = tmp_path / "ui.mjs"
-    script.write_text(UI_SCRIPT, encoding="utf-8")
-    ui = Path(today_mod.__file__).parent / "ui" / "today.js"
-    check = subprocess.run(["node", "--check", str(ui)], capture_output=True, text=True, timeout=60)
-    assert check.returncode == 0, check.stderr
-    run = subprocess.run(["node", str(script), ui.as_uri()], capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert run.returncode == 0, run.stderr + run.stdout
-    assert run.stdout.strip() == "ui ok"
 
 
 def test_agenda_forgets_an_unsupported_app_when_it_restarts_or_on_refresh(env):

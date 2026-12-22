@@ -44,6 +44,12 @@ they choose it in the settings.
 `reach {open: true}` opens a small port that serves the calendars and nothing else, to the home network and, when the computer is
 in the person's private network of devices, over HTTPS there.
 
+An hour without a zone (`start` in `add`, `move` and, with `clock: "auto"`, in `place`) is read where the person is that day:
+nine in the evening of a day in Tokyo is nine there. `clock: "home"` reads it at home. The gaps of `when` are in the hours of home and carry
+`wall` when the page draws them elsewhere.
+
+`GET /api/agenda/event?id=` gives every field of one of the Hub's own appointments (notes, reminders, repetition).
+
 Event: `hub.agenda.changed {what}`. Tools: `hub_agenda`, `hub_agenda_add`, `hub_agenda_change`, `hub_agenda_when`, `hub_agenda_undo`,
 `hub_calendars`, `hub_calendar_feeds`.
 
@@ -53,3 +59,14 @@ Event: `hub.agenda.changed {what}`. Tools: `hub_agenda`, `hub_agenda_add`, `hub_
 already there. The hours of a mode are for the apps of that mode: a chapter goes there first and a paper never does. Holidays, eves
 and days of a trip come last. What fits in no gap is cut in pieces; what does not fit says how much is missing, the first gap after the
 date and which reserved stretch could move. Every half hour the plan is checked and what does not fit is told once.
+
+## The page
+
+`#hub/today`: `agenda.js` (what is shown, changes and their way back), `agenda_grid.js` (hours, month, list and the pointer),
+`agenda_panel.js` (month and calendars on the left; work with a date, the chosen thing and its gaps on the right), `agenda_new.js` (the
+phrase), `agenda_share.js` (subscriptions, calendars from outside, hours), `agenda_time.js` (days and hours as text) and `agenda.css`.
+The browser never converts a zone: it draws `wall`.
+
+Dragging moves a thing in its app; what sets its own date says why and offers to reserve that time; a deadline dropped on the hours
+reserves them; an empty stretch drawn with the pointer asks what it is. Holding a thing over the arrows turns the page. Keys: `N` new, `T` today,
+`D` `S` `M` `L` views, arrows, `X` done, `Del` remove, `Ctrl Z` undo, `Shift` + arrows move by a quarter of an hour or a day.

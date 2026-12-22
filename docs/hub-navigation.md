@@ -114,7 +114,7 @@ La búsqueda global combina destinos locales de aplicaciones/proyectos/herramien
 - `#hub/home`, `#hub/projects`, `#hub/apps`: páginas principales (`#hub/home` empieza por «Hoy»).
 - `?space_id=<id>#hub/project`: resumen de un proyecto.
 - `?space_id=<id>#hub/agora`: tablero, tareas y conversaciones del mismo proyecto.
-- `#hub/automation`, `#hub/help`, `#hub/today`: intención de automatización, ayuda/ajustes y agenda completa.
+- `#hub/automation`, `#hub/help`, `#hub/today`: intención de automatización, ayuda/ajustes y agenda. La agenda es una página propia, como la Mesa: `#hub/today?d=2026-12-24&v=week&i=<id>` abre un día, una vista (`day`, `week`, `month`, `list`) y una cosa elegida; `&new=<frase>` abre la frase ya escrita.
 - `#hub/<herramienta>`: herramienta compartida, por ejemplo `events` o `resources`.
 - `?space_id=<id>#agora-<hilo>`: enlace histórico a una conversación, conservado.
 - `?space_id=<id>#agora`: enlace histórico a un tablero, conservado.
