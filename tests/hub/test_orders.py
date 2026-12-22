@@ -291,6 +291,13 @@ def test_a_model_of_a_character_is_made_from_the_picture_of_the_same_order():
     assert [p["from"] for p in alone["pieces"]] == [{"thing": "t0"}]                    # and by itself, from the portrait it has
 
 
+def test_what_is_already_in_front_is_not_made_again():
+    talk = {"things": [{"kind": "minutes", "type": "text", "label": {"es": "Acta", "en": "Minutes"}, "formats": ["text/markdown"]}],
+            "delivers": [{"kind": "minutes", "tool": "wants", "args": {"id": "$id"}, "gives": {"type": "text/markdown", "text": "text"}, "does": _does("Saca lo que se pidió", "Takes out what was asked for")}]}
+    plan = _plan({"talk": talk}, "saca el acta de esta reunión", ("talk", "minutes", "Acta: reunión del lunes"))
+    assert plan["pieces"][0]["steps"] == [] and plan["pieces"][0]["title"] == "Acta: reunión del lunes"
+
+
 def test_what_opens_or_looks_does_not_make_and_a_clip_kept_as_a_picture_is_a_video():
     kinds = {"things": [{"kind": "asset", "type": "image", "label": _label("Archivo"), "formats": ["image/png", "video/mp4"]}],
              "accepts": [{"type": "text", "tool": "trailer_make", "args": {"text": "$text"}, "gives": {"kind": "asset", "id": "id", "formats": ["video/mp4"]}, "does": _does("Hace el tráiler del texto", "Makes the trailer of the text"),
@@ -309,6 +316,36 @@ def test_what_shows_its_title_carries_that_of_what_it_is_about(house):
     called = lambda kind, thing: crew._called({"things": things, "pieces": []}, {"title": "Pieza de algo", "type": kind, "from": {"thing": thing}})  # noqa: E731
     assert [called(k, "t0") for k in ("deck", "video/mp4", "image/png", "product")] == ["La tormenta"] * 4        # a poster does not say «Poster of…»
     assert called("mesh", "t1") == called("image", "t1") == "Pieza de algo"
+
+
+def test_minutes_wait_for_a_model_and_nothing_else_passes_for_them(house, monkeypatch):
+    from hoard_link.hub import order_run
+    monkeypatch.setattr(order_run, "HOLD_S", 0.6)
+    model, words = {"up": False}, []
+
+    def minutes(a):
+        words.append(a)
+        return {"text": "Acta\n\nSe decide el papel.", "title": "Acta"} if model["up"] else {"status": "no_model", "detail": "the registry lists models for 'llm' but none is resident"}
+    talk = house["add"]("talk", {"things": [{"kind": "recording", "type": "audio", "label": _label("Grabación"), "formats": ["text/plain"]}],
+                                 "delivers": [{"kind": "recording", "tool": "minutes", "args": {"id": "$id"}, "gives": {"type": "text/markdown", "text": "text"}, "does": _does("Escribe el acta de la reunión", "Writes the minutes of the meeting"),
+                                               "time": "minutes", "needs": ["model"]},
+                                              {"kind": "recording", "tool": "wants", "args": {"id": "$id"}, "gives": {"type": "text/markdown", "text": "text"}, "does": _does("Saca lo que se pidió", "Takes out what was asked for")}]})
+    talk.put("recording", "1", "Reunión del lunes", "Hola")
+    talk.handlers = {"minutes": minutes, "wants": lambda a: {"text": "Una lista"}}
+    hub = house["hub"]
+    hub.rescan()
+    hub.facet("materials").refresh_all()
+    begun = tools.call(hub, "hub_order_start", {"words": "saca el acta de esta reunión", "things": ["hoard://talk/recording/1"]})
+    assert begun["ok"] and [s["tool"] for s in begun["order"]["pieces"][0]["steps"]] == ["minutes"]
+
+    def held():
+        piece = hub.facet("orders").view(begun["order"]["id"])["order"]["pieces"][0]
+        return piece if piece["held"] else None
+    piece = wait_for(held, 20)
+    assert piece["held"]["es"].startswith("Espera a que haya un modelo") and piece["state"] == "waiting" and not any(name == "wants" for name, _ in talk.calls)
+    model["up"] = True
+    order = _until(hub, begun["order"]["id"], "deciding", seconds=40)
+    assert order["pieces"][0]["held"] is None and len(words) >= 2
 
 
 def test_from_the_minutes_reaches_only_what_it_was_said_of():

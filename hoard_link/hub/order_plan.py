@@ -134,6 +134,8 @@ class Planner:
             return self.memo[key]
         found: list[Route] = []
         asked = self.reg.reaches(held, to)
+        if asked == "" and held.base == to:
+            asked = next((f for f in held.formats if fits(f, to)), "")          # what is in front, as its app gives it
         if asked and held.thing:
             found.append(Route(held, [], held, asked, 0.4))
         count, popped, best = itertools.count(), {}, 1e9
@@ -224,11 +226,18 @@ class Planner:
     def says(self, step: Step) -> Optional[str]:
         return words_arg(step.entry, self.properties(step.app, step.tool))
 
+    @staticmethod
+    def named(want: Want, *texts: str) -> bool:
+        """Whether some words say what was asked for by one of its names."""
+        return bool({s[:5] for say in want.noun.say for s in say.split() if len(s) > 3} & _stems(" ".join(texts)))
+
     def score(self, origin: Origin, want: Want, route: Route) -> Optional[float]:
         """What a way costs for this want, or None when it does not give what was asked."""
         to = want.to
         base = split_type(to)[0] if to.partition("/")[0] not in self.reg.names else ""
         if not route.steps:
+            if origin.base == base and not want.format and self.named(want, *self.reg.end_label(origin.holder).values()):
+                return 0.1                                                     # the minutes of a meeting that are already in front
             return 0.4 if want.format and origin.base == base else None       # it is already that: saved in the format asked
         if base and self.shows(route.end) != base and not (route.end.base in ("deck", "document") and base in ("deck", "document") and want.format):
             return None                                                        # a picture of a presentation is not art
@@ -408,6 +417,8 @@ class Planner:
 
     def _title(self, noun: Noun, subject: str, job: Job) -> str:
         name = noun.es if self.lang == "es" else noun.en
+        if re.match(rf"{re.escape(fold(name))}\b", fold(subject)):
+            return subject[:160]                                               # «Acta: reunión del lunes» is its own title
         text = f"{name} de {subject}" if subject and self.lang == "es" else f"{name} of {subject}" if subject else name
         return (text + (f" {job.n + 1}" if job.spec.count > 1 else ""))[:160]
 

@@ -31,7 +31,7 @@ from .materials_graph import Holder
 from .order_kinds import KINDS
 from .order_plan import Planner, chosen, value_for, words_arg
 from .order_run import Changed, Crew
-from .order_words import MODEL_SCHEMA, Noun, Reading, Want, details_in, fold, merge, own_nouns, read
+from .order_words import MODEL_SCHEMA, NOUNS, Noun, Reading, Want, details_in, fold, merge, own_nouns, read
 
 logger = logging.getLogger("hoard_hub.orders")
 
@@ -53,6 +53,8 @@ CREATE TABLE lessons (step TEXT NOT NULL, about TEXT NOT NULL, tell TEXT NOT NUL
 """]
 #: States of a piece: ``waiting`` (for what it comes from), ``making``, ``ready`` (out, to be decided), ``kept``, ``discarded``, ``stopped`` (says why).
 OPEN_STATES = ("waiting", "making")
+#: Of these any maker will do when one fails; a text, a deck or a table has to be the one that was asked for.
+SHOWN = frozenset({"image", "video", "mesh", "audio", "voice", "design", "print"})
 _JSON = {"orders": ("things", "params", "details", "answers", "missing", "project"), "pieces": ("spec", "result", "checks", "notes", "error", "asks", "work", "made_from", "behind")}
 
 
@@ -503,14 +505,18 @@ class OrdersFacet(Facet):
         return what == "order-lesson" and self.db.execute("DELETE FROM lessons WHERE step=? AND about=?", (step, about)).rowcount > 0
 
     # -- another way -----------------------------------------------------------------------------------------------------------------------------------------------------
+    def _nouns(self) -> tuple[Noun, ...]:
+        return (*NOUNS, *(self._memo[2] if self._memo else ()))
+
     def another_route(self, order: dict[str, Any], piece: dict[str, Any], avoid: list[str]) -> Optional[str]:
         """The next best way to the same piece that does not use what is in ``avoid`` (route ids and step ids)."""
         source = self.crew._source(order, piece["from"])
         row = self._thing(source) if source else None
         if row is None:
             return None
-        want = Want(Noun((), fm.split_type(piece["type"])[0], piece["name"]["es"], piece["name"]["en"], printable=piece.get("printable", False)), piece.get("words") or "", printable=piece.get("printable", False),
-                    format=piece["export"] or "")
+        kind = fm.split_type(piece["type"])[0]
+        noun = next((n for n in self._nouns() if n.type == kind and n.es == piece["name"]["es"]), None) or Noun((), kind, piece["name"]["es"], piece["name"]["en"], printable=piece.get("printable", False))
+        want = Want(noun, piece.get("words") or "", printable=piece.get("printable", False), format=piece["export"] or "")
         planner = self._planner(Reading(order["words"], [want], [], order["params"], order["details"], order["lang"]), [{**row, "id": "t0"}], {})
         origin, rows = planner.origins["t0"], []
         for route in planner.ways(origin.holder, want.to):
@@ -518,6 +524,8 @@ class OrdersFacet(Facet):
             if cost is None or not route.steps or route.id in avoid or any(s.id in avoid for s in route.steps) or cost > 4.5 or any(a["required"] for s in route.steps for a in s.entry["asks"]
                                                                                                                              if a["arg"] != words_arg(s.entry)):
                 continue
+            if kind not in SHOWN and noun.say and not planner.named(want, *route.steps[-1].entry["does"].values()):
+                continue                                                       # any picture is a picture; not every text is the minutes
             rows.append((cost, route.id))
         return min(rows)[1] if rows else None
 
@@ -792,7 +800,8 @@ class OrdersFacet(Facet):
             hears = self.listener(order, p)
             old = [t["title"] for t in order["things"] if t["id"] in (p.get("made_from") or {}) and now.get(t["id"], {}).get("revision") and p["made_from"][t["id"]] and
                    now[t["id"]]["revision"] != p["made_from"][t["id"]]] if p["state"] in ("ready", "kept") else []
-            pieces.append({**{k: p.get(k) for k in ("id", "name", "title", "type", "of", "implicit", "from", "adds", "after", "level", "words", "app", "app_name", "does", "machine", "seconds", "time",
+            held = (p.get("work") or {}).get("hold") if p["state"] == "waiting" else None
+            pieces.append({"held": held["why"] if held else None, **{k: p.get(k) for k in ("id", "name", "title", "type", "of", "implicit", "from", "adds", "after", "level", "words", "app", "app_name", "does", "machine", "seconds", "time",
                                                     "state", "version", "started", "finished", "error", "asks", "behind", "printable", "args")},
                            "steps": [{k: s[k] for k in ("app", "app_name", "tool", "does", "time")} for s in p["steps"]], "checks": {k: v for k, v in (p.get("checks") or {}).items() if k != "measures"} or None,
                            "notes": p.get("notes") or [], "result": self._result(order["id"], p, p.get("result")), "progress": self._progress(p), "versions": versions.get(p["id"], []),

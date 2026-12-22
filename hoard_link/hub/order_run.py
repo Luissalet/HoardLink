@@ -26,6 +26,9 @@ TRIES = 3                      # times a piece is made before it is shown as it 
 TICK_S = 2.0
 _PASSING = ("did not start", "still starting", "not running", "app_away", "HTTP 503", "connection", "timed out")
 
+_NO_MODEL = re.compile(r"no_model|no (?:local |language )*model|model\w* (?:is |are )?(?:not |un)(?:running|available|loaded|reachable)|none is resident|no llama\.cpp|no hay (?:ning[uú]n )?modelo|llm_(?:un|not_)", re.I)
+#: A piece that waits for a model looks again this often, and gives up after a day.
+HOLD_S, HOLD_MOST_S = 120.0, 86400.0
 
 #: Where the title of a thing is read on it.
 READ_ON = frozenset({"deck", "document", "page", "video", "text", "audio", "product"})
@@ -80,6 +83,8 @@ class Crew:
             for piece in order["pieces"]:
                 if piece["state"] not in ("waiting", "making") or any(not self._there(pieces.get(a)) for a in piece["after"]):
                     continue
+                if piece["state"] == "waiting" and ((piece.get("work") or {}).get("hold") or {}).get("until", 0) > time.time():
+                    continue
                 with self._lock:
                     key, heavy = (order["id"], piece["id"]), self._heavy(piece)
                     if key in self._making or len(self._making) >= AT_ONCE or (heavy and sum(1 for _, h in self._making.values() if h) >= HEAVY_AT_ONCE):
@@ -121,6 +126,7 @@ class Crew:
     def make(self, order_id: str, piece_id: str, version: int) -> None:
         order, piece = self._now(order_id, piece_id, version)
         work = dict(piece.get("work") or {})
+        since = (work.get("hold") or {}).get("since") or time.time()
         if piece["state"] == "waiting":
             work = {"try": 1, "stage": "main", "jobs": {}, "avoid": [], "tell": []}
             self.facet.set_piece(order_id, piece_id, version, state="making", work=work, started=time.time(), finished=None, error=None, asks=None, made_from=self._revisions(order, piece))
@@ -142,6 +148,10 @@ class Crew:
                 if not piece["says"] and work["try"] > 1:
                     self._other_way(order, piece, work, piece["steps"][-1]["step"])
                 self.facet.weak(order_id, piece, result, checks, work["try"])
+            elif self._no_model(piece, trouble) and time.time() - since < HOLD_MOST_S:
+                hold = {"since": since, "until": time.time() + HOLD_S, "why": {"es": "Espera a que haya un modelo de lenguaje en marcha", "en": "Waits for a language model to be running"}}
+                self.facet.set_piece(order_id, piece_id, version, state="waiting", work={"hold": hold}, started=None)
+                return self.hub.events.emit("order.changed", {"order": order_id, "what": "held", "pieces": [piece_id]})
             elif trouble.get("asks"):
                 return self.facet.piece_stopped(order_id, piece_id, version, trouble["error"], asks=trouble["asks"], detail=trouble.get("detail", ""))
             elif work["try"] >= TRIES or not trouble.get("again"):
@@ -152,6 +162,12 @@ class Crew:
             self.facet.set_piece(order_id, piece_id, version, work=work)
             if trouble is not None:
                 self.facet.closing.wait(min(20.0, 2.0 * work["try"]))
+
+    @staticmethod
+    def _no_model(piece: dict[str, Any], trouble: dict[str, Any]) -> bool:
+        """Whether a step that thinks found nobody to think with: the piece waits for one instead of making do with something else."""
+        needs = any("model" in (s.get("needs") or []) for s in piece["steps"])
+        return needs and bool(_NO_MODEL.search(str(trouble.get("detail") or "")))
 
     def _called(self, order: dict[str, Any], piece: dict[str, Any]) -> str:
         """The title its app gets. Where the title is read on the thing itself (a deck, a poster, a video, a listing) it is that of what it is
