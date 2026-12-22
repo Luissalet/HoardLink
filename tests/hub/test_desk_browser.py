@@ -262,6 +262,25 @@ def test_one_suggestion_at_a_time(desk):
         page.evaluate("s => document.querySelector(s).remove()", ".mz-noche .sug" if left.endswith("idea") else f".{left} .mz-idea")
 
 
+def test_the_bar_of_a_phone_is_the_same_on_every_page(desk):
+    visit, *_ = desk
+    page = visit(390, 844)
+    page.locator("#sphere-slot button").first.click()                                   # before what draws it for good is there
+    page.locator('.sphere-menu [data-sphere="personal"]').click()
+    look = """() => { const seen = n => n && n.getBoundingClientRect().width > 0 && getComputedStyle(n).visibility !== 'hidden', box = s => { const n = [...document.querySelectorAll('#bar ' + s)].find(seen); return n ? [Math.round(n.getBoundingClientRect().left), Math.round(n.getBoundingClientRect().right)] : null; };
+      return {name: box('h1'), sphere: box('.sphere-chip'), mode: box('.md-current'), search: box('#m-search'), wide: document.documentElement.scrollWidth}; }"""
+    first = page.evaluate(look)
+    assert first["name"] and first["sphere"] and not first["mode"] and first["name"][1] <= first["sphere"][0] and first["wide"] <= 390
+    for route in ("#map", "#hub/today", "#hub/pending_decisions", "#hub/changes", "#hub/apps", "#hub/shortcuts", "#hub/home"):
+        page.goto(page.url.split("#")[0] + route)
+        page.wait_for_timeout(700)
+        now = page.evaluate(look)
+        assert (now["sphere"], now["search"], now["mode"]) == (first["sphere"], first["search"], None) and now["name"] and now["name"][1] <= now["sphere"][0], (route, now)
+    page.locator("#m-more").click()
+    page.get_by_role("menuitem", name="Modo").click()
+    page.get_by_role("menuitem", name="Escribir").wait_for()
+
+
 def test_an_app_that_hangs_does_not_stop_the_desk_and_enter_waits_for_the_answer(desk):
     visit, hub, reader, _ = desk
     for n in range(3, 15):

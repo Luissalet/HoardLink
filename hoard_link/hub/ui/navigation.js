@@ -431,6 +431,7 @@
     const project = route === 'project' || route === 'agora';
     const title = route === 'help' ? tr('Ajustes', 'Settings') : route === 'today' ? tr('Agenda', 'Agenda') : group ? (group.defaultView && group.defaultView !== group.id ? pageLabel(group.defaultView) : labels(group.label)) : project ? (activeSpace()?.title || spaceId()) : pageLabel(route);
     $('#hub-page-title').textContent = title;
+    { const bar = document.querySelector('#bar h1'), same = () => $('#hub-page-title').closest('.hub-page-heading').classList.toggle('igual', route === 'apps' || bar?.textContent.trim() === title); same(); requestAnimationFrame(same); }      // a page called as its section: a phone says it once
     $('#hub-page-description').textContent = group?.description ? labels(group.description) : project ? tr('Tu trabajo, conversaciones y decisiones en un mismo proyecto.', 'Project Agora · tasks, discussions and decisions in this space.') : descriptions[route] ? labels(descriptions[route]) : '';
     const breadcrumb = $('#hub-breadcrumb'); breadcrumb.replaceChildren();
     const parent = project ? groups.find(g => g.id === 'projects') : group || ['search','help','today'].includes(route) ? null : groupFor(route);

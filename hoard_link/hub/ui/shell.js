@@ -42,12 +42,25 @@ function frame() {
   <button type="button" class="h-btn hacer" id="hub-global-search">${icon('search')}<span class="crece corta">${tr('Hacer, ir o buscar', 'Do, go or find')}</span><span class="h-tecl">Ctrl K</span></button>
   <div class="fin"><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-talk" data-hoard-talk hidden aria-label="${tr('Hablar', 'Talk')}" title="${tr('Mantén pulsado y habla', 'Hold and talk')}">${icon('mic')}</button><span id="sphere-slot"></span><button type="button" class="h-btn h-btn-0 h-btn-i solo-m" id="m-search" aria-label="${tr('Buscar', 'Search')}">${icon('search')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-faustus" data-hoard-hold aria-label="Faustus" title="${tr('Preguntar a Faustus', 'Ask Faustus')}">${icon('ask')}</button><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-theme" aria-label="${tr('Cambiar entre oscuro y claro', 'Switch between dark and light')}" title="${tr('Oscuro o claro', 'Dark or light')}">${icon('theme')}</button><button type="button" class="h-btn h-btn-0 h-btn-s no-m" id="hub-lang" title="Idioma / Language">${lang() === 'es' ? 'EN' : 'ES'}</button><a class="h-btn h-btn-0 h-btn-i no-m" href="#hub/help" aria-label="${tr('Ajustes', 'Settings')}" title="${tr('Ajustes', 'Settings')}">${icon('gear')}</a></div>`;
   $('#nav-m').innerHTML = ['mesa', 'agenda', 'communication', 'projects'].map(id => { const s = SECTIONS.find(x => x.id === id); return `<a href="${s.href}" ${id === now ? 'aria-current="page"' : ''}>${icon(s.icon)}<span>${esc(tr(...s.name))}</span>${c(s)}</a>`; }).join('') + `<button type="button" id="m-more" ${['map', 'orders', 'apps', 'automation', 'system'].includes(now) ? 'aria-current="page"' : ''}>${icon('more')}<span>${tr('Más', 'More')}</span></button>`;
+  if (!loading) early();
   if (now === 'mesa' && !loading) try { $('#sphere-slot').style.minWidth = (+localStorage.getItem('hub.sphere.w') || 0) + 'px'; } catch (_) { /* no storage */ }
   $('#hub-faustus').addEventListener('pointerdown', () => void loadSystem(), {once: true});      // it comes while the finger is still down, or while one talks
   $('#hub-faustus').onclick = async e => { const b = e.currentTarget; await loadSystem(); const own = $('.hoard-copilot-toggle'); if (own?.getAttribute('aria-expanded') === 'true') own.click(); else dispatchEvent(new CustomEvent('hoard:copilot-open', {detail: {trigger: b}})); };
   $('#hub-global-search').onclick = $('#m-search').onclick = palette; $('#hub-theme').onclick = () => theme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   $('#hub-lang').onclick = () => speak(lang() === 'es' ? 'en' : 'es', true);
-  $('#m-more').onclick = e => menu(e.currentTarget, [...SECTIONS.filter(s => ['map', 'orders', 'apps', 'automation', 'system'].includes(s.id)).map(s => ({label: tr(...s.name), icon: s.icon, detail: badges[s.id]?.v, run: () => { location.hash = s.href; }})), window.hoardAway && {label: tr('Viaje', 'Trip'), icon: 'place', run: () => { location.hash = '#hub/travel'; }}, {label: tr('Ajustes', 'Settings'), icon: 'gear', run: () => { location.hash = '#hub/help'; }}, {label: document.documentElement.dataset.theme === 'light' ? tr('Oscuro', 'Dark') : tr('Claro', 'Light'), icon: 'theme', run: () => $('#hub-theme').onclick()}, {label: lang() === 'es' ? 'English' : 'Español', icon: 'text', run: () => $('#hub-lang').onclick()}]);
+  $('#m-more').onclick = e => menu(e.currentTarget, [...SECTIONS.filter(s => ['map', 'orders', 'apps', 'automation', 'system'].includes(s.id)).map(s => ({label: tr(...s.name), icon: s.icon, detail: badges[s.id]?.v, run: () => { location.hash = s.href; }})), window.hoardAway && {label: tr('Viaje', 'Trip'), icon: 'place', run: () => { location.hash = '#hub/travel'; }}, {label: tr('Modo', 'Mode'), icon: 'mode', run: () => modes($('#m-more'))}, {label: tr('Ajustes', 'Settings'), icon: 'gear', run: () => { location.hash = '#hub/help'; }}, {label: document.documentElement.dataset.theme === 'light' ? tr('Oscuro', 'Dark') : tr('Claro', 'Light'), icon: 'theme', run: () => $('#hub-theme').onclick()}, {label: lang() === 'es' ? 'English' : 'Español', icon: 'text', run: () => $('#hub-lang').onclick()}]);
+}
+/** The sphere is in the bar from the first moment, on every page: what draws it for good comes with the older screens. */
+async function early() {
+  let name = ''; try { name = localStorage.getItem('hub.sphere.name') || ''; } catch (_) { /* no storage */ }
+  if (!name) { const r = await api('/api/spheres'), s = (r.spheres || []).find(x => x.id === r.active); name = s ? L(s.name) : ''; try { if (name) localStorage.setItem('hub.sphere.name', name); } catch (_) { /* this page only */ } }
+  const slot = $('#sphere-slot'); if (!name || !slot || slot.childElementCount) return;
+  const b = el(`<button type="button" class="chip btn sphere-chip" id="sphere-early" aria-haspopup="menu"><b>${esc(name)}</b><span class="hint">▾</span></button>`); b.onclick = async () => { await loadSystem(); await window.HubSpheres?.refresh(); $('#sphere-chip')?.click(); }; slot.append(b);
+}
+/** The mode, for a phone: its bar has no room for it. */
+async function modes(at) {
+  await loadSystem(); const m = window.HubModes; if (!m) return; if (!m.list().length) await m.refresh();
+  menu(at, [{head: tr('Modo', 'Mode')}, ...m.list().map(x => ({label: L(x.name), icon: x.id === m.active() ? 'check' : 'mode', run: () => m.set(x.id)}))]);
 }
 /** One language for the whole Hub: it is kept there, and every open page takes it. */
 async function speak(next, mine = false) {
@@ -66,7 +79,7 @@ function hears() {
   if (window.hoardGestures?.canDictate) show(); else document.addEventListener('hoard-gestures', show, {once: true});
 }
 // What the older screens put in their own header (the sphere, the mode) moves up here.
-function headerSlots() { const bar = $('#sphere-slot'); for (const n of $$('.top-actions .facet-slot')) bar.append(n); bar.style.minWidth = ''; if (section() === 'mesa') requestAnimationFrame(() => { try { localStorage.setItem('hub.sphere.w', bar.offsetWidth); } catch (_) { /* this page only */ } }); }
+function headerSlots() { const bar = $('#sphere-slot'), own = $$('.top-actions .facet-slot'); if (own.length) $('#sphere-early')?.remove(); for (const n of $$('.top-actions .facet-slot')) bar.append(n); bar.style.minWidth = ''; if (section() === 'mesa') requestAnimationFrame(() => { try { localStorage.setItem('hub.sphere.w', bar.offsetWidth); } catch (_) { /* this page only */ } }); }
 function palette() { const g = Desk.gestures(); if (g?.palette) g.palette({}); else window.HubPalette?.open(); }
 const sees = matchMedia('(prefers-color-scheme: light)');
 sees.addEventListener('change', () => { try { if (localStorage.getItem('hub.theme.auto') === '1') view(() => dress('system')); } catch (_) { /* it stays */ } });

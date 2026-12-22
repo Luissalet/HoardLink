@@ -138,11 +138,12 @@
   function renderChip() {
     if (!chip) return;
     const s = spheres.find((x) => x.id === active);
+    let kept = ""; try { if (s) localStorage.setItem("hub.sphere.name", nameOf(s)); else kept = localStorage.getItem("hub.sphere.name") || ""; } catch (e) { /* this page only */ }
     chip.innerHTML = "";
     const dot = el("i", "sphere-dot");
     if (s) dot.style.setProperty("--sphere-color", s.color || "#8a8f98");
     chip.appendChild(dot);
-    chip.appendChild(el("b", "", s ? nameOf(s) : t("sphere")));
+    chip.appendChild(el("b", "", s ? nameOf(s) : kept || t("sphere")));
     chip.appendChild(el("span", "hint", "▾"));
     chip.title = t("switch_to");
     chip.setAttribute("aria-haspopup", "menu");
