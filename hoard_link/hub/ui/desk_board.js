@@ -159,10 +159,12 @@ export function draw({move = false, first = null} = {}) {
 let drawn = '';
 function windowed(all = false) {
   if (!grid || !plan) return;
-  const off = box.getBoundingClientRect().top - grid.getBoundingClientRect().top, a = off - 500, b = off + box.clientHeight + 700, want = new Set();
+  const off = box.getBoundingClientRect().top - grid.getBoundingClientRect().top, a = off - 500, b = off + box.clientHeight + 700, want = new Set(), at = document.activeElement, mine = at !== grid && grid.contains(at);
   for (const i of plan.items) { if (i.y > b) break; if (i.y + i.h < a) continue; want.add(i.key); put(i, all); }
   for (const [k, n] of live) if (!want.has(k)) { live.delete(k); n._clean?.(); forget(n); n._gone = true; n.remove(); }
+  if (mine && !at.isConnected) (at.dataset.uri && live.get(keyOf(at.dataset.uri)) || grid).focus({preventScroll: true}); // who uses the keyboard stays on the table
 }
+const keyOf = uri => [...live.keys()].find(k => live.get(k).dataset.uri === uri);
 function put(i, all) {
   let n = live.get(i.key);
   if (n && n._kind !== i.kind) { n._clean?.(); forget(n); n._gone = true; n.remove(); n = null; } // shelves and list share keys, not shapes

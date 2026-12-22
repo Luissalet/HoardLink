@@ -1,5 +1,5 @@
 // The Desk: the Hub's front page. Your things, not your apps, and what each can become.
-import {$, $$, addDays, api, appName, ask, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today, write} from '/ui/desk_text.js';
+import {$, $$, addDays, api, appName, ask, closeMenu, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today, write} from '/ui/desk_text.js';
 import {all, chosen, convert, D, editProject, forget, goTo, grouping, hiddenThing, hide, inMode, loadThings, mode, newProject, on, place, quiet, remember, running, say, seen, setMode, shown, start, thing, V} from '/ui/desk_data.js';
 import * as Board from '/ui/desk_board.js';
 import * as News from '/ui/desk_news.js';
@@ -20,7 +20,7 @@ export function mount(host) {
   host.innerHTML = `
   <aside class="col-izq h-panel" aria-label="${tr('Proyectos y tipos', 'Projects and kinds')}"><div class="rueda"></div><i class="tira" data-ancho="izq"></i></aside>
   <section class="mz-cen">
-    <div class="mz-lz" tabindex="-1"><div class="mz-antes" hidden></div><div class="mz-vuelta"></div><div class="mz-noche"></div><div class="mz-nuevo"></div><div class="mz-grid" role="listbox" aria-multiselectable="true" aria-label="${tr('Mesa', 'Desk')}"></div><div class="mz-nada"></div></div>
+    <div class="mz-lz" tabindex="-1"><div class="mz-antes" hidden></div><div class="mz-vuelta"></div><div class="mz-noche"></div><div class="mz-nuevo"></div><div class="mz-grid" role="listbox" tabindex="0" aria-multiselectable="true" aria-label="${tr('Mesa', 'Desk')}"></div><div class="mz-nada"></div></div>
     <div class="mz-herr h-barra"></div><div class="mz-flot h-suelto" hidden></div><div class="mz-tiempo h-barra"></div>
   </section>
   <aside class="col-der h-panel insp" aria-label="${tr('Datos y acciones', 'Details and actions')}"><i class="tira" data-ancho="der"></i><div class="asa solo-m"><div></div><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="ve" aria-label="${tr('Vistazo', 'Quick look')}">${icon('eye')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="abre" aria-label="${tr('Más', 'More')}">${icon('down')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="x" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="rueda"></div></aside>`;
@@ -121,7 +121,7 @@ function more(at) { const l = chosen(); menu(at, acts().filter(a => a.when(l)).m
 function toProject(at) {
   const uris = [...V.sel], input = el(`<input class="h-campo" placeholder="${tr('Buscar o crear', 'Find or create')}">`), box = el('<div></div>');
   const m = menu(at instanceof Element ? at : Board.cellOf(uris[0]) || $('.mz-flot', root), [{node: input}, {node: box}], {width: 260});
-  const paint = () => { const w = norm(input.value), l = D.projects.filter(p => norm(p.title).includes(w)).slice(0, 9); box.replaceChildren(...[...l.map(p => [p.title, 'folder', () => place(uris, p.id)]), ...(w && !D.projects.some(p => norm(p.title) === w) ? [[tr(`Crear «${input.value.trim()}»`, `Create “${input.value.trim()}”`), 'plus', () => newProject(input.value.trim(), uris)]] : []), ...(w ? [] : [[tr('Ninguno', 'None'), 'x', () => place(uris, null)]])].map(([t, i, f]) => { const b = el(`<button type="button" class="h-fila">${icon(i)}<span class="h-crece">${esc(t)}</span></button>`); b.onclick = () => { m._off(); m.remove(); f(); }; return b; })); m._put(); };
+  const paint = () => { const w = norm(input.value), l = D.projects.filter(p => norm(p.title).includes(w)).slice(0, 9); box.replaceChildren(...[...l.map(p => [p.title, 'folder', () => place(uris, p.id)]), ...(w && !D.projects.some(p => norm(p.title) === w) ? [[tr(`Crear «${input.value.trim()}»`, `Create “${input.value.trim()}”`), 'plus', () => newProject(input.value.trim(), uris)]] : []), ...(w ? [] : [[tr('Ninguno', 'None'), 'x', () => place(uris, null)]])].map(([t, i, f]) => { const b = el(`<button type="button" class="h-fila">${icon(i)}<span class="h-crece">${esc(t)}</span></button>`); b.onclick = () => { closeMenu(); f(); }; return b; })); m._put(); };
   input.oninput = paint; input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('button', box)?.click(); } }; paint(); input.focus();
 }
 function float() {

@@ -1,5 +1,5 @@
 // Orders: one sentence becomes pieces. The plan is drawn as what will come out, and the same drawing fills in as pieces arrive.
-import {$, $$, api, appName, ask, clamp, el, esc, icon, L, lang, mark, menu, menuOpen, norm, notice, phone, reduced, takes, tr, when} from '/ui/desk_text.js';
+import {$, $$, api, appName, ask, clamp, closeMenu, el, esc, icon, L, lang, mark, menu, menuOpen, norm, notice, phone, reduced, takes, tr, when} from '/ui/desk_text.js';
 import {D, loadThings, mixed, on, say} from '/ui/desk_data.js';
 import * as Desk from '/ui/desk.js';
 
@@ -223,7 +223,7 @@ function front() {
 function pickThing(at, types, then) {
   const input = el(`<input class="h-campo" placeholder="${tr('Buscar', 'Search')}">`), box = el('<div></div>'), file = el('<input type="file" multiple hidden>');
   const m = menu(at, [{node: input}, {node: box}, ...(types ? [] : ['-', {label: tr('Archivo…', 'File…'), icon: 'open', run: () => file.click()}])], {width: Math.min(380, innerWidth - 24)}); file.onchange = () => files([...file.files]);
-  const paint = () => { const w = norm(input.value).split(/\s+/).filter(Boolean), l = D.things.filter(t => (!types || types.includes(t.type)) && w.every(x => t.key.includes(x))).slice(0, 10); box.replaceChildren(...l.map(t => { const b = el(`<button type="button" class="h-fila">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`); b.onclick = () => { m._off(); m.remove(); then(t); }; return b; })); };
+  const paint = () => { const w = norm(input.value).split(/\s+/).filter(Boolean), l = D.things.filter(t => (!types || types.includes(t.type)) && w.every(x => t.key.includes(x))).slice(0, 10); box.replaceChildren(...l.map(t => { const b = el(`<button type="button" class="h-fila">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`); b.onclick = () => { closeMenu(); then(t); }; return b; })); };
   input.oninput = paint; input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('button', box)?.click(); } }; paint(); input.focus();
 }
 function add(list) { for (const t of list) if (t && !N.things.some(x => t.uri ? x.uri === t.uri : x.path && x.path === t.path || x.text && x.text === t.text)) { N.things.push(t); N.without = N.without.filter(u => u !== t.uri); } N.drop = []; front(); bar(); plan(0); }

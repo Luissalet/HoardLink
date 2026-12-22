@@ -82,6 +82,31 @@ def test_projects_by_hand_and_a_conversion_on_its_shelf(desk):
     assert not page.errors
 
 
+def test_a_thing_is_reached_and_moved_and_put_back_with_the_keyboard_alone(desk):
+    visit, hub, *_ = desk
+    hub.facet("desk").project({"title": "Bebidas"})
+    page = visit()
+    cell(page, ONE).wait_for()
+    for _press in range(80):
+        page.keyboard.press("Tab")
+        if page.evaluate("document.activeElement.classList.contains('mz-grid')"):
+            break
+    chosen = page.locator('.mz-cel[aria-selected="true"]')
+    page.keyboard.press("ArrowDown")
+    uri = chosen.get_attribute("data-uri")
+    placed = lambda: hub.facet("desk").desk()["placements"].get(uri)
+    page.keyboard.press("l")
+    page.locator(".mz-menu input").wait_for()
+    page.keyboard.type("beb")
+    page.keyboard.press("Enter")
+    assert wait_for(placed, 5) and page.locator(".mz-menu").count() == 0
+    page.wait_for_function("document.activeElement.closest('.mz-grid')")                                     # still on the table
+    page.keyboard.press("Control+z")
+    assert wait_for(lambda: placed() is None, 5)
+    page.keyboard.press("Escape")
+    assert chosen.count() == 0 and not page.errors
+
+
 def test_it_opens_whole_with_every_app_stopped(desk):
     visit, hub, reader, slides = desk
     first = visit()

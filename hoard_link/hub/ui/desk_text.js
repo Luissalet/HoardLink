@@ -130,7 +130,7 @@ export function menu(at, rows, {width} = {}) {
     const o = at instanceof Element ? at.getBoundingClientRect() : {left: at.x, top: at.y, height: 0}; m.style.setProperty('--hoard-origen', `${clamp(o.left - x, 0, b.width)}px ${clamp(o.top + (o.height || 0) - y, 0, b.height)}px`); // it opens from where it was asked for
   };
   m._put();
-  const back = document.activeElement;
+  const back = m._back = document.activeElement;
   const items = () => $$('button.h-fila:not([disabled])', m);
   (m.querySelector('input') || items()[0])?.focus();
   m.addEventListener('keydown', e => {
@@ -145,8 +145,9 @@ export function menu(at, rows, {width} = {}) {
   return m;
 }
 let open = null;
-export function closeMenu() { if (open) { open._off(); open.remove(); open = null; } }
-export const menuOpen = () => !!open;
+/** Who was using it with the keyboard goes back to where they were. */
+export function closeMenu() { if (!open) return; const m = open, back = m.contains(document.activeElement) && m._back; open = null; m._off(); m.remove(); if (back?.isConnected) back.focus({preventScroll: true}); }
+export const menuOpen = () => !!open?.isConnected;
 
 // A small dialog with fields. Resolves to the values, or null.
 export function ask(title, fields, {ok = tr('Aceptar', 'OK')} = {}) {
