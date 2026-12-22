@@ -43,7 +43,8 @@ When the person asks for something that takes several apps («the art of this ch
 a presentation from them»), call `hub_order_plan` with their words and the `hoard://` addresses in front: it starts nothing and says what would come out, of what
 and what is left to decide. `hub_order_start` makes it, and `hub_order` says how it goes. Do not chain the apps by hand: the order repeats what comes out weak, makes
 pieces in parallel, goes on after a restart and leaves everything on the person's Desk. Their corrections go in `hub_order_decide` with `decision: "change"` and
-`note` in their words («older, with the blue dress», «12 cm tall»); it reaches the piece that can hear it. See [orders](docs/commons/orders.md).
+`note` in their words («older, with the blue dress», «12 cm tall»); it reaches the piece that can hear it. What a piece `offers` (view, height,
+base) is chosen with `values`. See [orders](docs/commons/orders.md).
 
 ## Task chronology
 

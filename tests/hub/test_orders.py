@@ -8,6 +8,7 @@ import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
+from urllib.request import Request, urlopen
 
 import pytest
 from PIL import Image, ImageDraw
@@ -275,6 +276,33 @@ def test_a_measure_goes_to_the_step_that_asks_for_it(house):
     assert dict(house["forge"].calls)["statue_make"]["size_mm"] == 100 and "azul" in house["told"][-1]
 
 
+def test_what_a_step_offers_is_chosen_without_words(house):
+    hub = house["hub"]
+    begun = tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})
+    order = _until(hub, begun["order"]["id"], "deciding")
+    render = _piece(order, "Render")
+    offer = next(o for o in render["offers"] if o["arg"] == "view")
+    assert offer["label"]["es"] == "Vista" and [o["value"] for o in offer["options"]] == ["front", "back"]
+    same = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [render["id"]], "decision": "change", "values": {"view": "sideways", "colour": "red"}})
+    assert same["ok"] is False and same["error"]["es"] == "Di qué cambia"
+    turned = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [render["id"]], "decision": "change", "values": {"view": "back"}})
+    assert turned["on"] == [render["id"]] and not turned["also"]
+    order = _until(hub, order["id"], "deciding")
+    render = _piece(order, "Render")
+    assert dict(house["forge"].calls)["render"]["view"] == "back" and render["versions"][0]["note"] == "Vista: De espaldas" and not render["notes"]
+    assert next(o for o in render["offers"] if o["arg"] == "view")["value"] == "back"
+    was = render["versions"][0]
+    again = hub.facet("orders").restore({"id": order["id"], "version": was["id"]})
+    held = _piece(again["order"], "Render")
+    assert "view" not in held["args"] and held["result"]["preview"] != render["result"]["preview"] and [v["note"] for v in held["versions"]] == ["", "Vista: De espaldas"]
+    render = _piece(tools.call(hub, "hub_order_undo", {"undo": again["undo"]})["order"], "Render")
+    assert render["args"]["view"] == "back" and [v["note"] for v in render["versions"]] == ["Vista: De espaldas"]     # what is there again is not an earlier one
+    both = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [render["id"]], "decision": "change", "note": "con el vestido azul", "values": {"view": "front"}})
+    assert both["on"] == [_piece(order, "Arte")["id"]] and render["id"] in both["also"]       # the dress goes to the portrait, the view stays with the render
+    _until(hub, order["id"], "deciding")
+    assert dict(house["forge"].calls)["render"]["view"] == "front" and "azul" in house["told"][-1]
+
+
 def _plan(apps, words, *things):
     registry = Registry([{"id": key, "name": key.title(), "family": {"materials": {"v": 1, **family_}}} for key, family_ in apps.items()])
     rows = [{"uri": f"hoard://{app}/{kind}/1", "title": title, "holder": registry.holder(app, kind), "type": registry.holder(app, kind).type} for app, kind, title in things]
@@ -423,7 +451,7 @@ def test_paused_and_another_day(house):
     assert _until(hub, key, "deciding")["made"] == 4
 
 
-def test_the_page_reads_orders_previews_and_files(house):
+def test_the_page_reads_orders_previews_and_files(house, tmp_path):
     hub = house["hub"]
     server = serve(hub)
     try:
@@ -441,6 +469,12 @@ def test_the_page_reads_orders_previews_and_files(house):
         assert [k["id"] for k in http(base + "/api/orders/kinds", headers=headers)[1]["kinds"]][:2] == ["figure", "trailer"]
         assert http(base + "/api/orders/waiting", headers=headers)[1]["count"] >= 2
         assert http(base + "/api/orders", {"words": "hola"}, headers=headers)[0] == 409
+        photo = tmp_path / "busto.png"
+        Image.new("RGB", (640, 480), (180, 40, 40)).save(photo)
+        status, begun = http(base + "/api/orders", {"words": "el modelo 3D de esta imagen", "things": [{"path": str(photo)}]}, headers=headers)
+        assert status == 200, begun
+        status, seen = http(base + begun["order"]["things"][0]["preview"], headers=headers)       # a file in front is seen too, though it is no app's thing
+        assert status == 200 and seen["blocks"][0]["as"] == "image" and urlopen(Request(base + seen["blocks"][0]["src"], headers=headers), timeout=20).read() == photo.read_bytes()
     finally:
         server.shutdown()
 

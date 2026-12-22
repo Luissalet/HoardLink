@@ -90,7 +90,7 @@ function nodes() {
   const T = (o.things || []).filter(t => used.has(t.id) || !S.id && !t.guessed), levels = [...new Set(P.map(p => p.level))].sort((a, b) => a - b), off = T.length ? 1 : 0;
   return [...T.map(t => ({id: t.id, col: 0, thing: t, type: t.type.split('/')[0], up: [], rev: 'u|' + (t.uri || t.path || t.title), idle: !used.has(t.id)})),
     ...P.map(p => { const old = before(p), r = p.result || old?.result; return {id: p.id, col: off + levels.indexOf(p.level), piece: p, type: (p.type || 'data').split('/')[0], old: !!old,
-      up: [p.from?.thing || p.from?.piece, ...(p.adds || []).map(a => a.from?.thing || a.from?.piece)].filter(Boolean), rev: r ? 'p|' + S.id + '|' + p.id + '|' + (old ? 'v' + old.id : p.version) : ''}; })];
+      up: [p.from?.thing || p.from?.piece, ...(p.adds || []).map(a => a.from?.thing || a.from?.piece)].filter(Boolean), rev: r ? 'p|' + r.preview : ''}; })];
 }
 const ratios = new Map();
 function arrange(list, W) {
@@ -156,7 +156,7 @@ function threads(l) {
 // -- previews -------------------------------------------------------------------------------------------------------
 const PV = new Map();
 function preview(n) {
-  const key = n.rev; if (!PV.has(key)) { const t = n.thing, r = n.piece && (n.piece.result || before(n.piece)?.result); PV.set(key, (t ? t.uri ? api('/api/things/preview?uri=' + encodeURIComponent(t.uri)) : Promise.resolve({}) : api(r.preview)).then(d => d.ok && d.blocks?.length ? {...d, uri: d.uri || t?.uri || r?.uri} : null)); if (PV.size > 300) PV.delete(PV.keys().next().value); }
+  const key = n.rev; if (!PV.has(key)) { const t = n.thing, r = n.piece && (n.piece.result || before(n.piece)?.result); PV.set(key, (t ? t.uri ? api('/api/things/preview?uri=' + encodeURIComponent(t.uri)) : t.preview ? api(t.preview) : Promise.resolve({}) : api(r.preview)).then(d => d.ok && d.blocks?.length ? {...d, uri: d.uri || t?.uri || r?.uri} : null)); if (PV.size > 300) PV.delete(PV.keys().next().value); }
   return PV.get(key).then(d => d || (n.thing ? plain(n.thing) : plain({title: n.piece.title, type: n.type})));
 }
 const plain = t => ({title: t.title, type: t.type, blocks: [{as: 'text', format: 'markdown', text: (t.title ? '# ' + t.title + '\n\n' : '') + (t.text || t.summary || '')}]});
@@ -270,7 +270,8 @@ function piece(p) {
   if (st === 'stopped') h += `<div class="sec"><h3>${p.asks ? tr('Te pregunta', 'It asks you') : tr('Se ha parado', 'It stopped')}</h3>${p.asks ? `<div class="pide">${p.asks.map(a => `<label>${esc(L(a.label))}${field(a, a.default ?? '', 'data-ask', a.arg)}</label>`).join('')}</div><div class="linea" style="padding-top:8px"><button type="button" class="h-btn h-btn-1" data-a="answer">${tr('Seguir', 'Go on')}</button></div>` : `<p>${esc(L(p.error))}</p><div class="linea"><button type="button" class="h-btn" data-a="again">${tr('Repetir', 'Try again')}</button><button type="button" class="h-btn h-btn-0" data-a="no">${tr('Dejarla', 'Leave it out')}</button></div>`}</div>`;
   if (p.held) h += `<div class="sec"><h3>${esc(L(p.held))}</h3><div class="linea"><button type="button" class="h-btn" data-a="again">${tr('Probar ahora', 'Try now')}</button><button type="button" class="h-btn h-btn-0" data-a="no">${tr('Dejarla', 'Leave it out')}</button></div></div>`;
   if (can || before(p) && hear) h += `<div class="od-dec">${st === 'ready' ? `<button type="button" class="h-btn ${S.how ? '' : 'h-btn-1'}" data-a="yes">${tr('Conservar', 'Keep')}<kbd class="h-tecl no-m">A</kbd></button>` : ''}<button type="button" class="h-btn" data-a="how" aria-pressed="${S.how}">${tr('Así no…', 'Not like that…')}<kbd class="h-tecl no-m">C</kbd></button>${can ? `<button type="button" class="h-btn" data-a="no">${tr('Descartar', 'Discard')}<kbd class="h-tecl no-m">X</kbd></button>` : ''}</div>`;
-  if (S.how && hear) h += `<div class="pide od-no"><textarea class="h-campo" data-f="note" rows="2" placeholder="${tr('más vieja, sin capa…', 'older, without the cape…')}" aria-label="${tr('Qué cambia', 'What changes')}">${esc(S.note)}</textarea><p>${hear.id === p.id ? '' : tr(`Se rehace desde ${esc(nameOf(hear))}`, `Made again from ${esc(nameOf(hear))}`) + (then.length ? '' : '.')}${then.length ? (hear.id === p.id ? tr('Con ella se rehace ', 'It also makes again ') : tr(', también ', ', and so ')) + esc(names(then)) + '.' : ''}</p><div class="linea"><button type="button" class="h-btn h-btn-1" data-a="change">${tr('Rehacer', 'Make it again')}</button><button type="button" class="h-btn h-btn-0" data-a="how">${tr('Cancelar', 'Cancel')}</button></div></div>`;
+  const ways = p.offers || [];
+  if (S.how && (hear || ways.length)) h += `<div class="pide od-no">${hear ? `<textarea class="h-campo" data-f="note" rows="2" placeholder="${tr('más vieja, sin capa…', 'older, without the cape…')}" aria-label="${tr('Qué cambia', 'What changes')}">${esc(S.note)}</textarea><p>${hear.id === p.id ? '' : tr(`Se rehace desde ${esc(nameOf(hear))}`, `Made again from ${esc(nameOf(hear))}`) + (then.length ? '' : '.')}${then.length ? (hear.id === p.id ? tr('Con ella se rehace ', 'It also makes again ') : tr(', también ', ', and so ')) + esc(names(then)) + '.' : ''}</p>` : ''}${ways.map(w => `<label>${esc(L(w.label))}${field(w, w.value, 'data-way', w.arg)}</label>`).join('')}<div class="linea"><button type="button" class="h-btn h-btn-1" data-a="change">${tr('Rehacer', 'Make it again')}</button><button type="button" class="h-btn h-btn-0" data-a="how">${tr('Cancelar', 'Cancel')}</button></div></div>`;
   else if (S.how) h += `<div class="pide od-no"><p>${tr('Quien la hace no admite indicaciones.', 'What makes it takes no directions.')}</p><div class="linea"><button type="button" class="h-btn" data-a="again">${tr('Repetirla igual', 'Make it again as it is')}</button></div></div>`;
   if (p.outdated?.length || p.behind) h += `<div class="sec"><h3>${tr('Se ha quedado atrás', 'Out of date')}</h3><p>${p.behind ? esc(tr('No lleva el cambio: ', 'It does not carry the change: ') + (p.behind.note || '')) : esc(tr('Ha cambiado ', 'Changed: ') + p.outdated.join(', '))}</p><div class="linea"><button type="button" class="h-btn h-btn-s" data-a="${p.behind ? 'carry' : 'again'}">${tr('Rehacer', 'Make it again')}</button></div></div>`;
   if (notes.length) h += `<div class="sec"><h3>${tr('Comprobado', 'Checked')}</h3><ul class="od-mira">${notes.map(n => `<li class="${n.ok === false ? 'no' : n.ok ? 'si' : ''}">${icon(n.ok === false ? 'x' : n.ok ? 'check' : 'more')}<span>${esc(L(n))}</span></li>`).join('')}</ul></div>`;
@@ -310,16 +311,17 @@ async function send(path, body, text) {
   const r = await api('/api/orders/' + path, {id: S.id, ...body}); if (!r.ok) { notice(L(r.error) || tr('No se ha podido', 'It did not work'), r.origin?.uri ? {label: tr('Abrirla', 'Open it'), run: () => say('open', r.origin.uri)} : null, {bad: true}); return null; }
   take(r); pull(); list(); say('orders'); if (text) notice(text, r.undo ? {label: tr('Deshacer', 'Undo'), run: () => send('undo', {undo: r.undo})} : null); return r;
 }
-async function decide(what, ids = [S.sel], note) {
+const worth = x => /^-?\d+([.,]\d+)?$/.test(x.trim()) ? +x.trim().replace(',', '.') : x.trim();
+async function decide(what, ids = [S.sel], note, values) {
   const p = S.order.pieces.find(x => x.id === ids[0]), all_ = ids[0] === 'all'; if (!p && !all_) return; const next = what === 'keep' || what === 'discard' ? pieces().filter(x => x.state === 'ready' && !x.implicit && !ids.includes(x.id))[0] : null;
-  const r = await send('decide', {pieces: ids, decision: what, note}, {keep: all_ ? tr('Conservadas', 'Kept') : tr('Conservada', 'Kept'), discard: tr('Descartada', 'Discarded'), change: tr('Se rehace', 'Being made again'), again: tr('Se repite', 'Being made again')}[what]);
+  const r = await send('decide', {pieces: ids, decision: what, note, values}, {keep: all_ ? tr('Conservadas', 'Kept') : tr('Conservada', 'Kept'), discard: tr('Descartada', 'Discarded'), change: tr('Se rehace', 'Being made again'), again: tr('Se repite', 'Being made again')}[what]);
   if (r) { S.how = false; S.note = ''; if (what === 'discard' && !next) S.sel = null; if (next && !phone.matches) choose(next.id); else { board(); panel(true); } if (what === 'keep') loadThings(true); }
 }
 function acts() {
   const p = chosen(), o = S.order, has = s => !!S.id && !!p && s.includes(p.state);
   return [
     {id: 'yes', title: {es: 'Conservar', en: 'Keep'}, icon: 'check', keys: 'A', when: () => has(['ready']), go: () => decide('keep')},
-    {id: 'how', title: {es: 'Así no…', en: 'Not like that…'}, icon: 'pencil', keys: 'C', when: () => has(['ready', 'kept']), go: () => { S.how = !S.how; panel(true); $('[data-f=note]', root)?.focus(); }},
+    {id: 'how', title: {es: 'Así no…', en: 'Not like that…'}, icon: 'pencil', keys: 'C', when: () => has(['ready', 'kept']), go: () => { S.how = !S.how; panel(true); $('[data-f=note],[data-way]', root)?.focus(); }},
     {id: 'no', title: {es: 'Descartar', en: 'Discard'}, icon: 'x', keys: 'X', when: () => has(['ready', 'kept', 'stopped']), go: () => decide('discard')},
     {id: 'drop', title: {es: 'Quitarla de la orden', en: 'Take it out of the order'}, icon: 'x', keys: 'X', when: () => !S.id && !!p, go: () => { N.drop.push(p.id); S.sel = null; plan(0); }},
     {id: 'again', title: {es: 'Repetirla', en: 'Make it again'}, icon: 'redo', keys: '', when: () => has(['ready', 'kept', 'stopped']), go: () => decide('again')},
@@ -348,8 +350,11 @@ async function click(e) {
   else if (a === 'add') pickThing(b, null, t => add([thing(t.uri)])); else if (a === 'out') { N.things.splice(+b.dataset.i, 1); front(); plan(0); }
   else if (a === 'unthing') { const t = N.plan.things.find(x => x.id === b.dataset.id); N.things = N.things.filter(x => t.uri ? x.uri !== t.uri : x.title !== t.title); if (t.uri) N.without.push(t.uri); front(); plan(0); } else if (a === 'undrop') { N.drop = []; plan(0); }
   else if (a === 'back') decide('again', [b.dataset.id]); else if (a === 'look') look(S.sel); else if (a === 'open') say('open', p.result.uri); else if (a === 'openthing') say('open', b.dataset.u); else if (a === 'turn') G?.palette({things: [{uri: p.result.uri, title: p.result.title || p.title, type: p.type}]}); else if (a === 'tray') { G?.tray.add([{uri: p.result.uri, title: p.result.title || p.title, type: p.type}]); notice(tr('En la bandeja', 'In the tray')); }
-  else if (a === 'change') { const n = ($('[data-f=note]', root)?.value || '').trim(); if (!n) return $('[data-f=note]', root)?.focus(); document.activeElement?.blur(); decide('change', [S.sel], n); }
-  else if (a === 'carry') decide('change', [S.sel], p.behind.note); else if (a === 'answer') { const args = {}; for (const i of $$('[data-ask]', root)) { if (!i.value.trim()) return i.focus(); args[i.dataset.ask] = /^-?\d+([.,]\d+)?$/.test(i.value.trim()) ? +i.value.trim().replace(',', '.') : i.value.trim(); } document.activeElement?.blur(); send('answer', {piece: S.sel, args}, tr('Sigue', 'Going on')); }
+  else if (a === 'change') {
+    const n = ($('[data-f=note]', root)?.value || '').trim(), was = chosen()?.offers || [], values = {}; for (const i of $$('[data-way]', root)) { const w = was.find(x => x.arg === i.dataset.way), v = worth(i.value); if (v !== '' && String(v) !== String(w?.value ?? '')) values[w.arg] = v; }
+    if (!n && !Object.keys(values).length) return $('[data-f=note],[data-way]', root)?.focus(); document.activeElement?.blur(); decide('change', [S.sel], n, values);
+  }
+  else if (a === 'carry') decide('change', [S.sel], p.behind.note); else if (a === 'answer') { const args = {}; for (const i of $$('[data-ask]', root)) { if (!i.value.trim()) return i.focus(); args[i.dataset.ask] = worth(i.value); } document.activeElement?.blur(); send('answer', {piece: S.sel, args}, tr('Sigue', 'Going on')); }
   else if (a === 'restore') send('restore', {version: +b.dataset.v}, tr('Ha vuelto la de antes', 'The earlier one is back')); else if (a === 'versus') versus(b.dataset.v);
   else if (a === 'more') menu(b, acts().filter(x => x.when() && !['drop', 'new'].includes(x.id) && (phone.matches || !['undo', 'pause', 'keepall'].includes(x.id)) && !['yes', 'how', 'no', 'again'].includes(x.id)).map(x => ({label: L(x.title), icon: x.icon, detail: phone.matches ? '' : x.keys, run: x.go}))); else act(a);
 }

@@ -533,7 +533,7 @@ class Planner:
             own = sum(self._seconds(s) for s in steps) + (1.0 if p["export"] else 0.0)
             done[p["id"]] = own + max((done[a] for a in p["after"]), default=0.0)
             args, given, choices = {}, {**self.reading.params, **p["params"]}, {}
-            says = []
+            says, offers = [], []
             for s in steps:
                 arg = self.says(s)
                 if arg:
@@ -547,6 +547,8 @@ class Planner:
                     found = next((v for v in (self.answers.get(key), value_for(ask["arg"], given), chosen(choices.get(ask["arg"]), p["words"]), self.learned.get(key), ask.get("default")) if v not in (None, "")), None)
                     if found is not None:
                         args[ask["arg"]] = found
+                    if ask["arg"] not in [o["arg"] for o in offers]:
+                        offers.append({k: ask[k] for k in ("arg", "label", "options", "default") if ask.get(k) not in (None, [])})
                     if ask["required"] and (found is None or (key not in self.answers and value_for(ask["arg"], given) is None)):
                         row = questions.setdefault(key, {"id": key, "kind": "value", "label": ask["label"], "app": s.app, "arg": ask["arg"], "value": found, "pieces": [],
                                                          **({"options": ask["options"]} if ask.get("options") else {})})
@@ -556,7 +558,7 @@ class Planner:
             route = {"steps": [{"app": s.app, "app_name": self.reg.names.get(s.app, s.app), "tool": s.tool, "step": s.id, "does": s.entry["does"], "time": s.entry["time"],
                                 "needs": s.entry["needs"], "seconds": round(self._seconds(s), 1)} for s in steps]}
             out.append({**{k: p[k] for k in ("id", "want", "implicit", "name", "type", "title", "of", "from", "route", "finish", "after", "level", "words", "printable", "export")},
-                        "adds": [{"from": a["from"], "route": a["route"]} for a in p["adds"]], "args": args, **({"choices": choices} if choices else {}), "says": says, "apps": apps,
+                        "adds": [{"from": a["from"], "route": a["route"]} for a in p["adds"]], "args": args, **({"choices": choices} if choices else {}), **({"offers": offers} if offers else {}), "says": says, "apps": apps,
                         "app": steps[-1].app if steps else apps[0], "app_name": self.reg.names.get(steps[-1].app if steps else apps[0], apps[0]), **route,
                         "does": steps[-1].entry["does"] if steps else {"es": "Lo guarda en ese formato", "en": "Saves it in that format"},
                         "seconds": round(own, 1), "time": _time_word(own), "starts": [a for a in apps if not self.status(a).get("running")],

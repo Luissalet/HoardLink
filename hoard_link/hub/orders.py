@@ -20,6 +20,7 @@ import re
 import secrets
 import threading
 import time
+import zlib
 from pathlib import Path
 from typing import Any, Iterable, Optional
 from urllib.parse import quote
@@ -548,13 +549,17 @@ class OrdersFacet(Facet):
         self.db.execute("DELETE FROM undo WHERE ts<?", (time.time() - 30 * 86400,))
         return token
 
+    @staticmethod
+    def _with_args(piece: dict[str, Any]) -> str:
+        return dumps({**(piece.get("checks") or {}), "args": piece.get("args") or {}})
+
     def _again(self, order: dict[str, Any], piece_ids: Iterable[str], note: str = "") -> None:
         """Make some pieces again; what they were stays as an earlier version."""
         by_id = {p["id"]: p for p in order["pieces"]}
         for key in piece_ids:
             piece = by_id[key]
             if piece.get("result"):
-                self.db.insert("versions", {"order_id": order["id"], "piece": key, "version": piece["version"], "result": dumps(piece["result"]), "checks": dumps(piece.get("checks") or {}),
+                self.db.insert("versions", {"order_id": order["id"], "piece": key, "version": piece["version"], "result": dumps(piece["result"]), "checks": self._with_args(piece),
                                             "note": note[:300], "ts": time.time()})
             self.db.execute("UPDATE pieces SET state='waiting', version=version+1, result=NULL, checks=NULL, error=NULL, asks=NULL, work='{}', behind=NULL, started=NULL, finished=NULL, decided=NULL "
                             "WHERE order_id=? AND id=?", (order["id"], key))
@@ -583,6 +588,25 @@ class OrdersFacet(Facet):
         return {**spec, "args": {**(spec.get("args") or {}), **args}}
 
     @staticmethod
+    def _picked(piece: dict[str, Any], values: dict[str, Any]) -> tuple[dict[str, Any], str]:
+        """The values a person chose among what a piece's tools ask for, those that change something, and how that reads."""
+        new, said = {}, []
+        for offer in piece.get("offers") or []:
+            if offer["arg"] not in values:
+                continue
+            value, options = values[offer["arg"]], {str(o.get("value", o.get("id")) if isinstance(o, dict) else o): o for o in offer.get("options") or []}
+            if value in (None, "") or options and str(value) not in options:
+                continue
+            option = options.get(str(value))
+            value = option.get("value", option.get("id")) if isinstance(option, dict) else option if options else value
+            if value != (piece.get("args") or {}).get(offer["arg"], offer.get("default")):
+                new[offer["arg"]] = value
+                said.append((offer["label"], option.get("label") if isinstance(option, dict) else str(value)))
+        read_ = lambda x, lang: str(x.get(lang) or x.get("es") if isinstance(x, dict) else x)  # noqa: E731
+        lang = piece.get("lang") or "es"
+        return new, ", ".join(f"{read_(label, lang)}: {read_(value, lang)}" for label, value in said)
+
+    @staticmethod
     def measured(order: dict[str, Any], piece: dict[str, Any], note: str) -> Optional[tuple[dict[str, Any], dict[str, Any]]]:
         """A measure or a choice said of a piece («de 12 cm», «of 20 seconds», «from behind») goes to the nearest step that asks for it: ``(piece, values)``."""
         given = read(note).params
@@ -596,7 +620,7 @@ class OrdersFacet(Facet):
         return None
 
     def decide(self, args: dict[str, Any], by: str = "person") -> dict[str, Any]:
-        """``{id, pieces, decision: keep | discard | change | again, note?}``. ``change`` says what has to be otherwise."""
+        """``{id, pieces, decision: keep | discard | change | again, note?, values?}``. ``change`` says what has to be otherwise, in words or among a piece's ``offers``."""
         order, decision = self.order(args.get("id") or args.get("order")), str(args.get("decision") or "")
         if order is None:
             return _no("Esa orden no existe", "That order does not exist", 404)
@@ -620,30 +644,33 @@ class OrdersFacet(Facet):
                     self.db.execute("UPDATE pieces SET state='discarded', version=version+1, decided=? WHERE order_id=? AND id=?", (time.time(), order["id"], key))
             elif decision in ("change", "again"):
                 piece = pieces[0]
-                target, exact = piece, None
-                if decision == "change":
-                    if not note:
-                        return _no("Di qué cambia", "Say what changes")
-                    exact = self.measured(order, piece, note)
-                    target = exact[0] if exact and not details_in(note) and len(note.split()) <= 6 else self.listener(order, piece) or (exact[0] if exact else None)
+                target, exact, said = piece, None, note
+                values, picked = self._picked({**piece, "lang": order["lang"]}, args["values"]) if decision == "change" and isinstance(args.get("values"), dict) else ({}, "")
+                if decision == "change" and not note and not values:
+                    return _no("Di qué cambia", "Say what changes")
+                if decision == "change" and note:
+                    exact, said = self.measured(order, piece, note), ". ".join(x for x in (note, picked) if x)
+                    target = exact[0] if exact and not details_in(note) and len(note.split()) <= 6 else self.listener(order, piece) or (exact[0] if exact else piece if values else None)
                     if target is None:
                         origin = next((t for t in order["things"] if t["id"] == piece["from"].get("thing")), None)
                         name = (origin or {}).get("title") or ""
                         return _no(f"Quien lo hace no admite indicaciones. Cambia «{name}» y vuelve a hacerla" if name else "Quien lo hace no admite indicaciones",
                                    f"What makes it takes no directions. Change “{name}” and make it again" if name else "What makes it takes no directions", 409, reason="nobody_listens",
                                    **({"origin": {k: origin[k] for k in ("uri", "title") if origin.get(k)}} if origin else {}))
+                elif values:
+                    said = picked
                 if exact and exact[0]["id"] not in (target["id"], *self._below(order, [target["id"]])):
                     target = exact[0]
                 also = [k for k in self._below(order, [target["id"]]) if next(p for p in order["pieces"] if p["id"] == k)["state"] != "discarded"]
                 token = self._remember(order, [target["id"], *also, *(p["id"] for p in order["pieces"])])
-                if exact:
-                    self.db.execute("UPDATE pieces SET spec=? WHERE order_id=? AND id=?", (dumps(self._spec(order["id"], exact[0]["id"], exact[1])), order["id"], exact[0]["id"]))
+                for changed, new in (*((exact,) if exact else ()), *(((piece, values),) if values else ())):
+                    self.db.execute("UPDATE pieces SET spec=? WHERE order_id=? AND id=?", (dumps(self._spec(order["id"], changed["id"], new)), order["id"], changed["id"]))
                 if note:
                     self._note(order, target, piece, note)
                     for other in order["pieces"] if not exact or target is not exact[0] else ():                              # the rest of the same subject does not carry it: said, not done
                         if other["id"] not in (target["id"], *also) and other["state"] in ("ready", "kept") and other["says"] and self._subject(order, other) == self._subject(order, target):
                             self.db.execute("UPDATE pieces SET behind=? WHERE order_id=? AND id=?", (dumps({"note": note}), order["id"], other["id"]))
-                self._again(order, [target["id"], *also], note)
+                self._again(order, [target["id"], *also], said)
                 ids = [target["id"]]
             else:
                 return _no("La decisión es conservar, descartar o cambiar", "The decision is keep, discard or change")
@@ -682,9 +709,11 @@ class OrdersFacet(Facet):
             below = [k for k in self._below(order, [piece["id"]]) if next(p for p in order["pieces"] if p["id"] == k)["state"] != "discarded"]
             token = self._remember(order, [piece["id"], *below])
             if piece.get("result"):
-                self.db.insert("versions", {"order_id": order["id"], "piece": piece["id"], "version": piece["version"], "result": dumps(piece["result"]), "checks": dumps(piece.get("checks") or {}), "ts": time.time()})
-            self.db.execute("UPDATE pieces SET state='ready', version=version+1, result=?, checks=?, error=NULL, asks=NULL, behind=NULL, finished=?, decided=NULL WHERE order_id=? AND id=?",
-                            (row["result"], row["checks"], time.time(), order["id"], piece["id"]))
+                self.db.insert("versions", {"order_id": order["id"], "piece": piece["id"], "version": piece["version"], "result": dumps(piece["result"]), "checks": self._with_args(piece), "ts": time.time()})
+            checks, spec = loads(row["checks"], {}), self._spec(order["id"], piece["id"], {})
+            spec["args"] = checks.pop("args", spec["args"])                      # it comes back with the view or the height it was made with
+            self.db.execute("UPDATE pieces SET state='ready', version=version+1, spec=?, result=?, checks=?, error=NULL, asks=NULL, behind=NULL, finished=?, decided=NULL WHERE order_id=? AND id=?",
+                            (dumps(spec), row["result"], dumps(checks), time.time(), order["id"], piece["id"]))
             self._again(order, below)
         self._changed(order["id"], "restore", pieces=[piece["id"], *below])
         return {**self.view(order["id"]), "undo": token}
@@ -702,6 +731,8 @@ class OrdersFacet(Facet):
                 keep["state"] = "waiting" if old["state"] == "making" else old["state"]
                 version = now + 1 if now != old["version"] or old["state"] == "making" else old["version"]      # whatever was being made for the other one no longer counts
                 self.db.execute(f"UPDATE pieces SET {', '.join(f'{k}=?' for k in keep)}, version=? WHERE order_id=? AND id=?", (*keep.values(), version, old["order_id"], old["id"]))
+                if old.get("result"):                                       # it is the current one again, not an earlier one
+                    self.db.execute("DELETE FROM versions WHERE order_id=? AND piece=? AND ts>=? AND result=?", (old["order_id"], old["id"], row["ts"], old["result"]))
             before = loads(row["order_row"])
             self.db.execute("UPDATE orders SET details=?, state=?, title=? WHERE id=?", (before["details"], before["state"], before["title"], row["order_id"]))
             self.db.execute("DELETE FROM undo WHERE id=?", (row["id"],))
@@ -763,7 +794,7 @@ class OrdersFacet(Facet):
             return None
         out = {k: result[k] for k in ("uri", "type", "title", "app", "kind", "revision", "name", "url") if result.get(k)}
         out["open"] = self._open(result)
-        spot = f"order={quote(order_id)}&piece={quote(piece['id'])}" + (f"&version={version}" if version else "")
+        spot = f"order={quote(order_id)}&piece={quote(piece['id'])}" + (f"&version={version}" if version else "") + self._stamp(result)
         out["preview"] = f"{ROUTE}/preview?{spot}"
         if not result.get("uri") and result.get("path"):
             out["file"] = f"{ROUTE}/file?{spot}"
@@ -772,6 +803,11 @@ class OrdersFacet(Facet):
             out["title"] = (row or {}).get("title") or out.get("title")
             out["formats"] = json.loads(row["formats"]) if row and row.get("formats") else []
         return out
+
+    @staticmethod
+    def _stamp(result: dict[str, Any]) -> str:
+        """What tells an address from that of another version of the same piece, which a window may have kept."""
+        return f"&t={zlib.crc32(dumps(result).encode()):08x}"
 
     def _progress(self, piece: dict[str, Any]) -> Optional[dict[str, Any]]:
         if piece["state"] != "making":
@@ -806,10 +842,13 @@ class OrdersFacet(Facet):
                            "steps": [{k: s[k] for k in ("app", "app_name", "tool", "does", "time")} for s in p["steps"]], "checks": {k: v for k, v in (p.get("checks") or {}).items() if k != "measures"} or None,
                            "notes": p.get("notes") or [], "result": self._result(order["id"], p, p.get("result")), "progress": self._progress(p), "versions": versions.get(p["id"], []),
                            "hears": {"piece": hears["id"], "title": hears["title"]} if hears else None, "outdated": old, "stuck": p["state"] == "waiting" and self._stuck(p, by_id),
+                           "offers": [{**o, "value": (p.get("args") or {}).get(o["arg"], o.get("default"))} for o in p.get("offers") or []],
                            "left_out": [w["n"] for w in (p.get("work") or {}).get("left_out") or []]})
         last = self.db.one("SELECT id FROM undo WHERE order_id=? ORDER BY ts DESC LIMIT 1", (order["id"],))
         return {"ok": True, "order": {**{k: order[k] for k in ("id", "title", "words", "lang", "kind", "details", "missing", "project", "by", "created", "updated")},
-                                      "state": self._state(order), "things": self._shown_things(order["things"]), "pieces": pieces, "left_s": self._left(order), "undo": last["id"] if last else None,
+                                      "state": self._state(order), "pieces": pieces,
+                                      "things": [{**t, **({"preview": f"{ROUTE}/preview?order={order['id']}&piece={t['id']}"} if t.get("path") and not t.get("uri") else {})} for t in self._shown_things(order["things"])],
+                                      "left_s": self._left(order), "undo": last["id"] if last else None,
                                       **self._counts(order)}}
 
     def _counts(self, order: dict[str, Any]) -> dict[str, Any]:
@@ -871,6 +910,8 @@ class OrdersFacet(Facet):
             raw = self.db.scalar("SELECT result FROM versions WHERE id=? AND order_id=?", (version, order_id))
         else:
             raw = self.db.scalar("SELECT result FROM pieces WHERE order_id=? AND id=?", (order_id, piece_id))
+            if raw is None:                                                  # what it is made from: a file or a text that is no app's thing
+                return next((t for t in loads(self.db.scalar("SELECT things FROM orders WHERE id=?", (order_id,)), []) if t["id"] == piece_id), None)
         return loads(raw)
 
     def _blocks(self, result: dict[str, Any]) -> list[dict[str, Any]]:
@@ -895,7 +936,7 @@ class OrdersFacet(Facet):
         if result.get("uri"):
             return self.materials.preview(result["uri"])
         blocks = self._blocks(result)
-        spot = f"order={quote(order_id)}&piece={quote(piece_id)}" + (f"&version={version}" if version else "")
+        spot = f"order={quote(order_id)}&piece={quote(piece_id)}" + (f"&version={version}" if version else "") + self._stamp(result)
         return {"ok": True, "v": fm.VERSION, "title": result.get("title") or "", "type": result.get("type") or "data", "revision": result.get("revision") or "",
                 "blocks": [self._served(b, spot, str(i)) for i, b in enumerate(blocks)]}
 
@@ -1017,8 +1058,9 @@ class OrdersFacet(Facet):
             tool("hub_orders", "The orders under way and the finished ones, with how many pieces are out and how many wait for the person / cómo van los encargos.", {"archived": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}),
             tool("hub_order", "One order: every piece with its state, what it was made from, its checks, its address, earlier versions and why it stopped / ver una orden.", order, ("id",)),
             tool("hub_order_decide", "Keep or discard pieces, or say what has to change / conservar, descartar o «así no».\nchange needs note («older», «the dress red»): it goes to the piece that can hear it "
-                 "and only what comes from it is made again; the earlier version stays. again repeats a piece as it was asked. Answers undo.",
-                 {**order, "pieces": {"type": "array", "items": text, "description": "Piece ids, or [\"all\"] for everything ready."}, "decision": {"type": "string", "enum": ["keep", "discard", "change", "again"]}, "note": text},
+                 "and only what comes from it is made again; the earlier version stays. values picks among the piece's offers ({\"view\": \"top\"}) instead of words. again repeats a piece as it was "
+                 "asked. Answers undo.",
+                 {**order, "pieces": {"type": "array", "items": text, "description": "Piece ids, or [\"all\"] for everything ready."}, "decision": {"type": "string", "enum": ["keep", "discard", "change", "again"]}, "note": text, "values": {"type": "object"}},
                  ("id", "pieces", "decision"), read_only=False),
             tool("hub_order_undo", "Undo the last decision on an order / deshacer.", {**order, "undo": text}, read_only=False),
             tool("hub_order_answer", "Give a stopped piece the detail it asked for (asks) / contestar lo que falta.", {**order, "piece": text, "args": {"type": "object"}}, ("id", "piece", "args"), read_only=False),

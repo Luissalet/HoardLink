@@ -63,7 +63,7 @@ likeliest answer: what the sentence says, what was answered last time, or what t
 | `GET /api/orders?archived=&limit=` | the list: `{id, title, state, total, made, ready, kept, making, stopped, left_s, shows: [{piece, uri, preview}]}` |
 | `GET /api/orders/one?id=` | one, whole |
 | `GET /api/orders/waiting` | what waits for the person, one row per piece: `{id, kind: "piece"\|"question", uri, title, text: {es, en}, at, actions, stopped, ref: {order, piece, url, preview}}` |
-| `POST /api/orders/decide` | `{id, pieces: [ids] \| ["all"], decision: "keep" \| "discard" \| "change" \| "again", note?}` |
+| `POST /api/orders/decide` | `{id, pieces: [ids] \| ["all"], decision: "keep" \| "discard" \| "change" \| "again", note?, values?}` |
 | `POST /api/orders/undo` | `{undo}` (every decision gives one), or `{id}` for the last |
 | `POST /api/orders/answer` | `{id, piece, args}` for a stopped piece that `asks` |
 | `POST /api/orders/pause` | `{id, paused}` |
@@ -86,7 +86,8 @@ State of an order: `working`, `deciding` (all made, the person has to look), `st
   again. Its details («the dress blue») replace the ones they contradict and travel to every later piece. What was there stays in `versions`.
   Pieces of the same subject that did not come from it are marked `behind`, not touched.
   A measure said of a piece («de 12 cm», «of 20 seconds»), or the name of one of the `options` of an ask («from behind»), goes to the nearest step
-  that asks for it, and only that one is made again.
+  that asks for it, and only that one is made again. What a piece's own steps ask for is in its `offers` (`{arg, label, options?, value}`): the page
+  shows them under «Not like that», and `values` (`{"view": "top"}`) chooses among them without words.
 * **Cut short.** Each piece is made of conversions of the materials facet, whose state is on disk: a closed Hub goes on where it was.
 
 Events: `order.started`, `order.piece.started`, `order.piece.ready {order, piece, title, type, uri, ok}`, `order.piece.stopped`, `order.done {ready, stopped}`, `order.changed`.
