@@ -55,6 +55,8 @@ window.hoardGestures = Object.assign(window.hoardGestures || {}, {
   onDrop: (things, target) => false,        // true when the app took the drop itself
   prepare: async (thing, purpose) => thing, // the last moment to turn a loose thing into the one that leaves: 'convert', 'tray', 'night'
   prefer: (route, things) => 0,             // more or less weight for one conversion, when the page knows better
+  pathsOf: (files) => ['E:\\piezas\\a.stl'],  // where dropped files are on this computer ('' if on no disk); the desktop window already tells
+  calm: () => false,                        // true: nothing opens by itself, a missing detail waits in its notice
   place: () => ({ title: 'Capítulo 7' }),   // where the person is, when the page's title or its thing does not say it
   off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', 'talk', 'back', or true for all
 });
@@ -64,7 +66,8 @@ A thing is `{uri, app, kind, id, title, type, el}`. A page that already had Ctrl
 shared palette opens and has a row for the page's own. `provide(id, async (text, things, signal) => rows)` adds rows that depend on what is
 typed: `{title, detail, group, icon, keys, after, badge, keywords, always, weight, confirm, danger, run, alt: {run}}`.
 
-It gives back `preview(what, {from, list, step, onClose})`, `palette({things, query})`, `convert(things, {to, into, args})`, `ask(things, text)`,
+It gives back `preview(what, {from, list, step, onClose})`, `palette({things, query})` (`{input, take(things), things(), close()}`; `take` puts
+something else in front while it is open), `convert(things, {to, into, args})`, `ask(things, text)`,
 `tonight(things, text, {convert?: {to, route, args}})`, `listen(things, {style, first})`, `tray`, `toast(text, {actions, progress, ms})`, `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
 `dragData(event)` and `openThing(thing)`; the module exports the same names. Events on `document`: `hoard-gestures`, `hoard-look`
 `{uri, el}`, `hoard-converted` `{job, result}`, `hoard-tray` `{items}`.
@@ -79,7 +82,8 @@ It gives back `preview(what, {from, list, step, onClose})`, `palette({things, qu
 Anything with `data-hoard-thing` drags by itself, unless it already had its own drag; `data-hoard-drag="off"` turns it off. A drop on a row
 offers what the app accepts `into` that thing; anywhere else, what the app accepts. One route runs, several ask. `data-hoard-drop="hoard://…"`
 makes a place take drops for that thing; `data-hoard-own-drop` leaves a place to the app. The data is `application/x-hoard-thing` (JSON
-`[{uri, title, type}]`), `text/uri-list` and `text/plain`.
+`[{uri, title, type}]`), `text/uri-list` and `text/plain`; one thing alone also goes as a real file (`DownloadURL`) for the Explorer, a mail or a
+chat. A file dropped in the tray from this computer's disk stays where it is; what a program only lent for the drop is copied.
 
 ## The tray in the Hub
 

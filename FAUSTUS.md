@@ -467,6 +467,14 @@ What the person carries from one app to another, drawn at the bottom edge of eve
 result they will want to take elsewhere; `hub_tray_remove {id | uri}` takes one thing out and `hub_tray_undo` brings back what left last.
 Every page also has the same look (Space), the same palette (Ctrl K) and drag and drop: `docs/commons/gestures.md`.
 
+## Outside the windows
+
+`Ctrl+Alt+K` opens the palette over any program with what the person chose there, something dragged to the edge of the screen goes to the
+tray, and the icon next to the clock opens what waits. `hub_outside` says how it is set and what the window managed to do with it (another
+program may have the key); `hub_outside_set {keys, edge, notices, glass, theme}` changes it, only when they ask; `hub_outside_show {what:
+"palette" | "tray" | "waiting", things?, query?}` opens one of the three on their screen, over what they are doing: only when they ask for it.
+Contract: `docs/facets/outside.md`.
+
 ## The person's browser
 
 The extension in `hoard_link/hub/extension` brings those gestures to any web page. `hub_web_known {url}` says what the person already has of a

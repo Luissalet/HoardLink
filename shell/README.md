@@ -70,6 +70,20 @@ What the window does:
   screenshot, a text, a copied file) is shown there and only sent when asked.
   It works while the Hub window is open or next to the clock. Another key goes
   in the Hub's `outside.json`: `"capture_keys": "Control+Alt+N"`.
+- **Over any program** (Hub only) — `Ctrl+Alt+K` opens the palette with what
+  is chosen in the program in front, and Escape gives it the keyboard back
+  (`lib/palette.cjs`). Something dragged to the edge of the screen brings the
+  tray out (`lib/edge.cjs`). A press on the icon next to the clock opens what
+  waits, to answer it there; the icon has a mark while something does
+  (`lib/panel.cjs`). Settings, routes and tools:
+  [docs/facets/outside.md](../docs/facets/outside.md).
+- **What Electron cannot ask Windows** is in `win/helper.py` and
+  `win/win32.py`, a small process of the Hub's own interpreter that ends with
+  the window: which window is in front, the files or the text chosen in it,
+  giving it the focus back, a drag near an edge, a game on the whole screen
+  (then the keys rest). Without it the palette opens empty and the rest works.
+  `HOARD_DESK=<file.py>` puts another desk in its place; `test/desk_x11.py`
+  is one for Linux.
 - **Taskbar pin** (Windows) — every window can be pinned. The pin keeps the
   app's name and icon and brings back the right thing: the Hub's pin opens
   the Hub (starting it when it is not running); an app's pin asks the Hub to
@@ -79,6 +93,9 @@ What the window does:
   the default browser.
 - Pages can tell they run inside it: `window.hoardWindow` exists and
   `<html data-hoard-window="1">` is set.
+- **Dropped files** — `window.hoardWindow.pathsOf(files)` tells where each file
+  of a drop is on this computer (`''` for one that is on no disk), so the tray
+  keeps it where it is instead of a copy.
 - **Drag files out** — `window.hoardWindow.startDrag(path)`, called from a
   `dragstart` handler after `preventDefault()`, drags a local file as a real
   file, so chats, mail and Explorer accept the drop.
