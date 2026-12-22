@@ -6,7 +6,10 @@ shell with nothing behind it. The shell gives Windows this script
 instead: with no arguments it brings the Hub back (a window on the
 running Hub, or the Hub itself when it is not up); with ``--app <id>`` it
 makes sure the Hub is up and asks it to open that app, which also starts
-the app when it is stopped.
+the app when it is stopped. ``--headless`` starts the Hub without a window
+(what the window itself asks for when it finds no Hub), and ``--uri
+hoard://…`` opens that address of the family, or does what a button of a
+notification says.
 
 Run it as a file (``pythonw relaunch.py``): it works from any folder.
 """
@@ -48,19 +51,38 @@ def _start_hub_headless() -> None:
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kwargs)
 
 
+def _window_first() -> None:
+    """The Hub's window at once: ``first_window.py`` is read by itself, without the package around it."""
+    import importlib.util
+
+    name = "hoard_link.hub.first_window"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), "first_window.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        sys.modules[name] = module                # the Hub finds this same one, and does not open another window
+    sys.modules[name].at_once([])
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="hoard-relaunch")
     parser.add_argument("--app", default="", help="open this app's window instead of the Hub's")
+    parser.add_argument("--headless", action="store_true", help="start the Hub without a window")
+    parser.add_argument("--uri", default="", help="open this hoard:// address, or do what a notification's button says")
     args = parser.parse_args(argv)
 
     os.chdir(REPO_DIR)
     if REPO_DIR not in sys.path:
         sys.path.insert(0, REPO_DIR)
+    if not (args.app or args.headless or args.uri):
+        _window_first()
     from hoard_link.hub import procs
     from hoard_link.hub.__main__ import _already_running, main as hub_main
     from hoard_link.hub.config import HubConfig
 
-    if not args.app:
+    if args.headless:
+        return hub_main(["--no-window"])
+    if not (args.app or args.uri):
         return hub_main([])
 
     url = HubConfig.load(env=dict(os.environ)).url
@@ -68,7 +90,12 @@ def main(argv: Optional[list[str]] = None) -> int:
         _start_hub_headless()
         if not _wait_for_hub(url):
             return 2
-    status, body = procs.fetch_json_post(url.rstrip("/") + f"/api/apps/{quote(args.app, safe='')}/open", {})
+    if args.uri:
+        from pathlib import Path
+        token = Path(HubConfig.load(env=dict(os.environ)).token_file).read_text(encoding="utf-8").strip()
+        status, body = procs.fetch_json_post(url.rstrip("/") + "/api/outside/act", {"uri": args.uri}, headers={"Authorization": "Bearer " + token})
+    else:
+        status, body = procs.fetch_json_post(url.rstrip("/") + f"/api/apps/{quote(args.app, safe='')}/open", {})
     return 0 if status == 200 and isinstance(body, dict) and body.get("ok", True) else 1
 
 

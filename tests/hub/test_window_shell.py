@@ -138,7 +138,7 @@ BaseWindow.prototype.focus = function () {{}};
 if (process.argv.includes('--test-open-browser')) {{
   const build = Menu.buildFromTemplate.bind(Menu);
   Menu.buildFromTemplate = template => {{
-    const action = template.find(item => item.label === 'Abrir en el navegador');
+    const action = template.find(item => item.id === 'browser' || item.label === 'Abrir en el navegador');
     return action ? {{ popup: () => action.click() }} : build(template);
   }};
   shell.openExternal = url => require('node:fs').writeFileSync(require('node:path').join(__dirname, 'browser-url'), url);
@@ -249,7 +249,7 @@ def test_hub_shell_without_ticket_can_reload_and_recover_a_write_session(
             assert [message["body"] for message in messages] == ["Ready for QA", "Reply after reload"]
             assert messages[-1]["author"] == ag.person_id
 
-            page.get_by_role("link", name="Your pending decisions").click()
+            page.evaluate("location.hash = '#hub/pending_decisions'")
             first_row = page.locator(".hub-decision-row").filter(has_text=first_gate["title"])
             with page.expect_response(lambda result: result.url.endswith("/api/agora/production_decide")) as decided:
                 first_row.get_by_role("button", name="Keep", exact=True).click()
@@ -285,11 +285,15 @@ def test_hub_shell_without_ticket_can_reload_and_recover_a_write_session(
 
             # The next local launch reuses this window and renews the session in place.
             page.evaluate("localStorage.setItem('hub.ui.session', 'stale')")
-            subprocess.run(cmd, env=env, capture_output=True, timeout=10, check=True)
+            again = lambda address: [a if not a.startswith("--hoard-url=") else f"--hoard-url={address}" for a in cmd]
+            subprocess.run(again(url), env=env, capture_output=True, timeout=10, check=True)
             assert wait_for(lambda: "Second launch reached" in (tmp_path / "shell.log").read_text(errors="replace"))
             page.wait_for_function("localStorage.getItem('hub.ui.session') && "
                                    "localStorage.getItem('hub.ui.session') !== 'stale'")
             assert page.url.endswith("#hub/pending_decisions")
+            # Opening one thing of the Hub goes to it, in the same window.
+            subprocess.run(again(url + "/#hub/orders"), env=env, capture_output=True, timeout=10, check=True)
+            page.wait_for_url("**/#hub/orders")
 
             with page.expect_response(lambda result: result.url.endswith(ui_session.SESSION_PATH)) as session:
                 bar.evaluate("hoardBar.home()")
@@ -410,7 +414,7 @@ def test_previous_hub_shell_can_read_and_reopening_restores_writes(tmp_path, mon
                         assert notice_bottoms[0] - notice_bottoms[1] == pytest.approx(60), (lang, width, notice_bottoms)
                 cdp.send("Emulation.clearDeviceMetricsOverride")
                 cdp.detach()
-                page.get_by_role("link", name="Tus decisiones pendientes").click()
+                page.evaluate("location.hash = '#hub/pending_decisions'")
                 page.locator(decision_selector).wait_for()
 
             launch = tmp_path / "current"
@@ -435,7 +439,7 @@ def test_previous_hub_shell_can_read_and_reopening_restores_writes(tmp_path, mon
                 assert posted.value.status == 200
                 messages = http(url + f"/api/agora/threads/{thread['id']}")[1]["messages"]
                 assert messages[-1]["body"] == "After reopening" and messages[-1]["author"] == ag.person_id
-                page.get_by_role("link", name="Tus decisiones pendientes").click()
+                page.evaluate("location.hash = '#hub/pending_decisions'")
                 row = page.locator(decision_selector)
                 with page.expect_response(lambda result: result.url.endswith("/api/agora/production_decide")) as decided:
                     row.get_by_role("button", name="Conservar", exact=True).click()

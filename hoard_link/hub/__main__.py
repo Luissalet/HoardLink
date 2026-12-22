@@ -21,10 +21,16 @@ running one. A Hub with its own port and data is headless.
 
 from __future__ import annotations
 
+import sys
+
+if __name__ == "__main__":
+    # Before the rest of the Hub is read, which takes seconds: the window is up meanwhile and says so.
+    from .first_window import at_once
+    at_once(sys.argv[1:])
+
 import argparse
 import logging
 import os
-import sys
 import threading
 import time
 from pathlib import Path
@@ -34,7 +40,7 @@ from . import DEFAULT_PORT, HUB_VERSION, SERVICE
 from .config import HubConfig
 from .core import Hub
 from .isolation import LinuxJobs, enter_linux_service, service_cgroup
-from . import autostart, desktop, procs, ui_session, watchdog
+from . import autostart, desktop, first_window, procs, ui_session, watchdog
 from .server import make_server
 
 
@@ -48,6 +54,8 @@ def _open_own_window(cfg: HubConfig, mode: str) -> Optional[int]:
     if mode == "browser":
         desktop.open_in_browser(ui_session.launch_url(cfg.url, cfg.data_dir))
         return None
+    if first_window.process is not None:
+        return first_window.process.pid          # it opened before the Hub was read
     icon = os.path.join(os.path.dirname(desktop.SHELL_DIR), "app-icon.png")
     res = desktop.open_window(cfg.url, desktop.HUB_WINDOW_ID, cfg.profiles_dir, browser=cfg.browser,
                               size=(int(cfg.window_size[0]), int(cfg.window_size[1])),

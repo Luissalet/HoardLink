@@ -22,16 +22,40 @@ new session, **Restore session** keeps the current page and note in place.
 
 What the window does:
 
-- **Colours** — read from the page after every load: `--hoard-deep`,
-  `--hoard-text`, `--hoard-accent` from the shared Hoard theme
-  (`hoard_link/ui/hoard-theme.css`), else `<meta name="theme-color">`, else
-  the body background.
-- **Menu** (the ☰ button) — reload, back/forward, home, zoom, open in the
-  browser, copy the address, always on top, developer tools, close.
+- **At once.** Starting the Hub opens its window before the Hub is read
+  (`hoard_link/hub/first_window.py`). While nothing answers, the window shows
+  the shape of the page, what it is waiting for and for how long
+  (`pages/wait.html`), and loads the page as soon as it is there. An app that
+  is off offers to start it; a Hub that is off is started by its own window.
+  The window never starts a second Hub: it looks at the port first and tries
+  once a minute at most.
+- **One bar.** A page of the shared theme whose own header (`.h-barra.h-arriba`,
+  or `data-hoard-titlebar`) spans the window gets the whole of it: its header
+  is the title bar, dragged and double-clicked like any other, with the
+  window's menu (**…**) next to the system's buttons. Buttons, fields and
+  links inside it stay buttons. Any other page goes under a 36 px bar in its
+  own colours. `<html data-hoard-joined>` and `--hoard-window-right` tell the
+  page.
+- **Glass.** On Windows 11 the window is drawn over a blurred desktop
+  (acrylic) when the page's theme knows how to stand on it (`--hoard-vidrio`).
+  The page learns it from `<html data-hoard-glass="acrylic">` and from
+  `hoardWindow.glass()` / `onGlass(fn)`, and then only tints its panels. With
+  the system's transparency off, high contrast, on battery, on an older
+  Windows or in a remote session of few colours, the window is opaque as
+  before. Light or dark follow the system.
+- **Colours** — read from the page after every load: the shared theme's
+  variables, else `<meta name="theme-color">`, else the body background.
+- **Menu** (the **…** or ☰ button, or right click on the title) — reload,
+  back/forward, start page, zoom, open in the browser, copy the address,
+  always on top, developer tools, close.
 - **One window per app** — each app gets its own profile folder
   (`--user-data-dir`, the hub passes `data/profiles/<id>`), its own taskbar
-  group and icon; launching it again focuses the open window. Size,
-  position, maximised state and zoom are remembered per app.
+  group and icon; launching it again shows the open window, and goes to the
+  address it was given when it is one thing of the app.
+- **Its place** — size, position and maximised state are kept for each set of
+  monitors as soon as the window rests, and zoom for each app. A monitor that
+  hangs somewhere else is followed; without it, the window opens whole on the
+  first one (`lib/places.cjs`).
 - **Notification area** (Hub only) — closing the Hub window hides it next to
   the clock, with the Hub still running. Click the icon to bring it back;
   right-click, **Cerrar Hoard Hub** stops the Hub, asking first when there is
@@ -49,6 +73,13 @@ What the window does:
   `dragstart` handler after `preventDefault()`, drags a local file as a real
   file, so chats, mail and Explorer accept the drop.
 
+## The files
+
+`main.cjs` starts it and answers for the Hub; `lib/window.cjs` is the window,
+`lib/hub.cjs` how it talks to the Hub, `lib/places.cjs` where it opens,
+`lib/glass.cjs` whether there is glass, `lib/words.cjs` the language (the
+Hub's, else the system's). `preload-app.cjs` is what an app sees.
+
 ## Ambient views
 
 `panels.cjs` is a second program in the same folder, started by the Hub as
@@ -58,7 +89,9 @@ window for each, without focus, taskbar button or GPU, where the Hub says. It
 ends when there is nothing to draw or the Hub is gone. Its log is
 `hoard-panels.log` in that profile.
 
-## Testing the Hub window
+## Tests
+
+`node --test shell/test/*.test.cjs` tries what needs no window. For the rest:
 
 For an isolated checkout, set `HOARD_WINDOW_TEST_ELECTRON` to the installed
 Electron executable before running `tests/hub/test_window_shell.py`. The

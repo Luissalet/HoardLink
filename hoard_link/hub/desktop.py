@@ -28,7 +28,6 @@ every app at once.
 
 from __future__ import annotations
 
-import base64
 import functools
 import json
 import os
@@ -41,6 +40,7 @@ from typing import Any, Callable, Optional
 
 from .._process import popen_hidden
 from ..net import open_in_browser as open_browser_tab
+from . import first_window
 from .procs import _psutil, forget_process_rows, parent_pid, proc_info, recent_process_rows, terminate_tree
 
 _WINDOWS_CANDIDATES = {
@@ -79,16 +79,8 @@ def find_shell(shell_dir: Optional[str] = None) -> Optional[tuple[str, str]]:
     """``(electron_exe, shell_dir)`` when the Hoard Window shell is
     installed, else None. ``HOARD_WINDOW_SHELL`` overrides the folder."""
     folder = shell_dir or os.environ.get("HOARD_WINDOW_SHELL") or SHELL_DIR
-    if not os.path.isfile(os.path.join(folder, "main.cjs")):
-        return None
-    dist = os.path.join(folder, "node_modules", "electron", "dist")
-    if sys.platform.startswith("win"):
-        exe = os.path.join(dist, "electron.exe")
-    elif sys.platform == "darwin":
-        exe = os.path.join(dist, "Electron.app", "Contents", "MacOS", "Electron")
-    else:
-        exe = os.path.join(dist, "electron")
-    return (exe, folder) if os.path.isfile(exe) else None
+    exe = first_window.electron_in(folder, sys.platform)
+    return (exe, folder) if exe else None
 
 
 def window_engine(preference: str = "auto") -> str:
@@ -170,13 +162,7 @@ def relaunch_command(app_id: str, python: Optional[str] = None) -> str:
     """The command a pinned taskbar button of this window runs (Windows):
     ``relaunch.py`` under the console-less interpreter, so the pin brings
     back the Hub or the app and not a bare window shell."""
-    from . import autostart
-
-    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "relaunch.py")
-    line = f'"{autostart.pythonw(python)}" "{script}"'
-    if app_id and app_id != HUB_WINDOW_ID:
-        line += f' --app "{app_id}"'
-    return line
+    return first_window.relaunch_line(app_id, python)
 
 
 def _open_shell_window(url: str, app_id: str, profiles_root: str, *, size: tuple[int, int], name: str,
@@ -194,8 +180,7 @@ def _open_shell_window(url: str, app_id: str, profiles_root: str, *, size: tuple
     kwargs: dict[str, Any] = {}
     if sys.platform.startswith("win"):
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        # Quotes do not survive a command line inside a command line: the shell decodes this.
-        cmd.append("--hoard-relaunch=" + base64.urlsafe_b64encode(relaunch_command(app_id).encode("utf-8")).decode("ascii"))
+        cmd.append("--hoard-relaunch=" + first_window.encoded(relaunch_command(app_id)))
     else:
         kwargs["start_new_session"] = True
     env = dict(os.environ)

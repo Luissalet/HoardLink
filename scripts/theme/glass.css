@@ -1,0 +1,11 @@
+
+/* ── Cristal de verdad ──
+   En una ventana de Windows 11 el sistema ya enseña el escritorio desenfocado; la ventana lo dice con data-hoard-glass en <html>.
+   Aquí solo se tiñe: sin fondo propio, sin grano y sin otro desenfoque del escritorio. Lo que flota dentro de la página (menús,
+   barras por las que pasa el contenido) sigue desenfocando la página. --hoard-vidrio dice a la ventana que esta página sabe
+   estar encima; .h-fondo es lo que pinta el fondo de la ventana cuando no hay cristal. */
+:root{--hoard-vidrio:1}
+:root[data-hoard-glass]{--hoard-fondo:none;--hoard-grano:none;--hoard-cristal:rgba(33,33,32,.40);--hoard-desenfoque:none;--hoard-cristal-denso:rgba(38,38,37,.58);--hoard-canto:rgba(36,36,35,.80)}
+:root[data-hoard-glass]:is([data-theme=light],[data-hub-theme=light]){--hoard-cristal:rgba(240,241,239,.46);--hoard-cristal-denso:rgba(244,245,243,.66);--hoard-canto:rgba(243,244,242,.86)}
+:root[data-hoard-glass],:root[data-hoard-glass] body.h{background:transparent!important}
+:root[data-hoard-glass] .h-fondo{display:none!important}
