@@ -50,7 +50,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Mapping, Optional, Sequence, Union
 from urllib.parse import urlparse
 
-from . import launch, net, proc, service as service_mod, tokens
+from . import launch, modelq, net, proc, service as service_mod, tokens
 from .appconfig import env_flag
 from .waiting import clamp_wait
 
@@ -567,7 +567,7 @@ class CatalogBridge:
             if who.get("X-Agent-Id"):
                 payload["caller"] = who["X-Agent-Id"]            # apps that predate the headers still log who called
             status, body, raw = await _post(f"{self.base_url}/api/agent/call", payload,
-                                            {"Authorization": f"Bearer {token}", **who}, timeout, self._session_client.get())
+                                            {"Authorization": f"Bearer {token}", **who, **modelq.passing()}, timeout, self._session_client.get())
         except _ConnectFailed:
             if retry and await asyncio.to_thread(self.start_app):
                 return await self._call(name, arguments, progress, retry=False)
@@ -684,7 +684,9 @@ class CatalogBridge:
                     return [to_tool(t) for t in await core.tools()]
 
                 async def call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
-                    return to_result(await core.call(name, arguments, _progress_of(self.get_context())))
+                    context = self.get_context()
+                    with _asked_for(context):
+                        return to_result(await core.call(name, arguments, _progress_of(context)))
 
                 async def list_prompts(self) -> list[Any]:
                     return await skill_prompts()
@@ -697,7 +699,8 @@ class CatalogBridge:
                     return [to_tool(t) for t in await core.tools()]
 
                 async def call_tool(self, name: str, arguments: dict[str, Any], context: Any = None) -> Any:
-                    return to_result(await core.call(name, arguments, _progress_of(context)))
+                    with _asked_for(context):
+                        return to_result(await core.call(name, arguments, _progress_of(context)))
 
                 async def list_prompts(self, *args: Any, **kwargs: Any) -> list[Any]:
                     return await skill_prompts()
@@ -723,6 +726,15 @@ class CatalogBridge:
     async def _prefetch(self) -> None:
         await asyncio.to_thread(self.start_app)
         await self.fetch_catalog()
+
+
+def _asked_for(context: Any) -> Any:
+    """Who waits for this call, when the client says it (``_meta``): what the app asks the model for it is served as theirs."""
+    try:
+        meta = context.request_context.meta
+    except (AttributeError, ValueError, LookupError):
+        meta = None
+    return modelq.incoming(modelq.of_meta(meta))
 
 
 def _progress_of(context: Any) -> Optional[Progress]:

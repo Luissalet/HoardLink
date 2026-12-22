@@ -120,44 +120,6 @@ def _refused(provider: Optional[str], status: int, raw: str) -> BackendError:
     return out
 
 
-class _Whole:
-    """An answer that came in pieces, put together as if it had come in one."""
-
-    def __init__(self) -> None:
-        self.text: list[str] = []
-        self.thought: list[str] = []
-        self.calls: dict[int, dict[str, Any]] = {}
-        self.head: dict[str, Any] = {}
-        self.usage: Any = None
-        self.finish: Optional[str] = None
-
-    def add(self, chunk: dict[str, Any]) -> None:
-        for key in ("id", "model", "created"):
-            self.head.setdefault(key, chunk.get(key))
-        self.usage = chunk.get("usage") or self.usage
-        choice = next((c for c in chunk.get("choices") or [] if c.get("index", 0) == 0), {})
-        self.finish = choice.get("finish_reason") or self.finish
-        delta = choice.get("delta") or {}
-        if isinstance(delta.get("content"), str):
-            self.text.append(delta["content"])
-        thought = delta.get("reasoning_content") or delta.get("reasoning")
-        if isinstance(thought, str):
-            self.thought.append(thought)
-        for i, tool in enumerate(delta.get("tool_calls") or []):
-            saved = self.calls.setdefault(tool.get("index", i), {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
-            saved["id"] = tool.get("id") or saved["id"]
-            for key in ("name", "arguments"):
-                saved["function"][key] += (tool.get("function") or {}).get(key) or ""
-
-    def body(self) -> dict[str, Any]:
-        message: dict[str, Any] = {"role": "assistant", "content": "".join(self.text)}
-        if self.thought:
-            message["reasoning_content"] = "".join(self.thought)
-        if self.calls:
-            message["tool_calls"] = [self.calls[i] for i in sorted(self.calls)]
-        return {**self.head, "object": "chat.completion", "choices": [{"index": 0, "message": message, "finish_reason": self.finish}], "usage": self.usage}
-
-
 _THINK_RE = re.compile(r"<think>(.*?)</think>", re.DOTALL | re.IGNORECASE)
 _THINK_OPEN_RE = re.compile(r"<think>", re.IGNORECASE)
 _THINK_CLOSE_RE = re.compile(r"</think>", re.IGNORECASE)
@@ -1406,7 +1368,7 @@ class Link:
         does not count as time of the call; what comes back is the whole answer."""
         patience = _PATIENCE.get() or _Patience(None)
         silence = _reasoning.timeout_for(120.0, level)
-        ticket, on_wait, whole = modelq.new_ticket(), _ON_WAIT.get(), _Whole()
+        ticket, on_wait, whole = modelq.new_ticket(), _ON_WAIT.get(), modelq.Whole()
         asked = {**payload, "stream": True, "stream_options": {"include_usage": True}}
         ended = False
         try:

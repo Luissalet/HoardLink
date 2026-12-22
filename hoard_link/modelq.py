@@ -120,6 +120,16 @@ def person_turn(how: str = "page", turn: str = "") -> contextlib.AbstractContext
     return _with(turn=turn or new_turn(how), need="person")
 
 
+def open_turn(how: str = "page", app: str = "") -> str:
+    """The same for the rest of this request, for a route that hands its work to tasks of its own: they take the turn with them. Inside a turn
+    that is already open it changes nothing."""
+    c = dict(_context.get())
+    if not c.get("turn"):
+        c.update(turn=new_turn(how, app), need="person")
+        _context.set(c)
+    return str(c["turn"])
+
+
 def nobody() -> contextlib.AbstractContextManager[dict[str, Any]]:
     """What is left running after the person has been answered: ``with modelq.nobody():``."""
     now = {k: v for k, v in _context.get().items() if k not in ("turn", "need")}
@@ -219,6 +229,22 @@ def name_of(path: str) -> str:
     return "-".join(parts[-3:]).replace("_", "-")[:60]
 
 
+_META = {"hoard/turn": TURN_HEADER, "hoard/class": CLASS_HEADER, "hoard/work": WORK_HEADER}
+
+
+def tool_meta() -> dict[str, str]:
+    """The same as :func:`passing` for the ``_meta`` of an MCP call to an app of the family."""
+    said = passing()
+    return {k: said[h] for k, h in _META.items() if h in said}
+
+
+def of_meta(meta: Any) -> dict[str, str]:
+    """The headers that were said in the ``_meta`` of a call: a mapping, or what the SDK makes of it."""
+    if meta is not None and not isinstance(meta, Mapping):
+        meta = getattr(meta, "model_extra", None)
+    return {h: str(meta[k]) for k, h in _META.items() if meta.get(k)} if isinstance(meta, Mapping) else {}
+
+
 class Middleware:
     """Pure ASGI: every request is attended knowing who waits for it. It adds nothing to the answer."""
 
@@ -248,6 +274,44 @@ def note_of(line: str) -> Optional[dict[str, Any]]:
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
+
+
+class Whole:
+    """An answer that came in pieces, put together as if it had come in one."""
+
+    def __init__(self) -> None:
+        self.text: list[str] = []
+        self.thought: list[str] = []
+        self.calls: dict[int, dict[str, Any]] = {}
+        self.head: dict[str, Any] = {}
+        self.usage: Any = None
+        self.finish: Optional[str] = None
+
+    def add(self, chunk: dict[str, Any]) -> None:
+        for key in ("id", "model", "created"):
+            self.head.setdefault(key, chunk.get(key))
+        self.usage = chunk.get("usage") or self.usage
+        choice = next((c for c in chunk.get("choices") or [] if c.get("index", 0) == 0), {})
+        self.finish = choice.get("finish_reason") or self.finish
+        delta = choice.get("delta") or {}
+        if isinstance(delta.get("content"), str):
+            self.text.append(delta["content"])
+        thought = delta.get("reasoning_content") or delta.get("reasoning")
+        if isinstance(thought, str):
+            self.thought.append(thought)
+        for i, tool in enumerate(delta.get("tool_calls") or []):
+            saved = self.calls.setdefault(tool.get("index", i), {"id": None, "type": "function", "function": {"name": "", "arguments": ""}})
+            saved["id"] = tool.get("id") or saved["id"]
+            for key in ("name", "arguments"):
+                saved["function"][key] += (tool.get("function") or {}).get(key) or ""
+
+    def body(self) -> dict[str, Any]:
+        message: dict[str, Any] = {"role": "assistant", "content": "".join(self.text)}
+        if self.thought:
+            message["reasoning_content"] = "".join(self.thought)
+        if self.calls:
+            message["tool_calls"] = [self.calls[i] for i in sorted(self.calls)]
+        return {**self.head, "object": "chat.completion", "choices": [{"index": 0, "message": message, "finish_reason": self.finish}], "usage": self.usage}
 
 
 @contextlib.contextmanager
@@ -456,5 +520,5 @@ def install(app: Any) -> bool:
     return True
 
 
-__all__ = ["NEEDS", "MACHINE", "Middleware", "task", "person_turn", "nobody", "current", "need_of", "headers", "passing", "incoming", "attend", "said", "body", "within", "kept", "resumed", "understood", "new_turn", "new_ticket", "note_of", "call",
+__all__ = ["NEEDS", "MACHINE", "Middleware", "task", "person_turn", "open_turn", "nobody", "current", "need_of", "headers", "passing", "incoming", "attend", "said", "body", "within", "kept", "resumed", "tool_meta", "of_meta", "understood", "new_turn", "new_ticket", "note_of", "Whole", "call",
            "waits", "cancel", "queue", "served", "remember", "remembered", "near", "is_queue", "learn", "answer", "install"]

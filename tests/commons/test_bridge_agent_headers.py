@@ -37,7 +37,8 @@ class Recorder:
             def do_POST(self):  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 outer.calls.append({"body": body, "agent": self.headers.get("X-Agent-Id"), "session": self.headers.get("X-Agent-Session"),
-                                    "auth": self.headers.get("Authorization")})
+                                    "auth": self.headers.get("Authorization"), "turn": self.headers.get("X-Hoard-Turn"),
+                                    "class": self.headers.get("X-Hoard-Class"), "work": self.headers.get("X-Hoard-Work")})
                 self._reply({"ok": True})
 
             def log_message(self, *a):
@@ -100,3 +101,25 @@ async def test_the_urllib_fallback_sends_it_too(recorder, monkeypatch):
     monkeypatch.setenv("HOARD_AGENT_SESSION", "chat-7")
     await bridge(recorder).call("note_add", {})
     assert (recorder.calls[0]["agent"], recorder.calls[0]["session"]) == ("cursor", "chat-7")
+
+
+def test_a_call_takes_whoever_waits_for_it_to_the_app(recorder):
+    """The turn of the person travels in the ``_meta`` of the call, and what the app then asks the model is waited for by them."""
+    memory = pytest.importorskip("mcp.shared.memory")
+    import asyncio
+
+    from hoard_link import modelq
+
+    async def go():
+        server = bridge(recorder).build_server()
+        async with memory.create_connected_server_and_client_session(server._mcp_server) as client:
+            with modelq.person_turn("chat"), modelq.task(work="r_1"):
+                said = modelq.tool_meta()
+                await client.call_tool("note_add", {}, meta=said)
+            await client.call_tool("note_add", {})
+            await client.call_tool("note_add", {}, meta={"hoard/turn": "cualquier cosa", "otra": "x"})
+            return said
+
+    said = asyncio.run(go())
+    assert said["hoard/class"] == "person" and [c["turn"] for c in recorder.calls] == [said["hoard/turn"], None, None]
+    assert recorder.calls[0]["class"] == "person" and recorder.calls[0]["work"] == "r_1" and recorder.calls[1]["class"] is None
