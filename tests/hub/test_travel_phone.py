@@ -111,6 +111,18 @@ def test_a_port_that_windows_keeps_for_itself_is_not_waited_for(tmp_path, monkey
     assert {r["app"]: r["listen"] for r in phone.config("https://pc.example.ts.net")["routes"]} == rows
 
 
+def test_an_address_of_the_pc_is_said_as_the_phone_reaches_it(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOARD_TRAVEL_PUBLIC", raising=False)
+    monkeypatch.delenv("HOARD_TRAVEL_DOOR", raising=False)
+    phone = travel_phone.Phone(hub(tmp_path, 8810, [app("people", 5182)]), tmp_path / "travel", dict)
+    here = "http://127.0.0.1:5182/#/person/7?x=1"
+    assert phone.address(here) == here                                      # closed: nobody reaches it from outside
+    phone.config("https://pc.example.ts.net")
+    monkeypatch.setattr(phone, "view", lambda: {"state": "open"})
+    assert phone.address(here) == "https://pc.example.ts.net:5182/#/person/7?x=1"
+    assert phone.address("https://spark.example.ts.net:5221/") == "https://spark.example.ts.net:5221/" and phone.address("http://127.0.0.1:9/") == "http://127.0.0.1:9/"
+
+
 def test_it_opens_closes_and_stays_as_it_was_left(tmp_path, monkeypatch, network):
     port, base = free_loopback_ports(2)
     monkeypatch.delenv("HOARD_TRAVEL_PUBLIC", raising=False)

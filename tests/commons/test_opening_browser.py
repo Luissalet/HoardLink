@@ -101,3 +101,10 @@ def test_what_only_opens_on_its_computer_is_shown_here_and_a_stopped_app_is_not_
     down = {"ok": False, "code": "unavailable", "error": "demo is not running and cannot be started here", "url": THERE, "note": {"es": "Demo está parada y el Hub no puede arrancarla.", "en": "Demo is stopped."}}
     got = opened(chromium, down, phone=True, status=409)
     assert "Demo está parada" in got["text"] and not got["went"]
+
+
+def test_from_a_page_of_another_machine_a_phone_does_not_go_where_nothing_answers(chromium):
+    got = opened(chromium, {"ok": True, "opened": False, "mode": "page", "url": THERE, "app": "demo"}, app="other", host="spark.test", phone=True)
+    assert got["asked"][0][1]["mode"] == "page" and not got["went"] and "Solo se abre en su ordenador" in got["text"] and "Convertir en" in got["text"]
+    got = opened(chromium, {"ok": True, "opened": False, "mode": "page", "url": "http://pc.test:5290/c/9", "app": "demo"}, app="other", host="spark.test", phone=True)
+    assert got["went"] == ["http://pc.test:5290/c/9"]                              # the Hub's computer is open to the phone, and this is its address

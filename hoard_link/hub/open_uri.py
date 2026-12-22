@@ -838,6 +838,8 @@ class OpenUriFacet(Facet):
                 return self.open_memory_page({**res, "memory_page": sheet}, mode)
             return {**res, "ok": False, "status": 409, "code": "only_here", "url": "", "error": f"{app.name} only opens on its own computer",
                     "note": _note(f"{res['app_name']} solo se abre en su ordenador.", f"{res['app_name']} only opens on its own computer.")}
+        if page and not away and getattr(self.hub.facet("travel") if hasattr(self.hub, "facet") else None, "phone", None) is not None:
+            res = {**res, "url": self.hub.facet("travel").phone.address(res["url"])}       # asked by a page that is not behind the door of the PC
         if getattr(cfg, "isolated", False) or page and not away:
             return {**res, "opened": False, "mode": "page" if page else "headless", **({"started": started} if started else {})}
         route = open_route_of(app.family) if app else None

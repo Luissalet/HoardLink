@@ -40,7 +40,7 @@ const moving = import(new URL('motion.js', import.meta.url).href).then((m) => { 
 
 const TEXT = {
   es: {
-    look: 'Vistazo', opening: (n) => (n ? `Abriendo «${n}»` : 'Abriendo'), close: 'Cerrar', previous: 'Anterior', next: 'Siguiente', ask: 'Preguntar a Faustus', open: 'Abrir', openIn: (a) => `Abrir en ${a}`,
+    look: 'Vistazo', opening: (n) => (n ? `Abriendo «${n}»` : 'Abriendo'), close: 'Cerrar', previous: 'Anterior', next: 'Siguiente', ask: 'Preguntar a Faustus', open: 'Abrir', openIn: (a) => `Abrir en ${a}`, onlyThere: 'Solo se abre en su ordenador: no está abierto al móvil',
     convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', hear: 'Escuchar luego', heard: (n) => `En la lista para escuchar: ${n}`, tonightQ: (q) => `Esta noche: ${q}`,
     askQ: (q) => `Preguntar a Faustus: ${q}`, copy: 'Copiar la dirección', save: (f) => `Guardar como ${f}`, actions: 'Hacer', goto: 'Ir a', found: 'Encontrado', recent: 'Lo último',
     placeholder: 'Convertir, mover, preguntar…', placeholderAll: 'Buscar o hacer', things: (n) => `${n} cosas`, none: 'Nada con esas palabras', space: 'Espacio', enter: 'Intro',
@@ -53,7 +53,7 @@ const TEXT = {
     backTo: (a) => `Volver a ${a}`, backSearch: (a) => (a ? `Volver a la búsqueda «${a}»` : 'Volver a la búsqueda'), backTitle: (a) => `Volver a «${a}»`, backHide: 'No volver', desk: 'la Mesa',
   },
   en: {
-    look: 'Quick look', opening: (n) => (n ? `Opening “${n}”` : 'Opening'), close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
+    look: 'Quick look', opening: (n) => (n ? `Opening “${n}”` : 'Opening'), close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`, onlyThere: 'It only opens on its own computer, which is not open to the phone',
     convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', hear: 'Listen later', heard: (n) => `In the list to listen to: ${n}`, tonightQ: (q) => `Tonight: ${q}`,
     askQ: (q) => `Ask Faustus: ${q}`, copy: 'Copy the address', save: (f) => `Save as ${f}`, actions: 'Do', goto: 'Go to', found: 'Found', recent: 'Latest',
     placeholder: 'Turn into, move, ask…', placeholderAll: 'Search or do', things: (n) => `${n} things`, none: 'Nothing with those words', space: 'Space', enter: 'Enter',
@@ -1166,6 +1166,8 @@ export function goTo(url, { app = '', name = '', same = false } = {}) {
 }
 /** What the Hub answered to «open»: without a window of its own, this page goes. */
 export const arrive = (got, name = '') => { if (got.url && (!got.opened || got.mode === 'url')) goTo(got.url, { app: got.app, name: name || got.app_name || got.name }); return got; };
+/** An address of the Hub's computer, seen from a phone in a page of another machine: the PC is not open to the phone. */
+const nowhere = (got) => !got.opened && got.url && !afar() && loops(new URL(got.url, location.href).hostname) && !loops(location.hostname) && openMode() === 'page';
 const why = (error) => (error?.body?.note ? new Error(both(error.body.note)) : error);
 
 let lastFound = { q: '', uris: [], at: 0 };                             // what the last search gave: opening one of them says it was the good one
@@ -1179,6 +1181,7 @@ export async function openThing(thing, { outside = false } = {}) {
   let note = null; const late = setTimeout(() => { note = toast(t('opening', thing.title), { iconName: 'open', ms: 0 }); }, 400);      // its app may have to start first
   try {
     const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, locator: thing.locator || undefined, start: true, title: thing.title || undefined, origin: here(thing.el), mode: openMode() } }).catch((error) => { if (error.body?.url && error.body.code === 'open_failed') return error.body; throw error; });
+    if (nowhere(got)) throw new Failure(t('onlyThere'), 0, { code: 'only_here' });
     arrive(got);
   } catch (error) { if (error?.body?.code === 'only_here') preview(thing); complain(why(error)); } finally { clearTimeout(late); note?.close(); }
 }

@@ -18,6 +18,7 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlsplit
 
 from ..atomic import read_json
 from . import autostart, travel_apps, travel_carry as carry, travel_front, travel_serve
@@ -57,6 +58,14 @@ class Phone:
         row, login = dict(self._row) if self._thread is not None and self._thread.is_alive() else {}, autostart.status()
         return {"login": {"can": login["supported"], "on": login["installed"]}, "open": self.wanted, "state": row.get("state") or ("closed" if not self.wanted else "opening"), "url": row.get("url") or "", "error": row.get("error"),
                 "taken": row.get("taken") or [], "done": row.get("done") or 0, "total": row.get("total") or 0, "reached": row.get("reached"), "phones": row.get("phones") or []}
+
+    def address(self, url: str) -> str:
+        """An address of this PC as the phone reaches it; the same one while the PC is not open to the phone."""
+        parts = urlsplit(url)
+        if parts.hostname not in ("127.0.0.1", "localhost") or self.view()["state"] != "open":
+            return url
+        public = next((urlsplit(r["public"]) for r in self._routes[1].get("routes") or [] if r["port"] == parts.port), None)
+        return parts._replace(scheme=public.scheme, netloc=public.netloc).geturl() if public else url
 
     def set(self, wanted: bool) -> dict[str, Any]:
         with self._lock:
