@@ -127,7 +127,8 @@ class Crew:
         order, piece = self._now(order_id, piece_id, version)
         work = dict(piece.get("work") or {})
         since = (work.get("hold") or {}).get("since") or time.time()
-        if piece["state"] == "waiting":
+        cut = piece["state"] == "making"                                     # it was being made when the Hub, and often the app, were closed
+        if not cut:
             work = {"try": 1, "stage": "main", "jobs": {}, "avoid": [], "tell": []}
             self.facet.set_piece(order_id, piece_id, version, state="making", work=work, started=time.time(), finished=None, error=None, asks=None, made_from=self._revisions(order, piece))
             self.hub.events.emit("order.piece.started", {"order": order_id, "piece": piece_id, "title": piece["title"]})
@@ -152,6 +153,10 @@ class Crew:
                 hold = {"since": since, "until": time.time() + HOLD_S, "why": {"es": "Espera a que haya un modelo de lenguaje en marcha", "en": "Waits for a language model to be running"}}
                 self.facet.set_piece(order_id, piece_id, version, state="waiting", work={"hold": hold}, started=None)
                 return self.hub.events.emit("order.changed", {"order": order_id, "what": "held", "pieces": [piece_id]})
+            elif cut and not trouble.get("asks"):                               # what fails for having been cut short is not the fault of the way it was made
+                cut, work = False, {**work, "stage": "main", "jobs": {}}
+                self.facet.set_piece(order_id, piece_id, version, work=work)
+                continue
             elif trouble.get("asks"):
                 return self.facet.piece_stopped(order_id, piece_id, version, trouble["error"], asks=trouble["asks"], detail=trouble.get("detail", ""))
             elif work["try"] >= TRIES or not trouble.get("again"):

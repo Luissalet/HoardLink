@@ -439,6 +439,37 @@ def test_an_order_goes_on_after_the_hub_was_closed(house):
     assert [p["state"] for p in order["pieces"]] == ["ready"] * 4 and len(house["told"]) == 1                 # the portrait is not drawn twice
 
 
+def test_what_was_cut_short_is_made_the_same_way_again(house):
+    begun_, polled, state = [], threading.Event(), {}
+
+    def weave(a):
+        begun_.append(a)
+        path = Path(a["path"]).parent / f"cast{len(begun_)}.stl"
+        path.write_text(STL)
+        state["now"] = {"state": "working"} if len(begun_) == 1 else {"state": "done"}
+        return {**loom.make("cast", "Modelo", path), "job": f"j{len(begun_)}"}
+
+    def job_get(_a):
+        polled.set()
+        return state["now"]
+    loom = house["add"]("loom", {"things": [{"kind": "cast", "type": "mesh", "label": _label("Modelo 3D"), "formats": ["mesh/stl"]}],
+                                 "accepts": [{"type": "image", "tool": "weave", "args": {"path": "$path"}, "gives": {"kind": "cast", "id": "id"}, "does": _does("Hace un modelo 3D", "Makes a 3D model"), "time": "minutes",
+                                              "quality": "exact", "wait": {"job": "job", "tool": "job_get", "args": {"id": "$job"}, "state": "state", "done": ["done"], "failed": ["failed"], "every_s": 1}}]},
+                        {"weave": weave, "job_get": job_get})
+    house["hub"].rescan()
+    house["hub"].facet("materials").read_ports()
+    begun = tools.call(house["hub"], "hub_order_start", {"words": "el modelo 3D de Odila Brenn"})
+    assert _piece(begun["order"], "Modelo 3D")["app"] == "loom" and polled.wait(20)
+    house["hub"].close()
+    state["now"] = {"state": "failed", "error": "renders failed: ffmpeg exited 255"}      # its app was closed at the same time
+    hub = house["new_hub"]()
+    hub.facet("materials").runner.go_on()
+    hub.facet("orders").crew.wake()
+    order = _until(hub, begun["order"]["id"], "deciding", seconds=40)
+    assert len(begun_) == 2 and _piece(order, "Modelo 3D")["result"]["uri"].startswith("hoard://loom/cast/")
+    assert "sculpt" not in [name for name, _ in house["forge"].calls]                      # nor by a way that is not as good
+
+
 def test_paused_and_another_day(house):
     hub = house["hub"]
     begun = tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})
