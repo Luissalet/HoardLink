@@ -493,6 +493,17 @@ def test_a_job_and_a_loose_text(family, tmp_path):
     assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "cosa"})["reason"] == "bad_type"
 
 
+def test_a_thing_named_before_its_job_ends_is_the_result(family):
+    add, new_hub = family
+    says = {"things": [{"kind": "film", "type": "video", "label": _label("Película"), "formats": ["video/mp4"]}],
+            "accepts": [{"type": "text", "tool": "film_new", "args": {"text": "$text"}, "gives": {"kind": "film", "id": "film.id"}, "does": DOES,
+                         "wait": {"job": "job", "tool": "job_get", "args": {"id": "$job"}, "state": "state", "done": "done", "every_s": 1}}]}
+    studio = add("studio", says)
+    studio.handlers = {"film_new": lambda a: (studio.put("film", "f7", "Olas", ""), {"film": {"id": "f7"}, "job": "j1"})[1], "job_get": lambda a: {"state": "done", "id": "j1"}}
+    done = tools.call(new_hub(), "hub_convert", {"text": "Olas", "to": "studio/film"})
+    assert done["state"] == "done" and done["result"]["uri"] == "hoard://studio/film/f7", done
+
+
 def test_a_conversion_goes_on_after_a_closed_hub_and_a_stopped_app(family, tmp_path):
     add, new_hub = family
     asked, state = threading.Event(), {"now": "working"}

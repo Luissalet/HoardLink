@@ -260,6 +260,7 @@ def test_a_measure_goes_to_the_step_that_asks_for_it(house):
     assert said["on"] == [figure["id"]] and not said["also"]
     order = _until(hub, order["id"], "deciding")
     assert dict(house["forge"].calls)["statue_make"]["size_mm"] == 120 and len(house["told"]) == 1 and _piece(order, "Arte")["version"] == 1
+    assert not any(p["behind"] for p in order["pieces"])                               # the height of the figure is nothing the portrait has missed
     back = tools.call(hub, "hub_order_undo", {"undo": said["undo"]})["order"]
     assert _piece(back, "Figura")["args"]["size_mm"] == 80 and _piece(back, "Figura")["result"]["uri"] == figure["result"]["uri"]
     both = tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [figure["id"]], "decision": "change", "note": "de 10 cm y con el vestido azul"})
@@ -294,6 +295,14 @@ def test_what_opens_or_looks_does_not_make_and_a_clip_kept_as_a_picture_is_a_vid
              "accepts": [{"type": "mesh", "tool": "cut_open", "args": {"path": "$path"}, "gives": {"kind": "split", "id": "id"}, "does": _does("Busca por dónde partir la figura para imprimirla", "Looks for where to split the figure to print it"), "time": "minutes"}]}
     plan = _plan({"looks": looks, "forge": FORGE}, "haz una figura para imprimir de este modelo", ("forge", "model", "Marina"))
     assert plan["pieces"][0]["steps"][-1]["tool"] == "statue_make"
+
+
+def test_what_shows_its_title_carries_that_of_what_it_is_about(house):
+    crew = house["hub"].facet("orders").crew
+    things = [{"id": "t0", "title": "La tormenta", "type": "text"}, {"id": "t1", "title": "Marina", "type": "character"}]
+    called = lambda kind, thing: crew._called({"things": things, "pieces": []}, {"title": "Pieza de algo", "type": kind, "from": {"thing": thing}})  # noqa: E731
+    assert [called(k, "t0") for k in ("deck", "video/mp4", "image/png", "product")] == ["La tormenta"] * 4        # a poster does not say «Poster of…»
+    assert called("mesh", "t1") == called("image", "t1") == "Pieza de algo"
 
 
 def test_from_the_minutes_reaches_only_what_it_was_said_of():

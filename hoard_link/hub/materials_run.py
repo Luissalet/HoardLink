@@ -508,13 +508,18 @@ class Runner:
         if wait:
             job = answer if again else fm.pick(self._plain(answer), wait["job"])
             if job not in (None, ""):
+                if not again:                                            # a tool may say what it will make before it is made: a production and its render
+                    mark(first=self._named(self._plain(answer), entry["gives"][args["give"]]))
                 mark(phase="waiting", job=job)
                 answer, error = self._job(step["app"], wait, job, JOB_TIMEOUT_S[entry["time"]])
                 mark(job=None)
                 if error:
                     return failed(error, True)
+        give, first = entry["gives"][args["give"]], step.pop("first", None)
         try:
-            result = self._result(flow, step, held, answer, entry["gives"][args["give"]])
+            if first and self._named(self._plain(answer), give) is None:
+                answer, give = first, {**give, "id": ["id"], "uri": ["uri"]}
+            result = self._result(flow, step, held, answer, give)
         except NoMaterial as exc:
             return failed(str(exc), False)
         self.facet.record(args["step"], True, (time.perf_counter() - started) * 1000)
@@ -662,6 +667,12 @@ class Runner:
         sent["payload"] = payload
         return [{"arg": f["name"], "label": {"es": f.get("title") or f["name"], "en": f.get("title") or f["name"]}, "required": True, "type": f["type"],
                  **({"options": f["enum"]} if f.get("enum") else {}), **({"description": f["description"]} if f.get("description") else {})} for f in asks]
+
+    @staticmethod
+    def _named(answer: Any, give: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """The thing an answer names, or None: ``{id}`` or ``{uri}``."""
+        found = {k: v for k in ("uri", "id") if give.get("kind") and give.get(k) and (v := fm.pick(answer, give[k])) not in (None, "")}
+        return found or None
 
     def _result(self, flow: dict[str, Any], step: dict[str, Any], held: dict[str, Any], answer: Any, give: dict[str, Any]) -> dict[str, Any]:
         """What a step leaves in hand, from its tool's answer."""

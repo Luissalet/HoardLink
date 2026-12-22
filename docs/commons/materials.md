@@ -146,7 +146,7 @@ A presentation, a chapter, an invoice, a 3D model, a meeting. Settings, queued j
 
 The value is the path inside the tool's answer (`a.b.0.c`; a list of paths means the first that exists). `title` and `revision` can be added the same way.
 
-**`wait`.** `{"job": "job.id", "tool": "job_get", "args": {"job_id": "$job"}, "state": "status", "done": ["done"], "failed": ["failed", "cancelled"], "every_s": 3}`. The Hub asks until it ends, and reads `gives` in the last answer of `tool`.
+**`wait`.** `{"job": "job.id", "tool": "job_get", "args": {"job_id": "$job"}, "state": "status", "done": ["done"], "failed": ["failed", "cancelled"], "every_s": 3}`. The Hub asks until it ends, and reads `gives` in the last answer of `tool`; a thing that answer does not name is the one the first answer named (a production, which exists before its render ends).
 
 ### `delivers`: what the app makes from its things with a tool
 

@@ -259,43 +259,50 @@ def _mesh(hub, piece, seen, details, params, lang, notes, measures) -> None:
 
 
 def _prints(hub, path, params, notes, measures) -> None:
-    """Whether a model can be printed, measured by the app that prints."""
-    from ..fam_materials import pick
-    vulcan = hub.get("vulcan")
-    answer = None
-    if vulcan is not None:
-        said = hub.call_app("vulcan", "asset_inspect", {"path": path, "target": "fdm-print"}, timeout=180.0, reason="Comprobar una pieza / Check a piece")
-        answer = said.get("result") if said.get("ok") else None
-        for _ in range(2):
-            answer = answer.get("result") if isinstance(answer, dict) and isinstance(answer.get("result"), dict) else answer
-    if isinstance(answer, dict) and answer.get("ok") is not False:
-        size = pick(answer, ["bbox_mm", "dimensions_mm", "size_mm", "measures.bbox_mm", "geometry.bbox_mm", "summary.bbox_mm"])
-        closed = pick(answer, ["watertight", "measures.watertight", "geometry.watertight", "summary.watertight"])
-        findings = pick(answer, ["findings", "issues", "problems", "checks"]) or []
+    """Whether a model can be printed, measured by the app that prints (its check in words, else its inspection by rules)."""
+    said = _asked(hub, "product_check", {"path": path})
+    size = closed = None
+    if said is not None:
+        size = said.get("size_mm")
+        closed = not said.get("open_edges") if said.get("open_edges") is not None else None
+        for row in said.get("findings") or ():
+            if row.get("id") == "open" or not row.get("es"):
+                continue
+            notes.say(f"print:{row.get('id')}", False if row.get("level") == "stop" else None, str(row["es"])[:200], str(row.get("en") or row["es"])[:200])
     else:
+        said = _asked(hub, "asset_inspect", {"path": path, "target": "fdm-print"})
+        rules = {row.get("measurement"): row for row in (said or {}).get("checks") or () if isinstance(row, dict)}
+        size = (rules.get("geometry.bbox_mm") or {}).get("observed")
+        closed = {"pass": True, "fail": False}.get((rules.get("geometry.watertight") or {}).get("status"))
+    if size is None and closed is None:
         facet = hub.facet("piece_checks")
         found = facet.validate({"path": path, "profile": "print-mesh", "requirements": {}}) if facet is not None else {}
-        size, closed, findings = (found.get("measures") or {}).get("bbox_mm"), (found.get("measures") or {}).get("watertight"), []
+        size, closed = (found.get("measures") or {}).get("bbox_mm"), (found.get("measures") or {}).get("watertight")
     if closed is not None:
         measures["watertight"] = bool(closed)
         notes.say("closed", bool(closed), "La malla está cerrada" if closed else "La malla tiene agujeros: no se puede laminar",
                   "The mesh is closed" if closed else "The mesh has holes: it cannot be sliced", "malla cerrada y sin agujeros")
-    for row in findings if isinstance(findings, list) else ():
-        grade = str(row.get("severity") or row.get("level") or row.get("status") or "").lower() if isinstance(row, dict) else ""
-        text = row.get("message") or row.get("es") or row.get("text") if isinstance(row, dict) else None
-        if grade in ("error", "blocker", "fail", "critical") and row.get("code") not in ("watertight", "open_edges", "open-edges"):
-            es, en = (text.get("es"), text.get("en")) if isinstance(text, dict) else (str(text or row.get("code")), str(row.get("en") or text or row.get("code")))
-            notes.say(f"print:{row.get('code') or len(notes)}", False, str(es)[:200], str(en)[:200])
     size = size if isinstance(size, (list, tuple)) and len(size) == 3 else fm.stl_size(path) if path.lower().endswith(".stl") else None
     if size:
         measures["size_mm"] = [round(float(s), 1) for s in size]
         shown, asked = " × ".join(f"{float(s):.0f}" for s in size), params.get("size_mm")
-        if asked and abs(max(map(float, size)) - asked) > 0.06 * asked:
+        if asked and abs(max(map(float, size)) - asked) > 0.1 * asked:
             notes.say("size", False, f"Mide {shown} mm y pediste {asked:.0f}", f"It measures {shown} mm and you asked for {asked:.0f}")
         else:
             notes.say("size", True, f"{shown} mm", f"{shown} mm")
     elif closed is None:
         notes.say("prints", None, "No se ha podido medir si se imprime", "Whether it prints could not be measured")
+
+
+def _asked(hub: Any, tool: str, args: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """What the app that prints answers of a file, or None when it is not there or does not know the tool."""
+    if hub.get("vulcan") is None:
+        return None
+    said = hub.call_app("vulcan", tool, args, timeout=180.0, reason="Comprobar una pieza / Check a piece")
+    answer = said.get("result") if said.get("ok") else None
+    for _ in range(2):
+        answer = answer.get("result") if isinstance(answer, dict) and isinstance(answer.get("result"), dict) else answer
+    return answer if isinstance(answer, dict) and answer.get("ok") is not False and (answer.get("size_mm") or answer.get("checks")) else None
 
 
 def _deck(hub, piece, seen, details, params, lang, notes, measures) -> None:

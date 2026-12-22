@@ -87,6 +87,7 @@
  #od .od-p .mz-cap{padding:0;font-size:14px;line-height:20px}#od .od-p .mz-cap small{font-size:12.5px;line-height:18px;flex-wrap:wrap}
  .od-hilos{display:none}
  .od-pide{padding:12px 14px}.od-pide textarea{font-size:16px;line-height:23px}.od-cosa{height:36px;font-size:14px;max-width:100%}.od-cosa button{padding:9px}.od-delante .h-btn{height:40px}
+ #od .mz-herr .h-btn{flex:none}#od .mz-herr .h-btn-1{padding:0 14px}.od-tit{min-width:0}
  .od-pie{padding:12px 14px 0}.od-pie.tipos{padding:4px 8px 0}.od-tipo{min-height:64px}.od-tipo small{display:none}.od-tipo>.crece>span{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:17px}
  #od.casa .od-pie{padding:0}#od.casa .od-pie .lado-g{padding:8px}#od.casa .od-pie .h-fila{min-height:48px;height:auto;font-size:15px}#od.casa .od-o .mi{width:58px;height:40px}#od.casa .od-o .mi>.ob{transform:scale(.387)}#od.casa .od-o small{font-size:12.5px;line-height:17px}#od.casa .od-tab,#od.casa .od-pide,#od.casa .mz-herr{display:none}#od.casa .mz-lz{padding-top:var(--barra)}
  .od-tit{font-size:15px!important;flex:1;max-width:none;width:auto;height:40px;margin-left:0!important}

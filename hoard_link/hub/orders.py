@@ -631,7 +631,7 @@ class OrdersFacet(Facet):
                     self.db.execute("UPDATE pieces SET spec=? WHERE order_id=? AND id=?", (dumps(self._spec(order["id"], exact[0]["id"], exact[1])), order["id"], exact[0]["id"]))
                 if note:
                     self._note(order, target, piece, note)
-                    for other in order["pieces"]:                              # the rest of the same subject does not carry it: said, not done
+                    for other in order["pieces"] if not exact or target is not exact[0] else ():                              # the rest of the same subject does not carry it: said, not done
                         if other["id"] not in (target["id"], *also) and other["state"] in ("ready", "kept") and other["says"] and self._subject(order, other) == self._subject(order, target):
                             self.db.execute("UPDATE pieces SET behind=? WHERE order_id=? AND id=?", (dumps({"note": note}), order["id"], other["id"]))
                 self._again(order, [target["id"], *also], note)

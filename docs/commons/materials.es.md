@@ -144,7 +144,7 @@ A la herramienta le llega lo que sabe leer: una cita o un programa donde se pide
 
 El valor es el camino dentro de la respuesta de la herramienta (`a.b.0.c`; una lista de caminos es «el primero que exista»). Se pueden añadir `title` y `revision` igual.
 
-**`wait`.** `{"job": "job.id", "tool": "job_get", "args": {"job_id": "$job"}, "state": "status", "done": ["done"], "failed": ["failed", "cancelled"], "every_s": 3}`. El Hub pregunta hasta que acaba, y `gives` se lee en la última respuesta de `tool`.
+**`wait`.** `{"job": "job.id", "tool": "job_get", "args": {"job_id": "$job"}, "state": "status", "done": ["done"], "failed": ["failed", "cancelled"], "every_s": 3}`. El Hub pregunta hasta que acaba, y `gives` se lee en la última respuesta de `tool`; si no nombra la cosa, vale la que nombró la primera (una producción, que existe antes de que acabe su render).
 
 ### `delivers`: lo que la app saca de sus cosas con una herramienta
 

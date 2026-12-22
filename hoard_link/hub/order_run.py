@@ -27,6 +27,10 @@ TICK_S = 2.0
 _PASSING = ("did not start", "still starting", "not running", "app_away", "HTTP 503", "connection", "timed out")
 
 
+#: Where the title of a thing is read on it.
+READ_ON = frozenset({"deck", "document", "page", "video", "text", "audio", "product"})
+
+
 class Changed(Exception):
     """The person changed the piece, or stopped the order, while it was being made."""
 
@@ -149,6 +153,14 @@ class Crew:
             if trouble is not None:
                 self.facet.closing.wait(min(20.0, 2.0 * work["try"]))
 
+    def _called(self, order: dict[str, Any], piece: dict[str, Any]) -> str:
+        """The title its app gets. Where the title is read on the thing itself (a deck, a poster, a video, a listing) it is that of what it is
+        about; for the rest, which only are kept by it, their own («Figura de Inés Varela»)."""
+        about = next((t for t in order["things"] if t["id"] == self.facet._subject(order, piece)), None)
+        kind = str(piece["type"]).partition("/")[0]
+        shown = kind in READ_ON or (kind == "image" and str((about or {}).get("type") or "").partition("/")[0] in ("text", "document", "page", "deck", "quote"))
+        return str((about or {}).get("title") or piece["title"]) if shown else piece["title"]
+
     def _convert(self, order_id: str, piece_id: str, version: int, work: dict[str, Any]) -> tuple[Optional[dict[str, Any]], Optional[dict[str, Any]]]:
         """The conversions of a piece, one after another: ``(result, None)`` or ``(None, trouble)``."""
         order, piece = self._now(order_id, piece_id, version)
@@ -164,7 +176,7 @@ class Crew:
                 args = self._source(order, held if name == "finish" else source)
                 if args is None:
                     return None, {"error": {"es": "Lo que hacía falta ya no está", "en": "What it needed is no longer there"}}
-                args.update(route=way, title=piece["title"], lang=order["lang"], args=dict(piece.get("args") or {}))
+                args.update(route=way, title=self._called(order, piece), lang=order["lang"], args=dict(piece.get("args") or {}))
                 if order.get("project"):
                     args["project"] = order["project"]
                 if into and name != "finish":
