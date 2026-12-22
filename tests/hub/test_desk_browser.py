@@ -211,8 +211,32 @@ def test_a_shelf_is_filled_before_anything_is_piled_and_what_a_robot_gathers_goe
     first = page.evaluate("""() => { const heads = [...document.querySelectorAll('.mz-gh')].map(n => [n.innerText, n.getBoundingClientRect().top]).sort((a, b) => a[1] - b[1]);
       const end = heads[1] ? heads[1][1] : 1e9; return [heads.map(h => h[0].split('\\n')[0].trim()), [...document.querySelectorAll('.mz-cel')].filter(n => n.getBoundingClientRect().top < end).map(n => n.dataset.uri || 'pile: ' + n.innerText)]; }""")
     loose, piles = [u for u in first[1] if u.startswith("hoard:")], [u for u in first[1] if u.startswith("pile:")]
-    assert first[0][0] == "Hoy" and first[0][-1] == "Recogido por los agentes" and len(loose) >= 8 and not any("/r" in u.rsplit("/", 1)[1] for u in loose)
+    assert first[0][0] == "Hoy" and first[0][-1] == "Recogido por los agentes" and len(loose) >= 3 and not any("/r" in u.rsplit("/", 1)[1] for u in loose)
     assert len(piles) == 1 and "más de" in piles[0] and not page.errors
+
+
+def test_a_view_with_nothing_goes_with_the_records_a_wide_table_shows_whole_columns_and_six_projects_stand(desk):
+    visit, hub, reader, _slides_app = desk
+    http(hub.config.url + "/api/desk/project", {"title": "QA de antes"}, ui_headers(hub))
+    for n in range(8):
+        http(hub.config.url + "/api/desk/project", {"title": f"Cuaderno {n}"}, ui_headers(hub))
+
+    def answer(route):
+        body = {"ok": True, "title": "Precios", "type": "table"}
+        body["blocks"] = [{"as": "table", "columns": [f"Columna larga {i}" for i in range(9)], "rows": [[f"un texto que ocupa {i}" for i in range(9)] for _ in range(6)], "total": 6}]
+        route.fulfill(json=body)
+    fresh = visit(address="/").context.browser.new_context(viewport={"width": 1440, "height": 900}, locale="es-ES", service_workers="block")   # it keeps no view of before
+    fresh.route("**/api/things/preview?*", answer)
+    page = visit(context=fresh)
+    table = cell(page, ONE).locator("table")
+    table.wait_for()
+    page.wait_for_timeout(500)
+    ends = table.evaluate("t => { const box = t.closest('.pq').getBoundingClientRect().right; return [...t.rows[0].cells].filter(c => c.offsetWidth).map(c => c.getBoundingClientRect().right - box); }")
+    assert 1 <= len(ends) < 9 and max(ends) <= 1.5                                       # fewer, and none cut by the edge
+    names = lambda: page.locator(".col-izq button", has_text="Cuaderno").count()  # noqa: E731
+    assert names() == 6 and page.locator(".col-izq button", has_text="QA de antes").count() == 0
+    page.locator('.col-izq [data-s="projects"]').click()
+    assert names() == 8 and page.locator(".col-izq button", has_text="QA de antes").count() == 1 and not page.errors
 
 
 def test_an_app_that_hangs_does_not_stop_the_desk_and_enter_waits_for_the_answer(desk):

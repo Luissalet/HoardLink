@@ -96,7 +96,8 @@ function group() {
     if (p && !hiddenThing(t)) { p.n++; p.last = Math.max(p.last, t.at); }
   }
   D.pby = by; D.projectUris = new Set([...by.values()].map(p => p.uri).filter(Boolean));
-  D.projects = [...by.values()].filter(p => !p.archived).sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || b.last - a.last || a.title.localeCompare(b.title));
+  const trial = p => p.own ? 0 : +/^(zz\b|zz-|qa\b|test|prueba|tmp|demo\b)/i.test(p.title);       // somebody's old tests, after the rest
+  D.projects = [...by.values()].filter(p => !p.archived).sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || trial(a) - trial(b) || b.last - a.last || a.title.localeCompare(b.title));
   if (V.project && V.project !== 'none' && !by.has(V.project)) V.project = null;
 }
 // Movements, contacts, stock and dates are records: loose, they do not stand beside a chapter or a part.
@@ -163,7 +164,7 @@ function sift(project, type) {
     && (!project || !V.project || (V.project === 'none' ? !t.pid : t.pid === V.project))
     && (!project || !V.matter || D.matterOf.get(V.matter)?.has(t.uri))
     && (!type || !V.type || t.type === V.type) && (!V.app || t.app === V.app)
-    && (free || !D.projectUris?.has(t.uri)) && (!V.pile || V.pile.uris?.has(t.uri) || !V.pile.uris && t.app === V.pile.app && (V.pile.kind ? t.kind === V.pile.kind : t.type === V.pile.type && record(t)) && (!V.pile.from || t.day >= V.pile.from && t.day <= V.pile.to) && (V.pile.pid === undefined || t.pid === V.pile.pid))
+    && (free || !D.projectUris?.has(t.uri)) && (!V.pile || V.pile.uris?.has(t.uri) || !V.pile.uris && t.app === V.pile.app && (V.pile.kind ? t.kind === V.pile.kind : t.type === V.pile.type && (record(t) || t.bare)) && (!V.pile.from || t.day >= V.pile.from && t.day <= V.pile.to) && (V.pile.pid === undefined || t.pid === V.pile.pid))
     && words.every(w => t.key.includes(w)));
 }
 export const thing = uri => D.day && D.past ? D.past.find(t => t.uri === uri) || D.by.get(uri) : D.by.get(uri);

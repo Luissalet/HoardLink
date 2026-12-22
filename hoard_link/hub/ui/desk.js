@@ -131,13 +131,15 @@ function float() {
 }
 
 // -- left column ---------------------------------------------------------------------------------
+const SIX = 6; // the projects in sight; the others, one touch away
 function left() {
   const c = $('.col-izq .rueda', root); if (!c || c.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
   const base = shown({project: false, type: true}), kinds = shown({project: true, type: false}), n = new Map(), k = new Map(); let none = 0;
   for (const t of base) if (t.pid) n.set(t.pid, (n.get(t.pid) || 0) + 1); else none++;
   for (const t of kinds) k.set(t.type, (k.get(t.type) || 0) + 1);
   const line = (id, title, count, on, extra = '') => `<button type="button" class="h-fila" data-pr="${esc(id)}" aria-current="${on}" ${id && id !== 'none' ? `data-hoard-own-drop="1"` : id === 'none' ? 'data-hoard-own-drop="1"' : ''}><span class="h-crece">${esc(title)}</span>${extra}<small>${count || ''}</small></button>`;
-  const h = `${Shortcuts.group()}${Matters.column()}<div class="lado-g"><h3>${tr('Proyectos', 'Projects')}<button type="button" data-s="new" aria-label="${tr('Proyecto nuevo', 'New project')}" title="${tr('Proyecto nuevo', 'New project')}">${icon('plus')}</button></h3>${line('', tr('Todos', 'All'), base.length, !V.project && !V.matter)}${D.projects.filter(p => n.get(p.id) || p.own || V.project === p.id).map(p => line(p.id, p.title, n.get(p.id), V.project === p.id)).join('')}${D.projects.length ? line('none', tr('Sin proyecto', 'No project'), none, V.project === 'none') : ''}</div>
+  const every = D.projects.filter(p => n.get(p.id) || p.own || V.project === p.id), some = V.allProjects || every.length <= SIX + 1 ? every : every.filter((p, i) => i < SIX || p.id === V.project);
+  const h = `${Shortcuts.group()}${Matters.column()}<div class="lado-g"><h3>${tr('Proyectos', 'Projects')}<button type="button" data-s="new" aria-label="${tr('Proyecto nuevo', 'New project')}" title="${tr('Proyecto nuevo', 'New project')}">${icon('plus')}</button></h3>${line('', tr('Todos', 'All'), base.length, !V.project && !V.matter)}${some.map(p => line(p.id, p.title, n.get(p.id), V.project === p.id)).join('')}${every.length > some.length || V.allProjects && every.length > SIX ? `<button type="button" class="h-fila" data-s="projects">${icon('down')}<span class="h-crece">${V.allProjects ? tr('Menos', 'Fewer') : tr(`${every.length - some.length} más`, `${every.length - some.length} more`)}</span></button>` : ''}${D.projects.length ? line('none', tr('Sin proyecto', 'No project'), none, V.project === 'none') : ''}</div>
   <div class="lado-g"><h3>${tr('Qué es', 'What it is')}</h3>${[...k].sort((a, b) => b[1] - a[1]).map(([t, c2]) => `<button type="button" class="h-fila" data-ty="${esc(t)}" aria-pressed="${V.type === t}">${icon(t)}<span class="h-crece">${esc(plural(t, D.labels.get(t)))}</span><small>${c2}</small></button>`).join('')}</div>
   ${D.desk.quiet?.length || D.desk.hidden?.length ? `<div class="lado-g"><button type="button" class="h-fila" data-s="hidden">${icon('hide')}<span class="h-crece">${tr('Fuera de la mesa', 'Off the desk')}</span></button></div>` : ''}`;
   write(c, h);
@@ -146,6 +148,7 @@ async function side(e) {
   const b = e.target.closest('button'); if (!b || Matters.click(b)) return;
   if (b.dataset.pr !== undefined) filter({project: b.dataset.pr || null, matter: null, pile: null}); else if (b.dataset.ty) filter({type: V.type === b.dataset.ty ? null : b.dataset.ty, pile: null});
   else if (b.dataset.s === 'new') { const v = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (v) newProject(v.title, [...V.sel]); }
+  else if (b.dataset.s === 'projects') { V.allProjects = !V.allProjects; left(); }
   else if (b.dataset.s === 'hidden') hiddenMenu(b); else if (b.dataset.at) Shortcuts.run(b.dataset.at, b, chosen(), G);
 }
 function hiddenMenu(at) { const q = D.desk.quiet || [], h = (D.desk.hidden || []).map(u => D.by.get(u)).filter(Boolean); menu(at, [...(q.length ? [{head: tr('Clases', 'Kinds')}] : []), ...q.map(k => { const t = D.things.find(x => x.app + '/' + x.kind === k); return {label: t ? plural(t.type, t.type_label) : k, detail: t ? appName(t.app_name) : '', icon: t?.type || 'data', run: () => quiet(k, true)}; }), ...(h.length ? [{head: tr('Cosas', 'Things')}] : []), ...h.slice(0, 20).map(t => ({label: t.title, detail: tr('Devolver', 'Put back'), icon: t.type, run: () => hide([t.uri], true)}))]); }

@@ -43,20 +43,24 @@ const where = s => ({from: s.from, to: s.to, where: s.title, pid: s.pid});
 const kindOf = t => t.app + '/' + t.kind, loose = t => ({t, key: t.uri});
 const byKind = list => { const by = new Map(); for (const t of list) { const k = kindOf(t); by.has(k) ? by.get(k).push(t) : by.set(k, [t]); } return by; };
 const pile = (left, all, section) => { const t = left[0], k = kindOf(t); return {t, key: 'pile:' + section.id + ':' + k, pile: {key: section.id + '|' + k, app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), n: left.length, more: left.length < all.length, ...where(section)}}; };
-const FEW = 4; // fewer than these left over are not worth a pile
-/** What stands on the shelves of a section: one of each kind in turn, the most recent first. If everything fits in `rows`,
- *  everything; if not, until they are full, and what is left of each kind in a pile at the end. */
+// Loose records stand on the shelf only where there is room left beside what is made; the others stay below it, in words.
+const STANDS = new Set(['link', 'quote', 'place', 'contact', 'product', 'task', 'deadline', 'item', 'card']), stands = t => STANDS.has(t.type) && !t.apart && !t.bare;
+/** What stands on the shelves of a section: one of each kind in turn, the most recent first, and never three of a kind side by
+ *  side. What is left of a kind goes in a pile at the end; one alone, to the line below. A kind that has the section for
+ *  itself fills one shelf. */
 function fill(s, rows, W, gap) {
-  const jobs = s.items || [], made = s.made || []; if (free()) return [...jobs, ...made.map(loose)];
-  const shelves = l => { let n = 1, x = 0; for (const i of l) { const [w] = size(i.t, W); if (x && x + w > W) { n++; x = 0; } x += w + gap; } return n; };
-  const most = rows * Math.ceil(W / (V.size * .56 + gap)), kinds = byKind(made);
-  if (made.length <= most) { const whole = [...jobs, ...mixed(made).map(loose)]; if (shelves(whole) <= rows) return whole; }
-  const turn = mixed(made, most, kindOf);
-  for (let n = turn.length; ; n--) {
-    const l = turn.slice(0, n), on = new Map(), out = [...jobs, ...l.map(loose)], piles = [];
-    for (const t of l) on.set(kindOf(t), (on.get(kindOf(t)) || 0) + 1);
-    for (const [k, all] of kinds) { const left = all.slice(on.get(k) || 0); if (left.length >= FEW) piles.push(pile(left, all, s)); else out.push(...left.map(loose)); }
-    if (!n || shelves([...out, ...piles]) <= rows) return [...out, ...piles];
+  const jobs = s.items || [], made = s.made || []; s.alone = []; if (free()) return [...jobs, ...made.map(loose)];
+  const wide = t => size(t, W)[0] + gap, shelves = l => { let n = 1, x = 0; for (const i of l) { const w = wide(i.t); if (x && x + w - gap > W) { n++; x = 0; } x += w; } return n; };
+  const kinds = byKind(made), turn = mixed(made, rows * Math.ceil(W / (V.size * .56 + gap)), kindOf);
+  const from = turn.findIndex((t, i) => i > 1 && kindOf(turn[i - 1]) === kindOf(t) && kindOf(turn[i - 2]) === kindOf(t)), seq = from < 0 ? turn : turn.slice(0, from);
+  if (from > 0) {
+    let room = W - seq.reduce((n, t) => n + wide(t), 0) - mixed((s.books || []).filter(stands), 5).reduce((n, t) => n + wide(t), 0) - wide(turn[from]);
+    for (let k = from; k < turn.length && room >= wide(turn[k]); k++) { seq.push(turn[k]); room -= wide(turn[k]); }
+  }
+  for (let n = seq.length; ; n--) {
+    const l = seq.slice(0, n), on = new Map(), piles = [], alone = []; for (const t of l) on.set(kindOf(t), (on.get(kindOf(t)) || 0) + 1);
+    for (const [k, all] of kinds) { const left = all.slice(on.get(k) || 0); if (left.length > 1) piles.push(pile(left, all, s)); else alone.push(...left); }
+    const out = [...jobs, ...l.map(loose), ...piles]; if (!n || shelves(out) <= rows) { s.alone = alone; return out; }
   }
 }
 /** In the list, the last three of a long kind and the rest in one line. */
@@ -75,14 +79,12 @@ function sum(list) {
   return coin ? total.toLocaleString(lang() === 'es' ? 'es-ES' : 'en-GB', {maximumFractionDigits: total < 100 ? 2 : 0, minimumFractionDigits: 0}) + ' ' + (coin === 'EUR' ? '€' : coin) : '';
 }
 // What a machine logs goes by the name its app gives it: «2 incidencias».
-const many = t => { if (t.apart !== 'log') return plural(t.type, t.type_label); const n = L(t.type_label) || plural(t.type); return /s$/i.test(n) ? n : n + (lang() !== 'es' || /[aeiouáéó]$/i.test(n) ? 's' : 'es'); };
+const many = t => { if (t.apart !== 'log' && !t.bare) return plural(t.type, t.type_label); const n = L(t.type_label) || plural(t.type); return /s$/i.test(n) ? n : n + (lang() !== 'es' || /[aeiouáéó]$/i.test(n) ? 's' : 'es'); };
 function rest(list, section) {
   const by = new Map(); for (const t of list) { const k = t.app + '|' + t.type; by.has(k) ? by.get(k).push(t) : by.set(k, [t]); }
   return [...by].map(([k, l]) => { const t = l[0], add = t.type === 'expense' ? sum(l) : '', one = l.length === 1; return {k, t, one, text: one ? t.title : `${l.length.toLocaleString('es-ES')} ${many(t).toLowerCase()}`, more: one ? add || '' : add, pile: {key: section.id + '|' + k, app: t.app, type: t.type, label: plural(t.type, t.type_label), n: l.length, ...where(section)}}; });
 }
-// Loose records stand on the shelf only where there is room left beside what is made; the others stay below it, in words.
-const STANDS = new Set(['link', 'quote', 'place', 'contact', 'product', 'task', 'deadline', 'item', 'card']);
-const part = l => { if (free()) return {made: l, books: []}; const made = [], books = []; for (const t of l) (record(t) ? books : made).push(t); return {made, books}; };
+const part = l => { if (free()) return {made: l, books: []}; const made = [], books = []; for (const t of l) (record(t) || t.bare ? books : made).push(t); return {made, books}; };
 const inWords = s => s.books?.length ? rest(s.books, s) : null;
 const afterAll = l => l.length ? [{id: 'found', title: tr('Recogido por los agentes', 'Gathered by the agents'), n: l.length, made: l, books: [], from: l.at(-1).day, to: l[0].day, few: true}] : [];
 export function sections() {
@@ -125,9 +127,11 @@ function lay(W) {
     // Room left at the end of the last shelf is for the records that can be looked at: a link, a deadline, somebody.
     if (!cut && !free() && s.books?.length && (all[0].length || s.near)) {
       const on = new Set(); let tries = 0;
-      for (const t of mixed(s.books.filter(t => STANDS.has(t.type) && !t.apart), 40)) { const [w, h] = size(t, W); if (x + w > W) { if (++tries > 6) break; continue; } all.at(-1).push({...loose(t), kind: 'cel', w, oh: h}); x += w + gap; on.add(t); }
+      const row = all.at(-1), third = t => row.length > 1 && !row.at(-1).job && kindOf(row.at(-1).t) === kindOf(t) && kindOf(row.at(-2).t) === kindOf(t);
+      for (const t of mixed(s.books.filter(stands), 40)) { const [w, h] = size(t, W); if (third(t)) continue; if (x + w > W) { if (++tries > 6) break; continue; } all.at(-1).push({...loose(t), kind: 'cel', w, oh: h}); x += w + gap; on.add(t); }
       if (on.size) s.books = s.books.filter(t => !on.has(t));
     }
+    if (s.alone.length) s.books = [...s.alone, ...(s.books || [])];
     s.rest = inWords(s);
     // One or two that did not fit by little: everybody moves up instead of leaving them alone on a shelf.
     if (all.length > 1 && !cut) { const two = [...all.at(-2), ...all.at(-1)], room = W - gap * (two.length - 1), f = room / two.reduce((n, i) => n + i.w, 0); if (f > .84) { all.length -= 2; all.push(two.map(i => ({...i, w: Math.floor(i.w * f), oh: Math.round(i.oh * f)}))); } }
