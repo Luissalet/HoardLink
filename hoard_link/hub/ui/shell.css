@@ -339,6 +339,10 @@ body[data-section=mesa] #facet-modes{display:none}
  .mz-resto{height:42px}.mz-resto button{height:40px;font-size:14px}
  .nf{align-items:stretch}.nf .mm.camb{height:auto;min-height:0;background:var(--hoard-pozo);display:flex;flex-direction:column;justify-content:center;place-items:stretch;padding:4px 14px;color:var(--hoard-tinta)}.nf .camb>div{padding:9px 0;border-top:1px solid var(--hoard-linea-suave)}.nf .camb>div:first-child{border-top:0}.nf .camb small{display:block;color:var(--hoard-tinta-3);font-size:12px;line-height:16px}.nf .camb p{margin:0;font-size:15px;line-height:21px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}.nf .camb .h-btn{height:40px;padding:0;color:var(--hoard-tinta-2)}
 }
+/* A deck told by its titles, set as a slide */
+.lam{position:absolute;inset:0;background:var(--hoard-papel);border-radius:inherit;container-type:inline-size;display:flex;flex-direction:column;justify-content:center;gap:1.4cqw;padding:0 9%;color:#1f1e1a;overflow:hidden;text-align:left}
+.lam b{font:600 max(9px,8.4cqw)/1.16 var(--hoard-sans);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;text-wrap:balance}.lam span{font:400 max(6px,4.3cqw)/1.35 var(--hoard-sans);color:#6b6962;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.lam b+span{margin-top:3cqw;padding-top:3cqw;border-top:1px solid rgba(0,0,0,.14)}
+.nav-m{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-cristal-denso) 93%,transparent)!important}
 
 /* The section you are in is one key that slides along the bar */
 @supports (anchor-scope:--a){

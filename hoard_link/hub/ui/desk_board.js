@@ -197,9 +197,15 @@ function paint(n) {
   preview(t, data => { if (n._t?.uri === t.uri && !n._gone) show(n, t, data); }, n);
 }
 function sketch(t) { return {blocks: [{as: 'text', format: 'markdown', text: '# ' + t.title + '\n\n' + (t.summary || '')}], title: t.title, type: t.type}; }
+// A deck that only gives its titles is drawn as a slide: its title where a slide has it, and what comes after.
+function slide(p, t, data) {
+  const b = data.blocks?.[0]; if (t.type !== 'deck' || b?.as !== 'text' || p.shadowRoot) return false;
+  const lines = String(b.text || '').split('\n').map(x => x.replace(/^\s*(#+|\d+[.)]|[-*])\s*/, '').trim()).filter(Boolean); if (!lines.length) lines.push(t.title);
+  p.innerHTML = `<div class="lam"><b>${esc(lines[0])}</b>${lines.slice(1, 4).map(x => `<span>${esc(x)}</span>`).join('')}</div>`; return true;
+}
 function show(n, t, data) {
   const p = $('.p', n); if (!p) return; const ob = $('.ob', n);
-  n._clean?.(); try { n._clean = G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
+  n._clean?.(); try { n._clean = slide(p, t, data) ? null : G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
   if (ob.classList.contains('espera')) { const i = p.shadowRoot?.querySelector('img'); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
   if (D.day) return;
   // A few words are not the shape of a deck or a contact: those keep the shape of their kind.
