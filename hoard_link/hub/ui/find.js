@@ -30,6 +30,7 @@
     const icon = node('img'); icon.alt = ''; icon.src = `/api/apps/${encodeURIComponent(thing.app)}/icon`; icon.onerror = () => { icon.style.visibility = 'hidden'; };
     const line = node('div', 'fi-f', icon, node('span', 'fi-t', node('b', '', thing.title), node('span', 'fi-d', [thing.type_label?.[es() ? 'es' : 'en'], thing.summary].filter(Boolean).join(', '))),
       node('small', '', thing.updated ? day(thing.updated) : ''), passage(thing.found));
+    line.hoardFound = thing.found;                                       // the look lights these words
     line.tabIndex = 0; line.setAttribute('role', 'option'); line.setAttribute('aria-selected', 'false'); line.title = thing.app_name || thing.app;
     Object.assign(line.dataset, {hoardThing: thing.uri, hoardType: thing.type, hoardTitle: thing.title});
     const choose = () => { for (const other of line.parentNode.children) other.setAttribute('aria-selected', String(other === line)); };

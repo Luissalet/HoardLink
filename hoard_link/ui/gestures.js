@@ -388,7 +388,7 @@ blockSheet.replaceSync(`
 .gr .minis{display:flex;gap:8px;padding:2px 14px 12px;overflow-x:auto;flex:none;scrollbar-width:none}
 .gr .minis button{flex:none;height:66px;padding:0;border:0;border-radius:3px;background:none;cursor:pointer;overflow:hidden}.gr .minis img{height:100%;width:auto}
 .gr .minis button[aria-current=true]{box-shadow:0 0 0 2px var(--hoard-acento)}
-.gr .hoja{max-width:660px;margin:24px auto;min-height:calc(100% - 48px);padding:52px 60px 64px;font:400 14.5px/22px var(--hoard-sans);background:var(--hoard-papel);color:var(--hoard-papel-tinta);border-radius:2px;box-shadow:var(--hoard-s2)}
+::highlight(hoard-found){background-color:rgba(232,178,58,.42)}.gr .hoja{max-width:660px;margin:24px auto;min-height:calc(100% - 48px);padding:52px 60px 64px;font:400 14.5px/22px var(--hoard-sans);background:var(--hoard-papel);color:var(--hoard-papel-tinta);border-radius:2px;box-shadow:var(--hoard-s2)}
 .gr .hoja>*{margin:0 0 12px}.gr .hoja h1{font-size:22px;line-height:28px;font-weight:600;margin-bottom:16px}.gr .hoja h2{font-size:17px;line-height:23px;font-weight:600;margin-top:22px}.gr .hoja :is(h3,h4,h5){font-size:14.5px;font-weight:600;margin-top:16px}
 .gr .hoja.letras{max-width:680px;margin:0 auto;padding:44px 32px 80px;font:400 17px/28px var(--hoard-serif);background:none;color:var(--hoard-tinta);box-shadow:none;text-wrap:pretty}
 .hoja a{color:inherit;text-underline-offset:2px}.hoja code{font-family:var(--hoard-mono);font-size:.9em}.hoja pre{overflow:auto;font-family:var(--hoard-mono);font-size:.88em}.hoja blockquote{padding-left:14px;border-left:2px solid currentColor;opacity:.8}
@@ -1010,7 +1010,7 @@ export function asThing(value) {
   if (!value) return null;
   if (value instanceof Element) {
     const node = value.closest(THING); const p = node && parse(node.dataset.hoardThing);
-    return p ? { ...p, title: titleIn(node), type: node.dataset.hoardType || '', el: node } : null;
+    return p ? { ...p, title: titleIn(node), type: node.dataset.hoardType || '', el: node, ...(node.hoardFound ? { found: node.hoardFound } : {}) } : null;
   }
   if (typeof value === 'string') {
     const p = parse(value); if (!p) return null;
@@ -1374,6 +1374,7 @@ export function preview(what, options = {}) {
       const blocks = data.blocks || []; const main = blocks.map((b, i) => [b, i]).filter(([b]) => b.as !== 'facts'); if (main.length) facts = blocks.filter((b) => b.as === 'facts').flatMap((b) => b.items || []);
       const show = (index) => {
         if (stop) stop(); else if (!guess) last?.(); panel.toggleAttribute('data-bajo', brief(blocks[index])); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
+        if (thing.found) { const { found } = thing; const now = stop; Promise.resolve(now.ready).then(() => { if (stop === now) lightFound(view, frame, found); }, () => {}); }
         [...seg.children].forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.i) === index)));
       };
       if (main.length > 1) { seg.hidden = false; seg.replaceChildren(...main.map(([b, i]) => el('button', { type: 'button', 'data-i': String(i), onpointerdown: noFocus, onclick: () => show(i) }, blockName(b)))); }
@@ -1398,6 +1399,19 @@ export function preview(what, options = {}) {
   look = { close: box.close, show: (next, data, node) => { at = node || next.el || at; draw(next, data); }, get uri() { return thing.uri; }, next: () => go(1), previous: () => go(-1) };
   if (M && !M.still() && at) landed = new Promise((ok) => { setTimeout(ok, M.MOVE + 20); }); loadNames(); draw(thing, answer); const mine = look; Promise.all([styled, moving]).then(() => { if (look === mine) arrive(); });
   return look;
+}
+/** The words that found a thing, lit in what is seen of it, and the place that has most of them in sight. */
+function lightFound(view, frame, found) {
+  const words = new Set((found?.marks || []).map(([a, b]) => plain(found.text.slice(a, b)))); if (!words.size || !window.Highlight || !CSS.highlights || !frame.isConnected || !frame.shadowRoot) return;
+  const hits = []; const walk = doc.createTreeWalker(frame.shadowRoot, NodeFilter.SHOW_TEXT); let length = 0;
+  while (walk.nextNode() && hits.length < 400) {
+    const node = walk.currentNode;
+    for (const m of node.data.matchAll(/[\p{L}\p{N}]+/gu)) if (words.has(plain(m[0]))) { const range = doc.createRange(); range.setStart(node, m.index); range.setEnd(node, m.index + m[0].length); hits.push({ range, word: plain(m[0]), at: length + m.index }); }
+    length += node.data.length;
+  }
+  if (!hits.length) return; CSS.highlights.set('hoard-found', new Highlight(...hits.map((h) => h.range)));
+  let most = 0; let place = hits[0]; hits.forEach((h, i) => { const near = new Set(); for (let j = i; j < hits.length && hits[j].at < h.at + 260; j += 1) near.add(hits[j].word); if (near.size > most) { most = near.size; place = h; } });
+  const v = view.getBoundingClientRect(); const r = place.range.getBoundingClientRect(); if (r.height && (r.top < v.top || r.bottom > v.bottom - 48)) view.scrollTop += r.top - v.top - view.clientHeight / 3;
 }
 /** Little to see: it gets a smaller window. */
 const brief = (b) => !b || /^(audio|facts|link|place|colors)$/.test(b.as) || (b.as === 'text' && (b.text || '').length < 700 && (b.text || '').split('\n').length < 14) || (b.as === 'table' && (b.rows || []).length < 12);

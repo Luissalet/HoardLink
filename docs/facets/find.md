@@ -8,7 +8,7 @@
 itself says about types, apps and dates only leans. The answer is
 
 - `things`: rows like those of `GET /api/things`, each with `found` (`text`, the passage that answers; `marks`, the found words in it as
-  `[from, to]`; `at`, where it is in the thing's text; `before` / `after`, whether it is cut; `by`: `words`, `meaning`) and `score`;
+  `[from, to]`, lit too in the look at the thing; `at`, where it is in the thing's text; `before` / `after`, whether it is cut; `by`: `words`, `meaning`) and `score`;
 - `named`: the phrase is the name of the first one («la junta de la comunidad»), and not only something it holds: Ctrl K puts it before
   what could be done;
 - `understood`: the words, types, apps and dates that were read in the phrase;

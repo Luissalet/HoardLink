@@ -26,6 +26,9 @@ FOUND = {"uri": "hoard://other/chapter/7", "app": "other", "kind": "chapter", "t
          "found": {"text": LINE, "marks": [[LINE.index("carta"), LINE.index("carta") + 5]], "at": 0, "before": False, "after": True, "by": ["words"]}}
 
 
+CHAPTER = [{"as": "text", "text": "Subió despacio la escalera.\n\n" * 60 + LINE + "\n\nDespués no pasó nada." * 60, "format": "markdown"}]
+
+
 class World:
     """What the page asks for, and what it was told."""
 
@@ -74,7 +77,7 @@ class World:
         uri = query.get("uri", "")
         kind = next((t for u, t, _ in ROWS if u == uri), "")
         answers = {
-            "/api/things/preview": {"ok": True, "uri": uri, "type": kind, "title": "", "blocks": BLOCKS.get(kind, [])},
+            "/api/things/preview": {"ok": True, "uri": uri, "type": kind, "title": "", "blocks": CHAPTER if uri == FOUND["uri"] else BLOCKS.get(kind, [])},
             "/api/things/one": {"ok": True, "thing": {"uri": uri, "type": kind, "summary": "Un dato", "formats": ["document/pdf"]}},
             "/api/things": {"ok": True, "things": []}, "/api/apps": {"apps": [{"id": "other", "name": "Other's Hoard"}]}, "/api/tray": {"ok": True, "items": self.tray},
             "/api/materials/routes": {"ok": True, "routes": [{"id": "r1", "to": "deck", "to_label": {"es": "Presentación", "en": "Presentation"}, "time": "seconds", "score": 1,
@@ -215,6 +218,9 @@ def test_words_find_a_thing_with_its_passage_and_space_looks_at_it(world):
     page.keyboard.press("Space")
     page.locator("hoard-gestures .h-vistazo").wait_for()
     assert page.locator("hoard-gestures .h-vistazo .cab b").inner_text() == "Capítulo 7"
+    page.wait_for_function("CSS.highlights.get('hoard-found')?.size === 1")                                             # lit where it is, and in sight
+    word = page.evaluate("(() => { const r = [...CSS.highlights.get('hoard-found')][0]; const b = r.getBoundingClientRect(); return [r.toString(), b.top, b.bottom, innerHeight]; })()")
+    assert word[0] == "carta" and 0 < word[1] < word[2] < word[3]
     page.keyboard.press("Escape")
     page.keyboard.press("Enter")
     page.wait_for_timeout(400)
