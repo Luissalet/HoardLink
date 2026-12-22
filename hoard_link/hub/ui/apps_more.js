@@ -22,7 +22,7 @@ export function more(at) {
   const back = window.hubRestore, old = window.hubYesterday;
   menu(at, [
     {label: tr('Arrancar todo', 'Start all'), icon: 'play', disabled: busy, run: press('#btn-start-all')},
-    {label: tr('Parar todo', 'Stop all'), icon: 'hide', detail: list.length ? tr(`${up} en marcha`, `${up} running`) : '', disabled: busy, danger: true, run: press('#btn-stop-all')},
+    {label: tr('Parar todo', 'Stop all'), icon: 'stop', detail: list.length ? tr(`${up} en marcha`, `${up} running`) : '', disabled: busy, danger: true, run: press('#btn-stop-all')},
     {label: tr('Reescanear las carpetas', 'Read the folders again'), icon: 'folder', run: press('#btn-rescan')},
     '-',
     old && {label: tr('Versiones de ayer', "Yesterday's versions"), icon: 'undo', run: old.list},
