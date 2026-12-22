@@ -598,6 +598,15 @@ def test_a_lost_answer_waits_for_the_person_and_an_ask_for_its_answer(family):
     assert asks["state"] == "needs_input" and asks["id"] is None and asks["asks"][0]["arg"] == "to"
 
 
+def test_why_a_format_does_not_come_out_is_said_in_words(family):
+    add, new_hub = family
+    add("reader", READER).put("article", "1", "Café", "Uno", only=["text/plain"])
+    facet = new_hub().facet("materials")
+    facet.refresh("reader")
+    got = facet.take("hoard://reader/article/1", "text/markdown")
+    assert not got["ok"] and got["reason"] in ("no_format", "not_found") and "_" not in got["error"] and " / " in got["error"], got
+
+
 def test_a_format_that_does_not_come_out_goes_on_by_the_next_route(family):
     add, new_hub = family
     shelf_says = {"things": [{"kind": "paper", "type": "document", "label": _label("Papel"), "formats": ["document/pdf", "text/markdown"]}],

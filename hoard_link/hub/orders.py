@@ -643,6 +643,10 @@ class OrdersFacet(Facet):
         pieces = self._pick(order, args.get("pieces") or args.get("piece"))
         if not pieces:
             return _no("Di qué pieza", "Say which piece")
+        settled = {"keep": "kept", "discard": "discarded"}.get(decision)
+        if settled and all(p["state"] == settled for p in pieces):       # said twice: undoing once has to be enough
+            last = self.db.scalar("SELECT id FROM undo WHERE order_id=? ORDER BY ts DESC LIMIT 1", (order["id"],))
+            return {**self.view(order["id"]), "undo": last, "did": decision, "on": [p["id"] for p in pieces], "also": []}
         note, ids, also = " ".join(str(args.get("note") or "").split())[:600], [p["id"] for p in pieces], []
         with self._lock, self.db.tx():
             if decision == "keep":

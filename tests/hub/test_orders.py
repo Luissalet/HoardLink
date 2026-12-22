@@ -253,6 +253,18 @@ def test_an_order_makes_itself_and_not_like_that_goes_where_it_is_heard(house):
     assert [(p["name"]["es"], p["state"]) for p in gone["order"]["pieces"]] == [("Arte", "ready"), ("Modelo 3D", "discarded"), ("Render", "kept"), ("Figura", "discarded")]
 
 
+def test_a_decision_said_twice_is_undone_once(house):
+    hub = house["hub"]
+    order = _until(hub, tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})["order"]["id"], "deciding")
+    piece = _piece(order, "Render")["id"]
+    now = lambda: next(p["state"] for p in tools.call(hub, "hub_order", {"id": order["id"]})["order"]["pieces"] if p["id"] == piece)
+    for decision, state in (("keep", "kept"), ("discard", "discarded")):
+        twice = [tools.call(hub, "hub_order_decide", {"id": order["id"], "pieces": [piece], "decision": decision}) for _ in range(2)]
+        assert now() == state and twice[0]["undo"] == twice[1]["undo"]
+        tools.call(hub, "hub_order_undo", {"undo": twice[1]["undo"]})
+        assert now() == "ready"
+
+
 def test_a_measure_goes_to_the_step_that_asks_for_it(house):
     hub = house["hub"]
     begun = tools.call(hub, "hub_order_start", {"words": ORDER, "things": ["hoard://novel/character/1"]})

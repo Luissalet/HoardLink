@@ -102,6 +102,10 @@ def web_pages(web: Any, type_: str = "") -> list[tuple[str, str]]:
     return list(dict.fromkeys(out))
 
 
+# What an app answers with a code and no words, said to the person.
+_WHY_NOT = {"no_format": "no sale en ese formato / it does not come out in that format", "not_found": "ya no está en su app / it is no longer in its app"}
+
+
 class MaterialsFacet(Facet):
     id = "materials"
 
@@ -871,7 +875,7 @@ class MaterialsFacet(Facet):
         if status != 200 or not isinstance(body, dict) or not body.get("ok"):
             said = body if isinstance(body, dict) else {}
             return {"ok": False, "status": status or 502, "reason": said.get("reason") or "unreachable", "formats": said.get("formats"),
-                    "error": str(said.get("error") or said.get("reason") or f"answered {status}")}
+                    "error": str(said.get("error") or _WHY_NOT.get(said.get("reason")) or said.get("reason") or f"answered {status}")}
         if body.get("path") and not os.path.isfile(body["path"]):
             code, _, raw = self.fetch(ref.app, str(body.get("src") or ""), timeout=300.0)
             if code != 200:
