@@ -398,8 +398,8 @@ class Orders:
             if done.get("step") == "tests":
                 raise WorkshopError(f"The tests do not pass. / Las pruebas no pasan.\n{done['output'][-500:]}", "tests_failed")
             if not done["ok"]:
-                files = ", ".join(done.get("files") or done.get("dirty_files") or [])
-                raise WorkshopError(f"It clashes with the newest code in {files}. / Choca con lo nuevo del PC en {files}." if done.get("code") == "conflict" else f"Not committed: {files}. / Sin commit: {files}.", "conflict")
+                files = ", ".join(done.get("files") or [row[3:] for row in done.get("dirty_files") or []])
+                raise WorkshopError(f"It clashes with the newest code in {files}. / Choca con lo nuevo del PC en {files}." if done.get("code") == "conflict" else f"There are files without a commit: {files}. / Hay ficheros sin commit: {files}.", "conflict")
             brought += done["commits"]
         for copy in list(w["copies"]):
             self.shell.drop(copy, force=True)

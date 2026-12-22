@@ -161,6 +161,23 @@ def test_who_is_not_signed_in_comes_with_the_step():
     assert not out["claude"]["ready"] and "/login" in out["claude"]["step"]["es"] and out["codex"]["ready"] and out["codex"]["step"] is None and not out["cursor"]["ready"]
 
 
+def test_what_tools_leave_behind_does_not_stop_the_keeping_and_a_forgotten_file_does(orders, shell):  # noqa: F811
+    order = orders.create({"goal": "Añade una nota al final", "repos": ["writer"]})
+    until(lambda: states(orders, order) == ["working"])
+    w = orders.get(order["id"])["workers"][0]
+    there = shell.there / "work/src" / w["copies"][0]
+    commit(there, "n.txt", "nota\n", "Add a note")
+    for junk in ("__pycache__/a.pyc", "sub/__pycache__/b.pyc", ".pytest_cache/x"):
+        (there / junk).parent.mkdir(parents=True, exist_ok=True)
+        (there / junk).write_text("x")
+    (there / "olvidado.txt").write_text("x")
+    assert orders.deliver(w["copies"][0], "Listo")["dirty"] == 1
+    said = orders.decide(order["id"], "keep", wait=True)["workers"][0]
+    assert said["state"] == "conflict" and "sin commit: olvidado.txt" in said["error"] and git(shell.pc, "log", "--format=%s") == "First"
+    (there / "olvidado.txt").unlink()
+    assert orders.decide(order["id"], "keep", wait=True)["workers"][0]["state"] == "kept" and git(shell.pc, "log", "-1", "--format=%s") == "Add a note"
+
+
 def test_it_waits_for_room_and_says_why(orders):
     orders.status["sparks"] = [spark(agents=16), spark("Spark3", reserved={"es": "x", "en": "x"})]
     order = orders.create({"goal": "Algo que hacer", "repos": ["writer"]})

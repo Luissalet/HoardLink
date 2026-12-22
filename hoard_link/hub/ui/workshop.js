@@ -29,7 +29,7 @@
     if (w.moving) return ({keep: tr('integrando', 'integrating'), discard: tr('descartando', 'discarding'), stop: tr('parando', 'stopping'), continue: tr('avisándole', 'telling it')})[w.moving];
     const n = typeof w.commits === 'number' ? w.commits : (w.commits || []).length, commits = n ? count(n, 'commit', 'commits', 'commit', 'commits') : tr('sin commits', 'no commits');
     return ({waiting: w.why ? L(w.why) : tr('en cola', 'queued'), preparing: tr('llevando el código', 'carrying the code'), working: w.doing || tr('trabajando', 'working'), collecting: tr('recogiendo', 'collecting'),
-      delivered: tr(`entregado, ${commits}`, `handed in, ${commits}`), conflict: tr('choca con lo nuevo del PC', 'clashes with the newest code'), tests_failed: tr('las pruebas no pasan', 'the tests do not pass'),
+      delivered: tr(`entregado, ${commits}`, `handed in, ${commits}`), conflict: w.error ? pickLang(w.error).split('\n')[0].replace(/\.$/, '') : tr('choca con lo nuevo del PC', 'clashes with the newest code'), tests_failed: tr('las pruebas no pasan', 'the tests do not pass'),
       kept: tr('conservado', 'kept'), discarded: tr('descartado', 'discarded'), stopped: w.why ? L(w.why) : tr('parado', 'stopped'), failed: w.error ? pickLang(w.error).split('\n')[0] : tr('no ha entregado nada', 'it handed in nothing')})[w.state] || w.state;
   }
   const act = (id, what, label, {worker = '', cls = '', off = false} = {}) => `<button type="button" class="h-btn h-btn-s ${cls}" data-do="${what}" data-id="${esc(id)}" data-w="${esc(worker)}"${off ? ' disabled' : ''}>${esc(label)}</button>`;

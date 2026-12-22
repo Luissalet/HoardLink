@@ -122,12 +122,25 @@ def checkout():
     return state(folder)
 
 
+LEFTOVERS = "__pycache__/\n*.pyc\n.pytest_cache/\n.ruff_cache/\n.mypy_cache/\n.venv/\nnode_modules/\ntest-results/\n.DS_Store\n"
+
+
+def leftovers():
+    """What tools leave behind is nobody's work: a repository that does not say it in its .gitignore must not stop a delivery for that."""
+    path = os.path.join(W, "tmp", ".workshop-ignore")
+    if not os.path.isfile(path):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as fh:
+            fh.write(LEFTOVERS)
+    return path
+
+
 def state(folder):
     _, branch = git(folder, "symbolic-ref", "--short", "-q", "HEAD")
     _, tip = git(folder, "log", "-1", "--format=%h %s")
     _, counts = git(folder, "rev-list", "--left-right", "--count", "pc...HEAD")
     behind, ahead = (int(n) for n in counts.split()) if re.fullmatch(r"\d+\s+\d+", counts) else (0, 0)
-    _, dirty = git(folder, "status", "--short")
+    _, dirty = git(folder, "-c", "core.excludesFile=" + leftovers(), "status", "--short")
     rows = [ln for ln in dirty.splitlines() if ln.strip()]
     return {"branch": branch, "tip": tip, "ahead": ahead, "behind": behind, "dirty": len(rows), "dirty_files": rows[:20]}
 
