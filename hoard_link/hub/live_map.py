@@ -987,7 +987,7 @@ class LiveMapFacet(Facet):
                 parts.append((f"{name} está cerrada y la siguen llamando" if wrong["away"] else f"{name} falla") if es else (f"{name} is closed and still being called" if wrong["away"] else f"{name} is failing"))
             if not parts:
                 last = self._last_done() if clock else None
-                quiet = ago(self._now() - last["t"])[lang] if last else ""
+                quiet = ago(self._now() - last["t"])[lang] if last and self._now() - last["t"] >= 60 else ""
                 parts.append(("Todo en calma" + (f" desde hace {quiet}" if quiet else "")) if es else ("All quiet" + (f" for {quiet}" if quiet else "")))
             n = len(shot["waiting"])
             if n:

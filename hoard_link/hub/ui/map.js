@@ -234,12 +234,12 @@ export function mount(root, opts = {}) {
     if (time.playing()) { time.step(Math.min(1, real)); fast = true; } S.look += (S.lookTo - S.look) * Math.min(1, dt * 7); if (Math.abs(S.lookTo - S.look) > .003) fast = true;
     const past = S.at != null ? time.levels(S.at) : null, panes = [];
     for (const id in S.box) {
-      const r = S.now.rects[id], bad = !past && wrongAt(id); if (!r) continue; S.imp[id] = past ? 0 : (S.imp[id] || 0) * Math.exp(-dt / 2.6); if (S.imp[id] < .004) S.imp[id] = 0; S.red[id] = Math.max(bad && !steady[id] ? 1 : 0, (S.red[id] || 0) * Math.exp(-dt / 2.2));
-      const goal = past ? past[id]?.l || 0 : Math.min(1.15, Math.max(steady[id] || 0, bad ? (bad.k === 'job' ? .16 : .3) : 0) + S.imp[id] * .8), was = S.lum[id] || 0, l = was + (goal - was) * (1 - Math.exp(-dt / (past ? .10 : goal > was ? .07 : .45))); S.lum[id] = Math.abs(goal - l) < .003 ? goal : l; if (S.lum[id] !== goal || S.imp[id]) slow = true;
+      const r = S.now.rects[id], bad = !past && wrongAt(id); if (!r) continue; S.imp[id] = past ? 0 : (S.imp[id] || 0) * Math.exp(-dt / 2); if (S.imp[id] < .02) S.imp[id] = 0; S.red[id] = Math.max(bad && !steady[id] ? 1 : 0, (S.red[id] || 0) * Math.exp(-dt / 2.2));
+      const goal = past ? past[id]?.l || 0 : Math.min(1.15, Math.max(steady[id] || 0, bad ? (bad.k === 'job' ? .16 : .3) : 0) + S.imp[id] * .8), was = S.lum[id] || 0, l = was + (goal - was) * (1 - Math.exp(-dt / (past ? .10 : goal > was ? .07 : .45))); S.lum[id] = Math.abs(goal - l) < .008 ? goal : l; if (S.lum[id] !== goal || S.imp[id]) slow = true;
       const e = S.box[id].dataset.e; panes.push({x: r.x, y: r.y, w: Math.max(0, r.w), h: Math.max(0, r.h), on: e === 'off' ? 0 : e === 'asleep' ? .74 : 1, lum: S.lum[id] * (S.focus === id ? 1 - .78 * S.z : 1), red: past ? past[id]?.red || 0 : S.red[id], tilt: tiltOf(id), near: S.near === id ? 1 : 0}); if (!light) S.box[id].style.setProperty('--l', S.lum[id].toFixed(2));
     }
     if (light) { const o = stage.getBoundingClientRect(), p = root.getBoundingClientRect(), segs = []; if (!time.tall()) lines(now, segs); light.draw({panes: time.tall() ? [] : panes, lines: segs, day: day(), look: S.look, dx: o.left - p.left, dy: o.top - p.top}); }
-    if (S.pulses.length) fast = true; if (fast) wake(); else if (slow) { clearTimeout(frame.t); frame.t = setTimeout(wake, 45); } else before = 0;      // a slow fade does not need sixty pictures a second, and a quiet house needs none
+    if (S.pulses.length) fast = true; if (fast) wake(); else if (slow) { clearTimeout(frame.t); frame.t = setTimeout(wake, 50); } else before = 0;      // a slow fade does not need sixty pictures a second, and a quiet house needs none
   }
   function wake() { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); }
   function size() { const w = root.clientWidth, h = root.clientHeight; light?.resize(w, h, Math.min(devicePixelRatio || 1, w > 2600 ? 1.25 : 2)); if (S.shot) { windows(); S.now = S.to = target(); arrange(); paintAll(); } time.size(); wake(); }
