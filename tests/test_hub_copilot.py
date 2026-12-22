@@ -45,6 +45,9 @@ def private_host(tmp_path, monkeypatch):
     monkeypatch.setenv('HOARD_HUB_AUTO_RULES','0')
     monkeypatch.setenv('HOARD_AGENT_WATCH_HOME',str(tmp_path/'empty-home'))
     monkeypatch.setenv('HOARD_NOTIFY_DRY_RUN','1')
+    from hoard_link.hub import config                                   # the pages speak the language of the browser, not of this computer
+    for name in ('LC_ALL','LC_MESSAGES','LANGUAGE','LANG'):monkeypatch.setenv(name,'C')
+    monkeypatch.setattr(config,'_windows_languages',lambda:[])
     received=[]
     class Upstream(BaseHTTPRequestHandler):
         def log_message(self,*args): pass
