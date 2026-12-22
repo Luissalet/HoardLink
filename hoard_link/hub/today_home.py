@@ -916,7 +916,10 @@ class TodayHomeFacet(Facet):
         rows, materials = [], self.hub.facet("materials")
         for row in out.values():
             if not row["title"] and materials is not None:                          # an event may carry the address alone
-                row["title"] = _clip((materials.look(row["uri"]) or {}).get("title"), 160)
+                try:
+                    row["title"] = _clip((materials.look(row["uri"]) or {}).get("title"), 160)
+                except Exception:  # noqa: BLE001 - a name that cannot be asked for does not take the card away
+                    logger.debug("no name for %s", row["uri"], exc_info=True)
             where = opener.resolve(row["uri"], lookup_memory=False)
             if where.get("ok"):
                 rows.append({**row, "open": {k: where[k] for k in ("ok", "url", "exact", "app", "app_name", "state", "action", "note")
