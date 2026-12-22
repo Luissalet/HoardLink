@@ -10,7 +10,7 @@ const ICONS = { page: 'M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.
 const NS = 'http://www.w3.org/2000/svg';
 function icon(name) { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 16 16'); s.setAttribute('class', 'h-ic'); s.setAttribute('aria-hidden', 'true'); const p = document.createElementNS(NS, 'path'); p.setAttribute('d', ICONS[String(name || '').split('/')[0]] || ICONS.document); s.append(p); return s; }
 const windowId = (await chrome.windows.getCurrent()).id;
-const g = await gestures({ off: ['touch'], prepare: (thing) => thing, selection: undefined }, hubUrl);
+const g = await gestures({ off: ['touch', 'talk', 'back'], prepare: (thing) => thing, selection: undefined }, hubUrl);
 const note = (text, more) => g.toast(text, more); const trouble = (error) => note(error.message === 'offline' ? `${w.offline}. ${w.offlineMore}` : error.message || w.failed, { bad: true, ms: 7000 });
 $('options').title = w.options; $('options').setAttribute('aria-label', w.options); $('options').onclick = () => chrome.runtime.openOptionsPage();
 

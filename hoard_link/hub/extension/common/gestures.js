@@ -6,6 +6,8 @@
 //   Space    a large look at what is selected, with arrows to the next thing. Escape or Space closes it.
 //   Ctrl K   do something with what is selected: turn it into something else, the app's own actions, ask Faustus, have
 //            it done tonight, go to another app, find anything in the family.
+//   Back     what was opened from somewhere else says where from, and Alt+Shift+V (or one press) goes back to that window,
+//            with the row, the scroll and the filters as they were.
 //   Tray     the bottom edge: things left there are the same in every window, because the Hub keeps them. Drag to it,
 //            from it, and onto anything that can take what you drag.
 //
@@ -15,9 +17,11 @@
 //   selection: () => ['hoard://…']            what is selected, when the page marks it some other way
 //   actions: [{ id, title: {es, en}, keywords, icon, keys, when(things), run(things) }]     rows of the app in Ctrl K
 //   onDrop: (things, target) => true          the app takes the drop itself
-//   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch']   or  true  for all of them
+//   place: () => ({title, uri})               where the person is, when the page's title does not say it
+//   calm: () => true                          nothing opens by itself now: a detail that is missing waits in its notice
+//   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch', 'back']   or  true  for all of them
 //
-// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), provide(), toast(), paint(), ratio().
+// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), shortcut(), toast(), paint(), ratio(), here(), goBack().
 // <hoard-preview uri="hoard://…" small></hoard-preview> paints a thing anywhere; .data = {blocks} paints without asking.
 
 const VERSION = '1';
@@ -27,33 +31,38 @@ const HEADERS = { 'X-Hoard-Request': '1' };
 const URI_RE = /^hoard:\/\/([a-z0-9][a-z0-9_-]*)\/([^/?#]+)\/([^?#]+)/i;
 const doc = document;
 const root = doc.documentElement;
+/** How things move (motion.js). Without it everything works the same and nothing travels. */
+let M = null;
+const moving = import(new URL('motion.js', import.meta.url).href).then((m) => { M = m; g.motion ||= m.default; return m; }).catch(() => null);
 
 // ------------------------------------------------------------------------------------------------------------ words
 
 const TEXT = {
   es: {
     look: 'Vistazo', close: 'Cerrar', previous: 'Anterior', next: 'Siguiente', ask: 'Preguntar a Faustus', open: 'Abrir', openIn: (a) => `Abrir en ${a}`,
-    convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', tonightQ: (q) => `Esta noche: ${q}`,
+    convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', hear: 'Escuchar luego', heard: (n) => `En la lista para escuchar: ${n}`, tonightQ: (q) => `Esta noche: ${q}`,
     askQ: (q) => `Preguntar a Faustus: ${q}`, copy: 'Copiar la dirección', save: (f) => `Guardar como ${f}`, actions: 'Hacer', goto: 'Ir a', found: 'Encontrado', recent: 'Lo último',
     placeholder: 'Convertir, mover, preguntar…', placeholderAll: 'Buscar o hacer', things: (n) => `${n} cosas`, none: 'Nada con esas palabras', space: 'Espacio', enter: 'Intro',
-    what: 'Qué es', app: 'App', changed: 'Cambiada', project: 'Proyecto', from: 'Viene de', within: 'Incrustado en', loading: 'Cargando', noPreview: 'Sin vista previa',
+    what: 'Qué es', app: 'App', changed: 'Cambiada', project: 'Proyecto', from: 'Viene de', within: 'Incrustado en', compare: 'Comparar', compareWith: (x) => `Comparar con ${x}`, changedIn: 'Qué ha cambiado', since: (x) => (/^\d/.test(x) ? `desde el ${x}` : `desde ${x}`), earlier: 'Versiones anteriores', now: 'Ahora', loading: 'Cargando', noPreview: 'Sin vista previa',
     offline: 'El Hub no responde', gone: 'Ya no existe', failed: 'No se pudo', drop: 'Suelta aquí', clear: 'Vaciar', remove: 'Quitar de la bandeja', fold: 'Plegar',
     left: 'En la bandeja', dropHere: (a) => `Soltar en ${a}`, noRoute: (a) => `${a} no puede recibir esto`, choose: 'Qué hago con esto', working: 'En marcha', done: 'Hecho', undo: 'Deshacer',
     copied: 'Dirección copiada', queued: 'Se hará esta noche', confirm: 'Falta un dato', lost: 'No se sabe si se hizo', repeat: 'Repetir', answer: 'Continuar', back: 'Volver', own: (a) => `Comandos de ${a}`, yes: 'Sí', cancel: 'Cancelar',
     seconds: 'segundos', minutes: 'minutos', hours: 'horas', perspective: 'Perspectiva', front: 'Alzado', top: 'Planta', side: 'Perfil', dims: 'Cotas', play: 'Escuchar', pause: 'Pausa',
-    rows: (n) => `${n} filas`, pages: (n) => (n === 1 ? '1 página' : `${n} páginas`), of: (a, b) => `${a} de ${b}`, visit: 'Abrir la página', unselect: 'Sin selección',
+    talk: 'Hablar: mantén pulsado', rows: (n) => `${n} filas`, pages: (n) => (n === 1 ? '1 página' : `${n} páginas`), of: (a, b) => `${a} de ${b}`, visit: 'Abrir la página', unselect: 'Sin selección',
+    backTo: (a) => `Volver a ${a}`, backSearch: (a) => (a ? `Volver a la búsqueda «${a}»` : 'Volver a la búsqueda'), backTitle: (a) => `Volver a «${a}»`, backHide: 'No volver', desk: 'la Mesa',
   },
   en: {
     look: 'Quick look', close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
-    convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', tonightQ: (q) => `Tonight: ${q}`,
+    convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', hear: 'Listen later', heard: (n) => `In the list to listen to: ${n}`, tonightQ: (q) => `Tonight: ${q}`,
     askQ: (q) => `Ask Faustus: ${q}`, copy: 'Copy the address', save: (f) => `Save as ${f}`, actions: 'Do', goto: 'Go to', found: 'Found', recent: 'Latest',
     placeholder: 'Turn into, move, ask…', placeholderAll: 'Search or do', things: (n) => `${n} things`, none: 'Nothing with those words', space: 'Space', enter: 'Enter',
-    what: 'What it is', app: 'App', changed: 'Changed', project: 'Project', from: 'Comes from', within: 'Embedded in', loading: 'Loading', noPreview: 'No preview',
+    what: 'What it is', app: 'App', changed: 'Changed', project: 'Project', from: 'Comes from', within: 'Embedded in', compare: 'Compare', compareWith: (x) => `Compare with ${x}`, changedIn: 'What changed', since: (x) => `since ${x}`, earlier: 'Earlier versions', now: 'Now', loading: 'Loading', noPreview: 'No preview',
     offline: 'The Hub is not answering', gone: 'It no longer exists', failed: 'It could not be done', drop: 'Drop here', clear: 'Empty', remove: 'Take out of the tray', fold: 'Fold',
     left: 'In the tray', dropHere: (a) => `Drop in ${a}`, noRoute: (a) => `${a} cannot take this`, choose: 'What to do with this', working: 'Working', done: 'Done', undo: 'Undo',
     copied: 'Address copied', queued: 'It will be done tonight', confirm: 'One detail is missing', lost: 'Nobody knows whether it was done', repeat: 'Repeat', answer: 'Continue', back: 'Back', own: (a) => `${a} commands`, yes: 'Yes', cancel: 'Cancel',
     seconds: 'seconds', minutes: 'minutes', hours: 'hours', perspective: 'Perspective', front: 'Front', top: 'Top', side: 'Side', dims: 'Sizes', play: 'Play', pause: 'Pause',
-    rows: (n) => `${n} rows`, pages: (n) => (n === 1 ? '1 page' : `${n} pages`), of: (a, b) => `${a} of ${b}`, visit: 'Open the page', unselect: 'Nothing selected',
+    talk: 'Talk: hold it down', rows: (n) => `${n} rows`, pages: (n) => (n === 1 ? '1 page' : `${n} pages`), of: (a, b) => `${a} of ${b}`, visit: 'Open the page', unselect: 'Nothing selected',
+    backTo: (a) => `Back to ${a}`, backSearch: (a) => (a ? `Back to the search “${a}”` : 'Back to the search'), backTitle: (a) => `Back to “${a}”`, backHide: 'Stay here', desk: 'the Desk',
   },
 };
 const TYPES = {
@@ -117,7 +126,8 @@ const ICONS = {
   chart: 'M2.5 2.5v11h11M5.5 11V8M8.5 11V5M11.5 11V6.5', person: 'M8 2.5a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4M2.8 13.5c.4-2.7 2.4-4.2 5.2-4.2s4.8 1.5 5.2 4.2', place: 'M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14zM8 5v3',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5', note: 'M10.5 2.5l3 3-7.5 7.5H3v-3z', search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9M10.3 10.3l3.2 3.2', x: 'M4 4l8 8M12 4l-8 8', next: 'M6 3.5 10.5 8 6 12.5', previous: 'M10 3.5 5.5 8 10 12.5',
   down: 'M3.5 6 8 10.5 12.5 6', play: 'M5 3v10l8-5z', pause: 'M5.5 3v10M10.5 3v10', eye: 'M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8zM8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6', faustus: 'M8 1.8 13.5 13 8 10.4 2.5 13z',
-  moon: 'M12.8 9.6A5.3 5.3 0 0 1 6.4 3.2a5.3 5.3 0 1 0 6.4 6.4z', tray: 'M2.5 9.5h3l1 2h3l1-2h3v4h-11zM8 2.5v5M5.800 5.500 8 7.700l2.200-2.200', copy: 'M5.500 5.500h8v8h-8zM10.500 5.500v-3h-8v8h3', save: 'M8 2.500v7M5 6.700l3 3 3-3M3 13h10', open: 'M9 3h4v4M13 3 7.500 8.500M11 9.500V13H3V5h3.500',
+  compare: 'M2.500 3h4.500v10H2.500zM9 3h4.500v10H9M10.500 6.500h1.500M10.500 9.500h1.500',
+  moon: 'M12.8 9.6A5.3 5.3 0 0 1 6.4 3.2a5.3 5.3 0 1 0 6.4 6.4z', tray: 'M2.5 9.5h3l1 2h3l1-2h3v4h-11zM8 2.5v5M5.800 5.500 8 7.700l2.200-2.200', copy: 'M5.500 5.500h8v8h-8zM10.500 5.500v-3h-8v8h3', save: 'M8 2.500v7M5 6.700l3 3 3-3M3 13h10', mic: 'M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2M3.800 7.500a4.200 4.200 0 0 0 8.400 0M8 11.700V14M5.800 14h4.400', open: 'M9 3h4v4M13 3 7.500 8.500M11 9.500V13H3V5h3.500',
   app: 'M2.500 2.500H7V7H2.500zM9 2.500h4.500V7H9zM2.500 9H7v4.500H2.500zM9 9h4.500v4.500H9z', plus: 'M8 3v10M3 8h10', color: 'M8 2.500c2.500 2.800 3.800 4.800 3.800 6.700a3.800 3.800 0 0 1-7.600 0C4.200 7.300 5.500 5.300 8 2.500z', go: 'M3 8h10M9 4l4 4-4 4', ok: 'M3.500 8.500l3 3 6-7', trash: 'M3 4.500h10M6 4.500V3h4v1.500M4.500 4.500l.6 9h5.800l.6-9',
 };
 Object.assign(ICONS, { quote: ICONS.text, voice: ICONS.audio, page: ICONS.link, style: ICONS.color, character: ICONS.person, contact: ICONS.person, expense: ICONS.table, item: ICONS.product, recipe: ICONS.note, game: ICONS.app, card: ICONS.note, model: ICONS.chart, data: ICONS.table });
@@ -183,18 +193,19 @@ function cached(key, ms, make) {
 const forget = (part) => { for (const key of [...cache.keys()]) if (key.includes(part)) cache.delete(key); };
 
 /** The preview of a thing with every address ready for this page. Its own app answers first; else the Hub. */
-export function previewOf(uri, { revision = '', at = '' } = {}) {
+export function previewOf(uri, { revision = '', at = '', full = false } = {}) {
   const old = (revision ? '&revision=' + q(revision) : '') + (at ? '&at=' + q(at) : '');      // an earlier version: the app's own, or the one the Hub kept
-  return cached('preview ' + uri + old, 20000, async () => {
+  const whole = full ? '&full=1' : '';
+  return cached('preview ' + uri + old + whole, 20000, async () => {
     await ready;
     const parsed = parse(uri);
     if (parsed && parsed.app === info.app && info.things) {
       try {
-        const data = await ask('things/preview?uri=' + q(uri) + old, { base: FAMILY });
+        const data = await ask('things/preview?uri=' + q(uri) + old + whole, { base: FAMILY });
         if (!old || data.asked || (revision && String(data.revision || '') === revision)) return data;
       } catch (error) { if (error.status === 404 && !old) throw error; }
     }
-    return prefixed(await ask('/api/things/preview?uri=' + q(uri) + old));
+    return prefixed(await ask('/api/things/preview?uri=' + q(uri) + old + whole));
   });
 }
 function prefixed(data) {
@@ -204,6 +215,8 @@ function prefixed(data) {
   return { ...data, blocks: (data.blocks || []).map(walk) };
 }
 const thingOf = (uri) => cached('thing ' + uri, 20000, () => ask('/api/things/one?uri=' + q(uri)).then((d) => d.thing || d));
+/** What a thing was like before, newest first: what the Hub kept of it (none when it has not changed since it was first seen). */
+const earlierOf = (uri) => cached('versions ' + uri, 15000, () => ask('/api/things/versions?uri=' + q(uri)).then((d) => (d.versions || []).filter((v) => !v.now && v.revision)).catch(() => []));
 const routesOf = (uri, more = '') => cached('routes ' + uri + more, 30000, () => ask('/api/materials/routes?uri=' + q(uri) + more).then((d) => d.routes || []));
 const appsOf = () => cached('apps', 60000, () => ask('/api/apps').then((d) => (d.apps || []).filter((a) => !a.alias_of && a.id !== 'hub')));
 const tones = {};
@@ -239,8 +252,9 @@ own.replaceSync(`
 .h-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
 .t3{color:var(--hoard-tinta-3)}.t2{color:var(--hoard-tinta-2)}.crece{flex:1;min-width:0}.corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 dialog.capa{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:none;color:var(--hoard-tinta);overflow:hidden}
-dialog.capa:not([open]){display:none}
+dialog.capa:not([open]):not(:popover-open){display:none}
 dialog.capa::backdrop{background:none}
+[data-hoard-vuela] [data-hoard-painted]{width:100%;height:100%}
 .velo{position:fixed;inset:0;background:var(--hoard-velo)}
 dialog.capa>.h-suelto:focus{outline:none}
 .cab{display:flex;align-items:center;gap:10px;height:42px;padding:0 7px 0 14px;border-bottom:1px solid var(--hoard-linea);flex:none}
@@ -258,6 +272,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-s{display:flex;align-items:center;gap:7px;min-height:30px;padding:8px 8px 0 14px;font-size:var(--hoard-f1);color:var(--hoard-tinta-2);flex:none}
 .pal-s .h-btn-0{height:22px;width:22px;padding:0;margin-left:auto}
 .h-paleta input{color:var(--hoard-tinta);outline:none;flex:none}
+.pal-e{position:relative;flex:none}.pal-e input{width:100%;box-sizing:border-box}.pal-e:has(.micro:not([hidden])) input{padding-right:44px}.pal-e .micro{position:absolute;right:8px;top:50%;transform:translateY(-50%);touch-action:none}
 .h-paleta input::placeholder{color:var(--hoard-tinta-3)}
 .pal-l{overflow:auto;padding:4px 6px 8px;border-top:1px solid var(--hoard-linea);scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent}
 .pal-l h4{margin:0;padding:6px 8px 2px;font-size:var(--hoard-f0);line-height:18px;font-weight:500;color:var(--hoard-tinta-3)}
@@ -271,15 +286,20 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-l .nada{padding:10px 8px;color:var(--hoard-tinta-3)}
 .pide{padding:12px 14px 14px;border-top:1px solid var(--hoard-linea);display:flex;flex-direction:column;gap:8px}
 .avisos{position:fixed;z-index:85;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--sube,0px));display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
-.h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta);animation:entra var(--hoard-t3) var(--hoard-curva)}
+.h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta)}.h-toast .reloj{font-size:var(--hoard-f0);min-width:26px;text-align:right}.h-toast .reloj:empty{display:none}
 .h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}.h-toast[role=alert] .corta{white-space:normal;max-width:460px;padding:5px 0}
 .avisos.dentro{bottom:3px}.avisos.dentro>.h-toast:not(:last-child){display:none}
-@keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,0px);transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
 .bandeja .asa{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
 .bandeja .asa:hover{color:var(--hoard-tinta)}
 .bandeja .asa .h-ic{width:14px;height:14px}
+.bandeja .asa.marcha .h-prog{width:44px;flex:none}.bandeja .asa+.asa{border-left:1px solid var(--hoard-linea-suave)}
 .bandeja.abierta{height:92px}
+.vuelta{position:fixed;z-index:70;left:12px;bottom:var(--hoard-back-bottom,var(--hoard-tray-bottom,0px));max-width:min(400px,calc(50vw - 90px));display:flex;align-items:stretch;height:24px;border-radius:9px 9px 0 0;overflow:hidden;color:var(--hoard-tinta)}
+.vuelta button{display:flex;align-items:center;gap:7px;min-width:0;height:100%;padding:0 6px 0 9px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
+.vuelta button:hover{color:var(--hoard-tinta)}.vuelta button:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:-2px;border-radius:inherit}
+.vuelta .h-ic{width:14px;height:14px}.vuelta .corta{line-height:18px}.vuelta .t3{white-space:nowrap}
+.vuelta button+button{padding:0 8px 0 4px;flex:none;color:var(--hoard-tinta-3)}
 .bandeja .cosas{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 10px;overflow-x:auto;scrollbar-width:none;min-width:120px}
 .bandeja .lado{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 6px;border-left:1px solid var(--hoard-linea-suave)}
 .bandeja.recibe{box-shadow:inset 0 0 0 1.5px var(--hoard-acento),var(--hoard-s3)}
@@ -289,6 +309,8 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pz .nm{display:flex;align-items:center;gap:5px;margin-top:4px;font-size:var(--hoard-f0);line-height:15px}
 .pz .qt{position:absolute;right:2px;top:2px;width:20px;height:20px;border:0;border-radius:3px;padding:2px;background:var(--hoard-tecla);color:var(--hoard-tinta);cursor:pointer;opacity:0;transition:opacity var(--hoard-t1)}
 .pz:hover .qt,.pz:focus-within .qt{opacity:1}
+.pz .va{position:absolute;left:3px;bottom:22px;max-width:98px;height:20px;display:flex;align-items:center;gap:5px;padding:0 7px 0 5px;border:0;border-radius:3px;background:var(--hoard-tecla);color:var(--hoard-tinta);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
+.pz .va:hover{background:var(--hoard-acento);color:var(--hoard-sobre-acento,#fff)}.pz .va[disabled]{opacity:.6;cursor:default}
 .pz:hover .mm{box-shadow:0 0 0 1px var(--hoard-tinta-off)}
 .suelta{padding:0 22px;display:flex;align-items:center;gap:8px;height:100%;color:var(--hoard-tinta-2);white-space:nowrap}
 .pista{position:fixed;z-index:72;left:50%;top:14px;transform:translateX(-50%);height:34px;padding:0 14px;display:flex;align-items:center;gap:8px;border-radius:var(--hoard-r3);color:var(--hoard-tinta);pointer-events:none}
@@ -301,7 +323,8 @@ dialog.capa>.h-suelto:focus{outline:none}
   .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}
   .cab .no-m{display:none}
   .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-fila>.h-tecl{display:none}.pal-l .h-fila>.otra{display:none!important}.h-paleta input{height:52px;font-size:16px}
-  .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:12px;transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
+  .vuelta{left:calc(12px + var(--voz,0px));height:38px;max-width:calc(100vw - 72px - var(--voz,0px));bottom:calc(var(--hoard-back-bottom,var(--hoard-tray-bottom,0px)) + var(--sube-vuelta,0px))}.vuelta button{padding-left:12px}.vuelta button+button{padding:0 12px 0 8px}
+  .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:calc(12px + var(--voz,0px));transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
 }
 `);
 
@@ -600,12 +623,12 @@ function paintLarge(raiz, data, b) {
       box.append(video); box.play = () => (video.paused ? video.play() : video.pause()); clean.push(() => { video.pause(); video.removeAttribute('src'); video.load(); });
       break;
     }
-    case 'mesh': box.classList.add('fija'); clean.push(meshView(box, b)); break;
+    case 'mesh': box.classList.add('fija'); box.ready = new Promise((ok) => { clean.push(meshView(box, b, ok)); }); break;
     case 'document':
       // The browser's own viewer when it has one and the app lets its files be framed; else the first page as a picture.
       if (b.image) box.append(el('div.folio', null, el('img', { src: imageOf(b.image).src, alt: data.title || '' })));
       else box.append(el('div.espera', null, el('a.h-btn', { href: b.src, target: '_blank', rel: 'noopener' }, icon('open'), t('open'))));
-      if (b.src && navigator.pdfViewerEnabled !== false) framed(b.src).then((yes) => { if (yes && box.isConnected) { box.classList.add('fija'); box.replaceChildren(el('iframe', { src: b.src + '#toolbar=0&navpanes=0&view=FitH', title: data.title || '' })); } });
+      if (b.src && navigator.pdfViewerEnabled !== false) framed(b.src).then((yes) => { if (!yes || !box.isConnected) return; const page = el('iframe', { src: b.src + '#toolbar=0&navpanes=0&view=FitH', title: data.title || '', style: 'visibility:hidden', onload: () => { box.classList.add('fija'); page.style.visibility = ''; box.replaceChildren(...[...box.childNodes].filter((n) => n === page)); } }); box.append(page); });
       break;
     case 'colors': box.append(el('div.muestras', null, (b.items || []).map((c) => el('div', null, el('i', { style: `background:${/^#[0-9a-f]{3,8}$/i.test(c.value) ? c.value : 'transparent'}` }), el('div', null, both(c.name)), el('span.t3', null, c.value))))); break;
     case 'facts': box.append(el('div.datos', null, (b.items || []).map((f) => el('div', null, el('span', null, both(f.label)), el('span', null, both(f.value)))))); break;
@@ -616,19 +639,23 @@ function paintLarge(raiz, data, b) {
     default: box.append(el('div.espera', null, t('noPreview')));
   }
   clean.play = () => box.play && (box.play(), true);
+  const picture = box.querySelector('.foto img,.folio img'); clean.ready = box.ready || (picture && !(picture.complete && picture.naturalWidth) ? picture.decode().catch(() => {}) : null);
   clean.angle = () => box.angle?.();
   return clean;
 }
 
+/** What each container shows, by container: the look starts from it, before anybody answers. */
+const painted = new WeakMap();
+const paintedIn = (node, uri) => { if (!node) return null; for (const n of [node, ...node.querySelectorAll('[data-hoard-painted]')]) { const d = painted.get(n); if (d && d.blocks?.length && (!uri || !d.uri || d.uri === uri)) return d; } return null; };
 /** Paint a preview answer ({uri, type, title, blocks}) inside `container`, at the size the container has. Returns the
  *  function that cleans it up. {small} paints its first block to be recognised at a glance; {block} picks another. */
 export function paint(container, data, { small = false, block = null, onratio = null } = {}) {
-  const raiz = shade(container);
+  const raiz = shade(container); container.setAttribute('data-hoard-painted', ''); painted.set(container, data);
   raiz.style.display = 'block'; raiz.style.width = '100%'; raiz.style.height = '100%'; raiz.style.position = 'relative';
   const b = block === null ? mainOf(data) : (data.blocks || [])[block];
   const clean = small ? paintSmall(raiz, data || {}, b, { ratio: onratio }) : paintLarge(raiz, data || {}, b);
   const stop = () => { (typeof clean === 'function' ? [clean] : clean).forEach((f) => f()); raiz.replaceChildren(); };
-  stop.play = clean.play; stop.angle = clean.angle;
+  stop.play = clean.play; stop.angle = clean.angle; stop.ready = clean.ready || null;
   return stop;
 }
 
@@ -826,7 +853,7 @@ function meshPicture(b, revision = '') {
   return pictures.get(key);
 }
 
-function meshView(box, b) {
+function meshView(box, b, ready = () => {}) {
   const canvas = el('canvas.v3d'); const lines = doc.createElementNS('http://www.w3.org/2000/svg', 'svg'); lines.setAttribute('class', 'cot');
   const wait = el('div.espera', { style: 'position:absolute;inset:0' }, el('span.h-carga', null, t('loading')));
   box.append(canvas, wait);
@@ -870,7 +897,7 @@ function meshView(box, b) {
   const up = (e) => { pointers.delete(e.pointerId); pinch = 0; rest(); };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!scene) return; moving = true; scene.zoom = Math.max(0.3, Math.min(12, scene.zoom * Math.exp(-e.deltaY * 0.0012))); render(); rest(); }, { passive: false });
-  const size = new ResizeObserver(fit); size.observe(canvas);
+  const size = new ResizeObserver(fit); size.observe(canvas); canvas.shot = () => scene?.draw(14);      // for whoever copies it: a canvas like this one is blank a moment after it is drawn
   loadMesh(b).then((mesh) => {
     if (gone) return; scene = new Scene(canvas); scene.load(mesh); wait.remove(); box.append(lines);
     if (Array.isArray(b.view)) { [scene.yaw, scene.pitch] = b.view; scene.zoom = b.view[2] || 1; scene.pan = [b.view[3] || 0, b.view[4] || 0]; }      // the angle someone chose
@@ -878,8 +905,8 @@ function meshView(box, b) {
     const button = el('button.h-btn.cotas', { type: 'button', 'aria-pressed': String(showDims), onclick: () => { showDims = !showDims; store.set('dims', showDims); button.setAttribute('aria-pressed', String(showDims)); render(); } }, t('dims'));
     if (b.size_mm || (b.format || '') === 'stl') box.append(button);
     box.append(el('div.h-seg.vistas', null, [['perspective', -0.95, 0.5], ['front', -Math.PI / 2, 0], ['top', -Math.PI / 2, 1.5607], ['side', 0, 0]].map(([key, y, p]) => el('button', { type: 'button', onclick: () => turn(y, p) }, t(key)))));
-    fit();
-  }).catch(() => { if (gone) return; wait.replaceChildren(b.image ? el('img', { src: imageOf(b.image).src, alt: '', style: 'max-width:100%;max-height:100%' }) : el('span', null, t('noPreview'))); });
+    fit(); requestAnimationFrame(() => requestAnimationFrame(ready));
+  }).catch(() => { ready(); if (gone) return; wait.replaceChildren(b.image ? el('img', { src: imageOf(b.image).src, alt: '', style: 'width:100%;height:100%;object-fit:contain' }) : el('span', null, t('noPreview'))); });
   return () => { gone = true; cancelAnimationFrame(frame); cancelAnimationFrame(anim); size.disconnect(); if (scene) scene.gl.getExtension('WEBGL_lose_context')?.loseContext(); };
 }
 
@@ -922,8 +949,8 @@ if (!customElements.get('hoard-preview')) customElements.define('hoard-preview',
 class HoardCompare extends HTMLElement {
   static get observedAttributes() { return ['before', 'after', 'view', 'choose', 'bare', 'before-label', 'after-label']; }
   #data = null; #view = null; #due = 0;
-  connectedCallback() { if (!this.style.display) this.style.display = 'block'; this.#go(); }
-  disconnectedCallback() { this.#view?.stop(); this.#view = null; }
+  connectedCallback() { if (!this.style.display) this.style.display = 'block'; if (!this.#view) this.#go(); }
+  disconnectedCallback() { setTimeout(() => { if (this.isConnected) return; this.#view?.stop(); this.#view = null; }); }                  // moved to another place of the page, it goes on as it was
   attributeChangedCallback(name, before, after) { if (before === after || !this.isConnected) return; if (name === 'before' || name === 'after') this.#data = null; this.#go(); }
   set data(value) { this.#data = value; if (this.isConnected) this.#go(); }
   get data() { return this.#data; }
@@ -947,6 +974,11 @@ const comparing = () => import(new URL('compare-view.js', import.meta.url).href)
 if (!customElements.get('hoard-compare')) customElements.define('hoard-compare', HoardCompare);
 /** compare(before, after, {title, labels, choose, onChoose, from, view}): the two in a window over the page. */
 const compareWindow = (before, after, options) => comparing().then((m) => m.openWindow(before, after, options)).catch(complain);
+/** What changed, short, for a card or a row: {summary, lines: [{label, parts}], more} (`glance` of compare.js). */
+compareWindow.glance = (before, after, options) => import(new URL('compare.js', import.meta.url).href).then((m) => m.glance(before, after, options));
+/** Two things against each other, or one against how it was. */
+const compareThings = (a, b) => compareWindow(a.uri || a.text, b.uri || b.text, { title: a.title === b.title ? a.title : t('compare'), labels: a.title === b.title ? [appName(a.app), appName(b.app)] : [a.title || appName(a.app), b.title || appName(b.app)] });
+const compareSince = (thing, old) => compareWindow(`${thing.uri}?revision=${q(old.revision)}`, thing.uri, { title: thing.title || old.title, labels: [when(old.since), t('now')] });
 
 // ------------------------------------------------------------------------------------------------------------ what is selected
 
@@ -956,6 +988,8 @@ Object.defineProperty(window, 'hoardGestures', { configurable: true, enumerable:
 /** A page inside another page of ours: the outer one draws the tray. */
 const nested = (() => { try { return window.parent !== window && Boolean(window.parent.document.querySelector('hoard-gestures,script[src$="/gestures.js"]')); } catch { return false; } })();
 const isOff = (name) => (nested && name === 'trayUI') || root.dataset.hoardGestures === 'off' || g.off === true || (Array.isArray(g.off) && g.off.includes(name));
+/** The page is out of sight, or shows only its notices: nothing opens by itself. */
+const calm = () => { try { return Boolean(typeof g.calm === 'function' ? g.calm() : g.calm); } catch { return false; } };
 const THING = '[data-hoard-thing]';
 const MARKED = '[aria-selected="true"],[aria-current]:not([aria-current="false"]),[aria-pressed="true"],[data-selected="true"],[data-state="selected"],.is-selected,.selected';
 const shown = (node) => node.isConnected && node.getClientRects().length > 0;
@@ -1036,12 +1070,15 @@ function windowed(className, label, { onclose, aside = false } = {}) {
   const dialog = el('dialog.capa', { 'aria-label': label }, veil, panel);
   let closed = false;
   const place = () => { const top = windows[windows.length - 1]; if (!aside) { (top ? top.dialog : raiz).append(toasts); toasts.classList.toggle('dentro', Boolean(top)); } };
-  const close = () => {
+  const close = (how) => {
     if (closed) return; closed = true; windows.splice(windows.indexOf(handle), 1); place();
-    let ended = false; const finish = () => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); handle.after?.(); };
-    const leaving = handle.leave && !reduced() ? handle.leave() : null;
-    if (leaving) { dialog.style.pointerEvents = 'none'; leaving.onfinish = finish; setTimeout(finish, 240); } else finish();
-    onclose?.();
+    // The keyboard goes back to the page now. What is still seen going is a picture over it: it holds neither focus nor pointer.
+    const going = handle.leave && !reduced() && !doc.hidden; if (dialog.open) dialog.close();
+    if (going && dialog.showPopover) { dialog.inert = true; dialog.popover = 'manual'; try { dialog.showPopover(); } catch { /* it just goes */ } }
+    const leaving = going && dialog.matches(':popover-open') ? handle.leave(how) : null;
+    let ended = false; const finish = () => { if (ended) return; ended = true; dialog.remove(); };
+    if (leaving) { leaving.addEventListener('finish', finish); setTimeout(finish, 260); } else finish();
+    handle.after?.(); onclose?.();
   };
   for (const type of ['keydown', 'keyup', 'keypress']) dialog.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'keydown') handle.key?.(e); });
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); if (!handle.escape?.()) close(); });
@@ -1050,24 +1087,47 @@ function windowed(className, label, { onclose, aside = false } = {}) {
   return handle;
 }
 
-/** toast('Hecho', {actions: [{title, run}], progress: 0..1, ms: 0}) → {update, close} */
-export function toast(text, { actions = [], progress = null, ms = 5200, bad = false, iconName = null } = {}) {
+/** toast('Hecho', {actions: [{title, run}], progress: 0..1 | {n, v, to}, since, ms: 0}) → {update, close}. `progress` says what is
+ *  known: of `n` steps, `v` done and `to` the end of the one being done (0 to 1). `since` shows how long it has been. */
+export function toast(text, { actions = [], progress = null, since = 0, ms = 5200, bad = false, iconName = null, from = null, fold = null } = {}) {
   layer();
-  const node = el('div.h-toast.h-suelto', bad ? { role: 'alert' } : null); let timer = 0;
+  const node = el('div.h-toast.h-suelto', bad ? { role: 'alert' } : null); let timer = 0; let tick = 0; let resting = 0; let gone = false;
+  const bar = el('div.h-prog', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }); const time = el('small.t3.reloj');
+  const clockwork = () => { clearTimeout(tick); if (gone || !since) return; const s = (Date.now() - since) / 1000; time.textContent = s < 3 ? '' : s < 60 ? `${Math.floor(s)} s` : clock(s); tick = setTimeout(clockwork, doc.hidden ? 5000 : 1000 - ((Date.now() - since) % 1000)); };
   const handle = {
-    update({ text: words = text, actions: list = [], progress: value = null, ms: wait = 5200, bad: wrong = false }) {
-      text = words; if (wrong) node.setAttribute('role', 'alert'); else node.removeAttribute('role');
-      node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta', { title: words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words), value !== null ? el('div.h-prog', { style: `--v:${value}` }) : null,
+    node, bar, time,
+    update({ text: words = text, actions: list = [], progress: value = null, since: began = since, ms: wait = 5200, bad: wrong = false }) {
+      text = words; since = value !== null ? began : 0; if (wrong) node.setAttribute('role', 'alert'); else node.removeAttribute('role'); if (value === null && handle.folded) handle.unfold();
+      if (value !== null) { const { n = 1, v = 0, to = 0 } = typeof value === 'object' ? value : { v: value }; bar.toggleAttribute('data-pasos', n > 1); bar.style.cssText = `--n:${n};--v:${v.toFixed(3)};--hasta:${to.toFixed(3)}`; bar.setAttribute('aria-valuenow', String(Math.round(v * 100))); }
+      node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta', { title: words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words), value !== null ? bar : null, value !== null && since ? time : null,
         ...list.map((a) => el('button.h-btn' + (a.quiet ? '.h-btn-0' : '') + '.h-btn-s', { type: 'button', onclick: () => { if (a.stay !== true) handle.close(); a.run(); } }, both(a.title))),
-        el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', 'aria-label': t('close'), style: 'width:24px', onclick: () => handle.close() }, icon('x'))].filter(Boolean));
-      clearTimeout(timer); if (wait) timer = setTimeout(handle.close, wait);
+        el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', 'aria-label': value !== null && fold ? t('fold') : t('close'), title: value !== null && fold ? t('fold') : null, style: 'width:24px', onclick: () => (value !== null && fold ? handle.fold() : handle.close()) }, icon(value !== null && fold ? 'down' : 'x'))].filter(Boolean));
+      clearTimeout(timer); if (wait) timer = setTimeout(handle.close, wait); clockwork();
+      clearTimeout(resting); if (value !== null && fold && !handle.folded) { const rest = () => { if (node.matches(':hover,:focus-within')) resting = setTimeout(rest, 2000); else handle.fold(); }; resting = setTimeout(rest, 7000); }
     },
-    close() { clearTimeout(timer); node.remove(); },
+    // What takes long is put away by itself: a small bar stays in the bottom edge, and the notice comes back when it ends.
+    fold() { if (gone || handle.folded || !fold) return; clearTimeout(resting); handle.folded = true; const r = node.getBoundingClientRect(); const place = fold(handle); away(node, place && M?.boxOf(place), r); },
+    unfold() { if (gone || !handle.folded) return; handle.folded = false; fold(handle); toasts.append(node); rise(node); },
+    close() { if (gone) return; gone = true; clearTimeout(timer); clearTimeout(tick); clearTimeout(resting); if (handle.folded) { handle.folded = false; fold(handle); node.remove(); } else away(node); },
   };
-  handle.update({ text, actions, progress, ms, bad });
-  toasts.append(node);
-  while (toasts.children.length > 4) toasts.firstChild.remove();
+  handle.update({ text, actions, progress, since, ms, bad });
+  toasts.append(node); rise(node, from);
+  const shown2 = [...toasts.children].filter((n) => !n.dataset.va); while (shown2.length > 4) shown2.shift().remove();
   return handle;
+}
+/** A notice comes up from the edge, or from the key that asked for it. */
+function rise(node, from = null) {
+  if (!M || M.still()) return; const b = node.getBoundingClientRect(); const far = from && b.width ? { translate: `${(from.left + from.width / 2 - b.left - b.width / 2).toFixed(1)}px ${(from.top + from.height / 2 - b.top - b.height / 2).toFixed(1)}px`, scale: String(Math.max(0.3, Math.min(1, from.width / b.width)).toFixed(3)), opacity: 0.2 } : { translate: '0px 8px', scale: '1', opacity: 0 };
+  node.animate([far, { translate: '0px 0px', scale: '1', opacity: 1 }], { duration: from ? 220 : M.CLOSE, easing: M.CURVE });
+}
+/** It goes: down to the edge, or into the place that keeps it. The others close up. */
+function away(node, into = null) {
+  if (!node.isConnected) return; if (!M || M.still()) { node.remove(); return; }
+  const box = node.getBoundingClientRect(); const parent = node.parentElement; const up = parent.getBoundingClientRect(); const rest = [...parent.children].filter((n) => n !== node); node.dataset.va = ''; node.inert = true;
+  M.flip(() => rest, () => { node.style.cssText += `;position:absolute;left:50%;margin-left:${-box.width / 2}px;bottom:${up.bottom - box.bottom}px;width:${box.width}px`; });
+  const to = into ? { translate: `${(into.left + into.width / 2 - box.left - box.width / 2).toFixed(1)}px ${(into.top + into.height / 2 - box.top - box.height / 2).toFixed(1)}px`, scale: String(Math.max(0.12, into.width / box.width).toFixed(3)), opacity: 0 } : { translate: '0px 8px', scale: '1', opacity: 0 };
+  const go = node.animate([{ translate: '0px 0px', scale: '1', opacity: 1 }, to], { duration: into ? M.MOVE : 120, easing: into ? 'cubic-bezier(.5,0,.3,1)' : 'cubic-bezier(.4,0,1,.6)', fill: 'forwards' });
+  let done = false; const end = () => { if (done) return; done = true; if (node.dataset.va === undefined) return; delete node.dataset.va; node.inert = false; go.cancel(); node.style.cssText = ''; node.remove(); }; go.onfinish = end; setTimeout(end, 400);
 }
 const complain = (error) => { if (error?.name !== 'AbortError') toast((error && error.message) || t('failed'), { bad: true, ms: 7000 }); };
 
@@ -1081,10 +1141,12 @@ export async function openThing(thing) {
   if (!thing.uri) return;
   if (typeof g.open === 'function' && thing.app === info.app && g.open(thing) !== false) return;
   try {
-    const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, start: true } }).catch((error) => { if (error.body && error.body.url) return error.body; throw error; });
-    if (!got.opened && got.url) window.open(got.url, '_blank', 'noopener');
+    const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, start: true, title: thing.title || undefined, origin: here(thing.el), mode: coarse() ? 'page' : undefined } }).catch((error) => { if (error.body && error.body.url) return error.body; throw error; });
+    if (!got.opened && got.url) follow_(got.url);
   } catch (error) { complain(error); }
 }
+/** No window of the family's to use: another tab, or this same one on a phone, where going back is the browser's own gesture. */
+const follow_ = (url) => { if (coarse()) location.assign(url); else window.open(url, '_blank', 'noopener'); };
 const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: 'window' } }).catch(complain);
 
 /** How the Hub is told what to convert: a thing by its address, or what is no app's yet, with its material and where it was. */
@@ -1103,7 +1165,8 @@ const running = () => store.get('jobs') || [];
 const dispatch = (name, detail) => doc.dispatchEvent(new CustomEvent(name, { detail }));
 function follow(id, title) {
   if (jobs.has(id)) return jobs.get(id);
-  const note = toast(title || t('working'), { progress: 0.04, ms: 0 }); let wait = 900;
+  const began = running().find((x) => x.id === id)?.at || Date.now(); const lately = Date.now() - began < 1500;
+  const note = toast(title || t('working'), { progress: { n: 1, v: 0, to: 1 }, since: began, ms: 0, from: lately ? lastKey() : null, fold: isOff('tray') || isOff('trayUI') ? null : foldJob }); let wait = 900;
   const forgetJob = () => { store.set('jobs', running().filter((x) => x.id !== id)); jobs.delete(id); };
   const done = new Promise((resolve) => {
     const failed = (error, name) => {
@@ -1115,11 +1178,12 @@ function follow(id, title) {
       try { job = await ask('/api/materials/convert?id=' + q(id)); } catch (error) { if (error.status === 404) failed(error); else { wait = Math.min(8000, wait * 1.5); setTimeout(look, wait); } return; }
       const name = job.title || title || t('working'); const steps = job.steps || []; const step = steps.find((s) => s.state === 'running');
       if (job.state === 'running' || job.state === 'waiting') {
-        note.update({ text: step ? `${name}. ${both(step.does)}` : name, progress: Math.max(0.04, Math.min(0.97, ((job.done || 0) + (step?.progress || 0.35)) / Math.max(1, job.total || 1))), ms: 0 });
+        const n = Math.max(1, job.total || steps.length || 1); const over = Math.min(n, job.done || 0); const part = Math.max(0, Math.min(1, Number(step?.progress) || 0));      // only what the job says: the step in hand is dim until it tells how far it is
+        note.update({ text: step ? `${name}. ${both(step.does)}` : name, progress: { n, v: (over + part) / n, to: Math.min(1, (over + 1) / n) }, ms: 0 });
         wait = Math.min(4000, wait * 1.15); setTimeout(look, wait); return;
       }
       const again = (body) => ask('/api/materials/convert/resume', { method: 'POST', body: { id, ...body } }).then(() => remember(id, title)).then(resolve, complain);
-      if (job.state === 'needs_input') { forgetJob(); const form = () => { note.close(); answer(name, job, (args) => again({ args })); }; note.update({ text: `${name}. ${t('confirm')}`, ms: 0, actions: [{ title: t('answer'), run: form }] }); if (!windows.length && !doc.hidden) form(); return; }
+      if (job.state === 'needs_input') { forgetJob(); const form = () => { note.close(); answer(name, job, (args) => again({ args })); }; note.update({ text: `${name}. ${t('confirm')}`, ms: 0, actions: [{ title: t('answer'), run: form }] }); if (!windows.length && !doc.hidden && !calm()) form(); return; }
       if (job.state === 'needs_confirm') { forgetJob(); note.update({ text: `${name}. ${t('lost')}`, ms: 0, actions: [{ title: t('repeat'), run: () => again({ confirm: true }) }] }); return; }
       if (job.state !== 'done') { failed(new Failure(both(job.error) || both(steps.find((s) => s.state === 'failed')?.error) || t('failed')), name); return; }
       forgetJob(); const result = job.result || {}; const thing = result.uri ? asThing({ uri: result.uri, title: result.title, type: result.type }) : null;
@@ -1164,6 +1228,19 @@ export async function tonight(things, instruction = '', extra = {}) {
     toast(t('queued') + (list.length === 1 && list[0].title ? ': ' + list[0].title : ''), { iconName: 'moon' });
   } catch (error) { complain(error); }
 }
+/** listen(things, {style: 'read' | 'talk', first}): the list to listen to takes them, with its sound ready before it is needed. */
+export async function listen(things, { style, first, when } = {}) {
+  const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && (x.uri || x.path || x.url || x.text)); if (!list.length) return null;
+  try {
+    const got = await ask('/api/listen', { method: 'POST', body: { things: list.map((x) => ({ ...sourceOf(x), ...(x.title ? { title: x.title } : {}) })), ...(style ? { style } : {}), ...(first ? { first } : {}), ...(when ? { when } : {}) } });
+    const name = got.added.length === 1 ? got.added[0].title : t('things', got.added.length);
+    toast(t('heard', name), { iconName: 'audio', ms: 7000, actions: [{ title: t('open'), run: () => openThing({ uri: got.added[0].uri, title: got.added[0].title }) }] });
+    for (const x of got.failed || []) toast([x.title, x.error].filter(Boolean).join(': '), { bad: true, ms: 9000 });
+    return got;
+  } catch (error) { complain(error); return null; }
+}
+const HEARD = new Set(['text', 'page', 'document', 'audio', 'quote']);
+const canHear = (x, formats = []) => Boolean(x && x.app !== 'boltagon' && (HEARD.has(bare(x.type)) || (!x.uri && (x.text || x.url)) || formats.some((f) => /^(text|page|audio)\//.test(f))));
 /** askFaustus(things, 'the question'): Faustus's panel, with those things in front. */
 export function askFaustus(things = [], text = '') {
   const list = (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean);
@@ -1193,19 +1270,57 @@ export function preview(what, options = {}) {
   if (answer && answer.title) thing.title = answer.title;
   if (look) { look.show(thing, answer, options.from); return look; }
   const list = (options.list || []).map(asThing).filter(Boolean);
-  let at = options.from || thing.el || null; let stop = null; let turn = 0;
-  const box = windowed('h-vistazo', t('look'), { onclose: () => { setTimeout(() => stop?.(), 200); look = null; options.onClose?.(thing.uri); } });
+  let at = options.from || thing.el || null; let stop = null; let turn = 0; let flight = null; let shownAt = 0;
+  const box = windowed('h-vistazo', t('look'), { onclose: () => { const last = stop; setTimeout(() => last?.(), 280); stop = null; turn += 1; look = null; options.onClose?.(thing.uri); } });
   box.after = () => { const back = thing.el; if (back && shown(back) && back.tabIndex >= 0 && !windows.length) back.focus({ preventScroll: true }); };      // once closed: the browser gives the focus back to where it was before
   const { panel } = box;
   const noFocus = (e) => e.preventDefault();
-  const rect = (node) => { const r = node && shown(node) && node.getBoundingClientRect(); return r && r.width > 8 && r.bottom > 0 && r.top < innerHeight ? r : null; };
-  const grow = (node, back) => {
-    if (!node || reduced()) return null; const a = rect(node.querySelector('hoard-preview,img,canvas,video')) || rect(node); const b = panel.getBoundingClientRect(); if (!a) return null;
-    const small = { transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})`, opacity: 0.35 };
-    return panel.animate(back ? [{ transform: 'none', opacity: 1 }, { ...small, opacity: 0 }] : [small, { transform: 'none', opacity: 1 }], { duration: back ? 150 : 200, easing: 'cubic-bezier(.2,.8,.2,1)', fill: back ? 'forwards' : 'none' });
+  // -- the thing itself goes from its place to the window and back ------------------------------------------------
+  const HERO = '.foto img,.folio img,.v3d,video,.hoja,.onda,.h-tabla,pre,.datos,.sitio,.muestras';
+  /** What the window is about and the box where it is seen. */
+  const hero = () => {
+    const v = panel.querySelector('.ver'); const node = v?.firstElementChild?.shadowRoot?.querySelector(HERO); const r = node && node.getBoundingClientRect(); if (!r || r.width < 8 || r.height < 8) return null;
+    const w = v.getBoundingClientRect(); const left = Math.max(r.left, w.left), top = Math.max(r.top, w.top); return { node, box: new DOMRect(left, top, Math.min(r.right, w.right) - left, Math.min(r.bottom, w.bottom) - top) };
   };
-  panel.style.transformOrigin = '0 0';
-  box.leave = () => { const going = grow(at, true); box.veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }); return going || panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' }); };
+  const fitted = (r, w, h, air = 32) => { const k = Math.min((r.width - air) / w, (r.height - air) / h); return new DOMRect(r.left + (r.width - w * k) / 2, r.top + (r.height - h * k) / 2, w * k, h * k); };
+  const centred = (r, w, h) => new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
+  /** A model is as tall as its view: this is how much bigger it is seen in `v` than in the picture of 4:3 drawn inside `a`. */
+  const grown = (v, a) => Math.min(v.width, v.height) / Math.min(a.height, a.width * 0.75);
+  /** The place of the thing on the page, only while it still shows that thing. */
+  const home = () => { const picture = M?.pictureIn(at); const said = picture && painted.get(picture)?.uri; return picture && (!said || !thing.uri || said === thing.uri) && M.boxOf(picture) ? picture : null; };
+  const paper = (picture) => { const inside = picture.shadowRoot?.querySelector('.pq'); const c = inside && getComputedStyle(inside).backgroundColor; return c && c !== 'rgba(0, 0, 0, 0)' ? c : ''; };
+  const arrive = () => {
+    if (!M || M.still() || !look) return; box.veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: M.CLOSE, easing: 'linear' });
+    const picture = home(); const b = panel.getBoundingClientRect();
+    if (!picture) {                        // a row with nothing to show: the window comes out of it
+      const r = at && M.boxOf(at); if (r) panel.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
+      panel.animate([{ opacity: 0, scale: 0.965 }, { opacity: 1, scale: 1 }], { duration: M.CLOSE, easing: M.CURVE }); return;
+    }
+    panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'linear' });
+    const a = M.boxOf(picture); const h = hero(); const mesh = h?.node.matches('.v3d'); const v = panel.querySelector('.ver').getBoundingClientRect(); const k = mesh ? grown(v, a) : 1;
+    const to = mesh ? centred(v, a.width * k, a.height * k) : h ? h.box : fitted(v, a.width, a.height); const same = mesh || Math.abs(to.width / to.height / (a.width / a.height) - 1) < 0.14;
+    const mine = flight = M.fly(picture, a, to, { layer: box.dialog, plain: same ? false : paper(picture) || true, bare: Boolean(mesh) }); mine.to(to, { then: () => {} });
+    // The picture gives way to the real thing once it is nearly there and there is something to see. Never later than it takes to read this.
+    const real = mesh ? panel.querySelector('.ver').firstElementChild : h?.node; if (real) real.style.opacity = '0'; let given = false; let wipe = null;
+    const swap = () => { if (real) real.style.opacity = ''; if (flight === mine) mine.node.animate({ opacity: 0 }, { duration: 70, easing: 'linear', fill: 'forwards' }).onfinish = () => { mine.end(); if (flight === mine) flight = null; }; };
+    const give = () => {
+      if (given) return; given = true; const now = hero(); if (mesh) for (const n of real.shadowRoot.querySelectorAll('.cot,.cotas,.vistas')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'linear' });
+      if (flight !== mine || !now || mesh) return swap();
+      if (!same) wipe = mine.node.firstChild.animate({ opacity: 0 }, { duration: 45, easing: 'linear', fill: 'forwards' }); mine.to(now.box, { ms: 45, then: swap });      // one takes the place of the other when both are in the same box, and never one text over another
+    };
+    mine.stay = () => { given = true; wipe?.cancel(); }; setTimeout(async () => { while (flight === mine && !shownAt) await new Promise((ok) => { setTimeout(ok, 30); }); await Promise.race([stop?.ready, new Promise((ok) => { setTimeout(ok, 2500); })]); give(); }, 110); setTimeout(give, 3200);
+  };
+  box.leave = (how) => {
+    flight?.stay?.(); const over = (ms) => ({ duration: ms, easing: 'linear', fill: 'forwards' }); box.veil.animate({ opacity: 0 }, over(150));
+    if (how === 'open') { flight?.end(); return panel.animate({ opacity: 0, scale: 1.025 }, { duration: 140, easing: 'cubic-bezier(.3,0,.8,.6)', fill: 'forwards' }); }       // it goes on to its app: forwards, not back
+    const picture = home(); const a = picture && M.boxOf(picture); const h = hero();
+    if (!a || !(flight || h)) { flight?.end(); return panel.animate({ opacity: 0, scale: 0.975 }, { duration: 120, easing: 'cubic-bezier(.4,0,1,.6)', fill: 'forwards' }); }
+    panel.animate({ opacity: 0 }, over(110)); const v = panel.querySelector('.ver').getBoundingClientRect(); const model = !flight && h.node.matches('.v3d') && h.node.width > 2; let back = flight; let to = a;
+    if (model) { const k = 1 / grown(v, a); back = M.fly(h.node, v, v, { layer: box.dialog, bare: true }); to = centred(a, v.width * k, v.height * k); }      // as it was left, turned or not
+    else if (!back) { const same = Math.abs(h.box.width / h.box.height / (a.width / a.height) - 1) < 0.14; back = M.fly(picture, h.box, a, { layer: box.dialog, plain: same ? false : paper(picture) || true, back: true }); }
+    if (h) (model ? panel.querySelector('.ver').firstElementChild : h.node).style.opacity = '0';
+    if (flight) back.node.animate({ opacity: 1 }, over(30)); return back.to(to, { ms: 165, fade: model ? 0.3 : 0, then: back.end });
+  };
   const near = (dir) => {
     if (options.step) return options.step(dir);
     const all = list.length > 1 ? list : visibleThings().map(asThing); const i = all.findIndex((x) => x.uri === thing.uri);
@@ -1213,22 +1328,25 @@ export function preview(what, options = {}) {
   };
   const go = (dir) => {
     const next = near(dir); const to = next && asThing(next); if (!to) return;
-    at = next.from || to.el || at; if (to.el) { to.el.scrollIntoView({ block: 'nearest' }); pressed = to.el; }
+    flight?.end(); flight = null; at = next.from || to.el || at; if (to.el) { to.el.scrollIntoView({ block: 'nearest' }); pressed = to.el; }
     dispatch('hoard-look', { uri: to.uri, el: to.el || null }); draw(to, null);
   };
-  const leaveTo = (run) => () => { box.close(); run(); };
+  const leaveTo = (run, how) => () => { box.close(how); run(); };
   const row = (label, value) => (value ? el('div.d', null, el('span', null, label), el('span', { title: typeof value === 'string' ? value : null }, value)) : null);
   async function draw(next, data) {
-    const mine = ++turn; stop?.(); stop = null; thing = next;
+    const mine = ++turn; const last = stop; stop = null; thing = next; shownAt = 0;
+    // What the page already shows of it is painted at once, and what its app answers later only if it says something else.
+    data = data || thing.preview || paintedIn(at, thing.uri) || null; const guess = data && data !== answer ? data : null; const old = panel.querySelector('.ver'); let slow = 0;
     const name = el('b.corta', null, thing.title || ''); const sub = el('span.t2.corta', { style: 'flex:0 1 auto' }); const kind = el('span', { style: 'display:contents' }, icon(thing.type || thing.kind)); const seg = el('div.h-seg.no-m', { hidden: true });
     const nav = (dir, label, ic) => el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': label, title: label, onpointerdown: noFocus, onclick: () => go(dir) }, icon(ic));
-    const view = el('div.ver', null, el('div.espera', null, el('span.h-carga', null, t('loading')))); const card = el('aside.ficha');
+    const view = !data && old ? old : el('div.ver'); const card = el('aside.ficha');
+    if (data) last?.(); else slow = setTimeout(() => { if (mine !== turn) return; last?.(); view.replaceChildren(el('div.espera', null, el('span.h-carga', null, t('loading')))); }, old ? 140 : 180);
     const button = (title, ic, run) => el('button.h-btn', { type: 'button', onclick: run }, icon(ic), title);
-    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), button(t('open'), 'open', leaveTo(() => openThing(thing))));
+    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), canHear(thing) ? button(t('hear'), 'audio', () => listen([thing])) : null, button(t('open'), 'open', leaveTo(() => openThing(thing), 'open')), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
     panel.replaceChildren(el('div.cab', null, kind, name, sub, el('span.crece'), seg, nav(-1, t('previous'), 'previous'), nav(1, t('next'), 'next'),
       el('button.h-btn.no-m', { type: 'button', onpointerdown: noFocus, onclick: leaveTo(() => askFaustus([thing])) }, t('ask')), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onpointerdown: noFocus, onclick: () => box.close() }, icon('x'))), el('div.cuerpo', null, view, card), acts);
     panel.focus({ preventScroll: true });
-    let one = null; let routes = []; let facts = []; let type = thing.type;
+    let one = null; let routes = []; let facts = []; let earlier = []; let type = thing.type;
     const paintCard = () => {
       if (mine !== turn) return;
       if (one && one.title && !thing.title) { thing.title = one.title; name.textContent = one.title; }
@@ -1239,21 +1357,25 @@ export function preview(what, options = {}) {
         row(t('app'), thing.app ? el('span', { style: 'display:inline-flex;align-items:center;gap:6px' }, mark(thing.app), appName(thing.app)) : ''), row(t('changed'), one?.updated ? when(one.updated) : ''),
         row(t('project'), one?.project?.title), row(t('from'), from ? from.title || appName((parse(from.uri) || {}).app) : ''),
         ...(one?.embedded_in?.length ? [el('h3', null, t('within')), ...one.embedded_in.slice(0, 6).map((x) => el('button.h-fila', { type: 'button', title: x.title, onclick: leaveTo(() => openThing({ uri: x.uri, title: x.title, app: x.app })) }, mark(x.app), el('span.h-crece', null, x.title), el('small', null, appName(x.app))))] : []),
+        ...(earlier.length ? [el('h3', null, t('earlier')), ...earlier.slice(0, 5).map((v) => el('button.h-fila', { type: 'button', title: t('compare'), onclick: () => compareSince(thing, v) }, icon('compare'), el('span.h-crece', null, when(v.since)), v.title && v.title !== thing.title ? el('small', null, v.title) : null))] : []),
         ...(routes.length ? [el('h3', null, t('convert')), ...destinations(routes, [thing]).slice(0, 9).map((r) => el('button.h-fila', { type: 'button', title: [both(r.does), pathOf(r)].filter(Boolean).join('. '), onclick: () => take(r, [thing]) }, icon(r.to), el('span.h-crece', null, labelOf(r)), el('small', null, timeOf(r))))] : [])].filter(Boolean));
     };
     paintCard();
-    if (thing.uri) { thingOf(thing.uri).then((x) => { one = x; paintCard(); }, () => {}); routesOf(thing.uri).then((r) => { routes = r; paintCard(); }, () => {}); }
-    try {
-      data = data || thing.preview || await previewOf(thing.uri); if (mine !== turn) return;
-      if (data.title) { thing.title = thing.title || data.title; name.textContent = thing.title; } type = data.type || type; kind.replaceChildren(icon(type || thing.kind));
+    if (thing.uri) { thingOf(thing.uri).then((x) => { one = x; paintCard(); }, () => {}); routesOf(thing.uri).then((r) => { routes = r; paintCard(); }, () => {}); earlierOf(thing.uri).then((v) => { earlier = v; if (v.length) paintCard(); }); }
+    const put = (data) => {
+      clearTimeout(slow); if (data.title) { thing.title = thing.title || data.title; name.textContent = thing.title; } type = data.type || type; kind.replaceChildren(icon(type || thing.kind));
       const blocks = data.blocks || []; const main = blocks.map((b, i) => [b, i]).filter(([b]) => b.as !== 'facts'); if (main.length) facts = blocks.filter((b) => b.as === 'facts').flatMap((b) => b.items || []);
       const show = (index) => {
-        stop?.(); panel.toggleAttribute('data-bajo', brief(blocks[index])); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
+        if (stop) stop(); else if (!guess) last?.(); panel.toggleAttribute('data-bajo', brief(blocks[index])); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
         [...seg.children].forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.i) === index)));
       };
       if (main.length > 1) { seg.hidden = false; seg.replaceChildren(...main.map(([b, i]) => el('button', { type: 'button', 'data-i': String(i), onpointerdown: noFocus, onclick: () => show(i) }, blockName(b)))); }
-      show(main.length ? main[0][1] : 0); paintCard();
-    } catch (error) { if (mine === turn) view.replaceChildren(el('div.espera', null, el('span', null, error.status === 404 ? t('noPreview') : error.message || t('noPreview')))); }
+      show(main.length ? main[0][1] : 0); shownAt = performance.now(); paintCard();
+    };
+    try {
+      if (data) put(data); if (data && !guess) return;
+      const said = await previewOf(thing.uri); if (mine !== turn) return; if (!guess || JSON.stringify(said.blocks) !== JSON.stringify(guess.blocks)) put(said);
+    } catch (error) { clearTimeout(slow); shownAt ||= performance.now(); if (mine === turn && !guess) view.replaceChildren(el('div.espera', null, el('span', null, error.status === 404 ? t('noPreview') : error.message || t('noPreview')))); }
   }
   box.key = (e) => {
     const node = e.composedPath()[0]; const is = (s) => node instanceof Element && node.matches(s); const key = e.key.toLowerCase();
@@ -1264,10 +1386,10 @@ export function preview(what, options = {}) {
     else if (key === 'arrowright' || key === 'arrowleft') { e.preventDefault(); go(key === 'arrowright' ? 1 : -1); }
     else if (key === 'arrowdown' || key === 'arrowup') { const v = panel.querySelector('.ver'); e.preventDefault(); if (v && v.scrollHeight > v.clientHeight + 4) v.scrollBy({ top: key === 'arrowdown' ? 90 : -90 }); else go(key === 'arrowdown' ? 1 : -1); }
     else if (key === 'pagedown' || key === 'pageup') { const v = panel.querySelector('.ver'); v?.scrollBy({ top: (key === 'pagedown' ? 0.85 : -0.85) * v.clientHeight }); }
-    else if (key === 'enter' && !is('button,a')) { e.preventDefault(); if (!stop?.play?.()) leaveTo(() => openThing(thing))(); }
+    else if (key === 'enter' && !is('button,a')) { e.preventDefault(); if (!stop?.play?.()) leaveTo(() => openThing(thing), 'open')(); }
   };
   look = { close: box.close, show: (next, data, node) => { at = node || next.el || at; draw(next, data); }, get uri() { return thing.uri; }, next: () => go(1), previous: () => go(-1) };
-  loadNames(); draw(thing, answer); styled.then(() => { if (look) grow(at, false); });
+  loadNames(); draw(thing, answer); const mine = look; Promise.all([styled, moving]).then(() => { if (look === mine) arrive(); });
   return look;
 }
 /** Little to see: it gets a smaller window. */
@@ -1279,8 +1401,38 @@ function take(route, things, into) {
   convert(things, { route: route.id, to: route.to, way: route, ...(into ? { into } : {}) });
 }
 
+// ------------------------------------------------------------------------------------------------------------ what can be done
+// The Hub joins a sentence («imprimir el mapa de mi novela»), or a thing, with what every app declares, and answers with
+// plans: what it does, with which thing of the person, through which apps (docs/commons/can.md).
+
+const plansFor = (text, uri, signal, limit = 4) => ask('/api/can', { method: 'POST', body: { q: text, limit, ...(uri ? { uri } : {}) }, signal }).then((d) => (d.plans || []).filter((p) => p.sure));
+const appsIn = (p) => (p.apps || []).map((a) => names[a.id] || shortName(a.name) || appName(a.id)).join(', ');
+/** Start a plan. Which thing, when it was not said, and what only the person knows are asked first. */
+export async function begin(p, { things = null, into = p.into, args = null } = {}) {
+  const list = things || (p.with ? [asThing(p.with)] : p.loose ? [asThing(p.loose)] : []); const asks = p.asks || [];
+  if (p.act === 'convert') { const route = { id: p.id.replace(/^route:/, ''), to: p.gives, to_label: p.gives_label, does: p.does, asks }; take(route, list, into?.uri); return; }
+  if (p.act === 'ask') { askFaustus(list, p.text || both(p.does)); return; }
+  if (!args && asks.some((a) => a.required)) { palette({ things: list, form: { to_label: p.does, asks, submit: (more) => begin(p, { things: list, into, args: more }) } }); return; }
+  const done = await ask('/api/can/start', { method: 'POST', body: { id: p.id, args: args || {}, ...(list[0]?.uri ? { uri: list[0].uri } : {}), ...(into ? { into: into.uri } : {}) } });
+  if (done.url || done.open) window.open(done.url || done.open, '_blank', 'noopener'); else toast(both(p.does), { iconName: 'ok' });
+}
+const whichOf = (p, list, put) => palette({ title: both(p.does), only: list.map((x) => ({ id: 'which:' + x.uri, title: x.title || x.uri, detail: x.app_name ? shortName(x.app_name) : appName(x.app), after: x.updated ? when(x.updated) : '', icon: x.type || x.kind, run: () => begin(p, put(x)) })) });
+/** A plan as a row of the palette. {things}: it is for those; {group}: it goes under what one gets with it. */
+function planRow(p, { things = null, group = null, dim = false } = {}) {
+  const targets = p.targets && p.targets.length > 1 ? p.targets : null; const guess = !things && p.guessed && p.others?.length ? [p.with, ...p.others] : null;
+  const run = targets ? () => whichOf(p, targets, (x) => ({ things, into: x })) : guess ? () => whichOf(p, guess, (x) => ({ things: [asThing(x)] })) : () => begin(p, { things });
+  const words = lang() === 'es' ? { in: 'en', which: 'elegir cuál' } : { in: 'in', which: 'choose which' };
+  const what = things ? '' : guess ? words.which : p.with?.title || p.loose?.url || p.loose?.text || ''; const where = targets ? '' : p.into?.title || '';
+  const slow = p.act === 'convert' && p.time !== 'seconds' && !p.loose; const other = !things && !guess && p.others?.length ? [p.with, ...p.others] : null;
+  return { id: `can:${p.id}:${p.into?.uri || ''}`, group: group || t('actions'), title: p.does, detail: [[what, where && `${words.in} ${where}`].filter(Boolean).join(' '), p.act === 'mode' ? '' : p.act === 'ask' ? 'Faustus' : appsIn(p)].filter(Boolean).join(', '),
+    after: p.act === 'convert' ? timeOf(p) : '', icon: p.act === 'ask' ? 'faustus' : p.into?.type || p.gives || p.with?.type || 'go', hint: (p.steps || []).map(both).join('. '), dim, plan: p,
+    keywords: [allWords(p.gives_label), ALSO[bare(p.gives)], allWords(p.does), appsIn(p), 'convertir convert turn into pasar'].join(' '), run,
+    ...(slow ? { alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(things || [asThing(p.with)], both(p.does), { convert: { to: p.gives, route: p.id.replace(/^route:/, '') } }) } } : other ? { alt: { title: { es: 'Con otra', en: 'With another' }, run: () => whichOf(p, other, (x) => ({ things: [asThing(x)] })) } } : {}) };
+}
+
 // ------------------------------------------------------------------------------------------------------------ Ctrl K: the palette
 
+const WARN = 'M8 2.500 14 13H2zM8 6.500v3M8 11.200v.1';
 const providers = new Map();
 /** provide('mine', async (text, things, signal) => [rows]) adds a source of rows; call what it returns to take it out. */
 export function provide(id, source) { providers.set(id, source); return () => providers.delete(id); }
@@ -1292,39 +1444,57 @@ function actionRows(things) {
     .map((a) => ({ weight: 10, ...a, id: 'app:' + (a.id || allWords(a.title)), group: a.group || pageName(), run: () => a.run(things) }));
 }
 /** palette({things, query, form}) opens it; pressing Ctrl K again closes it. */
-export function palette({ things = null, query = '', form = null, into = null } = {}) {
+export function palette({ things = null, query = '', form = null, into = null, only = null, title = '' } = {}) {
   if (pal) { pal.close(); return null; }
-  let on = things ? (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean) : selected();
-  const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let stepped = false; let asking = null; let routes = []; let apps = []; let formats = []; let found = []; let spots = []; const fromProviders = new Map();
+  let on = only ? [] : things ? (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean) : selected();
+  let plans = []; let goals = null; const spread = new Set();                     // what the sentence asks for, and what can be done with the thing
+  const before = deepActive(); let controller = null; let timer = 0; let rows = []; let active = 0; let moved = false; let stepped = false; let asking = null; let routes = []; let apps = []; let formats = []; let earlier = []; let found = []; let spots = []; const fromProviders = new Map();
   const box = windowed('h-paleta', t('actions'), { onclose: () => { pal = null; controller?.abort(); clearTimeout(timer); if (before && before.isConnected && !look) before.focus?.({ preventScroll: true }); } });
   const { panel } = box;
   const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'lista' }); input.value = query;
   const head = el('div.pal-s'); const listing = el('div.pal-l', { id: 'lista', role: 'listbox' });
+  // Hold Ctrl K, or the microphone, and talk: the same actions, said aloud (voice.js).
+  let talking = false; const hold = async () => { if (talking || isOff('talk')) return; talking = true; let up = false; const lift = (e) => { if (['k', 'control', 'meta'].includes(e.key?.toLowerCase())) up = true; }; addEventListener('keyup', lift, true); const things = on; try { if (!(await canListen())) return; const v = await voice(); if (up) return; box.close(); v.talk({ hold: true, things }); } catch (error) { complain(error); } finally { talking = false; removeEventListener('keyup', lift, true); } };
+  const micro = el('button.h-btn.h-btn-0.h-btn-i.micro', { type: 'button', hidden: true, 'data-hoard-talk': 'on', 'aria-label': t('talk'), title: t('talk') }, icon('mic')); const field = el('div.pal-e', null, input, micro);
+  canListen().then(async (can) => { if (!can) return; const v = await voice(); micro.hidden = false; v.holds(micro, { start: (held) => { const things = on; if (pal) box.close(); v.talk({ hold: held, things }); }, end: () => v.talking()?.release(), cancel: () => v.talking()?.cancel() }); }).catch(() => {});
   const lead = () => on.find((x) => x.uri || x.path || x.url || x.text);
   const header = () => {
-    input.placeholder = on.length ? t('placeholder') : t('placeholderAll'); input.setAttribute('aria-label', input.placeholder); head.hidden = !on.length; if (!on.length) return;
-    head.replaceChildren(icon(on[0].type || on[0].kind), el('span.corta', { style: 'color:var(--hoard-tinta)' }, on.length === 1 ? on[0].title || appName(on[0].app) : t('things', on.length)), on.length === 1 && on[0].app ? el('span', null, appName(on[0].app)) : '',
+    input.placeholder = title || (on.length ? t('placeholder') : t('placeholderAll')); input.setAttribute('aria-label', input.placeholder); head.hidden = !on.length; if (!on.length) return;
+    head.replaceChildren(icon(on[0].type || on[0].kind), el('span.corta', { style: 'color:var(--hoard-tinta)' }, on.length === 1 ? on[0].title || appName(on[0].app) : t('things', on.length)), on.length === 1 && on[0].app ? el('span', null, appName(on[0].app)) : on[0].from ? el('span.corta', null, both(on[0].from)) : '',
       el('button.h-btn.h-btn-0', { type: 'button', title: t('unselect'), 'aria-label': t('unselect'), onclick: () => drop() }, icon('x')));
   };
-  const drop = () => { on = []; routes = []; formats = []; spots = []; header(); later(); render(); input.focus(); };
+  const drop = () => { on = []; routes = []; formats = []; spots = []; earlier = []; goals = null; plans = []; header(); later(); render(); input.focus(); };
   const collect = () => {
-    const text = input.value.trim(); const out = []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
-    for (const r of on.length ? destinations(routes, on) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
+    const text = input.value.trim(); const out = way ? [{ id: 'back', group: t('goto'), title: wayText(), detail: wayFrom(), icon: 'previous', keys: BACK_KEYS(), keywords: 'volver atras regresar anterior back return', weight: on.length ? -1 : 20, run: goBack }] : []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
+    if (only) return only;
+    const said = new Set(plans.map((p) => p.id + (p.into?.uri || '')));
+    plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length ? on : null }), always: true, weight: 62 - i * 3 }));
+    // Used first in each group; what was never tried behind it, in sight. The first few of each, and the rest at a press.
+    for (const g of on.length && goals ? goals : []) {
+      const used = g.plans.some((p) => p.used); const list = g.plans.filter((p) => !said.has(p.id + (p.into?.uri || ''))); const cut = text || spread.has(g.id) || list.length <= 5 ? list.length : 4;
+      list.slice(0, cut).forEach((p) => out.push({ ...planRow(p, { things: on, group: g.name, dim: used && !p.used }), weight: 8 + Math.min(6, 2 * p.used) }));
+      if (cut < list.length) out.push({ id: 'more:' + g.id, group: g.name, title: lang() === 'es' ? `${list.length - cut} más` : `${list.length - cut} more`, icon: 'down', dim: true, stay: true, run: () => spread.add(g.id) });
+    }
+    for (const r of on.length && !goals ? destinations(routes, on) : []) out.push({ id: 'to:' + r.id, group: t('convert'), title: labelOf(r), detail: pathOf(r), after: timeOf(r), icon: r.to, hint: both(r.does), weight: 8, keywords: [allWords(r.to_label), ALSO[bare(r.to)], allWords(r.does), 'convertir convert turn into pasar'].join(' '),
       run: () => take(r, on), alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(on, `${t('convert')}: ${labelOf(r)}. ${both(r.does)}`, { convert: { to: r.to, route: r.id }, way: r }) } });
     out.push(...actionRows(on));
     for (const p of on.length ? spots : []) out.push({ id: 'into:' + p.uri, group: t('add'), title: p.title, detail: [appName(p.app), both(p.route.does)].filter(Boolean).join(', '), icon: p.type, hint: both(p.route.does), weight: 3, keywords: [allWords(p.route.does), ALSO[bare(p.type)], 'anadir meter add into'].join(' '), run: () => take(p.route, on, p.uri) });
     if (on.length) out.push(
       one && (one.uri || one.preview) && { id: 'look', title: t('look'), icon: 'eye', keys: t('space'), keywords: 'ver vista previa mirar preview look view', run: () => preview(one) },
       one && one.uri && !one.page && { id: 'open', title: one.app && one.app !== info.app ? t('openIn', appName(one.app)) : t('open'), icon: 'open', keywords: 'abrir ir open go', run: () => openThing(one) },
+      on.length === 2 && on.every((x) => x.uri || x.text) && { id: 'compare', title: t('compare'), detail: on.map((x) => x.title).filter(Boolean).join(', '), icon: 'compare', weight: 9, keywords: 'comparar diferencias cambios antes despues compare diff changes before after', run: () => compareThings(...on) },
+      one && one.uri && earlier.length > 0 && { id: 'changed', title: t('changedIn'), detail: t('since', when(earlier[0].since)), icon: 'compare', keywords: 'comparar diferencias cambios antes version anterior historia compare diff changes before earlier history', run: () => compareSince(one, earlier[0]) },
+      ...(one && (one.uri || one.text) ? held.map(heldThing).filter((x) => (x.uri || x.text) && x.uri !== one.uri).slice(0, 4).map((x) => ({ id: 'compare:' + x.tray, title: t('compareWith', x.title || appName(x.app)), icon: 'compare', keywords: 'comparar diferencias bandeja compare diff tray', quiet: true, run: () => compareThings(x, one) })) : []),
       { id: 'ask', title: t('ask'), icon: 'faustus', keywords: 'preguntar chat ayuda ask help agente', run: () => askFaustus(on, '') },
       movable.some((x) => x.uri || g.prepare) && { id: 'night', title: t('tonight'), icon: 'moon', keywords: 'noche turno terminar acabar night later finish luego', run: () => tonight(on) },
+      movable.some((x) => canHear(x, one ? formats : [])) && { id: 'listen', title: t('hear'), icon: 'audio', keywords: 'escuchar oir audio podcast leer voz alta camino lista viaje luego listen later hear read aloud road', run: () => listen(movable) },
       movable.length > 0 && !isOff('tray') && !on[0].tray && { id: 'tray', title: t('toTray'), icon: 'tray', keywords: 'bandeja guardar llevar mover tray keep carry move', run: () => tray.add(on) },
       one && one.uri && { id: 'copy', title: t('copy'), icon: 'copy', keywords: 'copiar enlace direccion copy link address', run: () => copy(one.uri) },
       ...(one ? formats.map((f) => ({ id: 'save:' + f, title: t('save', nameOf(f)), icon: 'save', keywords: `guardar descargar exportar bajar save download export ${f} ${ALSO[bare(f)] || ''}`, weight: -4, quiet: true, run: () => saveAs(one, f) })) : []));
     const listed = new Set(found.map((r) => r.uri)); for (const list of fromProviders.values()) out.push(...list.filter((r) => !(r.thing?.uri && listed.has(r.thing.uri))));
     for (const a of apps) if (a.id !== info.app) out.push({ id: 'app-' + a.id, group: t('goto'), title: shortName(a.name), icon: mark(a.id), detail: both(a.tagline || a.short || ''), keywords: `${a.id} ${allWords(a.description || '')} app`, weight: -2, quiet: on.length > 0, run: () => openApp(a.id) });
     out.push(...found);
-    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri || g.prepare) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
+    if (text && !text.startsWith('>')) out.push({ id: 'ask-text', title: t('askQ', text), icon: 'faustus', always: true, weight: /^¿|\?$/.test(text) ? 60 : -90, run: () => askFaustus(on, text) }, on.some((x) => x.uri || g.prepare) && { id: 'night-text', title: t('tonightQ', text), icon: 'moon', always: true, weight: -91, run: () => tonight(on, text) });
     return out.filter(Boolean);
   };
   const rank = (row, words, whole) => {
@@ -1343,13 +1513,13 @@ export function palette({ things = null, query = '', form = null, into = null } 
     const nodes = []; for (const [name, items] of groups) { nodes.push(el('h4', null, name)); for (const r of items) nodes.push(line2(r, i++)); }
     if (!rows.length) nodes.push(el('div.nada', null, controller ? el('span.h-carga', null, t('loading')) : t('none'))); listing.replaceChildren(...nodes); marker(!keep);
   }
-  const line2 = (r, i) => el('div.h-fila' + (r.piece ? '.dos' : ''), { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: () => { if (active !== i) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
-    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', null, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: r.alt.keys || `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')), r.piece ? passage(r.piece) : null);
+  const line2 = (r, i) => el('div.h-fila' + (r.piece ? '.dos' : ''), { role: 'option', id: 'o' + i, title: r.hint || null, 'data-peligro': r.danger ? '' : null, onpointermove: (e) => { if (active !== i && (e.movementX || e.movementY)) { active = i; moved = true; marker(true); } }, onclick: () => pick(i) },
+    r.icon instanceof Element ? r.icon.cloneNode(true) : icon(r.icon || 'go'), el('b', { style: r.dim ? 'color:var(--hoard-tinta-2);font-weight:400' : null }, both(r.title)), el('span.tras', null, both(r.detail || '')), r.after ? el('small', null, r.after) : null, r.badge ? el('span.h-ins', null, both(r.badge)) : null, r.alt?.title ? el('button.h-btn.h-btn-0.otra', { type: 'button', tabindex: '-1', title: r.alt.keys || `${lang() === 'es' ? 'Mayús' : 'Shift'} ${t('enter')}`, onclick: (e) => { e.stopPropagation(); pick(i, true); } }, both(r.alt.title)) : null, r.keys ? el('span.h-tecl', null, r.keys) : el('span.h-tecl.intro', null, t('enter')), r.piece ? passage(r.piece) : null);
   function marker(quiet) { [...listing.querySelectorAll('.h-fila')].forEach((x, i) => { x.setAttribute('aria-selected', String(i === active)); if (i === active && !quiet) x.scrollIntoView({ block: 'nearest' }); }); input.setAttribute('aria-activedescendant', rows.length ? 'o' + active : ''); }
   const act = (run) => { box.close(); try { Promise.resolve(run()).catch(complain); } catch (error) { complain(error); } };
   const back = () => { if (asking) { asking.replaceWith(listing); asking = null; } input.hidden = false; input.focus(); render(); };
   const pick = (i, other = false) => {
-    const r = rows[i]; if (!r) return; const run = other && r.alt ? r.alt.run : r.run; if (!r.confirm) { act(run); return; }
+    const r = rows[i]; if (!r) return; if (r.stay) { r.run(); render(); input.focus(); return; } const run = other && r.alt ? r.alt.run : r.run; if (!r.confirm) { act(run); return; }
     asking = el('div.pide', null, el('b', null, both(r.confirm)), el('div.h-pie', null, el('button.h-btn', { type: 'button', onclick: back }, t('cancel')), el('button.h-btn' + (r.danger ? '.h-btn-x.h-lleno' : '.h-btn-1'), { type: 'button', onclick: () => act(run) }, both(r.confirmLabel || r.title)))); listing.replaceWith(asking); asking.querySelector('.h-pie').lastChild.focus();
   };
   const showForm = (route) => {
@@ -1369,12 +1539,13 @@ export function palette({ things = null, query = '', form = null, into = null } 
   };
   /** What has to be asked for: the page's providers, the family's things and, a little later, everything else it holds. */
   function later() {
-    controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
+    if (only) return; controller?.abort(); const mine = new AbortController(); controller = mine; const text = input.value.trim(); let open = 1;
     const settle = () => { open -= 1; if (!open && controller === mine) { controller = null; render(); } };
     const load = (promise, put) => { open += 1; Promise.resolve(promise).then((v) => { if (controller === mine) { put(v); render(); } }).catch(() => {}).finally(settle); };
     const from = lead(); const many = text.length >= 2;
     if (from) load(ask(`/api/materials/places?limit=${many ? 8 : 5}&${from.uri ? 'uri=' + q(from.uri) : 'from=' + q(from.type || (from.url ? 'link/url' : 'text/plain'))}${many ? '&q=' + q(text) : ''}`, { signal: mine.signal }), (d) => { const more = d.places || []; spots = many ? [...more, ...spots.filter((x) => !more.some((y) => y.uri === x.uri))] : more; });
     for (const [id, source] of providers) load((async () => source(text, on, mine.signal))(), (v) => fromProviders.set(id, (v || []).map((r, i) => ({ weight: 4, id: `${id}:${i}`, ...r }))));
+    if (text.length >= 4) load(plansFor(text, on.length === 1 ? on[0].uri : '', mine.signal), (list) => { plans = list; }); else plans = [];
     if (text.length >= 2) {
       const find = () => ask('/api/find', { method: 'POST', body: { q: text, limit: 8 }, signal: mine.signal }).catch((error) => { if (error.status === 404) return ask(`/api/things?limit=8&q=${q(text)}`, { signal: mine.signal }); throw error; });
       const put = (d) => {
@@ -1391,9 +1562,9 @@ export function palette({ things = null, query = '', form = null, into = null } 
     } else found = [];
     settle();
   }
-  input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); render(); clearTimeout(timer); timer = setTimeout(later, 80); });
+  input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); plans = []; render(); clearTimeout(timer); timer = setTimeout(later, 80); });
   box.key = (e) => {
-    const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); box.close(); return; } if (asking || e.isComposing) return;
+    const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); if (!e.repeat) box.close(); else if (!input.value && !asking) hold(); return; } if (asking || e.isComposing) return;
     if (key === 'arrowdown' || key === 'arrowup') { e.preventDefault(); moved = stepped = true; if (rows.length) active = (active + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length; marker(); }
     else if (key === 'tab') { e.preventDefault(); const starts = rows.map((r, i) => (i === 0 || groupOf(rows[i - 1]) !== groupOf(r) ? i : -1)).filter((i) => i >= 0); if (!starts.length) return; const now = starts.filter((i) => i <= active).length - 1; active = starts[(now + (e.shiftKey ? -1 : 1) + starts.length) % starts.length]; moved = true; marker(); }
     else if (key === 'enter') { e.preventDefault(); pick(active, e.shiftKey); }
@@ -1402,15 +1573,24 @@ export function palette({ things = null, query = '', form = null, into = null } 
     else if (e.target !== input && key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) input.focus();
   };
   box.escape = () => { if (asking && !form) { back(); return true; } return false; };
-  panel.append(head, input, listing); header(); render(); input.focus(); input.select();
-  pal = { close: box.close, input };
+  panel.append(head, field, listing); header(); render(); input.focus(); input.select();
+  /** What can be done with what is in front, asked for once it is known. */
+  const learn = () => {
+    const one = lead(); const mine = on; const put = (does) => (v) => { if (on === mine) { does(v); header(); render(); } };
+    if (one && one.uri) {
+      routesOf(one.uri).then(put((r) => { routes = r; }), () => {});
+      ask('/api/can?uri=' + q(one.uri)).then(put((d) => { if (d.groups?.length) goals = d.groups; }), () => {});     // an older Hub does not say: the routes stay
+      if (on.length === 1) thingOf(one.uri).then(put((x) => { formats = x.formats || []; one.title = one.title || x.title; one.type = one.type || x.type; }), () => {});
+      if (on.length === 1) earlierOf(one.uri).then(put((v) => { earlier = v; }), () => {});
+    } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then(put((d) => { routes = d.routes || []; }), () => {});
+  };
+  /** Something else comes in front while it is open: what is written stays, and the first row is the first again. */
+  const take = (list) => { on = (list || []).map(asThing).filter(Boolean); routes = []; formats = []; earlier = []; goals = null; plans = []; if (!stepped) { active = 0; moved = false; } header(); render(); learn(); later(); };
+  pal = { close: box.close, input, take, things: () => on };
   if (form) { showForm(form); return pal; }
+  if (only) return pal;
   loadNames().then((list) => { apps = list; if (pal) { header(); render(); } });
-  const one = lead();
-  if (one && one.uri) {
-    routesOf(one.uri).then((r) => { routes = r; render(); }, () => {});
-    if (on.length === 1) thingOf(one.uri).then((x) => { formats = x.formats || []; one.title = one.title || x.title; one.type = one.type || x.type; header(); render(); }, () => {});
-  } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then((d) => { routes = d.routes || []; render(); }, () => {});
+  learn();
   later(); ask('/api/find').catch(() => {});                              // the model of meaning is ready by the time there are words
   return pal;
 }
@@ -1422,10 +1602,12 @@ let held = []; let trayBox = null; let trayOpen = false; let dragging = null; le
 const trayPost = (what, body = {}) => ask('/api/tray/' + what, { method: 'POST', body }).then((d) => { rev = d.rev || ''; setTray(d.items || []); return d; });
 export const tray = {
   items: () => held.map((x) => ({ ...x })),
-  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
+  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } else soon(); } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
   async add(things) {
     let list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
-    if (list.length) try { list = await prepared(list, 'tray'); await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); } catch (error) { complain(error); }
+    // What is seen of each thing sets off from where it is. It is not moved: a copy of its picture travels to the place it now has below.
+    const setOff = M && !M.still() ? list.slice(0, 6).map((x) => { const picture = M.pictureIn(look && x.uri === look.uri ? null : x.el); const r = picture && M.boxOf(picture); if (x.uri && r) lately.set(x.uri, paintedIn(picture)); return r ? { uri: x.uri, flight: null, picture, r } : null; }).filter(Boolean) : [];
+    if (list.length) try { list = await prepared(list, 'tray'); await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); setOff.forEach(carry); } catch (error) { complain(error); }
     return tray.items();
   },
   async addFiles(files) {
@@ -1434,10 +1616,31 @@ export const tray = {
   },
   remove: (id) => trayPost('remove', { id }).catch(complain),
   async clear() { const n = held.length; if (!n) return; try { await trayPost('clear'); toast(`${t('tray')}: ${t('things', n)}`, { iconName: 'trash', actions: [{ title: t('undo'), run: () => trayPost('undo').catch(complain) }] }); } catch (error) { complain(error); } },
-  open() { clearTimeout(glow); trayOpen = true; drawTray(); }, close() { clearTimeout(glow); trayOpen = false; drawTray(); },
+  open() { clearTimeout(glow); trayOpen = true; drawTray(); },
+  close() {
+    clearTimeout(glow); trayOpen = false; if (!M || M.still() || dragging || !trayBox?.classList.contains('abierta')) { drawTray(); return; }
+    const down = trayBox.animate({ translate: '0px 68px' }, { duration: M.CLOSE, easing: 'cubic-bezier(.4,0,.7,.4)', fill: 'forwards' }); down.onfinish = () => { down.cancel(); drawTray(); };
+  },
 };
+/** The previews of what has just been left, so its place below is painted when it lands. */
+const lately = new Map();
+/** Once the tray has its place for it, the picture goes there and becomes it. */
+function carry({ uri, picture, r }) {
+  const item = held.find((x) => x.uri === uri); const place = item && trayBox?.querySelector(`[data-id="${CSS.escape(item.id)}"] .mm`); const b = place && place.getBoundingClientRect(); if (!b || !b.width || !picture.isConnected) return;
+  const sliding = parseFloat((getComputedStyle(trayBox).translate || '').split(' ')[1]) || 0; const to = new DOMRect(b.left, b.top - sliding, b.width, b.height);
+  place.style.opacity = '0'; const flight = M.fly(picture, M.boxOf(picture) || r, to, { layer: raiz }); flight.to(to, { ms: 230, then: () => { place.style.opacity = ''; flight.node.animate({ opacity: 0 }, { duration: 60, fill: 'forwards' }).onfinish = flight.end; setTimeout(flight.end, 120); } });
+}
+/** The jobs put away in the bottom edge: {handle} by its bar. Pressing one brings its notice back. */
+const folded = new Map();
+function foldJob(handle) {
+  if (handle.folded) folded.set(handle, el('button.asa.marcha', { type: 'button', title: handle.node.querySelector('.corta')?.textContent || t('working'), 'aria-label': handle.node.querySelector('.corta')?.textContent || t('working'), onclick: () => handle.unfold() }, handle.bar, handle.time)); else folded.delete(handle);
+  drawTray(); return folded.get(handle) || null;
+}
 let channel = null; try { channel = new BroadcastChannel('hoard-tray'); channel.onmessage = () => tray.refresh(); } catch { /* one window */ }
-function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
+// What has just been left is still being read: it is asked again until it says where it would go.
+let reading = 0;
+function soon() { clearTimeout(reading); if (!doc.hidden && held.some((x) => !x.uri && !x.goes && Date.now() / 1000 - x.added < 12)) reading = setTimeout(() => tray.refresh(), 800); }
+function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; soon(); if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
 function flash() { trayOpen = true; drawTray(); clearTimeout(glow); glow = setTimeout(() => { if (!trayBox?.matches(':hover,:focus-within') && !dragging) tray.close(); }, 2600); }
 const heldThing = (item) => ({ ...(item.uri ? asThing({ uri: item.uri, title: item.title, type: item.type }) : { title: item.title || '', type: item.type || '', app: '', text: item.text, url: item.url, path: item.path }), tray: item.id, ...(item.preview ? { preview: prefixed(item.preview) } : {}) });
 /** On a phone the folded tray stands on the app's own bar of destinations, not over it. */
@@ -1450,29 +1653,48 @@ function above() {
   return '';
 }
 function drawTray() {
-  const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging);
+  const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging || folded.size > 0);
+  raiz?.style.setProperty('--sube-vuelta', !wanted ? '0px' : trayOpen || dragging ? '100px' : '44px');
   if (!wanted) { trayBox?.remove(); trayBox = null; toasts?.style.removeProperty('--sube'); return; }
   layer(); if (!trayBox) { trayBox = el('div.bandeja.h-suelto', { role: 'region', 'aria-label': t('tray') }); raiz.append(trayBox); wireTray(trayBox); }
-  const open = trayOpen || Boolean(dragging); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
-  if (!open) { trayBox.replaceChildren(el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length)))); return; }
-  const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.id, n])); const pieces = held.map((item) => had.get(item.id) || piece(item));
-  trayBox.replaceChildren(el('div.cosas', null, pieces.length ? pieces : el('div.suelta', null, icon('tray'), t('drop'))), el('div.lado', null, el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('fold'), 'aria-label': t('fold'), onclick: () => tray.close() }, icon('down')), held.length ? el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('clear'), 'aria-label': t('clear'), onclick: () => tray.clear() }, icon('trash')) : null));
+  const open = (trayOpen && (held.length > 0 || !folded.size)) || Boolean(dragging); const was = trayBox.classList.contains('abierta'); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
+  if (open !== was && M && !M.still()) { for (const a of trayBox.getAnimations()) a.cancel(); if (open) trayBox.animate([{ translate: '0px 68px' }, { translate: '0px 0px' }], { duration: M.MOVE, easing: M.CURVE }); }
+  if (!open) { trayBox.replaceChildren(...[held.length ? el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length))) : null, ...folded.values()].filter(Boolean)); return; }
+  const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.k, n])); const pieces = held.map((item) => had.get(faceOf(item)) || piece(item));
+  const put = () => trayBox.replaceChildren(el('div.cosas', null, pieces.length ? pieces : el('div.suelta', null, icon('tray'), t('drop'))), el('div.lado', null, el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('fold'), 'aria-label': t('fold'), onclick: () => tray.close() }, icon('down')), held.length ? el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('clear'), 'aria-label': t('clear'), onclick: () => tray.clear() }, icon('trash')) : null));
+  if (was && M) M.flip(() => [...trayBox.querySelectorAll('.pz')], put, { ms: M.CLOSE, born: true }); else put();
 }
+/** What a piece looks like: when it changes (it says where it goes, it has become a thing) it is drawn again. */
+const faceOf = (item) => [item.id, item.uri, item.goes?.app, item.goes?.placing].join('|');
 function piece(item) {
   const thing = heldThing(item); const mini = el('hoard-preview', { small: true, fill: true, style: 'display:block;width:100%;height:100%' });
-  if (thing.preview) mini.data = thing.preview; else mini.setAttribute('uri', thing.uri || '');
+  const known = thing.preview || lately.get(thing.uri); if (known) mini.data = known; else mini.setAttribute('uri', thing.uri || '');
   const at = (id) => trayBox?.querySelector(`[data-id="${CSS.escape(id)}"]`) || null;
   const view = () => preview(thing, { from: node, step: (() => { let i = held.findIndex((x) => x.id === item.id); return (dir) => { const next = held[i + dir]; if (!next) return null; i += dir; return { ...heldThing(next), from: at(next.id) }; }; })() });
-  const node = el('div.pz', { tabindex: '0', role: 'button', 'data-id': item.id, title: item.title || '', draggable: 'true', ondblclick: () => openThing(thing), onclick: (e) => { if (e.target.closest('.qt')) return; if (coarse()) view(); else node.focus(); },
+  const node = el('div.pz', { tabindex: '0', role: 'button', 'data-id': item.id, 'data-k': faceOf(item), title: item.title || '', draggable: 'true', ondblclick: () => openThing(thing), onclick: (e) => { if (e.target.closest('.qt,.va')) return; if (coarse()) view(); else node.focus(); },
     oncontextmenu: (e) => { e.preventDefault(); palette({ things: [thing] }); },
     onkeydown: (e) => {
-      const key = e.key.toLowerCase(); if (e.target.closest('.qt')) return; let took = true;
+      const key = e.key.toLowerCase(); if (e.target.closest('.qt,.va')) return; let took = true;
       if (key === ' ') view(); else if (key === 'delete' || key === 'backspace') tray.remove(item.id); else if (key === 'enter') openThing(thing); else if ((e.ctrlKey || e.metaKey) && key === 'k') palette({ things: [thing] });
       else if (key === 'arrowright' || key === 'arrowleft') (key === 'arrowright' ? node.nextElementSibling : node.previousElementSibling)?.focus(); else if (key === 'escape') tray.close(); else took = false;
       if (took) { e.preventDefault(); e.stopPropagation(); }
-    } }, el('div.mm', null, mini), el('div.nm', null, thing.app ? mark(thing.app) : null, el('span.corta', null, item.title || typeName(item.type))), el('button.qt', { type: 'button', 'aria-label': t('remove'), title: t('remove'), onclick: () => tray.remove(item.id) }, icon('x')));
+    } }, el('div.mm', null, mini), el('div.nm', null, thing.app ? mark(thing.app) : null, el('span.corta', null, item.title || typeName(item.type))), goesTo(item), el('button.qt', { type: 'button', 'aria-label': t('remove'), title: t('remove'), onclick: () => tray.remove(item.id) }, icon('x')));
   node.addEventListener('dragstart', (e) => { e.stopPropagation(); startDrag(e, [thing]); });
   return node;
+}
+/** A loose piece says where it would go (`goes`, from the Hub's capture door): one touch takes it there. */
+function goesTo(item) {
+  const to = item.goes; if (!to?.app || item.uri) return null; const label = to.label?.[lang()] || to.app_name;
+  const go = async (e) => {
+    e.stopPropagation(); e.currentTarget.disabled = true;
+    try {
+      const { entry } = await ask('/api/capture/place', { method: 'POST', body: { id: to.entry, wait: 15 } }); const got = (entry?.placed || []).find((p) => p.state === 'done');
+      if (got) toast(`${item.title || label}: ${got.app_name}`, { iconName: 'ok', actions: [...(got.uri ? [{ title: t('open'), run: () => openThing(asThing({ uri: got.uri, title: got.title })) }] : []), { title: t('undo'), run: () => ask('/api/capture/undo', { method: 'POST', body: { id: to.entry } }).then(() => tray.refresh()).catch(complain) }] });
+      else if (entry?.error || entry?.ask) complain(new Error(entry.error || entry.ask.text[lang()]));
+    } catch (error) { complain(error); }
+    tray.refresh();
+  };
+  return el('button.va', { type: 'button', title: label, 'aria-label': label, disabled: to.placing ? '' : null, onclick: go, ondblclick: (e) => e.stopPropagation() }, mark(to.app), el('span.corta', null, to.app_name));
 }
 function wireTray(node) {
   const takes = (e) => !dragging?.tray && [...(e.dataTransfer?.types || [])].some((x) => x === DRAG_TYPE || x === 'Files' || x === 'text/plain' || x === 'text/uri-list');
@@ -1483,6 +1705,78 @@ function wireTray(node) {
     if (things.length) tray.add(things); else if (files.length) tray.addFiles(files); else if (web) tray.add([{ url: web.trim(), title: words && words !== web ? words.slice(0, 120) : hostOf(web), type: 'link/url' }]); else if (words.trim()) tray.add([{ text: words, title: words.trim().slice(0, 60), type: 'text/plain' }]);
   });
 }
+
+// ------------------------------------------------------------------------------------------------------------ the way back
+
+const pageHere = () => location.pathname + location.search + location.hash;
+/** A selector that finds the same box again after the page has been loaded once more. */
+function pathTo(node) {
+  const steps = [];
+  for (let n = node; n && n !== doc.body && n !== root && steps.length < 12; n = n.parentElement) {
+    if (n.id && !/\d{4}/.test(n.id)) { steps.unshift('#' + CSS.escape(n.id)); return steps.join('>'); }
+    steps.unshift(`${n.localName}:nth-child(${[...(n.parentElement?.children || [])].indexOf(n) + 1})`);
+  }
+  return 'body>' + steps.join('>');
+}
+function headline() {
+  const name = plain(pageName()); const own = (x) => { const w = plain(x); return !w || w === name || w === plain(info.name) || w === info.app; };
+  return String(doc.title || '').split(/\s+[·|—–-]\s+/).filter((x) => !own(x))[0] || (doc.querySelector('main h1,h1')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}
+/** Where the person is: what whoever opens something sends with it, so that there is a way back. `from` is what was pressed. */
+export function here(from = null) {
+  const at = from instanceof Element ? from : pressed && shown(pressed) ? pressed : deepActive();
+  let said = null; try { said = typeof g.place === 'function' ? g.place() : null; } catch { said = null; }
+  const thing = pageThing(); const scroll = [];
+  for (let n = at instanceof Element ? at : null; n && scroll.length < 6; n = n.parentElement || n.getRootNode()?.host) if (n.scrollTop > 0 && n !== root && n !== doc.body) scroll.push([pathTo(n), Math.round(n.scrollTop)]);
+  if (scrollY > 0) scroll.push(['', Math.round(scrollY)]);
+  return { page: pageHere(), title: said?.title || thing?.title || headline() || undefined, uri: said?.uri || thing?.uri, view: said?.view, row: at instanceof Element ? asThing(at)?.uri : undefined, scroll: scroll.length ? scroll : undefined };
+}
+let way = null; let wayBox = null; let askedAt = 0; let askedPage = '';
+const session = { get(k) { try { return JSON.parse(sessionStorage.getItem('hoard-back.' + k)); } catch { return null; } }, set(k, v) { try { if (v == null) sessionStorage.removeItem('hoard-back.' + k); else sessionStorage.setItem('hoard-back.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
+const BACK_KEYS = () => (lang() === 'es' ? 'Alt+Mayús+V' : 'Alt+Shift+V');
+const wayText = () => {
+  const o = way?.origin || {}; if (o.view === 'search') return t('backSearch', o.title); if (o.title) return t('backTitle', o.title);
+  if (o.app !== 'hub') return t('backTo', shortName(o.app_name || o.app));
+  return t('backTo', /^\/#(?!mesa|hub\/home)/.test(o.page || '') ? 'Hub' : t('desk'));
+};
+const wayFrom = () => { const o = way?.origin || {}; return o.title && o.view !== 'search' ? (o.app === 'hub' ? 'Hub' : shortName(o.app_name || o.app)) : ''; };
+function drawWay() {
+  if (!way || isOff('back') || nested) { wayBox?.remove(); wayBox = null; return; }
+  layer(); if (!wayBox) { wayBox = el('div.vuelta.h-suelto', { role: 'navigation' }); raiz.append(wayBox); }
+  const words = wayText(); wayBox.setAttribute('aria-label', words);
+  wayBox.replaceChildren(el('button', { type: 'button', title: `${words} · ${BACK_KEYS()}`, 'aria-keyshortcuts': 'Alt+Shift+V', onclick: goBack }, icon('previous'), el('span.corta', null, words), wayFrom() ? el('span.t3', null, wayFrom()) : null),
+    el('button', { type: 'button', title: t('backHide'), 'aria-label': t('backHide'), onclick: () => forgetWay() }, icon('x')));
+}
+function forgetWay() { if (way) session.set('left', [...(session.get('left') || []), way.id].slice(-30)); way = null; session.set('way', null); drawWay(); }
+/** Back to where this was opened from: its window comes forward; with no window to bring, this page follows. */
+export async function goBack() {
+  if (!way) return false; const { id } = way;
+  try { const got = await ask('/api/arrival/back', { method: 'POST', body: { id, mode: coarse() ? 'page' : undefined } }); forgetWay(); if (!got.opened && got.url) location.assign(got.url); return true; } catch (error) { if (error.status === 404) forgetWay(); complain(error); return false; }
+}
+const later_ = (find, ms = 8000) => new Promise((resolve) => {
+  const now = find(); if (now) { resolve(now); return; }
+  const done = (value) => { eye.disconnect(); clearTimeout(end); resolve(value); };
+  const eye = new MutationObserver(() => { const hit = find(); if (hit) done(hit); }); eye.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-hoard-thing'] }); const end = setTimeout(() => done(null), ms);
+});
+const nodeOf = (uri) => { const all = [...doc.querySelectorAll(`[data-hoard-thing="${CSS.escape(uri)}"]`)].filter(shown); return all.find((n) => n.matches('[tabindex],a,button')) || all[0] || null; };
+const inSight = (node) => { const r = node.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.height > 0; };
+function glint(node) { if (reduced() || !node.animate) return; node.animate([{ boxShadow: 'inset 0 0 0 100vmax color-mix(in srgb,var(--hoard-acento,#ecb84f) 22%,transparent)' }, { boxShadow: 'inset 0 0 0 100vmax transparent' }], { duration: 900, easing: 'ease-out' }); }
+/** The page as it was left: the scroll of its boxes, then the row in sight with the focus on it. */
+async function putBack({ row, scroll }) {
+  for (const [path, top] of scroll || []) if (path) later_(() => { const n = doc.querySelector(path); return n && n.scrollHeight >= top + n.clientHeight - 2 ? n : null; }, 4000).then((n) => { if (n) n.scrollTop = top; }); else later_(() => (root.scrollHeight >= top + innerHeight - 2 ? root : null), 4000).then((n) => { if (n) scrollTo(0, top); });
+  const node = row && await later_(() => nodeOf(row)); if (!node) return;
+  if (!inSight(node)) node.scrollIntoView({ block: 'center' }); if (!node.contains(deepActive())) node.focus?.({ preventScroll: true }); pressed = node; glint(node);
+}
+async function lookBack(force = false) {
+  if (isOff('back') || nested || doc.hidden) return; const page = pageHere(); if (!force && page === askedPage && Date.now() - askedAt < 1500) return; askedPage = page; askedAt = Date.now();
+  const got = await ask(`/api/arrival?app=${q(info.app)}&page=${q(page)}`).catch(() => null); if (!got) return;
+  const back = got.returned; if (back && !(session.get('back') || []).includes(back.id)) { session.set('back', [...(session.get('back') || []), back.id].slice(-30)); putBack(back); }
+  if (!got.found || got.id === way?.id || (session.get('left') || []).includes(got.id)) return;
+  way = { id: got.id, uri: got.uri, ts: got.ts, origin: got.origin }; session.set('way', way); drawWay();
+  // Arrived by an address in a page that does not mark what it opened: the row itself says it.
+  if (got.exact && parse(got.uri)) later_(() => nodeOf(got.uri), 5000).then((node) => { if (!node || node.matches(MARKED) || pageThing()?.uri === got.uri) return; if (!inSight(node)) node.scrollIntoView({ block: 'center' }); pressed = node; glint(node); });
+}
+window.addEventListener('keydown', (e) => { if (e.altKey && e.shiftKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyV' && way && !isOff('back')) { e.preventDefault(); e.stopPropagation(); goBack(); } }, true);
 
 // ------------------------------------------------------------------------------------------------------------ drag and drop
 
@@ -1566,6 +1860,36 @@ window.addEventListener('keydown', (e) => {
   const node = e.composedPath()[0]; if (node instanceof Element && node.closest('.cm-editor,.monaco-editor,.ProseMirror,[data-hoard-own-keys]') && !g.ctrlK) return;
   if (!g.ctrlK && !selected().length) return; e.preventDefault(); e.stopImmediatePropagation(); palette();
 }, true);
+/** The shortcuts the person put in Ctrl K (docs/commons/shortcuts.md): those that take what is selected or, with nothing selected, those that need nothing. */
+const kept = new Map();
+async function shortcutsFor(things, signal) {
+  if (things.length && !things.every((x) => x.uri)) return [];
+  const one = things[0]; const key = one ? one.uri : ''; const had = kept.get(key); if (had && Date.now() - had.at < 20000) return had.list;
+  const list = (await ask(`/api/shortcuts/buttons?place=palette${one ? `&uri=${q(one.uri)}&type=${q(one.type || '')}` : ''}`, { signal })).buttons || []; kept.set(key, { at: Date.now(), list }); return list;
+}
+provide('shortcuts', async (text, things, signal) => (await shortcutsFor(things, signal)).map((b) => ({ id: 'shortcut:' + b.id, group: { es: 'Atajos', en: 'Shortcuts' }, title: b.name, detail: b.does, icon: b.icon === 'play' ? 'go' : b.icon, weight: 7, keywords: 'atajo shortcut automatismo', run: () => shortcut(b.id, things, b.name) })));
+/** shortcut('sc-1a2b', things) runs one now and follows it to its end. */
+export async function shortcut(id, things = [], name = '') {
+  const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && x.uri); const title = both(name) || t('working'); const note = toast(title, { progress: 0.05, ms: 0 });
+  const failed = (error) => { note.update({ text: `${title}: ${error.message || t('failed')}`, bad: true, ms: 15000 }); return null; };
+  try {
+    let { run, nothing, says } = await ask('/api/shortcuts/run', { method: 'POST', body: { id, ...(list.length === 1 ? { uri: list[0].uri } : list.length ? { uris: list.map((x) => x.uri) } : { latest: true }) } });
+    if (nothing || !run) { note.update({ text: both(says) || t('done') }); return null; }
+    for (;;) {
+      const steps = run.steps || []; const now = steps[run.at];
+      if (run.state === 'queued' || run.state === 'running') {
+        note.update({ text: now ? `${title}. ${both(now)}` : title, progress: Math.max(0.05, Math.min(0.97, (run.at + 0.4) / Math.max(1, steps.length))), ms: 0 });
+        run = (await ask(`/api/shortcuts/run?id=${q(run.id)}&wait=5`)).run; continue;
+      }
+      const decide = (decision) => () => ask('/api/shortcuts/decide', { method: 'POST', body: { run: run.id, decision } }).then(() => note.close(), complain);
+      if (run.state === 'waiting') { note.update({ text: `${title}. ${both(run.next)}`, ms: 0, actions: [{ title: { es: 'Conservar', en: 'Keep' }, stay: true, run: decide('keep') }, { title: { es: 'Descartar', en: 'Discard' }, quiet: true, stay: true, run: decide('discard') }] }); return run; }
+      if (run.state !== 'done' && run.state !== 'skipped') return failed(new Error(both(run.error) || both(run.note) || t('confirm')));
+      const thing = run.held && run.held.uri && run.held.uri !== (run.first || {}).uri ? asThing(run.held) : null; if (thing) { forget('/things'); forget('preview '); }
+      note.update({ text: thing ? `${title}: ${thing.title}` : title, ms: 9000, actions: thing ? [{ title: t('look'), stay: true, quiet: true, run: () => preview(thing) }, { title: t('open'), run: () => openThing(thing) }] : [] }); return run;
+    }
+  } catch (error) { return failed(error); }
+}
+if (!('shortcut' in g)) g.shortcut = shortcut;
 provide('page-palette', () => (g.ctrlK || !(hasOwn || g.ownPalette) ? [] : [{ id: 'own', group: pageName(), title: t('own', pageName()), icon: 'search', keywords: 'buscar comandos search commands', weight: 6, run: () => {
   if (typeof g.ownPalette === 'function') { g.ownPalette(); return; } passing = true;
   try { (doc.activeElement || doc.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true, cancelable: true, composed: true })); } finally { passing = false; }
@@ -1580,6 +1904,16 @@ doc.addEventListener('pointerdown', (e) => {
 doc.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') hovered = e.target instanceof Element ? e.target.closest(THING) : null; }, { passive: true });
 // The edge of a key lights up where the pointer is.
 doc.addEventListener('pointermove', (e) => { const b = e.composedPath()[0]; const key = b instanceof Element && b.closest('.h-btn'); if (key) key.style.setProperty('--x', e.clientX - key.getBoundingClientRect().x + 'px'); }, { passive: true });
+// A key pressed with Enter, by its letter or for less than an instant goes down all the same; a tick just made draws itself.
+let downAt = 0; let last = null;
+/** Where the key that was pressed a moment ago is, for what is born of it. */
+function lastKey() { return last && performance.now() - last.at < 1600 ? last.box : null; }
+doc.addEventListener('pointerdown', () => { downAt = performance.now(); }, { capture: true, passive: true });
+doc.addEventListener('click', (e) => {
+  const n = e.composedPath()[0]; const key = n instanceof Element && n.closest('.h-btn,button,[role=option],[role=menuitem]'); if (!key) return;
+  const r = key.getBoundingClientRect(); if (r.width) last = { box: r, at: performance.now() }; if (M && key.matches('.h-btn') && (e.detail === 0 || performance.now() - downAt < 70)) M.sink(key);
+}, { capture: true, passive: true });
+doc.addEventListener('change', (e) => { const n = e.composedPath()[0]; if (n instanceof Element && n.matches('.h-cas') && n.checked) { n.dataset.recien = ''; setTimeout(() => { delete n.dataset.recien; }, 300); } }, true);
 doc.addEventListener('dragstart', (e) => {
   if (isOff('drag') || !(e.target instanceof Element) || e.target === host || (e.dataTransfer && [...e.dataTransfer.types].includes(DRAG_TYPE))) return;
   const node = e.target.closest(THING); const thing = node && e.target === node && asThing(node); if (!thing) return; const all = selected();
@@ -1603,15 +1937,34 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 // ------------------------------------------------------------------------------------------------------------ start
 
 /** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
-export const kit = { el, icon, ask, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
-const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+/** Hold and talk (voice.js), loaded the first time it is needed; on a phone, at the start: there is no Ctrl K there. */
+const voice = () => import('./voice.js');
+const canListen = async () => { if (!navigator.mediaDevices?.getUserMedia || isOff('talk')) return false; const s = await cached('talk', 60000, () => ask('/api/talk')).catch(() => null);
+  try { if (s) localStorage.setItem('hoard-voice.can', s.listen?.ready ? '1' : '0'); else return localStorage.getItem('hoard-voice.can') === '1'; } catch { /* private mode */ } return Boolean(s?.listen?.ready); };   // without a connection, what it said last: the sound waits
+const dictate = (input, options) => { const held = voice().then((v) => v.dictate(input, options)); const done = held.then((h) => h.done); done.catch(() => {}); return { stop: () => held.then((h) => h.stop()), cancel: () => { held.then((h) => h.cancel(), () => {}); }, done }; };
+doc.addEventListener('pointerdown', (e) => {
+  const key = e.target instanceof Element && !e.button && e.target.closest('[data-hoard-talk]'); if (!key || key.dataset.hoardTalk === 'on') return; e.preventDefault(); key.dataset.hoardTalk = 'on';
+  let up = false; const lift = () => { up = true; }; addEventListener('pointerup', lift, { once: true });                 // the first press loads the code; from then on the button talks by itself
+  voice().then((v) => { v.wire(key); removeEventListener('pointerup', lift); const now = v.talk({ hold: !up }); if (!up) addEventListener('pointerup', () => now.release(), { once: true }); }, complain);
+}, true);
+/** A style of its own for a module that draws in our layer. */
+const dress = (css) => { layer(); const sheets = host.shadowRoot.adoptedStyleSheets; if (!sheets.includes(css)) host.shadowRoot.adoptedStyleSheets = [...sheets, css]; };
+export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, here, convert, layer, dress, above, actionRows, openApp, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
+const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, here, goBack, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
+/** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */
+const wrong = (options) => window.__hoardWatch?.point(options);
+provide('faults', (text, things) => (isOff('faults') || !window.__hoardWatch ? [] : [{ id: 'wrong', title: { es: 'Esto está mal', en: 'This is wrong' }, icon: WARN, keys: 'F8', keywords: 'fallo error roto feo averia arreglar quejarse avisar bug broken ugly fix report wrong mal', weight: things.length ? -6 : -3, group: t('actions'), run: () => { setTimeout(() => wrong(things.length === 1 && things[0].el?.isConnected && !text ? { el: things[0].el } : {}), 60); } }]));
 export default g;
 async function start() {
   await Promise.all([ready, styled]); if (g.off === true || root.dataset.hoardGestures === 'off') return;
   layer(); dispatch('hoard-gestures', { version: VERSION });
+  if (coarse() && !nested && !isOff('talk')) setTimeout(() => voice().then((v) => v.edge()).catch(() => {}), 600);
+  import(FAMILY + 'place.js').catch(() => {});                        // where each thing was left (place.js)
   for (const job of running()) if (Date.now() - job.at < 6 * 36e5) follow(job.id, job.title); else store.set('jobs', running().filter((x) => x.id !== job.id));
+  const kept = session.get('way'); if (kept && Date.now() / 1000 - kept.ts < 43200) { way = kept; drawWay(); }
+  lookBack(true); for (const type of ['hashchange', 'popstate', 'focus', 'pageshow']) addEventListener(type, () => lookBack()); doc.addEventListener('visibilitychange', () => lookBack());
   if (isOff('tray')) return; tray.refresh();
   addEventListener('focus', () => tray.refresh()); doc.addEventListener('visibilitychange', () => { if (!doc.hidden) tray.refresh(); });
   // Another window may have left something: it is asked when the pointer comes in, which is before anybody can look for it here.

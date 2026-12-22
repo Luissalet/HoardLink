@@ -336,6 +336,8 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
            "tool": "person_things", "does": {"es": "…", "en": "…"}, "time": "seconds", "needs": []}]}
 ```
 
+`GET /api/materials/places?uri=|from=&q=&limit=` da las cosas en las que cabe ese material («Añadir a»): cada una con su `uri`, su `title` y la `route` que lo mete dentro.
+
 ### Convertir
 
 - `POST /api/materials/convert {"uri", "to"}` coge la mejor ruta; con `"route": "<id>"`, esa. Opcionales: `into`, `title`, `args` (respuestas a `asks`), `project`, `lang`. También admite un material suelto en vez de `uri`: `{"path": "…"}`, `{"text": "…"}`, `{"url": "…"}` o `{"json": …, "type": "expense/json"}`; con `origin: {uri, title?}` se dice de qué cosa salió. Contesta enseguida.
@@ -362,6 +364,12 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 - `GET /api/materials/stale` lo que se hizo a partir de una revisión que ya ha cambiado. `edited: true` si la persona ha tocado el resultado después.
 - `POST /api/materials/redo {"uri"}` lo rehace por el mismo camino desde la revisión de ahora. Sale como cosa nueva; la anterior no se toca.
 - `GET /api/materials/lineage?uri=` el árbol hacia arriba y hacia abajo.
+
+### De qué web salió
+
+Una fila de `things` puede llevar `web`: una dirección, o una lista de `{url, how}` con `how` = `saved` (guardada), `highlight` (subrayada), `cites` (la cita), `watched` (se vigila), `made` (hecho con ella) o `about` (es de esa persona o cosa; una dirección sin ruta vale por todo el sitio). El Hub contesta con ello `POST /api/browser/known {url}`, sin arrancar ninguna app; lo de las herramientas que reciben la página lo apunta él.
+
+Un material suelto puede ir con `source: {url, title, author, site, published, license}`. Las herramientas que lo quieran lo piden en `args` con `$source` (todo), `$source_url`, `$author` y `$license`; como opcionales, con `?`.
 - `GET /api/materials` el registro entero: tipos, qué acepta y entrega cada app y los errores de los manifiestos.
 
 Ejemplo de `stale`; `lineage` da las mismas filas, con `from` y `made` anidados:

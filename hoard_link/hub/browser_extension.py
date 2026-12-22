@@ -94,9 +94,19 @@ def exact_address(url: str, text: str) -> str:
     return f"{url.split('#')[0]}#:~:text={place}" if words else url
 
 
+class _Outside(urllib.request.HTTPRedirectHandler):
+    """Follows a redirection only to another public address."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        if reason := check_url(newurl):
+            raise ValueError(reason)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
 class BrowserFacet(Facet):
     id = "browser"
     ui_scripts = ("browser_extension.js",)
+    ui_deferred_tab = ("browser", "Navegador", "Browser", 46)
 
     def __init__(self, hub: Any):
         super().__init__(hub)
@@ -356,7 +366,7 @@ class BrowserFacet(Facet):
             if reason := check_url(src):                                       # a page may name an address of this network
                 raise ValueError(reason)
             request = urllib.request.Request(src, headers={"User-Agent": "Mozilla/5.0", "Referer": referer, "Accept": "image/avif,image/webp,image/*,*/*;q=0.5"})
-            with urllib.request.urlopen(request, timeout=20) as answer:      # noqa: S310 - http(s) only
+            with urllib.request.build_opener(_Outside).open(request, timeout=20) as answer:
                 body = answer.read(MAX_PICTURE + 1)
             return body if len(body) <= MAX_PICTURE else b""
         except Exception as exc:  # noqa: BLE001 - the extension takes it from the screen instead
@@ -475,7 +485,8 @@ def sign_picture(body: bytes, about: Mapping[str, str]) -> tuple[bytes, str, str
 
 def _xmp(about: Mapping[str, str]) -> bytes:
     from xml.sax.saxutils import escape
-    one = lambda tag, value, kind="Alt": f"<{tag}><rdf:{kind}><rdf:li{' xml:lang=\"x-default\"' if kind == 'Alt' else ''}>{escape(value)}</rdf:li></rdf:{kind}></{tag}>" if value else ""      # noqa: E731
+    lang = ' xml:lang="x-default"'
+    one = lambda tag, value, kind="Alt": f"<{tag}><rdf:{kind}><rdf:li{lang if kind == 'Alt' else ''}>{escape(value)}</rdf:li></rdf:{kind}></{tag}>" if value else ""      # noqa: E731
     plain = lambda tag, value: f"<{tag}>{escape(value)}</{tag}>" if value else ""      # noqa: E731
     inner = "".join((one("dc:title", about.get("title", "")), one("dc:description", about.get("caption", "")), one("dc:creator", about.get("author", ""), "Seq"), one("dc:rights", about.get("license", "")),
                      plain("dc:source", about.get("page", "")), plain("photoshop:Credit", about.get("author", "") or about.get("site", "")), plain("photoshop:Source", about.get("site", "")), plain("xmpRights:WebStatement", about.get("page", ""))))

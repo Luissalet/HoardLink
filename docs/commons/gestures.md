@@ -53,6 +53,8 @@ window.hoardGestures = Object.assign(window.hoardGestures || {}, {
   ctrlK: true,                              // the app gives all its commands here: one palette, always this one
   open: (thing) => navigate(thing.id),      // open one of the app's things without leaving the page
   onDrop: (things, target) => false,        // true when the app took the drop itself
+  prepare: async (thing, purpose) => thing, // the last moment to turn a loose thing into the one that leaves: 'convert', 'tray', 'night'
+  prefer: (route, things) => 0,             // more or less weight for one conversion, when the page knows better
   place: () => ({ title: 'Capítulo 7' }),   // where the person is, when the page's title or its thing does not say it
   off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', 'talk', 'back', or true for all
 });
@@ -69,6 +71,8 @@ It gives back `preview(what, {from, list, step, onClose})`, `palette({things, qu
 
 `<hoard-preview uri="hoard://…" small></hoard-preview>` paints a thing anywhere, at the shape it has; without `small`, large; with
 `.data = {type, title, blocks}`, without asking.
+
+«Add to» offers the things a material can go into (a project, a list, a document with that part), from `GET /api/materials/places?uri=|from=&q=&limit=`.
 
 ## Drag and drop
 

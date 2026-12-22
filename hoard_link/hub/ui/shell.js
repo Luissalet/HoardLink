@@ -13,7 +13,7 @@ export const SECTIONS = [
   {id: 'orders', href: '#orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['making', 'orders', 'pending_decisions']},
   {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
   {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
-  {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps', 'can']},
+  {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps', 'can', 'browser']},
   {id: 'automation', href: '#hub/shortcuts', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'shortcuts', 'jobs', 'rules', 'work', 'flows']},
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
 ];

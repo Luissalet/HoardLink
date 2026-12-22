@@ -22,7 +22,7 @@ async function open() {
   const table = (thing) => grab.tables[Number(thing.key.split(':')[1])];
   let g = null;
   g = await gestures({
-    off: ['trayUI', 'drag', 'touch', 'space'], ctrlK: true,
+    off: ['trayUI', 'drag', 'touch', 'space', 'talk', 'back'], ctrlK: true,
     /** Before anything leaves for an app: the thing with all it needs (the page as it is seen, the picture's bytes, the quote with its place). */
     prepare: (thing, purpose) => (thing.what ? ask('keep', { tabId, key: thing.key, purpose }) : thing),
     actions: (list) => {
