@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import threading
 import urllib.request
 from datetime import date
 from pathlib import Path
@@ -263,12 +264,45 @@ def test_agents_have_the_same_door(house):
 
 @pytest.mark.parametrize("said,what,title,data", [
     ("dentista el jueves a las cinco y media", "reminder", "Dentista", {"due": "2026-12-24", "time": "17:30"}),
-    ("taxi 14,20", "expense", "Taxi", {"amount": 14.2}), ("me ha costado 8 € el parking del puerto", "expense", "Parking del puerto", {"amount": 8.0}),
+    ("taxi 14,20", "expense", "Taxi", {"amount": 14.2}), ("Pagado 12 euros por el aparcamiento.", "expense", "Aparcamiento", {"amount": 12.0}), ("me ha costado 8 € el parking del puerto", "expense", "Parking del puerto", {"amount": 8.0}),
     ("ayer pagué 46 € en la cena con Lucía", "expense", "Cena con Lucía", {"amount": 46.0}), ("la ventana mide 1,20", "note", "la ventana mide 1,20", {}),
     ("título para el cap 4: La luz que nadie pidió", "idea", "título para el cap 4: La luz que nadie pidió", {})])
 def test_a_short_sentence_is_what_it_says(said, what, title, data):
     top = capture_sort.sort(capture_read.Reader().read(text=said), today=TODAY)[0]
     assert (top.what, top.title) == (what, title) and {k: top.data.get(k) for k in data} == data
+
+
+def test_a_loaded_model_is_asked_only_when_the_rules_are_not_enough_and_never_over_a_person(house, tmp_path):
+    hub, facet = house
+    asked, hold = [], threading.Event()
+
+    class Model:
+        said = {"what": "idea", "name": "Color de la portada", "why": "un color"}
+
+        def status(self):
+            return {"llm": {"available": True}, "vision": {"available": True}}
+
+        def chat(self, app, body):
+            asked.append(body)
+            hold.wait(10)
+            return 200, {"ok": True, "json": self.said}
+    hub.link, model = Model(), Model
+    hold.set()
+    clear = facet.add({"text": "taxi 14,20", "wait": 20})["entries"][0]
+    entry = facet.add({"text": "azul petróleo", "wait": 20})["entries"][0]
+    assert entry["ask"] and wait_for(lambda: facet.view(entry["id"])["what"] == "idea")
+    now = facet.view(entry["id"])
+    assert now["ask"] is None and now["title"] == "Color de la portada" and now["places"][0]["app"] == "writer" and clear["what"] == "expense" and len(asked) == 1
+    model.said = {"what": "item", "name": "Cafetera italiana", "why": "un aparato"}
+    photo = facet.add({"path": _photo(tmp_path, facet, "IMG_70.jpg", text="", seed=7), "wait": 20})["entries"][0]
+    assert wait_for(lambda: facet.view(photo["id"])["title"] == "Cafetera italiana")
+    assert asked[-1]["capability"] == "vision" and asked[-1]["images"] and facet.view(photo["id"])["places"][0]["app"] == "homehoard"
+    hold.clear()                                                         # the person is quicker than the model: what they chose stays
+    slow = facet.add({"text": "verde botella", "wait": 20})["entries"][0]
+    facet.place({"id": slow["id"], "choice": "note>mopple/note", "wait": 20})
+    hold.set()
+    facet._model.submit(lambda: None).result(10)
+    assert facet.view(slow["id"])["state"] == "placed" and facet.view(slow["id"])["placed"][0]["app"] == "mopple"
 
 
 def test_the_form_reader_keeps_bytes_as_they_are():

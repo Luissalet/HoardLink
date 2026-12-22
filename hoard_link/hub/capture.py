@@ -26,7 +26,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterable, Optional
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, urlencode, urlsplit
 
 from .. import fam_materials as fm
 from .. import money
@@ -36,6 +36,7 @@ from ..sqlkit import Database
 from ..text import fold
 from . import capture_sort as S
 from . import capture_ways as W
+from . import contract
 from .capture_model import ask_model
 from .capture_read import Reader, Reading
 from .capture_show import app_label, day, does, facts_of
@@ -49,13 +50,13 @@ PAGE = "/capture"
 MAX_FILE = 200 * 1024 * 1024
 MAX_BODY = MAX_FILE + 1024 * 1024
 MAX_TEXT = 200_000
-#: The same place this many times in a row, and it goes by itself.
 #: How a kind of entry came in, for a habit that is not about one shop or one site.
 #: What only the person knows and an app asks (which account): the last answer and how many times in a row.
 _ANSWERS = "CREATE TABLE answers (key TEXT PRIMARY KEY, value TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', streak INTEGER NOT NULL DEFAULT 1, last REAL NOT NULL);"
 USUAL_AFTER = 2
 COMES = {"text": {"es": "por escrito", "en": "in writing"}, "url": {"es": "por enlace", "en": "as a link"}, "image": {"es": "en foto o captura", "en": "in a picture"},
          "audio": {"es": "de voz", "en": "by voice"}, "document": {"es": "en un documento", "en": "in a document"}}
+#: The same place this many times in a row, and it goes by itself.
 ALONE_AFTER = 3
 KEEP_PLACED_S, KEEP_DISCARDED_S = 90 * 86400, 14 * 86400
 SAME_S = 60 * 86400
@@ -166,8 +167,12 @@ class CaptureFacet(Facet):
         return got
 
     def _hear(self, path: str) -> dict[str, Any]:
-        """What a recording says, by whoever turns sound into text here (a route of ``materials``)."""
+        """What a recording says: the family's queue of sound files, on the card or on the processor; without it, whoever turns
+        sound into text here (a route of ``materials``)."""
         facet = self._materials()
+        got = self._heard(path, facet)
+        if got.get("ok"):
+            return got
         if facet is None:
             return {"ok": False, "error": "materials are not available"}
         job = facet.runner.convert({"path": path, "to": "text/plain", "lang": "es"}, by="capture")
@@ -179,6 +184,20 @@ class CaptureFacet(Facet):
         if not text and result.get("path"):
             text = Path(result["path"]).read_text(encoding="utf-8", errors="replace")
         return {"ok": done.get("state") == "done", "text": text, "error": done.get("error") or ""}
+
+    def _heard(self, path: str, facet: Any) -> dict[str, Any]:
+        from .talk import VOICE_APPS
+        app = next((a for name in VOICE_APPS if (a := self.hub.get(name)) is not None and a.url), None)
+        if app is None or facet is None or facet.runner._ensure_running(app.id):
+            return {"ok": False}
+        kind = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".ogg": "audio/ogg", ".opus": "audio/ogg", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".flac": "audio/flac"}.get(Path(path).suffix.lower(), "audio/webm")
+        asked = {"language": self._say("es-ES", "en-GB"), "wait_s": 120, "vocabulary": ",".join(n for n in self.names() if "," not in n)[:900]}
+        status, got = contract.app_request(self.hub.reachable(app), "POST", "/api/speech/file?" + urlencode({k: v for k, v in asked.items() if v}), Path(path).read_bytes(), timeout=180.0, content_type=kind)
+        until = time.monotonic() + 1800
+        while status == 200 and isinstance(got, dict) and got.get("status") in ("queued", "running") and time.monotonic() < until and not self.closing.is_set():
+            status, got = contract.app_request(self.hub.reachable(app), "GET", f"/api/speech/file/{quote(str(got.get('job_id') or ''))}?wait_s=60", timeout=90.0)
+        fine = status == 200 and isinstance(got, dict) and got.get("status") == "done"
+        return {"ok": True, "text": str(got.get("text") or ""), "seconds": got.get("duration_s")} if fine else {"ok": False}
 
     @staticmethod
     def _fetch(url: str) -> str:
@@ -283,7 +302,7 @@ class CaptureFacet(Facet):
         row = self._row(id_)
         if row is None:
             return
-        type_ = fm.type_of_file(row["name"]) if row["name"] else ""
+        type_ = "audio/webm" if row["name"].lower().endswith(".weba") else fm.type_of_file(row["name"]) if row["name"] else ""
         if row["mime"].startswith("audio/") and not type_.startswith("audio/"):      # a voice note recorded by a browser
             type_ = "audio/" + row["mime"][6:].removeprefix("x-")
         said = " ".join(x for x in (row["note"], row["text"].replace(row["url"], "")) if x) if row["url"] else row["note"] if row["path"] else row["text"]

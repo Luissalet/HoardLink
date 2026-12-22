@@ -709,7 +709,7 @@ def _words(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
             title = bare(body, today) if said else body[:1].upper() + body[1:]
             rows.append(Guess("reminder", score, title[:160], [x for x in ((said or {}).get("due"), lead and lead.group(0).strip()) if x], said or {}))
     # money said in a sentence
-    paid = has(folded, r"\b(he pagado|pague|me ha costado|me costo|he gastado|gaste|cobr(e|ado)|i paid|i spent|cost me)\b")
+    paid = has(folded, r"\b(he pagado|pague|me ha costado|me costo|he gastado|gaste|cobr(e|ado)|i paid|i spent|cost me)\b|^\W*(pagad[oa]|gastad[oa]|paid|spent)\b")
     cost = money.find_prices(text) or [None]
     slip = re.fullmatch(r"\s*([^\d\n]{3,40}?)[\s:,]+(\d{1,4}[.,]\d{2}|\d{1,4}(?:[.,]\d{1,2})?\s*(?:€|euros?|eur))\s*", text, re.I) if len(words) <= 7 and not paid else None
     if slip and not has(folded, r"precio|cuesta|vale|baj[ae]|presupuesto|mide|pesa"):                 # «taxi 14,20»

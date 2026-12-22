@@ -24,7 +24,7 @@ def ask_model(service: Any, reading: Reading, guesses: list[S.Guess]) -> Optiona
     schema = {"type": "object", "properties": {"what": {"type": "string", "enum": whats}, "name": {"type": "string"}, "why": {"type": "string"}}, "required": ["what", "name", "why"]}
     rules = ("A person has captured one thing and it has to be kept in the right place. Say what it is. Kinds: " + "; ".join(f"{k} = {S.WHATS[k]['en']}" for k in whats) +
              ". name: a short title in the language of the entry (for an object, what it is). why: up to six words, same language.")
-    body: dict[str, Any] = {"json": schema, "effort": "off", "max_tokens": 200, "temperature": 0, "timeout_s": 40}
+    body: dict[str, Any] = {"json": schema, "effort": "off", "max_tokens": 200, "temperature": 0, "timeout_s": 40, "task": "capture-kind", "need": "sight"}
     if wordless:
         from ..docs.imaging import thumbnail
         body.update(capability="vision", images=[base64.b64encode(thumbnail(Path(reading.path), size=768, fmt="jpeg")).decode("ascii")],

@@ -148,16 +148,17 @@ def _get(url: str, token: str, timeout: float) -> tuple[Optional[int], Any]:
         return status, None
 
 
-def app_request(app: App, method: str, path: str, body: Optional[dict[str, Any]] = None, *, timeout: float = 5.0) -> tuple[Optional[int], Any]:
+def app_request(app: App, method: str, path: str, body: Any = None, *, timeout: float = 5.0, content_type: str = "application/octet-stream") -> tuple[Optional[int], Any]:
     """One request to ``app`` with its own token: ``(status, json)``, or ``(None, {"error"})`` when it is not reachable. For the
-    routes that are not tool calls (``GET /api/agent/journal``, ``POST /api/agent/undo``, ``/api/agent/tokens``)."""
+    routes that are not tool calls (``GET /api/agent/journal``, ``POST /api/agent/undo``, ``/api/agent/tokens``). ``body``: an
+    object, or the bytes of a file with their ``content_type``."""
     import json
     import urllib.error
     import urllib.request
     token = read_token(app.token_file)
-    data = None if body is None else json.dumps(body, default=str).encode("utf-8")
+    data = body if body is None or isinstance(body, bytes) else json.dumps(body, default=str).encode("utf-8")
     headers = {"Accept": "application/json", "User-Agent": "hoard-hub",
-               **({"Content-Type": "application/json"} if data is not None else {procs.PASSIVE_HEADER: "1"}),
+               **({"Content-Type": content_type if isinstance(body, bytes) else "application/json"} if data is not None else {procs.PASSIVE_HEADER: "1"}),
                **({"Authorization": "Bearer " + token} if token else {})}
     req = urllib.request.Request(app.url + path, data=data, method=method.upper(), headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), procs._LazyHTTPSHandler(), NoRedirect())
