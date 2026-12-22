@@ -19,9 +19,8 @@ class Palette {
     this.mode = 'hidden';
     this.turn = 0;
     this.page = new Little({ name: 'palette', route: '/outside/palette', local: 'palette.html', width: SIZES.palette[0], height: SIZES.palette[1], hub: this.hub, glass: this.glass,
-      colours: this.colours, openExternal: this.openExternal, log: this.log, dress: (win) => this.system.dress(win), heard: (what, data) => this.heard(what, data) });
+      colours: this.colours, openExternal: this.openExternal, log: this.log, dress: (win) => this.system.dress(win), heard: (what, data) => this.heard(what, data), putAway: () => this.hide() });
     this.page.win.on('blur', () => { if (this.mode !== 'hidden' && this.mode !== 'notice') setTimeout(() => this.lost(), 60); });
-    this.page.win.on('close', (e) => { e.preventDefault(); this.hide(); });
   }
 
   /** The key. Again, and it goes. */

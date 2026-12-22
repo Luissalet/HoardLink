@@ -6,6 +6,7 @@ const path = require('node:path');
 const { readJson, writeJson } = require('./files.cjs');
 const { Edge } = require('./edge.cjs');
 const { Keys } = require('./keys.cjs');
+const { Little } = require('./little.cjs');
 const { Palette } = require('./palette.cjs');
 const { Panel } = require('./panel.cjs');
 const { System } = require('./system.cjs');
@@ -35,6 +36,7 @@ class House {
     this.system.on('ready', () => { for (const page of this.pages) this.system.dress(page.win); this.look(); });
     this.system.on('full', ({ on }) => { this.log('full-screen', on); try { globalShortcut.setSuspended(on); } catch { /* not on this system */ } });
     this.system.start();
+    app.on('before-quit', () => { Little.ends = true; });
 
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => this.look());
     this.hub.on('up', () => { for (const page of this.pages) page.load(); this.tell(); this.sendNotes(); this.count(); });

@@ -29,9 +29,8 @@ class Panel {
     Object.assign(this, options);
     this.height = 220;
     this.page = new Little({ name: 'waiting', route: '/outside/waiting', width: 440, height: this.height, hub: this.hub, glass: this.glass, colours: this.colours, openExternal: this.openExternal,
-      log: this.log, dress: (win) => this.system.dress(win), heard: (what, data) => this.heard(what, data) });
+      log: this.log, dress: (win) => this.system.dress(win), heard: (what, data) => this.heard(what, data), putAway: () => this.hide() });
     this.page.win.on('blur', () => setTimeout(() => { if (this.page.visible && !this.page.win.isFocused() && !this.page.win.webContents.isDevToolsFocused()) this.hide(); }, 80));
-    this.page.win.on('close', (e) => { e.preventDefault(); this.hide(); });
     this.plain = this.icon.resize({ width: SIZE, height: SIZE, quality: 'best' });
     this.lit = nativeImage.createFromBitmap(marked(this.plain.toBitmap()), { width: SIZE, height: SIZE });
   }

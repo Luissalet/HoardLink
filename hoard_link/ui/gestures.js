@@ -1634,7 +1634,7 @@ export const tray = {
   },
 };
 /** The window tells where a dropped file is (`hoardWindow.pathsOf`); what a program only lent for the drop has no lasting place. */
-function realPaths(files) { try { const list = (g.pathsOf || window.hoardWindow?.pathsOf)?.(files) || []; return list.map((p) => (p && !/[\\/](te?mp|temporary internet files|inetcache)[\\/]/i.test(p) ? p : '')); } catch { return []; } }
+function realPaths(files) { try { const list = (g.pathsOf || window.hoardWindow?.pathsOf)?.(files) || []; return list.map((p) => (p && !/[\\/](appdata[\\/]local[\\/]temp|temporary internet files|inetcache)[\\/]|^\/tmp\//i.test(p) ? p : '')); } catch { return []; } }
 /** The previews of what has just been left, so its place below is painted when it lands. */
 const lately = new Map();
 /** Once the tray has its place for it, the picture goes there and becomes it. */

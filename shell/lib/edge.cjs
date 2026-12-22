@@ -15,7 +15,7 @@ class Edge {
   constructor(options) {
     Object.assign(this, options);
     const common = { width: STRIP.width, height: STRIP.height, hub: this.hub, colours: this.colours, openExternal: this.openExternal, log: this.log };
-    this.page = new Little({ ...common, name: 'tray', route: '/outside/tray', glass: this.glass, dress: (win) => this.system.dress(win), heard: (what, data) => this.heard(what, data) });
+    this.page = new Little({ ...common, name: 'tray', route: '/outside/tray', glass: this.glass, dress: (win) => this.system.dress(win), heard: (what, data) => this.heard(what, data), putAway: () => this.hide() });
     this.catcher = new Little({ ...common, name: 'edge', route: '', local: 'edge.html', glass: { material: 'none' }, colours: () => ({ bg: '#00000000' }), window: { transparent: true, hasShadow: false },
       dress: (win) => this.system.dress(win), heard: (what) => { if (what === 'caught') this.reveal(); } });
     this.state = 'away';          // away, near (nobody sees it), out (with something coming), kept (it has it), open (by hand)
@@ -24,7 +24,6 @@ class Edge {
     this.system.on('far', () => { if (this.state === 'near') this.hide(); });
     this.system.on('free', () => this.free());
     this.page.win.on('blur', () => { if (this.state === 'open') setTimeout(() => { if (this.state === 'open' && !this.page.win.isFocused()) this.hide(); }, 80); });
-    this.page.win.on('close', (e) => { e.preventDefault(); this.hide(); });
   }
 
   /** What the helper has to watch, in real pixels. */

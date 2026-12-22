@@ -8,7 +8,10 @@ const CLEAR = '#00000000';
 const ROOT = path.join(__dirname, '..');
 
 class Little {
-  /** options: {name, route, local?, width, height, hub, glass, colours(), openExternal(url), log, dress(win), heard(what, data), window?} */
+  /** The program is ending: nothing holds on to its window any more. */
+  static ends = false;
+
+  /** options: {name, route, local?, width, height, hub, glass, colours(), openExternal(url), log, dress(win), heard(what, data), putAway(), window?} */
   constructor(options) {
     Object.assign(this, options);
     this.waiting = [];
@@ -31,6 +34,7 @@ class Little {
     const { win } = this;
     win.setAlwaysOnTop(true, 'pop-up-menu');
     if (process.platform === 'win32') this.dress?.(win);
+    win.on('close', (e) => { if (!Little.ends) { e.preventDefault(); this.putAway?.(); } });
     const wc = win.webContents;
     wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) this.ready = false; });
     wc.on('did-fail-load', (_e, code, _d, url, isMain) => { if (isMain && code !== -3 && !url.startsWith('file:')) this.fallBack(); });
@@ -77,7 +81,6 @@ class Little {
   show(bounds, { focus = true } = {}) {
     const { win } = this;
     if (win.isDestroyed()) return;
-    if (process.platform === 'win32') win.setFocusable(focus);
     win.setBounds(bounds);
     if (focus) { win.show(); win.focus(); win.webContents.focus(); } else win.showInactive();
   }

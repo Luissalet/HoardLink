@@ -256,7 +256,31 @@ class Helper:
         return 0
 
 
+def check(seconds: float = 5.0) -> int:
+    """``python helper.py --check``: what is seen of the program in front, five seconds later, to try it by hand."""
+    desk = system()
+    began = time.perf_counter()
+    desk.prepare()
+    print(f"ready in {(time.perf_counter() - began) * 1000:.0f} ms; choose files or a text somewhere ({seconds:.0f} s)")
+    time.sleep(seconds)
+    began = time.perf_counter()
+    front = desk.front()
+    focused = desk.focus(front)
+    known = (time.perf_counter() - began) * 1000
+    try:
+        chosen: Any = desk.chosen(front, focused, TEXT_LIMIT)
+    except Exception as exc:  # noqa: BLE001
+        chosen = f"{type(exc).__name__}: {exc}"
+    print(f"front in {known:.1f} ms:", json.dumps(front, ensure_ascii=False))
+    print(f"chosen in {(time.perf_counter() - began) * 1000:.1f} ms:", json.dumps(chosen, ensure_ascii=False)[:1500])
+    print("copied:", json.dumps(desk.clip(), ensure_ascii=False)[:300])
+    print("whole screen:", desk.full(), " pointer:", desk.pointer())
+    return 0
+
+
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        sys.exit(check())
     if hasattr(sys.stdin, "reconfigure"):
         sys.stdin.reconfigure(encoding="utf-8", errors="replace")
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
