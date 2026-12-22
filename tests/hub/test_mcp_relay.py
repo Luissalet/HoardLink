@@ -269,6 +269,28 @@ async def test_child_exit_unblocks_inflight_request(relay):
     assert relay.facet._sessions == {}
 
 
+def test_a_bridge_that_needs_its_app_gets_it_opened_once(relay):
+    script = relay.root / "bridge.py"
+    script.write_text("import sys\nfrom pathlib import Path\nif not (Path.cwd() / 'open').exists(): sys.exit('open the app')\n" + script.read_text(encoding="utf-8"), encoding="utf-8")
+    asked, works = [], [False]
+
+    def start(app_id, wait=False):
+        asked.append((app_id, wait))
+        if works[0]:
+            (relay.root / "open").write_text("", encoding="utf-8")
+        return {"ok": works[0]}
+    relay.hub.start = start
+    hello = {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "client", "version": "1"}}}
+    with httpx.Client(trust_env=False, timeout=30, headers={"Authorization": "Bearer hub-secret", "Accept": "application/json, text/event-stream"}) as client:
+        post = lambda: client.post(relay.url + "/api/mcp/apps/fixture/mcp", json=hello)          # noqa: E731
+        assert "exited" in post().text and asked == [("fixture", True)]                         # it does not start: said once, not for ever
+        works[0] = True
+        assert "protocolVersion" in post().text and len(asked) == 2 and len(relay.facet._sessions) == 1
+        relay.hub.automation_blocked = lambda app_id: True                                      # the person closed it on purpose
+        (relay.root / "open").unlink()
+        assert "exited" in post().text and len(asked) == 2
+
+
 def test_missing_session_auth_and_cross_site_requests(relay):
     endpoint = relay.url + "/api/mcp/apps/fixture/mcp"
     with httpx.Client(trust_env=False) as client:

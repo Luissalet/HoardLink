@@ -3,7 +3,7 @@
 Each HTTP session owns its child. Requests reuse that child until DELETE,
 process exit, idle expiry, eviction by the per-app cap or Hub shutdown. JSON-RPC is forwarded intact, including skills,
 prompts, resources, notifications and requests from the server to its client.
-Connecting starts only the MCP bridge. App startup remains an explicit Hub action.
+Connecting starts only the MCP bridge. A closed app is opened by the Hub, and only when its bridge ends without it.
 """
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ import uuid
 from urllib.parse import unquote, urlsplit
 
 from .. import proc
-from . import contract, registry
+from . import contract, procs, registry
 from .config import REPO_DIR
 from .facets import Facet, Reply
 
@@ -951,10 +951,21 @@ class McpRelayFacet(Facet):
             return self.list_apps()
         return {"hub_mcp_apps": describe}
 
-    def handle(self, handler):
-        """Streamable HTTP, handled before the ordinary JSON API body reader."""
-        message = {}
-        if handler.command == "POST":
+    def _open(self, app_id):
+        """Start a closed app whose bridge has nothing to say without it; True once it is up."""
+        app = self._app(app_id)
+        blocked = getattr(self.hub, "automation_blocked", None)
+        if app is None or app is self._own_app or placed_app(self.hub, app) or not hasattr(self.hub, "start"):
+            return False
+        if (blocked is not None and blocked(app_id)) or procs.health(app).state != "down":
+            return False
+        return bool((self.hub.start(app_id, wait=True) or {}).get("ok"))
+
+    def handle(self, handler, *, message=None):
+        """Streamable HTTP, handled before the ordinary JSON API body reader. ``message``: one already read, tried
+        once more with its app open."""
+        again, message = message is None, message or {}
+        if handler.command == "POST" and again:
             # Drain each message before returning an HTTP error. Closing a
             # socket with unread POST data can reset even the error response.
             message = handler._read_body(limit=int(handler.headers.get("Content-Length") or 0))
@@ -1036,6 +1047,8 @@ class McpRelayFacet(Facet):
         except (OSError, ValueError) as exc:
             if session is not None:
                 self._close_session(session)
+            if created and again and self._open(app_id):
+                return self.handle(handler, message=message)
             return handler._json({"jsonrpc": "2.0", "id": message.get("id"),
                                   "error": {"code": -32000, "message": str(exc)}}, 200 if session else 422)
         finally:
