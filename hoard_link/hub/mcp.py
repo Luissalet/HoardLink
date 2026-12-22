@@ -113,6 +113,7 @@ travel, games, study…) and lets you use all of them from here. To do an errand
 picture into a mesh), across apps, and keeps where it came from. `to` may be a list and `uris` several things. hub_routes says what is possible.
 4. hub_call_app runs any tool and starts its app. A write needs `reason`; its answer names the things it made.
 5. To change something the person already has, call with mode="propose": they keep or discard each change.
+6. A text for the person: ask hub_voice how they write, pass what you write over hub_prose_check, correct it and pass it again, twice at most.
 Give the person the address or the `open` link of what you made, and check it with hub_thing_preview before saying it is done.
 Also here: hub_night_queue (leave it for tonight), hub_tray_add, hub_changes, hub_events and rules, backups, GPU leases, repositories (read only), \
 and hub_agora_*, where the coding agents and the person coordinate."""

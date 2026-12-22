@@ -348,6 +348,11 @@ preference when the person says so («no más adverbios en -mente en la novela»
 they say why they discard something, pass it as `why` to `hub_proposal_decide`.
 Contract: `docs/commons/taste.md`.
 
+Before handing over anything written for the person, pass it over `hub_prose_check {text, genre}` (novel, mail, report, essay, diary, ui, docs),
+correct what it says and pass it again: twice at most, a third time makes a text worse. `hub_voice {do: "brief", voice, about}` says how they write,
+when they have had a voice worked out; ask for it before writing in their name. In a proposal the answer brings `prose` on its own.
+Contract: `docs/commons/prose.md`.
+
 ## Embeds
 
 `hub_embeds {uri}` says where a thing is embedded and what a document has inside, with its part, live or fixed, and whether the original has changed
