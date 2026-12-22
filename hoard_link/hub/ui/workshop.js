@@ -11,7 +11,7 @@
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[c]);
   const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
   const LIVE = ['waiting', 'preparing', 'working', 'collecting'], ASKS = ['delivered', 'conflict', 'tests_failed'];
-  let root = null, list = null, layer = null, shared = null, sharing = null, data = null, at = 0, providers = null, back = null, soon = 0;
+  let root = null, list = null, layer = null, shared = null, sharing = null, data = null, at = 0, providers = null, back = null, soon = 0, first = null;
   const open = new Set(), whole = new Map(), drawn = new Map();
   const memory = {get: () => { try { return JSON.parse(localStorage.getItem('hub.workshop') || '{}'); } catch { return {}; } }, set: v => { try { localStorage.setItem('hub.workshop', JSON.stringify({...memory.get(), ...v})); } catch { /* private window */ } }};
 
@@ -150,7 +150,11 @@
   // ------------------------------------------------------------------ a new order
   const parts = goal => { const rows = goal.split('\n').filter(r => /^\s*(?:[-*•–]|\d{1,2}[.)])\s+.{3,}$/.test(r)); return rows.length > 1 ? rows : []; };
   function shut() { layer.replaceChildren(); back?.focus?.({preventScroll: true}); back = null; }
-  async function ask() {
+  async function ask(b) {
+    if (!data) {                               // on a slow network the button is there before the repositories
+      b?.setAttribute('aria-busy', 'true'); toast(tr('Trayendo los repositorios', 'Bringing the repositories')); await first; b?.removeAttribute('aria-busy');
+      if (!root?.isConnected || !data || layer.firstChild) return;
+    }
     back = document.activeElement;
     const was = memory.get(), used = [...new Set([...(was.repos || []), ...(data?.orders || []).flatMap(o => o.repos)])].filter(r => data.repos.includes(r));
     const names = [...used, ...data.repos.filter(r => !used.includes(r))], chosen = new Set((was.repos || []).filter(r => data.repos.includes(r)).slice(0, 1));
@@ -236,7 +240,7 @@
   function press(e) {
     const b = e.target.closest('[data-do]'); if (!b || b.closest('.en-maq, .en-tra') && b.dataset.do !== 'again') return;
     const what = b.dataset.do, id = b.dataset.id;
-    if (what === 'new') ask();
+    if (what === 'new') ask(b);
     else if (what === 'again') { delete root.querySelector('.en-maq').dataset.said; load(); }
     else if (what === 'open') { const top = id.split('/')[0]; open.has(id) ? open.delete(id) : open.add(id); if (open.has(top) && !whole.has(top)) load(); else draw(); }
     else if (what === 'brief') fetch(`/api/workshop/brief?lang=${lang()}`).then(r => r.ok ? r.text() : Promise.reject(new Error(`HTTP ${r.status}`))).then(t => navigator.clipboard.writeText(t)).then(() => toast(tr('Copiadas: pégalas en cualquier chat', 'Copied: paste them in any chat'), 'ok')).catch(error => toast(String(error.message || error), 'err'));
@@ -265,7 +269,7 @@
       root.addEventListener('click', press);
       root.addEventListener('submit', e => { const f = e.target.closest('.en-sigue'); if (!f) return; e.preventDefault(); const b = f.querySelector('button'); Object.assign(b.dataset, {do: 'continue', id: f.dataset.id, w: f.dataset.w}); const message = f.message.value; f.message.blur(); f.message.value = ''; decide(b, {message}); });
       bus.addEventListener('lang', () => { shared?.each(m => m.setLang(lang())); const keep = shared && [root.querySelector('.en-maq'), root.querySelector('.en-tra')]; build(); if (keep) { root.querySelector('.en-maq').replaceWith(keep[0]); root.querySelector('.en-tra').replaceWith(keep[1]); } });
-      load();
+      first = load();
     },
     load, tick: () => { if (Date.now() - at > (!data?.prometheus?.sparks || data.orders?.some(o => o.state === 'working') ? 4000 : 15000)) load(); },
   });

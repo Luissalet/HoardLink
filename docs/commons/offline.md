@@ -9,7 +9,7 @@ import '/api/family/offline.js';            // leaves window.hoardOffline; the s
 const off = window.hoardOffline;
 ```
 
-**Read.** The network first. If it does not answer, or takes more than 3.5 s and something was kept, the last good answer; for the next 8 s the rest of the page does not wait for the same silence again. A page that answers with `X-Hoard-Build` equal to the build the worker keeps gets its scripts and styles from there, without asking for each one.
+**Read.** The network first. If it does not answer, or takes more than 3.5 s and something was kept, the last good answer; for the next 8 s the rest of the page does not wait for the same silence again. A page that answers with `X-Hoard-Build` equal to the build the worker keeps gets its scripts and styles from there, without asking for each one. A page of another build waits up to 20 s for its own files, and none of them is mixed with the kept ones: the next worker keeps them all together.
 
 ```js
 const { data, at, kept } = await off.read('listening', () => api('/api/listening'));   // kept: true when it is the one from `at` (ms)

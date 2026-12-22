@@ -1,7 +1,9 @@
 """The Desk on a phone that loses its connection: what was kept is shown, and what is decided leaves when it is back."""
 from __future__ import annotations
 
+import os
 import threading
+import time
 
 import pytest
 
@@ -35,7 +37,7 @@ def line(family):  # noqa: F811
     server = make_server(hub, port=0)                                             # the Hub believes it is at the port of the line
     threading.Thread(target=lambda: server.serve_forever(poll_interval=0.05), daemon=True).start()
     out = Line(server.server_port, hub.config.port)
-    out.hub, out.desk = hub, desk
+    out.hub, out.desk, out.server = hub, desk, server
     yield out
     out.sock.close()
     server.shutdown()
@@ -91,3 +93,30 @@ def test_a_page_of_the_build_that_is_kept_does_not_ask_for_its_files_again(line,
     page.reload()
     page.wait_for_selector("text=Café")
     assert [u for u in asked if u.endswith("/desk.js")]
+
+
+def test_a_page_newer_than_the_kept_files_waits_for_its_own(line, page, monkeypatch, tmp_path):
+    page.goto(ui_url(line.hub))
+    page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
+    page.reload()
+    page.wait_for_selector("text=Café")
+    handler, worker, serve = line.server.RequestHandlerClass, offline.serve("/sw.js"), offline.serve
+    file, newer = handler._file, tmp_path / "desk.js"
+
+    def slow(self, path, cache=False):                                             # longer than what a kept answer is worth waiting for
+        if os.path.basename(path) == "desk.js":
+            newer.write_text(open(path, encoding="utf-8").read() + "\nwindow.newer = 1;\n", encoding="utf-8")
+            time.sleep(4.5)
+            path = str(newer)
+        return file(self, path, cache)
+
+    monkeypatch.setattr(handler, "_file", slow)
+    monkeypatch.setattr(offline, "serve", lambda path, **k: worker if path == "/sw.js" else serve(path, **k))      # the next worker has not come yet
+    monkeypatch.setattr(offline, "build", lambda: "another")
+    page.reload()
+    page.wait_for_selector("text=Café")
+    assert page.evaluate("window.newer") == 1
+    line.up = False                                                                # and without a network, the old page with the old files
+    page.reload()
+    page.wait_for_selector("text=Café")
+    assert page.evaluate("window.newer") is None
