@@ -1,6 +1,6 @@
 // The shelves and the day list. Places are computed for everything; only the rows in view exist in the page.
 import {$, addDays, appName, clamp, dateOf, dayName, el, esc, hour, icon, L, lang, mark, phone, plural, reduced, today, tr} from '/ui/desk_text.js';
-import {all, D, forget, learn, preview, ratioOf, running, seen, shown, V, origin} from '/ui/desk_data.js';
+import {all, D, facts, forget, grouping, learn, preview, ratioOf, record, running, seen, shown, study, V, origin} from '/ui/desk_data.js';
 
 // Before its preview is known, a thing takes the shape its material usually has. [width/height, area]
 const SHAPE = {text: [.76, 1], quote: [1.35, .8], document: [.72, 1], deck: [1.78, 1.35], table: [1.35, 1.35], image: [1.4, 1.3], audio: [2.3, 1.05], video: [1.78, 1.35], voice: [2.3, .8], mesh: [1.25, 1.25], print: [1.25, 1.2], page: [1.2, 1.1], link: [1.7, .72], code: [1.3, 1.05], design: [1.35, 1.3], style: [1.5, .8], character: [.8, .95], place: [1.35, 1.1], task: [1, .9], deadline: [1.55, .72], contact: [1.6, .68], expense: [1.6, .68], product: [1.35, .85], item: [1.2, .85], recipe: [.8, .95], game: [1.5, 1], card: [1.5, .72], model: [1.6, .75], data: [1.5, .75]};
@@ -32,46 +32,56 @@ function buckets(list) {
   const name = k => ({soon: tr('Con fecha futura', 'Dated ahead'), today: tr('Hoy', 'Today'), yesterday: tr('Ayer', 'Yesterday'), week: tr('Esta semana', 'This week'), month: tr('Este mes', 'This month')}[k] || (s => s[0].toUpperCase() + s.slice(1))(dateOf(k + '-01').toLocaleDateString(lang() === 'es' ? 'es-ES' : 'en-GB', {month: 'long', year: k.slice(0, 4) === now.slice(0, 4) ? undefined : 'numeric'})));
   return [...out].map(([k, l]) => ({id: 'd:' + k, title: name(k), things: l, n: l.length, from: l.at(-1).day, to: l[0].day}));
 }
-// Records (movements, contacts, stock) come by the hundred: a handful of one kind is already one pile. Things you look at
-// (texts, pictures, parts) only pile up when they came in a batch. A pile opens in place.
-const RECORD = new Set(['expense', 'item', 'contact', 'product', 'deadline', 'task', 'card', 'data', 'quote', 'link']);
+// A batch of pictures or papers that came together is one pile. Loose records (movements, contacts, stock, dates) go below the
+// shelf, each app's in one line: «14 gastos, 212 €». Both open in place.
+const free = () => V.pile || V.q || V.type || V.app;
+const where = s => ({from: s.from, to: s.to, where: s.title, pid: s.pid});
 function piles(list, section) {
-  if (V.pile || V.q || V.type || V.app) return list.map(t => ({t, key: t.uri}));
+  if (free()) return list.map(t => ({t, key: t.uri}));
   const n = new Map(), kind = t => t.app + '/' + t.kind; for (const t of list) n.set(kind(t), (n.get(kind(t)) || 0) + 1);
-  const heap = t => n.get(kind(t)) >= (RECORD.has(t.type) ? 5 : 13), done = new Set(), out = [];
+  const done = new Set(), out = [];
   for (const t of list) {
-    if (!heap(t)) out.push({t, key: t.uri});
-    else if (!done.has(kind(t))) { done.add(kind(t)); out.push({t, key: 'pile:' + section.id + ':' + kind(t), pile: {key: section.id + '|' + kind(t), app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), from: section.from, to: section.to, where: section.title, pid: section.pid, n: n.get(kind(t))}}); }
+    if (n.get(kind(t)) < 9) out.push({t, key: t.uri});
+    else if (!done.has(kind(t))) { done.add(kind(t)); out.push({t, key: 'pile:' + section.id + ':' + kind(t), pile: {key: section.id + '|' + kind(t), app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), n: n.get(kind(t)), ...where(section)}}); }
   }
-  // Within a day things keep their order; piles of records step behind what can be looked at.
-  return out.sort((a, b) => (a.pile && RECORD.has(a.t.type) ? 1 : 0) - (b.pile && RECORD.has(b.t.type) ? 1 : 0));
+  return out;
 }
+const AMOUNT = /([-−+]?\d[\d.\s]*(?:,\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?)\s?(€|EUR|\$|USD|£)/;
+function sum(list) {
+  let total = 0, coin = ''; for (const t of list) { const m = AMOUNT.exec(t.summary || ''); if (!m) return ''; if (coin && coin !== m[2]) return ''; coin = m[2]; const x = m[1].replace(/[−]/g, '-').replace(/\s/g, ''); total += Math.abs(parseFloat(/,\d{1,2}$/.test(x) ? x.replace(/\./g, '').replace(',', '.') : x.replace(/,/g, ''))) || 0; }
+  return coin ? total.toLocaleString(lang() === 'es' ? 'es-ES' : 'en-GB', {maximumFractionDigits: total < 100 ? 2 : 0, minimumFractionDigits: 0}) + ' ' + (coin === 'EUR' ? '€' : coin) : '';
+}
+function rest(list, section) {
+  const by = new Map(); for (const t of list) { const k = t.app + '|' + t.type; by.has(k) ? by.get(k).push(t) : by.set(k, [t]); }
+  return [...by].map(([k, l]) => { const t = l[0], add = t.type === 'expense' ? sum(l) : '', one = l.length === 1; return {k, t, one, text: one ? t.title : `${l.length.toLocaleString('es-ES')} ${plural(t.type, t.type_label).toLowerCase()}`, more: one ? add || '' : add, pile: {key: section.id + '|' + k, app: t.app, type: t.type, label: plural(t.type, t.type_label), n: l.length, ...where(section)}}; });
+}
+const part = (l, section) => { if (free()) return {items: piles(l, section)}; const made = [], books = []; for (const t of l) (record(t) ? books : made).push(t); return {items: piles(made, section), rest: books.length ? rest(books, section) : null}; };
 export function sections() {
-  const list = shown(), free = V.q || V.pile || V.type || V.app;
-  if (V.view === 'list') { const by = new Map(); for (const t of list) { if (!by.has(t.day)) by.set(t.day, []); by.get(t.day).push(t); } return [...by].map(([d, l]) => ({id: d, title: dayName(d), n: l.length, items: l.map(t => ({t, key: t.uri}))})); }
+  const list = shown();
+  if (V.view === 'list') { const by = new Map(); for (const t of list) { if (!by.has(t.day)) by.set(t.day, []); by.get(t.day).push(t); } return [...by].map(([d, l]) => { const x = {id: 'l:' + d, title: dayName(d), n: l.length, from: d, to: d}; return {...x, ...part(l, x)}; }); }
   const pend = running().map(j => ({job: j, key: 'job:' + j.id, t: {type: j.to?.split('/')[0] || 'data', title: j.title, uri: 'job:' + j.id}, pid: jobProject(j)}));
   if (byProject()) {
     const out = [];
     for (const p of [...D.projects, {id: null, title: tr('Sin proyecto', 'No project')}]) {
       const l = list.filter(t => t.pid === p.id), wait = D.day ? [] : pend.filter(x => x.pid === p.id);
-      if (l.length || wait.length) out.push({id: 'p:' + p.id, pid: p.id, title: p.title, n: l.length, items: [...wait, ...piles(l, {id: 'p:' + p.id, pid: p.id, title: p.title})], rows: free ? 0 : p.id ? 2 : D.projects.some(x => x.n) ? 3 : 0});
+      if (l.length || wait.length) out.push({id: 'p:' + p.id, pid: p.id, title: p.title, n: l.length, ...(x => ({items: [...wait, ...x.items], rest: x.rest}))(part(l, {id: 'p:' + p.id, pid: p.id, title: p.title})), rows: free() ? 0 : p.id ? 2 : D.projects.some(x => x.n) ? 3 : 0});
     }
     return out;
   }
-  const out = buckets(list).map(b => ({...b, items: piles(b.things, b)}));
+  const out = buckets(list).map(b => ({...b, ...part(b.things, b)}));
   const wait = D.day || V.pile ? [] : pend.filter(x => !V.project || x.pid === (V.project === 'none' ? null : V.project));
   if (wait.length) { if (out[0]?.id === 'd:today') out[0].items.unshift(...wait); else out.unshift({id: 'd:today', title: tr('Hoy', 'Today'), n: wait.length, items: wait}); }
   return out;
 }
 // With nothing in a project yet, days say more than one endless "no project".
-export const byProject = () => V.group === 'project' && !V.project && !V.pile && D.projects.some(p => p.n);
+export const byProject = () => grouping() === 'project' && !V.project && !V.pile && D.projects.some(p => p.n);
 const jobProject = j => { const t = D.by.get(j.from?.uri); return t ? t.pid : j.pid ?? origin.get(j.id) ?? null; };
 
 function lay(W) {
   const items = [], S = sections(); let y = 0;
   if (V.view === 'list') {
     const lh = phone.matches ? 52 : 36;
-    for (const s of S) { items.push({key: 'h:' + s.id, kind: 'dia', y, h: 36, s}); y += 38; for (const i of s.items) { items.push({...i, kind: 'lf', y, h: lh}); y += lh; } y += 6; }
+    for (const s of S) { items.push({key: 'h:' + s.id, kind: 'dia', y, h: 36, s}); y += 38; for (const i of s.items) { items.push({...i, kind: 'lf', y, h: lh}); y += lh; } if (s.rest) { items.push({key: 'r:' + s.id, kind: 'resto', y, h: 34, s, W}); y += 36; } y += 6; }
     return {items, height: y};
   }
   const gap = phone.matches ? 18 : 26, gh = phone.matches ? 42 : 34;
@@ -89,6 +99,7 @@ function lay(W) {
       row.push({...i, kind: 'cel', x, w, oh: h}); x += w + gap;
     }
     if (row.length) close();
+    if (s.rest) { const h = phone.matches ? 46 : 32; items.push({key: 'r:' + s.id, kind: 'resto', y: y - (s.items.length ? 4 : 0), h, s, W}); y += h; }
     s.cut = cut; y += 6;
     if (s.pid !== undefined) items.push({key: 'z:' + s.id, kind: 'zona', y: top, h: y - top - 8, s});
   }
@@ -109,18 +120,18 @@ function windowed(all = false) {
   if (!grid || !plan) return;
   const off = box.getBoundingClientRect().top - grid.getBoundingClientRect().top, a = off - 500, b = off + box.clientHeight + 700, want = new Set();
   for (const i of plan.items) { if (i.y > b) break; if (i.y + i.h < a) continue; want.add(i.key); put(i, all); }
-  for (const [k, n] of live) if (!want.has(k)) { live.delete(k); n._clean?.(); if (n._t) forget(n._t.uri); n.remove(); }
+  for (const [k, n] of live) if (!want.has(k)) { live.delete(k); n._clean?.(); forget(n); n._gone = true; n.remove(); }
 }
 function put(i, all) {
   let n = live.get(i.key);
-  if (n && n._kind !== i.kind) { n._clean?.(); n.remove(); n = null; } // shelves and list share keys, not shapes
+  if (n && n._kind !== i.kind) { n._clean?.(); forget(n); n._gone = true; n.remove(); n = null; } // shelves and list share keys, not shapes
   if (!n) { n = make(i); live.set(i.key, n); grid.append(n); } else if (all) update(n, i);
   if (n._y !== i.y || n._x !== i.x) { n.style.transform = `translate(${i.x || 0}px,${i.y}px)`; n._y = i.y; n._x = i.x; }
 }
 const caption = (t, pile) => {
   if (pile) return `<b>${esc(pile.label)}</b><small>${mark(t.app)}<span>${pile.n} ${tr('de', 'from')} ${esc(appName(t.app_name))}</span></small>`;
   const p = D.day ? (t.now === 'gone' ? tr('ya no está', 'now gone') : t.now === 'changed' ? tr('cambió después', 'changed since') : '') : D.stale.has(t.uri) ? tr('ha cambiado el original', 'its source changed') : waitingOn(t.uri) || (fresh.has(t.uri) ? tr('nuevo', 'new') : '');
-  return `<b>${esc(t.title)}</b><small>${mark(t.app)}${p ? `<span class="mz-marca">${esc(p)}</span>` : ''}<span>${esc(t.summary || appName(t.app_name))}</span></small>`;
+  return `<b>${esc(t.title)}</b><small>${mark(t.app)}${p ? `<span class="mz-marca">${esc(p)}</span>` : ''}<span>${esc((D.day ? t.summary : facts(t)) || L(t.type_label) || appName(t.app_name))}</span></small>`;
 };
 export const waitingOn = uri => { const p = D.proposals.find(x => x.uri === uri); return p?.counts?.pending ? p.counts.pending === 1 ? tr('1 cambio', '1 change') : tr(`${p.counts.pending} cambios`, `${p.counts.pending} changes`) : ''; };
 
@@ -134,10 +145,11 @@ function make(i) {
     }
   } else if (i.kind === 'lf') {
     n = el(`<div class="mz-lf" role="option" tabindex="-1" aria-selected="false"><span class="mi"><span class="ob" data-t="${esc(i.t.type)}"><span class="p"></span></span></span><b></b><span class="lt-t"></span><span class="lt-a"></span><span class="lt-p"></span><span class="lt-m"></span><span class="lt-h"></span></div>`);
-    n.dataset.uri = n.dataset.hoardThing = i.t.uri; n.draggable = !phone.matches; n.style.height = i.h + 'px';
+    if (i.pile) { n.dataset.pile = i.pile.key; $('.ob', n).classList.add('pila'); } else { n.dataset.uri = n.dataset.hoardThing = i.t.uri; n.draggable = !phone.matches; } n.style.height = i.h + 'px';
   } else if (i.kind === 'gh') n = el('<div class="mz-gh"></div>');
   else if (i.kind === 'dia') n = el('<h2 class="mz-dia"></h2>');
   else if (i.kind === 'balda') n = el('<div class="mz-balda"></div>');
+  else if (i.kind === 'resto') n = el('<div class="mz-resto"></div>');
   else n = el('<div class="mz-zona"></div>');
   n._kind = i.kind; update(n, i, true); return n;
 }
@@ -149,12 +161,16 @@ function update(n, i, born) {
   if (i.kind === 'dia') { const h = `${esc(i.s.title)} <small>${i.s.n}</small>`; if (n._h !== h) { n.innerHTML = h; n._h = h; } return; }
   if (i.kind === 'zona') { n.style.height = i.h + 'px'; n.dataset.zona = i.s.pid ?? 'none'; return; }
   if (i.kind === 'balda') return;
+  if (i.kind === 'resto') {
+    const h = i.s.rest.map(r => r.k + r.text + r.more + r.t.uri).join('|'); n._rest = i.s.rest; if (n._h === h) return; n._h = h;
+    n.innerHTML = i.s.rest.map((r, k) => `<button type="button" data-resto="${k}" title="${esc(appName(r.t.app_name))}">${icon(r.t.type)}<span>${esc(r.text)}</span>${r.more ? `<small>${esc(r.more)}</small>` : ''}</button>`).join(''); return;
+  }
   const t = i.t;
   if (i.kind === 'lf') {
-    const st = waitingOn(t.uri), h = [t.title, L(t.type_label), t.app, t.app_name, t.pid, t.summary, st].join('|');
+    const st = waitingOn(t.uri), h = [t.title, L(t.type_label), t.app, t.app_name, t.pid, facts(t), st, i.pile?.n].join('|');
     if (n._h !== h) {
-      n._h = h; const c = n.children; c[1].textContent = t.title; c[2].textContent = L(t.type_label); c[3].innerHTML = mark(t.app) + `<span class="corta">${esc(appName(t.app_name))}</span>`;
-      c[4].textContent = t.pid ? D.pby.get(t.pid)?.title || '' : ''; c[5].innerHTML = st ? `<span class="mz-marca">${esc(st)}</span>` : esc(t.summary || ''); c[6].textContent = hour(t.at / 1000);
+      n._h = h; const c = n.children; c[1].textContent = i.pile ? `${i.pile.n} ${i.pile.label.toLowerCase()}` : t.title; c[2].textContent = L(t.type_label); c[3].innerHTML = mark(t.app) + `<span class="corta">${esc(appName(t.app_name))}</span>`;
+      c[4].textContent = t.pid ? D.pby.get(t.pid)?.title || '' : ''; c[5].innerHTML = st ? `<span class="mz-marca">${esc(st)}</span>` : esc(facts(t)); c[6].textContent = hour(t.at / 1000);
     }
   } else {
     if (n._w !== i.w) { n.style.width = i.w + 'px'; n._w = i.w; }
@@ -170,16 +186,26 @@ function update(n, i, born) {
   if (n._rev !== rev || born) { n._rev = rev; n._t = t; paint(n); } else n._t = t;
   const on = !i.pile && V.sel.has(t.uri); if ((n.getAttribute('aria-selected') === 'true') !== on) n.setAttribute('aria-selected', on);
 }
-let settle = 0;
+let settle = 0; const born0 = performance.now();
 function paint(n) {
-  const t = n._t; if (!G || !t || t.past && !seen(t) && t.now !== 'same') { if (G && t) show(n, t, sketch(t)); return; }
-  preview(t, data => { if (n._t?.uri !== t.uri || !n.isConnected && !live.has(t.uri) && !n._w) return; show(n, t, data); });
+  const t = n._t; if (!t) return; const ob = $('.ob', n), p = $('.p', n);
+  if (!G || t.past && !seen(t) && t.now !== 'same') { if (G) show(n, t, sketch(t)); return; }
+  // Its place is held in its own material until it arrives, and it comes in where it was held.
+  if (p && !p.firstChild) { ob.classList.add('espera'); p.innerHTML = icon(t.type); }
+  preview(t, data => { if (n._t?.uri === t.uri && !n._gone) show(n, t, data); }, n);
 }
 function sketch(t) { return {blocks: [{as: 'text', format: 'markdown', text: '# ' + t.title + '\n\n' + (t.summary || '')}], title: t.title, type: t.type}; }
 function show(n, t, data) {
-  const p = $('.p', n); if (!p) return;
+  const p = $('.p', n); if (!p) return; const ob = $('.ob', n);
   n._clean?.(); try { n._clean = G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
-  if (!D.day && learn(t.uri, G.ratio(data)) && V.view !== 'list') { clearTimeout(settle); settle = setTimeout(() => draw({move: true}), 120); }
+  if (ob.classList.contains('espera')) { const i = $('img', p); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
+  if (D.day) return;
+  // A few words are not the shape of a deck or a contact: those keep the shape of their kind.
+  const words = data.blocks?.[0]?.as === 'text' && !['text', 'document', 'recipe', 'page'].includes(t.type), first = !ratioOf(t);
+  const know = size => { if (study(t, data, size) && n._h !== undefined && n.isConnected) { const i = plan.items.find(x => live.get(x.key) === n); if (i) update(n, i); } };
+  know(); const main = data.blocks?.[0], img = main?.as === 'image' && !main.width ? $('img', p) : null;
+  const shape = r => { if (!words && learn(t.uri, r) && V.view !== 'list' && !n.dataset.pile && (first ? performance.now() - born0 < 4000 : true)) { clearTimeout(settle); settle = setTimeout(() => draw({move: true}), 160); } };
+  if (img) { const got = () => { if (!img.naturalWidth) return; know([img.naturalWidth, img.naturalHeight]); shape(clamp(img.naturalWidth / img.naturalHeight, .45, 3.2)); }; img.complete ? got() : img.addEventListener('load', got, {once: true}); } else shape(G.ratio(data));
 }
 export function select() { for (const n of live.values()) if (n.dataset.uri) { const on = V.sel.has(n.dataset.uri); if ((n.getAttribute('aria-selected') === 'true') !== on) n.setAttribute('aria-selected', on); } }
 export const cellOf = uri => live.get(uri) || null;

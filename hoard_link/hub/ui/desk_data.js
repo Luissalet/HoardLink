@@ -1,6 +1,6 @@
 // What the Desk knows: things, projects, what the night left, conversions. Paints from the last copy in this browser
 // and asks the Hub again in the background, so an open page never blinks and never waits for an app.
-import {api, dayOf, ms, norm, notice, today, tr} from '/ui/desk_text.js';
+import {api, dayOf, ms, norm, notice, today, tr, when} from '/ui/desk_text.js';
 
 const bus = new EventTarget();
 export const on = (names, fn) => { for (const n of names.split(' ')) bus.addEventListener(n, e => fn(e.detail)); };
@@ -12,10 +12,10 @@ export const D = {
   night: null, proposals: [], stale: new Map(), jobs: [], queue: [], modes: null, summary: null,
   day: null, past: null, days: [],
 };
-export const V = {project: null, type: null, app: null, pile: null, q: '', group: 'project', view: 'shelves', size: innerWidth >= 2200 ? 190 : innerWidth >= 1700 ? 165 : 150, sel: new Set(), focus: null, anchor: null};
-try { Object.assign(V, JSON.parse(localStorage.getItem('hub.desk') || '{}')); } catch (_) { /* first visit */ }
+export const V = {project: null, type: null, app: null, pile: null, q: '', group: 'auto', view: 'shelves', size: innerWidth >= 2200 ? 190 : innerWidth >= 1700 ? 165 : 150, sel: new Set(), focus: null, anchor: null};
+try { Object.assign(V, JSON.parse(localStorage.getItem('hub.desk.2') || '{}')); } catch (_) { /* first visit */ }
 V.sel = new Set(); V.focus = V.anchor = V.pile = V.type = V.app = null; V.q = '';
-export function remember() { try { localStorage.setItem('hub.desk', JSON.stringify({project: V.project, group: V.group, view: V.view, size: V.size})); } catch (_) { /* private window */ } }
+export function remember() { try { localStorage.setItem('hub.desk.2', JSON.stringify({project: V.project, group: V.group, view: V.view, size: V.size})); } catch (_) { /* private window */ } }
 
 // -- a small copy in this browser ------------------------------------------------
 let dbp = null;
@@ -52,8 +52,27 @@ export async function loadThings(force = false) {
   put('kv', 'things', {etag: res.etag, version: res.version, things: res.things, apps: res.apps, types: res.types});
 }
 export const ratioOf = t => LOOKS[t.uri] || t.aspect || null;
+// What the caption says: how many rows, pages or words it has. Never its bytes or its extension.
+const FACTS = {}, EXT = /^(jpe?g|png|gif|webp|heic|avif|svg|bmp|tiff?|pdf|md|markdown|txt|rtf|csv|tsv|xlsx?|docx?|odt|ods|pptx?|epub|wav|mp3|flac|ogg|m4a|opus|aac|mp4|mov|webm|mkv|avi|stl|3mf|obj|glb|gltf|step|stp|dxf|py|m?js|ts|tsx|html?|css|json|ya?ml|xml|zip|gcode)$/i, SIZE = /^\d+([.,]\d+)?\s?(bytes?|[KMGT]i?B)$/i;
+export function facts(t) {
+  const said = (t.summary || '').split(/\s+·\s+|,\s+/).filter(x => x && !EXT.test(x.trim()) && !SIZE.test(x.trim())).map(x => /^\d{4}-\d\d-\d\d$/.test(x) ? when(Date.parse(x + 'T12:00') / 1000) : x).join(', '), own = FACTS[t.uri];
+  return said || (own && own[0] === (t.revision || '') ? tr(own[1], own[2]) : '');
+}
+const count = (n, one, many) => `${n.toLocaleString('es-ES')} ${n === 1 ? one : many}`, clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+/** Learns what a preview says about the thing. True when its caption changes. */
+export function study(t, data, size) {
+  const b = data?.blocks?.[0]; if (!b) return false; let es = '', en = '';
+  if (b.as === 'table') { const n = b.total ?? b.rows?.length ?? 0; es = count(n, 'fila', 'filas'); en = count(n, 'row', 'rows'); }
+  else if (b.as === 'text' || b.as === 'code') { const n = (b.text || '').split(b.as === 'code' ? /\n/ : /\s+/).filter(Boolean).length, w = b.as === 'code' ? ['línea', 'líneas', 'line', 'lines'] : ['palabra', 'palabras', 'word', 'words']; if (n) { es = (b.truncated ? 'más de ' : '') + count(n, w[0], w[1]); en = (b.truncated ? 'over ' : '') + count(n, w[2], w[3]); } }
+  else if (b.as === 'document' && b.pages) { es = count(b.pages, 'página', 'páginas'); en = count(b.pages, 'page', 'pages'); }
+  else if (b.as === 'image' && (b.width || size)) { const [w, h] = b.width ? [b.width, b.height] : size; es = en = `${w}×${h}`; }
+  else if (b.as === 'gallery' && b.total) { const w = t.type === 'deck' ? ['diapositiva', 'diapositivas', 'slide', 'slides'] : t.type === 'document' ? ['página', 'páginas', 'page', 'pages'] : ['imagen', 'imágenes', 'picture', 'pictures']; es = count(b.total, w[0], w[1]); en = count(b.total, w[2], w[3]); }
+  else if ((b.as === 'audio' || b.as === 'video') && (b.seconds || b.duration)) es = en = clock(b.seconds || b.duration);
+  if (!es) return false; const rev = t.revision || '', old = FACTS[t.uri]; if (old && old[0] === rev && old[1] === es) return false;
+  FACTS[t.uri] = [rev, es, en]; clearTimeout(study.t); study.t = setTimeout(() => put('kv', 'facts', {...FACTS}), 900); return true;
+}
 let looksTimer = 0;
-export function learn(uri, ratio) { if (!ratio || LOOKS[uri] && Math.abs(LOOKS[uri] / ratio - 1) < .02) return false; LOOKS[uri] = Math.round(ratio * 1000) / 1000; clearTimeout(looksTimer); looksTimer = setTimeout(() => put('kv', 'looks', {...LOOKS}), 800); return true; }
+export function learn(uri, ratio) { if (!ratio || LOOKS[uri] && Math.abs(LOOKS[uri] / ratio - 1) < .02) return false; LOOKS[uri] = Math.round(ratio * 1000) / 1000; clearTimeout(looksTimer); looksTimer = setTimeout(() => put('kv', 'looks2', {...LOOKS}), 800); return true; }
 
 // -- projects: the ones made here, plus the ones the apps already use, joined by name ---
 function group() {
@@ -70,9 +89,18 @@ function group() {
     t.pid = p ? p.id : null;
     if (p && !hiddenThing(t)) { p.n++; p.last = Math.max(p.last, t.at); }
   }
-  D.pby = by;
+  D.pby = by; D.projectUris = new Set([...by.values()].map(p => p.uri).filter(Boolean));
   D.projects = [...by.values()].filter(p => !p.archived).sort((a, b) => (a.position ?? 1e9) - (b.position ?? 1e9) || b.last - a.last || a.title.localeCompare(b.title));
   if (V.project && V.project !== 'none' && !by.has(V.project)) V.project = null;
+}
+// Movements, contacts, stock and dates are records: loose, they do not stand beside a chapter or a part.
+const RECORD = new Set(['expense', 'item', 'contact', 'product', 'deadline', 'task', 'card', 'data', 'place', 'link', 'quote']), BOOKS = new Set(['ledger', 'homehoard', 'people']);
+export const record = t => !t.pid && (RECORD.has(t.type) || BOOKS.has(t.app));
+/** How the desk is laid out: what was chosen, or by project once enough of what is made here is in one. */
+export function grouping() {
+  if (V.group !== 'auto') return V.group;
+  let all = 0, placed = 0; for (const t of D.things) if (!record(t) && !hiddenThing(t) && !D.pby.has(t.uri)) { all++; if (t.pid) placed++; }
+  return placed >= 6 && placed >= all * .4 ? 'project' : 'recent';
 }
 export const hiddenThing = t => (D.hid ||= new Set(D.desk.hidden || [])).has(t.uri) || (D.qui ||= new Set(D.desk.quiet || [])).has(t.app + '/' + t.kind);
 function setDesk(d) { D.desk = {projects: d.projects || [], placements: d.placements || {}, hidden: d.hidden || [], quiet: d.quiet || [], ago: d.ago}; D.hid = D.qui = null; group(); }
@@ -103,28 +131,43 @@ export function inMode(t) {
 }
 export const all = () => D.day && D.past ? D.past : D.things;
 export function shown({project = true, type = true} = {}) {
-  const words = norm(V.q).split(/\s+/).filter(Boolean);
+  const words = norm(V.q).split(/\s+/).filter(Boolean), free = words.length || V.type || V.pile;
   return all().filter(t => (words.length || V.pile || V.type === t.type && V.app === t.app || !hiddenThing(t)) && inMode(t)
     && (!project || !V.project || (V.project === 'none' ? !t.pid : t.pid === V.project))
     && (!type || !V.type || t.type === V.type) && (!V.app || t.app === V.app)
-    && (!V.pile || t.app === V.pile.app && t.kind === V.pile.kind && (!V.pile.from || t.day >= V.pile.from && t.day <= V.pile.to) && (V.pile.pid === undefined || t.pid === V.pile.pid))
+    && (free || !D.projectUris?.has(t.uri)) && (!V.pile || V.pile.uris?.has(t.uri) || !V.pile.uris && t.app === V.pile.app && (V.pile.kind ? t.kind === V.pile.kind : t.type === V.pile.type && record(t)) && (!V.pile.from || t.day >= V.pile.from && t.day <= V.pile.to) && (V.pile.pid === undefined || t.pid === V.pile.pid))
     && words.every(w => t.key.includes(w)));
 }
 export const thing = uri => D.day && D.past ? D.past.find(t => t.uri === uri) || D.by.get(uri) : D.by.get(uri);
 export const chosen = () => [...V.sel].map(thing).filter(Boolean);
 
-// -- previews: only what is in view, four at a time ------------------------------------
+// -- previews: only what is in view, eight at a time ------------------------------------
 const PV = new Map(), waiting = new Map(); let busy = 0;
 export const seen = t => { const p = PV.get(t.uri); return p && p.rev === (t.revision || '') ? p.data : null; };
-export function preview(t, fn) {
+export function preview(t, fn, who = t.uri) {
   const now = seen(t); if (now) return fn(now);
-  waiting.set(t.uri, {t, fn}); pump();
+  waiting.set(who, {t, fn}); pump();
 }
-export const forget = uri => waiting.delete(uri);
+export const forget = who => waiting.delete(who);
 async function pump() {
-  while (busy < 4 && waiting.size) {
-    const [uri, {t, fn}] = [...waiting].at(0); waiting.delete(uri); busy++;
-    one(t).then(d => { if (d) fn(d); }).finally(() => { busy--; pump(); });
+  while (busy < 8 && waiting.size) {
+    const [who, {t, fn}] = waiting.entries().next().value; waiting.delete(who); busy++;
+    one(t).then(d => { if (!d) return; fn(d); const row = PV.get(t.uri), b = d.blocks?.[0]; if (b?.as === 'document' && !b.image && row && !row.looked) firstPage(t, row, fn); }).finally(() => { busy--; pump(); });
+  }
+}
+// A document without a picture of its own: the Hub draws its first page, two at a time and after everything else.
+const pages = []; let drawing = 0;
+function firstPage(t, row, fn) { pages.push([t, row, fn]); turn(); }
+async function turn() {
+  while (drawing < 2 && pages.length) {
+    const [t, row, fn] = pages.shift(); drawing++;
+    (async () => {
+      for (let i = 0; i < 4; i++) {
+        const l = await api('/api/desk/look?uri=' + encodeURIComponent(t.uri)); if (l.pending) continue;
+        row.looked = true; if (l.ok && l.image) { const b = row.data.blocks[0]; b.image = l.width ? {src: l.image, width: l.width, height: l.height} : l.image; b.pages = l.pages || b.pages; }
+        put('pv', t.uri, row); if (l.ok && l.image) fn(row.data); return;
+      }
+    })().finally(() => { drawing--; turn(); });
   }
 }
 async function one(t) {
@@ -144,8 +187,15 @@ export const plain = t => ({title: t.title, type: t.type, blocks: ['text', 'quot
 
 // -- the night, proposals, conversions, modes --------------------------------------------
 export async function loadNight() {
-  const [n, p] = await Promise.all([api('/api/night'), api('/api/proposals?limit=60')]);
+  // Without Faustus there is no night turn: it is not asked for.
+  const [n, p] = await Promise.all([D.faustus === false ? {ok: false} : api('/api/night'), api('/api/proposals?limit=60')]);
   D.night = n.ok ? n : D.night; D.proposals = p.ok ? p.proposals || [] : D.proposals; say('night');
+}
+/** Loose things that look like one project. */
+export async function loadIdeas(fresh) { const r = await api('/api/desk/ideas' + (fresh ? '?fresh=1' : '')); if (r.ok) { D.ideas = r.ideas || []; say('ideas'); } }
+export async function takeIdea(x, accept) {
+  D.ideas = D.ideas.filter(i => i !== x); say('ideas');
+  const r = await change('idea', {id: x.id, accept}, accept ? x.project ? tr(`${x.uris.length} cosas más en «${x.title}»`, `${x.uris.length} more things in “${x.title}”`) : tr(`Proyecto «${x.title}» creado`, `Project “${x.title}” created`) : ''); loadIdeas(); return r;
 }
 export async function loadStale() { const s = await api('/api/materials/stale'); if (s.ok) { D.stale = new Map((s.items || []).map(x => [x.result?.uri || x.uri, x])); say('stale'); } }
 export async function loadModes() { const m = await api('/api/modes'); if (m.ok) { D.modes = m; say('modes'); } }
@@ -193,12 +243,12 @@ export async function goTo(day) {
 
 // -- start and stay fresh --------------------------------------------------------------
 export async function start() {
-  const [things, desk, looks] = await Promise.all([get('kv', 'things'), get('kv', 'desk'), get('kv', 'looks')]);
-  Object.assign(LOOKS, looks || {});
+  const [things, desk, looks, known] = await Promise.all([get('kv', 'things'), get('kv', 'desk'), get('kv', 'looks2'), get('kv', 'facts')]);
+  Object.assign(LOOKS, looks || {}); Object.assign(FACTS, known || {});
   if (desk) setDesk(desk);
   if (things) { adopt(things); say('things'); }
   await Promise.all([loadDesk(), loadThings(), loadModes()]);
-  loadNight(); loadStale(); loadQueue(); loadJobs(true); loadSummary();
+  loadNight(); loadStale(); loadQueue(); loadJobs(true); loadSummary(); setTimeout(loadIdeas, 1200);
   listen();
   setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
   setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); } }, 90000);

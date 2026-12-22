@@ -1,6 +1,6 @@
 // What the night left and what agents propose: keep or discard, whole or change by change. Plus one idea a day.
 import {$, $$, api, appName, el, esc, hour, icon, L, mark, menu, notice, phone, reduced, tr, when} from '/ui/desk_text.js';
-import {D, loadNight, loadThings, loadQueue, mode, say, tonight, V} from '/ui/desk_data.js';
+import {D, loadNight, loadThings, loadQueue, mode, say, takeIdea, tonight, V} from '/ui/desk_data.js';
 
 let G = null, host = null, more = false;
 export const setPainter = g => { G = g; };
@@ -19,6 +19,25 @@ export function waiting() {
   ];
 }
 const one = c => { const x = (c || []).find(y => typeof y.before === 'string' && typeof y.after === 'string' && y.after && y.before); return x && x.before.length + x.after.length < 220 ? x : null; };
+// -- what changes, in few words ---------------------------------------------------
+const known = new Map(); // proposal → its waiting changes
+const said = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? v.title || v.name || v.text || '' : String(v);
+/** Only the words that differ, with a little of what is around them. */
+export function cut(before, after, room = 60) {
+  const a = before.split(/(\s+)/), b = after.split(/(\s+)/); let i = 0, j = 0;
+  while (i < Math.min(a.length, b.length) && a[i] === b[i]) i++;
+  while (j < Math.min(a.length, b.length) - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j++;
+  const lead = a.slice(Math.max(0, i - 6), i).join(''), tail = a.slice(a.length - j, a.length - j + 6).join(''), clip = x => x.length > room * 2 ? x.slice(0, room * 2).trimEnd() + '…' : x;
+  return {lead: (i > 6 ? '…' : '') + lead, del: clip(a.slice(i, a.length - j).join('')), ins: clip(b.slice(i, b.length - j).join('')), tail: tail + (j > 6 ? '…' : '')};
+}
+const dif = c => { const d = c.before && c.after ? cut(c.before, c.after) : {lead: '', del: c.before, ins: c.after, tail: ''}; return `${esc(d.lead)}${d.del ? `<s>${esc(d.del)}</s>` : ''}${d.ins ? `<ins>${esc(d.ins)}</ins>` : ''}${esc(d.tail)}`; };
+function changes(x, then) {
+  const list = c => (c || []).filter(y => !y.status || y.status === 'pending').map(y => ({where: y.label || y.path || '', before: said(y.before), after: said(y.after)})).filter(y => y.before || y.after);
+  if (x.night && !x.night.proposal) return list(x.night.changes);
+  const p = x.prop || x.night.proposal, k = p.app + '/' + p.id + '|' + (x.prop?.updated_at || '') + x.n;
+  if (known.has(k)) return known.get(k); if (!then) return [];
+  api(`/api/proposals/${p.app}/${encodeURIComponent(p.id)}`).then(r => { if (r.ok) { known.set(k, list((r.proposal || r).changes)); then(known.get(k)); } }); return [];
+}
 const blocks = m => m && (!m.home?.blocks?.length || m.home.blocks.includes('night'));
 const isIdea = m => !m || !m.home?.blocks?.length || m.home.blocks.includes('suggestion');
 
@@ -33,7 +52,7 @@ export function draw() {
   const old = new Map($$('.nf', host).map(n => [n.dataset.id, n]));
   host.replaceChildren();
   if (list.length) {
-    host.append(el(`<header>${icon('moon')}<b>${D.night?.pieces?.some(p => p.state === 'ready') ? tr('Turno de noche', 'Night turn') : tr('Cambios propuestos', 'Proposed changes')}</b><span class="h-ins h-ins-on">${list.length} ${tr('por decidir', 'to decide')}</span><span class="crece"></span>${done.length ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="hechas" type="button">${tr('Decididas', 'Decided')} ${done.length}</button>` : ''}${list.length > 1 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="no-todo" type="button">${tr('Descartar todo', 'Discard all')}</button><button class="h-btn h-btn-s" data-n="si-todo" type="button">${tr('Conservar todo', 'Keep all')}</button>` : ''}</header>`));
+    host.append(el(`<header>${icon(D.night?.pieces?.some(p => p.state === 'ready') ? 'moon' : 'pencil')}<b>${D.night?.pieces?.some(p => p.state === 'ready') ? tr('Turno de noche', 'Night turn') : tr('Cambios propuestos', 'Proposed changes')}</b><span class="h-ins h-ins-on">${list.length} ${tr('por decidir', 'to decide')}</span><span class="crece"></span>${done.length ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="hechas" type="button">${tr('Decididas', 'Decided')} ${done.length}</button>` : ''}${list.length > 1 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-n="no-todo" type="button">${tr('Descartar todo', 'Discard all')}</button><button class="h-btn h-btn-s" data-n="si-todo" type="button">${tr('Conservar todo', 'Keep all')}</button>` : ''}</header>`));
     const rows = el('<div class="nf-dos"></div>'); for (const x of vis) rows.append(row(x, old.get(x.id))); host.append(rows);
     if (phone.matches && list.length > 1) { const dots = el(`<div class="mz-puntos" aria-hidden="true">${vis.map((_, i) => `<i class="${i ? '' : 'on'}"></i>`).join('')}</div>`); host.append(dots); rows.addEventListener('scroll', () => { const i = Math.round(rows.scrollLeft / rows.clientWidth); [...dots.children].forEach((d, k) => d.classList.toggle('on', k === i)); }, {passive: true}); }
     if (rest > 0) host.append(el(`<button class="mz-mas" data-n="mas" type="button">${tr(`Ver ${rest} más`, `See ${rest} more`)}</button>`));
@@ -42,12 +61,32 @@ export function draw() {
   for (const x of asked) host.append(el(`<div class="mz-idea">${icon('clock')}<p>${tr('No ha salido', 'Not delivered')}: <b>${esc(x.title)}</b>. ${esc(x.reason || '')}</p></div>`));
   if (idea) host.append(el(`<div class="mz-idea">${icon('idea')}<p>${withLinks(L(idea.text), idea.things)}</p><button class="h-btn h-btn-0 h-btn-s" data-n="idea-no" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-n="idea-noche" type="button">${tr('Esta noche', 'Tonight')}</button><button class="h-btn h-btn-s" data-n="idea-si" type="button">${esc(L(idea.action))}</button></div>`));
 }
+// Loose things that look like one project: one at a time, taken in a touch.
+let junta = null;
+export function ideas() {
+  if (!host) return; junta ||= host.insertAdjacentElement('afterend', el('<div class="mz-junta"></div>'));
+  const x = !D.day && !V.pile && !V.q && !V.type && !V.project ? (D.ideas || []).find(i => i.uris.filter(u => D.by.has(u)).length) : null, l = (x?.uris || []).map(u => D.by.get(u)).filter(Boolean);
+  const key = x ? x.id + l.length + document.documentElement.lang : ''; if (junta._k === key) return; junta._k = key; junta._x = x; if (!x) return junta.replaceChildren();
+  const some = l.slice(0, 3), rest = l.length - some.length, names = some.map(t => `<button type="button" class="uri" data-uri-go="${esc(t.uri)}">${esc(t.title)}</button>`).join(', ') + (rest > 0 ? tr(` y ${rest} más`, ` and ${rest} more`) : '');
+  junta.innerHTML = `<div class="mz-idea">${icon('folder')}<p>${x.project ? tr('Van con', 'They go with') : tr('Parecen un proyecto', 'They look like one project')} <b>«${esc(x.title)}»</b>: ${names}</p><button class="h-btn h-btn-0 h-btn-s" data-j="no" type="button">${tr('Ahora no', 'Not now')}</button>${l.length > 3 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-j="ver" type="button">${tr('Ver', 'See')}</button>` : ''}<button class="h-btn h-btn-s" data-j="si" type="button">${x.project ? tr('Juntar', 'Add') : tr('Crear proyecto', 'Create project')}</button></div>`;
+  junta.onclick = e => { const u = e.target.closest('[data-uri-go]'), j = e.target.closest('[data-j]')?.dataset.j; if (u) return say('go', u.dataset.uriGo); if (j === 'ver') say('pile', {uris: new Set(x.uris), key: x.id, label: x.title, where: ''}); else if (j) takeIdea(x, j === 'si'); };
+}
 function withLinks(text, things) { let h = esc(text); for (const t of things || []) if (t.uri && t.title) h = h.replace(esc(t.title), `<button type="button" class="uri" data-uri-go="${esc(t.uri)}">${esc(t.title)}</button>`); return h; }
 function row(x) {
-  const n = el(`<div class="nf" tabindex="0" data-id="${esc(x.id)}"><span class="t3 hh">${esc(when(x.at))}</span><span class="mm">${icon(x.type)}</span><div class="qq"><div><b>${esc(x.title)}</b>${x.n > 1 ? ` <span class="t3">${x.n} ${tr('cambios', 'changes')}</span>` : ''}</div><div class="dos">${x.one ? `<s>${esc(x.one.before)}</s><ins>${esc(x.one.after)}</ins>` : esc(x.text || '')}</div></div><span class="bb"><button class="h-btn h-btn-0 h-btn-s" data-n="ver" type="button">${x.n > 1 ? tr('Revisar', 'Review') : tr('Ver', 'See')}</button><button class="h-btn h-btn-s" data-n="no" type="button">${tr('Descartar', 'Discard')}</button><button class="h-btn h-btn-s" data-n="si" type="button">${tr('Conservar', 'Keep')}</button></span></div>`);
-  n._x = x; const mm = $('.mm', n), img = x.night?.preview?.image;
-  if (img) { const i = new Image(); i.alt = ''; i.onload = () => mm.replaceChildren(i); i.src = img; } else if (G) {
-    const text = x.night?.preview?.text, put = data => { const o = el(`<span class="ob" data-t="${esc(x.type)}"><span class="p"></span></span>`); mm.replaceChildren(o); try { G.paint(o.firstElementChild, data, {small: true}); } catch (_) { /* keep the icon */ } };
+  const n = el(`<div class="nf" tabindex="0" data-id="${esc(x.id)}"><span class="t3 hh">${esc(when(x.at))}</span><span class="mm">${icon(x.type)}</span><div class="qq"><div><b>${esc(x.title)}</b>${x.n > 1 ? ` <span class="t3">${x.n} ${tr('cambios', 'changes')}</span>` : ''}</div><div class="dos">${esc(x.text || '')}</div></div><span class="bb"><button class="h-btn h-btn-0 h-btn-s" data-n="ver" type="button">${x.n > 1 ? tr('Revisar', 'Review') : tr('Ver', 'See')}</button><button class="h-btn h-btn-s" data-n="no" type="button">${tr('Descartar', 'Discard')}</button><button class="h-btn h-btn-s" data-n="si" type="button">${tr('Conservar', 'Keep')}</button></span></div>`);
+  n._x = x; const mm = $('.mm', n), img = x.night?.preview?.image, small = phone.matches;
+  // What is decided is the change: it is what the row shows. On a phone it takes the place of the picture.
+  const tell = list => {
+    if (!list.length) return false; const c = list[0], more = Math.max(list.length, x.n) - 1;
+    $('.dos', n).innerHTML = `${c.where ? `<span class="t3">${esc(c.where)}</span> ` : ''}${dif(c)}`;
+    if (!small || img) return true;
+    const show = list.slice(0, 3), over = Math.max(list.length, x.n) - show.length; mm.className = 'mm camb';
+    mm.innerHTML = show.map(y => `<div>${y.where ? `<small>${esc(y.where)}</small>` : ''}<p>${dif(y)}</p></div>`).join('') + (over > 0 ? `<button type="button" data-n="ver" class="h-btn h-btn-0">${tr(`Ver ${over} más`, `See ${over} more`)}</button>` : '');
+    $('.dos', n).textContent = x.text || ''; return true;
+  };
+  const told = tell(changes(x, tell));
+  if (img) { const i = new Image(); i.alt = ''; i.onload = () => mm.replaceChildren(i); i.src = img; } else if (G && !(small && (told || x.prop))) {
+    const text = x.night?.preview?.text, put = data => { if (mm.classList.contains('camb')) return; const o = el(`<span class="ob" data-t="${esc(x.type)}"><span class="p"></span></span>`); mm.replaceChildren(o); try { G.paint(o.firstElementChild, data, {small: true}); } catch (_) { /* keep the icon */ } };
     if (text) put({title: x.title, blocks: [asBlock(text)]}); else if (x.uri) api('/api/things/preview?uri=' + encodeURIComponent(x.uri)).then(d => { if (d.ok && d.blocks?.length) put(d); });
   }
   return n;
@@ -146,7 +185,7 @@ export async function review(x) {
     if (x.via) {
       const r = how === 'undo' ? await api(`/api/proposals/${x.via.app}/${x.via.id}/undo`, {changes: [c.id]}) : await api(`/api/proposals/${x.via.app}/${x.via.id}/decide`, {[how === 'si' ? 'keep' : 'discard']: [c.id]});
       if (!r.ok) return notice(r.error || tr('No se ha podido aplicar', 'It could not be applied'), null, {bad: true});
-      const p = r.proposal?.changes ? r.proposal : (await api(`/api/proposals/${x.via.app}/${x.via.id}`)).proposal; if (p?.changes) list = p.changes.map(norm); if (how === 'si') x.touched = true;
+      let p = r.proposal; if (!p?.changes) { p = await api(`/api/proposals/${x.via.app}/${x.via.id}`); p = p.proposal || p; } if (p?.changes) list = p.changes.map(norm); if (how === 'si') x.touched = true;
     } else c.status = how === 'undo' ? 'pending' : how === 'si' ? 'kept' : 'discarded';
     const n = list.findIndex((y, k) => k > i && y.status === 'pending'); if (how !== 'undo' && n >= 0) at = n; paintAll(); $(`.cb[data-i="${at}"]`, w)?.scrollIntoView({block: 'nearest'});
   }

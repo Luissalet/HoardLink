@@ -25,10 +25,15 @@ async function details(t) {
   if (!D.day) {
     api('/api/things/one?uri=' + encodeURIComponent(k)).then(r => { if (V.sel.has(k) && V.sel.size === 1 && r.ok) { S.one = r.thing || r; draw(); } });
     const ck = k + '|' + t.revision, had = cache.get(ck); if (had) S.routes = had;
-    else api('/api/materials/routes?uri=' + encodeURIComponent(k) + '&lang=' + tr('es', 'en')).then(r => { if (r.ok) { const l = best(r.routes || []); cache.set(ck, l); if (V.sel.has(k) && V.sel.size === 1) { S.routes = l; draw(); } } else if (V.sel.has(k)) { S.routes = []; draw(); } });
+    else api('/api/materials/routes?uri=' + encodeURIComponent(k) + '&lang=' + tr('es', 'en')).then(r => { if (r.ok) { const l = best(r.routes || []).map((x, i) => [rank(t.type, x) * 100 + i, x]).sort((a, b) => a[0] - b[0]).map(x => x[1]); cache.set(ck, l); if (V.sel.has(k) && V.sel.size === 1) { S.routes = l; draw(); } } else if (V.sel.has(k)) { S.routes = []; draw(); } });
   }
   api('/api/desk/versions?uri=' + encodeURIComponent(k)).then(r => { if (V.sel.has(k) && r.ok) { S.versions = r.versions || []; S.can = {title: r.can_title, propose: r.can_propose}; draw(); } });
 }
+// What people usually make of each kind of thing comes first; everything else stays reachable below.
+const LIKELY = {image: 'image document text deck video page recipe expense', video: 'audio text image document deck', audio: 'text document deck task', text: 'deck audio document page image video task deadline text', document: 'deck audio image text page task deadline table', page: 'audio document deck text quote task image recipe',
+  deck: 'document image video audio text', quote: 'deck document text task deadline page', table: 'table deck document image', contact: 'table document task deadline image', expense: 'expense table document', product: 'item table expense document', item: 'document deadline expense table', recipe: 'table document deck image',
+  deadline: 'deadline task document', task: 'deadline task document', mesh: 'image mesh document', place: 'image document deck'};
+const rank = (from, r) => { const l = (LIKELY[from] || 'document deck text image audio table').split(' '), i = l.indexOf(r.to.split('/')[0]); return (i < 0 ? 20 : i) + (r.steps.length - 1) * 4; };
 // One line per destination, the best route first; the others stay a click away.
 const best = l => { const by = new Map(); for (const r of l) { const k = r.to + '|' + L(r.to_label); if (by.has(k)) by.get(k).rest.push(r); else by.set(k, {...r, rest: []}); } return [...by.values()]; };
 
@@ -65,9 +70,9 @@ function into(t) {
   else if (r) h += chain(t, r) + (r.asks?.length ? `<div class="pide">${r.asks.map(a => `<label>${esc(L(a.label))}${a.required ? '' : ' ' + tr('(opcional)', '(optional)')}<input class="h-campo" data-ask="${esc(a.arg)}" ${a.required ? 'required' : ''}></label>`).join('')}</div>` : '') + foot(r.outside ? tr('Enviar', 'Send') : tr('Encargar', 'Order'), r);
   return h + '</div>';
 }
-const foot = (label, r) => `<div class="orden"><div class="h-seg" role="group"><button type="button" data-when="now" aria-pressed="${S.when === 'now'}">${tr('Ahora', 'Now')}</button><button type="button" data-when="tonight" aria-pressed="${S.when === 'tonight'}">${tr('Esta noche', 'Tonight')}</button></div>${r?.rest?.length ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="ways">${tr('Otra ruta', 'Another way')}</button>` : ''}<button type="button" class="h-btn h-btn-1" data-a="go">${esc(label)}</button></div>`;
+const foot = (label, r) => `<div class="orden"><div class="h-seg" role="group"><button type="button" data-when="now" aria-pressed="${S.when === 'now'}">${tr('Ahora', 'Now')}</button><button type="button" data-when="tonight" aria-pressed="${S.when === 'tonight'}">${tr('Esta noche', 'Tonight')}</button></div><button type="button" class="h-btn h-btn-1" data-a="go">${esc(label)}</button></div>`;
 function chain(t, r) {
-  return `<div class="ruta"><div class="paso">${icon(t.type)}<span class="corta">${esc(t.title)}</span></div>${r.steps.map(s => `<div class="paso et">${mark(s.app)}<b>${esc(appName(s.app_name || s.app))}</b><span class="t3">${esc(takes(s.time))}</span><span class="q" title="${esc(L(s.does))}">${esc(L(s.does))}</span></div>`).join('')}<div class="paso">${icon(r.to.split('/')[0])}<span>${esc(L(r.to_label))}</span></div></div>${r.starts?.length ? `<p style="padding-top:7px">${tr('Arranca', 'Starts')} ${esc(r.starts.map(a => appName(D.apps.get(a)?.name || a[0].toUpperCase() + a.slice(1))).join(', '))}.</p>` : ''}`;
+  return `<div class="ruta"><div class="paso">${icon(t.type)}<span class="corta">${esc(t.title)}</span></div>${r.steps.map(s => `<div class="paso et">${mark(s.app)}<b>${esc(appName(s.app_name || s.app))}</b><span class="t3">${esc(takes(s.time))}</span><span class="q" title="${esc(L(s.does))}">${esc(L(s.does))}</span></div>`).join('')}<div class="paso">${icon(r.to.split('/')[0])}<span class="crece">${esc(L(r.to_label))}</span>${r.rest?.length ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-a="ways">${tr('Otra ruta', 'Another way')}</button>` : ''}</div></div>${r.starts?.length ? `<p style="padding-top:7px">${tr('Arranca', 'Starts')} ${esc(r.starts.map(a => appName(D.apps.get(a)?.name || a[0].toUpperCase() + a.slice(1))).join(', '))}.</p>` : ''}`;
 }
 function working(j) {
   const src = D.by.get(j.from?.uri), to = (j.to || 'data').split('/')[0];
@@ -83,7 +88,7 @@ function past(t) {
   h += `<div class="sec"><h3>${tr('Recuperar', 'Bring back')}</h3>`;
   if (t.now === 'same') h += `<p>${tr('Es la misma que tienes ahora.', 'It is the one you have now.')}</p>`;
   else if (S.back) h += `<p>${esc(S.back)}</p><div class="linea" style="padding:0 12px"><div class="h-prog" style="flex:1;--v:.6"></div></div>`;
-  else if (t.copy) h += `<p>${tr('Sale de la copia del', 'It comes from the backup of')} ${esc(whenLong(t.copy.ts))}. ${tr('Lo que tienes ahora no se toca.', 'What you have now is not touched.')}</p><div class="linea"><button type="button" class="h-btn h-btn-1" data-a="copy">${tr('Sacar una copia', 'Take a copy')}</button>${now && S.can?.propose ? `<button type="button" class="h-btn" data-a="propose">${tr('Proponer volver a esto', 'Propose going back')}</button>` : ''}</div>`;
+  else if (t.copy) h += `<p>${tr('Copia de su app', 'Backup of its app')}: ${esc(whenLong(t.copy.ts).replace(/^./, c => c.toLowerCase()))}. ${tr('Lo que tienes ahora no se toca.', 'What you have now is not touched.')}</p><div class="linea"><button type="button" class="h-btn h-btn-1" data-a="copy">${tr('Sacar una copia', 'Take a copy')}</button>${now && S.can?.propose ? `<button type="button" class="h-btn" data-a="propose">${tr('Proponer volver a esto', 'Propose going back')}</button>` : ''}</div>`;
   else h += `<p>${tr('De ese día quedan el título y los datos, no el contenido: no hay copia de su app.', 'Only the title and details of that day remain, not the content: there is no backup of its app.')}</p>`;
   h += '</div>'; if (S.versions?.length > 1) h += versions(t);
   if (set(h) !== false) bar(t.title, st);
@@ -95,14 +100,32 @@ function several(l) {
   <div class="sec"><h3>${tr('Elegidas', 'Chosen')}</h3><div class="dest">${l.slice(0, 40).map(t => `<button type="button" class="h-fila" data-uri-go="${esc(t.uri)}">${icon(t.type)}<span class="h-crece">${esc(t.title)}</span><small>${esc(appName(t.app_name))}</small></button>`).join('')}</div></div>`);
   bar(`${l.length} ${tr('cosas', 'things')}`, types.length === 1 ? plural(types[0], D.labels.get(types[0])) : '');
 }
+// What has a date: overdue apart from today's, each settled right here in the app that keeps it.
+const HOLDS = {followup: 'person', maintenance: 'task'};
+const thingOf = x => { const [app, kind, id] = String(x.id || '').split(':'), u = `hoard://${app}/${HOLDS[kind] || kind}/${id}`; return D.by.has(u) ? u : null; };
+function dated() {
+  const a = S.agenda || {}, late = a.overdue || [], now = a.today || [], next = [...(a.tomorrow || []), ...(a.week || [])];
+  const line = (x, cls) => `<div class="mz-plazo ${cls}" data-id="${esc(x.id)}">${x.kind === 'birthday' ? '<i></i>' : `<button type="button" class="hecho" data-due="done" aria-label="${tr('Hecho', 'Done')}: ${esc(x.title)}" title="${tr('Hecho', 'Done')}"></button>`}<button type="button" class="que" data-due="see" title="${esc([x.detail, x.app_name].filter(Boolean).join(' · '))}">${esc(x.title)}</button><time>${esc(cls === 'hoy' ? (x.all_day ? '' : String(x.start).slice(11, 16)) : when(x.start))}</time>${x.kind === 'birthday' || cls === 'luego' ? '' : `<button type="button" class="manana" data-due="tomorrow">${tr('Mañana', 'Tomorrow')}</button>`}</div>`;
+  const sec = (title, l, cls, max) => { if (!l.length) return ''; const top = S.allDue === cls ? l : l.slice(0, max); return `<div class="sec plz ${cls}"><h3>${title} <small>${l.length}</small></h3>${top.map(x => line(x, cls)).join('')}${l.length > top.length ? `<button type="button" class="mz-mas" data-due="all" data-cls="${cls}">${tr(`Ver ${l.length - top.length} más`, `See ${l.length - top.length} more`)}</button>` : ''}</div>`; };
+  return sec(tr('Hoy', 'Today'), now, 'hoy', 6) + sec(tr('Vencido', 'Overdue'), late, 'tarde', 5) + sec(tr('Próximos días', 'Coming days'), next, 'luego', 4);
+}
+async function settle(b) {
+  const how = b.dataset.due; if (how === 'all') { S.allDue = b.dataset.cls; return draw(); }
+  const n = b.closest('.mz-plazo'), all = Object.values(S.agenda || {}).filter(Array.isArray).flat(), x = all.find(y => y.id === n.dataset.id); if (!x) return;
+  if (how === 'see') { const u = thingOf(x); if (u) return act.go(u); if (x.url) window.open(x.url, '_blank', 'noopener'); return; }
+  n.classList.add('fuera'); const r = await api('/api/desk/due', {id: x.id, action: how, start: x.start});
+  if (!r.ok) { n.classList.remove('fuera'); return notice(L(r.error) || tr('No se ha podido', 'It could not be done'), null, {bad: true}); }
+  setTimeout(loadAgenda, 180);
+  notice(how === 'done' ? tr('Hecho: ', 'Done: ') + x.title : tr('Para mañana: ', 'For tomorrow: ') + x.title, r.can_undo ? {label: tr('Deshacer', 'Undo'), run: async () => { await api('/api/desk/due', {id: x.id, action: 'undo', of: how, start: x.start, token: r.token}); loadAgenda(); }} : null);
+}
 // Nothing chosen: what is under way, what is left for tonight, what is due.
 async function loadAgenda() { const r = await api('/api/today'); if (r.ok) { S.agenda = r.agenda || null; if (!V.sel.size) draw(); } }
 function idle() {
-  const run = running(), bad = D.jobs.filter(j => ['failed', 'needs_input', 'needs_confirm'].includes(j.state)).slice(0, 3), q = D.queue || [], a = S.agenda || {}, due = [...(a.overdue || []).map(x => ({...x, late: true})), ...(a.today || []), ...(a.tomorrow || []), ...(a.week || a.upcoming || a.next || [])].slice(0, 7);
+  const run = running(), bad = D.jobs.filter(j => ['failed', 'needs_input', 'needs_confirm'].includes(j.state)).slice(0, 3), q = D.queue || [];
   let h = '';
   if (run.length || bad.length) h += `<div class="sec"><h3>${tr('En marcha', 'Under way')}</h3>${run.map(j => { const s = j.steps?.find(x => x.state === 'running') || {}; return `<div class="mz-tarea"><div>${mark(s.app || '')}<span class="corta crece">${esc(D.by.get(j.from?.uri)?.title || j.title)}</span><span class="t3">${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></div><div class="h-prog" style="--v:${((j.done || 0) + .5) / Math.max(1, j.total || 1)}"></div></div>`; }).join('')}${bad.map(j => `<div class="dest"><button type="button" class="h-fila" data-job="${esc(j.id)}">${icon('redo')}<span class="h-crece">${esc(j.title)}</span><small class="h-error">${j.state === 'failed' ? tr('Falló', 'Failed') : tr('Te espera', 'Needs you')}</small></button></div>`).join('')}</div>`;
   if (q.length) h += `<div class="sec"><h3>${tr('Para esta noche', 'For tonight')} <small>${D.night?.window?.start || ''}</small></h3><div class="dest">${q.map(m => `<div class="h-fila">${icon('moon')}<span class="h-crece" title="${esc(m.instruction || '')}">${esc(m.title || m.instruction || '')}</span><button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-unq="${esc(m.id)}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></div>`).join('')}</div></div>`;
-  if (due.length) h += `<div class="sec"><h3>${tr('Con fecha', 'Dated')}</h3><div class="vers">${due.map(x => `<a class="h-fila" href="#hub/today" style="text-decoration:none"><time ${x.late ? 'class="h-error"' : ''}>${esc(when(x.start || x.due || x.date || x.at))}</time><span class="h-crece">${esc(x.title)}</span></a>`).join('')}</div></div>`;
+  h += dated();
   if (!h) h = `<div class="mz-vacio" style="padding:16px 12px"><b>${tr('Nada en marcha', 'Nothing under way')}</b>${tr('Elige una cosa para ver en qué se puede convertir.', 'Choose a thing to see what it can become.')}</div>`;
   set(h); bar('', '');
 }
@@ -110,6 +133,7 @@ const bar = (a, b) => { const n = $('.asa>div', box); if (n) n.innerHTML = `<b>$
 
 async function click(e) {
   const t = chosen()[0], b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.due) return settle(b);
   if (b.dataset.to) { S.route = S.route === b.dataset.to ? null : b.dataset.to; S.other = false; draw(); $(`[data-to="${CSS.escape(b.dataset.to)}"]`, box)?.focus({preventScroll: true}); if (S.route) $('.orden', box)?.scrollIntoView({block: 'nearest'}); return; }
   if (b.dataset.when) { S.when = b.dataset.when; $$('[data-when]', box).forEach(x => x.setAttribute('aria-pressed', x.dataset.when === S.when)); return; }
   if (b.dataset.day) return goTo(b.dataset.day);
@@ -147,12 +171,14 @@ async function recover(t, as) {
   S.back = null; draw();
   if (!r.ok || r.state === 'failed') return notice(L(r.error) || tr('No se ha podido recuperar', 'It could not be brought back'), null, {bad: true});
   if (r.result?.proposal) { await goTo(null); const m = await import('/ui/desk_data.js'); await m.loadNight(); const p = D.proposals.find(x => x.id === r.result.proposal); if (p) say('review', p); return; }
-  notice(tr('Copia guardada en ', 'Copy saved in ') + (r.result?.folder_name || r.result?.name || ''), r.result?.path ? {label: tr('Abrir carpeta', 'Open folder'), run: () => api('/api/desk/recover/open', {id: r.id})} : null);
+  notice(tr('Copia guardada: ', 'Copy saved: ') + (r.result?.name || ''), r.result?.path ? {label: tr('Abrir carpeta', 'Open folder'), run: () => api('/api/desk/recover/open', {id: r.id})} : null);
 }
 async function changed(e) {
   const f = e.target.dataset.f, l = chosen();
   if (f === 'project') { const v = e.target.value; e.target.blur(); if (v === 'new') { const a = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (a) newProject(a.title, l.map(t => t.uri)); else draw(true); } else place(l.map(t => t.uri), v === 'none' ? null : v); }
   if (f === 'title' && l[0] && e.target.value.trim() && e.target.value.trim() !== l[0].title) { const v = e.target.value.trim(), t = l[0], r = await api('/api/desk/title', {uri: t.uri, title: v}); if (r.ok) { notice(tr('Título cambiado', 'Title changed')); loadThings(true); } else { e.target.value = t.title; notice(L(r.error) || tr('Su app no deja cambiarlo desde aquí', 'Its app does not allow changing it here'), null, {bad: true}); } }
 }
+/** A conversion has ended: what this thing led to is asked for again. */
+export function settled(j) { if (V.sel.size === 1 && V.sel.has(j.from?.uri) && D.by.has(j.from.uri)) details(D.by.get(j.from.uri)); }
 export function pickRoute(id) { S.route = id; S.other = false; draw(); }
 export const routes = () => S.routes;

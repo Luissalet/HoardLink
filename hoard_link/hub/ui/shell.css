@@ -27,6 +27,14 @@ body.h{display:block;margin:0;min-height:100%;background:#141414;overscroll-beha
 .mz-top .hacer .crece{text-align:left}
 .mz-top .fin{display:flex;gap:2px;align-items:center}
 
+/* What passes behind the bars shows through them, blurred and dimmed enough to read on top. */
+:root{--mz-vidrio:blur(13px) saturate(150%) brightness(.55)}:root[data-theme=light]{--mz-vidrio:blur(13px) saturate(150%) contrast(.62) brightness(1.32)}
+@media (min-resolution:1.5dppx){:root{--mz-vidrio:blur(9px) saturate(150%) brightness(.55)}:root[data-theme=light]{--mz-vidrio:blur(9px) saturate(150%) contrast(.62) brightness(1.32)}}
+body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-cristal-denso) 78%,transparent)!important;-webkit-backdrop-filter:var(--mz-vidrio)!important;backdrop-filter:var(--mz-vidrio)!important}
+/* Which sphere is in use: a plain key like its neighbours */
+.mz-top .sphere-chip{height:28px;padding:0 9px;gap:5px;border:0;border-radius:var(--hoard-r2);background:none;box-shadow:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f2)/20px var(--hoard-sans)}.mz-top .sphere-chip:hover{background:var(--hoard-pasar);color:var(--hoard-tinta)}
+.mz-top .sphere-dot{display:none}.mz-top .sphere-menu{border:0;border-radius:var(--hoard-r3);background:var(--hoard-alza);box-shadow:inset 0 1px 0 var(--hoard-filo),var(--hoard-s3);left:auto;right:0}
+
 /* Status bar */
 .mz-est{position:fixed;inset:auto 0 0;height:var(--est);display:flex;align-items:stretch;border-top:1px solid var(--hoard-linea);font-size:var(--hoard-f0);color:var(--hoard-tinta-2);z-index:40;padding:0 4px}
 #est-hub{display:flex;flex:1;min-width:0;padding:0!important;gap:0!important}#hub-place:empty{display:none!important}
@@ -191,8 +199,8 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
 .dest{padding:0 6px}
 .dest .h-fila{height:27px;gap:8px;font-size:var(--hoard-f1)}
 .dest .h-fila .ic{color:var(--hoard-tinta-3)}.dest .h-fila[aria-selected=true] .ic{color:var(--hoard-acento-tinta)}
-.dest .h-fila .n{width:96px;color:var(--hoard-tinta);flex:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dest .h-fila .t{min-width:38px;text-align:right;white-space:nowrap}
+.dest .h-fila .n{color:var(--hoard-tinta);flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dest .h-fila .n+.h-crece{text-align:right;min-width:52px;flex:1 1 0}.dest .h-fila .t{width:58px;flex:none;text-align:right;white-space:nowrap}
 .ruta{margin:8px 12px 0;background:var(--hoard-pozo);border-radius:var(--hoard-r2);box-shadow:inset 0 1px 3px rgba(0,0,0,.25),0 1px 0 var(--hoard-linea-suave);padding:9px 10px 9px 12px;position:relative}
 .paso{position:relative;padding-left:18px;min-height:22px;font-size:var(--hoard-f1);display:flex;align-items:center;gap:7px}
 .paso::before{content:"";position:absolute;left:3px;top:-11px;height:22px;width:1px;background:var(--hoard-tinta-off)}
@@ -206,12 +214,13 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
 .paso.et+.paso:not(.et)::before{top:-33px;height:44px}
 .paso.et .h-prog{grid-column:1/-1;margin-top:4px}
 .paso.on::before{background:var(--hoard-acento)}.paso.on::after{background:var(--hoard-acento);box-shadow:none}
+.orden .h-seg>button{white-space:nowrap}.ruta .h-btn-s{height:20px;margin:-2px -4px -2px 0;color:var(--hoard-tinta-2)}
 .orden{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:9px 12px 2px}
 .pide{margin:4px 12px 0;display:grid;gap:6px}
 .pide label{display:grid;gap:3px;font-size:var(--hoard-f0);color:var(--hoard-tinta-3)}
 .pide textarea{min-height:58px}
 .vers{padding:0 6px}.vers .h-fila{height:auto;min-height:27px;font-size:var(--hoard-f1);padding-block:3px}
-.vers .h-fila time{width:62px;flex:none;color:var(--hoard-tinta-3)}
+.vers .h-fila time{width:74px;flex:none;white-space:nowrap;color:var(--hoard-tinta-3)}
 .mz-tarea{padding:2px 12px 8px}
 .mz-tarea>div:first-child{display:flex;gap:8px;align-items:center;height:24px;font-size:var(--hoard-f1)}
 
@@ -244,7 +253,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
 .mz-vacio b{display:block;color:var(--hoard-tinta);font-weight:600;margin-bottom:4px}
 .mz-vacio .linea{display:flex;gap:6px;margin-top:12px}
 
-@media (min-width:1700px){:root{--izq:224px;--der:344px}.nf-dos{display:grid;grid-template-columns:1fr 1fr}.nf-dos .nf:nth-child(odd):not(:last-child){border-right:1px solid var(--hoard-linea-suave)}}
+@media (min-width:1700px){:root{--izq:224px;--der:344px}.nf-dos:has(>:nth-child(2)){display:grid;grid-template-columns:1fr 1fr}.nf-dos .nf:nth-child(odd):not(:last-child){border-right:1px solid var(--hoard-linea-suave)}}
 @media (min-width:2200px){:root{--izq:256px;--der:388px;--barra:44px;--est:28px}.mz-herr{height:44px}.mz-lz{padding-top:calc(var(--barra) + 44px)}}
 @media (max-width:1240px) and (min-width:761px){:root{--izq:172px;--der:288px}.mz-secc a{padding:0 7px}.mz-top .hacer{width:170px}}
 @media (max-width:980px) and (min-width:761px){:root{--izq:0px;--der:0px}.col-izq{display:none}#mz .col-der{width:min(320px,60vw);box-shadow:var(--hoard-s3);background:var(--hoard-alza);backdrop-filter:none}.mz-flot{left:12px;transform:none;max-width:calc(100% - min(320px,60vw) - 24px);overflow:hidden}#mz .col-der:not(.sube){display:none}.mz-top .hacer{display:none}#m-search{display:flex!important}.mz-top .fin{margin-left:auto}}
@@ -271,11 +280,11 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  /* The night first: one piece per page, decided with the thumb */
  .mz-noche>header{height:44px;padding:0 6px 0 14px}.mz-noche>header .ic{width:18px;height:18px}
  .nf-dos{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:0}
- .nf{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;height:auto;grid-template-columns:minmax(0,1fr);gap:0;padding:0 14px 12px;border-top:0;align-content:start;transition:opacity var(--hoard-t2)}
+ .nf{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:0;padding:0 14px 12px;border-top:0;transition:opacity var(--hoard-t2)}
  .nf:hover{background:none}
  .nf.fuera{flex-basis:0;padding:0;height:auto;opacity:0}
  .nf .hh{display:none}
- .nf .mm{width:100%;height:min(46vw,210px);border-radius:4px}.nf .mm>.ob{width:100%;height:100%;transform:none}
+ .nf .mm{width:100%;height:auto;min-height:min(46vw,210px);border-radius:4px}.nf .mm>.ob{width:100%;height:100%;transform:none}
  .nf .mm .tx{padding:14px 16px}
  .nf .qq{padding:10px 0 12px;line-height:20px;min-height:74px}.nf .qq b{font-size:15px}.nf .qq .dos{font-size:13px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
  .nf .bb{display:grid;grid-template-columns:1fr 1fr;gap:8px}.nf .bb .h-btn{height:48px;font-size:15px}.nf .bb [data-n=ver]{display:none}
@@ -305,3 +314,27 @@ body.h .hoard-copilot-toggle{visibility:hidden;pointer-events:none}
 :root{--hoard-copilot-top:calc(var(--barra) + 8px);--hoard-copilot-bottom:calc(var(--est) - 38px)}
 #hub-faustus svg{width:16px;height:16px}#hub-faustus[aria-expanded=true]{color:var(--hoard-acento-tinta)}
 body[data-section=mesa] #facet-modes{display:none}
+/* Loose records of a day, each app's in one line below the shelf */
+.mz-resto{position:absolute;left:0;right:0;display:flex;align-items:center;gap:2px;height:28px;overflow-x:auto;scrollbar-width:none;margin-left:-8px;contain:layout}
+.mz-resto button{flex:none;display:flex;align-items:center;gap:7px;height:26px;padding:0 9px 0 8px;border:0;border-radius:var(--hoard-r2);background:none;color:var(--hoard-tinta-2);font:400 var(--hoard-f1)/18px var(--hoard-sans);cursor:pointer;max-width:320px;white-space:nowrap}
+.mz-resto button:hover{background:var(--hoard-pasar);color:var(--hoard-tinta)}.mz-resto button>span{overflow:hidden;text-overflow:ellipsis}.mz-resto .ic{color:var(--hoard-tinta-3);flex:none}.mz-resto small{font-size:inherit;color:var(--hoard-tinta-3)}
+/* Held place: the material and its sign, until the preview arrives */
+.ob.espera>.p{display:grid;place-items:center;color:var(--hoard-tinta-off)}.ob.espera>.p>.ic{width:20px;height:20px}
+.ob:is([data-t=text],[data-t=quote],[data-t=document],[data-t=task],[data-t=recipe]).espera>.p{color:#a9a8a3}
+.ob>.p{transition:opacity var(--hoard-t3)}.ob>.p.llega{opacity:0;transition:none}
+/* Dated */
+.plz h3{display:flex;gap:6px}.plz.tarde h3{color:var(--hoard-peligro-tinta)}.sec.plz{padding-bottom:6px}
+.mz-plazo{position:relative;display:flex;align-items:center;gap:8px;min-height:28px;margin:0 6px;padding:0 6px;border-radius:var(--hoard-r2);transition:opacity var(--hoard-t2)}.mz-plazo:hover{background:var(--hoard-pasar)}.mz-plazo.fuera{opacity:.25}
+.mz-plazo>i{width:14px;flex:none}.mz-plazo .hecho{width:14px;height:14px;flex:none;padding:0;border:0;border-radius:var(--hoard-r1);background:var(--hoard-pozo);box-shadow:inset 0 0 0 1px var(--hoard-tinta-off);cursor:pointer;position:relative}.mz-plazo .hecho::after{content:"";position:absolute;inset:-7px}
+.mz-plazo .hecho:is(:hover,:focus-visible){box-shadow:inset 0 0 0 1px var(--hoard-acento);background:center/11px no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 15' fill='none' stroke='%23ecb84f' stroke-width='2'%3E%3Cpath d='m3 7.8 3 3 6-6.6'/%3E%3C/svg%3E"),var(--hoard-pozo)}
+.mz-plazo .que{flex:1;min-width:0;border:0;background:none;padding:4px 0;text-align:left;color:var(--hoard-tinta);font:400 var(--hoard-f1)/18px var(--hoard-sans);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.mz-plazo time{color:var(--hoard-tinta-3);font-size:var(--hoard-f1);white-space:nowrap}.tarde .mz-plazo time{color:var(--hoard-peligro-tinta)}
+.mz-plazo .manana{display:none;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f1)/18px var(--hoard-sans);cursor:pointer;padding:3px 0}.mz-plazo .manana:hover{color:var(--hoard-tinta);text-decoration:underline;text-underline-offset:3px}
+@media (hover:hover){.mz-plazo:is(:hover,:focus-within) .manana{display:block}.mz-plazo:is(:hover,:focus-within):has(.manana) time{display:none}}
+@media (hover:none){.mz-plazo{min-height:44px}.mz-plazo .manana{display:block;padding:12px 0}}
+.mz-junta .mz-idea{border-top:0;border-bottom:1px solid var(--hoard-linea-suave);background:var(--hoard-alza)}
+.nf .qq .dos .t3{margin-right:2px}.nf ins:first-child{margin-left:0}
+@media (max-width:760px){
+ .mz-resto{height:42px}.mz-resto button{height:40px;font-size:14px}
+ .nf{align-items:stretch}.nf .mm.camb{height:auto;min-height:0;background:var(--hoard-pozo);display:flex;flex-direction:column;justify-content:center;place-items:stretch;padding:4px 14px;color:var(--hoard-tinta)}.nf .camb>div{padding:9px 0;border-top:1px solid var(--hoard-linea-suave)}.nf .camb>div:first-child{border-top:0}.nf .camb small{display:block;color:var(--hoard-tinta-3);font-size:12px;line-height:16px}.nf .camb p{margin:0;font-size:15px;line-height:21px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}.nf .camb .h-btn{height:40px;padding:0;color:var(--hoard-tinta-2)}
+}

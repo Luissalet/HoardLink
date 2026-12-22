@@ -5,7 +5,7 @@ export const L = o => o && typeof o === 'object' ? (o[lang()] ?? o.es ?? o.en ??
 export const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 export const $ = (s, r = document) => r.querySelector(s);
 export const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-export const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+export const el = html => { const t = document.createElement('template'); t.innerHTML = html.trim(); return document.adoptNode(t.content.firstElementChild); };
 export const reduced = matchMedia('(prefers-reduced-motion:reduce)');
 export const phone = matchMedia('(max-width:760px)');
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));

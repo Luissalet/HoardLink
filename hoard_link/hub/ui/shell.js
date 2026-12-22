@@ -49,14 +49,14 @@ export function theme(next) {
 const M = {apps: null, mem: null, att: []};
 async function machine() {
   const [a, m] = await Promise.all([api('/api/apps?brief=1'), api('/api/memory')]);
-  if (a.ok !== false && a.apps) M.apps = a; if (m.ok !== false) M.mem = m; status();
+  if (a.ok !== false && a.apps) { M.apps = a; const f = a.faustus, was = D.faustus; if (f) D.faustus = !!(f.reachable || f.listening); if (D.faustus && was === false) import('/ui/desk_data.js').then(m => m.loadNight()); } if (m.ok !== false) M.mem = m; status();
 }
 async function attention() { const r = await api('/api/today/home?block=attention'), b = r.blocks?.attention || r.attention || r; M.att = (b.items || []).filter(x => x && (x.text || x.title || x.name)); status(); }
 function status() {
   const list = M.apps?.apps || [], real = list.filter(a => a.id !== 'hub' && !a.alias_of), up = real.filter(a => a.state === 'running' && !a.asleep).length, n = Desk.shownNow() ? D.things.length : 0, job = D.jobs.filter(j => j.state === 'running'), night = D.night;
   const gb = v => num(v / 1024, v < 102400 ? 1 : 0), gpus = M.mem?.gpus || M.mem?.cards || [], used = gpus.reduce((s, g) => s + (g.used_mb || g.used || 0), 0), total = gpus.reduce((s, g) => s + (g.total_mb || g.total || 0), 0);
   const turn = !night || night.enabled === false ? '' : ['working', 'planning'].includes(night.state) ? tr('Turno de noche en marcha', 'Night turn under way') : night.window?.start ? tr('Turno de noche a la ', 'Night turn at ') + night.window.start.replace(/^0/, '') : '';
-  const h = [Line.line(), `<span class="no-m">${n ? `${num(n)} ${tr('cosas', 'things')}` : ''}</span>`, `<button type="button" data-e="jobs">${job.length ? `<span class="vu h-prog" style="--v:${job.reduce((s, j) => s + (j.done || 0) / (j.total || 1), 0) / job.length || .2}"></span>${job.length} ${tr('en marcha', 'under way')}` : tr('Nada en marcha', 'Nothing under way')}</button>`, '<span class="crece"></span>',
+  const h = [Line.line(), n ? `<span class="no-m">${num(n)} ${tr('cosas', 'things')}</span>` : '', `<button type="button" data-e="jobs">${job.length ? `<span class="vu h-prog" style="--v:${job.reduce((s, j) => s + (j.done || 0) / (j.total || 1), 0) / job.length || .2}"></span>${job.length} ${tr('en marcha', 'under way')}` : tr('Nada en marcha', 'Nothing under way')}</button>`, '<span class="crece"></span>',
     M.att.length ? `<button type="button" class="toca" data-e="att">${M.att.length === 1 ? esc(L(M.att[0].text) || M.att[0].title || M.att[0].name) : `${M.att.length} ${tr('por mirar', 'to look at')}`}</button>` : '', turn ? `<button type="button" data-e="night">${icon('moon')}${esc(turn)}</button>` : '',
     total ? `<a href="#hub/resources">${tr('Gráficas', 'GPUs')}<span class="h-prog h-neutro" style="--v:${used / total}"></span>${gb(used)} ${tr('de', 'of')} ${gb(total)} GB</a>` : '', real.length ? `<a href="#hub/apps">${up} ${tr('de', 'of')} ${real.length} ${tr('apps en marcha', 'apps running')}</a>` : ''].join('');
   const e = $('#est-hub'); if (e._h !== h) { e.innerHTML = h; e._h = h; }
