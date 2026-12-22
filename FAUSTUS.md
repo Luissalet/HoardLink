@@ -360,7 +360,8 @@ other call on to the Hub in charge, so tools keep working from the PC; an app th
 Spark (`where: "PC"`). Opening something answers `mode: "url"` with its address. See [docs/travel.md](docs/travel.md).
 
 With the PC on, `hub_phone_access` says whether the Hub and the apps of the PC are open to the phone on the private network and
-at which address, and `{open: true|false}` opens or closes them; nothing moves. Only when the person asks for it.
+at which address, and `{open: true|false}` opens or closes them; nothing moves. `{login: true|false}` sets or removes the task that
+brings the Hub back when it falls or the person signs in to Windows. Change them only when the person asks.
 
 ## How it works inside
 
