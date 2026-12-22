@@ -106,6 +106,7 @@ from .browser_lanes import LaneError
 from .lease import LeaseError
 from .rules import example_rules
 from .jobs import example_jobs
+from .ops_watch import copies_off
 from .shortcuts_names import named
 from .events import canonical_type, event_types_help
 from .. import fam_gestures, fam_offline, modelq
@@ -1062,6 +1063,7 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/backups":
                 st = hub.backups.status()
                 st["snapshots"] = hub.backups.list_snapshots()[-50:]
+                st["automatic_off"] = copies_off(hub)
                 st.update(hub.backup_source_inventory())
                 return self._json({"ok": True, **st})
             if path.startswith("/api/backups/"):

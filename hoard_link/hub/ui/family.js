@@ -18,6 +18,7 @@
       edit_rule_hint: "JSON. when: {type: glob, source?, where?}. then: [{kind: tool, app, tool, args} | {kind: hub, tool, args} | {kind: event, type, data} | {kind: start_app|stop_app|restart_app, app} | {kind: profile_start|profile_stop, name} | {kind: brain, key, entity: {name, type}, note: {folder, title, text, mode, date}, links: [{to, type, rel}]}]. ${event.data.x}, ${today}, ${now} in strings.",
       edit_job_hint: "JSON. every: '30m'|'6h'|'1d' or at: 'HH:MM' (+ days: [mon..sun|weekdays]). then: the same action list as rules.",
       confirm_remove: "Remove?", confirm_restore: (s, a) => `Restore ${a} from ${s} to a side folder next to its data?`,
+      backups_off: "Automatic backups are off.",
       backup_summary: (s) => `${s.snapshots} backup${s.snapshots === 1 ? "" : "s"}, ${s.objects} files, ${fmtBytes(s.store_bytes)}${s.last ? ". Last " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Atlas shared files are unavailable for backup. Check its storage configuration." : `${issue.source}: ${issue.error}`,
       backup_running: "backing up…", backup_done: (r) => `snapshot ${r.snapshot}: ${r.totals.files} files, ${fmtBytes(r.totals.new_bytes)} new`,
@@ -55,6 +56,7 @@
       edit_rule_hint: "JSON. when: {type: patrón, source?, where?}. then: [{kind: tool, app, tool, args} | {kind: hub, tool, args} | {kind: event, type, data} | {kind: start_app|stop_app|restart_app, app} | {kind: profile_start|profile_stop, name} | {kind: brain, key, entity: {name, type}, note: {folder, title, text, mode, date}, links: [{to, type, rel}]}]. ${event.data.x}, ${today}, ${now} dentro de cadenas.",
       edit_job_hint: "JSON. every: '30m'|'6h'|'1d' o at: 'HH:MM' (+ days: [mon..sun|weekdays]). then: la misma lista de acciones que las reglas.",
       confirm_remove: "¿Quitar?", confirm_restore: (s, a) => `¿Restaurar ${a} desde ${s} en una carpeta aparte junto a sus datos?`,
+      backups_off: "Las copias automáticas están apagadas.",
       backup_summary: (s) => `${s.snapshots} copia${s.snapshots === 1 ? "" : "s"}, ${s.objects} ficheros, ${fmtBytes(s.store_bytes)}${s.last ? ". Última " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Los archivos compartidos de Atlas no están disponibles para la copia. Revisa su configuración de almacenamiento." : `${issue.source}: ${issue.error}`,
       backup_running: "copiando…", backup_done: (r) => `copia ${r.snapshot}: ${r.totals.files} ficheros, ${fmtBytes(r.totals.new_bytes)} nuevos`,
@@ -316,7 +318,7 @@
   // ---- backups -----------------------------------------------------------------------------------------
   async function loadBackups() {
     const r = await api("/api/backups"); if (!r.ok) return;
-    $("#backup-summary").textContent = t("backup_summary", { ...r, snapshots: r.snapshots.length }) + `. ${r.root}`;
+    $("#backup-summary").textContent = (r.automatic_off ? t("backups_off") + " " : "") + t("backup_summary", { ...r, snapshots: r.snapshots.length }) + `. ${r.root}`;
     const list = $("#backups-list"); list.innerHTML = "";
     for (const issue of r.source_errors || []) {
       list.appendChild(el("div", "hint", t("backup_source_error", issue)));

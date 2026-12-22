@@ -553,6 +553,30 @@ def test_operations_alerts_over_http_and_mcp(tmp_path, monkeypatch):
         memory.stop()
 
 
+def test_no_fault_for_the_backups_somebody_turned_off(tmp_path, monkeypatch):
+    memory = _memory()
+    hub = make_hub(tmp_path, [memory])
+    copy = {"then": [{"kind": "hub", "tool": "hub_backup_run", "args": {}}]}
+    monkeypatch.setattr(ops_watch, "backup_warnings", lambda *args: [{"code": "backup_stale"}, {"code": "backup_same_disk"},
+                                                                     {"code": "disk_low", "volume": "/", "free_bytes": 1}])
+    watch, codes = hub.facet("today_home")._ops, lambda: (watch.check(), {w["code"] for w in watch.warnings})[1]
+    server = serve(hub)
+    try:
+        assert "backup_stale" in codes()                                     # nobody has said anything about them yet
+        job = hub.jobs.add({"name": "Nightly", "at": "04:00", "enabled": False, **copy})["job"]
+        rule = hub.rules.add({"name": "On stop", "when": {"type": "hub.app.stopped"}, "enabled": False, **copy})["rule"]
+        assert codes() == {"disk_low"}                                       # off on purpose: the page of the backups says it, and only there
+        assert http(f"{hub.config.url}/api/backups", headers=ui_headers(hub))[1]["automatic_off"] is True
+        assert hub.jobs.update(job["id"], {"enabled": True})["ok"]
+        assert {"backup_stale", "backup_same_disk"} <= codes()
+        assert http(f"{hub.config.url}/api/backups", headers=ui_headers(hub))[1]["automatic_off"] is False and rule["enabled"] is False
+    finally:
+        server.shutdown()
+        server.server_close()
+        hub.close()
+        memory.stop()
+
+
 def test_operations_notifies_once_per_episode(monkeypatch):
     seen = []
     current = [{"code": "backup_stale"}]

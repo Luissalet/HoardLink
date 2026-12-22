@@ -19,6 +19,7 @@ LANE_TOOL_OWNER = "mcp"            # lanes taken through the tools belong to thi
 LANE_TOOL_MAX_TTL_S = 600.0        # ...and are short: an agent renews them (hub_lane_renew) or they expire
 from .core import Hub
 from .isolation import passive_error
+from .ops_watch import copies_off
 from .repos import filter_rows
 
 _PROFILE = {"type": "string", "description": "Profile name as listed by hub_profile_list."}
@@ -755,6 +756,7 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
                                                           for k, v in (m.get("apps") or {}).items()}}}
         st = hub.backups.status()
         st["snapshots"] = hub.backups.list_snapshots()[-20:]
+        st["automatic_off"] = copies_off(hub)
         st.update(hub.backup_source_inventory())
         return {"ok": True, **st}
 

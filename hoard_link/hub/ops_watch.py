@@ -24,6 +24,14 @@ def _volume(path: str) -> tuple[int, Path]:
     return device, folder
 
 
+def copies_off(hub: Any) -> bool:
+    """Whoever uses the Hub has jobs or rules that make backups and keeps every one turned off: that there is no fresh
+    copy is what they chose, not a fault. With none at all nobody has chosen anything yet."""
+    made = [row for kind in ("jobs", "rules") if getattr(hub, kind, None) is not None for row in getattr(hub, kind).list()
+            if any(isinstance(step, dict) and step.get("tool") == "hub_backup_run" for step in row.get("then") or ())]
+    return bool(made) and not any(row.get("enabled", True) for row in made)
+
+
 def backup_warnings(store: Any, inventory: dict[str, Any], now: float) -> list[dict[str, Any]]:
     sources = inventory["sources"]
     warnings = []
@@ -83,7 +91,8 @@ class OpsWatch:
 
     def check(self) -> None:
         inventory = self.hub.backup_source_inventory()
-        self.warnings = backup_warnings(self.hub.backups, inventory, self.clock())
+        off = copies_off(self.hub)
+        self.warnings = [w for w in backup_warnings(self.hub.backups, inventory, self.clock()) if not off or not w["code"].startswith("backup_")]
         if not self.hub.config.jobs_enabled or self.hub.config.isolated or self._stop.is_set():
             return
         current = list(self.warnings)
