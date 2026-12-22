@@ -87,7 +87,7 @@ class ListenFacet(Facet):
 
     def _awake(self) -> str:
         """Open the voice app when it is closed; the reason when it cannot be."""
-        app = self.hub.app(APP)
+        app = self.hub.get(APP)
         if app is None:
             return "Boltagon no está instalado / Boltagon is not installed"
         if self.hub.call_app(APP, "listening_queue", {}, timeout=8).get("status") is not None:

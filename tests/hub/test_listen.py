@@ -6,18 +6,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from hoard_link.hub import listen
+from hoard_link.hub import core, listen
 from hoard_link.hub.facets import FACET_MODULES, Request
 
 
 class Hub:
-    """A Hub with only the voice app, which can be closed, answer or refuse."""
+    """A Hub with only the voice app, which can be closed, answer or refuse. What it answers to, the real one has too."""
 
     def __init__(self, folder):
         self.config = SimpleNamespace(data_dir=str(folder))
         self.running, self.launchable, self.calls = True, True, []
 
-    def app(self, app_id):
+    def get(self, app_id):
         return SimpleNamespace(id=app_id)
 
     def start(self, app_id, wait=False):
@@ -61,6 +61,10 @@ def test_the_voice_app_is_opened_when_it_is_closed_and_the_last_list_stays_while
     assert ask(facet, "POST", {"text": "Una nota"})["ok"] and facet.hub.running
     facet.hub.running = facet.hub.launchable = False
     assert ask(facet, "POST", {"text": "Una nota"})["status"] == 503
+
+
+def test_the_hub_of_these_tests_has_nothing_that_the_real_one_lacks():
+    assert [name for name in vars(Hub) if not name.startswith("_") and not callable(getattr(core.Hub, name, None))] == []
 
 
 def test_what_fits_and_who_can_ask(facet):
