@@ -156,6 +156,15 @@ def test_what_waits_for_a_decision_and_its_changes(house):
     assert names[:2] == ["Memoria", "Conserva"] and "Kafka" in names and "caduca" in names
 
 
+def test_what_is_not_found_shows_what_looks_like_it(house):
+    lost = {"do": "missing", "why": "nowhere", "name": "contrato de la marca", "changes_data": False, "with": None, "others": []}
+    house.understands(lost)
+    assert ask(house, "read", {"text": "?"})["plan"]["steps"][0]["title"]["es"] == "No encuentro «contrato de la marca»"
+    house.hub.parts["find"] = SimpleNamespace(find=lambda q, limit: {"things": [{"title": "Contrato de la Barca", "uri": "hoard://kafka/document/1", "app": "kafka", "app_name": "Kafka", "score": 0.6}, {"title": "Otra", "uri": "hoard://kafka/document/2", "score": 0.1}]})
+    step_ = ask(house, "read", {"text": "?"})["plan"]["steps"][0]
+    assert step_["do"] == "answer" and step_["title"]["es"] == "No encuentro «contrato de la marca». Se parecen:" and [x["title"] for x in step_["lines"]] == ["Contrato de la Barca"]
+
+
 def test_a_notice_is_not_something_to_decide(house):
     base = {"text": "", "app_name": "Hub", "uri": "", "n": 1, "ref": {}, "at": 0, "expires": None, "app": "hub"}
     house.hub.parts["waiting"] = SimpleNamespace(rows=lambda: [{**base, "id": "n1", "kind": "notice", "title": "Te lo recuerdo mañana, 10:00"}, {**base, "id": "p1", "kind": "proposal", "title": "Contrato de la Barca"}])

@@ -279,7 +279,7 @@ class TalkFacet(Facet):
             title = ". ".join(x for x in (title, "Espera tu sí" if lang == "es" else "Waiting for your yes") if x)
         elif not adds and all(s["do"] in ("open", "look", "row", "mode") for s in plan["steps"]):
             return {"ok": True, "text": text, "late": True, "done": None, "waits": 0}          # to be seen then, not hours later
-        elif not adds and all(s["do"] == "answer" for s in plan["steps"]):
+        elif not adds and all(s["do"] == "answer" and s.get("about") != "alike" for s in plan["steps"]):
             title = " ".join(s["title"][lang] for s in plan["steps"])
         elif not adds:
             kept = self._call("/api/capture/add", {"text": text, "source": "voice"})
@@ -483,6 +483,8 @@ class TalkFacet(Facet):
             out["title"] = (two("No he oído nada", "I heard nothing") if step.get("why") == "silence"
                             else two(f"No encuentro «{what}»", f"I cannot find “{what}”") if what and step.get("why") == "nowhere"
                             else two(f"No encuentro «{what}» entre lo que espera", f"“{what}” is not among what waits") if what else two("¿Qué cosa?", "Which one?"))
+            if step.get("why") == "nowhere" and what and (near := self._alike(what)):
+                out.update(do="answer", about="alike", ok=True, title=two(f"No encuentro «{what}». Se parecen:", f"I cannot find “{what}”. These look alike:"), lines=near)
         if out["changes_data"] and do != "undo" and not (step.get("start") or {}).get("path"):
             out["ok"] = False if do not in ("remind",) else out["ok"]
         # What changes something waits for a yes, and so does what could be another thing.
@@ -657,6 +659,17 @@ class TalkFacet(Facet):
                 return {"text": text, "lines": self._told([item], none=two("", ""), head=lambda *_: "")["lines"]}
         lines = [{"title": self._named(thing), "uri": thing.get("uri") or "", "app": thing.get("app") or "", "detail": two(str(thing.get("app_name") or ""), str(thing.get("app_name") or ""))}] if thing else []
         return {"text": two(f"No encuentro la fecha de «{subject}».", f"I cannot find the date of “{subject}”."), "lines": lines}
+
+    def _alike(self, what: str) -> list[dict[str, Any]]:
+        """The nearest things to a name that nothing has: one word heard wrong is enough to lose it."""
+        find = self.hub.facet("find")
+        try:
+            rows = find.find(what, limit=4).get("things") or [] if find is not None else []
+        except Exception:  # noqa: BLE001 - without the search it only says that it was not found
+            logger.debug("nothing alike could be looked up", exc_info=True)
+            return []
+        return [{"title": str(r.get("title") or ""), "uri": r["uri"], "app": r.get("app") or "", "detail": two(*[str(r.get("app_name") or r.get("app") or "")] * 2)}
+                for r in rows if r.get("uri") and float(r.get("score") or 0) >= 0.4]
 
     def _answer_pending(self, _step: dict[str, Any], _context: dict[str, Any]) -> dict[str, Any]:
         rows = [r for r in self._waiting() if r.get("group") != "notice"]      # a notice tells; it asks for nothing
