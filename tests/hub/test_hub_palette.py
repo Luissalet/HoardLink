@@ -85,9 +85,9 @@ def test_palette_keep_alive_theme_and_scale(tmp_path, width, monkeypatch):
                 assert page.evaluate("document.documentElement.dataset.theme") == 'light'
                 # The pages of the section: a column beside the screen, a strip on a phone.
                 page.goto(base + '/#hub/backups')
-                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '.hub-local-nav a')
-                pages.first.wait_for()
-                assert {'Resumen', 'Copias', 'Eventos', 'Ajustes'} <= {x.strip() for x in pages.all_inner_texts()}
+                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools option')
+                pages.first.wait_for(state='attached')
+                assert {'Resumen', 'Copias', 'Eventos', 'Ajustes'} <= {x.strip() for x in pages.all_text_contents()}
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 assert not errors, errors
             finally:

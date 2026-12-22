@@ -263,7 +263,7 @@ function catchAll() {
   document.addEventListener('paste', e => { if (e.defaultPrevented || e.target.closest?.(FIELD)) return; const d = e.clipboardData; if (!d || !(d.files.length || d.getData('text/plain').trim())) return; e.preventDefault(); capture(d, 'paste'); });
 }
 function palette(g) {
-  g.provide?.('capture', text => [...(text.trim().length > 2 ? [{id: 'capture', group: {es: 'Capturar', en: 'Capture'}, title: tr(`Capturar «${text.trim().slice(0, 60)}»`, `Capture “${text.trim().slice(0, 60)}”`), icon: 'plus', always: true, weight: -2, run: () => capture({text}, 'paste')}] : []),
+  g.provide?.('capture', text => [...(text.trim().length > 2 && !text.trim().startsWith('>') ? [{id: 'capture', group: {es: 'Capturar', en: 'Capture'}, title: tr(`Capturar «${text.trim().slice(0, 60)}»`, `Capture “${text.trim().slice(0, 60)}”`), icon: 'plus', always: true, weight: -2, run: () => capture({text}, 'paste')}] : []),
     {id: 'unplaced', group: {es: 'Capturar', en: 'Capture'}, title: tr('Lo que está sin sitio', 'What has no place yet'), icon: 'tray', after: S.counts.waiting ? String(S.counts.waiting) : '', keywords: 'capturar sin sitio inbox unplaced guardar', run: () => open()}]);
 }
 export async function hub() {
