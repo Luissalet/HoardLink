@@ -33,7 +33,8 @@ from urllib.parse import quote
 
 from .. import fam_materials as fm
 from . import dojo
-from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read
+from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, through_a_picture
+from .can_meaning import Meaning
 from .can_news import News
 from .can_say import DECISIONS, Around, Waits, understand
 from .can_things import rank
@@ -77,6 +78,7 @@ class CanFacet(Facet):
         self._names: tuple[Any, Optional[Names]] = (None, None)
         self._closing = threading.Event()
         self.trials, self.news = Trials(self), News(self)
+        self.meaning = Meaning(self._rows, self._write, self._closing, self._embed)
 
     # -- life ---------------------------------------------------------------------------------------------------------------
     def start(self) -> None:
@@ -107,11 +109,16 @@ class CanFacet(Facet):
                 self.read_tools()
                 self.read_procedures()
                 self.news.compare(self.catalogue())
+                self.meaning.fill(self.catalogue().order)
             except Exception:  # noqa: BLE001 - what is kept goes on answering
                 if not self._closing.is_set():
                     logger.exception("could not read what the apps can do")
             if self._closing.wait(120.0):
                 return
+
+    def _embed(self, texts: list[str], kind: str) -> dict[str, Any]:
+        find = self.hub.facet("find")
+        return find.embed(texts, kind) if find is not None else {"ok": False}
 
     @property
     def materials(self) -> Any:
@@ -354,7 +361,10 @@ class CanFacet(Facet):
         elif asked.terms:
             things = self.named(cat, asked)
         used = self.used(cat)
-        found = cat.plan(asked, things, status=self.materials.status, trust=self.materials.trust(), used=used, near=near, latest=self.latest, limit=max(1, min(30, limit)), fixed=fixed)
+        search = lambda hint: cat.plan(asked, things, status=self.materials.status, trust=self.materials.trust(), used=used, near=hint, latest=self.latest, limit=max(1, min(30, limit)), fixed=fixed)    # noqa: E731
+        found = search(near)
+        if near is None and not (found and found[0].sure) and (hint := self.meaning.near(asked.text)):
+            found = search(hint)                                      # its words were not enough: what it means
         return {"ok": True, "q": asked.text, "plans": [self.shown(cat, p, asked.text, used) for p in found], "named": [self._card(cat, t) for t in things[:5]],
                 "took_ms": round((time.perf_counter() - started) * 1000, 1)}
 
@@ -368,7 +378,7 @@ class CanFacet(Facet):
         thing = self._slim(row) if isinstance(row.get("formats"), str) else row
         holder, used, groups = cat.holder(thing), self.used(cat), {}
         plans = [Plan(cat.ability_of(r.steps[-1]), r.score, 0.0, thing, route=r) for r in cat.reach(holder, self.materials.status, self.materials.trust()).values()
-                 if not r.blocked and not cat.ability_of(r.steps[-1]).entry["into"]]
+                 if not r.blocked and not cat.ability_of(r.steps[-1]).entry["into"] and not (through_a_picture(r) and (len(r.steps) > 1 or r.steps[-1].app != r.start.app))]
         far = {p.ability.key for p in plans if len(p.route.steps) > 1}
         near_types = {fm.split_type(str(p.ability.extra.get("gives") or ""))[0] for p in plans if p.ability.key not in far}
         # Two apps in a row is only worth showing for what one alone does not give.
@@ -395,8 +405,9 @@ class CanFacet(Facet):
                     p["targets"], p["others"] = [p["into"], *p["others"]], []
         return {"ok": True, "from": self._card(cat, thing), "groups": rows, "total": sum(len(g["plans"]) for g in rows), "took_ms": round((time.perf_counter() - started) * 1000, 1)}
 
-    def example(self, cat: Catalogue, ability: Ability, args: dict[str, Any], wanted: str = "") -> Optional[dict[str, Any]]:
-        """An ability with the last of his things that fits already in it, to be tried where it is told."""
+    def example(self, cat: Catalogue, ability: Ability, args: dict[str, Any], wanted: str = "", used: Iterable[str] = ()) -> Optional[dict[str, Any]]:
+        """An ability with the last of his things that fits already in it, to be tried where it is told; one that is not
+        ``used`` in another line, when there is."""
         entry = ability.entry or {}
         accepts = ability.extra.get("side") == "accepts"
         wants = [wanted] if wanted else [*(fm.split_type(t)[0] for t in entry.get("types") or []), *(entry.get("kinds") or [])] if accepts else [f"{ability.app}/{k}" for k in entry.get("from") or []]
@@ -410,6 +421,7 @@ class CanFacet(Facet):
                     break
         if not fits:
             return None
+        fits.sort(key=lambda f: f[0]["uri"] in used)
         into = next(iter(self.latest([f"{ability.app}/{entry['into']}"], 1)), None) if entry.get("into") else None
         if entry.get("into") and into is None:
             return None
@@ -555,7 +567,7 @@ class CanFacet(Facet):
             return denied
         text, uri = str(req.q("q") or "").strip(), str(req.q("uri") or "").strip()
         if req.path == "/api/can/news":
-            return self.news.rows(q=text, all_=req.q_bool("all"), limit=max(1, min(200, req.q_int("limit", 200 if text or req.q_bool("all") else 6))))
+            return self.news.rows(q=text, all_=req.q_bool("all"), stay=req.q_bool("stay"), limit=max(1, min(200, req.q_int("limit", 200 if text or req.q_bool("all") else 6))))
         if req.path == "/api/can/all":
             return self.everything(goal=str(req.q("goal") or ""), q=text)
         if req.path == "/api/can/one":

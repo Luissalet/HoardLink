@@ -1425,7 +1425,8 @@ function planRow(p, { things = null, group = null, dim = false } = {}) {
   const words = lang() === 'es' ? { in: 'en', which: 'elegir cuál' } : { in: 'in', which: 'choose which' };
   const what = things ? '' : guess ? words.which : p.with?.title || p.loose?.url || p.loose?.text || ''; const where = targets ? '' : p.into?.title || '';
   const slow = p.act === 'convert' && p.time !== 'seconds' && !p.loose; const other = !things && !guess && p.others?.length ? [p.with, ...p.others] : null;
-  return { id: `can:${p.id}:${p.into?.uri || ''}`, group: group || t('actions'), title: p.does, detail: [[what, where && `${words.in} ${where}`].filter(Boolean).join(' '), p.act === 'mode' ? '' : p.act === 'ask' ? 'Faustus' : appsIn(p)].filter(Boolean).join(', '),
+  const about = [[what, where && `${words.in} ${where}`].filter(Boolean).join(' '), p.act === 'mode' ? '' : p.act === 'ask' ? 'Faustus' : appsIn(p)].filter(Boolean).join(', ');
+  return { id: `can:${p.id}:${p.into?.uri || ''}`, group: group || t('actions'), title: p.does, ...(what && !things ? { piece: { text: about } } : { detail: about }),      // with which thing, in sight under what it does
     after: p.act === 'convert' ? timeOf(p) : '', icon: p.act === 'ask' ? 'faustus' : p.into?.type || p.gives || p.with?.type || 'go', hint: (p.steps || []).map(both).join('. '), dim, plan: p,
     keywords: [allWords(p.gives_label), ALSO[bare(p.gives)], allWords(p.does), appsIn(p), 'convertir convert turn into pasar'].join(' '), run,
     ...(slow ? { alt: { title: { es: 'Esta noche', en: 'Tonight' }, run: () => tonight(things || [asThing(p.with)], both(p.does), { convert: { to: p.gives, route: p.id.replace(/^route:/, '') } }) } } : other ? { alt: { title: { es: 'Con otra', en: 'With another' }, run: () => whichOf(p, other, (x) => ({ things: [asThing(x)] })) } } : {}) };

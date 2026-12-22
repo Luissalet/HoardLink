@@ -7,7 +7,7 @@ export function mount(node, {past, mode} = {}) {
   addEventListener('hub:news-seen', () => { D = null; draw(); }); addEventListener('hashchange', () => { if (!location.hash || /^#mesa/.test(location.hash)) load(); });
   setInterval(() => { if (!document.hidden) load(); }, 15 * 60000); load();
 }
-async function load() { const d = await api('/api/can/news?limit=6'); if (d.ok) { D = d; draw(); } }
+async function load() { const d = await api('/api/can/news?limit=6'); if (d.ok) { D = {news: d.news.filter(x => x.told)}; draw(); } }     // only what somebody wrote for him to read
 export function draw() {
   if (!host) return; const items = !quiet() && D?.news || [], now = JSON.stringify([items.map(x => x.id), document.documentElement.lang]); if (now === key) return; key = now;
   if (!items.length) { host.replaceChildren(); return; }

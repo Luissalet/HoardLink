@@ -28,7 +28,7 @@
 #sys .cn-abre>td{padding:0!important;height:auto!important;white-space:normal!important}#sys .cn-abre .cn-f{border:0;background:var(--hoard-alza)}
 @media (max-width:760px){
  #sys .cn{margin:-12px -14px!important}#sys .cn .cn-q{height:44px!important;margin:12px 14px 6px!important}#sys .cn h2{height:44px;padding:0 6px 0 14px}#sys .cn-nada{padding:0 14px 14px}
- #sys .cn-f{grid-template-columns:56px minmax(0,1fr);padding:12px 14px}#sys .cn-mm{width:56px;height:42px;align-self:start}#sys .cn-bb{grid-column:1/-1}#sys .cn .cn-bb .h-btn{flex:1;height:44px}
+ #sys .cn-f{grid-template-columns:56px minmax(0,1fr);padding:12px 14px}#sys .cn-mm{width:56px;height:42px;align-self:start}#sys .cn-bb{grid-column:2;justify-content:end}#sys .cn .cn-bb .h-btn{height:44px;min-width:96px}
  #sys .cn-sale{grid-column:1/-1}#sys .cn-pie{flex-wrap:wrap}#sys .cn-pie b{flex:1 1 100%}#sys .cn .cn-pie .h-btn{flex:1;height:44px}#sys .cn-dos{flex-wrap:wrap;gap:0 10px}#sys .cn .cn-dos select.cn-con{height:40px;max-width:100%}
  #sys .cn-cols{grid-template-columns:minmax(0,1fr)}#sys .cn-fines{display:flex;overflow-x:auto;scrollbar-width:none;border-right:0;border-bottom:1px solid var(--hoard-linea-suave);padding:0 6px}#sys .cn .cn-fines .h-fila{flex:none;width:auto;height:44px;gap:6px}
  #sys .cn .cn-tabla .no-m{display:none}#sys .cn-tabla th:nth-child(3){width:84px}#sys .cn .cn-tabla td{height:44px;white-space:normal!important;line-height:18px}

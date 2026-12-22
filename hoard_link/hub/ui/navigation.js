@@ -124,7 +124,7 @@
     system: [[['Máquina', 'Machine'], ['home', 'resources', 'travel', 'workshop', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
-  const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Todas', 'All'],
+  const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Apps', 'Apps'],
     shortcuts: ['Atajos', 'Shortcuts'], today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
   const hasPage = id => ['home', 'projects', 'apps', 'help', 'today', 'pending_decisions', 'resources'].includes(id) || facetButtons().some(b => b.dataset.tab === id);
   const pageLabel = id => PAGE_LABEL[id] ? labels(PAGE_LABEL[id]) : facetLabel(id);
@@ -152,7 +152,7 @@
   function navigation() {
     const nav = $('#hub-navigation'), at = activeView(), key = columnOf(route === 'communication' || route === 'automation' || route === 'system' ? at : route);
     nav.replaceChildren();
-    for (const [title, ids] of key === 'apps' && appsColumn ? [] : columnGroups(key)) {
+    for (const [title, ids] of columnGroups(key)) {
       const section = node('div', 'lado-g');
       if (title) section.append(node('h3', '', labels(title)));
       for (const id of ids) {
@@ -163,7 +163,7 @@
       nav.append(section);
     }
     if (key === 'projects') spacesColumn(nav);
-    if (key === 'apps' && appsColumn) { const section = node('div', 'lado-g'); section.append(node('h3', '', tr('Para', 'For')), appsColumn); nav.append(section); }
+    if (key === 'apps' && at === 'apps' && appsColumn) { const section = node('div', 'lado-g'); section.append(node('h3', '', tr('Para', 'For')), appsColumn); nav.append(section); }
     for (const n of document.querySelectorAll('[data-hub-copy]')) n.textContent = ({state:tr('Estado','State'),catalog_actions:tr('Gestionar catálogo','Manage catalog'),startup_groups:tr('Grupos de arranque','Startup groups')})[n.dataset.hubCopy] || n.textContent;
     $('#hub-connections-heading').textContent = tr('Conexiones y motores','Connections and engines');
     $('#hub-connections-description').textContent = tr('Servicios compartidos por todas las aplicaciones.','Services shared across every application.');
@@ -195,7 +195,11 @@
   // On a phone the column is out of sight: its pages become a strip under the title.
   function contextTools() {
     const box = $('#hub-context-tools'), key = columnOf(activeView()); box.replaceChildren();
-    if (key === 'apps' && appsColumn && matchMedia('(max-width:760px)').matches) { box.hidden = false; box.append(appsColumn); return; }
+    if (key === 'apps' && activeView() === 'apps' && appsColumn && matchMedia('(max-width:760px)').matches) {
+      box.hidden = false; box.append(appsColumn);
+      if (hasPage('can') && !appsColumn.querySelector('a')) appsColumn.append(link(pageLabel('can'), '#hub/can'));
+      return;
+    }
     const pages = ['project', 'agora'].includes(route) ? ['project', 'agora'] : columnGroups(key).flatMap(([, ids]) => ids);
     box.hidden = pages.length < 2; if (box.hidden) return;
     if (pages.length > 12) {

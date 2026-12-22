@@ -111,7 +111,7 @@
     if (rest.length) found.append(h(`<h2>${tr('También', 'Also')}</h2>`), table(rest));
   }
   async function loadNews() {
-    const [d, open] = await Promise.all([T.api('/api/can/news' + (whole ? '?all=1' : '')), T.api('/api/can/trials')]);
+    const [d, open] = await Promise.all([T.api('/api/can/news?' + (whole ? 'all=1' : 'stay=1')), T.api('/api/can/trials')]);
     const items = d.news || [], waiting = (open.trials || []).filter(t => t.state === 'done'), parts = [];
     if (waiting.length) {
       parts.push(h(`<h2>${tr('Por decidir', 'To decide')}</h2>`));

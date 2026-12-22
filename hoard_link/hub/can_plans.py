@@ -33,14 +33,14 @@ transcribir transcripcion transcribe|subtitulos subtitular srt subtitles caption
 resumir resumen acta minutes summary summarize|vender venta vendo sell sale listing|publicar publicacion redes post publish share|
 estudiar repasar repaso examen aprender aprobar temario oposicion tarjetas test preguntas asignatura leccion study learn quiz exam|
 avisar aviso recordar recordatorio olvidar olvide plazo vence vencimiento caduca alarma remind reminder deadline|
-vigilar vigila rastrear pendiente watch track monitor|comprar compra pedido conseguir buy purchase|precio oferta barato rebaja baje cheaper price|
+vigilar vigila rastrear pendiente watch track monitor|comprar compra pedido conseguir buy purchase|precio oferta barato rebaja baje cheaper price vale valer valor cuesta costar worth value cost|
 paquete envio pedido llega mensajero parcel shipment delivery|guardar archivar conservar meter keep save store|
 ensenar presentar exponer presentacion diapositivas powerpoint slides charla present presentation show|pintar colorear color colores paint colour|
 dibujar ilustrar ilustracion dibujo draw illustrate|retrato cara aspecto portrait face|animar animacion mover animate|video corto trailer pelicula videoclip clip film|
 montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|
 investigar averiguar informe research investigate report|gastar gasto pagar pago cuentas dinero presupuesto spend expense money budget|
 cocinar receta cenar comer cena comida plato cook recipe dinner|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
-casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift present birthday|quedar amigo amiga conocido friend meet|
+casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift birthday|quedar amigo amiga conocido friend meet|
 web pagina sitio website site page|correo email mail bandeja mensaje|grabar grabacion record recording|reunion junta llamada meeting call|grafico grafica graficos chart graph plot|tabla hoja excel csv columnas filas spreadsheet table|
 figura miniatura muneco estatuilla personaje figure miniature|maqueta relieve terreno ciudad edificio terrain city|pieza soporte carcasa caja tapa part bracket case|
 mapa plano territorio map|novela libro manuscrito novel book manuscript|capitulo escena chapter scene|cuento relato historia story|cancion musica song music|voz hablar voice speak|
@@ -65,9 +65,21 @@ _FORMS.update({w: w for w in "poster papel cartel pastel carcel control panel pe
 _IDIOMS = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:que|lo que|cuanto) (?:se|sabemos|sabes)(?: ya)? (?:de|sobre|del)\b", "sabe"), (r"\bwhat (?:do )?(?:i|we) know (?:about|of)\b", "sabe"),
     (r"\bque no se me (?:olvide|pase|escape)\b|\bdon'?t let me forget\b", "avisar"), (r"\bdonde (?:esta|anda|viene)\b", "seguir"),
+    (r"\b(?:(?:para|antes de) (?:ver|verme con|quedar con) a?|(?:he quedado|quedo|quedamos|me reuno|reunirme) con|before (?:i )?(?:see|meet|meeting|seeing)) ", "quedar"),
+    (r"\b(?:donde|en que sitio|where) (?:lo |la |los |las )?(?:guarde|deje|puse|meti|tengo|tenemos|he (?:guardado|dejado|puesto|metido)|esta guardad[oa]|did i (?:put|leave|store)|is my|are my)\b", "localizar"),
     (r"\ben la mano\b|\ben 3d\b", "imprimir"), (r"\ben alto\b|\ba viva voz\b|\bout loud\b", "escuchar"), (r"\bpor escrito\b", "transcribir"),
+    (r"\b(?:me|nos) (?:lo |la )?(?:lea|leas|lean|lee|lees)\b|\bleer?(?:me|nos)(?:lo|la)?\b|\bread (?:it |this )?to me\b|\bmientras (?:conduzco|cocino|plancho|corro|camino|friego|ando|voy|viajo)\b|\bwhile (?:i|driving|cooking|walking|running)\b", "escuchar"),
+    (r"\b(?:me|nos) (?:lo |la )?(?:lea|leas|lean|lee|lees)\b|\bleer?(?:me|nos)(?:lo|la)?\b|\bread (?:it |this )?to me\b|\bmientras (?:conduzco|cocino|plancho|corro|camino|friego|ando|voy|viajo)\b|\bwhile (?:i|driving|cooking|walking|running)\b", "escuchar"),
     (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
 ))
+#: Phrases that are one thing, and the words that say it.
+_PHRASES = tuple((re.compile(p), said) for p, said in (
+    (r"\b(?:tres dimensiones|three dimensions)\b", "3d"), (r"\bjuego de (?:preguntas|tarjetas)\b", "test preguntas"),
+    (r"\b(?:pon(?:le|er|erle|ga|me)?|dar(?:le)?|dale) (?:una )?cara a\b", "retrato de"), (r"\bput a face (?:to|on)\b", "portrait of"),
+))
+#: It wants to know, or to see, and not to have something made.
+_ASKS = re.compile(r"^(?:y |oye |dime |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
+_LET = re.compile(r"^que (?:me|nos|se|lo|la|los|las|le|les|te) ")
 _CLITIC = re.compile(r"^(.{3,}?(?:ar|er|ir|ando|iendo|a|e))(?:me|te|se|nos)?(?:lo|la|le|los|las|les|me|te|se|nos)$")
 
 ALIKE: dict[str, dict[str, float]] = {}
@@ -90,11 +102,18 @@ _IMPERATIVE = re.compile(r"^(?:imprim|escuch|traduc|resum|transcrib|dibuj|pint|v
 _MADE = re.compile(r"\b(?:haz(?:me)?|hacer(?:me)?|haga|prepara(?:r|me)?|crea(?:r|me)?|genera(?:r|me)?|monta(?:r|me)?|saca(?:r|me)?|quiero|necesito|querria|dame|make(?: me)?|create|build|generate|i want|i need|give me|get)\s+"
                    r"(?:una?\s+|unos\s+|unas\s+|el\s+|la\s+|los\s+|las\s+|an?\s+|the\s+|some\s+)?([a-z0-9]+)")
 
+#: What meaning the same without sharing a word is worth (:mod:`can_meaning`).
+NEAR = 0.3
+
 #: Said around what is wanted, never what is wanted.
 EMPTY = STOP | frozenset("""
 puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas ayudame ayuda favor porfa manera forma modo saber algo alguna algun
 poner pon ponme dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
 todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar parece creo ver mira quiera would could want need please make let get put some something way able like
+lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
+dado dada dan doy hecho hecha hacen hace haya
+lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
+dado dada dan doy hecho hecha hacen hace haya
 """.split())
 
 
@@ -153,10 +172,10 @@ for _type in fm.TYPES:
 GOALS = (
     ("print", {"es": "Imprimir", "en": "Print"}, r"imprim|laminar|maqueta|cuadernillo", ("print", "mesh")),
     ("listen", {"es": "Escuchar", "en": "Listen"}, r"voz alta|escuch|\bvoces\b|cancion|sonido", ("audio", "voice")),
-    ("sell", {"es": "Vender y publicar", "en": "Sell and publish"}, r"\bvent|vend|publica|lanzamiento|escaparate", ()),
-    ("study", {"es": "Estudiar", "en": "Study"}, r"pregunt|leccion|repas|estudi|examen|simulacro|asignatura|cuaderno", ("card",)),
-    ("play", {"es": "Jugar", "en": "Play"}, r"combate|entrenador|partida|jug(?:ar|ador)|retar|gimnasio|medalla|juego", ("game",)),
-    ("dates", {"es": "Que no se pase", "en": "Not to miss it"}, r"plazo|avisa|recordatorio|vigila|preparativos|\bviaje|caduc", ("deadline", "task")),
+    ("sell", {"es": "Vender y publicar", "en": "Sell and publish"}, r"\bventas?\b|vend|publicacion|\bpublica(?:r|lo|la)?\b|lanzamiento|escaparate", ()),
+    ("study", {"es": "Estudiar", "en": "Study"}, r"pregunt|leccion|repas|estudi|examen|simulacro|asignatura", ("card",)),
+    ("play", {"es": "Jugar", "en": "Play"}, r"combate|entrenador|(?<!punto de )partida|jug(?:ar|ador)|retar|gimnasio|medalla|juego", ("game",)),
+    ("dates", {"es": "Que no se pase", "en": "Not to miss it"}, r"plazo|avisa (?:antes|cuando (?:haya|baje|caiga|venza|llegue))|recordatorio|vigila|preparativos|\bviaje|caduc", ("deadline", "task")),
     ("money", {"es": "Compras y cuentas", "en": "Shopping and accounts"}, r"gasto|\bpago|recibo|movimiento|compra|precio|extracto|cartera|envio", ("expense", "product")),
     ("home", {"es": "Casa y cocina", "en": "Home and kitchen"}, r"receta|despensa|\bcasa\b|objeto", ("recipe", "item")),
     ("people", {"es": "Con alguien", "en": "With somebody"}, r"persona|contacto|regalo|\bamig|prometido|entrega", ("contact",)),
@@ -164,7 +183,7 @@ GOALS = (
     ("draw", {"es": "Ilustrar y pintar", "en": "Illustrate and paint"}, r"dibuj|retrato|color|pinta|figura|personaje|tablero|foto", ("image", "style", "character")),
     ("data", {"es": "Sacar los datos", "en": "Get the data out"}, r"tabla|grafico|cifras|serie|columnas", ("table", "data", "model")),
     ("write", {"es": "Escribir y leer", "en": "Write and read"}, r"texto|capitulo|transcri|acta|borrador|nota|resum|informe|lugar", ("text", "quote", "document", "page", "place", "code")),
-    ("keep", {"es": "Guardar con lo suyo", "en": "Keep with the rest"}, r"^(?:guarda|anade|archiva|enlaza|lo guarda|lo anade)", ("link",)),
+    ("keep", {"es": "Guardar con lo suyo", "en": "Keep with the rest"}, r"^(?:guarda|anade|archiva|enlaza|lo guarda|lo anade)|^deja .*enlazad", ("link",)),
 )
 GOAL_NAMES = {g[0]: g[1] for g in GOALS}
 _GOAL_RX = tuple((g[0], re.compile(g[2])) for g in GOALS)
@@ -186,14 +205,44 @@ def goal_of(does: str, gives: str, into: bool = False) -> str:
 _HELD_BY_FEW = frozenset(("expense", "deadline", "contact", "product", "recipe", "task", "place", "item", "game", "mesh", "card"))
 
 
-#: Things whose picture is not them: printing the silhouette of the picture of a part is not printing the part.
-_MORE_THAN_A_PICTURE = frozenset(("mesh", "deck", "video", "audio", "table", "document", "page"))
+#: Things whose picture is them, or good enough. Printing the silhouette of the picture of a part, or of a page of a
+#: chapter, is not printing the part nor the chapter.
+_A_PICTURE_OF = frozenset(("image", "design", "character", "style", "place", "game", "item", "contact", "product", "recipe", "link"))
+
+
+def through_a_picture(route: Any) -> bool:
+    """Whether a route goes on with a picture of something that is more than its picture."""
+    return route.start.base not in _A_PICTURE_OF and any(s.takes.startswith("image") for s in route.steps)
 
 
 def far_fetched(entry: Optional[dict[str, Any]], gives: str) -> bool:
     if not entry or entry.get("side") == "delivers" or not entry.get("types"):
         return False
     return all(fm.split_type(t)[0] in ("text", "page", "document") for t in entry["types"]) and fm.split_type(gives)[0] in _HELD_BY_FEW if gives else False
+
+
+#: Results that are plainly another thing than the text they come from.
+_ANOTHER_THING = frozenset(("audio", "deck", "video", "card", "image", "design", "mesh"))
+_POINTS = re.compile(r"^(?:guarda|anade|archiva|enlaza|copia|lo |la |los )|\b(?:eso|esa|ese|esas|esos|lo que contiene|lo anade|lo guarda)\b")
+
+
+def tells_itself(ability: "Ability") -> bool:
+    """Whether its own sentence says it well to somebody who asked for nothing. «Lee un acta escrita» with a chapter in it, or
+    «Añade cada línea a la lista de la compra», are right when they are looked for and nonsense as news."""
+    entry = ability.entry
+    if entry is None:
+        return True
+    if entry["into"] or ability.extra.get("far") or entry["quality"] == "guess" or ability.goal == "keep" or _POINTS.search(low(ability.does["es"])):
+        return False
+    if ability.extra.get("side") == "delivers" or not entry["types"]:
+        return True
+    first = fm.split_type(entry["types"][0])
+    if first[0] not in ("text", "page", "document", "quote"):
+        return True
+    if first[1] and first[1] not in ("markdown", "plain", "html", "pdf", "docx", "epub"):
+        return False                                                  # it wants subtitles, a calendar: a chapter only passes for one
+    named = bool(ability.extra.get("core", frozenset()) & roots_of("texto capitulo documento papel pagina articulo"))
+    return named or fm.split_type(str(ability.extra.get("gives") or "text"))[0] in _ANOTHER_THING
 
 
 # ------------------------------------------------------------------------------------------------------------- abilities
@@ -240,6 +289,7 @@ class Asked:
     at: list[bool] = field(default_factory=list)                      # words said after «en», «al», «con»: where something goes
     latest: bool = False
     url: str = ""
+    asks: bool = False                                                # a question: something to know, not to make
     verb: bool = False                                                # it begins with what is to be done, and it is not only «make»
     body: str = ""                                                    # the words given to work on: «apunta: comprar pan»
 
@@ -263,7 +313,10 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
     quoted = re.search(r"«([^»]{12,})»|“([^”]{12,})”|\"([^\"]{12,})\"", raw)
     if quoted and not asked.body:
         asked.body = next(g for g in quoted.groups() if g)
-    folded = re.sub(r"\b(?:tres dimensiones|three dimensions)\b", "3d", low(spoken))
+    folded = low(spoken).lstrip(" ¿¡«\"")
+    for pattern, instead in _PHRASES:
+        folded = pattern.sub(instead, folded)
+    asked.asks = bool(_ASKS.match(folded)) and not (_LET.match(folded) and "é" not in spoken[:6].lower() and "¿" not in spoken)
     asked.latest = bool(_LATEST.search(folded))
     when = read_when(folded, today) if today else None
     folded += "".join(" " + said for pattern, said in _IDIOMS if pattern.search(folded))
@@ -344,6 +397,7 @@ class Catalogue:
                 for ability in declared.get((app, tool["name"]), ()):      # what its own catalogue also calls it
                     says, synonyms = tool_says(tool)
                     several = 0.7 if len(declared[(app, tool["name"])]) > 1 else 1.0
+                    ability.extra.setdefault("also", synonyms)
                     add_words(ability.words, synonyms, 0.85 * several)
                     add_words(ability.words, says["es"], 0.8 * several)
         for ability in more:
@@ -390,13 +444,15 @@ class Catalogue:
         says, synonyms = tool_says(tool)
         bag: dict[str, float] = {}
         add_words(bag, synonyms, 0.95)
+        spoken = low(f"{synonyms}. {says['es']}. {says['en']}")
+        add_words(bag, " ".join(said for pattern, said in _IDIOMS if pattern.search(spoken)), 0.9)
         add_words(bag, says["es"], 1.0)
         add_words(bag, says["en"], 0.95)
         add_words(bag, name.replace("_", " "), 0.7)
         for root, worth in self.about.get(app, {}).items():
             bag.setdefault(root, worth)
         notes = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
-        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag,
+        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag, {"also": synonyms},
                                                  reads=notes.get("readOnlyHint") is True)
 
     def ability_of(self, step: Any) -> Optional[Ability]:
@@ -532,7 +588,7 @@ class Catalogue:
         for key, close in near.items():                               # what means the same without sharing a word
             i = self.at.get(key)
             if i is not None and close > 0:
-                act_of[i] = act_of.get(i, 0.0) + 0.45 * close
+                act_of[i] = act_of.get(i, 0.0) + NEAR * close
                 rows.setdefault(i, nothing)
         found: dict[str, Plan] = {}
         # What it begins with is what is to be done: an ability that does not say so is not it, however well it knows the thing.
@@ -544,7 +600,7 @@ class Catalogue:
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
             ability, act = self.order[i], act_of.get(i, 0.0)
             pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(row or rows.get(i) or nothing, said or nothing, into_said or nothing)]
-            score = sum(w * v for w, v in zip(weights, pairs)) / whole + 0.45 * near.get(ability.key, 0.0)
+            score = sum(w * v for w, v in zip(weights, pairs)) / whole + NEAR * near.get(ability.key, 0.0)
             gives = str(ability.extra.get("gives") or "")
             base = fm.split_type(gives)[0] if gives else ""
             if becomes and (base in asked.into or f"format:{gives.partition('/')[2]}" in asked.into):
@@ -555,21 +611,26 @@ class Catalogue:
                 own = fm.split_type(thing["type"])[0]
                 score += (0.08 if own in asked.source else 0.0) - (0.12 if own in asked.into and base not in asked.into else 0.0)
                 score -= 0.015 * min(place, 12) + (0.10 if guessed else 0.0)
+            if thing is not None and not fixed and (row or rows.get(i)):      # it answers for the thing and not for what is to be done with it
+                alone = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, row or rows[i], said or nothing, into_said or nothing)) / whole
+                score -= 0.22 * max(0.0, 1.0 - alone / 0.14)
             if route is not None:
-                if route.start.base in _MORE_THAN_A_PICTURE and route.steps[0].takes.startswith("image"):
+                if through_a_picture(route):
                     score -= 0.22                                     # done with a picture of it, not with it
-                score += 0.10 * route.score - 0.05 * (len(route.steps) - 1) - (0.25 if route.blocked else 0.0)
-            elif ability.source == "material":
-                score -= 0.12
+                score += 0.10 * route.score - 0.08 * (len(route.steps) - 1) - (0.25 if route.blocked else 0.0)
+            elif ability.source == "material":                        # known how, with nothing of his to do it with
+                score -= 0.22
             if loose is not None:
                 score += 0.35
             core = ability.extra.get("core")
             if core:                                                  # the rest of its sentence was asked for too, or is it about something else
-                score += 0.14 * len(core & (spoken | (_kind_words(thing) if thing else frozenset()))) / len(core)
+                score += 0.22 * len(core & (spoken | (_kind_words(thing) if thing else frozenset()))) / len(core)
             if thing is not None and thing["app"] == ability.app:      # what its own app does with it comes first to mind
                 score += 0.08
-            if ability.source == "tool":
-                score -= 0.10 + (0.04 if ability.reads else 0.0)
+            if ability.source == "tool":                              # and later still one whose only sentence is written for a model
+                score -= 0.10 + (0.04 if ability.reads else 0.0) + (0.12 if ability.does["es"] == ability.does["en"] else 0.0)
+            if asked.asks:
+                score += (0.12 if ability.reads else -0.04) if ability.source == "tool" else -0.25 if ability.source == "material" else 0.0
             score += min(0.06, 0.02 * used.get(ability.key, 0))
             sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or (row or rows.get(i) or nothing)[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5)
             plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs), sure,
@@ -631,7 +692,7 @@ class Catalogue:
             named = held[0] if held and max(held[0][1], default=0.0) >= 0.9 else None
             for i in best[:40]:
                 if self.order[i].source != "material":
-                    near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.6
+                    near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.75
                     put(i, thing=named[0] if named else None, said=[near_it * v for v in named[1]] if named else None)
         out = sorted(found.values(), key=lambda p: (-p.score, p.ability.key))
         out = [p for p in out if fixed or p.score > out[0].score - 0.3]     # what answers much worse than the best is noise
@@ -649,4 +710,4 @@ class Catalogue:
         return shown
 
 
-__all__ = ["Ability", "Asked", "Catalogue", "GOALS", "GOAL_NAMES", "Plan", "add_words", "far_fetched", "goal_of", "read", "roots_of", "tool_says", "ways"]
+__all__ = ["Ability", "Asked", "Catalogue", "GOALS", "GOAL_NAMES", "Plan", "add_words", "far_fetched", "goal_of", "read", "roots_of", "tells_itself", "through_a_picture", "tool_says", "ways"]

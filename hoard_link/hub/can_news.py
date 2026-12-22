@@ -21,13 +21,14 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 from .. import fam_materials as fm
-from .can_plans import Ability, Catalogue, add_words, goal_of
+from .can_plans import Ability, Catalogue, add_words, goal_of, tells_itself
 from .find_words import low
 from .materials_graph import Registry
 from .repos import run_git
 
 logger = logging.getLogger("hoard_hub.can")
 
+STAY_S = 3 * 3600.0          # what has just been looked at stays this long in its own page
 DAYS = 14                  # how long something is new
 BEFORE_S = 86400.0         # the first time, against what was declared a day ago
 SHOWN = 6
@@ -139,8 +140,9 @@ class News:
         tool, app = str(note["try"].get("tool") or ""), str(note["try"].get("app") or note["app"])
         return next((a for a in cat.order if tool and a.app == app and (a.tool == tool or a.key == f"{app}:{tool}")), None)
 
-    def rows(self, *, q: str = "", all_: bool = False, limit: int = SHOWN) -> dict[str, Any]:
-        """What is new, what touches the person first. ``all_`` brings what has been looked at too; ``q`` searches."""
+    def rows(self, *, q: str = "", all_: bool = False, limit: int = SHOWN, stay: bool = False) -> dict[str, Any]:
+        """What is new, what touches the person first. ``all_`` brings what has been looked at too; ``q`` searches; ``stay``
+        keeps for a while what has just been looked at, so it is still there when coming back to try it."""
         cat = self.can.catalogue()
         self.compare(cat)
         seen = dict(self.can._rows("SELECT id, at FROM seen"))
@@ -156,7 +158,7 @@ class News:
                 continue                                              # what it tells is not there: better nothing than a promise
             if ability is not None:
                 told.add(ability.key)
-            items.append(self._item(cat, note["id"], note["app"], note["says"], ability, note, 1.0 + note["weight"]))
+            items.append(self._item(cat, note["id"], note["app"], note["says"], ability, note, 3.0 + note["weight"]))
         horizon = time.time() - DAYS * 86400
         for key, first in self.can._rows("SELECT key, first FROM known WHERE base=0 AND first>?", (horizon,)):
             ability = cat.abilities.get(key)
@@ -167,13 +169,19 @@ class News:
         total, unseen = len(items), [i for i in items if i["id"] not in seen]
         for item in items:
             item["seen"] = item["id"] in seen
-        pool = items if all_ or q else unseen
+        lately = time.time() - STAY_S
+        shown = [i for i in items if i["id"] not in seen or stay and seen[i["id"]] > lately]
+        pool = items if all_ or q else [i for i in shown if i["told"] or tells_itself(i["_ability"])]
+        if stay and not q and not all_:                               # those come first, in the place they had
+            for item in pool:
+                item["_score"] += 10.0 * item["seen"]
         if not q:
             self._affinity(cat, pool)
             pool.sort(key=lambda i: (-i["_score"], i["id"]))
         chosen = pool[:max(1, limit)] if all_ or q else self._varied(pool, limit)
+        used: set[str] = set()
         for item in chosen:
-            self._ready(cat, item)
+            self._ready(cat, item, used)
         for item in items:
             for private in ("_score", "_ability", "_note"):
                 item.pop(private, None)
@@ -236,12 +244,14 @@ class News:
                 out.append((score, item))
         return [i for _, i in sorted(out, key=lambda r: -r[0])]
 
-    def _ready(self, cat: Catalogue, item: dict[str, Any]) -> None:
-        """Put one of the person's things in it, so it can be tried where it is told."""
+    def _ready(self, cat: Catalogue, item: dict[str, Any], used: set[str]) -> None:
+        """Put one of the person's things in it, so it can be tried where it is told; not the same one in every line."""
         ability, note = item["_ability"], item["_note"] or {"try": {}}
         item["example"] = None
         if ability is not None and ability.entry is not None:
-            item["example"] = self.can.example(cat, ability, note["try"].get("args") or {}, str(note["try"].get("with") or ""))
+            item["example"] = self.can.example(cat, ability, note["try"].get("args") or {}, str(note["try"].get("with") or ""), used)
+            if item["example"] is not None and item["example"]["with"]:
+                used.add(item["example"]["with"]["uri"])
         elif note["try"].get("open"):
             item["example"] = {"act": "open", "app": item["app"], "path": str(note["try"]["open"])}
         elif _both(note["try"].get("ask")):

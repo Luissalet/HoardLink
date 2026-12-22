@@ -72,6 +72,53 @@ def test_two_things_named_one_goes_into_the_other():
     assert best.ability.key == "workshop:engrave@piece" and best.thing["kind"] == "map" and best.into["kind"] == "piece"
 
 
+def test_a_question_is_answered_by_a_tool_that_reads_and_not_by_making_something():
+    tools = {"workshop": [{"name": "spool_list", "description": "Spools left. Filamento que queda. Sinónimos: cuánto queda de filamento, rollos", "annotations": {"readOnlyHint": True}},
+                          {"name": "spool_add", "description": "Add a spool. Añadir filamento."}]}
+    plans = _plans("¿cuánto me queda de filamento?", _catalogue(tools))
+    assert plans[0].ability.tool == "spool_list" and cp.read("¿qué me falta por imprimir?").asks and not cp.read("que me lea el capítulo").asks
+
+
+def test_what_means_the_same_without_sharing_a_word_is_a_hint():
+    said = "algo bonito para la estantería de Valdehierro"
+    alone, hinted = ([p for p in _plans(said, **kw) if p.ability.key == "workshop:relief"] for kw in ({}, {"near": {"workshop:relief": 1.0}}))
+    assert hinted and (not alone or hinted[0].score > alone[0].score + 0.2)
+
+
+def test_the_meaning_of_every_ability_is_kept_and_asked(tmp_path, monkeypatch):
+    np = pytest.importorskip("numpy")
+    import sqlite3
+    import threading
+    from hoard_link.hub import can_meaning
+    db = sqlite3.connect(tmp_path / "can.db")
+    monkeypatch.setattr(can_meaning.encoder, "installed", lambda which=None: True)
+    monkeypatch.setattr(can_meaning.encoder, "status", lambda which=None: {"loaded": True})
+    asked = []
+
+    def embed(texts, kind):
+        asked.append((kind, len(texts)))
+        return {"ok": True, "model": can_meaning.encoder.DEFAULT, "vectors": [[1.0, 0.0] if "imprimir" in t or kind == "query" else [0.0, 1.0] for t in texts]}
+    meaning = can_meaning.Meaning(lambda sql, args=(): db.execute(sql, args).fetchall(), lambda sql, args=(): db.execute(sql, args), threading.Event(), embed)
+    order = _catalogue().order
+    assert meaning.near("sacar algo en papel") == {} and meaning.fill(order) == len(order) and meaning.fill(order) == 0
+    near = meaning.near("sacar algo en papel")
+    assert set(near) == {a.key for a in order if "imprimir" in can_meaning.sentence(a)} and asked[-1] == ("query", 1)
+    assert can_meaning.Meaning(lambda sql, args=(): db.execute(sql, args).fetchall(), lambda sql, args=(): db.execute(sql, args), threading.Event(), embed).fill(order) == 0       # kept
+    assert np is not None
+
+
+def test_what_is_got_is_told_by_the_whole_sentence():
+    goals = {"Contrasta lo que afirma con fuentes públicas": "write", "Abre un encargo con el texto como punto de partida": "write", "Prepara una publicación con el texto": "sell",
+             "Hace un vídeo editable con lo que contiene y avisa cuando cambia": "show", "Apunta el plazo y avisa antes de que venza": "dates", "Deja la cosa enlazada en la ficha del juego": "play"}
+    assert {s: cp.goal_of(s, {"dates": "task", "show": "video"}.get(g, "text")) for s, g in goals.items()} == goals
+
+
+def test_the_picture_of_a_thing_is_not_the_thing():
+    piece = _thing(9, "workshop", "piece", "mesh", "Engranaje", ["mesh/stl", "image/png"])
+    routes = {k: cp.through_a_picture(r) for r in _catalogue().reach(_catalogue().holder(piece), lambda a: UP).values() for k in [r.id]}
+    assert all(v == (">image/" in k) for k, v in routes.items())
+
+
 def test_an_address_in_the_sentence_is_what_it_works_on():
     best = _plans("vigila el precio de https://tienda.example/lampara, por favor")[0]
     assert best.ability.key == "shop:watch" and best.loose == {"url": "https://tienda.example/lampara"}

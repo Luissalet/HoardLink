@@ -15,6 +15,10 @@ Nothing is a list of answers. An **ability** is one thing that can be done, read
 
 `does` is what the person reads and what the ability is found by: say what is obtained, in their words.
 
+Words are enough. When the family's text encoder is installed (`python -m hoard_link.encoder install`), what an ability means
+is one more hint (`can_meaning.py`), for sentences that share no word with it. A question («¿cuánto me queda de filamento?»)
+goes to a tool that reads, through Faustus, and not to a conversion.
+
 ## The Hub
 
 | | |
