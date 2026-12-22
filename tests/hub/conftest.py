@@ -31,6 +31,15 @@ def _agent_watch_sees_no_transcripts(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_language_of_this_computer(monkeypatch):
+    """The pages of a test speak the language its browser asks for, wherever it runs (tests/hub/test_language.py says otherwise)."""
+    from hoard_link.hub import config
+    for name in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        monkeypatch.setenv(name, "C")
+    monkeypatch.setattr(config, "_windows_languages", lambda: [])
+
+
+@pytest.fixture(autouse=True)
 def _no_real_faustus(monkeypatch):
     """A hub of a test that says no address for Faustus would find the one of this computer: here it finds none."""
     from hoard_link.hub.config import HubConfig

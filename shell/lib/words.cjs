@@ -7,7 +7,7 @@ const { readJson } = require('./files.cjs');
 let language = '';
 function setLanguage(dataDir) {
   const said = readJson(path.join(dataDir, 'hub.json')).language;
-  language = /^(es|en)/.test(said || '') ? said.slice(0, 2) : (app.getLocale() || 'es').startsWith('es') ? 'es' : 'en';
+  language = /^(es|en)/.test(said || '') ? said.slice(0, 2) : (app.getPreferredSystemLanguages?.()[0] || app.getLocale() || 'es').startsWith('es') ? 'es' : 'en';
   return language;
 }
 const lang = () => language || 'es';

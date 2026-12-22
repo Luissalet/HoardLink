@@ -32,8 +32,13 @@ function frame() {
   if (now === 'mesa' && !loading) try { $('#sphere-slot').style.minWidth = (+localStorage.getItem('hub.sphere.w') || 0) + 'px'; } catch (_) { /* no storage */ }
   $('#hub-faustus').onclick = async e => { const b = e.currentTarget; await loadSystem(); const own = $('.hoard-copilot-toggle'); if (own?.getAttribute('aria-expanded') === 'true') own.click(); else dispatchEvent(new CustomEvent('hoard:copilot-open', {detail: {trigger: b}})); };
   $('#hub-global-search').onclick = $('#m-search').onclick = palette; $('#hub-theme').onclick = () => theme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
-  $('#hub-lang').onclick = () => { const next = lang() === 'es' ? 'en' : 'es'; try { localStorage.setItem('hub.lang', next); } catch (_) { /* this page only */ } location.reload(); };
+  $('#hub-lang').onclick = () => speak(lang() === 'es' ? 'en' : 'es', true);
   $('#m-more').onclick = e => menu(e.currentTarget, [...SECTIONS.filter(s => ['map', 'orders', 'apps', 'automation', 'system'].includes(s.id)).map(s => ({label: tr(...s.name), icon: s.icon, detail: badges[s.id]?.v, run: () => { location.hash = s.href; }})), window.hoardAway && {label: tr('Viaje', 'Trip'), icon: 'place', run: () => { location.hash = '#hub/travel'; }}, {label: tr('Ajustes', 'Settings'), icon: 'gear', run: () => { location.hash = '#hub/help'; }}, {label: document.documentElement.dataset.theme === 'light' ? tr('Oscuro', 'Dark') : tr('Claro', 'Light'), icon: 'theme', run: () => $('#hub-theme').onclick()}, {label: lang() === 'es' ? 'English' : 'Español', icon: 'text', run: () => $('#hub-lang').onclick()}]);
+}
+/** One language for the whole Hub: it is kept there, and every open page takes it. */
+async function speak(next, mine = false) {
+  if (!next || next === lang()) return; try { localStorage.setItem('hub.lang', next); } catch (_) { /* this page only */ }
+  if (mine) await api('/api/language', {language: next}); location.reload();
 }
 function current() {
   const now = section(); $('#bar h1').textContent = tr(...SECTIONS.find(s => s.id === now).name);
@@ -142,6 +147,7 @@ export function boot() {
   on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
   on('waiting', () => badge('communication', D.waiting?.total || 0, (D.waiting?.expiring || 0) > 0));
   Line.start(status, () => { machine(); import('/ui/desk_data.js').then(m => { m.loadThings(); m.loadDesk(); m.loadNight(); m.loadSummary(); m.loadWaiting(); }); });
+  on('language', async () => { const r = await api('/api/language'); if (r.ok) speak(r.language); });
   on('open faustus', () => {}); machine(); attention(); setInterval(() => { if (!document.hidden) machine(); }, 60000); setInterval(() => { if (!document.hidden) attention(); }, 120000);
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !window.hoardGestures?.palette && !window.HubPalette) { e.preventDefault(); loadSystem().then(palette); } });
   if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));

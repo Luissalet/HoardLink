@@ -81,15 +81,20 @@ def _read_config(path, fallback):
 
 
 def system_language() -> str:
-    """``es`` or ``en`` for a Hub whose ``language`` is ``auto``: the environment when it says so, else the person's
-    preferred language in Windows (the list in Settings, then the language of the interface), which sets no LANG."""
+    """``es`` or ``en`` for a Hub whose ``language`` is ``auto``."""
+    return known_language() or "es"
+
+
+def known_language() -> Optional[str]:
+    """What this computer says: the environment, else the person's preferred language in Windows (the list in Settings, then
+    the language of the interface), which sets no LANG. ``None`` when it does not say."""
     names = [os.environ.get(key, "") for key in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG")]
     if not any(_spoken(name) for name in names):
         names = _windows_languages()
     for name in names:
         if spoken := _spoken(name):
             return "en" if spoken.startswith("en") else "es"
-    return "es"
+    return None
 
 
 def _spoken(name: str) -> str:

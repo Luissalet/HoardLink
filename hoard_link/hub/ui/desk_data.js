@@ -313,7 +313,7 @@ function listen() {
     'agent.write': () => say('changes'), 'agent.undo': () => say('changes'), 'changes.undone': () => { say('changes'); loadThings(); }, 'changes.cut': () => say('changes'),
     'order.started': () => say('orders'), 'order.piece.ready': () => say('orders'), 'order.piece.stopped': () => say('orders'), 'order.changed': () => say('orders'), 'order.done': () => { say('orders'); loadThings(); }, 'matters.changed': loadMatters, 'comeback.ready': () => say('comeback'), 'comeback.changed': () => say('comeback'),
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),
-    'capture.waiting': () => say('capture'), 'capture.placed': () => say('capture'),
+    'hub.language': () => say('language'), 'capture.waiting': () => say('capture'), 'capture.placed': () => say('capture'),
   };
   for (const [n, fn] of Object.entries(names)) es.addEventListener(n, () => soon(n, () => fn()));
 }

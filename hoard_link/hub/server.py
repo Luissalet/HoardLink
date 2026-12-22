@@ -114,6 +114,7 @@ from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CA
 from .app_source import MAX_BODY as SOURCE_MAX_BODY, ROUTE_RE as SOURCE_ROUTE
 from .tray import FILE_ROUTE as TRAY_FILE, MAX_BODY as TRAY_MAX_BODY
 from . import browser_extension
+from .language import first_lines
 from .travel_state import DOOR_HEADER, FROM_DOOR
 from .linkchat import LINK_MAX_BODY, BadRequest, parse_request
 
@@ -274,6 +275,17 @@ class _HubHandler(BaseHTTPRequestHandler):
             if not _client_disconnected(exc):
                 raise
             self.close_connection = True
+
+    def _first_script(self) -> None:
+        with open(os.path.join(UI_DIR, "browser-session.js"), encoding="utf-8") as fh:
+            body = (first_lines(self.hub.config) + fh.read()).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/javascript; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     def _file(self, path: str, cache: bool = False) -> None:
         if not os.path.isfile(path):
@@ -979,6 +991,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 if self.command != "HEAD":
                     self.wfile.write(body)
                 return None
+            if path == "/ui/browser-session.js":                             # the first thing every page runs: it says the language too
+                return self._first_script()
             if path == "/ui/hoard-theme.css":
                 return self._file(THEME_CSS, cache=False)
             if path.startswith("/ui/"):

@@ -127,6 +127,7 @@ FACET_MODULES = (
     "coming_back",
     "outside",
     "margin",
+    "language",
 )
 
 #: ``(agent, session)`` of the tool call being answered, for a facet that treats what an agent did itself differently.
