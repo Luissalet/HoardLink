@@ -468,6 +468,22 @@ def test_a_spark_that_is_off_does_not_cost_the_others_their_photo(tmp_path, spar
     assert remote.where(photo, "Hermes's Hoard")["state"] == "whole"
 
 
+def test_the_photo_of_a_spark_that_is_off_is_removed_when_it_is_back(tmp_path, spark, capsys):
+    photo = rb.Photo(tmp_path / "photo")
+    rb.take(photo, [plain(tmp_path)], **QUIET)
+    remote.take(photo, "Spark9", [spark.sheet], runner=spark.runner, say=lambda _t: None)
+    spark.up = False
+    rows = remote.status(photo, runner=spark.runner)
+    assert rows[0]["unreachable"]
+    rb._show("status", {**rb.status(photo), "apps": [*rb.status(photo)["apps"], *rows]})
+    assert "Spark9 no contesta" in capsys.readouterr().out or rb.LANG == "en"
+    assert remote.delete(photo, runner=spark.runner) == ["Spark9"] and rb.delete(photo)["ok"]
+    assert photo.ids() == [] and photo.info()["gone"] and remote.where(photo, "hermes")
+    spark.up = True
+    assert remote.delete(photo, runner=spark.runner) == [] and rb.delete(photo)["ok"]
+    assert not photo.root.exists() and not (spark.home / "hoard-photo").exists()
+
+
 def test_an_app_of_a_spark_goes_back_and_returns(tmp_path, spark):
     photo = rb.Photo(tmp_path / "photo")
     photo.root.mkdir()

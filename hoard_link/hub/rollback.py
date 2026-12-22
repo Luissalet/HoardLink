@@ -600,6 +600,11 @@ def take(photo: Photo, sheets: list[dict[str, Any]], *, cut: str = "", saved: st
             else:
                 out.append(p)
         raw, packed = sum(p["raw"] for p in fits), sum(p["packed"] for p in fits)
+        if not plans:
+            say(T("Ya está la foto de todas.", "The photo of all of them is already there."))
+            if not dry and photo.ids():
+                carry(photo.root)
+            return {"ok": True, "root": str(photo.root), "apps": {}, "stored": photo.info().get("stored") or 0, "missing": [], "partial": []}
         say(T(f"{len(fits)} apps, {gb(raw)}. Ocupará unos {gb(packed)} en {photo.root}. Libres: {gb(files.free_bytes(photo.root))}.",
               f"{len(fits)} apps, {gb(raw)}. It will take about {gb(packed)} in {photo.root}. Free: {gb(files.free_bytes(photo.root))}."))
         for p in out:
@@ -662,6 +667,11 @@ def _day(ts: float) -> str:
     months = T("ene feb mar abr may jun jul ago sep oct nov dic", "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec").split()
     t = time.localtime(ts)
     return f"{t.tm_mday} {months[t.tm_mon - 1]}"
+
+
+def _state(state: str) -> str:
+    return {"whole": T("entera", "whole"), "partial": T("incompleta", "incomplete"), "no_room": T("no cabe", "no room"), "failed": T("ha fallado", "failed"),
+            "missing": T("sin foto", "no photo")}.get(state, state)
 
 
 def _line(rec: dict[str, Any]) -> str:
@@ -1162,7 +1172,7 @@ def delete(photo: Photo, *, everything: bool = True) -> dict[str, Any]:
             except (apps.CodeError, OSError):
                 pass
         left += files.remove_tree(photo.folder(app_id))
-    if kept:
+    if kept or photo.info().get("elsewhere"):                   # a Spark that was off is asked again later
         photo.note(lambda info: info.update(gone=time.time(), kept=kept, standing=sorted(standing)))
     else:
         left += files.remove_tree(photo.root)
@@ -1305,7 +1315,10 @@ def _run(command: str, a: argparse.Namespace, say: Callable[[str], None]) -> dic
     if command == "delete":
         away = remote.delete(photo_here)
         answer = delete(photo_here)
-        return {**answer, "ok": answer["ok"] and not away, "away": away}
+        if away:
+            answer.update(ok=False, error=f"{', '.join(away)} does not answer: what is there goes when it is back.",
+                          error_es=f"{', '.join(away)} no contesta: lo de allí se borra cuando vuelva.")
+        return {**answer, "away": away}
 
     def control(sheet: dict[str, Any]) -> apps.Direct:
         token = ""
@@ -1353,9 +1366,10 @@ def _show(command: str, r: dict[str, Any]) -> None:
         print(T(f"Foto del {_day(r['taken'])} en {r['root']}, {gb(r.get('stored') or 0)}. Se borra el {_day(r['expires'])}.",
                 f"Photo of {_day(r['taken'])} in {r['root']}, {gb(r.get('stored') or 0)}. It goes on {_day(r['expires'])}."))
         for a in r["apps"]:
-            where = T("en la de ayer", "on yesterday's") if a["on_yesterday"] else T("cambia ahora", "changing now") if a["running"] else \
-                T("a medias", "half way") if a["cut"] else ""
-            print(f"{a['id']:14} {a['state']:8} {gb(a['stored']):>9} {(a['then']['commit'] or '')[:8]:8} {where}")
+            where = a.get("unreachable") and T(f"{a['where']} no contesta", f"{a['where']} does not answer") or T("en la de ayer", "on yesterday's") if (
+                a.get("unreachable") or a.get("on_yesterday")) else T("cambia ahora", "changing now") if a.get("running") else (
+                T("a medias", "half way") if a.get("cut") else a.get("where") or "")
+            print(f"{a['id']:14} {_state(a.get('state') or 'missing'):12} {gb(a.get('stored') or 0):>9} {((a.get('then') or {}).get('commit') or '')[:8]:8} {where}")
         return
     from .rollback_lost import sentences
     lines = sentences(r, LANG)

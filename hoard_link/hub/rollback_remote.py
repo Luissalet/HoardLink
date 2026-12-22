@@ -199,13 +199,15 @@ def status(photo: rb.Photo, *, runner: Callable[..., Any] = run_hidden) -> list[
 
 
 def delete(photo: rb.Photo, *, runner: Callable[..., Any] = run_hidden) -> list[str]:
-    """Remove the photos of the Sparks. Returns the hosts that could not be asked."""
-    left = []
-    for host, root in sorted({(v["ssh"], v["root"]) for v in (photo.info().get("elsewhere") or {}).values()}):
+    """Remove the photos of the Sparks. Returns the hosts that could not be asked: they stay noted, to ask them again."""
+    left, known = [], photo.info().get("elsewhere") or {}
+    for host, root in sorted({(v["ssh"], v["root"]) for v in known.values() if v.get("state") not in (None, "missing")}):
         try:
             answer = run(host, root, "delete", timeout=300, runner=runner)
-            if not answer.get("ok"):
+            if not answer.get("ok") and answer.get("code") != "none":
                 left.append(host)
         except Unreachable:
             left.append(host)
+    if known:
+        photo.note(lambda info: info.update(elsewhere={k: v for k, v in known.items() if v["ssh"] in left and v.get("state") != "missing"}))
     return left

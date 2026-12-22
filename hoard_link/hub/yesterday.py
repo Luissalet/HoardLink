@@ -108,7 +108,7 @@ class YesterdayFacet(Facet):
                         self._worked("hub")
                     if any(j["phase"] in rb.LIVE and not apps.still_at_it(j.get("by")) for j in photo.jobs()):
                         self._spawn(photo, ["repair"], f"repair-{int(time.time())}")
-                    elif rb.expired(photo):
+                    elif rb.expired(photo) or photo.info().get("gone") and photo.info().get("elsewhere"):
                         left = remote.delete(photo) if photo.info().get("elsewhere") else []
                         logger.info("the photo of %s has expired: %s %s", photo.root, rb.delete(photo, everything=False), left)
                         self.forget()
@@ -142,6 +142,8 @@ class YesterdayFacet(Facet):
             info = photo.info()
             rows = [rb.app_status(photo, rec) for a in photo.ids() if (rec := photo.app(a))]
             for app_id, place in (info.get("elsewhere") or {}).items():
+                if info.get("gone") and not place.get("standing"):
+                    continue
                 known = place.get("row") or {}
                 rows.append({**known, "id": app_id, "name": place["name"], "state": place.get("state"), "where": place["ssh"],
                              "changed": known.get("changed", True), "on_yesterday": bool(place.get("standing")),
