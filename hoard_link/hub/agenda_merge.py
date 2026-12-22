@@ -1,7 +1,8 @@
 """One thing, one line: the same date told by several apps becomes a single item that names all its sources.
 
 First what the apps say themselves: the mirror's ``dedupe_key``, an address (``uri``, ``same``), the ``origin`` of a copied date,
-the ``uid`` of a calendar event. Then what is plainly the same without anybody saying it: the same flight number on the same
+the ``uid`` of a calendar event. Two dates of one app are never one, however much they share: the four deadlines of a trip name the
+same trip and are four lines. Then what is plainly the same without anybody saying it: the same flight number on the same
 day, or the same words at the same time in two different apps. Those are marked ``sure: false`` and the person can say they are
 two (``apart``). Nothing is hidden: every source is in ``sources``.
 """
@@ -93,11 +94,22 @@ def same_words(a: dict[str, Any], b: dict[str, Any]) -> bool:
     return len(common) >= 2 or (ta is not None and tb is not None and len(large) <= 3)
 
 
+def _copy(a: dict[str, Any], b: dict[str, Any], key: str) -> int:
+    """How surely two dates of different apps that share a key are one, 0 when they are not. A key says where a date comes from,
+    and a trip or a meeting gives several: its payment and its documents are two dates, and neither may hide the other."""
+    wa, wb = _words(a), _words(b)
+    common = wa & wb
+    alike = fold(a["title"]) == fold(b["title"]) or bool(common) and (2 * len(common) >= max(len(wa), len(wb)) or len(common) >= 2 and common in (wa, wb))
+    if alike:
+        return 3 if str(a["start"])[:10] == str(b["start"])[:10] else 2          # with the same words, the copy of a date that has moved
+    return int(key.startswith(("uri:", "key:uid:")) or key.startswith("from:") and not key.endswith("#"))
+
+
 def _score(item: dict[str, Any]) -> tuple:
     origin = item.get("origin") or {}
-    owner = re.match(r"hoard://([^/]+)/", _address(origin.get("uri")))
-    url = re.match(r"hoard://([^/]+)/", _address(item.get("url")))
-    return (int(not item["all_day"]), int(bool(owner) and owner.group(1) == item["app"]) or int(bool(url) and url.group(1) == item["app"]),      # type: ignore[union-attr]
+    # the first address that names an app says whose the date is: a copy names the one it was taken from
+    owner = next((m.group(1) for ref in (origin.get("uri"), item.get("dedupe_key"), item.get("url"), item.get("uri")) if (m := re.match(r"hoard://([^/]+)/", _address(ref)))), "")
+    return (int(not item["all_day"]), int(owner == item["app"]),
             int("move" in (item.get("can") or ())), int(not item["app"].startswith("cal:")), int(not origin), len(item.get("detail") or ""))
 
 
@@ -148,18 +160,43 @@ def merge(items: Iterable[dict[str, Any]], apart: Iterable[tuple[str, str]] = ()
     def split(a: dict[str, Any], b: dict[str, Any]) -> bool:
         return frozenset((a["id"].split("@")[0], b["id"].split("@")[0])) in two
     parent = list(range(len(rows)))
+    joined: dict[int, list[int]] = {i: [i] for i in parent}
 
     def root(i: int) -> int:
         while parent[i] != i:
             parent[i] = parent[parent[i]]
             i = parent[i]
         return i
-    seen: dict[str, int] = {}
+    named: dict[str, list[int]] = {}
     for i, item in enumerate(rows):
         for key in keys_of(item):
-            j = seen.setdefault(key, i)
-            if j != i and not split(rows[i], rows[j]):
-                parent[root(i)] = root(j)
+            named.setdefault(key, []).append(i)
+    pairs: set[tuple[int, int, int]] = set()
+    for key, found in named.items():
+        if len(found) < 2:
+            continue
+        apps: dict[str, dict[tuple[str, str], int]] = {}
+        for i in found:
+            told = apps.setdefault(rows[i]["app"], {})
+            first = told.setdefault((rows[i]["start"], fold(rows[i]["title"])), i)
+            if first != i:                               # the same row twice in one app
+                pairs.add((-3, first, i))
+        lists = [list(told.values()) for told in apps.values()]
+        for n, mine in enumerate(lists):
+            for i, j in ((i, j) for other in lists[:n] for j in other for i in mine):
+                how = _copy(rows[i], rows[j], key)
+                if how:
+                    pairs.add((-how, min(i, j), max(i, j)))
+
+    def fits(a: int, b: int) -> bool:
+        """A line has one date of each app: what an app keeps apart stays apart, whatever another one says of both."""
+        told = {rows[i]["app"]: (rows[i]["start"], fold(rows[i]["title"])) for i in joined[a]}
+        return all(told.get(rows[j]["app"], (rows[j]["start"], fold(rows[j]["title"]))) == (rows[j]["start"], fold(rows[j]["title"])) for j in joined[b])
+    for _, i, j in sorted(pairs):                        # the surest first
+        a, b = sorted((root(i), root(j)))
+        if a != b and not split(rows[i], rows[j]) and fits(a, b):
+            parent[b] = a
+            joined[a] += joined.pop(b)
     groups: dict[int, list[int]] = {}
     for i in range(len(rows)):
         groups.setdefault(root(i), []).append(i)

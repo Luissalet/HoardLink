@@ -109,6 +109,26 @@ def test_words_alone_only_join_what_is_plainly_the_same():
     assert count(item("kafka", "Seguro", "2027-01-12", "renewal"), item("gamerhoard", "Seguro", "2027-01-12", "release")) == 2
 
 
+def test_the_deadlines_of_one_trip_are_all_there():
+    """They name the trip they come from, and that is not a reason to show one of them for the four."""
+    trip = "hoard://hermes/trip/7"
+
+    def due(title, day, **kw):
+        return {"id": f"kafka:deadline:{title}", "app": "kafka", "title": title, "start": day, "all_day": True, "kind": "deadline", "dedupe_key": trip, **kw}
+    kafka = [due("Pagar el hotel", "2027-02-20"), due("Renovar el DNI", "2027-02-20"), due("Sacar la tarjeta de embarque", "2027-03-25"), due("Viaje a Bolonia", "2027-03-20")]
+    hermes = {"id": "hermes:trip:7", "app": "hermes", "title": "Viaje a Bolonia", "start": "2027-03-26", "end": "2027-03-29", "all_day": True, "kind": "trip", "dedupe_key": trip, "uri": trip}
+    lines = merge([*kafka, hermes])
+    assert sorted(i["title"] for i in lines) == ["Pagar el hotel", "Renovar el DNI", "Sacar la tarjeta de embarque", "Viaje a Bolonia"]
+    moved = next(i for i in lines if i["title"] == "Viaje a Bolonia")
+    assert moved["start"] == "2027-03-26" and [s["app"] for s in moved["sources"]] == ["hermes", "kafka"]         # its copy kept the old day
+    assert len(merge([hermes, *kafka])) == len(merge([*reversed(kafka), hermes])) == 4                            # whoever answers first
+    assert len(merge([*kafka, {**kafka[0], "id": "kafka:deadline:again"}])) == 4                                 # the same row twice is one
+    meeting = "hoard://people/interaction/3"
+    two = [due("Mandar el presupuesto", "2027-01-08", dedupe_key=meeting), due("Reservar sala", "2027-01-08", dedupe_key=meeting)]
+    follow = {**two[0], "id": "people:followup:1", "app": "people", "title": "Mandar el presupuesto a Nuria", "kind": "followup"}
+    assert sorted(len(i["sources"]) for i in merge([*two, follow])) == [1, 2]
+
+
 # ---- hours, zones and repetitions --------------------------------------------------------------------------------------------
 
 def test_the_trip_is_read_on_its_own_clock(vera):

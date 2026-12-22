@@ -33,6 +33,8 @@ explicit compatibility option for existing read-only GET routes.
 Agenda rows can carry a trimmed `dedupe_key` (maximum 200 characters). Hub Today
 retains existing id/sphere filtering and uses that key to prefer a row whose
 `hoard://<app>/` link belongs to its source app when owners mirror the same item.
+Two rows of one app are never joined, whatever they share: the deadlines of a trip name the same trip and are all shown. Rows of two
+apps with the same key are one when they also say the same thing.
 
 ```python
 replace_with_retry(src, dst, *, attempts=40, delay=0.05, replace=os.replace, sleep=time.sleep) -> None
