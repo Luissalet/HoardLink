@@ -66,8 +66,10 @@ function recall(state, displays) {
     const moved = { ...last.bounds, x: last.bounds.x + there.workArea.x - on.x, y: last.bounds.y + there.workArea.y - on.y };
     return { bounds: fit(moved, there.workArea), maximized: Boolean(last.maximized) };
   }
-  if (reachable(last.bounds, displays)) return { bounds: last.bounds, maximized: Boolean(last.maximized) };
-  const first = displays[0];
+  // Nobody knows on which monitor it was: it stays if most of it is still in sight, else it comes whole onto the one that shows some of it.
+  const inSight = displays.reduce((sum, d) => sum + overlap(last.bounds, d.bounds), 0) / (last.bounds.width * last.bounds.height);
+  if (inSight > 0.6 && reachable(last.bounds, displays)) return { bounds: last.bounds, maximized: Boolean(last.maximized) };
+  const first = displayOf(last.bounds, displays) || displays[0];
   return { bounds: fit(last.bounds, first.workArea), maximized: Boolean(last.maximized) };
 }
 

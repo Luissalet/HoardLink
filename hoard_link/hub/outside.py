@@ -199,7 +199,10 @@ class OutsideFacet(Facet):
         what = str(args.get("what") or "palette")
         if what not in PAGES:
             return {"ok": False, "status": 400, "error": f"what: {', '.join(PAGES)}"}
-        shown = self._asked("outside.show", {"what": what, "query": str(args.get("query") or "")[:500], "things": [x for x in args.get("things") or [] if isinstance(x, (dict, str))][:20]})
+        things = [x for x in args.get("things") or [] if isinstance(x, (dict, str))][:20]
+        # A bare text goes by how it begins: there is nothing else to call it.
+        things = [{**x, "title": " ".join(str(x["text"]).split())[:80]} if isinstance(x, dict) and x.get("text") and not (x.get("title") or x.get("uri")) else x for x in things]
+        shown = self._asked("outside.show", {"what": what, "query": str(args.get("query") or "")[:500], "things": things})
         return {"ok": True, "shown": what} if shown else {"ok": False, "status": 409, "error": "The Hub's window is closed / La ventana del Hub está cerrada"}
 
     def _asked(self, event: str, data: dict[str, Any]) -> bool:
