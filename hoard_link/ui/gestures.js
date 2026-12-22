@@ -99,6 +99,9 @@ function when(iso) {
   if (days === 1) return (lang() === 'es' ? 'ayer, ' : 'yesterday, ') + hour;
   return d.toLocaleDateString(lang(), { day: 'numeric', month: 'short', ...(Math.abs(days) > 300 ? { year: 'numeric' } : {}) });
 }
+/** What an app says of a thing, as it is read: its parts with commas and its days as days. */
+const inWords = (text) => String(text || '').replace(/\s+/g, ' ').trim().split(' · ').map((x) => (/^\d{4}-\d\d-\d\d$/.test(x)
+  ? new Date(x + 'T12:00').toLocaleDateString(lang(), { day: 'numeric', month: 'short', ...(x.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: 'numeric' }) }) : x)).join(', ');
 const clock = (s) => { s = Math.max(0, Math.floor(s || 0)); const h = Math.floor(s / 3600); return (h ? h + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') : Math.floor(s / 60)) + ':' + String(s % 60).padStart(2, '0'); };
 
 // ------------------------------------------------------------------------------------------------------------ small tools
@@ -1366,7 +1369,7 @@ export function preview(what, options = {}) {
     const paintCard = () => {
       if (mine !== turn) return;
       if (one && one.title && !thing.title) { thing.title = one.title; name.textContent = one.title; }
-      if (one && one.summary && !sub.textContent) sub.textContent = one.summary;
+      if (one && one.summary && !sub.textContent) sub.textContent = inWords(one.summary);
       const from = one && one.made_from;
       card.replaceChildren(...[
         row(t('what'), both(one?.type_label) || typeName(type)), ...facts.map((f) => row(both(f.label), both(f.value))),
@@ -1566,7 +1569,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     input.hidden = true; listing.replaceWith(f); asking = f; f.querySelector('.h-campo,.h-sel')?.focus();
   };
   const nameOf = (f) => { const [a, b] = f.split('/'); return b ? b.toUpperCase() : typeName(a); };
-  const foundRow = (x, detail, updated, more) => ({ id: 'thing:' + x.uri, uri: x.uri, group: t('found'), title: x.title || x.uri, detail: [appName(x.app), String(detail || '').replace(/\s+/g, ' ')].filter(Boolean).join(', '), after: updated ? when(updated) : '', icon: x.type || x.kind, always: true, weight: 0,
+  const foundRow = (x, detail, updated, more) => ({ id: 'thing:' + x.uri, uri: x.uri, group: t('found'), title: x.title || x.uri, detail: [appName(x.app), inWords(detail)].filter(Boolean).join(', '), after: updated ? when(updated) : '', icon: x.type || x.kind, always: true, weight: 0,
     run: () => openThing(x), alt: { title: t('look'), keys: t('space'), run: () => preview(x) }, thing: x, ...more });
   /** The passage that answers, on one line, its found words lit and in sight. */
   const passage = ({ text, marks = [], before, after }) => {

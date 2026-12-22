@@ -225,7 +225,7 @@ export function patch(node, html) {
   const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && name(a) === name(b);
   const same = (a, b) => {
     if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
-    for (const { name: k } of [...a.attributes]) if (!b.hasAttribute(k) && !(k === 'aria-busy' && working.n?.get(a))) a.removeAttribute(k);
+    for (const { name: k } of [...a.attributes]) if (!b.hasAttribute(k) && !(k === 'aria-busy' && working.n?.get(a)) && !(k === 'hidden' && a.shadowRoot)) a.removeAttribute(k);      // what draws itself knows when it has nothing to say
     for (const { name: k, value } of b.attributes) if (a.getAttribute(k) !== value) a.setAttribute(k, value);
     if (a.nodeName === 'INPUT' && a !== doc.activeElement && a.type !== 'checkbox' && a.value !== (b.getAttribute('value') || '')) a.value = b.getAttribute('value') || '';
     children(a, b);

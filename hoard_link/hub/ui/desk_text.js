@@ -121,11 +121,14 @@ export function menu(at, rows, {width} = {}) {
     m.append(b);
   }
   document.body.append(m);
-  const b = m.getBoundingClientRect();
-  let x, y;
-  if (at instanceof Element) { const r = at.getBoundingClientRect(); x = r.left; y = r.bottom + 4; if (y + b.height > innerHeight - 8) y = Math.max(8, r.top - b.height - 4); } else { x = at.x; y = at.y; if (y + b.height > innerHeight - 8) y = Math.max(8, y - b.height); }
-  x = clamp(x, 8, innerWidth - b.width - 8); m.style.left = x + 'px'; m.style.top = y + 'px';
-  const o = at instanceof Element ? at.getBoundingClientRect() : {left: at.x, top: at.y, height: 0}; m.style.setProperty('--hoard-origen', `${clamp(o.left - x, 0, b.width)}px ${clamp(o.top + (o.height || 0) - y, 0, b.height)}px`); // it opens from where it was asked for
+  m._put = () => {                                                     // again when what it holds has grown
+    const b = m.getBoundingClientRect();
+    let x, y;
+    if (at instanceof Element) { const r = at.getBoundingClientRect(); x = r.left; y = r.bottom + 4; if (y + b.height > innerHeight - 8) y = Math.max(8, r.top - b.height - 4); } else { x = at.x; y = at.y; if (y + b.height > innerHeight - 8) y = Math.max(8, y - b.height); }
+    x = clamp(x, 8, innerWidth - b.width - 8); m.style.left = x + 'px'; m.style.top = y + 'px';
+    const o = at instanceof Element ? at.getBoundingClientRect() : {left: at.x, top: at.y, height: 0}; m.style.setProperty('--hoard-origen', `${clamp(o.left - x, 0, b.width)}px ${clamp(o.top + (o.height || 0) - y, 0, b.height)}px`); // it opens from where it was asked for
+  };
+  m._put();
   const back = document.activeElement;
   const items = () => $$('button.h-fila:not([disabled])', m);
   (m.querySelector('input') || items()[0])?.focus();
