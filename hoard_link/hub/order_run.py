@@ -179,6 +179,9 @@ class Crew:
         about; for the rest, which only are kept by it, their own («Figura de Inés Varela»)."""
         about = next((t for t in order["things"] if t["id"] == self.facet._subject(order, piece)), None)
         kind = str(piece["type"]).partition("/")[0]
+        if about is None and kind == "image":                                  # drawn from the sentence: what is written on it is only what it says between quotes
+            quoted = re.search(r"[«“\"]([^«»“”\"]{2,80})[»”\"]", order["words"])
+            return quoted.group(1).strip() if quoted else " "
         shown = kind in READ_ON or (kind == "image" and str((about or {}).get("type") or "").partition("/")[0] in ("text", "document", "page", "deck", "quote"))
         return str((about or {}).get("title") or piece["title"]) if shown else piece["title"]
 

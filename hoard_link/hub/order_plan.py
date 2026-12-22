@@ -429,10 +429,24 @@ class Planner:
 
     def _title(self, noun: Noun, subject: str, job: Job) -> str:
         name = noun.es if self.lang == "es" else noun.en
+        if not subject:
+            name = self._said(name, noun, job)
         if re.match(rf"{re.escape(fold(name))}\b", fold(subject)):
             return subject[:160]                                               # «Acta: reunión del lunes» is its own title
         text = f"{name} de {subject}" if subject and self.lang == "es" else f"{name} of {subject}" if subject else name
         return (text + (f" {job.n + 1}" if job.spec.count > 1 else ""))[:160]
+
+    @staticmethod
+    def _said(name: str, noun: Noun, job: Job) -> str:
+        """What something made out of a sentence alone is called: as the sentence calls it, without its measure or what it is for."""
+        said = re.sub(r"\s*\b(?:de |of |in )?\d+(?:[.,]\d+)?\s*(?:cm|mm|m|s|seg\w*|sec\w*|min\w*|pulgadas|inch\w*)\b|\s*,?\s*\b(?:para|e|a) imprimir\w*|\s*\b(?:to print|for printing|printable)\b", "", job.spec.words, flags=re.I)
+        head = next((m for w in sorted(job.spec.noun.say, key=len, reverse=True) if (m := re.search(rf"\b{re.escape(w)}\w*", fold(said)))), None)
+        if head is None or len(fold(said)) != len(said):
+            return name
+        about = re.split(r"[,.;:]", said[head.end():])[0].rstrip()
+        about = about if len(about) <= 60 else about[:60].rsplit(" ", 1)[0]
+        own = name if noun is not job.spec.noun else said[head.start():head.end()] if job.spec.count == 1 else said[head.start():head.end()].rstrip("s") if noun.es == "Pieza" else name
+        return (own[:1].upper() + own[1:] + about).strip()
 
     # -- what goes in each -----------------------------------------------------------------------------------------------------------------
     def _uses(self, piece: dict[str, Any]) -> set[str]:

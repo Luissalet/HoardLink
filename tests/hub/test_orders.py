@@ -335,6 +335,9 @@ def test_a_figure_is_imagined_and_a_hook_is_designed():
     assert way("un retrato de una farera y su modelo 3D")[1][1:] == (["guess"], {"piece": "p1"})
     assert {w[0]: w[1] for w in way("a hook for the door and a poster of a lighthouse")} == {"Pieza": ["part_design"], "Cartel": ["paint"]}
     assert [w[2] for w in way("tres llaveros con mi nombre")] == [{"words": "1"}] * 3
+    titles = lambda words, *things: [p["title"] for p in _plan(apps, words, *things)["pieces"]]  # noqa: E731
+    assert titles("una figura de un dragón de 12 cm para imprimir")[::2] == ["Imagen de un dragón", "Figura de un dragón"]
+    assert titles("un gancho para la puerta para imprimir") == ["Gancho para la puerta"] and titles("tres llaveros con mi nombre")[1] == "Llavero con mi nombre 2"
     alone = _plan(apps, "un cuento de una farera y su portada")
     assert [p["name"]["es"] for p in alone["pieces"]] == ["Portada"] and [m["name"]["es"] for m in alone["missing"]] == ["Capítulo"]     # looking at a sentence does not make a story of it
 

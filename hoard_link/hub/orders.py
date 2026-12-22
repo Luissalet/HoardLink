@@ -333,6 +333,8 @@ class OrdersFacet(Facet):
         used = [t for t in things if not t.get("guessed")] or things
         subject = used[0].get("title") if len(used) == 1 else (used[0].get("project") or {}).get("title") if used else ""
         subject = subject or (f"{len(used)} cosas" if es else f"{len(used)} things") if used else ""
+        if not subject and len(names) == 1 and (alone := next((p["title"] for p in pieces if not p["implicit"]), "")):
+            return re.sub(r" 1$", "", alone)[:160]
         listed = [n[:1].lower() + n[1:] if i or subject else n for i, n in enumerate(names)]
         joined = ", ".join(listed[:-1]) + ((" y " if es else " and ") + listed[-1] if len(listed) > 1 else listed[-1] if listed else "")
         return (f"{subject}: {joined}" if subject and joined else joined or found.text)[:160]
