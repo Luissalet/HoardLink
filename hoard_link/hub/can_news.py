@@ -58,6 +58,23 @@ def read_notes(rows: Any, app: str = "") -> list[dict[str, Any]]:
     return out
 
 
+def as_abilities(notes: Iterable[dict[str, Any]], names: Iterable[str]) -> list[Ability]:
+    """What the sentences of the apps open, or ask for, is something that can be done like any other, also when it is not
+    new any more: «jugar mi novela» opens the page where it is played, with his novel in it."""
+    out, here = [], {*names, "hub", "faustus"}
+    for note in notes:
+        way = note["try"]
+        if way.get("tool") or not (way.get("open") or _both(way.get("ask"))) or note["app"] not in here or any(a not in here for a in note["needs_apps"]):
+            continue
+        bag: dict[str, float] = {}
+        add_words(bag, note["words"], 0.9)
+        add_words(bag, " ".join(note["says"].values()), 0.9)
+        add_words(bag, " ".join((_both(way.get("ask")) or {}).values()), 0.9)
+        out.append(Ability("place:" + note["id"], note["app"], note["says"], "place", goal_of(note["says"]["es"], ""), words=bag,
+                           extra={"note": note, "with": str(way.get("with") or "")}))
+    return out
+
+
 class News:
     def __init__(self, can: Any):
         self.can = can
@@ -260,27 +277,41 @@ class News:
 
     def _ready(self, cat: Catalogue, item: dict[str, Any], used: set[str]) -> None:
         """Put one of the person's things in it, so it can be tried where it is told; not the same one in every line."""
-        ability, note = item["_ability"], item["_note"] or {"try": {}}
+        ability, note = item["_ability"], item["_note"] or {"id": item["id"], "app": item["app"], "try": {}}
         item["example"] = None
         if ability is not None and ability.entry is not None:
             item["example"] = self.can.example(cat, ability, note["try"].get("args") or {}, str(note["try"].get("with") or ""), used)
             if item["example"] is not None and item["example"]["with"]:
                 used.add(item["example"]["with"]["uri"])
             return
-        his = next(iter(self.can.latest([str(note["try"]["with"])], 1)), None) if note["try"].get("with") else None      # one of his, to open it there or to ask about it
-        card = self.can.card(cat, his) if his else None
-        path = str(note["try"].get("open") or "")
-        path = path[1:] if item["app"] == "hub" and path.startswith("/#") else path
-        if path.startswith(("hoard://", "$uri")) and (card or "$" not in path):      # a place inside a thing: its app knows how to get there
-            spot = fm.parse_uri(card["uri"]) if card else None
-            item["example"] = {"act": "open", "app": item["app"], "path": "", "with": card, "uri": path.replace("$id", spot.id).replace("$uri", card["uri"]) if spot else path}
-        elif path.startswith(("/", "#")) and (card or "$" not in path):
-            spot = fm.parse_uri(card["uri"]) if card else None
-            item["example"] = {"act": "open", "app": item["app"], "path": path.replace("$id", quote(spot.id, safe="")).replace("$uri", quote(card["uri"], safe="")) if spot else path, "with": card}
-        elif _both(note["try"].get("ask")):
-            item["example"] = {"act": "ask", "text": _both(note["try"]["ask"]), "with": card}
-        elif card:
-            item["example"] = {"act": "open", "app": card["app"], "path": "", "with": card, "uri": card["uri"]}
+        his = self.can.latest([str(note["try"]["with"])], 6) if note["try"].get("with") else []      # one of his, to open it there or to ask about it
+        item["example"] = self.leads(cat, note, his)
+
+    @staticmethod
+    def _spot(app: str, path: str, card: Optional[dict[str, Any]]) -> dict[str, str]:
+        """Where a note opens with a thing of his in it: a page of its app, or an address its app knows how to reach."""
+        path = path[1:] if app == "hub" and path.startswith("/#") else path
+        at = fm.parse_uri(card["uri"]) if card else None
+        if at is None and "$" in path or not path.startswith(("hoard://", "$uri", "/", "#")):
+            return {}
+        inside = path.startswith(("hoard://", "$uri"))
+        if at is not None:
+            path = path.replace("$id", at.id if inside else quote(at.id, safe="")).replace("$uri", card["uri"] if inside else quote(card["uri"], safe=""))
+        return {"path": "", "uri": path} if inside else {"path": path}
+
+    def leads(self, cat: Catalogue, note: dict[str, Any], his: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        """What a note opens or asks for, with the first of ``his`` things in it and the others at hand."""
+        cards = [self.can.card(cat, t) for t in his]
+        card, path, ask = cards[0] if cards else None, str(note["try"].get("open") or ""), _both(note["try"].get("ask"))
+        out: dict[str, Any] = {"key": "place:" + str(note["id"]), "with": card}
+        if spot := self._spot(note["app"], path, card):
+            out.update(act="open", app=note["app"], **spot)
+            if len(cards) > 1 and "$" in path:
+                out.update(others=cards[1:], places={c["uri"]: s.get("uri") or s["path"] for c in cards if (s := self._spot(note["app"], path, c))})
+            return out
+        if ask:
+            return {**out, "act": "ask", "text": ask}
+        return {**out, "act": "open", "app": card["app"], "path": "", "uri": card["uri"]} if card and not path else None
 
     def mark(self, ids: Any) -> dict[str, Any]:
         for id_ in ids if isinstance(ids, list) else [ids]:
@@ -289,4 +320,4 @@ class News:
         return {"ok": True}
 
 
-__all__ = ["News", "read_notes"]
+__all__ = ["News", "as_abilities", "read_notes"]

@@ -44,8 +44,9 @@
     if (String(c.key).startsWith('q:') && !c.args) T.api('/api/can/chose', {q: field.value.trim(), key: p.key});      // the next time it is said, this goes first
     const {now, into, out, go, trying, key} = c, given = c.args || p.args || {}, missing = (p.asks || []).filter(a => a.required && !given[a.arg]);
     if (p.act === 'open') {
-      if (String(p.path || '').startsWith('#')) { location.hash = p.path; return; }
-      go.disabled = true; const r = await T.api('/api/can/start', {id: 'open', app: p.app, path: p.path, mode: G?.openMode?.(), ...(p.path ? {} : {uri: p.uri || now?.uri})}); go.disabled = false;
+      const spot = p.places?.[now?.uri] || p.path || p.uri || now?.uri || '';      // the one of his that is chosen now
+      if (spot.startsWith('#')) { location.hash = spot; return; }
+      go.disabled = true; const r = await T.api('/api/can/start', {id: 'open', app: p.app, mode: G?.openMode?.(), ...(spot.startsWith('hoard:') ? {uri: spot} : {path: spot})}); go.disabled = false;
       if (!r.ok) fail(out, L(r.error)); else G?.arrive?.(r);
       return;
     }

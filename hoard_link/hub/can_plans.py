@@ -296,6 +296,12 @@ def tells_itself(ability: "Ability") -> bool:
     return named or fm.split_type(str(ability.extra.get("gives") or "text"))[0] in _ANOTHER_THING
 
 
+def is_a(want: str, thing: dict[str, Any]) -> bool:
+    """``want`` is ``app/kind`` or a material type."""
+    app, slash, kind = want.partition("/")
+    return bool(want) and ((thing["app"], thing["kind"]) == (app, kind) if slash else fm.split_type(thing["type"])[0] == want)
+
+
 # ------------------------------------------------------------------------------------------------------------- abilities
 @dataclass
 class Ability:
@@ -303,7 +309,7 @@ class Ability:
     key: str
     app: str
     does: dict[str, str]
-    source: str                                                       # material | tool | mode | procedure | shortcut | page
+    source: str                                                       # material | tool | mode | procedure | facet | place
     goal: str = "keep"
     tool: str = ""
     entry: Optional[dict[str, Any]] = None                            # the declared material entry
@@ -701,7 +707,7 @@ class Catalogue:
             if thing is not None:
                 own = fm.split_type(thing["type"])[0]
                 more += 0.08 if own in asked.source else 0.0
-                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed else 0.0)
+                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed and ability.source != "place" else 0.0)
                 if not fixed:                                         # it answers for the thing and not for what is to be done with it
                     left = [w * (1.0 - max(s, t)) for w, s, t in zip(weights, said or nothing, into_said or nothing)]
                     done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))
@@ -720,6 +726,8 @@ class Catalogue:
                 more += 0.08
             if ability.app in houses:                                 # and what is done where such things are kept
                 more += HOUSE
+            if ability.source == "place":                             # it is one touch away, and needs nobody
+                more += 0.08
             if ability.source == "tool":                              # and later still one whose only sentence is written for a model
                 less += TOOL + (0.0 if asked.asks else 0.03 if ability.reads else 0.0) + (0.06 if ability.does["es"] == ability.does["en"] else 0.0)
                 if ability.extra.get("ends") and not spoken & _ENDS:      # nobody is offered to delete what he did not ask to delete
@@ -792,9 +800,19 @@ class Catalogue:
             # The apps that can take what is named: there it has to go in first, and none of their tools knows of it yet.
             takes = {self.order[self.at[self.ability_of(r.steps[0]).key]].app for r in self.reach(self.holder(named[0]), status, trust).values() if len(r.steps) == 1 and self.ability_of(r.steps[0])} if named else set()
             for i in best[:40]:
-                if self.order[i].source != "material":
-                    near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.45 if self.order[i].app in takes else 0.75
-                    put(i, thing=named[0] if named else None, said=[near_it * v for v in named[1]] if named else None)
+                if self.order[i].source == "place" and (want := self.order[i].extra["with"]):      # a page that opens with a thing of his in it: the one he names, or the last
+                    his = [(t, said) for t, said in held if is_a(want, t) and max(said, default=0.0) >= 0.5] or [(t, None) for t in latest([want], 6)]
+                    if his:
+                        put(i, thing=his[0][0], said=his[0][1], guessed=his[0][1] is None and len(his) > 1)
+                        found[self.order[i].key].others = [t for t, _ in his[1:]]
+                elif self.order[i].source != "material":
+                    near_it = 0.3 if self.order[i].source == "place" else 0.9 if named and named[0]["app"] == self.order[i].app else 0.45 if self.order[i].app in takes else 0.75      # a page that opens without it is about something else
+                    put(i, thing=named[0] if named and self.order[i].source != "place" else None, said=[near_it * v for v in named[1]] if named else None)
+        else:
+            for thing, said in held[:1]:
+                for i in best[:40]:
+                    if self.order[i].source == "place" and is_a(self.order[i].extra["with"], thing):
+                        put(i, thing=thing, said=said)
         best_score = max((p.score for p in found.values()), default=0.0)     # what answers much worse than the best is noise, unless it is what he chose
         out = sorted((p for p in found.values() if fixed or p.score > best_score - 0.3 or p.ability.key in chosen), key=lambda p: (-p.score - 1.2 * chosen.get(p.ability.key, 0.0) ** 2, p.ability.key))
         shown, seen = [], set()
@@ -811,4 +829,4 @@ class Catalogue:
         return shown
 
 
-__all__ = ["Ability", "Asked", "Catalogue", "GOALS", "GOAL_NAMES", "Plan", "add_words", "far_fetched", "goal_of", "read", "roots_of", "tells_itself", "through_a_picture", "tool_says", "ways"]
+__all__ = ["Ability", "Asked", "Catalogue", "GOALS", "GOAL_NAMES", "Plan", "add_words", "far_fetched", "goal_of", "is_a", "read", "roots_of", "tells_itself", "through_a_picture", "tool_says", "ways"]

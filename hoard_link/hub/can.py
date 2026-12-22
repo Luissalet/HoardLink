@@ -33,9 +33,9 @@ from urllib.parse import quote, urlencode
 
 from .. import fam_materials as fm
 from . import desktop, dojo, order_words, ui_session
-from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, roots_of, tells_itself, through_a_picture
+from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, is_a, read, roots_of, tells_itself, through_a_picture
 from .can_meaning import Meaning
-from .can_news import News
+from .can_news import News, as_abilities
 from .can_say import DECISIONS, Around, Waits, understand
 from .can_things import rank
 from .can_trial import Trials
@@ -223,7 +223,7 @@ class CanFacet(Facet):
                     put(f"{facet.id}:{row['id']}", str(row.get("app") or "hub"), "facet", dict(row["does"]), str(row.get("words") or ""), facet=facet.id, row=row, goal=str(row.get("goal") or ""))
             except Exception:  # noqa: BLE001 - one that fails does not take the rest with it
                 logger.exception("could not read what %s offers", facet.id)
-        return out
+        return out + as_abilities(self.news._notes(), self.materials.registry().names)
 
     def catalogue(self) -> Catalogue:
         """The catalogue of now, built again only when something it comes from has changed."""
@@ -346,6 +346,11 @@ class CanFacet(Facet):
         elif ability.source == "facet":
             out.update(act=str(ability.extra["row"].get("act") or "facet"), apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, "Hub")}],
                        **{k: v for k, v in ability.extra["row"].items() if k in ("url", "asks", "time", "text", "safety")})
+        elif ability.source == "place":
+            lead = self.news.leads(cat, ability.extra["note"], [t for t in (plan.thing, *plan.others) if t]) or {"act": "ask", "text": ability.does}
+            out.update({k: v for k, v in lead.items() if k != "key"}, apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, ability.app.title())}])
+            if out["act"] == "ask":
+                out.update(text=text or out["text"], needs=["model"])
         else:                                                         # a tool of an app: Faustus does it, or the person in the app
             if text and ability.does["es"] == ability.does["en"]:     # written for a model: what he said says it better
                 out["does"] = {"es": text[:1].upper() + text[1:], "en": text[:1].upper() + text[1:]}
@@ -478,6 +483,7 @@ class CanFacet(Facet):
         holder, used, groups = cat.holder(thing), self.used(cat), {}
         plans = [Plan(cat.ability_of(r.steps[-1]), r.score, 0.0, thing, route=r) for r in cat.reach(holder, self.materials.status, self.materials.trust()).values()
                  if not r.blocked and not cat.ability_of(r.steps[-1]).entry["into"] and not (through_a_picture(r) and (len(r.steps) > 1 or r.steps[-1].app != r.start.app))]
+        places = [Plan(a, 0.5, 0.0, thing) for a in cat.order if a.source == "place" and is_a(a.extra["with"], thing)]
         far = {p.ability.key for p in plans if len(p.route.steps) > 1}
         near_types = {fm.split_type(str(p.ability.extra.get("gives") or ""))[0] for p in plans if p.ability.key not in far}
         # Two apps in a row is only worth showing for what one alone does not give.
@@ -489,12 +495,12 @@ class CanFacet(Facet):
                 if spots:
                     plans.append(Plan(ability, route.score - 0.05, 0.0, thing, spots[0], route, others=spots[1:6]))
         seen = set()
-        for plan in sorted(plans, key=lambda p: (-used.get(re.sub(r"~\d+$", "", p.ability.key), 0), bool(p.ability.extra.get("far")), -p.score, p.ability.key))[:limit]:
+        for plan in sorted(plans + places, key=lambda p: (-used.get(re.sub(r"~\d+$", "", p.ability.key), 0), bool(p.ability.extra.get("far")), -p.score, p.ability.key))[:limit]:
             same = (plan.ability.app, plan.ability.does["es"])
             if same in seen:
                 continue
             seen.add(same)
-            doubt = not plan.into and not used.get(re.sub(r"~\d+$", "", plan.ability.key)) and holder.base in ("text", "page", "document", "quote") and plan.ability.goal != "keep" and not tells_itself(plan.ability)
+            doubt = plan.route is not None and not plan.into and not used.get(re.sub(r"~\d+$", "", plan.ability.key)) and holder.base in ("text", "page", "document", "quote") and plan.ability.goal != "keep" and not tells_itself(plan.ability)
             groups.setdefault("other" if doubt else plan.ability.goal, []).append(self.shown(cat, plan, used=used))      # a ticket read out of a chapter: possible, and the last thing to offer
         order = [*(g[0] for g in GOALS), "other"]
         rows = [{"id": g, "name": GOAL_NAMES.get(g) or {"es": "Otras", "en": "Other"}, "plans": plans_} for g, plans_ in groups.items()]
@@ -544,7 +550,8 @@ class CanFacet(Facet):
                 continue
             entry = ability.entry or {}
             takes = [fm.label_of(t) for t in dict.fromkeys(fm.split_type(t)[0] for t in entry.get("types") or [])] or \
-                [cat.reg.kinds[(ability.app, k)]["label"] for k in entry.get("from") or [] if (ability.app, k) in cat.reg.kinds]
+                [cat.reg.kinds[(ability.app, k)]["label"] for k in entry.get("from") or [] if (ability.app, k) in cat.reg.kinds] or \
+                [cat.reg.kinds[pair]["label"] for pair in [tuple(str(ability.extra.get("with") or "").split("/", 1))] if pair in cat.reg.kinds]
             rows.append({"id": ability.key, "app": ability.app, "app_name": cat.reg.names.get(ability.app, "Hub"), "does": ability.does, "goal": ability.goal, "source": ability.source,
                          "takes": takes[:6], "used": used.get(re.sub(r"~\d+$", "", ability.key), 0)})
         seen: dict[tuple[str, str], dict[str, Any]] = {}
@@ -552,7 +559,7 @@ class CanFacet(Facet):
             same = seen.setdefault((row["app"], row["does"]["es"]), row)
             if same is not row:
                 same["takes"] += [t for t in row["takes"] if t not in same["takes"]]
-        out = sorted(seen.values(), key=lambda r: (-r["used"], r["app_name"], r["does"]["es"]))
+        out = sorted(seen.values(), key=lambda r: (-r["used"], r["source"] == "place", r["app_name"], r["does"]["es"]))
         return {"ok": True, "goals": [{"id": g[0], "name": g[1], "count": count[g[0]]} for g in GOALS if g[0] in count], "rows": out[:limit], "total": len(out)}
 
     def one(self, key: str) -> dict[str, Any]:
@@ -561,7 +568,8 @@ class CanFacet(Facet):
         ability = cat.abilities.get(key)
         if ability is None:
             return {"ok": False, "status": 404, "error": "that can no longer be done"}
-        found = self.example(cat, ability, {}) if ability.entry is not None else self.shown(cat, Plan(ability, 1.0, 1.0))
+        his = self.latest([ability.extra["with"]], 6) if ability.source == "place" and ability.extra["with"] else []
+        found = self.example(cat, ability, {}) if ability.entry is not None else self.shown(cat, Plan(ability, 1.0, 1.0, his[0] if his else None, others=his[1:]))
         if found is None:
             found = self.shown(cat, Plan(ability, 1.0, 1.0))
         return {"ok": True, "plan": found}

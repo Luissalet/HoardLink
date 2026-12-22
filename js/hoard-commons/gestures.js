@@ -1464,11 +1464,12 @@ export async function begin(p, { things = null, into = p.into, args = null } = {
   const list = things || (p.with ? [asThing(p.with)] : p.loose ? [asThing(p.loose)] : []); const asks = p.asks || [];
   if (p.q && p.key) { ask('/api/can/chose', { method: 'POST', body: { q: p.q, key: p.key } }).catch(() => {}); p = { ...p, q: '' }; }      // the next time it is said, this goes first
   if (p.act === 'convert') { const route = { id: p.id.replace(/^route:/, ''), to: p.gives, to_label: p.gives_label, does: p.does, asks }; take(route, list, into?.uri); return; }
-  if (p.act === 'ask') { askFaustus(list, p.text || both(p.does)); return; }
+  if (p.act === 'ask') { askFaustus(list, both(p.text || p.does)); return; }
   if (p.act === 'shortcut') { shortcut(p.id.replace(/^shortcuts:/, ''), list, p.does); return; }
   if (p.act === 'open') {
-    if (!info.hub && String(p.path || '').startsWith('#')) { location.hash = p.path; return; }
-    const at = await ask('/api/can/start', { method: 'POST', body: { id: 'open', app: p.app, path: p.path || '', mode: openMode(), ...(p.path ? {} : { uri: p.uri || list[0]?.uri }) } }); arrive(at); return;
+    const spot = p.places?.[list[0]?.uri] || p.path || p.uri || list[0]?.uri || '';                      // where it opens with that one
+    if (!info.hub && spot.startsWith('#')) { location.hash = spot; return; }
+    arrive(await ask('/api/can/start', { method: 'POST', body: { id: 'open', app: p.app, mode: openMode(), ...(spot.startsWith('hoard:') ? { uri: spot } : { path: spot }) } })); return;
   }
   args = args || p.args || null;                                              // what the sentence already said
   if (!args && asks.some((a) => a.required)) { palette({ things: list, form: { to_label: p.does, asks, submit: (more) => begin(p, { things: list, into, args: more }) } }); return; }

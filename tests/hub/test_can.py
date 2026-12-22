@@ -142,6 +142,25 @@ def test_a_tool_is_found_by_its_synonyms_when_nothing_ready_does_it():
     assert best.ability.source == "tool" and best.ability.does["es"] == "Comprobar la cronología"
 
 
+def _noted(*notes):
+    from hoard_link.hub.can_news import as_abilities, read_notes
+    return as_abilities(read_notes(list(notes)), ["book", "workshop"])
+
+
+def test_what_a_page_is_for_is_also_an_answer():
+    places = _noted({"app": "book", "id": "walk", "says": says("Pasea por dentro de tu novela", "Walk inside your novel"), "words": "jugar", "try": {"open": "hoard://book/map/$id#walk", "with": "book/map"}},
+                    {"app": "workshop", "id": "colours", "says": says("Elige los colores de tus pinturas", "Choose the colours of your paints"), "try": {"open": "/#/colours"}},
+                    {"app": "workshop", "id": "done", "says": says("Recorta un mapa", "Cuts out a map"), "try": {"tool": "relief"}},
+                    {"app": "gone", "id": "x", "says": says("Pasea por la novela", "Walk"), "try": {"open": "/"}})
+    assert [a.key for a in places] == ["place:book:walk", "place:workshop:colours"]
+    cat = _catalogue(more=places)
+    best = _plans("quiero jugar mi novela", cat)[0]
+    assert best.ability.key == "place:book:walk" and best.thing["title"] == "Costa de Valdehierro" and best.sure
+    assert _plans("elige los colores de las pinturas", cat)[0].thing is None
+    assert _plans("quiero imprimir el mapa de mi novela", cat)[0].ability.key == "workshop:relief"
+    assert "place:book:walk" not in [p.ability.key for p in _plans("quiero jugar mi novela", cat, [t for t in THINGS if t["kind"] != "map"])]      # nothing of his to open it with
+
+
 def test_reading_a_sentence():
     asked = cp.read("pásame a pdf la foto: «el faro por la noche»")
     assert "format:pdf" in asked.into and any(word == "foto" for word, _ in asked.terms)
@@ -368,6 +387,9 @@ def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
     can.news.add({"app": "hub", "id": "undo", "says": says("Deshaz lo que hicieron los agentes"), "try": {"open": "#hub/changes"}})
     can.news.add({"app": "book", "id": "none", "says": says("Una página de algo que no tiene"), "try": {"open": "/#/x/$id", "with": "book/nothing"}})
     told = {n["id"]: n["example"] for n in can.news.rows(limit=9)["news"]}
+    walk = next(p for g in can.with_thing(told["book:walk"]["with"]["uri"])["groups"] for p in g["plans"] if p["key"] == "place:book:walk")      # it is one of the things to do with it
+    assert (walk["act"], walk["app"], walk["path"]) == ("open", "book", told["book:walk"]["path"]) and can.one("place:book:inside")["plan"]["uri"] == told["book:inside"]["uri"]
+    assert can.plans("pasea por el mapa")["plans"][0]["key"] == "place:book:walk" == told["book:walk"]["key"]
     assert told["book:walk"]["path"] == "/#/maps/m1" and told["book:walk"]["with"]["title"] == "Costa de Valdehierro" and told["hub:undo"]["path"] == "#hub/changes" and told["book:inside"]["uri"] == "hoard://book/map/m1#legend" and "book:none" not in told
     opened = can.begin({"id": "open", "app": "book", "path": "/#/maps/m1"})
     assert opened["ok"] and opened["url"].endswith("/#/maps/m1") and can.begin({"id": "open", "app": "book", "path": "javascript:x"})["ok"] is False

@@ -94,6 +94,9 @@ goes in the manifest, one to three per app:
   (a page of the app, `#hub/…`, or a family address such as `hoard://writer/project/$id#engine/play`; with `with`, `$id` and `$uri` in it are the last thing of his of that kind) or `{ask: {es, en}, with?}`. A note whose
   tool is not installed is not told. `apps`: others that have to be there. `image`: an address.
 - The Hub's own go in `hoard_link/_data/news.json`, in the same shape with `app`.
+- A note that opens a page (`open`) or asks for something (`ask`) is also an answer to a sentence, and one of the things to do with a thing of the kind in `with`, new or not:
+  «jugar mi novela» opens Writer where it is played, with the novel in it. So write it as what the page is for, and put in `words` how a person would ask for it.
+  When several of his things fit, `places` says where each one opens.
 
 Five or six are shown, the ones that touch what the person has and uses, and only those that can be tried with something of his. What has been looked at makes way; it is found by
 searching for fourteen days.
