@@ -491,7 +491,7 @@ def app(tmp_path, app_id, **launch):
     (folder / "data").mkdir(parents=True)
     one = App(id=app_id, name=app_id.title(), purpose="", folder=str(folder), url="http://127.0.0.1:1", health_path="/api/health", expect_service=[],
               data_dir=str(folder / "data"))
-    one.launch = LaunchSpec(executable=launch.pop("executable", "node"), argv=launch.pop("argv", ["server/index.js"]), cwd=str(folder), env=launch.pop("env", {}))
+    one.launch = LaunchSpec(executable=launch.get("executable", "node"), argv=["server/index.js"], cwd=str(folder), env=launch.get("env", {}), readiness_url="")
     return one
 
 
