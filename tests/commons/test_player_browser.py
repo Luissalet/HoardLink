@@ -128,6 +128,16 @@ def test_what_comes_next_plays_on_its_own_and_a_piece_stops_where_it_should(desk
     assert said(desk, "end")[0] == {"id": "a", "at": 6, "whole": False}
 
 
+def test_what_has_been_heard_to_the_end_is_not_told_again_as_a_place(desk):
+    desk.evaluate("""() => { player.queue = [{ id: 'a' }, { id: 'b' }]; player.resolve = async (i) => ({ ...track, id: i.id }); player.load(track, { at: 11.4 }); }""")
+    desk.get_by_role("button", name="Escuchar").click()
+    desk.wait_for_function("player.track.id === 'b' && player.time > 0.2", timeout=8000)
+    told = [(kind, detail["id"]) for kind, detail in desk.evaluate("said") if kind in ("time", "end")]
+    assert ("end", "a") in told and ("time", "a") not in told[told.index(("end", "a")):]
+    desk.evaluate("player.pause(); player.seek(3)")
+    assert said(desk, "time")[-1] == {"id": "b", "at": 3, "playing": False}
+
+
 def test_it_plays_sentence_by_sentence_while_the_whole_is_being_prepared(desk):
     desk.evaluate("""() => { window.ready = 2; const { src, ...rest } = track; player.load({ ...rest, id: 'c', clip: async (i) => (i < ready ? { url: '/short.wav', pause: 20 } : null) }); }""")
     desk.get_by_role("button", name="Escuchar").click()
