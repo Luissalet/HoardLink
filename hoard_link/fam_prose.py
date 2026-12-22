@@ -919,6 +919,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--fix", action="store_true", help="print the text with its mechanical fixes")
     parser.add_argument("--advice", action="store_true", help="print what to tell whoever writes it again")
     parser.add_argument("--rules", action="store_true")
+    parser.add_argument("--voice", default=None, help="a voice kept as JSON (python -m hoard_link.fam_voice make): also where the text leaves it")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stdin):
         if hasattr(stream, "reconfigure"):
@@ -927,10 +928,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         for r in rules():
             print(f"{r['id']:15} {r['group']:11} " + " ".join(f"{g}:{v}" for g, v in r["grades"].items()) + f"\n    {r['why']['es']} {r['hint']['es']}")
         return 0
+    voice = json.loads(Path(args.voice).read_text(encoding="utf-8")) if args.voice else None
     worst = 0
     for name in args.files or ["-"]:
         text = sys.stdin.read() if name == "-" else Path(name).read_text(encoding="utf-8-sig", errors="replace")
-        seen = check(text, genre=args.genre, lang=args.lang, min=args.min)
+        seen = check(text, genre=args.genre, lang=args.lang, min=args.min, voice=voice)
         if args.fix:
             print(fix(text, seen)["text"], end="")
         elif args.advice:

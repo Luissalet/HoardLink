@@ -13,6 +13,8 @@ import WORDS from "./prose-words.js";
 import { View, genreOf, language, round, setVoiceHook } from "./prose.js";
 
 export const MIN_WORDS = 800;
+/** How far apart the pages of one writer usually are, and how much of what is beyond that counts. */
+const WIDE = 3.2, SLOW = 0.3;
 const CHUNK = 450, MAX_WORDS = 400_000, SPREADS = [0.057, 0.097, 0.228], PRIOR = 40_000;
 const LETTER = "A-Za-z\\u00AA\\u00B5\\u00BA\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u1E00-\\u1EFF", W = `0-9_${LETTER}`;
 const WORD = new RegExp(`[${LETTER}]+(?:['’\\-][${LETTER}]+)*`, "gu");
@@ -327,7 +329,9 @@ function onThemselves(pages, small, bags, origin, counts, spread, total, table, 
   }
   values.sort((x, y) => x - y);
   const middle = values[Math.floor(values.length / 2)], lowest = values[Math.floor(0.05 * values.length)];
-  return [round(middle, 3), round(Math.min(lowest, middle - 0.6), 3)];
+  // A few odd pages do not make everybody's pages theirs: beyond what writers usually vary, the margin grows slowly.
+  const wide = middle - lowest, margin = Math.max(0.6, wide <= WIDE ? wide : WIDE + SLOW * (wide - WIDE));
+  return [round(middle, 3), round(middle - margin, 3)];
 }
 
 function letter(view, greetings, farewells) {

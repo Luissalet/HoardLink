@@ -100,6 +100,10 @@ TRAITS: tuple[tuple[str, float, str, str, str], ...] = (
 _TRAIT = {t[0]: t for t in TRAITS}
 
 
+#: How far apart the pages of one writer usually are, and how much of what is beyond that counts.
+WIDE, SLOW = 3.2, 0.3
+
+
 def _reference(lang: str) -> dict[str, Any]:
     global _tables
     if _tables is None:
@@ -456,7 +460,10 @@ def _on_themselves(pages: list[dict[str, float]], small: list[list[float]], bags
             values.append(_raw(small[page], pages[page], bags[page], size, centre, figures, vocabulary, table, side))
     values.sort()
     middle, low = values[len(values) // 2], values[int(0.05 * len(values))]
-    return [round(middle, 3), round(min(low, middle - 0.6), 3)]
+    # A few odd pages do not make everybody's pages theirs: beyond what writers usually vary, the margin grows slowly.
+    margin = middle - low
+    margin = max(0.6, margin if margin <= WIDE else WIDE + SLOW * (margin - WIDE))
+    return [round(middle, 3), round(middle - margin, 3)]
 
 
 def _letter(view: Any, greetings: dict[str, int], farewells: dict[str, int]) -> None:
@@ -802,3 +809,39 @@ def _pick(voice: dict[str, Any], about: str, many: int) -> list[dict[str, Any]]:
         words = {_low(m.group()) for m in WORD.finditer(x["text"])}
         return (2.0 if x["kind"] in asked else 0.0) + (2.5 if x.get("place") in asked else 0.0) + len(wanted & words) * 0.7
     return [x for _, _, x in sorted(((-fits(x), i, x) for i, x in enumerate(items)), key=lambda v: v[:2])][:many]
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """``make FILE… --name N --genre novel`` prints a voice; ``brief VOICE --about "…"`` what to tell a model; ``compare VOICE FILE…``."""
+    import argparse
+    import sys
+    from pathlib import Path
+    parser = argparse.ArgumentParser(prog="fam_voice", description="The voice of somebody who writes, from their own texts.")
+    parser.add_argument("what", choices=("make", "brief", "compare"))
+    parser.add_argument("files", nargs="+")
+    parser.add_argument("--name", default="")
+    parser.add_argument("-g", "--genre", default="general")
+    parser.add_argument("-l", "--lang", default=None)
+    parser.add_argument("--about", default="")
+    parser.add_argument("--examples", type=int, default=4)
+    args = parser.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+    read = lambda name: Path(name).read_text(encoding="utf-8-sig", errors="replace")  # noqa: E731
+    if args.what == "make":
+        print(json.dumps(profile([{"text": read(f), "title": Path(f).stem} for f in args.files], name=args.name, genre=args.genre, lang=args.lang), ensure_ascii=False))
+        return 0
+    voice = json.loads(read(args.files[0]))
+    if args.what == "brief":
+        print(brief(voice, about=args.about, lang=args.lang, examples=args.examples)["text"])
+        return 0
+    for name in args.files[1:]:
+        far = distance(read(name), voice)
+        print(f"{name}: {far['verdict']}" + ("" if far["total"] is None else f" ({far['total']})"))
+        for trait in far["traits"]:
+            print(f"  {trait['why']}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -38,7 +38,7 @@ given: code points in Python, string positions in JavaScript.
 not there before. [Proposals](proposals.md) call it on their own.
 
 On the command line: `python -m hoard_link.fam_prose chapter.md --genre novel [--min check] [--fix | --advice | --json]`, exit code
-1 with faults or a `machine` verdict; `--rules` lists the rules.
+1 with faults or a `machine` verdict; `--rules` lists the rules and `--voice voice.json` adds where it leaves a voice.
 
 ## The voice of somebody who writes
 
@@ -64,6 +64,9 @@ fam_prose.check(page, genre="novel", voice=mine)                       # the tel
   be written.
 - With under 800 words (`enough: false`) the examples are still useful and the figures are not; the distance needs some 20,000 words
   to tell two writers of the same time apart.
+
+On the command line: `python -m hoard_link.fam_voice make chapters/*.md --name Novela --genre novel > voice.json`, `… brief voice.json --about "…"`
+and `… compare voice.json page.md`.
 
 In the Hub, `hub_voice` and `/api/prose/voices` keep the voices of the family: [facets/prose.md](../facets/prose.md).
 

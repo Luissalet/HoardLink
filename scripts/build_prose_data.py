@@ -32,7 +32,7 @@ from typing import Any, Optional
 ROOT = Path(__file__).resolve().parents[1]
 OUT_JSON = ROOT / "hoard_link" / "_data" / "prose.json"
 OUT_JS = ROOT / "js" / "hoard-commons" / "prose-data.js"
-WORDS = ROOT / "hoard_link" / "_data" / "prose-words.json"               # how often people use each word (scripts/tune_prose.py)
+WORDS = ROOT / "hoard_link" / "_data" / "prose-words.json"               # how often people use each word, counted on the texts that tuned the rest
 OUT_WORDS = ROOT / "js" / "hoard-commons" / "prose-words.js"
 TUNE = Path(__file__).resolve().with_name("prose_tune.json")
 LINES = Path(__file__).resolve().with_name("prose_lines.json")          # one line of dialogue, one gesture: [group, weight, es, en]
