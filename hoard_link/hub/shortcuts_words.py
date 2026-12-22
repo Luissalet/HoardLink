@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from .. import fam_materials as fm
 from ..dates import parse_when
+from .live_map_moves import HOUSE
 from .shortcuts_model import EVENTS, Words, once_at, tidy
 
 MODEL_WAIT_S = 60.0
@@ -122,8 +123,14 @@ class Reader:
         for n, path in enumerate(folders):                               # a path has the dots and bars a sentence is cut by
             text = text.replace(path, f"ruta{n}x", 1)
         self._folders = folders
-        plain, self._text = fold(text), text
         missing: list[str] = []
+        here = {a.id for a in self.facet.hub.apps}
+        for app in (a for floor in HOUSE for _w, _n, apps in floor for a in apps if a not in here):       # an app of the family this Hub does not have
+            said = re.search(rf"\s(?:en|de|desde|a|con|in|from|to|with)\s+({app})\b", text, re.I)
+            if said:
+                missing.append(said[1])
+                text = (text[:said.start()] + text[said.end():]).strip()
+        plain, self._text = fold(text), text
         doc: dict[str, Any] = {"when": {}, "only": [], "steps": [], "result": "do", "asked": text}
         quoted = re.findall(r"[«\"“']([^»\"”']{2,80})[»\"”']", text)
         if _ASK_FIRST.search(plain):

@@ -6,7 +6,7 @@ A shortcut is «when this happens, with these things, do this and this, and leav
      "when": {"on": "time", "at": "22:00", "days": ["weekdays"]},
      "with": {"from": "things", "app": "writer", "kind": "writing", "since": "last", "as": "each"},
      "only": [{"field": "thing.title", "op": "lacks", "value": "borrador"}],
-     "steps": [{"id": "s1", "do": "make", "to": "cyrano/reading", "chain": ["cyrano:listening_create"]},
+     "steps": [{"id": "s1", "do": "make", "to": "boltagon/reading", "chain": ["boltagon:listening_create"]},
                {"id": "s2", "do": "notify", "title": "${result.title}"}],
      "result": "do"}
 

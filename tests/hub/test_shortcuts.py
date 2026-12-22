@@ -331,6 +331,8 @@ def test_a_sentence_with_words_to_look_for_and_something_impossible(written):
     facet = written.facet("shortcuts")
     got = facet.write("cuando guarde un artículo que diga «receta», hazme una presentación y riega las plantas", model=False)
     assert got["doc"]["only"] == [{"field": "thing.title", "op": "contains", "value": "receta"}] and got["missing"] == ["riega las plantas"]
+    got = facet.write("cuando guarde un artículo en Links, hazme una presentación", model=False)                                 # an app this Hub does not have
+    assert got["missing"] == ["Links"] and got["doc"]["when"]["kind"] == "article" and got["doc"]["steps"][0]["chain"] == ["slides:deck_from_markdown"]
 
 
 def test_the_model_is_checked_against_what_there_is(written, monkeypatch):

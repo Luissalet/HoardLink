@@ -732,7 +732,12 @@ class Runner:
         why = next((" ".join(str(said[k]).split()) for k in ("message", "error", "note", "hint", "reason", "detail", "warning") if isinstance(said.get(k), str) and said[k].strip() and not _WARNS.search(said[k])), "")
         if not why and any(_WARNS.search(v) for v in said.values() if isinstance(v, str)):
             return "Lo ha leído y no ha encontrado nada que sacar / It read it and found nothing to take out"
-        return why[:300] if re.search(r"\s", why) else f"{tool} answered{f' «{why}»' if why else ''}, but its answer has no {what} at {where}"
+        if re.search(r"\s", why):
+            return why[:300]
+        if any(isinstance(v, str) and v == "no_model" for part in (said, *(v for v in said.values() if isinstance(v, dict))) for v in part.values()):
+            return "Para leer esto hace falta el modelo de lenguaje, que ahora no contesta / Reading this takes the language model, which does not answer now"
+        logger.info("%s answered%s, but its answer has no %s at %s", tool, f" «{why}»" if why else "", what, where)
+        return "No ha sacado nada de ahí / It took nothing out of it"
 
     @staticmethod
     def _origin(held: dict[str, Any]) -> Optional[dict[str, Any]]:
