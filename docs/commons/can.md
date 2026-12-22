@@ -13,7 +13,9 @@ Nothing is a list of answers. An **ability** is one thing that can be done, read
   description of the family carries («… Guardar objeto nuevo. Sinónimos: apunta que tengo, guarda en»);
 - the modes of the Hub, the procedures Faustus has compiled, and what other facets offer.
 
-`does` is what the person reads and what the ability is found by: say what is obtained, in their words.
+`does` is what the person reads and what the ability is found by: say what is obtained, in their words. A tool described in
+one language only is found all the same, and shown as asking Faustus what the person said; «Read a quote / Leer una cita»
+gives it both. Tools that six apps share, and `family_*`, are plumbing and are left out.
 
 Words are enough. When the family's text encoder is installed (`python -m hoard_link.encoder install`), what an ability means
 is one more hint (`can_meaning.py`), for sentences that share no word with it. A question («¿cuánto me queda de filamento?»)

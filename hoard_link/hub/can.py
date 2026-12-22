@@ -342,6 +342,8 @@ class CanFacet(Facet):
             out.update(act=str(ability.extra["row"].get("act") or "facet"), apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, "Hub")}],
                        **{k: v for k, v in ability.extra["row"].items() if k in ("url", "asks", "time", "text", "safety")})
         else:                                                         # a tool of an app: Faustus does it, or the person in the app
+            if text and ability.does["es"] == ability.does["en"]:     # written for a model: what he said says it better
+                out["does"] = {"es": text[:1].upper() + text[1:], "en": text[:1].upper() + text[1:]}
             out.update(act="ask", tool=ability.tool, text=text or ability.does["es"], apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, ability.app)}],
                        safety="safe" if ability.reads else "asks", needs=["model"])
             if ability.source == "material":                          # known how, with nothing of his to do it with

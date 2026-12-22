@@ -24,7 +24,7 @@
   function row(p, {says = null, trying = false, note = '', key = '', first = false} = {}) {
     let now = p.with, into = p.into;
     const who = [apps(p), p.act === 'convert' ? T.takes(p.time) : ''].filter(Boolean).join(', ');
-    const n = h(`<div class="cn-f"><span class="cn-mm">${T.icon(p.with?.type || (p.act === 'ask' ? 'ask' : p.gives || 'bolt'))}</span><div class="cn-qq"><b>${esc(L(says || p.does))}</b><div class="cn-dos"><span class="cn-t3">${esc(note || who)}</span></div></div><span class="cn-bb"></span><div class="cn-sale" hidden></div></div>`);
+    const n = h(`<div class="cn-f"><span class="cn-mm">${T.icon(p.with?.type || (p.act === 'ask' ? 'ask' : p.gives || 'bolt'))}</span><div class="cn-qq"><b data-look="content">${esc(L(says || p.does))}</b><div class="cn-dos"><span class="cn-t3">${esc(note || who)}</span></div></div><span class="cn-bb"></span><div class="cn-sale" hidden></div></div>`);
     const mm = T.$('.cn-mm', n), out = T.$('.cn-sale', n);
     const face = () => {
       if (!now?.uri) return;
@@ -111,6 +111,10 @@
     const q = encodeURIComponent(text), [d, fresh, list] = await Promise.all([T.api('/api/can', {q: text, limit: 6}), T.api(`/api/can/news?limit=4&q=${q}`), T.api('/api/can/all?q=' + q)]);
     if (mine !== seq) return;
     news.hidden = all.hidden = true; found.hidden = false;
+    if (!d.ok) {
+      const again = h(`<button type="button" class="h-btn h-btn-s">${tr('Reintentar', 'Try again')}</button>`), p = h(`<p class="h-error cn-mal"><span class="crece">${esc(L(d.error) || tr('El Hub no contesta', 'The Hub does not answer'))}</span></p>`);
+      again.onclick = search; p.append(again); found.replaceChildren(p); return;
+    }
     const plans = d.plans || [], told = new Set(plans.map(p => p.key)), more = (fresh.news || []).filter(x => x.told && x.example && !told.has(x.example.key)), rest = (list.rows || []).filter(r => !told.has(r.id)).slice(0, 12);
     found.replaceChildren(...(plans.length ? plans.map((p, i) => row(p, {first: !i && p.sure, key: 'q:' + p.id})) : [h(`<div class="h-vacio"><b>${esc(tr(`Nada con «${text}»`, `Nothing with “${text}”`))}</b></div>`)]));
     if (more.length) found.append(h(`<h2>${tr('Nuevo', 'New')}</h2>`), ...more.map(x => row(x.example, {says: x.says, trying: true, key: x.id})));
@@ -137,7 +141,7 @@
   function table(rows) {
     const t = h(`<table class="h-tabla cn-tabla"><thead><tr><th>${tr('Qué hace', 'What it does')}</th><th class="no-m">${tr('Con', 'With')}</th><th>App</th><th class="h-num no-m">${tr('Veces', 'Times')}</th></tr></thead><tbody></tbody></table>`), body = T.$('tbody', t);
     for (const r of rows) {
-      const line = cell(`<tr tabindex="0" aria-expanded="false"><td>${esc(L(r.does))}</td><td class="no-m"><span class="corta">${esc(r.takes.map(L).join(', '))}</span></td><td>${esc(short(r.app_name))}</td><td class="h-num no-m">${r.used || ''}</td></tr>`);
+      const line = cell(`<tr tabindex="0" aria-expanded="false"><td>${esc(L(r.does))}</td><td class="no-m"><span class="corta" title="${esc(r.takes.map(L).join(', '))}">${esc(r.takes.map(L).join(', '))}</span></td><td>${esc(short(r.app_name))}</td><td class="h-num no-m">${r.used || ''}</td></tr>`);
       const open = async () => {
         if (line.nextSibling?.classList?.contains('cn-abre')) { line.nextSibling.remove(); line.setAttribute('aria-expanded', 'false'); return; }
         line.setAttribute('aria-expanded', 'true'); const d = await T.api('/api/can/one?id=' + encodeURIComponent(r.id)), under = cell('<tr class="cn-abre"><td colspan="4"></td></tr>');
@@ -154,7 +158,7 @@
     const goals = [{id: '', name: {es: 'Todo', en: 'Everything'}, count: d.goals.reduce((s, g) => s + g.count, 0)}, ...d.goals], cols = h('<div class="cn-cols"></div>');
     const nav = h(`<nav class="cn-fines" aria-label="${tr('Para qué', 'What for')}">${goals.map(g => `<button type="button" class="h-fila" data-g="${esc(g.id)}" aria-pressed="${g.id === goal}"><span class="h-crece">${esc(L(g.name))}</span><small>${g.count}</small></button>`).join('')}</nav>`);
     nav.onclick = e => { const b = e.target.closest('[data-g]'); if (b) { goal = b.dataset.g; loadAll().then(() => T.$(`[data-g="${goal}"]`, all)?.focus({preventScroll: true})); } };
-    cols.append(nav, table(d.rows)); all.replaceChildren(h(`<h2>${tr('Todo lo que se puede hacer', 'Everything that can be done')}</h2>`), cols);
+    cols.append(nav, table(d.rows)); all.replaceChildren(h(`<h2>${tr('Todo', 'Everything')}</h2>`), cols);
   }
   H.register('can', {
     placement: 'tab', label: {es: 'Qué puedo hacer', en: 'What I can do'}, order: 6,

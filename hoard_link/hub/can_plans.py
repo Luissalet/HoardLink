@@ -286,10 +286,13 @@ def tool_says(tool: dict[str, Any]) -> tuple[dict[str, str], str]:
     synonyms = " ".join(m.group(1) for m in _SYNONYMS.finditer(text))
     text = _SYNONYMS.split(text)[0]
     sentences = [s.strip(" .") for s in re.split(r"(?<=[.!?])\s+", text)[:6] if s.strip(" .")]
+    parts = [p.strip(" .") for s in sentences for p in re.split(r"\s+(?:/|—|–|\|)\s+|\s+\((?=[^)]{6,}\)$)", s)]      # «Read a quote / Leer una cita», «… — borrar descarga»
+    if len(parts) > len(sentences):
+        sentences = [p.rstrip(")") for p in parts if p.strip(")")]
     es = next((s for s in sentences if len(s) <= 110 and _SPANISH.search(s) and len(_ENGLISH.findall(s)) <= 1 and "_" not in s and "`" not in s), "")
     en = next((s for s in sentences if s != es and "_" not in s and not re.search(r"[áéíóúñ]", s)), sentences[0] if sentences else str(tool.get("name") or ""))
     en = en.split(": ")[0] if len(en) > 110 else en
-    return {"es": es or en[:110], "en": en[:110]}, synonyms
+    return {"es": es[:1].upper() + es[1:] or en[:110], "en": en[:110]}, synonyms
 
 
 @dataclass
@@ -727,7 +730,7 @@ class Catalogue:
         out = [p for p in out if fixed or p.score > out[0].score - 0.3]     # what answers much worse than the best is noise
         shown, seen = [], set()
         for plan in out:                                              # one tool that takes two materials is one thing to do
-            same = (plan.ability.app, plan.ability.does["es"])
+            same = (plan.ability.app, plan.ability.does["es"]) if plan.ability.source != "tool" or plan.ability.does["es"] != plan.ability.does["en"] else ("", "")      # one that has no words of its own for him: Faustus is asked what he said, once
             if same in seen:
                 continue
             seen.add(same)

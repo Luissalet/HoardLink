@@ -253,6 +253,17 @@ def test_the_plumbing_every_app_has_is_not_something_to_do(house):
     assert [p.get("tool") for p in can.plans("cuándo es la entrega")["plans"]] == ["timeline_check"]
 
 
+def test_a_tool_is_told_in_his_words(house):
+    from hoard_link.hub.can_plans import tool_says
+    assert tool_says({"name": "x", "description": "Get a reading as a file / Obtener una lectura como fichero."})[0]["es"] == "Obtener una lectura como fichero"
+    assert tool_says({"name": "x", "description": "Remove a record — borrar descarga, quitar archivo. Removes it."})[0]["es"].startswith("Borrar descarga")
+    # Described only for a model: Faustus is asked what he said, once, and not with a sentence that is not for him.
+    can = house[0].facet("can")
+    can.keep_tools("book", [{"name": "book_export", "description": "Prepare the book in several formats. Sinónimos: exportar libro"}, {"name": "book_send", "description": "Send the book in several formats. Sinónimos: exportar libro"}])
+    plans = [p for p in can.plans("exportar el libro entero")["plans"] if p["act"] == "ask"]
+    assert len(plans) == 1 and plans[0]["does"]["es"] == "Exportar el libro entero" and plans[0]["text"] == "exportar el libro entero"
+
+
 def test_what_cannot_be_taken_away_is_not_offered_as_a_trial():
     from hoard_link.hub.can_trial import discard_tool
     assert discard_tool("deck", None, [{"name": "deck_delete", "required": ["deck_id", "reason"]}]) == ("deck_delete", {"deck_id": "$id"})

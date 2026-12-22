@@ -4,6 +4,7 @@
 #sys .cn h2{display:flex;align-items:center;gap:8px;height:36px;margin:0!important;padding:0 12px 0 20px;font-size:var(--hoard-f2);font-weight:600;border-top:1px solid var(--hoard-linea-suave)}
 #sys .cn h2 small{font-weight:400;font-size:var(--hoard-f0);color:var(--hoard-tinta-3)}
 #sys .cn .crece{flex:1;min-width:0}#sys .cn .corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#sys .cn-mal{display:flex;align-items:center;gap:10px;padding:12px 20px;margin:0}
 #sys .cn-t3{color:var(--hoard-tinta-3)}#sys .cn-nada{padding:0 20px 14px;margin:0}
 #sys .cn-res{border-top:1px solid var(--hoard-linea-suave);margin-top:8px}#sys .cn-res .h-vacio{padding:16px 20px}
 #sys .cn-f{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 14px;align-items:center;padding:8px 14px 8px 20px;border-top:1px solid var(--hoard-linea-suave)}
