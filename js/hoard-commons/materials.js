@@ -182,7 +182,7 @@ export function iso(value) {
   }
   return Number.isNaN(when.getTime()) ? null : when.toISOString().replace(/\.\d+Z$/, "Z");
 }
-/** One row of `things`: `more` can hold updated, created, revision, summary, project ({ uri, title }), type, uri. */
+/** One row of `things`: `more` can hold updated, created, touched (when somebody last did something with it, for an app that rewrites its things by itself), revision, summary, project ({ uri, title }), type, uri. */
 export const thing = (kind, id, title, more = {}) => ({ ...more, kind, id: String(id), title });
 const src = (source) => (source && typeof source === "object" ? source : /^(https?:\/\/|\/api\/|data:)/.test(String(source)) ? { src: String(source) } : { file: path.resolve(String(source)) });
 export const image = (source, alt = "", { width, height } = {}) => ({ as: "image", ...src(source), alt: String(alt ?? ""), ...(width && height ? { width, height } : {}) });
@@ -337,7 +337,7 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
     const title = String(raw.title ?? "").replace(/\s+/g, " ").trim().slice(0, 300);
     const { id, file: _file, ...rest } = raw;
     return { ...rest, uri: raw.uri ?? uriOf(appId, raw.kind, id), type: raw.type ?? decl.type ?? "data", title: title || String(id), updated: iso(raw.updated) ?? iso(raw.created),
-      created: iso(raw.created), revision: raw.revision ? String(raw.revision) : `r-${hash(`${raw.updated}|${title}`)}`, summary: String(raw.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 160),
+      created: iso(raw.created), ...(raw.touched ? { touched: iso(raw.touched) } : {}), revision: raw.revision ? String(raw.revision) : `r-${hash(`${raw.updated}|${title}`)}`, summary: String(raw.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 160),
       project: typeof raw.project === "string" ? { uri: raw.project, title: "" } : raw.project ?? null, formats: raw.formats ? list(raw.formats).filter(isType) : decl.formats ?? [] };
   };
   const rows = async (q) => [...((await things({ text: "", since: null, limit: DEFAULT_THINGS, kinds: null, id: null, wants: (k) => !q.kinds || q.kinds.includes(k), ...q })) ?? [])].map(row).filter(Boolean);
