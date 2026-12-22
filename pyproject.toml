@@ -29,7 +29,7 @@ hoard-hub = "hoard_link.hub.__main__:main"
 include = ["hoard_link*"]
 
 [tool.setuptools.package-data]
-"hoard_link.hub" = ["ui/*", "ui/ambient/*"]
+"hoard_link.hub" = ["ui/*", "ui/ambient/*", "ui/yearbook-fonts/*"]
 "hoard_link" = ["ui/*.css", "_data/*.json", "book/*.typ", "book/fonts/*"]
 
 [tool.pytest.ini_options]

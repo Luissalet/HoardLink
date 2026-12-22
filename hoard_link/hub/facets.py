@@ -100,6 +100,7 @@ FACET_MODULES = (
     "link_check",
     "today_home",
     "night",
+    "yearbook",
     "manifest_watch",
     "trace_graph",
     "shortcuts",
