@@ -219,7 +219,7 @@ export function mesh(source, { sizeMm, image: photo } = {}) {
 export const document = (source, { pages, image: photo } = {}) => ({ as: "document", ...src(source), pages: pages ?? null, ...(photo ? { image: src(photo) } : {}) });
 export const colors = (items) => ({ as: "colors", items: (Array.isArray(items) ? items.map((i) => (typeof i === "string" ? { name: "", value: i } : i)) : Object.entries(items).map(([name, value]) => ({ name, value }))).filter((i) => i.value).slice(0, 48) });
 /** [[label, value]]; a label is { es, en } or a pair ["Importe", "Amount"]. */
-export const facts = (items) => ({ as: "facts", items: items.filter(([, v]) => v !== null && v !== undefined && v !== "").slice(0, MAX_FACTS)
+export const facts = (items) => ({ as: "facts", items: items.map((i) => (Array.isArray(i) ? i : [i.label, i.value])).filter(([, v]) => v !== null && v !== undefined && v !== "").slice(0, MAX_FACTS)
   .map(([label, value]) => ({ label: Array.isArray(label) ? { es: label[0], en: label[1] } : typeof label === "object" ? label : { es: String(label), en: String(label) }, value: String(value).slice(0, 300) })) });
 export const link = (href, title = "", { site, image: photo } = {}) => ({ as: "link", url: String(href), title: String(title || href), ...(site ? { site } : {}), ...(photo ? { image: src(photo) } : {}) });
 export const place = (lat, lon, label = "", { image: photo } = {}) => ({ as: "place", lat: Number(lat), lon: Number(lon), label, ...(photo ? { image: src(photo) } : {}) });

@@ -751,9 +751,10 @@ def colors(items: Any) -> dict[str, Any]:
 
 
 def facts(items: Any) -> dict[str, Any]:
-    """``[(label, value)]``; a label is ``{es, en}`` or a pair ``("Importe", "Amount")``."""
+    """``[(label, value)]`` or ``[{label, value}]``; a label is ``{es, en}`` or a pair ``("Importe", "Amount")``."""
     out = []
-    for label, value in items:
+    for item in items:
+        label, value = (item.get("label", ""), item.get("value")) if isinstance(item, dict) else item
         if value in (None, ""):
             continue
         names = label if isinstance(label, dict) else {"es": label[0], "en": label[1]} if isinstance(label, (tuple, list)) else {"es": str(label), "en": str(label)}

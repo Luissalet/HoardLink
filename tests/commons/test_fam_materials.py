@@ -306,3 +306,9 @@ def test_contract_text_is_in_step():
         assert path in doc
     example = json.loads("{" + textwrap.dedent(re.search(r"```json\n(\"x-family\".*?)\n```", doc, re.S).group(1)) + "}")
     assert fm.read_declaration(example)["errors"] == []
+
+
+def test_facts_take_pairs_and_rows_already_labelled():
+    want = {"as": "facts", "items": [{"label": {"es": "Importe", "en": "Amount"}, "value": "12"}]}
+    assert fm.facts([(("Importe", "Amount"), 12), (("Nada", "Nothing"), "")]) == want
+    assert fm.facts([{"label": {"es": "Importe", "en": "Amount"}, "value": 12}, {"label": "Vacío", "value": None}]) == want
