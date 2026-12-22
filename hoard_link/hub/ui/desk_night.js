@@ -114,8 +114,10 @@ export async function decide(x, keep, changes, {silent = false} = {}) {
   const failed = res.failed?.length || res.stale?.length;
   if (!res.ok) { notice(res.error || res.detail || tr('No se ha podido aplicar', 'It could not be applied'), null, {bad: true}); await loadNight(); return null; }
   if (res.queued) { sent.add(x.id); if (!silent) notice(tr('Guardado. Sale al volver la conexión.', 'Saved. It is sent when the connection is back.')); return res; }
-  if (!silent) notice(failed ? tr('Parte ya no encaja: ha cambiado desde entonces', 'Part of it no longer fits: it changed since') : keep ? tr('Conservado', 'Kept') : tr('Descartado', 'Discarded'), {label: tr('Deshacer', 'Undo'), run: () => undo(x)});
-  if (keep) loadThings(true); return res;
+  // Something made at night and discarded is taken out of its app: there is nothing to put back.
+  const out = !keep && res.result?.kind === 'removed', note = res.result?.kind === 'left' && L(res.result.note);
+  if (!silent) notice(failed ? tr('Parte ya no encaja: ha cambiado desde entonces', 'Part of it no longer fits: it changed since') : note || (keep ? tr('Conservado', 'Kept') : out ? tr('Descartado y quitado de su app', 'Discarded and taken out of its app') : tr('Descartado', 'Discarded')), out ? null : {label: tr('Deshacer', 'Undo'), run: () => undo(x)});
+  if (keep || out) loadThings(true); return res;
 }
 export async function undo(x) {
   const id = x.id || (x.night ? 'n:' + x.night.id : 'p:' + x.prop.app + '/' + x.prop.id); names({...x, id}).forEach(i => gone.delete(i)); back = id;

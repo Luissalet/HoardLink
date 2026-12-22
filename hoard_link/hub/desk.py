@@ -497,7 +497,7 @@ class DeskFacet(Facet):
                 threading.Thread(target=self._draw, args=(job, uri, key, card), name="hub-desk-page", daemon=True).start()
         job["done"].wait(12)
         if job["done"].is_set():
-            return self.look(uri) if job["ok"] and card.is_file() else {"ok": False, "status": 404, "reason": "no_page"}
+            return self.look(uri) if job["ok"] and card.is_file() else {"ok": True, "image": None}
         return {"ok": True, "pending": True}
 
     def _draw(self, job: dict[str, Any], uri: str, key: str, card: Path) -> None:
