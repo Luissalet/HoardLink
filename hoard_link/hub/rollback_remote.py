@@ -31,6 +31,8 @@ PLACED: dict[str, dict[str, Any]] = {
     "prometheus": {"name": "Prometheus's Hoard", "port": 5205, "path": "/api/health", "service": "prometheus", "timeout": 60.0,
                    "skip": ["placement-elsewhere.json"]},
 }
+#: Files copied at once there: it is serving, and it must not get hot.
+WORKERS = 3
 #: What ssh says when it did not get to the machine at all.
 NOT_THERE = re.compile(r"connect to host|could not resolve|connection refused|no route|timed out|banner exchange", re.I)
 CODE_SKIP = ["data", "venv", ".venv", "node_modules", "__pycache__", ".git", "logs"]
@@ -140,7 +142,8 @@ def take(photo: rb.Photo, host: str, sheets: list[dict[str, Any]], *, root: str 
     names = ", ".join(s["name"].split("'")[0] for s in sheets)
     try:
         send(host, root, sheets, runner=runner)
-        result = run(host, root, "photo", "--to", ".", "--sheets", "sheets.json", "--days", str(days), *(["--second"] if second else []), runner=runner)
+        result = run(host, root, "photo", "--to", ".", "--sheets", "sheets.json", "--days", str(days), "--workers", str(WORKERS),
+                     *(["--second"] if second else []), runner=runner)
     except OSError as exc:
         ids = ",".join(s["id"] for s in sheets)
         result = {"ok": False, "apps": {}, "unreachable": True, "said": str(exc)[:300],

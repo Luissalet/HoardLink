@@ -1227,6 +1227,7 @@ def main(argv: Optional[list[str]] = None, *, defaults: Optional[dict[str, Any]]
     p.add_argument("--second", "--repasa", action="store_true")
     p.add_argument("--dry", "--mide", action="store_true")
     p.add_argument("--days", type=float, default=DAYS)
+    p.add_argument("--workers", type=int, default=0, help="how many files at once")
     p.add_argument("--reserve-gb", type=float, default=RESERVE / (1 << 30))
     p.add_argument("--hub", default=given.get("hub", ""))
     p.add_argument("--token-file", default=given.get("token_file", ""))
@@ -1303,7 +1304,7 @@ def _run(command: str, a: argparse.Namespace, say: Callable[[str], None]) -> dic
             return result
         with photo.lock("photo"):
             result = take(photo, sheets, cut=a.cut, saved=a.saved, deps=deps, repos=repos, second=a.second, days=a.days,
-                          reserve=int(a.reserve_gb * (1 << 30)), say=say) if sheets else {"ok": True, "apps": {}}
+                          reserve=int(a.reserve_gb * (1 << 30)), workers=a.workers, say=say) if sheets else {"ok": True, "apps": {}}
             if there:
                 photo.root.mkdir(parents=True, exist_ok=True)
                 got = remote.take(photo, host, there, days=a.days, second=a.second, say=say)
