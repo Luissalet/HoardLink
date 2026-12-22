@@ -33,13 +33,14 @@ Four things that work in any program, with no window of the family in front: the
 | `GET /api/outside/file/<key>` | The bytes of one of those files, with ranges |
 | `POST /api/outside/show` | `{what: palette\|tray\|waiting, things?, query?}` on the person's screen; `409` when the window is closed |
 | `POST /api/outside/act` | `{uri}`: what a button of a notification says |
+| `POST /api/outside/front` | `{window}`: a window that Windows did not let come forward asks the house to bring it, which it does if the person has just asked for something there |
 | `POST /api/outside/now` | The shell's own word |
 
 Tools: `hub_outside`, `hub_outside_set`, `hub_outside_show`.
 
 Addresses that `act` understands, besides the things of the family (`hoard://cicero/deck/7`, which it opens): `hoard://hub/notice/<id>?do=open|done|snooze|mute&until=`, `hoard://hub/waiting?id=&do=`, `hoard://hub/show/<what>`. A notification with buttons registers `hoard:` for the current user (`HKCU\Software\Classes\hoard`), answered by `hoard_link/hub/relaunch.py --uri`.
 
-Events: `outside.changed`, `outside.show` and `outside.open` (for the shell).
+Events: `outside.changed`, `outside.show`, `outside.open` and `outside.front` (for the shell).
 
 ## The Hub is off
 

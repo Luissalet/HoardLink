@@ -83,7 +83,7 @@ class Palette {
     if (was === 'notice' || was === 'hidden') this.page.show(boundsOf(mode, this.area)); else this.page.win.setBounds(boundsOf(mode, this.area));
   }
 
-  giveBack() { this.system.allow(); return this.system.back(); }
+  giveBack() { this.acted(); this.system.allow(); return this.system.back(); }
 
   hide({ back = true } = {}) {
     if (this.mode === 'hidden') return;

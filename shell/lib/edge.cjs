@@ -72,6 +72,7 @@ class Edge {
   }
 
   heard(what, data) {
+    if (what === 'done') this.acted();
     if (what === 'kept') this.state = 'kept'; else if (what === 'done' && this.state !== 'near') this.hide();
     else if (what === 'room' && this.page.visible) this.room(data.mode);
   }

@@ -288,13 +288,17 @@ def desk(base: type) -> Any:                                 # noqa: C901 - one 
 
         def _words(self, front: dict[str, Any], focused: Any, limit: int) -> dict[str, Any]:
             """The chosen text; in a browser with none, the page that is open (``url`` and ``title`` alone)."""
+            if focused is not None and front.get("shell") and focused.value(20, ctypes.c_int) == front["shell"]:
+                focused = None                                # that program was slow, and what has the focus by now is our own window
             shows_pages = str(front.get("class") or "").startswith(("Chrome_WidgetWin", "MozillaWindow"))
-            for turn in range(3 if shows_pages else 1):
+            for turn in range(3 if shows_pages else 2):
                 if turn:
-                    # A browser starts telling what it shows the first time somebody asks: ask its page again.
-                    time.sleep(0.06 + (turn - 1) * 0.12)
-                    page = self._page(front["window"])
-                    focused = self.uia.out(6, page, types=(w.HWND,)) if page and self.uia else focused
+                    # A browser starts telling what it shows the first time somebody asks: ask its page again. Any other program, the
+                    # part of it that had the focus.
+                    if shows_pages:
+                        time.sleep(0.06 + (turn - 1) * 0.12)
+                    part = self._page(front["window"]) if shows_pages else front.get("focus")
+                    focused = self.uia.out(6, part, types=(w.HWND,)) if part and self.uia else focused
                 got = self._text(focused, limit)
                 if got:
                     return got
@@ -419,7 +423,9 @@ def desk(base: type) -> Any:                                 # noqa: C901 - one 
             _SendInput(1, byref(nothing), ctypes.sizeof(INPUT))
 
         def back(self, front: dict[str, Any]) -> bool:
-            window = front.get("window")
+            return self.bring(int(front.get("window") or 0))
+
+        def bring(self, window: int) -> bool:
             if not window or not _IsWindow(window) or _IsIconic(window):
                 return False
             if _Foreground() == window:
@@ -440,6 +446,13 @@ def desk(base: type) -> Any:                                 # noqa: C901 - one 
                 if _Foreground() == window:
                     return True
             return False
+
+        def kin(self, window: int) -> bool:
+            pids = w.DWORD(0), w.DWORD(0)
+            for one, pid in zip((window, _Foreground()), pids):
+                _ThreadProcess(one, byref(pid))
+            mine, front = (_path_of(p.value) for p in pids)
+            return bool(mine) and mine == front
 
         def allow(self) -> None:
             self._nudge()

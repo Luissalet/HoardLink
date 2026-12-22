@@ -42,6 +42,7 @@ class Panel {
   }
 
   heard(what, data) {
+    if (what === 'done' || what === 'go') this.acted();
     if (what === 'done') this.hide();
     else if (what === 'desk') { this.hide(); this.does.desk(); } else if (what === 'palette') { this.hide(); this.does.palette(); } else if (what === 'go') { this.hide(); this.does.go(data.url); } else if (what === 'size' || what === 'look') {
       if (what === 'size') this.height = Number(data.height) || this.height; else this.looking = data.on;

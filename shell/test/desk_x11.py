@@ -44,9 +44,10 @@ def desk(base: type):
             return {"text": text[:limit]} if text.strip() else {}
 
         def back(self, front) -> bool:
-            if not front.get("window"):
-                return False
-            run("xdotool", "windowactivate", str(front["window"]))
+            return bool(front.get("window")) and self.bring(front["window"])
+
+        def bring(self, window) -> bool:
+            run("xdotool", "windowactivate", str(window))
             return True
 
         def pointer(self):

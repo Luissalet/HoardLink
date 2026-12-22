@@ -194,3 +194,28 @@ def test_the_buttons_go_in_the_toast_and_the_protocol_is_registered_once():
         ("Hecho", "hoard://hub/notice/4?do=done", "protocol"), ("Mañana", "hoard://hub/notice/4?do=snooze&until=tomorrow", "protocol")]
     assert "'\"C:\\py\\pythonw.exe\" \"E:\\hub\\relaunch.py\" --uri \"%1\"'" in script and "if ($now -ne $c)" in script
     assert "AppUserModelId\\Hoard.kafka" in script
+
+
+def test_a_window_comes_forward_only_when_it_is_asked_for_or_from_another_of_the_family():
+    module = _helper()
+    said, brought = [], []
+
+    class Desk(module.Desk):
+        def bring(self, window):
+            brought.append(window)
+            return True
+
+        def kin(self, window):
+            return window == 8
+
+    out = SimpleNamespace(write=lambda line: said.append(json.loads(line)), flush=lambda: None)
+    helper = module.Helper(Desk(), out)
+    for order in ({"id": 1, "do": "bring", "window": 7}, {"id": 2, "do": "bring", "window": 7, "kin": True}, {"id": 3, "do": "bring", "window": 8, "kin": True}):
+        helper.order(order)
+    assert brought == [7, 8] and [m["ok"] for m in said] == [True, False, True]
+
+
+def test_the_house_is_asked_to_bring_a_window(outside):
+    assert outside.post(_request("/api/outside/front", "POST", {"window": 66048}, caller="hub")) == {"ok": True}
+    assert outside.sent == [("outside.front", {"window": 66048})]
+    assert outside.front({"window": "x"})["ok"] is False

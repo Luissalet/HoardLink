@@ -8,6 +8,7 @@ const path = require('node:path');
 const places = require('./places.cjs');
 const { readJson, writeJson } = require('./files.cjs');
 const { listens } = require('./hub.cjs');
+const { numberOf } = require('./system.cjs');
 const { tr } = require('./words.cjs');
 
 const BAR_H = 36;
@@ -160,6 +161,14 @@ class AppWindow {
     win.show();
     win.focus();
     this.view.webContents.focus();
+    if (process.platform === 'win32') setTimeout(() => this.lead(), 150);
+  }
+
+  /** Windows only lets the program in use put a window in front. When the person has just asked for this one from the house, the
+   *  house does it; if not, it waits in the taskbar as any other. */
+  lead() {
+    if (!this.win || this.win.isDestroyed() || !this.win.isVisible() || this.win.isFocused()) return;
+    this.hub.ask('/api/outside/front', { method: 'POST', body: { window: numberOf(this.win) }, timeout: 2000 }).catch(() => {});
   }
 
   // ---- the page

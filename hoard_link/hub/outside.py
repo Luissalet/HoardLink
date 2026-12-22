@@ -160,6 +160,14 @@ class OutsideFacet(Facet):
             thing["preview"] = tray._preview({"id": "", "text": None, "url": None, "path": None, "bytes": 0, **thing}, src)
         return thing
 
+    def front(self, args: dict[str, Any]) -> dict[str, Any]:
+        """A window of the family could not put itself in front: the house does it if the person has just asked for it there."""
+        window = args.get("window")
+        if not isinstance(window, int) or window <= 0:
+            return {"ok": False, "status": 400, "error": "window: its number"}
+        self.hub.events.emit("outside.front", {"window": window}, source="hub")
+        return {"ok": True}
+
     # ---- showing and answering
     def show(self, args: dict[str, Any]) -> dict[str, Any]:
         """Open one of the three on the person's screen; it says whether a window did."""
@@ -256,7 +264,7 @@ class OutsideFacet(Facet):
         return None
 
     def post(self, req: Request) -> Optional[Any]:
-        does = {"": self.change, "/look": self.look, "/show": self.show, "/act": self.act, "/now": self.now}
+        does = {"": self.change, "/look": self.look, "/show": self.show, "/act": self.act, "/front": self.front, "/now": self.now}
         run = does.get(req.path.removeprefix(ROUTE)) if req.path.startswith(ROUTE) else None
         return None if run is None else deny_unless_hub(req) or run(dict(req.body) if isinstance(req.body, dict) else {})
 

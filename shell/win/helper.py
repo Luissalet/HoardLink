@@ -6,10 +6,12 @@ and events on stdout. It ends when the shell does, because its input closes. Sta
 
 Orders ``{"id": 1, "do": …}``:
 
-* ``grab`` ``{limit?}``: two answers with that id. ``{front: {window, pid, exe, title, kind, rect}}`` as soon as the shell may
+* ``grab`` ``{limit?, shell?}``: two answers with that id. ``{front: {window, pid, exe, title, kind, rect}}`` as soon as the shell may
   take the focus, then ``{chosen: {paths?, text?, more?, url?, title?, program?}, ms}``. An address without text or files is
-  the page that a browser shows.
+  the page that a browser shows. ``shell`` is the number of the process that asks, whose own window may have the focus by then.
 * ``back``: give the focus back to the window of the last ``grab``. ``{ok}``
+* ``bring`` ``{window, kin?}``: put that window in front, for a program that may not do it by itself; with ``kin``, only when what
+  is in front belongs to the same program (one window of the family opens another). ``{ok}``
 * ``clip``: what was copied last, if any program may read it. ``{clip: {paths?, text?, image?, age}}``
 * ``allow``: let the next program that opens a window put it in front.
 * ``dress`` ``{window}``: that window appears and goes without the system's animation.
@@ -53,6 +55,13 @@ class Desk:
         return {}
 
     def back(self, front: dict[str, Any]) -> bool:
+        return False
+
+    def bring(self, window: int) -> bool:
+        return False
+
+    def kin(self, window: int) -> bool:
+        """What is in front is another window of the same program."""
         return False
 
     def allow(self) -> None:
@@ -163,6 +172,9 @@ class Helper:
             self.work.put(message)                           # these ask other programs, which may take their time
         elif do == "back":
             self.say({"id": key, "ok": self.desk.back(self.last)})
+        elif do == "bring":
+            window = int(message.get("window") or 0)
+            self.say({"id": key, "ok": (not message.get("kin") or self.desk.kin(window)) and self.desk.bring(window)})
         elif do == "allow":
             self.desk.allow()
         elif do == "dress":
@@ -181,6 +193,8 @@ class Helper:
         focused = None
         try:
             front = self.last = self.desk.front()
+            if front and message.get("shell"):
+                front["shell"] = int(message["shell"])
             focused = self.desk.focus(front)
         except Exception as exc:  # noqa: BLE001 - whatever that program does, the palette opens
             self.fails("focus", exc)

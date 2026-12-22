@@ -21,7 +21,8 @@ class House {
     this.notesFile = path.join(this.hubData, 'outside-notes.json');
     this.system = new System({ python: this.hub.starter[0], log: this.log });
     this.keys = new Keys({ log: this.log });
-    const common = { hub: this.hub, glass: this.glass, log: this.log, system: this.system, colours: () => this.window.colours, openExternal: this.openExternal };
+    this.acted = 0;                // when the person last asked for something in one of these windows
+    const common = { acted: () => { this.acted = Date.now(); }, hub: this.hub, glass: this.glass, log: this.log, system: this.system, colours: () => this.window.colours, openExternal: this.openExternal };
     this.palette = new Palette({ ...common, does: { waiting: () => this.waiting.open(), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
     this.edge = new Edge({ ...common, edge: () => this.now?.edge || 'off' });
     this.waiting = new Panel({ ...common, icon: this.window.icon, spot: () => this.tray?.getBounds() || {}, does: { desk: () => this.open('#mesa'), palette: () => this.palette.press(), go: (url) => this.go(url) } });
@@ -77,8 +78,12 @@ class House {
   heard({ type, data }) {
     if (type === 'waiting.changed') { this.count(data); this.waiting.changed(); } else if (type === 'outside.changed') this.reread();
     else if (type === 'outside.show') this.show(data || {});
+    else if (type === 'outside.front' && data?.window) this.front(data.window);
     else if (type === 'outside.open' && data?.url) { this.go(data.url); this.tell({ shown: data.key }); }
   }
+
+  /** A window of the family wants to be in front: yes, if the person has just asked for something here or is in another of them. */
+  front(window) { this.system.bring(window, Date.now() - this.acted > 20000); }
 
   show({ what, key, things, query }) {
     if (what === 'palette') this.palette.press({ things: things?.length ? things : undefined, query: query || undefined });

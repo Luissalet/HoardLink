@@ -10,6 +10,12 @@ const path = require('node:path');
 const HELPER = path.join(__dirname, '..', 'win', 'helper.py');
 const STUCK_MS = 4000;
 
+/** The number the system knows a window by. */
+function numberOf(win) {
+  const handle = win.getNativeWindowHandle();
+  return handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.readUInt32LE();
+}
+
 class System extends EventEmitter {
   /** `python`: the interpreter without a console. HOARD_DESK names the desk of a test, on any system. */
   constructor({ python = '', log = () => {} } = {}) {
@@ -84,7 +90,7 @@ class System extends EventEmitter {
 
   /** The program in front, and then what is chosen in it: {front, chosen}, two promises. */
   grab() {
-    const id = this.send({ do: 'grab' });
+    const id = this.send({ do: 'grab', shell: process.pid });
     const chosen = this.part(id, 'chosen', STUCK_MS);
     // A program that never answers keeps the helper waiting for it: another one takes its place.
     if (id) chosen.then((got) => { if (got === null && this.child) { this.log('system-stuck'); this.child.kill(); } });
@@ -93,6 +99,9 @@ class System extends EventEmitter {
 
   /** Give the focus back to the program of the last grab. */
   back() { return this.part(this.send({ do: 'back' }), 'ok', 400); }
+
+  /** Put a window of another process in front, by its number; `kin`: only if one of the family is in front now. */
+  bring(window, kin = false) { return this.part(this.send({ do: 'bring', window, kin }), 'ok', 600); }
 
   /** What was copied last: {paths?, text?, image?, age}. */
   clip() { return this.part(this.send({ do: 'clip' }), 'clip', 700); }
@@ -103,8 +112,7 @@ class System extends EventEmitter {
   /** This window appears and goes at once, without the system's animation. */
   dress(win) {
     if (process.platform !== 'win32') return;
-    const handle = win.getNativeWindowHandle();
-    this.send({ do: 'dress', window: handle.length === 8 ? Number(handle.readBigUInt64LE()) : handle.readUInt32LE() });
+    this.send({ do: 'dress', window: numberOf(win) });
   }
 
   /** From now on 'near', 'far' and 'free' tell of something dragged to a zone, and 'full' of a game on the whole screen. */
@@ -123,4 +131,4 @@ class System extends EventEmitter {
   }
 }
 
-module.exports = { System };
+module.exports = { System, numberOf };
