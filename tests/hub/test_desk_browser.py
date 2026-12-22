@@ -239,6 +239,20 @@ def test_a_view_with_nothing_goes_with_the_records_a_wide_table_shows_whole_colu
     assert names() == 8 and page.locator(".col-izq button", has_text="QA de antes").count() == 1 and not page.errors
 
 
+def test_one_suggestion_at_a_time(desk):
+    visit, *_ = desk
+    page = visit(1440, 900)
+    cell(page, ONE).wait_for()
+    page.evaluate("""() => { const put = (at, h) => { document.querySelector(at).innerHTML = h; }, line = c => `<div class="mz-idea ${c}"><p>x</p></div>`;
+      if (!document.querySelector('.mz-junta')) document.querySelector('.mz-noche').insertAdjacentHTML('afterend', '<div class="mz-junta"></div>');
+      put('.mz-vuelta', line('')); put('.mz-noche', line('') + line('sug')); put('.mz-junta', line('')); put('.mz-nuevo', line('')); }""")
+    seen = lambda: page.evaluate("[...document.querySelectorAll('.mz-lz .mz-idea')].filter(n => n.offsetHeight).map(n => n.parentNode.className + (n.classList.contains('sug') ? ' idea' : ''))")  # noqa: E731
+    asks = "mz-noche"                                                                                            # a question or what could not be delivered is no suggestion: it stays
+    for left in ("mz-vuelta", "mz-noche idea", "mz-junta", "mz-nuevo"):
+        assert sorted(seen()) == sorted([left, asks])
+        page.evaluate("s => document.querySelector(s).remove()", ".mz-noche .sug" if left.endswith("idea") else f".{left} .mz-idea")
+
+
 def test_an_app_that_hangs_does_not_stop_the_desk_and_enter_waits_for_the_answer(desk):
     visit, hub, reader, _ = desk
     for n in range(3, 15):

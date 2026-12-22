@@ -83,7 +83,7 @@ function paintRows(m, list, vis, rest, done, asked, quiet, idea) {
   }
   for (const q of quiet) line(`<div class="mz-idea">${icon('ask')}<p><b>${esc(q.title)}</b> ${esc(q.question)}</p><button class="h-btn h-btn-s" data-n="contesta" data-id="${esc(q.id)}" type="button">${tr('Contestar', 'Answer')}</button></div>`);
   for (const x of asked) line(`<div class="mz-idea">${icon('clock')}<p>${tr('No ha salido', 'Not delivered')}: <b>${esc(x.title)}</b>. ${esc(x.reason || '')}</p></div>`);
-  if (idea) line(`<div class="mz-idea">${icon('idea')}<p>${withLinks(L(idea.text), idea.things)}</p><button class="h-btn h-btn-0 h-btn-s" data-n="idea-no" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-n="idea-noche" type="button">${tr('Esta noche', 'Tonight')}</button><button class="h-btn h-btn-s" data-n="idea-si" type="button">${esc(L(idea.action))}</button></div>`);
+  if (idea) line(`<div class="mz-idea sug">${icon('idea')}<p>${withLinks(L(idea.text), idea.things)}</p><button class="h-btn h-btn-0 h-btn-s" data-n="idea-no" type="button">${tr('Ahora no', 'Not now')}</button><button class="h-btn h-btn-s" data-n="idea-noche" type="button">${tr('Esta noche', 'Tonight')}</button><button class="h-btn h-btn-s" data-n="idea-si" type="button">${esc(L(idea.action))}</button></div>`);
 }
 // Loose things that look like one project: one at a time, taken in a touch.
 let junta = null;

@@ -342,6 +342,8 @@ body[data-section=mesa] #facet-modes{display:none}@media (max-width:760px){body[
 .mz-plazo .manana{display:none;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f1)/18px var(--hoard-sans);cursor:pointer;padding:3px 0}.mz-plazo .manana:hover{color:var(--hoard-tinta);text-decoration:underline;text-underline-offset:3px}
 @media (hover:hover){.mz-plazo:is(:hover,:focus-within) .manana{display:block}.mz-plazo:is(:hover,:focus-within):has(.manana) time{display:none}}
 @media (hover:none){.mz-plazo{min-height:44px}.mz-plazo .manana{display:block;padding:12px 0}}
+/* One suggestion at a time: catching up, the idea of the day, things that look like a project, what is new. */
+.mz-vuelta:not(:empty)~:is(.mz-junta,.mz-nuevo),.mz-vuelta:not(:empty)~.mz-noche>.sug,.mz-vuelta:not(:empty)~.mz-noche:not(:has(>:not(.sug))),.mz-noche:has(>.sug)~:is(.mz-junta,.mz-nuevo),.mz-junta:not(:empty)~.mz-nuevo{display:none}
 .mz-junta .mz-idea{border-top:0;border-bottom:1px solid var(--hoard-linea-suave);background:var(--hoard-alza)}
 .nf .qq .dos .t3{margin-right:2px}.nf ins:first-child{margin-left:0}
 @media (max-width:760px){
