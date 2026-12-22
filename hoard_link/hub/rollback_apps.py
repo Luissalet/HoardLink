@@ -781,6 +781,18 @@ def _runs_from(pid: int, folder: str) -> bool:
     return any(folder in os.path.normcase(t) for t in texts if t)
 
 
+def _above(process: Any) -> list[int]:
+    """Who opened ``process``, and who opened them. On Windows the Python of an environment is two processes, and the second ends
+    with the first."""
+    found: list[int] = []
+    try:
+        while (process := process.parent()) is not None and process.pid not in found:
+            found.append(process.pid)
+    except Exception:  # noqa: BLE001 - gone, or not ours to read
+        pass
+    return found
+
+
 def _end(pid: int, alone: bool = False) -> None:
     """End a process and what it started (not with ``alone``), giving it a moment to close. Whoever asks is never among them,
     although the one to end had opened it."""
@@ -789,7 +801,7 @@ def _end(pid: int, alone: bool = False) -> None:
         try:
             root = ps.Process(pid)
             me = ps.Process()
-            mine = {me.pid, *(c.pid for c in me.children(recursive=True))}
+            mine = {me.pid, *(c.pid for c in me.children(recursive=True)), *(p for p in _above(me) if p != pid)}
             family = [root, *(() if alone else (c for c in root.children(recursive=True) if c.pid not in mine))]
         except Exception:  # noqa: BLE001 - already gone
             return

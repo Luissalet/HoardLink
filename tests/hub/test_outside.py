@@ -68,6 +68,7 @@ def test_settings_are_a_file_that_keeps_what_others_put_in_it(outside, tmp_path)
 def test_the_key_works_from_the_start_of_a_hub_without_a_window_unless_all_is_off(outside, monkeypatch):
     started = []
     monkeypatch.setattr(first_window, "at_once", lambda argv, beside=False: started.append((argv, beside)) or object())
+    monkeypatch.setattr(outside_module, "on_a_desk", lambda: False)
     assert outside.stand_by(["--no-window"]) is False and started == []                 # no desk here: a server
     monkeypatch.setattr(outside_module, "on_a_desk", lambda: True)
     outside.change({"keys": "", "edge": "off", "notices": False})
