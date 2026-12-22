@@ -138,6 +138,8 @@ def same(key: str, before: Any, after: Any, *, current: bool) -> bool:
         return not current
     if key == "tools":
         return not current and set(before) <= set(after or ())
+    if not current and isinstance(before[0], int) and before[0] >= 400 and after and after[0] == 200:
+        return True                         # a route that only the newer shared library has
     if after is None or before[:2] != after[:2]:
         return False
     if key == "GET /api/agent/tools" and not current:
