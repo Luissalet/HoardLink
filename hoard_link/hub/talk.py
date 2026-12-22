@@ -83,12 +83,15 @@ JOINS = {"de", "del", "la", "las", "los", "el", "y", "of", "the", "and"}
 
 
 def names_in(title: str) -> list[str]:
-    """What is worth recognising of a title: its names. A whole sentence would be heard again whenever another one begins like it."""
+    """What is worth recognising of a title: its names. A whole sentence would be heard again whenever another one begins like it,
+    and the first word has its capital from where it is: «Carta al casero» would turn every «Kafka» into «carta»."""
     words = re.sub(r"[«»\"“”()\[\]/\\|_#]", " ", title).split()
     if len(words) < 3:
         return [" ".join(words).strip(" .,:;-")]
     out: list[str] = []
     run: list[str] = []
+    if not any(c.isupper() for c in words[0][1:]) and not any(c.isdigit() for c in words[0]) and not words[1][:1].isupper():
+        words = words[1:]
     for n, word in enumerate([*words, ""]):
         named = word[:1].isupper() or (any(c.isdigit() for c in word) and any(c.isalpha() for c in word))
         ahead = next((w for w in words[n + 1:] if w.lower() not in JOINS), "")

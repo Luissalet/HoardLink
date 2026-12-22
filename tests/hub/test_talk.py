@@ -166,9 +166,9 @@ def test_after_a_question_the_answers_come_first(house, monkeypatch):
 
 
 def test_the_recogniser_is_given_names_and_not_sentences():
-    given = {"Falta comprar filamento brillante": ["Falta"], "Clara Montes": ["Clara Montes"], "El faro de Nereida": ["Nereida"], "Memoria": ["Memoria"],
-             "Factura de la luz de Valdehierro, marzo": ["Factura", "Valdehierro"], "Reunión con Clara de la Montaña el viernes": ["Reunión", "Clara de la Montaña"],
-             "Carcasa del sensor X1C": ["Carcasa", "X1C"], "": [""]}
+    given = {"Falta comprar filamento brillante": [], "Clara Montes": ["Clara Montes"], "El faro de Nereida": ["Nereida"], "Memoria": ["Memoria"],
+             "Factura de la luz de Valdehierro, marzo": ["Valdehierro"], "Reunión con Clara de la Montaña el viernes": ["Clara de la Montaña"],
+             "Carcasa del sensor X1C": ["X1C"], "Marta Olmedo y su casa": ["Marta Olmedo"], "": [""]}
     assert {title: names_in(title) for title in given} == given
 
 
@@ -318,7 +318,7 @@ def test_a_spoken_turn_from_the_first_piece_to_the_plan(house, monkeypatch):
     monkeypatch.setattr(contract, "app_request", boltagon)
     house.understands(step("open", CHAPTER))
     opened = ask(house, "turn", {"encoding": "adpcm", "selected": [CASE], "rows": [{"id": "x", "title": "Marcar pagado", "run": "no"}]}, caller="kafka")
-    assert opened == {"ok": True, "turn": "a" * 32, "encoding": "adpcm", "max_seconds": 180} and "Kafka" in sent[0][2]["vocabulary"] and "Carcasa" in sent[0][2]["vocabulary"]
+    assert opened == {"ok": True, "turn": "a" * 32, "encoding": "adpcm", "max_seconds": 180} and "Kafka" in sent[0][2]["vocabulary"] and "la bandeja" in sent[0][2]["vocabulary"]
     assert ask(house, f"turn/{'a' * 32}/audio", {"seq": 0, "data_base64": "AAAA"})["text"] == "abre el"
     last = ask(house, f"turn/{'a' * 32}/audio", {"seq": 1, "final": True})
     assert last["text"] == "abre el capítulo" and last["plan"]["steps"][0]["do"] == "open" and last["plan"]["spoken"]

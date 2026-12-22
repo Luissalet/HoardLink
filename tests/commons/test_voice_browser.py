@@ -33,6 +33,7 @@ class Hub:
     """The routes of the Hub the window calls, and what they were told. A real server: the audio thread loads its own file."""
 
     def __init__(self, page, plan_):
+        self.short = {}                                          # what one thing heard means, when it is not the plan
         self.page, self.plan, self.pieces, self.did, self.asked, self.lose, self.kept, self.away, self.says, self.spoken = page, plan_, [], [], [], 0, [], False, [], []
         hub = self
 
@@ -90,7 +91,7 @@ class Hub:
                 return request.connection.close()
             self.pieces.append(body)
             heard = (self.says.pop(0) if self.says else "conserva la casa") if body["final"] else "conserva"
-            return send({"ok": True, "text": heard, "final": body["final"], "heard_ms": 5, **({"plan": self.plan} if body["final"] else {})})
+            return send({"ok": True, "text": heard, "final": body["final"], "heard_ms": 5, **({"plan": self.short.get(heard, self.plan)} if body["final"] else {})})
         if path == "/api/talk/read":
             return send({"ok": True, "plan": self.plan})
         if path == "/api/talk/do":
@@ -217,14 +218,15 @@ def test_hands_free_asks_aloud_takes_a_yes_and_ends_when_told(talk):
 
 def test_hands_free_keeps_the_question_when_it_hears_nothing(talk):
     hub = talk(plan(KEEP, say="Conservar La casa. ¿Lo hago?"))
-    hub.says = ["conserva la casa", "", "sí", "termina"]
+    hub.says = ["conserva la casa", "", "Same.", "See.", "termina"]            # nothing, a yes that was not heard as one, and another as it is often written
+    hub.short = {"Same.": plan({"n": 1, "do": "ask", "ok": True, "changes_data": False, "waits": False, "icon": "faustus", "title": {"es": "Preguntar a Faustus", "en": "Ask Faustus"}, "detail": {"es": "", "en": ""}, "text": "Same."})}
     hub.page.evaluate("window.hoardGestures.handsFree(true)")
     hub.page.get_by_text("Conservado: La casa").first.wait_for(timeout=60000)
     hub.window.wait_for(state="detached", timeout=40000)
-    assert hub.spoken == ["Conservar La casa. ¿Lo hago?", "Conservado: La casa"] and len(hub.did) == 1 and hub.says == []
+    assert hub.spoken == ["Conservar La casa. ¿Lo hago?", "¿Sí o no?", "Conservado: La casa"] and len(hub.did) == 1 and hub.says == []
     turns = [b.get("answer") for p, b in hub.asked if p == "/api/talk/turn"]
-    assert turns[:3] == [None, True, True]
-    assert samples(hub.pieces) < 16000 * 3.4 * 4                 # the silence before each one stays here
+    assert turns[:4] == [None, True, True, True]
+    assert samples(hub.pieces) < 16000 * 3.4 * 5                 # the silence before each one stays here
 
 
 def test_hands_free_leaves_a_question_to_faustus_and_goes_on_listening(talk):

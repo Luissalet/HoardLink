@@ -21,14 +21,14 @@ const FAMILY = new URL('.', import.meta.url).pathname;
 // «sí,» ends in a letter that \b does not count as one.
 const TEXT = {
   es: {
-    talk: 'Hablar', hold: 'Mantén pulsado y habla', listening: 'Escuchando', opening: 'Abriendo el micrófono', thinking: 'Entendiendo', doing: 'Haciendo', letGo: 'Suelta para verlo', orType: 'O escríbelo aquí', letGoCancel: 'Suelta para cancelar',
+    talk: 'Hablar', hold: 'Mantén pulsado y habla', listening: 'Escuchando', opening: 'Abriendo el micrófono', thinking: 'Entendiendo', doing: 'Haciendo', letGo: 'Suelta para verlo', orType: 'O escríbelo aquí', yesOrNo: '¿Sí o no?', letGoCancel: 'Suelta para cancelar',
     said: 'Lo que has dicho', cancel: 'Cancelar', close: 'Cerrar', doIt: 'Hacerlo', doAll: (n) => `Hacer las ${n}`, undo: 'Deshacer', undone: 'Deshecho', free: 'Manos libres', aloud: 'Responder en voz alta', or: 'o', again: 'Reintentar',
     denied: 'El navegador no deja usar el micrófono. Se cambia en el candado de la dirección', none: 'No hay ningún micrófono conectado', insecure: 'El micrófono solo funciona en la dirección segura (https) o en este equipo',
-    busy: 'Otro programa está usando el micrófono', off: 'No puedo escuchar ahora', yes: /^(?:s[ií]|vale|hazlo|adelante|venga|ok(?:ay)?|claro|de acuerdo|perfecto|conf[ií]rmalo|eso es)(?![\p{L}\p{N}])/iu, no: /^(?:no|cancela|d[ée]jalo|para|olv[ií]dalo|nada)(?![\p{L}\p{N}])/iu,
+    busy: 'Otro programa está usando el micrófono', off: 'No puedo escuchar ahora', yes: /^(?:s[iíì]|see|sim|vale|valeu|dale|hazlo|adelante|venga|ok(?:ay)?|claro|de acuerdo|perfecto|conf[ií]rmalo|eso es)(?![\p{L}\p{N}])/iu, no: /^(?:no|cancela|d[ée]jalo|para|olv[ií]dalo|nada)(?![\p{L}\p{N}])/iu,
     stop: /^(?:termina(?:r)?|para de escuchar|deja de escuchar|adi[óo]s|cierra)(?![\p{L}\p{N}])/iu, dropped: 'Cancelado', alone: 'Sin conexión: se guarda', kept: 'Guardado. Se mira al volver la conexión', saying: 'Respondiendo', ended: 'Fin de manos libres',
   },
   en: {
-    talk: 'Talk', hold: 'Hold and talk', listening: 'Listening', opening: 'Opening the microphone', thinking: 'Understanding', doing: 'Doing it', letGo: 'Let go to see it', orType: 'Or type it here', letGoCancel: 'Let go to cancel',
+    talk: 'Talk', hold: 'Hold and talk', listening: 'Listening', opening: 'Opening the microphone', thinking: 'Understanding', doing: 'Doing it', letGo: 'Let go to see it', orType: 'Or type it here', yesOrNo: 'Yes or no?', letGoCancel: 'Let go to cancel',
     said: 'What you said', cancel: 'Cancel', close: 'Close', doIt: 'Do it', doAll: (n) => `Do all ${n}`, undo: 'Undo', undone: 'Undone', free: 'Hands free', aloud: 'Answer aloud', or: 'or', again: 'Try again',
     denied: 'The browser does not allow the microphone. Change it at the padlock of the address', none: 'No microphone is connected', insecure: 'The microphone only works at the secure address (https) or on this computer',
     busy: 'Another program is using the microphone', off: 'I cannot listen now', yes: /^(?:yes|yeah|yep|do it|go ahead|ok(?:ay)?|sure|fine|please do|confirm)(?![\p{L}\p{N}])/iu, no: /^(?:no|cancel|leave it|stop|forget it|nothing)(?![\p{L}\p{N}])/iu,
@@ -292,13 +292,15 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
   function release() { if (!turn || turn.over || turn.dead) return; if (leaving) { box.close(); return; } show('thinking', t('thinking')); turn.finish(); }
   function wrong(error) { show('error', ''); list.replaceChildren(el('div.paso', { 'data-mal': '' }, icon('x'), el('div', null, el('b', null, (error && error.message) || t('off'))))); if (free) endFree(true); }
 
-  /** A yes or a no is a word or two: «vale lo del seguro y la portada no» is another order. */
+  /** One word alone is the hardest thing to hear: a yes in Spanish is often written as if it were another language. It only counts after a question.
+   *  A yes or a no is a word or two: «vale lo del seguro y la portada no» is another order. */
   const short = (key, text) => t(key).test(text) && text.trim().split(/\s+/).length <= (key === 'stop' ? 4 : 3);
   async function heard(got, text) {
     if (free && !String(text || '').trim()) { if (pending) plan = pending; again_(); return; }
     if (free && short('stop', text)) { endFree(); return; }
     if (free && pending && short('yes', text)) { plan = pending; pending = null; await run(); return; }
     if (free && pending && short('no', text)) { pending = null; show('idle', t('dropped')); listen({ hold: false }); return; }
+    if (free && pending && text.trim().split(/\s+/).length < 3 && !got.steps.some((s) => s.ok && s.do !== 'ask')) { plan = pending; draw(); show('plan', t('yesOrNo')); await speak(t('yesOrNo')).catch(() => {}); if (open === api && free) again_(); return; }
     pending = null; plan = got; draw(); show('plan'); const steps = plan.steps;
     if (!plan.confirm) {
       const page = steps.filter((s) => s.ok && ['open', 'look', 'row', 'ask'].includes(s.do)); const here = steps.filter((s) => ['answer', 'missing'].includes(s.do) || !s.ok);
