@@ -468,8 +468,9 @@ class Reader:
     def _name(self, doc: dict[str, Any], lang: str) -> str:
         words, asked = self.facet.words(), " ".join(str(doc.get("asked") or "").split()).rstrip(" .")
         if asked:                                                          # the person's own words name it best
-            cut = asked if len(asked) <= 64 else re.split(r"[,;:]", asked[:64])[0] if re.search(r"[,;:]", asked[20:64]) else asked[:62].rsplit(" ", 1)[0]
-            cut = re.sub(r"(\s+(y|o|e|de|del|la|el|los|las|a|en|con|que|and|or|the|of|to|in|with))+$", "", cut.strip(" ,.;:"), flags=re.I)
+            cut = asked if len(asked) <= 64 else asked[:61].rsplit(" ", 1)[0]
+            cut = re.sub(r"(\s+(y|o|e|de|del|la|el|los|las|un|una|su|a|en|con|que|and|or|the|of|to|in|with|an?))+$", "", cut.strip(" ,.;:"), flags=re.I)
+            cut += "…" if len(asked) > 64 else ""
             if len(cut) >= 8:
                 return cut[:1].upper() + cut[1:]
         made = next((words.step(s, lang)["text"] for s in doc["steps"] if s["do"] not in ("if", "notify")), "") or (words.step(doc["steps"][0], lang)["text"] if doc["steps"] else "")
