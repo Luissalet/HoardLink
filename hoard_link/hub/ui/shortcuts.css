@@ -192,7 +192,7 @@
  .at-mira:not(:empty){margin-top:6px}.at-mini{width:120px;height:76px}
  #sys .at-frs{line-height:42px}#sys .at .at-t{padding-block:10px}#sys .at-tx>.h-btn{top:0;right:0}#sys .at button.at-h.is-plain{padding:8px 8px;line-height:20px}
  #sys .at .h-seg{height:40px;max-width:100%;overflow-x:auto;scrollbar-width:none}#sys .at .h-seg>button.is-plain{padding:0 12px;flex:none}
- #sys .at-dias button.is-plain{width:38px;height:40px}#sys .at-frs input.h-campo{height:40px;font-size:16px}#sys .at-filtra{display:none}.at-filtra-m{display:block;padding:0 14px 10px}#sys .at-frase{border:0}
+ #sys .at-dias button.is-plain{width:38px;height:40px}#sys .at-frs input.h-campo{height:40px;font-size:16px}#sys .at-filtra{display:none}.at-filtra-m{display:block;float:right;width:46%;margin:0 14px 0 0;position:relative;z-index:1}#sys .at .at-filtro{min-height:36px;height:36px;width:100%}#sys .at-frase{border:0;padding-bottom:8px}#sys .at-todos>.at-g:first-child>h3{height:42px}
  .at-parte{grid-template-columns:minmax(0,1fr);gap:2px}
  .at-pop{inset:auto 0 0!important;width:100%!important;max-width:none;max-height:76vh!important;border-radius:var(--hoard-r4) var(--hoard-r4) 0 0;padding-bottom:env(safe-area-inset-bottom)}
  .at-pop button.at-op.is-plain{min-height:46px}.at-pop-q{height:48px;font-size:16px}
