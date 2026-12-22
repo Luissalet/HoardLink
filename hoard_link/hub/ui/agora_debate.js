@@ -509,13 +509,13 @@
   }
 
   let lastPoll = 0;
-  setInterval(() => {
+  hubPulse(2000, () => {
     const open = openBoard();
-    if (!open || document.hidden) return;
+    if (!open) return;
     connect();
     const every = live.healthy ? POLL_LIVE_MS : POLL_DOWN_MS;
     if (Date.now() - lastPoll < every) return;
     lastPoll = Date.now();
     refresh(open.detail, open.k, false);
-  }, 2000);
+  });
 })();

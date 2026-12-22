@@ -44,7 +44,7 @@ POST /api/agent/call           (bearer) {"tool": name, "arguments": {...}}
 
 The family layer (0.4): events, calls between apps, rules, jobs, backups
 GET  /api/events               ?since_id&type&source&since&until&text&limit
-GET  /api/events/stream        Server-Sent Events, ?since_id (long-lived)
+GET  /api/events/stream        Server-Sent Events, ?since_id (long-lived), ?plain=1 without the event: line
 GET  /api/events/stats         counts by type/source
 POST /api/events               (family token or the UI) {type, data, source?}
 GET  /api/apps/<id>/tools      the app's own tool catalogue
@@ -483,7 +483,8 @@ class _HubHandler(BaseHTTPRequestHandler):
             self._json({"ok": False, "error": "a family bearer token is required: the hub's data/mcp-token or any app's own"}, 401)
         return who
 
-    def _sse(self, since_id: int) -> None:
+    def _sse(self, since_id: int, plain: bool = False) -> None:
+        """``plain`` leaves out the ``event:`` line, so a page hears every type with one ``onmessage``."""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
@@ -501,7 +502,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                     continue
                 for ev in batch:
                     payload = json.dumps(ev, ensure_ascii=False, default=str)
-                    self.wfile.write(f"id: {ev['id']}\nevent: {ev['type']}\ndata: {payload}\n\n".encode("utf-8"))
+                    named = "" if plain else f"event: {ev['type']}\n"
+                    self.wfile.write(f"id: {ev['id']}\n{named}data: {payload}\n\n".encode("utf-8"))
                     last = max(last, int(ev["id"]))
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
@@ -831,6 +833,9 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/apps":
                 listing = self.server.directory.list()
                 by_id = {app["id"]: app for app in listing["apps"]}
+                if query.get("brief", ["0"])[0] in ("1", "true"):        # the status bar counts them, no more
+                    return self._json({"ok": True, "apps": [{key: app.get(key) for key in ("id", "state", "asleep") if key in app}
+                                                            for app in listing["apps"]]})
                 aliases = [{**by_id[target], "id": alias, "alias_of": target}
                            for alias, target in VOICE_ALIASES.items() if target in by_id and alias not in by_id]
                 return self._json({**listing, "apps": [*listing["apps"], *aliases]} if aliases else listing)
@@ -970,7 +975,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                     text=q("text"), limit=int(q("limit", 100) or 100),
                     newest_first=q("order", "desc") != "asc")})
             if path == "/api/events/stream":
-                return self._sse(int(query.get("since_id", ["0"])[0] or 0))
+                return self._sse(int(query.get("since_id", ["0"])[0] or 0), plain=query.get("plain", ["0"])[0] in ("1", "true"))
             if path == "/api/events/stats":
                 since = query.get("since", [None])[0]
                 st = hub.events.stats(float(since) if since else None)

@@ -227,8 +227,67 @@ def _compute_protected() -> set[int]:
     return pids
 
 
+# Who listens where is asked by the snapshot, the agenda, the keep-alive and the ports at the same moment: they share
+# one look at the machine. Each caller gets its own dict.
+_LISTENERS_TTL_S = 1.0
+_listeners: tuple[float, dict[int, int]] = (-1e9, {})
+_listeners_lock = threading.Lock()
+_owners: dict[int, int] = {}                   # Linux: socket inode -> pid, which never changes
+
+
+def forget_listeners() -> None:
+    """After a start or a stop the next question looks at the machine again."""
+    global _listeners
+    with _listeners_lock:
+        _listeners = (-1e9, {})
+
+
 def listening_pids() -> dict[int, int]:
-    """``{port: pid}`` for every TCP listener on this machine."""
+    """``{port: pid}`` for every TCP listener on this machine. An answer up to a second old serves everybody."""
+    global _listeners
+    with _listeners_lock:
+        if time.monotonic() - _listeners[0] > _LISTENERS_TTL_S:
+            _listeners = (time.monotonic(), _look_at_listeners())
+        return dict(_listeners[1])
+
+
+def _linux_listeners() -> Optional[dict[int, int]]:
+    """The listeners from ``/proc/net/tcp``; only a socket never seen before makes it look for its owner. psutil reads
+    every open file of every process each time, seconds on a machine with thousands of them."""
+    found: dict[int, int] = {}
+    for name in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(name, encoding="ascii") as rows:
+                next(rows, None)
+                for row in rows:
+                    part = row.split()
+                    if part[3] == "0A":                 # LISTEN
+                        found.setdefault(int(part[1].rsplit(":", 1)[1], 16), int(part[9]))
+        except (OSError, ValueError, IndexError):
+            if name.endswith("tcp"):
+                return None
+    for gone in set(_owners) - set(found.values()):
+        _owners.pop(gone, None)
+    wanted = {inode for inode in found.values() if inode not in _owners}
+    if wanted:
+        for entry in os.scandir("/proc"):
+            if not entry.name.isdigit():
+                continue
+            try:
+                for item in os.scandir(f"/proc/{entry.name}/fd"):
+                    link = os.readlink(item.path)
+                    if link.startswith("socket:[") and int(link[8:-1]) in wanted:
+                        _owners.setdefault(int(link[8:-1]), int(entry.name))
+            except (OSError, ValueError):
+                continue
+        for inode in wanted:
+            _owners.setdefault(inode, 0)                # of another user: its owner is not readable, do not look again
+    return {port: _owners[inode] for port, inode in found.items() if _owners.get(inode)}
+
+
+def _look_at_listeners() -> dict[int, int]:
+    if sys.platform.startswith("linux") and (known := _linux_listeners()) is not None:
+        return known
     ps = _psutil()
     out: dict[int, int] = {}
     if ps is not None:

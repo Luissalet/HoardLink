@@ -851,9 +851,9 @@
     return refreshing;
   }
   function schedule() {
-    clearInterval(timer); clearInterval(backendsTimer);
-    timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
-    backendsTimer = setInterval(() => { if (!document.hidden) { refreshBackends(); refreshServices(); } }, 20000);
+    timer?.(); backendsTimer?.();
+    timer = hubPulse(5000, refresh, {on: /^hub\.(app|apps|faustus|lane|lease|mode|placement|manifest|keepalive)\./, slow: 20000});
+    backendsTimer = hubPulse(20000, () => Promise.all([refreshBackends(), refreshServices()]), {on: /^hub\.(service|placement|fleet)\./});
   }
 
   // ---- top bar --------------------------------------------------------------------

@@ -1321,7 +1321,7 @@
       showProductionDecisions(activeSpace);
       skeleton(agentsBox, 2, true); skeleton(boardBox, 4, true); skeleton(threadsBox, 4);
       window.matchMedia("(min-width: 1200px)").addEventListener("change", () => showDetail(!detailBox.hidden));
-      pollBadge(); setInterval(pollBadge, 15000);
+      pollBadge(); hubPulse(15000, pollBadge, {on: /^agora\./});
       window.addEventListener("hashchange", openFromHash);
       setTimeout(openFromHash, 300);
       loadSpaces().catch(() => {});

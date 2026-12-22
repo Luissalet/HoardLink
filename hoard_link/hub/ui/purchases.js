@@ -133,7 +133,7 @@
       for (const x of [stageSel, input, summary]) tools.appendChild(x);
       box.appendChild(tools);
       list = el("div", "pc-list"); box.appendChild(list);
-      pollBadge(); setInterval(pollBadge, 20000);
+      pollBadge(); hubPulse(20000, pollBadge, {on: /^purchases\./});
     },
     load() { if (input) input.placeholder = t("ph"); return load(); },
     tick: load,

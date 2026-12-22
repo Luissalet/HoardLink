@@ -128,7 +128,7 @@
       activeBox = el("div", "wk-list"); box.appendChild(activeBox);
       box.appendChild(el("div", "wk-head", t("finished")));
       finishedBox = el("div", "wk-list"); box.appendChild(finishedBox);
-      pollBadge(); setInterval(pollBadge, 10000);
+      pollBadge(); hubPulse(10000, pollBadge, {on: /^(work|started|queued|cancelled|hub\.job)/, slow: 30000});
     },
     load,
     tick: load,

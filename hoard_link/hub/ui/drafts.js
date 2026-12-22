@@ -269,5 +269,5 @@
     const wait = new MutationObserver(() => { if (attach()) wait.disconnect(); });
     wait.observe(document.body, { childList: true, subtree: true });
   }
-  setInterval(() => { if (document.querySelector(".ord-root") && !busy && ![...notes.values()].some(Boolean)) load(); }, 6000);
+  hubPulse(6000, () => { if (document.querySelector(".ord-root") && !busy && ![...notes.values()].some(Boolean)) return load(); }, {on: /^agora\./, slow: 30000});
 })();

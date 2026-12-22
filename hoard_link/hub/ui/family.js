@@ -159,14 +159,10 @@
     events = r.events || []; lastId = r.last_id || 0;
     renderEvents(); connectSse();
   }
-  // Live tail: the SSE stream names each event by its type, which EventSource
-  // cannot subscribe to generically, so the page polls /api/events?since_id
-  // every 2.5 s instead (cheap: an indexed id range). Other consumers
-  // (Cassandra) use the stream.
+  // Live tail: the stream of pulse.js says that there is something, and this reads what is new since the last one.
   function connectSse() {
     if (window.__hubEventPoll) return;
-    window.__hubEventPoll = setInterval(async () => {
-      if (document.hidden) return;
+    window.__hubEventPoll = hubPulse(2500, async () => {
       let r;
       try { r = await api(`/api/events?since_id=${lastId}&limit=200&order=asc`); } catch (e) { r = { ok: false }; }
       $("#events-live").textContent = r.ok ? t("live_on") : t("live_off");
@@ -177,7 +173,7 @@
       if (tab === "events") renderEvents(); else $("#events-badge").textContent = String(lastId);
       if (r.events.some((e) => e.type.startsWith("hub.rule.") || e.type.startsWith("hub.job."))) { if (tab === "rules") loadRules(); if (tab === "jobs") loadJobs(); }
       if (r.events.some((e) => e.type.startsWith("hub.backup."))) { if (tab === "backups") loadBackups(); }
-    }, 2500);
+    }, {on: /./, slow: 30000});
   }
   $("#events-filter").addEventListener("input", renderEvents);
   $("#events-source").addEventListener("input", renderEvents);
@@ -510,13 +506,12 @@
   $("#repos-filter").addEventListener("input", renderRepoTable);
   // Poll: quickly while a scan or the CI lookups run, every 30 s otherwise (reading also starts a refresh once the
   // scan is older than 5 minutes), and only while the page is visible.
-  setInterval(async () => {
-    if (document.hidden) return;
+  hubPulse(3000, async () => {
     reposTick += 1;
     const busy = !reposSnap || reposSnap.refreshing || reposSnap.ci_pending;
     if (tab === "repos" && $("#family-panel") && !$("#family-panel").hidden && (busy || reposTick % 10 === 0)) await loadRepos();
     else if (tab === "repos") renderRepoSummary();
-  }, 3000);
+  });
 
   // ---- one repository: the detail dialog ---------------------------------------------------------------------------
   let openName = null, openPush = null;

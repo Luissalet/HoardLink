@@ -515,7 +515,7 @@
       if (resumeChanged) refresh();
       else if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
-        timer = setInterval(tick, 5000);
+        timer = window.hubPulse ? hubPulse(5000, tick) : setInterval(tick, 5000);
         document.addEventListener('visibilitychange', tick);
       }
     },

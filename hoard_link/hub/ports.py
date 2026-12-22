@@ -92,6 +92,7 @@ class PortAssignments:
             observed = procs.health(app)
             if observed.state == 'healthy':
                 return {'ok': True}
+            procs.forget_listeners()                 # a port taken a moment ago counts
             listeners = procs.listening_pids()
             # A manifest absorbed into this app that cannot be launched on its own is
             # served by this app's own port: it never competes for it, whether or not

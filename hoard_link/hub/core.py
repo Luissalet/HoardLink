@@ -484,6 +484,7 @@ class Hub:
 
     def invalidate_snapshot(self) -> None:
         """After an action the next read must probe again, not reuse the moment-old answer."""
+        procs.forget_listeners()
         self._snapshot_epoch = object()
 
     def _snapshot_now(self) -> dict[str, Any]:
@@ -1217,6 +1218,7 @@ class Hub:
         if app is None or app.port is None:
             return None
         try:
+            procs.forget_listeners()
             listeners = procs.listening_pids()
         except Exception:  # noqa: BLE001 - unknown, not down
             return None

@@ -575,12 +575,11 @@
 
   // Somebody else commented or resubmitted: read it again while the task (or the review) is open. Every 10 s is
   // cheap, the commits' diffs are cached by the hub.
-  setInterval(() => {
-    if (document.hidden) return;
+  hubPulse(10000, () => {
     const detail = detailNow();
     const k = detail && !detail.hidden ? keyOf(detail) : null;
     if (!k) return;
     const st = states.get(k.key);
-    if (st && st.data) refreshData(detail, k, false);
-  }, 10000);
+    if (st && st.data) return refreshData(detail, k, false);
+  }, {on: /^agora\./, slow: 30000});
 })();

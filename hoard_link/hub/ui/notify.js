@@ -386,7 +386,7 @@
       box.appendChild(tools);
       settingsBox = el("div", "nt-set"); settingsBox.hidden = true; box.appendChild(settingsBox);
       list = el("div", "nt-list"); box.appendChild(list);
-      pollBadge(); setInterval(pollBadge, 15000);
+      pollBadge(); hubPulse(15000, pollBadge, {on: /^notify\./});
       // the sphere filter lists the hub's spheres
       api("/api/spheres").then((r) => { if (r && r.ok) for (const s of r.spheres) { const o = el("option", "", L(s.name) || s.id); o.value = s.id; sphereSel.appendChild(o); } }).catch(() => {});
       // relabel on language change

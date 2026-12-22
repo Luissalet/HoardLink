@@ -200,7 +200,7 @@ export async function start() {
   await Promise.all([loadDesk(), loadThings(), loadModes()]);
   loadNight(); loadStale(); loadQueue(); loadJobs(true); loadSummary();
   listen();
-  setInterval(() => { if (!document.hidden) loadThings(); }, 20000);
+  setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
   setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); } }, 90000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadThings(); loadNight(); } });
 }

@@ -48,7 +48,7 @@ export function theme(next) {
 // -- status bar: small, and only speaks up when there is something to do ---------------------------------
 const M = {apps: null, mem: null, att: []};
 async function machine() {
-  const [a, m] = await Promise.all([api('/api/apps'), api('/api/memory')]);
+  const [a, m] = await Promise.all([api('/api/apps?brief=1'), api('/api/memory')]);
   if (a.ok !== false && a.apps) M.apps = a; if (m.ok !== false) M.mem = m; status();
 }
 async function attention() { const r = await api('/api/today/home?block=attention'), b = r.blocks?.attention || r.attention || r; M.att = (b.items || []).filter(x => x && (x.text || x.title || x.name)); status(); }
@@ -71,7 +71,7 @@ async function statusClick(e) {
 
 // -- the older screens ---------------------------------------------------------------------------------------
 let loading = null;
-const SCRIPTS = ['discovery.js', 'app.js', 'placement.js', 'automation_form.js', 'family.js', 'facets.js', 'status.js', 'navigation.js', 'palette.js', 'copilot.js'];
+const SCRIPTS = ['pulse.js', 'discovery.js', 'app.js', 'placement.js', 'automation_form.js', 'family.js', 'facets.js', 'status.js', 'navigation.js', 'palette.js', 'copilot.js'];
 export function loadSystem() {
   return loading ||= (async () => {
     const ready = new Promise(ok => addEventListener('hub:facets-ready', () => setTimeout(ok), {once: true}));
@@ -92,7 +92,7 @@ export function boot() {
   on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
   on('summary', () => badge('communication', D.summary?.interrupting?.count || 0));
   Line.start(status, () => { machine(); import('/ui/desk_data.js').then(m => { m.loadThings(); m.loadDesk(); m.loadNight(); m.loadSummary(); }); });
-  on('open faustus', () => {}); machine(); attention(); setInterval(() => { if (!document.hidden) machine(); }, 15000); setInterval(() => { if (!document.hidden) attention(); }, 120000);
+  on('open faustus', () => {}); machine(); attention(); setInterval(() => { if (!document.hidden) machine(); }, 60000); setInterval(() => { if (!document.hidden) attention(); }, 120000);
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !window.hoardGestures?.palette && !window.HubPalette) { e.preventDefault(); loadSystem().then(palette); } });
   if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));
 }
