@@ -474,6 +474,13 @@ tray, and the icon next to the clock opens what waits. `hub_outside` says how it
 program may have the key); `hub_outside_set {keys, edge, notices, glass, theme}` changes it, only when they ask; `hub_outside_show {what:
 "palette" | "tray" | "waiting", things?, query?}` opens one of the three on their screen, over what they are doing: only when they ask for it.
 Contract: `docs/facets/outside.md`.
+## The language model's queue
+
+Every call to the family's model goes through one queue. What a person is waiting for goes in at once; the rest gives way and is paused half
+way without losing what was written. `hub_model_queue` says who is using the model, who waits with their place and time, and whether it is
+loaded (`state: "away"`, `back_at`): look there when an answer is slow, and do not repeat the call. `hub_model_spend {days, app}` says what each
+app and function spends and what came of it. `hub_model_pace {app, task, pace}` slows one down and `hub_model_cancel {ticket}` stops one call;
+both only when the person asks. How an app says what its calls are for: `docs/commons/model-queue.md`.
 
 ## The person's browser
 

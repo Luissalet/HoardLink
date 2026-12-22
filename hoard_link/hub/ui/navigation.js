@@ -36,11 +36,12 @@
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Avisos', 'Inbox'], defaultView: 'pending_decisions', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Lo que espera tu decisión, lo que han dicho tus aplicaciones, el correo y los chats.', 'What waits for your decision, what your apps said, mail and chats.']},
     {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'shortcuts', facets: ['shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste'], description: ['Lo que se hace solo y lo que está en marcha.', 'What runs on its own and what is under way.']},
-    {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'workshop', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
+    {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'model', 'workshop', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
     summaries: ['Lo que han dicho tus aplicaciones, una línea por cosa.', 'What your apps said, one line per thing.'],
     workshop: ['Qué hace cada Spark, agentes a los que mandar trabajo y trabajos pesados.', 'What each Spark is doing, agents to send work to and heavy jobs.'],
+    model: ['Quién usa el modelo de lenguaje, quién espera y en qué se va.', 'Who uses the language model, who waits and where it goes.'],
     faults: ['Lo que va mal en las aplicaciones, una línea por causa.', 'What is wrong in the apps, one line per cause.'],
     screens: ['Qué se ve en cada monitor en cada modo.', 'What each monitor shows in each mode.'],
     changes: ['Lo que han hecho los agentes en tus cosas, con su antes y su después.', 'What agents did in your things, with its before and after.'],
@@ -121,7 +122,7 @@
     communication: [[null, ['pending_decisions', 'summaries', 'changes', 'mailgate', 'chats', 'purchases', 'browser', 'notify']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps', 'can']]],
     automation: [[null, ['shortcuts', 'work', 'taste']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'jobs']]],
-    system: [[['Máquina', 'Machine'], ['home', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
+    system: [[['Máquina', 'Machine'], ['home', 'model', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
   const PAGE_LABEL = {home: ['Estado', 'State'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Apps', 'Apps'],

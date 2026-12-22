@@ -45,7 +45,7 @@ const traceContext = new AsyncLocalStorage();
 export const modelQueue = (globalThis[Symbol.for("hoard.modelq")] ||= {
   NEEDS: ["person", "sight", "due", "back", "night"], TURN: /^[a-z0-9-]{1,20}\.[a-z0-9._-]{1,60}\.\d{9,11}\.[A-Za-z0-9]{6,40}$/, store: new AsyncLocalStorage(), calls: new Map(),
   newTurn(how = "page", app = "") { return `${String(how).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 20) || "page"}.${String(app || "app").toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}.${Math.floor(Date.now() / 1000)}.${randomBytes(4).toString("hex")}`; },
-  said(more = {}) { const { where, ...c } = { ...this.store.getStore(), ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== undefined && v !== null && v !== "")) }; if (where && !c.task) c.task = where; return c; },
+  said(more = {}) { const { where, auto, ...c } = { ...this.store.getStore(), ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== undefined && v !== null && v !== "")) }; if (where && !c.task) c.task = where; if (auto && !c.work) c.work = auto; return c; },
   need(c = this.said()) {
     if (c.turn && (!c.need || c.need === "person")) return Date.now() / 1000 - Number(c.turn.split(".")[2]) <= 900 ? "person" : "sight";
     return c.need === "person" ? "sight" : c.need || (c.due ? "due" : "back");
@@ -54,7 +54,7 @@ export const modelQueue = (globalThis[Symbol.for("hoard.modelq")] ||= {
     const c = this.said(more); const plain = (v) => String(v).replace(/[^\x20-\x7e]/g, "").slice(0, 200);
     return Object.fromEntries(Object.entries({ "X-Hoard-App": app, "X-Hoard-For": c.task, "X-Hoard-Class": c.need, "X-Hoard-Turn": c.turn, "X-Hoard-Due": c.due, "X-Hoard-Work": c.work, "X-Hoard-Fresh": c.fresh ? "1" : "", "X-Hoard-Ticket": c.ticket }).filter(([, v]) => v).map(([k, v]) => [k, plain(v)]));
   },
-  passing() { const c = this.said(); if (!c.need && !c.turn && !c.work) return {}; const need = c.need || c.turn ? this.need(c) : ""; return { ...(c.turn && ["person", "sight"].includes(need) ? { "X-Hoard-Turn": c.turn } : {}), ...(need ? { "X-Hoard-Class": need } : {}), ...(c.work ? { "X-Hoard-Work": String(c.work).slice(0, 200) } : {}) }; },
+  passing() { const c = this.said(); const need = c.need || c.turn ? this.need(c) : ""; return { ...(c.turn && ["person", "sight"].includes(need) ? { "X-Hoard-Turn": c.turn } : {}), ...(need ? { "X-Hoard-Class": need } : {}), ...(c.work ? { "X-Hoard-Work": String(c.work).slice(0, 200) } : {}) }; },
   known() { try { return Boolean(JSON.parse(fs.readFileSync(path.join(process.env.HOARD_HOME || path.join(os.homedir(), ".hoard"), "model-queue.json"), "utf8")).base); } catch { return false; } },
   waits() { return [...this.calls.values()].filter((r) => r.told).map(({ stop, told, ...r }) => r); },
   cancel(ticket) { const row = this.calls.get(ticket); if (!row) return false; row.stop(); this.calls.delete(ticket); return true; },

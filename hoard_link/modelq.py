@@ -57,10 +57,17 @@ def current() -> dict[str, Any]:
         del c["turn"]
         if c.get("need") in (None, "person", "sight"):
             c["need"] = "back"
-    where = c.pop("where", None)
+    where, auto = c.pop("where", None), c.pop("auto", None)
     if where and not c.get("task"):
         c["task"] = where
+    if auto and not c.get("work"):
+        c["work"] = auto
     return c
+
+
+def _piece() -> str:
+    """One request, or one run of a job, is a piece of work of its own: what it proposes is told apart by it, and so is what it spent."""
+    return "r_" + secrets.token_hex(6)
 
 
 def within(name: str) -> contextlib.AbstractContextManager[dict[str, Any]]:
@@ -70,11 +77,11 @@ def within(name: str) -> contextlib.AbstractContextManager[dict[str, Any]]:
 
 def kept() -> dict[str, Any]:
     """What a job takes with it when it is left for later: ``with modelq.resumed(kept, "index"):`` when it runs."""
-    return {**{k: v for k, v in _context.get().items() if k not in ("where", "task")}, "job": True} if _context.get() else {}
+    return {**{k: v for k, v in _context.get().items() if k not in ("where", "task", "auto")}, "job": True} if _context.get() else {}
 
 
 def resumed(values: Optional[Mapping[str, Any]], name: str = "") -> contextlib.AbstractContextManager[dict[str, Any]]:
-    return _replaced({**(values or {}), **({"where": name[:60]} if name else {})})
+    return _replaced({**(values or {}), "auto": _piece(), **({"where": name[:60]} if name else {})})
 
 
 @contextlib.contextmanager
@@ -194,7 +201,7 @@ def incoming(headers: Mapping[str, str]) -> contextlib.AbstractContextManager[di
 
 def attend(headers: Mapping[str, str]) -> None:
     """The same for a server that attends each connection in a thread of its own: it holds until the next request of that connection."""
-    _context.set(understood({str(k).lower(): str(v) for k, v in headers.items()}))
+    _context.set({**understood({str(k).lower(): str(v) for k, v in headers.items()}), "auto": _piece()})
 
 
 def body() -> dict[str, Any]:
@@ -223,7 +230,7 @@ class Middleware:
             return await self.app(scope, receive, send)
         seen = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope.get("headers") or ()
                 if k.lower() in (b"x-hoard-turn", b"x-hoard-class", b"x-hoard-work", b"sec-fetch-mode", b"sec-fetch-dest")}
-        with _replaced({**understood(seen), "where": name_of(str(scope.get("path") or ""))}):
+        with _replaced({**understood(seen), "auto": _piece(), "where": name_of(str(scope.get("path") or ""))}):
             await self.app(scope, receive, send)
 
 

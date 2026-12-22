@@ -19,7 +19,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { emit as familyEmit, muted, Muted } from "../hoard-link.js";
+import { emit as familyEmit, modelQueue, muted, Muted } from "../hoard-link.js";
 import { newUlid, openDatabase, writeFileAtomic } from "./server.js";
 import { locate } from "./proposals.js";
 import * as taste from "./fam-taste.js";
@@ -752,7 +752,7 @@ export class Proposals {
     const counts = this.counts(pid);
     if (!counts.total) { this.touch(pid, { status: WITHDRAWN, bound: 0 }); return { ok: true, empty: true, proposal: this.summary(this.row(pid)) }; }
     this.touch(pid, { status: READY, bound: 0, ready_ts: this.clock(), ...(summary ? { summary: String(summary).trim().slice(0, 1000) } : {}) });
-    if (row.status !== READY) this.emit("proposal.ready", { proposal: pid, uri: row.uri, title: row.title.slice(0, 120), request: row.request.slice(0, 200), agent: row.agent, pending: counts.pending });
+    if (row.status !== READY) this.emit("proposal.ready", { proposal: pid, uri: row.uri, title: row.title.slice(0, 120), request: row.request.slice(0, 200), agent: row.agent, pending: counts.pending, ...(modelQueue.said().work ? { work: modelQueue.said().work } : {}) });
     return { ok: true, proposal: this.summary(this.row(pid)) };
   }
 

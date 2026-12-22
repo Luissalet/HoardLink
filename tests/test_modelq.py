@@ -209,11 +209,11 @@ def test_a_job_keeps_who_asked_for_it_while_they_may_be_looking(monkeypatch):
             lanes.run_now(Job("index", fn=lambda: seen.append((modelq.need_of(), modelq.current()["task"]))))
             with monkeypatch.context() as m:
                 m.setattr(modelq, "JOB_S", -1.0)
-                lanes.run_now(Job("index", key="2", fn=lambda: seen.append((modelq.need_of(), modelq.passing()))))
+                lanes.run_now(Job("index", key="2", fn=lambda: seen.append((modelq.need_of(), sorted(modelq.passing())))))
         lanes.run_now(Job("tidy", fn=lambda: seen.append((modelq.need_of(), modelq.current()["task"]))))
     finally:
         lanes.stop()
-    assert seen == [("person", "index"), ("back", {"X-Hoard-Class": "back"}), ("back", "tidy")]
+    assert seen == [("person", "index"), ("back", ["X-Hoard-Class", "X-Hoard-Work"]), ("back", "tidy")]
 
 
 def test_an_app_tells_its_page_what_waits_and_stops_it(queue):
@@ -229,8 +229,10 @@ def test_an_app_tells_its_page_what_waits_and_stops_it(queue):
 
     client = TestClient(app)
     turn = modelq.new_turn("page", "writer")
-    assert client.get("/api/chapters/3/summary", headers={"X-Hoard-Turn": turn}).json() == {
-        "X-Hoard-App": "writer", "X-Hoard-For": "chapters-summary", "X-Hoard-Turn": turn, "need": "person"}
+    said = client.get("/api/chapters/3/summary", headers={"X-Hoard-Turn": turn}).json()
+    assert said.pop("X-Hoard-Work").startswith("r_"), "each request is a piece of work of its own"
+    assert said == {"X-Hoard-App": "writer", "X-Hoard-For": "chapters-summary", "X-Hoard-Turn": turn, "need": "person"}
+    assert client.get("/api/chapters/3/summary", headers={"X-Hoard-Work": "p_7"}).json()["X-Hoard-Work"] == "p_7"
     with modelq.call("q_1", base=queue["url"]) as tell:
         assert client.get("/api/family/model/waits").json()["waits"] == [], "nothing to say until the queue says it"
         tell({"state": "waiting", "place": 3, "eta_s": 40, "es": "Tercero, 40 s", "en": "Third, 40 s"})

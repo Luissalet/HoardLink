@@ -123,6 +123,7 @@ FACET_MODULES = (
     "shortcuts",
     "travel",
     "waiting",
+    "model_queue",
     "coming_back",
     "outside",
     "margin",

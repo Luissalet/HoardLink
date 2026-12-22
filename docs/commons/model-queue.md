@@ -35,8 +35,9 @@ await task({ task: "beta-reader", need: "night" }, () => chat({ messages }));
 ```
 
 - `task` is short and fixed (`chapter-summary`), with no dates or ids. Without one, the name of the job, the tool or the route is used (`/api/chapters/3/summary` is `chapters-summary`).
+- An app says how its functions are called on the Hub's page in its manifest: `"x-family": {"model_tasks": {"offer-check": {"es": "Mirar ofertas", "en": "Looking at offers"}}}`.
 - `need`: `person`, `sight`, `due` (with `due`, seconds since 1970), `back`, `night`. `person` needs a turn that a person opened: written on its own it is `sight`.
-- `work` is the piece of work the call is part of. `modelq.served(work, kept=1)` says later what became of it.
+- `work` is the piece of work the call is part of. Without one, each request and each run of a job is a piece of its own. A proposal remembers the piece it came out of, and what the person keeps or discards of it goes on the account of the function that spent the model on it; for anything else, `modelq.served(work, kept=1)`.
 - `fresh=True` asks for another answer to the same question. Without it, two equal requests at once get one answer, and a repeated one comes from memory.
 
 `POST /api/link/chat` of the Hub takes the same names in the body: `task`, `need`, `turn`, `due`, `work`, `fresh`, `title`. Any other client sends headers: `X-Hoard-App`, `X-Hoard-For`, `X-Hoard-Class`, `X-Hoard-Turn`, `X-Hoard-Due`, `X-Hoard-Work`, `X-Hoard-Fresh`, `X-Hoard-Ticket`. They are only sent to machines of the house.
@@ -52,6 +53,10 @@ await task({ task: "beta-reader", need: "night" }, () => chat({ messages }));
 ## With the model unloaded or down
 
 `person` and `sight` get `ModelAway` at once: `es`, `en`, `back_at`, `retry_after`. It is an `Unavailable` and a `BackendError`, so code that looked after either keeps working. Through the Hub, `error` is `no_model` and `code` is `model_away`. What can wait goes to the queue and waits there, even when the model is in no list. Do not try again in a loop: `retry_after` is already spread so that not everybody comes back at once. `ModelStopped` is the person's own decision.
+
+## Seeing it
+
+System, Model in the Hub (`#hub/model`): what is being answered, who waits and for how long, and where the model goes by app and function, with what came of it and a pace for each (normal, slowly, only at night, stopped). What a person asks for is never held back. `GET /api/model/queue`, `GET /api/model/spend?days=`, `POST /api/model/pace {app, task?, pace}`, `POST /api/model/cancel {ticket}`, `POST /api/model/served {work, kept, discarded}`. Tools: `hub_model_queue`, `hub_model_spend`, `hub_model_pace`, `hub_model_cancel`. A pace changed there says `model.pace.changed` on the bus; Prometheus says `prometheus.model.away` and `prometheus.model.back`.
 
 ## How the queue is known
 

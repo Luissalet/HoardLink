@@ -7,6 +7,7 @@
 //   await fetch(url, { method: "POST", headers: modelHeaders({ task: "ocr-fix" }), body });          // with a client of one's own
 // ESM, Node 18+, no npm dependencies.
 
+import { randomBytes } from "node:crypto";
 import { modelQueue as Q, status as familyStatus } from "../hoard-link.js";
 
 export const NEEDS = Q.NEEDS;
@@ -30,7 +31,7 @@ export const modelHeaders = (said = {}) => Q.headers(said, familyStatus().app);
 export const nameOf = (where) => String(where).toLowerCase().split("/").filter((p) => PART.test(p) && !["api", "agent", "call", "ui"].includes(p)).slice(-3).join("-").replaceAll("_", "-").slice(0, 60);
 
 function understood(headers, where) {
-  const out = { where: nameOf(where) }; const need = String(headers["x-hoard-class"] || "").trim().toLowerCase();
+  const out = { where: nameOf(where), auto: `r_${randomBytes(6).toString("hex")}` }; const need = String(headers["x-hoard-class"] || "").trim().toLowerCase();
   if (Q.TURN.test(headers["x-hoard-turn"] || "")) out.turn = headers["x-hoard-turn"];
   if (NEEDS.includes(need)) out.need = need; else if (!headers["x-hoard-turn"] && headers["sec-fetch-mode"] && ["empty", undefined, ""].includes(headers["sec-fetch-dest"])) out.need = "sight";
   if (headers["x-hoard-work"]) out.work = String(headers["x-hoard-work"]).slice(0, 200);

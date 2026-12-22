@@ -48,7 +48,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequence, Union
 from urllib.parse import quote as _quote, unquote as _unquote
 
-from . import agent_journal, fam_taste, family
+from . import agent_journal, fam_taste, family, modelq
 from .agentkit import AppError
 from .atomic import write_bytes_atomic
 from .ids import new_ulid
@@ -1002,7 +1002,8 @@ class Proposals:
             row = self._row(pid)
         if first:
             self.emit("proposal.ready", {"proposal": pid, "uri": row["uri"], "title": row["title"][:120], "request": row["request"][:200],
-                                         "agent": row["agent"], "pending": counts[PENDING]})
+                                         "agent": row["agent"], "pending": counts[PENDING],
+                                         **({"work": work} if (work := modelq.current().get("work")) else {})})        # whose account it goes on
         return {"ok": True, "proposal": self._summary(row)}
 
     def withdraw(self, pid: str) -> dict[str, Any]:
