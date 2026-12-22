@@ -26,6 +26,7 @@ Encargos y trabajos
 Las máquinas
   taller abre [spark1 spark2] [--hasta 7:00] [--inactivo 15] [--demanda] [--mira]   descarga el modelo y las prepara
   taller cierra [--receta R] [--gracia 120] [--mira]                                 vuelve a cargar el modelo
+  taller cierra spark2 [--gracia 120] [--mira]                                       cierra solo ese taller, sin cargar nada
 
 Sin @COPIA vale la variable TALLER_COPIA; sin copia, --en N ejecuta en esa Spark. Lo que no cabe en la pantalla queda entero en un fichero."""
 
@@ -203,6 +204,7 @@ def parser() -> argparse.ArgumentParser:
     v.add_argument("--resto", default="", help="receta para las demás")
     v.add_argument("--mira", action="store_true", help="solo dice qué pasaría")
     v = verb("cierra")
+    v.add_argument("sparks", nargs="*")
     v.add_argument("--receta", default="")
     v.add_argument("--gracia", type=float, metavar="S")
     v.add_argument("--mira", action="store_true")
@@ -396,7 +398,8 @@ def act(a: argparse.Namespace, copy_name: str) -> int:
         r = hub("job", {"action": "start", "kind": a.tipo, "inputs": inputs, "params": {k: value(v) for k, _, v in (x.partition("=") for x in a.p)}, "title": a.titulo, "node": f"spark{a.en}" if a.en.isdigit() else a.en}, timeout=1900)
         return show(r, show_job(r) + f"\nSigue con: taller trabajo --ver {r['id']}")
     if do in ("abre", "cierra"):
-        args = {"preview": a.mira} | ({"nodes": [f"spark{s}" if s.isdigit() else s.lower() for s in a.sparks], "at": a.hasta, "idle": a.inactivo is not None, "idle_min": a.inactivo, "demand": a.demanda, "rest": a.resto} if do == "abre" else {"recipe": a.receta, "grace_s": a.gracia})
+        nodes = [f"spark{s}" if s.isdigit() else s.lower() for s in a.sparks]
+        args = {"preview": a.mira} | ({"nodes": nodes, "at": a.hasta, "idle": a.inactivo is not None, "idle_min": a.inactivo, "demand": a.demanda, "rest": a.resto} if do == "abre" else {"recipe": a.receta, "grace_s": a.gracia, **({"nodes": nodes} if nodes else {})})
         r = hub("open" if do == "abre" else "close", args)
         if a.mira:
             es = lambda rows: [f"  {x['es']}" for x in rows or []]  # noqa: E731

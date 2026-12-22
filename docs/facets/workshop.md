@@ -22,8 +22,18 @@ line of the goal that begins with a dash is one agent's part; without parts, sev
 agent gets a Spark with room, its own copy of every repository with a hundred ports and a data folder, and a sheet with only
 what it needs. The Agora's console starts it on this computer, where its session is already open, with the permissions the
 person uses there; it works on the Spark through `taller`. When no Spark is a workshop, one without a model is opened for the
-order (nothing is unloaded for it); while the model holds them all, the order waits and says so. The form says both before
-sending, and what to do for each agent that is not signed in.
+order (nothing is unloaded for it); while the model holds them all, the order waits and says so.
+
+The form asks for two things: what is wanted and where. Agent, model, effort, how many, until when, machine and test are under
+**More details**, which says in one line what they are now and remembers the last ones. Before sending it says which Spark it
+goes to, how long the last ones took to start (or how long preparing a Spark takes) and that nothing touches the PC until it is
+kept.
+
+## The machines
+
+Each Spark of the workshop has its own **Close**: what is left there is warned and stopped, it stays free and the model is not
+loaded. **Back to the model** loads it. Both say before what stops and how long it takes. What runs on each one is said in plain
+words («tests», «server on 26300»); its commands are in the title of the line.
 
 `waiting` (with the reason) → `preparing` → `working` → `delivered`; an agent that ends without handing in is collected as it
 is. Then **keep**: the PC's newest code goes under its commits, the test runs, and the commits go to the PC's branch and to
@@ -46,6 +56,7 @@ and the pictures). Repositories come from the Hub's `repos.json`; `workshop/repo
     taller @writer-notes cambia changes.txt       text changes, all or none
     taller @writer-notes foto :23000 --movil      a picture of a page that runs there
     taller @writer-notes integra --prueba "uv run pytest -q"
+    taller cierra spark2                          closes that workshop and loads nothing
 
 Copies, commands and integrating work with the Hub closed; orders, jobs and the machines need it. If the PC gets new commits
 while the tests run, `integra` aligns again and repeats the tests only when they touch the same files. `taller ayuda` lists

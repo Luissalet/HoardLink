@@ -241,8 +241,12 @@ class Prometheus(BaseHTTPRequestHandler):
             n = sum(c[0] == "workshop_task_get" for c in self.calls)
             return self._send({"id": "wt_1", "state": "running", "progress": 0.5, "step": {"es": "Dando forma"}} if n < 2 else
                               {"id": "wt_1", "state": "done", "outputs": [{"name": "sub/a.glb", "url": "/api/files/download?node=spark1&path=/x/a b.glb", "size": 3000}]})
+        if ask["name"] == "workshop_close" and ask["arguments"].get("load") is False:
+            return self._send({"ok": True, "kind": "leave", "state": "running"})
         if ask["name"] == "workshop_close":
             return self._send({"error": "busy", "code": "busy"}, code=409)
+        if ask["name"] == "workshop_plan" and ask["arguments"]["nodes"] == ["spark4"]:
+            return self._send({"error": "Input should be 'open' or 'close'", "code": "invalid"}, code=400)
         self._send({"id": "wt_1", "state": "queued"})
 
 
@@ -337,6 +341,16 @@ def test_an_agent_reports_through_a_tool(shell, prometheus):  # noqa: F811
     assert tools["hub_workshop_report"]({"copy": copy, "percent": 30, "doing": "Leyendo"})["ok"] and f.orders.get(order["id"])["workers"][0]["doing"] == "Leyendo"
     assert tools["hub_workshop_report"]({"copy": copy, "delivery": "Hecho"})["ok"] and states(f.orders, order) == ["delivered"]
     assert tools["hub_workshop_report"]({"copy": "nada", "percent": 1})["code"] == "not_found"
+
+
+def test_one_workshop_closes_and_nothing_is_loaded(shell, prometheus):  # noqa: F811
+    close = facet(shell, prometheus).handlers()["hub_workshop_close"]
+    assert close({"nodes": ["spark2"], "grace_s": 0})["kind"] == "leave"
+    asked = [c for c in Prometheus.calls if c[0] in ("workshop_plan", "workshop_close")]
+    assert asked == [("workshop_plan", {"action": "leave", "nodes": ["spark2"], "grace_s": 0}),
+                     ("workshop_close", {"load": False, "nodes": ["spark2"], "grace_s": 0, "by": "hub", "wait": False})]
+    Prometheus.calls.clear()
+    assert close({"nodes": ["spark4"]})["ok"] is False and not any(c[0] == "workshop_close" for c in Prometheus.calls), "an older one would load the model"
 
 
 def test_a_prometheus_from_before_the_workshop_is_said_so(shell, prometheus, monkeypatch):  # noqa: F811

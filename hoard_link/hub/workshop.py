@@ -232,7 +232,13 @@ class WorkshopFacet(Facet):
         return self.prometheus("workshop_open", {"nodes": a.get("nodes"), "rest": a.get("rest") or "", "returns": returns or None, "by": "hub", "wait": bool(a.get("wait"))}, timeout=3600 if a.get("wait") else 60)
 
     def _t_close(self, a: dict[str, Any]) -> dict[str, Any]:
-        args = {"recipe": a.get("recipe") or "", **({"grace_s": a["grace_s"]} if a.get("grace_s") is not None else {})}
+        grace = {"grace_s": a["grace_s"]} if a.get("grace_s") is not None else {}
+        if a.get("nodes"):                                   # only those, and nothing is loaded: a Prometheus that cannot do it refuses the plan
+            plan = self.prometheus("workshop_plan", {"action": "leave", "nodes": a["nodes"], **grace}, timeout=60)
+            if a.get("preview") or plan.get("ok") is False or plan.get("error"):
+                return plan
+            return self.prometheus("workshop_close", {"load": False, "nodes": a["nodes"], **grace, "by": "hub", "wait": bool(a.get("wait"))}, timeout=3600 if a.get("wait") else 90)
+        args = {"recipe": a.get("recipe") or "", **grace}
         if a.get("preview"):
             return self.prometheus("workshop_plan", {"action": "close", **args}, timeout=60)
         return self.prometheus("workshop_close", {**args, "by": "hub", "wait": bool(a.get("wait"))}, timeout=3600 if a.get("wait") else 90)
@@ -332,7 +338,7 @@ TOOLS: list[dict[str, Any]] = [
           "preview=true first: it says who is using the model and what is unloaded; tell the person. The model comes back at a time (07:00), when idle, on demand, or when closed. rest: recipe for the other Sparks.",
           nodes=_LIST, preview=_FLAG, at={**_TEXT, "description": "HH:MM the model comes back"}, idle=_FLAG, idle_min={"type": "number"}, demand=_FLAG, rest=_TEXT, wait=_FLAG),
     _tool("close", "Load the model again: warns, stops what is left in the workshop, frees the memory, loads and checks it answers / volver al modelo, cargarlo otra vez.\n"
-          "preview=true says what would be stopped and how long it takes.", recipe=_TEXT, grace_s={"type": "number"}, preview=_FLAG, wait=_FLAG),
+          "preview=true says what would be stopped and how long it takes. nodes: close only the workshop of those Sparks and load nothing / cerrar un taller sin cargar el modelo.", nodes=_LIST, recipe=_TEXT, grace_s={"type": "number"}, preview=_FLAG, wait=_FLAG),
     _tool("copy", "Your own copy of a repository on a Spark, with its branch, a hundred ports and a data folder / llevar código al taller.\n"
           "Again with the same copy: the newest code of the PC in its branch pc. action align: puts it under your commits; drop: deletes the copy (force if it has unsaved commits). Then hub_workshop_run.",
           repo={**_TEXT, "description": "hub, writer, prometheus…"}, copy={**_TEXT, "description": "its name; use yours: writer-notes"}, node={**_TEXT, "description": "spark2; empty = the one with fewer copies"}, who=_TEXT, what=_TEXT,
