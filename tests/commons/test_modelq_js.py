@@ -1,5 +1,6 @@
 """The Node side of the model's queue says and does the same as the Python one."""
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -57,7 +58,7 @@ def node(tmp_path):
         (tmp_path / "t.mjs").write_text('import { configure, chat, call, streamChat, modelQueue } from "./server/hoard-link.js";\n'
                                         'import { task, modelHeaders, nobody, personTurn, installModelq, nameOf } from "./server/hoard-commons/fam-modelq.js";\n'
                                         f'configure({{ app: "gamerhoard", hub: "http://127.0.0.1:{server.server_address[1]}" }});\n' + script.replace("PORT", str(server.server_address[1])))
-        done = subprocess.run(["node", "t.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=40, env={"PATH": __import__("os").environ["PATH"], "HOARD_HOME": str(home), "HOME": str(home)})
+        done = subprocess.run(["node", "t.mjs"], cwd=tmp_path, capture_output=True, text=True, timeout=40, env={**{k: v for k, v in os.environ.items() if not k.startswith("HOARD")}, "HOARD_HOME": str(home), "HOME": str(home)})
         assert done.returncode == 0, done.stderr
         return json.loads(done.stdout), asked
 

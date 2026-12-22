@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from hoard_link import fam_agenda
+from hoard_link.hub import procs
 from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 
@@ -99,12 +100,14 @@ class YearApp:
         self.server = ThreadingHTTPServer(("127.0.0.1", self.port), H)
         self.server.daemon_threads = True
         threading.Thread(target=lambda: self.server.serve_forever(poll_interval=0.05), daemon=True).start()
+        procs.forget_listeners()
 
     def close(self) -> None:
         if self.server is not None:
             self.server.shutdown()
             self.server.server_close()
             self.server = None
+            procs.forget_listeners()
 
     def row(self, item_id: str) -> dict[str, Any]:
         return next(r for r in self.rows if r["id"] == item_id)

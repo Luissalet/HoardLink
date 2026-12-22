@@ -60,8 +60,8 @@ def test_node_says_the_same(tmp_path):
              [{"n": 4, "before": None, "after": "I hope this email finds you well. It is important to note that the meeting is on Thursday at ten."}]]
     script = tmp_path / "p.mjs"
     script.write_text(f"""
-import {{ written, genreOfThing }} from {json.dumps(str(JS / "prose.js"))};
-import {{ createProposals }} from {json.dumps(str(JS / "fam-proposals.js"))};
+import {{ written, genreOfThing }} from {json.dumps((JS / "prose.js").as_uri())};
+import {{ createProposals }} from {json.dumps((JS / "fam-proposals.js").as_uri())};
 const [cases, uris, dir, TEXT, COLD, PLAIN] = JSON.parse(process.argv[2]);
 const docs = {{ 1: {{ title: "Uno", text: TEXT }} }}, p = createProposals({{ app: "demo", dataDir: dir, emit: () => {{}} }});
 p.kind("chapter", {{ load: (id) => docs[id] ?? null, apply: () => {{}} }});
