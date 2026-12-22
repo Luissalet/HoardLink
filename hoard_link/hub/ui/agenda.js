@@ -57,7 +57,7 @@ const WORK = new Set(['deadline', 'task', 'renewal', 'maintenance', 'followup', 
 export const isWork = i => WORK.has(i.kind) && i.all_day;
 
 let later = 0;
-export const stale = () => { seen.clear(); clearTimeout(later); later = setTimeout(() => { if (shown && !document.hidden && !Grid.busy()) { load({quiet: true}); loadWork(); } }, 350); };
+export const stale = () => { seen.clear(); Away.old(); clearTimeout(later); later = setTimeout(() => { if (shown && !document.hidden && !Grid.busy()) { load({quiet: true}); loadWork(); } }, 350); };
 
 export function draw() { if (!root) return; bar(); Grid.draw(); Panel.draw(); }
 export function pick(id, {open = true} = {}) { S.sel = id || ''; if (S.when && S.when.id !== S.sel) S.when = null; Grid.mark(); Panel.draw({open: open && !!id}); }
@@ -90,7 +90,7 @@ export async function change(body, said, {before} = {}) {
   if (S.sel === body.id && res.id && res.id !== body.id) S.sel = res.id;
   done(said, res.undo); return res;
 }
-export function done(said, undo) { seen.clear(); last = undo || ''; notice(said, undo ? {label: tr('Deshacer', 'Undo'), run: () => back(undo)} : null); load({quiet: true}); loadWork(); }
+export function done(said, undo) { seen.clear(); Away.old(); last = undo || ''; notice(said, undo ? {label: tr('Deshacer', 'Undo'), run: () => back(undo)} : null); load({quiet: true}); loadWork(); }
 export function refused(res, body) {
   const i = item(body?.id), free = res.code === 'fixed' && i && body.start?.length > 10;
   notice(L(res.error) || tr('No se ha podido cambiar', 'It could not be changed'), free ? {label: tr('Reservar ese rato', 'Reserve that time'), run: () => reserve(i, body.start, 60)} : null, {bad: res.code !== 'fixed'});

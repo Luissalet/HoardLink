@@ -15,6 +15,8 @@ let read = 0, later = [];
 try { later = JSON.parse(localStorage.getItem('hub.agenda.later') || '[]'); } catch (_) { /* nothing kept */ }
 const keep = () => { try { localStorage.setItem('hub.agenda.later', JSON.stringify(later)); } catch (_) { /* this page only */ } };
 
+/** What is kept is no longer how things are: the next answer of the Hub brings it again. */
+export const old = () => { read = 0; };
 /** Keep the coming weeks, so that any day of them can be seen later. */
 export async function ahead(sphere = '', now = false) {
   if (!installed() || !now && Date.now() - read < EVERY) return;
