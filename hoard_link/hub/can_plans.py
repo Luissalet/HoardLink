@@ -296,6 +296,10 @@ def tells_itself(ability: "Ability") -> bool:
     return named or fm.split_type(str(ability.extra.get("gives") or "text"))[0] in _ANOTHER_THING
 
 
+#: Orders to put one thing in another.
+_PUTS = re.compile(r"^(?:llev|met|pon|anad|agreg|guard|sub|dej|mand|pas|us|incorpor|adjunt|asoci|vincul|enlaz|put|add|take|use|save|attach|keep|move)")
+
+
 def _saying(ability: "Ability") -> set[str]:
     return {root for root, worth in ability.words.items() if worth >= 0.8}
 
@@ -640,6 +644,13 @@ class Catalogue:
             weights.append((0.35 + 0.65 * math.log(1 + total / (1 + seen)) / math.log(1 + total)) * asked.lean[n])
         return weights, rows
 
+    @staticmethod
+    def _goes_in(row: dict[str, Any], asked: "Asked", spoken: frozenset[str]) -> bool:
+        """Is it where the sentence puts the other thing: named, and first named after «a», «en» or «con»."""
+        own = roots_of(row.get("title"))
+        at = next((at for (_, many), at in zip(asked.terms, asked.at) if any(root in own for root, worth in many.items() if worth >= 0.9)), False)
+        return at and 2 * len(own & spoken) >= len(own)
+
     def thing_words(self, row: dict[str, Any]) -> dict[str, float]:
         key = (row["uri"], row.get("title"), row.get("summary"), (row.get("project") or {}).get("title"))
         kept = self._things.get(key)
@@ -759,6 +770,14 @@ class Catalogue:
             elif thing:
                 before.others.append(thing)
 
+        # «Lleva el contrato a la mudanza»: one thing put in another, both by their name; how each app says it does not matter.
+        places = [t["uri"] for t, _ in held if self._goes_in(t, asked, spoken)] if len(held) > 1 and _PUTS.match(low(asked.text)) else []
+        first = int(bool(asked.terms) and low(asked.text).startswith(asked.terms[0][0]))      # the order itself, when it was not left out as empty
+        for t in (t for t, _ in held if t["uri"] in places):
+            for i, ability in enumerate(self.order):
+                if ability.entry is not None and ability.entry["into"] and (ability.app, ability.entry["into"]) == (t["app"], t["kind"]):
+                    act_of[i] = max(act_of.get(i, 0.0), 0.35)
+                    rows[i] = [max(v, 0.85 if n < first else 0.0) for n, v in enumerate(rows.get(i) or nothing)]
         best = sorted((i for i, act in act_of.items() if act > (0.0 if fixed else 0.10)), key=lambda i: -act_of[i])
         if asked.terms and next(iter(asked.terms[0][1])) in _ENDS:    # to do away with something: nothing else will do, and what does it is asked to Faustus
             best = [i for i in best if self.order[i].extra.get("ends")]
@@ -775,8 +794,8 @@ class Catalogue:
                         route = self.way_into(holder, ability, status, trust)
                         own = [w * (a - max(b, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
                         its = [w * (b - max(a, c)) > 0.12 for w, a, b, c in zip(weights, said, target_said, rows[i])]
-                        if route is not None and any(own) and any(its):
-                            put(i, thing=thing, said=said, into=target, into_said=target_said, route=route, place=place + other_place + (0 if asked.at[its.index(True)] else 8))
+                        if route is not None and any(own) and (any(its) or target["uri"] in places and thing["uri"] not in places):
+                            put(i, thing=thing, said=said, into=target, into_said=target_said, route=route, place=place + other_place + (0 if (asked.at[its.index(True)] if any(its) else True) else 8))
                     continue
                 route = reach.get(id(ability))
                 if route is not None:

@@ -74,6 +74,13 @@ def test_two_things_named_one_goes_into_the_other():
     assert best.ability.key == "workshop:engrave@piece" and best.thing["kind"] == "map" and best.into["kind"] == "piece"
 
 
+def test_one_thing_goes_into_another_however_it_is_said():
+    chart, lamp = _thing(5, "book", "map", "image", "Dibujo de la lámpara", ["image/png"]), _thing(6, "workshop", "piece", "mesh", "Lámpara", ["mesh/stl"])
+    for said in ("lleva el dibujo a la lámpara", "guarda el dibujo con la lámpara", "mete el dibujo en la lámpara"):
+        plan = _plans(said, things=[*THINGS, chart, lamp])[0]
+        assert (plan.ability.tool, plan.thing["title"], plan.into["title"]) == ("engrave", "Dibujo de la lámpara", "Lámpara"), said
+
+
 def test_a_question_is_answered_by_a_tool_that_reads_and_not_by_making_something():
     tools = {"workshop": [{"name": "spool_list", "description": "Spools left. Filamento que queda. Sinónimos: cuánto queda de filamento, rollos", "annotations": {"readOnlyHint": True}},
                           {"name": "spool_add", "description": "Add a spool. Añadir filamento."}]}
