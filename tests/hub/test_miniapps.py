@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from hoard_link.hub import open_uri, tools
+from hoard_link.hub import miniapps, open_uri, tools
 from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 
@@ -75,6 +75,12 @@ class Faustus:
             def do_POST(self):  # noqa: N802
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                 outer.asked.append(("POST", self.path, body))
+                if self.path.endswith("/tell"):
+                    if "raro" in body["text"]:
+                        return self.out({"ok": False, "error": "¿De qué tipo?"}, 400)
+                    return self.out({"ok": True, "id": "lavadoras", "name": "Lavadoras", "said": "Color", "undo": [{"l": "lavadoras", "k": "a1", "t": "del"}], "model": False})
+                if self.path.endswith("/data"):
+                    return self.out({"ok": True, "seq": 9})
                 job = {"id": "m0a1b2c3d4e", "kind": "make", "state": "running", "text": "Escribiéndola", "looks": 0}
                 outer.jobs[job["id"]] = job
                 return self.out({"ok": True, **job})
@@ -218,3 +224,49 @@ def test_what_faustus_says_on_the_bus_refreshes_the_list(house):
     faustus.apps["lavadoras"].update(summary="3 esta semana", rev="1.4")
     hub.events.emit("faustus.miniapp.changed", {"uri": "hoard://faustus/miniapp/lavadoras"}, source="faustus")
     assert wait_for(lambda: facet.things(app="faustus")["things"][0]["summary"] == "3 esta semana", 12)
+
+
+@pytest.mark.parametrize("said, wanted", [
+    ("Apunta una lavadora de color", "lavadoras"), ("anota dos lavadoras", "lavadoras"), ("añade leche a la compra", "compra"), ("apunta 12 € de gasolina en gastos", "gastos"), ("log a wash in lavadoras", "lavadoras"),
+    ("apunta 3 puntos a Ana", "puntos"), ("Apunta una cena con Marta el viernes", ""), ("apunta que la lavadora hace ruido", ""), ("abre lavadoras", ""), ("apunta comprar pan", ""), ("pon música", ""),
+])
+def test_a_sentence_says_in_which_app_it_goes(said, wanted):
+    titles = {"lavadoras": "Lavadoras", "compra": "La compra", "gastos": "Gastos del piso", "puntos": "Puntos de la partida", "ceno": "Qué ceno"}
+    assert miniapps.named_in(said, titles) == wanted
+
+
+def test_what_is_noted_out_of_the_app_is_written_in_it_and_taken_back(house):
+    hub, faustus = house
+    minis, can = hub.facet("miniapps"), hub.facet("can")
+    minis.base()
+    hub.facet("materials").refresh("faustus", full=True)
+    first = can.plans("apunta una lavadora de color")["plans"][0]
+    assert first["id"] == "miniapps:tell" and first["sure"] and first["with"]["title"] == "Lavadoras" and first["args"] == {"text": "apunta una lavadora de color"} and first["asks"] == []
+    done = can.begin({"id": first["id"], "args": first["args"], "uri": first["with"]["uri"]})
+    assert done["said"]["es"] == "Lavadoras: Color" and faustus.asked[-1][1:] == ("/api/miniapps/lavadoras/tell", {"text": "apunta una lavadora de color"})
+    server = serve(hub)
+    try:
+        assert http(hub.config.url + done["undo"]["path"], done["undo"]["body"], ui_headers(hub))[0] == 200
+        assert http(hub.config.url + "/api/miniapps/tell", {"text": "apunta una lavadora"})[0] == 401
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert faustus.asked[-1][1:] == ("/api/miniapps/lavadoras/data", {"ops": [{"l": "lavadoras", "k": "a1", "t": "del"}]})
+    assert tools.call(hub, "hub_miniapp_tell", {"text": "apunta una lavadora de algo raro"})["error"] == "¿De qué tipo?"
+    assert tools.call(hub, "hub_miniapp_tell", {"text": "apunta comprar pan"})["ok"] is False
+
+
+def test_said_out_loud_it_goes_to_the_app_and_can_be_undone(house):
+    hub, faustus = house
+    hub.facet("miniapps").base()
+    hub.facet("materials").refresh("faustus", full=True)
+    assert not [p for p in hub.facet("can").plans("apunta comprar pan")["plans"] if p["id"] == "miniapps:tell"]
+    step = hub.facet("can").say("apunta una lavadora de color")["steps"][0]
+    assert step["do"] == "note" and step["with"]["title"] == "Lavadoras" and step["start"]["path"] == "/api/miniapps/tell"
+    assert hub.facet("can").say("apunta comprar pan")["steps"][0]["start"]["path"] == "/api/capture/add"
+    assert [s["do"] for s in hub.facet("can").say("apunta una lavadora delicada y recuérdame tenderla mañana a las diez")["steps"]] == ["note", "remind"]
+    assert [s["do"] for s in hub.facet("can").say("apunta comprar pan y recuérdame lo de mañana")["steps"]] == ["note"]          # a note is all that follows
+    talk = hub.facet("talk")
+    done = tools.call(hub, "hub_talk", {"text": "apunta una lavadora de color", "do": True})
+    assert "Lavadoras" in json.dumps(done, ensure_ascii=False) and any(a[1] == "/api/miniapps/lavadoras/tell" for a in faustus.asked), done
+    assert talk.undo({})["ok"] and faustus.asked[-1][1] == "/api/miniapps/lavadoras/data"

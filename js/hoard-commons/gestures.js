@@ -1482,7 +1482,8 @@ export async function begin(p, { things = null, into = p.into, args = null } = {
   args = args || p.args || null;                                              // what the sentence already said
   if (!args && asks.some((a) => a.required)) { palette({ things: list, form: { to_label: p.does, asks, submit: (more) => begin(p, { things: list, into, args: more }) } }); return; }
   const done = await ask('/api/can/start', { method: 'POST', body: { id: p.id, args: args || {}, ...(list[0]?.uri ? { uri: list[0].uri } : {}), ...(into ? { into: into.uri } : {}) } });
-  if (done.url || done.open) goTo(done.url || done.open, { app: p.app }); else toast(both(p.does), { iconName: 'ok' });
+  if (done.url || done.open) goTo(done.url || done.open, { app: p.app });
+  else toast(both(done.said || p.does), { iconName: 'ok', actions: done.undo?.path ? [{ title: t('undo'), run: () => ask(done.undo.path, { method: 'POST', body: done.undo.body }).catch(complain) }] : [] });
 }
 const whichOf = (p, list, put) => palette({ title: both(p.does), only: list.map((x) => ({ id: 'which:' + x.uri, title: x.title || x.uri, detail: x.app_name ? shortName(x.app_name) : appName(x.app), after: x.updated ? when(x.updated) : '', icon: x.type || x.kind, run: () => begin(p, put(x)) })) });
 /** A plan as a row of the palette. {things}: it is for those; {group}: it goes under what one gets with it. */

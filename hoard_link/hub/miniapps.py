@@ -7,10 +7,11 @@ Faustus is not one of the Hub's apps and has no manifest, so this facet answers 
   their files. With that the kept ones are on the Desk, in the search and in the routes to other apps like anything else,
   and any thing can become a mini app;
 * ``POST /api/open`` shows each one in a window of its own, with its size, its name and its icon (:meth:`window`);
-* asking for one is one more thing that can be done (:meth:`can_do`): a window opens and says how it goes.
+* asking for one is one more thing that can be done (:meth:`can_do`): a window opens and says how it goes;
+* and so is writing something in one that is closed: «apunta una lavadora de color» (:meth:`tell`).
 
 ``GET /api/miniapps`` the apps and the ones being made · ``GET /api/miniapps/jobs/<id>`` · ``POST /api/miniapps/make
-{request, context?, uris?, open?}``
+{request, context?, uris?, open?}`` · ``POST /api/miniapps/tell {uri, text}`` and ``/untell {id, ops}``, its way back
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import os
 import re
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from typing import Any, Optional
@@ -40,6 +42,12 @@ _KINDS = (r"(?:mini\s?-?app|app|apli?caci[oó]n(?:cita)?|contador|marcador|rulet
 #: A sentence that asks for an app and says which: a verb of asking and one of the things it can be, near each other.
 _ASKED = re.compile(r"^\W*(?:(?:hazme|haz|h[aá]game|cr[eé]ame|crea|m[oó]ntame|monta|prep[aá]rame|necesito|quiero|querr[ií]a|me\s+hace\s+falta|make(?:\s+me)?|build(?:\s+me)?|create|i\s+need|i\s+want)\s+)?"
                     rf"(?:una?|otra?|an?|another|el|la|the)\s+(?:\w+\s+)?{_KINDS}s?\b\s+\S", re.I)
+#: An order to write something down, and the words that say nothing in it.
+_NOTED = re.compile(r"^\W*(?:(?:por favor|oye|venga|faustus|please)\W+)*(?:ap[uú]nta(?:me|r|lo)?|an[oó]ta(?:me|r|lo)?|a[ñn][aá]de(?:me|le|r)?|agr[eé]ga(?:me|r)?|s[uú]ma(?:me|le|r)?|reg[ií]stra(?:me|r)?|"
+                    r"m[eé]te(?:me|r)?|pon(?:me|le|er)?|log|add|note(?:\s+down)?|record|put)\s+", re.I)
+_SMALL = frozenset("un una uno unos unas el la los las lo de del al a en y e con por para mi mis tu ya hoy ahora mas otra otro que qué app miniapp lista the an of in to on into and my for with one another more now today list "
+                   "dos tres cuatro cinco seis siete ocho nueve diez two three four five six seven eight nine ten".split())
+_TO = frozenset("en a al in to on into".split())
 #: What Faustus holds and takes, as its manifest would say it (docs/commons/materials.md).
 MATERIALS = {
     "v": 1,
@@ -53,6 +61,30 @@ MATERIALS = {
         "wait": {"job": "id", "tool": "hub_miniapps", "args": {"job": "$job"}, "state": "state", "done": ["done"], "failed": ["failed", "stopped"], "every_s": 3},
     }],
 }
+
+
+def _words(text: Any) -> list[str]:
+    """The words, without accents and in the singular, more or less: «Lavadoras» and «lavadora» are the same."""
+    plain = "".join(c for c in unicodedata.normalize("NFD", str(text or "").lower()) if not unicodedata.combining(c))
+    return [re.sub(r"(?<=[lrndzj])es$|(?<=[aeiou])s$", "", w) if len(w) > 3 else w for w in re.findall(r"[^\W_]+", plain)]
+
+
+def named_in(text: str, titles: dict[str, str]) -> str:
+    """The key of the app a sentence writes in: it says where («… en gastos») or what it notes is what the app is called by
+    («apunta una lavadora»). Nothing when it is not plain."""
+    text = str(text or "")
+    order = _NOTED.match(text)
+    if not order or re.match(r"(?:de\s+)?(?:que|qué|that|to)\b", text[order.end():], re.I):             # «apunta que…» is a note
+        return ""
+    words, found = _words(text[order.end():]), {}
+    noun = next((w for w in words if w not in _SMALL and not w[0].isdigit()), "")
+    places = {next((w for w in words[i + 1:] if w not in _SMALL), "") for i, w in enumerate(words) if w in _TO}
+    for key, title in titles.items():
+        called = [w for w in _words(title) if w not in _SMALL]
+        if called and (called[0] in places or called[0] == noun):
+            found[key] = (called[0] in places, sum(w in words for w in called) / len(called))
+    best = sorted(found, key=lambda k: found[k], reverse=True)
+    return best[0] if best and (len(best) == 1 or found[best[0]] > found[best[1]]) else ""
 
 
 class MiniappsFacet(Facet):
@@ -158,6 +190,33 @@ class MiniappsFacet(Facet):
             made["window"] = self.show(f"/apps/?job={made['id']}", KIND + "s", "Miniapps", (560, 720))
         return made
 
+    # -- writing in one that is closed ----------------------------------------------------------------------------------------
+    def _named(self, text: str) -> str:
+        """The address of the kept app a sentence writes in."""
+        rows = self.hub.facet("materials").rows("SELECT uri, title FROM things WHERE app=? AND kind=?", (FAUSTUS_APP, KIND))
+        return named_in(text, {r["uri"]: r["title"] for r in rows})
+
+    def tell(self, body: dict[str, Any], *, timeout: float = 240.0) -> dict[str, Any]:
+        """``{uri?, text}``: Faustus writes it as the app would. ``{said, undo: {path, body}}``."""
+        text = " ".join(str(body.get("text") or "").split())[:2000]
+        given = str(body.get("uri") or body.get("id") or "")
+        app = re.fullmatch(rf"(?:hoard://{FAUSTUS_APP}/{KIND}/)?([a-z0-9][a-z0-9-]{{0,47}})", given or self._named(text))
+        if not text or not app:
+            return {"ok": False, "status": 400, "error": {"es": "Di qué apunto y en qué miniapp", "en": "Say what to note and in which mini app"}}
+        done = self._json(f"{ROUTE}/{quote(app[1])}/tell", timeout, body={"text": text})
+        if done.get("ok") is False:
+            return done
+        name, said = str(done.get("name") or ""), str(done.get("said") or "")
+        return {"ok": True, "id": app[1], "uri": f"hoard://{FAUSTUS_APP}/{KIND}/{app[1]}", "name": name, "said": {"es": f"{name}: {said}" if said else f"Apuntado en {name}", "en": f"{name}: {said}" if said else f"Noted in {name}"},
+                "undo": {"path": ROUTE + "/untell", "body": {"id": app[1], "ops": done.get("undo") or []}}}
+
+    def untell(self, body: dict[str, Any]) -> dict[str, Any]:
+        app, ops = str(body.get("id") or ""), body.get("ops")
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", app) or not isinstance(ops, list) or not ops:
+            return {"ok": False, "status": 400, "error": "id and ops are required"}
+        done = self._json(f"{ROUTE}/{quote(app)}/data", body={"ops": ops})
+        return done if done.get("ok") is False else {"ok": True, "id": app}
+
     # -- windows ----------------------------------------------------------------------------------------------------------------
     def show(self, path: str, key: str, name: str, size: tuple[int, int], icon: Optional[str] = None) -> dict[str, Any]:
         opener = self.hub.facet("open_uri")
@@ -199,14 +258,24 @@ class MiniappsFacet(Facet):
     def can_do(self) -> list[dict[str, Any]]:
         return [{"id": "make", "app": FAUSTUS_APP, "does": {"es": "Hacer una app pequeña", "en": "Make a mini app"}, "time": "minutes",
                  "words": "hazme una app aplicacion miniapp contador marcador ruleta tablero lista temporizador cronometro calculadora herramienta para apuntar make me an app counter scoreboard wheel tracker",
-                 "asks": [{"arg": "request", "label": {"es": "Qué tiene que hacer", "en": "What it has to do"}, "required": True}]}]
+                 "asks": [{"arg": "request", "label": {"es": "Qué tiene que hacer", "en": "What it has to do"}, "required": True}]},
+                {"id": "tell", "app": FAUSTUS_APP, "does": {"es": "Apuntar en la miniapp", "en": "Note it in the mini app"}, "time": "seconds", "heard": True,
+                 "asks": [{"arg": "text", "label": {"es": "Qué apunto", "en": "What to note"}, "required": True}]}]
 
     def can_hear(self, text: str) -> dict[str, dict[str, Any]]:
-        """«Hazme un contador de vueltas» asks for one and says which."""
-        return {"make": {"request": text}} if _ASKED.search(str(text or "")) and self.guest_status()["running"] else {}
+        """«Hazme un contador de vueltas» asks for one and says which; «apunta una lavadora» writes in the one of that name."""
+        text = str(text or "")
+        if not self.guest_status()["running"]:
+            return {}
+        if _ASKED.search(text):
+            return {"make": {"request": text}}
+        uri = self._named(text) if _NOTED.match(text) else ""
+        return {"tell": {"uri": uri, "text": text}} if uri else {}
 
-    def can_start(self, _id: str, args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def can_start(self, id_: str, args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         args = args or {}
+        if id_ == "tell":
+            return self.tell(args)
         made = self.make({**args, "uris": args.get("uris") or [u for u in (args.get("uri"),) if u]}, show=True)
         shown = made.get("window") or {}
         return made if shown.get("opened") or not shown.get("url") else {**made, "url": shown["url"]}      # with no window of its own, the page that asks opens it
@@ -218,9 +287,10 @@ class MiniappsFacet(Facet):
         return deny_anonymous(req) or (self._json(ROUTE) if req.path == ROUTE else self.job(req.path.rsplit("/", 1)[1]))
 
     def post(self, req: Request) -> Optional[Any]:
-        if req.path != ROUTE + "/make":
+        does = {ROUTE + "/make": lambda body: self.make(body, show=body.get("open") is not False), ROUTE + "/tell": self.tell, ROUTE + "/untell": self.untell}.get(req.path)
+        if does is None:
             return None
-        return deny_anonymous(req) or self.make(req.body or {}, show=(req.body or {}).get("open") is not False)
+        return deny_anonymous(req) or does(req.body or {})
 
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:
@@ -233,6 +303,12 @@ class MiniappsFacet(Facet):
             "inputSchema": {"type": "object", "properties": {"request": {**text, "description": "What it has to do, in the person's words"}, "context": {**text, "description": "Facts it needs"},
                                                              "uris": {"type": "array", "items": text}, "open": {"type": "boolean", "description": "Open the window that follows it (default false)"}},
                             "required": ["request"], "additionalProperties": False},
+        }, {
+            "name": "hub_miniapp_tell",
+            "description": "Write something down in one of the person's mini apps without opening it / apuntar en una miniapp: «apunta una lavadora de color», «añade leche a la compra».\n"
+                           "Pass the person's words; uri is the app when it is known (hub_miniapps lists them), else it is found by its name. Answers what was written and how to undo it, or what is missing.",
+            "inputSchema": {"type": "object", "properties": {"text": {**text, "description": "What to note, in the person's words"}, "uri": {**text, "description": "hoard://faustus/miniapp/… (optional)"}},
+                            "required": ["text"], "additionalProperties": False},
         }, {
             "name": "hub_miniapps",
             "description": "The person's mini apps with what each one says now / qué miniapps hay, or how the making of one goes (job). Read only.",
@@ -249,4 +325,4 @@ class MiniappsFacet(Facet):
                 return found
             keep = ("id", "name", "summary", "description", "changed", "request")
             return {"ok": True, "apps": [{**{k: a.get(k) for k in keep}, "uri": f"hoard://{FAUSTUS_APP}/{KIND}/{a.get('id')}"} for a in found.get("apps") or []], "running": found.get("running") or []}
-        return {"hub_miniapp_make": lambda args: self.make(args, show=args.get("open") is True), "hub_miniapps": rows}
+        return {"hub_miniapp_make": lambda args: self.make(args, show=args.get("open") is True), "hub_miniapp_tell": self.tell, "hub_miniapps": rows}

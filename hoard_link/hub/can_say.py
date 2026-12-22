@@ -276,7 +276,7 @@ class _Reader:
                     do, rest, verb = _verb(mended)
                     said = mended if do else said
             before = out[-1] if out else None
-            if before is not None and before.do in ("note", "remind", "shopping"):              # a note is all that follows
+            if before is not None and before.do in ("note", "remind", "shopping") and not (do and self._is_entry(before)):              # a note is all that follows
                 self._join(before, toks, start, end, pause)
                 continue
             if _LIST.search(said) and _ADDS.match(_FILLER.sub("", said)) or (before is None and _LIST.search(_said(toks)) and _ADDS.match(_FILLER.sub("", _said(toks)))):
@@ -617,7 +617,22 @@ class _Reader:
     def note(self, c: Clause) -> None:
         text = self._raw_after(c, r"(?:(?:y|oye|faustus|por favor)\s+)*(?:apunt\w+|punta|anot\w+|toma(?:r)? nota|nueva nota|una nota|escribe una nota|nota|take a note|note(?: down)?|write down)(?:\s+(?:de\s+que|que|de|that|a(?=\s+\w+r\s)))?\s")
         text = text[:1].upper() + text[1:]
+        if self._to_its_app(self.around.plans(c.text, ""), text):
+            return
         self.add("note", f"Apuntar «{text}»", f"Note “{text}”", text=text, sure=bool(text), start={"path": "/api/capture/add", "body": {"text": text, "source": "voice"}} if text else None)
+
+    def _to_its_app(self, plans: list[dict[str, Any]], text: str) -> bool:
+        """«Apunta una lavadora de color», with a mini app of washes: it goes there and not to the notes."""
+        plan = plans[0] if plans and plans[0].get("id") == "miniapps:tell" and plans[0].get("with") else None
+        if plan is not None:
+            self.add("note", f"Apuntar «{text}» en {plan['with']['title']}", f"Note “{text}” in {plan['with']['title']}", with_=plan["with"], text=text,
+                     start={"path": "/api/miniapps/tell", "body": {"uri": plan["with"]["uri"], "text": plan["args"]["text"]}})
+        return plan is not None
+
+    def _is_entry(self, c: Clause) -> bool:
+        """What goes in an app, and not in the notes, ends where the next order begins."""
+        plans = self.around.plans(c.text, "") if c.do == "note" else []
+        return bool(plans) and plans[0].get("id") == "miniapps:tell" and bool(plans[0].get("with"))
 
     def remind(self, c: Clause) -> None:
         text = self._raw_after(c, r"(?:(?:y|oye|faustus|por favor)\s+)*(?:recuerda\w*|recordar\w*|recordadme|acuerdame|avisa\w*|que no se me (?:olvide|pase|escape)|no me dejes olvidar|ponme un (?:aviso|recordatorio|alarma)|remind me|don't let me forget)(?:\s+(?:que|de|para|to|that|about))?\s")
@@ -697,6 +712,8 @@ class _Reader:
             return self.night(c, said, words, target)
         plans = self.around.plans(words, str((target or {}).get("uri") or ""))
         best = next((p for p in plans if p.get("act") == "convert" and p.get("with") and p.get("sure")), None)
+        if self._to_its_app(plans, words[:1].upper() + words[1:]):
+            return
         if plans and plans[0].get("id") == "order" and not tonight:
             order = plans[0]
             self.add("open", order["does"]["es"], order["does"]["en"], with_=order.get("with"), sure=True, plan="order", path=order["path"], start={"path": "/api/can/start", "body": {"id": "open", "app": "hub", "path": order["path"]}})

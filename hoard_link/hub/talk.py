@@ -124,6 +124,7 @@ BACK: tuple[tuple[re.Pattern[str], Callable[[re.Match[str], dict[str, Any], dict
     (re.compile(r"/api/tray/clear"), lambda m, sent, got: ("/api/tray/undo", {}) if got.get("removed") else None),
     (re.compile(r"/api/modes/set"), lambda m, sent, got: ("/api/modes/set", {"id": got.get("from") or "todo"}) if got.get("changed") else None),
     (re.compile(r"/api/capture/add"), lambda m, sent, got: ("/api/talk/take_back", {"capture": got["ids"][0]}) if got.get("ids") else None),
+    (re.compile(r"/api/miniapps/tell"), lambda m, sent, got: (got["undo"]["path"], got["undo"]["body"]) if got.get("undo") else None),
     (re.compile(r"/api/talk/shopping"), lambda m, sent, got: ("/api/talk/take_back", got["back"]) if got.get("back") else None),
     (re.compile(r"/api/(?:talk/remind|agenda/(?:add|change|place))"), lambda m, sent, got: ("/api/agenda/undo", {"undo": got["undo"]}) if got.get("undo") else None),
 )
@@ -461,7 +462,7 @@ class TalkFacet(Facet):
         elif do in ("note", "ask"):
             words = str(step.get("text") or "")
             out["detail"] = two(words, words)
-            out["title"] = two("Apuntar", "Note down") if do == "note" else does or two("Preguntar a Faustus", "Ask Faustus")
+            out["title"] = (two(f"Apuntar en {name}", f"Note down in {name}") if name else two("Apuntar", "Note down")) if do == "note" else does or two("Preguntar a Faustus", "Ask Faustus")
         elif do == "remind":
             at = self._moment(step.get("at")) or self._before(str(thing.get("uri") or ""), step.get("before"))
             if at and not step.get("at") and step.get("start"):
@@ -838,7 +839,7 @@ class TalkFacet(Facet):
         out["said"] = {
             "keep": two(f"Conservado: {name}", f"Kept: {name}"), "discard": two(f"Descartado: {name}", f"Discarded: {name}"), "continue": two(f"Seguirá con: {name}", f"Carrying on with: {name}"),
             "convert": two(f"En marcha: {step['title']['es']}", f"Under way: {step['title']['en']}"), "night": two(f"Se hará esta noche: {name}", f"It will be done tonight: {name}"),
-            "tray": two(f"En la bandeja: {name}", f"In the tray: {name}"), "tray_clear": two("Bandeja vacía", "Tray emptied"), "note": two("Apuntado", "Noted"),
+            "tray": two(f"En la bandeja: {name}", f"In the tray: {name}"), "tray_clear": two("Bandeja vacía", "Tray emptied"), "note": two(f"Apuntado en {name}", f"Noted in {name}") if name else two("Apuntado", "Noted"),
             "remind": two(f"Te lo recuerdo {detail['es']}", f"I will remind you {detail['en']}"), "shopping": two("Añadido a la compra", "Added to the shopping list"),
         }.get(do, step["title"])
         return out
