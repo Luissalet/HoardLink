@@ -14,6 +14,8 @@ protocol of ``travel_carry.py`` over the pipe instead.
     configure                settings of the Hub, the door and the services; stdin
     activate                 the data is ours from here on: record it and start; stdin: number of the handover
     begin-return, renew, cancel-return, commit-return    the way back, decided here while this side holds the data
+    adopt <from>             this Spark has a copy of ~/hoard-travel of one that died: go on with the trip here
+    yield <epoch> <to>       this Spark is back and another one went on with the trip: step aside, keep what is here
     drop <app>               put a copy that no longer counts aside
     bundle <name>, paths <app>, read <file>    small things in and out
     retire                   stop everything and close the private network's ports
@@ -491,6 +493,12 @@ def services() -> dict[str, str]:
     return {which: systemctl("is-active", unit(which)).stdout.strip() or "unknown" for which in ("front", "hub")}
 
 
+def restarts(which: str) -> int:
+    """How many times systemd has had to start it again: a Hub that falls over and over will not answer by waiting."""
+    text = systemctl("show", "-p", "NRestarts", "--value", unit(which), timeout=10).stdout.strip()
+    return int(text) if text.isdigit() else 0
+
+
 def write_units(env: dict[str, str], memory_max_mb: int = 0) -> None:
     folder = unit_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -535,7 +543,9 @@ def configure(spec: dict[str, Any]) -> dict[str, Any]:
     if spec.get("front") is not None:
         carry.write_json(HOME / "front.json", spec["front"])
     if spec.get("env") is not None:
-        write_units(spec["env"], int(spec.get("memory_max_mb") or 0))
+        units = {"env": spec["env"], "memory_max_mb": int(spec.get("memory_max_mb") or 0)}
+        carry.write_json(HOME / "units.json", units)
+        write_units(**units)
     return {"ok": True}
 
 
@@ -561,6 +571,7 @@ def activate(spec: dict[str, Any]) -> dict[str, Any]:
                       "apps": {**data["apps"], **{app: "node" for app in spec["apps"]}}})
     for which in ("front", "hub"):
         _enable(which)
+    systemctl("reset-failed", unit("hub"))
     systemctl("restart", unit("front"))
     started = systemctl("start", unit("hub"))
     return {"ok": started.returncode == 0, "error": started.stdout.strip()[-300:], "services": services()}
@@ -573,6 +584,8 @@ def begin_return(epoch: int) -> dict[str, Any]:
         if data[HUB] != "node" and "node" not in data["apps"].values():
             RECORD.write({**data, "refused": max(int(epoch), int(data.get("refused") or 0))})      # a late start cannot take over now
             return {"ok": True, "home": True, "record": data}
+        if data.get("phase") == "moved":
+            return {"ok": False, "code": "moved", "error": f"{data.get('to')} went on with the trip / {data.get('to')} siguió con el viaje", "record": data}
         if int(data["epoch"]) != int(epoch):
             return {"ok": False, "code": "epoch", "error": "the handover numbers do not match / los relevos no coinciden", "record": data}
         ticket = uuid.uuid4().hex
@@ -622,6 +635,50 @@ def commit_return(ticket: str, spec: dict[str, Any]) -> dict[str, Any]:
         hub = bool(spec.get("hub"))
         data = RECORD.hand_over("pc", list(spec["apps"]), hub=hub, phase="home" if hub else "active", **{"pass": "", "done": ticket})
     return {"ok": True, "epoch": data["epoch"]}
+
+
+def adopt(dead: str) -> dict[str, Any]:
+    """Another Spark had the trip and is gone; its folder was copied here. The number goes up by more than any return can add,
+    so whoever compares the two sees which one went on."""
+    with lock():
+        data = RECORD.read()
+        if data[HUB] != "node":
+            return {"ok": False, "error": "this copy was not on a trip / esta copia no estaba de viaje"}
+        data = RECORD.write({**data, "epoch": int(data["epoch"]) + 1000, "phase": "active", "pass": "", "adopted": {"from": dead, "at": time.time()}})
+    write_units(**(carry.read_json(HOME / "units.json", {}) or {"env": {}}))
+    (HOME / "published.json").unlink(missing_ok=True)
+    for which in ("front", "hub"):
+        _enable(which)
+    systemctl("restart", unit("front"))
+    started = systemctl("start", unit("hub"))
+    return {"ok": started.returncode == 0, "epoch": data["epoch"], "error": started.stdout.strip()[-300:], "services": services(), "published": publish()}
+
+
+def yield_to(epoch: int, other: str) -> dict[str, Any]:
+    with lock():
+        data = RECORD.read()
+        if int(epoch) <= int(data["epoch"]):
+            return {"ok": False, "error": "the other one does not have a higher number / la otra no tiene un número más alto"}
+        RECORD.write({**data, "phase": "moved", "pass": "", "to": other, "to_epoch": int(epoch)})
+    for which in ("hub", "front"):
+        systemctl("stop", unit(which), timeout=150)
+        _disable(which)
+    unpublish()
+    return {"ok": True, "services": services()}
+
+
+def may_run() -> int:
+    """Asked by the service before it starts the Hub. ``witness`` is a program that whoever watches several Sparks may leave here."""
+    data = RECORD.read()
+    if data[HUB] != "node" or data.get("phase") != "active":
+        return 1
+    witness = HOME / "witness"
+    if witness.is_file() and os.access(witness, os.X_OK):
+        try:
+            return min(run([str(witness), str(data["epoch"])], timeout=75).returncode, 254)
+        except (OSError, subprocess.TimeoutExpired):
+            return 1
+    return 0
 
 
 def retire() -> dict[str, Any]:
@@ -694,7 +751,7 @@ def hub_health() -> Optional[dict[str, Any]]:
 
 
 def status() -> dict[str, Any]:
-    return {"ok": True, "record": RECORD.read(), "services": services(), "hub": hub_health(), "memory": memory(), "now": time.time(),
+    return {"ok": True, "record": RECORD.read(), "services": services(), "restarts": restarts("hub"), "hub": hub_health(), "memory": memory(), "now": time.time(),
             "disk_free": shutil.disk_usage(HOME).free}
 
 
@@ -748,9 +805,9 @@ def main(argv: list[str]) -> int:
         serve()
         return 0
     if command == "may-run":
-        data = RECORD.read()
-        return 0 if data[HUB] == "node" and data.get("phase") == "active" else 1
+        return may_run()
     commands: dict[str, Any] = {
+        "adopt": lambda: adopt(*rest), "yield": lambda: yield_to(int(rest[0]), rest[1]),
         "hello": hello, "status": status, "tools": lambda: tools(*rest), "code": lambda: code(*rest), "bundle": lambda: bundle(rest[0]),
         "read": lambda: read(rest[0]), "paths": lambda: {"ok": True, "paths": record_of(rest[0])}, "install": lambda: install(rest[0], body()),
         "probe": lambda: probe(rest[0], body()), "arrive": lambda: arrive(rest[0], body()), "drop": lambda: drop(rest[0]), "configure": lambda: configure(body()),

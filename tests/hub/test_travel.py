@@ -467,6 +467,43 @@ def test_a_handover_called_off_cannot_start_later(world):
 
 
 @linux
+def test_another_spark_goes_on_when_the_first_dies(world, tmp_path, monkeypatch):
+    """The folder was copied to a second Spark, which adopts the trip; the first comes back, steps aside, and the PC brings the second's."""
+    import shutil
+
+    second, real = tmp_path / "node2", Near._command
+    monkeypatch.setattr(Near, "_command", lambda self, *words: real(self, *words).replace(f"{world.there}/bin", f"{second if self.ssh == 'second' else world.there}/bin"))
+    plan = carry.read_json(world.folder / "trip.json")
+    carry.write_json(world.folder / "trip.json", {**plan, "nodes": [{"name": "Spark9", "ssh": "near"}, {"name": "Spark8", "ssh": "second"}, {"name": "Spark7", "ssh": "never"}]})
+    trip = world.trip()
+    assert trip.go() is True
+    trip.stand.close()
+    subprocess.run(["systemctl", "stop", "test-hub.service"], check=False)
+    shutil.copytree(world.there, second)
+    adopted = Near("second", name="Spark8").call("adopt", "Spark9")
+    assert adopted["epoch"] == 1001 and travel_state.Record.of_node(second).read()["phase"] == "active"
+    database(second / "apps/notes/data/notes.db", ["written on the second"])
+    assert world.call("yield", "1001", "Spark8")["ok"] and world.over_there()["phase"] == "moved"
+    back = world.trip()
+    assert back.back() is True, back.job.data
+    assert back.node.name == "Spark8" and rows(world.notes_dir / "notes.db")[-1] == "written on the second"
+    assert world.record()["hub"] == "pc" and travel_state.Record.of_node(second).read()["hub"] == "pc"
+
+
+@linux
+def test_a_witness_can_keep_the_hub_from_starting(world):
+    trip = world.trip()
+    assert trip.go() is True
+    trip.stand.close()
+    may = ["python3", str(world.there / "bin/travel_node.py"), "may-run"]
+    witness = world.there / "witness"
+    assert subprocess.run(may).returncode == 0
+    witness.write_text("#!/bin/sh\n[ \"$1\" = 7 ]\n")
+    witness.chmod(0o755)
+    assert subprocess.run(may).returncode == 1
+
+
+@linux
 def test_the_stand_in_answers_for_the_hub(world):
     import urllib.request
 

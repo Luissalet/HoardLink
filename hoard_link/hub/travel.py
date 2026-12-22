@@ -311,6 +311,7 @@ class TravelFacet(Facet):
                     "apps": {"restore_on_start": "on", "never_restore": []}, "agent_watch": {"enabled": False}, "jobs_enabled": True}
         needs = sum(self._weight(row) for row in plan["apps"] if row["id"] in going_ids) + HUB_MB
         trip = {"id": time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:4], "written": time.time(), "node": {k: plan["node"][k] for k in ("name", "ssh", "host") if k in plan["node"]},
+                "nodes": [{k: row[k] for k in ("name", "ssh") if k in row} for row in self.nodes()],
                 "home": home, "port": port, "url": url.rstrip("/") + "/", "urls": urls, "pairs": rows, "apps": apps,
                 "hub": {"id": HUB, "name": "Hoard Hub", "folder": str(REPO_DIR), "parts": self._hub_parts(orders), "revision": self._hub_revision(),
                         "packages": self._hub_packages(), "trial": None},

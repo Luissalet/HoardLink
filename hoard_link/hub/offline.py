@@ -15,7 +15,7 @@ UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 #: What the Desk and the screens a phone opens read (whole paths, without the query).
 READS = (
-    r"/api/(apps|modes|talk|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo)",
+    r"/api/(apps|modes|talk|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo|travel)",
     r"/api/waiting/count",
     r"/api/desk(/(timeline|at|versions))?",
     r"/api/things/(one|preview|thumb)",

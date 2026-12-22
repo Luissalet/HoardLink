@@ -165,7 +165,8 @@ class Trip:
         self.folder = self.data_dir / FOLDER
         self.record, self.job, self.hub = Record.of_pc(data_dir), Job(self.folder), LocalHub(self.data_dir, port)
         self.plan: dict[str, Any] = carry.read_json(self.folder / "trip.json", {}) or {}
-        node = self.plan.get("node") or {}
+        held = self.record.read()                     # on a trip, the record knows better than the last plan where the data is
+        node = (held.get("node") if held["hub"] == "node" or "node" in held["apps"].values() else None) or self.plan.get("node") or {}
         self.node = Node(node.get("ssh") or "", name=node.get("name") or "")
         self.stand: Any = None                        # the stand-in on the Hub's port, while the Hub is not here
         self._cancelled = threading.Event()
@@ -193,7 +194,9 @@ class Trip:
             self.node.go_on()
 
     def _still_going(self) -> None:
-        if self._cancelled.is_set() or (self.folder / "cancel").exists():
+        if (self.folder / "cancel").exists():
+            self._cancelled.set()
+        if self._cancelled.is_set():
             raise Cancelled("Cancelled / Cancelado")
 
     def _called_off(self, exc: BaseException) -> None:
@@ -453,7 +456,7 @@ class Trip:
         now = self.record.read()
         self.record.hand_over("node", ids, hub=True, trip=self.plan["id"], node=self.plan["node"], url=self.plan["url"],
                               urls={i: u for i, u in (self.plan.get("urls") or {}).items() if i in ids}, running=[i["id"] for i in apps if i.get("running")],
-                              names={item["id"]: item["name"] for item in apps}, before=now["epoch"])
+                              names={item["id"]: item["name"] for item in apps}, before=now["epoch"], nodes=self.plan.get("nodes") or [])
         for item in [self.hub_item, *apps]:
             self.job.app(item["id"], state="there")
         return True
@@ -506,7 +509,7 @@ class Trip:
             last = self.node.call("status", timeout=45)
             if (last.get("hub") or {}).get("ok"):
                 return
-            if last["services"].get("hub") in ("failed", "inactive"):
+            if last["services"].get("hub") in ("failed", "inactive") or int(last.get("restarts") or 0) >= 3:
                 break
             time.sleep(2)
         lines = self.node.call("log", "hub").get("lines") or []
@@ -551,7 +554,7 @@ class Trip:
     def back(self, *, because: Optional[dict[str, str]] = None, decisions: Optional[dict[str, str]] = None, only: Optional[list[str]] = None) -> bool:
         """Bring back what the Spark holds: the Hub and every app, or just ``only``. ``decisions``: ``{app: "pc" | "node"}`` for the
         ones that changed on both sides."""
-        record = self.record.read()
+        record = self._holder(self.record.read())
         hub = record["hub"] == "node"
         ids = [app for app, where in record["apps"].items() if where == "node" and (only is None or app in only)]
         items = [item for app in [*([HUB] if hub else []), *ids] if (item := self.luggage(app).get("item"))]
@@ -582,6 +585,28 @@ class Trip:
         waiting = [app for app, row in self.job.data["apps"].items() if row["state"] in ("conflict", "failed")]
         self.job.end("asks" if waiting else "done", because, ask="decide" if waiting else None)
         return True
+
+    def _holder(self, record: dict[str, Any]) -> dict[str, Any]:
+        """The Spark of the trip may have died and another one gone on with it: the highest number of this trip is the one that counts."""
+        others = [row for row in record.get("nodes") or [] if row.get("ssh") and row["ssh"] != self.node.ssh]
+        if record["hub"] != "node" or not others:
+            return record
+
+        def ask(row: dict[str, Any]) -> Optional[tuple[int, dict[str, Any], Node]]:
+            try:
+                other = Node(row["ssh"], name=row.get("name") or "")
+                there = other.call("status", timeout=20, tries=1)["record"]
+            except Exception:  # noqa: BLE001 - it has never been on a trip, or it is off
+                return None
+            ours = there.get("trip") == record.get("trip") and there["hub"] == "node" and there.get("phase") != "moved" and int(there["epoch"]) > int(record["epoch"])
+            return (int(there["epoch"]), row, other) if ours else None
+        with ThreadPoolExecutor(len(others)) as pool:
+            found = [answer for answer in pool.map(ask, others) if answer]
+        if not found:
+            return record
+        epoch, row, self.node = max(found, key=lambda answer: answer[0])
+        self.job.say(f"{self.node.name} siguió con el viaje: vuelve desde allí", f"{self.node.name} went on with the trip: coming back from there")
+        return self.record.change(node={**(record.get("node") or {}), **row}, epoch=epoch)
 
     def _back_once(self, record: dict[str, Any], items: list[dict[str, Any]], hub: bool, decisions: dict[str, str]) -> Optional[bool]:
         """One try. None: the Spark went on by itself meanwhile and it has to be started over."""

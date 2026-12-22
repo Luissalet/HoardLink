@@ -626,6 +626,16 @@ on that Spark and metadata carries the tailnet URL. Reconnecting after a move
 back to the PC resolves the installed local command again. A move in progress
 reports that the connector can reconnect when placement finishes.
 
+### The whole family on a Spark (travel mode)
+
+`hub_travel_status` says whether the Hub and the apps run on the PC or on a Spark, since when, the address for the phone and
+the state of a move under way. `hub_travel_plan` lists what can travel, its size and memory there, what stays and why, and
+whether the PC can be woken from far away (worked out in the background: ask again while `busy`). `hub_travel_prepare`
+`{apps}` leaves the programs and packages ready on the Spark without moving data. Going and coming back are the person's
+buttons in System › Travel. While the Hub is away, the PC's port answers with `away: true` in `/api/health` and passes every
+other call on to the Hub in charge, so tools keep working from the PC; an app that stayed there cannot be started from the
+Spark (`where: "PC"`). Opening something answers `mode: "url"` with its address. See [docs/travel.md](docs/travel.md).
+
 ### Hoards on the PC while Faustus is on a Spark
 
 The family commons (`hoard_link/where.py`, `js/hoard-commons/placement.js`) read `GET /api/placement` through a
