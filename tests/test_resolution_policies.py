@@ -268,7 +268,7 @@ async def test_busy_llama_server_is_still_resolved_and_flagged():
 # ---- the person's own network: a model the Sparks already serve beats loading one on this PC ----------------------
 
 SPARKS_ITEM = {
-    "url": "http://192.168.0.185:8003/v1/chat/completions",
+    "url": "http://192.168.0.50:8003/v1/chat/completions",
     "models": ["qwen3.8-27b-nvfp4"],
     "endpoint_id": "sparks1",
     "endpoint_name": "Sparks · qwen38-27b-1m",
@@ -286,7 +286,7 @@ def test_host_scope_tells_this_machine_the_home_network_and_the_internet_apart()
     from hoard_link._faustus import host_scope, is_local_item
 
     assert host_scope("http://127.0.0.1:8081/v1") == "loopback" and host_scope("http://[::1]:8081") == "loopback"
-    for url in ("http://192.168.0.185:8003/v1", "http://10.100.32.2:8000", "http://172.20.1.5", "http://spark-c680.local:8003",
+    for url in ("http://192.168.0.50:8003/v1", "http://10.100.32.2:8000", "http://172.20.1.5", "http://spark-c680.local:8003",
                 "http://nas.home.arpa", "http://[fe80::1]:80"):
         assert host_scope(url) == "lan", url
     for url in ("https://api.example.com/v1", "http://8.8.8.8", "http://100.64.0.1", "", None):
@@ -423,7 +423,7 @@ def test_find_model_items_vision_rules():
         {"model_type": "vision", "url": "http://127.0.0.1:11434", "models": ["qwen3-vl:8b"], "backend": "ollama"},
         dict(LLAMA_ITEM, models_vision=[]),
         dict(SPARKS_ITEM, models_vision=["qwen3.8-27b-nvfp4"]),
-        dict(SPARKS_ITEM, url="http://192.168.0.236:8002/v1/chat/completions", models=["glm-5.3-flash-nvfp4"], models_vision=[]),
+        dict(SPARKS_ITEM, url="http://192.168.0.51:8002/v1/chat/completions", models=["glm-5.3-flash-nvfp4"], models_vision=[]),
         dict(SPARKS_ITEM, url="https://api.example.com/v1/chat/completions", models_vision=[]),
     ]
     found = find_model_items(items, "vision")

@@ -1,7 +1,7 @@
 // Sites where this extension does nothing: banks, payments, mail, and what is not a web page. There it reads nothing,
 // puts nothing on the page and does not tell the Hub the address. The person can add sites and take any of these out.
 
-/** The registered name of the site (`bbva` is bbva.es, www.bbva.com and online.bbva.mx). */
+/** The registered name of the site (`santander` is santander.es, www.santander.com and online.santander.com.mx). */
 const BANKS = new Set(`abanca allianz-bank alliantcreditunion ally americanexpress arquia axisbank bancamarch bancamediolanum bancobpi bancofar bancopichincha
 bancosantander bankia bankinter bankofamerica bankofireland barclays barclaycard bbva bbvanet bcp belfius bitstamp bitvavo bizum bmo bnpparibas boursorama
 bunq cajaalmendralejo cajadeingenieros cajamar cajarural cajasur caixabank caixabanknow caixabankpc capitalone cetelem chase cibc citi citibank coinbase cofidis commerzbank
@@ -20,7 +20,7 @@ correo.telefonica.net correo.movistar.es webmail.vodafone.es mail.orange.es`.spl
 const BANK_PARTS = /^(ebanking|e-banking|netbanking|onlinebanking|homebanking|bancaonline|banca|bancaelectronica|banking|tpv|oficinavirtualbanca)$/;
 const MAIL_PARTS = /^(webmail|correo|correoweb|roundcube|rainloop|zimbra|owa|squirrelmail|imap)$/;
 const BANK_NAMES = /(^|-)(banco|banca|bank|caja|caixa|kutxa)(-|$)|[a-z]bank$|^banc[ao]/;
-/** Public endings of two parts that are common enough to matter here (bbva.com.mx, barclays.co.uk). */
+/** Public endings of two parts that are common enough to matter here (santander.com.mx, barclays.co.uk). */
 const DOUBLE = /\.(com|co|org|net|gob|gov|edu|ac)\.[a-z]{2}$/;
 
 export function nameOf(host) {
