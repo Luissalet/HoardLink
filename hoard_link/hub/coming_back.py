@@ -40,6 +40,7 @@ from .. import fam_materials as fm
 from ..since import resolve_since
 from ..sqlkit import Database, dumps, loads
 from . import matter_groups as mg
+from . import own_things
 from .facets import Facet, Request, deny_anonymous
 from .since_left import SinceLeft, ready
 
@@ -146,6 +147,7 @@ class ComingBackFacet(Facet):
         self._grouped = 0.0
         self._rows: tuple[float, dict[str, dict[str, Any]]] = (0.0, {})
         self._live: Optional[tuple[int, float, dict[str, Any]]] = None
+        self._edited: Optional[dict[str, set[int]]] = None                     # worked out with the matters
         self.since = SinceLeft(self)
 
     # -- life ----------------------------------------------------------------------------------------------------------
@@ -406,7 +408,10 @@ class ComingBackFacet(Facet):
             heat[uri] += worth * math.exp(-age(day) / 9)
         fresh = {t["uri"] for t in touches if t["who"] == "auto" and t["what"] == "made" and now - t["ts"] < 14 * DAY}
         known = [self._known(r) for r in self.db.query("SELECT * FROM matters")]
+        self._edited = self._edits(touches)
+        by_hand = {u for k in known for u in k.added}
         wanted = (set(heat) | fresh | {u for k in known for u in k.added}) & (set(rows) | {r["uri"] for r in self.db.query("SELECT uri FROM places")})
+        wanted = {u for u in wanted if u in by_hand or not (rows.get(u) or {}).get("apart")}                 # what a robot gathers or a machine logs is no matter of his
         if len(wanted) > 1500:
             wanted = set(sorted(wanted, key=lambda u: -heat.get(u, 0.0))[:1500])
         nodes = {}
@@ -419,7 +424,8 @@ class ComingBackFacet(Facet):
             pair = (min(a, b), max(a, b))
             links[pair] = links.get(pair, 0.0) + weight
             reasons[pair] = why
-        groups = mg.group(nodes, links, known, reasons, sittings)
+        billed = own_things.issuers(rows.values())
+        groups = mg.group(nodes, links, known, reasons, sittings, avoid=lambda name: own_things.names_nothing(name, billed))
         self._keep(groups, now)
         self._live = None
         live = self.matters()["matters"]
@@ -428,6 +434,30 @@ class ComingBackFacet(Facet):
             self._said = said
             self.hub.events.emit("matters.changed", {"matters": [{"id": m["id"], "name": m["name"]} for m in live]}, source="hub")
         return live
+
+    @staticmethod
+    def _edits(touches: Iterable[dict[str, Any]]) -> dict[str, set[int]]:
+        """On which days the person changed each thing. Opening it is not changing it."""
+        out: dict[str, set[int]] = defaultdict(set)
+        for t in touches:
+            if t["who"] == "me" and t["what"] != "open":
+                out[t["uri"]].add(int(t["ts"] // DAY))
+        return out
+
+    def _worth(self, r: Any, rows: dict[str, dict[str, Any]], billed: set[str]) -> bool:
+        """Whether it is something being worked on: a name that says what, and things of two apps or one gone back to on
+        different days. What the person named, pinned or filled by hand always is."""
+        if r["named"] or r["pinned"] or loads(r["added"], []):
+            return True
+        if own_things.names_nothing(r["name"], billed):
+            return False
+        mine = [rows[u] for u in loads(r["members"], {}) if u in rows and not rows[u].get("apart")]
+        works = [t for t in mine if own_things.is_work(t, billed)]
+        if not works:
+            return False
+        if self._edited is None:
+            self._edited = self._edits(self.attributed(self.clock() - MEMORY_S))
+        return len({t["app"] for t in mine if not own_things.is_billed(t, billed)}) >= 2 or any(len(self._edited.get(t["uri"], ())) >= 2 for t in works)
 
     def _ages(self, now: float) -> Callable[[int], float]:
         """How long ago a day is for the person: the days they were here since, and little of the ones they were not. Two
@@ -521,6 +551,8 @@ class ComingBackFacet(Facet):
         found = self.db.query("SELECT * FROM matters ORDER BY pinned DESC, heat DESC, last DESC")
         age = self._ages(now)
         live = [r for r in found if r["closed"] is None and (r["pinned"] or age(int(r["last"] // DAY)) < (2 if r["named"] else 1) * ALIVE_DAYS and (r["named"] or r["heat"] >= .4))]
+        billed = own_things.issuers(rows.values())
+        live = [r for r in live if self._worth(r, rows, billed)]
         return {"ok": True, "matters": [self._shown(r, rows, waiting) for r in live[:max(1, limit)]],
                 "more": [{"id": r["id"], "name": r["name"], "last": r["last"]} for r in live[max(1, limit):]],
                 "closed": [{"id": r["id"], "name": r["name"], "closed": r["closed"]} for r in found if r["closed"] is not None]}

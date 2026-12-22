@@ -16,7 +16,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 #: Words that never say what something is about, in both languages.
 STOP = frozenset("""a al ante asi aun bajo cada como con contra cual cuando de del desde donde dos el ella ellas ello ellos en entre era
@@ -212,9 +212,10 @@ def _belonging(uris: list[str], edges: Any, reasons: dict[tuple[str, str], str],
 
 
 def group(things: dict[str, Thing], links: dict[tuple[str, str], float], known: Iterable[Known] = (),
-          reasons: Optional[dict[tuple[str, str], str]] = None, sittings: Iterable[Iterable[str]] = ()) -> list[Group]:
+          reasons: Optional[dict[tuple[str, str], str]] = None, sittings: Iterable[Iterable[str]] = (),
+          avoid: Callable[[str], bool] = lambda name: False) -> list[Group]:
     """The matters among ``things``, warmest first. ``links``: pair -> weight; ``reasons``: pair -> made | beside;
-    ``sittings``: what was used in each."""
+    ``sittings``: what was used in each; ``avoid``: the names that say nothing."""
     together = [s for s in (set(x) for x in sittings) if 2 <= len(s) <= MAX_SITTING]
     known = list(known)
     edges: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
@@ -288,7 +289,7 @@ def group(things: dict[str, Thing], links: dict[tuple[str, str], float], known: 
         target.heat += min(6.0, things[u].heat)
         target.last = max(target.last, things[u].last)
     out = [g for g in out if g.things]
-    _name(out, things, vocabulary, held)
+    _name(out, things, vocabulary, held, avoid)
     return sorted(out, key=lambda g: (-g.heat, g.name))
 
 
@@ -317,7 +318,7 @@ def _shape(k: Optional[Known], uris: list[str], nodes: list[str], things: dict[s
                  words=dict(sorted(words.items(), key=lambda kv: -kv[1])[:24]), closed=bool(k and k.closed))
 
 
-def _name(groups: list[Group], things: dict[str, Thing], vocabulary: Vocabulary, held: dict[str, Known]) -> None:
+def _name(groups: list[Group], things: dict[str, Thing], vocabulary: Vocabulary, held: dict[str, Known], avoid: Callable[[str], bool]) -> None:
     """The project most of it belongs to, else the words its titles share, else the title of its main thing."""
     taken = {fold(g.name) for g in groups if g.name}
     for g in sorted(groups, key=lambda g: (-g.heat, min(g.things))):
@@ -349,6 +350,7 @@ def _name(groups: list[Group], things: dict[str, Thing], vocabulary: Vocabulary,
             options.append((min(1.0, 1.6 * w / total) * rare * (1 + .32 * (len(real) - 1)) * (1.25 if proper else 1.0), raw))
         main = max(g.things, key=lambda u: (weight[u], u))
         options.append((.01, things[main].title or things[main].uri))
+        options = [o for o in options if not avoid(o[1])] or options[-1:]
         old = held.get(g.id)
         if old and old.name:                                   # it keeps its name while that name still fits
             options = [(s * 1.35 if fold(n) == fold(old.name) else s, n) for s, n in options]
