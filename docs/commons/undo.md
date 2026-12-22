@@ -36,7 +36,11 @@ record, list and undo. Worth adding:
 - `proposals.tools(…, rehearse={…})`: tools that write nothing but what `load` shows are undone completely; the others say
   `partly`.
 - `proposals.tools(…, creates={"deck_create": "deck"})`: tools that make a whole thing (otherwise a fresh ULID tells). To take
-  it away the type needs `kind(…, whole=True)`.
+  it away the type needs `kind(…, whole=True)`. A tool that may find the thing already there gives a function of its answer
+  and its arguments: the type when it made it, `""` when it wrote nothing, `None` when it changed one that was not read before (the line then says
+  that there is no record, instead of offering to delete what was there).
+- An app that only finds out what a call touches when it writes (a JSON file with everything) says how the thing was at that
+  moment: `proposals.changes.was(uri, document)` in Node, `watch.docs[uri] = document` in Python. Cook and Home do.
 - `ann(open_world=True)` on what leaves this computer. It is said before it is used (`x-undo: no` in the catalogue, `why: sent`
   in the lists).
 - `with proposals.changes.recording(tool=…, agent=…, session=…, reason=…, uris=[…]):` around the moment a background job writes.

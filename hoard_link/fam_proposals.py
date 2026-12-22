@@ -503,7 +503,7 @@ class Proposals:
     def tools(self, tools: Union[Sequence[Any], Mapping[str, Any]] = (), *, call: Optional[Callable[[Any, str, dict], Any]] = None,
               rehearse: Union[Iterable[str], Callable[[str], bool]] = (), covers: Optional[Iterable[str]] = None,
               things: Optional[Callable[..., Iterable[str]]] = None, propose: Optional[Callable[[Any, str, dict], Any]] = None,
-              says: Optional[Callable[[str, dict], str]] = None, creates: Optional[Mapping[str, str]] = None,
+              says: Optional[Callable[[str, dict], str]] = None, creates: Optional[Mapping[str, Any]] = None,
               own_undo: Iterable[str] = ()) -> None:
         """The app's tools for the interceptor. ``call(ctx, name, arguments)`` runs one (uncapped). ``rehearse`` names those
         that write nothing but the app's database. ``covers``: the tables ``load`` reflects (``*`` allowed); a rehearsal that
@@ -512,7 +512,8 @@ class Proposals:
         changes a call means, for an app that cannot rehearse: a list as for :meth:`add`, or ``{"uri", "changes"}``; None
         leaves the call to the rest. ``says(name, arguments)`` words a call stored whole for the person ("" keeps the first
         line of the tool's description). ``creates`` says which tools make a whole thing and of which type
-        (``{"deck_create": "deck"}``), so that undoing one takes that thing away (:mod:`hoard_link.fam_undo`).
+        (``{"deck_create": "deck"}``), so that undoing one takes that thing away (:mod:`hoard_link.fam_undo`); for one that may
+        find it already there, a function: ``lambda result, arguments: "deck" if result["created"] else ""``.
         ``own_undo`` names rehearsed tools that also write something ``load`` does not show (a mark, a date worked out again):
         what they did goes back with the ``undo`` of the tool, whole. An app wired
         with ``family.install_fastapi(proposals=...)`` leaves ``tools`` and

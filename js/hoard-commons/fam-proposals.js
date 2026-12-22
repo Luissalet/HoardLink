@@ -387,7 +387,8 @@ export class Proposals {
   get changes() { this.record ??= new Changes(this); return this.record; }
 
   /** The app's tools for the interceptor (see the top of this file). `call(name, args)` runs one; by default, `tool.run(tool.schema.parse(args))`.
-   * `creates` says which tools make a whole thing and of which type (`{ deck_create: "deck" }`). */
+   * `creates` says which tools make a whole thing and of which type (`{ deck_create: "deck" }`), or `(result, args) => type` for one that
+   * may find it already there. */
   tools(list, { call = null, rehearse = [], things = null, propose = null, says = null, creates = {} } = {}) {
     this.toolIndex = new Map(list.map((t) => [t.name, t]));
     this.callFn = call ?? ((name, args) => { const t = this.toolIndex.get(name); return t.run(typeof t.schema?.parse === "function" ? t.schema.parse(args) : args); });

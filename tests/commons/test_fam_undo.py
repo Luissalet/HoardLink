@@ -191,6 +191,20 @@ def test_a_write_keeps_what_it_changed_and_undoing_leaves_everything_as_it_was(w
     assert w.states()[one] == "undone"
 
 
+def test_what_was_already_there_is_never_told_as_made_by_the_call(w):
+    w.p.tools(w.listed, things=lambda name, a, result: [f"hoard://demo/deck/{result['deck_id']}"] if result else [], rehearse={"deck_open", "deck_create"},
+              creates={"deck_open": lambda result, arguments: "" if quiet else None, "deck_create": lambda result, arguments: "deck"})
+    quiet = True
+    w.write("deck_open")
+    assert w.e.lines() == []                                       # it says that it wrote nothing
+    quiet = False
+    w.write("deck_open")
+    [line] = w.e.lines()
+    assert (line["can"], line["why"]) == ("no", "no_record")       # it wrote on something nobody had read: that is said
+    w.undo(w.write("deck_create", title="Otra"))
+    assert w.doc()["title"] == "Trimestre" and len(w.app.db.query("SELECT * FROM decks")) == 1
+
+
 def test_only_a_part_of_a_write(w):
     one = w.write("slide_update", slide_id="b", title="Otro título", notes=NOTES.replace("12 %", "9 %"))
     steps = w.e.one(one)["change"]["steps"]

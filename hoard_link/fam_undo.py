@@ -653,11 +653,18 @@ class Changes:
             if watch in self._watches:
                 self._watches.remove(watch)
 
-    def _born(self, uri: str, name: str, started: float) -> bool:
+    def _makes(self, name: str, arguments: Mapping[str, Any], result: Any) -> Optional[str]:
+        """The type of thing a call made, as the app says it (``""``: the call wrote nothing)."""
+        says = getattr(self.proposals, "_creates", {}).get(name) if self.proposals is not None else None
+        return says(result if isinstance(result, Mapping) else {}, arguments) if callable(says) else says
+
+    def _born(self, uri: str, name: str, started: float, arguments: Mapping[str, Any], result: Any) -> bool:
         """The call made this thing: the app says so, or its id carries a time after the call began."""
         kind, ident = _parse(uri)[1:]
-        if self.proposals is not None and getattr(self.proposals, "_creates", {}).get(name) == kind:
+        if self._makes(name, arguments, result) == kind:
             return True
+        if callable(getattr(self.proposals, "_creates", {}).get(name)):        # the app looked at the answer: that thing was there
+            return False
         return is_ulid(ident) and (id_time(ident) or 0) >= started - CLOCK_SLACK_S
 
     def end(self, watch: Optional[Watch], name: str, arguments: Mapping[str, Any], result: Any) -> dict[str, Any]:
@@ -672,10 +679,12 @@ class Changes:
             steps: list[dict[str, Any]] = []
             titles: dict[str, str] = {}
             after: dict[str, Any] = {}
+            missed = False
             for uri in list(dict.fromkeys([*watch.docs, *self._touched(name, arguments, result)])):
                 old = watch.docs.get(uri)
                 if uri not in watch.docs:
-                    if not self._born(uri, name, watch.started):
+                    if not self._born(uri, name, watch.started, arguments, result):
+                        missed = missed or self._makes(name, arguments, result) != ""
                         continue
                     old = MISSING
                 new = after[uri] = self._read(uri)
@@ -695,7 +704,7 @@ class Changes:
             self.drop(watch)
         if watch.session:
             self._remember(watch.session, [*titles, *(u for u in watch.docs if u not in titles)])
-        return {**out, **self._packed(steps, most=MAX_STEPS), "titles": titles, "seen": "all" if self._trusted(name) else "part" if steps else "none"}
+        return {**out, **self._packed(steps, most=MAX_STEPS), "titles": titles, "seen": "all" if self._trusted(name) and not missed else "part" if steps else "none"}
 
     def _packed(self, steps: list[dict[str, Any]], *, most: int = 0) -> dict[str, Any]:
         """The steps as a journal line keeps them; long ones go to a file and the line keeps how they begin."""

@@ -5,8 +5,10 @@
 //
 // An app with proposals has nothing to write: makeAgentRoutes({ ..., proposals }) records and serves the routes. Worth adding:
 //   proposals.tools(TOOLS, { rehearse: [...], creates: { deck_create: "deck" } });   // tools that make a whole thing
+//   creates: { note_keep: (result) => (result.created ? "note" : "") }               // one that may find it already there: "" wrote nothing, null it is not known
 //   await proposals.changes.recording({ tool, agent, session, reason, uris }, async () => { ... });   // a background job
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -123,6 +125,8 @@ const shown = (v) => { const t = typeof v === "string" ? v : JSON.stringify(v) ?
 const short = (step) => ({ ...Object.fromEntries(["uri", "op", "path", "label", "whole"].filter((k) => k in step).map((k) => [k, step[k]])), cut: true,
   ...Object.fromEntries(["before", "after"].filter((k) => step[k] !== undefined).map((k) => [k, shown(step[k])])) });
 
+const running = new AsyncLocalStorage();            // the watch of the call this code runs for
+
 export class Changes {
   constructor(proposals) { Object.assign(this, { proposals, watches: new Set(), recent: new Map() }); }
 
@@ -169,20 +173,30 @@ export class Changes {
 
   drop(watch) { this.watches.delete(watch); }
 
-  born(uri, name, started) {
+  /** For an app that only knows what a call touches when it writes: `uri` was `doc` until now (null or undefined, not there). */
+  was(uri, doc) {
+    const watch = running.getStore();
+    if (watch && !watch.docs.has(uri)) watch.docs.set(uri, doc === null ? MISSING : plain(doc));
+  }
+
+  born(uri, name, started, args, result) {
     const [, , , kind, id] = uri.split("/").map(decodeURIComponent);
-    if (this.proposals.creates?.[name] === kind) return true;
+    if (this.makes(name, args, result) === kind) return true;
+    if (typeof this.proposals.creates?.[name] === "function") return false;           // the app looked at the answer: that thing was there
     return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(id) && [...id.slice(0, 10).toUpperCase()].reduce((n, c) => n * 32 + "0123456789ABCDEFGHJKMNPQRSTVWXYZ".indexOf(c), 0) >= started - SLACK_MS;
   }
+
+  /** The type of thing a call made, as the app says it ("": the call wrote nothing). */
+  makes(name, args, result) { const says = this.proposals.creates?.[name]; return typeof says === "function" ? says(isObject(result) ? result : {}, args ?? {}) ?? null : says ?? null; }
 
   /** What the write changed, ready for its line. */
   async end(watch, name, args, result, annotations = {}) {
     const out = annotations?.openWorldHint ? { outside: true } : {};
     if (!watch) return { ...out, seen: "none" };
-    const steps = []; const titles = {};
+    const steps = []; const titles = {}; let missed = false;
     try {
       for (const uri of new Set([...watch.docs.keys(), ...this.things(name, args, result)])) {
-        if (!watch.docs.has(uri) && !this.born(uri, name, watch.started)) continue;
+        if (!watch.docs.has(uri) && !this.born(uri, name, watch.started, args, result)) { missed ||= this.makes(name, args, result) !== ""; continue; }
         const old = watch.docs.get(uri); const now = await this.read(uri);
         const found = stepsBetween(old, now, uri, this.proposals.kindOf(uri).kind.whole);
         for (const step of found) step.label = this.proposals.label(uri, step.path, step.op === "delete" || now === MISSING ? old : now);
@@ -191,7 +205,7 @@ export class Changes {
       for (const other of this.watches) if (other !== watch) for (const s of steps) if (other.docs.has(s.uri)) other.docs.set(s.uri, forward(other.docs.get(s.uri), s));
     } finally { this.drop(watch); }
     if (watch.session) this.remember(watch.session, [...Object.keys(titles), ...[...watch.docs.keys()].filter((u) => !(u in titles))]);
-    return { ...out, ...this.packed(steps, MAX_STEPS), titles, seen: this.proposals.rehearse(name) ? "all" : steps.length ? "part" : "none" };
+    return { ...out, ...this.packed(steps, MAX_STEPS), titles, seen: this.proposals.rehearse(name) && !missed ? "all" : steps.length ? "part" : "none" };
   }
 
   /** The steps as a line keeps them; long ones go to a file and the line keeps how they begin. */
@@ -219,7 +233,7 @@ export class Changes {
   /** Around the moment a background job writes: what changes in `uris` is recorded as that agent's. */
   async recording({ tool, uris, agent = "", session = "", reason = "" }, work) {
     const watch = await this.begin(tool, {}, { uris }); const t0 = Date.now();
-    try { return await work(); } finally {
+    try { return await (watch ? running.run(watch, work) : work()); } finally {
       const seen = await this.end(watch, tool, {}, null).catch(() => ({}));
       if (seen.changes) this.append({ kind: "write", tool, agent, session, reason: masked(reason).slice(0, 300), ok: true, ms: Date.now() - t0, objects: [], undoable: false, ...seen, seen: "all" });
     }
@@ -253,7 +267,7 @@ export class Changes {
     if (annotations?.readOnlyHint) { this.looked(name, args, session || agent); return run(); }
     const t0 = Date.now(); const given = plain(args); let watch = null; let result; let error = null;
     try { watch = await this.begin(name, given, { session: session || agent }); } catch { /* its line will say it was not seen */ }
-    try { result = await run(); } catch (e) { error = e; }
+    try { result = await (watch ? running.run(watch, run) : run()); } catch (e) { error = e; }
     try {
       await this.note(watch, name, given, plain(result), { agent, session, reason, ok: !error, error: error ? String(error.message ?? error) : "", ms: Date.now() - t0, annotations });
     } catch (e) { this.drop(watch); console.error(`the changes of ${name} could not be recorded:`, e?.message ?? e); }

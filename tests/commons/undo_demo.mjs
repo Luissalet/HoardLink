@@ -43,9 +43,19 @@ const tools = [
   { name: "deck_save", description: "Write a deck whole.", annotations: w, run: async ({ deck_id, document }) => { await later(() => 0); db.tx(() => { app.drop(deck_id); app.make(document, deck_id); }); return { ok: true }; } },
   { name: "slide_update", description: "Edit a slide.", annotations: w, run: ({ slide_id, title, notes }) => { if (title === "") throw Object.assign(new Error("A slide needs a title."), { code: "invalid", status: 400, expose: true });
     if (title !== undefined) db.run("UPDATE slides SET title = ? WHERE id = ?", title, slide_id); if (notes !== undefined) db.run("UPDATE slides SET notes = ? WHERE id = ?", notes, slide_id); return { slide_id }; } },
+  { name: "deck_keep", description: "Keep a deck by its title.", annotations: w, run: ({ title, rename }) => {
+    const had = db.get("SELECT id FROM decks WHERE title = ?", title)?.id;
+    if (had && rename) db.run("UPDATE decks SET title = ? WHERE id = ?", rename, had);
+    return { deck_id: had ?? app.make({ title, slides: [] }), action: !had ? "created" : rename ? "renamed" : "already" };
+  } },
+  { name: "decks_tidy", description: "Write every title in capitals.", annotations: w, run: async () => {
+    await later(() => 0);
+    for (const { id } of db.all("SELECT id FROM decks")) { p.changes.was(p.uri("deck", id), app.load(id)); db.run("UPDATE decks SET title = upper(title) WHERE id = ?", id); }
+    return { ok: true };
+  } },
   { name: "deck_send", description: "Send it.", annotations: { ...w, openWorldHint: true }, run: async () => ({ sent: true }) },
 ];
-p.tools(tools, { rehearse: ["slide_update", "deck_create"], creates: { deck_create: "deck" }, things: (_name, a, result) => [a.deck_id ?? result?.deck_id ?? (a.slide_id && deckOf(a.slide_id))].filter(Boolean).map((id) => p.uri("deck", id)) });
+p.tools(tools, { rehearse: ["slide_update", "deck_create", "deck_keep"], creates: { deck_create: "deck", deck_keep: (r) => ({ created: "deck", already: "" })[r.action] ?? null }, things: (_name, a, result) => [a.deck_id ?? result?.deck_id ?? (a.slide_id && deckOf(a.slide_id))].filter(Boolean).map((id) => p.uri("deck", id)) });
 
 const routes = [];
 const web = { get: (r, h) => routes.push(["GET", r, h]), post: (r, h) => routes.push(["POST", r, h]) };

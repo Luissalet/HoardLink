@@ -135,6 +135,30 @@ def test_a_whole_thing_made_or_removed_and_what_left_the_computer(app):
     assert a.engine.rows()[-1]["ok"] is False and a.last()["tool"] == "deck_send"       # it is written down, and it changed nothing
 
 
+def test_what_was_already_there_is_never_told_as_made_by_the_call(app):
+    a = app()
+    a.call("deck_keep", title="Trimestre")
+    assert a.engine.lines() == []                                                       # it was there, and nothing was written
+    a.call("deck_keep", title="Trimestre", rename="Primer trimestre", session="run-2")
+    line = a.last()
+    assert (line["steps"], line["can"], line["why"]) == ([], "no", "no_record") and a.doc()["title"] == "Primer trimestre"
+    made = a.call("deck_keep", title="Otra")["deck_id"]
+    a.engine.apply("uno", {"ids": [a.last()["id"]]})
+    assert a.doc(f"hoard://demo/deck/{made}") is None and a.doc()["title"] == "Primer trimestre"
+
+
+@pytest.mark.parametrize("slow", [False, True])
+def test_an_app_can_say_how_a_thing_was_when_it_writes(app, slow):
+    a = app(slow=slow)
+    other = a.call("deck_create", title="Borrador")["deck_id"]
+    a.call("decks_tidy")
+    line = a.last()
+    assert {(s["uri"], s["path"], s["before"], s["after"]) for s in line["steps"]} == {
+        (URI, "title", "Trimestre", "TRIMESTRE"), (f"hoard://demo/deck/{other}", "title", "Borrador", "BORRADOR")}
+    a.engine.apply("uno", {"ids": [line["id"]]})
+    assert (a.doc()["title"], a.doc(f"hoard://demo/deck/{other}")["title"]) == ("Trimestre", "Borrador")
+
+
 def test_a_long_document_goes_through_and_its_steps_live_beside_the_journal(app):
     a = app()
     long = " ".join(f"Frase número {i} del capítulo, con su cola propia." for i in range(6000))
