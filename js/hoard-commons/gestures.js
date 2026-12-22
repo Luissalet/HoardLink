@@ -1465,7 +1465,7 @@ export async function begin(p, { things = null, into = p.into, args = null } = {
   if (p.act === 'shortcut') { shortcut(p.id.replace(/^shortcuts:/, ''), list, p.does); return; }
   if (p.act === 'open') {
     if (!info.hub && String(p.path || '').startsWith('#')) { location.hash = p.path; return; }
-    const at = await ask('/api/can/start', { method: 'POST', body: { id: 'open', app: p.app, path: p.path || '', mode: openMode(), ...(p.path ? {} : { uri: list[0]?.uri || p.uri }) } }); arrive(at); return;
+    const at = await ask('/api/can/start', { method: 'POST', body: { id: 'open', app: p.app, path: p.path || '', mode: openMode(), ...(p.path ? {} : { uri: p.uri || list[0]?.uri }) } }); arrive(at); return;
   }
   args = args || p.args || null;                                              // what the sentence already said
   if (!args && asks.some((a) => a.required)) { palette({ things: list, form: { to_label: p.does, asks, submit: (more) => begin(p, { things: list, into, args: more }) } }); return; }

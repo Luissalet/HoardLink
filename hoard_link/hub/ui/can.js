@@ -45,7 +45,7 @@
     const {now, into, out, go, trying, key} = c, given = c.args || p.args || {}, missing = (p.asks || []).filter(a => a.required && !given[a.arg]);
     if (p.act === 'open') {
       if (String(p.path || '').startsWith('#')) { location.hash = p.path; return; }
-      go.disabled = true; const r = await T.api('/api/can/start', {id: 'open', app: p.app, path: p.path, mode: G?.openMode?.(), ...(p.path ? {} : {uri: now?.uri || p.uri})}); go.disabled = false;
+      go.disabled = true; const r = await T.api('/api/can/start', {id: 'open', app: p.app, path: p.path, mode: G?.openMode?.(), ...(p.path ? {} : {uri: p.uri || now?.uri})}); go.disabled = false;
       if (!r.ok) fail(out, L(r.error)); else G?.arrive?.(r);
       return;
     }

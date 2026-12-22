@@ -91,7 +91,7 @@ goes in the manifest, one to three per app:
 
 - `says`: up to 120 characters, from one person to another. No technical names.
 - `try`: `{tool, app?, with?, args?}` (a tool of `accepts` or `delivers`; `with` is a type or `app/kind` to try it on), `{open: "/#/route"}`
-  (a page of the app, or `#hub/…`; with `with`, `$id` and `$uri` in it are the last thing of his of that kind) or `{ask: {es, en}, with?}`. A note whose
+  (a page of the app, `#hub/…`, or a family address such as `hoard://writer/project/$id#engine/play`; with `with`, `$id` and `$uri` in it are the last thing of his of that kind) or `{ask: {es, en}, with?}`. A note whose
   tool is not installed is not told. `apps`: others that have to be there. `image`: an address.
 - The Hub's own go in `hoard_link/_data/news.json`, in the same shape with `app`.
 

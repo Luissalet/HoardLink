@@ -271,7 +271,10 @@ class News:
         card = self.can.card(cat, his) if his else None
         path = str(note["try"].get("open") or "")
         path = path[1:] if item["app"] == "hub" and path.startswith("/#") else path
-        if path.startswith(("/", "#")) and (card or "$" not in path):
+        if path.startswith(("hoard://", "$uri")) and (card or "$" not in path):      # a place inside a thing: its app knows how to get there
+            spot = fm.parse_uri(card["uri"]) if card else None
+            item["example"] = {"act": "open", "app": item["app"], "path": "", "with": card, "uri": path.replace("$id", spot.id).replace("$uri", card["uri"]) if spot else path}
+        elif path.startswith(("/", "#")) and (card or "$" not in path):
             spot = fm.parse_uri(card["uri"]) if card else None
             item["example"] = {"act": "open", "app": item["app"], "path": path.replace("$id", quote(spot.id, safe="")).replace("$uri", quote(card["uri"], safe="")) if spot else path, "with": card}
         elif _both(note["try"].get("ask")):

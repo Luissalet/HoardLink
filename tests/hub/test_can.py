@@ -364,10 +364,11 @@ def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
     assert can.news.rows()["news"] == [] and [n["seen"] for n in can.news.rows(q="maqueta")["news"]] == [True]
     assert can.news.add({"says": ""})["ok"] is False
     can.news.add({"app": "book", "id": "walk", "says": says("Pasea por el mapa"), "try": {"open": "/#/maps/$id", "with": "book/map"}})
+    can.news.add({"app": "book", "id": "inside", "says": says("Entra en la leyenda del mapa"), "try": {"open": "$uri#legend", "with": "book/map"}})
     can.news.add({"app": "hub", "id": "undo", "says": says("Deshaz lo que hicieron los agentes"), "try": {"open": "#hub/changes"}})
     can.news.add({"app": "book", "id": "none", "says": says("Una página de algo que no tiene"), "try": {"open": "/#/x/$id", "with": "book/nothing"}})
     told = {n["id"]: n["example"] for n in can.news.rows(limit=9)["news"]}
-    assert told["book:walk"]["path"] == "/#/maps/m1" and told["book:walk"]["with"]["title"] == "Costa de Valdehierro" and told["hub:undo"]["path"] == "#hub/changes" and "book:none" not in told
+    assert told["book:walk"]["path"] == "/#/maps/m1" and told["book:walk"]["with"]["title"] == "Costa de Valdehierro" and told["hub:undo"]["path"] == "#hub/changes" and told["book:inside"]["uri"] == "hoard://book/map/m1#legend" and "book:none" not in told
     opened = can.begin({"id": "open", "app": "book", "path": "/#/maps/m1"})
     assert opened["ok"] and opened["url"].endswith("/#/maps/m1") and can.begin({"id": "open", "app": "book", "path": "javascript:x"})["ok"] is False
 

@@ -10,7 +10,7 @@
   "try": {"tool": "cut_open"}, "words": "partir cortar figura piezas pasador iman rotula soporte cama encaje parts dowel magnet"},
  {"app": "writer", "id": "play-your-novel", "since": "2026-12-22", "weight": 2.1,
   "says": {"es": "Tu novela se puede jugar: eres uno de sus personajes y los demás tienen sus propios planes", "en": "Your novel can be played: you are one of its characters and the others have plans of their own"},
-  "try": {"open": "/project/$id/play", "with": "writer/project"}, "words": "jugar partida rol aventura dados game rpg"},
+  "try": {"open": "hoard://writer/project/$id#engine/play", "with": "writer/project"}, "words": "jugar partida rol aventura dados game rpg"},
  {"app": "hermes", "id": "travel-notebook", "since": "2026-12-22", "weight": 2.0,
   "says": {"es": "En el viaje, deja fotos, voz y notas en el cuaderno: cada noche te espera hecha la página del día", "en": "On the trip, leave photos, voice and notes in the notebook: the page of the day is ready every night"},
   "try": {"open": "/cuaderno/"}, "words": "viaje cuaderno diario fotos movil sin red travel diary journal"},
