@@ -69,7 +69,7 @@ const TEXT = {
 const TYPES = {
   text: ['Texto', 'Text'], quote: ['Cita', 'Quote'], document: ['Documento', 'Document'], deck: ['Presentación', 'Presentation'], table: ['Tabla', 'Table'], image: ['Imagen', 'Image'],
   audio: ['Audio', 'Audio'], video: ['Vídeo', 'Video'], voice: ['Voz', 'Voice'], mesh: ['Pieza 3D', '3D model'], print: ['Impresión', 'Print job'], page: ['Página', 'Page'], link: ['Enlace', 'Link'],
-  code: ['Código', 'Code'], design: ['Diseño', 'Design'], style: ['Estilo', 'Style'], character: ['Personaje', 'Character'], place: ['Lugar', 'Place'], task: ['Tarea', 'Task'],
+  code: ['Código', 'Code'], design: ['Diseño', 'Design'], miniapp: ['Miniapp', 'Mini app'], style: ['Estilo', 'Style'], character: ['Personaje', 'Character'], place: ['Lugar', 'Place'], task: ['Tarea', 'Task'],
   deadline: ['Plazo', 'Deadline'], contact: ['Persona', 'Contact'], expense: ['Gasto', 'Expense'], product: ['Producto', 'Product'], item: ['Objeto', 'Item'], recipe: ['Receta', 'Recipe'],
   game: ['Juego', 'Game'], card: ['Tarjeta', 'Card'], model: ['Modelo', 'Model'], data: ['Datos', 'Data'],
 };
@@ -78,7 +78,7 @@ const ALSO = {
   text: 'escrito nota parrafo markdown write', document: 'pdf word docx papel informe carta report paper', deck: 'diapositivas powerpoint pptx slides charla', table: 'hoja excel csv datos spreadsheet cifras',
   image: 'foto dibujo ilustracion picture photo render retrato', audio: 'sonido grabacion mp3 leer voz alta escuchar podcast sound read aloud', video: 'pelicula clip mp4 movie animacion', voice: 'hablar locutor narrator',
   mesh: 'modelo figura pieza stl 3d malla escultura imprimir print figure', print: 'imprimir laminar gcode slice impresora printer', page: 'web articulo article', link: 'url web marcador bookmark',
-  code: 'programa script', design: 'pantalla interfaz mockup ui', style: 'paleta colores palette', character: 'protagonista hero persona', place: 'mapa map sitio', task: 'tareas pendiente todo hacer',
+  code: 'programa script', design: 'pantalla interfaz mockup ui', miniapp: 'app aplicacion herramienta contador tool counter', style: 'paleta colores palette', character: 'protagonista hero persona', place: 'mapa map sitio', task: 'tareas pendiente todo hacer',
   deadline: 'plazos fecha calendario cita calendar date vencimiento', contact: 'contacto persona gente people', expense: 'factura recibo gasto pago invoice bill', product: 'envio pedido compra order parcel',
   item: 'cosa casa inventario stock', recipe: 'cocina comida cook', game: 'partida combate play', card: 'estudiar flashcard repaso study', model: 'ia entrenar training', data: 'json zip',
 };
@@ -125,7 +125,7 @@ const ICONS = {
   text: 'M3 3.5h10M3 6.5h10M3 9.5h10M3 12.5h6', document: 'M4 2h5.5L12 4.5V14H4zM9.5 2v2.5H12M6 8h4M6 10.5h4', audio: 'M2 8h1.5M5 5v6M7.5 3v10M10 5.5v5M12.5 7v2M14 8h.1',
   mesh: 'M8 1.8 13.5 5v6L8 14.2 2.5 11V5zM2.5 5 8 8.2 13.5 5M8 8.2v6', table: 'M2.5 3h11v10h-11zM2.5 6.3h11M2.5 9.6h11M6.5 3v10', image: 'M2.5 3h11v10h-11zM2.8 11.5 6.2 8l2.3 2.3L10.3 8.5l3 3M10.5 5.7h.1',
   video: 'M2.5 3.5h11v9h-11zM6.8 6v4l3.2-2z', link: 'M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8',
-  deck: 'M2 3h12v7.5H2zM8 10.5V13M5.5 13.5h5', task: 'M2.5 4.5 3.7 5.7 6 3.3M2.5 11l1.2 1.2L6 9.8M8.5 4.5h5M8.5 11h5', design: 'M2 2.5h5v3.5H2zM9 10h5v3.5H9zM4.5 6v5.8H9M11.5 10V4.2H7',
+  deck: 'M2 3h12v7.5H2zM8 10.5V13M5.5 13.5h5', task: 'M2.5 4.5 3.7 5.7 6 3.3M2.5 11l1.2 1.2L6 9.8M8.5 4.5h5M8.5 11h5', design: 'M2 2.5h5v3.5H2zM9 10h5v3.5H9zM4.5 6v5.8H9M11.5 10V4.2H7', miniapp: 'M2.5 2.5h11v11h-11zM2.5 5.5h11M5 8.5h2.5M5 11h2.5M10 8.5h1.5V11H10z',
   product: 'M2 5l6-3 6 3v6l-6 3-6-3zM2 5l6 3 6-3M8 8v6M5 3.5l6 3', deadline: 'M2.5 3.5h11v10h-11zM2.5 6.5h11M5.5 2v2.5M10.5 2v2.5M8 8.5v2l1.5 1', print: 'M2.5 13.5h11M4 11h8M5 8.5h6M8 2v3.5M6.5 5.5h3L8 7z',
   chart: 'M2.5 2.5v11h11M5.5 11V8M8.5 11V5M11.5 11V6.5', person: 'M8 2.5a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4M2.8 13.5c.4-2.7 2.4-4.2 5.2-4.2s4.8 1.5 5.2 4.2', place: 'M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14zM8 5v3',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5', note: 'M10.5 2.5l3 3-7.5 7.5H3v-3z', search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9M10.3 10.3l3.2 3.2', x: 'M4 4l8 8M12 4l-8 8', next: 'M6 3.5 10.5 8 6 12.5', previous: 'M10 3.5 5.5 8 10 12.5',

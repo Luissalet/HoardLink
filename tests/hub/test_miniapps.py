@@ -45,13 +45,13 @@ class Faustus:
                 outer.asked.append(("GET", self.path, self.headers.get("Authorization")))
                 q = parse_qs(u.query)
                 if u.path == "/api/family/things":
-                    rows = [{"uri": f"hoard://faustus/miniapp/{a['id']}", "kind": "miniapp", "type": "design", "title": a["name"], "summary": a["summary"], "updated": "2026-12-22T01:00:00Z",
-                             "revision": a.get("rev", "1.0"), "formats": ["design/html", "data/json"]} for a in outer.apps.values()]
+                    rows = [{"uri": f"hoard://faustus/miniapp/{a['id']}", "kind": "miniapp", "type": "miniapp", "title": a["name"], "summary": a["summary"], "updated": "2026-12-22T01:00:00Z",
+                             "revision": a.get("rev", "1.0"), "formats": ["miniapp/html", "table/csv", "data/json"]} for a in outer.apps.values()]
                     if q.get("uri"):
                         rows = [r for r in rows if r["uri"] == q["uri"][0]]
                     return self.out({"ok": True, "v": 1, "app": "faustus", "things": rows, "more": False})
                 if u.path == "/api/family/things/preview":
-                    return self.out({"ok": True, "v": 1, "uri": q["uri"][0], "title": "Lavadoras", "type": "design", "revision": "1.0",
+                    return self.out({"ok": True, "v": 1, "uri": q["uri"][0], "title": "Lavadoras", "type": "miniapp", "revision": "1.0",
                                      "blocks": [{"as": "image", "src": "/api/family/things/asset?uri=x&n=0", "alt": "Lavadoras", "width": 420, "height": 640}]})
                 if u.path == "/api/family/things/asset" or u.path.endswith("/icon.png"):
                     return self.out(PNG, kind="image/png")

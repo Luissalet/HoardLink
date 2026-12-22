@@ -11,7 +11,7 @@ import {Time} from '/ui/map_time.js';
 export const span = s => { s = Math.max(0, Math.round(s || 0)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min` : `${Math.floor(s / 86400)} ${tr('d', 'd')}`; };
 export const gb = mb => num(mb / 1024, mb < 102400 ? 1 : 0);
 const hhmm = t => new Date(t * 1000).toLocaleTimeString(tr('es-ES', 'en-GB'), {hour: '2-digit', minute: '2-digit'});
-const RATIO = {text: .78, document: .75, deck: 1.78, table: 1.5, image: 1.4, audio: 2.7, video: 1.78, voice: 1.6, mesh: 1.3, print: 1.3, page: .78, design: 1.6, style: 1.6, character: .9, recipe: .78};
+const RATIO = {text: .78, document: .75, deck: 1.78, table: 1.5, image: 1.4, audio: 2.7, video: 1.78, voice: 1.6, mesh: 1.3, print: 1.3, page: .78, design: 1.6, miniapp: .7, style: 1.6, character: .9, recipe: .78};
 export const ratioOf = t => Math.min(2.8, Math.max(.6, t.r || RATIO[String(t.w || '').split('/')[0]] || 1.35));
 export const bar = (v, neutral = true) => `<div class="h-prog ${neutral ? 'h-neutro' : ''}" style="--v:${Math.max(0, Math.min(1, v || 0)).toFixed(3)}"></div>`;
 /** «a el Hub» is «al Hub». */

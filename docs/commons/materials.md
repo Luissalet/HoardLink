@@ -41,6 +41,7 @@ The vocabulary is closed. A material is written `type` or `type/format` (`mesh`,
 | `link` | web address | `url` |
 | `code` | code or project | `text`, `zip`, `json` |
 | `design` | screen, canvas or interface | `html`, `json`, `svg`, `png` |
+| `miniapp` | a small app made in Faustus | `html` |
 | `style` | palette, typography, style | `json`, `css` |
 | `character` | character | `json` |
 | `place` | place, map, route | `geojson`, `json`, `gpx` |

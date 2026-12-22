@@ -43,7 +43,7 @@ _ASKED = re.compile(r"^\W*(?:(?:hazme|haz|h[aá]game|cr[eé]ame|crea|m[oó]ntame
 #: What Faustus holds and takes, as its manifest would say it (docs/commons/materials.md).
 MATERIALS = {
     "v": 1,
-    "things": [{"kind": KIND, "type": "design", "label": {"es": "Miniapp", "en": "Mini app"}, "formats": ["design/html", "data/json"]}],
+    "things": [{"kind": KIND, "type": KIND, "label": {"es": "Miniapp", "en": "Mini app"}, "formats": ["miniapp/html", "table/csv", "data/json"]}],
     "accepts": [{
         "type": ["table", "data/json", "item/json", "recipe/json", "game/json", "character/json", "place/json", "task/json", "expense/json", "product/json", "text/markdown", "text/plain"],
         "id": "miniapp", "tool": "hub_miniapp_make", "args": {"uris": ["$uri?"], "context": "$text"},

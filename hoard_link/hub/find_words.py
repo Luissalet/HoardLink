@@ -133,7 +133,7 @@ _TYPE_WORDS = {
     "link": "enlace link url", "recipe": "receta recipe plato cocinar", "contact": "contacto persona telefono contact", "expense": "gasto pago pague cobro costo coste compra expense payment paid cost",
     "deadline": "plazo vencimiento cita caduca deadline", "task": "tarea pendiente recordatorio task todo", "character": "personaje character protagonista", "place": "lugar mapa place map viaje trip",
     "product": "pedido paquete envio order parcel shipment", "game": "juego partida game videojuego", "card": "tarjetas cards flashcards", "item": "objeto trasto item",
-    "design": "diseno lienzo design mockup", "style": "paleta colores palette tipografia", "code": "codigo programa script code",
+    "design": "diseno lienzo design mockup", "miniapp": "miniapp app aplicacion herramienta tool", "style": "paleta colores palette tipografia", "code": "codigo programa script code",
 }
 TYPE_WORDS: dict[str, dict[str, float]] = {}
 for _type, _said in _TYPE_WORDS.items():

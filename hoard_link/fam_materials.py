@@ -73,6 +73,7 @@ TYPES: dict[str, tuple[str, str, tuple[str, ...]]] = {
     "link": ("Enlace", "Link", ("url",)),
     "code": ("Código", "Code", ("text", "zip", "json")),
     "design": ("Diseño", "Design", ("html", "json", "svg", "png", "zip")),
+    "miniapp": ("Miniapp", "Mini app", ("html",)),
     "style": ("Estilo", "Style", ("json", "css")),
     "character": ("Personaje", "Character", ("json",)),
     "place": ("Lugar", "Place", ("geojson", "json", "gpx", "kml")),
