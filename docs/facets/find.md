@@ -38,7 +38,8 @@ It is filled by one thread at the lowest priority:
 The index is made of what the apps hold: when its tables change shape it is made again by itself, and only what was picked stays. A thing that
 cannot be read or kept is tried again an hour later and the others go on.
 
-After each step it rests four times what the step took, and it stops while somebody searches or the processor is above 60 %. The encoder and
+After each step it rests four times what the step took, and it stops while somebody searches or the processor is above 60 %
+(`HOARD_FIND_BUSY_CPU`); on a computer that is always busy it still goes on five seconds of every twenty. The encoder and
 the vectors leave the memory after 15 minutes without use.
 
 ## Ranking

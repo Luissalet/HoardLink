@@ -116,6 +116,8 @@ class FindFacet(Facet):
         self._last_search = 0.0
         self._last_use = 0.0
         self._stepped = 0.0
+        self._go_on = 0.0
+        self._turn = False
         self._first_bare = 0.0
         self._memory_at = 0.0
         self._looked_at = 0.0
@@ -192,10 +194,14 @@ class FindFacet(Facet):
         now = time.monotonic()
         if now - self._last_search < AFTER_SEARCH_S:
             return True
+        if now < self._go_on:
+            return False
         try:
             import psutil
-            if psutil.cpu_percent(None) > BUSY_CPU and now - self._stepped < STARVED_S:
-                return True
+            if psutil.cpu_percent(None) > BUSY_CPU:
+                if now - self._stepped < STARVED_S:
+                    return True
+                self._go_on = now + STARVED_S / 4
         except Exception:  # noqa: BLE001
             pass
         self._stepped = now
@@ -210,7 +216,9 @@ class FindFacet(Facet):
         if self.busy():
             self.closing.wait(3.0)
             return True
-        for piece in (self._all_things, self._linked_names, self._whole_lists, self._content, self._memory, self._meaning, self._seen_previews):
+        self._turn = not self._turn                                  # content and meaning take turns: neither waits for all of the other
+        content = (self._content, self._memory)
+        for piece in (self._all_things, self._linked_names, self._whole_lists, *((*content, self._meaning) if self._turn else (self._meaning, *content)), self._seen_previews):
             if piece():
                 return True
         self._rest()

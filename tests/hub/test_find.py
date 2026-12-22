@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import time
 from datetime import date
 
 import pytest
@@ -259,6 +260,19 @@ def test_a_thing_that_cannot_be_kept_does_not_stop_the_others(family, monkeypatc
         except ZeroDivisionError:
             pass
     assert find.status()["unread"] == 1
+
+
+def test_on_a_busy_computer_it_works_a_little_now_and_then(family, monkeypatch):
+    psutil = pytest.importorskip("psutil")
+    find = family[0].facet("find")
+    monkeypatch.setattr(psutil, "cpu_percent", lambda *_: 99.0)
+    assert not find.busy() and not find.busy()                             # a few seconds of steps
+    find._go_on = 0.0
+    assert find.busy()                                                     # and then it stands aside
+    monkeypatch.setattr(psutil, "cpu_percent", lambda *_: 5.0)
+    assert not find.busy()
+    find._last_search = time.monotonic()
+    assert find.busy()
 
 
 def test_which_thing_is_it(family):
