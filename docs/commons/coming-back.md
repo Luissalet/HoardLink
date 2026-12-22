@@ -29,7 +29,8 @@ stop();                                  // on leaving the thing; hiding or clos
   `TODO`, `[completar: …]` and headings with nothing under them count as left to do.
 - `did: () => ({ text: { es, en } })` replaces the comparison where there is no text (a model, a canvas).
 - `tell: false` leaves the notice out. `<hoard-place uri="hoard://…"></hoard-place>` says the same in a line of the page, with
-  «Go back there» and what was open beside it, and takes the place of the notice. `after="2"` is the days it waits for.
+  «Go back there» and what was open beside it, and takes the place of the notice. `after="2"` is the days it waits for. In a
+  page with `<hoard-related>` it is already in the margin (`margin.md`).
 - `hoard-place-back` `{uri, view}` on `document`: the person asked to go back there.
 - Without a page: `POST /api/places` with the app's token (`fam_place.left(...)`, `placeLeft({...})`).
 - A page turns it off with `data-hoard-place="off"` on `<html>`.

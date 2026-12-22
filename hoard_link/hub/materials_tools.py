@@ -237,7 +237,7 @@ def lineage(facet: Any, a: dict[str, Any]) -> dict[str, Any]:
     def row(m: dict[str, Any], side: str) -> dict[str, Any]:
         end = m["source"] if side == "from" else m["result"]
         return {"uri": end.get("uri"), "path": end.get("path") if not end.get("uri") else None, "title": end.get("title"), "type": end.get("type"),
-                "how": str(m.get("route") or "").rsplit(">", 1)[-1], "outdated": m.get("outdated") or None, "gone": end.get("gone") or None,
+                "how": str(m.get("route") or "").rsplit(">", 1)[-1], "outdated": m.get("outdated") or None, "offer": m.get("offer"), "gone": end.get("gone") or None,
                 "at": m.get("made_at"), side: [row(x, side) for x in m.get(side) or []]}
     return lean({"ok": True, "uri": answer.get("uri"), "title": answer.get("title"), "from": [row(m, "from") for m in answer.get("from") or []],
                  "made": [row(m, "made") for m in answer.get("made") or []]})

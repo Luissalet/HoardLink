@@ -480,6 +480,7 @@ class MaterialsFacet(Facet):
     def _shown(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         made = self.rows("SELECT m.*, s.revision AS now_rev, s.traits AS now_traits FROM made m LEFT JOIN things s ON s.uri=m.source_uri WHERE m.whole=1 "
                          "AND m.replaced_by IS NULL AND m.offer IN ('', 'kept') ORDER BY m.id") if rows else []
+        remade = self._remade() if made else set()
         aspects = {r["uri"]: r["aspect"] for r in self.rows("SELECT uri, aspect FROM previews WHERE aspect IS NOT NULL")} if rows else {}
         states = {app: self.status(app) for app in {r["app"] for r in rows}}
         origin, behind = {}, {}
@@ -487,7 +488,7 @@ class MaterialsFacet(Facet):
             late = self._late(m)
             if m["result_uri"]:
                 origin[m["result_uri"]] = {"uri": m["source_uri"] or None, "path": m["source_path"] or None, "title": m["source_title"], "outdated": late}
-            if late:
+            if late and m["id"] not in remade:
                 behind[m["source_uri"]] = behind.get(m["source_uri"], 0) + 1
         reg, out = self.registry(), []
         for r in rows:
@@ -961,17 +962,24 @@ class MaterialsFacet(Facet):
                 "made_with": m["source_rev"], "now": (m["now_rev"] or m["source_rev"]) if m["source_uri"] else file_revision(m["source_path"]) or m["source_rev"],
                 "outdated": self._late(m), "edited": bool(m["result_rev"] and m["result_now"] and m["result_now"] != m["result_rev"]), "route": m["route"],
                 "into": m["into_uri"] or None, **({"embed": {k: v for k, v in json.loads(m["options"] or "{}").items() if k in ("part", "mode")}} if m["route"] == "embed" else {}),
-                "can_redo": bool(m["route"]) and not m["into_uri"] and bool(m["source_uri"] or m["source_path"]), "made_at": fm.iso(m["ts"])}
+                "can_redo": bool(m["route"]) and not m["into_uri"] and bool(m["source_uri"] or m["source_path"]), "made_at": fm.iso(m["ts"]),
+                **({"offer": True} if m["offer"] == "pending" else {})}
+
+    def _remade(self) -> set[int]:
+        """The results that have a newer one beside them, to be decided."""
+        return {r["offers"] for r in self.rows("SELECT offers FROM made WHERE offer='pending'") if r["offers"]}
 
     def stale(self, *, uri: str = "") -> dict[str, Any]:
-        """The results whose origin has changed since they were made."""
+        """The results whose origin has changed since they were made. One made again already waits for a decision, not for this."""
         rows = self.made("m.whole=1 AND m.replaced_by IS NULL AND m.offer IN ('', 'kept') AND m.source_rev<>'' AND (m.source_uri='' OR s.revision<>m.source_rev)"
                          + (" AND (m.source_uri=? OR m.result_uri=?)" if uri else ""), (uri, uri) if uri else ())
-        items = [r for r in (self.made_row(m) for m in rows if self._late(m)) if not r["result"]["gone"]]
+        remade = self._remade()
+        items = [r for r in (self.made_row(m) for m in rows if m["id"] not in remade and self._late(m)) if not r["result"]["gone"]]
         return {"ok": True, "total": len(items), "items": items[:200]}
 
     def redo(self, args: dict[str, Any], by: str = "hub") -> dict[str, Any]:
-        """Make a result again, along the same route, from what its origin is now. The one there is stays."""
+        """Make a result again, along the same route, from what its origin is now: an offer beside the one there is, and
+        ``POST /api/world/decide`` keeps one of them."""
         found = None
         if args.get("id"):
             found = next(iter(self.made("m.id=? AND m.whole=1", (int(args["id"]),))), None)
@@ -982,11 +990,17 @@ class MaterialsFacet(Facet):
             return {"ok": False, "status": 404, "reason": "unknown", "error": "nothing here made that"}
         if found["into_uri"]:
             return {"ok": False, "status": 409, "reason": "added", "error": "it was added to a thing: add it again there to keep both"}
+        world = self.hub.facet("world")
+        if found["used"] and world is not None:                          # its origin is measured by traits and moments
+            return world.redo({**args, "id": found["id"]}, by=by)
+        waiting = next(iter(self.made("m.offers=? AND m.offer='pending'", (found["id"],))), None)
+        if waiting and not args.get("again"):
+            return {"ok": True, "state": "waiting_decision", "offer": waiting["id"], "result": self.made_row(waiting)["result"]}
         options = json.loads(found["options"] or "{}")
         body = {**options, "route": found["route"], **({"uri": found["source_uri"]} if found["source_uri"] else {"path": found["source_path"]})}
-        answer = self.runner.convert(body, replaces=found["id"], by=by)
+        answer = self.runner.convert(body, offers=found["id"], by=by)
         if answer.get("reason") == "route_gone" and options.get("to"):   # the app changed its tools: the best way there is now
-            answer = self.runner.convert({k: v for k, v in body.items() if k != "route"}, replaces=found["id"], by=by)
+            answer = self.runner.convert({k: v for k, v in body.items() if k != "route"}, offers=found["id"], by=by)
         return answer
 
     def lineage(self, uri: str) -> dict[str, Any]:
@@ -1148,7 +1162,7 @@ class MaterialsFacet(Facet):
                  "was lost.", {"id": text, "args": {"type": "object"}, "confirm": {"type": "boolean"}, "wait_s": wait}, ("id",), read=False),
             tool("hub_stale", "Results made from something that has changed since / lo que se ha quedado viejo.\nEach with its origin, the revision it was made with, the one of now, whether the "
                  "person edited the result, and whether hub_redo can make it again.", {"uri": {"type": "string", "description": "Only those of this origin or result."}}),
-            tool("hub_redo", "Make an outdated result again from its origin as it is now, along the same route / rehacer.\nThe old one is kept. uri (or path) of the result, or id of hub_stale.",
+            tool("hub_redo", "Make an outdated result again from its origin as it is now, along the same route / rehacer.\nThe new one arrives beside the old one and the person keeps one (hub_world_decide, hub_waiting). uri (or path) of the result, or id of hub_stale.",
                  {"uri": uri, "path": text, "id": {"type": "integer"}, "wait_s": wait}, read=False),
             tool("hub_lineage", "What a thing was made from and what was made from it, all the way / de dónde salió y qué salió de ella.", {"uri": uri, "full": full}, ("uri",)),
             tool("hub_materials", "What each app holds, takes and gives, and the vocabulary of types / qué acepta y entrega cada app.\napp narrows it to one.", {"app": text}),

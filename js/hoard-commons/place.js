@@ -153,9 +153,11 @@ export function sentences(found) {
   return { last, quote: found.last.quote || '', left: left.length ? tr('Te quedaba: ', 'Still to do: ') + left.join('; ') + '.' : '', since: since.length ? tr('Desde entonces: ', 'Since then: ') + since.join('; ') + '.' : '' };
 }
 const spoken = new Set();
+/** The margin of the thing (`<hoard-related>`) is in view: it says it there. */
+const inMargin = (uri) => [...document.querySelectorAll('hoard-related')].some((n) => { const r = n.getBoundingClientRect(); return (n.getAttribute('uri') || '').split('#')[0] === uri && r.height > 0 && r.width > 0 && r.top < innerHeight && r.bottom > 0; });
 function tell(visit, found) {
   const said = sentences(found); const g = window.hoardGestures;
-  if (!said || found.days < 2 || spoken.has(visit.uri) || document.querySelector(`hoard-place[uri="${CSS.escape(visit.uri)}"]`) || !g?.toast || g.off === true) return;
+  if (!said || found.days < 2 || spoken.has(visit.uri) || document.querySelector(`hoard-place[uri="${CSS.escape(visit.uri)}"]`) || inMargin(visit.uri) || !g?.toast || g.off === true) return;
   const key = 'hoard-place.' + visit.uri; try { if (localStorage.getItem(key) === String(found.last.at)) return; localStorage.setItem(key, String(found.last.at)); } catch { /* once per page then */ }
   spoken.add(visit.uri);
   const actions = []; if (found.place?.view != null && visit.options.restore) actions.push({ title: tr('Volver ahí', 'Go back there'), run: () => back(visit.uri, found) });

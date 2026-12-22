@@ -30,10 +30,11 @@ and `portrait` (a local PNG).
 | | |
 |---|---|
 | `GET /api/world?uri=` | the thing with its `stages`, what was `made` from it (`state`, `why`, `until`, `offer`), how many are `behind`, and `can_make` |
-| `GET /api/world?made=` | the same from a result: `from` (who and which moment, or `null`), `state`, `why`, `offer`, `stages` |
+| `GET /api/world?made=` | the same from a result: `from` (who and which moment, or `null`), `state`, `why`, `offer`, `stages`. For a thing outside the world, what it was made from (`plain`: no traits, no moments, the whole origin counts) |
+| `GET /api/world?of=` | what came out of any thing, one step down: `made` with their `state` and `offer`, and how many are `behind` |
 | `GET /api/world/things?type=&q=&project=` | who there is to choose from, with their stages and values |
 | `POST /api/world/made` `{result: {uri}, from: "…#at:wr_3", reads?, args?}` | records what an app made by itself |
-| `POST /api/world/redo` `{id \| uri, at?}` or `{source}` | makes it again. The new one is an **offer** beside the old one; for another moment both stay |
+| `POST /api/world/redo` `{id \| uri, at?}` or `{source}` | makes it again, whatever it was made from. The new one is an **offer** beside the old one; for another moment both stay |
 | `POST /api/world/decide` `{id, keep}` | keeps the offer or the one there was; `/undo` brings it back |
 | `POST /api/world/accept` `{id}` | it is right as it is |
 | `POST /api/world/moment` `{id, at}` | which moment a result stands for |
@@ -51,6 +52,7 @@ and a sentence in both languages. `hub_stale` agrees: a change in a part that wa
 ```html
 <script type="module" src="/api/family/world.js"></script>
 <hoard-made-from uri="hoard://silver/trainer/12"></hoard-made-from>
+<hoard-made uri="hoard://ledger/report/3"></hoard-made>
 <hoard-world uri="hoard://writer/character/7"></hoard-world>
 ```
 ```js
@@ -60,5 +62,6 @@ await hoardWorld.made('hoard://silver/trainer/12', who);      // when no convers
 ```
 
 `<hoard-made-from>` says who a result is and of which moment, warns when it has been left behind, makes it again and lets the
-person choose between the two; it draws nothing for a result that does not come from the world. `<hoard-world>` lists everything
-made from a character. Both fire `hoard-world-changed`.
+person choose between the two. For a thing outside the world it says what it comes from, and does the same. `<hoard-made>` lists what
+came out of a thing, and `<hoard-world>` everything made from a character. They draw nothing when there is nothing, and fire
+`hoard-world-changed`. In a page with `<hoard-related>` the first two are already in the margin (`margin.md`).

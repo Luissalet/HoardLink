@@ -2,11 +2,14 @@
 // that wants it, beside gestures.js, which gives it the look, the windows and the way to the Hub:
 //
 //   <script type="module" src="/api/family/world.js"></script>
-//   <hoard-made-from uri="hoard://silver/trainer/12"></hoard-made-from>    who it is, of which moment, and what has been left behind
+//   <hoard-made-from uri="hoard://silver/trainer/12"></hoard-made-from>    who it is, of which moment, and what has been left behind;
+//                                                                           for any other thing, what it was made from
+//   <hoard-made uri="hoard://ledger/report/3"></hoard-made>                what came out of a thing
 //   <hoard-world uri="hoard://writer/character/7"></hoard-world>           everything the apps have made of a character
 //   const who = await hoardWorld.pick({ type: 'character', reads: ['look', 'clothes', 'age'] });
 //
-// Nothing is drawn when the thing does not come from the world, or the Hub does not answer.
+// Nothing is drawn when there is nothing to say, or the Hub does not answer. <hoard-related> puts the first two in the margin
+// of a thing by itself, only when there is something: an app writes them only to have them somewhere else.
 import { kit, ready, styled, toast } from './gestures.js';
 
 const { el, icon, ask, lang, both, shade, windowed, appName, loadNames, mark } = kit;
@@ -17,7 +20,7 @@ const WORDS = {
   choose: ['Elegir', 'Choose'], search: ['Buscar personaje, lugar u objeto', 'Find a character, a place or an object'], empty: ['Ningún personaje con ese nombre', 'No character with that name'],
   none: ['Aún no hay personajes. Se crean en Writer', 'There are no characters yet. Writer has them'], openWriter: ['Abrir Writer', 'Open Writer'], pick: ['Elegir del mundo', 'Choose from the world'], undo: ['Deshacer', 'Undo'],
   replaced: ['Se conservó otra más nueva', 'A newer one was kept'], make: ['Hacer', 'Make'], upToDate: ['Al día', 'Up to date'], redoAll: ['Rehacer lo que se ha quedado atrás', 'Make again what was left behind'],
-  nothing: ['Ninguna app ha hecho nada con esto todavía', 'No app has made anything of it yet'], start: ['Al principio', 'At the start'], accepted: ['Se da por bueno', 'Taken as right'], open: ['Abrir', 'Open'], gone: ['Ya no está en su app', 'No longer in its app'],
+  nothing: ['Ninguna app ha hecho nada con esto todavía', 'No app has made anything of it yet'], start: ['Al principio', 'At the start'], accepted: ['Se da por bueno', 'Taken as right'], madeFrom: ['Viene de', 'Comes from'], cameOut: ['De aquí salió', 'Made from this'], behind: ['Se ha quedado atrás', 'Left behind'], less: ['Menos', 'Less'], keptNew: ['Te quedas con la nueva', 'The new one stays'], keptOld: ['Te quedas con la de antes', 'The old one stays'], open: ['Abrir', 'Open'], gone: ['Ya no está en su app', 'No longer in its app'],
 };
 const t = (key, more = {}) => Object.entries(more).reduce((text, [k, v]) => text.replace(`{${k}}`, v), WORDS[key][lang() === 'es' ? 0 : 1]);
 const q = encodeURIComponent;
@@ -29,11 +32,13 @@ const partName = (part) => (PARTS[part] || [part, part])[lang() === 'es' ? 0 : 1
 
 const look = new CSSStyleSheet();
 look.replaceSync(`
-.w{display:grid;gap:8px;font:400 13px/20px var(--hoard-sans)}.w .fila{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}.w .crece{flex:1 1 160px;min-width:0}
+.w{display:grid;gap:8px;font:400 13px/20px var(--hoard-sans)}.w .fila{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}.w .crece{flex:1 1 104px;min-width:0}
 .w .t2{color:var(--hoard-tinta-2)}.w .t3{color:var(--hoard-tinta-3)}.w ul{margin:0;padding:0;list-style:none;display:grid;gap:2px}.w b{font-weight:600}
 .w .aviso{border-left:2px solid var(--hoard-acento);padding:2px 0 2px 10px}
 .w hoard-compare{display:block;max-width:560px}
-.w select{max-width:240px}.lista{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0;flex:1}
+.w select{max-width:240px}.w h3{margin:0;font-size:var(--hoard-f1,12.5px);font-weight:500;color:var(--hoard-tinta-3)}
+.w a.va{color:inherit;text-decoration:none;cursor:pointer;min-width:0;overflow-wrap:anywhere;border-radius:3px}.w a.va:hover{text-decoration:underline;text-underline-offset:3px}.w a.va:focus-visible{outline:2px solid var(--hoard-acento);outline-offset:1px}
+.lista{display:grid;grid-template-columns:260px minmax(0,1fr);min-height:0;flex:1}
 .lista .gente{overflow:auto;border-right:1px solid var(--hoard-linea);padding:4px}.lista .gente .h-fila{width:100%;height:44px}.lista .gente hoard-preview{width:34px;height:34px;flex:none;border-radius:2px;overflow:hidden}
 .lista .perfil{overflow:auto;padding:14px 16px;display:grid;gap:12px;align-content:start}.lista dl{margin:0;display:grid;grid-template-columns:110px minmax(0,1fr);gap:4px 12px}.lista dt{color:var(--hoard-tinta-3)}.lista dd{margin:0}
 .lista dd.otro{color:var(--hoard-acento-tinta)}
@@ -46,7 +51,7 @@ look.replaceSync(`
 const dressed = (host) => { const box = shade(host); host.shadowRoot.adoptedStyleSheets = [...host.shadowRoot.adoptedStyleSheets, look]; return box; };
 const button = (title, run, { first = false, quiet = false, ic = null } = {}) => el('button.h-btn.h-btn-s' + (first ? '.h-btn-1' : quiet ? '.h-btn-0' : ''), { type: 'button', onclick: run }, ic ? icon(ic) : null, title);
 const at = (moment) => (moment ? both(moment.label) : t('latest'));
-const reasons = (row, max = 3) => el('ul', null, row.why.slice(0, max).map((w) => el('li', { title: `${partName(w.part)}. ${w.trait}: ${w.now ?? '—'}` }, both(w.text))), row.why.length > max ? el('li.t3', null, t('more', { n: row.why.length - max })) : null);
+const reasons = (row, max = 3) => el('ul', null, row.why.slice(0, max).map((w) => el('li', w.part ? { title: `${partName(w.part)}. ${w.trait}: ${w.now ?? '—'}` } : null, both(w.text))), row.why.length > max ? el('li.t3', null, t('more', { n: row.why.length - max })) : null);
 
 /** Follow an errand until it ends; resolves with it. */
 async function follow(id) {
@@ -72,7 +77,7 @@ async function again(row, moment, done) {
 async function decide(offer, keep, done) {
   try {
     await post('decide', { id: offer.id, keep });
-    toast(keep ? t('keepNew') : t('keepOld'), { iconName: 'ok', actions: [{ title: { es: t('undo'), en: t('undo') }, run: () => post('undo', { id: offer.id }).then(done, said) }] });
+    toast(keep ? t('keptNew') : t('keptOld'), { iconName: 'ok', actions: [{ title: { es: t('undo'), en: t('undo') }, run: () => post('undo', { id: offer.id }).then(done, said) }] });
   } catch (error) { said(error); } finally { done(); }
 }
 const accept = (row, done) => post('accept', { id: row.id }).then(() => { toast(t('accepted'), { iconName: 'ok' }); done(); }, said);
@@ -99,7 +104,11 @@ class Element extends HTMLElement {
   }
 }
 
-/** Who a result is, of which moment, and what to do when it has been left behind. */
+/** The name of a thing, that opens it; only its name for a file, which is on the disk. */
+const named = (thing) => (thing.uri && !thing.gone ? el('a.va', { href: thing.uri, 'data-hoard-thing': thing.uri, onclick: (e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); kit.openThing({ uri: thing.uri, app: thing.app, title: thing.title }); } }, thing.title)
+  : el('span', { title: thing.path || (thing.gone ? t('gone') : '') }, thing.title));
+
+/** Who a result is, of which moment, and what to do when it has been left behind. For a thing outside the world, what it was made from. */
 class MadeFrom extends Element {
   where(uri) { return '/api/world?made=' + q(uri); }
   draw(data) {
@@ -110,7 +119,7 @@ class MadeFrom extends Element {
     const moments = el('select.h-sel', { 'aria-label': t('moment'), onchange: (e) => post('moment', { id: data.id, at: e.target.value }).then(done, said) },
       el('option', { value: '' }, t('latest')), data.stages.map((s) => el('option', { value: s.at, selected: data.at?.id === s.at || data.from.at?.id === s.at }, both(s.label))),
       data.from.at && !data.stages.some((s) => s.at === data.from.at.id) ? el('option', { value: data.from.at.id, selected: true }, both(data.from.at.label)) : null);
-    const out = [el('div.fila', null, mark(from.app), el('b', null, from.title), from.project ? el('span.t2', null, from.project) : null, data.via ? el('span.t2', null, at(from.at)) : moments,
+    const out = [data.plain ? el('div.fila', null, el('span.t3', null, t('madeFrom')), mark(from.app), named(from), from.app ? el('span.t3', null, appName(from.app)) : null) : el('div.fila', null, mark(from.app), el('b', null, from.title), from.project ? el('span.t2', null, from.project) : null, data.via ? el('span.t2', null, at(from.at)) : moments,
       from.gone ? null : button(t('open'), () => kit.openThing({ uri: from.uri, app: from.app, title: from.title }), { quiet: true }))];
     if (data.is_offer) out.push(el('div.aviso.fila', null, el('span.crece', null, t('isOffer')), button(t('keepNew'), () => decide({ id: data.id }, true, done), { first: true }), button(t('keepOld'), () => decide({ id: data.id }, false, done))));
     else if (data.offer) out.push(pair({ uri: this.uri }, data.offer, done));
@@ -121,6 +130,21 @@ class MadeFrom extends Element {
         data.can_redo ? button(t('redo'), () => again(row, target, done), { first: true }) : null, data.via ? null : button(t('fine'), () => accept(row, done))));
     }
     return [el('div.w', null, ...out)];
+  }
+}
+
+/** What came out of a thing, one step down. */
+class Made extends Element {
+  where(uri) { return '/api/world?of=' + q(uri.split('#')[0]); }
+  draw(data) {
+    const done = () => this.changed(); this.toggleAttribute('data-empty', !data.made.length); if (!data.made.length) return [];
+    const some = this.whole ? data.made : data.made.slice(0, 5); const rest = data.made.length - some.length;
+    const keep = (id, yes, first) => button(yes ? t('keepNew') : t('keepOld'), () => decide({ id }, yes, done), { first });
+    const one = (row) => el('div', null, el('div.fila', null, mark(row.result.app), named(row.result), row.result.app ? el('span.t3', null, appName(row.result.app)) : null), row.offer || row.is_offer
+      ? el('div.aviso.fila', null, el('span.crece', null, t('offerHere')), keep((row.offer || row).id, true, true), keep((row.offer || row).id, false))
+      : row.state === 'ok' ? null : el('div.aviso.fila', null, el('div.crece', null, row.state === 'until' ? t('until', { x: lower(both(row.until.label)) }) : row.why.some((w) => w.part) ? reasons(row, 2) : t('behind')),
+        row.can_redo ? button(t('redo'), () => again(row, row.state === 'until' ? row.until.at : '', done), { first: true }) : null, row.via ? null : button(t('fine'), () => accept(row, done))));
+    return [el('div.w', null, el('h3', null, t('cameOut')), some.map(one), rest > 0 || this.whole ? el('div', null, button(rest > 0 ? t('more', { n: rest }) : t('less'), () => { this.whole = !this.whole; this.load(); }, { quiet: true })) : null)];
   }
 }
 
@@ -141,6 +165,7 @@ class World extends Element {
   }
 }
 if (!customElements.get('hoard-made-from')) customElements.define('hoard-made-from', MadeFrom);
+if (!customElements.get('hoard-made')) customElements.define('hoard-made', Made);
 if (!customElements.get('hoard-world')) customElements.define('hoard-world', World);
 
 const valuesAt = (values, reads) => (reads || Object.keys(PARTS)).flatMap((p) => Object.entries(values[p]?.values || values[p] || {}).map(([k, v]) => [p, k, v]));

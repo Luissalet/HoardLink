@@ -453,6 +453,13 @@ def test_convert_lineage_stale_and_redo(family):
     again = tools.call(hub, "hub_redo", {"uri": "hoard://slides/deck/1"})
     assert again["state"] == "done" and again["result"]["uri"] == "hoard://slides/deck/2" and slides.things[("deck", "2")]["body"].endswith("Otro texto")
     assert tools.call(hub, "hub_stale", {})["total"] == 0 and ("deck", "1") in slides.things
+    # the new one stands beside the old one until somebody says which one stays
+    tree = tools.call(hub, "hub_lineage", {"uri": "hoard://reader/article/1", "full": True})
+    assert [(m["result"]["uri"], m.get("offer", False)) for m in tree["made"]] == [("hoard://slides/deck/2", True), ("hoard://slides/deck/1", False)]
+    waiting = tools.call(hub, "hub_redo", {"uri": "hoard://slides/deck/1"})
+    assert waiting["state"] == "waiting_decision" and ("deck", "3") not in slides.things
+    assert [r["kind"] for r in tools.call(hub, "hub_waiting", {})["waiting"]] == ["offer"]
+    assert tools.call(hub, "hub_world_decide", {"id": waiting["offer"], "keep": True})["kept"] is True
     tree = tools.call(hub, "hub_lineage", {"uri": "hoard://reader/article/1", "full": True})
     assert [m["result"]["uri"] for m in tree["made"]] == ["hoard://slides/deck/2"]
 

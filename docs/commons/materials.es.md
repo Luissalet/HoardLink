@@ -362,7 +362,7 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 ### De dónde salió cada cosa
 
 - `GET /api/materials/stale` lo que se hizo a partir de una revisión que ya ha cambiado. `edited: true` si la persona ha tocado el resultado después.
-- `POST /api/materials/redo {"uri"}` lo rehace por el mismo camino desde la revisión de ahora. Sale como cosa nueva; la anterior no se toca.
+- `POST /api/materials/redo {"uri"}` lo rehace por el mismo camino desde la revisión de ahora. La nueva queda al lado de la anterior hasta que se elige una (`POST /api/world/decide {"id", "keep"}`; sale en `GET /api/waiting`); la que se deja sigue en su app. Si ya había una nueva por decidir, contesta `state: "waiting_decision"` con ella.
 - `GET /api/materials/lineage?uri=` el árbol hacia arriba y hacia abajo.
 
 ### De qué web salió

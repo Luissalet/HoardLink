@@ -119,9 +119,9 @@ class Runner:
         return lang if lang in ("es", "en") else "es"
 
     # -- starting -------------------------------------------------------------------------------------------------------------
-    def convert(self, args: dict[str, Any], *, replaces: Optional[int] = None, by: str = "hub", offers: Optional[int] = None) -> dict[str, Any]:
+    def convert(self, args: dict[str, Any], *, by: str = "hub", offers: Optional[int] = None) -> dict[str, Any]:
         """Start a conversion: ``{uri | path | text | url | json, to | route, into?, title?, args?, project?, lang?}``. A ``uri`` may carry
-        the moment of the story (``#at:``). ``replaces`` leaves the older result out; ``offers`` puts the new one beside it. A loose
+        the moment of the story (``#at:``). ``offers`` puts the new one beside an older result, to be decided. A loose
         material may say the thing it came from (``origin: {uri, title?}``), and its receiver gets that address. ``say`` is what the
         person says about the result: it goes in the argument each tool has for words (:func:`order_plan.words_arg`)."""
         facet, reg = self.facet, self.facet.registry()
@@ -197,7 +197,7 @@ class Runner:
         steps = self._steps(route)
         title, lang = " ".join(str(args.get("title") or "").split())[:200], self.lang(args)
         meta = {"start": start, "to": wanted or shown["to"], "route": route.id, "into": into, "title": title, "args": given, "lang": lang,
-                "project": args.get("project"), "replaces": replaces, "offers": offers, "by": by, "time": shown["time"], "does": shown["does"],
+                "project": args.get("project"), "offers": offers, "by": by, "time": shown["time"], "does": shown["does"],
                 **({"propose": True} if args.get("propose") is True else {}), **({"say": say} if say else {})}
         if chosen:
             meta["chosen"] = True
@@ -764,14 +764,14 @@ class Runner:
                 self.facet.write(insert, (*row, near["uri"], "", near["title"], near["revision"], "", "{}", 0, "", "", "", "", None))
             if result.get("uri"):
                 near = {k: result.get(k) or "" for k in ("uri", "revision", "title")}
-        if meta.get("replaces") and last:
+        if meta.get("replaces") and last:                                 # an errand of before there were offers
             self.facet.write("UPDATE made SET replaced_by=? WHERE id=?", (last, meta["replaces"]))
         meta["recorded"] = True
         self.flows._save(flow)
         result, refs = shown["result"] or {}, self.hub.facet("refs")
         if refs is not None and source.get("uri") and result.get("uri") and source["uri"] != result["uri"]:
             refs.link(source["uri"], result["uri"], "made_into", from_label=source.get("title") or "", to_label=result.get("title") or "")
-        if source.get("traits"):
+        if source.get("traits") or meta.get("offers"):
             self.hub.events.emit("world.offer" if meta.get("offers") else "world.changed", {"source": source["uri"], "what": "made", "title": source.get("title"), "id": last,
                                                                                            "result": result.get("uri") or result.get("path"), "type": result.get("type")})
         if result.get("uri") and (page := (source.get("source") or {}).get("url") or source.get("url")):

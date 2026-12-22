@@ -814,7 +814,8 @@ none, and the element then draws no date at all (no empty slot).
 
 `<hoard-related>` shows on top of its list what the central memory already knows about the thing (`<hoard-known>`), with no
 code in the app: `fam_related.install_fastapi` / `installRelated` add its routes with the same `scope`. It draws nothing while
-there is nothing to say, and `known="off"` leaves it out. On its own, or with other parts:
+there is nothing to say, and `known="off"` leaves it out. The element is the whole margin of a thing: the changes proposed for
+it, what it comes from and where it is embedded join it by themselves (`docs/commons/margin.md`). On its own, or with other parts:
 
 ```html
 <script type="module" src="/api/family/known.js"></script>

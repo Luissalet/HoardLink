@@ -5,9 +5,10 @@ The list of things, the conversions and what came from what are of :mod:`materia
 ``docs/commons/world.md``):
 
 * ``GET /api/world?uri=`` a character with its stages, what every app has made of it, what has been left behind and why, and
-  what could still be made; ``?made=`` the same seen from a result;
+  what could still be made; ``?made=`` the same seen from a result; ``?of=`` what came out of a thing, one step down. These
+  two answer for any thing, also one without traits: then the whole origin counts and there are no moments;
 * ``GET /api/world/things`` the characters, places and objects to choose from;
-* ``POST /api/world/redo`` makes a result again, or makes it for another moment. The new one arrives as an **offer** beside the
+* ``POST /api/world/redo`` makes a result again, of the world or not, or makes it for another moment. The new one arrives as an **offer** beside the
   old one, and ``/decide`` keeps one of them; ``/accept`` says that the old one is right as it is; ``/moment`` says which moment
   of the story it stands for; ``/made`` records what an app made by itself.
 """
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import threading
 import time
 from typing import Any, Optional
@@ -23,6 +25,7 @@ from typing import Any, Optional
 from .. import fam_materials as fm
 from .. import fam_world as fw
 from .facets import Facet, Request, deny_anonymous
+from .materials import file_revision
 
 logger = logging.getLogger("hoard_hub.world")
 
@@ -30,6 +33,8 @@ logger = logging.getLogger("hoard_hub.world")
 MAKES = ("image", "character", "voice", "audio", "mesh", "video", "game", "design", "place")
 #: How far down it looks: the portrait made from the cast member made from the character.
 DEPTH = 3
+#: Why a result of something without traits has been left behind.
+CHANGED = {"part": "", "trait": "", "now": None, "text": {"es": "Ha cambiado desde entonces", "en": "It has changed since then"}}
 
 
 class WorldFacet(Facet):
@@ -89,6 +94,19 @@ class WorldFacet(Facet):
                 "can_redo": not via and (shown["can_redo"] or bool(json.loads(m["options"] or "{}").get("to"))), "made_at": shown["made_at"], "route": m["route"],
                 "via": {"id": via["id"], "title": via["result_title"], "uri": via["result_uri"] or None} if via else None, "offer": None}
 
+    def _plain(self, m: dict[str, Any]) -> dict[str, Any]:
+        """One result of something without traits: the whole origin counts."""
+        shown = self.mat.made_row(m)
+        late = shown["outdated"]
+        return {"id": m["id"], "result": shown["result"], "source": shown["source"], "type": m["result_type"].split("/")[0], "at": None, "reads": [], "state": "old" if late else "ok",
+                "why": [dict(CHANGED)] if late else [], "until": None, "edited": shown["edited"], "can_redo": shown["can_redo"], "made_at": shown["made_at"], "route": m["route"],
+                "via": None, "offer": None}
+
+    def _offer(self, m: dict[str, Any]) -> Optional[dict[str, Any]]:
+        """The newer one that waits beside a result."""
+        found = next(iter(self.mat.made("m.offers=? AND m.offer='pending'", (m["id"],))), None)
+        return self._plain(found) if found else None
+
     def _made(self, uri: str, stages: list[dict[str, Any]]) -> list[dict[str, Any]]:
         direct = [m for m in self.mat.made("m.source_uri=? AND m.whole=1 AND m.replaced_by IS NULL AND m.offer<>'discarded'", (uri,)) if m["used"]]
         rows = [self._row(m, stages) for m in direct if m["offer"] != "pending"]
@@ -105,7 +123,7 @@ class WorldFacet(Facet):
         for _ in range(DEPTH - 1):
             below = []
             for parent, root in level:
-                for m in self.mat.made("m.source_uri=? AND m.replaced_by IS NULL AND m.offer IN ('', 'kept')", (parent["result_uri"],)):
+                for m in self.mat.made("m.source_uri=? AND m.into_uri<>m.result_uri AND m.replaced_by IS NULL AND m.offer IN ('', 'kept')", (parent["result_uri"],)):
                     key = m["result_uri"] or m["result_path"]
                     if key and key not in seen:
                         seen.add(key)
@@ -159,32 +177,60 @@ class WorldFacet(Facet):
                         "does": r["does"], "time": r["time"], "needs": r["needs"], "asks": r["asks"], "ready": r["ready"], "starts": r["starts"], "have": (r["app"], kind) in have})
         return out[:12]
 
+    def made_of(self, uri: str) -> dict[str, Any]:
+        """What came out of a thing, one step down, whatever the thing is: each with its state and the newer one beside it."""
+        row = self.mat.look(fw.split_moment(uri)[0])
+        stages, rows, newer, seen = self.stages(row), [], [], set()
+        for m in self.mat.made("m.source_uri=? AND m.into_uri<>m.result_uri AND m.replaced_by IS NULL AND m.offer<>'discarded'", (row["uri"] if row else uri,)):
+            key = m["result_uri"] or m["result_path"]
+            if m["offer"] == "pending":
+                newer.append(m)
+            elif key and key not in seen:                                  # a thing that shows this one is not made of it
+                seen.add(key)
+                rows.append(self._row(m, stages) if m["used"] and stages else self._plain(m))
+        rows = [r for r in rows if not r["result"]["gone"]]
+        for m in newer:
+            old = next((r for r in rows if r["id"] == m["offers"]), None)
+            if old is None:
+                rows.insert(0, {**self._plain(m), "is_offer": True})
+            elif old["offer"] is None:
+                old["offer"] = self._plain(m)
+        self._cover(rows)
+        return {"ok": True, "uri": row["uri"] if row else uri, "made": rows, "behind": sum(r["state"] in ("old", "until") and not r["offer"] for r in rows)}
+
     def from_made(self, uri: str) -> dict[str, Any]:
-        """Which thing of the world a result came from, however many steps up."""
+        """What a result came from: the thing of the world, however many steps up, or else its own origin."""
         row = self.mat.look(uri)
         at, chain, seen = (row["uri"] if row else uri), [], set()
         for _ in range(DEPTH + 1):
-            found = next(iter(self.mat.made("m.result_uri=? AND m.offer<>'discarded'", (at,))), None)
-            if found is None or not found["source_uri"] or found["id"] in seen:
-                return {"ok": True, "from": None}
+            found = next((m for m in self.mat.made("m.result_uri=? AND m.into_uri<>m.result_uri AND m.offer<>'discarded'", (at,)) if m["source_uri"] or m["source_path"]), None)
+            if found is None or found["id"] in seen:
+                break
             seen.add(found["id"])
             chain.append(found)
-            if found["used"]:
+            if found["used"] or not found["source_uri"]:
                 break
             at = found["source_uri"]
-        else:
+        if not chain:
             return {"ok": True, "from": None}
         root, last = chain[-1], chain[0]
-        source = self.mat.look(root["source_uri"]) or {}
-        stages = self.stages(source)
+        if not root["used"]:                                               # nothing of the world above it
+            root = last
+        source = (self.mat.look(root["source_uri"]) if root["source_uri"] else None) or {}
+        stages = self.stages(source) if root["used"] else []
         mine = next((r for r in self._made(root["source_uri"], stages) if r["id"] == last["id"]), None) if stages else None
-        if mine is None:
+        if not root["used"]:
+            mine = {**self._plain(last), "offer": self._offer(last)}
+        elif mine is None:
             mine = self._row(last, stages, via=root if root is not last else None)
         if last["replaced_by"]:                                           # another was kept instead: that is what there is to say
             newer = next(iter(self.mat.made("m.id=?", (last["replaced_by"],))), None)
             mine.update(state="replaced", why=[], until=None, can_redo=False, next=self.mat.made_row(newer)["result"] if newer else None)
-        return {"ok": True, "from": {"uri": root["source_uri"], "title": source.get("title") or root["source_title"], "app": source.get("app") or "", "type": source.get("type") or "character",
-                                     "at": mine["at"], "project": source.get("project_title") or None, "gone": not source},
+        path = root["source_path"] or None
+        return {"ok": True, "from": {"uri": root["source_uri"] or None, "path": path, "title": source.get("title") or root["source_title"] or os.path.basename(path or ""),
+                                     "app": source.get("app") or "", "type": source.get("type") or ("character" if root["used"] else "document"),
+                                     "at": mine["at"], "project": source.get("project_title") or None, "gone": not os.path.exists(path) if path else not source},
+                "plain": not root["used"],
                 **{k: mine[k] for k in ("id", "state", "why", "until", "reads", "can_redo", "via", "offer")}, "next": mine.get("next"),
                 "is_offer": last["offer"] == "pending", "stages": [{k: s[k] for k in ("at", "label", "order")} for s in stages]}
 
@@ -250,17 +296,20 @@ class WorldFacet(Facet):
         if args.get("id"):
             return next(iter(self.mat.made("m.id=?", (int(args["id"]),))), None)
         if args.get("uri"):
-            return next(iter(self.mat.made("m.result_uri=? AND m.whole=1 AND m.used<>'' AND m.replaced_by IS NULL", (str(args["uri"]),))), None)
+            rows = self.mat.made("m.result_uri=? AND m.whole=1 AND m.into_uri<>m.result_uri AND m.replaced_by IS NULL", (str(args["uri"]),))
+            return next((m for m in rows if m["used"]), rows[0] if rows else None)
         return None
 
-    _UNKNOWN = {"ok": False, "status": 404, "reason": "unknown", "error": "nothing here made that from a thing of the world"}
+    _UNKNOWN = {"ok": False, "status": 404, "reason": "unknown", "error": "nothing here made that"}
 
     def redo(self, args: dict[str, Any], by: str = "hub") -> dict[str, Any]:
         """Make a result again from what its origin is now: an offer beside the old one. With ``at`` another than its own, it is
         made for that moment and both stay."""
         found = self._found(args)
-        if found is None or not found["used"]:
+        if found is None:
             return dict(self._UNKNOWN)
+        if not found["used"]:
+            return self.mat.redo({**args, "id": found["id"]}, by=by)
         own = json.loads(found["source_at"]) if found["source_at"] else None
         at = str(args.get("at") or "") or (own["id"] if own else "")
         other = bool(args.get("at")) and at != (own or {}).get("id")
@@ -320,11 +369,15 @@ class WorldFacet(Facet):
     def accept(self, args: dict[str, Any]) -> dict[str, Any]:
         """It is right as it is: from now on it is measured against what the origin is today."""
         found = self._found(args)
-        if found is None or not found["used"]:
+        if found is None:
             return dict(self._UNKNOWN)
-        row = self.mat.look(found["source_uri"], fresh=True)
-        if row is None:
+        row = self.mat.look(found["source_uri"], fresh=True) if found["source_uri"] else {"uri": "", "revision": file_revision(found["source_path"])}
+        if row is None or not row["revision"]:
             return {"ok": False, "status": 404, "reason": "not_found", "error": "its origin is no longer there"}
+        if not found["used"]:
+            self.mat.write("UPDATE made SET source_rev=? WHERE id=?", (row["revision"], found["id"]))
+            self._said(row["uri"] or found["source_path"], "accepted")
+            return {"ok": True, "id": found["id"]}
         stages, reads = self.stages(row), json.loads(found["reads"] or "[]") or list(fw.PARTS)
         at = json.loads(found["source_at"]) if found["source_at"] else None
         if self._judged(found, stages)["state"] == "until":               # it also stands for what comes later
@@ -354,7 +407,7 @@ class WorldFacet(Facet):
     # -- HTTP -------------------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
         if req.path == "/api/world":
-            return self.from_made(req.q("made")) if req.q("made") else self.one(req.q("uri") or "")
+            return self.from_made(req.q("made")) if req.q("made") else self.made_of(req.q("of")) if req.q("of") else self.one(req.q("uri") or "")
         if req.path == "/api/world/things":
             return self.things(type_=req.q("type") or "", q=req.q("q") or "", project=req.q("project") or "", limit=req.q_int("limit", 60))
         return None

@@ -590,7 +590,7 @@ function sheetOf() { if (!lookSheet) { lookSheet = new CSSStyleSheet(); lookShee
 // ------------------------------------------------------------------------------------------------------------ where a thing is shown
 
 const WHERE = `:host{display:block;font:400 var(--hoard-f2,13px)/20px var(--hoard-sans,system-ui);color:var(--hoard-tinta,inherit)}:host([hidden]){display:none}
-h3{margin:0 0 2px;font-size:var(--hoard-f1,12.5px);font-weight:600}h3:not(:first-child){margin-top:10px}
+h3{margin:0 0 2px;font-size:var(--hoard-f1,12.5px);font-weight:500;color:var(--hoard-tinta-3,GrayText)}h3:not(:first-child){margin-top:10px}
 a{display:flex;align-items:center;gap:8px;min-height:27px;padding:2px 6px;margin:0 -6px;border-radius:5px;color:inherit;text-decoration:none;cursor:pointer}a:hover{background:var(--hoard-pasar,rgba(128,128,128,.12))}a:focus-visible{outline:2px solid var(--hoard-acento,Highlight)}
 i{width:3px;height:11px;border-radius:1px;flex:none;background:var(--t,currentColor)}b{font-weight:400;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}small{margin-left:auto;font-size:var(--hoard-f1,12.5px);color:var(--hoard-tinta-3,GrayText);white-space:nowrap}@media (pointer:coarse){a{min-height:40px}}`;
 let whereSheet = null;
