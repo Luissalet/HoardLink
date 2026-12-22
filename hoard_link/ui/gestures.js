@@ -960,6 +960,15 @@ class HoardCompare extends HTMLElement {
   attributeChangedCallback(name, before, after) { if (before === after || !this.isConnected) return; if (name === 'before' || name === 'after') this.#data = null; this.#go(); }
   set data(value) { this.#data = value; if (this.isConnected) this.#go(); }
   get data() { return this.#data; }
+  // every element has methods called `before` and `after`, so a framework that looks for a property of that name gives the two versions here
+  set before(value) { this.#side('before', value); }
+  get before() { return (...nodes) => Element.prototype.before.apply(this, nodes); }
+  set after(value) { this.#side('after', value); }
+  get after() { return (...nodes) => Element.prototype.after.apply(this, nodes); }
+  #side(name, value) {
+    if (value === undefined || typeof value === 'function') return; if (typeof value === 'string' && /^hoard:/i.test(value)) { this.setAttribute(name, value); return; }
+    const other = name === 'before' ? 'after' : 'before'; this.#data = { [other]: this.getAttribute(other), ...this.#data, [name]: value }; if (this.isConnected) this.#go();
+  }
   get result() { return this.#view?.result || null; }
   get merged() { return this.#view ? this.#view.merged : null; }
   next() { return this.#view?.next(); }

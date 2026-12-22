@@ -17,6 +17,7 @@ Nothing to load: `/api/family/gestures.js`, already in every page, defines the e
 ```js
 const c = document.createElement('hoard-compare');
 c.data = { before, after };                                                   // both in the hand
+c.before = before; c.after = after;                                            // the same, one by one: what React does with <hoard-compare before={…}>
 hoardGestures.compare(before, after, { title, labels: ['18:00', 'Now'], choose, onChoose, view, from });   // in a window
 hoardGestures.compare(before, after, { apply: (merged, { kept, discarded }) => save(merged) });           // chosen part by part, handed over with a button
 await hoardGestures.compare.glance(before, after, { most: 6 });     // short, for a card: {summary, lines: [{label, parts}], more}
