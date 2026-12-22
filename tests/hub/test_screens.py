@@ -15,8 +15,9 @@ from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 from hoard_link.hub.screens import ScreensFacet
 from hoard_link.hub.screens_layer import MAX, MIN, Monitor, SimLayer, parse_edid, parse_keys
-from hoard_link.hub.screens_views import day
+from hoard_link.hub.screens_views import day, desk as desk_view
 from hoard_link.hub.server import make_server
+from hoard_link.hub.waiting import row
 
 from ._hub_fakes import ui_headers
 from .conftest import free_port, write_manifest
@@ -444,3 +445,11 @@ def test_the_day_shows_what_goes_on_now_and_tomorrow_with_its_hour(hub):
     assert events["Fiesta"]["at"] is None and not events["Fiesta"]["tomorrow"]
     assert events["Taller"]["until"] == (now + timedelta(hours=1)).timestamp() and events["Dentista"]["until"] is None
     assert events["Tren"]["tomorrow"] and events["Tren"]["at"] == (now + timedelta(hours=21)).timestamp()
+
+
+def test_the_desk_from_afar_counts_what_waits_as_the_hub_does(hub, monkeypatch):
+    waiting = hub.facet("waiting")
+    monkeypatch.setattr(waiting, "sources", lambda: {"night": lambda: [row("night:1", "night", "Memoria", at=5), row("q:2", "question", {"es": "¿Qué papel?", "en": "Which paper?"}, expires=time.time() + 600)]})
+    seen = desk_view(hub, {}, time.time())
+    assert seen["waiting"] == 2 == waiting.list()["counts"]["total"]
+    assert [(w["title"], w["from"]) for w in seen["waits"]] == [("¿Qué papel?", "question"), ("Memoria", "night")] and seen["waits"][0]["expires"]

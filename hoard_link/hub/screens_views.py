@@ -93,12 +93,11 @@ def desk(hub: Any, params: dict[str, str], now: float) -> dict[str, Any]:
     home = modes.active()["home"] if modes is not None else {}
     found = _facet(hub, "materials", lambda f: f.things(limit=60), {})
     things = [t for t in found.get("things") or [] if (not home.get("types") or t["type"] in home["types"]) and (not home.get("apps") or t["app"] in home["apps"])]
-    night = _facet(hub, "night", lambda f: f.deliveries(), {})
-    pieces = [p for p in night.get("pieces") or [] if p.get("state") == "ready"]
-    waits = [{"title": str(p.get("title") or ""), "from": "night"} for p in pieces]
-    waits += [{"title": str(t["title"]), "from": "stale"} for t in things if t.get("stale")][:3]
+    es = spanish(hub)
+    waits = [{"title": str((title.get("es" if es else "en") or "") if isinstance(title := r["title"], dict) else title or ""), "from": r["kind"], "expires": r["expires"]}
+             for r in _facet(hub, "waiting", lambda f: f.rows(), [])]
     return {"ok": True, "things": [{"uri": t["uri"], "title": t["title"], "app": t["app_name"], "type": t["type"], "kind": t["type_label"], "summary": t["summary"],
-                                    "at": epoch(t["updated"]), "aspect": t["aspect"], "revision": t["revision"]} for t in things[:9]],
+                                    "at": epoch(t["updated"]), "aspect": t["aspect"], "revision": t["revision"], "stale": bool(t.get("stale"))} for t in things[:9]],
             "waits": waits[:4], "waiting": len(waits)}
 
 

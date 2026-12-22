@@ -31,20 +31,20 @@ def line(section, title, app, until=None):
     return {"section": section, "title": title, "app": app, "app_id": "", "until": until, "detail": "", "n": 1}
 
 
-THINGS = [{"uri": f"hoard://vulcan/model/{n}", "title": t, "app": a, "type": "mesh", "kind": {}, "summary": "61 g", "at": NOON - 600 * (n + 1) ** 2, "aspect": s, "revision": "r"}
+THINGS = [{"uri": f"hoard://vulcan/model/{n}", "title": t, "app": a, "type": "mesh", "kind": {}, "summary": "61 g", "at": NOON - 600 * (n + 1) ** 2, "aspect": s, "revision": "r", "stale": n == 3}
           for n, (t, a, s) in enumerate([("Soporte del casco, versión 3", "Vulcan", 1.5), ("Capítulo 12. La casa del puerto", "Writer", .7), ("Consejo de enero", "Cicero", 1.78),
                                          ("Factura de la luz", "Kafka", None), ("Mapa de la costa", "Gulliver", None), ("Entrevista del martes", "Baird", None)])]
 #: What each route answers: ``path?view=…`` first, then the path.
 SAMPLES = {
     "/api/screens/feed?view=dia": {"ok": True, "due": [line("due", "Recoger el paquete en la tienda de la esquina antes de que cierren", "Phileas", NOON + 5400), line("due", "Pagar el seguro", "Kafka", NOON + 40000)],
-                                   "events": [{"title": f"Cita {n} con un nombre bastante largo", "at": NOON + 3600 * n, "tomorrow": n > 4, "app": "Home"} for n in range(1, 7)],
+                                   "events": [{"title": f"Cita {n} con un nombre bastante largo", "at": NOON + 3600 * n, "tomorrow": n > 4, "until": NOON + 3600 if n == 1 else None, "app": "Home"} for n in range(1, 7)],
                                    "rest": [line("news", f"Novedad número {n} de una app", "Tantalus") for n in range(6)], "more": 9},
     "/api/screens/feed?view=faustus": {"ok": True, "up": True, "more": 2, "asks": 1,
                                        "turns": [{"id": str(n), "title": f"Corregir el capítulo {n} con las notas del viernes", "since": NOON - 700 * n, "phase": "writing", "queued": 0, "helpers": n} for n in range(1, 6)],
                                        "jobs": [{"title": f"Renderizar la escena {n}", "app": "Prospero", "app_id": "prospero", "since": NOON - 4000, "progress": n / 7, "state": "running"} for n in range(1, 7)]},
     "/api/screens/feed?view=sparks": {"ok": True, "up": True, "tps": 45, "running": 2, "alerts": [{"name": "Spark 4", "kind": "node", "since": NOON}], "jobs": ["Descargando un modelo"],
                                       "nodes": [{"id": f"s{n}", "name": f"Spark {n}", "online": n < 4, "power": "on", "memory": n / 4, "gpu": 90, "temp": 78, "level": "slow", "loaded": ["DeepSeek V4"], "starting": False} for n in range(1, 5)]},
-    "/api/screens/feed?view=mesa": {"ok": True, "waiting": 2, "waits": [{"title": "Memoria del proyecto", "from": "night"}, {"title": "Carta al casero", "from": "night"}], "things": THINGS},
+    "/api/screens/feed?view=mesa": {"ok": True, "waiting": 2, "waits": [{"title": "Memoria del proyecto", "from": "night", "expires": NOON + 9000}, {"title": "Carta al casero", "from": "proposal", "expires": None}], "things": THINGS},
     "/api/screens/feed?view=camara": {"ok": True, "up": True, "live": True, "state": "running", "name": "Portátil"},
     "/api/screens/feed?view=cosa": {"ok": True, "found": True, "title": "Escaleta del capítulo 13", "type": "text", "app": "writer",
                                     "blocks": [{"as": "text", "format": "markdown", "text": "\n\n".join(["Irene vuelve al puerto de noche. La casa tiene luz en el desván y nadie debería estar dentro. " * 3] * 9)}]},
