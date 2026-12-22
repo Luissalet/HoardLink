@@ -23,6 +23,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Iterable, Optional
 
+from ..atomic import replace_with_retry
 from .facets import Facet
 
 logger = logging.getLogger("hoard_hub.toolbox")
@@ -339,7 +340,7 @@ class ToolboxFacet(Facet):
             temporary = f"{path}.{os.getpid()}.{threading.get_ident()}.tmp"
             with open(temporary, "w", encoding="utf-8") as fh:
                 json.dump(row, fh, ensure_ascii=False, separators=(",", ":"))
-            os.replace(temporary, path)
+            replace_with_retry(temporary, path)
         except OSError:
             logger.debug("could not keep the catalogue of %s", app, exc_info=True)
 

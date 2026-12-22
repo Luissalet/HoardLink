@@ -25,6 +25,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Optional
 
+from ..atomic import replace_with_retry
 from .dojo import _NoRedirect, _url
 from .facets import Facet, Reply, Request, deny_anonymous
 
@@ -98,7 +99,7 @@ class NightFacet(Facet):
                     tmp = self._path + ".tmp"
                     with open(tmp, "w", encoding="utf-8") as fh:
                         json.dump({"seen": time.time(), "night": found}, fh, ensure_ascii=False)
-                    os.replace(tmp, self._path)
+                    replace_with_retry(tmp, self._path)
                 except OSError:
                     pass
                 return found

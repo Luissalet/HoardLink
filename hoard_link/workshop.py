@@ -28,6 +28,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 
+from .atomic import replace_with_retry
+
 SKIP = re.compile(r"(^|/)(__pycache__|\.git|\.venv|node_modules|\.pytest_cache)(/|$)|\.pyc$")
 FINAL = ("done", "failed", "cancelled")
 _known: dict[str, Any] = {"at": 0.0, "status": None}
@@ -145,7 +147,7 @@ def download(base: str, task: dict[str, Any], folder: str | os.PathLike, *, name
                     fh.write(chunk)
         except OSError as exc:
             raise WorkshopError(f"{item['name']}: no ha llegado / did not arrive ({type(exc).__name__})", "download") from None
-        os.replace(str(target) + ".part", target)
+        replace_with_retry(str(target) + ".part", target)
         out.append(target)
     return out
 

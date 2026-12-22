@@ -32,6 +32,7 @@ from typing import Any, Optional
 from urllib.parse import unquote, urlsplit
 
 from . import desktop, ui_session
+from ..atomic import replace_with_retry
 from .facets import Facet, Request, deny_anonymous
 from .open_uri import URI_RE, deliver_open, join, open_route_of
 
@@ -128,7 +129,7 @@ class ArrivalsFacet(Facet):
             os.makedirs(os.path.dirname(self.path), exist_ok=True)
             with open(self.path + ".tmp", "w", encoding="utf-8") as fh:
                 json.dump(self._rows, fh, ensure_ascii=False)
-            os.replace(self.path + ".tmp", self.path)
+            replace_with_retry(self.path + ".tmp", self.path)
         except OSError:
             logger.warning("%s could not be written", self.path, exc_info=True)
 

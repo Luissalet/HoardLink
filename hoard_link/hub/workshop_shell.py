@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
 from .._process import run_hidden
+from ..atomic import replace_with_retry
 
 HERE = Path(__file__).resolve().parent
 AUTHOR = ("Luissalet", "luissalet@users.noreply.github.com")
@@ -105,7 +106,7 @@ class Shell:
         path = self.folder / name
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
 
     def _from_config(self) -> list[dict[str, str]]:
         out: list[dict[str, str]] = []

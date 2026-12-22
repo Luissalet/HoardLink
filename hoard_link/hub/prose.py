@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 from .. import fam_materials as fm
 from .. import fam_prose, fam_voice
+from ..atomic import replace_with_retry
 from ..text import slugify
 from .facets import Facet, Request, deny_anonymous
 
@@ -105,7 +106,7 @@ class ProseFacet(Facet):
             path = self.folder / f"{key}.json"
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps(voice, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            os.replace(tmp, path)
+            replace_with_retry(tmp, path)
         return {"ok": True, "id": key, "voice": {k: voice.get(k) for k in ("name", "genre", "lang", "words", "texts", "enough", "made")}}
 
     def make(self, args: dict[str, Any]) -> dict[str, Any]:

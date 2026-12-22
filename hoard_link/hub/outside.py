@@ -14,7 +14,6 @@ one of them · ``/show {what, things?}`` opens one of the three on the screen ·
 from __future__ import annotations
 
 import json
-import os
 import re
 import threading
 import time
@@ -23,6 +22,7 @@ from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
+from ..atomic import replace_with_retry
 from ..ids import new_ulid
 from .config import system_language
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
@@ -103,7 +103,7 @@ class OutsideFacet(Facet):
             kept = {**self.settings(), **new}
             draft = self.settings_file.with_suffix(".tmp")
             draft.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
-            os.replace(draft, self.settings_file)
+            replace_with_retry(draft, self.settings_file)
         self.hub.events.emit("outside.changed", {"changed": sorted(new)}, source="hub")
         return self.view()
 

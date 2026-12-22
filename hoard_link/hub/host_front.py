@@ -264,7 +264,7 @@ class App:
             os.makedirs(os.path.dirname(self._file), exist_ok=True)
             with open(self._file + ".part", "w", encoding="utf-8") as fh:
                 json.dump(self.saved, fh)
-            os.replace(self._file + ".part", self._file)
+            swap(self._file + ".part", self._file)
         except OSError as exc:
             log.warning("%s: could not save its state: %s", self.id, exc)
 
@@ -704,6 +704,17 @@ def start_time(pid):
         return None
 
 
+def swap(new, path):
+    """Put a file in place of another. Windows refuses while somebody reads the old one: it is a matter of moments."""
+    for left in range(40, -1, -1):
+        try:
+            return os.replace(new, path)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.05)
+
+
 def roll(path, limit=5 * 1048576):
     try:
         if os.path.getsize(path) > limit:
@@ -769,7 +780,7 @@ class Front:
         os.makedirs(self.folder, exist_ok=True)
         with open(self.file + ".part", "w", encoding="utf-8") as fh:
             json.dump({"port": self.port, "pid": os.getpid(), "started": self.started}, fh)
-        os.replace(self.file + ".part", self.file)
+        swap(self.file + ".part", self.file)
         threading.Thread(target=self._checks, daemon=True).start()
         log.info("app host on port %s (pid %s)", self.port, os.getpid())
         selector = selectors.DefaultSelector()

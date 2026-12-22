@@ -721,7 +721,7 @@ class Swap:
             json.dump({"root": self.root, "steps": self.steps, "before": self.before, "notes": self.notes}, fh, ensure_ascii=False)
             fh.flush()
             os.fsync(fh.fileno())
-        os.replace(path + ".tmp", path)
+        replace_with_retry(path + ".tmp", path)
 
     def prepare(self, now: Listing, then: dict[str, dict[str, Any]], parts: str) -> "Swap":
         """Work out the steps from what is there (``now``) to what must be there (``then``) and get its files ready.

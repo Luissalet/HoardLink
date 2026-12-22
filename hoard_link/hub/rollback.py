@@ -38,7 +38,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Optional
 
-from ..atomic import read_json, write_json_atomic
+from ..atomic import read_json, replace_with_retry, write_json_atomic
 from . import rollback_apps as apps
 from . import rollback_files as files
 from .rollback_files import Busy, Damaged, NoRoom, Swap, scan
@@ -190,7 +190,7 @@ class Photo:
         with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as fh:
             json.dump({"root": listing.root, "entries": listing.entries, "links": listing.links}, fh, ensure_ascii=False, separators=(",", ":"))
         files.flush(tmp)
-        os.replace(tmp, path)
+        replace_with_retry(tmp, path)
 
     # ---- the changes of version
     def jobs(self, app_id: str = "") -> list[dict[str, Any]]:

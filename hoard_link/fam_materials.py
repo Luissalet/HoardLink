@@ -953,7 +953,10 @@ def light_stl(path: str, max_bytes: int = 6_000_000) -> str:
         target = os.path.join(folder, name)
         with open(target + ".part", "wb") as fh:
             fh.write(b"light copy".ljust(80, b" ") + struct.pack("<I", len(out)) + out.tobytes())
-        os.replace(target + ".part", target)
+        try:
+            os.replace(target + ".part", target)
+        except PermissionError:                 # Windows: somebody is reading the same copy, made by another process
+            os.remove(target + ".part")
         return target
     got = _once("light", path, work)
     return got if got and os.path.isfile(got) else path
