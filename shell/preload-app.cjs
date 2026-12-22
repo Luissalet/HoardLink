@@ -96,6 +96,10 @@ window.addEventListener('DOMContentLoaded', () => {
   watch.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'hidden', 'style'] });
   // An app draws its header soon after loading. From then on, its size (nothing when it leaves) and what is put straight in the body.
   setTimeout(() => { watch.disconnect(); watch.observe(document.body, { childList: true }); }, 20000);
+  // Its theme changed, by hand or with the system's: the window's own buttons take the new ink.
+  const repaint = () => ipcRenderer.send('hoard:repainted');
+  new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-hub-theme', 'class'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', repaint);
   window.addEventListener('resize', later);
   window.addEventListener('load', later);
 });

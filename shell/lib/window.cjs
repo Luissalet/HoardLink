@@ -344,6 +344,7 @@ function wire() {
   ipcMain.on('hoard:home', (e) => of(e, false)?.goHome());
   ipcMain.on('hoard:reload', (e) => of(e, false)?.view.webContents.reload());
   ipcMain.on('hoard:page', (e, page) => of(e)?.told(page));
+  ipcMain.on('hoard:repainted', (e) => { const w = of(e); if (w && !w.waiting) { clearTimeout(w.repaint); w.repaint = setTimeout(() => w.readColours(), 40); } });
   ipcMain.on('hoard:wait-do', (e, what) => { const window = of(e); if (window?.waiting) window.waitDo?.(what); });
   // A file dragged out of the app (hoardWindow.startDrag): only from its page, only a local file that exists.
   ipcMain.on('hoard:start-drag', (e, file) => {
