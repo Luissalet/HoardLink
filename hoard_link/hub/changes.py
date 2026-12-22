@@ -73,6 +73,8 @@ def when(value: Any, now: Optional[float] = None) -> Optional[float]:
             today - timedelta(days=2) if word == "anteayer" else datetime.strptime(word, "%Y-%m-%d")
         if found[2] and (int(found[2]) > 23 or int(found[3]) > 59):
             raise ValueError(f"«{value}» no es una hora / is not a time")
+        if word in ("hoy", "today") and not found[2] and datetime.fromtimestamp(now).hour < 5:
+            day -= timedelta(days=1)                               # past midnight it is still the same day for who has not slept
         moment = day.replace(hour=int(found[2] or 0), minute=int(found[3] or 0))
         if word is None and moment.timestamp() > now:
             moment -= timedelta(days=1)
@@ -140,7 +142,7 @@ class _Tail:
 
 class ChangesFacet(Facet):
     id = "changes"
-    ui_scripts = ()
+    ui_scripts = ("changes.js",)
 
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
@@ -425,7 +427,7 @@ class ChangesFacet(Facet):
                 group["select"] = {**group["select"], "ids": [r["id"] for r in mine]}
             if by == "job":
                 group["title"] = self._job_title(mine)
-            out.append({**group, **self._totals(mine), "app": mine[-1]["app"], "app_name": mine[-1]["app_name"], "tools": sorted({r["tool"] for r in mine if r["tool"]})[:8],
+            out.append({**self._totals(mine), **group, "app": mine[-1]["app"], "app_name": mine[-1]["app_name"], "tools": sorted({r["tool"] for r in mine if r["tool"]})[:8],
                         "reasons": list(dict.fromkeys(r["reason"] for r in reversed(mine) if r["reason"]))[:3], "sent": sum(1 for r in mine if r["why"] == "sent")})
         out.sort(key=lambda g: g["last"], reverse=True)
         limit = self._int(args.get("limit"), 60, 500)
@@ -509,7 +511,7 @@ class ChangesFacet(Facet):
         rows = {r["id"]: r for r in self.lines()}
         with ThreadPoolExecutor(max_workers=max(1, min(6, len(parts)))) as pool:
             answers = dict(zip(parts, pool.map(lambda host: self._send(host, "plan", {"select": parts[host], "choices": self._mine(choices, host)}, 90.0), parts)))
-        out: dict[str, Any] = {"things": [], "cannot": [], "counts": {"things": 0, "back": 0, "conflicts": 0, "cannot": 0, "already": 0}}
+        out: dict[str, Any] = {"things": [], "cannot": [], "counts": {"things": 0, "changes": 0, "back": 0, "conflicts": 0, "cannot": 0, "already": 0}}
         titles, digests = self._titles(), {}
         for host, (status, body) in answers.items():
             app = self.hub.get(host)

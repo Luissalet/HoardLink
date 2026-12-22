@@ -288,7 +288,7 @@ def test_moments_as_a_person_writes_them():
     at = lambda *a: datetime(*a).timestamp()  # noqa: E731
     assert when("10:30", noon) == at(2026, 12, 22, 10, 30) and when("18:00", noon) == at(2026, 12, 21, 18, 0)
     assert when("ayer 18:00", noon) == when("yesterday 18:00", noon) == at(2026, 12, 21, 18, 0)
-    assert when("hoy", noon) == at(2026, 12, 22) and when("2h", noon) == noon - 7200 and when("2026-12-20 09:05", noon) == at(2026, 12, 20, 9, 5)
+    assert when("hoy", noon) == at(2026, 12, 22) and when("hoy", at(2026, 12, 22, 1)) == at(2026, 12, 21) and when("2h", noon) == noon - 7200 and when("2026-12-20 09:05", noon) == at(2026, 12, 20, 9, 5)
     assert when(noon) == noon and when(str(noon)) == noon and when("") is None
     assert when((datetime(2026, 12, 20) + timedelta(hours=1)).isoformat(), noon) == at(2026, 12, 20, 1)
     for bad in ("25:00", "mañana quizá", "18:99"):

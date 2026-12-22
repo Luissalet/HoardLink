@@ -249,7 +249,7 @@ def test_a_later_edit_elsewhere_in_the_text_stays(w):
     one = w.write("slide_update", slide_id="b", notes=NOTES.replace("12 %", "9 %"))
     w.app.patch("b", notes=w.slide("b")["notes"].replace("Lisboa", "Oporto"))
     plan = w.e.plan({"ids": [one]})
-    assert plan["counts"] == {"things": 1, "back": 1, "conflicts": 0, "cannot": 0, "already": 0}
+    assert plan["counts"] == {"things": 1, "changes": 1, "back": 1, "conflicts": 0, "cannot": 0, "already": 0}
     w.undo(one)
     assert w.slide("b")["notes"] == NOTES.replace("Lisboa", "Oporto")
 

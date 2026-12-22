@@ -10,7 +10,7 @@ export const SECTIONS = [
   {id: 'map', href: '#map', icon: 'map', name: ['Mapa', 'Map'], routes: ['map']},
   {id: 'orders', href: '#hub/orders', icon: 'orders', name: ['Órdenes', 'Orders'], routes: ['orders', 'pending_decisions']},
   {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
-  {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'today', 'summaries', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
+  {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'today', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
   {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps']},
   {id: 'automation', href: '#hub/jobs', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'jobs', 'rules', 'work', 'flows']},
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},

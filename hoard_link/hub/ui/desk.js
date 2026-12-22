@@ -1,5 +1,5 @@
 // The Desk: the Hub's front page. Your things, not your apps, and what each can become.
-import {$, $$, api, appName, ask, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today} from '/ui/desk_text.js';
+import {$, $$, addDays, api, appName, ask, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today} from '/ui/desk_text.js';
 import {all, chosen, convert, D, editProject, forget, goTo, grouping, hiddenThing, hide, inMode, loadThings, mode, newProject, on, place, quiet, remember, running, say, setMode, shown, start, thing, V} from '/ui/desk_data.js';
 import * as Board from '/ui/desk_board.js';
 import * as Night from '/ui/desk_night.js';
@@ -25,10 +25,11 @@ export function mount(host) {
   $('.col-der', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); if (u) go(u.dataset.uriGo); const m = e.target.closest('[data-m]')?.dataset.m; if (m === 'x') clear(); if (m === 've') look(); if (m === 'abre') $('.col-der', host).classList.toggle('abre'); });
   $('.col-izq', host).addEventListener('click', side); $('.mz-herr', host).addEventListener('click', tools); $('.mz-herr', host).addEventListener('input', slide);
   $('.mz-flot', host).addEventListener('click', e => { const a = e.target.closest('[data-f]')?.dataset.f; if (a) run(a, e.target.closest('button')); });
-  $('.mz-antes', host).addEventListener('click', e => { if (e.target.closest('button')) goTo(null); });
+  $('.mz-antes', host).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (!('agentes' in b.dataset)) return goTo(null); const s = since(); if (s.select) changes(m => m.preview(s.select, {title: tr('Dejar como estaba: ', 'Leave as it was: ') + s.name, sub: dayName(D.day)})); else location.hash = '#hub/changes?since=' + s.to; });
   on('things', () => { left(); bar(); Board.draw({move: true}); empty(); Panel.draw(); }); on('night stale', () => { Night.draw(); Board.draw({move: true}); Panel.draw(); left(); });
   on('modes', () => { bar(); left(); Night.draw(); Board.draw({move: true}); empty(); }); on('jobs', () => { Board.draw({move: true}); Panel.draw(); say('machine'); });
-  on('day', () => { const a = $('.mz-antes', root); a.hidden = !D.day; if (D.day) a.innerHTML = `<b>${esc(dayName(D.day))}</b><span class="t2 crece corta">${D.past ? tr(`${D.past.length} cosas`, `${D.past.length} things`) : ''}${D.since && D.day < D.since ? ', ' + tr('por la fecha que da cada app', 'by the date each app gives') : ''}</span><button type="button" class="h-btn h-btn-s">${tr('Volver a hoy', 'Back to today')}</button>`; Night.draw(); Time.follow(); Panel.draw(true); bar(); });
+  on('changes', () => { if (!root.hidden) { clearTimeout(changes.t); changes.t = setTimeout(Panel.again, 500); } });
+  on('day', () => { const a = $('.mz-antes', root); a.hidden = !D.day; if (D.day) a.innerHTML = `<b>${esc(dayName(D.day))}</b><span class="t2 crece corta">${D.past ? tr(`${D.past.length} cosas`, `${D.past.length} things`) : ''}${D.since && D.day < D.since ? ', ' + tr('por la fecha que da cada app', 'by the date each app gives') : ''}</span><button type="button" class="h-btn h-btn-0 h-btn-s" data-agentes>${since().select ? tr('Dejarlo como estaba', 'Leave it as it was') : tr('Qué hicieron los agentes después', 'What agents did after')}</button><button type="button" class="h-btn h-btn-s">${tr('Volver a hoy', 'Back to today')}</button>`; Night.draw(); Time.follow(); Panel.draw(true); bar(); });
   on('ideas things day view', Night.ideas); on('go', go); on('pile', p => filter({pile: p})); on('settled', j => { Panel.settled(j); if (j.state === 'done' && j.result?.uri) { Board.fresh.add(j.result.uri); const t = D.by.get(j.result.uri); if (t && !t.pid) { const s = D.by.get(j.from?.uri); if (s?.pid) place([t.uri], s.pid); } Board.draw({move: true}); notice(tr('Listo: ', 'Ready: ') + (j.result.title || j.title), {label: tr('Ver', 'See'), run: () => go(j.result.uri)}); } else if (j.state !== 'done') notice((j.title || '') + ': ' + (j.error || L(j.steps?.find(s => s.error)?.error) || tr('se ha parado', 'it stopped')), null, {bad: true}); });
   on('open', open); on('review', p => p && Night.review({id: 'p', prop: p, app: p.app, uri: p.uri, title: p.title, type: D.by.get(p.uri)?.type, n: p.counts?.pending, text: p.summary || p.request}));
   phone.addEventListener('change', () => { bar(); Night.draw(); Board.draw(); Panel.draw(true); });
@@ -93,6 +94,7 @@ function acts() {
     {id: 'tray', title: {es: 'A la bandeja', en: 'To the tray'}, icon: 'tray', keys: 'B', when: l => l.length > 0 && !D.day, go: tray},
     {id: 'memory', title: {es: 'Ver en la memoria', en: 'See in the memory'}, icon: 'data', keys: '', when: l => l.length === 1 && !D.day, go: () => memory([...V.sel][0])},
     {id: 'title', title: {es: 'Cambiar título', en: 'Rename'}, icon: 'pencil', keys: 'F2', when: l => l.length === 1 && !D.day && !!$('.insp input.nom'), go: () => { const i = $('.insp input.nom'); i?.focus(); i?.select(); }},
+    {id: 'agents', title: {es: 'Cambios de los agentes', en: "Agents' changes"}, icon: 'undo', keys: '', when: l => l.length === 1 && !D.day, go: () => { location.hash = '#hub/changes?uri=' + encodeURIComponent([...V.sel][0]); }},
     {id: 'hide', title: {es: 'Quitar de la mesa', en: 'Take off the desk'}, icon: 'hide', keys: 'Supr', when: l => l.length > 0 && !D.day && l.some(t => !hiddenThing(t)), go: () => { hide([...V.sel]); clear(); }},
     {id: 'show', title: {es: 'Devolver a la mesa', en: 'Back on the desk'}, icon: 'eye', keys: '', when: l => l.some(hiddenThing), go: () => hide([...V.sel], true)},
   ];
@@ -183,10 +185,15 @@ function pointer() {
   const done = () => { if (!band) return; band.node?.remove(); if (band.node) { V.focus = V.anchor = [...V.sel][0] || null; Panel.draw(); float(); } band = null; };
   lz.addEventListener('pointerup', done); lz.addEventListener('pointercancel', done);
 }
+// What the agents did and undoing it (changes_api.js) is fetched the first time it is asked for.
+const changes = use => import('/ui/changes_api.js').then(use).catch(e => console.error('changes', e));
+/** The agents' work since the end of the day on screen, in the project or app being looked at. */
+const since = () => { const to = dateOf(addDays(D.day, 1)).getTime() / 1000, p = V.project && V.project !== 'none' ? D.pby.get(V.project) : null; return {to, name: p ? p.title : V.app ? appName(D.apps.get(V.app)?.name || V.app) : '', select: p ? {project: p.own ? 'p:' + p.id : p.title, to} : V.app ? {app: V.app, to} : null}; };
 function keys() {
   document.addEventListener('keydown', e => {
     if (root.hidden || menuOpen() || document.querySelector('.mz-rev,.mz-dlg,dialog[open],.h-vistazo,[data-hoard-open]')) return;
     const f = e.target.closest?.('input,textarea,select,[contenteditable]'); if (f) { if (e.key === 'Escape') f.blur(); if (e.key === 'Enter' && f.matches('.nom')) f.blur(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.altKey) { e.preventDefault(); changes(m => e.shiftKey ? m.redoLast() : m.undoLast({own: D.did.at(-1)})); return; }
     if (e.target.closest?.('.pista,.nf,.col-der,.col-izq,.mz-herr,.mz-top,.mz-est') && e.key !== 'Escape') { if (e.key === ' ' && e.target.matches?.('.nf')) { e.preventDefault(); Night.review(e.target._x); } if (e.target.closest('.nf') && !e.target.closest('button')) { const n = e.target.closest('.nf'), k = e.key.toLowerCase(); if (k === 'a' || k === 'x') { e.preventDefault(); $(`[data-n=${k === 'a' ? 'si' : 'no'}]`, n).click(); } else if (k === 'enter') { e.preventDefault(); Night.review(n._x); } else if (k === 'j' || k === 'arrowdown' || k === 'k' || k === 'arrowup') { e.preventDefault(); const l = $$('.nf', root), i = l.indexOf(n) + (k === 'j' || k === 'arrowdown' ? 1 : -1); if (l[i]) l[i].focus(); else if (i > 0) { const u = Board.order()[0]; if (u) { pick(u); Board.reveal(u); } } } } return; }
     const k = e.key, mod = e.ctrlKey || e.metaKey;
     if (/^Arrow|^Home$|^End$/.test(k) && !e.altKey) { e.preventDefault(); const u = Board.next(V.focus || [...V.sel][0], k); if (u) { if (e.shiftKey) pick(u, {range: true}); else pick(u); Board.reveal(u); } return; }

@@ -909,7 +909,8 @@ class Changes:
         """The preview: per thing, what really changes, what clashes and what cannot be done."""
         things: dict[str, dict[str, Any]] = {}
         cannot: list[dict[str, Any]] = []
-        counts = {"things": 0, "back": 0, "conflicts": 0, "cannot": 0, "already": 0}
+        counts = {"things": 0, "changes": 0, "back": 0, "conflicts": 0, "cannot": 0, "already": 0}
+        goes: set[str] = set()
 
         def thing(uri: str, line: Mapping[str, Any]) -> dict[str, Any]:
             if uri not in things:
@@ -951,11 +952,13 @@ class Changes:
                     thing(uri, line)["conflicts"].append(clash)
                 continue
             counts["back"] += 1
+            goes.add(line["id"])
             for uri in uris:
                 thing(uri, line)
         for uri, entry in things.items():
             if uri in docs:
                 entry["result"] = [self._net_public(uri, s, live.get(uri, MISSING), docs[uri]) for s in steps_between(live.get(uri, MISSING), docs[uri], uri, self._kind(uri))]
+        counts["changes"] = len(goes)
         counts["things"] = sum(1 for t in things.values() if t["result"] or t["conflicts"])
         return {"counts": counts, "things": list(things.values()), "cannot": cannot}
 

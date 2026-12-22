@@ -34,7 +34,7 @@
     {id: 'orders', label: ['Órdenes', 'Orders'], defaultView: 'orders', facets: ['orders'], description: ['Lo que has encargado, su plan y sus piezas; arriba, lo que espera tu decisión.', 'What you ordered, its plan and its pieces; on top, what waits for your decision.']},
     {id: 'projects', label: ['Ágora', 'Agora'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
-    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
+    {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
     {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'jobs', facets: ['jobs', 'rules', 'work', 'flows'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
@@ -42,6 +42,7 @@
     summaries: ['Lo que han dicho tus aplicaciones, una línea por cosa.', 'What your apps said, one line per thing.'],
     faults: ['Lo que va mal en las aplicaciones, una línea por causa.', 'What is wrong in the apps, one line per cause.'],
     screens: ['Qué se ve en cada monitor en cada modo.', 'What each monitor shows in each mode.'],
+    changes: ['Lo que han hecho los agentes en tus cosas, con su antes y su después.', 'What agents did in your things, with its before and after.'],
     notify: ['Avisos de tus aplicaciones, con filtros de estado y esfera.', 'Notifications from your apps, filtered by state and sphere.'],
     mailgate: ['Consulta el correo guardado y abre cada mensaje para leerlo.', 'Browse stored mail and open each message to read it.'],
     chats: ['Conversaciones de tus fuentes conectadas, con búsqueda y filtros.', 'Conversations from your connected sources, with search and filters.'],
@@ -113,7 +114,7 @@
   const COLUMNS = {
     orders: [[null, ['orders', 'pending_decisions']]],
     projects: [[null, ['projects']]],
-    communication: [[null, ['summaries', 'today', 'notify', 'mailgate', 'chats', 'purchases']], [['Encontrar', 'Find'], ['search', 'refs']]],
+    communication: [[null, ['summaries', 'today', 'changes', 'notify', 'mailgate', 'chats', 'purchases']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps']]],
     automation: [[null, ['jobs', 'rules', 'flows', 'work']]],
     system: [[['Máquina', 'Machine'], ['home', 'resources', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],

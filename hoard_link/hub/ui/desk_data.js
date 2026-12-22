@@ -11,6 +11,7 @@ export const D = {
   projects: [], pby: new Map(), desk: {projects: [], placements: {}, hidden: [], quiet: []},
   night: null, proposals: [], stale: new Map(), jobs: [], queue: [], modes: null, summary: null,
   day: null, past: null, days: [],
+  did: [], // what was arranged here and can be put back, the last one at the end: Ctrl Z
 };
 export const V = {project: null, type: null, app: null, pile: null, q: '', group: 'auto', view: 'shelves', size: innerWidth >= 2200 ? 190 : innerWidth >= 1700 ? 165 : 150, sel: new Set(), focus: null, anchor: null};
 try { Object.assign(V, JSON.parse(localStorage.getItem('hub.desk.2') || '{}')); } catch (_) { /* first visit */ }
@@ -109,6 +110,8 @@ async function change(path, body, text) {
   const res = await api('/api/desk/' + path, body);
   if (!res.ok) { notice(res.error || tr('No se ha podido guardar', 'It could not be saved'), null, {bad: true}); await loadDesk(); return null; }
   if (res.desk) { setDesk(res.desk); put('kv', 'desk', res.desk); say('things'); }
+  if (res.undo) D.did = [...D.did.slice(-19), {id: res.undo, at: Date.now() / 1000, run: () => change('undo', {undo: res.undo}, tr('Deshecho', 'Undone'))}];
+  if (path === 'undo') D.did = D.did.filter(x => x.id !== body.undo);
   if (text) notice(text, res.undo ? {label: tr('Deshacer', 'Undo'), run: () => change('undo', {undo: res.undo})} : null);
   return res;
 }
@@ -261,6 +264,7 @@ function listen() {
     'materials.converted': () => { loadJobs(); loadThings(); }, 'materials.failed': loadJobs, 'materials.stale': loadStale, 'things.changed': loadThings,
     'proposal.ready': loadNight, 'proposal.changed': loadNight, 'proposal.closed': loadNight, 'night.ready': loadNight, 'night.piece.ready': loadNight,
     'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'desk.changed': loadDesk,
+    'agent.write': () => say('changes'), 'agent.undo': () => say('changes'), 'changes.undone': () => { say('changes'); loadThings(); }, 'changes.cut': () => say('changes'),
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),
   };
   for (const [n, fn] of Object.entries(names)) es.addEventListener(n, () => soon(n, () => fn()));
