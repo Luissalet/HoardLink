@@ -188,14 +188,18 @@ class MaterialsFacet(Facet):
         if time.monotonic() - when > PORTS_S and "ports" not in self._busy:
             self._busy.add("ports")
             try:
-                self._pool.submit(self.read_ports)
+                self._pool.submit(self.read_ports, fresh=False)
             except RuntimeError:
                 self._busy.discard("ports")
         return ports
 
-    def read_ports(self) -> set[int]:
+    def read_ports(self, *, fresh: bool = True) -> set[int]:
+        """The ports somebody listens on. ``fresh`` looks at the machine now (an app just started or stopped); otherwise a
+        look another part of the Hub took a moment ago will do."""
         from . import procs
         try:
+            if fresh:
+                procs.forget_listeners()
             ports = set(procs.listening_pids())
         except Exception:  # noqa: BLE001
             ports = self._ports[1]
