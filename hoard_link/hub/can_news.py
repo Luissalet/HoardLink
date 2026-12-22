@@ -221,7 +221,7 @@ class News:
         return {"ok": True, "news": chosen, "total": total, "unseen": len(unseen), "more": max(0, len(pool) - len(chosen))}
 
     def _item(self, cat: Catalogue, id_: str, app: str, says: dict[str, str], ability: Optional[Ability], note: Optional[dict[str, Any]], score: float, first: float = 0.0) -> dict[str, Any]:
-        return {"id": id_, "app": app, "app_name": cat.reg.names.get(app, app.title()), "says": says, "goal": ability.goal if ability else goal_of(says["es"], ""), "told": note is not None,
+        return {"id": id_, "app": app, "app_name": cat.reg.names.get(app, app.title()), "says": says, "goal": (note or {}).get("goal") or (ability.goal if ability else goal_of(says["es"], "")), "told": note is not None,
                 "since": note["since"] if note else fm.iso(first), "image": (note or {}).get("image") or None, "_score": score, "_ability": ability, "_note": note}
 
     def _affinity(self, cat: Catalogue, items: Iterable[dict[str, Any]]) -> None:

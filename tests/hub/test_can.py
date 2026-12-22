@@ -396,11 +396,12 @@ def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
     http(base + "/api/can/news/seen", {"ids": [told[0]["id"]]}, headers=ui_headers(hub))
     assert can.news.rows()["news"] == [] and [n["seen"] for n in can.news.rows(q="maqueta")["news"]] == [True]
     assert can.news.add({"says": ""})["ok"] is False
-    can.news.add({"app": "book", "id": "walk", "says": says("Pasea por el mapa"), "try": {"open": "/#/maps/$id", "with": "book/map"}})
+    can.news.add({"app": "book", "id": "walk", "says": says("Pasea por el mapa"), "goal": "play", "try": {"open": "/#/maps/$id", "with": "book/map"}})
     can.news.add({"app": "book", "id": "inside", "says": says("Entra en la leyenda del mapa"), "try": {"open": "$uri#legend", "with": "book/map"}})
     can.news.add({"app": "hub", "id": "undo", "says": says("Deshaz lo que hicieron los agentes"), "try": {"open": "#hub/changes"}})
     can.news.add({"app": "book", "id": "none", "says": says("Una página de algo que no tiene"), "try": {"open": "/#/x/$id", "with": "book/nothing"}})
     told = {n["id"]: n["example"] for n in can.news.rows(limit=9)["news"]}
+    assert next(n["goal"] for n in can.news.rows(limit=9)["news"] if n["id"] == "book:walk") == "play"
     walk = next(p for g in can.with_thing(told["book:walk"]["with"]["uri"])["groups"] for p in g["plans"] if p["key"] == "place:book:walk")      # it is one of the things to do with it
     assert (walk["act"], walk["app"], walk["path"]) == ("open", "book", told["book:walk"]["path"]) and can.one("place:book:inside")["plan"]["uri"] == told["book:inside"]["uri"]
     assert can.plans("pasea por el mapa")["plans"][0]["key"] == "place:book:walk" == told["book:walk"]["key"]
