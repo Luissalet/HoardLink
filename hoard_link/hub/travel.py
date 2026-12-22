@@ -43,7 +43,7 @@ SYSTEM_MB = 2600
 GUESS_MB = {"python": 170, "node": 110, "writer": 950, "none": 110}
 HUB_MB = 420
 SIZES_TTL_S = 3600.0
-SIZES_V = 2                        # goes up when what travels changes: the sizes kept from before no longer count
+SIZES_V = 3                        # goes up when what travels changes: the sizes kept from before no longer count
 PLAN_TTL_S = 900.0
 ONLY_HERE = ("roots", "icon_dirs", "launch_overrides", "repos", "backup", "browser", "window_engine", "faustus_dir", "faustus_python", "agent_watch", "apps",
              "fleet", "port", "faustus_urls", "directory_health_excluded_apps", "resources", "lease")

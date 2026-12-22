@@ -97,6 +97,8 @@ the app where it is. The built page of an app travels as it is on the PC, wherev
 `index.html`. When the program that starts is a part of the repository with its own `package.json`, its packages go next to it.
 What the PC encrypts with its own key (web sessions, keys of other services) stays on the PC and is not replaced on the way back.
 A LevelDB store, where the page of a desktop app keeps its data, always travels whole, whatever the patterns say.
+A link to another file of the same data goes as that file, one that leads outside stays, and the `blobs` of a cache of models (`models--…`) are
+not sent twice. A folder with a `python.exe` or a `pyvenv.cfg`, and any `.whl`, stay: they only serve the machine that has them.
 For an app that works in another way with no graphics card: `extras`, the optional packages of its `pyproject.toml` that it needs there;
 `env`, its settings there (`{data}` is its folder of data); `after`, commands run once in its folder when it is installed, such as
 fetching its models. `suggested` ticks it on the screen of the trip.

@@ -791,6 +791,26 @@ def test_the_names_come_before_the_sizes(tmp_path, monkeypatch):
     assert one._error["es"] == "sin respuesta"
 
 
+@linux
+def test_a_downloaded_model_goes_once_and_whole(tmp_path):
+    """Its files are links to a folder of blobs. An app's own ``blobs`` are data and always go."""
+    pc, spark = tmp_path / "pc", tmp_path / "spark"
+    one = pc / "models" / "models--maker--name"
+    for name, text in ((pc / "models/blobs/ab/abc", "the weights"), (one / "refs/main", "r1"), (pc / "blobs/x", "mine"), (pc / "snapshots/y", "mine too"), (tmp_path / "outside", "not here")):
+        name.parent.mkdir(parents=True, exist_ok=True)
+        name.write_text(text)
+    for folder in (one / "blobs", one / "snapshots/r1"):
+        folder.mkdir(parents=True)
+    (one / "blobs/abc").symlink_to("../../blobs/ab/abc")
+    (one / "snapshots/r1/model.onnx").symlink_to("../../blobs/abc")
+    (pc / "elsewhere").symlink_to(tmp_path / "outside")
+    copy(pc, spark)
+    there = spark / "models/models--maker--name/snapshots/r1/model.onnx"
+    assert there.read_text() == "the weights" and not there.is_symlink()
+    assert sorted(carry.manifest(spark)) == ["blobs/x", "models/models--maker--name/refs/main", "models/models--maker--name/snapshots/r1/model.onnx", "snapshots/y"]
+    assert carry.compare(carry.manifest(spark), carry.manifest(pc)) == ([], []), "nothing to bring back when nothing changed"
+
+
 def test_a_python_of_the_pc_does_not_travel(tmp_path):
     database(tmp_path / "x.db", ["one"])
     for name in ("setup/py313/python.exe", "setup/py313/Lib/os.py", "env/pyvenv.cfg", "env/lib/a.py", "setup/wheels/a.whl", "setup/notes.txt"):

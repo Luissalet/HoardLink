@@ -90,6 +90,10 @@ def unlimited(path: str | Path, windows: bool = os.name == "nt") -> str:
     return text if not windows or text.startswith("\\\\") else "\\\\?\\" + ntpath.abspath(text)
 
 
+#: How the usual cache of language and search models calls the folder of each one.
+MODEL = "models--"
+
+
 def travels(root: str | Path, patterns: Iterable[str] = ()) -> Iterator[tuple[str, str]]:
     """``(relative path, path)`` of every file of ``root`` that goes with its app."""
     base, patterns = unlimited(root), [*ALWAYS_LEFT, *patterns]
@@ -100,12 +104,23 @@ def travels(root: str | Path, patterns: Iterable[str] = ()) -> Iterator[tuple[st
         if "python.exe" in files or "pyvenv.cfg" in files:           # somebody's Python: it only runs on the machine that has it
             dirs[:] = []
             continue
+        if any(name.startswith(MODEL) for name in [*dirs, os.path.basename(folder)]):
+            dirs[:] = [name for name in dirs if name != "blobs"]      # the same files as in ``snapshots``, which are links to these
         # The files of a LevelDB store are one thing: without any of them it opens empty, or older, and says nothing.
         rules = ["*" + PART] if "CURRENT" in files and any(name.startswith("MANIFEST-") for name in files) else patterns
         for name in files:
             rel, path = prefix + name, os.path.join(folder, name)
-            if not left_out(rel, rules) and not os.path.islink(path):
+            if not left_out(rel, rules) and (not os.path.islink(path) or _within(path, base)):
                 yield rel, path
+
+
+def _within(link: str, base: str) -> bool:
+    """A link to another file of the same data goes as the file it stands for; one that leads outside stays."""
+    try:
+        whole = os.path.normcase(os.path.realpath(base))
+        return os.path.isfile(link) and os.path.commonpath([os.path.normcase(os.path.realpath(link)), whole]) == whole
+    except (OSError, ValueError):
+        return False
 
 
 def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[Manifest] = None) -> Manifest:
