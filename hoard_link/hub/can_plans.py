@@ -687,7 +687,8 @@ class Catalogue:
                 more += 0.12 if ability.source == "tool" and ability.reads else 0.0
                 less += (0.0 if ability.reads else 0.04) if ability.source == "tool" else 0.25 if ability.source == "material" else 0.0
             score = cover + more * min(1.0, cover / 0.7) - less + NEAR * near.get(ability.key, 0.0) + min(0.06, 0.02 * used.get(ability.key, 0))
-            sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5) and (route is None or len(route.steps) == 1 or score >= 0.8) or ability.key in chosen
+            alone = ability.source == "tool" and len(asked.terms) < 2 and not (verb or asked.asks or fixed)                      # one word looks for a thing: it orders nothing
+            sure = not alone and score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5) and (route is None or len(route.steps) == 1 or score >= 0.8) or ability.key in chosen
             plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs), sure,
                                 tuple(word for (word, _), value, lean in zip(asked.terms, pairs, asked.lean) if value < 0.3 and lean >= 0.6)), found.get(ability.key)
             if before is None or score > before.score + 1e-9:

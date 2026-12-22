@@ -79,6 +79,11 @@ def test_a_question_is_answered_by_a_tool_that_reads_and_not_by_making_something
     assert plans[0].ability.tool == "spool_list" and cp.read("¿qué me falta por imprimir?").asks and not cp.read("que me lea el capítulo").asks
 
 
+def test_one_word_looks_for_a_thing_and_orders_nothing():
+    cat = _catalogue({"book": [{"name": "lighthouse_find", "description": "Lighthouses of the story. Buscar faros. Sinónimos: faro, faros de la novela", "annotations": {"readOnlyHint": True}}]})
+    assert not any(p.sure for p in _plans("faro", cat)) and _plans("busca los faros de la novela", cat)[0].sure
+
+
 def test_what_means_the_same_without_sharing_a_word_is_a_hint():
     said = "algo bonito para la estantería de Valdehierro"
     alone, hinted = ([p for p in _plans(said, **kw) if p.ability.key == "workshop:relief"] for kw in ({}, {"near": {"workshop:relief": 1.0}}))
