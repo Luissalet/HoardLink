@@ -668,7 +668,10 @@ class TodayFacet(Facet):
         tomorrow = today + timedelta(days=1)
         last = today + timedelta(days=WEEK_DAYS)
         out: dict[str, list[dict[str, Any]]] = {"overdue": [], "today": [], "tomorrow": [], "week": []}
+        desk = self._facet("desk")
         for it in items:
+            if desk is not None and desk.settled(it, today.isoformat()):
+                continue
             s0, s1 = self._span(it)
             if s1 < today:
                 if it.get("kind") not in NOT_OVERDUE_KINDS and not str(it.get("app")).startswith("cal:"):

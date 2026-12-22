@@ -16,11 +16,13 @@ thing is exported and saved apart, or proposed as changes on the live thing to k
 
 ``GET /api/desk`` · ``POST /api/desk/place|project|order|hide|undo|title`` · ``GET /api/desk/timeline?days=&until=`` ·
 ``GET /api/desk/at?day=`` · ``GET /api/desk/versions?uri=`` · ``POST /api/desk/recover {uri, day, as}`` ·
-``GET /api/desk/recover?id=`` · ``POST /api/desk/recover/open {id}``
+``GET /api/desk/recover?id=`` · ``POST /api/desk/recover/open {id}`` · ``GET /api/desk/ideas`` · ``POST /api/desk/idea {id, accept}`` ·
+``GET /api/desk/look?uri=`` (the first page of a document) · ``POST /api/desk/due {id, action}`` (a dated item: done, tomorrow, undo)
 """
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import re
@@ -35,8 +37,9 @@ from typing import Any, Optional
 from urllib.parse import quote
 
 from ..sqlkit import Database, dumps, loads
-from . import contract, desktop, isolated_apps, procs
-from .facets import Facet, Request, deny_anonymous, deny_unless_hub
+from . import contract, desktop, first_page, isolated_apps, procs
+from .desk_ideas import groups
+from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 from .loopback_ports import free_loopback_ports
 
 logger = logging.getLogger("hoard_hub.desk")
@@ -51,6 +54,8 @@ CREATE TABLE history (id INTEGER PRIMARY KEY, uri TEXT NOT NULL, app TEXT NOT NU
 CREATE INDEX history_uri ON history(uri, ts);
 CREATE INDEX history_ts ON history(ts);
 CREATE TABLE undo (id TEXT PRIMARY KEY, steps TEXT NOT NULL, at REAL NOT NULL);
+""", """
+CREATE TABLE dues (id TEXT PRIMARY KEY, until TEXT, at REAL NOT NULL);
 """]
 #: Saves of the same thing closer than this are one state: a chapter saves itself every few seconds.
 SAME_STATE_S = 1800
@@ -59,6 +64,20 @@ IDLE_COPY_S = 180
 START_COPY_S = 90
 MAX_DAYS = 400
 EXTENSIONS = {"text/markdown": "md", "text/plain": "txt", "text/html": "html", "document/docx": "docx", "document/pdf": "pdf"}
+
+
+#: How a dated item is settled in the app that keeps it: the tool, its arguments and how it goes back. An item that is not here is
+#: settled on the desk only. The id of the agenda is ``<app>:<kind>:<id>``.
+DUES: dict[str, dict[str, Any]] = {
+    "people:reminder": {"done": ("complete_reminder", {"id": "$id"}), "move": ("reminder_reschedule", {"id": "$id", "due": "$day"})},
+    "people:commitment": {"done": ("commitment_done", {"id": "$id"}), "move": ("commitment_update", {"id": "$id", "due": "$day"})},
+    "kafka:deadline": {"done": ("deadline_update", {"deadline": "$id", "state": "done"}), "move": ("deadline_update", {"deadline": "$id", "date": "$day"}),
+                       "back": ("deadline_update", {"deadline": "$id", "state": "open"})},
+    "homehoard:maintenance": {"done": ("maintenance_done", {"task": "$id"}), "move": ("maintenance_update", {"task": "$id", "next_due": "$day"}),
+                              "back": ("maintenance_undo", {"task": "$id"})},
+    "coase:followup": {"done": ("coase_followup_set_status", {"followup_id": "$id", "completed": True}),
+                       "back": ("coase_followup_set_status", {"followup_id": "$id", "completed": False})},
+}
 
 
 def fold(text: Any) -> str:
@@ -89,6 +108,14 @@ def _no(error: str, status: int = 400) -> dict[str, Any]:
     return {"ok": False, "status": status, "error": {"es": es, "en": en or es}}
 
 
+def _title_path(doc: Any) -> Optional[str]:
+    """Where a thing keeps what it is called: ``title`` in most apps, ``name`` for a person or a piece."""
+    return next((k for k in ("title", "name") if isinstance(doc, dict) and isinstance(doc.get(k), str)), None)
+
+
+_drawing = threading.BoundedSemaphore(2)
+
+
 class DeskFacet(Facet):
     id = "desk"
 
@@ -98,6 +125,8 @@ class DeskFacet(Facet):
         self.db = Database(Path(hub.config.data_dir) / "desk.db", migrations=MIGRATIONS)
         self._jobs: dict[str, dict[str, Any]] = {}
         self._copies: dict[tuple[str, str], dict[str, Any]] = {}
+        self._pages: dict[str, Any] = {}
+        self._ideas: tuple[float, list[dict[str, Any]]] = (0.0, [])
         self._lock = threading.RLock()
         self._closed = threading.Event()
         self._off: Any = None
@@ -260,7 +289,7 @@ class DeskFacet(Facet):
             status, got = contract.app_request(app, "GET", "/api/family/proposals/document?whole=1&uri=" + quote(uri, safe=""), timeout=4)
             if status is not None:
                 doc = got.get("document") if status == 200 and isinstance(got, dict) and got.get("ok") else None
-                can = {"can_propose": doc is not None, "can_title": isinstance(doc, dict) and isinstance(doc.get("title"), str)}
+                can = {"can_propose": doc is not None, "can_title": _title_path(doc) is not None}
                 if self.db.get_setting(key) != can:
                     self.db.set_setting(key, can)
                 return can
@@ -406,6 +435,137 @@ class DeskFacet(Facet):
         self.hub.events.emit("desk.changed", {}, source="hub")
         return {"ok": True, "desk": self.desk()}
 
+    # -- what looks like one project ------------------------------------------------------------------------------------------
+    def ideas(self, fresh: bool = False) -> dict[str, Any]:
+        """Loose things that look like one project, at most three groups. Worked out again every few minutes."""
+        at, found = self._ideas
+        if fresh or time.time() - at > 300:
+            desk = self.desk()
+            rows = list(self._now().values())
+            placed, hidden = desk["placements"], set(desk["hidden"])
+            projects = [p for p in desk["projects"] if not p["archived"]]
+            titles = {fold(t) for p in projects for t in (p["title"], *p["aliases"])}
+            for r in rows:                                                     # projects only the apps have
+                title = (r.get("project") or {}).get("title") if isinstance(r.get("project"), dict) else None
+                if title and fold(title) not in titles:
+                    titles.add(fold(title))
+                    projects.append({"id": "n:" + str(title), "title": title})
+            taken = {u for u, p in placed.items() if p} | {r["uri"] for r in rows if r.get("project") and r["uri"] not in placed} | hidden | {p.get("uri") for p in projects}
+            refused = {r["key"] for r in self.db.query("SELECT key FROM hidden WHERE what='idea'")}
+            quiet = set(desk["quiet"])
+            found = groups([r for r in rows if f"{r['app']}/{r['kind']}" not in quiet and r["type"] != "data"], projects, taken=taken, refused=refused,
+                           day_of=lambda r: seconds(r.get("updated")) / 86400)
+            self._ideas = (time.time(), found)
+        return {"ok": True, "ideas": found}
+
+    def idea(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Say yes (``accept``: the project is made, or its things go to the one that exists) or no to an idea."""
+        one = next((i for i in self._ideas[1] if i["id"] == str(args.get("id") or "")), None)
+        if one is None:
+            return _no("Esa idea ya no está / That idea is gone", 404)
+        self._ideas = (0.0, [])
+        if args.get("accept") is False:
+            self.db.execute("INSERT OR REPLACE INTO hidden(key, what, at) VALUES (?,?,?)", (one["id"], "idea", time.time()))
+            return self._done([["hidden", one["id"], "idea", False]])
+        title = " ".join(str(args.get("title") or "").split()) or one["title"]
+        uris = self._uris(args.get("uris")) or one["uris"]
+        own = one["project"] if one["project"] and not str(one["project"]).startswith("n:") else None
+        return self.place({"uris": uris, "project": own, "title": title})
+
+    # -- a page to look at --------------------------------------------------------------------------------------------------------
+    def look(self, uri: str) -> dict[str, Any]:
+        """The first page of a document that has no picture of its own. Drawn once per revision, one at a time."""
+        row = self._now().get(uri)
+        if row is None:
+            return _no("Eso ya no está / That is gone", 404)
+        key = hashlib.sha1(f"{uri}|{row.get('revision') or ''}".encode("utf-8")).hexdigest()[:20]
+        card = self.dir / "pages" / f"{key}.json"
+        if card.is_file():
+            return {"ok": True, "image": f"/api/desk/page?key={key}", **loads(card.read_text(encoding="utf-8"), {})}
+        with self._lock:
+            job = self._pages.get(key)
+            if job is None:
+                job = self._pages[key] = {"done": threading.Event(), "ok": False}
+                if len(self._pages) > 600:
+                    self._pages.pop(next(iter(self._pages)))
+                threading.Thread(target=self._draw, args=(job, uri, key, card), name="hub-desk-page", daemon=True).start()
+        job["done"].wait(12)
+        if job["done"].is_set():
+            return self.look(uri) if job["ok"] and card.is_file() else {"ok": False, "status": 404, "reason": "no_page"}
+        return {"ok": True, "pending": True}
+
+    def _draw(self, job: dict[str, Any], uri: str, key: str, card: Path) -> None:
+        try:
+            with _drawing:
+                got = self.hub.facet("materials").take(uri, "document/pdf")
+                path = str(got.get("path") or "") if got.get("ok") else ""
+                if path and Path(path).is_file():
+                    pythons = [a.launch.executable for a in self.hub.apps if getattr(a, "launch", None) and a.launch.executable]
+                    size = first_page.draw(path, card.with_suffix(".jpg"), pythons)
+                    if size:
+                        card.write_text(dumps(size), encoding="utf-8")
+                        job["ok"] = True
+        except Exception:  # noqa: BLE001 - it keeps its icon
+            logger.info("no first page for %s", uri, exc_info=True)
+        finally:
+            job["done"].set()
+
+    def page(self, key: str) -> Any:
+        path = self.dir / "pages" / f"{key}.jpg"
+        if not re.fullmatch(r"[0-9a-f]{20}", key) or not path.is_file():
+            return _no("Eso ya no está / That is gone", 404)
+        return Reply(body=path.read_bytes(), content_type="image/jpeg", headers={"Cache-Control": "private, max-age=31536000, immutable"})
+
+    # -- dated things: done, or for tomorrow -----------------------------------------------------------------------------------------
+    def due(self, args: dict[str, Any]) -> dict[str, Any]:
+        """Settle an item of the agenda where it is kept: ``done``, ``tomorrow`` or ``undo`` (with the ``start`` it had)."""
+        key, action = str(args.get("id") or ""), str(args.get("action") or "")
+        parts = key.split(":", 2)
+        if len(parts) < 3 or action not in ("done", "tomorrow", "undo"):
+            return _no("Di qué y si está hecho o se pasa a mañana / Say which one, and done or tomorrow")
+        how, app = DUES.get(":".join(parts[:2]), {}), self.hub.get(parts[0])
+        ident, day = parts[2].split(":")[0], (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+        start, was = str(args.get("start") or ""), str(args.get("start") or "")[:10]
+        agenda = self.hub.facet("agenda")
+        if agenda is not None:                                            # an app that lets its dates be changed: the calendar does it
+            try:
+                if action == "undo" and args.get("token"):
+                    agenda.undo(str(args["token"]))
+                    return {"ok": True, "id": key, "action": action, "in_app": True, "can_undo": False}
+                if action != "undo":
+                    change = {"action": "done"} if action == "done" else {"action": "move", "start": day + start[10:], "all_day": len(start) <= 10}
+                    got = agenda.change({"id": key, "near": was or None, **change})
+                    self.hub.events.emit("desk.due", {"id": key, "action": action}, source="hub")
+                    return {"ok": True, "id": key, "action": action, "in_app": True, "can_undo": bool(got.get("undo")), "token": got.get("undo")}
+            except Exception as exc:  # noqa: BLE001 - its app does not offer it: the ways below
+                logger.debug("the calendar did not settle %s: %s", key, exc)
+        if action == "undo":
+            self.db.execute("DELETE FROM dues WHERE id=?", (key,))
+            step = how.get("move") if args.get("of") == "tomorrow" and was else how.get("back")
+            day = was or day
+        else:
+            step = how.get("done" if action == "done" else "move")
+        in_app = False
+        if step and app is not None:
+            args_ = {k: ident if v == "$id" else day if v == "$day" else v for k, v in step[1].items()}
+            got = contract.call_app(app, step[0], args_, timeout=20, reason="Resuelto desde la Mesa" if action != "undo" else "Deshecho desde la Mesa", agent="desk")
+            in_app = bool(got.get("ok"))
+            if not in_app and action != "undo":
+                logger.info("%s could not settle %s: %s", app.id, key, got.get("error"))
+        today = self.hub.facet("today")
+        if today is not None and hasattr(today, "forget"):                  # what the app said a minute ago is no longer so
+            today.forget(parts[0])
+        if action != "undo" and not in_app:                              # its app does not take it: the desk remembers it
+            self.db.execute("INSERT OR REPLACE INTO dues(id, until, at) VALUES (?,?,?)", (key, day if action == "tomorrow" else None, time.time()))
+        self.hub.events.emit("desk.due", {"id": key, "action": action}, source="hub")
+        undo = action != "undo" and (not in_app or bool(how.get("back") if action == "done" else was))
+        return {"ok": True, "id": key, "action": action, "in_app": in_app, "can_undo": undo}
+
+    def settled(self, item: dict[str, Any], today: Optional[str] = None) -> bool:
+        """Whether an item of the agenda was settled on the desk (done, or put off until a day that has not come)."""
+        row = self.db.one("SELECT until FROM dues WHERE id=?", (str(item.get("id") or ""),))
+        return row is not None and (row["until"] is None or row["until"] > (today or datetime.now().strftime("%Y-%m-%d")))
+
     # -- titles: through the app's own proposals, so its rules and its history hold -------------------------------------------
     def title(self, args: dict[str, Any]) -> dict[str, Any]:
         uri, title = str(args.get("uri") or ""), " ".join(str(args.get("title") or "").split())
@@ -417,7 +577,11 @@ class DeskFacet(Facet):
         started = self.hub.start(app.id, wait=True) if self.hub.app_status(app).get("state") != "running" else {"ok": True}
         if not started.get("ok"):
             return refused
-        status, made = contract.app_request(app, "POST", "/api/family/proposals", {"uri": uri, "request": "Cambiar el título", "title": title, "agent": "desk", "changes": [{"path": "title", "after": title}]}, timeout=15)
+        read = contract.app_request(app, "GET", "/api/family/proposals/document?whole=1&uri=" + quote(uri, safe=""), timeout=15)[1]
+        path = _title_path(read.get("document")) if isinstance(read, dict) else None
+        if path is None:
+            return refused
+        status, made = contract.app_request(app, "POST", "/api/family/proposals", {"uri": uri, "request": "Cambiar el título", "title": title, "agent": "desk", "changes": [{"path": path, "after": title}]}, timeout=15)
         made = made if status and status < 300 and isinstance(made, dict) and made.get("id") else None
         if made is None:
             return refused
@@ -454,7 +618,7 @@ class DeskFacet(Facet):
         kind = isolated_apps._headless_launcher(app) if app else None
         if not kind:
             return _no("Su app no sabe abrir una copia aparte / Its app cannot open a separate copy", 409)
-        job = {"id": secrets.token_hex(6), "state": "running", "uri": uri, "title": row["title"], "as": how, "copy": copy, "step": {"es": "Sacando la copia…", "en": "Unpacking the backup…"}, "result": None, "error": None}
+        job = {"id": secrets.token_hex(6), "state": "running", "uri": uri, "title": row["title"], "day": str(args["day"]), "as": how, "copy": copy, "step": {"es": "Sacando la copia…", "en": "Unpacking the backup…"}, "result": None, "error": None}
         self._jobs[job["id"]] = job
         for old in list(self._jobs)[:-40]:
             self._jobs.pop(old, None)
@@ -465,7 +629,7 @@ class DeskFacet(Facet):
         try:
             old = self._open_copy(app, kind, copy["id"], job)
             job["step"] = {"es": "Leyendo la cosa…", "en": "Reading the thing…"}
-            job["result"] = self._propose_back(old, app, row, copy) if job["as"] == "proposal" else self._save_apart(old, row, copy)
+            job["result"] = self._propose_back(old, app, row, job["day"]) if job["as"] == "proposal" else self._save_apart(old, row, copy)
             job["state"] = "done"
         except RuntimeError as exc:
             es, _, en = str(exc).partition(" / ")
@@ -562,7 +726,7 @@ class DeskFacet(Facet):
             raise RuntimeError("La copia no trae contenido / The backup has no content")
         return {"path": str(target), "name": target.name, "folder": str(folder), "folder_name": f"recovered/{day}", "type": kind, "exact": copy["exact"]}
 
-    def _propose_back(self, old: Any, app: Any, row: dict[str, Any], copy: dict[str, Any]) -> dict[str, Any]:
+    def _propose_back(self, old: Any, app: Any, row: dict[str, Any], day: str) -> dict[str, Any]:
         """Compare the thing in the copy with the live one and propose the differences there."""
         path = "/api/family/proposals/document"
         was = contract.app_request(old, "GET", path + "?whole=1&uri=" + quote(row["uri"], safe=""), timeout=60)[1]
@@ -570,7 +734,7 @@ class DeskFacet(Facet):
             raise RuntimeError("Su app aún no sabe proponer cambios / Its app cannot propose changes yet")
         if self.hub.app_status(app).get("state") != "running":
             self.hub.start(app.id, wait=True)
-        day = datetime.fromtimestamp(copy["ts"]).strftime("%d/%m")
+        day = datetime.strptime(day, "%Y-%m-%d").strftime("%d/%m")
         status, made = contract.app_request(app, "POST", path, {"uri": row["uri"], "request": f"Volver a como estaba el {day}", "agent": "desk", "document": was["document"]}, timeout=60)
         proposal = made.get("proposal") if isinstance(made, dict) else None
         if isinstance(made, dict) and made.get("empty"):
@@ -593,6 +757,12 @@ class DeskFacet(Facet):
             return self.at(str(req.q("day", "") or ""))
         if req.path == "/api/desk/versions":
             return self.versions(str(req.q("uri", "") or ""))
+        if req.path == "/api/desk/ideas":
+            return self.ideas(req.q("fresh") == "1")
+        if req.path == "/api/desk/look":
+            return self.look(str(req.q("uri", "") or ""))
+        if req.path == "/api/desk/page":
+            return self.page(str(req.q("key", "") or ""))
         if req.path == "/api/desk/recover":
             job = self._jobs.get(str(req.q("id", "") or ""))
             return {"ok": True, **job} if job else _no("Eso ya no está / That is gone", 404)
@@ -607,7 +777,7 @@ class DeskFacet(Facet):
         if action == "recover/open":
             job = self._jobs.get(str(req.body.get("id") or "")) or {}
             return desktop.open_folder(job["result"]["folder"]) if (job.get("result") or {}).get("folder") else _no("Eso ya no está / That is gone", 404)
-        handler = {"place": self.place, "project": self.project, "order": self.order, "hide": self.hide, "undo": self.undo, "title": self.title, "recover": self.recover}.get(action)
+        handler = {"place": self.place, "project": self.project, "order": self.order, "hide": self.hide, "undo": self.undo, "title": self.title, "recover": self.recover, "idea": self.idea, "due": self.due}.get(action)
         return handler(req.body) if handler else None
 
     @classmethod
@@ -626,6 +796,10 @@ class DeskFacet(Facet):
             tool("hub_desk_versions", "The earlier states of a thing, with the backup that holds each.", {"uri": text}, ("uri",), read=True),
             tool("hub_desk_recover", "Bring a thing back as it was on a day, from the nightly backup of its app. as=copy saves it apart; as=proposal proposes going back on the live thing. Never writes over it. Waits up to wait_s seconds.",
                  {"uri": text, "day": day, "as": {"type": "string", "enum": ["copy", "proposal"]}, "wait_s": {"type": "number"}}, ("uri", "day")),
+            tool("hub_desk_ideas", "Loose things that look like one project (a shared name, what came from what, the same weeks). With id and accept, take one (the project is made) or refuse it.",
+                 {"id": text, "accept": {"type": "boolean"}, "title": text}),
+            tool("hub_desk_due", "Settle an item of the agenda in the app that keeps it: done, tomorrow (moved one day on) or undo. id is the one hub_today gives.",
+                 {"id": text, "action": {"type": "string", "enum": ["done", "tomorrow", "undo"]}, "start": day, "of": text, "token": text}, ("id", "action")),
             tool("hub_desk_title", "Change the title of a thing in its own app, when the app allows it.", {"uri": text, "title": text}, ("uri", "title")),
         ]
 
@@ -637,4 +811,5 @@ class DeskFacet(Facet):
                 time.sleep(0.3)
             return {"ok": True, **self._jobs[job["id"]]} if job.get("ok") else job
         return {"hub_desk": lambda a: self.at(a["day"]) if a.get("day") else self.desk(), "hub_desk_place": self.place, "hub_desk_project": self.project, "hub_desk_hide": self.hide,
-                "hub_desk_undo": self.undo, "hub_desk_versions": lambda a: self.versions(str(a.get("uri") or "")), "hub_desk_recover": recover, "hub_desk_title": self.title}
+                "hub_desk_undo": self.undo, "hub_desk_versions": lambda a: self.versions(str(a.get("uri") or "")), "hub_desk_recover": recover, "hub_desk_title": self.title,
+                "hub_desk_ideas": lambda a: self.idea(a) if a.get("id") else self.ideas(), "hub_desk_due": self.due}

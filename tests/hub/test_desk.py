@@ -7,6 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from hoard_link.hub import tools
+from hoard_link.hub.desk_ideas import groups
 
 from ._hub_fakes import http, serve, ui_headers, wait_for
 from .test_materials import READER, SLIDES, App, family  # noqa: F401 - the fixture
@@ -115,3 +116,84 @@ def test_the_page_reads_and_writes_through_the_same_routes(family):  # noqa: F81
     finally:
         server.shutdown()
         server.server_close()
+
+
+def _row(uri, title, type_="document", day=100, **more):
+    app, kind = uri.split("/")[2:4]
+    return {"uri": uri, "app": app, "kind": kind, "type": type_, "title": title, "day": day, **more}
+
+
+def test_loose_things_that_go_together_are_one_idea():
+    rows = [_row("hoard://writer/chapter/1", "La lámpara del Faro Mayor", "text"), _row("hoard://daguerre/photo/1", "Faro Mayor al amanecer", "image", 104),
+            _row("hoard://links/link/1", "Historia del faro mayor de Santander", "page", 98), _row("hoard://cicero/deck/1", "Presentación", "deck", 105, made_from={"uri": "hoard://writer/chapter/1"}),
+            _row("hoard://daguerre/photo/9", "Faro Mayor, hace años", "image", 1),                       # another year: not of these weeks
+            _row("hoard://ledger/tx/1", "Faro Mayor, cafetería", "expense"), _row("hoard://links/link/2", "Lista de la compra", "page"),
+            _row("hoard://atlas/file/1", "Norte Logística, ventas", "table"), _row("hoard://links/link/3", "Precios de Norte Logística", "page")]
+    found = groups(rows, [{"id": "p1", "title": "Norte Logística"}], day_of=lambda r: r["day"])
+    more, new = [next(i for i in found if bool(i["project"]) is flag) for flag in (True, False)]
+    assert more["project"] == "p1" and set(more["uris"]) == {"hoard://atlas/file/1", "hoard://links/link/3"}
+    assert new["title"].startswith("Faro") and {"hoard://writer/chapter/1", "hoard://daguerre/photo/1", "hoard://cicero/deck/1"} <= set(new["uris"])
+    assert not {"hoard://daguerre/photo/9", "hoard://ledger/tx/1"} & set(new["uris"])
+    assert new["id"] not in [i["id"] for i in groups(rows, refused=[new["id"]], day_of=lambda r: r["day"])]
+    assert groups([_row(f"hoard://a/n/{i}", f"Foto {i}", "image") for i in range(30)]) == []
+
+
+def test_an_idea_is_taken_or_refused_and_undone(family):  # noqa: F811
+    add, new_hub = family
+    reader = add("reader", READER)
+    for i, title in enumerate(["Reforma de la cocina", "Azulejos para la reforma", "Presupuesto de la reforma", "Encimera y reforma"]):
+        reader.put("article", str(i), title, "x")
+    hub = new_hub()
+    hub.facet("materials").refresh("reader")
+    desk = hub.facet("desk")
+    one = tools.call(hub, "hub_desk_ideas", {})["ideas"][0]
+    assert len(one["uris"]) == 4 and one["title"] == "Reforma"
+    no = tools.call(hub, "hub_desk_ideas", {"id": one["id"], "accept": False})
+    assert desk.ideas()["ideas"] == [] and desk.undo({"undo": no["undo"]})["ok"]
+    assert [i["id"] for i in desk.ideas(True)["ideas"]] == [one["id"]]
+    yes = tools.call(hub, "hub_desk_ideas", {"id": one["id"], "accept": True, "title": "Cocina"})
+    assert set(yes["desk"]["placements"].values()) == {yes["project"]} and yes["desk"]["projects"][0]["title"] == "Cocina"
+    assert desk.ideas()["ideas"] == []
+
+
+def test_a_dated_item_is_settled_in_its_app_or_on_the_desk(family, monkeypatch):  # noqa: F811
+    add, new_hub = family
+    done = []
+    add("homehoard", READER, {"maintenance_done": lambda a: done.append(a) or {"ok": True}, "maintenance_update": lambda a: done.append(a) or {"ok": True},
+                              "maintenance_undo": lambda a: done.append(a) or {"ok": True}})
+    hub = new_hub()
+    desk = hub.facet("desk")
+    first = tools.call(hub, "hub_desk_due", {"id": "homehoard:maintenance:7", "action": "done"})
+    assert first["in_app"] and first["can_undo"] and done == [{"task": "7"}] and not desk.settled({"id": "homehoard:maintenance:7"})
+    desk.due({"id": "homehoard:maintenance:7", "action": "undo", "of": "done"})
+    desk.due({"id": "homehoard:maintenance:7", "action": "tomorrow", "start": "2026-12-01"})
+    desk.due({"id": "homehoard:maintenance:7", "action": "undo", "of": "tomorrow", "start": "2026-12-01"})
+    tomorrow = (datetime.now() + timedelta(days=1)).strftime("%Y-%m-%d")
+    assert done[1:] == [{"task": "7"}, {"task": "7", "next_due": tomorrow}, {"task": "7", "next_due": "2026-12-01"}]
+    other = desk.due({"id": "people:followup:3:2026", "action": "tomorrow"})                    # nobody takes it: the desk remembers
+    assert not other["in_app"] and desk.settled({"id": "people:followup:3:2026"}) and not desk.settled({"id": "people:followup:3:2026"}, tomorrow)
+    desk.due({"id": "people:followup:3:2026", "action": "undo"})
+    assert not desk.settled({"id": "people:followup:3:2026"}) and not desk.due({"id": "x", "action": "done"})["ok"]
+    today = hub.facet("today")
+    item = {"id": "people:followup:3:2026", "title": "x", "start": datetime.now().strftime("%Y-%m-%d"), "all_day": True, "kind": "followup"}
+    assert len(today._buckets([item])["today"]) == 1
+    desk.due({"id": item["id"], "action": "done"})
+    assert today._buckets([item])["today"] == []
+
+
+def test_the_first_page_is_drawn_once_per_revision(family, tmp_path, monkeypatch):  # noqa: F811
+    _reader, hub, desk = _desk(family)
+    drawn, pdf = [], tmp_path / "a.pdf"
+    pdf.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(hub.facet("materials"), "take", lambda uri, wanted: {"ok": wanted == "document/pdf" and uri == A, "path": str(pdf)})
+
+    def draw(path, out, pythons):
+        drawn.append(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_bytes(b"\xff\xd8jpg")
+        return {"width": 900, "height": 1270, "pages": 3}
+    monkeypatch.setattr("hoard_link.hub.desk.first_page.draw", draw)
+    got = desk.look(A)
+    assert got["ok"] and got["pages"] == 3 and desk.look(A)["image"] == got["image"] and drawn == [str(pdf)]
+    assert desk.page(got["image"].split("key=")[1]).body == b"\xff\xd8jpg" and not desk.page("../x")["ok"]
+    assert not desk.look(B)["ok"] and not desk.look("hoard://reader/article/99")["ok"]
