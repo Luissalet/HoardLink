@@ -43,6 +43,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, unquote
@@ -167,6 +168,7 @@ VOCABULARY_JSON = json.dumps({
 }, ensure_ascii=False, indent=1) + "\n"
 
 
+@lru_cache(maxsize=4096)
 def split_type(value: Any) -> tuple[str, str]:
     """``("mesh", "stl")`` of ``"mesh/stl"``, ``("mesh", "")`` of ``"mesh"``; ValueError when it is not in the
     vocabulary (an unknown format of a known type is kept: formats grow, types do not)."""
@@ -186,7 +188,7 @@ def is_type(value: Any) -> bool:
     try:
         split_type(value)
         return True
-    except ValueError:
+    except (ValueError, TypeError):
         return False
 
 
@@ -474,6 +476,7 @@ def _entry(row: Any, side: str, kinds: dict[str, dict[str, Any]]) -> tuple[Optio
     entry["reads"] = [p for p in _list(row.get("reads")) if isinstance(p, str)]      # parts of a character it shows (fam_world)
     if isinstance(row.get("says"), str) and row["says"].strip():
         entry["says"] = row["says"].strip()                              # the argument that takes the person's own words
+    entry["uses"] = [str(u) for u in _list(row.get("uses")) if isinstance(u, str) and u]
     entry["asks"] = []
     for a in _list(row.get("asks")):
         label = _both(a.get("label")) if isinstance(a, dict) else None

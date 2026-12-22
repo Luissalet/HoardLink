@@ -10,8 +10,10 @@ item's reference, so nothing already declared is lost.
 
 What keeps the routes sensible: a type is never visited twice, only the types in ``fam_materials.PIVOTS`` can be halfway,
 the same app does not hand to itself, a route goes through a model's guess at most once, and a longer way to the same last
-step is dropped. The order is by cost: every step costs one, plus what is slow, what needs a model or the network, what
-loses something, what has failed before and what cannot start now.
+step is dropped. What a thing is counts, not every format it can be saved in: the cover of a presentation is a picture
+*of* it (:func:`likeness`), so it is used only when a picture is what was asked, and never halfway. The order is by cost:
+every step costs one, plus what is slow, what needs a model or the network, what loses something, what only makes sense
+for some contents (a recipe read from any text), what has failed before and what cannot start now.
 """
 
 from __future__ import annotations
@@ -39,6 +41,34 @@ TIME_COST = {"seconds": 0.0, "minutes": 0.45, "hours": 1.4}
 QUALITY_COST = {"exact": 0.0, "good": 0.25, "guess": 0.7}
 NEED_COST = {"model": 0.2, "gpu": 0.1, "internet": 0.25}
 LABELS_EXPORT = {"es": "Lo guarda como {}", "en": "Saves it as {}"}
+#: The same words, in another binding.
+WRITTEN = frozenset({"text", "quote", "document", "deck", "page", "code", "recipe", "card"})
+#: What a thing is still itself as, although the type is another, and what it costs.
+STILL = {("audio", "text"): 0.15, ("video", "text"): 0.2, ("voice", "audio"): 0.0, ("video", "audio"): 0.1, ("table", "document"): 0.15, ("table", "text"): 0.15,
+         ("table", "page"): 0.15, ("document", "table"): 0.3, ("design", "page"): 0.05, ("design", "image"): 0.1, ("design", "code"): 0.1, ("style", "image"): 0.3,
+         ("image", "document"): 0.2, ("print", "mesh"): 0.0, ("mesh", "print"): 0.0, ("page", "link"): 0.0, ("product", "link"): 0.0, ("video", "link"): 0.05,
+         ("image", "design"): 0.2, ("quote", "link"): 0.3}
+#: Contents any text, document or picture may or may not hold: reading one out of them only makes sense for some.
+GENERIC = frozenset({"text", "document", "page", "image", "link", "quote", "audio", "video", "deck"})
+AS_A_VIEW = 0.6
+#: The text of a sound or a film made on the way is its notes, not what is said in it.
+ONLY_NOTES = 0.5
+#: Words out of a sound, a film, a picture or a solid (or the other way) in seconds and with no model: it is filed, not read.
+ONLY_FILED = 0.5
+SENSED = frozenset({"audio", "voice", "video", "image", "mesh"})
+
+
+def likeness(kind: str, fmt: str) -> Optional[float]:
+    """What it costs to take a thing of type ``kind`` as ``fmt``: 0 when it is the same content, None when it is only a
+    view of it (the cover of a presentation, the frame of a video, the picture of a model)."""
+    a, b = split_type(kind)[0], split_type(fmt)[0]
+    if a == b or (a in WRITTEN and b in WRITTEN):
+        return 0.0
+    if (a, b) in STILL:
+        return STILL[(a, b)]
+    if b in ("text", "data") and a not in PIVOTS:                        # a character, a place or a task, written down
+        return 0.15
+    return None
 
 
 @dataclass(frozen=True)
@@ -197,39 +227,61 @@ class Registry:
         return self.holder(app, give["kind"]) if give.get("kind") else self.loose(give["type"])
 
     # -- one step ---------------------------------------------------------------------------------------------------------
-    def enters(self, held: Holder, app: str, entry: dict[str, Any]) -> Optional[tuple[str, float]]:
-        """How ``held`` goes into an ``accepts`` entry: ``(format or "@", extra cost)``, or None. The declarations do not
-        change while this registry lives, so each answer is worked out once."""
-        key = (held, id(entry))
+    @staticmethod
+    def content_marks(entry: dict[str, Any]) -> set[str]:
+        """The marks of the entry that ask for the content itself."""
+        return _needed(entry["args"]) & CONTENT_MARKS or marks_in(entry["args"]) & CONTENT_MARKS
+
+    def ways_in(self, held: Holder, entry: dict[str, Any]) -> list[str]:
+        """The formats of ``held`` an entry can take, the best first."""
+        content = self.content_marks(entry)
+        ways = [f for wanted in entry["types"] for f in held.formats if fits(f, wanted) and _usable(f, content)]
+        if held.thing and any(k in (held.key, held.kind) for k in entry["kinds"]):
+            ways += [f for f in held.formats if _usable(f, content)]
+        return list(dict.fromkeys(ways))
+
+    def enters(self, held: Holder, app: str, entry: dict[str, Any], *, halfway: bool = False, views: bool = True) -> Optional[tuple[str, float]]:
+        """How ``held`` goes into an ``accepts`` entry: ``(format or "@", extra cost)``, or None. ``halfway``: it is a thing
+        made on the way, so only what it surely is counts. ``views``: a picture of it will do. The declarations do not change
+        while this registry lives, so each answer is worked out once."""
+        key = (held, id(entry), halfway, views)
         if key not in self._ways:
             if len(self._ways) > 60_000:
                 self._ways.clear()
-            self._ways[key] = self._enters(held, app, entry)
+            self._ways[key] = self._enters(held, app, entry, halfway, views)
         return self._ways[key]
 
-    def _enters(self, held: Holder, app: str, entry: dict[str, Any]) -> Optional[tuple[str, float]]:
-        content = _needed(entry["args"]) & CONTENT_MARKS or marks_in(entry["args"]) & CONTENT_MARKS
-        named = held.thing and any(k in (f"{held.app}/{held.kind}", held.kind) for k in entry["kinds"])
-        if not content:                                                  # by its address: the receiver reads it
+    def _enters(self, held: Holder, app: str, entry: dict[str, Any], halfway: bool, views: bool) -> Optional[tuple[str, float]]:
+        named = held.thing and any(k in (held.key, held.kind) for k in entry["kinds"])
+        if not self.content_marks(entry):                                # by its address: the receiver reads it
             if not held.thing and _needed(entry["args"]) <= {"title", "name", "lang"}:
                 # A loose one goes too when its name is all the tool needs (an object bought, a game to buy).
                 return next(((f, 0.1) for f in held.formats for t in entry["types"] if fits(f, t)), None)
             if not held.thing or held.app == app:
                 return None
-            if named or any(fits(held.type, t) or any(fits(f, t) for f in held.formats) for t in entry["types"]):
+            if named or any(fits(held.type, t) for t in entry["types"]):
                 return "@", 0.0
-            return None
-        for i, wanted in enumerate(entry["types"]):
-            for j, have in enumerate(held.formats):
-                if fits(have, wanted) and _usable(have, content):
-                    same = split_type(have)[0] == split_type(wanted)[0]
-                    return have, 0.02 * i + 0.01 * j + (0.0 if same else 0.06)
-        if named:
-            have = next((f for f in held.formats if _usable(f, content)), None)
-            return (have, 0.0) if have else None
-        return None
+            likes = [likeness(held.type, f) for f in held.formats if any(fits(f, t) for t in entry["types"])]
+            likes = [v for v in likes if v is not None]
+            return ("@", min(likes) + (ONLY_NOTES if halfway and held.base in SENSED else 0.0)) if likes else None
+        best: Optional[tuple[str, float]] = None
+        for have in self.ways_in(held, entry):
+            like = 0.0 if not held.thing else likeness(held.type, have)
+            if like is None:
+                if halfway or not (views or named):
+                    continue
+                like = AS_A_VIEW
+            elif halfway and held.base in SENSED and split_type(have)[0] in WRITTEN:
+                like += ONLY_NOTES
+            order = min((i for i, t in enumerate(entry["types"]) if fits(have, t)), default=0)
+            other = 0.0 if any(split_type(have)[0] == split_type(t)[0] for t in entry["types"]) else 0.06
+            cost = like + 0.02 * order + (0.1 if halfway else 0.01) * held.formats.index(have) + other
+            if best is None or cost < best[1]:
+                best = (have, cost)
+        return best
 
-    def steps_from(self, held: Holder, *, last_app: str = "", into: Optional[tuple[str, str]] = None, outside: bool = False) -> Iterable[Step]:
+    def steps_from(self, held: Holder, *, last_app: str = "", into: Optional[tuple[str, str]] = None, outside: bool = False, halfway: bool = False,
+                   views: bool = True) -> Iterable[Step]:
         for app, entry in self.accepts:
             if entry["outside"] and not outside:
                 continue
@@ -239,11 +291,17 @@ class Registry:
                 continue
             if app == held.app or app == last_app:
                 continue
-            way = self.enters(held, app, entry)
+            way = self.enters(held, app, entry, halfway=halfway, views=views)
             if way is None:
                 continue
+            taken = split_type(way[0])[0] if way[0] != "@" else held.base
             for i, give in enumerate(entry["gives"]):
-                yield Step(app, entry["tool"], entry, way[0], i, self._out(app, entry, give), way[1] + 0.05 * i)
+                out = self._out(app, entry, give)
+                more = 0.45 if entry["into"] is None and out.base not in PIVOTS and taken in GENERIC and out.base != taken else 0.0
+                if entry["into"] is None and entry["time"] == "seconds" and not entry["needs"] and \
+                        ((taken in SENSED and out.base in WRITTEN) or (taken in WRITTEN and out.base in SENSED)):
+                    more += ONLY_FILED
+                yield Step(app, entry["tool"], entry, way[0], i, out, way[1] + 0.05 * i + more)
         if held.thing:
             for entry in self.delivers.get(held.app, ()):
                 if held.kind in entry["from"] and (outside or not entry["outside"]):
@@ -251,8 +309,9 @@ class Registry:
                         yield Step(held.app, entry["tool"], entry, "@", i, self._out(held.app, entry, give), 0.05 * i)
 
     # -- the search ---------------------------------------------------------------------------------------------------------
-    def reaches(self, held: Holder, to: str) -> Optional[str]:
-        """Whether ``held`` is what was asked: ``""`` as it is, a format when it has to be saved as it, None when not."""
+    def reaches(self, held: Holder, to: str, *, halfway: bool = False) -> Optional[str]:
+        """Whether ``held`` is what was asked: ``""`` as it is, a format when it has to be saved as it, None when not. A
+        thing made on the way (``halfway``) has to be of that type, or have that very format as itself."""
         if to in self.names:
             return "" if held.thing and held.app == to else None
         if not is_type(to):                                              # app/kind
@@ -260,11 +319,12 @@ class Registry:
         if "/" in to:
             if not held.thing:
                 return "" if fits(held.type, to) else None
-            have = next((f for f in held.formats if f == to), None) or next((f for f in held.formats if fits(f, to)), None)
-            return have
+            if halfway:
+                return next((f for f in held.formats if f == to and likeness(held.type, f) is not None), None)
+            return next((f for f in held.formats if f == to), None) or next((f for f in held.formats if fits(f, to)), None)
         if fits(held.type, to):
             return ""
-        return next((f for f in held.formats if fits(f, to)), None) if held.thing else None
+        return next((f for f in held.formats if fits(f, to)), None) if held.thing and not halfway else None
 
     def routes(self, start: Holder, to: str = "", *, into: Optional[tuple[str, str]] = None, status: Optional[Callable[[str], dict[str, Any]]] = None,
                trust: Optional[Callable[[str], float]] = None, limit: int = 5, max_steps: int = MAX_STEPS, outside: bool = False) -> list[Route]:
@@ -301,8 +361,12 @@ class Registry:
                 continue
             seen = {start.base, *(s.out.base for s in path)}
             guesses = sum(1 for s in path if s.entry["quality"] == "guess")
-            for step in self.steps_from(held, last_app=path[-1].app if path and path[-1].entry["side"] == "accepts" else "", into=into, outside=outside):
+            before = {start.base, *(s.out.base for s in path[:-1])} - {held.base}
+            for step in self.steps_from(held, last_app=path[-1].app if path and path[-1].entry["side"] == "accepts" else "", into=into, outside=outside,
+                                        halfway=bool(path), views=not many):
                 ends_into = step.entry["into"] is not None
+                if path and step.takes != "@" and split_type(step.takes)[0] in before:
+                    continue                                             # back to what it already was
                 if step.out.base in seen and not ends_into:
                     # The same type again is only worth it as the last step, into another app (a text sent to another app).
                     if path or not step.out.thing or step.out.app == start.app:
@@ -325,12 +389,13 @@ class Registry:
             if path[-1].entry["into"] is None:
                 return None
         elif to:
-            asked = self.reaches(held, to)
+            asked = self.reaches(held, to, halfway=True)
             if asked is None:
                 return None
             export = asked
+            cost += 0.1 * held.formats.index(export) if export else 0.0
         apps = [start.app] if start.thing else []
-        apps += [s.app for s in path]
+        apps += [a for s in path for a in (s.app, *s.entry.get("uses", ()))]
         return Route(start, list(path), held, export, cost + (0.15 if export else 0.0), self._blocked(apps, state))
 
     @staticmethod
@@ -379,9 +444,10 @@ class Registry:
             cost += 0.5
         if trust is not None:
             cost += 2.0 * (1.0 - trust(step.id))
-        now = state(step.app)
-        if not now.get("running"):
-            cost += 0.08 if now.get("can_start") else 2.2
+        for app in (step.app, *entry.get("uses", ())):
+            now = state(app)
+            if not now.get("running"):
+                cost += 0.08 if now.get("can_start") else 2.2
         return cost
 
     def build(self, route_id: str) -> Route:
@@ -422,7 +488,7 @@ class Registry:
             label = label_of(route.export)
             steps.append({"app": app, "app_name": self.names.get(app, app), "tool": "family_material", "takes": route.end.kind, "gives": route.export,
                           "gives_label": label, "does": {k: LABELS_EXPORT[k].format(label[k]) for k in ("es", "en")}, "time": "seconds", "needs": [], "quality": "exact"})
-        apps = list(dict.fromkeys([*([route.start.app] if route.start.thing else []), *(s.app for s in route.steps)]))
+        apps = list(dict.fromkeys([*([route.start.app] if route.start.thing else []), *(a for s in route.steps for a in (s.app, *s.entry.get("uses", ())))]))
         now = {a: (status(a) if status else {"running": True}) for a in apps}
         end_type = route.export or route.end.type
         order = {"seconds": 0, "minutes": 1, "hours": 2}
@@ -440,7 +506,7 @@ class Registry:
         for app, entry in self.accepts:
             takes.setdefault(app, []).append(entry)
         def row(entry: dict[str, Any]) -> dict[str, Any]:
-            return {k: entry[k] for k in ("id", "tool", "types", "kinds", "from", "into", "gives", "does", "time", "needs", "quality") if entry.get(k)} | \
+            return {k: entry[k] for k in ("id", "tool", "types", "kinds", "from", "into", "gives", "does", "time", "needs", "uses", "quality") if entry.get(k)} | \
                 ({"handoff": True} if entry.get("handoff") else {}) | ({"outside": True} if entry.get("outside") else {})
         return {"types": [{"type": t, "label": label_of(t), "formats": list(v[2]), "halfway": t in PIVOTS} for t, v in TYPES.items()],
                 "apps": [{"app": a, "name": n, "declared": a in self.declared, "things": (self.declared.get(a) or {}).get("things", []),

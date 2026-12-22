@@ -96,7 +96,7 @@ Una presentación, un capítulo, una factura, un modelo 3D, una reunión. No son
 | `kind` | la clase, igual que en sus direcciones `hoard://<app>/<kind>/<id>` y en `x-family.open` |
 | `type` | qué material es (tabla de arriba) |
 | `label` | `{es, en}`, en singular |
-| `formats` | lo que `GET /api/family/material` sabe exportar de esa cosa, el mejor primero. Solo formatos que salen en segundos y sin modelo |
+| `formats` | lo que `GET /api/family/material` sabe exportar de esa cosa, el mejor primero. Solo formatos que salen en segundos y sin modelo. Si una cosa concreta no sale en todos, pon `formats=[…]` en su fila |
 
 ### `accepts`: lo que la app recibe
 
@@ -112,6 +112,7 @@ Una presentación, un capítulo, una factura, un modelo 3D, una reunión. No son
 | `time` | `seconds`, `minutes` u `hours` |
 | `needs` | opcional: `["model"]` si usa el modelo de lenguaje, `["gpu"]`, `["internet"]` |
 | `quality` | opcional: `exact` (no se pierde nada; por defecto), `good` (se pierde algo de formato), `guess` (lo interpreta un modelo) |
+| `uses` | opcional: ids de otras apps que esa herramienta necesita por su cuenta (`["prospero"]`). Sin ellas instaladas, el Hub no ofrece la ruta |
 | `asks` | opcional: datos que solo sabe la persona: `[{"arg": "voice", "label": {"es": "Voz", "en": "Voice"}, "required": false}]`. Con `required: true` la ruta se ofrece, pero pide el dato antes de empezar |
 | `wait` | si la herramienta contesta con un trabajo en cola (abajo) |
 | `outside` | `true` si publica, envía o paga algo fuera de este ordenador. El Hub nunca lo mete en una ruta por su cuenta |
@@ -132,12 +133,13 @@ Una presentación, un capítulo, una factura, un modelo 3D, una reunión. No son
 | `$into` | id de la cosa que recibe |
 | `$project` | proyecto compartido, si lo hay |
 | `$lang` | `es` o `en` |
+| `$folder` | carpeta propia de esa conversión, para que la herramienta deje ahí lo que haga. Pásala si por defecto escribe junto al original |
 
 A la herramienta le llega lo que sabe leer: una cita o un programa donde se pide texto van como fichero de texto (`.md`, `.txt`), no como JSON ni con una extensión que rechace. Un registro suelto (`contact/json`, `product/json`…) pone el título que él mismo trae en `title` o `name`, y una cita suelta, el `$origin` de su `uri`. Si la herramienta contesta que no ha hecho nada, se enseña lo que diga en `message`, `error`, `note` o `hint`: escríbelo para una persona.
 
 **`gives`.** Un objeto (o una lista si salen varias cosas; la primera es la principal):
 
-- Una cosa de la app: `{"kind": "deck", "id": "deck.id"}` o `{"kind": "deck", "uri": "uri"}`.
+- Una cosa de la app: `{"kind": "deck", "id": "deck.id"}` o `{"kind": "deck", "uri": "uri"}`. Si lo que hace esa herramienta no sale en todos los formatos de su clase, dilo: `"formats": ["text/markdown"]` (un papel guardado desde un texto no tiene PDF).
 - Un material: `{"type": "audio/wav", "path": "file.path"}`; en vez de `path` puede ser `text`, `url` o `json`.
 
 El valor es el camino dentro de la respuesta de la herramienta (`a.b.0.c`; una lista de caminos es «el primero que exista»). Se pueden añadir `title` y `revision` igual.
@@ -149,6 +151,18 @@ El valor es el camino dentro de la respuesta de la herramienta (`a.b.0.c`; una l
 Igual que `accepts`, pero empieza en una cosa propia: `kind` (una clase o una lista) en lugar de `type`. Úsalo para lo que tarda, usa un modelo o necesita su herramienta (leer un capítulo en voz alta, laminar un modelo). Lo que es solo exportar va en `formats`.
 
 Una app que transforma un material suelto en otro (texto a voz, imagen a malla) lo declara en `accepts` con `gives: {"type": …}`.
+
+### Cómo elige el Hub
+
+Cada paso cuesta uno; suben el coste `time`, `needs`, `quality`, lo que ha fallado antes y tener que arrancar la app. Por eso importa que sean ciertos. Además:
+
+- Cuenta lo que la cosa **es**, no cada formato en que se puede guardar. La portada de una presentación es una imagen suya: solo se usa si se pide una imagen, y nunca a mitad de camino.
+- Sacar palabras de un sonido, un vídeo, una imagen o una malla (o al revés) en `seconds` y sin `needs` se toma por archivar, no por leer, y queda detrás de lo que de verdad lo transcribe o lo lee.
+- Leer de un texto cualquiera algo que solo está en algunos (una receta, un gasto, un plazo, un contacto) se ofrece detrás de lo que vale para todos. Se deduce de `type` y `gives`: no hay que declararlo.
+- Un gasto, una tarea o un contacto van antes a la app que los guarda que a un fichero.
+- Si lo hecho no sale en el formato pedido, sigue solo por la ruta siguiente (salvo que se eligiera una con `route`), lo dice en `left` y la próxima vez empieza por la que funciona.
+- No se repite un tipo, no hay dos `guess` seguidos y una app no se entrega a sí misma.
+- Sin destino, no salen las vueltas a la app de la que se parte ni la segunda manera de hacer la misma cosa por su dirección; con `to`, sí.
 
 ### Lo que no se declara
 
@@ -277,14 +291,17 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 `GET /api/things?type=&app=&q=&since=&project=&limit=60&offset=0` — contesta de lo que guarda el Hub (menos de 300 ms, también con las apps paradas) y refresca por detrás. `limit` llega a 5000. `version` solo cambia si cambia algo de lo que se ve; va también como `ETag` (con `If-None-Match`, 304).
 
 ```json
-{"ok": true, "version": "5f0c…", "total": 214, "things": [
-  {"uri": "hoard://cicero/deck/7", "app": "cicero", "app_name": "Cicero's Hoard", "kind": "deck", "type": "deck",
-   "type_label": {"es": "Presentación", "en": "Presentation"}, "title": "Consejo de enero", "summary": "14 diapositivas, 3 aprobadas",
-   "updated": "2026-12-21T20:01:00Z", "revision": "r-1f0c…", "project": null, "running": false, "seen": "2026-12-21T20:02:10Z",
-   "can_start": true, "aspect": 1.7778, "stale": 0, "made_from": null}
+{"ok": true, "version": "7efd0c32fb230489", "total": 1, "took_ms": 15.4, "things": [
+  {"uri": "hoard://links/link/0b57dd87-a224-4d6c-aca1-b98502821fa5", "app": "links", "app_name": "Links Hoard",
+   "kind": "link", "type": "page", "type_label": {"es": "Página guardada", "en": "Saved page"},
+   "title": "El tueste del café", "summary": "127.0.0.1 · 80 palabras",
+   "updated": "2026-12-21T22:26:32Z", "created": "2026-12-21T22:26:09Z", "revision": "434900170af4a367",
+   "project": null, "formats": ["text/markdown", "link/url"], "running": true, "can_start": true,
+   "seen": "2026-12-21T22:37:21Z", "aspect": null, "stale": 1,
+   "made_from": {"uri": null, "path": null, "title": "http://127.0.0.1:20010/cafe.html", "outdated": false}}
  ],
- "apps": [{"app": "cicero", "name": "Cicero's Hoard", "running": false, "seen": "2026-12-21T20:02:10Z", "things": 12}],
- "types": [{"type": "deck", "label": {"es": "Presentación", "en": "Presentation"}, "things": 12}]}
+ "apps": [{"app": "links", "name": "Links Hoard", "running": true, "can_start": true, "seen": "2026-12-21T22:37:21Z", "things": 1}],
+ "types": [{"type": "page", "label": {"es": "Página web", "en": "Web page"}, "things": 1}]}
 ```
 
 `stale` es cuántos resultados hechos con esa cosa se han quedado viejos; `made_from` es `{uri, title, outdated}` de lo que salió ella; `aspect`, ancho entre alto de su imagen, o `null` si nadie la ha mirado aún.
@@ -300,37 +317,63 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 
 `GET /api/materials/routes?uri=hoard://links/link/12` — todo lo que se puede hacer con esa cosa, lo mejor primero. `to=deck` (o `to=document/pdf`, `to=cicero`) deja solo ese destino y da varias alternativas. En lugar de `uri`, `from=audio/wav` calcula desde un material suelto. `into=hoard://cicero/deck/7` ofrece lo que se puede añadir a esa cosa.
 
+`asks` lleva también lo que pide una herramienta de `x-family.handoffs` y la cosa no dice de sí misma. `adds` son las cosas de otras apps a las que se puede añadir esta: `[{app, app_name, kind, label, tool, does, time, needs}]`; se elige una y se convierte con `into`. Si se pide una app que solo añade a lo que ya tiene, `convert` contesta 400 con `reason: "needs_into"` y esa misma lista.
+
 ```json
-{"ok": true, "from": {"uri": "hoard://links/link/12", "type": "page"}, "routes": [
-  {"id": "links/link>text/markdown>cicero:deck_from_markdown", "to": "deck", "to_label": {"es": "Presentación", "en": "Presentation"},
-   "app": "cicero", "does": {"es": "Crea una presentación con el texto", "en": "Creates a presentation from the text"},
-   "time": "seconds", "needs": [], "ready": true, "starts": ["cicero"], "asks": [], "score": 0.93,
-   "steps": [{"app": "cicero", "app_name": "Cicero's Hoard", "tool": "deck_from_markdown", "takes": "text/markdown", "gives": "deck",
-              "does": {"es": "…", "en": "…"}, "time": "seconds"}]}
- ], "unavailable": []}
+{"ok": true,
+ "from": {"uri": "hoard://links/link/0b57dd87-…", "type": "page", "title": "El tueste del café", "formats": ["text/markdown", "link/url"]},
+ "routes": [
+  {"id": "links/link>text/markdown>cicero:deck_from_markdown", "to": "deck", "to_type": "deck",
+   "to_label": {"es": "Presentación", "en": "Presentation"}, "app": "cicero", "app_name": "Cicero's Hoard",
+   "does": {"es": "Crea una presentación editable con el texto", "en": "Creates an editable presentation from the text"},
+   "steps": [{"app": "cicero", "app_name": "Cicero's Hoard", "tool": "deck_from_markdown", "takes": "text/markdown",
+              "gives": "cicero/deck", "gives_label": {"es": "Presentación", "en": "Presentation"},
+              "does": {"es": "…", "en": "…"}, "time": "seconds", "needs": [], "quality": "exact"}],
+   "time": "seconds", "needs": [], "ready": true, "starts": [], "asks": [], "handoff": false, "score": 0.96}
+ ], "unavailable": [],
+ "adds": [{"app": "people", "app_name": "People's Hoard", "kind": "person", "label": {"es": "Persona", "en": "Person"},
+           "tool": "person_things", "does": {"es": "…", "en": "…"}, "time": "seconds", "needs": []}]}
 ```
 
 ### Convertir
 
-- `POST /api/materials/convert {"uri", "to"}` coge la mejor ruta; con `"route": "<id>"`, esa. Opcionales: `into`, `title`, `args` (respuestas a `asks`), `project`, `lang`. También admite un material suelto en vez de `uri`: `{"path": "…"}`, `{"text": "…"}` o `{"url": "…"}`. Contesta enseguida.
+- `POST /api/materials/convert {"uri", "to"}` coge la mejor ruta; con `"route": "<id>"`, esa. Opcionales: `into`, `title`, `args` (respuestas a `asks`), `project`, `lang`. También admite un material suelto en vez de `uri`: `{"path": "…"}`, `{"text": "…"}`, `{"url": "…"}` o `{"json": …, "type": "expense/json"}`; con `origin: {uri, title?}` se dice de qué cosa salió. Contesta enseguida.
 - `GET /api/materials/convert?id=` el estado; sin `id`, las últimas.
 - `POST /api/materials/convert/resume {"id"}` sigue donde se quedó. Es un encargo normal: también sale en «Encargos entre apps».
 
 ```json
-{"ok": true, "id": "mat-20261221-201500-a1b2", "state": "running", "title": "Consejo de enero → Presentación",
- "from": {"uri": "hoard://links/link/12", "revision": "r-9a…"}, "to": "deck", "done": 0, "total": 1,
- "steps": [{"app": "cicero", "tool": "deck_from_markdown", "state": "running", "does": {"es": "…", "en": "…"}}],
- "result": null}
+{"ok": true, "id": "mat-20261221-233821-0899dc", "state": "done", "title": "El tueste del café → Presentación",
+ "to": "deck", "route": "links/link>text/markdown>cicero:deck_from_markdown",
+ "from": {"uri": "hoard://links/link/0b57dd87-…", "type": "page", "title": "El tueste del café", "revision": "434900170af4a367"},
+ "done": 1, "total": 1, "time": "seconds",
+ "steps": [{"id": "s1", "app": "cicero", "app_name": "Cicero's Hoard", "tool": "deck_from_markdown", "state": "done",
+            "does": {"es": "…", "en": "…"}, "started": "2026-12-21T22:38:21Z", "finished": "2026-12-21T22:38:21Z"}],
+ "result": {"uri": "hoard://cicero/deck/01MADC2Z53ADQMA3CRPKXWE5HC", "type": "deck", "title": "El tueste del café",
+            "revision": "eee57f9ac85f392d", "app": "cicero", "kind": "deck",
+            "open": "http://127.0.0.1:20001/#/deck/01MADC2Z53ADQMA3CRPKXWE5HC?family=1"},
+ "created": "2026-12-21T22:38:21Z", "updated": "2026-12-21T22:38:21Z"}
 ```
 
-`state`: `waiting` (aún no ha seguido), `running`, `done`, `failed` (con `error`), `needs_confirm` (se perdió la respuesta: `resume` con `"confirm": true` la pide otra vez) y `needs_input` (falta un dato: `asks`; `resume` con `args`). Al acabar, `result` lleva `uri` (si es una cosa), `type`, `title`, `path`, `text` o `url`, y `open` (la dirección para abrirlo).
+`state`: `waiting` (aún no ha seguido), `running`, `done`, `failed` (con `error`), `needs_confirm` (se perdió la respuesta: `resume` con `"confirm": true` la pide otra vez) y `needs_input` (falta un dato: `asks`; `resume` con `args`). Al acabar, `result` lleva `uri` (si es una cosa), `type`, `title`, `path`, `text` o `url`, y `open` (la dirección para abrirlo). `left`: `[{uri, title, app}]`, lo que dejó hecho una ruta que no llegó al final.
 
 ### De dónde salió cada cosa
 
-- `GET /api/materials/stale` lo que se hizo a partir de una revisión que ya ha cambiado: `{items: [{result, source, made_with, now, route, edited, can_redo}]}`. `edited: true` si la persona ha tocado el resultado después.
+- `GET /api/materials/stale` lo que se hizo a partir de una revisión que ya ha cambiado. `edited: true` si la persona ha tocado el resultado después.
 - `POST /api/materials/redo {"uri"}` lo rehace por el mismo camino desde la revisión de ahora. Sale como cosa nueva; la anterior no se toca.
 - `GET /api/materials/lineage?uri=` el árbol hacia arriba y hacia abajo.
 - `GET /api/materials` el registro entero: tipos, qué acepta y entrega cada app y los errores de los manifiestos.
+
+Ejemplo de `stale`; `lineage` da las mismas filas, con `from` y `made` anidados:
+
+```json
+{"ok": true, "total": 1, "items": [
+  {"id": 5, "result": {"uri": null, "path": "…/el-tueste-del-cafe.pdf", "type": "document/pdf", "app": "cicero",
+                       "app_name": "Cicero's Hoard", "title": "El tueste del café", "gone": false},
+   "source": {"uri": "hoard://links/link/0b57dd87-…", "path": null, "title": "El tueste del café"},
+   "made_with": "6f192ef8aac2377e", "now": "434900170af4a367", "outdated": true, "edited": false,
+   "route": "links/link>text/markdown>cicero:deck_from_markdown>document/pdf", "into": null, "can_redo": true,
+   "made_at": "2026-12-21T22:26:32Z"}]}
+```
 
 Eventos: `materials.converted`, `materials.failed`, `materials.stale`.
 

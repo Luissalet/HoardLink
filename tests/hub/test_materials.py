@@ -93,6 +93,27 @@ def test_no_silly_routes():
     assert reg.routes(reg.loose("text/plain"), "document") == []                  # a task is an end, not a way
 
 
+def test_a_picture_of_a_thing_is_not_the_thing():
+    deck = {"things": [{"kind": "deck", "type": "deck", "label": _label("P"), "formats": ["deck/pptx", "text/markdown", "image/png"]}], "accepts": SLIDES["accepts"]}
+    film = {"things": [{"kind": "film", "type": "video", "label": _label("F"), "formats": ["video/mp4", "text/markdown", "image/jpeg"]}],
+            "accepts": [{"type": ["image", "audio"], "tool": "film_from", "args": {"path": "$path"}, "gives": {"kind": "film", "id": "id"}, "does": DOES}]}
+    store = {"things": [{"kind": "doc", "type": "document", "label": _label("D"), "formats": ["document/pdf", "text/markdown", "deck/pptx"]}],
+             "accepts": [{"type": "text", "tool": "keep", "args": {"text": "$text"}, "gives": {"kind": "doc", "id": "id"}, "does": DOES}]}
+    face = {"accepts": [{"type": "image", "tool": "face_set", "args": {"path": "$path"}, "gives": {"type": "game/json", "json": "g"}, "does": DOES}]}
+    kitchen = {"things": [{"kind": "recipe", "type": "recipe", "label": _label("R"), "formats": ["recipe/json"]}],
+               "accepts": [{"type": "text", "tool": "recipe_read", "args": {"text": "$text"}, "gives": {"kind": "recipe", "id": "id"}, "does": DOES}]}
+    reg = _registry(slides=deck, film=film, store=store, face=face, kitchen=kitchen)
+    ids = [[s.id for s in r.steps] for r in reg.routes(reg.holder("slides", "deck"), limit=60)]
+    assert ["face:face_set"] not in ids and ids[0] == ["store:keep"] and ["kitchen:recipe_read"] in ids[1:]
+    assert [s.id for s in reg.routes(reg.holder("slides", "deck"), "video")[0].steps] == ["film:film_from"]       # asked for, the cover will do
+    listen = {"accepts": [{"type": "audio", "tool": "transcribe", "args": {"path": "$path"}, "gives": {"type": "text/plain", "text": "t"}, "does": DOES, "time": "minutes",
+                           "needs": ["gpu"], "quality": "good"}]}
+    heard = _registry(film=film, store=store, listen=listen).routes(reg.loose("audio/wav"), "document")
+    assert heard[0].steps[0].app == "listen"                 # the notes of a film are not what was said
+    found = reg.routes(reg.loose("text/plain"), "deck")
+    assert [r.id for r in found] == ["text/plain>text/plain>slides:deck_from_markdown"]                          # storing it does not make it one
+
+
 def test_order_by_time_trust_and_what_is_running():
     def printer(time_="seconds"):
         return {"accepts": [{"type": "text", "tool": "pdf", "args": {"text": "$text"}, "gives": {"type": "document/pdf", "path": "p"}, "does": DOES, "time": time_}]}
@@ -102,6 +123,18 @@ def test_order_by_time_trust_and_what_is_running():
                        trust=lambda step: 0.2 if step.startswith("broken") else 0.9)
     assert [r.steps[0].app for r in found] == ["fine", "slow", "broken", "gone"]
     assert found[-1].blocked == [{"app": "gone", "reason": "no_launch"}] and found[0].score > found[1].score
+
+
+def test_a_tool_that_leans_on_another_app_needs_it_installed():
+    reader = {**READER, "delivers": [{"kind": "article", "tool": "read_aloud", "args": {"id": "$id"}, "gives": {"type": "audio/mp3", "path": "file"}, "does": DOES,
+                                      "uses": ["studio"]}]}
+    reg = _registry(reader=reader)
+    states = {"studio": {"running": False, "can_start": False, "reason": "not_installed"}}
+    found = reg.routes(reg.holder("reader", "article"), "audio", status=lambda a: states.get(a, {"running": True, "can_start": True}))
+    assert found[0].blocked == [{"app": "studio", "reason": "not_installed"}]
+    states["studio"] = {"running": False, "can_start": True}
+    found = reg.routes(reg.holder("reader", "article"), "audio", status=lambda a: states.get(a, {"running": True, "can_start": True}))
+    assert found[0].blocked == [] and reg.describe(found[0], lambda a: states.get(a, {"running": True}))["starts"] == ["studio"]
 
 
 def test_the_handoffs_already_declared_are_read():

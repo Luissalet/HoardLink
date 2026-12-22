@@ -968,6 +968,16 @@ Family links are used in these views:
 | Hypatia notebook notes and chat | `CitedMarkdown.tsx` calls `enhanceFamilyLinks` after rendering Markdown. |
 | Mopple Library | `Library.tsx` uses `FamilyLink` for result and cross-reference URIs, with the title already available for results. |
 
+## 20. Materials
+
+An app declares in `x-family.materials` which things it holds, which materials it accepts and
+which it delivers, and serves `GET /api/family/things`, `/api/family/things/preview` and
+`/api/family/material` through the shared helper (`fam_materials.py`, `materials.js`). From the
+manifests alone the Hub works out routes of one to three steps between any two apps, runs them as
+errands, starts the apps it needs and remembers what came from what. No app names another.
+The contract, the closed list of types and the Hub's routes are in
+[commons/materials.md](commons/materials.md) ([Spanish](commons/materials.es.md)).
+
 ## Copilot shared with Faustus
 
 `POST /api/link/copilot` transports `{path, method, body?, raw_body?, content_type?, headers?}`

@@ -350,6 +350,16 @@ memory page.
 When the resolver reports an exact, ready destination, a preview can open its
 `url` in a browser tab. Ctrl+Enter (⌘Enter) opens the same tab from a focused Search result.
 
+`hub_things` lists the latest things of every app and `hub_thing_preview` shows one,
+also when its app is stopped. `hub_routes {uri, to?}` says what can be done with a
+thing, a file type or a web address, and `hub_convert {uri|path|text|url, to|route}`
+does it: it answers at once with an id for `hub_convert_status`, and
+`hub_convert_resume` goes on after a stop, with `args` for a missing answer.
+`hub_lineage` says where a result came from, `hub_stale` lists what was made from
+an original that has changed and `hub_redo` makes one again as a new thing.
+`hub_materials` shows what each app accepts and delivers. Contract:
+[docs/commons/materials.md](docs/commons/materials.md).
+
 `hub_handoff_actions` matches a selection of family references against receivers'
 `x-family.handoffs` entries (`v: 1`, `tool`, `accepts`, `result_kind`, optional
 bilingual `label`). A receiver can accept a kind or a qualified `app/kind`.
