@@ -82,6 +82,14 @@ def test_install_spa_puts_the_module_in_every_page_and_serves_what_it_needs(tmp_
                     "open": [{"uri": "hoard://demo/paper/{id}", "path": "/#/papers/{id}"}]}
 
 
+def test_every_module_a_page_asks_for_is_there_before_the_page_of_the_app(tmp_path, monkeypatch):
+    client = _app(tmp_path, monkeypatch)                                       # with the route that answers any address with its page
+    for path in fam_gestures.GESTURES_PUBLIC_PATHS:
+        answer = client.get(path)
+        assert answer.status_code == 200 and "text/html" not in answer.headers["content-type"], path
+    assert client.get("/api/family/model/waits").json()["ok"]
+
+
 @pytest.mark.parametrize("how", ["argument", "environment"])
 def test_an_app_can_leave_the_gestures_out(tmp_path, monkeypatch, how):
     if how == "environment":

@@ -289,11 +289,11 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
     app.add_route(INFO_PATH, info, methods=["GET"], include_in_schema=False)
     app.add_route(FONTS_PATH + "{name}", fonts, methods=["GET"], include_in_schema=False)
     app.add_route(HUB_PATH + "/{path:path}", hub, methods=["GET", "POST"], include_in_schema=False)
+    app.add_route(_modelq.SCRIPT_PATH, text(functools.partial(_read, "modelq.js"), "application/javascript"), methods=["GET"], include_in_schema=False)
     if isinstance(routes, list) and len(routes) > before:
         ours = routes[before:]
         del routes[before:]
         routes[0:0] = ours
-    app.add_route(_modelq.SCRIPT_PATH, text(functools.partial(_read, "modelq.js"), "application/javascript"), methods=["GET"], include_in_schema=False)
     _modelq.install(app)
     _faults.install_fastapi(app, app_id=app_id, folder=manifest_folder(root), manifest=manifest)
     if inject:
