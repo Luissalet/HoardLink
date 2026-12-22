@@ -22,6 +22,7 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
+from ..dates import find_dates
 from ..text import fold
 from .find_words import RELATIONS, WORD, Asked, ear, low, near_misses, stem, stems, words
 
@@ -68,6 +69,7 @@ def _when(value: Any) -> float:
         return 0.0
 
 
+SCHEMA = 2                      # the user_version below
 RETRY_S = 3600.0
 
 
@@ -80,12 +82,16 @@ class FindIndex:
         self._lock = threading.RLock()                                # writes
         self._read_lock = threading.Lock()
         self._db = self._open()
+        if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, SCHEMA):
+            # Everything here is made from what the apps hold: another shape is made again, only what was picked stays.
+            for name in ("vocabulary", "words", "docs", "parts", "sounds", "meta"):
+                self._db.execute(f"DROP TABLE IF EXISTS {name}")
         self._db.executescript("""
             PRAGMA journal_mode=WAL;
             PRAGMA synchronous=NORMAL;
             CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY, uri TEXT NOT NULL UNIQUE, app TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
                 title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', extra TEXT NOT NULL DEFAULT '', formats TEXT NOT NULL DEFAULT '',
-                updated TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, revision TEXT NOT NULL DEFAULT '',
+                updated TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, revision TEXT NOT NULL DEFAULT '', days TEXT NOT NULL DEFAULT '',
                 source TEXT NOT NULL DEFAULT 'things', read_rev TEXT, tried REAL NOT NULL DEFAULT 0);
             CREATE INDEX IF NOT EXISTS docs_at ON docs(at DESC);
             CREATE INDEX IF NOT EXISTS docs_type ON docs(type, at DESC);
@@ -97,6 +103,7 @@ class FindIndex:
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, about, body, tokenize="unicode61 remove_diacritics 0", prefix='3');
             CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary USING fts5vocab(words, 'row');
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            PRAGMA user_version=2;
             CREATE TABLE IF NOT EXISTS sounds (ear TEXT NOT NULL, term TEXT NOT NULL, PRIMARY KEY (ear, term)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS picks (q TEXT NOT NULL, uri TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (q, uri)) WITHOUT ROWID;
         """)
@@ -161,6 +168,7 @@ class FindIndex:
                     self._db.execute("DELETE FROM words WHERE rowid=?", (doc,))
                 about = stems(f"{values[4]} {values[5]} {values[6]}")
                 self._db.execute("INSERT INTO words(rowid, title, about, body) VALUES(?,?,?,?)", (doc, stems(values[3]), about, body))
+                self._days(doc)
                 named = {w for w in stems(f"{values[3]} {values[5]}").split() if len(w) > 2 and not w.isdigit()}
                 self._db.executemany("INSERT OR IGNORE INTO sounds(ear, term) VALUES(?,?)", [(ear(w), w) for w in named])
                 self._card(doc)
@@ -178,6 +186,17 @@ class FindIndex:
             self._db.execute("UPDATE parts SET text=?, vec=NULL WHERE id=?", (text, old[0]))
             self._stale.add(doc)
 
+    def _days(self, doc: int) -> None:
+        """The dates a thing says it is of: an invoice scanned today is still of November."""
+        title, summary, updated = self._db.execute("SELECT title, summary, updated FROM docs WHERE id=?", (doc,)).fetchone()
+        first = self._db.execute("SELECT text FROM parts WHERE doc=? AND n=1", (doc,)).fetchone()
+        try:
+            said = find_dates(f"{title}. {summary}. {first[0] if first else ''}", today=updated[:10] or None)
+        except ValueError:
+            said = []
+        days = list(dict.fromkeys(hit.date.isoformat() for hit in said if 1990 < hit.date.year < 2100))[:4]
+        self._db.execute("UPDATE docs SET days=? WHERE id=?", (" ".join(days), doc))
+
     def read(self, uri: str, revision: str, text: Any) -> bool:
         """The content of a thing at a revision (``""`` when it has none to read)."""
         with self._lock:
@@ -193,6 +212,7 @@ class FindIndex:
                 self._db.executemany("INSERT INTO parts(doc, n, at, text, vec) VALUES(?,?,?,?,?)", [(doc, n + 1, at, t, kept.get(t)) for n, (at, t) in enumerate(cut[:MAX_PARTS])])
                 self._stale.add(doc)
                 self._db.execute("UPDATE words SET body=? WHERE rowid=?", (stems(text), doc))
+                self._days(doc)
                 self._card(doc)
             self._db.execute("UPDATE docs SET read_rev=?, tried=? WHERE id=?", (revision, time.time(), doc))
             self._db.commit()
@@ -478,15 +498,16 @@ class FindIndex:
                 extra_args += list(asked.types)
             if asked.when:
                 edge = lambda d, n: datetime(d.year, d.month, d.day, tzinfo=timezone.utc).timestamp() + n * 86400  # noqa: E731
-                extra.append("at BETWEEN ? AND ?")
-                extra_args += [edge(asked.when.since, -4), edge(asked.when.until, 5)]
+                months = {(asked.when.since + timedelta(days=n)).strftime("%Y-%m") for n in range(0, min(400, (asked.when.until - asked.when.since).days + 1), 15)} | {asked.when.until.strftime("%Y-%m")}
+                extra.append("(at BETWEEN ? AND ?" + (" OR " + " OR ".join("days LIKE ?" for _ in months) if len(months) <= 4 else "") + ")")
+                extra_args += [edge(asked.when.since, -4), edge(asked.when.until, 5), *(f"%{m}%" for m in months if len(months) <= 4)]
             sql = f"SELECT id FROM docs WHERE 1{''.join(' AND ' + e for e in extra)}{clause} ORDER BY at DESC LIMIT 60"
             pool.update(dict.fromkeys(r[0] for r in db.execute(sql, (*extra_args, *args))))
         if not pool:
             return {"hits": [], "considered": 0}
         ids = list(pool)
         marks = ",".join("?" * len(ids))
-        names = ("id", "uri", "app", "kind", "type", "title", "summary", "project", "extra", "formats", "updated", "created", "at", "revision", "source")
+        names = ("id", "uri", "app", "kind", "type", "title", "summary", "project", "extra", "formats", "updated", "created", "at", "revision", "days", "source")
         docs = {r[0]: dict(zip(names, r)) for r in db.execute(f"SELECT {', '.join(names)} FROM docs WHERE id IN ({marks})", ids)}
         texts = {r[0]: r[1:] for r in db.execute(f"SELECT rowid, title, about, body FROM words WHERE rowid IN ({marks})", ids)}
         # how rare each word asked for is: a word nobody has says nothing about any thing
@@ -518,7 +539,7 @@ class FindIndex:
             by_words = got / whole if asked.terms else 0.0
             meant, part = close.get(doc, (0.0, 0))
             by_meaning = max(0.0, min(1.0, (meant - base) / span)) if part else 0.0
-            score = W["words"] * by_words + W["meaning"] * by_meaning
+            score = W["words"] * by_words + W["meaning"] * by_meaning if vector is not None else (W["words"] + W["meaning"]) * 0.85 * by_words
             if asked.terms and len(hit) == len(asked.terms):
                 score += W["whole"]
             if d["type"] in asked.types:
@@ -530,8 +551,9 @@ class FindIndex:
             if d["app"] in asked.apps:
                 score += W["app"] * asked.apps[d["app"]]
             if asked.when:
-                days = [datetime.fromtimestamp(t, timezone.utc).date() for t in {d["at"], _when(d["created"]) or d["at"]} if t]
-                score += W["when"] * max([asked.when.fit(day) for day in days] or [0.0])
+                days = [date.fromisoformat(day) for day in d["days"].split()]
+                known = [datetime.fromtimestamp(t, timezone.utc).date() for t in {d["at"], _when(d["created"]) or d["at"]} if t]
+                score += W["when"] * max([asked.when.fit(day) for day in days] + [asked.when.fit(day) * (0.6 if days else 1.0) for day in known] or [0.0])
             if doc in picks:
                 score += W["picked"] * (1.0 - 0.5 ** picks[doc])
             if d["source"] == "memory":

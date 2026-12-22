@@ -117,7 +117,8 @@ sobrina sobrino jefa jefe casero casera vecina vecino amiga amigo companera comp
 tutora tutor clienta cliente electricista fontanero mecanico veterinaria veterinario contable sister brother mother father boss landlord neighbour friend lawyer doctor dentist teacher client accountant""".split())
 
 # ---------------------------------------------------------------------------------------------------------------- types
-#: Words that name a type of thing: ``{stem: {type: how much}}``. The kinds of each app add their own labels.
+#: Words that name a type of thing: ``{word: {type: how much}}``, as they are written: by their stems «pago» would be a page. The kinds of
+#: each app add their own labels.
 _TYPE_WORDS = {
     "document": "documento document papel papeles pdf docx word escrito archivo fichero file", "text": "texto text nota notas apunte apuntes borrador draft", "quote": "cita frase pasaje quote",
     "deck": "presentacion presentation diapositiva diapositivas slides powerpoint pptx charla deck", "table": "tabla hoja excel xlsx csv datos dataset table spreadsheet",
@@ -131,7 +132,8 @@ _TYPE_WORDS = {
 TYPE_WORDS: dict[str, dict[str, float]] = {}
 for _type, _said in _TYPE_WORDS.items():
     for _word in _said.split():
-        TYPE_WORDS.setdefault(stem(_word), {})[_type] = 1.0
+        for _form in (_word, _word + "s", _word + "es"):
+            TYPE_WORDS.setdefault(_form, {})[_type] = 1.0
 FORMATS = {w: w for w in "pdf docx epub pptx xlsx csv stl 3mf glb png jpg svg mp3 wav mp4 markdown".split()} | {"word": "docx", "excel": "xlsx", "powerpoint": "pptx"}
 
 
@@ -259,7 +261,7 @@ _RX_LATEST = re.compile(r"\b(?:ultim[oa]s?|mas\s+recientes?|latest|newest|most\s
 
 
 def read(text: Any, today: date, *, apps: Optional[dict[str, Iterable[str]]] = None, kinds: Optional[dict[str, dict[tuple[str, str], str]]] = None) -> Asked:
-    """``apps`` is ``{id: names}`` and ``kinds`` ``{stem of a label: {(app, kind): type}}``, both from the manifests."""
+    """``apps`` is ``{id: names}`` and ``kinds`` ``{word of a label: {(app, kind): type}}``, both from the manifests."""
     raw = " ".join(str(text or "").split())[:300]
     typing = bool(raw) and not str(text).endswith((" ", ".", ",", "?"))
     folded = fold(raw)
@@ -274,10 +276,10 @@ def read(text: Any, today: date, *, apps: Optional[dict[str, Iterable[str]]] = N
             before = found[n - 1][0] if n else ""
             asked.apps[names[word]] = 1.0 if before in ("en", "in", "de", "del", "from", "app", "hoard") or len(found) == 1 else 0.5
             weight = 0.35
-        for type_, much in TYPE_WORDS.get(root, {}).items():
+        for type_, much in TYPE_WORDS.get(word, {}).items():
             asked.types[type_] = max(asked.types.get(type_, 0.0), much)
             weight = min(weight, 0.45)
-        for place, _type in (kinds or {}).get(root, {}).items():
+        for place, _type in (kinds or {}).get(word, {}).items():
             asked.kinds[place] = 1.0
             weight = min(weight, 0.45)
         if word in FORMATS:

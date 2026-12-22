@@ -101,6 +101,26 @@ def test_what_changes_and_what_goes(index):
     assert index.drop([row["uri"]]) == 1 and _find(index, "garbanzos") == [] and index.counts()["passages"] == 0
 
 
+def test_an_index_of_another_shape_is_made_again(tmp_path):
+    path = str(tmp_path / "old.db")
+    old = FindIndex(path)
+    old.put([_row("hoard://mopple/note/1", "Lentejas")])
+    old.picked("lentejas", "hoard://mopple/note/1")
+    old._db.execute("PRAGMA user_version=1")
+    old.close()
+    new = FindIndex(path)
+    assert new.counts()["things"] == 0 and new._db.execute("SELECT count(*) FROM picks").fetchone()[0] == 1
+    new.put([_row("hoard://mopple/note/1", "Lentejas")])
+    assert _find(new, "lentejas") == ["1"]
+    new.close()
+
+
+def test_a_thing_is_of_the_day_it_says(index):
+    index.put([_row("hoard://kafka/document/1", "Recibo de la luz", "66,90 €, 3 nov 2025"), _row("hoard://kafka/document/2", "Recibo de la luz", "83,12 €, 2 mar 2026"),
+               _row("hoard://kafka/document/3", "Recibo de la luz", "71,00 €")])
+    assert _find(index, "recibo de la luz de noviembre de 2025")[0] == "1" and _find(index, "recibo luz marzo")[0] == "2"
+
+
 def test_who_somebody_is_and_what_was_picked(index):
     index.put([_row("hoard://people/person/1", "Lucía Ferrer", "Hermana", type="contact"), _row("hoard://daguerre/album/2", "Cumpleaños de Lucía", "63 fotos", type="image"),
                _row("hoard://daguerre/album/3", "Cumpleaños de Pablo", "12 fotos", type="image")])

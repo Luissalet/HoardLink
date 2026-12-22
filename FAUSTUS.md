@@ -385,6 +385,12 @@ operation as `hub_ref_link`.
 Use `hub_ref_publish {id}` or `POST /api/refs/publish` to publish a recorded
 link to the central memory. It sends both URIs and the relation type with
 an idempotency key. Labels and notes stay in the Hub.
+To find a thing of the person («the invoice from the garage», «la escena donde Inés miente»), call `hub_find {q}` with
+their own words: it understands dates, people, types and apps, answers things of any app, also stopped ones, with the
+passage that matches, and each result's `uri` works in `hub_thing_preview`, `hub_routes` and `hub_convert`.
+`hub_find_index` says how its index is and installs the model of meaning. `hub_search` reads the whole memory with exact
+options.
+
 Use `hub_search_save {query, filters}` to save a query and its URL filters
 (`view`, `match`, `order`, `app`, `kind`, `scope`). `hub_search_saved` lists
 those queries and `hub_search_remove_saved {id}` removes one. These tools

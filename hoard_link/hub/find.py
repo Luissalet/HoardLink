@@ -40,7 +40,8 @@ logger = logging.getLogger("hoard_hub.find")
 START_S = 45.0                 # the Hub starts first
 REST = 4.0                     # rest per second of work
 AFTER_SEARCH_S = 4.0
-BUSY_CPU = 60.0
+BUSY_CPU = float(os.environ.get("HOARD_FIND_BUSY_CPU") or 60.0)
+STARVED_S = 20.0
 IDLE_S = 900.0                 # the model leaves the memory after this long without use
 LATER_S = 600.0                # a few new passages wait this long for company before the model is brought in for them
 LIST_ALL_S = 86400.0
@@ -113,6 +114,7 @@ class FindFacet(Facet):
         self._linked: Optional[set[str]] = set()                       # addresses whose links changed; None is all
         self._last_search = 0.0
         self._last_use = 0.0
+        self._stepped = 0.0
         self._first_bare = 0.0
         self._memory_at = 0.0
         self._looked_at = 0.0
@@ -185,14 +187,18 @@ class FindFacet(Facet):
                 self._wake.clear()
 
     def busy(self) -> bool:
-        """Whether something better is being done here now."""
-        if time.monotonic() - self._last_search < AFTER_SEARCH_S:
+        """Whether something better is being done here now. On a computer that is always busy there is still a step now and then."""
+        now = time.monotonic()
+        if now - self._last_search < AFTER_SEARCH_S:
             return True
         try:
             import psutil
-            return psutil.cpu_percent(None) > BUSY_CPU
+            if psutil.cpu_percent(None) > BUSY_CPU and now - self._stepped < STARVED_S:
+                return True
         except Exception:  # noqa: BLE001
-            return False
+            pass
+        self._stepped = now
+        return False
 
     def step(self) -> bool:
         """One small piece of work; whether there was any. What is new first, then content, then meaning."""
@@ -491,8 +497,8 @@ class FindFacet(Facet):
         for place, known in (self.materials.registry().kinds if self.materials is not None else {}).items():
             for label in (known.get("label") or {}).values():
                 said = fw.words(label)
-                if len(said) == 1:
-                    kinds.setdefault(fw.stem(said[0]), {})[place] = known["type"]
+                for form in (said[0], said[0] + "s", said[0] + "es") if len(said) == 1 else ():
+                    kinds.setdefault(form, {})[place] = known["type"]
         return apps, kinds
 
     def _relations(self) -> dict[str, list[str]]:

@@ -1,0 +1,52 @@
+# find: one question for everything
+
+`hoard_link/hub/find.py` (the facet), `find_index.py` (the index), `find_words.py` (reading a phrase), `../encoder.py` (meaning).
+
+## Asking
+
+`GET /api/find?q=…&limit=12`, or `POST /api/find` with the same in JSON. `type`, `app`, `since` and `until` filter; what the phrase
+itself says about types, apps and dates only leans. The answer is
+
+- `things`: rows like those of `GET /api/things`, each with `found` (`text`, the passage that answers; `marks`, the found words in it as
+  `[from, to]`; `at`, where it is in the thing's text; `before` / `after`, whether it is cut; `by`: `words`, `meaning`) and `score`;
+- `understood`: the words, types, apps and dates that were read in the phrase;
+- `meaning`: `ready`; `loading` (ask again in a second); `off` (the encoder is not installed: words only).
+
+`GET /api/find` without words answers nothing and leaves the encoder loaded: ask it when a search box opens.
+`POST /api/find/picked {q, uri}` says that somebody opened that result: it goes first the next time.
+`POST /api/find/which {text, types?, apps?}` gives the one thing a phrase names: `{sure, thing, others}`. `sure` is false when two are
+nearly as good.
+`GET /api/find/status` and `POST /api/find/index {action: install | pause | go | rebuild}` look after the index.
+`POST /api/embed {texts, kind}` gives vectors to the apps (`fam_embed.embed_texts(texts, model="hub")`).
+Tools: `hub_find`, `hub_find_index`.
+
+## The index
+
+`<data>/find.db`: `docs` (a row per thing), `words` (FTS5 over stems, so «mandaron» finds «mandado»), `parts` (the card of each thing and its
+content in passages of some 480 characters, each with a vector of 384 bytes), `sounds` (how the words of titles sound, for what is said aloud or
+misspelt) and `picks`.
+
+It is filled by one thread at the lowest priority:
+
+1. what `materials` says is new, changed or gone, at once;
+2. once a day, the whole list of an app with more things than `GET /api/things` keeps (`?all=1`);
+3. the content of each thing, one request at a time: its text (`/api/family/material`) or what its preview says. Previews of sound, video,
+   images, slides and models are not asked for, only read when somebody has looked at them. An app that is asleep is not woken;
+4. what Mopple keeps (`GET /api/store/feed`), newest first, then what is new;
+5. vectors, eight passages at a time.
+
+After each step it rests four times what the step took, and it stops while somebody searches or the processor is above 60 %. The encoder and
+the vectors leave the memory after 15 minutes without use.
+
+## Ranking
+
+Candidates come from words (BM25), from meaning (the sign of each number picks 700 passages, their stored vectors order them) and from type, app
+and date. Each candidate gets one score: how much of what was asked it has, weighing rare words more and the title more than the content; how
+close it is in meaning, against what an unrelated thing would be; and small pushes for the type, the app, the date, being recent and having been
+picked. The weights are `W` in `find_index.py`.
+
+## Measuring
+
+`python scripts/bench_find.py` builds an invented family (118 things written by hand among thousands of everyday ones), asks 100 questions
+with a known answer and says how often the answer comes first, among three and among ten, and how long it takes. `--articles file.jsonl`
+(`["title", "text"]` per line) adds bulk up to `--size`.
