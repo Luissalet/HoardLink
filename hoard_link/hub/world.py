@@ -169,14 +169,16 @@ class WorldFacet(Facet):
             logger.exception("could not work out what can be made of %s", row["uri"])
             return []
         have = {(r["result"]["app"], r["type"]) for r in made}
-        out, taken, own = [], set(), str(row["type"]).split("/")[0]
+        own = str(row["type"]).split("/")[0]
+        own = own if own in ("character", "place") else "item"                 # an object is a card of another kind in its app
+        out, taken = [], set()
         for r in routes:
             kind = str(r.get("to_type") or r.get("to") or "").split("/")[0]
             if kind not in MAKES or (r["app"], kind) in taken:
                 continue
             taken.add((r["app"], kind))
             # a place in somebody's cast is still a place
-            label = fm.label_of(own) if kind == "character" and own in ("place", "item") else r.get("to_label") or fm.label_of(kind)
+            label = fm.label_of(own) if kind == "character" and own != "character" else r.get("to_label") or fm.label_of(kind)
             out.append({"route": r["id"], "to": f"{r['app']}/{kind}", "type": kind, "label": label, "app": r["app"], "app_name": r["app_name"],
                         "does": r["does"], "time": r["time"], "needs": r["needs"], "asks": r["asks"], "ready": r["ready"], "starts": r["starts"], "have": (r["app"], kind) in have})
         return out[:12]
