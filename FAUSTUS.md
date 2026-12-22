@@ -221,7 +221,7 @@ Si el módulo de una app alojada está apagado, figura como `down` con `hosted_o
 Si un servidor de modelos rechaza las credenciales, el enlace indica `credentials_rejected`
 y la espera entre consultas aumenta hasta 10 minutos.
 
-[Turno de noche](docs/facets/night.md) · [Escuchar luego](docs/facets/listen.md) · [Anuario](docs/YEARBOOK.md) · [Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
+[Turno de noche](docs/facets/night.md) · [Taller](docs/facets/workshop.md) · [Escuchar luego](docs/facets/listen.md) · [Anuario](docs/YEARBOOK.md) · [Panel de memoria](docs/facets/knowledge-status.md) · [Manifiestos](docs/facets/manifests.md) ·
 [Permisos de las rutas](docs/facets/route-auth.md)
 
 ## Apps kept alive
@@ -458,6 +458,15 @@ in their words («arriba derecha», «vertical izquierda», «principal» or its
 `hub_screens_place {mode?, force?, dry_run?}` puts everything of a mode in its place. A window the person moved by hand stays unless `force`: use it only when they ask
 for everything back. `undo: true` returns to how it was, `dark` turns the views off, `identify` writes each monitor's name on it.
 `hub_screens_save {now: true}` keeps how everything is. See `docs/facets/screens.md`.
+
+## The workshop: the Sparks for agents and heavy jobs
+
+When the language model is not needed the Sparks are a workshop. `hub_workshop_brief` says everything needed to work there, with the state of
+that moment: read it when somebody mentions the Sparks or the workshop, instead of asking. `hub_workshop_status` measures what each one does.
+`hub_workshop_open {preview: true}` says who is using the model and what is unloaded: tell the person, and open only when they said so;
+`hub_workshop_close` loads it again and checks that it answers. `hub_workshop_job {kind, inputs, params}` queues a mesh, pictures, a transcription,
+video, a render or slicing without an agent; `hub_workshop_send {goal, repos}` sends agents, and `hub_workshop_decide` keeps or discards what they did,
+only when the person decides. `docs/facets/workshop.md`.
 
 ## What is wrong in the apps
 

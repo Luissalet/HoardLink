@@ -124,7 +124,7 @@ class WorkshopFacet(Facet):
     def overview(self) -> dict[str, Any]:
         status = self.status()
         return {"ok": True, "now": time.time(), "prometheus": status or {"ok": False, "error": self._seen[1].get("error") or "Prometheus no contesta / Prometheus does not answer"}, "base": self.base(),
-                "orders": self.orders.list(), "copies": list(self.shell.copies().values()), "repos": sorted(self.shell.repos())}
+                "orders": self.orders.list(), "copies": list(self.shell.copies().values()), "repos": self.shell.recent()}
 
     def brief(self, copy: str = "", lang: str = "") -> str:
         lang = lang if lang in ("es", "en") else self._lang()
@@ -205,7 +205,7 @@ class WorkshopFacet(Facet):
 
         return {f"hub_workshop_{name}": safe(call) for name, call in {
             "status": self._t_status, "brief": lambda a: {"ok": True, "brief": self.brief(str(a.get("copy") or ""), str(a.get("lang") or ""))}, "open": self._t_open, "close": self._t_close, "copy": self._t_copy,
-            "run": self._t_run, "bring": self._t_bring, "send": self._t_send, "orders": self._t_orders, "decide": self._t_decide, "job": self._t_job}.items()}
+            "run": self._t_run, "bring": self._t_bring, "send": self._t_send, "orders": self._t_orders, "decide": self._t_decide, "report": self._t_report, "job": self._t_job}.items()}
 
     def _t_status(self, a: dict[str, Any]) -> dict[str, Any]:
         status = self.status(fresh=True)
@@ -256,16 +256,13 @@ class WorkshopFacet(Facet):
         return {"ok": done.ok, "rc": done.rc, "output": out if len(out) <= most else out[:4000] + f"\n[… {len(out) - most} characters …]\n" + out[-(most - 4000):]}
 
     def _t_bring(self, a: dict[str, Any]) -> dict[str, Any]:
+        return self.shell.integrate(str(a.get("copy") or ""), tests=str(a.get("tests") or ""), dist=a.get("dist"))
+
+    def _t_report(self, a: dict[str, Any]) -> dict[str, Any]:
         copy = str(a.get("copy") or "")
-        row = self.shell.copy(copy)
-        caught = self.shell.catch_up(copy)
-        if not caught.get("ok"):
-            return {"ok": False, "step": "align", **caught}
-        if a.get("tests"):
-            res = self.shell.run(row["spark"], str(a["tests"]), copy=row, timeout=2400)
-            if not res.ok:
-                return {"ok": False, "step": "tests", "code": "tests_failed", "output": res.out[-6000:]}
-        return {"ok": True, **self.shell.bring(copy, dist=a.get("dist"))}
+        if a.get("delivery"):
+            return self.orders.deliver(copy, str(a["delivery"]), [str(s) for s in a.get("shots") or []], str(a.get("tests") or ""))
+        return self.orders.progress(copy, a.get("percent"), str(a.get("doing") or ""))
 
     def _t_send(self, a: dict[str, Any]) -> dict[str, Any]:
         if a.get("providers"):
@@ -345,6 +342,9 @@ TOOLS: list[dict[str, Any]] = [
     _tool("decide", "Keep, discard, stop or continue what an order's agents did / conservar o descartar un encargo.\n"
           "Only when the person said it. keep: tests, commits to the PC's main branch and GitHub. continue: the same agent goes on with message.", required=("id", "decision"), id=_TEXT,
           decision={**_TEXT, "enum": ["keep", "discard", "stop", "continue"]}, worker={**_TEXT, "description": "only that agent"}, message=_TEXT, wait=_FLAG),
+    _tool("report", "For an agent of an order: say how it goes, or hand it in / avance y entrega de un encargo.\n"
+          "percent and doing are what the person sees on the page. delivery: what was done, tested and is missing, in Markdown; with it the work ends.", required=("copy",), copy=_TEXT, percent={"type": "number"}, doing=_TEXT,
+          delivery=_TEXT, shots={**_LIST, "description": "pictures on this PC"}, tests={**_TEXT, "description": "what the tests said"}),
     _tool("job", "Heavy work without an agent: 3D mesh from a picture, pictures, transcription, video, Blender render, slicing, a script / trabajo pesado en la GPU.\n"
           "action kinds lists what each takes. kind + inputs (a file of this PC, spark2:/path or a URL) + params starts one; id shows it; save_to brings its files. Also cancel, retry, remove.",
           action={**_TEXT, "enum": ["kinds", "start", "get", "list", "cancel", "retry", "remove"]}, kind=_TEXT, inputs=_LIST, params={"type": "object"}, node=_TEXT, title=_TEXT, id=_TEXT, save_to=_TEXT, limit={"type": "integer"}),

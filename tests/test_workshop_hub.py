@@ -4,6 +4,7 @@ import json
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -247,3 +248,24 @@ def test_without_prometheus_it_says_so(shell):  # noqa: F811
     assert ask(f, "GET", "/api/workshop")["prometheus"]["ok"] is False
     assert f.handlers()["hub_workshop_status"]({})["code"] == "prometheus_unavailable"
     assert "no contesta" in f.brief()
+
+
+def test_the_page_says_everything_in_both_languages_and_stands_next_to_the_machines():
+    ui = Path(__file__).resolve().parents[1] / "hoard_link" / "hub" / "ui"
+    js = (ui / "workshop.js").read_text(encoding="utf-8")
+    assert "H.register('workshop'" in js and WorkshopFacet.ui_scripts == ("workshop.js",)
+    for state in ("waiting", "preparing", "working", "collecting", "delivered", "conflict", "tests_failed", "kept", "discarded", "stopped", "failed"):
+        assert f"{state}: " in js, state
+    assert "'resources', 'workshop'" in (ui / "navigation.js").read_text(encoding="utf-8")
+
+
+def test_an_agent_reports_through_a_tool(shell, prometheus):  # noqa: F811
+    f = facet(shell, prometheus)
+    f.orders.workshop = lambda: {"sparks": [spark()], "limits": {"agents": 16}}
+    order = f.orders.create({"goal": "Algo que hacer", "repos": ["writer"]})
+    until(lambda: states(f.orders, order) == ["working"])
+    copy = f.orders.get(order["id"])["workers"][0]["copies"][0]
+    tools = f.handlers()
+    assert tools["hub_workshop_report"]({"copy": copy, "percent": 30, "doing": "Leyendo"})["ok"] and f.orders.get(order["id"])["workers"][0]["doing"] == "Leyendo"
+    assert tools["hub_workshop_report"]({"copy": copy, "delivery": "Hecho"})["ok"] and states(f.orders, order) == ["delivered"]
+    assert tools["hub_workshop_report"]({"copy": "nada", "percent": 1})["code"] == "not_found"

@@ -89,7 +89,7 @@ class Shell:
         self.data, self._run = Path(data_dir), run
         self.folder = self.data / "workshop"
         windows = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "OpenSSH" / "ssh.exe"
-        self.ssh = ssh or (str(windows) if os.name == "nt" and windows.is_file() else shutil.which("ssh") or "ssh")
+        self.ssh = ssh or os.environ.get("TALLER_SSH") or (str(windows) if os.name == "nt" and windows.is_file() else shutil.which("ssh") or "ssh")
         self.home = home or Path.home()
 
     # ------------------------------------------------------------------ what is known
@@ -146,6 +146,16 @@ class Shell:
                     out.setdefault(str(r.get("app") or slug(r.get("name") or Path(r["path"]).name)), r["path"])
         out.update(self._json("repos.json", {}))
         return dict(sorted(out.items()))
+
+    def recent(self) -> list[str]:
+        """The repositories, the one that changed last first: the one wanted is nearly always among them."""
+        def at(row: tuple[str, str]) -> float:
+            try:
+                return os.stat(os.path.join(row[1], ".git", "logs", "HEAD")).st_mtime
+            except OSError:
+                return 0.0
+
+        return [key for key, _ in sorted(self.repos().items(), key=at, reverse=True)]
 
     def repo(self, ref: str) -> tuple[str, str]:
         repos = self.repos()
@@ -364,6 +374,36 @@ class Shell:
             self._git(folder, "push", "--no-verify", "-q", "-f", f"{spark['ssh']}:work/src/{row['copy']}", "HEAD:refs/heads/pc", timeout=600, ok=False)   # the copy knows its commits are safe
         self.remember(row["copy"], brought=time.time(), seen=time.time())
         return {"copy": row["copy"], "repo": row["repo"], "commits": commits, "tip": self._git(folder, "log", "-1", "--format=%h %s"), "dist": dist if dist is not None else row.get("dist") or [], "pushed": push}
+
+    def integrate(self, copy: str, *, tests: str = "", dist: Optional[list[str]] = None, tell: Callable[[str], None] = lambda text: None, tries: int = 6) -> dict[str, Any]:
+        """Align, test and bring, as many times as the PC moves on meanwhile. Tests run again only when what came in touches the files of the copy.
+        ``{ok: False, step, …}`` when it stops: a conflict, files without a commit or tests that fail; nothing reached the PC then."""
+        row, tested, brought = self.copy(copy), "", {}
+        folder = self.repo(row["repo"])[1]
+        for _ in range(tries):
+            caught = self.catch_up(copy)
+            if not caught.get("ok"):
+                return {**caught, "ok": False, "step": "align"}
+            now = self._git(folder, "rev-parse", "HEAD")
+            again = not tested
+            if tests and tested and now != tested:
+                came = set(self._git(folder, "diff", "--name-only", tested, now).splitlines())
+                mine = set(self.run(row["spark"], "git diff --name-only pc...HEAD", copy=row).out.splitlines())
+                again = bool(came & mine)
+            if tests and again:
+                tell(f"tests: {tests}")
+                res = self.run(row["spark"], tests, copy=row, timeout=2400)
+                if not res.ok:
+                    return {"ok": False, "step": "tests", "code": "tests_failed", "output": res.out[-6000:]}
+            tested = now
+            try:
+                brought = self.bring(copy, dist=dist)
+                return {"ok": True, **brought}
+            except WorkshopError as exc:
+                if exc.code != "behind":
+                    raise
+                tell("the PC moved on: aligning again")
+        raise WorkshopError("The PC moved on each time. Repeat it in a moment.", "behind")
 
     def _bring_built(self, row: dict[str, Any], folder: str, part: str) -> None:
         """A built folder that is not in git, swapped in one step."""

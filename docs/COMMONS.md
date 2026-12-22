@@ -138,6 +138,20 @@ starts in the owner's folder, or the file a placeholder default of the manifest 
 identity as handing its skills out when that program does. Writer's adapter (`electron/aibridge/skills.ts`) reads the same
 copy: `WH_SKILLS_DIR` (the manifests pass `{DATA_DIR}/skills`), else `backups/skills` beside the token's folder.
 
+## In the workshop
+
+An app that runs a worker on this computer's GPU can send that same worker to a Spark (`hoard_link/workshop.py`, standard library only):
+
+    from .hoard_link import workshop
+    if workshop.available(memory_gb=30):
+        workshop.run(["{python}", "{code}/worker.py", "{in}/request.json"], code=[worker_folder], files=[request, picture], out=folder,
+                     needs={"gpu": True, "memory_gb": 30, "env": "torch"}, title="Mesh of the case", tell=lambda share, text: ...)
+
+Its code travels as a package with its files, `{python} {code} {in} {out} {models}` are its places over there, also inside a `.json` it is given, and
+its lines `@@{"progress": 0.4, "es": "...", "en": "..."}` are its progress. Prometheus queues it and keeps the limits of the machines; the files end
+in `out`. `workshop.choices()` gives the option for a menu, with why it cannot be chosen now. To send a job of a kind that Prometheus already has
+(`mesh`, `image`, `transcribe`, `video`, `render`, `slice`), call `workshop_task_start` through it instead.
+
 ## Words
 
 [glossary.md](commons/glossary.md) has the names every app uses for the same thing, in Spanish and in English, the words to avoid and

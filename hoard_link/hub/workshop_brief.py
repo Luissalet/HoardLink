@@ -105,7 +105,7 @@ def limits(status: Optional[dict[str, Any]], lang: str) -> str:
     cores, with_gpu, most = li.get("cores", 9), li.get("cores_gpu", 4), li.get("agents", 16)
     if lang == "es":
         return "\n".join(f"- {x}" for x in (
-            f"Las Sparks se apagan por calor si la GPU y los núcleos van a tope a la vez. Hay {cores} núcleos para todos, {with_gpu} con la GPU en marcha, y {most} agentes por máquina.",
+            f"Una Spark se apaga entera con un pico de consumo de la GPU o con la GPU y los núcleos a tope. El reloj de la GPU tiene un tope: nadie lo quita. Hay {cores} núcleos para todos, {with_gpu} con la GPU en marcha, y {most} agentes por máquina.",
             "Lo pesado de procesador (compilar, `npm ci`, muchas pruebas) va detrás de `pesado`, que hace cola: `pesado npm ci`.",
             "Lo que use la GPU va por la cola del taller, no a mano: `taller trabajo` o `hub_workshop_job`.",
             "Para solo lo que hayas arrancado tú, por su nombre o su PID. Nunca `pkill` ni procesos de otros.",
@@ -113,7 +113,7 @@ def limits(status: Optional[dict[str, Any]], lang: str) -> str:
             "Una app de prueba no habla con el Hub ni con el Faustus de verdad: ya apuntan a ninguna parte. Si necesitas uno, arranca el tuyo en tus puertos.",
             "Commits pequeños, en inglés y en imperativo, con el autor que ya está puesto y sin coletillas. `git add` por ruta. Ni capturas, ni registros, ni datos en los repositorios."))
     return "\n".join(f"- {x}" for x in (
-        f"The Sparks shut down by heat when the GPU and the cores are both at full. There are {cores} cores for everybody, {with_gpu} while the GPU works, and {most} agents per machine.",
+        f"A Spark switches itself off with a peak of power of its GPU, or with the GPU and the cores both at full. The GPU clock has a ceiling: nobody takes it away. There are {cores} cores for everybody, {with_gpu} while the GPU works, and {most} agents per machine.",
         "Whatever is heavy on the processor (builds, `npm ci`, long test runs) goes behind `pesado`, which queues it: `pesado npm ci`.",
         "Whatever uses the GPU goes through the queue of the workshop, not by hand: `taller trabajo` or `hub_workshop_job`.",
         "Stop only what you started, by its name or its PID. Never `pkill`, never processes of others.",

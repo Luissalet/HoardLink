@@ -354,18 +354,15 @@ class Orders:
     def _keep_worker(self, order: dict[str, Any], w: dict[str, Any]) -> None:
         w["error"], brought = "", []
         for copy in w["copies"]:
-            row = self.shell.copy(copy)
             if not any(c["copy"] == copy for c in w["commits"]) and w["commits"]:
                 continue                                         # a repository it did not need to touch
-            caught = self.shell.catch_up(copy)
-            if not caught.get("ok"):
-                files = ", ".join(caught.get("files") or caught.get("dirty_files") or [])
-                raise WorkshopError(f"Choca con lo nuevo del PC en {files}. / It clashes with the newest code in {files}." if caught.get("code") == "conflict" else f"Sin commit: {files}. / Not committed: {files}.", "conflict")
-            if order.get("tests"):
-                res = self.shell.run(row["spark"], order["tests"], copy=row, timeout=2400)
-                if not res.ok:
-                    raise WorkshopError(f"Las pruebas no pasan. / The tests do not pass.\n{res.out[-500:]}", "tests_failed")
-            brought += self.shell.bring(copy)["commits"]
+            done = self.shell.integrate(copy, tests=order.get("tests") or "")
+            if done.get("step") == "tests":
+                raise WorkshopError(f"Las pruebas no pasan. / The tests do not pass.\n{done['output'][-500:]}", "tests_failed")
+            if not done["ok"]:
+                files = ", ".join(done.get("files") or done.get("dirty_files") or [])
+                raise WorkshopError(f"Choca con lo nuevo del PC en {files}. / It clashes with the newest code in {files}." if done.get("code") == "conflict" else f"Sin commit: {files}. / Not committed: {files}.", "conflict")
+            brought += done["commits"]
         for copy in list(w["copies"]):
             self.shell.drop(copy, force=True)
         w.update(state="kept", brought=brought, decided=self.clock())
