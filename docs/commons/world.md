@@ -53,7 +53,7 @@ and a sentence in both languages. `hub_stale` agrees: a change in a part that wa
 <script type="module" src="/api/family/world.js"></script>
 <hoard-made-from uri="hoard://silver/trainer/12"></hoard-made-from>
 <hoard-made uri="hoard://ledger/report/3"></hoard-made>
-<hoard-world uri="hoard://writer/character/7"></hoard-world>
+<hoard-world uri="hoard://writer/character/7"></hoard-world>              <!-- heading: with its title; only-made: nothing while there is nothing made -->
 ```
 ```js
 const who = await hoardWorld.pick({ type: 'character', reads: ['look', 'clothes', 'age'] });

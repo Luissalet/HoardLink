@@ -274,7 +274,10 @@ class WorldFacet(Facet):
         there = self.mat.look(ref.uri, fresh=True) if ref else None
         type_ = str((there or {}).get("type") or result.get("type") or (self.mat.registry().type_of_kind(ref.app, ref.kind) if ref else fm.type_of_file(result["path"])) or "data")
         reads = fw.reads_for(type_, args.get("reads"))
-        options = {"to": str(args.get("to") or (f"{ref.app}/{ref.kind}" if ref else type_)), **({"args": args["args"]} if isinstance(args.get("args"), dict) else {})}
+        to = str(args.get("to") or (f"{ref.app}/{ref.kind}" if ref else type_))
+        # what only a person can make (a sculpture they work on) says that it is behind, and does not offer to do it alone
+        alone = bool(self.mat.routes(uri=row["uri"], to=to, limit=1).get("routes"))
+        options = {**({"to": to} if alone else {}), **({"args": args["args"]} if isinstance(args.get("args"), dict) else {})}
         with self._lock:
             # The same result again: its record is brought up to date in its place.
             for m in self.mat.rows("SELECT id FROM made WHERE result_uri=? AND source_uri=? AND replaced_by IS NULL AND whole=1", (ref.uri, row["uri"])) if ref else []:

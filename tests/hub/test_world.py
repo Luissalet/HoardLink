@@ -180,6 +180,9 @@ def test_what_an_app_made_by_itself(family, tmp_path):  # noqa: F811
         book.say("1", "Nerea", [eyes])
         row = http(base + "/api/world?uri=hoard%3A%2F%2Fbook%2Fcharacter%2F1", headers=headers)[1]["made"][0]
         assert row["state"] == "old" and row["can_redo"] is True
+        assert http(base + "/api/world/made", {"result": {"path": "/tmp/busto.glb", "type": "mesh", "title": "Busto"}, "from": "hoard://book/character/1#at:start"}, headers)[0] == 200
+        by_hand = next(r for r in http(base + "/api/world?uri=hoard%3A%2F%2Fbook%2Fcharacter%2F1", headers=headers)[1]["made"] if r["type"] == "mesh")
+        assert by_hand["can_redo"] is False                            # no app makes one of a card: only the person can
         started = http(base + "/api/world/redo", {"source": "hoard://book/character/1"}, headers)[1]["started"]
         assert [s["ok"] for s in started] == [True]
         assert hub.facet("materials").runner.wait(started[0]["conversion"], 20)["state"] == "done"
