@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import time
+import socket
 import threading
 import urllib.request
 from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -313,6 +316,14 @@ def test_over_http_a_shared_file_a_form_and_the_same_key_once(house):
         assert send("/api/capture/add", phone)[0] == 403
         first, second = (send("/api/capture/add", headers, once="k1")[1] for _ in range(2))
         assert first["ids"] == second["ids"] and first["entries"][0]["title"] == "Movimientos"
+        place, kept = urlsplit(base), http(base + "/api/capture/count", headers=headers)[1]["waiting"]          # a phone goes into a tunnel half way up
+        with socket.create_connection((place.hostname, place.port), timeout=10) as line:
+            sent = {"Host": place.netloc, **headers, "X-Hoard-Once": "tunnel", "Content-Type": "multipart/form-data; boundary=x", "Content-Length": str(len(body))}
+            line.sendall(("POST /api/capture/add HTTP/1.1\r\n" + "".join(f"{k}: {v}\r\n" for k, v in sent.items()) + "\r\n").encode() + body[:-40])
+        time.sleep(0.4)
+        assert http(base + "/api/capture/count", headers=headers)[1]["waiting"] == kept                         # half a file is no file
+        status, whole = send("/api/capture/add", headers, once="tunnel")
+        assert status == 200 and Path(facet._row(whole["ids"][0])["path"]).read_bytes() == b"fecha,importe,saldo\r\n1,2,3\r\n"
         assert http(base + "/api/capture/count")[0] == 401 and http(base + "/api/capture/count", headers=headers)[1]["waiting"] >= 1
         late = {**headers, "X-Hoard-Did-At": "2026-12-20T21:00:00Z", "X-Hoard-Once": "kept-on-the-road"}      # said on Sunday, sent on Tuesday
         call = http(base + "/api/capture/add?source=share", {"text": "llamar mañana al fontanero a las 10", "wait": 20}, late)[1]["entries"][0]

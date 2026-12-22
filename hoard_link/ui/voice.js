@@ -413,7 +413,7 @@ export function holdToTalk(button) {
   button.addEventListener('click', (e) => { if (performance.now() - ended < 700) { e.preventDefault(); e.stopImmediatePropagation(); } }, true); button.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 /** Whether it has been said is kept by the Hub (`told` of /api/talk): once for the person, not once per app or per browser. The cookie only saves asking again. */
-const learnt = () => { if (document.cookie.includes('hoard-told=1')) return; document.cookie = 'hoard-told=1; path=/; max-age=31536000; SameSite=Lax'; hub('/told', {}).catch(() => {}); };
+const learnt = (say = true) => { if (document.cookie.includes('hoard-told=1')) return; document.cookie = 'hoard-told=1; path=/; max-age=31536000; SameSite=Lax'; if (say) hub('/told', {}).catch(() => {}); };
 const CONTROL = 'a,button,input,select,textarea,label,summary,img,video,canvas,iframe,[role=button],[role=tab],[role=link],[role=option],[role=menuitem],[contenteditable=true]';
 /** Whether nothing that is read or pressed is under that box. */
 function clear(box) {
@@ -431,11 +431,13 @@ function clear(box) {
 }
 /** Said once in a lifetime, for two seconds, and only where it covers nothing; if there is no such place, another page says it. */
 async function hint(button) {
-  if (document.hidden || open || document.cookie.includes('hoard-told=1')) return; const s = await hub('').catch(() => null); if (s?.told) learnt(); if (s?.told !== false || open || !button.getClientRects().length) return;
+  if (document.hidden || open || document.cookie.includes('hoard-told=1')) return; const s = await hub('').catch(() => null); if (s?.told) learnt(false); if (s?.told !== false || open || !button.getClientRects().length) return;
   const note = el('div.pista-voz.h-suelto', { role: 'status' }, icon(MIC), t('holdFaustus')); note.style.visibility = 'hidden'; kit.layer().append(note);
   const at = button.getBoundingClientRect(); const { width, height } = note.getBoundingClientRect(); const right = Math.min(at.right, innerWidth - 8);
   const place = [[right - width, at.top - height - 8], [at.left - width - 8, at.top + (at.height - height) / 2], [right - width, at.bottom + 8]].find(([x, y]) => clear({ left: x, top: y, right: x + width, bottom: y + height }));
-  if (!place) { note.remove(); return; } Object.assign(note.style, { left: `${place[0]}px`, top: `${place[1]}px`, visibility: '' }); learnt();
+  const kept = place && await hub('/told', {}).catch(() => null);                      // a page that cannot write it down would say it again every time: it says nothing
+  if (!kept?.ok || open || !clear({ left: place[0], top: place[1], right: place[0] + width, bottom: place[1] + height })) { note.remove(); return; }
+  Object.assign(note.style, { left: `${place[0]}px`, top: `${place[1]}px`, visibility: '' }); learnt(false);
   const end = () => { note.remove(); removeEventListener('pointerdown', end, true); removeEventListener('scroll', end, true); }; setTimeout(end, 2000); addEventListener('pointerdown', end, true); addEventListener('scroll', end, true);
 }
 /** On a phone there is no Ctrl K, and one thing floats at most: the button of Faustus. Held, it talks. A page with its own button for Faustus marks it with

@@ -61,19 +61,28 @@ export async function capture(what, source = 'drop') {
   if (!files.length && !url && !text.trim()) return [];
   form.set('source', source); form.set('key', crypto.randomUUID?.() || String(Math.random()).slice(2)); if (title) form.set('title', title); if (what?.note) form.set('note', what.note);
   if (url) form.set('url', url); if (text.trim() && !files.length) form.set('text', text);
-  for (const f of files) form.append('files', f, f.name || nameFor(f));
+  for (const f of files) { const g = source === 'camera' ? await lighter(f) : f; form.append('files', g, g.name || nameFor(g)); }
   S.tab = 'waiting'; if (inHub && !root) { summoned = true; open(true); }
   const r = await post(form, title || files[0]?.name || url || text.slice(0, 60));
-  if (r.queued) { await waitingToSend(); draw(); notice(tr('Guardado aquí. Sube al volver la conexión.', 'Kept here. It goes up when the connection is back.')); return []; }
+  if (r.queued) { await waitingToSend(); draw(); if (!window.hoardOffline?.online) notice(tr('Guardado aquí. Sube al volver la conexión.', 'Kept here. It goes up when the connection is back.')); return []; }
   if (r.ok === false) { notice(r.error === 'space' ? tr('No queda sitio en este aparato para guardarlo', 'There is no room left on this device to keep it') : r.error || tr('No ha llegado al Hub', 'It did not reach the Hub'), {label: tr('Reintentar', 'Try again'), run: () => capture(what, source)}, {bad: true}); return []; }
   for (const e of (r.entries || []).reverse()) if (e.state !== 'placed') { arrived(e); S.counts.waiting += 1; } else told(e);
   S.sel = r.ids?.[0] || S.sel; counts({...S.counts}); draw(); follow(); return r.ids || [];
+}
+// The camera of a phone makes files of several megabytes; what has to be read in them fits in one, and it goes up in seconds.
+async function lighter(f) {
+  if (!/^image\/(jpeg|png|webp)$/.test(f.type) || f.size < 1.2e6) return f;
+  try {
+    const b = await createImageBitmap(f), k = Math.min(1, 2600 / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * k); c.height = Math.round(b.height * k);
+    c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); b.close(); const out = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .85));
+    return out && out.size < f.size ? new File([out], (f.name || nameFor(f)).replace(/\.\w+$/, '') + '.jpg', {type: 'image/jpeg', lastModified: f.lastModified}) : f;
+  } catch (_) { return f; }
 }
 function nameFor(f) { const t = new Date(), p = n => String(n).padStart(2, '0'); return `${(f.type || '').startsWith('image/') ? 'Captura' : 'Archivo'} ${t.getFullYear()}-${p(t.getMonth() + 1)}-${p(t.getDate())} ${p(t.getHours())}${p(t.getMinutes())}${p(t.getSeconds())}.${(f.type || '').split('/')[1]?.split(/[;+]/)[0] || 'bin'}`; }
 // The queue for when there is no cover is the family's (offline.js); without it a failed send says so.
 async function post(form, title) {
   const off = window.hoardOffline;
-  if (off?.send) { try { const r = await off.send(BASE + '/add', {body: form, title}); return r.queued || r.error === 'space' ? r : {...(r.data || {}), ok: r.ok !== false && r.data?.ok !== false, http: r.status}; } catch (_) { /* straight to the Hub */ } }
+  if (off?.send) { try { const r = await off.send(BASE + '/add', {body: form, title, first: form.has('files')}); return r.queued || r.error === 'space' ? r : {...(r.data || {}), ok: r.ok !== false && r.data?.ok !== false, http: r.status}; } catch (_) { /* straight to the Hub */ } }
   try { const res = await fetch(BASE + '/add', {method: 'POST', body: form}); const d = await res.json().catch(() => ({})); return {...d, ok: d.ok ?? res.ok}; } catch (_) { return {ok: false, error: tr('El Hub no responde', 'The Hub is not answering')}; }
 }
 async function waitingToSend() { try { S.queue = ((await window.hoardOffline?.waiting?.()) || []).filter(x => String(x.url).startsWith(BASE + '/add')).reverse(); } catch (_) { S.queue = []; } }
@@ -137,7 +146,7 @@ function rowOf(e, i) {
 }
 // What this device keeps until there is a connection: it is not in the Hub yet.
 function queuedRow(r) {
-  return `<li class="cap-f" data-q="${esc(r.id)}"><div class="cap-l"><span class="cap-mini cap-ic">${icon('moon')}</span><span class="cap-t"><b>${esc(String(r.title || '').replace(/\.(weba|m4a|ogg|heic|heif|jpe?g|png|webp|pdf)$/i, '') || tr('Algo compartido', 'Something shared'))}</b><small>${r.error ? `<span class="h-error">${esc(r.error)}</span>` : tr('Sube al volver la conexión', 'It goes up when the connection is back')}</small></span><small class="cap-h">${esc(when(r.at / 1000))}</small>${r.error ? `<button type="button" class="h-btn h-btn-s" data-a="resend">${tr('Reintentar', 'Try again')}</button>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="unsend" aria-label="${tr('Quitar', 'Remove')}" title="${tr('Quitar', 'Remove')}">${icon('x')}</button></div></li>`;
+  return `<li class="cap-f" data-q="${esc(r.id)}"><div class="cap-l"><span class="cap-mini cap-ic">${icon('moon')}</span><span class="cap-t"><b>${esc(String(r.title || '').replace(/\.(weba|m4a|ogg|heic|heif|jpe?g|png|webp|pdf)$/i, '') || tr('Algo compartido', 'Something shared'))}</b><small>${r.error ? `<span class="h-error">${esc(r.error)}</span>` : window.hoardOffline?.online ? `<span class="h-carga">${tr('Enviando', 'Sending')}</span>` : tr('Sube al volver la conexión', 'It goes up when the connection is back')}</small></span><small class="cap-h">${esc(when(r.at / 1000))}</small>${r.error ? `<button type="button" class="h-btn h-btn-s" data-a="resend">${tr('Reintentar', 'Try again')}</button>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="unsend" aria-label="${tr('Quitar', 'Remove')}" title="${tr('Quitar', 'Remove')}">${icon('x')}</button></div></li>`;
 }
 function detail(e) {
   const edit = (e.facts || []).filter(f => ['amount', 'price', 'due', 'date'].includes(f.key)), rest = (e.facts || []).filter(f => !edit.includes(f)), p = e.places || [], off = S.off[e.id] || {}, set = S.set[e.id] || {};
@@ -254,7 +263,10 @@ async function voice(b) {
   };
   recorder.start(1000);
 }
-function onLine({detail: d}) { if (['queued', 'sent', 'failed', 'dropped', 'online'].includes(d.what)) { clearTimeout(onLine.t); onLine.t = setTimeout(() => root && load(), 300); } }
+function onLine({detail: d}) {
+  if (d.what === 'queued' || d.what === 'offline') return void waitingToSend().then(() => root && draw());      // what this device keeps is said without asking the Hub
+  if (['sent', 'failed', 'dropped', 'online'].includes(d.what)) { clearTimeout(onLine.t); onLine.t = setTimeout(() => root && load(), 300); }
+}
 addEventListener('hoard-offline', onLine);
 // The button pressed may be gone once this is drawn again, and the keyboard with it: Escape closes the panel from the page as well.
 addEventListener('keydown', ev => { if (ev.key === 'Escape' && inHub && root && !ev.defaultPrevented && document.activeElement === document.body) { ev.preventDefault(); close(); } });

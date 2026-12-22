@@ -149,20 +149,21 @@
     return { ok: true, queued: true, id: row.id };
   }
   const answer = (out) => ({ ok: out.ok, status: out.status, data: out.data, ...(out.ok ? {} : { error: said(out) }) });
-  async function post(row) {                                      // who asked waits some seconds, not until the line gives up
-    if (!(await rows().catch(() => [])).some((r) => !r.error)) {
+  // Who asks waits some seconds, not until the line gives up. `first`: a photo or a recording is kept before it leaves, so closing the page half way loses nothing.
+  async function post(row, first = false) {
+    if (!first && !(await rows().catch(() => [])).some((r) => !r.error)) {
       const out = await deliver(row, 8000);
       return out.away ? enqueue(row) : answer(out);
     }
     const kept = await enqueue(row);                              // the earlier ones go first
-    if (!kept.queued) return kept;
+    if (!kept.queued) return first ? answer(await deliver(row)) : kept;
     const mine = (await Promise.race([flush(), pause(8000)]))?.answers.get(row.id);
     return mine ? answer(mine) : kept;
   }
-  async function send(url, { method = "POST", body, key = "", title = "", headers = {} } = {}) {
+  async function send(url, { method = "POST", body, key = "", title = "", headers = {}, first = false } = {}) {
     const target = new URL(url, self.location.href), own = target.origin === self.location.origin;
     return post({ id: newId(), key, title, url: own ? target.pathname + target.search : target.href, method,
-      at: Date.now(), tries: 0, error: "", headers: { "X-Hoard-Request": "1", ...headers }, ...await pack(body) });
+      at: Date.now(), tries: 0, error: "", headers: { "X-Hoard-Request": "1", ...headers }, ...await pack(body) }, first);
   }
 
   let clock = 0, wait = 0;
@@ -312,9 +313,12 @@
       await cache.put(key, new Response(body, { status: response.status, headers }));
       if (name === DATA && Math.random() < .03) { const keys = await cache.keys(); for (const k of keys.slice(0, Math.max(0, keys.length - most))) await cache.delete(k); }
     }
+    // One answer that does not come is enough: the rest of the page does not wait for the same silence again, layer after layer.
+    let silent = 0;
     async function fresh(event, name, key, otherwise) {
       const old = await caches.open(name).then((c) => c.match(key));
       const asked = fetch(event.request).then((response) => {
+        silent = 0;
         reached(!AWAY.has(response.status));
         if (response.status === 200 && !response.redirected) {     // the page has its answer while the copy is kept
           const kept = remember(name, key, response.clone()).catch(() => {});
@@ -324,8 +328,9 @@
       });
       if (!old) return asked.catch(() => { reached(false); return otherwise(); });
       try {
-        const first = await Promise.race([asked, pause(patience).then(() => null)]);
+        const first = await Promise.race([asked, pause(Date.now() < silent ? 0 : patience).then(() => null)]);
         if (first && !AWAY.has(first.status)) return first;
+        if (!first) silent = Date.now() + 8000;
         asked.catch(() => {});
       } catch { reached(false); }
       return old;

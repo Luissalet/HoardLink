@@ -166,6 +166,10 @@ HUB_APP_CALLS = frozenset(f"/api/apps/{app}/call" for app in HUB_IDS)
 PROXY_MAX_BODY = 4 * 1024 * 1024  # authenticated chapter/document handoffs
 
 
+class _BodyCut(ConnectionError):
+    """The connection ended before all of it arrived: half a photo is not a photo, and half an order is no order."""
+
+
 class _BodyTooLarge(ValueError):
     pass
 
@@ -371,6 +375,8 @@ class _HubHandler(BaseHTTPRequestHandler):
             self.close_connection = True
             raise _BodyTooLarge("body too large")
         raw = self.rfile.read(length)
+        if len(raw) < length:
+            raise _BodyCut(f"{len(raw)} of {length} bytes arrived")
         kind = self.headers.get("Content-Type") or ""
         if kind.lower().startswith("multipart/form-data"):
             from .forms import read_form
@@ -1241,7 +1247,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         FROM_DOOR.set(DOOR_HEADER in self.headers)
         control = getattr(self.hub, "lifecycle", None)
         if control is None:
-            return self._post_request()
+            return self._whole_post()
         if not control.admit_post():
             self.close_connection = True
             return self._json({"ok": False, "error": "Hub closing"}, 503)
@@ -1254,7 +1260,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         """What a phone kept without a connection may arrive twice: the second time gets the first answer."""
         key = fam_offline.valid_id(self.headers.get(fam_offline.ONCE_HEADER))
         if not key:
-            return self._post_request()
+            return self._whole_post()
         key, once = f"{key} {urlsplit(self.path).path}", self.server.sent_once
         known = once.begin(key)
         if known is not None:
@@ -1263,10 +1269,17 @@ class _HubHandler(BaseHTTPRequestHandler):
             return self._json(json.loads(body), status, headers={"X-Hoard-Again": "1"}) if self._guard() else None
         self._answered = None
         try:
-            return self._post_request()
+            return self._whole_post()
         finally:
             status, body = self._answered or (0, b"")
             once.finish(key, status, "application/json", body)
+
+    def _whole_post(self):
+        try:
+            return self._post_request()
+        except _BodyCut as exc:                                 # nobody is there to be answered; what waits on the phone is sent again
+            self.close_connection = True
+            logger.info("POST %s: %s", urlsplit(self.path).path, exc)
 
     def _post_request(self):
         if not self._guard():

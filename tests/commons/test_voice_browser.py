@@ -82,8 +82,10 @@ class Hub:
             self.kept.append(body)
             return send({"ok": True, "late": True})
         if path == "/api/talk":
-            return send({"ok": True, "listen": {"ready": True}, "speak": {"ready": True}, "told": self.told})
+            return send({"ok": True, "listen": {"ready": True}, "speak": {"ready": True}, "told": bool(self.told)})
         if path == "/api/talk/told":
+            if self.told is None:
+                return request.send_error(403)
             self.told = True
             return send({"ok": True})
         if path == "/api/talk/turn":
@@ -340,6 +342,21 @@ def test_that_the_button_can_be_held_is_said_once_and_where_it_covers_nothing(br
         page.wait_for_timeout(1500)
         assert not page.locator(".pista-voz").count()
         other.close()
+    context.close()
+    hub.close()
+
+
+def test_a_page_that_cannot_write_down_that_it_was_said_says_nothing(browser):
+    context = browser.new_context(permissions=["microphone"], viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True, locale="es-ES")
+    context.add_init_script(PHONE % "")
+    hub = Hub(context.new_page(), plan(KEEP))
+    hub.told = None                                                                                      # a tab without a session of the Hub
+    hub.page.evaluate("document.cookie = 'hoard-told=; path=/; max-age=0'")
+    hub.page.reload()
+    with hub.page.expect_response("**/api/talk/told", timeout=8000):
+        pass
+    hub.page.wait_for_timeout(700)
+    assert not [n for n in hub.page.locator(".pista-voz").all() if n.is_visible()] and "hoard-told" not in hub.page.evaluate("document.cookie")
     context.close()
     hub.close()
 
