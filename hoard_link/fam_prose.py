@@ -27,6 +27,7 @@ On the command line::
 
 from __future__ import annotations
 
+import bisect
 import json
 import math
 import re
@@ -215,6 +216,7 @@ class _View:
                 self._split(block, n)
             block["last"] = len(self.sentences)
         self.speech = self._speech() if fiction else []
+        self._talks = [a for a, _ in self.speech]
         self.quoted = [] if fiction else [(m.start(), m.end()) for m in re.finditer(r"«[^«»\n]{2,600}»|“[^“”\n]{2,600}”|(?<!\w)\"[^\"\n]{2,600}\"(?!\w)", clean)]
 
     def _split(self, block: dict[str, Any], n: int) -> None:
@@ -266,7 +268,8 @@ class _View:
 
     def spoken(self, a: int, b: int) -> bool:
         middle = (a + b) // 2
-        return any(s <= middle < e for s, e in self.speech)
+        i = bisect.bisect_right(self._talks, middle) - 1
+        return i >= 0 and middle < self.speech[i][1]
 
     def told(self, sentence: dict[str, Any]) -> bool:
         """A sentence of the narrator's: in no line of dialogue."""

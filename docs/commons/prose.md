@@ -37,6 +37,33 @@ given: code points in Python, string positions in JavaScript.
 On the command line: `python -m hoard_link.fam_prose chapter.md --genre novel [--min check] [--fix | --advice | --json]`, exit code
 1 with faults or a `machine` verdict; `--rules` lists the rules.
 
+## The voice of somebody who writes
+
+`hoard_link/fam_voice.py` and `js/hoard-commons/prose-voice.js` work out a voice from a person's own texts, on their machine and when they
+ask for it, and hold other texts against it.
+
+```python
+from .hoard_link import fam_voice
+mine = fam_voice.profile(chapters, name="Novela", genre="novel")       # texts, or {"text", "title", "uri"}; a JSON object
+fam_voice.distance(page, mine)                                         # {"total", "verdict", "traits", "sites"}
+fam_voice.brief(mine, about="an argument in the kitchen")["text"]      # what to tell a model that writes for them
+fam_prose.check(page, genre="novel", voice=mine)                       # the tells, and where the page leaves the voice
+```
+
+- **The profile** holds figures (length and mix of the sentences, paragraphs, punctuation, how dialogue is opened and tagged, person,
+  tense, form of address, comparisons, verbs of thinking…), the words they use far more than people do, the common ones they never
+  write, how their sentences start, how they greet and sign off in their mail, and up to fourteen short passages of theirs. One kind
+  of writing per profile: a novel, the mail, reports, the lines of one character.
+- **`distance`** compares two explanations, that this writer wrote it or that people in general did. `total` is 0 for a typical page of
+  theirs and 1 at the edge of what they write: `near` up to there, `off` up to 1.8, `far` beyond. `traits` says in words the figures that
+  differ most and `sites` gives the places.
+- **`brief`** turns the profile into instructions, only where they say something, with the passages that look most like what is going to
+  be written.
+- With under 800 words (`enough: false`) the examples are still useful and the figures are not; the distance needs some 20,000 words
+  to tell two writers of the same time apart.
+
+In the Hub, `hub_voice` and `/api/prose/voices` keep the voices of the family: [facets/prose.md](../facets/prose.md).
+
 ## Changing the rules
 
 They are written in `scripts/build_prose_data.py` (patterns in both languages, a grade per genre, why and what to do instead) and in
@@ -45,3 +72,4 @@ They are written in `scripts/build_prose_data.py` (patterns in both languages, a
 headings) are code in both twins, and `tests/vectors/prose.json` holds them to the same answer.
 
 `scripts/prose_tune.json` holds what was measured: how dense a note is in real writing, and the weights of the verdict.
+`_data/prose-words.json` holds how often people use some five thousand words of each language and how much the figures of a voice move.

@@ -55,10 +55,16 @@ function strip(text, chars) {
   while (b > a && chars.includes(text[b - 1])) b--;
   return text.slice(a, b);
 }
+/** How many of these spans, in order, start at `place` or before. */
+export function after(spans, place) {
+  let low = 0, high = spans.length;
+  while (low < high) { const mid = (low + high) >> 1; if (spans[mid][0] <= place) low = mid + 1; else high = mid; }
+  return low;
+}
 const countWords = (text) => { let n = 0; for (const _ of text.matchAll(WORD)) n++; return n; };
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Rounds a half to the even digit, as the Python twin does. */
-function round(value, digits) {
+export function round(value, digits) {
   const k = 10 ** digits, x = value * k, low = Math.floor(x), rest = x - low;
   return (Math.abs(rest - 0.5) < 1e-9 ? (low % 2 ? low + 1 : low) : Math.round(x)) / k;
 }
@@ -89,7 +95,7 @@ function lower(text) {
 }
 
 // ------------------------------------------------------------------------------------------------------------ reading the text
-class View {
+export class View {
   constructor(text, lang, genre) {
     Object.assign(this, { text, lang, genre });
     const chars = [], at = [];
@@ -198,7 +204,10 @@ class View {
     return spans;
   }
 
-  spoken(a, b) { const middle = Math.floor((a + b) / 2); return this.speech.some(([s, e]) => s <= middle && middle < e); }
+  spoken(a, b) {
+    const middle = Math.floor((a + b) / 2), i = after(this.speech, middle) - 1;
+    return i >= 0 && middle < this.speech[i][1];
+  }
   told(s) { return (s.kind === "body" || s.kind === "quote") && !this.spoken(s.start, s.end); }
   back(a, b) { return b > a ? [this.at[a], this.at[b - 1] + 1] : [this.at[a], this.at[a]]; }
 }

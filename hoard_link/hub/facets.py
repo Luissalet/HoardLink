@@ -106,6 +106,7 @@ FACET_MODULES = (
     "today_home",
     "live_map",
     "night",
+    "prose",
     "faults",
     "yearbook",
     "listen",

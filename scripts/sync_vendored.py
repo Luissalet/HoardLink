@@ -97,6 +97,8 @@ COPIED_JS = {
 #: Everything the gestures, the theme and the fonts need, on both sides.
 GESTURES = ("fam_gestures.py", "fam-gestures.js", "fam_faults.py", "fam-faults.js", "service.py", "fast.py", "shrink.js", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
             "copilot-launcher.js", *COPIED_JS, *COPIED_JS.values())
+#: The checker of prose and the voices, on both sides (the data is written by build_prose_data.py).
+PROSE = ("fam_prose.py", "fam_voice.py", "text.py", "_data/prose.json", "_data/prose-words.json", "prose.js", "prose-data.js", "prose-voice.js", "prose-words.js")
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
 #: generated file brings that file along).
@@ -148,9 +150,11 @@ JS_COMPANIONS = {
     "family-materials.json": ("materials.js",),
     "fam_milestones.py": ("fam_materials.py", "milestones.js", "materials.js", "family-materials.json"),
     "milestones.js": ("materials.js", "family-materials.json"),
-    "fam_prose.py": ("_data/prose.json", "text.py", "prose.js", "prose-data.js"),      # both written by build_prose_data.py
-    "prose.js": ("prose-data.js",),
-    "prose-data.js": ("prose.js",),
+    "fam_prose.py": PROSE,
+    "fam_voice.py": PROSE,
+    "prose.js": PROSE,
+    "prose-data.js": PROSE,
+    "prose-voice.js": PROSE,
 }
 
 
