@@ -154,6 +154,7 @@ export function click(e, go) {
   const b = e.target.closest('[data-n]'), n = e.target.closest('.nf');
   if (!b) { if (n && !e.target.closest('button')) review(n._x); return; }
   const a = b.dataset.n, idea = D.night?.suggestion;
+  if ((a === 'si' || a === 'no') && e.detail > 1 && performance.now() - moved < 250) return;      // the second half of a double click falls on the row that has just come up: nobody has read it
   if (a === 'ver') review(n._x); else if (a === 'si' || a === 'no') leave(n, n._x, a === 'si');
   else if (a === 'mas') { more = true; draw(); } else if (a === 'si-todo' || a === 'no-todo') every(a === 'si-todo');
   else if (a === 'hechas') menu(b, (D.night?.pieces || []).filter(p => p.state !== 'ready').map(p => ({label: p.title, icon: p.state === 'discarded' ? 'x' : 'check', detail: tr('Deshacer', 'Undo'), run: () => undo({night: p})})));
