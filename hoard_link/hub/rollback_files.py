@@ -265,9 +265,10 @@ class Listing:
         return {rel: e for rel, e in self.entries.items() if e["k"] in kinds}
 
 
-def scan(root: str, *, skip: Iterable[str] = (), only: Optional[Iterable[str]] = None, everything: bool = False) -> Listing:
+def scan(root: str, *, skip: Iterable[str] = (), only: Optional[Iterable[str]] = None, everything: bool = False, by_name: bool = False) -> Listing:
     """List a folder without following links. ``skip`` adds names, or paths from the root, to leave out; ``only`` looks at
-    those paths alone and ``everything`` calls every file ``file`` (a built interface is copied whole, images included)."""
+    those paths alone and ``everything`` calls every file ``file`` (a built interface is copied whole, images included).
+    With ``by_name`` no file is opened, to measure: a database is what is called one."""
     out = Listing(root)
     skip = [s.strip("/") for s in skip]
     names_out, paths_out = _pattern([s for s in skip if "/" not in s]), {same_name(s) for s in skip if "/" in s}
@@ -327,7 +328,8 @@ def scan(root: str, *, skip: Iterable[str] = (), only: Optional[Iterable[str]] =
                 entry = {"k": "file", "s": st.st_size, "m": st.st_mtime_ns}
                 ext = os.path.splitext(item.name)[1].lower()
                 sides = [end for end in SIDECARS if item.name + end in names]
-                if sides or (st.st_size >= 512 and st.st_size % 512 == 0 and ext not in PLAIN and _is_sqlite(item.path)):
+                if sides or (st.st_size >= 512 and st.st_size % 512 == 0 and ext not in PLAIN and (
+                        ext in (".db", ".sqlite", ".sqlite3", ".db3") if by_name else _is_sqlite(item.path))):
                     entry["k"] = "db"
                     _look_at_db(item.path, entry, sides)
                     if not sides and st.st_size > SMALL and OLD_COPY.search(rel) and time.time() - st.st_mtime > 2 * 86400:

@@ -374,7 +374,7 @@ class Taking:
         self.pool = ThreadPoolExecutor(workers or max(2, min(8, (os.cpu_count() or 4) // 2)), thread_name_prefix="photo")
 
     # ---- before starting
-    def plan(self, sheet: dict[str, Any], repo: str = "", earlier: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+    def plan(self, sheet: dict[str, Any], repo: str = "", earlier: Optional[dict[str, Any]] = None, *, measure: bool = False) -> dict[str, Any]:
         """The record of an app with everything that can be known without copying: its commit, its files and their size.
         ``earlier`` is its record of a former pass: the version and the places are the ones it says."""
         if earlier:
@@ -397,7 +397,7 @@ class Taking:
             rec["code"] = {"commit": apps.revision(sheet["folder"]), "at": None, "subject": ""}
             places.append({"path": sheet["folder"], "skip": sheet["code_skip"], "code": True})
         for place in places:
-            listing = scan(place["path"], skip=place.get("skip") or (), everything=bool(place.get("code")))
+            listing = scan(place["path"], skip=place.get("skip") or (), everything=bool(place.get("code")), by_name=measure)
             rec["listings"].append(listing)
             kinds = {k: listing.of(k) for k in ("db", "unit", "file", "heavy")}
             size = {k: sum(e["s"] + (e.get("w") or [0])[0] for e in found.values()) for k, found in kinds.items()}
@@ -590,7 +590,7 @@ def take(photo: Photo, sheets: list[dict[str, Any]], *, cut: str = "", saved: st
     t0 = time.monotonic()
     try:
         with ThreadPoolExecutor(8) as look:
-            plans = list(look.map(lambda s: taking.plan(s, (repos or {}).get(os.path.normcase(s["folder"]), ""), done.get(s["id"])), wanted))
+            plans = list(look.map(lambda s: taking.plan(s, (repos or {}).get(os.path.normcase(s["folder"]), ""), done.get(s["id"]), measure=dry), wanted))
         plans.sort(key=lambda p: p["raw"])                      # the small ones first: a cut half way leaves more apps covered
         room, fits, out = taking.room.left(), [], []
         for p in plans:
@@ -607,6 +607,12 @@ def take(photo: Photo, sheets: list[dict[str, Any]], *, cut: str = "", saved: st
             return {"ok": True, "root": str(photo.root), "apps": {}, "stored": photo.info().get("stored") or 0, "missing": [], "partial": []}
         say(T(f"{len(fits)} apps, {gb(raw)}. Ocupará unos {gb(packed)} en {photo.root}. Libres: {gb(files.free_bytes(photo.root))}.",
               f"{len(fits)} apps, {gb(raw)}. It will take about {gb(packed)} in {photo.root}. Free: {gb(files.free_bytes(photo.root))}."))
+        if dry:
+            for p in sorted(plans, key=lambda p: -p["raw"])[:60]:
+                say(f"  {p['id']:14} {(p.get('code') or {}).get('commit', '')[:8]:8} {gb(p['raw']):>9}  " + T(
+                    f"{sum(d['dbs'] for d in p['data'])} bases, {sum(d['files'] for d in p['data'])} ficheros, {sum(d['heavy'] for d in p['data'])} grandes ({gb(sum(d['heavy_bytes'] for d in p['data']))}, solo enlazados)",
+                    f"{sum(d['dbs'] for d in p['data'])} databases, {sum(d['files'] for d in p['data'])} files, {sum(d['heavy'] for d in p['data'])} big ones ({gb(sum(d['heavy_bytes'] for d in p['data']))}, only linked)")
+                    + ("  " + ", ".join(x["path"] + ": " + x["why"] for x in p["pending"][:2]) if p["pending"] else ""))
         for p in out:
             say(T(f"No cabe: {p['name']}, {gb(p['raw'])}. Solo se apunta su versión.", f"No room: {p['name']}, {gb(p['raw'])}. Only its version is noted."))
         if dry:
