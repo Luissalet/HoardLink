@@ -89,8 +89,8 @@ rule("chat-offer", "chat", "FNFFFFFF",
 
 rule("chat-slot", "chat", "FFFFFCCF",
      ("Hueco sin rellenar.", "A slot nobody filled in."), ("Rellénalo o quítalo.", "Fill it in or take it out."), weight=3, es=(
-         p(r"\[(?:tu|su|nombre|apellidos?|fecha|cargo|empresa|ciudad|teléfono|correo|dirección|insertar?|inserte|añadir|añade|completar)\b[^\]\n]{0,50}\]", nb=1),), en=(
-         p(r"\[(?:your|name|date|company|city|phone|email|address|title|position|recipient|sender|insert|add|first|last|project)\b[^\]\n]{0,50}\]", nb=1),))
+         p(r"\[(?:tu|su|nombre|apellidos?|fecha|cargo|empresa|ciudad|teléfono|correo|dirección|insertar?|inserte|añadir|añade|completar)\b(?! (?:protegid|electrónico protegid))[^\]\n]{0,50}\]", nb=1),), en=(
+         p(r"\[(?:your|name|date|company|city|phone|email|address|title|position|recipient|sender|insert|add|first|last|project (?:name|title))\b(?! protected)[^\]\n]{0,50}\]", nb=1),))
 
 rule("chat-trace", "chat", "FFFFFFFF",
      ("Marca que dejó la herramienta al copiar.", "A mark the tool left when it was copied."), ("Quítala.", "Take it out."), weight=5, es=(

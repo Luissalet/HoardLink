@@ -50,6 +50,8 @@ _ALIASES = {
 _LETTER = {"F": 2, "C": 1, "N": 0}
 _FACTOR = (0.25, 1.0, 2.0)
 #: What good writers do too: it lowers or raises the score, but no text is called a machine's for these alone.
+#: What only an assistant or its tool leaves in a text: one is enough.
+_PROOF = frozenset(("chat-answer", "chat-trace"))
 _COMMON = frozenset(("triad", "triad-beat", "adverb", "adverbs", "connector", "anaphora", "even", "punchline", "dash", "wordy", "usage", "contrast-only", "contrast-tail", "announce-soft", "gerund-soft",
                      "synonyms", "said", "open-mark", "calque-caps", "calque-comma", "title-colon", "dot-join", "bold", "bold-lead", "heads", "emoji", "ui-hype"))
 _lock = threading.Lock()
@@ -669,7 +671,7 @@ def _verdict(reader: _Reader, found: list[dict[str, Any]]) -> tuple[str, Optiona
             parts[f["id"]] += f["weight"] * _FACTOR[f["grade"]] * 1000 / max(words, 1)
         score = 1 - math.exp(-sum(min(v, 12) for v in parts.values()) / 25)
         cut = {"mixed": 0.45, "machine": 0.75}
-    left = any(f["group"] == "chat" and f["grade"] == 2 for f in found)
+    left = any(f["id"] in _PROOF and f["grade"] == 2 for f in found)      # nobody writes that; an empty slot or an offer, they might
     if left:
         score = max(score, 0.97)
     reasons = [k for k, v in sorted(parts.items(), key=lambda kv: -kv[1]) if v > 0 and not k.startswith("~")][:5]
@@ -801,6 +803,41 @@ def advice(seen: dict[str, Any], *, lang: Optional[str] = None, limit: int = 14)
         lines.append(f"- {shown}{more}. {g[0]['why']} {g[0]['hint']}")
     lines.append("No metas otros parecidos al corregir. Contesta solo con el texto." if es else "Do not bring in others like them. Answer with the text only.")
     return "\n".join(lines)
+
+
+_THINGS = (("novel", ("chapter", "writing", "scene", "story", "book")), ("mail", ("mail", "email", "message", "draft", "letter", "reply")), ("report", ("report", "document", "minutes")), ("diary", ("diary", "entry", "journal")))
+
+
+def genre_of_thing(uri: Any) -> str:
+    """The kind of writing of a thing of the family (``hoard://app/type/id``)."""
+    kind = (str(uri or "").split("//", 1)[-1].split("/") + ["", ""])[1].lower()
+    return next((genre for genre, kinds in _THINGS if kind in kinds), "general")
+
+
+def written(changes: Iterable[dict[str, Any]], *, genre: Any = "general", limit: int = 10) -> list[str]:
+    """For an agent that proposes: what reads as if a machine had written it in the text of its changes (``{"n", "before",
+    "after"}``) and was not there before. A fault is enough; doubts count when there are two kinds of them."""
+    faults: list[str] = []
+    doubts: list[str] = []
+    kinds: set[str] = set()
+    for change in changes:
+        text, was = change.get("after"), change.get("before")
+        if not isinstance(text, str) or len(text.split()) < 8:
+            continue
+        old = " ".join(was.lower().split()) if isinstance(was, str) else ""
+        seen = check(text, genre=genre, min="check")
+        for f in seen["findings"]:
+            quote = " ".join(f["quote"].split())
+            if old and quote.lower() in old:
+                continue
+            shown = quote if len(quote) <= 112 else quote[:110] + "…"
+            line = f"[{change.get('n')}] «{shown}»: {f.get('hint') or f['why']}" if seen["lang"] == "es" else f"[{change.get('n')}] “{shown}”: {f.get('hint') or f['why']}"
+            if f["grade"] == "fault":
+                faults.append(line)
+            else:
+                doubts.append(line)
+                kinds.add(f["id"])
+    return list(dict.fromkeys(faults + (doubts if faults or len(kinds) > 1 else [])))[:limit]
 
 
 def _load_of(seen: dict[str, Any]) -> float:

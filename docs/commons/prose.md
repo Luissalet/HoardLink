@@ -34,6 +34,9 @@ given: code points in Python, string positions in JavaScript.
 - `polish` throws away a version that loses a figure, one under two thirds of the length and one that is no better. Two rounds is
   the limit: the third makes a text worse.
 
+`written(changes, genre=…)` is for an agent that proposes changes (`{"n", "before", "after"}`): what it has just written that reads so and was
+not there before. [Proposals](proposals.md) call it on their own.
+
 On the command line: `python -m hoard_link.fam_prose chapter.md --genre novel [--min check] [--fix | --advice | --json]`, exit code
 1 with faults or a `machine` verdict; `--rules` lists the rules.
 

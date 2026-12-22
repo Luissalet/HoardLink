@@ -108,6 +108,8 @@ GESTURES = ("fam_gestures.py", "modelq.py", "fam-modelq.js", "fam-gestures.js", 
             "copilot-launcher.js", *COPIED_JS, *COPIED_JS.values())
 #: The checker of prose and the voices, on both sides (the data is written by build_prose_data.py).
 PROSE = ("fam_prose.py", "fam_voice.py", "text.py", "_data/prose.json", "_data/prose-words.json", "prose.js", "prose-data.js", "prose-voice.js", "prose-words.js")
+#: Only the checker: what an app with proposals needs to look over what an agent writes.
+PROSE_CHECK = ("fam_prose.py", "text.py", "_data/prose.json", "prose.js", "prose-data.js")
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
 #: generated file brings that file along).
@@ -124,12 +126,12 @@ JS_COMPANIONS = {
     "uri-links.js": ("fam-open.js",),
     "uri_links_element.py": ("uri-links.js", "fam-open.js"),
     "fam_open.py": ("fam-open.js", "uri-links.js", "uri_links_element.py"),
-    "fam-proposals.js": ("proposals.js", "proposal-tools.json", "fam-taste.js", "fam-undo.js"),
+    "fam-proposals.js": ("proposals.js", "proposal-tools.json", "fam-taste.js", "fam-undo.js", *PROSE_CHECK),
     "fam-undo.js": ("fam-proposals.js", "proposals.js", "proposal-tools.json", "fam-taste.js"),
     "express.js": ("fam-undo.js", "fam-proposals.js", "proposals.js", "proposal-tools.json", "fam-taste.js"),
     "proposals.js": ("fam-proposals.js", "proposal-tools.json", "fam-taste.js", "fam-undo.js"),
-    "proposals_element.py": ("fam_proposals.py", "fam_taste.py", "fam_undo.py", "proposals.js", "proposal-tools.json", "fam-proposals.js", "fam-taste.js", "fam-undo.js"),
-    "fam_proposals.py": ("proposals_element.py", "fam_taste.py", "fam_undo.py", "proposals.js", "proposal-tools.json", "fam-proposals.js", "fam-taste.js", "fam-undo.js"),
+    "proposals_element.py": ("fam_proposals.py", "fam_taste.py", "fam_undo.py", "proposals.js", "proposal-tools.json", "fam-proposals.js", "fam-taste.js", "fam-undo.js", *PROSE_CHECK),
+    "fam_proposals.py": ("proposals_element.py", "fam_taste.py", "fam_undo.py", "proposals.js", "proposal-tools.json", "fam-proposals.js", "fam-taste.js", "fam-undo.js", *PROSE_CHECK),
     "copilot_launcher.py": ("copilot-launcher.js",),
     "fam_world.py": ("world.js", "ui/world.js"),
     "fam_gestures.py": GESTURES,

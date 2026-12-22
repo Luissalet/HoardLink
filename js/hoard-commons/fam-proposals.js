@@ -361,7 +361,7 @@ export class Proposals {
     if (!app || !dataDir) throw new Error("createProposals needs app and dataDir");
     Object.assign(this, { app, dataDir, sandbox, emitFn: emit, clock, kinds: new Map(), toolIndex: new Map() });
     this.store = null; this.timer = null; this.queue = Promise.resolve();
-    this.briefed = new Set(); this.followed = new Map();
+    this.briefed = new Set(); this.prosed = new Map(); this.followed = new Map();
     this.rehearse = () => false; this.things = null; this.translate = null; this.says = null; this.callFn = null; this.creates = {};
     this.extra = [];                                   // other common tools that come with these (fam-inlays.js)
   }
@@ -863,10 +863,27 @@ export class Proposals {
       if (said) out.preferences = said.text;
     }
     if (numbers.length) {
-      const notes = await taste.look(uri, this.changesOf(pid).filter((c) => numbers.includes(c.n)), { proposal: pid });
+      const added = this.changesOf(pid).filter((c) => numbers.includes(c.n)), notes = await taste.look(uri, added, { proposal: pid });
       if (notes.length) out.reconsider = notes.map((n) => n.text);
+      const said = await this.prose(pid, uri, added);
+      if (said) out.prose = said;
     }
     return out;
+  }
+
+  /** What reads as if a machine had written it in the changes just added (`prose.js`), so that the agent corrects it before the
+   * person sees it: twice at most for a proposal, a third pass makes a text worse. Nothing in an app without it. */
+  async prose(pid, uri, changes) {
+    const rounds = this.prosed.get(pid) ?? 0;
+    if (rounds >= 2) return null;
+    let places = [];
+    try {
+      const { written, genreOfThing } = await import("./prose.js");
+      places = written(changes.filter((c) => c.op === "set"), { genre: genreOfThing(uri) });
+    } catch { return null; }
+    if (!places.length) return null;
+    this.prosed.set(pid, rounds + 1);
+    return { places, attempt: rounds + 1, of: 2, do: "Before proposal_ready, correct those places and add those changes again: the new one takes the place of the first. Leave them if the request asked for those words." };
   }
 
   * keep(group, changes, byId, by, result) {

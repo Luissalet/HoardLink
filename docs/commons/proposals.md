@@ -218,6 +218,13 @@ whole last decision. Undoing a change takes its reason away. A change the person
 within three days of keeping it gets `corrected`, the value they left. The Hub learns from all of it what they usually keep: the
 answers to `proposal_open` and `proposal_add` bring `preferences` and `reconsider` for the agent ([taste.md](taste.md)).
 
+## Before the person sees it
+
+When the text of a change reads as if a machine had written it, the answer to `proposal_add` (and to a write call kept as a proposal) brings
+`prose`: `{"places": ["[1] «…»: Di lo que es."], "attempt": 1, "of": 2, "do": "…"}`, with the rules of [prose.md](prose.md) and the kind of
+writing of the thing. The agent adds those changes again and the new ones take the place of the first. Twice at most for a proposal, only
+about words that were not there before, and nothing is held back. An app that has no `fam_prose` / `prose.js` says nothing.
+
 ## Events
 
 `proposal.ready` `{proposal, uri, title, request, agent, pending}`, `proposal.changed` `{proposal, uri, counts}` after each

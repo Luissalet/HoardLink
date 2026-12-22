@@ -457,6 +457,7 @@ class Proposals:
         self._timer: Optional[threading.Timer] = None
         self._listed: dict[str, Any] = {}
         self._briefed: set[str] = set()
+        self._prosed: dict[str, int] = {}
         self._followed: dict[str, float] = {}
         self._found: Optional[Callable[[], dict[str, Any]]] = None
         self._call: Optional[Callable[[Any, str, dict], Any]] = None
@@ -1146,10 +1147,31 @@ class Proposals:
                 out["preferences"] = said["text"]
         wanted = set(numbers)
         if wanted:
-            notes = fam_taste.look(uri, [c for c in self._changes(pid) if c["n"] in wanted], proposal=pid)
+            new = [c for c in self._changes(pid) if c["n"] in wanted]
+            notes = fam_taste.look(uri, new, proposal=pid)
             if notes:
                 out["reconsider"] = [n["text"] for n in notes]
+            prose = self._prose(pid, uri, new)
+            if prose:
+                out["prose"] = prose
         return out
+
+    def _prose(self, pid: str, uri: str, changes: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+        """What reads as if a machine had written it in the changes just added (``fam_prose``), so that the agent corrects it
+        before the person sees it: twice at most for a proposal, a third pass makes a text worse. Nothing in an app without it."""
+        rounds = self._prosed.get(pid, 0)
+        if rounds >= 2:
+            return None
+        try:
+            from . import fam_prose
+            places = fam_prose.written([c for c in changes if c["op"] == "set"], genre=fam_prose.genre_of_thing(uri))
+        except Exception:  # noqa: BLE001 - advice: a proposal is worth the same without it
+            return None
+        if not places:
+            return None
+        self._prosed[pid] = rounds + 1
+        return {"places": places, "attempt": rounds + 1, "of": 2,
+                "do": "Before proposal_ready, correct those places and add those changes again: the new one takes the place of the first. Leave them if the request asked for those words."}
 
     @staticmethod
     def _closure(start: Sequence[dict[str, Any]], changes: Sequence[dict[str, Any]], *, down: bool) -> list[dict[str, Any]]:

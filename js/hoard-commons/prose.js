@@ -18,6 +18,8 @@ const ALIASES = {
 const LETTER = { F: 2, C: 1, N: 0 };
 const FACTOR = [0.25, 1, 2];
 // What good writers do too: it lowers or raises the score, but no text is called a machine's for these alone.
+/** What only an assistant or its tool leaves in a text: one is enough. */
+const PROOF = new Set(["chat-answer", "chat-trace"]);
 const COMMON = new Set(["triad", "triad-beat", "adverb", "adverbs", "connector", "anaphora", "even", "punchline", "dash", "wordy", "usage", "contrast-only", "contrast-tail", "announce-soft", "gerund-soft",
   "synonyms", "said", "open-mark", "calque-caps", "calque-comma", "title-colon", "dot-join", "bold", "bold-lead", "heads", "emoji", "ui-hype"]);
 const WORD = /[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+)*/gu;
@@ -543,7 +545,7 @@ function judge(reader, found) {
     score = 1 - Math.exp(-Object.values(parts).reduce((a, v) => a + Math.min(v, 12), 0) / 25);
     cut = { mixed: 0.45, machine: 0.75 };
   }
-  const left = found.some((f) => f.group === "chat" && f.grade === 2);
+  const left = found.some((f) => PROOF.has(f.id) && f.grade === 2);      // nobody writes that; an empty slot or an offer, they might
   if (left) score = Math.max(score, 0.97);
   const reasons = Object.entries(parts).filter(([k, v]) => v > 0 && !k.startsWith("~")).sort((x, y) => y[1] - x[1]).slice(0, 5).map(([k]) => k);
   if (words < 60 && !left) return ["short", round(score, 3), reasons];
@@ -656,6 +658,32 @@ export function advice(seen, { lang, limit = 14 } = {}) {
   }
   lines.push(es ? "No metas otros parecidos al corregir. Contesta solo con el texto." : "Do not bring in others like them. Answer with the text only.");
   return lines.join("\n");
+}
+
+const THINGS = [["novel", ["chapter", "writing", "scene", "story", "book"]], ["mail", ["mail", "email", "message", "draft", "letter", "reply"]], ["report", ["report", "document", "minutes"]], ["diary", ["diary", "entry", "journal"]]];
+
+/** The kind of writing of a thing of the family (`hoard://app/type/id`). */
+export function genreOfThing(uri) {
+  const kind = (String(uri ?? "").split("//").slice(1).join("//").split("/")[1] || "").toLowerCase();
+  return THINGS.find(([, kinds]) => kinds.includes(kind))?.[0] ?? "general";
+}
+
+/** For an agent that proposes: what reads as if a machine had written it in the text of its changes (`{n, before, after}`) and was not
+ * there before. A fault is enough; doubts count when there are two kinds of them. */
+export function written(changes, { genre = "general", limit = 10 } = {}) {
+  const faults = [], doubts = [], kinds = new Set(), flat = (value) => value.trim().split(/\s+/u).join(" ");
+  for (const change of changes) {
+    const text = change.after, was = change.before;
+    if (typeof text !== "string" || flat(text).split(" ").length < 8) continue;
+    const old = typeof was === "string" ? flat(was.toLowerCase()) : "", seen = check(text, { genre, min: "check" });
+    for (const f of seen.findings) {
+      const quote = flat(f.quote);
+      if (old && old.includes(quote.toLowerCase())) continue;
+      const shown = quote.length <= 112 ? quote : `${quote.slice(0, 110)}…`, line = seen.lang === "es" ? `[${change.n}] «${shown}»: ${f.hint || f.why}` : `[${change.n}] “${shown}”: ${f.hint || f.why}`;
+      if (f.grade === "fault") faults.push(line); else { doubts.push(line); kinds.add(f.id); }
+    }
+  }
+  return [...new Set([...faults, ...(faults.length || kinds.size > 1 ? doubts : [])])].slice(0, limit);
 }
 
 const loadOf = (seen) => (seen.findings.reduce((n, f) => n + f.weight * FACTOR[GRADES.indexOf(f.grade)], 0) * 1000) / Math.max(seen.words, 40);
