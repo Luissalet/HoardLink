@@ -8,7 +8,7 @@ import {working as lit} from '/api/family/motion.js';
 let box = null, act = null, shownFor = '';
 const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, kept: null, agents: null, can: null, agenda: null, touched: null, more: false};
 const cache = new Map(); // uri|revision → routes
-export function mount(host, actions) { box = host; act = actions; host.addEventListener('click', click); host.addEventListener('change', changed); loadAgenda(); touched(); }
+export function mount(host, actions) { box = host; act = actions; host.addEventListener('click', click); host.addEventListener('change', changed); host.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing && e.target.matches?.('input[data-ask]')) { e.preventDefault(); host.querySelector('.h-btn-1')?.click(); } }); loadAgenda(); touched(); }
 export const actions = () => act;
 
 export function draw(force = false) {
