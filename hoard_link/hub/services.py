@@ -86,7 +86,7 @@ class ServicesFacet(Facet):
         return first
 
     def _app_probe(self, key, owner, required, app):
-        row = {"service": key, "owner": owner, "name": app.name if app else owner,
+        row = {"service": key, "owner": owner, "name": app.name if app else owner.replace("-", " ").capitalize(),
                "url": app.url if app else "", "tools": list(required), "available": False}
         if app is None:
             return {**row, "state": "missing", "error": "owner is not registered"}

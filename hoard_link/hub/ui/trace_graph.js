@@ -79,7 +79,7 @@
   }
 
   const hub = window.HubFacets;
-  let root, ctx, controls, status, updated, retry, empty, map, edgesHost, details;
+  let root, ctx, guide, controls, status, updated, retry, empty, map, edgesHost, details;
   let minutes = 15, selection, response, pending, failed, traceView, traceFailed = false;
   let rosterSignature, detailSignature;
   const words = () => COPY[ctx.lang() === "es" ? "es" : "en"];
@@ -110,7 +110,7 @@
     updated.textContent = response ? new Date(response.as_of * 1000).toLocaleTimeString(locale()) : "";
     const edges = response?.edges || [];
     empty.hidden = !response || edges.length > 0;
-    map.hidden = edges.length === 0;
+    map.hidden = edges.length === 0; guide.hidden = edges.length === 0;
     edgesHost.hidden = edges.length === 0;
 
     const signature = JSON.stringify([locale(), edges, response?.apps, selection && pairKey(selection)]);
@@ -262,7 +262,7 @@
       toolbar.append(controls, health);
       const layout = element("div", "trace-layout");
       const overview = element("div", "trace-overview");
-      const help = element("p", "trace-guide", words().select);
+      const help = guide = element("p", "trace-guide", words().select); guide.hidden = true;
       map = element("div", "trace-map");
       map.onclick = event => {
         const key = event.target.closest("[data-graph-edge]")?.dataset.graphEdge;
