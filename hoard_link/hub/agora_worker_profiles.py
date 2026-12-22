@@ -45,6 +45,12 @@ TEMPLATES = {
         "en": {"label": "Review", "hint": "Which submission to review and what it must demonstrate"},
         "instructions": "Inspect the submitted commits and run independent checks in an isolated worktree. Vote approve or changes as yourself on the submission revision you actually inspected. Include reproducible findings and live checks. A review needs a vote, not a new submission or edits to the author's worktree.",
     },
+    "workshop": {
+        "hidden": True,                 # only the workshop starts these: their assignment says where they work and how they hand in
+        "es": {"label": "Taller", "hint": "Lo prepara la pantalla Taller"},
+        "en": {"label": "Workshop", "hint": "The Workshop page prepares it"},
+        "instructions": "Follow the assignment: it carries its own place, limits and way of handing in.",
+    },
     "integrate": {
         "es": {"label": "Integrar", "hint": "Qué entregas aprobadas hay que integrar y dónde"},
         "en": {"label": "Integrate", "hint": "Which approved submissions to integrate and where"},
@@ -110,7 +116,7 @@ def read(console: Any) -> dict[str, Any]:
 
 
 def view(console: Any) -> dict[str, Any]:
-    return {"ok": True, "space_id": console.space_id, "profile": read(console), "templates": TEMPLATES}
+    return {"ok": True, "space_id": console.space_id, "profile": read(console), "templates": {key: row for key, row in TEMPLATES.items() if not row.get("hidden")}}
 
 
 def save(console: Any, args: dict[str, Any]) -> dict[str, Any]:

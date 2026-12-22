@@ -2645,7 +2645,12 @@ class AgoraConsoleFacet(Facet):
                 "Ending the provider turn without an Agora delivery is incomplete. "
             )
         prompt += "If blocked, report the exact cause in the task thread and preserve the session/worktree. Return concrete evidence."
-        if benchmark_prompt is None:
+        if template == "workshop" and benchmark_prompt is None:
+            prompt = (f"You are {agent_id}, an agent the person has sent to the workshop from the Hub (worker {worker_id}). Everything you need is in the assignment below: "
+                      "where you work, how, the limits and how you hand in. Your copy of the code is on another machine and you reach it with the command it describes: "
+                      "make no worktree and leave the repositories of this computer alone, because the person decides what enters them. Do not push, sign in anywhere nor "
+                      f"change permissions. If something stops you, hand in what there is and say the exact cause.\n\n{task}")
+        elif benchmark_prompt is None:
             prompt += agora_worker_profiles.briefing(agora_worker_profiles.read(self), template)
             if template == "check":
                 from . import agora_orders

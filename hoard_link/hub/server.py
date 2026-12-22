@@ -100,7 +100,7 @@ from .directory import AppDirectory
 from .hub_app_calls import HUB_IDS
 from . import desktop, tools, autostart, offline, profile_editor, portable_profiles, proposals
 from .isolation import passive_error
-from . import agent_routes, agora_orders, agora_worker_credentials, app_catalogue, stream_gateway, ui_session, voice_routing
+from . import agent_routes, agora_orders, agora_worker_credentials, app_catalogue, stream_gateway, ui_session, voice_routing, workshop_relay
 from .browser_lanes import LaneError
 from .lease import LeaseError
 from .rules import example_rules
@@ -818,6 +818,22 @@ class _HubHandler(BaseHTTPRequestHandler):
         return True
 
     # -- routing --------------------------------------------------------------
+    def _workshop_relay(self, url) -> bool:
+        """What goes to and comes from a heavy job of the workshop, without holding it here (``workshop_relay``)."""
+        method = "POST" if self.command == "POST" else "GET"
+        if not workshop_relay.match(method, url.path.rstrip("/")):
+            return False
+        facet = self.hub.facet("workshop")
+        if facet is None:
+            self.close_connection = True
+            self._json({"ok": False, "error": "not found"}, 404)
+        elif self._family_caller() is None:
+            self.close_connection = True
+            self._json({"ok": False, "error": "send the hub's bearer token or use the hub's page"}, 401)
+        else:
+            workshop_relay.handle(self, facet.base(), url)
+        return True
+
     def _stream_relay(self, url) -> bool:
         route = stream_gateway.match(url.path)
         if route is None:
@@ -842,7 +858,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         if not self._guard():
             return
         url = urlsplit(self.path)
-        if self._stream_relay(url):
+        if self._stream_relay(url) or self._workshop_relay(url):
             return
         path = url.path.rstrip("/") or "/"
         query = parse_qs(url.query)
@@ -1174,6 +1190,8 @@ class _HubHandler(BaseHTTPRequestHandler):
             except ValueError:
                 self.close_connection = True
             return self._ui_denied(path)
+        if self._workshop_relay(url):
+            return
         if hub.config.isolated and path in ("/api/link/copilot", "/api/copilot/proxy", "/api/link/chat"):
             self.close_connection = True
             return self._json(passive_error(), 409)

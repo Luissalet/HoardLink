@@ -102,6 +102,7 @@ FACET_MODULES = (
     "keepalive",
     "disks",
     "stalled_calls",
+    "workshop",
     "app_restore",
     "link_check",
     "today_home",
@@ -122,7 +123,7 @@ calling: ContextVar[tuple[str, str]] = ContextVar("hoard_hub_calling", default=(
 
 # These facets can create processes independently of the app fixture launcher.
 _PROCESS_FACETS = frozenset({
-    "app_host",
+    "app_host", "workshop",
     "agent_sessions", "agora_console", "changes", "compiled_ui", "executors", "eyes", "integration",
     "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "screens", "web",
 })
