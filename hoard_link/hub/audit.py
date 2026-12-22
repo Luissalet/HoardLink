@@ -136,26 +136,36 @@ def audit(apps: list[App], hub_url: str = "", *, probe: bool = True) -> dict[str
         for t in l.get("tools") or []:
             names.setdefault(t, []).append(l["id"])
     summary["tool_names_shared_by_apps"] = {t: a for t, a in names.items() if len(a) > 1}
-    summary["recommendations"] = recommendations(summary)
+    said = findings(summary)
+    summary["recommendations"], summary["recomendaciones"] = [x["en"] for x in said], [x["es"] for x in said]
     return {"ok": True, "summary": summary, "apps": lines}
 
 
-def recommendations(s: dict[str, Any]) -> list[str]:
-    out = []
+def findings(s: dict[str, Any]) -> list[dict[str, str]]:
+    """What to mend, in both languages: the page says it in its own and an agent reads the English one."""
+    out: list[dict[str, str]] = []
+
+    def say(apps: Any, es: str, en: str) -> None:
+        names = ", ".join(apps)
+        out.append({"es": es.format(names), "en": en.format(names)})
     if s["per_tool_contract"]:
-        out.append("per-tool contract (no /api/agent/call): " + ", ".join(s["per_tool_contract"]) +
-                   " — call hoard_link.family.install_fastapi(app, id, data_dir, mcp_source=...) so rules and the proxy reach them with a token.")
+        say(s["per_tool_contract"], "Contrato por herramienta, sin /api/agent/call: {}. Con hoard_link.family.install_fastapi(app, id, data_dir, mcp_source=...) las reglas y el Hub llegan a ellas con su token.",
+            "per-tool contract (no /api/agent/call): {} — call hoard_link.family.install_fastapi(app, id, data_dir, mcp_source=...) so rules and the proxy reach them with a token.")
     if s["no_token"]:
-        out.append("no data/mcp-token: " + ", ".join(s["no_token"]) + " — the hub cannot call them on behalf of others.")
+        say(s["no_token"], "Sin data/mcp-token: {}. El Hub no puede llamarlas en nombre de otras.",
+            "no data/mcp-token: {} — the hub cannot call them on behalf of others.")
     if s["no_events"]:
-        out.append("running but not emitting events: " + ", ".join(s["no_events"]) + " — vendor hoard_link ≥ 0.4, call family.configure() at startup and family.record_call() per agent call.")
+        say(s["no_events"], "En marcha y sin publicar eventos: {}. Necesitan hoard_link 0.4 o posterior, family.configure() al arrancar y family.record_call() en cada llamada de un agente.",
+            "running but not emitting events: {} — vendor hoard_link ≥ 0.4, call family.configure() at startup and family.record_call() per agent call.")
     if s["vendored_lagging"]:
-        out.append("vendored hoard_link older than the hub's: " + ", ".join(s["vendored_lagging"]) + " — run scripts/sync_vendored.py.")
+        say(s["vendored_lagging"], "Con un hoard_link más viejo que el del Hub: {}. Se actualiza con scripts/sync_vendored.py.",
+            "vendored hoard_link older than the hub's: {} — run scripts/sync_vendored.py.")
     if s["not_vendoring"]:
-        out.append("python apps without a vendored hoard_link: " + ", ".join(s["not_vendoring"]) + ".")
+        say(s["not_vendoring"], "Apps de Python sin su copia de hoard_link: {}.", "python apps without a vendored hoard_link: {}.")
     if s["data_not_gitignored"]:
-        out.append("data folder not in .gitignore: " + ", ".join(s["data_not_gitignored"]) + " — tokens and databases could be committed.")
+        say(s["data_not_gitignored"], "Con la carpeta de datos fuera de .gitignore: {}. Sus tokens y bases podrían acabar en un commit.",
+            "data folder not in .gitignore: {} — tokens and databases could be committed.")
     if s["tools_long_first_line"]:
-        out.append("tool descriptions whose first line exceeds 110 characters (tool-RAG truncates): " +
-                   ", ".join(f"{a} ({len(t)})" for a, t in s["tools_long_first_line"].items()))
+        say([f"{a} ({len(t)})" for a, t in s["tools_long_first_line"].items()], "Herramientas cuya primera línea pasa de 110 caracteres, que un agente lee cortada: {}.",
+            "tool descriptions whose first line exceeds 110 characters (tool-RAG truncates): {}")
     return out

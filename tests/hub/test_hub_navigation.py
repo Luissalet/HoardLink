@@ -174,6 +174,7 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
     ag = hub.facet('agora').agora
     ag.space_create({'agent': 'qa', 'id': 'novel', 'title': 'Mi novela'})
     ag.task_add({'agent': 'qa', 'space_id': 'novel', 'title': 'Revisar el capítulo'})
+    hub.rules.add({'name': 'Tiendas', 'when': {'type': 'tantalus.alert'}, 'then': [{'kind': 'event', 'type': 'digest.item', 'data': {'title': '${event.data.title}'}}]})
     hub.facet('notify').send('Informe preparado', '## Resumen\n' + 'Detalle de la investigación. ' * 60, channels_override=[])
     server = serve(hub)
     try:
@@ -203,6 +204,8 @@ def test_task_discovery_project_resume_and_plain_automation(tmp_path, width):
                 page.locator('.ag-detail', has_text='Revisar el capítulo').wait_for()
                 assert 'space_id=novel' in page.url
                 page.goto(base + '/#hub/rules')
+                page.locator('#rules-list .r-when', has_text='Cuando salte un aviso de tienda: lo apunta para el resumen del día.').wait_for()      # as a sentence, not as an event and a tool
+                assert 'digest.item' not in page.locator('#rules-list').inner_text()
                 page.locator('#rule-new').click()
                 page.get_by_label('Cuando…', exact=True).select_option('hub.app.started')
                 page.get_by_label('Aplicación afectada', exact=True).select_option('writer')

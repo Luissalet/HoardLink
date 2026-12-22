@@ -236,7 +236,8 @@
   }
   function describeAction(a) {
     const es=langOf()==='es'; const app=(window.hubApplications?.() || []).find(x=>x.id===a.app)?.name || a.app;
-    if(a.kind==='hub' && a.tool==='hub_backup_run')return es?'Crear una copia de seguridad':'Create a backup';
+    const own = {hub_backup_run: ['Crear una copia de seguridad', 'Create a backup'], hub_notify: ['Avisarte', 'Tell you'], hub_today_digest: ['Enviar el resumen', 'Send the digest'], hub_media_import: ['Transcribir y guardar en la biblioteca', 'Transcribe and keep in the library'], 'digest.item': ['Apuntarlo para el resumen', 'Note it for the digest']}[a.kind === 'hub' ? a.tool : a.kind === 'event' ? a.type : ''];
+    if (own) return own[es ? 0 : 1];
     if(a.kind==='start_app')return (es?'Iniciar ':'Start ')+app;
     if(a.kind==='stop_app')return (es?'Parar ':'Stop ')+app;
     if(a.kind==='restart_app')return (es?'Reiniciar ':'Restart ')+app;
@@ -265,12 +266,15 @@
       const left = el("div");
       const own = typeof r.title !== "object" || !r.title, name = own ? r.name || r.id : r.title[langOf() === "es" ? "es" : "en"];      // the Hub's own ones, as Shortcuts calls them
       left.appendChild(el("div", "r-name", name));
-      if (kind === "rules") {
+      const says = said.get(kind + "/" + r.id)?.[langOf() === "es" ? "es" : "en"];                                               // the whole of it in a sentence, as Shortcuts says it
+      if (says) left.appendChild(el("div", "r-when", says));
+      if (says) { if (r.next_run_ts && r.enabled !== false) left.appendChild(el("div", "r-then", `${t("next")} ${fmtTs(r.next_run_ts)}`)); }
+      else if (kind === "rules") {
         const names={'links.watch.new':['Cuando se encuentra un enlace nuevo','When a watch finds a new link'],'hub.app.started':['Cuando se inicia una aplicación','When an application starts'],'hub.app.stopped':['Cuando se para una aplicación','When an application stops'],'agent.write':['Cuando un agente guarda un cambio','When an agent saves a change'],'agent.undo':['Cuando un agente deshace un cambio','When an agent undoes a change']};
         left.appendChild(el('div','r-when',names[r.when?.type]?.[langOf()==='es'?0:1] || (langOf()==='es'?'Evento personalizado · consulta los detalles':'Custom event · see details')));
       }
       else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${daysOf(r.days)}`) + (r.next_run_ts ? `, ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
-      left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
+      if (!says) left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
       const last = r.last;
       left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)}, ${last.ok ? (langOf() === "es" ? "bien" : "ok") : (last.error || (langOf() === "es" ? "falló" : "failed"))}, ${last.ms} ms. ${t("ran")} ${r.runs}${r.skipped ? `, ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
       if (r.note && own) left.appendChild(el("div", "hint", r.note));
@@ -310,8 +314,10 @@
     $(`#${kind}-badge`).textContent = items.length ? String(items.length) : "";
     $(`#${kind}-badge`).className = "badge" + (items.some((i) => i.last && !i.last.ok) ? " bad" : "");
   }
-  async function loadRules() { const r = await api("/api/rules"); if (r.ok) renderList("rules", r.rules || [], r.examples, r.history); }
-  async function loadJobs() { const r = await api("/api/jobs"); if (r.ok) renderList("jobs", r.jobs || [], r.examples, r.history); }
+  let said = new Map();
+  async function sentences() { const r = await api("/api/shortcuts").catch(() => null); if (r?.ok) said = new Map((r.shortcuts || []).map((x) => [`${x.store}/${x.id}`, x.says])); }
+  async function loadRules() { const [r] = await Promise.all([api("/api/rules"), sentences()]); if (r.ok) renderList("rules", r.rules || [], r.examples, r.history); }
+  async function loadJobs() { const [r] = await Promise.all([api("/api/jobs"), sentences()]); if (r.ok) renderList("jobs", r.jobs || [], r.examples, r.history); }
   $("#rule-new").onclick = () => editJson(t("f_new_rule"), t("edit_rule_hint"), { name: "", when: { type: "links.watch.new" }, then: [{ kind: "hub", tool: "hub_backup_run", args: {} }], cooldown_s: 5, enabled: true }, async (v) => { const res = await api("/api/rules", v); if (res.ok) loadRules(); return res; });
   $("#job-new").onclick = () => editJson(t("f_new_job"), t("edit_job_hint"), { name: "", at: "04:00", then: [{ kind: "hub", tool: "hub_backup_run", args: {} }], enabled: true }, async (v) => { const res = await api("/api/jobs", v); if (res.ok) loadJobs(); return res; });
 
@@ -369,7 +375,8 @@
     const s = r.summary;
     $("#audit-summary").textContent = t("audit_summary", s) + ` · hoard_link ${s.library_version}`;
     const recs = $("#audit-recs"); recs.innerHTML = "";
-    for (const rec of s.recommendations || []) recs.appendChild(el("div", "rec", rec));
+    const es = langOf() === "es", named = (es ? {running: "en marcha", down: "parada", starting: "arrancando", foreign: "puerto ocupado", asleep: "en reposo", shared: "compartido", "per-tool": "por herramienta", unknown: "sin saber"} : {down: "stopped"});
+    for (const rec of (es && s.recomendaciones) || s.recommendations || []) recs.appendChild(el("div", "rec", rec));
     const tbl = el("table"); const thead = el("thead"); const tr = el("tr");
     for (const c of ["app", "state", "contract", "token", "events", "lib", "data", "git", "tools"]) tr.appendChild(el("th", "", t("col")[c]));
     thead.appendChild(tr); tbl.appendChild(thead);
@@ -377,8 +384,8 @@
     for (const a of r.apps) {
       const row = el("tr");
       row.appendChild(el("td", "", a.name));
-      row.appendChild(el("td", a.state === "running" ? "ok" : "muted", a.state || "?"));
-      row.appendChild(el("td", a.contract === "shared" ? "ok" : (a.contract === "per-tool" ? "warn" : "muted"), a.contract || "?"));
+      row.appendChild(el("td", a.state === "running" ? "ok" : "muted", named[a.state] || a.state || "?"));
+      row.appendChild(el("td", a.contract === "shared" ? "ok" : (a.contract === "per-tool" ? "warn" : "muted"), named[a.contract] || a.contract || "?"));
       row.appendChild(el("td", a.token_present ? "ok" : "bad", a.token_present ? "✓" : "✗"));
       row.appendChild(el("td", a.events ? "ok" : (a.state === "running" ? "warn" : "muted"), a.events ? "✓" : "—"));
       row.appendChild(el("td", a.vendored_lags ? "warn" : (a.vendored_hoard_link ? "ok" : "muted"), a.vendored_hoard_link ? a.vendored_hoard_link.version : (a.stack === "node" ? "node" : "—")));

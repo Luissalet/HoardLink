@@ -428,6 +428,8 @@ def test_rules_jobs_backups_over_http_and_tools(fserved, tmp_path):
     line = next(a for a in body["apps"] if a["id"] == "contract")
     assert line["contract"] == "shared" and line["token_present"] and line["events"] and line["data_gitignored"] is True
     assert "contract" in body["summary"]["shared_contract"] and body["summary"]["library_version"] == "0.8.2"
+    assert body["summary"]["recommendations"] and len(body["summary"]["recomendaciones"]) == len(body["summary"]["recommendations"])
+    assert not set(body["summary"]["recomendaciones"]) & set(body["summary"]["recommendations"])
     res = tools.call(hub, "hub_family_audit", {"probe": False})
     assert res["ok"] and all("stack" in a and "tools" not in a for a in res["apps"])
     # catalogue and mcp bridge list the new tools
