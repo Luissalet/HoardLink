@@ -297,6 +297,24 @@ function places(doc, limit = 12) {
   return out.join(", ");
 }
 
+function placed(order, item, after) {
+  const rest = order.filter((i) => i !== item); const at = gone(after) ? 0 : rest.indexOf(String(after)) + 1 || rest.length;
+  return [...rest.slice(0, at), item, ...rest.slice(at)];
+}
+
+/** The ids of a list as the waiting changes leave it. */
+function orderOf(items, changes, list) {
+  let order = isItems(items) ? items.map((i) => String(i.id)) : [];
+  for (const c of ordered(changes.filter((x) => WAITS.has(x.status) && x.op !== "call"))) {
+    const home = homeOf(c);
+    if (home?.list !== list) continue;
+    const after = c.op === "set" ? c.after : c.position.after;
+    if (c.op === "delete") order = order.filter((i) => i !== home.item);
+    else if (c.op === "insert" || (order.includes(home.item) && (gone(after) || order.includes(String(after))))) order = placed(order, home.item, after);
+  }
+  return order;
+}
+
 /** For a change that adds an item to a list, takes one out or moves it: the list and the item. */
 function homeOf(change) {
   const parts = splitPath(change.path); const at = (n) => ({ parts: parts.slice(0, -n), list: JSON.stringify([change.uri, ...parts.slice(0, -n)]), item: parts[parts.length - n] });
@@ -612,9 +630,15 @@ export class Proposals {
     const uris = items.map((item, at) => { if (!isObject(item)) throw fail("invalid_arguments", `Change ${at + 1} is not an object.`); return this.norm(item.uri || row.uri); });
     for (const uri of new Set(uris)) docs.set(uri, yield* this.document(uri));
     return this.db.tx(() => {
-      const added = []; const skipped = []; const refs = new Map();
+      let added = []; let skipped = []; const refs = new Map(); const orders = new Map(); const said = new Map();
       items.forEach((item, at) => {
-        let made;
+        let made; const parts = splitPath(item.path ?? "");
+        const moves = parts.length > 2 && parts[parts.length - 1] === AFTER && item.after !== undefined;
+        if (moves) {                                                 // where each move of a list leaves it, one after another
+          const home = parts.slice(0, -2); const list = JSON.stringify([uris[at], ...home]); const now = walk(docs.get(uris[at]), home);
+          if (!orders.has(list)) orders.set(list, { uri: uris[at], home, now, order: orderOf(now, this.changesOf(pid), list) });
+          const one = orders.get(list); one.order = placed(one.order, parts[parts.length - 2], item.after);
+        }
         try { made = this.prepare(uris[at], item, docs); } catch (error) {
           throw fail(error.code ?? "invalid_arguments", `Change ${at + 1} (${item.path || "?"}): ${error.message}`, { hint: error.hint, status: error.status, details: { index: at } });
         }
@@ -624,11 +648,21 @@ export class Proposals {
         const stored = made.map((change) => {
           const full = { ...change, depends_on: [...new Set([...needs, ...implied(change, current)])], reason: String(item.reason ?? "") };
           this.replaceSame(full, current, docs);
+          const home = full.op === "set" ? null : homeOf(full); const one = home && orders.get(home.list);
+          if (one) one.order = full.op === "delete" ? one.order.filter((i) => i !== home.item) : placed(one.order, home.item, full.position.after);
           return this.insert(pid, full);
         });
+        if (moves) said.set(joinPath(parts), { reason: String(item.reason ?? ""), needs });
         if (item.ref) refs.set(String(item.ref), stored[0].id);
         added.push(...stored);
       });
+      for (const [list, { uri, home, now, order }] of orders) {
+        if (same(orderOf(now, this.changesOf(pid), list), order)) continue;
+        const known = new Map(now.map((i) => [String(i.id), i]));    // taken one by one they do not leave it as they were said
+        const made = this.foldOrder(pid, uri, home, now, order.map((i) => known.get(i) ?? { id: i }), docs.get(uri), "", said);
+        const there = new Map(this.changesOf(pid).map((c) => [c.id, c])); const paths = new Set(made.map((c) => c.path));
+        added = [...added.filter((c) => there.has(c.id)).map((c) => there.get(c.id)), ...made]; skipped = skipped.filter((w) => !paths.has(w));
+      }
       return { added, skipped };
     });
   }
@@ -1383,14 +1417,13 @@ export class Proposals {
         touched.set(made.id, made);
       }
      }
-     for (const home of lists.values()) for (const made of this.foldOrder(pid, uri, home, base.get(uri), after.get(uri), reason)) touched.set(made.id, made);
+     for (const home of lists.values()) for (const made of this.foldOrder(pid, uri, home, walk(base.get(uri), home), walk(after.get(uri), home), after.get(uri) ?? base.get(uri), reason)) touched.set(made.id, made);
     }
     return [...touched.values()];
   }
 
   /** The moves of a list, all of them again: where each item goes depends on the others. */
-  foldOrder(pid, uri, home, base, now, reason) {
-    const before = walk(base, home); const after = walk(now, home);
+  foldOrder(pid, uri, home, before, after, doc, reason, said = new Map()) {
     if (!Array.isArray(before) || !Array.isArray(after) || !isItems(before) || !isItems(after)) return [];
     const list = JSON.stringify([uri, ...home]);
     const here = this.changesOf(pid).filter((c) => WAITS.has(c.status) && homeOf(c)?.list === list);
@@ -1403,8 +1436,8 @@ export class Proposals {
     while (want.length && have.length && have[0].path === want[0].path && same([have[0].before, have[0].after], [want[0].before, want[0].after])) { want.shift(); have.shift(); }
     have.forEach((c) => this.drop(c));
     return want.map((one) => {
-      const change = { uri, label: this.label(uri, one.path, now ?? base), reason, op: "set", ...one };
-      return this.insert(pid, { ...change, depends_on: implied(change, this.changesOf(pid)) });
+      const own = said.get(one.path); const change = { uri, label: this.label(uri, one.path, doc), reason: own?.reason || reason, op: "set", ...one };
+      return this.insert(pid, { ...change, depends_on: [...new Set([...(own?.needs ?? []), ...implied(change, this.changesOf(pid))])] });
     });
   }
 

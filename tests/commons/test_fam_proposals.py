@@ -463,6 +463,23 @@ def test_a_list_is_kept_as_it_was_left_in_the_proposal(tmp_path):
         p.close()
 
 
+def test_moves_written_one_by_one_leave_the_list_as_they_say(tmp_path):
+    rng = random.Random(5)
+    for turn in range(16):
+        app, plain = App(tmp_path / f"a{turn}"), App(tmp_path / f"b{turn}")
+        p = make(app, tmp_path / f"a{turn}")
+        pid = opened(p, {"path": "title", "after": "T"})["id"]
+        for _go in range(1 + turn % 3):                             # the second go builds on what the first one left
+            order = rng.sample("abcd", 4) if turn else list("cdab")
+            plain.order("d1", order)
+            p.add(pid, [{"path": f"slides/{sid}/@after", "after": order[at - 1] if at else None, "reason": f"va {at}"} for at, sid in enumerate(order)])
+        p.decide(pid, keep="all")
+        assert ids(app) == ids(plain), turn
+        p.undo(pid, "all")
+        assert ids(app) == list("abcd"), turn
+        p.close()
+
+
 def test_one_of_two_neighbours_taken_out_comes_back_in_its_place(p, app):
     pid = opened(p, {"path": "slides/b", "op": "delete"}, {"path": "slides/c", "op": "delete"})["id"]
     p.decide(pid, keep="all")

@@ -783,10 +783,21 @@ class Proposals:
         skipped: list[str] = []
         if not isinstance(items, (list, tuple)) or not items:
             raise AppError("invalid_arguments", "changes must be a list with at least one change.")
+        orders: dict[Any, list[str]] = {}
+        said: dict[str, dict[str, Any]] = {}
         for at, item in enumerate(items):
             if not isinstance(item, Mapping):
                 raise AppError("invalid_arguments", f"Change {at + 1} is not an object.")
             uri = str(item.get("uri") or row["uri"])
+            parts = split_path(str(item.get("path") or ""))
+            if parts[-1:] == (AFTER,) and "after" in item:          # where each move of a list leaves it, one after another
+                try:
+                    home = (_uri(self.app, *self._names(uri)), parts[:-2])
+                    if home not in orders:
+                        orders[home] = _order_of(self._value(*home[:1], join_path(home[1]), docs), self._changes(pid), home)
+                    orders[home] = _placed(orders[home], parts[-2], item["after"])
+                except AppError:
+                    pass                                           # the change itself says what is wrong
             try:
                 made = self._prepare(uri, item, docs)
             except AppError as error:
@@ -803,9 +814,24 @@ class Proposals:
                 change["reason"] = str(item.get("reason") or change.get("reason") or "")
                 self._replace_same(change, current, docs)
                 stored.append(self._insert(pid, change))
+                home = _home(change)
+                if home and home[:2] in orders and change["op"] != "set":
+                    rest = [i for i in orders[home[:2]] if i != home[2]]
+                    orders[home[:2]] = rest if change["op"] == "delete" else _placed(rest, home[2], change["position"].get("after"))
+            if parts[-1:] == (AFTER,):
+                said[join_path(parts)] = {"reason": str(item.get("reason") or ""), "depends_on": depends}
             if item.get("ref"):
                 refs[str(item["ref"])] = [c["id"] for c in stored]
             added += stored
+        for home, order in orders.items():
+            now = self._value(home[0], join_path(home[1]), docs)
+            if _order_of(now, self._changes(pid), home) == order:
+                continue
+            known = {str(i["id"]): i for i in now}                 # taken one by one they do not leave it as they were said
+            made = self._fold_order(pid, home[0], home[1], now, [known.get(i, {"id": i}) for i in order], docs, "", said)
+            there = {c["id"]: c for c in self._changes(pid)}
+            added = [there[c["id"]] for c in added if c["id"] in there] + made
+            skipped = [path for path in skipped if path not in {c["path"] for c in made}]
         return added, skipped
 
     def _needed(self, change: Mapping[str, Any], current: Sequence[dict[str, Any]]) -> list[str]:
@@ -1882,7 +1908,8 @@ class Proposals:
                 touched += self._fold_order(pid, uri, home, walk(base[uri], home), walk(after[uri], home), labels, reason)
         return list({c["id"]: c for c in touched}.values())
 
-    def _fold_order(self, pid: str, uri: str, home: tuple[str, ...], before: Any, after: Any, labels: dict[str, Any], reason: str) -> list[dict[str, Any]]:
+    def _fold_order(self, pid: str, uri: str, home: tuple[str, ...], before: Any, after: Any, labels: dict[str, Any], reason: str,
+                    said: Mapping[str, Mapping[str, Any]] = {}) -> list[dict[str, Any]]:
         """The moves of a list, all of them again: where each item goes depends on the others."""
         if not isinstance(before, list) or not isinstance(after, list) or not is_items(before) or not is_items(after):
             return []
@@ -1899,8 +1926,9 @@ class Proposals:
             self._drop(change)
         made = []
         for path, was, now in want:
-            change = {"uri": uri, "path": path, "label": self._label(uri, path, labels), "reason": reason, "op": "set", "before": was, "after": now}
-            change["depends_on"] = self._needed(change, self._changes(pid))
+            own = said.get(path, {})
+            change = {"uri": uri, "path": path, "label": self._label(uri, path, labels), "reason": own.get("reason") or reason, "op": "set", "before": was, "after": now}
+            change["depends_on"] = list(dict.fromkeys([*own.get("depends_on", ()), *self._needed(change, self._changes(pid))]))
             made.append(self._insert(pid, change))
         return made
 
@@ -2058,6 +2086,28 @@ def _implied(change: Mapping[str, Any], current: Sequence[dict[str, Any]]) -> li
                 or (there and len(there[-1]) >= NAMED_ID and json.dumps(there[-1], ensure_ascii=False) in value):
             out.append(other["id"])
     return out
+
+
+def _placed(order: list[str], item: str, after: Any) -> list[str]:
+    rest = [i for i in order if i != item]
+    at = 0 if after is None else rest.index(str(after)) + 1 if str(after) in rest else len(rest)
+    return [*rest[:at], item, *rest[at:]]
+
+
+def _order_of(items: Any, changes: Sequence[dict[str, Any]], home: tuple[str, tuple[str, ...]]) -> list[str]:
+    """The ids of a list as the waiting changes leave it."""
+    order = [str(i["id"]) for i in items] if is_items(items) else []
+    waiting = [c for c in changes if c["status"] in (PENDING, STALE) and c["op"] != "call"]
+    for change in _ordered(waiting, {c["id"]: c for c in waiting}):
+        here = _home(change)
+        if here is None or here[:2] != home:
+            continue
+        after = change["after"] if change["op"] == "set" else change["position"].get("after")
+        if change["op"] == "delete":
+            order = [i for i in order if i != here[2]]
+        elif change["op"] == "insert" or here[2] in order and (after is None or str(after) in order):
+            order = _placed(order, here[2], after)
+    return order
 
 
 def _home(change: Mapping[str, Any]) -> tuple[str, tuple[str, ...], str] | None:

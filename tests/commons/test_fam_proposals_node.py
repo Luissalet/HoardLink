@@ -127,6 +127,16 @@ const tests = {
       app.p.close();
     }
   },
+  async moves() {
+    for (const goes of [[["c", "d", "a", "b"]], [["b", "c", "d", "a"], ["d", "a", "c", "b"]], [["d", "c", "b", "a"], ["a", "b", "c", "d"]], [["b", "a", "d", "c"], ["c", "a", "b", "d"], ["d", "b", "c", "a"]]]) {
+      const app = sync(`moves${goes.length}${goes[0].join("")}`); const { p } = app;
+      const { id } = await p.open(URI, "x", { changes: [{ path: "title", after: "T" }] });
+      for (const order of goes) await p.add(id, order.map((s, at) => ({ path: `slides/${s}/@after`, after: at ? order[at - 1] : null, reason: `va ${at}` })));
+      await p.decide(id, { keep: "all" }); assert.deepEqual(app.ids(), goes.at(-1));
+      await p.undo(id, "all"); assert.deepEqual(app.ids(), ["a", "b", "c", "d"]);
+      p.close();
+    }
+  },
   async rehearsal() {
     const app = sync("rehearsal"); const { p } = app;
     const unsaid = (await p.plan("slide_update", { deck_id: "d1", slide_id: "a", title: "Uno" }, { write: true, mode: "propose", session: "s0" })()).proposal.id;
