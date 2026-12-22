@@ -53,7 +53,7 @@ def read_notes(rows: Any, app: str = "") -> list[dict[str, Any]]:
         if says is None or not (row.get("app") or app):
             continue
         out.append({"id": f"{row.get('app') or app}:{row.get('id') or low(says['es'])[:40]}", "app": str(row.get("app") or app), "says": says, "since": str(row.get("since") or ""),
-                    "try": row.get("try") if isinstance(row.get("try"), dict) else {}, "words": str(row.get("words") or ""), "image": str(row.get("image") or ""),
+                    "try": row.get("try") if isinstance(row.get("try"), dict) else {}, "words": str(row.get("words") or ""), "image": str(row.get("image") or ""), "goal": str(row.get("goal") or ""),
                     "needs_apps": [str(a) for a in row.get("apps") or []], "weight": float(row.get("weight") or 0.0)})
     return out
 
@@ -70,7 +70,7 @@ def as_abilities(notes: Iterable[dict[str, Any]], names: Iterable[str]) -> list[
         add_words(bag, note["words"], 0.9)
         add_words(bag, " ".join(note["says"].values()), 0.9)
         add_words(bag, " ".join((_both(way.get("ask")) or {}).values()), 0.9)
-        out.append(Ability("place:" + note["id"], note["app"], note["says"], "place", goal_of(note["says"]["es"], ""), words=bag,
+        out.append(Ability("place:" + note["id"], note["app"], note["says"], "place", note.get("goal") or goal_of(note["says"]["es"], ""), words=bag,
                            extra={"note": note, "with": str(way.get("with") or "")}))
     return out
 

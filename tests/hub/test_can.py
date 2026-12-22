@@ -148,11 +148,12 @@ def _noted(*notes):
 
 
 def test_what_a_page_is_for_is_also_an_answer():
-    places = _noted({"app": "book", "id": "walk", "says": says("Pasea por dentro de tu novela", "Walk inside your novel"), "words": "jugar", "try": {"open": "hoard://book/map/$id#walk", "with": "book/map"}},
+    places = _noted({"app": "book", "id": "walk", "says": says("Pasea por dentro de tu novela", "Walk inside your novel"), "words": "jugar", "goal": "play", "try": {"open": "hoard://book/map/$id#walk", "with": "book/map"}},
                     {"app": "workshop", "id": "colours", "says": says("Elige los colores de tus pinturas", "Choose the colours of your paints"), "try": {"open": "/#/colours"}},
                     {"app": "workshop", "id": "done", "says": says("Recorta un mapa", "Cuts out a map"), "try": {"tool": "relief"}},
                     {"app": "gone", "id": "x", "says": says("Pasea por la novela", "Walk"), "try": {"open": "/"}})
     assert [a.key for a in places] == ["place:book:walk", "place:workshop:colours"]
+    assert places[0].goal == "play"
     cat = _catalogue(more=places)
     best = _plans("quiero jugar mi novela", cat)[0]
     assert best.ability.key == "place:book:walk" and best.thing["title"] == "Costa de Valdehierro" and best.sure

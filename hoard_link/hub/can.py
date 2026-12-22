@@ -483,7 +483,7 @@ class CanFacet(Facet):
         holder, used, groups = cat.holder(thing), self.used(cat), {}
         plans = [Plan(cat.ability_of(r.steps[-1]), r.score, 0.0, thing, route=r) for r in cat.reach(holder, self.materials.status, self.materials.trust()).values()
                  if not r.blocked and not cat.ability_of(r.steps[-1]).entry["into"] and not (through_a_picture(r) and (len(r.steps) > 1 or r.steps[-1].app != r.start.app))]
-        places = [Plan(a, 0.5, 0.0, thing) for a in cat.order if a.source == "place" and is_a(a.extra["with"], thing)]
+        places = [Plan(a, 1.5, 0.0, thing) for a in cat.order if a.source == "place" and is_a(a.extra["with"], thing)]
         far = {p.ability.key for p in plans if len(p.route.steps) > 1}
         near_types = {fm.split_type(str(p.ability.extra.get("gives") or ""))[0] for p in plans if p.ability.key not in far}
         # Two apps in a row is only worth showing for what one alone does not give.
