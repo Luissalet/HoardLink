@@ -326,6 +326,9 @@ _SYNONYMS = re.compile(r"(?:sin[oó]nimos|keywords|palabras clave|synonyms)\s*:\
 _SPANISH = re.compile(r"[áéíóúñ¿¡]|\b(?:el|la|los|las|una?|de|del|con|para|por|que|al|en|mis?|sus?|sin|crear|ver|abrir|guardar|quitar|poner|editar|borrar|listar|buscar|importar|exportar|estado)\b", re.I)
 _ENGLISH = re.compile(r"\b(?:the|of|and|with|from|to|an?|for|its?|every|new|this|that|by|is|are|or|one|set)\b", re.I)
 
+#: Advice for whoever calls the tool, not what it does.
+_TO_A_MODEL = re.compile(r"^(?:no (?:cuentes|uses|inventes|digas|repitas|llames)|nunca|siempre|s[oó]lo lee)\b|;", re.I)
+
 
 def tool_says(tool: dict[str, Any]) -> tuple[dict[str, str], str]:
     """The short sentence of a tool in each language and its synonyms, from the way the family writes descriptions:
@@ -337,7 +340,7 @@ def tool_says(tool: dict[str, Any]) -> tuple[dict[str, str], str]:
     parts = [p.strip(" .") for s in sentences for p in re.split(r"\s+(?:/|—|–|\|)\s+|\s+\((?=[^)]{6,}\)$)", s)]      # «Read a quote / Leer una cita», «… — borrar descarga»
     if len(parts) > len(sentences):
         sentences = [p.rstrip(")") for p in parts if p.strip(")")]
-    es = next((s for s in sentences if len(s) <= 110 and _SPANISH.search(s) and len(_ENGLISH.findall(s)) <= 1 and "_" not in s and "`" not in s), "")
+    es = next((s for s in sentences if len(s) <= 110 and _SPANISH.search(s) and len(_ENGLISH.findall(s)) <= 1 and "_" not in s and "`" not in s and not _TO_A_MODEL.search(s)), "")
     en = next((s for s in sentences if s != es and "_" not in s and not re.search(r"[áéíóúñ]", s)), sentences[0] if sentences else str(tool.get("name") or ""))
     en = en.split(": ")[0] if len(en) > 110 else en
     return {"es": es[:1].upper() + es[1:] or en[:110], "en": en[:110]}, synonyms

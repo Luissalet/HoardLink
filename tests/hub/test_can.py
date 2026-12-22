@@ -352,6 +352,7 @@ def test_a_tool_is_told_in_his_words(house):
     from hoard_link.hub.can_plans import tool_says
     assert tool_says({"name": "x", "description": "Get a reading as a file / Obtener una lectura como fichero."})[0]["es"] == "Obtener una lectura como fichero"
     assert tool_says({"name": "x", "description": "Remove a record — borrar descarga, quitar archivo. Removes it."})[0]["es"].startswith("Borrar descarga")
+    assert tool_says({"name": "x", "description": "Where a game was left. No cuentes nada que no venga aquí. Dónde dejaste la partida."})[0]["es"] == "Dónde dejaste la partida"
     # Described only for a model: Faustus is asked what he said, once, and not with a sentence that is not for him.
     can = house[0].facet("can")
     can.keep_tools("book", [{"name": "book_export", "description": "Prepare the book in several formats. Sinónimos: exportar libro"}, {"name": "book_send", "description": "Send the book in several formats. Sinónimos: exportar libro"}])
