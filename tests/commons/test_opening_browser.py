@@ -79,6 +79,17 @@ def test_on_a_phone_the_same_page_goes(chromium):
     assert app["asked"] == [("/api/apps/demo/open", {"mode": "page"})] and app["here"] == "http://hub.test:5290/"
 
 
+def test_without_a_connection_an_app_that_works_without_one_opens_where_it_was(chromium):
+    lost = "const send = window.fetch; window.fetch = (url, o) => o?.method === 'POST' && window.lost ? Promise.reject(new TypeError('no network')) : send(url, o);"
+    away = "window.HubAway = {open: (url, at) => window.went.push([url, at.app, at.name])};"
+    twice = "hoardGestures.openApp('demo').then(() => { window.lost = true; return hoardGestures.openApp('demo'); })"
+    there = ["https://spark.test:5290/", "demo", "Demo"]
+    said = {"ok": True, "mode": "url", "url": there[0], "app": "demo", "name": "Demo"}
+    assert opened(chromium, {**said, "offline": True}, phone=True, before=lost + away, run=twice)["told"] == [there, there]
+    got = opened(chromium, said, phone=True, before=lost + away, run=twice)
+    assert got["told"] == [there] and "no responde" in got["text"]                                    # it would only show the browser's own error
+
+
 @pytest.mark.parametrize("phone", [True, False])
 def test_on_a_trip_it_opens_inside_the_hub_whoever_asks(chromium, phone):
     away = "window.HubAway = {open: (url, at) => window.went.push([url, at.app, at.name])};"

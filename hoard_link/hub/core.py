@@ -1004,7 +1004,8 @@ class Hub:
                 started = self.start(app_id, wait=True, automatic=automatic)
                 if not started.get("ok"):
                     return {**started, "app": app_id}
-            return {"ok": True, "app": app_id, "mode": "url", "url": self.reachable(app).url + "/", "name": app.name}
+            return {"ok": True, "app": app_id, "mode": "url", "url": self.reachable(app).url + "/", "name": app.name,
+                    **({"offline": True} if app.family.get("offline") is True else {})}      # the phone may go there again without a connection
         remote = self._on_spark(app)
         if remote is not None and remote["url"]:
             # Running on the Spark: open it there (its tailnet address) instead of starting a second copy here.

@@ -528,7 +528,7 @@
       const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode: openMode()});
       if (result.ok && result.mode === "url") { window.hoardGestures?.arrive?.(result); return; }
       toast(result.ok ? t("opened") : said(result.error), result.ok ? "ok" : "err", result.ok ? "" : result.detail);
-    } catch (e) { toast(String(e), "err"); }
+    } catch (e) { if (!window.hoardGestures?.openKept?.(id)) toast(String(e), "err"); }
     finally { busy.delete(id); await refresh(); }
   };
 
@@ -549,7 +549,7 @@
       } else {
         toast(`${name}: ${said(res.error)}`, "err", (res.log_tail || []).slice(-6).join("\n"));
       }
-    } catch (e) { toast(String(e), "err"); }
+    } catch (e) { if (action !== "open" || !window.hoardGestures?.openKept?.(appId)) toast(String(e), "err"); }
     busy.delete(appId);
     await refresh();
   }

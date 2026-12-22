@@ -163,7 +163,8 @@ Desde una página no hace falta llamar a la ruta: `hoardGestures.openThing({uri,
 teléfono, o en un navegador que mira el Hub desde otro equipo, piden `mode: "page"` y va la propia página. De viaje la
 respuesta es `mode: "url"` y se abre dentro del Hub. Quien llame a la ruta por su cuenta pasa la respuesta a
 `hoardGestures.arrive(respuesta)`. Una app de escritorio no tiene página para un teléfono: se abre su ficha de la memoria
-y, si la memoria está parada, la respuesta es `409 only_here` y la cosa se enseña en el vistazo.
+y, si la memoria está parada, la respuesta es `409 only_here` y la cosa se enseña en el vistazo. Sin conexión, `openApp` va a
+la app si su manifiesto dice `"x-family": {"offline": true}` (su página funciona sin red) y este dispositivo ya la había abierto.
 
 ### The way back
 
