@@ -193,7 +193,8 @@ class Runner:
             meta["chosen"] = True
         if start.get("traits"):
             meta["reads"] = fw.reads_for(route.export or shown["to_type"], args.get("reads") or (route.steps[0].entry.get("reads") if route.steps else None))
-        flow_id = f"mat-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
+        # Letters after the day: its folder is named so, and a long run of digits in a path reads as a card number to whoever hides them.
+        flow_id = f"mat-{time.strftime('%Y%m%d')}-{''.join(secrets.choice('abcdefghijkmnpqrstuvwxyz') for _ in range(8))}"
         begun = self.flows.adopt({"flow_id": flow_id, "title": f"{title or start['title']} → {shown['to_label'][lang]}", "steps": steps}, {"material": meta})
         if not begun.get("ok"):
             return begun

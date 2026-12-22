@@ -442,6 +442,7 @@ def test_a_job_and_a_loose_text(family, tmp_path):
     assert done["result"]["type"] == "audio/wav" and done["result"]["path"] == str(tmp_path / "out.wav") and done["title"].startswith("Hola → ")
     assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "mesh"})["reason"] == "no_route"
     made = tools.call(hub, "hub_convert", {"text": "Hola", "to": "document/pdf"})
+    assert sum(ch.isdigit() for ch in made["id"]) == 8                       # no run of digits an app could take for a card and hide
     assert made["state"] == "done" and Path(printer.calls[0][1]["out_dir"]).is_dir() and made["id"] in made["result"]["path"]   # a folder of its own
     assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "cosa"})["reason"] == "bad_type"
 

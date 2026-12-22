@@ -343,7 +343,7 @@ Todo admite la página del Hub o el token de cualquier app de la familia. Las fe
 - `POST /api/materials/convert/resume {"id"}` sigue donde se quedó. Es un encargo normal: también sale en «Encargos entre apps».
 
 ```json
-{"ok": true, "id": "mat-20261221-233821-0899dc", "state": "done", "title": "El tueste del café → Presentación",
+{"ok": true, "id": "mat-20261221-qhtzvbne", "state": "done", "title": "El tueste del café → Presentación",
  "to": "deck", "route": "links/link>text/markdown>cicero:deck_from_markdown",
  "from": {"uri": "hoard://links/link/0b57dd87-…", "type": "page", "title": "El tueste del café", "revision": "434900170af4a367"},
  "done": 1, "total": 1, "time": "seconds",

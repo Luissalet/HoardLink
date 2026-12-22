@@ -345,7 +345,7 @@ Everything takes the Hub's own page or the token of any app of the family. Dates
 - `POST /api/materials/convert/resume {"id"}` goes on from where it stopped. It is an ordinary errand and also shows under Cross-app errands.
 
 ```json
-{"ok": true, "id": "mat-20261221-233821-0899dc", "state": "done", "title": "El tueste del café → Presentación",
+{"ok": true, "id": "mat-20261221-qhtzvbne", "state": "done", "title": "El tueste del café → Presentación",
  "to": "deck", "route": "links/link>text/markdown>cicero:deck_from_markdown",
  "from": {"uri": "hoard://links/link/0b57dd87-…", "type": "page", "title": "El tueste del café", "revision": "434900170af4a367"},
  "done": 1, "total": 1, "time": "seconds",
