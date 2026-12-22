@@ -21,13 +21,14 @@ from ..text import fold
 WORD = re.compile(r"[^\W_]+(?:[.,]\d+)*", re.UNICODE)
 
 # ---------------------------------------------------------------------------------------------------------------- words
-_ENDINGS = sorted((
+_ENDINGS = {end: 4 if len(end) >= 5 or end in ("ador", "ing", "ed") else 3 for end in (
     "amientos", "imientos", "amiento", "imiento", "aciones", "iciones", "uciones", "acion", "icion", "ucion", "adores", "adoras", "ador", "adora",
     "ariamos", "eriamos", "iriamos", "aremos", "eremos", "iremos", "abamos", "aramos", "ieramos", "iesemos", "iamos", "arian", "erian", "irian",
     "aron", "ieron", "ando", "iendo", "yendo", "aban", "abas", "aran", "eran", "iran", "aria", "eria", "iria", "ados", "adas", "idos", "idas",
     "ado", "ada", "ido", "ida", "aba", "ara", "ere", "are", "ire", "amos", "emos", "imos", "arse", "erse", "irse", "arlo", "erlo", "irlo",
-    "ar", "er", "ir", "an", "en", "as", "es", "os", "io", "ia", "a", "e", "o", "i", "ing", "ed", "s"), key=lambda s: (-len(s), s))
-_LONG = frozenset(e for e in _ENDINGS if len(e) >= 5 or e in ("ador",))
+    "ar", "er", "ir", "an", "en", "as", "es", "os", "io", "ia", "a", "e", "o", "i", "ing", "ed", "s")}
+_LONGEST = max(map(len, _ENDINGS))
+_BROKEN_IE, _BROKEN_UE, _DIGIT = re.compile(r"(?<=[^aeiougq])ie(?=[^aeiou])"), re.compile(r"(?<=[^aeiougq])ue(?=[^aeiou])"), re.compile(r"\d")
 
 
 #: «Capítulo VII», «capítulo 7» and «capítulo siete» are one. «Un», «segundo» and «cuarto» are more than numbers: they stay words.
@@ -43,18 +44,18 @@ def stem(word: str) -> str:
     number = _NUMBERS.get(word)
     if number:
         return number
-    if len(word) < 4 or any(c.isdigit() for c in word):
+    if len(word) < 4 or _DIGIT.search(word):
         return word
     root = word
     if root.endswith("ces"):
         return root[:-3] + "z"
-    for end in _ENDINGS:
-        if root.endswith(end) and len(root) - len(end) >= (4 if end in _LONG or end in ("ing", "ed") else 3):
-            root = root[:-len(end)]
+    for size in range(min(_LONGEST, len(root) - 3), 0, -1):              # the longest ending it has
+        least = _ENDINGS.get(root[-size:])
+        if least and len(root) - size >= least:
+            root = root[:-size]
             break
-    if len(root) > 3:                                        # miente / mentir, cuento / contar
-        root = re.sub(r"(?<=[^aeiougq])ie(?=[^aeiou])", "e", root, count=1)
-        root = re.sub(r"(?<=[^aeiougq])ue(?=[^aeiou])", "o", root, count=1)
+    if len(root) > 3 and ("ie" in root or "ue" in root):     # miente / mentir, cuento / contar
+        root = _BROKEN_UE.sub("o", _BROKEN_IE.sub("e", root, count=1), count=1)
     return root
 
 
@@ -93,7 +94,7 @@ factura recibo|seguro poliza|coche auto automovil vehiculo|piso vivienda apartam
 cumple cumpleanos|gym gimnasio|bici bicicleta|tele television televisor|peli pelicula|nevera frigorifico|cascos auriculares|medico doctor doctora dra|trabajo empleo curro|sueldo salario nomina
 multa sancion|mail correo email|clave contrasena password|foto imagen fotografia|video videoclip grabacion|cuento relato historia|libro novela|gata gato|perra perro|bebe nino|padre papa|madre mama
 hermana hermano|abuela abuelo|jefe jefa encargado|casero arrendador|vacaciones viaje escapada|billete entrada pasaje|hotel alojamiento|pieza modelo figura|presupuesto precio oferta|reunion llamada junta
-acta minuta|tornillo tornilleria|cargador adaptador|grafica gpu|bateria pila|luz electricidad electrico|basura residuos|dinero importe|examen prueba|apuntes notas|resumen sintesis|cv curriculum
+acta minuta|analisis analitica|tornillo tornilleria|cargador adaptador|grafica gpu|bateria pila|luz electricidad electrico|basura residuos|dinero importe|examen prueba|apuntes notas|resumen sintesis|cv curriculum
 invoice bill receipt|insurance policy|car vehicle|phone mobile|photo picture image|meeting call|flat apartment|trip travel holiday|fridge refrigerator|movie film|job work
 """
 _ALIKE: dict[str, tuple[str, ...]] = {}
@@ -120,7 +121,7 @@ tutora tutor clienta cliente electricista fontanero mecanico veterinaria veterin
 #: Words that name a type of thing: ``{word: {type: how much}}``, as they are written: by their stems «pago» would be a page. The kinds of
 #: each app add their own labels.
 _TYPE_WORDS = {
-    "document": "documento document papel papeles pdf docx word escrito archivo fichero file", "text": "texto text nota notas apunte apuntes borrador draft", "quote": "cita frase pasaje quote",
+    "document": "documento document papel papeles pdf docx word escrito archivo fichero file", "text": "texto text nota apunte borrador draft escena capitulo fragmento scene chapter", "quote": "cita frase pasaje quote",
     "deck": "presentacion presentation diapositiva diapositivas slides powerpoint pptx charla deck", "table": "tabla hoja excel xlsx csv datos dataset table spreadsheet",
     "image": "foto fotos imagen imagenes fotografia captura pantallazo dibujo photo picture image screenshot", "audio": "audio grabacion voz podcast recording sound",
     "video": "video videoclip clip pelicula corto film", "mesh": "pieza stl 3mf figura modelo impreso imprimi 3d part mesh", "page": "web pagina articulo page article website blog",
@@ -277,7 +278,8 @@ def read(text: Any, today: date, *, apps: Optional[dict[str, Iterable[str]]] = N
             asked.apps[names[word]] = 1.0 if before in ("en", "in", "de", "del", "from", "app", "hoard") or len(found) == 1 else 0.5
             weight = 0.35
         for type_, much in TYPE_WORDS.get(word, {}).items():
-            asked.types[type_] = max(asked.types.get(type_, 0.0), much)
+            # «La foto de los perros» asks for a photo; «el plan de la foto» only mentions one.
+            asked.types[type_] = max(asked.types.get(type_, 0.0), much if all(w in STOP for w, _, _ in found[:n]) else much / 3)
             weight = min(weight, 0.45)
         for place, _type in (kinds or {}).get(word, {}).items():
             asked.kinds[place] = 1.0
@@ -319,11 +321,15 @@ def ear(word: str) -> str:
 
 
 def near_misses(word: str) -> set[str]:
-    """Every string one slip away: a letter missing, extra, changed or swapped with the next."""
+    """Every string one slip away: a letter missing, extra, changed or swapped with the next. A short word has too many
+    neighbours that are words of their own («sart» is not «cart»): of five letters none is changed, of fewer nothing is."""
+    if len(word) < 5:
+        return set()
     letters = "abcdefghijklmnopqrstuvwxyz"
     cuts = [(word[:i], word[i:]) for i in range(len(word) + 1)]
-    out = {a + b[1:] for a, b in cuts if b} | {a + b[1] + b[0] + b[2:] for a, b in cuts if len(b) > 1}
-    out |= {a + c + b[1:] for a, b in cuts if b for c in letters} | {a + c + b for a, b in cuts for c in letters}
+    out = {a + b[1:] for a, b in cuts if b} | {a + b[1] + b[0] + b[2:] for a, b in cuts if len(b) > 1} | {a + c + b for a, b in cuts for c in letters}
+    if len(word) > 5:
+        out |= {a + c + b[1:] for a, b in cuts if b for c in letters}
     out.discard(word)
     return out
 

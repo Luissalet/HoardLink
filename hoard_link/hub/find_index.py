@@ -5,9 +5,9 @@ A thing is a row of ``docs`` (what a list shows of it), one row of the text inde
 part may have a vector. A search takes the best of three lists (words, meaning, and type with date), scores them together
 (:meth:`FindIndex.search`) and cuts the passage to show.
 
-Meaning is searched in two steps so it costs little memory and a few milliseconds: the sign of each number (48 bytes a
-part) picks some hundreds, and those are compared with the stored vector (one byte a number). numpy is only needed for
-that; without it, or without the encoder, words do all the work.
+Meaning costs some 390 bytes a passage and a few milliseconds: vectors are kept as one byte a number and compared all of
+them, or, when they are very many, those that a look at their first numbers picks. numpy is only needed for that; without
+it, or without the encoder, words do all the work.
 """
 
 from __future__ import annotations
@@ -29,9 +29,12 @@ from .find_words import RELATIONS, WORD, Asked, ear, low, near_misses, stem, ste
 PART = 480                      # characters of a passage
 MAX_PARTS = 80                  # passages of one thing that get a vector
 MAX_TEXT = 120_000              # characters of one thing that are indexed
+ALL, FIRST = 80_000, 6_000      # passages compared one by one; of more than that, how many a first look keeps
+BASE = 0.3                      # how close an unrelated thing is, when nothing says better
+SPAN = (0.4, 0.6)               # how much closer than an unrelated thing is close: at least, at most
 SOURCES = {"memory": 1, "listed": 2, "things": 3}
 IN_TITLE, IN_ABOUT, IN_BODY = 1.0, 0.8, 0.62
-W = {"words": 0.55, "meaning": 0.62, "type": 0.07, "kind": 0.05, "app": 0.14, "when": 0.16, "recent": 0.05, "whole": 0.08, "format": 0.03, "memory": -0.04, "picked": 0.3}
+W = {"words": 0.7, "meaning": 0.5, "type": 0.15, "kind": 0.05, "app": 0.14, "when": 0.16, "recent": 0.05, "whole": 0.08, "format": 0.03, "memory": -0.04, "picked": 0.3, "latest": 0.5}
 _BOUNDARY = re.compile(r"(?<=[.!?…:;»])\s+|\n+")
 _SPACE = re.compile(r"[ \t\r\f\v]+")
 _MARKUP = re.compile(r"<[^>\n]{1,200}>|[*_`#>|]{1,6}(?=\s|\w)|(?<=\w)[*_`]{1,3}|\[([^\]\n]{1,200})\]\([^)\n]{1,400}\)")
@@ -69,7 +72,7 @@ def _when(value: Any) -> float:
         return 0.0
 
 
-SCHEMA = 2                      # the user_version below
+SCHEMA = 3                      # the user_version below
 RETRY_S = 3600.0
 
 
@@ -84,7 +87,7 @@ class FindIndex:
         self._db = self._open()
         if self._db.execute("PRAGMA user_version").fetchone()[0] not in (0, SCHEMA):
             # Everything here is made from what the apps hold: another shape is made again, only what was picked stays.
-            for name in ("vocabulary", "words", "docs", "parts", "sounds", "meta"):
+            for name in ("vocabulary", "words", "docs", "parts", "sounds", "terms", "meta"):
                 self._db.execute(f"DROP TABLE IF EXISTS {name}")
         self._db.executescript("""
             PRAGMA journal_mode=WAL;
@@ -103,7 +106,8 @@ class FindIndex:
             CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, about, body, tokenize="unicode61 remove_diacritics 0", prefix='3');
             CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary USING fts5vocab(words, 'row');
             CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version=2;
+            PRAGMA user_version=3;
+            CREATE TABLE IF NOT EXISTS terms (term TEXT PRIMARY KEY) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS sounds (ear TEXT NOT NULL, term TEXT NOT NULL, PRIMARY KEY (ear, term)) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS picks (q TEXT NOT NULL, uri TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (q, uri)) WITHOUT ROWID;
         """)
@@ -112,6 +116,8 @@ class FindIndex:
         self._count: tuple[float, int] = (0.0, 0)
         self._vectors: Optional[dict[str, Any]] = None                # what is in memory of the vectors
         self._fresh: list[tuple[int, int, bytes]] = []                # added since they were read
+        self._usual: Optional[float] = None
+        self._told: set[str] = set()                                  # terms already in their table
         self._stale: set[int] = set()                                 # docs whose vectors in memory are no longer theirs
 
     def _open(self) -> sqlite3.Connection:
@@ -171,6 +177,7 @@ class FindIndex:
                 self._days(doc)
                 named = {w for w in stems(f"{values[3]} {values[5]}").split() if len(w) > 2 and not w.isdigit()}
                 self._db.executemany("INSERT OR IGNORE INTO sounds(ear, term) VALUES(?,?)", [(ear(w), w) for w in named])
+                self._terms(f"{stems(values[3])}{about}")
                 self._card(doc)
             self._db.commit()
         return done
@@ -185,6 +192,12 @@ class FindIndex:
         elif old[1] != text:
             self._db.execute("UPDATE parts SET text=?, vec=NULL WHERE id=?", (text, old[0]))
             self._stale.add(doc)
+
+    def _terms(self, said: str) -> None:
+        """Every word there is, in a table that answers fast whether a word exists (the one of FTS5 takes its time)."""
+        new = {w for w in said.split() if len(w) > 2 and not w.isdigit()} - self._told
+        self._db.executemany("INSERT OR IGNORE INTO terms(term) VALUES(?)", [(w,) for w in new])
+        self._told = new if len(self._told) > 200_000 else self._told | new
 
     def _days(self, doc: int) -> None:
         """The dates a thing says it is of: an invoice scanned today is still of November."""
@@ -211,7 +224,9 @@ class FindIndex:
                 self._db.execute("DELETE FROM parts WHERE doc=? AND n>0", (doc,))
                 self._db.executemany("INSERT INTO parts(doc, n, at, text, vec) VALUES(?,?,?,?,?)", [(doc, n + 1, at, t, kept.get(t)) for n, (at, t) in enumerate(cut[:MAX_PARTS])])
                 self._stale.add(doc)
-                self._db.execute("UPDATE words SET body=? WHERE rowid=?", (stems(text), doc))
+                said = stems(text)
+                self._db.execute("UPDATE words SET body=? WHERE rowid=?", (said, doc))
+                self._terms(said)
                 self._days(doc)
                 self._card(doc)
             self._db.execute("UPDATE docs SET read_rev=?, tried=? WHERE id=?", (revision, time.time(), doc))
@@ -248,10 +263,10 @@ class FindIndex:
     def clear(self) -> None:
         """Forget everything but what the person picked."""
         with self._read_lock, self._lock:
-            for table in ("parts", "words", "docs", "sounds", "meta"):
+            for table in ("parts", "words", "docs", "sounds", "terms", "meta"):
                 self._db.execute(f"DELETE FROM {table}")
             self._db.commit()
-            self._vectors, self._fresh, self._stale, self._count = None, [], set(), (0.0, 0)
+            self._vectors, self._fresh, self._stale, self._count, self._told = None, [], set(), (0.0, 0), set()
 
     def picked(self, q: str, uri: str) -> None:
         """Somebody opened this thing after asking for that: next time it goes first."""
@@ -329,7 +344,7 @@ class FindIndex:
                 width = len(rows[0][2]) if rows else 384
                 rows = [r for r in rows if len(r[2]) == width]
                 small = np.frombuffer(b"".join(r[2] for r in rows), dtype=np.int8).reshape(len(rows), width) if rows else np.zeros((0, width), np.int8)
-                held = self._vectors = {"part": np.array([r[0] for r in rows], np.int64), "doc": np.array([r[1] for r in rows], np.int64), "small": small, "bits": self._signs(small)}
+                held = self._vectors = {"part": np.array([r[0] for r in rows], np.int64), "doc": np.array([r[1] for r in rows], np.int64), "small": small, **self._shapes(small)}
             elif self._fresh or self._stale:
                 keep = ~np.isin(held["doc"], np.array(list(self._stale), np.int64)) if self._stale else np.ones(len(held["doc"]), bool)
                 fresh, self._fresh = self._fresh, []
@@ -344,54 +359,71 @@ class FindIndex:
                     return self.warm()
                 held = self._vectors = {"part": np.concatenate([held["part"][keep], np.array([r[0] for r in added], np.int64)]),
                                         "doc": np.concatenate([held["doc"][keep], np.array([r[1] for r in added], np.int64)]),
-                                        "small": np.concatenate([held["small"][keep], small]), "bits": np.concatenate([held["bits"][keep], self._signs(small)])}
+                                        "small": (both := np.concatenate([held["small"][keep], small])), **self._shapes(both)}
             return len(held["part"])
 
-    @staticmethod
-    def _signs(small: Any) -> Any:
+    def _shapes(self, small: Any) -> dict[str, Any]:
+        """What :meth:`near` needs beside the vectors: their lengths and, when they are many, a short copy."""
         import numpy as np
-        packed = np.packbits(small > 0, axis=1)
-        wide = (packed.shape[1] + 7) // 8 * 8
-        return np.pad(packed, ((0, 0), (0, wide - packed.shape[1]))).view(np.uint64) if len(small) else np.zeros((0, wide // 8), np.uint64)
+        short = np.ascontiguousarray(small[:, :128]) if len(small) > ALL else None
+        return {"size": self._sizes(small), "short": short, "short_size": self._sizes(short) if short is not None else None}
+
+    @staticmethod
+    def _sizes(small: Any) -> Any:
+        """The length of each stored vector."""
+        import numpy as np
+        out = np.empty(len(small), np.float32)
+        for start in range(0, len(small), 20_000):
+            some = small[start:start + 20_000].astype(np.float32)
+            out[start:start + 20_000] = np.sqrt(np.einsum("ij,ij->i", some, some))
+        return np.maximum(out, 1.0)
 
     def cool(self) -> None:
         with self._lock:
             self._vectors, self._fresh, self._stale = None, [], set()
 
-    def near(self, vector: Any, count: int = 120, docs: Optional[Any] = None) -> tuple[dict[int, tuple[float, int]], float]:
-        """``{doc: (closeness, part)}`` of the things nearest in meaning, and the closeness of a thing that has nothing to do."""
+    def near(self, vector: Any, count: int = 120, docs: Optional[Any] = None, also: Iterable[int] = ()) -> tuple[dict[int, tuple[float, int]], float]:
+        """``{doc: (closeness, part)}`` of the things nearest in meaning and of those in ``also``, and the closeness of a thing that has
+        nothing to do. Every passage is compared, up to :data:`ALL`; with more, their first 128 numbers (the model keeps what matters
+        most there) say which ones are."""
         import numpy as np
+        from .. import encoder
         self.warm()
         held = self._vectors
         if held is None or not len(held["part"]):
             return {}, 0.0
-        small, part, doc, bits = held["small"], held["part"], held["doc"], held["bits"]
+        doc, rows = held["doc"], None
         if docs is not None:
-            chosen = np.flatnonzero(np.isin(doc, docs))
-            small, part, doc, bits = small[chosen], part[chosen], doc[chosen], bits[chosen]
-            if not len(part):
+            rows = np.flatnonzero(np.isin(doc, docs))
+            if not len(rows):
                 return {}, 0.0
-        first = min(len(part), max(700, count * 6))
-        if len(part) > first:
-            asked = self._signs((np.asarray(vector)[None] > 0).astype(np.int8))[0]
-            count_bits = getattr(np, "bitwise_count", None)
-            away = count_bits(bits ^ asked).sum(1, dtype=np.uint16) if count_bits else np.unpackbits((bits ^ asked).view(np.uint8), axis=1).sum(1, dtype=np.uint16)
-            rows = np.argpartition(away, first)[:first]
-            usual = np.median(away)
-            base = math.cos(math.pi * float(usual) / small.shape[1])
+        elif len(doc) > ALL:
+            rough = encoder.products(held["short"], np.asarray(vector)[:128]) / held["short_size"]
+            rows = np.argpartition(-rough, FIRST)[:FIRST]
+            named = np.array(sorted(also), np.int64)
+            if len(named):
+                rows = np.union1d(rows, np.flatnonzero(np.isin(doc, named)))
+        small = held["small"] if rows is None else held["small"][rows]
+        close = encoder.products(small, vector) / (held["size"] if rows is None else held["size"][rows])
+        at = np.arange(len(doc)) if rows is None else rows
+        # An unrelated thing is the middle of them all; of a few picked ones, what was measured over everything last.
+        if rows is None:
+            self._usual = base = float(np.median(close))
         else:
-            rows, base = np.arange(len(part)), None
-        picked = small[rows].astype(np.float32)
-        close = picked @ np.asarray(vector, np.float32) / np.maximum(np.linalg.norm(picked, axis=1), 1e-6)
-        if base is None:
-            base = float(np.median(close))
+            base = self._usual if docs is None and self._usual is not None else min(BASE, float(np.median(close)))
         out: dict[int, tuple[float, int]] = {}
-        for i in np.argsort(-close):
-            d = int(doc[rows[i]])
+        best = np.argpartition(-close, min(len(close) - 1, count * 12))[:count * 12]
+        for i in best[np.argsort(-close[best])]:
+            d = int(doc[at[i]])
             if d not in out:
-                out[d] = (float(close[i]), int(part[rows[i]]))
+                out[d] = (float(close[i]), int(held["part"][at[i]]))
                 if len(out) >= count:
                     break
+        others = np.array([d for d in also if d not in out], np.int64)
+        for i in np.flatnonzero(np.isin(doc[at], others)) if len(others) else ():
+            d = int(doc[at[i]])
+            if d not in out or close[i] > out[d][0]:
+                out[d] = (float(close[i]), int(held["part"][at[i]]))
         return out, base
 
     # -- the search -----------------------------------------------------------------------------------------------------------
@@ -410,6 +442,13 @@ class FindIndex:
             out.update(self._reader.execute(f"SELECT term, doc FROM vocabulary WHERE term IN ({','.join('?' * len(block))})", block).fetchall())
         return out
 
+    def _existing(self, some: Iterable[str]) -> list[str]:
+        some, out = list(some), []
+        for i in range(0, len(some), 800):
+            block = some[i:i + 800]
+            out += [r[0] for r in self._reader.execute(f"SELECT term FROM terms WHERE term IN ({','.join('?' * len(block))})", block)]
+        return out
+
     def _widen(self, asked: Asked) -> dict[str, int]:
         """Slips of the fingers and words still being typed; how many things have each word."""
         have = self._known_words(w for t in asked.terms for w in t.ways)
@@ -422,7 +461,7 @@ class FindIndex:
                         term.ways[other] = 0.75 if not have.get(term.root) else 0.5
                         have[other] = docs
             if not have.get(term.root) and len(term.root) >= 4 and not term.root.isdigit() and not any(v >= 0.7 and have.get(w) for w, v in term.ways.items()):
-                close = self._known_words({stem(w) for w in near_misses(term.word)} | near_misses(term.root)) if len(term.word) <= 24 else {}
+                close = self._known_words(self._existing(near_misses(term.root)) if len(term.word) <= 24 else ())
                 close.update(self._heard(term))
                 for other, docs in sorted(close.items(), key=lambda p: -p[1])[:4]:
                     if len(other) >= 3:
@@ -485,7 +524,7 @@ class FindIndex:
             if where:
                 import numpy as np
                 only = np.array([r[0] for r in db.execute(f"SELECT id FROM docs WHERE 1{clause}", args)], np.int64)
-            close, base = self.near(vector, 120, only)
+            close, base = self.near(vector, 120, only, found)
         picks = {doc: n for doc, n in db.execute(f"SELECT docs.id, picks.n FROM picks JOIN docs ON docs.uri=picks.uri WHERE picks.q=?{clause}", (stems(asked.text).strip(), *args))}
         pool = dict.fromkeys([*found, *close, *picks])
         if asked.when or asked.types or asked.kinds or asked.apps or asked.latest or where or not asked.terms:
@@ -517,7 +556,7 @@ class FindIndex:
             weights.append(term.weight * rarity(n) if n else term.weight * rarity(0) * 0.55)
         whole = sum(weights) or 1.0
         top = max([c for c, _ in close.values()], default=0.0)
-        span = max(0.25, min(0.55, top - base)) if close else 1.0
+        span = max(SPAN[0], min(SPAN[1], top - base)) if close else 1.0
         now = datetime(today.year, today.month, today.day, tzinfo=timezone.utc).timestamp()
         ranked = []
         for doc, d in docs.items():
@@ -559,8 +598,14 @@ class FindIndex:
             if d["source"] == "memory":
                 score += W["memory"]
             age = max(0.0, (now - d["at"]) / 86400.0) if d["at"] else 2000.0
-            score += (W["recent"] * (3.0 if asked.latest else 1.0)) * 0.5 ** (age / (45.0 if asked.latest else 240.0))
+            score += W["recent"] * 0.5 ** (age / 240.0)
             ranked.append((score, doc, by_words, by_meaning, part, hit))
+        if asked.latest and ranked:
+            # «La última factura»: among those that have what was asked, the newest.
+            enough = 0.9 * max(r[2] for r in ranked)
+            newest = sorted((r for r in ranked if r[2] >= enough), key=lambda r: -docs[r[1]]["at"])
+            place = {r[1]: n for n, r in enumerate(newest)}
+            ranked = [(r[0] + W["latest"] * 0.8 ** place[r[1]], *r[1:]) if r[1] in place else r for r in ranked]
         ranked.sort(key=lambda r: (-r[0], -docs[r[1]]["at"]))
         best = ranked[0][0]
         floor = max(0.16 if asked.terms else 0.0, best * 0.42)
@@ -585,7 +630,9 @@ class FindIndex:
         if chosen is None:
             return None
         n, at, text = chosen
-        spots = [(m.start(), m.end(), ways[stem(m.group())]) for m in WORD.finditer(fold(text)) if stem(m.group()) in ways]
+        even = low(text)
+        even = even if len(even) == len(text) else fold(text)              # each letter in its place
+        spots = [(m.start(), m.end(), ways[stem(m.group())]) for m in WORD.finditer(even) if stem(m.group()) in ways]
         size, start = 210, 0
         if len(text) > size:
             if spots:

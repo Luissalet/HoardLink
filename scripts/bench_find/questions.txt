@@ -1,0 +1,100 @@
+el pdf del seguro que me mandaron en otoño|k1
+la escena donde Inés miente|w1
+esa web de faros|i1
+seguro del coche|k2
+recibo luz último|k3
+factura luz octubre|k4
+lo del gas|k5
+el contrato del piso|k6
+cuándo pasa la revisión el coche|k7
+la carta de hacienda que hay que contestar|k8
+garantia labadora|k9,o3
+cuando me torcí el pie|k10
+análisis hierro bajo|k11
+la multa de agosto|k12
+presupuestos del baño|k13,k14
+el presupuesto del baño más barato, el de Garmendia|k13
+papel del padrón|k15
+lo que me costó el embrague|l1
+dentista|l2
+restaurante del aniversario|l3
+cuánto pagué por el tren a Portugal|l4
+la cuota del gym|l5
+dinero que me devolvieron de las zapatillas|l7
+la vacuna del gato|l8
+capítulo de la tormenta|w2,b2
+donde entierran a la madre|w3
+el que hace trampas a las cartas|w4,w6
+personaje con dientes de oro|w6
+la cicatriz de Inés|w5
+finales posibles de la novela del faro|w7
+la planta que crece en la nave espacial|w8
+cuando se rebelan contra la capitana|w9
+el bar del loro|w10
+beso entre las sardinas|w11
+cómo curar una sartén de acero|i2
+no se pega la primera capa|i3
+que ver en lisboa|i4,h3
+artículo sobre json en sqlite|i5
+bichos en las tomateras|i6
+dormir poco y olvidar cosas|i7
+speculative decoding|i8
+la frase esa de que un diálogo es una pelea|i9
+video de relojes|i10
+caja del sensor la última|v1
+la pieza que se derritió al sol|v2
+colgador de los cascos|v3
+el dragón que impriní en marzo|v4
+macetero que se riega solo|v5
+tirador cocina|v6
+el muelle con la barca|v7
+figura de zorro|v8
+presentación para el consejo|c1
+diapositivas de modelos pequeños|c2
+la presentación de arranque con Marta|c3
+qué dijo el proveedor del precio|t1
+reunión donde quitamos el carrusel|t2
+lo que hablé con el casero de la caldera|t3
+correcciones que me dieron en la tutoría|t4
+la nota de voz del relojero|b1
+audio del capítulo de la tormenta|b2
+foto de los perros en la playa|d1
+la foto de la paella|d2
+puente nevado|d3
+fotos del cumple de mi hermana|d4
+pantallazo azul|d5
+dónde está el filamento negro|h1
+cuándo llegó la silla|h2
+viaje de fin de año|h3
+las vacaciones de verano|h4
+aviso de la gráfica barata|h5
+dónde guardé el taladro|o1
+la tienda de acampar|o2
+sangrar radiadores|o4
+libro que le dejé a Beatriz|o5
+receta de lentejas|r1
+algo vegetariano con garbanzos|r2
+el bizcocho de limon|r3
+sopa japonesa de fideos|r4
+teléfono del casero|p2
+alergias de Marta|p1
+quién me lleva lo legal|p4
+la fisio|p5
+qué le regalo a mi hermana|p6
+apuntes bayes|y1
+examen de machine learning|y2
+tarjetas de portugués|y3
+temperaturas terraza|n1
+hoja de gastos del coche|n2
+a qué hora gasto más electricidad|n3
+el juego del bucle temporal|g1
+juegos para el viaje en tren|g3
+la oferta de Valencia en remoto|j1
+datasheet humedad|a2
+placas solares de la comunidad|a3
+colores para la web de Marta|x1
+informe de la panadería|q1
+cafeterías de especialidad|q2
+qué toca imprimir esta semana|e1
+el vídeo de la bailarina|f1
+la clave del wifi|z2

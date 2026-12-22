@@ -174,6 +174,25 @@ def test_meaning_finds_what_words_do_not(index):
     assert not any(h["uri"].endswith("/x") for h in index.search(asked, toy.encode(["coche"])[0], today=TODAY)["hits"][:1])
 
 
+def test_what_words_found_is_measured_by_its_meaning_too(index):
+    """However far down it is among the nearest: without its closeness it would lose to anything vaguely alike."""
+    np = pytest.importorskip("numpy")
+    toy = Toy()
+    index.put([_row(f"hoard://daguerre/photo/{i}", "coche rojo", f"n{i}") for i in range(300)] + [_row("hoard://kafka/document/x", "coche automovil itv taller seguro papeles revisión")])
+    index.use_model(toy.id)
+    while some := index.bare(256):
+        index.set_vectors(some, toy.encode([t for _, _, t in some]))
+    vector = toy.encode(["coche rojo"])[0]
+    far = index._reader.execute("SELECT id FROM docs WHERE uri LIKE '%/x'").fetchone()[0]
+    near, usual = index.near(vector, 20)
+    assert far not in near and len(near) == 20
+    with_it, _ = index.near(vector, 20, also=[far])
+    assert 0 < with_it[far][0] < min(c for c, _ in near.values()) and usual <= max(c for c, _ in near.values())
+    exact = [float(np.dot(toy.encode([t])[0], vector)) for t in ("coche rojo. n7",)]
+    got = [c for d, (c, _) in index.near(vector, 400)[0].items() if index._reader.execute("SELECT summary FROM docs WHERE id=?", (d,)).fetchone()[0] == "n7"]
+    assert abs(got[0] - exact[0]) < 0.02
+
+
 # ---- the facet --------------------------------------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -182,6 +201,7 @@ def family(tmp_path, monkeypatch):
     from hoard_link.hub.core import Hub
     from .conftest import free_port
     monkeypatch.setattr(encoder, "installed", lambda which=None: False)
+    monkeypatch.setattr(encoder, "load", lambda which=None: None)
     folder = tmp_path / "apps"
     reader, slides = App("reader", folder / "reader", READER), App("slides", folder / "slides", SLIDES)
     hub = Hub(HubConfig(data_dir=str(tmp_path / "hub"), port=free_port(), roots=[str(folder)], jobs_enabled=False))

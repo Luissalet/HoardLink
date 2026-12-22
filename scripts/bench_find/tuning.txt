@@ -1,0 +1,63 @@
+la póliza de la casa|k1
+factura noviembre luz|k3
+el alquiler lo que firmé|k6
+esguince|k10
+analítica de septiembre|k11
+sanción por aparcar|k12
+presupuesto con mueble de lavabo|k14
+liquidación de la renta|k8
+pago del taller en noviembre|l1
+suscripción de la nube|l6
+veterinaria|l8
+Inés esconde una carta|w1
+el vestido rojo en el entierro|w3
+el farero sube las escaleras|w2
+contrabandista cojo|w6
+capítulo del motín|w9
+taberna del puerto|w10
+la protagonista se va en barco|w7
+pulgones|i6
+la web de cocina de la sartén|i2
+artículo de la siesta|i7
+guía lisboa|i4
+carcasa v2|v2
+lo que imprimí para mi mesa de los auriculares|v3
+maceta|v5
+diorama|v7
+slides del consejo|c1
+acuerdos con el proveedor de sensores|t1
+qué dijo Marta del menú|t2
+nota de voz cuento|b1
+atardecer con perros|d1
+gente brindando|d2
+la abuela con la guitarra|d4
+paquete de correos que llega esta semana|h1
+hotel en Alfama|h3
+apartamento en Zahara|h4
+lavadora|o3,k9
+piqueta|o2
+lentejas|r1
+receta sin carne|r2
+cumpleaños de Lucía|d4,p3
+abogado|p4
+ejercicios tobillo|p5
+regularización L1|y2
+gastos de gasolina|n2
+silksong|g2
+outer wilds|g1
+carta para el museo|j2
+regulador 3.3|e2
+placa esp32|e3
+cuadro eléctrico|x2
+derrama del portal|a3
+biblioteca propuesta|u1
+factura de Marta cobrada|u2
+frenos de la bici|z1
+entrevista qué decir|z4
+polillas|z3
+la bailarina vestido|f2
+combate de agua|s1
+fotografiar piezas|m1
+los recuerdos de cuando mi hermana era pequeña|z3
+que ve la gente en la tienda online|m2
+el sitio donde vive el casero|p2
