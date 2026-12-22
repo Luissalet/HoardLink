@@ -72,7 +72,7 @@
 // A day of a journey, or any chapter with a picture and a column of facts.
 #let side-column(d, a) = {
   let sans(b, ..k) = text(font: d.head-font, size: d.em * 0.8, hyphenate: false, number-type: "lining", ..k, b)
-  set par(justify: false, first-line-indent: 0pt, leading: 0.28em)
+  set par(justify: false, first-line-indent: 0pt, leading: 0.28em, spacing: 0.4em)
   set text(top-edge: 0.74em, bottom-edge: -0.24em)
   if get(a, "date") != none { sans(weight: 600, inline(d, a.date)); parbreak() }
   if get(a, "place") != none { sans(inline(d, a.place)); parbreak() }

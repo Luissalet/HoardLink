@@ -246,13 +246,16 @@
   let hair = 0.4pt + d.ink
   settle-figure(d, b, on-grid(d, above: 0, min: 1, { mark(get(b, "id"), kind: "table"); set par(justify: false, first-line-indent: 0pt)
     set text(size: d.em * 0.9, hyphenate: false, top-edge: 0.72em, bottom-edge: -0.28em, number-type: "lining", number-width: "tabular")
-    v(d.L * 0.6)
-    if get(b, "caption") != none { small(d, inline(d, b.caption)); v(0.4em) }
-    align(center, table(columns: n, stroke: none, inset: (x: 0.7em, y: 0.32em), align: (x, y) => (left: left, right: right, center: center).at(get(b, "align", default: ()).at(x, default: "left")),
+    let make(columns) = table(columns: columns, stroke: none, inset: (x, y) => (left: if x == 0 { 0pt } else { 0.7em }, right: if x == n - 1 { 0pt } else { 0.7em }, y: 0.32em),
+      align: (x, y) => (left: left, right: right, center: center).at(get(b, "align", default: ()).at(x, default: "left")),
       table.hline(stroke: 0.7pt + d.ink),
       ..if head != none { (table.header(..head.map(c => sc(d, inline(d, c)))), table.hline(stroke: hair)) },
       ..rows.map(r => r.map(c => inline(d, c)) + range(n - r.len()).map(_ => [])).flatten(),
-      table.hline(stroke: 0.7pt + d.ink)))
+      table.hline(stroke: 0.7pt + d.ink))
+    v(d.L * 0.95)
+    if get(b, "caption") != none { small(d, inline(d, b.caption)); v(0.4em) }
+    // A table nearly as wide as the text takes its whole measure; a small one keeps its own.
+    layout(size => { let own = make(n); let w = measure(own).width; if n > 1 and w > size.width * 0.68 and w <= size.width { make((1fr,) + (auto,) * (n - 1)) } else { own } })
     v(d.L * 0.6) }))
 }
 
