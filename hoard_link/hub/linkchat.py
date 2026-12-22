@@ -42,7 +42,7 @@ from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from .. import _chat_timing, where
+from .. import _chat_timing, modelq, where
 from ..types import CAPABILITIES
 from .config import HubConfig
 
@@ -154,6 +154,8 @@ class ChatRequest:
     tool_choice: Any = None
     chat_template_kwargs: Optional[dict[str, Any]] = None
     model: Optional[str] = None
+    said: dict[str, Any] = dataclasses.field(default_factory=dict)       # what it said for the model's queue (hoard_link/modelq.py)
+    request_id: str = ""
 
 
 @_chat_timing.measure("parse_request")
@@ -251,7 +253,17 @@ def parse_request(body: Any) -> ChatRequest:
     ctk = body.get("chat_template_kwargs")
     if ctk is not None and not isinstance(ctk, dict):
         raise BadRequest("chat_template_kwargs must be an object")
-    return ChatRequest(messages=messages, capability=capability, images=images, json_mode=json_mode, schema=schema,
+    said = {k: body[k] for k in ("task", "need", "turn", "due", "work", "fresh", "title") if body.get(k) not in (None, "")}
+    if said.get("need", "back") not in modelq.NEEDS:
+        raise BadRequest(f"need must be one of {', '.join(modelq.NEEDS)}")
+    if any(not isinstance(said.get(k, ""), str) or len(said.get(k, "")) > 200 for k in ("task", "turn", "work", "title")):
+        raise BadRequest("task, turn, work and title are strings of at most 200 characters")
+    if isinstance(said.get("due", 0), bool) or not isinstance(said.get("due", 0), (int, float)):
+        raise BadRequest("due must be a time in seconds since 1970")
+    request_id = body.get("request_id")
+    if request_id is not None and (not isinstance(request_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:-]{1,80}", request_id)):
+        raise BadRequest("request_id must be 1 to 80 letters, digits or _.:-")
+    return ChatRequest(said=said, request_id=request_id or "", messages=messages, capability=capability, images=images, json_mode=json_mode, schema=schema,
                        effort=effort, max_tokens=max_tokens, temperature=temperature, timeout_s=timeout_s,
                        idle_timeout_s=min(float(idle), MAX_TIMEOUT_S), tools=tools, tool_choice=body.get("tool_choice"),
                        chat_template_kwargs=ctk, model=model)
@@ -267,6 +279,21 @@ def _model_receipt(req: ChatRequest, payload: dict[str, Any]) -> dict[str, Any]:
         return payload
     return {**payload, "requested_model": req.model,
             "resolved_model": payload.get("resolved_model", payload.get("model"))}
+
+
+def _said(req: ChatRequest) -> dict[str, Any]:
+    """What goes to ``link.chat`` for the queue; the turn and the title travel around it."""
+    return {k: req.said[k] for k in ("task", "need", "due", "work", "fresh") if k in req.said}
+
+
+def _around(req: ChatRequest) -> Any:
+    return modelq.said(turn=req.said.get("turn"), title=req.said.get("title"))
+
+
+def _in_words(exc: BaseException) -> dict[str, Any]:
+    """What the queue says when it cannot be now, for whoever is going to show it."""
+    out = {k: getattr(exc, k, None) for k in ("es", "en", "back_at", "retry_after")}
+    return {k: v for k, v in out.items() if v not in (None, "")}
 
 
 def _file_revision(path):
@@ -384,6 +411,7 @@ class LinkService:
         self._placement = placement
         self._now = now
         self.gate = Gate(int(config.link_chat_concurrency or 2))
+        self._wide = Gate(64)              # to the family's queue: the order is decided there, where everybody is seen
         self._links: dict[str, Any] = {}
         self._links_lock = threading.Lock()
         self._shared_client = None
@@ -597,21 +625,29 @@ class LinkService:
         return out
 
     # -- chat -----------------------------------------------------------------
+    @staticmethod
+    def _to_the_queue(req: ChatRequest) -> bool:
+        """Whether this call ends in the family's model queue, which has its own order and says how long it takes."""
+        row = modelq.remembered() if req.capability == "llm" else None
+        return row is not None and req.model in (None, row["model"])
+
     def stream_chat(self, app: str, body: Any, *, disconnected: Optional[Callable[[], bool]] = None,
                     heartbeat_s: float = 5.0):
         """SSE event iterator. Closing it cancels upstream and withdraws its FIFO ticket."""
-        from ..errors import BackendError, InvalidModel, Unavailable
+        from ..errors import BackendError, InvalidModel, ModelAway, ModelStopped, Unavailable
 
         req = parse_request(body)
         started = time.monotonic()
         deadline = started + req.timeout_s
-        request_id = uuid.uuid4().hex
+        request_id = req.request_id or uuid.uuid4().hex
+        queued = self._to_the_queue(req)
+        gate = self._wide if queued else self.gate
         seq = 0
         phase = "queued"
         partial = {"text": [], "reasoning": []}
         tool_deltas = []
         meta = {}
-        ticket = self.gate.enqueue()
+        ticket = gate.enqueue()
         acquired = False
         future = None
         cancelled, entered, cleaned = threading.Event(), threading.Event(), threading.Event()
@@ -623,7 +659,7 @@ class LinkService:
             nonlocal released
             with release_lock:
                 if acquired and not released:
-                    self.gate.release()
+                    gate.release()
                     released = True
 
         def event(value):
@@ -660,12 +696,13 @@ class LinkService:
                 left = deadline - time.monotonic()
                 if left <= 0:
                     raise TimeoutError("total timeout before generation")
-                async with asyncio.timeout_at(deadline):
+                # What it waits in the model's queue is not time of the call: there, link.stream_chat keeps the time.
+                async with asyncio.timeout_at(None if queued else deadline):
                     async with aclosing(link.stream_chat(messages, images=req.images or None,
                             max_tokens=req.max_tokens, temperature=req.temperature, capability=req.capability,
                             response_format=fmt, effort=req.effort, timeout=left,
                             idle_timeout=req.idle_timeout_s, tools=req.tools, tool_choice=req.tool_choice,
-                            **({"model": req.model} if req.model is not None else {}),
+                            **_said(req), **({"model": req.model} if req.model is not None else {}),
                             **({"chat_template_kwargs": req.chat_template_kwargs} if req.chat_template_kwargs is not None else {}))) as stream:
                         async for item in stream:
                             if cancelled.is_set():
@@ -700,13 +737,15 @@ class LinkService:
                     code = "timeout"
                 elif isinstance(exc, InvalidModel):
                     code = "invalid_model"
+                elif isinstance(exc, (ModelAway, ModelStopped)):
+                    code = "model_away" if isinstance(exc, ModelAway) else "stopped"
                 elif isinstance(exc, Unavailable):
                     code = "gpu_busy" if any("GPU busy" in r for r in exc.reasons) else "no_model"
                 release()
                 await put({"type": "error", "ok": False, "error": code, "detail": str(exc)[:300],
                            "timeout_kind": ("inactivity" if "inactivity" in str(exc) else "total") if code == "timeout" else None,
                            "partial": bool(partial["text"] or partial["reasoning"] or tool_deltas),
-                           "tool_call_deltas": tool_deltas, "backend_status": exc.status if isinstance(exc, BackendError) else None,
+                           "tool_call_deltas": tool_deltas, "backend_status": exc.status if isinstance(exc, BackendError) else None, **_in_words(exc),
                            **_endpoint_receipt(exc), **{k: "".join(v) for k, v in partial.items()}, **meta})
             finally:
                 release()
@@ -724,17 +763,18 @@ class LinkService:
                                 "detail": "the total time ran out in the queue", "partial": False}
                     yield event(terminal)
                     return
-                if self.gate.take(ticket):
+                if gate.take(ticket):
                     break
                 if seq == 0 or now - last_heartbeat >= heartbeat_s:
                     last_heartbeat = now
                     yield event({"type": "status" if seq == 0 else "heartbeat", "state": "queued",
-                                 "active": self.gate.active, "queued": self.gate.waiting, "upstream_activity": False})
+                                 "active": gate.active, "queued": gate.waiting, "upstream_activity": False})
                 time.sleep(0.05)
             acquired = True
             queued_ms = int((time.monotonic() - started) * 1000)
             yield event({"type": "status", "state": "starting", "queued_ms": queued_ms})
-            future = asyncio.run_coroutine_threadsafe(run(), self._ensure_loop())
+            with _around(req):
+                future = asyncio.run_coroutine_threadsafe(run(), self._ensure_loop())
             last_heartbeat = time.monotonic()
             while True:
                 if disconnected and disconnected():
@@ -757,7 +797,7 @@ class LinkService:
                     break
         finally:
             cancelled.set()
-            self.gate.withdraw(ticket)
+            gate.withdraw(ticket)
             if future is not None and not cleaned.is_set():
                 future.cancel()
                 if entered.is_set():
@@ -778,23 +818,25 @@ class LinkService:
             self._record(app, cap, False, started, None, "bad_request")
             return 400, {"ok": False, "error": "bad_request", "detail": str(exc)}
         deadline = started + req.timeout_s
-        if not self.gate.acquire(req.timeout_s):
+        gate = self._wide if self._to_the_queue(req) else self.gate
+        if not gate.acquire(req.timeout_s):
             self._record(app, req.capability, False, started, None, "timeout")
             return 504, _model_receipt(req, {"ok": False, "error": "timeout",
                          "detail": f"waited {req.timeout_s:.0f}s in the queue behind other model calls "
-                                   f"(link_chat_concurrency={self.gate.limit})"})
+                                   f"(link_chat_concurrency={gate.limit})"})
         try:
-            status, payload = self._run(app, req, started, deadline)
+            with _around(req):
+                status, payload = self._run(app, req, started, deadline)
         except Exception as exc:  # noqa: BLE001
             status, payload = 500, {"ok": False, "error": "internal", "detail": f"{type(exc).__name__}: {exc}"[:300]}
         finally:
-            self.gate.release()
+            gate.release()
         self._record(app, req.capability, bool(payload.get("ok")), started, payload.get("model"),
                      None if payload.get("ok") else str(payload.get("error")))
         return status, _model_receipt(req, payload)
 
     def _run(self, app: str, req: ChatRequest, started: float, deadline: float) -> tuple[int, dict[str, Any]]:
-        from ..errors import BackendError, InvalidModel, Unavailable
+        from ..errors import BackendError, InvalidModel, ModelAway, ModelStopped, Unavailable
 
         left = deadline - time.monotonic()
         if left <= 0:
@@ -817,7 +859,7 @@ class LinkService:
                         raise TimeoutError("total timeout")
                     return await link.chat(messages, images=req.images or None, max_tokens=req.max_tokens,
                                            temperature=req.temperature, capability=req.capability,
-                                           response_format=fmt, effort=req.effort, timeout=remaining,
+                                           response_format=fmt, effort=req.effort, timeout=remaining, **_said(req),
                                            **({"model": req.model} if req.model is not None else {}),
                                            **({"chat_template_kwargs": req.chat_template_kwargs} if req.chat_template_kwargs is not None else {}))
                 except BackendError as exc:
@@ -829,10 +871,14 @@ class LinkService:
             raise last
 
         try:
+            # Whoever asks for the whole answer at once does not hear its place in the queue: for them, waiting is time too.
             fut = asyncio.run_coroutine_threadsafe(asyncio.wait_for(go(), left), self._ensure_loop())
             res = fut.result(left + 5)
         except InvalidModel as exc:
             return 400, {"ok": False, "error": "invalid_model", "detail": str(exc)}
+        except (ModelAway, ModelStopped) as exc:
+            return (503 if isinstance(exc, ModelAway) else 409), {"ok": False, "error": "model_away" if isinstance(exc, ModelAway) else "stopped",
+                                                                  "detail": str(exc), **_in_words(exc)}
         except Unavailable as exc:
             detail = "; ".join(exc.reasons) or str(exc)
             if any("GPU busy" in r for r in exc.reasons):

@@ -240,6 +240,9 @@ def call_app(app: App, tool: str, arguments: Optional[dict[str, Any]] = None, *,
     trace_header = trace.current_header() if trace.loopback(app.url) else None
     if trace_header:
         headers[trace.HEADER] = trace_header
+    from .. import modelq
+    waits_for = modelq.passing()
+    headers.update(waits_for)
     status, body = _post(app.url + "/api/agent/call", payload, token, timeout, headers)
     contract = "shared"
     if not shared_only and status == 404 and _missing_route(body):
@@ -247,9 +250,9 @@ def call_app(app: App, tool: str, arguments: Optional[dict[str, Any]] = None, *,
         contract = "per-tool"
         path = app.url + f"/api/agent/{tool}"
         if trace_header:
-            status, body = _post(path, args, token, timeout, {trace.HEADER: trace_header})
+            status, body = _post(path, args, token, timeout, {trace.HEADER: trace_header, **waits_for})
         else:
-            status, body = _post(path, args, token, timeout)
+            status, body = _post(path, args, token, timeout, waits_for)
     ms = int((time.monotonic() - t0) * 1000)
     if status is None:
         failure = body if isinstance(body, dict) else {}

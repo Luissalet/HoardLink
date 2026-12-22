@@ -41,6 +41,26 @@ export const TRACE_HEADER = "X-Hoard-Trace";
 const ROOT_PARENT = "0".repeat(32);
 const traceContext = new AsyncLocalStorage();
 
+/** Who waits for each call to the model (hoard-commons/fam-modelq.js, docs/commons/model-queue.md). One for the whole process. */
+export const modelQueue = (globalThis[Symbol.for("hoard.modelq")] ||= {
+  NEEDS: ["person", "sight", "due", "back", "night"], TURN: /^[a-z0-9-]{1,20}\.[a-z0-9._-]{1,60}\.\d{9,11}\.[A-Za-z0-9]{6,40}$/, store: new AsyncLocalStorage(), calls: new Map(),
+  newTurn(how = "page", app = "") { return `${String(how).toLowerCase().replace(/[^a-z0-9-]+/g, "-").slice(0, 20) || "page"}.${String(app || "app").toLowerCase().replace(/[^a-z0-9_-]+/g, "-")}.${Math.floor(Date.now() / 1000)}.${randomBytes(4).toString("hex")}`; },
+  said(more = {}) { const { where, ...c } = { ...this.store.getStore(), ...Object.fromEntries(Object.entries(more).filter(([, v]) => v !== undefined && v !== null && v !== "")) }; if (where && !c.task) c.task = where; return c; },
+  need(c = this.said()) {
+    if (c.turn && (!c.need || c.need === "person")) return Date.now() / 1000 - Number(c.turn.split(".")[2]) <= 900 ? "person" : "sight";
+    return c.need === "person" ? "sight" : c.need || (c.due ? "due" : "back");
+  },
+  headers(more, app) {
+    const c = this.said(more); const plain = (v) => String(v).replace(/[^\x20-\x7e]/g, "").slice(0, 200);
+    return Object.fromEntries(Object.entries({ "X-Hoard-App": app, "X-Hoard-For": c.task, "X-Hoard-Class": c.need, "X-Hoard-Turn": c.turn, "X-Hoard-Due": c.due, "X-Hoard-Work": c.work, "X-Hoard-Fresh": c.fresh ? "1" : "", "X-Hoard-Ticket": c.ticket }).filter(([, v]) => v).map(([k, v]) => [k, plain(v)]));
+  },
+  passing() { const c = this.said(); if (!c.need && !c.turn && !c.work) return {}; const need = c.need || c.turn ? this.need(c) : ""; return { ...(c.turn && ["person", "sight"].includes(need) ? { "X-Hoard-Turn": c.turn } : {}), ...(need ? { "X-Hoard-Class": need } : {}), ...(c.work ? { "X-Hoard-Work": String(c.work).slice(0, 200) } : {}) }; },
+  known() { try { return Boolean(JSON.parse(fs.readFileSync(path.join(process.env.HOARD_HOME || path.join(os.homedir(), ".hoard"), "model-queue.json"), "utf8")).base); } catch { return false; } },
+  waits() { return [...this.calls.values()].filter((r) => r.told).map(({ stop, told, ...r }) => r); },
+  cancel(ticket) { const row = this.calls.get(ticket); if (!row) return false; row.stop(); this.calls.delete(ticket); return true; },
+});
+const IN_LINE = new Set(["waiting", "paused", "away"]);
+
 const state = { app: "", tokenFile: "", hub: null, enabled: true, sent: 0, dropped: 0, lastError: "" };
 let configuredDataDir = "";
 
@@ -127,6 +147,7 @@ async function post(p, body, timeoutMs, traceCall = false) {
       request.headers[TRACE_HEADER] = trace;
       request.redirect = "manual";
     }
+    if (traceCall) Object.assign(request.headers, modelQueue.passing());      // what it asks the model there is waited for by whoever waits here
     let res = await fetch(url, request);
     if (trace && [301, 302, 303, 307, 308].includes(res.status) && res.headers.has("Location")) {
       // Keep the original fetch redirect behavior without forwarding the trace to a redirected host.
@@ -223,8 +244,10 @@ function toBase64(img) {
  * `no_model` (nothing can serve it), `timeout`, `hub_down` or `http_<code>` (`code` has the hub's own word,
  * e.g. gpu_busy, bad_request, backend_error). `timeoutMs` is how long the hub may take (queue and model);
  * `graceMs` is the extra time before this client gives up on a hub that stopped answering. The evidence for any answer is the text you sent: keep it.
+ * `task`, `need`, `due`, `work` and `fresh` say what it is for in the model's queue (hoard-commons/fam-modelq.js); `onWait(place)` is
+ * called while it waits there. With the model unloaded `code` is `model_away` and `detail` says when it is back.
  */
-export async function chat({ messages, capability = "llm", images, json, effort, maxTokens, temperature, timeoutMs = 300000, graceMs = 15000, chatTemplateKwargs } = {}) {
+export async function chat({ messages, capability = "llm", images, json, effort, maxTokens, temperature, timeoutMs = 300000, graceMs = 15000, chatTemplateKwargs, task, need, due, work, fresh, onWait } = {}) {
   if (reach("the model")) return { ok: false, error: "rehearsal", text: "", json: null, model: null, provider: null };
   const body = { capability, messages: messages || [] };
   if (images && images.length) body.images = images.map(toBase64);
@@ -234,13 +257,22 @@ export async function chat({ messages, capability = "llm", images, json, effort,
   if (maxTokens) body.max_tokens = maxTokens;
   if (temperature !== undefined && temperature !== null) body.temperature = temperature;
   body.timeout_s = timeoutMs / 1000;
+  const said = modelQueue.said({ task, need, due, work, fresh }); for (const k of ["task", "need", "turn", "due", "work", "fresh", "title"]) if (said[k]) body[k] = said[k];
+  if (capability === "llm" && (onWait || ["due", "back", "night"].includes(modelQueue.need(said))) && modelQueue.known()) {
+    // It may wait for as long as people are asking, so it is asked for in pieces: what it waits is not time of the call.
+    let last = {}; for await (last of events(body, { timeoutMs, graceMs })) if (last.type === "status" && last.es) onWait?.(last);
+    return answerOf(last.type === "finish" && last.ok ? 200 : last.status || 500, last);
+  }
   // The hub answers 504 at timeout_s; the abort is only the net for a hub that stopped answering at all.
   const { status: st, data, aborted } = await post("/api/link/chat", body, timeoutMs + graceMs);
   if (st === null) {
     return aborted ? { ok: false, error: "timeout", detail: `no answer from the hub within ${Math.round(timeoutMs / 1000)}s`, text: "", json: null, model: null, provider: null }
                    : { ok: false, error: "hub_down", detail: `hub not reachable at ${findHubUrl()}`, text: "", json: null, model: null, provider: null };
   }
-  const d = data && typeof data === "object" ? data : {};
+  return answerOf(st, data && typeof data === "object" ? data : {});
+}
+
+function answerOf(st, d) {
   if (st === 200 && d.ok) {
     return { ok: true, text: d.text ?? "", json: d.json ?? null, model: d.model ?? null, provider: d.provider ?? null,
              ms: d.ms ?? null, usage: d.usage ?? null,
@@ -249,7 +281,8 @@ export async function chat({ messages, capability = "llm", images, json, effort,
              ...(d.json_error ? { json_error: d.json_error } : {}), error: null, detail: null };
   }
   const code = d.error || "";
-  const error = code === "no_model" || code === "timeout" ? code : `http_${st}`;
+  if (code === "model_away") return { ok: false, error: "no_model", code, detail: d.detail || d.es || code, es: d.es, en: d.en, back_at: d.back_at ?? null, retry_after: d.retry_after ?? null, text: "", json: null, model: null, provider: null };
+  const error = ["no_model", "timeout", "hub_down"].includes(code) ? code : `http_${st}`;
   const detail = st === 401 ? `the hub refused this app's token (${state.tokenFile || "no token file"})` : (d.detail || code || "");
   return { ok: false, error, code, detail, text: "", json: null, model: null, provider: null };
 }
@@ -259,7 +292,7 @@ export async function chat({ messages, capability = "llm", images, json, effort,
  * Heartbeats are waiting events. A length finish has completed:false. Never retries.
  */
 export async function* streamChat({ messages, capability = "llm", images, json, effort, maxTokens, temperature,
-    tools, toolChoice, timeoutMs = 300000, idleTimeoutMs = 120000, signal, graceMs = 15000, chatTemplateKwargs } = {}) {
+    tools, toolChoice, timeoutMs = 300000, idleTimeoutMs = 120000, signal, graceMs = 15000, chatTemplateKwargs, task, need, due, work, fresh } = {}) {
   const body = { messages: messages || [], capability, stream: true, timeout_s: timeoutMs / 1000,
                  idle_timeout_s: idleTimeoutMs / 1000 };
   if (images?.length) body.images = images.map(toBase64);
@@ -270,12 +303,21 @@ export async function* streamChat({ messages, capability = "llm", images, json, 
   if (tools !== undefined) body.tools = tools;
   if (toolChoice !== undefined) body.tool_choice = toolChoice;
   if (chatTemplateKwargs !== undefined) body.chat_template_kwargs = chatTemplateKwargs;
+  const said = modelQueue.said({ task, need, due, work, fresh }); for (const k of ["task", "need", "turn", "due", "work", "fresh", "title"]) if (said[k]) body[k] = said[k];
+  yield* events(body, { timeoutMs, graceMs, signal });
+}
+
+async function* events(body, { timeoutMs, graceMs, signal }) {
+  body.stream = true;
   const ctl = new AbortController();
   let why = null, reader;
   const abort = () => { why = "cancelled"; ctl.abort(); };
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
-  const timer = setTimeout(() => { why = "timeout"; ctl.abort(); }, timeoutMs + graceMs);
+  // The time in the model's queue is not counted.
+  let left = timeoutMs + graceMs, since = Date.now(), timer = null, row = null;
+  const count = (on) => { if (on === (timer !== null)) return; if (on) { since = Date.now(); timer = setTimeout(() => { why = "timeout"; ctl.abort(); }, left); } else { clearTimeout(timer); timer = null; left -= Date.now() - since; } };
+  count(true);
   let text = "", reasoning = "";
   const toolCallDeltas = [];
   try {
@@ -305,6 +347,11 @@ export async function* streamChat({ messages, capability = "llm", images, json, 
           if (item.type === "text") text += item.delta || "";
           if (item.type === "reasoning") reasoning += item.delta || "";
           if (item.type === "tool_call") toolCallDeltas.push(item.delta);
+          if (item.type !== "heartbeat") count(!IN_LINE.has(item.state));
+          if (item.type === "status" && item.ticket) {
+            row ||= { ticket: item.ticket, task: body.task || "", title: body.title || "", class: modelQueue.need(body), turn: body.turn || "", since: Date.now() / 1000, told: true, stop: abort }; modelQueue.calls.set(row.ticket, row);
+            for (const k of ["state", "place", "eta_s", "es", "en"]) row[k] = item[k];
+          }
           yield item;
           if (item.type === "finish" || item.type === "error") return;
         }
@@ -317,7 +364,7 @@ export async function* streamChat({ messages, capability = "llm", images, json, 
     yield { type: "error", ok: false, error: why || "hub_down", detail: String(e?.message || e),
             text, reasoning, tool_call_deltas: toolCallDeltas, partial: Boolean(text || reasoning || toolCallDeltas.length) };
   } finally {
-    clearTimeout(timer);
+    clearTimeout(timer); if (row) modelQueue.calls.delete(row.ticket);
     signal?.removeEventListener("abort", abort);
     ctl.abort();
     if (reader) { try { await reader.cancel(); } catch { /* disconnected */ } reader.releaseLock(); }

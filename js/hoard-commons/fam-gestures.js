@@ -10,6 +10,7 @@ import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { status as familyStatus } from "../hoard-link.js";
 import { FAULTS_PUBLIC_PATHS, injectWatch, installFaults } from "./fam-faults.js";
+import { installModelq } from "./fam-modelq.js";
 
 export const SCRIPT_PATH = "/api/family/gestures.js";
 export const WORLD_PATH = "/api/family/world.js";
@@ -18,6 +19,7 @@ export const MOTION_PATH = "/api/family/motion.js";
 export const PLAYER_PATH = "/api/family/player.js";
 export const THEME_PATH = "/api/family/theme.css";
 export const PLACE_PATH = "/api/family/place.js";
+export const MODELQ_PATH = "/api/family/modelq.js";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
 export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "compare-slides.js", "compare-sound.js", "compare-wave.js", "compare-pages.js", "compare-film.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
@@ -27,7 +29,7 @@ export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
-export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, PLACE_PATH, ...Object.keys(COMPARE_PATHS), ...Object.keys(VOICE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
+export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, PLACE_PATH, ...Object.keys(COMPARE_PATHS), ...Object.keys(VOICE_PATHS), THEME_PATH, INFO_PATH, MODELQ_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
 export const GET_ALLOWED = /^\/api\/(apps|open|arrival|find|(can|compare|things|materials|embeds|tray|night|proposals|world|places|matters|capture|listen|shortcuts|talk|prose)(\/.*)?)$/;
 export const POST_ALLOWED = /^\/api\/(can|can\/.*|search|find|find\/(picked|which)|open|arrival\/back|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|shortcuts\/(run|decide|write)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|prose\/.*|world\/.*|listen(\/.*)?|talk\/.*|places(\/open)?)$/;
@@ -115,6 +117,8 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
   app.get(FAST_PATH, (req, res) => marked(req, res, read("fast.js") || "", "application/javascript; charset=utf-8"));
   app.get(MOTION_PATH, (req, res) => marked(req, res, read("motion.js") || "", "application/javascript; charset=utf-8"));
   app.get(PLACE_PATH, (req, res) => marked(req, res, read("place.js") || "", "application/javascript; charset=utf-8"));
+  app.get(MODELQ_PATH, (req, res) => marked(req, res, read("modelq.js") || "", "application/javascript; charset=utf-8"));
+  installModelq(app);
   app.get(THEME_PATH, (req, res) => marked(req, res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));
   for (const [at, file] of Object.entries({ ...COMPARE_PATHS, ...VOICE_PATHS })) app.get(at, (req, res) => marked(req, res, read(file) || "", "application/javascript; charset=utf-8"));
   app.get(INFO_PATH, (req, res) => send(res, JSON.stringify(describe(manifest, { app: appId || familyStatus().app || "", name, things: hasRoute(app, "/api/family/things/preview") })), "application/json", "no-store"));

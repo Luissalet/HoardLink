@@ -37,6 +37,7 @@ from typing import Any, Mapping, Optional, Union
 
 from . import fam_faults as _faults
 from . import family as _family
+from . import modelq as _modelq
 from ._hubclient import _opener
 
 UI_DIR = Path(__file__).resolve().parent / "ui"
@@ -58,7 +59,7 @@ FONTS_PATH = "/api/family/fonts/"
 HUB_PATH = "/api/family/hub"
 FONTS = ("radio-canada.woff2", "literata.woff2", "literata-italic.woff2")
 #: What a session guard may let through before the page has its cookie: files that say nothing about the person.
-GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, PLACE_PATH, *COMPARE_PATHS, *VOICE_PATHS, THEME_PATH, INFO_PATH, *(FONTS_PATH + name for name in FONTS), *_faults.FAULTS_PUBLIC_PATHS)
+GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, PLACE_PATH, *COMPARE_PATHS, *VOICE_PATHS, THEME_PATH, INFO_PATH, _modelq.SCRIPT_PATH, *(FONTS_PATH + name for name in FONTS), *_faults.FAULTS_PUBLIC_PATHS)
 #: The Hub's routes the page may reach through the app.
 GET_ALLOWED = re.compile(r"/api/(apps|open|arrival|find|(can|compare|things|materials|embeds|tray|night|proposals|world|places|matters|capture|listen|shortcuts|talk|prose)(/.*)?)")
 POST_ALLOWED = re.compile(r"/api/(can|can/.*|search|find|find/(picked|which)|open|arrival/back|compare|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|shortcuts/(run|decide|write)|tray/.*|night/.*|proposals/.*|capture/.*|prose/.*|world/.*|listen(/.*)?|talk/.*|places(/open)?)")
@@ -292,6 +293,8 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
         ours = routes[before:]
         del routes[before:]
         routes[0:0] = ours
+    app.add_route(_modelq.SCRIPT_PATH, text(functools.partial(_read, "modelq.js"), "application/javascript"), methods=["GET"], include_in_schema=False)
+    _modelq.install(app)
     _faults.install_fastapi(app, app_id=app_id, folder=manifest_folder(root), manifest=manifest)
     if inject:
         app.add_middleware(InjectMiddleware)
@@ -318,6 +321,8 @@ def serve_file(path: str) -> Optional[tuple[bytes, str, str]]:
         return _read("place.js").encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
     if path == THEME_PATH:
         return theme().encode("utf-8"), "text/css; charset=utf-8", "no-cache"
+    if path == _modelq.SCRIPT_PATH:
+        return _read("modelq.js").encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
     if path in _faults.FAULTS_PUBLIC_PATHS:
         return _read(path.rsplit("/", 1)[1]).encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
     if path.startswith(FONTS_PATH) and (body := font(path[len(FONTS_PATH):])) is not None:

@@ -77,6 +77,7 @@ GENERATED_JS = (
 COPIED_JS = {
     "gestures.js": "ui/gestures.js",
     "place.js": "ui/place.js",                                   # where each thing was left
+    "modelq.js": "ui/modelq.js",                                 # who waits for the model, and how long
     "offline.js": "ui/offline.js",                               # window.hoardOffline and the service worker of an app
     "compare.js": "ui/compare.js",                               # what changed between two versions, as data
     "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>, and below what it loads for solids
@@ -103,7 +104,7 @@ COPIED_JS = {
     "fonts/OFL.txt": "ui/fonts/OFL.txt",
 }
 #: Everything the gestures, the theme and the fonts need, on both sides.
-GESTURES = ("fam_gestures.py", "fam-gestures.js", "fam_faults.py", "fam-faults.js", "service.py", "fast.py", "shrink.js", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
+GESTURES = ("fam_gestures.py", "modelq.py", "fam-modelq.js", "fam-gestures.js", "fam_faults.py", "fam-faults.js", "service.py", "fast.py", "shrink.js", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
             "copilot-launcher.js", *COPIED_JS, *COPIED_JS.values())
 #: The checker of prose and the voices, on both sides (the data is written by build_prose_data.py).
 PROSE = ("fam_prose.py", "fam_voice.py", "text.py", "_data/prose.json", "_data/prose-words.json", "prose.js", "prose-data.js", "prose-voice.js", "prose-words.js")
@@ -137,6 +138,9 @@ JS_COMPANIONS = {
     "ui/gestures.js": GESTURES,
     "place.js": GESTURES,
     "ui/place.js": GESTURES,
+    "modelq.js": GESTURES,
+    "ui/modelq.js": GESTURES,
+    "modelq.py": GESTURES,
     **{name: GESTURES for name in ("fam_faults.py", "fam-faults.js", "faults.js", "faults-watch.js", "ui/faults.js", "ui/faults-watch.js")},
     "ui/hoard-theme.css": ("hoard-theme.css",),
     "hoard-theme.css": ("ui/hoard-theme.css",),

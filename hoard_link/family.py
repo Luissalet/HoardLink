@@ -112,6 +112,10 @@ def _post(path: str, body: dict[str, Any], timeout: float, *, trace_call: bool =
     base, headers = _hub(), _headers()
     if trace_call and trace.enabled() and trace.loopback(base):
         headers[trace.HEADER] = trace.current_header(new=True)
+    if trace_call:
+        from . import modelq
+
+        headers = {**headers, **modelq.passing()}          # what it asks the model there is waited for by whoever waits here
     return fetch(base + path, body, method="POST", timeout=timeout, headers=headers)
 
 
@@ -182,7 +186,9 @@ def call(app: str, tool: str, arguments: Optional[dict[str, Any]] = None, *, tim
 def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Optional[list[Any]] = None,
          json: Any = None, effort: Optional[str] = None, max_tokens: Optional[int] = None,
          temperature: Optional[float] = None, timeout: float = 300.0,
-         chat_template_kwargs: Optional[dict[str, Any]] = None) -> dict[str, Any]:
+         chat_template_kwargs: Optional[dict[str, Any]] = None, task: Optional[str] = None, need: Optional[str] = None,
+         due: Optional[float] = None, work: Optional[str] = None, fresh: Optional[bool] = None,
+         on_wait: Optional[Callable[[dict[str, Any]], None]] = None) -> dict[str, Any]:
     """Ask the local model through the hub (``POST /api/link/chat``), for apps that cannot load models
     themselves (standard library only; apps that have :class:`hoard_link.Link` should use it directly).
 
@@ -192,7 +198,9 @@ def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Opt
     off|low|medium|high|max. Never raises. Returns ``{ok, text, json, model, provider, ms, error, detail}``;
     when ``ok`` is False, ``error`` is ``no_model`` (nothing can serve it), ``timeout``, ``hub_down`` or
     ``http_<code>`` and ``code`` carries the hub's own word (``gpu_busy``, ``bad_request``...). Same semantics
-    as the Node helper ``chat()`` in ``hoard-link.js``.
+    as the Node helper ``chat()`` in ``hoard-link.js``. ``task``, ``need``, ``due``, ``work`` and ``fresh`` say what
+    it is for in the model's queue (:mod:`hoard_link.modelq`); with the model unloaded ``code`` is ``model_away`` and
+    ``detail`` says when it is back. ``on_wait`` is called with each place and time while it waits there.
     An interrupted HTTP error body is reported as ``http_<code>``."""
     _reach("the model")
     body: dict[str, Any] = {"capability": capability, "messages": list(messages or []), "timeout_s": timeout}
@@ -208,14 +216,29 @@ def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Opt
         body["max_tokens"] = max_tokens
     if temperature is not None:
         body["temperature"] = temperature
+    from . import modelq
+
+    with modelq.task(task or "", need=need, due=due, work=work, fresh=fresh):
+        body.update(modelq.body())
+        patient = on_wait is not None or modelq.need_of() in modelq.MACHINE
     blank = {"text": "", "json": None, "model": None, "provider": None}
+    if patient and capability == "llm" and modelq.remembered() is not None:
+        # It may wait for as long as people are asking, so it is asked for in pieces: what it waits is not time of the call.
+        d = {}
+        for d in _stream(body, timeout, 120.0, None):
+            if d.get("type") == "status" and d.get("es") and on_wait is not None:
+                on_wait(d)
+        return _answer_of(200 if d.get("type") == "finish" and d.get("ok") else d.get("status") or 500, d, blank)
     status_, resp, why = fetch_detailed(_hub() + "/api/link/chat", body, method="POST", timeout=timeout + 15.0,
                                         headers=_headers())
     if status_ is None:
         if why == "timeout":
             return {"ok": False, "error": "timeout", "detail": f"no answer from the hub within {timeout:.0f}s", **blank}
         return {"ok": False, "error": "hub_down", "detail": f"hub not reachable at {_hub()}", **blank}
-    d = resp if isinstance(resp, dict) else {}
+    return _answer_of(status_, resp if isinstance(resp, dict) else {}, blank, cut=bool(why))
+
+
+def _answer_of(status_: int, d: dict[str, Any], blank: dict[str, Any], *, cut: bool = False) -> dict[str, Any]:
     if status_ == 200 and d.get("ok"):
         out = {"ok": True, "text": d.get("text") or "", "json": d.get("json"), "model": d.get("model"),
                "provider": d.get("provider"), "ms": d.get("ms"), "usage": d.get("usage"), "error": None, "detail": None}
@@ -229,7 +252,9 @@ def chat(messages: list[dict[str, Any]], *, capability: str = "llm", images: Opt
     code = str(d.get("error") or "")
     detail = ("the hub refused this app's token (" + (_state.get("token_file") or "no token file") + ")"
               if status_ == 401 else str(d.get("detail") or code))
-    error = code if not why and code in ("no_model", "timeout") else f"http_{status_}"
+    if not cut and code == "model_away":
+        return {"ok": False, "error": "no_model", "code": code, "detail": detail, **blank, **{k: d[k] for k in ("es", "en", "back_at", "retry_after") if d.get(k) is not None}}
+    error = code if not cut and code in ("no_model", "timeout", "hub_down") else f"http_{status_}"
     return {"ok": False, "error": error, "code": code, "detail": detail, **blank}
 
 
@@ -237,11 +262,14 @@ def stream_chat(messages: list[dict[str, Any]], *, capability: str = "llm", imag
                 json: Any = None, effort: Optional[str] = None, max_tokens: Optional[int] = None,
                 temperature: Optional[float] = None, timeout: float = 300.0, idle_timeout: float = 120.0,
                 cancel: Optional[threading.Event] = None, tools: Optional[list[dict[str, Any]]] = None, tool_choice: Any = None,
-                chat_template_kwargs: Optional[dict[str, Any]] = None):
+                chat_template_kwargs: Optional[dict[str, Any]] = None, task: Optional[str] = None, need: Optional[str] = None,
+                due: Optional[float] = None, work: Optional[str] = None, fresh: Optional[bool] = None):
     """Iterate Hub SSE events using only stdlib. Close the iterator in a finally
     block (or ``contextlib.closing``); ``cancel.set()`` also interrupts a read.
     Heartbeats identify Hub waiting, never tokens. No retry after partial output.
     ``timeout`` includes queue/model; ``idle_timeout`` bounds upstream inactivity.
+    What it waits in the model's own queue is not counted; there, ``status`` events
+    carry ``place``, ``eta_s`` and the words for it (``es``, ``en``).
     """
     _reach("the model")
     body = {"messages": list(messages or []), "capability": capability, "stream": True,
@@ -252,8 +280,18 @@ def stream_chat(messages: list[dict[str, Any]], *, capability: str = "llm", imag
                        ("tools", tools), ("tool_choice", tool_choice), ("chat_template_kwargs", chat_template_kwargs)):
         if value is not None:
             body[key] = value
+    from . import modelq
+
+    with modelq.task(task or "", need=need, due=due, work=work, fresh=fresh):
+        body.update(modelq.body())
+    yield from _stream(body, timeout, idle_timeout, cancel)
+
+
+def _stream(body: dict[str, Any], timeout: float, idle_timeout: float, cancel: Optional[threading.Event]):
     # The argument named json is part of the existing family API.
     import json as jsonlib
+
+    body = {**body, "stream": True}
 
     target = urlsplit(_hub() + "/api/link/chat")
     cls = http.client.HTTPSConnection if target.scheme == "https" else http.client.HTTPConnection
@@ -265,10 +303,21 @@ def stream_chat(messages: list[dict[str, Any]], *, capability: str = "llm", imag
     response = None
     partial = {"text": [], "reasoning": []}
     tool_deltas = []
+    line = {"since": None, "total": 0.0}                    # the time in the model's queue
+
+    def waited():
+        since = line["since"]
+        return line["total"] + (time.monotonic() - since if since is not None else 0.0)
+
+    def in_line(state):
+        if state in ("waiting", "paused", "away") and line["since"] is None:
+            line["since"] = time.monotonic()
+        elif state not in ("waiting", "paused", "away") and line["since"] is not None:
+            line["total"], line["since"] = waited(), None
 
     def interrupt():
         while not stopped.wait(0.05):
-            reason = "cancelled" if cancel and cancel.is_set() else "timeout" if time.monotonic() - started > timeout + 15 else None
+            reason = "cancelled" if cancel and cancel.is_set() else "timeout" if time.monotonic() - started - waited() > timeout + 15 else None
             if reason:
                 why["error"] = reason
                 sock = active_socket["socket"] or connection.sock
@@ -306,12 +355,14 @@ def stream_chat(messages: list[dict[str, Any]], *, capability: str = "llm", imag
             raw = response.readline()
             if not raw:
                 break
-            line = raw.decode("utf-8").rstrip("\r\n")
-            if line.startswith("data:"):
-                lines.append(line[5:].lstrip())
-            elif not line and lines:
+            text = raw.decode("utf-8").rstrip("\r\n")
+            if text.startswith("data:"):
+                lines.append(text[5:].lstrip())
+            elif not text and lines:
                 item = jsonlib.loads("\n".join(lines))
                 lines.clear()
+                if item.get("type") != "heartbeat":
+                    in_line(item.get("state"))
                 if item.get("type") in partial:
                     partial[item["type"]].append(item.get("delta", ""))
                 elif item.get("type") == "tool_call":
@@ -511,6 +562,8 @@ def install_fastapi(app: Any, app_id: str, data_dir: str, *, contract: bool = Tr
     if token:
         _write_token_if_missing(token_file)
     app.add_middleware(_AgentCallsMiddleware)
+    from . import modelq
+    modelq.install(app)
     if protect_tool_routes:
         if not token:
             raise ValueError("protect_tool_routes requires token=True")

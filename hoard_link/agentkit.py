@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, Union
 
-from . import agent_journal, family
+from . import agent_journal, family, modelq
 from .tokens import bearer_of, check_bearer, list_agent_tokens, lookup_agent_token, mint_agent_token, revoke_agent_tokens, PROFILES
 
 __all__ = ["Tool", "ann", "Empty", "tool_catalog", "call_tool", "cap_result", "fit_items", "FIT_KEYS", "uncapped", "is_uncapped", "confirm", "AppError",
@@ -218,7 +218,8 @@ def call_tool(tools: Union[Sequence[Tool], Mapping[str, Tool]], ctx: Any, name: 
     if tool is None:
         raise UnknownTool(f"Unknown tool: {name}")
     args = validate_arguments(tool, arguments)
-    result = tool.run(ctx, args)
+    with modelq.within(name):
+        result = tool.run(ctx, args)
     if hasattr(result, "model_dump"):
         result = result.model_dump(mode="json")
     if not isinstance(result, dict):

@@ -106,7 +106,7 @@ from .lease import LeaseError
 from .rules import example_rules
 from .jobs import example_jobs
 from .events import canonical_type, event_types_help
-from .. import fam_gestures, fam_offline
+from .. import fam_gestures, fam_offline, modelq
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
 from .capture import MAX_BODY as CAPTURE_MAX_BODY, ROUTE as CAPTURE, SHARE as CAPTURE_SHARE
 from .app_source import MAX_BODY as SOURCE_MAX_BODY, ROUTE_RE as SOURCE_ROUTE
@@ -232,6 +232,7 @@ class _HubHandler(BaseHTTPRequestHandler):
         if getattr(self.server, "draining", False):
             self.close_connection = True
             return False
+        modelq.attend(self.headers)                 # who waits for this answer, for what it may ask the model or another app
         return True
 
     # -- plumbing -----------------------------------------------------------
