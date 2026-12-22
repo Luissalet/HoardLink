@@ -171,7 +171,7 @@ export function show(yes) {
   const q = fromHash(); load().then(() => { if (q.get('i')) Panel.draw({open: true}); if (q.has('new')) compose({at: $('.cl-mas', root), text: q.get('new')}); }); loadWork();
 }
 function keys(e) {
-  if (!shown || e.defaultPrevented || e.ctrlKey && e.key.toLowerCase() !== 'z' || e.metaKey || e.altKey) return;
+  if (!shown || e.defaultPrevented || $('.mz-dlg') || e.ctrlKey && e.key.toLowerCase() !== 'z' || e.metaKey || e.altKey) return;
   if (e.target.closest?.('input,textarea,select,[contenteditable=true],.h-dialogo,.mz-menu,.cl-nueva')) return;
   const k = e.key.toLowerCase(), i = item(S.sel); let used = true;
   if (k === 'z' && e.ctrlKey) back(); else if (k === 't') go(S.today); else if (k === 'd') go('', 'day'); else if (k === 's' || k === 'w') go('', 'week'); else if (k === 'm') go('', 'month'); else if (k === 'l') go('', 'list');

@@ -9,10 +9,10 @@ const fail = r => notice(L(r.error) || tr('No se ha podido hacer', 'It could not
 
 export async function open(which = 'feeds') {
   if (!dlg) {
-    const back = document.activeElement, end = () => { dlg?.remove(); dlg = null; window.hubAgenda.forms = null; back?.focus?.(); };
+    const back = document.activeElement, esc_ = e => { if (e.key === 'Escape' && !$('.mz-menu')) { e.preventDefault(); e.stopPropagation(); end(); } }, end = () => { removeEventListener('keydown', esc_, true); dlg?.remove(); dlg = null; window.hubAgenda.forms = null; back?.focus?.(); };
     dlg = el(`<div class="mz-dlg h"><div class="h-velo"></div><div class="h-dialogo h-suelto cl-dlg" role="dialog" aria-modal="true" aria-label="${tr('Calendarios', 'Calendars')}"><div class="h-tabs" role="tablist">${TABS.map(([id, a, b]) => `<button type="button" role="tab" data-tab="${id}">${tr(a, b)}</button>`).join('')}<span class="crece"></span><button type="button" class="cl-x" data-tab="x" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="cl-dc rueda"></div></div></div>`);
     document.body.append(dlg); $('.h-velo', dlg).onclick = end;
-    dlg.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); end(); } if (e.key === 'Tab') { const l = $$('button,input,select,textarea,a[href]', dlg).filter(n => !n.disabled && n.offsetParent), a = document.activeElement; if (e.shiftKey && a === l[0]) { e.preventDefault(); l[l.length - 1].focus(); } else if (!e.shiftKey && a === l[l.length - 1]) { e.preventDefault(); l[0].focus(); } } e.stopPropagation(); });
+    addEventListener('keydown', esc_, true); dlg.addEventListener('keydown', e => { if (e.key === 'Tab') { const l = $$('button,input,select,textarea,a[href]', dlg).filter(n => !n.disabled && n.offsetParent), a = document.activeElement; if (e.shiftKey && a === l[0]) { e.preventDefault(); l[l.length - 1].focus(); } else if (!e.shiftKey && a === l[l.length - 1]) { e.preventDefault(); l[0].focus(); } } e.stopPropagation(); });
     dlg.addEventListener('click', e => { const t = e.target.closest('[data-tab]')?.dataset.tab; if (t === 'x') return end(); if (t) return show(t); const b = e.target.closest('[data-c]'); if (b) act(b.dataset.c, b); });
     dlg.addEventListener('change', changed); dlg.addEventListener('submit', e => { e.preventDefault(); send(e.target); });
     window.hubAgenda.forms = () => { const f = dlg && $('form[name=export]', dlg); if (!f) return []; const v = values(f), c = Object.fromEntries(Object.entries(v).filter(([k, x]) => String(x) !== String(before[k]))); return [{kind: 'calendar_config', is_new: false, fields: v, changes: c}]; };
@@ -25,7 +25,7 @@ async function show(t) {
   if (t === 'feeds') { const [f, i] = await Promise.all([api('/api/agenda/feeds'), api('/api/today/ics')]); data = f; if (!ics) { ics = i; before = {export_path: i.export_path || '', lan_port: i.lan_port || 0}; } }
   else data = await api(t === 'outside' ? '/api/agenda/calendars' : '/api/agenda/settings'); paint();
 }
-function paint() { if (!dlg) return; const at = $('.cl-dc', dlg), y = at.scrollTop; at.innerHTML = !data.ok ? `<p class="mal">${esc(L(data.error))}</p>` : tab === 'feeds' ? feeds() : tab === 'outside' ? outside() : hours(); at.scrollTop = y; }
+function paint() { if (!dlg) return; const at = $('.cl-dc', dlg), y = at.scrollTop, f = document.activeElement, was = at.contains(f) ? f.name ? `[name="${f.name}"]` : f.dataset.c ? `[data-c="${f.dataset.c}"]` : '' : null; at.innerHTML = !data.ok ? `<p class="mal">${esc(L(data.error))}</p>` : tab === 'feeds' ? feeds() : tab === 'outside' ? outside() : hours(); at.scrollTop = y; if (was !== null) (was && $(was, at) || $(`[data-tab="${tab}"]`, dlg))?.focus({preventScroll: true}); }
 
 // -- to the phone --------------------------------------------------------------------------------------------------
 function feeds() {
