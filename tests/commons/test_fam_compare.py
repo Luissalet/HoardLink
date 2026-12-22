@@ -211,6 +211,28 @@ def _sheets(paragraphs, wide=60, high=30, pictures=(), head="Memoria"):
     return {"as": "document", "src": f"{head}{len(text)}{pictures}", "sheets": {"text": text, "words": words, "pages": [[595, 842]] * (page + 1), "pictures": [list(p) for p in pictures]}}
 
 
+def test_the_text_taken_out_of_a_document_does_not_tell_its_changes_twice():
+    lines = ["Contrato de alquiler de la vivienda.", "La renta mensual es de 740 euros.", "La fianza es de 740 euros, que se entregan hoy."]
+    later = [s.replace("740", "820") for s in lines]
+    view = lambda name, rent, said: {"type": "document", "title": name, "blocks": [_sheets(said), {"as": "facts", "items": [{"label": "Importe", "value": rent}]}, {"as": "text", "format": "markdown", "text": "\n\n".join(said)}, {"as": "text", "name": "notes", "text": "Llamar el martes."}]}  # noqa: E731
+    a, b = view("Contrato", "740 €", lines), view("Contrato", "820 €", later)
+    got = fc.compare(a, b)
+    assert [p["as"] for p in got["parts"]] == ["document", "facts", "text"] and got["counts"]["total"] == 3 and got["parts"][2]["same"]
+    assert got["summary"]["es"] == "Importe: 740 € → 820 €, 2 frases cambiadas"
+    money = next(c["id"] for c in got["changes"] if c["part"] == 1)
+    kept = fc.merge(a, b, [money], got)
+    assert [x["as"] for x in kept["blocks"]] == ["document", "facts", "text", "text"]
+    assert kept["blocks"][1] == b["blocks"][1] and kept["blocks"][2] == a["blocks"][2] and kept["blocks"][0] == a["blocks"][0]
+    other = fc.merge(a, b, [c["id"] for c in got["changes"] if c["part"] == 0], got)
+    assert other["blocks"][2] == b["blocks"][2] and other["blocks"][1]["items"] == a["blocks"][1]["items"]
+    if shutil.which("node"):
+        script = f"""import {{ compare, plain, merge }} from {json.dumps((JS_DIR / "compare.js").as_uri())};
+          const [a, b] = {json.dumps([a, b])}; const r = compare(a, b);
+          console.log(JSON.stringify([plain(r), merge(a, b, [{json.dumps(money)}])]));"""
+        node, mixed = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        assert node == json.loads(json.dumps(got)) and mixed == json.loads(json.dumps(kept))
+
+
 def test_a_document_says_the_page_and_does_not_mind_where_lines_break():
     paragraphs = [" ".join(f"palabra{(n * 7 + k * 13) % 97} dice" for k in range(18)) + f" y acaba en {n}. Otra frase del párrafo {n} cierra." for n in range(24)]
     a = _sheets(paragraphs, pictures=[(1, "aa", 0.5, 0.5, 0.8, 0.7)])

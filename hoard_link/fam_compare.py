@@ -2538,7 +2538,17 @@ def _compare_blocks(x: Any, y: Any, names: Mapping[str, Any], deck: bool = False
 
 def _in_one_line(clauses: Iterable[Mapping[str, Any]], most: int = 3) -> dict[str, str]:
     top = sorted(clauses, key=lambda c: -c["weight"])[:most]
-    return _each(lambda l: _capital(", ".join(c[l] for c in top)))
+    ordered: list[Mapping[str, Any]] = []
+    for c in top:       # what is of one part goes together
+        if not any(c is d for d in ordered):
+            ordered += [c, *(d for d in top if d is not c and "from" in d and d["from"] == c.get("from"))]
+    return _each(lambda l: _capital(", ".join(c[l] for c in ordered)))
+
+
+def _within(text: Any, whole: Any) -> bool:
+    """Whether nearly every word of a text is also in a longer one."""
+    mine, every = _WORDS.findall(_fold(text)), set(_WORDS.findall(_fold(whole)))
+    return bool(mine) and sum(1 for w in mine if w in every) >= len(mine) * 0.9
 
 
 class Comparison(dict):
@@ -2570,8 +2580,15 @@ def _compare(a: Any, b: Any, names: Mapping[str, Any]) -> Comparison:
         x_, y_ = both(X["title"]), both(Y["title"])
         changes.append({"op": "change", "how": "title", "path": "title", "label": _say("Título", "Title"), "before": x_, "after": y_, "parts": words(x_, y_), "part": -1})
         clauses.append({"weight": 7.6, "es": f"se llama ahora «{_cut(y_, 40)}»", "en": f"now called “{_cut(y_, 40)}”"})
-    for n, (i, j) in enumerate(pairs):
+    paper = next(((ba[i], bb[j]) for i, j in pairs if i >= 0 and j >= 0 and bb[j].get("as") == "document" and all(b.get("sheets") and not b.get("lost") for b in (ba[i], bb[j]))), None)
+    echoes: list[dict[str, int]] = []
+    for i, j in pairs:
+        n = len(parts)
         x, y = ba[i] if i >= 0 else None, bb[j] if j >= 0 else None
+        # the text that an app takes out of a document says the same as its pages: it would tell every change twice
+        if paper and x and y and y.get("as") == "text" and all(_within(s.get("text"), whole["sheets"]["text"]) for s, whole in zip((x, y), paper)):
+            echoes.append({"at": n, "a": i, "b": j})
+            continue
         if x and y and x.get("as") != y.get("as") and "gallery" in (x.get("as"), y.get("as")):
             x, y = ({"as": "gallery", "images": [s], "total": 1} if s.get("as") == "image" else s for s in (x, y))
         r = _compare_blocks(x, y, names, str(Y.get("type") or X.get("type") or "").startswith("deck"))
@@ -2579,7 +2596,7 @@ def _compare(a: Any, b: Any, names: Mapping[str, Any]) -> Comparison:
             c["part"] = n
         changes += r["changes"]
         main = n == 0 or r["kind"] != "facts"
-        clauses += [{**c, **({"es": c["lone"][0] + c["es"], "en": c["lone"][1] + c["en"]} if "lone" in c and len(pairs) > 1 else {}), "weight": c["weight"] - n * 0.01 if main else c["weight"] * 0.6} for c in r["clauses"]]
+        clauses += [{**c, **({"es": c["lone"][0] + c["es"], "en": c["lone"][1] + c["en"]} if "lone" in c and len(pairs) > 1 else {}), "from": n, "weight": c["weight"] - n * 0.01 if main else c["weight"] * (1.4 if paper else 0.6)} for c in r["clauses"]]
         unknown = bool(r.get("unknown"))
         parts.append({"as": r["kind"], "a": i, "b": j, "same": not r["changes"] and not unknown, "unknown": unknown, **({"partial": True} if r.get("partial") else {}), "count": len(r["changes"]), "summary": _in_one_line(r["clauses"]), "measures": r["measures"], "plan": r["plan"]})
     for k, c in enumerate(changes):
@@ -2594,7 +2611,7 @@ def _compare(a: Any, b: Any, names: Mapping[str, Any]) -> Comparison:
     out = Comparison(v=VERSION, type=kind, same=not changes and not unknown, unknown=unknown, summary=summary, counts=counts,
                      changes=[{k: v for k, v in c.items() if k not in _HIDDEN} for c in changes],
                      parts=[{k: v for k, v in p.items() if k != "plan"} for p in parts], measures=parts[0]["measures"] if parts else {})
-    out.input = {"a": a, "b": b, "X": X, "Y": Y, "changes": changes, "parts": parts}
+    out.input = {"a": a, "b": b, "X": X, "Y": Y, "changes": changes, "parts": parts, "echoes": echoes}
     return out
 
 
@@ -2623,7 +2640,14 @@ def merge(a: Any, b: Any, keep: Union[str, Iterable[str]] = "all", result: Optio
     if not any(c["id"] in ids for c in changes):
         return a
     blocks: list[Any] = []
+    paper = next((n for n, p in enumerate(known["parts"]) if p["as"] == "document"), -1)
+    later = any(c.get("part") == paper and c["id"] in ids for c in changes)
+
+    def echoed(n: int) -> None:
+        blocks.extend(Y["blocks"][e["b"]] if later else X["blocks"][e["a"]] for e in known.get("echoes") or [] if e["at"] == n)
+
     for n, p in enumerate(known["parts"]):
+        echoed(n)
         x, y = X["blocks"][p["a"]] if p["a"] >= 0 else None, Y["blocks"][p["b"]] if p["b"] >= 0 else None
         mine = [c for c in changes if c.get("part") == n]
         some, every = any(c["id"] in ids for c in mine), all(c["id"] in ids for c in mine)
@@ -2652,6 +2676,7 @@ def merge(a: Any, b: Any, keep: Union[str, Iterable[str]] = "all", result: Optio
             blocks.append({**y, "items": items + [was[k] for k, c in by.items() if c["op"] == "remove"]})
         else:
             blocks.append(y)
+    echoed(len(known["parts"]))
     bare = {X.get("bare"), Y.get("bare")}
     if bare == {"text"}:
         return blocks[0]["text"]

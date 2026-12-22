@@ -59,3 +59,23 @@ def test_two_things_are_compared_from_the_palette(world):  # noqa: F811
     page.wait_for_function("document.querySelector('hoard-gestures').shadowRoot.querySelector('.pal-l')?.textContent.includes('Comparar')")
     row = page.evaluate("[...document.querySelector('hoard-gestures').shadowRoot.querySelectorAll('.pal-l .h-fila')].find((n) => n.textContent.includes('Comparar')).textContent")
     assert row.startswith("CompararLa casa, Las cuentas")
+
+
+SOLID = """(count) => { const n = Math.ceil(Math.sqrt(count / 2)); const make = (tall) => { const at = (i, j) => { const u = 0.001 + (i / n) * 3.139, v = (j / n) * 6.28318; const r = 20 + (u < 0.4 ? tall : 0); return [r * Math.sin(u) * Math.cos(v), r * Math.sin(u) * Math.sin(v), r * Math.cos(u)]; };
+  const bytes = new DataView(new ArrayBuffer(84 + n * n * 2 * 50)); bytes.setUint32(80, n * n * 2, true); let o = 84; for (let i = 0; i < n; i += 1) for (let j = 0; j < n; j += 1) { const [a, b, c, d] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)]; for (const face of [[a, b, c], [a, c, d]]) { face.flat().forEach((v, k) => bytes.setFloat32(o + 12 + k * 4, v, true)); o += 50; } }
+  return URL.createObjectURL(new Blob([bytes])); }; return [make(0), make(2)]; }"""
+
+
+def test_a_big_solid_is_seen_while_it_is_measured_and_everything_fits_under_a_new_title(world):  # noqa: F811
+    page = world.page
+    if not page.evaluate("Boolean(document.createElement('canvas').getContext('webgl'))"):
+        pytest.skip("no WebGL here")
+    view = "(name, src) => ({ type: 'mesh', title: name, blocks: [{ as: 'mesh', src, format: 'stl' }] })"
+    page.evaluate(f"""() => {{ const [a, b] = ({SOLID})(40000); const view = {view}; const n = document.createElement('hoard-compare'); window.pair = n; n.style.height = '520px'; n.style.width = '900px';
+        const look = () => {{ const said = n.shadowRoot?.querySelector('.mi'); if (said) {{ window.meanwhile = said.textContent; window.two = n.shadowRoot.querySelectorAll('canvas').length; }} else if (!n.result) setTimeout(look, 15); }}; look();
+        n.data = {{ before: view('Faro', a), after: view('Faro alto', b) }}; document.body.append(n); }}""")
+    page.wait_for_function("pair.result", timeout=60000)
+    assert page.evaluate("[meanwhile, two]") == ["Midiendo la distancia", 2]
+    assert "2 mm más alta" in page.evaluate("pair.result.summary.es")
+    boxes = page.evaluate("""() => { const s = pair.shadowRoot; const foot = s.querySelector('.pi').getBoundingClientRect(); const body = s.querySelector('.cu'); return [body.scrollHeight - body.clientHeight, s.querySelectorAll('.mi').length, foot.top - s.querySelector('.ley').getBoundingClientRect().bottom, foot.top - s.querySelector('.vi').getBoundingClientRect().bottom]; }""")
+    assert boxes[0] <= 1 and boxes[1] == 0 and boxes[2] > 0 and boxes[3] > 0

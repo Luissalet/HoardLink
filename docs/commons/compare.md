@@ -77,13 +77,15 @@ import { compare, merge, plain } from './hoard-commons/compare.js';       // pla
 - `names` calls the fields of an object: `{"eyes": "Ojos"}` or `{"eyes": {"es": …, "en": …}}`. The usual ones have a name already.
 - `unknown: true`: it cannot compare the inside; the page shows the two and says so. `parts[n].partial`: only the beginning of a side came.
 - Texts are cut where the proposals cut them (`sentences` of `fam_proposals`), joining the passages of one sentence («El Sr. Ortiz»).
+- A preview that brings a document and the text taken out of it tells each change once, on its page; the summary starts with the facts that changed.
 - A cell may be `{"v": 310, "f": "=SUM(B1:B4)"}` or the text `=…`. Rows are followed by the column that names them, or by what they share.
 
 `merge(a, b, ["c1", "c4"])` is `a` with only those changes, the same kind of value. With all of them it is exactly `b`; with none, exactly `a`. It mixes
 texts, code, tables, records, objects and facts; of a picture or a solid it takes one or the other.
 
-A solid is laid on the other before measuring (another origin, another side down). The page measures the distance point by point in a worker;
-Python gives sizes, volume, surface and whether it is closed (STL, OBJ and GLB, with numpy). A block may carry `grams`.
+A solid is laid on the other before measuring (another origin, another side down). The page measures the distance point by point in a worker, and from
+60,000 triangles on it shows the two side by side meanwhile; Python gives sizes, volume, surface and whether it is closed (STL, OBJ and GLB, with
+numpy). A block may carry `grams`.
 
 A deck is followed slide by slide: what every slide shares (the template) says nothing of which is which, and one that moved is not one out and one in.
 Two sounds are aligned by what is heard in them, so what comes after a cut is still compared with itself; the grain of another take or of noise is not a

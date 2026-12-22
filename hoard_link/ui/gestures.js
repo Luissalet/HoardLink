@@ -683,11 +683,11 @@ async function readMesh(buffer, format) {
   const glb = buffer.byteLength > 12 && view.getUint32(0, true) === 0x46546c67;
   const parts = [];
   const flat = (pos, color) => {
-    const out = new Float32Array((pos.length / 3) * 11);
-    for (let i = 0; i < pos.length; i += 9) {
+    const out = new Float32Array((pos.length / 3) * 11); const [red, green, blue] = color;
+    for (let i = 0, o = 0; i < pos.length; i += 9) {
       const ax = pos[i + 3] - pos[i], ay = pos[i + 4] - pos[i + 1], az = pos[i + 5] - pos[i + 2], bx = pos[i + 6] - pos[i], by = pos[i + 7] - pos[i + 1], bz = pos[i + 8] - pos[i + 2];
       let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-      for (let k = 0; k < 3; k += 1) out.set([pos[i + k * 3], pos[i + k * 3 + 1], pos[i + k * 3 + 2], nx, ny, nz, ...color, 0, 0], ((i / 3) + k) * 11);
+      for (let k = 0; k < 9; k += 3, o += 11) { out[o] = pos[i + k]; out[o + 1] = pos[i + k + 1]; out[o + 2] = pos[i + k + 2]; out[o + 3] = nx; out[o + 4] = ny; out[o + 5] = nz; out[o + 6] = red; out[o + 7] = green; out[o + 8] = blue; }
     }
     return out;
   };

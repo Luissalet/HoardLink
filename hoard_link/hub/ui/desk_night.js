@@ -208,7 +208,7 @@ export async function review(x) {
     const put = ([k, v]) => k === '-' ? `<del>${esc(L(v))}</del>` : k === '+' ? `<ins>${esc(L(v))}</ins>` : k === '>' ? `<span class="mv" title="${tr('Estaba en otro sitio', 'It was somewhere else')}">${esc(L(v))}</span>` : esc(L(v));
     return r.lines.map(l => l.label ? `<div><span class="t2">${esc(L(l.label))}:</span> ${l.parts.map(put).join(' ')}</div>` : `<div class="tal">${l.parts.map(put).join('')}</div>`).join('') + (r.more ? `<div class="t3">${tr(`y ${r.more} más`, `and ${r.more} more`)}</div>` : '');
   };
-  const large = c => { const p = both(c); return !!p && (typeof p[0] === 'object' || p[0].length + p[1].length > 700); };
+  const large = c => { const p = both(c); return !!p && (typeof p[0] === 'object' || p[0].length + p[1].length > 700 || (/[.!?…\n]["»”)]*\s+\S/.test(p[0].trim()) && p[0].length + p[1].length > 90)); };         // two sentences are already something to choose from
   async function open(i) {
     const c = list[i], p = file(c) || both(c), mix = x.via && c.status === 'pending' && !file(c); if (!p) return;
     G.compare(p[0], p[1], {title: c.where, labels: [tr('Ahora', 'Now'), tr('Propuesto', 'Proposed')], ...(mix ? {apply: (merged, chosen) => chosen.discarded.length ? some(c, merged) : pick(i, 'si')} : {})});
