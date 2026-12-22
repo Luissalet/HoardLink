@@ -148,7 +148,7 @@ class Turn {
         const last = this.over; if (!last && ((this.auto && !this.heard) || this.total - this.sent < PIECE)) break;
         const samples = this.take(); const data = base64(pack(samples, this.state)); this.sent += samples.length;
         const got = await this.post(`/turn/${this.id}/audio`, { seq: this.seq, data_base64: samples.length ? data : '', final: last }); this.seq += 1;
-        if (this.dead) return; if (got.text || last) { this.text = got.text; this.onText?.(got.text, last); }
+        if (this.dead) return; if (got.text) dispatchEvent(new Event('hoard-heard')); if (got.text || last) { this.text = got.text; this.onText?.(got.text, last); }
         if (last) { this.settled = true; this.resolve(got); return; }
       }
     } catch (error) { if (this.only || !away(error)) this.fail(error); else if (!this.dead) { this.alone = true; this.onAlone?.(); } } finally { this.busy = false; if (this.over && !this.dead && !this.settled) this.pump(); }
@@ -161,7 +161,7 @@ class Turn {
       const pieces = []; const state = { value: 0, index: 0 }; for (let i = 0; i < all.length; i += RATE * 20) pieces.push(base64(pack(all.subarray(i, i + RATE * 20), state)));
       const off = await offline; if (!off || this.loud < 240) throw new Error(t('off'));
       const got = await off.send(kit.hub() + '/api/talk/later', { title: t('said'), body: { pieces, encoding: 'adpcm', lang: lang(), app: this.context.app, selected: this.context.selected, said_at: new Date(this.at).toISOString() } });
-      if (got.ok && got.data?.plan) { this.onText?.(got.data.text, true); this.resolve(got.data); } else if (got.ok) this.resolve({ kept: true, text: '' }); else throw new Error(both(got.data?.error) || t('off'));
+      if (got.ok && got.data?.plan) { dispatchEvent(new Event('hoard-heard')); this.onText?.(got.data.text, true); this.resolve(got.data); } else if (got.ok) this.resolve({ kept: true, text: '' }); else throw new Error(both(got.data?.error) || t('off'));
     } catch (error) { this.reject(error); }
   }
   /** People let go with the last syllable still in the air: it listens until it is quiet, a third of a second at most. */

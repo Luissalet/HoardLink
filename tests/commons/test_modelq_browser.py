@@ -127,6 +127,9 @@ def test_what_is_asked_after_a_click_goes_with_a_turn_and_the_page_says_the_plac
     page.evaluate("fetch('/api/list')")
     page.wait_for_timeout(200)
     assert app["asked"][-1] == ("/api/list", "", None), "and later on it is the page again"
+    page.evaluate("dispatchEvent(new Event('hoard-heard')); fetch('/api/list')")
+    page.wait_for_timeout(200)
+    assert app["asked"][-1][1].startswith("page.demo."), "somebody has said it out loud: with the hands free there is no click"
     page.close()
 
 
