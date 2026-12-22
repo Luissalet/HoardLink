@@ -537,7 +537,7 @@ class _Reader:
         if not cards:
             if do == "look" and c.said.startswith(("ver", "mira")) or do == "open" and not said:
                 return self.make(c)
-            self.missing(said)
+            self.add("missing", f"No encuentro «{said}»" if said else "No sé de cuál hablas", f"I cannot find “{said}”" if said else "I do not know which one", name=said, why="nowhere", sure=False)
             return
         best = cards[0]
         near, seen = [], {best[1].get("uri") or best[1].get("id")}

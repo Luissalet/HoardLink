@@ -480,6 +480,7 @@ class TalkFacet(Facet):
             what = str(step.get("name") or "")
             out["ok"], out["detail"] = False, two("", "")
             out["title"] = (two("No he oído nada", "I heard nothing") if step.get("why") == "silence"
+                            else two(f"No encuentro «{what}»", f"I cannot find “{what}”") if what and step.get("why") == "nowhere"
                             else two(f"No encuentro «{what}» entre lo que espera", f"“{what}” is not among what waits") if what else two("¿Qué cosa?", "Which one?"))
         if out["changes_data"] and do != "undo" and not (step.get("start") or {}).get("path"):
             out["ok"] = False if do not in ("remind",) else out["ok"]

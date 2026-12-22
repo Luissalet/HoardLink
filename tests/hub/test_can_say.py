@@ -113,6 +113,8 @@ def test_what_is_not_clear_says_so_and_nothing_is_taken_for_granted():
     assert step["do"] == "discard" and step["sure"] is False and step["others"]
     assert [s["do"] for s in understand("conserva todo menos la bisagra", _around())] == ["missing"]        # the one to leave out was not found: nothing is kept
     assert understand("", _around()) == []
+    lost = understand("enséñame el paraguas verde", _around())[0]
+    assert (lost["do"], lost["why"], lost["does"]["es"]) == ("missing", "nowhere", "No encuentro «paraguas verde»")
     assert understand("conviértelo en un castor", _around())[0]["sure"] is False
 
 
