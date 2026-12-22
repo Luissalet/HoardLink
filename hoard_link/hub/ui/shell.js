@@ -58,17 +58,26 @@ function dress(next) {
 
 // -- status bar: small, and only speaks up when there is something to do ---------------------------------
 const M = {apps: null, mem: null, att: []};
+/** Faustus, wherever it runs: its light, one word, and where it answers. */
+function faustus() {
+  const f = M.apps?.faustus; if (!f || f.available === false && !f.url) return null; const p = M.apps.placement || {}, far = p.location === 'sparks', node = p.node || 'Spark';
+  const on = far ? f.remote_state === 'running' : f.reachable, busy = p.moving || far && f.remote_state === 'starting' || !far && !f.reachable && f.listening;
+  const word = p.moving ? tr('trasladándose', 'moving') : on ? tr('en marcha', 'running') : far ? f.remote_state === 'starting' ? tr('arrancando', 'starting') : tr('no responde', 'not answering') : f.listening ? tr('ocupado', 'busy') : tr('apagado', 'off');
+  return {f, far, node, on, busy, word, url: far ? f.remote_url : f.url};
+}
 async function machine() {
   const [a, m] = await Promise.all([api('/api/apps?brief=1'), api('/api/memory')]);
-  if (a.ok !== false && a.apps) { M.apps = a; const f = a.faustus, was = D.faustus; if (f) D.faustus = !!(f.reachable || f.listening); if (D.faustus && was === false) import('/ui/desk_data.js').then(m => m.loadNight()); } if (m.ok !== false) M.mem = m; status();
+  if (a.ok !== false && a.apps) { M.apps = a; const f = a.faustus, was = D.faustus; if (f) D.faustus = !!(f.reachable || f.listening || f.remote_state === 'running'); if (D.faustus && was === false) import('/ui/desk_data.js').then(m => m.loadNight()); } if (m.ok !== false) M.mem = m; status();
 }
 async function attention() { const r = await api('/api/today/home?block=attention'), b = r.blocks?.attention || r.attention || r; M.att = (b.items || []).filter(x => x && (x.text || x.title || x.name)); status(); }
 function status() {
   const list = M.apps?.apps || [], real = list.filter(a => a.id !== 'hub' && !a.alias_of), up = real.filter(a => a.state === 'running' && !a.asleep).length, n = Desk.shownNow() ? D.things.length : 0, job = D.jobs.filter(j => j.state === 'running'), night = D.night;
   const gb = v => num(v / 1024, v < 102400 ? 1 : 0), gpus = M.mem?.gpus || M.mem?.cards || [], used = gpus.reduce((s, g) => s + (g.used_mb || g.used || 0), 0), total = gpus.reduce((s, g) => s + (g.total_mb || g.total || 0), 0);
   const turn = !night || night.enabled === false ? '' : ['working', 'planning'].includes(night.state) ? tr('Turno de noche en marcha', 'Night turn under way') : night.window?.start ? tr('Turno de noche a la ', 'Night turn at ') + night.window.start.replace(/^0/, '') : '';
+  const fz = faustus();
   const h = [Line.line(), n ? `<span class="no-m">${num(n)} ${tr('cosas', 'things')}</span>` : '', `<button type="button" data-e="jobs">${job.length ? `<span class="vu h-prog" style="--v:${(job.reduce((s, j) => s + (j.done || 0) / (j.total || 1), 0) / job.length).toFixed(3)};--hasta:1"></span>${job.length} ${tr('en marcha', 'under way')}` : tr('Nada en marcha', 'Nothing under way')}</button>`, '<span class="crece"></span>',
     M.att.length ? `<button type="button" class="toca" data-e="att">${M.att.length === 1 ? esc(L(M.att[0].text) || M.att[0].title || M.att[0].name) : `${M.att.length} ${tr('por mirar', 'to look at')}`}</button>` : '', turn ? `<button type="button" data-e="night">${icon('moon')}${esc(turn)}</button>` : '',
+    fz ? `<button type="button" data-e="faustus" title="Faustus, ${esc(fz.word)}"><i class="luz ${fz.on ? 'si' : fz.busy ? 'va' : ''}"></i>Faustus${fz.on ? '' : ` ${esc(fz.word)}`}</button>` : '',
     total ? `<a href="#hub/resources">${tr('Gráficas', 'GPUs')}<span class="h-prog h-neutro" style="--v:${used / total}"></span>${gb(used)} ${tr('de', 'of')} ${gb(total)} GB</a>` : '', real.length ? `<a href="#hub/apps">${up} ${tr('de', 'of')} ${real.length} ${tr('apps en marcha', 'apps running')}</a>` : ''].join('');
   write($('#est-hub'), h);
 }
@@ -76,6 +85,13 @@ async function statusClick(e) {
   const b = e.target.closest('[data-e]'); if (!b) return; const a = b.dataset.e;
   if (a === 'off') return Line.open(b);
   if (a === 'jobs') { const l = D.jobs.slice(0, 10); menu(b, [...(l.length ? l.map(j => ({label: D.by.get(j.from?.uri)?.title ? j.title : j.title, icon: (j.to || 'data').split('/')[0], detail: {running: tr('en marcha', 'under way'), done: tr('hecho', 'done'), failed: tr('falló', 'failed')}[j.state] || tr('te espera', 'needs you'), run: () => j.result?.uri ? Desk.go(j.result.uri) : location.hash = '#hub/flows'})) : [{label: tr('Todavía no has encargado nada', 'Nothing ordered yet'), disabled: true}]), '-', {label: tr('Ver todos los encargos', 'See all errands'), icon: 'open', run: () => { location.hash = '#hub/flows'; }}]); }
+  else if (a === 'faustus') {
+    const z = faustus(); if (!z) return; const old = how => async () => { await loadSystem(); window.hubFaustus?.(how); };
+    let port = ''; try { port = new URL(z.url).port; } catch (_) { /* no address yet */ }
+    menu(b, [{head: `Faustus ${z.word}${z.far ? tr(' en ', ' on ') + z.node : ''}${z.on && port ? `, :${port}` : ''}`}, {label: tr('Abrir Faustus', 'Open Faustus'), icon: 'open', disabled: !z.on && !z.busy, run: () => window.open(z.url, '_blank', 'noopener')},
+      ...(z.far ? [] : z.on || z.busy ? [{label: tr('Parar Faustus', 'Stop Faustus'), icon: 'x', disabled: !z.f.stoppable, run: old('stop')}] : [{label: tr('Arrancar Faustus', 'Start Faustus'), icon: 'bolt', disabled: !z.f.startable, run: old('start')}]),
+      '-', {label: z.far ? tr('Traerlo a este PC…', 'Bring it to this PC…') : tr('Llevarlo a una Spark…', 'Take it to a Spark…'), icon: 'move', run: () => { location.hash = '#hub/resources'; }}]);
+  }
   else if (a === 'att') menu(b, M.att.slice(0, 8).map(x => ({label: x.name && L(x.text) ? `${appName(x.name)}: ${L(x.text)}` : L(x.text) || x.title || x.name, mark: x.app || 'hub', run: () => { location.hash = x.href || '#hub/home'; }})).concat(['-', {label: tr('Abrir Sistema', 'Open System'), icon: 'chip', run: () => { location.hash = '#hub/home'; }}]));
   else if (a === 'night') { const p = await api('/api/night/plan'), nx = p.next || p.plan?.next || {}; const act = (x, t) => async () => { const r = await api('/api/night/tonight', {action: x}); notice(r.ok ? t : r.error || r.detail || 'error', null, {bad: !r.ok}); const m = await import('/ui/desk_data.js'); m.loadNight(); }; const w = D.night?.window || {}; menu(b, [{head: w.start ? `${w.start} ${tr('a', 'to')} ${w.end}` : ''}, {label: tr('Empezar ahora', 'Start now'), icon: 'moon', run: act('start', tr('Turno en marcha', 'Turn under way'))}, nx.skipped ? {label: tr('Trabajar esta noche', 'Work tonight'), icon: 'check', run: act('resume', tr('Esta noche trabaja', 'It works tonight'))} : {label: tr('Descansar esta noche', 'Rest tonight'), icon: 'x', run: act('skip', tr('Esta noche descansa', 'It rests tonight'))}, ...(['working', 'planning'].includes(D.night?.state) ? [{label: tr('Parar', 'Stop'), icon: 'x', run: act('stop', tr('Turno parado', 'Turn stopped'))}] : [])]); }
 }

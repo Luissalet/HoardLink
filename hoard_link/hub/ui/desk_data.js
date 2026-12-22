@@ -198,9 +198,9 @@ export const plain = t => ({title: t.title, type: t.type, blocks: ['text', 'quot
 
 // -- the night, proposals, conversions, modes --------------------------------------------
 export async function loadNight() {
-  // Without Faustus there is no night turn: it is not asked for.
-  const [n, p] = await Promise.all([D.faustus === false ? {ok: false} : api('/api/night'), api('/api/proposals?limit=60')]);
-  D.night = n.ok ? n : D.night; D.proposals = p.ok ? p.proposals || [] : D.proposals; say('night');
+  // With Faustus stopped the Hub answers what it left; when there is nothing to answer, it is not asked again until Faustus is back.
+  const [n, p] = await Promise.all([D.faustus === false && D.nightless ? {ok: false} : api('/api/night'), api('/api/proposals?limit=60')]);
+  D.nightless = !n.ok && !D.night; D.night = n.ok ? n : D.night; D.proposals = p.ok ? p.proposals || [] : D.proposals; say('night');
 }
 /** Loose things that look like one project. */
 export async function loadIdeas(fresh) { const r = await api('/api/desk/ideas' + (fresh ? '?fresh=1' : '')); if (r.ok) { D.ideas = r.ideas || []; say('ideas'); } }

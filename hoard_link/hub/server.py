@@ -873,9 +873,14 @@ class _HubHandler(BaseHTTPRequestHandler):
             if path == "/api/apps":
                 listing = self.server.directory.list()
                 by_id = {app["id"]: app for app in listing["apps"]}
-                if query.get("brief", ["0"])[0] in ("1", "true"):        # the status bar counts them, no more
+                if query.get("brief", ["0"])[0] in ("1", "true"):        # what the status bar shows, no more
+                    faustus, placement = listing.get("faustus") or {}, listing.get("placement") or {}
                     return self._json({"ok": True, "apps": [{key: app.get(key) for key in ("id", "state", "asleep") if key in app}
-                                                            for app in listing["apps"]]})
+                                                            for app in listing["apps"]],
+                                       "faustus": {key: faustus.get(key) for key in ("reachable", "listening", "url", "available", "startable", "stoppable",
+                                                                                     "remote_state", "remote_url") if key in faustus},
+                                       "placement": {"location": placement.get("location"), "node": placement.get("node"),
+                                                     "moving": bool((placement.get("job") or {}).get("running"))}})
                 aliases = [{**by_id[target], "id": alias, "alias_of": target}
                            for alias, target in VOICE_ALIASES.items() if target in by_id and alias not in by_id]
                 return self._json({**listing, "apps": [*listing["apps"], *aliases]} if aliases else listing)

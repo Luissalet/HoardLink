@@ -364,3 +364,4 @@ body[data-section=mesa] #facet-modes{display:none}
 }
 #mz.naciendo :is(.mz-grid,.mz-noche,.mz-junta,.mz-nuevo,.lado-g,.mz-herr>*,.insp,.sec){visibility:hidden}
 #sphere-slot{display:flex;box-sizing:border-box}
+.mz-est .luz{width:6px;height:6px;border-radius:2px;background:var(--hoard-tinta-off);flex:none}.mz-est .luz.si{background:var(--hoard-bien)}.mz-est .luz.va{background:var(--hoard-acento)}
