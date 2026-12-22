@@ -425,8 +425,8 @@ class ComingBackFacet(Facet):
             pair = (min(a, b), max(a, b))
             links[pair] = links.get(pair, 0.0) + weight
             reasons[pair] = why
-        billed = own_things.issuers(rows.values())
-        groups = mg.group(nodes, links, known, reasons, sittings, avoid=lambda name: own_things.names_nothing(name, billed))
+        silent = own_things.issuers(rows.values()) | self._app_names()
+        groups = mg.group(nodes, links, known, reasons, sittings, avoid=lambda name: own_things.names_nothing(name, silent))
         self._keep(groups, now)
         self._live = None
         live = self.matters()["matters"]
@@ -445,12 +445,16 @@ class ComingBackFacet(Facet):
                 out[t["uri"]].add(int(t["ts"] // DAY))
         return out
 
+    def _app_names(self) -> set[str]:
+        """An app is where something is, never what it is about."""
+        return {own_things.plain(a.name) for a in self.hub.apps if getattr(a, "name", "")}
+
     def _worth(self, r: Any, rows: dict[str, dict[str, Any]], billed: set[str]) -> bool:
         """Whether it is something being worked on: a name that says what, and things of two apps or one gone back to on
         different days. What the person named, pinned or filled by hand always is."""
         if r["named"] or r["pinned"] or loads(r["added"], []):
             return True
-        if own_things.names_nothing(r["name"], billed):
+        if own_things.names_nothing(r["name"], billed | self._app_names()):
             return False
         words = [w for w in own_things.plain(r["name"]).split() if len(w) > 2]
         if len(words) == 1 and not any((t.get("project") or {}).get("title") == r["name"] for t in rows.values()):      # a word alone names something when it is said inside a sentence: «the …», «a trip to …»

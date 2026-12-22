@@ -48,7 +48,12 @@ CARRIERS = ("correos", "correosexpress", "correos express", "seur", "mrw", "gls"
 #: Words alone that a program gives a thing, or that say its kind.
 _PLAIN = frozenset("""job jobs task tasks file files item items run runs output input result results data dataset list set page image picture video audio text table figure sheet
 chart report note new user world map scene shot frame part object thing trabajo tarea archivo fichero dato lista pagina imagen foto texto tabla figura hoja grafico informe
-escena plano parte objeto cosa ventas pokemon""".split())
+escena plano parte objeto cosa ventas pokemon grabacion grabaciones recording recordings sesion session orden encargo""".split())
+#: Letters and figures a program made up: «6f3ff95907ba6c28», «01M4YC36JV».
+_CODE = re.compile(r"(?=.*\d)(?:[0-9a-f]{6,}|[0-9a-z]{9,})")
+#: What somebody made to try something out.
+TRIAL = re.compile(r"^(?:zz|qa|tests?|pruebas?|tmp|temp)\b|\bde pruebas?\b|\bpruebas? (?:ficticia|provisional|de)\b|\bejemplo inventado\b|\bmade[- ]up example\b", re.I)
+_ON_NETWORK = re.compile(r"\b(?:on|en) (?:x|twitter|instagram|facebook|tiktok|youtube|threads|linkedin|reddit)$", re.I)
 _PAGES = frozenset("reel reels watch shorts status search p i post posts article articles blog product products item es en index.html".split())
 MANY = 20                       # fewer than this of a kind says nothing about the kind
 
@@ -137,7 +142,9 @@ def is_work(row: Mapping[str, Any], billed: Iterable[str]) -> bool:
 def names_nothing(name: Any, billed: Iterable[str] = ()) -> bool:
     """A name that does not say what somebody is working on."""
     text, words = " ".join(str(name or "").split()), plain(name).split()
-    real = [w for w in words if w not in SMALL and not w.isdigit()]
+    real = [w for w in words if w not in SMALL and not w.isdigit() and not _CODE.fullmatch(w)]
+    if TRIAL.search(fold(text)) or _ON_NETWORK.search(text):
+        return True
     if len(real) == 1 and (real[0] in _PLAIN or real[0].removesuffix("s") in _PLAIN):
         return True
     if not real or is_address(text) or all(w in LABELS or w in NETWORKS or len(w) < 3 for w in real) or _COMPANY.search(text):
@@ -150,4 +157,4 @@ def names_nothing(name: Any, billed: Iterable[str] = ()) -> bool:
     return any(flat == b or b.startswith(flat + " ") or flat.startswith(b + " ") and len(b) > 3 for b in billed)
 
 
-__all__ = ["fold", "is_address", "is_billed", "is_work", "issuers", "kind_apart", "names_nothing", "title_of", "LABELS", "NETWORKS"]
+__all__ = ["fold", "is_address", "is_billed", "is_work", "issuers", "kind_apart", "names_nothing", "title_of", "LABELS", "NETWORKS", "TRIAL"]

@@ -24,7 +24,8 @@ def test_a_label_a_network_or_a_shop_names_nothing():
     billed = own.issuers([{"type": "document", "title": "Cerezo Mascotas S.L.U., Factura, A-001", "summary": ""}, {"type": "expense", "title": "Frutas Olmo", "summary": "12 €"},
                           {"type": "document", "title": "Luz, más luz", "summary": "Ensayo"}, {"type": "product", "kind": "shipment", "title": "Botica Abedul", "summary": "En camino"}])
     assert billed == {"cerezo mascotas s l u", "frutas olmo", "botica abedul"}
-    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026", "AI", "Job", "Tasks", "MRW", "Correos Express", "Correos Express, tarde", "Botica Abedul"):
+    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026", "AI", "Job", "Tasks", "MRW", "Correos Express", "Correos Express, tarde", "Botica Abedul",
+                "Job 6f3ff95907ba6c28", "zz-promo-test energetic", "QA variantes", "Lienzo de prueba del taller", "Grabación 2026 11", "Somebody (@somebody) on X"):
         assert own.names_nothing(bad, billed), bad
     for good in ("La sal y el faro", "Reforma de la cocina", "Exámenes de julio", "Luz", "Correo de la abuela", "El trabajo de Olmo"):
         assert not own.names_nothing(good, billed), good
