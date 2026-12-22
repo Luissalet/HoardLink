@@ -526,6 +526,14 @@ def test_a_coloured_model_whose_parts_touch_has_no_holes(tmp_path):
     assert measured == [str(whole)]                                         # to print, it is measured in one piece
 
 
+def test_a_file_is_called_by_its_heading_or_by_its_name(tmp_path):
+    from hoard_link.hub.materials_run import titled
+    for name, text, title in (("el-faro.md", "\n# La luz de guardia\n\nNadie.", "La luz de guardia"), ("el-faro.md", "Nadie contestó.", "El faro"), ("acta_2026-12-22.txt", "x", "acta_2026-12-22"),
+                              ("La sal.md", "#etiqueta\n", "La sal")):
+        (tmp_path / name).write_text(text, encoding="utf-8")
+        assert titled(str(tmp_path / name), fm.type_of_file(name)) == title
+
+
 def test_the_original_goes_before_its_copies_and_what_is_named_can_be_taken_away(house):
     hub = house["hub"]
     facet, words = hub.facet("orders"), "haz el retrato de Odila Brenn"

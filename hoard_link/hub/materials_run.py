@@ -72,6 +72,19 @@ def named_by(record: Any, type_: str) -> dict[str, Any]:
     return out
 
 
+def titled(path: str, type_: str) -> str:
+    """What a loose file is called: the heading a text opens with, else its name without the ending («el-faro.md» is «El faro»)."""
+    if type_ == "text/markdown" and os.path.getsize(path) < 5_000_000:
+        first = next((line.strip() for line in read_text(path).splitlines() if line.strip()), "")
+        if first.startswith("# "):
+            return first.strip("# *_").strip()[:120] or os.path.basename(path)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    if re.fullmatch(r"[^\W\d_]+([-_][^\W\d_]+)+", stem):
+        stem = re.sub(r"[-_]", " ", stem)
+        return stem[:1].upper() + stem[1:]
+    return stem
+
+
 def file_revision(path: str) -> str:
     try:
         info = os.stat(path)
@@ -227,7 +240,8 @@ class Runner:
             if not os.path.isfile(path):
                 return None, "that file is not there"
             type_ = kind if "/" in kind else fm.type_of_file(path)
-            start = {"path": path, "type": type_, "title": args.get("title") or os.path.splitext(os.path.basename(path))[0],
+            given = str(args.get("title") or "")
+            start = {"path": path, "type": type_, "title": given if given and given != os.path.basename(path) else titled(path, type_),
                      "name": os.path.basename(path), "revision": file_revision(path)}
             if type_.endswith("/json") and os.path.getsize(path) < 2_000_000:   # a record says its own name, and a passage where it is from
                 try:
