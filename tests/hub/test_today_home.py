@@ -19,7 +19,7 @@ import pytest
 
 from hoard_link.hub import mcp, open_uri, ops_watch, tools
 from hoard_link.hub.facets import catalogue
-from hoard_link.hub.today_home import HISTORY_KEEP, MEMORY_APP, PERIODS, RECENT_TOOL, TodayHomeFacet
+from hoard_link.hub.today_home import HISTORY_KEEP, MEMORY_APP, PERIODS, RECENT_TOOL, TodayHomeFacet, internal_event
 
 from ._hub_fakes import FakeApp, http, make_hub, serve, ui_headers, ui_url, wait_for, watch_console
 
@@ -822,3 +822,10 @@ def test_an_app_at_rest_in_the_app_host_is_counted_apart(tmp_path, monkeypatch):
     assert block["state"] == "ok", block
     assert block["counts"] == {"running": 1, "asleep": 1, "stopped": 1, "elsewhere": 0, "total": 3}
     assert {s["id"]: s["bucket"] for s in block["shortcuts"]} == {"kafka": "asleep", "cicero": "running", "dorian": "stopped"}
+
+
+@pytest.mark.parametrize("kind, inner", [("trace.span", True), ("things.changed", True), ("hub.summary.changed", True), ("digest.item", True),
+                                         ("notify.held", True), ("faustus.turn.completed", True), ("kafka.document.changed", False),
+                                         ("hub.app.started", False), ("mail.received", False)])
+def test_what_only_moves_the_screens_is_not_a_change_in_your_things(kind, inner):
+    assert internal_event(kind) is inner

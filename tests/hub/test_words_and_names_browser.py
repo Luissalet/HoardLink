@@ -53,3 +53,47 @@ def test_every_button_of_the_bar_has_a_name_on_a_phone(pages):
     nameless = page.evaluate("""() => [...document.querySelectorAll('header button, header a')].filter(e => e.offsetParent
         && !(e.innerText.trim() || e.getAttribute('aria-label'))).map(e => e.outerHTML.slice(0, 160))""")
     assert nameless == []
+
+
+def test_the_last_day_is_told_without_event_names(pages):
+    open_, expect, hub = pages
+    for kind, times in (("things.changed", 2), ("digest.item", 3), ("hub.app.started", 4), ("hub.disk.low", 1)):
+        for _ in range(times):
+            hub.events.emit(kind, source="hub", data={})
+    for locale, started, rest in (("es-ES", "4 aplicaciones arrancadas", "y 1 clase más"), ("en-GB", "4 applications started", "and 1 more kind")):
+        card = open_("/#hub/home", 1280, locale).locator(".ht-activity")
+        expect(card).to_contain_text(started)
+        expect(card).to_contain_text(rest)
+        assert "." not in card.locator(".ht-types").inner_text()
+        assert card.get_by_text(rest).get_attribute("title") == "hub.disk.low ×1"
+
+
+def test_the_filters_of_events_and_repositories_are_in_the_persons_language(pages):
+    open_, expect, _hub = pages
+    for locale, kind, repo in (("es-ES", "Tipo (kafka.*, agent.call)", "Repositorio, rama, incidencia"), ("en-GB", "Kind (kafka.*, agent.call)", "Repository, branch, issue")):
+        page = open_("/#hub/events", 1280, locale)
+        expect(page.locator("#events-filter")).to_have_attribute("placeholder", kind)
+        expect(page.locator("#events-filter")).to_have_attribute("aria-label", kind)
+        expect(page.locator("#repos-filter")).to_have_attribute("placeholder", repo)
+
+
+def test_the_bar_home_and_applications_count_the_same_apps(pages, monkeypatch):
+    """One here, one at rest in the app host, one stopped, one on another machine, and one that lives inside another (not one more)."""
+    open_, expect, hub = pages
+    real = hub.snapshot()
+    look = {"health": {"state": "healthy"}, "process": None, "windows": [], "stoppable": False, "launchable": True, "url": "http://127.0.0.1:9",
+            "kind": "app", "description": "", "tools": 0, "family": {}}
+    rows = [{**look, "id": "here", "name": "Here", "state": "running"}, {**look, "id": "rest", "name": "Rest", "state": "running", "asleep": True},
+            {**look, "id": "off", "name": "Off", "state": "down"},
+            {**look, "id": "far", "name": "Far", "state": "running", "where": "Spark", "launchable": False},
+            {**look, "id": "inside", "name": "Inside", "state": "running", "family": {"absorbed_by": {"id": "here", "module": "inside"}}}]
+    monkeypatch.setattr(hub, "snapshot", lambda *a, **k: {**real, "apps": rows})
+    monkeypatch.setattr(type(hub), "snapshot", lambda self, *a, **k: {**real, "apps": rows})
+    page = open_("/#hub/home", 1280, "es-ES", {"**/api/apps": {**real, "ok": True, "apps": rows}, "**/api/apps?brief=1": {
+        "ok": True, "status_stale": False, "faustus": {}, "placement": {}, "apps": [{k: r[k] for k in ("id", "state", "asleep") if k in r} for r in rows[:4]]}})
+    expect(page.locator(".ht-counts")).to_have_text("1 en marcha1 en reposo1 parada1 en otra máquina")
+    expect(page.locator("#est-hub")).to_contain_text("2 de 4 apps en marcha")
+    page.goto(hub.config.url.rstrip("/") + "/#hub/apps")
+    expect(page.locator(".hub-seg button").filter(has_text="Todos")).to_have_text("Todos 4")
+    expect(page.locator(".hub-seg button").filter(has_text="En marcha")).to_have_text("En marcha 2")
+    expect(page.locator(".hub-seg button").filter(has_text="En reposo")).to_have_text("En reposo 1")

@@ -280,6 +280,7 @@
       .sr-filters { display: grid; gap: 8px; }
       .sr-filters > summary { cursor: pointer; color: var(--muted); font-size: var(--hub-fs-1, 12px); width: max-content; }
       .sr-filters[open] { display: grid; gap: 10px; }
+      .sr-filters::details-content { display: grid; gap: 10px; }
       @media (min-width: 601px) { .sr-filters[open] > summary { display: none; } }
       @media (max-width: 600px) { .sr-dest, .sr-fresh { order: 2; } }
       .sr-chips { display: grid; gap: 6px; }

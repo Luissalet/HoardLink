@@ -31,4 +31,6 @@ def test_places_read_as_a_person_would_say_them():
 def test_events_say_what_happened_or_nothing():
     assert say(["event", "kafka.document.added", 3, 0], ["event", "cicero.deck.exported", 1, 0], ["event", "homehoard.maintenance.due", 2, 0],
                ["event", "kafka.document.added", 1, 1], ["event", "hub.app.started", 4, 0], ["event", "x.y", 1, 0]) == [
-        "3 documentos añadidos", "1 presentación exportada", "2 mantenimientos para hoy", "1 document added", "", ""]
+        "3 documentos añadidos", "1 presentación exportada", "2 mantenimientos para hoy", "1 document added", "4 aplicaciones arrancadas", ""]
+    assert say(["event", "mail.received", 2, 0], ["event", "run.lost", 1, 0], ["event", "hub.service.stopped", 1, 1], ["event", "hub.backup.done", 1, 0]) == [
+        "2 correos recibidos", "1 partida perdida", "1 service stopped", "1 copia terminada"]

@@ -45,9 +45,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Any, Callable, Optional
 
+from .. import trace
 from .disks import size_text
+from .events import INTERNAL_TYPES
 from .facets import Facet, Request
 from .knowledge_status import absorbed_host
+from .live_map_moves import SILENT
 from .open_uri import RUNNING as OPEN_RUNNING
 from .open_uri import URI_RE, parse_uri, resolve
 from .ops_watch import OpsWatch
@@ -88,7 +91,6 @@ APPS_KEEP = 40
 SHORTCUTS = 8
 ACTIVITY_WINDOW_S = 24 * 3600.0
 ACTIVITY_SCAN = 2000
-ACTIVITY_INTERNAL_TYPES = ("hub.call", "agent.call", "web.fetch", "agora.agent.heartbeat", "agora.usage.reported")
 ACTIVITY_APPS = 8
 ACTIVITY_TYPES = 4
 TITLE_MAX = 160
@@ -121,7 +123,7 @@ CODES: dict[str, tuple[str, str]] = {
 
 #: Event types that record the plumbing (tool calls, fetches, progress ticks, usage reports), not something that
 #: happened to the person's things: «Actividad» counts them apart, below the facts.
-INTERNAL_EXACT = frozenset({"agent.call", "hub.call", "web.fetch", "hub.link.chat", "mcp.call", "tool.call"})
+INTERNAL_EXACT = frozenset({"hub.link.chat", "mcp.call", "tool.call", "notify.held", "notify.sent", trace.EVENT_TYPE, *INTERNAL_TYPES, *SILENT})
 INTERNAL_SUFFIXES = (".progress", ".queued", ".heartbeat", ".ping", ".usage.reported", ".usage", ".tick", ".call",
                      ".polled", ".probe", ".lock.acquired", ".lock.released", ".lock.renewed")
 
@@ -132,7 +134,8 @@ ACTIVITY_THINGS = 5
 
 def internal_event(event_type: str) -> bool:
     t = str(event_type or "").strip().lower()
-    return t in INTERNAL_EXACT or t.endswith(INTERNAL_SUFFIXES)
+    # «things.changed», «desk.changed», «hub.summary.changed»: a page is told to draw again; nobody's thing is named.
+    return t in INTERNAL_EXACT or t.endswith(INTERNAL_SUFFIXES) or (t.endswith(".changed") and (t.count(".") == 1 or t.startswith("hub.")))
 
 
 #: The Hub pages an opened item can come back to, and how long the way back is kept.

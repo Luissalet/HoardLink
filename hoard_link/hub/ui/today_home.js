@@ -335,7 +335,7 @@
     const chip = (n, es, en, cls) => { const a = linkTo('', '#hub/apps', 'ht-count ' + cls); a.append(el('b', '', String(n || 0)), document.createTextNode(' ' + tr(es, en))); counts.append(a); };
     chip(c.running, 'en marcha', 'running', 'is-ok');
     if (c.asleep) chip(c.asleep, 'en reposo', 'asleep', '');
-    chip(c.stopped, 'paradas', 'stopped', '');
+    chip(c.stopped, c.stopped === 1 ? 'parada' : 'paradas', 'stopped', '');
     chip(c.elsewhere, 'en otra máquina', 'on another machine', 'is-info');
     card.insertBefore(counts, list);
     for (const app of block.shortcuts || []) appRow(app, `app:${app.id}`, list);
@@ -343,15 +343,20 @@
   function activityCard(block, list) {
     // First the things themselves, each with a way in; then how much happened in each application.
     (block.things || []).forEach((item, i) => itemRow(item, `act:${i}`, list, `${item.app_name || item.app}, ${ago(item.ts)}`));
-    const say = (t) => window.HubWords?.event(t.type, t.count) || `${t.type} ×${t.count}`;
+    const say = (t) => window.HubWords?.event(t.type, t.count) || '';
     for (const a of block.apps || []) {
       const li = row('ht-activity');
       const name = linkTo(a.name, '#hub/apps');
       name.onclick = () => window.hubFocusApplication?.(a.app);
       li.append(name, meta(tr(`${a.total} ${a.total === 1 ? 'cambio' : 'cambios'}`, `${a.total} ${a.total === 1 ? 'change' : 'changes'}`), 'ht-when'));
       const types = el('span', 'ht-types');
-      for (const t of a.types) { const chip = tag(say(t)); chip.title = t.type; types.append(chip); }
-      if (a.more_types) types.append(meta(tr(`+${a.more_types} tipos`, `+${a.more_types} types`)));
+      const told = a.types.filter(say), others = a.types.filter(t => !say(t)), more = others.length + a.more_types;
+      for (const t of told) { const chip = tag(say(t)); chip.title = t.type; types.append(chip); }
+      if (more) {      // no words for them: how many kinds, and their names for whoever asks
+        const rest = meta(told.length ? tr(`y ${more} ${more === 1 ? 'clase' : 'clases'} más`, `and ${more} more ${more === 1 ? 'kind' : 'kinds'}`)
+          : tr(`de ${more} ${more === 1 ? 'clase' : 'clases'}`, `of ${more} ${more === 1 ? 'kind' : 'kinds'}`));
+        rest.title = others.map(t => `${t.type} ×${t.count}`).join(' · '); types.append(rest);
+      }
       li.append(types);
       list.append(li);
     }

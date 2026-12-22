@@ -6,7 +6,7 @@
   const I18N = {
     en: {
       f_events: "Events", f_rules: "Rules", f_jobs: "Jobs", f_backups: "Backups", f_audit: "Audit",
-      f_emit_test: "Emit test event", f_new_rule: "New rule", f_new_job: "Schedule an action", f_templates: "Templates",
+      f_event_type: "Kind (kafka.*, agent.call)", f_event_source: "Application", f_repo_filter: "Repository, branch, issue", f_emit_test: "Emit test event", f_new_rule: "New rule", f_new_job: "Schedule an action", f_templates: "Templates",
       f_rules_hint: "When an event matches, run actions. Templates below.",
       f_jobs_hint: "Actions on a clock: every 6h, or daily at 04:00.",
       f_backup_now: "Back up now", f_verify: "Verify latest", f_prune: "Prune (keep 14 full backups)", f_audit_run: "Run audit",
@@ -43,7 +43,7 @@
     },
     es: {
       f_events: "Eventos", f_rules: "Reglas", f_jobs: "Programaciones", f_backups: "Copias", f_audit: "Auditoría",
-      f_emit_test: "Emitir evento de prueba", f_new_rule: "Nueva regla", f_new_job: "Programar una acción", f_templates: "Plantillas",
+      f_event_type: "Tipo (kafka.*, agent.call)", f_event_source: "Aplicación", f_repo_filter: "Repositorio, rama, incidencia", f_emit_test: "Emitir evento de prueba", f_new_rule: "Nueva regla", f_new_job: "Programar una acción", f_templates: "Plantillas",
       f_rules_hint: "Cuando llega un evento que encaja, se ejecutan acciones. Plantillas abajo.",
       f_jobs_hint: "Acciones con reloj: cada 6h, o a diario a las 04:00.",
       f_backup_now: "Copiar ahora", f_verify: "Verificar la última", f_prune: "Limpiar (conservar 14 completas)", f_audit_run: "Auditar",
@@ -101,7 +101,8 @@
     if (detail) e.appendChild(el("small", "", detail));
     box.appendChild(e); setTimeout(() => e.remove(), kind === "err" ? 9000 : 4500);
   }
-  function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); }); }
+  function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); });
+    for (const e of document.querySelectorAll("#family-panel [data-i18n-hint]")) { e.placeholder = t(e.dataset.i18nHint); e.setAttribute("aria-label", e.placeholder); } }
 
   // ---- tabs ------------------------------------------------------------------------------
   let tab = (() => { try { return localStorage.getItem("hub.ftab") || "events"; } catch (e) { return "events"; } })();

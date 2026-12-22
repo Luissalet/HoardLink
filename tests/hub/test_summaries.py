@@ -462,7 +462,7 @@ def test_the_desktop_notification_goes_through_the_hub(fx, hub):
     scripts = []
     fx._run_toast = lambda script: scripts.append(script) or {"ok": True}
     res = say(fx, "Restock: x", app="tantalus", group="restock", url="https://shop.test/1")
-    assert f"/n/{res['id']}" in scripts[0] and "shop.test" not in scripts[0]
+    assert f"hoard://hub/notice/{res['id']}?do=open" in scripts[0] and "shop.test" not in scripts[0]
 
 
 def test_tools(fx, hub):

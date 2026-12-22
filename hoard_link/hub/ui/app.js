@@ -135,7 +135,9 @@
 
   // Retired identities stay in the API for family calls, not in the app launcher.
   function catalogApps(apps = snapshot?.apps || []) {
-    return apps.filter((app) => !app.alias_of && !(app.family?.absorbed_by && app.family?.standalone === false));
+    // An app that lives inside another is counted with it (the same rule as absorbed_host in knowledge_status.py).
+    const inside = (family) => family?.absorbed_by?.id && (family.absorbed_by.standalone ?? family.standalone) !== true;
+    return apps.filter((app) => !app.alias_of && !inside(app.family));
   }
 
   function render() {
