@@ -341,7 +341,7 @@ body{background:var(--hoard-base);color:var(--hoard-tinta);font-family:var(--hoa
    Light turns on at once and goes out in 90 ms, like a lamp. A key sinks one pixel with no transition, by pointer, by
    keyboard or by its shortcut. What changes place travels; nothing moves on its own. docs/commons/motion.md says when not to. */
 @property --hoard-lumbre{syntax:"<number>";inherits:false;initial-value:0}
-:root{--hoard-lumbre-c:255 255 255; --hoard-lumbre-a:.8; --hoard-lumbre-y:.5px}
+:root{--hoard-lumbre:0; --hoard-lumbre-c:255 255 255; --hoard-lumbre-a:.8; --hoard-lumbre-y:.5px}
 :root[data-theme=light],:root[data-hub-theme=light]{--hoard-lumbre-c:60 48 20; --hoard-lumbre-a:.5; --hoard-lumbre-y:calc(100% - .5px)}
 
 /* A key pressed for less than you can see (a tap, Enter, its letter) stays down for 90 ms: gestures.js marks it with data-hundida */

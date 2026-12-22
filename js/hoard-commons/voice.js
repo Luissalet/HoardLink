@@ -224,7 +224,7 @@ look.replaceSync(`
 .voz textarea{all:unset;display:block;box-sizing:border-box;width:100%;padding:8px 14px 12px;font:400 var(--hoard-f3,15px)/22px var(--hoard-sans);color:var(--hoard-tinta);white-space:pre-wrap;overflow-wrap:anywhere;field-sizing:content;min-height:42px;max-height:132px;overflow:auto;cursor:text}
 .voz textarea::placeholder{color:var(--hoard-tinta-3)}.voz textarea[readonly]{cursor:default}
 .voz .cosas-v{border-top:1px solid var(--hoard-linea);overflow:auto;padding:4px 6px 6px;scrollbar-width:thin}.voz .cosas-v:empty{display:none}
-.voz .paso{display:grid;grid-template-columns:16px minmax(0,1fr);gap:9px;align-items:start;padding:7px 8px;border-radius:5px}.voz .paso .h-ic{margin-top:2px;color:var(--hoard-tinta-2)}.voz .paso .h-cas{margin:3px 0 0}
+.voz .paso{display:grid;grid-template-columns:16px minmax(0,1fr);gap:9px;align-items:start;padding:7px 8px;border-radius:5px}.voz .paso .h-ic{margin-top:2px;color:var(--hoard-tinta-2)}.voz .paso .h-cas{width:15px;height:15px;min-height:0;margin:3px 0 0;padding:0;border:0}
 .voz .paso b{font-weight:500;color:var(--hoard-tinta);overflow-wrap:anywhere}.voz .paso p{margin:0;color:var(--hoard-tinta-2);font-size:var(--hoard-f1);overflow-wrap:anywhere}.voz .paso[data-mal] b{color:var(--hoard-peligro-tinta)}
 .voz .paso[data-fuera] b,.voz .paso[data-fuera] p{color:var(--hoard-tinta-off)}
 .voz .otras{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:5px;color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}
@@ -232,7 +232,7 @@ look.replaceSync(`
 .voz .pie-v{display:flex;align-items:center;gap:6px;padding:8px 10px;border-top:1px solid var(--hoard-linea);flex:none}.voz .dice{color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}.voz .h-btn[aria-pressed=true]{color:var(--hoard-acento-tinta)}
 .asa-voz{position:fixed;z-index:70;left:12px;bottom:var(--hoard-tray-bottom,0px);height:38px;padding:0 14px;border:0;border-radius:9px 9px 0 0;display:flex;align-items:center;gap:7px;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .asa-voz .h-ic{width:16px;height:16px}.asa-voz[data-pulsada]{color:var(--hoard-acento-tinta)}
-@media (max-width:760px),(pointer:coarse){.voz .h-btn{min-height:40px}.voz .paso{padding:9px 8px}.voz .cosas-v .h-fila{min-height:44px}.voz .h-cas{width:20px;height:20px}.voz .h-tecl{display:none}}
+@media (max-width:760px),(pointer:coarse){.voz .h-btn{min-height:40px}.voz .paso{padding:9px 8px}.voz .cosas-v .h-fila{min-height:44px}.voz .paso{grid-template-columns:20px minmax(0,1fr)}.voz .paso .h-cas{width:20px;height:20px;margin-top:0}.voz .h-tecl{display:none}}
 `);
 const MIC = 'M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2M3.800 7.500a4.200 4.200 0 0 0 8.400 0M8 11.700V14M5.800 14h4.400';
 

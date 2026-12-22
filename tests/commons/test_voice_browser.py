@@ -296,3 +296,13 @@ def test_on_a_phone_the_edge_has_a_key_to_hold(talk, browser):
     assert not any(p["final"] for p in hub.pieces)
     page.close()
     hub.close()
+
+
+def test_the_key_that_does_it_is_lit_in_a_page_without_the_theme(talk):
+    """A property is only registered by the page's own style: in a shadow root of a page that has none it needs a value."""
+    hub = talk(plan(KEEP, DROP))
+    hub.page.evaluate("window.hoardGestures.talk({ text: 'conserva la casa y descarta la carcasa' })")
+    hub.window.locator(".paso").first.wait_for()
+    seen = hub.page.evaluate("""() => { const root = document.querySelector('hoard-gestures').shadowRoot; const box = root.querySelector('.voz .h-cas').getBoundingClientRect();
+        return [getComputedStyle(root.querySelector('.voz .h-btn-1')).backgroundImage !== 'none', box.width === box.height && box.width <= 20]; }""")
+    assert seen == [True, True]
