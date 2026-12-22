@@ -17,6 +17,7 @@ import os
 import re
 import struct
 import subprocess
+import time
 import zipfile
 from typing import Any, Optional
 
@@ -31,6 +32,8 @@ TAKES = {
     "mesh": "mesh/3mf,mesh/stl,mesh/glb,mesh/obj", "print": "print/gcode,print/3mf", "deck": "deck/pptx,document/pdf", "document": "document/pdf,document/docx,document/epub,text/markdown",
     "text": "text/markdown,text/plain", "table": "table/csv,table/xlsx", "page": "page/html,text/markdown", "design": "image/png,design/png",
 }
+#: How long the files of something just made are waited for.
+FILES_S = 40.0
 #: Least share of a picture a colour has to take to say it is there, and the size its pixels are counted at.
 LEAST_SHARE, LOOK_PX = 0.008, 160
 NAMES = {"red": ("rojo", "red"), "orange": ("naranja", "orange"), "yellow": ("amarillo", "yellow"), "green": ("verde", "green"), "blue": ("azul", "blue"),
@@ -152,7 +155,10 @@ def held_file(hub: Any, result: dict[str, Any], kind: str) -> dict[str, Any]:
     if result.get("path") and os.path.isfile(result["path"]):
         return {"path": result["path"], "type": result.get("type") or fm.type_of_file(result["path"])}
     if result.get("uri") and kind in TAKES:
-        got = hub.facet("materials").take(result["uri"], TAKES[kind])
+        got, until = hub.facet("materials").take(result["uri"], TAKES[kind]), time.monotonic() + FILES_S
+        while got.get("reason") == "not_found" and time.monotonic() < until:           # an app may name what it made a moment before its files are written
+            time.sleep(1.0)
+            got = hub.facet("materials").take(result["uri"], TAKES[kind])
         if got.get("ok"):
             return {k: got[k] for k in ("path", "text", "type") if got.get(k)}
         return {"error": got.get("error") or got.get("reason")}

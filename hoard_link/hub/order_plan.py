@@ -255,6 +255,7 @@ class Planner:
             cost += 1.2                                                        # made from what is written of it, not from what it looks like
         if base == "mesh" and (origin.base == "character" or want.noun.es == "Figura" or origin.piece is not None and origin.base == "image") and any("mesh/step" in s.out.formats for s in route.steps if getattr(s, "out", None)):
             cost += 4.0                                                        # a part drawn with its measures is nobody's figure
+        cost += sum(4.0 for a, b in zip(route.steps, route.steps[1:]) if a.out.base == "image" and "mesh/step" in b.out.formats)      # nor is a part measured on a drawing
         cost += sum(2.0 for a, b in zip(route.steps, route.steps[1:]) if a.out.base in ("video", "deck", "document") and b.takes.startswith("image"))      # the cover of something is not a picture of what it is about
         if want.printable and base == "mesh":
             offers = route.end.formats or (route.end.type,)

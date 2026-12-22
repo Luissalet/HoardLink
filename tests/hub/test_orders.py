@@ -567,6 +567,20 @@ def test_colours_painted_on_the_points_of_a_model_count(tmp_path):
     assert mesh_colours(str(path)) == [(178, 26, 31)]
 
 
+def test_the_files_of_something_just_made_are_waited_for(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from hoard_link.hub import order_checks
+    (tmp_path / "gancho.stl").write_text(STL)
+    answers = [{"ok": False, "reason": "not_found"}] * 2 + [{"ok": True, "path": str(tmp_path / "gancho.stl"), "type": "mesh/stl"}]
+    monkeypatch.setattr(order_checks.time, "sleep", lambda _s: None)
+    hub = SimpleNamespace(facet={"materials": SimpleNamespace(take=lambda _uri, _formats: answers.pop(0))}.get)
+    assert order_checks.held_file(hub, {"uri": "hoard://smithy/part/1"}, "mesh")["path"].endswith("gancho.stl")
+    monkeypatch.setattr(order_checks, "FILES_S", 0.0)
+    answers.append({"ok": False, "reason": "not_found"})
+    assert order_checks.held_file(hub, {"uri": "hoard://smithy/part/2"}, "mesh") == {"error": "not_found"}
+
+
 def test_a_coloured_model_whose_parts_touch_has_no_holes(tmp_path):
     from types import SimpleNamespace
 
