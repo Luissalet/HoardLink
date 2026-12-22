@@ -712,7 +712,7 @@ class OrdersFacet(Facet):
                 self.db.insert("versions", {"order_id": order["id"], "piece": piece["id"], "version": piece["version"], "result": dumps(piece["result"]), "checks": self._with_args(piece), "ts": time.time()})
             checks, spec = loads(row["checks"], {}), self._spec(order["id"], piece["id"], {})
             spec["args"] = checks.pop("args", spec["args"])                      # it comes back with the view or the height it was made with
-            self.db.execute("UPDATE pieces SET state='ready', version=version+1, spec=?, result=?, checks=?, error=NULL, asks=NULL, behind=NULL, finished=?, decided=NULL WHERE order_id=? AND id=?",
+            self.db.execute("UPDATE pieces SET state='ready', version=version+1, spec=?, result=?, checks=?, error=NULL, asks=NULL, behind=NULL, started=NULL, finished=?, decided=NULL WHERE order_id=? AND id=?",
                             (dumps(spec), row["result"], dumps(checks), time.time(), order["id"], piece["id"]))
             self._again(order, below)
         self._changed(order["id"], "restore", pieces=[piece["id"], *below])
@@ -882,7 +882,7 @@ class OrdersFacet(Facet):
             order = self.order(r["id"])
             shown = [p for p in order["pieces"] if p.get("result") and p["state"] in ("ready", "kept")]
             out.append({**{k: order[k] for k in ("id", "title", "words", "kind", "created", "updated")}, "state": self._state(order), "left_s": self._left(order), **self._counts(order),
-                        "shows": [{"piece": p["id"], "title": p["title"], "type": p["type"], "uri": p["result"].get("uri"), "preview": f"{ROUTE}/preview?order={r['id']}&piece={p['id']}"} for p in shown[:6]]
+                        "shows": [{"piece": p["id"], "title": p["title"], "type": p["type"], "uri": p["result"].get("uri"), "preview": f"{ROUTE}/preview?order={r['id']}&piece={p['id']}{self._stamp(p['result'])}"} for p in shown[:6]]
                         or [{"title": t["title"], "type": t["type"], "uri": t["uri"], "preview": f"/api/things/preview?uri={quote(t['uri'], safe='')}"} for t in order["things"] if t.get("uri")][:1]})
         body = json.dumps(out, ensure_ascii=False)
         return {"ok": True, "orders": out, "ready": sum(o["ready"] for o in out), "making": sum(o["making"] for o in out), "stopped": sum(o["stopped"] for o in out),
@@ -901,7 +901,7 @@ class OrdersFacet(Facet):
                 out.append({"id": f"order:{order['id']}:{p['id']}", "kind": "question" if p.get("asks") else "piece", "app": "hub", "uri": (p.get("result") or {}).get("uri"), "title": p["title"],
                             "text": {k: text.get(k, "") for k in ("es", "en")}, "at": p.get("finished") or order["updated"], "expires": None, "type": p["type"], "stopped": stopped,
                             "actions": ["answer"] if p.get("asks") else ["again"] if stopped else ["keep", "discard", "change"],
-                            "ref": {"order": order["id"], "piece": p["id"], "title": order["title"], "url": f"/#orders/{order['id']}", "preview": f"{ROUTE}/preview?order={order['id']}&piece={p['id']}"}})
+                            "ref": {"order": order["id"], "piece": p["id"], "title": order["title"], "url": f"/#orders/{order['id']}", "preview": f"{ROUTE}/preview?order={order['id']}&piece={p['id']}" + (self._stamp(p["result"]) if p.get("result") else "")}})
         return out
 
     # -- previews of what is no app's --------------------------------------------------------------------------------------------------------------------------------------
