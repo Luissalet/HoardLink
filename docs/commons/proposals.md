@@ -59,6 +59,9 @@ A change:
   (`proposals.add_blob(data)`, `proposals.blob_path(value)`).
 - `stale_reason`: `changed`, `gone`, `ambiguous` (several equal places), `already` (it is already so), `dependency`.
   `current` is the value there is now.
+- **An app that stops while it keeps**: what it is about to write is noted first, so at the next start each change is either
+  kept, with its undo and in its decision, or waiting. A stored call leaves nothing to compare: it is `stale` with `already`
+  and is not run again unless it is kept by itself. Undoing again finishes an undo that was cut.
 
 ## Routes, the same in every app
 

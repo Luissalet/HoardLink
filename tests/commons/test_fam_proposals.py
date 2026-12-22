@@ -831,3 +831,122 @@ def test_toward_proposes_only_the_differences_and_keeping_them_restores_the_thin
     p.decide(made["proposal"]["id"], keep="all")
     assert p.document(URI) == before
     assert p.toward(URI, before, "Otra vez") == {"ok": True, "empty": True, "proposal": None}
+
+
+class Cut(BaseException):
+    """The app dies here: nothing after it runs."""
+
+
+@pytest.mark.parametrize("new_ids", [False, True])
+@pytest.mark.parametrize("when", ["before", "after"])
+def test_a_cut_while_keeping_leaves_each_change_done_or_waiting_and_undo_works(tmp_path, when, new_ids):
+    app, at = App(tmp_path, new_ids), {"cut": None, "n": 0}
+
+    def stop(moment):
+        if at["cut"] == moment:
+            at["n"] -= 1
+            if at["n"] < 0:
+                at["cut"] = None
+                raise Cut
+
+    def write(a, ref, value):
+        stop("before")
+        made = a.apply(ref, value)
+        stop("after")
+        return made
+
+    def start():
+        p = fp.Proposals(tmp_path, app="demo", ctx=lambda: app)
+        p.kind("deck", load=lambda a, i: a.load(i), apply=write)
+        return p
+    first, uri = app.load("d1"), "hoard://demo/deck/d1"
+    todo = [{"path": "title", "after": "Año"}, {"path": "slides/b/notes", "after": NOTES.replace("12 %", "9 %").replace("Falta cerrar el dato de Lisboa. ", "")},
+            {"op": "insert", "path": "slides/x", "after": {"id": "x", "title": "Nueva", "notes": ""}, "position": {"after": "b"}},
+            {"path": "slides/c", "op": "delete"}, {"path": "slides/d/title", "after": "Fin"}]
+    ids = lambda: [s["title"] for s in app.slides("d1")]
+    for n in range(6):
+        p = start()
+        pid = p.open(uri, "Cinco cosas", changes=todo)["id"]
+        p.ready(pid)
+        at.update(cut=when, n=n)
+        try:
+            p.decide(pid, keep="all")
+        except Cut:
+            pass
+        p.close()
+        p = start()                                                # it starts again
+        seen = {c["n"]: c["status"] for c in p.get(pid)["changes"]}
+        assert set(seen.values()) <= {"kept", "pending"}, (n, seen)
+        if at["cut"] is None:
+            assert list(seen.values()).count("kept") == n + (when == "after") + (n + (when == "after") > 1), (n, seen)       # two passages go in one write
+        at["cut"] = None
+        if "pending" in seen.values():
+            p.decide(pid, keep="all")
+        assert p.get(pid)["status"] == "closed" and ids() == ["Portada", "Ventas", "Nueva", "Fin"] and app.load("d1")["title"] == "Año", n
+        for _ in range(2):
+            try:
+                p.undo(pid)
+            except AppError as error:
+                assert error.code == "not_found"
+        assert app.load("d1")["title"] == "Trimestre" and [s["title"] for s in app.load("d1")["slides"]] == [s["title"] for s in first["slides"]], n
+        assert app.load("d1")["slides"][1]["notes"] == NOTES
+        for row in app.db.query("SELECT id FROM slides WHERE title = 'Margen' AND id <> 'c'"):
+            app.db.execute("UPDATE slides SET id = 'c' WHERE id = ?", (row["id"],))
+        p.withdraw(pid)
+        p.close()
+
+
+def test_a_call_cut_halfway_is_not_run_again_by_itself(tmp_path):
+    app = App(tmp_path)
+
+    def start(cut):
+        p = fp.Proposals(tmp_path, app="demo", ctx=lambda: app)
+        p.kind("deck", load=lambda a, i: a.load(i), apply=lambda a, ref, v: a.apply(ref, v))
+        listed = tools(app)
+
+        def call(ctx, name, args):
+            out = call_tool(listed, ctx, name, args, cap=False)
+            if cut:
+                raise Cut
+            return out
+        p.tools(listed, call=call)
+        return p
+    p = start(True)
+    pid = p.open(URI, "Mándalo", session="s1")["id"]
+    run(p, "deck_send", {"to": "ana"})
+    p.ready(pid)
+    with pytest.raises(Cut):
+        p.decide(pid, keep="all")
+    p.close()
+    p = start(False)
+    assert [(c["status"], c["stale_reason"]) for c in p.get(pid)["changes"]] == [("stale", "already")]
+    p.decide(pid, keep="all")
+    assert app.sent == ["ana"]
+    p.decide(pid, keep=[1])                                        # said by hand, it is run again
+    assert app.sent == ["ana", "ana"] and p.get(pid)["changes"][0]["status"] == "kept"
+    p.close()
+
+
+def test_a_cut_while_undoing_is_finished_by_undoing_again(tmp_path):
+    app, cut = App(tmp_path), {"on": False}
+
+    def write(a, ref, value):
+        made = a.apply(ref, value)
+        if cut["on"]:
+            cut["on"] = False
+            raise Cut
+        return made
+    first = app.load("d1")
+    for change in ({"path": "title", "after": "Año"}, {"path": "slides/b/notes", "after": NOTES.replace("12 %", "9 %")}, {"path": "slides/c", "op": "delete"},
+                   {"op": "insert", "path": "slides/x", "after": {"id": "x", "title": "Nueva", "notes": ""}, "position": {"after": "b"}}):
+        p = fp.Proposals(tmp_path, app="demo", ctx=lambda: app)
+        p.kind("deck", load=lambda a, i: a.load(i), apply=write)
+        pid = p.open("hoard://demo/deck/d1", "Una", changes=[change])["id"]
+        p.ready(pid)
+        p.decide(pid, keep="all")
+        cut["on"] = True
+        with pytest.raises(Cut):
+            p.undo(pid)
+        assert p.undo(pid)["undone"] and app.load("d1") == first, change
+        p.withdraw(pid)
+        p.close()

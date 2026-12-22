@@ -567,7 +567,7 @@ export class Proposals {
     return { id: r.id, n: r.n, uri: r.uri, op: r.op, path: r.path, label: r.label, anchor: parse(r.anchor), before: parse(r.before), after: parse(r.after),
       position: parse(r.position), reason: r.reason, depends_on: parse(r.depends_on, []), status: r.status, stale_reason: r.stale_reason, current: parse(r.current),
       tool: r.tool, arguments: parse(r.arguments), applied, corrected: parse(r.corrected), why: r.why ?? "", decided_at: iso(r.decided_ts), decided_by: r.decided_by,
-      undoable: r.op !== "call" || !applied || !!applied.undo };
+      undoable: r.op !== "call" || !applied || !!applied.going || !!applied.undo };
   }
 
   changesOf(pid) { return this.db.all("SELECT * FROM changes WHERE proposal_id = ? ORDER BY n", pid).map(Proposals.change); }
@@ -773,7 +773,7 @@ export class Proposals {
   * check(change, docs, byId) {
     const deps = change.depends_on.map((d) => byId.get(d)).filter(Boolean);
     if (deps.some((d) => d.status === STALE)) return ["dependency"];
-    if (change.op === "call") return this.toolIndex.size && !this.toolIndex.has(change.tool) ? ["gone"] : [];
+    if (change.op === "call") return this.toolIndex.size && !this.toolIndex.has(change.tool) ? ["gone"] : change.applied?.going ? ["already"] : [];
     const parts = splitPath(change.path);
     const now = yield* this.value(change.uri, change.path, docs);
     const waits = deps.some((d) => d.status === PENDING && d.op === "insert");
@@ -804,14 +804,51 @@ export class Proposals {
 
   /** Compare the waiting changes with the app and mark those that no longer fit (or fit again). */
   * refresh(pid, changes = this.changesOf(pid), docs = new Map()) {
-    const byId = new Map(changes.map((c) => [c.id, c]));
+    const byId = new Map(changes.map((c) => [c.id, c])); let ended = false;
     for (const change of changes) {
       if (!WAITS.has(change.status)) continue;
+      if (change.applied?.going && change.op !== "call") {
+        if (yield* this.landed(change, changes)) { ended = true; continue; }
+        this.save(change, { applied: undefined });
+      }
       const [why = null, now = null] = yield* this.check(change, docs, byId);
       const status = why ? STALE : PENDING;
       if (status !== change.status || why !== change.stale_reason || !same(now, change.current)) this.save(change, { status, stale_reason: why, current: now });
     }
+    if (ended) this.settle(pid);
     return changes;
+  }
+
+  /** The app stopped while it was writing this change, before noting it: whether it got there, and then it is kept, with what
+   *  takes it back. A call leaves nothing to compare: it is not run again by itself. */
+  * landed(change, changes) {
+    const { going, items, ...record } = change.applied; const docs = new Map(); let there = false;
+    try {
+      const now = yield* this.value(change.uri, change.path, docs);
+      if (change.op === "delete") there = now === MISSING;
+      else if (change.anchor) there = typeof now === "string" && !!locate(now, change.anchor).why && !locate(now, record.anchor).why;
+      else if (change.op !== "insert") there = now !== MISSING && same(now, change.after);
+      else if (now !== MISSING) { there = true; if (!same(now, change.after)) record.value = now; } else if (items) {
+        const home = splitPath(change.path).slice(0, -1); const list = yield* this.value(change.uri, joinPath(home), docs);
+        const mine = (Array.isArray(list) ? list : []).filter((i) => !items.includes(String(i?.id)) && Object.entries(change.after ?? {}).every(([k, v]) => k === "id" || same(i[k], v)));
+        if (mine.length === 1) {                                     // the app gave it its own id
+          there = true; record.path = joinPath([...home, mine[0].id]);
+          if (!same(mine[0], change.after)) record.value = mine[0];
+          this.rename(changes, change, record.path);
+        }
+      }
+    } catch { /* the thing is gone: it is said as always */ }
+    if (!there) return false;
+    this.save(change, { status: KEPT, stale_reason: null, current: null, applied: record, decided_ts: going.ts, decided_by: going.by });
+    const row = this.db.get("SELECT kept FROM decisions WHERE id = ?", going.decision); const kept = parse(row?.kept, []);
+    if (row && !kept.includes(change.id)) this.db.run("UPDATE decisions SET kept = ? WHERE id = ?", dump([...kept, change.id]), going.decision);
+    return true;
+  }
+
+  /** Note that these changes are about to be written, with what would take them back. */
+  going(group, records) {
+    const { decision, by } = this.deciding ?? {}; const going = { decision, by, ts: this.clock() };
+    group.forEach((change, i) => this.save(change, { applied: { ...records[i], going } }));
   }
 
   // ---- reading
@@ -831,6 +868,7 @@ export class Proposals {
       if (!wanted.length) wanted = [OPEN, READY];
       if (uri) { try { uri = this.norm(uri); } catch { /* looked for as it is */ } }
       this.showIdle();
+      for (const { id } of this.db.all("SELECT DISTINCT proposal_id AS id FROM changes WHERE status = ? AND applied IS NOT NULL", PENDING)) yield* this.refresh(id);
       const rows = this.db.all(`SELECT * FROM proposals WHERE status IN (${wanted.map(() => "?").join(",")})${uri ? " AND (uri = ? OR id IN (SELECT proposal_id FROM changes WHERE uri = ?))" : ""}
         ORDER BY COALESCE(ready_ts, updated_ts) DESC LIMIT ?`, ...wanted, ...(uri ? [uri, uri] : []), Math.max(1, Math.min(Number(limit) || 50, 500)));
       if (check) { for (const row of rows) yield* this.refresh(row.id); if (uri) yield* this.follow(uri); }
@@ -895,9 +933,15 @@ export class Proposals {
       const chosen = this.pick(changes, keep, [PENDING, STALE]);
       const refused = this.pick(changes, discard, [PENDING, STALE]);
       if (chosen.some((c) => refused.includes(c))) throw fail("invalid_arguments", "A change cannot be kept and discarded at once.");
+      this.deciding = null;
       const result = { ok: true, kept: [], also_kept: [], discarded: [], also_discarded: [], stale: [], failed: [] };
-      const also = closure(refused, changes, true);
-      for (const change of [...refused, ...also]) this.save(change, { status: DISCARDED, decided_ts: this.clock(), decided_by: by, stale_reason: null });
+      const also = closure(refused, changes, true); const out = [...refused, ...also];
+      for (const change of chosen) if (change.applied?.going) this.save(change, { applied: undefined });       // the person says to run it again
+      if (chosen.length || out.length) {                                // the decision is written first: a cut leaves it with what was done
+        this.db.run("INSERT INTO decisions(proposal_id, ts, by, kept, discarded, why) VALUES (?, ?, ?, '[]', ?, ?)", pid, this.clock(), by, dump(out.map((c) => c.id)), oneLine(why));
+        this.deciding = { decision: this.db.get("SELECT MAX(id) AS id FROM decisions WHERE proposal_id = ?", pid).id, by };
+      }
+      for (const change of out) this.save(change, { status: DISCARDED, decided_ts: this.clock(), decided_by: by, stale_reason: null });
       result.discarded = refused.map((c) => c.id); result.also_discarded = also.map((c) => c.id);
       const picked = new Set(chosen.map((c) => c.id));
       const needed = closure(chosen, changes, false).filter((c) => !picked.has(c.id));
@@ -905,7 +949,9 @@ export class Proposals {
       result.also_kept = result.kept.filter((i) => !picked.has(i));
       result.kept = result.kept.filter((i) => picked.has(i));
       const kept = [...result.kept, ...result.also_kept]; const dropped = [...result.discarded, ...result.also_discarded];
-      if (kept.length || dropped.length) this.db.run("INSERT INTO decisions(proposal_id, ts, by, kept, discarded, why) VALUES (?, ?, ?, ?, ?, ?)", pid, this.clock(), by, dump(kept), dump(dropped), oneLine(why));
+      if (kept.length || dropped.length) this.db.run("UPDATE decisions SET kept = ? WHERE id = ?", dump(kept), this.deciding.decision);
+      else if (this.deciding) this.db.run("DELETE FROM decisions WHERE id = ?", this.deciding.decision);
+      this.deciding = null;
       yield* this.refresh(pid);
       result.proposal = this.settle(pid);
       return result;
@@ -918,7 +964,7 @@ export class Proposals {
       this.row(pid);
       const all = gone(changes) || changes === "" || (Array.isArray(changes) && !changes.length);
       const chosen = all ? [] : this.pick(this.changesOf(pid), changes, [KEPT, DISCARDED]);
-      const last = all ? this.db.get("SELECT id FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC LIMIT 1", pid) : null;
+      const last = all ? this.db.get("SELECT id FROM decisions WHERE proposal_id = ? AND undone = 0 AND (kept <> '[]' OR discarded <> '[]') ORDER BY id DESC LIMIT 1", pid) : null;
       if (!chosen.length && !last) throw fail("not_found", "There is no such decision.");
       for (const change of chosen) this.save(change, { why: oneLine(why) });
       if (last) this.db.run("UPDATE decisions SET why = ? WHERE id = ?", oneLine(why), last.id);
@@ -994,6 +1040,7 @@ export class Proposals {
     if (!ready.length) return;
     let applied;
     try { applied = yield* this.write(ready, changes, docs); } catch (error) {
+      for (const change of ready) this.save(change, { applied: undefined });
       result.failed.push(...ready.map((c) => ({ id: c.id, code: error?.code ?? "failed", error: String(error?.message ?? error).slice(0, 300) })));
       return;
     }
@@ -1001,6 +1048,7 @@ export class Proposals {
       this.save(change, { status: KEPT, stale_reason: null, current: null, applied: applied[i], decided_ts: this.clock(), decided_by: by });
       result.kept.push(change.id);
     });
+    if (this.deciding) this.db.run("UPDATE decisions SET kept = ? WHERE id = ?", dump(result.kept), this.deciding.decision);
   }
 
   // ---- writing with the app's functions
@@ -1029,6 +1077,7 @@ export class Proposals {
       const text = yield* this.value(uri, where, docs);
       const spots = group.map((c) => [locate(text, c.anchor), c.after ?? ""]);
       let [now, moved] = splice(text, spots);
+      this.going(group, moved.map((m) => ({ anchor: makeAnchor(now, ...m) })));
       yield this.put(uri, where, "set", now, null, first);
       const fresh = yield* this.value(uri, where, new Map());
       if (typeof fresh === "string" && fresh !== now) {             // the app tidied the text: find each passage again
@@ -1046,6 +1095,8 @@ export class Proposals {
     }
     if (first.op === "set" && (yield* this.value(uri, where, docs)) === MISSING) record.created = true;
     const after = first.op === "insert" ? yield* this.place(first, docs) : null;
+    const beside = first.op === "insert" && where ? yield* this.value(uri, joinPath(splitPath(where).slice(0, -1)), docs) : null;
+    this.going([first], [{ ...record, ...(Array.isArray(beside) ? { items: beside.map((i) => String(i?.id)) } : {}) }]);
     const made = yield this.put(uri, where, first.op, first.op === "delete" ? MISSING : first.after, after, first);
     if (first.op === "insert" && !where) {
       const named = made ? this.uri(this.kindOf(uri).kind.name, made) : uri;
@@ -1105,6 +1156,7 @@ export class Proposals {
     if (!this.callFn || !tool) throw fail("unsupported", "This app cannot run stored calls.");
     const args = change.arguments ?? {};
     const before = typeof tool.undo === "function" && tool.capture ? yield tool.capture(args) : null;
+    this.going([change], [{}]);
     const result = plain(yield this.callFn(change.tool, args)) ?? null;
     return { result: JSON.stringify(result).slice(0, 300), ...(typeof tool.undo === "function" ? { undo: { tool: change.tool, args, before, result } } : {}) };
   }
@@ -1118,7 +1170,7 @@ export class Proposals {
       const rows = this.changesOf(pid); const byId = new Map(rows.map((c) => [c.id, c]));
       let last = null; let chosen;
       if (gone(changes) || changes === "" || (Array.isArray(changes) && !changes.length)) {
-        last = this.db.get("SELECT * FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC LIMIT 1", pid);
+        last = this.db.get("SELECT * FROM decisions WHERE proposal_id = ? AND undone = 0 AND (kept <> '[]' OR discarded <> '[]') ORDER BY id DESC LIMIT 1", pid);
         if (!last) throw fail("not_found", "There is no decision to undo.");
         chosen = [...parse(last.kept, []), ...parse(last.discarded, [])].map((i) => byId.get(i)).filter((c) => c && (c.status === KEPT || c.status === DISCARDED));
       } else chosen = this.pick(rows, changes, [KEPT, DISCARDED]);
@@ -1202,7 +1254,7 @@ export class Proposals {
     const now = yield* this.value(uri, where, docs);
     if (change.op === "set" && change.anchor) {
       const spot = typeof now === "string" ? locate(now, applied.anchor) : { why: "changed" };
-      if (spot.why) throw edited();
+      if (spot.why) { if (typeof now === "string" && !locate(now, change.anchor).why) return; throw edited(); }       // it is back already
       const back = change.before ?? "";
       const [text] = splice(now, [[spot, back]]);
       yield this.put(uri, where, "set", text, null, change);
@@ -1211,7 +1263,7 @@ export class Proposals {
       return;
     }
     if (change.op === "delete") {
-      if (now !== MISSING) throw fail("conflict", "There is something in its place again.");
+      if (now !== MISSING) { if (same(now, change.before)) return; throw fail("conflict", "There is something in its place again."); }
       const after = change.position ? yield* this.place(applied.place ? { ...change, position: applied.place } : change, docs) : null;
       const made = yield this.put(uri, where, change.position ? "insert" : "set", change.before, after, change);
       if (change.position) this.cameBack(change, after, where, typeof made === "string" && made ? made : where, rows);
@@ -1226,7 +1278,10 @@ export class Proposals {
       yield this.put(uri, where, "set", back, null, change);
       return;
     }
-    if (!same(now, "value" in applied ? applied.value : change.after)) throw edited();
+    if (!same(now, "value" in applied ? applied.value : change.after)) {
+      if (change.op === "insert" || applied.created ? now === MISSING : same(now, change.before)) return;       // the app stopped before noting that it was back
+      throw edited();
+    }
     if (change.op === "insert" || applied.created) yield this.put(uri, where, "delete", MISSING, null, change);
     else yield this.put(uri, where, "set", change.before, null, change);
   }

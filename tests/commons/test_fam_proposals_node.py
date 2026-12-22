@@ -87,6 +87,41 @@ const tests = {
     await assert.rejects(p.undo(opened.id, [1]), { code: "conflict" });
     assert.deepEqual(app.events.map(([t]) => t).filter((t) => t !== "proposal.changed"), ["proposal.ready", "proposal.closed"]);
   },
+  async cut() {                                                     // the app dies after writing and before noting it
+    const app = sync("cut"); let hang = 0;
+    const start = () => {
+      const p = createProposals({ app: "demo", dataDir: path.join(dir, "cut"), emit: () => {} });
+      p.kind("deck", { load: app.load, apply: (ref, value) => { const made = app.apply(ref, value); return hang-- === 0 ? new Promise(() => {}) : made; } });
+      p.tools(app.tools, { rehearse: [] });
+      return p;
+    };
+    const first = app.load("d1");
+    const todo = [{ path: "title", after: "Año" }, { path: "slides/b/notes", after: NOTES.replace("12 %%", "9 %%").replace("Falta cerrar el dato de Lisboa. ", "") },
+      { op: "insert", path: "slides/x", after: { id: "x", title: "Nueva", notes: "" }, position: { after: "b" } }, { op: "delete", path: "slides/c" }, { path: "slides/d/title", after: "Fin" }];
+    for (let n = 0; n < 5; n += 1) {
+      let p = start(); const { id } = await p.open(URI, "Cinco", { changes: todo }); await p.ready(id);
+      hang = n; p.decide(id, { keep: "all" }); await new Promise((r) => { setTimeout(r, 60); });
+      hang = -1; p = start();
+      const seen = Object.values(await state(p, id));
+      assert.equal(seen.filter((s) => s === "kept").length, n + 1 + (n ? 1 : 0), `${n}: ${seen}`);
+      assert.ok(seen.every((s) => s === "kept" || s === "pending"), String(seen));
+      if (seen.includes("pending")) await p.decide(id, { keep: "all" });
+      assert.equal((await p.get(id)).status, "closed");
+      assert.deepEqual(app.slides().map((s) => s.title), ["Portada", "Ventas", "Nueva", "Fin"]);
+      await p.undo(id); await p.undo(id).catch((e) => assert.equal(e.code, "not_found"));
+      assert.deepEqual(app.load("d1"), first, String(n));
+      await p.withdraw(id);
+    }
+    let p = start(); const { id } = await p.open(URI, "Mándalo", { session: "s1" });
+    await p.plan("deck_send", { to: "ana" }, { write: true, session: "s1" })(); await p.ready(id);
+    p.callFn = (name, args) => { app.sent.push(args.to); return new Promise(() => {}); };
+    p.decide(id, { keep: "all" }); await new Promise((r) => { setTimeout(r, 60); });
+    p = start();
+    assert.deepEqual((await p.get(id)).changes.map((c) => [c.status, c.stale_reason]), [["stale", "already"]]);
+    await p.decide(id, { keep: "all" }); assert.deepEqual(app.sent, ["ana"]);
+    await p.decide(id, { keep: [1] }); assert.deepEqual(app.sent, ["ana", "ana"]);
+  },
+
   async items() {
     const app = sync("items"); const { p } = app;
     const { id } = await p.open(URI, "x", { changes: [{ path: "slides/x", after: { title: "Nueva" }, position: { after: "a" }, ref: "n" }, { path: "slides/c", op: "delete" },
