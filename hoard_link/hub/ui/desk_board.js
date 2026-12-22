@@ -100,7 +100,7 @@ function lay(W) {
     // One or two that did not fit by little: everybody moves up instead of leaving them alone on a shelf.
     if (all.length > 1 && !cut) { const two = [...all.at(-2), ...all.at(-1)], room = W - gap * (two.length - 1), f = room / two.reduce((n, i) => n + i.w, 0); if (f > .84) { all.length -= 2; all.push(two.map(i => ({...i, w: Math.floor(i.w * f), oh: Math.round(i.oh * f)}))); } }
     // A full shelf reaches the edge: what is left over is shared out, when it is little.
-    all.forEach((row, n) => { if (n === all.length - 1 && !cut) return; const f = Math.min(1.14, (W - gap * (row.length - 1)) / row.reduce((n, i) => n + i.w, 0)); if (f > 1) for (const i of row) { i.w = Math.floor(i.w * f); i.oh = Math.round(i.oh * f); } });
+    all.forEach((row, n) => { if (n === all.length - 1 && !cut) return; const f = Math.min(phone.matches ? 1.34 : 1.14, (W - gap * (row.length - 1)) / row.reduce((n, i) => n + i.w, 0)); if (f > 1) for (const i of row) { i.w = Math.floor(i.w * f); i.oh = Math.round(i.oh * f); } });
     all.forEach((row, n) => {
       if (!row.length) return; const H = Math.max(...row.map(i => i.oh)); let x = 0;
       for (const i of row) { i.x = x; x += i.w + gap; i.y = y + H - i.oh; i.h = i.oh + CAP; items.push(i); }
@@ -165,7 +165,7 @@ function make(i) {
 // It rests on its shelf in its own proportions, also while its place was made for the ones its kind usually has.
 function stand(n) {
   const i = n._i, ob = n.firstElementChild, r = i.pile || i.job ? 0 : n._r || 0, slot = i.w / i.oh; let w = i.w, h = i.oh;
-  if (r && Math.abs(r / slot - 1) > .03) { if (r > slot) h = Math.max(34, Math.round(w / r)); else w = Math.max(56, Math.round(h * r)); }
+  if (r && Math.abs(r / slot - 1) > (n._words ? .16 : .03)) { if (r > slot) h = Math.max(34, Math.round(w / r)); else w = Math.max(56, Math.round(h * r)); }
   if (n._high && h > n._high) h = Math.max(34, n._high);                                       // a table of two rows is that tall
   const k = w + 'x' + h + 'x' + i.oh; if (n._k === k) return; n._k = k; ob.style.height = h + 'px'; ob.style.width = w === i.w ? '' : w + 'px'; ob.style.marginTop = h === i.oh ? '' : i.oh - h + 'px';
 }
@@ -221,6 +221,8 @@ function show(n, t, data) {
   n._clean?.(); try { n._clean = slide(p, t, data) ? null : G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
   if (ob.classList.contains('espera')) { const i = p.shadowRoot?.querySelector('img'); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
   if (n._kind === 'cel' && !n.dataset.pile) { const tb = ['table', 'facts'].includes(data.blocks?.[0]?.as) && p.shadowRoot?.querySelector('table,dl'), high = tb ? Math.ceil(tb.getBoundingClientRect().bottom - p.getBoundingClientRect().top) + 1 : 0; if (high !== (n._high || 0)) { n._high = high; n._k = ''; stand(n); } }
+  const sheet = data.blocks?.[0]?.as === 'text' && p.shadowRoot?.querySelector('.hoja'), long = sheet ? sheet.textContent.trim().length : 0; n._words = Boolean(sheet);
+  if (long && long < 220 && n._i) sheet.style.fontSize = `clamp(9px,${Math.min(9.6, 71 * Math.sqrt(n._i.oh / n._i.w / long)).toFixed(1)}cqw,17px)`; // a few words fill it, and all of them fit
   if (D.day) return;
   // A few words are not the shape of a deck or a contact: those keep the shape of their kind.
   const words = data.blocks?.[0]?.as === 'text' && !['text', 'document', 'recipe', 'page'].includes(t.type);

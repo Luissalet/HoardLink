@@ -299,7 +299,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .nf .bb{display:grid;grid-template-columns:1fr 1fr;gap:8px}.nf .bb .h-btn{height:48px;font-size:15px}.nf .bb [data-n=ver]{display:none}
  .mz-puntos{display:flex;justify-content:center;gap:5px;padding:0 0 12px}.mz-puntos i{width:14px;height:3px;border-radius:1px;background:var(--hoard-elegido)}.mz-puntos i.on{background:var(--hoard-tinta-2)}
  .mz-mas{display:none}
- .mz-idea{flex-wrap:wrap;padding:12px 14px}.mz-idea p{flex:1 1 calc(100% - 40px);font-size:15px;line-height:21px}.mz-idea .h-btn{flex:1;height:44px}.mz-idea .h-btn-0{flex:0 1 auto}
+ .mz-idea{flex-wrap:wrap;justify-content:flex-end;padding:12px 14px 10px}.mz-idea p{flex:1 1 calc(100% - 40px);font-size:15px;line-height:21px}.mz-idea .h-btn{flex:none;min-width:88px;height:40px}
 
  /* Inspector as a sheet */
  #mz .col-der{position:fixed;inset:auto 0 var(--est);width:auto;max-height:78vh;padding:0;z-index:44;border:0;border-radius:12px 12px 0 0;box-shadow:inset 0 1px 0 var(--hoard-filo),0 -8px 24px rgba(0,0,0,.4);transform:translateY(calc(100% + 60px));visibility:hidden;transition:transform var(--hoard-t3) var(--hoard-curva),visibility 0s var(--hoard-t3);background:var(--hoard-alza)}
