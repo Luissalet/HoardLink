@@ -516,6 +516,9 @@ class TodayHomeFacet(Facet):
                 items.append({"kind": "memory", "code": code, "app": w.get("app"), "name": w.get("name") or w.get("app"),
                               "lane": w.get("lane"), "source": w.get("source"), "text": _text(code),
                               "detail": _clip(w.get("detail"), 200) or None, "href": "#hub/knowledge_status"})
+        yesterday = self._facet("yesterday")
+        told = yesterday.attention() if yesterday is not None else []
+        items[:0] = told
         restore = self._facet("app_restore")
         if restore is None:
             sources["restore"] = "unavailable"
@@ -523,7 +526,8 @@ class TodayHomeFacet(Facet):
             last = (restore.status() or {}).get("last") or {}
             for row in last.get("items") or []:
                 app_id = str(row.get("app") or "")
-                if row.get("action") != "failed" or by_id.get(app_id, {}).get("state") in RUNNING_STATES:
+                if (row.get("action") != "failed" or by_id.get(app_id, {}).get("state") in RUNNING_STATES
+                        or any(i["app"] == app_id for i in told)):
                     continue
                 items.append({"kind": "restore", "code": "restore_failed", "app": app_id,
                               "name": row.get("name") or app_id, "text": _text("restore_failed"),

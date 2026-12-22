@@ -1,0 +1,23 @@
+/* Yesterday's version: one app, how its change goes, and the list of the photo. */
+.ay .h-dialogo{width:min(520px,calc(100vw - 24px));max-height:min(680px,calc(100dvh - 48px));display:flex;flex-direction:column;outline:0}
+.ay .ay-rueda{overflow:auto;min-height:0;scrollbar-width:thin;margin:0 -6px;padding:0 6px}
+.ay .h-dato{min-height:26px;align-items:baseline}.ay .h-dato small{color:var(--hoard-tinta-3);font-size:var(--hoard-f1);margin-left:6px}
+.ay .ay-causa{display:block;margin:2px 0 0!important;overflow-wrap:anywhere;font-family:var(--hoard-mono)}
+.ay :is(.t2,.t3){margin:0;overflow-wrap:anywhere}.ay .t2{color:var(--hoard-tinta-2)}.ay .t3{color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}
+.ay-lista{margin:12px 0;padding:10px 0;border:solid var(--hoard-linea-suave);border-width:1px 0}.ay-lista.fuera{opacity:.45}
+.ay-lista h3{margin:0 0 4px;font:600 var(--hoard-f2)/20px var(--hoard-sans)}
+.ay-lista ul{list-style:none;margin:0;padding:0;max-height:210px;overflow:auto;scrollbar-width:thin}
+.ay-lista li{padding:3px 0;color:var(--hoard-tinta-2);overflow-wrap:anywhere}.ay-lista li b{font-weight:500;color:var(--hoard-tinta)}
+.ay-nota{min-height:18px;margin-top:8px!important}
+.ay-paso{margin-top:10px!important;min-height:20px}
+.ay-mal{margin-top:10px}.ay-mal .h-error{margin:0;overflow-wrap:anywhere}.ay-mal summary{cursor:pointer;color:var(--hoard-tinta-3);margin-top:6px}
+.ay-mal pre{margin:6px 0 0;padding:8px;max-height:180px;overflow:auto;background:var(--hoard-pozo);border-radius:var(--hoard-r2);font:var(--hoard-f1)/17px var(--hoard-mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.ay-rueda>.h-fila+.h-fila{border-top:0}.ay-rueda>.h-fila .ic{flex:none;opacity:.5}.ay-rueda>p.t3+.h-fila{margin-top:8px}
+.ay .h-pie .ay-borra{margin-right:auto}
+.ay-linea{display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap;margin:0 0 10px;color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}
+#sys .card .actions:has(>.act-on-yesterday){flex-wrap:wrap}#sys .card .actions>.act-on-yesterday{flex:none;color:var(--hoard-acento-tinta)}
+@media (max-width:760px){
+ .ay .h-dialogo{left:0;right:0;top:auto;bottom:0;transform:none;width:auto;max-height:88dvh;border-radius:11px 11px 0 0;padding-bottom:calc(var(--hoard-4) + env(safe-area-inset-bottom))}
+ .ay .h-seg{display:flex;height:40px}.ay .h-seg button{flex:1;padding:0 4px}
+ .ay .h-pie{flex-wrap:wrap}.ay .h-pie .h-btn{flex:1 1 auto;height:42px;white-space:nowrap}.ay-rueda>.h-fila{height:44px}
+}

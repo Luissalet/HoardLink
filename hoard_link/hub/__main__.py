@@ -220,6 +220,18 @@ def _autostart_command(args: argparse.Namespace) -> Optional[int]:
     return 0 if res.get("ok") else 1
 
 
+def _mend(cfg: HubConfig) -> None:
+    """The computer went off while the Hub itself was changing version: its files go back to where they were before anything opens them."""
+    from . import rollback
+    try:
+        photo = rollback.Photo.here()
+        rec = photo.app("hub") if photo is not None else None
+        if rec and rec.get("data") and os.path.normcase(rec["data"][0]["path"]) == os.path.normcase(os.path.abspath(cfg.data_dir)) and rollback.mend("hub"):
+            logging.getLogger("hoard_hub").warning("the change of version of the Hub was cut half way: it is as it was before")
+    except Exception:  # noqa: BLE001 - it opens anyway
+        logging.getLogger("hoard_hub").exception("the change of version of the Hub could not be undone")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="hoard-hub", description="Desktop hub for a family of local, agent-controlled apps.")
     parser.add_argument("--port", type=int, default=None, help=f"listen port (default {DEFAULT_PORT})")
@@ -315,6 +327,8 @@ def main(argv: Optional[list[str]] = None) -> int:
             _open_own_window(cfg, "browser" if args.browser else "window")
         return 0
 
+    if not cfg.isolated:
+        _mend(cfg)
     hub = Hub(cfg, fixture_jobs=fixture_jobs) if cfg.isolated else Hub(cfg)
     if not cfg.isolated:
         hub.link.warm_placed_registry()

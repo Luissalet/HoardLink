@@ -664,6 +664,9 @@ class Hub:
                 return {"ok": False, "app": app_id, "error": "manually stopped; start it explicitly to resume"}
             if not automatic:
                 self._manual_stop([app_id], False)
+            yesterday = self.facet("yesterday")
+            if yesterday is not None:
+                yesterday.before_start(app)     # the first time with a newer version, its photo gets the last it did
             app_host = self.facet("app_host")
             res = (app_host.start_app(app, load=not automatic) if app_host is not None and app_host.hosts(app) else None)
             pending = self._pending_start(app) if res is None else None
@@ -706,6 +709,8 @@ class Hub:
         res["app"] = app_id
         if res.get("ok") and not res.get("already"):
             self._safe_emit("hub.app.started", {"app": app_id, "pid": res.get("pid"), "ready": res.get("ready")})
+        if yesterday is not None:
+            yesterday.started(app, res)         # and one that does not start three times in a row goes back
         return res
 
 

@@ -340,9 +340,14 @@ class AppHostFacet(Facet):
         self._wake.set()
 
     def _run(self) -> None:
+        yesterday = self.hub.facet("yesterday")
         while not self._stop.is_set():
             try:
+                if yesterday is not None:       # from here on an app may load without the Hub knowing
+                    yesterday.before_hosting([app for app in self.hub.apps if self.hosts(app) and self.row(app.id) is None])
                 self.sync()
+                if yesterday is not None:
+                    yesterday.hosted((self.status() or {}).get("apps") or [])
             except Exception:  # noqa: BLE001 - the watch keeps going
                 logger.exception("app host pass failed")
             self._wake.wait(WATCH_S)

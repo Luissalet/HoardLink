@@ -109,6 +109,7 @@ FACET_MODULES = (
     "stalled_calls",
     "workshop",
     "app_restore",
+    "yesterday",
     "link_check",
     "today_home",
     "live_map",
@@ -134,7 +135,7 @@ calling: ContextVar[tuple[str, str]] = ContextVar("hoard_hub_calling", default=(
 _PROCESS_FACETS = frozenset({
     "app_host", "workshop",
     "agent_sessions", "agora_console", "changes", "compiled_ui", "executors", "eyes", "integration",
-    "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "screens", "web",
+    "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "screens", "web", "yesterday",
 })
 
 

@@ -482,6 +482,10 @@ class Placement:
 
     # ================================================================================= code
     def _deploy_code(self, app_id: str, folder: Path, deployed: dict[str, Any]) -> None:
+        yesterday = self.hub.facet("yesterday") if hasattr(self.hub, "facet") else None
+        if yesterday is not None and yesterday.holds(app_id):
+            self._log(f"{app_id}: se queda en la versión de ayer, como pediste; no envío el código nuevo")
+            return
         revision = run_hidden(["git", "rev-parse", "HEAD"], cwd=folder, capture_output=True, text=True,
                               creationflags=_flags())
         head = revision.stdout.strip()
@@ -502,6 +506,11 @@ class Placement:
             self._log(f"{app_id}: el código ya está al día en la Spark ({head[:8]})")
             return
 
+        if yesterday is not None:
+            try:
+                yesterday.before_deploy(app_id, self._node(), self._log)
+            except Exception as exc:  # noqa: BLE001 - whatever it is, the data there has no copy yet
+                raise PlacementError(f"{app_id}: {getattr(exc, 'es', None) or exc}") from exc
         self._log(f"{app_id}: enviando el código {head[:8]}", step=f"código de {app_id}")
         archive = run_hidden(["git", "archive", "--format=tar", head], cwd=folder, capture_output=True, creationflags=_flags())
         if archive.returncode != 0:
@@ -1126,6 +1135,10 @@ class Placement:
             self._log("reiniciando en la Spark: " + ", ".join(changed), step="reiniciando en la Spark")
             self._service("restart", changed)
             health = self._wait_remote_health()
+            yesterday = self.hub.facet("yesterday") if hasattr(self.hub, "facet") else None
+            back = [a for a in changed if not health[a] and yesterday is not None and yesterday.placed_failed(a, self._log)]
+            if back:                                         # each one ends well by itself, on the version it had
+                health.update(dict.fromkeys(back, True))
             if not all(health.values()):
                 raise PlacementError("no responden en la Spark: " + ", ".join(a for a, v in health.items() if not v))
             for app_id in changed:                           # restarted: the code on disk is what runs now

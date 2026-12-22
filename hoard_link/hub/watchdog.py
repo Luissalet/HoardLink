@@ -17,6 +17,9 @@ What it never does:
 * undo the person: a Hub stopped by closing its own window stays stopped until the next logon or manual start
   (:func:`mark_closed`).
 
+A Hub that falls three times in a row right after an update goes back to the version of the photo (:mod:`rollback`), if
+there is one and the new version had never worked: nobody else could do it, because the Hub does it for the other apps.
+
 State in ``<data>/watchdog.json`` (last look, last starts), one line per start in ``<data>/logs/watchdog.log``.
 """
 
@@ -24,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import itertools
 import os
 import socket
 import subprocess
@@ -47,6 +51,7 @@ WAIT_UP_S = 60.0
 STATE_FILE = "watchdog.json"
 CLOSED_FILE = "hub-closed.json"
 KEEP_STARTS = 20
+BAD_STARTS = 3
 UNSUPPORTED = "the watchdog is only automated on Windows; elsewhere use a systemd user unit with Restart=always"
 
 
@@ -149,7 +154,38 @@ def check(cfg: HubConfig, extra: Optional[list[str]] = None, *, answers: Callabl
             row["up_s"] = round(clock() - now, 1)
             return result("started")
         time.sleep(0.5)
+    if sum(1 for _ in itertools.takewhile(lambda r: "up_s" not in r, reversed(starts))) >= BAD_STARTS and back_to_yesterday(cfg):
+        starts.clear()
+        return result("yesterday")
     return result("failed", error=f"the Hub did not answer within {wait_s:.0f} s")
+
+
+def back_to_yesterday(cfg: HubConfig) -> bool:
+    """Hand the Hub over to the program the photo carries. False when there is no photo, the version is the same, or this
+    one already worked: then it is not the update's fault."""
+    try:
+        from . import rollback, rollback_apps
+
+        photo = rollback.Photo.here()
+        rec = photo.app("hub") if photo is not None else None
+        if rec is None or rec.get("state") not in ("whole", "partial") or photo.standing("hub") or not rec.get("code"):
+            return False
+        if any(j["what"] == "back" and j["why"] == "auto" for j in photo.jobs("hub")):
+            return False                    # tried once: it did not help, or the person undid it
+        now = rollback_apps.head_of(rec["sheet"]["folder"]) or {}
+        worked = ((read_json(os.path.join(cfg.data_dir, "yesterday.json")) or {}).get("worked") or {}).get("hub")
+        if now.get("commit") == rec["code"]["commit"] or worked and time.time() - worked["since"] > 600:
+            return False
+        why = rollback.cause(rollback_apps.tail(os.path.join(cfg.logs_dir, "hub.log")))
+        python = os.path.join(os.path.dirname(sys.executable), "python.exe") if _is_windows() else sys.executable
+        procs.spawn_detached([python if os.path.isfile(python) else sys.executable, str(photo.root / "run.py"), "back", "hub", "--why", "auto",
+                              "--leave", "up", "--reason", why or "it did not start", "--json"], cwd=str(photo.root), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **procs._detached_kwargs())
+        _log(cfg, f"three starts in a row failed: back to the version of the photo in {photo.root}")
+        return True
+    except Exception as exc:  # noqa: BLE001 - the watch goes on
+        _log(cfg, f"could not go back to the version of the photo: {type(exc).__name__}: {exc}")
+        return False
 
 
 def _log(cfg: HubConfig, line: str) -> None:
