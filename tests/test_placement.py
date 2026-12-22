@@ -105,6 +105,7 @@ def test_units_carry_the_faustus_folder_for_hermes(tmp_path, monkeypatch):
     assert "Environment=HERMES_ALLOWED_HOSTS=*.ts.net" in hermes
     prom = (tmp_path / ".config" / "systemd" / "user" / "prometheus.service").read_text(encoding="utf-8")
     assert f"Environment=PROMETHEUS_SSH_DIR={tmp_path / 'stack'}/prometheus-ssh" in prom
+    assert f"Environment=HOARD_HUB_URL={pr.LINK_URL}" in prom and f"Environment=HOARD_HUB_URL={pr.LINK_URL}" in hermes      # their pages talk to the PC's Hub through the tunnel
     assert "ExecStart=" in hermes and "-m hermes_hoard --no-browser" in hermes and "MemoryMax=2G" in hermes
 
 
