@@ -235,8 +235,15 @@ def install(which: str = DEFAULT, say: Callable[[str], None] = lambda _t: None) 
     lacking = missing_packages()
     if lacking:
         say("pip install " + " ".join(lacking))
-        done = run_hidden([sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *(PACKAGES[p] for p in lacking)],
-                          stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
+        steps = [[sys.executable, "-m", "pip", "install", "--quiet", "--disable-pip-version-check"]]
+        if importlib.util.find_spec("pip") is None:          # an environment made without it
+            uv = shutil.which("uv")
+            steps = [[uv, "pip", "install", "--quiet", "--python", sys.executable]] if uv else [[sys.executable, "-m", "ensurepip"], *steps]
+        for step in steps:
+            done = run_hidden(step + ([PACKAGES[p] for p in lacking] if "install" in step else []),
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1800)
+            if done.returncode:
+                break
         importlib.invalidate_caches()
         if done.returncode:
             return {"ok": False, "error": done.stdout.decode("utf-8", "replace")[-600:]}

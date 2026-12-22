@@ -19,6 +19,7 @@ import re
 import sqlite3
 import threading
 import time
+import zlib
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Iterable, Optional
 
@@ -72,7 +73,28 @@ def _when(value: Any) -> float:
         return 0.0
 
 
-SCHEMA = 3                      # the user_version below
+TABLES = """
+PRAGMA journal_mode=WAL;
+PRAGMA synchronous=NORMAL;
+CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY, uri TEXT NOT NULL UNIQUE, app TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
+    title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', extra TEXT NOT NULL DEFAULT '', formats TEXT NOT NULL DEFAULT '',
+    updated TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, revision TEXT NOT NULL DEFAULT '', days TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'things', read_rev TEXT, tried REAL NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS docs_at ON docs(at DESC);
+CREATE INDEX IF NOT EXISTS docs_type ON docs(type, at DESC);
+CREATE INDEX IF NOT EXISTS docs_app ON docs(app, kind, at DESC);
+CREATE INDEX IF NOT EXISTS docs_unread ON docs(at DESC) WHERE read_rev IS NULL OR read_rev<>revision;
+CREATE TABLE IF NOT EXISTS parts (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, vec BLOB);
+CREATE INDEX IF NOT EXISTS parts_doc ON parts(doc, n);
+CREATE INDEX IF NOT EXISTS parts_bare ON parts(doc DESC) WHERE vec IS NULL;
+CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, about, body, tokenize="unicode61 remove_diacritics 0", prefix='3');
+CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary USING fts5vocab(words, 'row');
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS terms (term TEXT PRIMARY KEY) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS sounds (ear TEXT NOT NULL, term TEXT NOT NULL, PRIMARY KEY (ear, term)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS picks (q TEXT NOT NULL, uri TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (q, uri)) WITHOUT ROWID;
+"""
+SCHEMA = zlib.crc32(TABLES.encode()) >> 1      # another shape has another number by itself
 RETRY_S = 3600.0
 
 
@@ -89,28 +111,7 @@ class FindIndex:
             # Everything here is made from what the apps hold: another shape is made again, only what was picked stays.
             for name in ("vocabulary", "words", "docs", "parts", "sounds", "terms", "meta"):
                 self._db.execute(f"DROP TABLE IF EXISTS {name}")
-        self._db.executescript("""
-            PRAGMA journal_mode=WAL;
-            PRAGMA synchronous=NORMAL;
-            CREATE TABLE IF NOT EXISTS docs (id INTEGER PRIMARY KEY, uri TEXT NOT NULL UNIQUE, app TEXT NOT NULL, kind TEXT NOT NULL, type TEXT NOT NULL,
-                title TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', project TEXT NOT NULL DEFAULT '', extra TEXT NOT NULL DEFAULT '', formats TEXT NOT NULL DEFAULT '',
-                updated TEXT NOT NULL DEFAULT '', created TEXT NOT NULL DEFAULT '', at REAL NOT NULL DEFAULT 0, revision TEXT NOT NULL DEFAULT '', days TEXT NOT NULL DEFAULT '',
-                source TEXT NOT NULL DEFAULT 'things', read_rev TEXT, tried REAL NOT NULL DEFAULT 0);
-            CREATE INDEX IF NOT EXISTS docs_at ON docs(at DESC);
-            CREATE INDEX IF NOT EXISTS docs_type ON docs(type, at DESC);
-            CREATE INDEX IF NOT EXISTS docs_app ON docs(app, kind, at DESC);
-            CREATE INDEX IF NOT EXISTS docs_unread ON docs(at DESC) WHERE read_rev IS NULL OR read_rev<>revision;
-            CREATE TABLE IF NOT EXISTS parts (id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, n INTEGER NOT NULL, at INTEGER NOT NULL DEFAULT 0, text TEXT NOT NULL, vec BLOB);
-            CREATE INDEX IF NOT EXISTS parts_doc ON parts(doc, n);
-            CREATE INDEX IF NOT EXISTS parts_bare ON parts(doc DESC) WHERE vec IS NULL;
-            CREATE VIRTUAL TABLE IF NOT EXISTS words USING fts5(title, about, body, tokenize="unicode61 remove_diacritics 0", prefix='3');
-            CREATE VIRTUAL TABLE IF NOT EXISTS vocabulary USING fts5vocab(words, 'row');
-            CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-            PRAGMA user_version=3;
-            CREATE TABLE IF NOT EXISTS terms (term TEXT PRIMARY KEY) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS sounds (ear TEXT NOT NULL, term TEXT NOT NULL, PRIMARY KEY (ear, term)) WITHOUT ROWID;
-            CREATE TABLE IF NOT EXISTS picks (q TEXT NOT NULL, uri TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (q, uri)) WITHOUT ROWID;
-        """)
+        self._db.executescript(TABLES + f"PRAGMA user_version={SCHEMA};")
         self._db.commit()
         self._reader = self._open()
         self._count: tuple[float, int] = (0.0, 0)

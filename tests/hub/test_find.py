@@ -232,6 +232,7 @@ def test_a_thing_is_found_by_its_content_also_with_its_app_stopped(family):
     status, body = http(hub.config.url + "/api/find?q=farero%20candil", headers=ui_headers(hub))
     assert status == 200 and body["meaning"] == "off"
     thing = body["things"][0]
+    assert find.index._reader.execute("SELECT formats FROM docs").fetchone()[0] == "text/markdown link/url"
     assert thing["title"] == "Una tarde en el cabo" and thing["running"] and "text/markdown" in thing["formats"]
     assert "farero" in thing["found"]["text"] and thing["found"]["by"] == ["words"]
     reader.down()
@@ -240,6 +241,24 @@ def test_a_thing_is_found_by_its_content_also_with_its_app_stopped(family):
     assert body["things"][0]["uri"] == thing["uri"] and not body["things"][0]["running"]
     assert http(hub.config.url + "/api/find?q=candil")[0] == 401
     assert find.status()["unread"] == 0
+
+
+def test_a_thing_that_cannot_be_kept_does_not_stop_the_others(family, monkeypatch):
+    hub, reader, _ = family
+    for n in range(4):
+        reader.put("article", str(n), f"Uno {n}", f"Texto del número {n}")
+    find = hub.facet("find")
+    kept = find.index.read
+    monkeypatch.setattr(find.index, "read", lambda uri, *rest: 1 / 0 if uri.endswith("/2") else kept(uri, *rest))
+    find.busy = lambda: False
+    hub.facet("materials").refresh_all()
+    for _ in range(40):
+        try:
+            if not find.step():
+                break
+        except ZeroDivisionError:
+            pass
+    assert find.status()["unread"] == 1
 
 
 def test_which_thing_is_it(family):
@@ -279,3 +298,20 @@ def test_the_encoder_without_files_or_network(tmp_path, monkeypatch):
     monkeypatch.setenv("HOARD_ENCODERS", str(tmp_path))
     assert encoder.load() is None and encoder.status()["files"] is False
     assert encoder.folder_of(str(tmp_path / "other")) is None
+
+
+def test_the_packages_also_in_an_environment_without_pip(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    ran, answers = [], []
+    monkeypatch.setenv("HOARD_ENCODERS", str(tmp_path))
+    monkeypatch.setattr(encoder, "missing_packages", lambda: ["tokenizers"])
+    monkeypatch.setattr(encoder, "fetch", lambda which, say: None)
+    monkeypatch.setattr(encoder, "run_hidden", lambda args, **_: ran.append(args) or SimpleNamespace(returncode=answers.pop(0) if answers else 0, stdout=b"no"))
+    monkeypatch.setattr(encoder.importlib.util, "find_spec", lambda name, *_: None)
+    monkeypatch.setattr(encoder.shutil, "which", lambda name: None)
+    assert encoder.install()["ok"] and [("ensurepip" in a, "install" in a) for a in ran] == [(True, False), (False, True)]
+    monkeypatch.setattr(encoder.shutil, "which", lambda name: "/bin/uv")
+    ran.clear()
+    assert encoder.install()["ok"] and len(ran) == 1 and ran[0][0] == "/bin/uv" and ran[0][-1].startswith("tokenizers")
+    answers.append(1)
+    assert encoder.install() == {"ok": False, "error": "no"}

@@ -228,6 +228,12 @@ class FindFacet(Facet):
                 "extra": names + ("\n" + self._links[r["uri"]] if r["uri"] in self._links else ""), "formats": [f for f in formats if isinstance(f, str)],
                 "updated": r.get("updated") or "", "created": r.get("created") or "", "revision": r.get("revision") or "", "source": source}
 
+    def _whole(self, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The rows with what the notice of a change leaves out: when each thing was made and what this one can be saved as."""
+        more = {r["uri"]: r for i in range(0, len(rows), 500)
+                for r in self.materials.rows(f"SELECT uri, created, formats FROM things WHERE uri IN ({','.join('?' * len(rows[i:i + 500]))})", tuple(r["uri"] for r in rows[i:i + 500]))}
+        return [{**r, "created": more[r["uri"]]["created"], "formats": json.loads(more[r["uri"]]["formats"])} if r["uri"] in more else r for r in rows]
+
     def _take_news(self) -> bool:
         rows, gone = [], []
         while self._news and len(rows) + len(gone) < 200:
@@ -235,11 +241,11 @@ class FindFacet(Facet):
             if r.get("gone"):
                 gone.append(r["uri"])
             else:
-                rows.append(self._row(r))
+                rows.append(r)
         if gone:
             self.index.drop(gone)
         if rows:
-            self.index.put(rows)
+            self.index.put([self._row(r) for r in self._whole(rows)])
         return bool(rows or gone)
 
     def _all_things(self) -> bool:
@@ -256,7 +262,7 @@ class FindFacet(Facet):
         for start in range(0, len(rows), 200):
             if self.closing.wait(0.02):
                 return False
-            self.index.put([self._row(r) for r in rows[start:start + 200]])
+            self.index.put([self._row(r) for r in self._whole(rows[start:start + 200])])
         self.index.drop([u for u in have if u not in names])
         return True
 
@@ -328,10 +334,9 @@ class FindFacet(Facet):
             return False
         thing = found[0]
         self._doing = thing["app"]
+        self.index.skip(thing["uri"])                                # whatever happens with this one, the others go next
         text = self._ask_text(thing)
-        if text is None:
-            self.index.skip(thing["uri"])
-        else:
+        if text is not None:
             self.index.read(thing["uri"], thing["revision"], text)
         return True
 
