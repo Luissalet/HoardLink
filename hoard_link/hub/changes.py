@@ -31,7 +31,7 @@ from ..fam_proposals import STORE_FILE
 from ..fam_undo import matches, public_line, read_folder, whole_steps
 from ..sqlkit import Database, dumps, loads
 from . import contract
-from .changes_remote import Remotes
+from .changes_remote import Remotes, record_folder
 from .facets import Facet, Request, calling, deny_anonymous, deny_unless_hub
 
 logger = logging.getLogger("hoard_hub.changes")
@@ -229,6 +229,7 @@ class ChangesFacet(Facet):
     def _name(self, app: Any, fallback: str = "") -> str:
         return NAMELESS.sub("", str(getattr(app, "name", "") or fallback))
 
+
     def lines(self) -> list[dict[str, Any]]:
         """Every line of every app, oldest first, as the page shows them (``_line`` keeps the whole one)."""
         out: list[dict[str, Any]] = []
@@ -240,8 +241,8 @@ class ChangesFacet(Facet):
                     far = list((self._remote.get(app.id) or {}).get("changes") or [])
                 out += [self._shown(app, {**row, "id": str(row.get("id"))}, None) for row in far]
                 continue
-            folder = Path(app.data_dir) if app.data_dir else None
-            if folder is None or not ((folder / agent_journal.JOURNAL_FILE).is_file() or (folder / STORE_FILE).is_file()):
+            folder = record_folder(app)
+            if folder is None:
                 continue
             key = str(folder.resolve())
             if key in seen:                                        # modules that live in one host share its folder
@@ -409,7 +410,8 @@ class ChangesFacet(Facet):
             whole = body["change"] if status == 200 and isinstance(body, dict) and isinstance(body.get("change"), dict) else {k: v for k, v in row.items() if k != "id"}
             row = {**row, **whole, "id": ident}
         else:
-            folder = Path(self.hub.get(row["_host"]).data_dir)
+            app = self.hub.get(row["_host"])
+            folder = record_folder(app) or Path(app.data_dir)
             row = {**row, **public_line({**line, "steps": whole_steps(folder, line)}, limit=None, steps=4000), "id": ident}
         return {"ok": True, "change": self._clean(row, self._titles())}
 

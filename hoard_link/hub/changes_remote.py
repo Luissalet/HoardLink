@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from typing import Any, Iterable, Iterator, Mapping, Optional, Sequence
 from urllib.parse import quote
 
+from ..agent_journal import JOURNAL_FILE
 from ..agentkit import AppError
 from ..fam_proposals import AFTER, MISSING, STORE_FILE, _parse, split_path
 from ..fam_undo import Changes, answer
@@ -154,6 +155,18 @@ def asker(app: Any, timeout: float) -> Any:
     return ask
 
 
+def record_folder(app: Any) -> Optional[Path]:
+    """Where an app on this computer keeps its record: its data folder, or the one its manifest names from there
+    (``x-family.record_dir``: Writer declares its backups as its data, and the record is beside them). None: it has none yet."""
+    if not app.data_dir:
+        return None
+    family = app.family if isinstance(app.family, dict) else {}
+    for folder in (Path(app.data_dir), *([Path(app.data_dir) / str(family["record_dir"])] if family.get("record_dir") else ())):
+        if (folder / JOURNAL_FILE).is_file() or (folder / STORE_FILE).is_file():
+            return folder
+    return None
+
+
 class Remotes:
     """One engine per app that needs it, kept while the app is the same."""
 
@@ -170,16 +183,16 @@ class Remotes:
         status, about = contract.app_request(app, "GET", ROUTE + "?limit=1", timeout=15.0)
         if status is None:
             return None, about
-        if status != 200 or not isinstance(about, dict) or about.get("reckons") != "hub" or not app.data_dir:
+        if status != 200 or not isinstance(about, dict) or about.get("reckons") != "hub" or (folder := record_folder(app)) is None:
             if status == 200:
                 self._own[app.id] = (app.url, time.monotonic())
             return None
         kinds = about.get("kinds") or {}
-        mark = (app.url, str(app.data_dir), json.dumps(kinds, sort_keys=True))
+        mark = (app.url, str(folder), json.dumps(kinds, sort_keys=True))
         with self._lock:
             known = self._known.get(app.id)
             if known is None or known[0] != mark:
-                known = self._known[app.id] = (mark, RemoteChanges(asker(app, min(timeout, 60.0)), str(about.get("app") or app.id), Path(app.data_dir), kinds))
+                known = self._known[app.id] = (mark, RemoteChanges(asker(app, min(timeout, 60.0)), str(about.get("app") or app.id), folder, kinds))
         try:
             said, code = answer(known[1], verb, body)
         except Unreachable as error:
@@ -187,4 +200,4 @@ class Remotes:
         return code, said
 
 
-__all__: Iterable[str] = ("RemoteChanges", "Remotes", "asker")
+__all__: Iterable[str] = ("RemoteChanges", "Remotes", "asker", "record_folder")

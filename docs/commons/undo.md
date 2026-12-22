@@ -54,6 +54,9 @@ record, list and undo. Worth adding:
 Routes, with the app's token: `GET /api/agent/changes`, `POST /api/agent/changes/plan {select, choices}`,
 `POST /api/agent/changes/apply {op, select, choices, digest}`. The Hub is the one that calls them.
 
+An app whose `DATA_DIR` is not the folder with `agent_journal.jsonl` and `proposals.db` says where they are, from there, in
+`x-family.record_dir` (Writer: `".."`).
+
 **In Node** there is nothing to write either: `makeAgentRoutes({ ..., proposals })` keeps the same journal and adds the routes.
 `creates` goes in `proposals.tools(TOOLS, { rehearse, creates })` and a job is wrapped in `proposals.changes.recording({ tool,
 agent, session, reason, uris }, work)`; a route that runs tools on its own calls `proposals.changes.around(name, args, { agent,

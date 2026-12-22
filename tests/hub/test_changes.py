@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from pathlib import Path
 from datetime import datetime, timedelta
 
 import pytest
@@ -107,6 +108,20 @@ def two(tmp_path, monkeypatch):
 
 def ask(hub, path, body=None, headers=None):
     return http(hub.config.url + path, body, headers=headers or ui_headers(hub))
+
+
+def test_the_record_of_an_app_may_be_beside_what_it_declares_as_its_data(two):
+    hub, demo, _otra = two
+    demo.call("slide_update", slide_id="b", title="Uno")
+    app = hub.get("demo")
+    folder = Path(app.data_dir)
+    (folder / "backups").mkdir()
+    app.data_dir = str(folder / "backups")
+    assert ask(hub, "/api/changes")[1]["changes"] == []
+    app.family = {**(app.family or {}), "record_dir": ".."}
+    [line] = ask(hub, "/api/changes")[1]["changes"]
+    assert (line["app"], line["tool"], line["undo"]) == ("demo", "slide_update", "yes")
+    assert ask(hub, "/api/changes/one?id=" + line["id"])[1]["change"]["steps"][0]["after"] == "Uno"
 
 
 def test_what_was_done_today_in_every_app_and_undoing_one_thing(two):
