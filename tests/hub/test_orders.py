@@ -374,12 +374,12 @@ def test_a_weak_piece_is_made_again_before_it_is_shown(house):
 
 def test_a_tool_that_fails_is_said_and_another_way_is_taken(house):
     def broken(_a):
-        return {"ok": False, "error": "no hay memoria en la gráfica"}
+        return {"ok": False, "error": 'The build failed:\nTraceback (most recent call last):\n  File "w.py", line 22, in main\n    make()\nMemoryError: no hay memoria en la gráfica\n'}
     house["forge"].handlers["sculpt"] = broken
     begun = tools.call(house["hub"], "hub_order_start", {"words": "el modelo 3D y un render de Odila Brenn"})
     order = _until(house["hub"], begun["order"]["id"], "deciding", "stopped")
     model = _piece(order, "Modelo 3D")
-    assert model["state"] == "stopped" and "no hay memoria" in model["error"]["es"] and _piece(order, "Render")["stuck"] is True
+    assert model["state"] == "stopped" and model["error"]["es"].endswith(": no hay memoria en la gráfica") and "Traceback" not in model["error"]["es"] and _piece(order, "Render")["stuck"] is True
     assert [w["actions"] for w in house["hub"].facet("orders").waiting() if w["stopped"]] == [["again"]]
     house["add"]("kiln", {"accepts": [{"type": "image", "tool": "bake", "args": {"path": "$path"}, "gives": {"type": "mesh/stl", "path": "path"}, "does": _does("Hace un modelo 3D", "Makes a 3D model"),
                                        "time": "hours", "quality": "guess"}]}, {"bake": lambda a: {"path": house["forge"].handlers["statue_make"](a) and house["forge"].things[("statue", str(len(house["forge"].things)))]["file"]}})
@@ -467,6 +467,20 @@ def test_colours_painted_on_the_points_of_a_model_count(tmp_path):
     path = tmp_path / "m.glb"
     path.write_bytes(struct.pack("<4sII", b"glTF", 2, 20 + len(scene) + 8 + len(blob)) + struct.pack("<I4s", len(scene), b"JSON") + scene + struct.pack("<I4s", len(blob), b"BIN\0") + blob)
     assert mesh_colours(str(path)) == [(178, 26, 31)]
+
+
+def test_a_coloured_model_whose_parts_touch_has_no_holes():
+    from types import SimpleNamespace
+
+    from hoard_link.hub import order_checks
+
+    def said(edges):
+        found = {"measures": {"bbox_mm": [189, 174, 25], "watertight": False, "open_edges": edges, "nonmanifold_edges": 61648}}
+        hub, notes = SimpleNamespace(get=lambda _id: None, facet=lambda _name: SimpleNamespace(validate=lambda _args: found)), order_checks.Notes()
+        order_checks._prints(hub, "isla.3mf", {}, notes, {})
+        return [n["es"] for n in notes]
+    assert said(0) == ["La malla está cerrada", "189 × 174 × 25 mm"]
+    assert said(12)[0] == "La malla tiene agujeros: no se puede laminar"
 
 
 def test_the_original_goes_before_its_copies_and_what_is_named_can_be_taken_away(house):

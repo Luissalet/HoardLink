@@ -337,6 +337,8 @@ class Crew:
     def _plain(error: Any, app: Optional[str] = None) -> dict[str, str]:
         """An error as the person reads it: what happened and, when it is known, with whom."""
         text, app = str(error or ""), re.sub(r"(?:['’]s)? Hoard$", "", app or "")
+        if "Traceback (most recent call last)" in text:                        # what went wrong is its last line, without the name of the exception
+            text = re.sub(r"^[\w.]*(?:Error|Exception|Warning)\w*:\s*", "", next((line.strip() for line in reversed(text.splitlines()) if line.strip()), ""))
         who = app or "la app"
         if "did not start" in text or "cannot be started" in text or "stopped" in text:
             return {"es": f"{app or 'Una app'} no se ha encendido", "en": f"{app or 'An app'} did not start"}

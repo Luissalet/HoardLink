@@ -504,6 +504,11 @@ def test_a_thing_named_before_its_job_ends_is_the_result(family):
     studio.handlers = {"film_new": lambda a: (studio.put("film", "f7", "Olas", ""), {"film": {"id": "f7"}, "job": "j1"})[1], "job_get": lambda a: {"state": "done", "id": "j1"}}
     done = tools.call(new_hub(), "hub_convert", {"text": "Olas", "to": "studio/film"})
     assert done["state"] == "done" and done["result"]["uri"] == "hoard://studio/film/f7", done
+    maps = add("maps", {"things": [{"kind": "land", "type": "mesh", "label": _label("Maqueta"), "formats": ["mesh/stl"]}],
+                        "accepts": [{**says["accepts"][0], "tool": "land_new", "gives": {"kind": "land", "id": "id"}}]})
+    maps.handlers = {"land_new": lambda a: (maps.put("land", "l3", "Isla", ""), {"id": "l3", "job": "j5"})[1], "job_get": lambda a: {"state": "done", "id": "j5"}}
+    done = tools.call(new_hub(), "hub_convert", {"text": "Isla", "to": "maps/land"})
+    assert done["state"] == "done" and done["result"]["uri"] == "hoard://maps/land/l3", done    # both answers say «id»: the last one is the job's
 
 
 def test_the_id_of_the_job_is_not_the_id_of_what_it_made(family):

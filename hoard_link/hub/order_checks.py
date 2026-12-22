@@ -273,11 +273,11 @@ def _prints(hub, path, params, notes, measures) -> None:
         said = _asked(hub, "asset_inspect", {"path": path, "target": "fdm-print"})
         rules = {row.get("measurement"): row for row in (said or {}).get("checks") or () if isinstance(row, dict)}
         size = (rules.get("geometry.bbox_mm") or {}).get("observed")
-        closed = {"pass": True, "fail": False}.get((rules.get("geometry.watertight") or {}).get("status"))
+        closed = _closed((rules.get("geometry.watertight") or {}).get("observed"))
     if size is None and closed is None:
         facet = hub.facet("piece_checks")
         found = facet.validate({"path": path, "profile": "print-mesh", "requirements": {}}) if facet is not None else {}
-        size, closed = (found.get("measures") or {}).get("bbox_mm"), (found.get("measures") or {}).get("watertight")
+        size, closed = (found.get("measures") or {}).get("bbox_mm"), _closed(found.get("measures"))
     if closed is not None:
         measures["watertight"] = bool(closed)
         notes.say("closed", bool(closed), "La malla está cerrada" if closed else "La malla tiene agujeros: no se puede laminar",
@@ -292,6 +292,12 @@ def _prints(hub, path, params, notes, measures) -> None:
             notes.say("size", True, f"{shown} mm", f"{shown} mm")
     elif closed is None:
         notes.say("prints", None, "No se ha podido medir si se imprime", "Whether it prints could not be measured")
+
+
+def _closed(found: Any) -> Optional[bool]:
+    """Whether nothing is left open. Edges shared by the parts of a coloured model, which touch, are not holes."""
+    edges = found.get("open_edges") if isinstance(found, dict) else None
+    return found.get("watertight") if edges is None and isinstance(found, dict) else None if edges is None else not edges
 
 
 def _asked(hub: Any, tool: str, args: dict[str, Any]) -> Optional[dict[str, Any]]:
