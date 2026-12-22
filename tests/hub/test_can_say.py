@@ -136,3 +136,14 @@ def test_the_hub_understands_with_what_there_is(house):  # noqa: F811
     answer = hub.facet("can").say("quédate con la carta y ábrelo", [step["with"]["uri"]])
     assert answer["steps"][0]["start"] == {"path": "/api/night/deliveries/p1/decide", "body": {"decision": "keep"}} and answer["steps"][1]["with"]["title"] == "Costa de Valdehierro"
     assert http(base + "/api/can/say", {"text": " "}, headers=ui_headers(hub))[0] == 400
+
+
+def test_a_page_made_for_it_is_opened_with_what_was_said(house):  # noqa: F811
+    can = house[0].facet("can")
+    can.news.add({"app": "workshop", "id": "part", "says": {"es": "Pide una pieza y sale dibujada", "en": "Ask for a part and it is drawn"}, "does": {"es": "Dibuja la pieza que pides", "en": "Draws the part you ask for"},
+                  "makes": "gancho hook", "try": {"open": "/#/new?ask=$said"}})
+    step = can.say("un gancho de pared para la mochila")["steps"][0]
+    assert (step["do"], step["sure"], step["start"]["body"]) == ("open", True, {"id": "open", "app": "workshop", "path": "/#/new?ask=un%20gancho%20de%20pared%20para%20la%20mochila"})
+    can.news.add({"app": "workshop", "id": "paints", "says": {"es": "Elige los colores de tus pinturas", "en": "Choose the colours of your paints"}, "try": {"open": "/#/paints"}})
+    step = can.say("ábreme los colores de las pinturas")["steps"][0]                # no thing is called that, and there is a page for it
+    assert (step["do"], step["start"]["body"].get("path")) == ("open", "/#/paints")

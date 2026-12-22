@@ -537,6 +537,8 @@ class _Reader:
         if not cards:
             if do == "look" and c.said.startswith(("ver", "mira")) or do == "open" and not said:
                 return self.make(c)
+            if said and self._page(self.around.plans(c.text, "")):
+                return
             self.add("missing", f"No encuentro «{said}»" if said else "No sé de cuál hablas", f"I cannot find “{said}”" if said else "I do not know which one", name=said, why="nowhere", sure=False)
             return
         best = cards[0]
@@ -718,6 +720,8 @@ class _Reader:
             order = plans[0]
             self.add("open", order["does"]["es"], order["does"]["en"], with_=order.get("with"), sure=True, plan="order", path=order["path"], start={"path": "/api/can/start", "body": {"id": "open", "app": "hub", "path": order["path"]}})
             return
+        if self._page(plans):
+            return
         if best is not None and (c.do == "make" or target is not None):
             self.converts(best, plans)
             return
@@ -733,6 +737,18 @@ class _Reader:
         if loose is not None and target is not None:
             return self.converts(loose, plans, sure=False)
         self.ask(c, plans[0] if plans and plans[0].get("act") == "ask" and plans[0].get("sure") else None, plans, sure=target is None)
+
+    def _page(self, plans: list[dict[str, Any]]) -> bool:
+        """A page made for what was said, with his thing or his words in it."""
+        page = plans[0] if plans and plans[0].get("act") == "open" and plans[0].get("sure") else {}
+        spot = {k: page[k] for k in ("uri", "path") if page.get(k)}
+        if not spot:
+            return False
+        card = page.get("with")
+        name = f": {card['title']}" if card else ""
+        self.add("open", page["does"]["es"] + name, page["does"]["en"] + name, with_=card, others=page.get("others") or [], sure=not page.get("guessed"), plan=page["id"],
+                 start={"path": "/api/can/start", "body": {"id": "open", "app": page.get("app") or "", **spot}})
+        return True
 
     def converts(self, plan: dict[str, Any], plans: list[dict[str, Any]], sure: bool = True) -> None:
         card, into = plan["with"], plan.get("into")
