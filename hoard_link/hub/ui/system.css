@@ -53,8 +53,9 @@
 :is(#sys,dialog) button:not(.h-fila,.h-btn,.hub-project-open,[role=option],.hub-app-launch,.sm-open,.hf-summary,.hf-back,.hub-launch-main,.hub-menu-item,.mg-queue,.mg-message):is(:active,[aria-pressed=true]){background:var(--hoard-tecla-baja);box-shadow:inset 0 1px 2px rgba(0,0,0,.35),0 0 0 1px var(--hoard-borde)}
 :is(#sys,dialog) button[aria-pressed=true]:not(.h-fila,.h-btn){color:var(--hoard-acento-tinta)}
 :is(#sys,dialog) :is(button,.hub-btn).small{height:24px;padding:0 8px;font-size:var(--hoard-f1);border-radius:4px}
-:is(#sys,dialog) :is(button.primary,.hub-btn-primary):not(.act-window){background:radial-gradient(120% 130% at 50% 0,#ffe2a0,transparent 62%),var(--hoard-acento);color:var(--hoard-sobre-acento);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 0 0 1px rgba(0,0,0,.5),var(--hoard-luz)}
-:is(#sys,dialog) :is(button.primary,.hub-btn-primary):not(.act-window):hover{color:var(--hoard-sobre-acento)}
+/* `html`: over the plain key above, under the keys of a row below. */
+html :is(#sys,dialog) :is(button.primary,.hub-btn-primary):not(.act-window){background:radial-gradient(120% 130% at 50% 0,#ffe2a0,transparent 62%),var(--hoard-acento);color:var(--hoard-sobre-acento);font-weight:600;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 0 0 1px rgba(0,0,0,.5),var(--hoard-luz)}
+html :is(#sys,dialog) :is(button.primary,.hub-btn-primary):not(.act-window):hover{color:var(--hoard-sobre-acento)}
 :is(#sys,dialog) :is(button.danger,.hub-btn-danger){color:var(--hoard-peligro-tinta)}
 :is(#sys,dialog) button:is([disabled],:disabled){color:var(--hoard-tinta-off);cursor:default;background:none;box-shadow:0 0 0 1px var(--hoard-linea);opacity:1}
 :is(#sys,dialog) :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),textarea,select){height:var(--hoard-alto);min-height:0;border:0;border-radius:var(--hoard-r2);padding:0 9px;margin:0;font:400 var(--hoard-f2)/20px var(--hoard-sans);color:var(--hoard-tinta);background:var(--hoard-campo,var(--hoard-pozo));box-shadow:inset 0 0 0 1px var(--hoard-linea),0 1px 0 var(--hoard-linea-suave);outline:none}
