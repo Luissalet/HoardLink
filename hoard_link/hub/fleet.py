@@ -232,6 +232,13 @@ class FleetFacet(Facet):
             self.save(); self._dirty()
         return {"ok": True, "id": item["id"]}
 
+    def app_health(self, app):
+        """Its health where it runs: nobody listens here for one that is on a Spark, and that is no outage."""
+        try: there = self.hub._on_spark(app)
+        except Exception: there = None
+        if not there: return self.health(app)
+        return procs.Health({"running": "healthy", "down": "down"}.get(there.get("state"), "unknown"))
+
     def app_items(self, now):
         ids = set(self.cfg.get("expected_apps") or [])
         if self.cfg.get("autostart", True):
@@ -251,7 +258,7 @@ class FleetFacet(Facet):
             elif not item["paused"]: apps.append((item, app))
             items.append(item)
         with ThreadPoolExecutor(max_workers=8) as pool:
-            futures = [(item, pool.submit(self.health, app)) for item, app in apps]
+            futures = [(item, pool.submit(self.app_health, app)) for item, app in apps]
             for item, future in futures:
                 try: item["health"] = future.result().state
                 except Exception: item["unavailable"] = True

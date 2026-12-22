@@ -168,6 +168,20 @@ def test_source_failure_retains_other_sources_without_claiming_all_healthy(tmp_p
     assert result["coverage"]["errors"] == {"jobs": "source_unavailable"}
 
 
+def test_an_app_on_a_spark_has_the_health_it_has_there(tmp_path):
+    hub = FakeHub(tmp_path)
+    hub.apps = [SimpleNamespace(id="far", name="Far", family={"fleet": True}, url="http://127.0.0.1:1", token_file="")]
+    hub.get = lambda app_id: hub.apps[0]
+    there = {"state": "running"}
+    hub._on_spark = lambda app: there
+    clock = [150]
+    facet = FleetFacet(hub, clock=lambda: clock[0], health_fn=lambda app: SimpleNamespace(state="down"), background=False)
+    row = lambda: next(r for r in facet.status(refresh=True)["items"] if r["id"] == "app:far")       # noqa: E731
+    assert row()["state"] == "healthy"
+    there["state"] = "down"
+    assert row()["reason"] == "app_down_unconfirmed"
+
+
 def test_corrupt_journal_is_preserved(tmp_path):
     path = tmp_path / "fleet.json"
     path.write_text('{"schema":999,"private_marker":"keep"}')
