@@ -23,6 +23,7 @@ import { emit as familyEmit, muted, Muted } from "../hoard-link.js";
 import { newUlid, openDatabase, writeFileAtomic } from "./server.js";
 import { locate } from "./proposals.js";
 import * as taste from "./fam-taste.js";
+import { Changes } from "./fam-undo.js";
 
 export const PATH = "/api/family/proposals";
 export const SCRIPT_PATH = "/api/family/proposals.js";
@@ -214,7 +215,7 @@ export function textSteps(before, after) {
 export const makeAnchor = (text, start, end) => ({ quote: text.slice(start, end), prefix: text.slice(Math.max(0, start - CONTEXT), start), suffix: text.slice(end, end + CONTEXT), start });
 
 /** A text with each passage replaced, and where each replacement ended up. */
-function splice(text, spots) {
+export function splice(text, spots) {
   const out = []; const moved = [];
   let at = 0; let length = 0;
   for (const i of spots.map((_s, k) => k).sort((a, b) => spots[a][0].start - spots[b][0].start || spots[a][0].end - spots[b][0].end)) {
@@ -360,7 +361,7 @@ export class Proposals {
     Object.assign(this, { app, dataDir, sandbox, emitFn: emit, clock, kinds: new Map(), toolIndex: new Map() });
     this.store = null; this.timer = null; this.queue = Promise.resolve();
     this.briefed = new Set(); this.followed = new Map();
-    this.rehearse = () => false; this.things = null; this.translate = null; this.says = null; this.callFn = null;
+    this.rehearse = () => false; this.things = null; this.translate = null; this.says = null; this.callFn = null; this.creates = {};
     this.extra = [];                                   // other common tools that come with these (fam-inlays.js)
   }
 
@@ -381,13 +382,17 @@ export class Proposals {
     return this;
   }
 
-  /** The app's tools for the interceptor (see the top of this file). `call(name, args)` runs one; by default, `tool.run(tool.schema.parse(args))`. */
-  tools(list, { call = null, rehearse = [], things = null, propose = null, says = null } = {}) {
+  /** What agents changed in this app, and what the Hub needs to undo it (fam-undo.js). */
+  get changes() { this.record ??= new Changes(this); return this.record; }
+
+  /** The app's tools for the interceptor (see the top of this file). `call(name, args)` runs one; by default, `tool.run(tool.schema.parse(args))`.
+   * `creates` says which tools make a whole thing and of which type (`{ deck_create: "deck" }`). */
+  tools(list, { call = null, rehearse = [], things = null, propose = null, says = null, creates = {} } = {}) {
     this.toolIndex = new Map(list.map((t) => [t.name, t]));
     this.callFn = call ?? ((name, args) => { const t = this.toolIndex.get(name); return t.run(typeof t.schema?.parse === "function" ? t.schema.parse(args) : args); });
     const names = typeof rehearse === "function" ? null : new Set(rehearse);
     this.rehearse = names ? (name) => names.has(name) : rehearse;
-    this.things = things; this.translate = propose; this.says = says;
+    this.things = things; this.translate = propose; this.says = says; this.creates = creates;
     return this;
   }
 
@@ -441,6 +446,9 @@ export class Proposals {
       throw error;
     }
   }
+
+  /** The thing as it is now, or MISSING. */
+  look(uri) { return drive(this.document(uri)); }
 
   ref(uri, where, op, after = null, change = {}) {
     const { kind, id } = this.kindOf(uri);

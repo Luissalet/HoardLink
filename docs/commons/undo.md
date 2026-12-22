@@ -5,8 +5,9 @@ one thing, one job, one agent, a stretch of time, or everything since an hour. L
 undone like any other change.
 
 Code: `hoard_link/fam_undo.py` (the engine of an app), `hoard_link/agent_journal.py` (the file), `hoard_link/hub/changes.py`
-(the Hub joins every app), `hoard_link/hub/ui/changes*.js` (the page). Tests: `tests/commons/test_fam_undo.py`,
-`tests/hub/test_changes.py`.
+(the Hub joins every app), `hoard_link/hub/ui/changes*.js` (the page). Node: `js/hoard-commons/fam-undo.js` (the record) and
+`hoard_link/hub/changes_remote.py` (the engine for it). Tests: `tests/commons/test_fam_undo.py`, `tests/hub/test_changes.py`,
+`tests/hub/test_changes_node.py`, `tests/hub/test_changes_browser.py`.
 
 ## The record
 
@@ -43,6 +44,14 @@ record, list and undo. Worth adding:
 
 Routes, with the app's token: `GET /api/agent/changes`, `POST /api/agent/changes/plan {select, choices}`,
 `POST /api/agent/changes/apply {op, select, choices, digest}`. The Hub is the one that calls them.
+
+**In Node** there is nothing to write either: `makeAgentRoutes({ ..., proposals })` keeps the same journal and adds the routes.
+`creates` goes in `proposals.tools(TOOLS, { rehearse, creates })` and a job is wrapped in `proposals.changes.recording({ tool,
+agent, session, reason, uris }, work)`; a route that runs tools on its own calls `proposals.changes.around(name, args, { agent,
+session, reason }, annotations, run)`. The app does not work an undo out: `GET /api/agent/changes` answers `reckons: "hub"`, and
+the Hub does it over the app's files with the same engine, through `GET …/thing?uri=` (a thing whole), `POST …/put` (one place,
+only if it still holds what was read) and `POST …/note` (the lines of the undo). An app without proposals keeps who wrote and
+why, and nothing to take back.
 
 **What clashes.** Taking a step back needs its place to hold what the step left. If somebody changed it later the step waits:
 `leave` (default), `merge` (word by word, only what the step did goes; offered when both did not touch the same words), `force`

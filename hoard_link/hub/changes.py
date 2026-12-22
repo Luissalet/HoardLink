@@ -31,6 +31,7 @@ from ..fam_proposals import STORE_FILE
 from ..fam_undo import matches, public_line, read_folder, whole_steps
 from ..sqlkit import Database, dumps, loads
 from . import contract
+from .changes_remote import Remotes
 from .facets import Facet, Request, calling, deny_anonymous, deny_unless_hub
 
 logger = logging.getLogger("hoard_hub.changes")
@@ -152,6 +153,7 @@ class ChangesFacet(Facet):
         self._kept = self.data / "changes-remote.json"
         self._remote: dict[str, dict[str, Any]] = {}
         self._asking: set[str] = set()
+        self._remotes = Remotes()
         self._plans: dict[str, dict[str, Any]] = {}
         self._db: Optional[Database] = None
         self._running: set[str] = set()
@@ -493,6 +495,10 @@ class ChangesFacet(Facet):
         failed = self._awake(app)
         if failed is not None:
             return None, {"error": failed}
+        if not self._away(app):
+            said = self._remotes.answer(app, verb, body, timeout)
+            if said is not None:
+                return said
         return contract.app_request(self.hub.reachable(app), "POST", f"/api/agent/changes/{verb}", body, timeout=timeout)
 
     def plan(self, args: Mapping[str, Any]) -> dict[str, Any]:

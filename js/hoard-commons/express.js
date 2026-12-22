@@ -20,6 +20,7 @@ import { autoCopilot, injectLauncher, resolveFaustus } from "./copilot.js";
 import { sawError } from "./fam-faults.js";
 import { injectGestures, installGestures } from "./fam-gestures.js";
 import { installShrink } from "./shrink.js";
+import { installChanges, journalOnly } from "./fam-undo.js";
 
 // ------------------------------------------------------------------------------------------------ guard
 
@@ -373,11 +374,14 @@ export function errorBody(error) {
  * `proposals` (fam-proposals.js createProposals) adds the common proposal_* tools, and a write can then be made «as a
  * proposal»: `X-Hoard-Mode: propose` / `X-Hoard-Proposal: <id>`, `mode` / `proposal` in the body, the arguments `_mode` /
  * `_proposal`, or a session (`X-Agent-Session`) that opened one. Without it such a write is refused (`proposals_unsupported`)
- * instead of applied. See docs/commons/proposals.md. */
+ * instead of applied. See docs/commons/proposals.md. With it, each write is also recorded place by place, so that the person can
+ * see it and take it back from the Hub (fam-undo.js, docs/commons/undo.md); an app without proposals keeps who wrote and why. */
 export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = null, toJsonSchema = null, token = "", tokenGetter = null,
   instructions = "", capLimit = 20000, uncappedTools = [], recordCall = null, proposals = null } = {}) {
   const index = new Map(tools.map((t) => [t.name, t]));
   const uncapped = new Set(uncappedTools);
+  let kept;
+  const changes = () => { if (kept === undefined) { try { kept = proposals?.changes ?? journalOnly(); } catch { kept = null; } } return kept; };
   const catalog = () => tools.map((t) => {
     let schema = { type: "object", properties: {} };
     if (toJsonSchema) schema = toJsonSchema(t);
@@ -385,20 +389,23 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
     else if (t.inputSchema) schema = t.inputSchema;
     const entry = { name: t.name, description: t.description, annotations: t.annotations ?? {}, inputSchema: schema };
     if (t.timeoutMs) entry["x-timeout-s"] = t.timeoutMs / 1000;
+    if (proposals && !t.annotations?.readOnlyHint) entry["x-undo"] = proposals.changes.promise(t.name, t.annotations);
     return entry;
   }).concat(proposals ? proposals.catalog().filter((t) => !index.has(t.name)) : []);
   if (proposals) {
     instructions = [instructions, "To change something without touching it until the person decides, call proposal_open first: your next writes are "
-      + "kept apart as changes, reads show them, and proposal_ready hands them over."].filter(Boolean).join("\n\n");
+      + "kept apart as changes, reads show them, and proposal_ready hands them over.",
+      "Tools marked x-undo: no cannot be taken back afterwards: tell the person before you use one."].filter(Boolean).join("\n\n");
   }
   const clean = (value, limit = 80) => String(value ?? "").replace(/[\x00-\x1f\x7f]/g, "").trim().slice(0, limit);
+  const header = (req, key) => { const v = req.headers[key]; return Array.isArray(v) ? v[0] : v; };
+  const whoOf = (req) => { const b = req.body || {}; return { agent: clean(header(req, "x-agent-id") || b.agent || b.caller), session: clean(header(req, "x-agent-session") || b._session || b.session, 120) }; };
   /** How to run a call that belongs to a proposal (null: as always). */
   const apart = (req, name, args) => {
     const body = req.body || {};
-    const header = (key) => { const v = req.headers[key]; return Array.isArray(v) ? v[0] : v; };
-    const mode = clean(args._mode || body.mode || header("x-hoard-mode"), 20).toLowerCase();
-    const proposal = clean(args._proposal || body.proposal || header("x-hoard-proposal"));
-    const who = { agent: clean(header("x-agent-id") || body.agent || body.caller), session: clean(header("x-agent-session") || body._session || body.session, 120) };
+    const mode = clean(args._mode || body.mode || header(req, "x-hoard-mode"), 20).toLowerCase();
+    const proposal = clean(args._proposal || body.proposal || header(req, "x-hoard-proposal"));
+    const who = whoOf(req);
     if (proposals && !index.has(name) && proposals.hasTool(name)) return () => proposals.callTool(name, args, who);
     const tool = index.get(name);
     if (!tool) return null;
@@ -432,7 +439,9 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
     try {
       const given = { ...(args && typeof args === "object" ? args : {}) };
       const own = apart(req, name, given);
-      let result = own ? await own() : await run(name, given);
+      const tool = index.get(name); const record = own || !tool ? null : changes();
+      let result = own ? await own() : record
+        ? await record.around(name, given, { ...whoOf(req), reason: clean(req.body.reason || given.reason, 300) }, tool.annotations ?? {}, () => run(name, given)) : await run(name, given);
       if (result === undefined || result === null || typeof result !== "object" || Array.isArray(result)) result = { result: result ?? null };
       const limit = uncapped.has(name) ? Infinity : capLimit;
       const fit = fitOptions(index.get(name)?.fitItems);
@@ -454,6 +463,7 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
     install(target) {
       target.get("/api/agent/tools", toolsRoute);
       target.post("/api/agent/call", callRoute);
+      if (proposals) installChanges(target, proposals.changes, { token: currentToken });
     },
   };
 }
