@@ -694,7 +694,7 @@ class ComingBackFacet(Facet):
 
     @staticmethod
     def _did(body: dict[str, Any], mine: list[dict[str, Any]], at: float) -> dict[str, Any]:
-        did, when = body.get("did") or {}, None
+        did, when, idle = body.get("did") or {}, None, False
         if not did and body.get("before"):
             did, when = body["before"]["did"], body["before"]["at"]
         where = clip(did.get("where"), 80)
@@ -713,9 +713,10 @@ class ComingBackFacet(Facet):
             if edits and at - edits[-1]["ts"] < DAY:
                 text = both("La creaste", "You made it") if edits[-1]["what"] == "made" else both("La cambiaste", "You changed it")
             else:
+                idle = True                                                    # only looked at: whoever says it can say just when
                 spent = next((t["spent"] for t in reversed(mine) if t["what"] == "open"), 0)
                 text = both(f"La tuviste abierta {max(1, round(spent / 60))} min", f"You had it open {max(1, round(spent / 60))} min") if spent >= 60 else both("La abriste", "You opened it")
-        return {"text": text, "quote": quote, **({"worked_at": when} if when else {})}
+        return {"text": text, "quote": quote, **({"worked_at": when} if when else {}), **({"idle": True} if idle else {})}
 
     def _since(self, touches: list[dict[str, Any]], at: float) -> list[dict[str, Any]]:
         runs: dict[Any, dict[str, Any]] = {}

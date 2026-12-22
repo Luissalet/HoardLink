@@ -281,3 +281,12 @@ def test_routes_and_tools(weekend):
 
 def test_every_app_is_a_name():
     assert all(name.endswith("Hoard") for name in APPS.values()) and EXAM
+
+
+def test_a_thing_only_looked_at_says_so(weekend):
+    facet = weekend.hub.facet("coming_back")
+    uri = "hoard://links/link/visto"
+    facet.left({"uri": uri, "title": "Visto", "start": weekend.now - 100, "end": weekend.now - 40, "spent_s": 20}, "links")
+    assert facet.place(uri)["last"]["idle"] is True
+    facet.left({"uri": uri, "title": "Visto", "start": weekend.now - 30, "end": weekend.now, "spent_s": 20, "did": {"words": 12}}, "links")
+    assert "idle" not in facet.place(uri)["last"]

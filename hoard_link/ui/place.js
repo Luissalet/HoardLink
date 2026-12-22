@@ -149,7 +149,7 @@ const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 /** The sentences: what was last, what was left, what others changed since. Empty when there is nothing worth saying. */
 export function sentences(found) {
   if (!found?.ok || !found.last) return null;
-  const last = `${ago(found.days)}: ${lower(both(found.last.text))}.`;
+  const last = found.last.idle ? tr(`Estuviste aquí ${lower(ago(found.days))}.`, `You were here ${lower(ago(found.days))}.`) : `${ago(found.days)}: ${lower(both(found.last.text))}.`;
   const left = (found.left || []).slice(0, 3).map((x) => both(x.text)); const since = (found.since || []).slice(0, 2).map((x) => (x.by ? `${x.by}, ${lower(both(x.text))}` : both(x.text)));
   if (!left.length && !since.length && !found.last.quote && !(found.beside || []).length) return null;
   return { last, quote: found.last.quote || '', left: left.length ? tr('Te quedaba: ', 'Still to do: ') + left.join('; ') + '.' : '', since: since.length ? tr('Desde entonces: ', 'Since then: ') + since.join('; ') + '.' : '' };
@@ -165,7 +165,8 @@ function tell(visit, found, there = false) {
   spoken.add(visit.uri);
   const actions = []; if (!there && found.place?.view != null && visit.options.restore) actions.push({ title: tr('Volver ahí', 'Go back there'), run: () => back(visit.uri, found) });
   if ((found.beside || []).length || found.chat) actions.push({ title: tr('Abrir lo de al lado', 'Open what was beside it'), run: () => beside(found) });
-  g.toast([said.last, said.left || said.since].filter(Boolean).join(' '), { actions, ms: 14000 });
+  const shown = g.toast([said.last, said.left || said.since].filter(Boolean).join(' '), { actions, ms: 14000 });
+  const words = shown?.node?.querySelector('.corta'); if (words) words.style.cssText += ';white-space:normal;overflow:visible;max-width:56ch;line-height:1.4;padding-block:6px';   // it is read whole
 }
 
 const STYLE = `:host{display:block;font:400 var(--hoard-f1,12.5px)/1.5 var(--hoard-font,"Radio Canada","Segoe UI",sans-serif);color:var(--hoard-tinta-2,#a9a69e)}:host([hidden]){display:none}

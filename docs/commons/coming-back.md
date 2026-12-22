@@ -48,7 +48,7 @@ stop();                                  // on leaving the thing; hiding or clos
  "chat": {"uri": "hoard://faustus/chat/77", "id": "77", "title": "…"}, "window": null, "matter": {"id": "82cbaf97", "name": "La casa del faro"}}
 ```
 
-`left[].kind`: `deadline`, `proposal` or `own` (what the app or the text says). `GET /api/places/recent?limit=` the last ones,
+`last.idle`: it was only looked at (its `text` says for how long). `left[].kind`: `deadline`, `proposal` or `own` (what the app or the text says). `GET /api/places/recent?limit=` the last ones,
 each with a sentence. `POST /api/places/open {uri, beside?, chat?, only?}` opens it as it was, the thing itself on top.
 
 ## Matters
