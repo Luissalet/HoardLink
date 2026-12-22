@@ -123,6 +123,12 @@ def test_the_page_reads_and_writes_through_the_same_routes(family):  # noqa: F81
         brief = http(base + "/api/apps?brief=1", None, headers)[1]                # the status bar: how many run, and where Faustus is
         assert set(brief) == {"ok", "status_stale", "apps", "faustus", "placement"} and set(brief["placement"]) == {"location", "node", "moving"}
         assert all(set(app) <= {"id", "state", "asleep"} for app in brief["apps"])
+        listing = server.directory.list()
+        inside = {"id": "inside", "state": "running", "family": {"absorbed_by": {"id": "reader", "module": "inside"}}}
+        apart = {"id": "apart", "state": "running", "family": {"absorbed_by": {"id": "reader", "standalone": True}}}
+        server.directory.list = lambda: {**listing, "apps": [*listing["apps"], inside, apart]}
+        with_hosted = http(base + "/api/apps?brief=1", None, headers)[1]["apps"]          # the bar counts what Applications counts
+        assert [a["id"] for a in with_hosted] == [*(a["id"] for a in brief["apps"]), "apart"]
         seen = http(base + "/api/desk/versions?uri=" + A, None, headers)[1]
         assert seen["can_title"] is False and seen["versions"][0]["current"]
         status, no = http(base + "/api/desk/title", {"uri": A, "title": "Otro"}, headers)

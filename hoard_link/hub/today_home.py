@@ -810,12 +810,12 @@ class TodayHomeFacet(Facet):
 
     def _apps_block(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         if not apps:
-            return _Block.empty(counts={"running": 0, "stopped": 0, "elsewhere": 0, "total": 0}, shortcuts=[])
+            return _Block.empty(counts={"running": 0, "asleep": 0, "stopped": 0, "elsewhere": 0, "total": 0}, shortcuts=[])
         with self._lock:
             used = dict(self._store["apps"])
         keep = self._facet("keepalive")
         kept = keep.apps() if keep is not None else []
-        counts = {"running": 0, "stopped": 0, "elsewhere": 0, "total": 0}
+        counts = {"running": 0, "asleep": 0, "stopped": 0, "elsewhere": 0, "total": 0}
         rows = []
         for a in apps:
             if a.get("kind") not in (None, "app", "window-app") or absorbed_host(a.get("family")):

@@ -98,6 +98,7 @@ from .core import Hub
 from .agora_http import AgoraBusy, AgoraHTTP
 from .directory import AppDirectory
 from .hub_app_calls import HUB_IDS
+from .knowledge_status import absorbed_host
 from . import desktop, tools, autostart, offline, profile_editor, portable_profiles, proposals
 from .isolation import passive_error
 from . import agent_routes, agora_orders, agora_worker_credentials, app_catalogue, stream_gateway, ui_session, voice_routing, workshop_relay
@@ -878,7 +879,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                     faustus, placement = listing.get("faustus") or {}, listing.get("placement") or {}
                     return self._json({"ok": True, "status_stale": bool(listing.get("status_stale")),
                                        "apps": [{key: app.get(key) for key in ("id", "state", "asleep") if key in app}
-                                                for app in listing["apps"]],
+                                                for app in listing["apps"]
+                                                if not absorbed_host(app.get("family"))],      # it lives in another: counted once
                                        "faustus": {key: faustus.get(key) for key in ("reachable", "listening", "url", "available", "startable", "stoppable",
                                                                                      "remote_state", "remote_url") if key in faustus},
                                        "placement": {"location": placement.get("location"), "node": placement.get("node"),

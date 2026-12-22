@@ -23,6 +23,8 @@ async function load() {
 function counts(c) {
   if (!c) return; S.counts = c;
   for (const n of $$('[data-hub-capture] .cuenta')) n.textContent = c.waiting || '';
+  // Its word is hidden on a phone: the name says it, and how many wait.
+  for (const b of $$('[data-hub-capture]')) b.setAttribute('aria-label', tr('Capturar', 'Capture') + (c.waiting ? `, ${c.waiting} ${tr('sin sitio', 'unplaced')}` : ''));
   dispatchEvent(new CustomEvent('hub-capture', {detail: c}));
 }
 // What is being read or taken is asked for again until it ends; the rest comes with the Hub's events.
@@ -272,7 +274,7 @@ function palette(g) {
 export async function hub() {
   inHub = true; window.HubCapture = {capture, open, close, count};
   if (!$('link[href="/ui/capture.css"]')) document.head.append(el('<link rel="stylesheet" href="/ui/capture.css">'));
-  const spot = $('#hub-faustus'); if (spot && !$('[data-hub-capture]')) spot.before(el(`<button type="button" class="h-btn h-btn-0" data-hub-capture aria-expanded="false" title="${tr('Capturar', 'Capture')}">${icon('plus')}<span class="no-m">${tr('Capturar', 'Capture')}</span><span class="cuenta on"></span></button>`));
+  const spot = $('#hub-faustus'); if (spot && !$('[data-hub-capture]')) spot.before(el(`<button type="button" class="h-btn h-btn-0" data-hub-capture aria-expanded="false" aria-label="${tr('Capturar', 'Capture')}" title="${tr('Capturar', 'Capture')}">${icon('plus')}<span class="no-m">${tr('Capturar', 'Capture')}</span><span class="cuenta on"></span></button>`));
   document.addEventListener('click', e => { if (e.target.closest('[data-hub-capture]')) root ? close() : open(); });
   catchAll(); const go = () => { if (location.hash === '#capture') { history.replaceState(null, '', '#mesa'); open(); } }; addEventListener('hashchange', go); go();
   const r = await api(BASE + '/count'); if (r.ok) counts(r);

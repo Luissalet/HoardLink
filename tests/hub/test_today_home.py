@@ -184,7 +184,7 @@ def test_blocks_from_their_sources(tmp_path, monkeypatch):
 
         # Aplicaciones: running / stopped / on another machine.
         counts = b["apps"]["counts"]
-        assert counts == {"running": 2, "stopped": 3, "elsewhere": 1, "total": 6}
+        assert counts == {"running": 2, "asleep": 0, "stopped": 3, "elsewhere": 1, "total": 6}
         assert [s["id"] for s in b["apps"]["shortcuts"]][:3] == ["kafka", "writer", "spark"]     # keep-alive first
 
         # Actividad: counts of types per app, never the event data.
@@ -790,3 +790,17 @@ def test_activity_opens_what_changed_and_leaves_out_what_was_only_looked_at(tmp_
     finally:
         hub.close()
         kafka.stop()
+
+
+def test_an_app_at_rest_in_the_app_host_is_counted_apart(tmp_path, monkeypatch):
+    hub = make_hub(tmp_path, [], extra_apps=["kafka", "cicero", "dorian"])
+    real = hub.snapshot
+    state = {"kafka": {"state": "running", "asleep": True}, "cicero": {"state": "running", "asleep": False}, "dorian": {"state": "down"}}
+    monkeypatch.setattr(hub, "snapshot", lambda: {**real(), "apps": [{**a.to_dict(check_icon=False), **state[a.id]} for a in hub.apps]})
+    try:
+        block = hub.facet("today_home").report("apps")["blocks"]["apps"]
+    finally:
+        hub.close()
+    assert block["state"] == "ok", block
+    assert block["counts"] == {"running": 1, "asleep": 1, "stopped": 1, "elsewhere": 0, "total": 3}
+    assert {s["id"]: s["bucket"] for s in block["shortcuts"]} == {"kafka": "asleep", "cicero": "running", "dorian": "stopped"}
