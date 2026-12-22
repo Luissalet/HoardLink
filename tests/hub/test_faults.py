@@ -169,6 +169,8 @@ def test_the_place_of_an_error_in_a_build_without_names(source):
 def test_a_router_with_a_prefix_is_found_behind_whoever_calls_it(source):
     (source / "client/src/find.js").write_text("export const find = (q) => fetch('/api/family/sources?' + q);\n", encoding="utf-8")
     (source / "kafka_hoard/sources.py").write_text("router = APIRouter()\n\n\n@router.get('/family/sources')\ndef sources(query: str):\n    return {}\n", encoding="utf-8")
+    _git(source, "add", "-A")
+    _git(source, "commit", "-qm", "two")
     asked = [{"method": "GET", "path": "/api/family/sources?query=a", "status": 404, "ago": 900}]
     found = fault_where.locate(source, {"requests": asked})
     assert (found[0]["file"], found[0]["kind"]) == ("kafka_hoard/sources.py", "route") and found[1]["file"] == "client/src/find.js"
