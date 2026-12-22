@@ -96,6 +96,7 @@ A document is compared by its text, and each change is marked on the page. The H
 numbers stay out, a word cut at the end of a line is one word and a paragraph that goes on in the next page is one paragraph, so another font or margin is
 not a change of every line. `GET /api/compare/sheets?src=` (text, words with their boxes, pictures) and `GET /api/compare/page?src=&n=&w=` (a page drawn)
 take in `src` the address a preview gives for the file.
+Word, slides, OpenDocument, RTF and web pages have no pages of their own: they are compared by their words, also with the PDF made of them.
 
 Two videos are compared shot by shot: a shot that lasts less is found inside the one of before, so both play at the same moment of it.
 `GET /api/compare/film?before=&after=` reads a few small frames a second and the sound with ffmpeg; without it, or when a file is not one the Hub serves,

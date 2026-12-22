@@ -59,6 +59,33 @@ def _r(v: float) -> float:
     return round(min(1.0, max(0.0, v)), 4)
 
 
+def read_text(data: bytes) -> dict[str, Any]:
+    """The words of a document without pages of its own (Word, slides, OpenDocument, RTF, a web page, plain text), laid out as
+    :func:`read_pages` does, with no pages: such a pair is compared as a text."""
+    from ..docs import readers_lite
+
+    got = readers_lite.read_any("", data)
+    parts = []
+    for unit in got.get("units") or []:
+        title, text = str(unit.get("title") or "").strip(), str(unit.get("text") or "").strip()
+        parts.append(text if not title or text.startswith(title) else f"{title}\n\n{text}")
+    text = "\n\n".join(p for p in parts if p)
+    if not text:
+        raise Unreadable(str(got.get("error") or "there are no words in that document"))
+    return {"text": text, "words": [], "pages": [], "pictures": []}
+
+
+def read_document(data: bytes) -> dict[str, Any]:
+    """The pages when they can be read, or else the words."""
+    try:
+        return read_pages(data)
+    except (Unreadable, ImportError) as why:
+        try:
+            return read_text(data)
+        except Unreadable:
+            raise why from None
+
+
 def read_pages(data: bytes) -> dict[str, Any]:
     pages, lines, pictures = [], [], []         # a line: [page, block, y0, y1, [(x0, y0, x1, y1, word)…]]
     with _turn, _open(data) as doc:

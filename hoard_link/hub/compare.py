@@ -74,6 +74,15 @@ class CompareFacet(Facet):
         except (compare_pages.Unreadable, ImportError):
             return block
 
+    @staticmethod
+    def _papers(before: Any, after: Any) -> None:
+        """Two documents of which one has no pages (Word against its PDF) are compared by their words."""
+        rows = [[b for b in side.get("blocks") or [] if b.get("as") == "document" and b.get("sheets")] if isinstance(side, dict) and isinstance(side.get("blocks"), list) else [] for side in (before, after)]
+        for pair in zip(*rows):
+            if not all(b["sheets"]["pages"] for b in pair):
+                for b in pair:
+                    b.update({"as": "text", "format": "plain", "text": b["sheets"]["text"]})
+
     # -- the shots of two videos -------------------------------------------------------------------------------------------------------
     def film(self, a: bytes, b: bytes) -> dict[str, Any]:
         key = hashlib.sha1(a).hexdigest() + hashlib.sha1(b).hexdigest()
@@ -115,7 +124,7 @@ class CompareFacet(Facet):
         with self._lock:
             known = self._sheets.get(key)
         if known is None:
-            known = compare_pages.read_pages(body)
+            known = compare_pages.read_document(body)
             with self._lock:
                 self._sheets[key] = known
                 while len(self._sheets) > KEEP_FILES:
@@ -171,6 +180,7 @@ class CompareFacet(Facet):
             sides = [self.side(before), self.side(after)]
         except LookupError as exc:
             return {"ok": False, "status": 404, "error": str(exc)}
+        self._papers(*sides)
         self._films(*sides)
         result = fam_compare.compare(*sides, names=names if isinstance(names, dict) else None)
         return {"ok": True, **(fam_compare.limited(result, max(1, min(MAX_LIMIT, limit))) if limit else result)}

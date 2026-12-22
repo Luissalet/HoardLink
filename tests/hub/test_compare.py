@@ -6,6 +6,7 @@ import io
 import shutil
 import subprocess
 import urllib.request
+import zipfile
 from urllib.parse import quote
 
 import pytest
@@ -148,7 +149,7 @@ def test_a_document_is_read_as_it_was_written(family):  # noqa: F811
     add, new_hub = family
     add("reader", READER)
     hub = new_hub()
-    files = {"/a": first, "/b": second, "/c": b"not a document"}
+    files = {"/a": first, "/b": second, "/c": bytes(range(256)) * 4}
     hub.facet("materials").asset = lambda app, src, range_="": Reply(body=files[src], content_type="application/pdf") if src in files else {"ok": False, "status": 404}
     server = serve(hub)
     try:
@@ -166,6 +167,40 @@ def test_a_document_is_read_as_it_was_written(family):  # noqa: F811
         assert result["summary"]["es"] == "Un párrafo nuevo en la página 3" and result["changes"][0]["pages"] == [0, 3]
     finally:
         server.shutdown()
+
+
+def _word(paragraphs):
+    """A Word document with nothing but its paragraphs."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("[Content_Types].xml", '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>')
+        body = "".join(f"<w:p><w:r><w:t>{p}</w:t></w:r></w:p>" for p in paragraphs)
+        z.writestr("word/document.xml", f'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>')
+    return out.getvalue()
+
+
+def test_a_word_document_is_compared_by_its_words_also_with_its_pdf(family):  # noqa: F811
+    pymupdf = pytest.importorskip("pymupdf")
+    from hoard_link.hub import compare_pages
+    was = ["Contrato de alquiler de la casa del faro.", "La renta mensual es de 740 euros, que se pagan por transferencia.", "La fianza se entrega hoy."]
+    now = [s.replace("740", "820") for s in was]
+    sheet = compare_pages.read_document(_word(was))
+    assert sheet["text"] == "\n\n".join(was) and sheet["pages"] == []
+    with pytest.raises(compare_pages.Unreadable):
+        compare_pages.read_document(b"PK\x03\x04 broken")
+    add, new_hub = family
+    add("reader", READER)
+    hub = new_hub()
+    files = {"/a": _word(was), "/b": _word(now), "/p": _pdf(pymupdf, now, 11)}
+    materials = hub.facet("materials")
+    materials.asset = lambda app, src, range_="": Reply(body=files[src])
+    facet = hub.facet("compare")
+    view = lambda k: {"type": "document", "blocks": [facet._with_file(materials, {"as": "document", "src": f"/api/things/asset?app=reader&src=%2F{k}"}), {"as": "text", "text": "\n".join(now if k != "a" else was)}]}  # noqa: E731
+    for other in "bp":                                                                # and nothing is told twice
+        got = facet.compare(view("a"), view(other))
+        assert got["summary"]["es"].startswith("Una frase cambiada") and [p["as"] for p in got["parts"]] == ["text"]       # the PDF has a heading of its own
+        (rent,) = [c for c in got["changes"] if c["op"] == "change"]
+        assert ["-", "740"] in rent["parts"] and ["+", "820"] in rent["parts"] and got["counts"]["total"] == (1 if other == "b" else 2)
 
 
 def _film(np, shots, fps=5.0, sound=None):

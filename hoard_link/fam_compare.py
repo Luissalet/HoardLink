@@ -2580,15 +2580,18 @@ def _compare(a: Any, b: Any, names: Mapping[str, Any]) -> Comparison:
         x_, y_ = both(X["title"]), both(Y["title"])
         changes.append({"op": "change", "how": "title", "path": "title", "label": _say("Título", "Title"), "before": x_, "after": y_, "parts": words(x_, y_), "part": -1})
         clauses.append({"weight": 7.6, "es": f"se llama ahora «{_cut(y_, 40)}»", "en": f"now called “{_cut(y_, 40)}”"})
-    paper = next(((ba[i], bb[j]) for i, j in pairs if i >= 0 and j >= 0 and bb[j].get("as") == "document" and all(b.get("sheets") and not b.get("lost") for b in (ba[i], bb[j]))), None)
+    paper = next(((ba[i], bb[j]) for i, j in pairs if i >= 0 and j >= 0 and all(b.get("sheets") and not b.get("lost") for b in (ba[i], bb[j]))), None)
     echoes: list[dict[str, int]] = []
+    sheet = -1
     for i, j in pairs:
         n = len(parts)
         x, y = ba[i] if i >= 0 else None, bb[j] if j >= 0 else None
         # the text that an app takes out of a document says the same as its pages: it would tell every change twice
-        if paper and x and y and y.get("as") == "text" and all(_within(s.get("text"), whole["sheets"]["text"]) for s, whole in zip((x, y), paper)):
+        if paper and x and y and y.get("as") == "text" and not y.get("sheets") and all(_within(s.get("text"), whole["sheets"]["text"]) for s, whole in zip((x, y), paper)):
             echoes.append({"at": n, "a": i, "b": j})
             continue
+        if paper and y is paper[1]:
+            sheet = n
         if x and y and x.get("as") != y.get("as") and "gallery" in (x.get("as"), y.get("as")):
             x, y = ({"as": "gallery", "images": [s], "total": 1} if s.get("as") == "image" else s for s in (x, y))
         r = _compare_blocks(x, y, names, str(Y.get("type") or X.get("type") or "").startswith("deck"))
@@ -2611,7 +2614,7 @@ def _compare(a: Any, b: Any, names: Mapping[str, Any]) -> Comparison:
     out = Comparison(v=VERSION, type=kind, same=not changes and not unknown, unknown=unknown, summary=summary, counts=counts,
                      changes=[{k: v for k, v in c.items() if k not in _HIDDEN} for c in changes],
                      parts=[{k: v for k, v in p.items() if k != "plan"} for p in parts], measures=parts[0]["measures"] if parts else {})
-    out.input = {"a": a, "b": b, "X": X, "Y": Y, "changes": changes, "parts": parts, "echoes": echoes}
+    out.input = {"a": a, "b": b, "X": X, "Y": Y, "changes": changes, "parts": parts, "echoes": echoes, "sheet": sheet}
     return out
 
 
@@ -2640,8 +2643,7 @@ def merge(a: Any, b: Any, keep: Union[str, Iterable[str]] = "all", result: Optio
     if not any(c["id"] in ids for c in changes):
         return a
     blocks: list[Any] = []
-    paper = next((n for n, p in enumerate(known["parts"]) if p["as"] == "document"), -1)
-    later = any(c.get("part") == paper and c["id"] in ids for c in changes)
+    later = any(c.get("part") == known.get("sheet") and c["id"] in ids for c in changes)
 
     def echoed(n: int) -> None:
         blocks.extend(Y["blocks"][e["b"]] if later else X["blocks"][e["a"]] for e in known.get("echoes") or [] if e["at"] == n)
