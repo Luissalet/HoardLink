@@ -155,8 +155,8 @@ class World:
         self.now += 60
         return self.e.apply(op or new_ulid(), {**({"ids": list(ids)} if ids else {}), **select}, choices)
 
-    def doc(self, uri=URI):
-        found = self.p.document(uri)
+    def doc(self, uri=None):
+        found = self.p.document(uri or f"hoard://{self.p.app}/deck/{D1}")
         return None if found is fp.MISSING else found
 
     def slide(self, sid):

@@ -984,8 +984,10 @@ class Changes:
                 return {"who": "agent", "agent": later.get("agent") or "", "id": later["id"], "at": later.get("ts")}
         return found
 
-    def _prepare(self, select: Mapping[str, Any], choices: Mapping[str, str]) -> tuple[list[_Item], dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-        rows = self.rows()
+    def _prepare(self, select: Mapping[str, Any], choices: Mapping[str, str]) -> tuple[list[_Item], dict[str, Any], dict[str, Any], list[dict[str, Any]], str]:
+        """The steps chosen, the things as they are and as they would be, every line, and a digest of what was looked at (the
+        same whatever is chosen for each clash)."""
+        rows, digest = self.rows(), ""
         lines = self.lines(rows)
         select = dict(select)
         for _ in range(20):
@@ -993,20 +995,21 @@ class Changes:
             live: dict[str, Any] = {}
             docs: dict[str, Any] = _Reading(self._read, live)
             self._simulate(items, choices, docs, lines)
+            digest = digest or _digest_of(items, live)
             more = [who["id"] for i in items if i.state == "conflict" and choices.get(i.key) == "also"
                     for who in [self._who(i, lines, {x.line["id"] for x in items})] if who["who"] == "agent"]
             if not more:
                 break
             select["ids"] = [*dict.fromkeys([*(i.key for i in items), *more])]
-        return items, live, docs, lines
+        return items, live, docs, lines, digest
 
     def plan(self, select: Mapping[str, Any], choices: Optional[Mapping[str, str]] = None) -> dict[str, Any]:
         """What undoing ``select`` would do. Nothing changes. ``choices`` says what to do with each clash (``leave``,
         ``merge``, ``force``, ``also``)."""
         with self.lock:
             self.recover()
-            items, live, docs, lines = self._prepare(select, _choices(choices))
-            return {"ok": True, "app": self.app, "digest": _digest_of(items, live), **self._outline(items, live, docs, lines), **({} if items else {"nothing": True})}
+            items, live, docs, lines, digest = self._prepare(select, _choices(choices))
+            return {"ok": True, "app": self.app, "digest": digest, **self._outline(items, live, docs, lines), **({} if items else {"nothing": True})}
 
     # ------------------------------------------------------------------ doing it
     def apply(self, op: str, select: Mapping[str, Any], choices: Optional[Mapping[str, str]] = None, *, digest: str = "", by: str = "person",
@@ -1028,9 +1031,9 @@ class Changes:
                 report["undone"] += [{"id": f"{k[0]}#{k[1]}" if k[1] is not None else str(k[0]), "state": "back", "uri": (r.get("changes") or [{}])[0].get("uri", "")}
                                      for r in self.rows() if r.get("op") == op and r.get("kind") == UNDO and r.get("ok") for k in r.get("links") or ()]
                 self._go_on(op, who, report)
-            items, live, docs, lines = self._prepare(select, choices)
-            if digest and not cut and _digest_of(items, live) != digest:
-                fresh = {"ok": True, "app": self.app, "digest": _digest_of(items, live), **self._outline(items, live, docs, lines)}
+            items, live, docs, lines, seen = self._prepare(select, choices)
+            if digest and not cut and seen != digest:
+                fresh = {"ok": True, "app": self.app, "digest": seen, **self._outline(items, live, docs, lines)}
                 raise AppError("changed", "Something changed since the preview, so nothing was undone.", status=409, details={"plan": fresh})
             for i in items:
                 if i.state in ("conflict", "cannot", "left"):
@@ -1534,8 +1537,7 @@ def _short(step: Mapping[str, Any]) -> dict[str, Any]:
 def _digest_of(items: Sequence[_Item], live: Mapping[str, Any]) -> str:
     import hashlib
 
-    said = [[i.key, i.state] for i in items]
-    text = json.dumps([said, sorted((u, _dump(d)) for u, d in live.items())], ensure_ascii=False, default=str)
+    text = json.dumps([[i.key for i in items], sorted((u, _dump(d)) for u, d in live.items())], ensure_ascii=False, default=str)
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:20]
 
 

@@ -1,0 +1,82 @@
+# What the agents did, and undoing it
+
+An agent writes in an app; the person looks at what changed, with its before and after, and takes back any of it: one place,
+one thing, one job, one agent, a stretch of time, or everything since an hour. Later edits are seen and left alone. An undo is
+undone like any other change.
+
+Code: `hoard_link/fam_undo.py` (the engine of an app), `hoard_link/agent_journal.py` (the file), `hoard_link/hub/changes.py`
+(the Hub joins every app), `hoard_link/hub/ui/changes*.js` (the page). Tests: `tests/commons/test_fam_undo.py`,
+`tests/hub/test_changes.py`.
+
+## The record
+
+There is one: the write journal of [accountable agents](accountable-agents.md) (`<data>/agent_journal.jsonl`), plus the
+proposals the person kept (`<data>/proposals.db`, [proposals](proposals.md)). In an app that keeps proposals, each write of an
+agent is read twice with the app's own `load`, before and after, and its line also says
+
+| field | |
+|---|---|
+| `changes` | the steps: `{uri, op, path, label, before?, after?, position?, anchor?, back?}`. A missing `before` or `after` is «nothing there». A text gives a step per passage, found from the old text (`anchor`) and from the new one (`back`). `op` is `set`, `insert`, `delete` or `order` (`<list>/@order`, with the ids before and after) |
+| `changes_file`, `count` | steps over 96 KB live in `<data>/agent_changes/<name>.json.gz` and the line keeps how they begin |
+| `titles` | the name of each thing |
+| `seen` | `all`: the app listed the tool in `rehearse`, so `load` shows everything it writes; `part`: the steps are what could be seen; `none` |
+| `outside` | the tool has `openWorldHint`: something may have left this computer |
+
+An undo is a line too: `{"kind": "undo", "op", "links": [[line, step, [own steps]]], "changes": [...]}`. What a step of a line
+means now is read from the newest line back, so undoing an undo is redoing. Before touching a thing the app writes
+`{"kind": "undoing", "net": …}`; if it dies in between, the next reading compares every place with both values and writes down
+what really happened, and the same `op` asked again finishes the rest.
+
+## An app
+
+With `proposals.kind(...)` there is nothing to write: `make_agent_router(proposals=…)` and `family.install_fastapi(proposals=…)`
+record, list and undo. Worth adding:
+
+- `proposals.tools(…, rehearse={…})`: tools that write nothing but what `load` shows are undone completely; the others say
+  `partly`.
+- `proposals.tools(…, creates={"deck_create": "deck"})`: tools that make a whole thing (otherwise a fresh ULID tells). To take
+  it away the type needs `kind(…, whole=True)`.
+- `ann(open_world=True)` on what leaves this computer. It is said before it is used (`x-undo: no` in the catalogue, `why: sent`
+  in the lists).
+- `with proposals.changes.recording(tool=…, agent=…, session=…, reason=…, uris=[…]):` around the moment a background job writes.
+- `undo` / `capture` / `track` hooks still work, and are used when the tool is not in `rehearse`.
+
+Routes, with the app's token: `GET /api/agent/changes`, `POST /api/agent/changes/plan {select, choices}`,
+`POST /api/agent/changes/apply {op, select, choices, digest}`. The Hub is the one that calls them.
+
+**What clashes.** Taking a step back needs its place to hold what the step left. If somebody changed it later the step waits:
+`leave` (default), `merge` (word by word, only what the step did goes; offered when both did not touch the same words), `force`
+(as before; what came later is lost, and can be brought back by redoing) and `also` (undo the later agent's change first). A
+step whose place is gone, or hidden under a later agent's change, does nothing and keeps standing.
+
+## The Hub
+
+Times are seconds since 1970; ISO dates, `18:00`, `ayer 18:00`, `2h` and `3d` are read too. Reading and previews admit the Hub's
+page or any family token; undoing, the Hub's page or its own token.
+
+| | |
+|---|---|
+| `GET /api/changes?since=&until=&app=&uri=&project=&agent=&session=&q=&state=&limit=&before=` | what agents did, the newest first, also in stopped apps |
+| `GET /api/changes/groups?by=thing\|job\|agent\|time&…` | the same, gathered; each group has the `select` that undoes it |
+| `GET /api/changes/one?id=` | one change with its whole texts |
+| `GET /api/changes/count?since=` | counts, for a badge |
+| `GET /api/changes/last` | what Ctrl Z would undo now, and what came after it and cannot be |
+| `POST /api/changes/plan` | the preview: `ids` (`<app>:<line>` or `<app>:<line>#<step>`), `uri`, `app`, `project`, `agent`, `session`, `since`, `until`, or `to` (leave it as it was then); `choices` by clash |
+| `POST /api/changes/undo {plan, op, choices?}` | does it. Every app is looked at again first: if anything changed since the preview nothing is touched and the answer is 409 with the new one |
+| `GET /api/changes/op?id=` · `POST /api/changes/op {id, action}` | how it went; `resume` one that was cut, `leave` it, or `redo` |
+
+A line: `{id, app, app_name, at, agent, session, tool, reason, what: write|kept|undo, state: active|undone|partly, undo:
+yes|partly|no, why, count, things: [{uri, title}], steps: [{n, uri, op, path, label, before, after, undone}]}`.
+`why`: `sent`, `no_record`, `seen_only`, `cannot_delete`, `cannot_restore`, `too_large`.
+
+A preview: `{plan, counts, things: [{uri, app, title, lines, result: [{op, path, label, now, then, context?}], conflicts:
+[{id, label, before, after, now, merged?, by: {who, agent?, id?, at?}, options}], gone}], cannot: [{id, why, tool, reason}],
+yours}`. `yours`, with `to`, is what changed since that hour and no agent did: it stays; `copy` says there is a backup from
+before, which the desk can bring back.
+
+The undos asked here are kept in `<hub data>/undo.db`. An undo over several apps that is cut goes on by itself if the Hub comes
+back within a quarter of an hour, and otherwise waits to be resumed or left.
+
+Events: `changes.undone {op, title, things, undone, left}`, `changes.cut {op, title}`; each write still sends `agent.write`.
+Tools: `hub_changes`, `hub_undo_plan`, `hub_undo`, `hub_undo_status`. An agent undoes what it did itself; what others did is left
+ready and the person confirms it in the Hub.

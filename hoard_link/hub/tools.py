@@ -951,7 +951,10 @@ def call(hub: Hub, name: str, arguments: dict[str, Any], *, agent: str | None = 
         # ``darwin_find`` called on the hub goes to Darwin, exactly as hub_call_app would send it.
         return own["hub_call_app"]({"app": owner, "tool": name, "arguments": args,
                                     **({"reason": args["reason"]} if isinstance(args.get("reason"), str) else {})})
+    who = _facets.calling.set((agent or "", session or ""))
     try:
         return fn(arguments or {})
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
+    finally:
+        _facets.calling.reset(who)

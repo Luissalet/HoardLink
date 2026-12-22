@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import importlib
 import logging
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
@@ -86,6 +87,7 @@ FACET_MODULES = (
     "integration",
     "coordination",
     "agent_sessions",
+    "changes",
     "executors",
     "app_source",
     "aliases",
@@ -111,10 +113,13 @@ FACET_MODULES = (
     "waiting",
 )
 
+#: ``(agent, session)`` of the tool call being answered, for a facet that treats what an agent did itself differently.
+calling: ContextVar[tuple[str, str]] = ContextVar("hoard_hub_calling", default=("", ""))
+
 # These facets can create processes independently of the app fixture launcher.
 _PROCESS_FACETS = frozenset({
     "app_host",
-    "agent_sessions", "agora_console", "compiled_ui", "executors", "eyes", "integration",
+    "agent_sessions", "agora_console", "changes", "compiled_ui", "executors", "eyes", "integration",
     "local_programs", "mailgate", "mcp_relay", "parity", "piece_checks", "screens", "web",
 })
 
