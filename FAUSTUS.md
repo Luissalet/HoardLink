@@ -424,6 +424,15 @@ Use `hub_search_save {query, filters}` to save a query and its URL filters
 those queries and `hub_search_remove_saved {id}` removes one. These tools
 share the Saved searches list in the Hub.
 
+## The capture door
+
+Anything that has to be kept and says no app goes through it: `hub_capture {text | url | path, title?, note?}` reads it, says what it
+is and proposes where it goes, without a model. With `place: true` it is also taken there when it is clear; what is not clear comes back
+with `ask`, one question with its options, which only the person answers. `hub_captures {state: waiting | placed}` lists; `hub_capture_place
+{id, choice?, set?, to?}` takes one to the proposal, to another of its places or to any `app/kind`, with corrected facts;
+`hub_capture_undo {id}` takes it back out and says in `left` what an app keeps. `hub_capture_habits` shows what already goes by itself
+and forgets it. When the person names the app, call that app's own tool instead. Everything else: `docs/commons/capture.md`.
+
 ## The tray
 
 What the person carries from one app to another, drawn at the bottom edge of every page and kept by the Hub. `hub_tray` lists it;

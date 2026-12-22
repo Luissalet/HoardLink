@@ -305,6 +305,8 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pz .nm{display:flex;align-items:center;gap:5px;margin-top:4px;font-size:var(--hoard-f0);line-height:15px}
 .pz .qt{position:absolute;right:2px;top:2px;width:20px;height:20px;border:0;border-radius:3px;padding:2px;background:var(--hoard-tecla);color:var(--hoard-tinta);cursor:pointer;opacity:0;transition:opacity var(--hoard-t1)}
 .pz:hover .qt,.pz:focus-within .qt{opacity:1}
+.pz .va{position:absolute;left:3px;bottom:22px;max-width:98px;height:20px;display:flex;align-items:center;gap:5px;padding:0 7px 0 5px;border:0;border-radius:3px;background:var(--hoard-tecla);color:var(--hoard-tinta);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
+.pz .va:hover{background:var(--hoard-acento);color:var(--hoard-sobre-acento,#fff)}.pz .va[disabled]{opacity:.6;cursor:default}
 .pz:hover .mm{box-shadow:0 0 0 1px var(--hoard-tinta-off)}
 .suelta{padding:0 22px;display:flex;align-items:center;gap:8px;height:100%;color:var(--hoard-tinta-2);white-space:nowrap}
 .pista{position:fixed;z-index:72;left:50%;top:14px;transform:translateX(-50%);height:34px;padding:0 14px;display:flex;align-items:center;gap:8px;border-radius:var(--hoard-r3);color:var(--hoard-tinta);pointer-events:none}
@@ -1558,7 +1560,7 @@ let held = []; let trayBox = null; let trayOpen = false; let dragging = null; le
 const trayPost = (what, body = {}) => ask('/api/tray/' + what, { method: 'POST', body }).then((d) => { rev = d.rev || ''; setTray(d.items || []); return d; });
 export const tray = {
   items: () => held.map((x) => ({ ...x })),
-  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
+  async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } else soon(); } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
   async add(things) {
     const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
     // What is seen of each thing sets off from where it is. It is not moved: a copy of its picture travels to the place it now has below.
@@ -1593,7 +1595,10 @@ function foldJob(handle) {
   drawTray(); return folded.get(handle) || null;
 }
 let channel = null; try { channel = new BroadcastChannel('hoard-tray'); channel.onmessage = () => tray.refresh(); } catch { /* one window */ }
-function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
+// What has just been left is still being read: it is asked again until it says where it would go.
+let reading = 0;
+function soon() { clearTimeout(reading); if (!doc.hidden && held.some((x) => !x.uri && !x.goes && Date.now() / 1000 - x.added < 12)) reading = setTimeout(() => tray.refresh(), 800); }
+function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; soon(); if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
 function flash() { trayOpen = true; drawTray(); clearTimeout(glow); glow = setTimeout(() => { if (!trayBox?.matches(':hover,:focus-within') && !dragging) tray.close(); }, 2600); }
 const heldThing = (item) => ({ ...(item.uri ? asThing({ uri: item.uri, title: item.title, type: item.type }) : { title: item.title || '', type: item.type || '', app: '', text: item.text, url: item.url, path: item.path }), tray: item.id, ...(item.preview ? { preview: prefixed(item.preview) } : {}) });
 /** On a phone the folded tray stands on the app's own bar of destinations, not over it. */
@@ -1613,25 +1618,41 @@ function drawTray() {
   const open = (trayOpen && (held.length > 0 || !folded.size)) || Boolean(dragging); const was = trayBox.classList.contains('abierta'); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
   if (open !== was && M && !M.still()) { for (const a of trayBox.getAnimations()) a.cancel(); if (open) trayBox.animate([{ translate: '0px 68px' }, { translate: '0px 0px' }], { duration: M.MOVE, easing: M.CURVE }); }
   if (!open) { trayBox.replaceChildren(...[held.length ? el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length))) : null, ...folded.values()].filter(Boolean)); return; }
-  const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.id, n])); const pieces = held.map((item) => had.get(item.id) || piece(item));
+  const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.k, n])); const pieces = held.map((item) => had.get(faceOf(item)) || piece(item));
   const put = () => trayBox.replaceChildren(el('div.cosas', null, pieces.length ? pieces : el('div.suelta', null, icon('tray'), t('drop'))), el('div.lado', null, el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('fold'), 'aria-label': t('fold'), onclick: () => tray.close() }, icon('down')), held.length ? el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('clear'), 'aria-label': t('clear'), onclick: () => tray.clear() }, icon('trash')) : null));
   if (was && M) M.flip(() => [...trayBox.querySelectorAll('.pz')], put, { ms: M.CLOSE, born: true }); else put();
 }
+/** What a piece looks like: when it changes (it says where it goes, it has become a thing) it is drawn again. */
+const faceOf = (item) => [item.id, item.uri, item.goes?.app, item.goes?.placing].join('|');
 function piece(item) {
   const thing = heldThing(item); const mini = el('hoard-preview', { small: true, fill: true, style: 'display:block;width:100%;height:100%' });
   const known = thing.preview || lately.get(thing.uri); if (known) mini.data = known; else mini.setAttribute('uri', thing.uri || '');
   const at = (id) => trayBox?.querySelector(`[data-id="${CSS.escape(id)}"]`) || null;
   const view = () => preview(thing, { from: node, step: (() => { let i = held.findIndex((x) => x.id === item.id); return (dir) => { const next = held[i + dir]; if (!next) return null; i += dir; return { ...heldThing(next), from: at(next.id) }; }; })() });
-  const node = el('div.pz', { tabindex: '0', role: 'button', 'data-id': item.id, title: item.title || '', draggable: 'true', ondblclick: () => openThing(thing), onclick: (e) => { if (e.target.closest('.qt')) return; if (coarse()) view(); else node.focus(); },
+  const node = el('div.pz', { tabindex: '0', role: 'button', 'data-id': item.id, 'data-k': faceOf(item), title: item.title || '', draggable: 'true', ondblclick: () => openThing(thing), onclick: (e) => { if (e.target.closest('.qt,.va')) return; if (coarse()) view(); else node.focus(); },
     oncontextmenu: (e) => { e.preventDefault(); palette({ things: [thing] }); },
     onkeydown: (e) => {
-      const key = e.key.toLowerCase(); if (e.target.closest('.qt')) return; let took = true;
+      const key = e.key.toLowerCase(); if (e.target.closest('.qt,.va')) return; let took = true;
       if (key === ' ') view(); else if (key === 'delete' || key === 'backspace') tray.remove(item.id); else if (key === 'enter') openThing(thing); else if ((e.ctrlKey || e.metaKey) && key === 'k') palette({ things: [thing] });
       else if (key === 'arrowright' || key === 'arrowleft') (key === 'arrowright' ? node.nextElementSibling : node.previousElementSibling)?.focus(); else if (key === 'escape') tray.close(); else took = false;
       if (took) { e.preventDefault(); e.stopPropagation(); }
-    } }, el('div.mm', null, mini), el('div.nm', null, thing.app ? mark(thing.app) : null, el('span.corta', null, item.title || typeName(item.type))), el('button.qt', { type: 'button', 'aria-label': t('remove'), title: t('remove'), onclick: () => tray.remove(item.id) }, icon('x')));
+    } }, el('div.mm', null, mini), el('div.nm', null, thing.app ? mark(thing.app) : null, el('span.corta', null, item.title || typeName(item.type))), goesTo(item), el('button.qt', { type: 'button', 'aria-label': t('remove'), title: t('remove'), onclick: () => tray.remove(item.id) }, icon('x')));
   node.addEventListener('dragstart', (e) => { e.stopPropagation(); startDrag(e, [thing]); });
   return node;
+}
+/** A loose piece says where it would go (`goes`, from the Hub's capture door): one touch takes it there. */
+function goesTo(item) {
+  const to = item.goes; if (!to?.app || item.uri) return null; const label = to.label?.[lang()] || to.app_name;
+  const go = async (e) => {
+    e.stopPropagation(); e.currentTarget.disabled = true;
+    try {
+      const { entry } = await ask('/api/capture/place', { method: 'POST', body: { id: to.entry, wait: 15 } }); const got = (entry?.placed || []).find((p) => p.state === 'done');
+      if (got) toast(`${item.title || label}: ${got.app_name}`, { iconName: 'ok', actions: [...(got.uri ? [{ title: t('open'), run: () => openThing(asThing({ uri: got.uri, title: got.title })) }] : []), { title: t('undo'), run: () => ask('/api/capture/undo', { method: 'POST', body: { id: to.entry } }).then(() => tray.refresh()).catch(complain) }] });
+      else if (entry?.error || entry?.ask) complain(new Error(entry.error || entry.ask.text[lang()]));
+    } catch (error) { complain(error); }
+    tray.refresh();
+  };
+  return el('button.va', { type: 'button', title: label, 'aria-label': label, disabled: to.placing ? '' : null, onclick: go, ondblclick: (e) => e.stopPropagation() }, mark(to.app), el('span.corta', null, to.app_name));
 }
 function wireTray(node) {
   const takes = (e) => !dragging?.tray && [...(e.dataTransfer?.types || [])].some((x) => x === DRAG_TYPE || x === 'Files' || x === 'text/plain' || x === 'text/uri-list');

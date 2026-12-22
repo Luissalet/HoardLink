@@ -116,3 +116,4 @@ export function boot() {
   if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));
 }
 boot();
+import('/ui/capture.js').then(m => m.hub()).catch(e => console.error('capture', e));
