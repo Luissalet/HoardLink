@@ -154,7 +154,7 @@ def _usable(fmt: str, marks: set[str]) -> bool:
     for mark in marks:
         if mark == "url" and fmt != "link/url":
             return False
-        if mark == "text" and not (is_textual(fmt) or fmt in ("quote/json", "link/url")):
+        if mark == "text" and not (is_textual(fmt) or sub in ("json", "geojson", "gpx", "xml") or fmt == "link/url"):
             return False
         if mark == "json" and sub not in ("json", "geojson", "gltf"):
             return False
@@ -227,16 +227,17 @@ class Registry:
         words = kind.replace("_", "-").split("-")
         return KIND_TYPES.get(kind) or KIND_TYPES.get(words[-1]) or KIND_TYPES.get(words[0]) or "data"
 
-    def holder(self, app: str, kind: str, *, type_: str = "", formats: Iterable[str] = ()) -> Holder:
+    def holder(self, app: str, kind: str, *, type_: str = "", formats: Optional[Iterable[str]] = None) -> Holder:
+        """A thing of an app. ``formats``: what this one can be had as (none is none), or all those of its kind."""
         known = self.kinds.get((app, kind)) or {}
-        return Holder(type=type_ or self.type_of_kind(app, kind), formats=tuple(formats) or tuple(known.get("formats") or ()), app=app, kind=kind)
+        return Holder(type=type_ or self.type_of_kind(app, kind), formats=tuple(known.get("formats") or () if formats is None else formats), app=app, kind=kind)
 
     @staticmethod
     def loose(type_: str) -> Holder:
         return Holder(type=type_, formats=(type_,) if "/" in type_ else tuple(f"{type_}/{f}" for f in TYPES[type_][2]))
 
     def _out(self, app: str, entry: dict[str, Any], give: dict[str, Any]) -> Holder:
-        return self.holder(app, give["kind"], formats=give.get("formats") or ()) if give.get("kind") else self.loose(give["type"])
+        return self.holder(app, give["kind"], formats=give.get("formats")) if give.get("kind") else self.loose(give["type"])
 
     # -- one step ---------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -405,6 +406,8 @@ class Registry:
                 continue
             seen = {start.base, *(s.out.base for s in path)}
             guesses = sum(1 for s in path if s.entry["quality"] == "guess")
+            if many and path and (start.base not in PIVOTS | {"link"} or self._only_kept(path[-1])):
+                continue                                                 # a record goes where it is kept; what was only put in a box is not a way on
             before = {start.base, *(s.out.base for s in path[:-1])} - {held.base}
             for step in self.steps_from(held, last_app=path[-1].app if path and path[-1].entry["side"] == "accepts" else "", into=into, outside=outside,
                                         halfway=bool(path), views=not many, wary=True):
@@ -417,6 +420,8 @@ class Registry:
                         continue
                 if (guesses and step.entry["quality"] == "guess") or (many and step.lacks):
                     continue
+                if many and path and step.takes == "@" and step.entry["side"] == "accepts":
+                    continue                                             # by the address of what was just filed: nothing is made of it
                 heapq.heappush(heap, (cost + self._cost(step, state, trust), next(count), step.out, (*path, step)))
         if to and into is None:                                          # what the thing itself can be saved as
             asked = self.reaches(start, to)
@@ -427,6 +432,12 @@ class Registry:
                 found[route.id] = route
         rows = sorted(found.values(), key=lambda r: (bool(r.blocked), r.cost))
         return self._tidy(rows, many)[:limit]
+
+    @staticmethod
+    def _only_kept(step: Step) -> bool:
+        """A sound, a film or a picture put as it is in a container of another type (a montage, an album) or in a note."""
+        entry, taken = step.entry, split_type(step.takes)[0] if step.takes != "@" else ""
+        return entry["time"] == "seconds" and not entry["needs"] and entry["quality"] == "exact" and taken in SENSED and step.out.base in SENSED | WRITTEN and taken != step.out.base
 
     def _finish(self, start: Holder, path: tuple[Step, ...], held: Holder, cost: float, to: str, into: Optional[tuple[str, str]],
                 state: Callable[[str], dict[str, Any]], trust: Optional[Callable[[str], float]] = None) -> Optional[Route]:

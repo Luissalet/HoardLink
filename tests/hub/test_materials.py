@@ -200,6 +200,21 @@ def test_the_general_list_does_not_go_round_in_circles():
     assert {r.steps[0].tool for r in reg.routes(reg.holder("slides", "deck"), "desk/sheet")} == {"sheet_from_text", "deck_note"}
 
 
+def test_the_general_list_has_no_way_through_a_box():
+    keep = {"things": [{"kind": "case", "type": "document", "label": _label("Caso"), "formats": ["text/markdown"]},
+                       {"kind": "cut", "type": "video", "label": _label("Montaje"), "formats": ["video/mp4"]}],
+            "accepts": [{"type": "expense", "tool": "case_from", "args": {"record": "$json"}, "gives": {"kind": "case", "id": "id"}, "does": DOES},
+                        {"type": "audio", "tool": "cut_from", "args": {"path": "$path"}, "gives": {"kind": "cut", "id": "id"}, "does": DOES}]}
+    stills = {"accepts": [{"type": "video", "tool": "stills", "args": {"path": "$path"}, "gives": {"type": "image/png", "path": "p"}, "does": DOES}]}
+    cook = {"accepts": [{"type": "recipe/json", "tool": "recipe_in", "args": {"json_ld": "$text"}, "gives": {"type": "text/plain", "text": "t"}, "does": DOES}]}
+    reg = _registry(keep=keep, slides=SLIDES, stills=stills, cook=cook)
+    tools_of = lambda type_, to="": [[s.tool for s in r.steps] for r in reg.routes(reg.loose(type_), to, limit=60)]
+    assert tools_of("expense/json") == [["case_from"]] and tools_of("audio/mp3") == [["cut_from"]]
+    assert tools_of("expense/json", "deck") == [["case_from", "deck_from_markdown"]]         # asked for, it is
+    assert tools_of("recipe/json") == [["recipe_in"]]                                        # JSON is text for who asks for text
+    assert reg.holder("slides", "deck", formats=[]).formats == () and reg.routes(reg.holder("slides", "deck", formats=[]), "document/pdf") == []
+
+
 def test_what_a_tool_makes_may_come_in_fewer_formats_than_its_kind():
     shelf = {"things": [{"kind": "paper", "type": "document", "label": _label("Papel"), "formats": ["document/pdf", "text/markdown"]}],
              "accepts": [{"type": "text", "tool": "file_text", "args": {"text": "$text"}, "gives": {"kind": "paper", "id": "id"}, "does": DOES}]}

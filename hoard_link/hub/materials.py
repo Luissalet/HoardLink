@@ -790,7 +790,7 @@ class MaterialsFacet(Facet):
         if ref is None or ref.app not in self.registry().names:
             return None, None
         row = self.look(ref.uri)
-        return self.registry().holder(ref.app, ref.kind, type_=row["type"] if row else "", formats=json.loads(row["formats"]) if row else ()), row
+        return self.registry().holder(ref.app, ref.kind, type_=row["type"] if row else "", formats=json.loads(row["formats"]) if row else None), row
 
     def routes(self, *, uri: str = "", from_: str = "", to: str = "", into: str = "", limit: int = 0, outside: bool = False) -> dict[str, Any]:
         """What can be done with a thing (or a loose material), nearest first; only the ways to ``to`` when it is given."""
