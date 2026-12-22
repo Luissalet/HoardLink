@@ -41,6 +41,7 @@
     return n;
   }
   async function run(p, c) {
+    if (String(c.key).startsWith('q:') && !c.args) T.api('/api/can/chose', {q: field.value.trim(), key: p.key});      // the next time it is said, this goes first
     const {now, into, out, go, trying, key} = c, given = c.args || p.args || {}, missing = (p.asks || []).filter(a => a.required && !given[a.arg]);
     if (p.act === 'open') {
       if (String(p.path || '').startsWith('#')) { location.hash = p.path; return; }

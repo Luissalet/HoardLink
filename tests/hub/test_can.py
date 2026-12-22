@@ -251,6 +251,19 @@ def test_a_trial_is_discarded_without_a_trace_and_what_was_there_stays(house):
     assert can.trials.settle(job["id"], True)["state"] == "kept" and materials.rows("SELECT count(*) AS n FROM made WHERE whole=1")[0]["n"] == 1
 
 
+def test_what_was_chosen_after_a_sentence_goes_first_the_next_time(house):
+    can = house[0].facet("can")
+    can.keep_tools("book", [{"name": "atlas_open", "description": "Open the atlas. Abrir el atlas de mapas."}, {"name": "map_check", "description": "Check a map. Repasar el mapa."}])
+    first = can.plans("repasar el mapa de Valdehierro")["plans"]
+    assert first[0]["key"] == "book:map_check"
+    status, answer = http(house[1] + "/api/can/chose", {"q": "repasar el mapa de Valdehierro", "key": "book:atlas_open"}, headers=ui_headers(house[0]))
+    assert status == 200 and answer["kept"] is True
+    again = can.plans("repasar el mapa de Valdehierro")["plans"]
+    assert again[0]["key"] == "book:atlas_open" and again[0]["sure"] is True and "book:map_check" in [p["key"] for p in again]
+    assert can.plans("imprimir el mapa de Valdehierro")["plans"][0]["act"] == "convert"
+    assert can.chose("repasar el mapa", "book:gone")["kept"] is False
+
+
 def test_the_plumbing_every_app_has_is_not_something_to_do(house):
     can = house[0].facet("can")
     can.keep_tools("book", [{"name": "family_delivery_get", "description": "Get a delivery. Recuperar una entrega."}, {"name": "timeline_check", "description": "Check the dates. Comprobar la entrega del libro."}])

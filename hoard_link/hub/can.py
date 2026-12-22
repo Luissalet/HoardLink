@@ -33,7 +33,7 @@ from urllib.parse import quote, urlencode
 
 from .. import fam_materials as fm
 from . import desktop, dojo, order_words, ui_session
-from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, tells_itself, through_a_picture
+from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read, roots_of, tells_itself, through_a_picture
 from .can_meaning import Meaning
 from .can_news import News
 from .can_say import DECISIONS, Around, Waits, understand
@@ -70,6 +70,7 @@ class CanFacet(Facet):
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS tools (app TEXT PRIMARY KEY, body TEXT NOT NULL, seen REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, body TEXT NOT NULL, seen REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS chosen (words TEXT NOT NULL, about TEXT NOT NULL, key TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(words, about));
         """)
         self._db.commit()
         self._built: tuple[Any, ...] = ()
@@ -363,8 +364,8 @@ class CanFacet(Facet):
             things, fixed = [self._slim(row)], True
         elif asked.terms:
             things = self.named(cat, asked)
-        used = self.used(cat)
-        search = lambda hint: cat.plan(asked, things, status=self.materials.status, trust=self.materials.trust(), used=used, near=hint, latest=self.latest, limit=max(1, min(30, limit)), fixed=fixed)    # noqa: E731
+        used, chosen = self.used(cat), self._chosen(asked, things)
+        search = lambda hint: cat.plan(asked, things, status=self.materials.status, trust=self.materials.trust(), used=used, near=hint, chosen=chosen, latest=self.latest, limit=max(1, min(30, limit)), fixed=fixed)    # noqa: E731
         found = search(near)
         if near is None and not (found and found[0].sure) and (hint := self.meaning.near(asked.text)):
             found = search(hint)                                      # its words were not enough: what it means
@@ -388,6 +389,35 @@ class CanFacet(Facet):
                 plan = self.shown(cat, Plan(ability, 1.0, 1.0), text, used)
                 row = self.materials.look(uri) if uri else None
                 out.append({**plan, "with": self.card(cat, self._slim(row)) if row else None, "args": args, "asks": [a for a in plan["asks"] if a.get("arg") not in args], "sure": True})
+        return out
+
+    @staticmethod
+    def _asked_for(asked: Any, things: list[dict[str, Any]]) -> tuple[list[str], str]:
+        """What a sentence asks for without the thing it names, and what kind of thing that is: «imprime la bisagra» and
+        «imprime el soporte» are the same."""
+        thing = things[0] if things else None
+        title = roots_of(thing["title"]) if thing else frozenset()
+        return sorted({next(iter(many)) for _, many in asked.terms} - title), f"{thing['app']}/{thing['kind']}" if thing else ""
+
+    def chose(self, text: str, key: str) -> dict[str, Any]:
+        """What was started after saying something: the next time it is said, that goes first."""
+        cat, asked = self.catalogue(), read(str(text or "")[:MAX_Q], date.today())
+        words, about = self._asked_for(asked, self.named(cat, asked) if asked.terms else [])
+        if key not in cat.abilities or not words:
+            return {"ok": True, "kept": False}
+        self._write("INSERT OR REPLACE INTO chosen(words, about, key, at) VALUES(?,?,?,?)", (" ".join(words), about, key, time.time()))
+        self._write("DELETE FROM chosen WHERE at < (SELECT min(at) FROM (SELECT at FROM chosen ORDER BY at DESC LIMIT 500))")
+        return {"ok": True, "kept": True}
+
+    def _chosen(self, asked: Any, things: list[dict[str, Any]]) -> dict[str, float]:
+        """What was started the other times something like this was said, with how much alike it was."""
+        words, about = self._asked_for(asked, things)
+        out: dict[str, float] = {}
+        for said, kind, key in self._rows("SELECT words, about, key FROM chosen ORDER BY at DESC LIMIT 500") if words else ():
+            before = set(said.split())
+            alike = len(before & set(words)) / len(before | set(words)) * (1.0 if kind == about else 0.8)
+            if alike >= 0.6 and key not in out and alike > 0.85 * max(out.values(), default=0.0):
+                out[key] = alike
         return out
 
     def _several(self, cat: Catalogue, text: str, uri: str) -> Optional[dict[str, Any]]:
@@ -656,7 +686,7 @@ class CanFacet(Facet):
         return self.plans(text, uri=uri, limit=req.q_int("limit", 6)) if text else self.with_thing(uri, limit=req.q_int("limit", 60))
 
     def post(self, req: Request) -> Optional[Any]:
-        if req.path not in ("/api/can", "/api/can/start", "/api/can/settle", "/api/can/say", "/api/can/news", "/api/can/news/seen"):
+        if req.path not in ("/api/can", "/api/can/chose", "/api/can/start", "/api/can/settle", "/api/can/say", "/api/can/news", "/api/can/news/seen"):
             return None
         denied = deny_anonymous(req)
         if denied:
@@ -666,6 +696,8 @@ class CanFacet(Facet):
             if not text and not uri:
                 return {"ok": False, "status": 400, "error": "q or uri is required"}
             return self.plans(text, uri=uri, limit=int(req.body.get("limit") or 6)) if text else self.with_thing(uri)
+        if req.path == "/api/can/chose":
+            return self.chose(str(req.body.get("q") or ""), str(req.body.get("key") or ""))
         if req.path == "/api/can/say":
             if not str(req.body.get("text") or "").strip():
                 return {"ok": False, "status": 400, "error": "text is required"}

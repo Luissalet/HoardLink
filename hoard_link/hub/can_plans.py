@@ -601,14 +601,14 @@ class Catalogue:
         return [max((worth * bag.get(root, 0.0) for root, worth in many.items()), default=0.0) for _, many in asked.terms]
 
     def plan(self, asked: Asked, things: list[dict[str, Any]], *, status: Callable[[str], dict[str, Any]], trust: Any = None, used: Optional[dict[str, int]] = None,
-             near: Optional[dict[str, float]] = None, latest: Callable[[Iterable[str], int], list[dict[str, Any]]] = lambda wants, n: [], limit: int = 6,
+             near: Optional[dict[str, float]] = None, chosen: Optional[dict[str, float]] = None, latest: Callable[[Iterable[str], int], list[dict[str, Any]]] = lambda wants, n: [], limit: int = 6,
              fixed: bool = False) -> list[Plan]:
         """The best things to do for what was said. ``things`` are the ones it may be about (rows of the materials facet,
         best first); ``fixed`` when they are chosen already and nothing else will do."""
         if not asked.terms and not asked.url and not asked.body and not fixed:
             return []
         weights, rows = self.cover(asked)
-        whole, used, near = sum(weights) or 1.0, used or {}, near or {}
+        whole, used, near, chosen = sum(weights) or 1.0, used or {}, near or {}, chosen or {}
         nothing = [0.0] * len(asked.terms)
         spoken = frozenset(root for _, many in asked.terms for root in many)
         act_of = {i: sum(w * v for w, v in zip(weights, row)) / whole for i, row in rows.items()}
@@ -616,6 +616,11 @@ class Catalogue:
             i = self.at.get(key)
             if i is not None and close > 0:
                 act_of[i] = act_of.get(i, 0.0) + NEAR * close
+                rows.setdefault(i, nothing)
+        for key, alike in chosen.items():                             # what he did the other times he said it
+            i = self.at.get(key)
+            if i is not None:
+                act_of[i] = max(act_of.get(i, 0.0), 0.3)
                 rows.setdefault(i, nothing)
         found: dict[str, Plan] = {}
         # What it begins with is what is to be done: an ability that does not say so is not it, however well it knows the thing.
@@ -664,7 +669,7 @@ class Catalogue:
                 more += 0.12 if ability.source == "tool" and ability.reads else 0.0
                 less += (0.0 if ability.reads else 0.04) if ability.source == "tool" else 0.25 if ability.source == "material" else 0.0
             score = cover + more * min(1.0, cover / 0.7) - less + NEAR * near.get(ability.key, 0.0) + min(0.06, 0.02 * used.get(ability.key, 0))
-            sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5)
+            sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or does[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5) and (route is None or len(route.steps) == 1 or score >= 0.8) or ability.key in chosen
             plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs), sure,
                                 tuple(word for (word, _), value, lean in zip(asked.terms, pairs, asked.lean) if value < 0.3 and lean >= 0.6)), found.get(ability.key)
             if before is None or score > before.score + 1e-9:
@@ -726,8 +731,8 @@ class Catalogue:
                 if self.order[i].source != "material":
                     near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.75
                     put(i, thing=named[0] if named else None, said=[near_it * v for v in named[1]] if named else None)
-        out = sorted(found.values(), key=lambda p: (-p.score, p.ability.key))
-        out = [p for p in out if fixed or p.score > out[0].score - 0.3]     # what answers much worse than the best is noise
+        best_score = max((p.score for p in found.values()), default=0.0)     # what answers much worse than the best is noise, unless it is what he chose
+        out = sorted((p for p in found.values() if fixed or p.score > best_score - 0.3 or p.ability.key in chosen), key=lambda p: (-p.score - 1.2 * chosen.get(p.ability.key, 0.0) ** 2, p.ability.key))
         shown, seen = [], set()
         for plan in out:                                              # one tool that takes two materials is one thing to do
             same = (plan.ability.app, plan.ability.does["es"]) if plan.ability.source != "tool" or plan.ability.does["es"] != plan.ability.does["en"] else ("", "")      # one that has no words of its own for him: Faustus is asked what he said, once
