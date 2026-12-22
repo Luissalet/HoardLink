@@ -83,6 +83,8 @@ COPIED_JS = {
     "compare-solid.js": "ui/compare-solid.js",
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "fast.js": "ui/fast.js",
+    "faults.js": "ui/faults.js",                                 # «this is wrong»
+    "faults-watch.js": "ui/faults-watch.js",
     "embed.js": "ui/embed.js",
     "hoard-theme.css": "ui/hoard-theme.css",
     "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",
@@ -91,7 +93,7 @@ COPIED_JS = {
     "fonts/OFL.txt": "ui/fonts/OFL.txt",
 }
 #: Everything the gestures, the theme and the fonts need, on both sides.
-GESTURES = ("fam_gestures.py", "fam-gestures.js", "service.py", "fast.py", "shrink.js", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
+GESTURES = ("fam_gestures.py", "fam-gestures.js", "fam_faults.py", "fam-faults.js", "service.py", "fast.py", "shrink.js", "copilot.py", "copilot_launcher.py", "express.js", "copilot.js",
             "copilot-launcher.js", *COPIED_JS, *COPIED_JS.values())
 #: Files that only work with others beside them: ``--files`` with the key refreshes the rest too (``fam-related.js``,
 #: the Node twin of ``fam_related.py``, serves ``related.js`` and asks ``fam-services.js``; a Python source of a
@@ -119,6 +121,7 @@ JS_COMPANIONS = {
     "fam-gestures.js": GESTURES,
     "gestures.js": GESTURES,
     "ui/gestures.js": GESTURES,
+    **{name: GESTURES for name in ("fam_faults.py", "fam-faults.js", "faults.js", "faults-watch.js", "ui/faults.js", "ui/faults-watch.js")},
     "ui/hoard-theme.css": ("hoard-theme.css",),
     "hoard-theme.css": ("ui/hoard-theme.css",),
     "fam_offline.py": ("fam-offline.js", "offline.js", "ui/offline.js", "fam_gestures.py", "service.py"),

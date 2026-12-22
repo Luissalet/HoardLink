@@ -36,10 +36,11 @@
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Bandeja', 'Inbox'], defaultView: 'summaries', facets: ['summaries', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Resumen, avisos, correo, chats y enlaces de la familia.', 'Family summary, notifications, mail, chats and links.']},
     {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'jobs', facets: ['jobs', 'rules', 'work', 'flows'], description: ['Trabajos, reglas, tareas programadas y compras.', 'Work, rules, scheduled jobs and purchases.']},
-    {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
+    {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
     summaries: ['Lo que han dicho tus aplicaciones, una línea por cosa.', 'What your apps said, one line per thing.'],
+    faults: ['Lo que va mal en las aplicaciones, una línea por causa.', 'What is wrong in the apps, one line per cause.'],
     screens: ['Qué se ve en cada monitor en cada modo.', 'What each monitor shows in each mode.'],
     notify: ['Avisos de tus aplicaciones, con filtros de estado y esfera.', 'Notifications from your apps, filtered by state and sphere.'],
     mailgate: ['Consulta el correo guardado y abre cada mensaje para leerlo.', 'Browse stored mail and open each message to read it.'],
@@ -115,7 +116,7 @@
     communication: [[null, ['summaries', 'today', 'notify', 'mailgate', 'chats', 'purchases']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps']]],
     automation: [[null, ['jobs', 'rules', 'flows', 'work']]],
-    system: [[['Máquina', 'Machine'], ['home', 'resources', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
+    system: [[['Máquina', 'Machine'], ['home', 'resources', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
   const PAGE_LABEL = {home: ['Resumen', 'Overview'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Todas', 'All'],

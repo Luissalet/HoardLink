@@ -9,6 +9,7 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { status as familyStatus } from "../hoard-link.js";
+import { FAULTS_PUBLIC_PATHS, injectWatch, installFaults } from "./fam-faults.js";
 
 export const SCRIPT_PATH = "/api/family/gestures.js";
 export const WORLD_PATH = "/api/family/world.js";
@@ -21,7 +22,7 @@ export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
-export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, FAST_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name)]);
+export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, FAST_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
 export const GET_ALLOWED = /^\/api\/(apps|open|find|(things|materials|embeds|tray|night|proposals|world|capture)(\/.*)?)$/;
 export const POST_ALLOWED = /^\/api\/(search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*)$/;
@@ -33,6 +34,13 @@ const MAX_BODY = 90 * 1024 * 1024;
 const PASS = ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "cache-control", "etag", "last-modified"];
 
 const read = (name, encoding = "utf8") => { try { return fs.readFileSync(path.join(HERE, name), encoding); } catch { return null; } };
+
+/** The folder of `findManifest`; `start` itself without one. */
+export function manifestFolder(start) {
+  let dir = path.resolve(start || ".");
+  for (let i = 0; i < 6; i += 1) { if (fs.existsSync(path.join(dir, "faustus-plugin.json"))) return dir; if (path.dirname(dir) === dir) break; dir = path.dirname(dir); }
+  return path.resolve(start || ".");
+}
 
 export function findManifest(start) {
   let dir = path.resolve(start || ".");
@@ -51,9 +59,10 @@ export function describe(manifest = {}, { app = "", name = "", things = false, h
   return { ok: true, app: app || String(manifest.id || ""), name: String(manifest.name || name || app), hub, things, open };
 }
 
-/** `html` (string or Buffer) with the module before `</body>` (or at the end); unchanged when it is already there. */
+/** `html` (string or Buffer) with the watcher of faults first in its head and the module before `</body>` (or at the end);
+ * a page that already loads one of them keeps it where it is. */
 export function injectGestures(html) {
-  const text = Buffer.isBuffer(html) ? html.toString("utf8") : String(html);
+  const text = injectWatch(html);
   if (text.includes(SCRIPT_PATH)) return text;
   const at = text.toLowerCase().lastIndexOf("</body>");
   return at < 0 ? text + TAG : text.slice(0, at) + TAG + text.slice(at);
@@ -130,6 +139,7 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
       return res.status(error?.status || (FILES.test(where) ? 503 : 200)).json({ ok: false, reason: error?.status === 413 ? "too_large" : "hub_unavailable" });
     }
   };
+  installFaults(app, { app: appId, folder: manifestFolder(root), manifest, fetch: transport });
   const under = new RegExp(`^${HUB_PATH}/`);
   app.get(under, relay); app.post(under, relay);
   app.locals.hoardGestures = { installed: true, script: SCRIPT_PATH, inject: true };

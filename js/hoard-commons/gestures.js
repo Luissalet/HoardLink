@@ -1208,7 +1208,7 @@ export function preview(what, options = {}) {
     const nav = (dir, label, ic) => el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': label, title: label, onpointerdown: noFocus, onclick: () => go(dir) }, icon(ic));
     const view = el('div.ver', null, el('div.espera', null, el('span.h-carga', null, t('loading')))); const card = el('aside.ficha');
     const button = (title, ic, run) => el('button.h-btn', { type: 'button', onclick: run }, icon(ic), title);
-    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), button(t('open'), 'open', leaveTo(() => openThing(thing))));
+    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), button(t('open'), 'open', leaveTo(() => openThing(thing))), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
     panel.replaceChildren(el('div.cab', null, kind, name, sub, el('span.crece'), seg, nav(-1, t('previous'), 'previous'), nav(1, t('next'), 'next'),
       el('button.h-btn.no-m', { type: 'button', onpointerdown: noFocus, onclick: leaveTo(() => askFaustus([thing])) }, t('ask')), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onpointerdown: noFocus, onclick: () => box.close() }, icon('x'))), el('div.cuerpo', null, view, card), acts);
     panel.focus({ preventScroll: true });
@@ -1265,6 +1265,7 @@ function take(route, things, into) {
 
 // ------------------------------------------------------------------------------------------------------------ Ctrl K: the palette
 
+const WARN = 'M8 2.500 14 13H2zM8 6.500v3M8 11.200v.1';
 const providers = new Map();
 /** provide('mine', async (text, things, signal) => [rows]) adds a source of rows; call what it returns to take it out. */
 export function provide(id, source) { providers.set(id, source); return () => providers.delete(id); }
@@ -1588,6 +1589,9 @@ export const kit = { el, icon, ask, lang, both, shade, windowed, reduced, clock,
 const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
+/** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */
+const wrong = (options) => window.__hoardWatch?.point(options);
+provide('faults', (text, things) => (isOff('faults') || !window.__hoardWatch ? [] : [{ id: 'wrong', title: { es: 'Esto está mal', en: 'This is wrong' }, icon: WARN, keys: 'F8', keywords: 'fallo error roto feo averia arreglar quejarse avisar bug broken ugly fix report wrong mal', weight: things.length ? -6 : -3, group: t('actions'), run: () => { setTimeout(() => wrong(things.length === 1 && things[0].el?.isConnected && !text ? { el: things[0].el } : {}), 60); } }]));
 export default g;
 async function start() {
   await Promise.all([ready, styled]); if (g.off === true || root.dataset.hoardGestures === 'off') return;

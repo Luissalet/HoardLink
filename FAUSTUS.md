@@ -413,6 +413,13 @@ in their words («arriba derecha», «vertical izquierda», «principal» or its
 for everything back. `undo: true` returns to how it was, `dark` turns the views off, `identify` writes each monitor's name on it.
 `hub_screens_save {now: true}` keeps how everything is. See `docs/facets/screens.md`.
 
+## What is wrong in the apps
+
+The person points at it with F8 in any page; errors of pages and servers join the same list by themselves, one line per cause. `hub_faults`
+gives the short list and, with `id`, one whole: element, steps, failed requests, traceback and `where` (file and line in the source). Read it before
+looking for a bug somebody mentions. `hub_fault_note {app, words, key?, how?, severity?}` writes down one you find; `hub_fault_repair {id}` has it
+repeated in a copy of the app and mended in a branch; `hub_fault_close {id}` ends it. `docs/facets/faults.md`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.

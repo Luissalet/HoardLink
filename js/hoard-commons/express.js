@@ -17,6 +17,7 @@ import path from "node:path";
 import { status as familyStatus } from "../hoard-link.js";
 import { checkBearer } from "./server.js";
 import { autoCopilot, injectLauncher, resolveFaustus } from "./copilot.js";
+import { sawError } from "./fam-faults.js";
 import { injectGestures, installGestures } from "./fam-gestures.js";
 import { installShrink } from "./shrink.js";
 
@@ -526,7 +527,7 @@ export function installErrorHandlers(app, { log = console } = {}) {
     if (err?.type === "entity.parse.failed") return res.status(400).json({ error: "Invalid JSON.", code: "invalid_json" });
     if (err?.type === "entity.too.large") return res.status(413).json({ error: "The request is too large.", code: "too_large" });
     const { status, body } = errorBody(err);
-    if (status >= 500) log.error?.(`Unhandled error on ${req.method} ${req.path}:`, err);
+    if (status >= 500) { sawError(err, req); log.error?.(`Unhandled error on ${req.method} ${req.path}:`, err); }
     return res.status(status).json(body);
   });
 }
