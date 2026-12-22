@@ -207,7 +207,7 @@ def test_the_first_page_is_drawn_once_per_revision(family, tmp_path, monkeypatch
     got = desk.look(A)
     assert got["ok"] and got["pages"] == 3 and desk.look(A)["image"] == got["image"] and drawn == [str(pdf)]
     assert desk.page(got["image"].split("key=")[1]).body == b"\xff\xd8jpg" and not desk.page("../x")["ok"]
-    assert not desk.look(B)["ok"] and not desk.look("hoard://reader/article/99")["ok"]
+    assert desk.look(B) == {"ok": True, "image": None} and not desk.look("hoard://reader/article/99")["ok"]
 
 
 def test_one_word_of_a_project_in_one_app_is_a_coincidence():
