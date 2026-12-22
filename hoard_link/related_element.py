@@ -740,7 +740,10 @@ class HoardRelated extends HTMLElement {
       done = await this._post(item, true, headers);
     }
     link.removeAttribute('aria-busy');
-    if (done && done.ok && done.opened) { this._say(done.exact === false || !target.exact ? t.notExact : ''); return; }
+    if (done && done.ok && (done.opened || done.url)) {                // no window came up there (a trip, a phone): this page goes
+      if (!done.opened || done.mode === 'url') { if (window.hoardGestures?.arrive) window.hoardGestures.arrive(done); else window.open(done.url, '_blank', 'noopener'); }
+      this._say(done.exact === false || !target.exact ? t.notExact : ''); return;
+    }
     if (done && done.code === 'unavailable') { this._say(t.unavailableApp(name)); return; }
     if ((!done || done.missing) && target.action === 'open') {
       window.open(target.url, '_blank', 'noopener');               // an older app: its route cannot ask the Hub
@@ -752,7 +755,7 @@ class HoardRelated extends HTMLElement {
 
   async _post(item, start, headers) {
     try {
-      const body = { uri: item.uri, start, title: item.title, origin: window.hoardGestures?.here?.(this) };
+      const body = { uri: item.uri, start, title: item.title, origin: window.hoardGestures?.here?.(this), mode: window.hoardGestures?.openMode?.() };
       if (item.locator) body.locator = item.locator;
       const res = await fetch(`${this._endpoint()}/open`, { method: 'POST', credentials: 'same-origin',
         headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });

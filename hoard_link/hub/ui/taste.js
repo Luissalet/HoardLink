@@ -67,10 +67,7 @@
     await load();
   }
   function said(text, undo) {
-    document.querySelector('.ta-toast')?.remove();
-    const note = el('div', 'h-toast h-suelto ta-toast', text); note.setAttribute('role', 'status');
-    if (undo) note.append(button(tr('Deshacer', 'Undo'), 'h-btn-0 h-btn-s', () => { note.remove(); undo(); }));
-    document.body.append(note); setTimeout(() => note.remove(), 6000);
+    window.hubToast(text, 'ok', '', undo && {label: tr('Deshacer', 'Undo'), run: undo});
   }
   async function choose(id) {
     chosen = id; writing = false;

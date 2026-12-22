@@ -79,14 +79,9 @@ function pick(uri, {add = false, range = false} = {}) {
   else if (add) { V.sel.has(uri) ? V.sel.delete(uri) : V.sel.add(uri); V.anchor = uri; } else { V.sel = new Set([uri]); V.anchor = uri; }
   V.focus = uri; Board.fresh.delete(uri); Board.select(); Panel.draw(); float();
 }
-/** The Hub runs where it cannot open windows: the page opens the address itself. */
-const elsewhere = (url, t) => window.HubAway?.open ? window.HubAway.open(url, {app: t?.app, name: t?.title}) : void (location.href = url);
+/** Any thing of any app, as from every page of the family (gestures.js): in its window, or in this page on a phone and on a trip. */
 export async function open(uri, locator = '', name = '') {
-  if (!uri) return; const t = D.by.get(uri) || (name ? {title: name} : null), at = locator ? {locator} : {}, far = !['127.0.0.1', 'localhost'].includes(location.hostname) || phone.matches;
-  if (far) { const w = window.open('', '_blank'), r = await api('/api/open?uri=' + encodeURIComponent(uri) + (locator ? '&locator=' + encodeURIComponent(locator) : '')); if (r.mode === 'url' && r.url) { w?.close(); return elsewhere(r.url, t); } if (r.url && r.action !== 'unavailable') { const u = new URL(r.url, location.href); if (['127.0.0.1', 'localhost'].includes(u.hostname)) u.hostname = location.hostname; if (r.action === 'start') await api('/api/open', {uri, ...at, start: true, mode: 'none'}); if (w) w.location = u.href; else location.href = u.href; } else { w?.close(); notice(L(r.note) || r.error || tr('No se puede abrir', 'It cannot be opened'), null, {bad: true}); } return; }
-  notice(tr('Abriendo ', 'Opening ') + (t ? '«' + t.title + '»' : ''));
-  const r = await api('/api/open', {uri, ...at, start: true, mode: 'window', title: t?.title}); if (r.mode === 'url' && r.url) return elsewhere(r.url, t);
-  if (!r.ok) notice(L(r.note) || r.error || tr('No se puede abrir', 'It cannot be opened'), null, {bad: true});
+  if (!uri) return; const {openThing} = await import('/api/family/gestures.js'); return openThing({uri, locator, title: D.by.get(uri)?.title || name}, {outside: true});
 }
 async function memory(uri) {
   const {loadSystem} = await import('/ui/shell.js'); await loadSystem();

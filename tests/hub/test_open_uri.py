@@ -3,10 +3,11 @@ memory's page as the fallback destination, what a URI names (describe) and the Â
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
-from hoard_link.hub import open_uri, tools
+from hoard_link.hub import core, open_uri, tools
 from hoard_link.hub.open_uri import (ITEM_PAGE_PATH, OpenUriFacet, Pattern, declared_patterns, item_page_path, join,
                                      memory_page, parse_uri, resolve)
 from hoard_link.uri_links_element import URI_LINKS_JS
@@ -585,3 +586,35 @@ def test_isolated_hub_opens_nothing(tmp_path, monkeypatch):
     res = hub.facet("open_uri").open("hoard://kafka/document/abc")
     assert res["ok"] and res["opened"] is False and res["mode"] == "headless" and res["exact"]
     hub.close()
+
+
+def test_a_phone_goes_by_itself_and_a_desktop_app_answers_with_its_page_in_the_memory(tmp_path, monkeypatch):
+    """``mode: page``: nothing is opened on this computer; the page that asks gets the address, also while the Hub is on a trip."""
+    hub = make_hub(tmp_path, [])
+    windows = []
+    for module in (open_uri, core.desktop):
+        monkeypatch.setattr(module, "open_window", lambda url, *a, **k: windows.append(url) or {"ok": True, "mode": "window"})
+    kafka = SimpleNamespace(id="kafka", name="Kafka's Hoard", kind="web", url="http://127.0.0.1:5200", family={}, icon_path="")
+    writers = SimpleNamespace(id="writers", name="Writer's Hoard", kind="window-app", url="http://127.0.0.1:5230", family={}, icon_path="")
+    rows = [KAFKA, app("writers", url="http://127.0.0.1:5230"), app("mopple", url="http://127.0.0.1:5182")]
+    monkeypatch.setattr(hub, "get", lambda app_id: {"kafka": kafka, "writers": writers}.get(app_id))
+    monkeypatch.setattr(core.procs, "health", lambda app_: SimpleNamespace(state="healthy"))
+    facet = hub.facet("open_uri")
+    monkeypatch.setattr(facet, "_apps", lambda: rows)
+    monkeypatch.setattr(hub.config, "isolated", False)
+
+    res = facet.open("hoard://kafka/document/abc", mode="page")
+    assert (res["ok"], res["opened"], res["mode"], res["url"]) == (True, False, "page", "http://127.0.0.1:5200/documents/abc")
+    chapter = facet.open("hoard://writers/chapter/7", mode="page")
+    assert chapter["ok"] and chapter["opened_url"].startswith("http://127.0.0.1:5182/item?uri=") and not chapter["opened"]
+    rows.pop()
+    alone = facet.open("hoard://writers/chapter/7", mode="page")
+    assert (alone["ok"], alone["status"], alone["code"]) == (False, 409, "only_here") and "solo se abre" in alone["note"]["es"]
+    assert hub.open("kafka", mode="page") == {"ok": True, "app": "kafka", "mode": "url", "url": "http://127.0.0.1:5200/", "name": "Kafka's Hoard"}
+    assert hub.open("writers", mode="page")["code"] == "only_here"
+
+    monkeypatch.setattr(facet, "_elsewhere", lambda: True)
+    monkeypatch.setattr(open_uri, "deliver_open", lambda *a: {"ok": True, "exact": True})
+    assert not any(facet.open("hoard://kafka/document/abc", mode=m)["opened"] for m in ("page", "window"))
+    assert {facet.open("hoard://kafka/document/abc", mode=m)["mode"] for m in ("page", "window")} == {"url"}
+    assert not windows

@@ -188,7 +188,7 @@ export async function openInApp(uri, locator = null, { start = false, mode = "wi
     const body = { uri: String(uri).trim(), start: start === true };
     const loc = locatorOf(locator);
     if (loc !== null) body.locator = loc;
-    if (mode === "browser") body.mode = "browser";
+    if (mode === "browser" || mode === "page") body.mode = mode;
     const back = pageOrigin(origin);
     if (back.page) body.origin = back;
     if (title) body.title = String(title).slice(0, MAX_TITLE);
@@ -292,7 +292,7 @@ export function installOpen(app, { path = OPEN_PATH, script = true, timeoutS = D
     const payload = await jsonBody(req);
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) return send(res, 400, { ok: false, reason: "bad_request" });
     const start = payload.start === true;
-    const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: payload.mode === "browser" ? "browser" : "window",
+    const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: ["browser", "page"].includes(payload.mode) ? payload.mode : "window",
       timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3), title: payload.title, origin: pageOrigin(payload.origin, req.headers?.referer) });
     send(res, Number(body.status) || 200, body);
   });

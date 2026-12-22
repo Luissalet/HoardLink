@@ -995,7 +995,10 @@ class Hub:
                 return {"ok": False, "app": target.id, "mode": "app", "error": "app has no open_route to focus its window"}
             return {**deliver_open(target, route, {}, state), "app": target.id}
 
-        if getattr(self.placement, "here", False) or FROM_DOOR.get():
+        away = getattr(self.placement, "here", False) or FROM_DOOR.get()
+        if mode == "page" and not away and app.kind == "window-app":
+            return {"ok": False, "app": app_id, "code": "only_here", "error": f"{app.name} solo se abre en su ordenador / {app.name} only opens on its own computer"}
+        if away or mode == "page":
             # Whoever asks is not at this machine: they open it in their own page, at the address that reaches it.
             if self._on_spark(app) is None and procs.health(app).state != "healthy":
                 started = self.start(app_id, wait=True, automatic=automatic)

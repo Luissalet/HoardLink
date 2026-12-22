@@ -27,12 +27,7 @@
   let view = null;                                                         // what is on the screen: { stop(), key(event) }
 
   // -- small things --------------------------------------------------------------------------------------------------------
-  const toasts = h("div", { class: "yk-toasts" });
-  function toast(text, { action, run, bad } = {}) {
-    const n = h("div", { class: "h-toast h-suelto", role: bad ? "alert" : "status" }, text, action ? h("button", { class: "h-btn h-btn-0 h-btn-s", onclick: () => { n.remove(); run(); } }, action) : null);
-    toasts.replaceChildren(n);
-    setTimeout(() => n.remove(), bad ? 9000 : 5500);
-  }
+  const toast = (text, { action, run, bad } = {}) => window.hoardGestures?.toast?.(text, { bad, ms: bad ? 9000 : 5500, actions: action ? [{ title: action, run }] : [] });
   function menu(at, rows) {
     document.querySelector(".h-menu")?.remove();
     const box = h("div", { class: "h-menu h-suelto", role: "menu" }), away = (e) => { if (!box.contains(e.target)) shut(); }, shut = () => { box.remove(); removeEventListener("pointerdown", away, true); at.focus(); };
@@ -58,7 +53,7 @@
     box.querySelector("button").focus();
   }
   const bar = (...kids) => h("header", { class: "yk-bar h-barra h-arriba" }, ...kids);
-  const show = (next, ...nodes) => { view?.stop?.(); view = next; root.replaceChildren(...nodes, toasts); };
+  const show = (next, ...nodes) => { view?.stop?.(); view = next; root.replaceChildren(...nodes); };
 
   // -- choosing ----------------------------------------------------------------------------------------------------------------
   async function setup() {
@@ -257,10 +252,9 @@
     table.addEventListener("click", clicked);
     scroll.addEventListener("click", clicked);
     async function openThing(uri) {
-      toast(tr("Abriendo", "Opening"));
-      const got = await api("/open", { uri });
+      if (!uri.startsWith("hoard://hub/repo/")) return window.hoardGestures?.openThing?.({ uri });
+      const got = await api("/open", { uri });                                // a repository: its folder
       if (!got.ok) toast(got.error || tr("No se ha podido abrir", "It could not be opened"), { bad: true });
-      else if (got.opened === false && got.url) window.open(got.url, "_blank"); else toasts.replaceChildren();
     }
 
     // Changing the book.

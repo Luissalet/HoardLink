@@ -249,7 +249,8 @@ def open_in_app(uri: Any, locator: Any = None, *, start: bool = False, mode: str
     """Open ``uri`` in the owning app's usual window: the hub's ``POST /api/open {uri, locator, start, mode}``,
     relayed with this app's token. Answers the hub's body plus ``status`` (its HTTP status): ``opened``, ``mode``,
     ``url``, ``exact``, ``action``... A stopped app is only started with ``start=True`` (otherwise ``status: 409``,
-    ``code: "not_running"``). ``mode="browser"`` asks for a browser tab. ``origin``
+    ``code: "not_running"``). ``mode="browser"`` asks for a browser tab,
+    ``"page"`` only for the address: the page that asks goes there itself, as on a phone. ``origin``
     (:func:`page_origin`) and ``title`` let the page that opens offer the way back. ``{ok: False, reason: "bad_uri"}`` before
     asking anyone when ``uri`` is not a family URI; ``reason: "hub_unavailable"`` when the hub does not answer.
     ``timeout_s`` defaults to :data:`DEFAULT_TIMEOUT_S` (or :data:`START_TIMEOUT_S` with ``start``). Never raises."""
@@ -260,8 +261,8 @@ def open_in_app(uri: Any, locator: Any = None, *, start: bool = False, mode: str
         body: dict[str, Any] = {"uri": str(uri).strip(), "start": bool(start) is True}
         if (loc := _locator(locator)) is not None:
             body["locator"] = loc
-        if mode == "browser":
-            body["mode"] = "browser"
+        if mode in ("browser", "page"):
+            body["mode"] = mode
         if back := page_origin(origin):
             body["origin"] = back
         if title:
@@ -427,7 +428,7 @@ def install_fastapi(app: Any, *, path: str = OPEN_PATH, script: bool = True, tim
             return JSONResponse({"ok": False, "reason": "bad_request"}, status_code=400, headers=headers)
         start = payload.get("start") is True
         body = await asyncio.to_thread(open_in_app, payload.get("uri"), payload.get("locator"), start=start,
-                                       mode="browser" if payload.get("mode") == "browser" else "window",
+                                       mode=payload["mode"] if payload.get("mode") in ("browser", "page") else "window",
                                        timeout_s=START_TIMEOUT_S if start else max(timeout_s, 3.0), title=payload.get("title"),
                                        origin=page_origin(payload.get("origin"), request.headers.get("referer")))
         return JSONResponse(body, status_code=int(body.get("status") or 200), headers=headers)

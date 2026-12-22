@@ -7,7 +7,7 @@ body.h{display:block;margin:0;min-height:100%;background:#141414;overscroll-beha
 [data-theme=light] #hub-back{filter:brightness(1.25) contrast(.55) brightness(2.1)}
 .h [hidden]{display:none!important}
 .ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
-:where(.mz-top,.mz-est,.nav-m,#mz,#ag,.cl-nueva,.mz-menu,.mz-toasts,.mz-rev,.mz-dlg,.sys-nav) :where(button,input,select,textarea,h1,h2,h3,p,a){margin:0;min-height:0;min-width:0;letter-spacing:normal;text-transform:none;text-shadow:none;font:inherit;color:inherit}
+:where(.mz-top,.mz-est,.nav-m,#mz,#ag,.cl-nueva,.mz-menu,.mz-rev,.mz-dlg,.sys-nav) :where(button,input,select,textarea,h1,h2,h3,p,a){margin:0;min-height:0;min-width:0;letter-spacing:normal;text-transform:none;text-shadow:none;font:inherit;color:inherit}
 .t3{color:var(--hoard-tinta-3)}.t2{color:var(--hoard-tinta-2)}.crece{flex:1;min-width:0}.corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .solo-m{display:none!important}
 
@@ -171,8 +171,6 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 .mz-menu .h-fila .ic{color:var(--hoard-tinta-3)}.mz-menu h4{margin:6px 8px 2px;font-size:var(--hoard-f0);font-weight:500;color:var(--hoard-tinta-3)}
 .mz-menu .h-fila small{margin-left:auto}
 .mz-menu input.h-campo{margin:2px 0 4px}
-.mz-toasts{position:fixed;left:50%;bottom:calc(var(--est) + 108px);transform:translateX(-50%);z-index:120;display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-.mz-toasts>*{pointer-events:auto}
 
 /* Time */
 .mz-tiempo{position:absolute;inset:auto 0 var(--est);height:46px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;border-top:1px solid var(--hoard-linea);z-index:9}
@@ -311,7 +309,6 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .dest .h-fila,.vers .h-fila{min-height:44px;height:44px}.d{min-height:36px}.d .h-sel{height:36px}
  .insp .nom{display:none}
  .orden .h-seg,.orden .h-btn{height:44px}
- .mz-toasts{bottom:calc(var(--est) + 12px);width:calc(100vw - 20px)}
  .mz-rev>.h-vistazo{width:100vw;height:100dvh;border-radius:0}
  .rv-cu{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(130px,34%) minmax(0,1fr)}.rv-li{border-left:0;border-top:1px solid var(--hoard-linea)}
  .rv-cab{min-height:52px}.rv-pie{min-height:64px;padding:0 12px calc(env(safe-area-inset-bottom));display:grid;grid-template-columns:1fr 1fr}.rv-pie .h-btn{height:48px;font-size:15px}.rv-pie .crece{display:none}
@@ -364,6 +361,8 @@ body[data-section=mesa] #facet-modes{display:none}
 .mz-flot{transition:opacity var(--hoard-t1),translate var(--hoard-t2) var(--hoard-curva)}
 @starting-style{.mz-flot{opacity:0;translate:0 8px}}
 .rv-cu.sola{grid-template-columns:minmax(0,1fr)}.rv-cu.sola .rv-li{display:none}.rv-ve .ob.entera{inset:0;margin:auto;width:min(100% - 48px,(100vh - 220px)*1.6);height:auto;aspect-ratio:16/9;border-radius:3px;box-shadow:0 0 0 1px rgba(0,0,0,.4),0 2px 6px rgba(0,0,0,.35)}
+/* A notice stands on the status bar, and over the bar of what is chosen */
+@media (min-width:761px){:root{--hoard-notice-bottom:var(--est)}:root:has(#mz:not([hidden]) .mz-flot:not([hidden])){--hoard-notice-bottom:calc(var(--est) + 84px)}}
 @media (max-width:760px){
  .nav-m,body[data-section=mesa] .mz-top,.mz-herr{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-alza) 90%,transparent)!important}
  /* The tray and the talk key stand on the bar, on the sheet of what is chosen, and go when that sheet is open */

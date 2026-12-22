@@ -68,8 +68,8 @@ typed: `{title, detail, group, icon, keys, after, badge, keywords, always, weigh
 
 It gives back `preview(what, {from, list, step, onClose})`, `palette({things, query})` (`{input, take(things), things(), close()}`; `take` puts
 something else in front while it is open), `convert(things, {to, into, args})`, `ask(things, text)`,
-`tonight(things, text, {convert?: {to, route, args}})`, `listen(things, {style, first})`, `tray`, `toast(text, {actions, progress, ms})`, `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
-`dragData(event)` and `openThing(thing)`; the module exports the same names. Events on `document`: `hoard-gestures`, `hoard-look`
+`tonight(things, text, {convert?: {to, route, args}})`, `listen(things, {style, first})`, `tray`, `toast(text, {actions, progress, ms, bad, detail, whole})` (`detail`: a second line; `whole`: a sentence on as many lines as it takes), `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
+`dragData(event)`, `openThing(thing)` and `openApp(id)` (a window on the Hub's computer, this page on a phone, inside the Hub on a trip); the module exports the same names. Events on `document`: `hoard-gestures`, `hoard-look`
 `{uri, el}`, `hoard-converted` `{job, result}`, `hoard-tray` `{items}`.
 
 `<hoard-preview uri="hoard://…" small></hoard-preview>` paints a thing anywhere, at the shape it has; without `small`, large; with

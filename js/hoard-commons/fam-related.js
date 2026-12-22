@@ -439,7 +439,7 @@ export function installRelated(app, { path = RELATED_PATH, scope = undefined, ex
       return res.set("Cache-Control", "no-store").status(400).json({ ok: false, reason: "bad_request" });
     }
     const start = payload.start === true;
-    const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: payload.mode === "browser" ? "browser" : "window",
+    const body = await openInApp(payload.uri, payload.locator ?? null, { start, mode: ["browser", "page"].includes(payload.mode) ? payload.mode : "window",
       timeoutS: start ? START_TIMEOUT_S : Math.max(timeoutS, 3), title: payload.title, origin: pageOrigin(payload.origin, req.headers?.referer) });
     res.set("Cache-Control", "no-store").status(Number(body.status) || 200).json(body);
   });

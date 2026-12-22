@@ -37,7 +37,7 @@
     const row = el('span', 'av-acts'), w = f.work || {};
     if (f.status === 'proposed' && w.piece) row.append(button(tr('Conservar', 'Keep'), 'h-btn h-btn-1 h-btn-s', b => decide(f, 'keep', b)), button(tr('Descartar', 'Discard'), 'h-btn h-btn-0 h-btn-s', b => decide(f, 'discard', b)));
     else if (f.status === 'open') row.append(...(['queued'].includes(w.state) ? [] : [button(tr('Arreglar', 'Mend'), 'h-btn h-btn-s', b => { b.disabled = true; post(`/api/faults/${f.id}/repair`, {when: 'now'}); })]), button(tr('Cerrar', 'Close'), 'h-btn h-btn-0 h-btn-s', () => post(`/api/faults/${f.id}/close`)));
-    else if (f.status === 'kept') row.append(button(tr('Abrir la app', 'Open the app'), 'h-btn h-btn-s', () => post(`/api/apps/${f.app}/open`)));
+    else if (f.status === 'kept') row.append(button(tr('Abrir la app', 'Open the app'), 'h-btn h-btn-s', () => window.hubOpenApplication?.(f.app)));
     else if (f.status !== 'working') row.append(button(tr('Sigue mal', 'Still wrong'), 'h-btn h-btn-0 h-btn-s', () => post(`/api/faults/${f.id}/reopen`)));
     else row.append(el('span', 'h-carga', ''));
     return row;

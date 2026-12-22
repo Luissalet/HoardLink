@@ -156,8 +156,6 @@ dialog .dialog-head{display:flex;align-items:center;gap:8px;min-height:44px;padd
 dialog pre,#sys pre{font:400 var(--hoard-f1)/18px var(--mono);background:var(--hoard-pozo);color:var(--hoard-tinta-2);border:0;border-radius:var(--hoard-r2);padding:10px 12px}
 #sys code{font:400 var(--hoard-f1)/18px var(--mono);background:var(--hoard-pasar);border:0;border-radius:var(--hoard-r1);padding:0 4px}
 #sys :is(.empty,.hub-empty){padding:16px 0;border:0;background:none;color:var(--hoard-tinta-2);text-align:left}
-.toasts{bottom:calc(var(--est) + 12px);z-index:130}
-.toasts .toast{border:0;border-radius:var(--hoard-r3);background:var(--hoard-tecla);color:var(--hoard-tinta);box-shadow:inset 0 1px 0 var(--hoard-filo),var(--hoard-s3);font:400 var(--hoard-f2)/20px var(--hoard-sans);padding:8px 14px}
 
 @media (max-width:760px){
  :is(#sys,dialog) :is(.h-seg,.hub-seg,.sr-seg,.ag-seg){height:40px}

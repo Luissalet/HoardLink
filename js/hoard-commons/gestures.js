@@ -293,9 +293,9 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-l .h-fila[data-peligro] b{color:var(--hoard-peligro-tinta)}
 .pal-l .nada{padding:10px 8px;color:var(--hoard-tinta-3)}
 .pide{padding:12px 14px 14px;border-top:1px solid var(--hoard-linea);display:flex;flex-direction:column;gap:8px}
-.avisos{position:fixed;z-index:85;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--sube,0px));display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
+.avisos{position:fixed;z-index:85;left:50%;transform:translateX(-50%);bottom:calc(18px + max(0px,var(--hoard-notice-bottom,var(--hoard-tray-bottom,0px))) + var(--sube,0px));display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
 .h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta)}.h-toast .reloj{font-size:var(--hoard-f0);min-width:26px;text-align:right}.h-toast .reloj:empty{display:none}
-.h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}.h-toast[role=alert] .corta{white-space:normal;max-width:460px;padding:5px 0}
+.h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}.h-toast[role=alert] .corta,.h-toast .entera{white-space:normal;max-width:min(56ch,460px);line-height:1.4;padding:5px 0}.h-toast .entera small{display:block;color:var(--hoard-tinta-2);white-space:pre-wrap;overflow-wrap:anywhere;max-height:9em;overflow:auto}
 .avisos.dentro{bottom:3px}.avisos.dentro>.h-toast:not(:last-child){display:none}
 .bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,0px);transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
 .bandeja .asa{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
@@ -1106,18 +1106,19 @@ function windowed(className, label, { onclose, aside = false } = {}) {
 }
 
 /** toast('Hecho', {actions: [{title, run}], progress: 0..1 | {n, v, to}, since, ms: 0}) → {update, close}. `progress` says what is
- *  known: of `n` steps, `v` done and `to` the end of the one being done (0 to 1). `since` shows how long it has been. */
-export function toast(text, { actions = [], progress = null, since = 0, ms = 5200, bad = false, iconName = null, from = null, fold = null } = {}) {
+ *  known: of `n` steps, `v` done and `to` the end of the one being done (0 to 1). `since` shows how long it has been. `detail` is a
+ *  second line; `whole`: a sentence to read, on as many lines as it takes. */
+export function toast(text, { actions = [], progress = null, since = 0, ms = 5200, bad = false, iconName = null, from = null, fold = null, detail = '', whole = false } = {}) {
   layer();
   const node = el('div.h-toast.h-suelto', bad ? { role: 'alert' } : null); let timer = 0; let tick = 0; let resting = 0; let gone = false;
   const bar = el('div.h-prog', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }); const time = el('small.t3.reloj');
   const clockwork = () => { clearTimeout(tick); if (gone || !since) return; const s = (Date.now() - since) / 1000; time.textContent = s < 3 ? '' : s < 60 ? `${Math.floor(s)} s` : clock(s); tick = setTimeout(clockwork, doc.hidden ? 5000 : 1000 - ((Date.now() - since) % 1000)); };
   const handle = {
     node, bar, time,
-    update({ text: words = text, actions: list = [], progress: value = null, since: began = since, ms: wait = 5200, bad: wrong = false }) {
+    update({ text: words = text, actions: list = [], progress: value = null, since: began = since, ms: wait = 5200, bad: wrong = false, detail: more = '' }) {
       text = words; since = value !== null ? began : 0; if (wrong) node.setAttribute('role', 'alert'); else node.removeAttribute('role'); if (value === null && handle.folded) handle.unfold();
       if (value !== null) { const { n = 1, v = 0, to = 0 } = typeof value === 'object' ? value : { v: value }; bar.toggleAttribute('data-pasos', n > 1); bar.style.cssText = `--n:${n};--v:${v.toFixed(3)};--hasta:${to.toFixed(3)}`; bar.setAttribute('aria-valuenow', String(Math.round(v * 100))); }
-      node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta', { title: words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words), value !== null ? bar : null, value !== null && since ? time : null,
+      node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta' + (whole || more ? '.entera' : ''), { title: more ? null : words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words, more ? el('small', null, more) : null), value !== null ? bar : null, value !== null && since ? time : null,
         ...list.map((a) => el('button.h-btn' + (a.quiet ? '.h-btn-0' : '') + '.h-btn-s', { type: 'button', onclick: () => { if (a.stay !== true) handle.close(); a.run(); } }, both(a.title))),
         el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', 'aria-label': value !== null && fold ? t('fold') : t('close'), title: value !== null && fold ? t('fold') : null, style: 'width:24px', onclick: () => (value !== null && fold ? handle.fold() : handle.close()) }, icon(value !== null && fold ? 'down' : 'x'))].filter(Boolean));
       clearTimeout(timer); if (wait) timer = setTimeout(handle.close, wait); clockwork();
@@ -1128,7 +1129,7 @@ export function toast(text, { actions = [], progress = null, since = 0, ms = 520
     unfold() { if (gone || !handle.folded) return; handle.folded = false; fold(handle); toasts.append(node); rise(node); },
     close() { if (gone) return; gone = true; clearTimeout(timer); clearTimeout(tick); clearTimeout(resting); if (handle.folded) { handle.folded = false; fold(handle); node.remove(); } else away(node); },
   };
-  handle.update({ text, actions, progress, since, ms, bad });
+  handle.update({ text, actions, progress, since, ms, bad, detail });
   toasts.append(node); rise(node, from);
   const shown2 = [...toasts.children].filter((n) => !n.dataset.va); while (shown2.length > 4) shown2.shift().remove();
   return handle;
@@ -1151,22 +1152,37 @@ const complain = (error) => { if (error?.name !== 'AbortError') toast((error && 
 
 // ------------------------------------------------------------------------------------------------------------ opening, converting, asking
 
+const loops = (host) => /^(localhost|127\.0\.0\.1|\[?::1\]?)$|\.localhost$/.test(host);
+/** This page is seen from another machine: the Hub's by its address, an app's because the Hub opened it from there (away.js names its window). */
+const afar = () => (info.app === 'hub' ? !loops(location.hostname) : /^hoard-/.test(window.name));
+/** Who opens the window: the Hub, on its computer; or this page, on a phone or in a browser that looks at the Hub from another computer. */
+export const openMode = () => (matchMedia('(pointer: coarse)').matches || afar() ? 'page' : 'window');      // a narrow window on the desk still has a desk
+/** This page takes the person to an address the Hub named: on a trip inside the Hub, on a phone here (going back is its own gesture), else in another tab. */
+export function goTo(url, { app = '', name = '', same = false } = {}) {
+  const u = new URL(url, location.href); if (afar() && loops(u.hostname)) u.hostname = location.hostname;
+  if (window.HubAway?.open) window.HubAway.open(u.href, { app, name });
+  else if (window.name === 'hoard-away' && window.parent !== window) window.parent.postMessage({ type: 'hoard-open', url: u.href, app, name }, '*');
+  else { const w = same || matchMedia('(pointer: coarse)').matches ? null : window.open(u.href, '_blank'); if (w) w.opener = null; else location.assign(u.href); }
+}
+/** What the Hub answered to «open»: without a window of its own, this page goes. */
+export const arrive = (got, name = '') => { if (got.url && (!got.opened || got.mode === 'url')) goTo(got.url, { app: got.app, name: name || got.app_name || got.name }); return got; };
+const why = (error) => (error?.body?.note ? new Error(both(error.body.note)) : error);
+
 let lastFound = { q: '', uris: [], at: 0 };                             // what the last search gave: opening one of them says it was the good one
-export async function openThing(thing) {
+/** Open a thing in its app, whatever page asks. `outside`: the page that shows it here (hoardGestures.open) is the one that asks. */
+export async function openThing(thing, { outside = false } = {}) {
   const uri = typeof thing === 'string' ? thing : thing?.uri; if (uri && lastFound.uris.includes(uri) && Date.now() - lastFound.at < 120000) ask('/api/find/picked', { method: 'POST', body: { q: lastFound.q, uri } }).catch(() => {});
   thing = asThing(thing); if (!thing) return;
   if (thing.url && !thing.uri) { window.open(thing.url, '_blank', 'noopener'); return; }
   if (!thing.uri) return;
-  if (typeof g.open === 'function' && thing.app === info.app && g.open(thing) !== false) return;
+  if (!outside && typeof g.open === 'function' && thing.app === info.app && g.open(thing) !== false) return;
   let note = null; const late = setTimeout(() => { note = toast(t('opening', thing.title), { iconName: 'open', ms: 0 }); }, 400);      // its app may have to start first
   try {
-    const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, start: true, title: thing.title || undefined, origin: here(thing.el), mode: coarse() ? 'page' : undefined } }).catch((error) => { if (error.body && error.body.url) return error.body; throw error; });
-    if (!got.opened && got.url) follow_(got.url);
-  } catch (error) { complain(error); } finally { clearTimeout(late); note?.close(); }
+    const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, locator: thing.locator || undefined, start: true, title: thing.title || undefined, origin: here(thing.el), mode: openMode() } }).catch((error) => { if (error.body?.url && error.body.code === 'open_failed') return error.body; throw error; });
+    arrive(got);
+  } catch (error) { if (error?.body?.code === 'only_here') preview(thing); complain(why(error)); } finally { clearTimeout(late); note?.close(); }
 }
-/** No window of the family's to use: another tab, or this same one on a phone, where going back is the browser's own gesture. */
-const follow_ = (url) => { if (coarse()) location.assign(url); else window.open(url, '_blank', 'noopener'); };
-const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: 'window' } }).catch(complain);
+export const openApp = (app) => ask(`/api/apps/${q(app)}/open`, { method: 'POST', body: { mode: openMode() } }).then((got) => (got.mode === 'url' ? arrive(got) : got), complain);
 
 /** How the Hub is told what to convert: a thing by its address, or what is no app's yet, with its material and where it was. */
 const sourceOf = (thing) => (thing.uri ? { uri: thing.uri } : { ...(thing.path ? { path: thing.path } : thing.url ? { url: thing.url } : { text: thing.text }),
@@ -1207,7 +1223,7 @@ function follow(id, title) {
       if (job.state !== 'done') { failed(new Failure(both(job.error) || both(steps.find((s) => s.state === 'failed')?.error) || t('failed')), name); return; }
       forgetJob(); const result = job.result || {}; const thing = result.uri ? asThing({ uri: result.uri, title: result.title, type: result.type }) : null;
       forget('/things'); forget('preview '); dispatch('hoard-converted', { job, result });
-      note.update({ text: job.title || t('done'), ms: 12000, actions: [thing && { title: t('look'), stay: true, quiet: true, run: () => preview(thing) }, (thing || result.open) && { title: t('open'), run: () => (thing ? openThing(thing) : window.open(info.hub + result.open, '_blank', 'noopener')) }].filter(Boolean) });
+      note.update({ text: job.title || t('done'), ms: 12000, actions: [thing && { title: t('look'), stay: true, quiet: true, run: () => preview(thing) }, (thing || result.open) && { title: t('open'), run: () => (thing ? openThing(thing) : goTo(info.hub + result.open)) }].filter(Boolean) });
       resolve(job);
     };
     look();
@@ -1449,12 +1465,12 @@ export async function begin(p, { things = null, into = p.into, args = null } = {
   if (p.act === 'shortcut') { shortcut(p.id.replace(/^shortcuts:/, ''), list, p.does); return; }
   if (p.act === 'open') {
     if (!info.hub && String(p.path || '').startsWith('#')) { location.hash = p.path; return; }
-    const at = await ask('/api/can/start', { method: 'POST', body: { id: 'open', app: p.app, path: p.path || '', ...(p.path ? {} : { uri: list[0]?.uri || p.uri }) } }); if (at.mode === 'url' && at.url) window.open(at.url, '_blank', 'noopener'); return;
+    const at = await ask('/api/can/start', { method: 'POST', body: { id: 'open', app: p.app, path: p.path || '', mode: openMode(), ...(p.path ? {} : { uri: list[0]?.uri || p.uri }) } }); arrive(at); return;
   }
   args = args || p.args || null;                                              // what the sentence already said
   if (!args && asks.some((a) => a.required)) { palette({ things: list, form: { to_label: p.does, asks, submit: (more) => begin(p, { things: list, into, args: more }) } }); return; }
   const done = await ask('/api/can/start', { method: 'POST', body: { id: p.id, args: args || {}, ...(list[0]?.uri ? { uri: list[0].uri } : {}), ...(into ? { into: into.uri } : {}) } });
-  if (done.url || done.open) window.open(done.url || done.open, '_blank', 'noopener'); else toast(both(p.does), { iconName: 'ok' });
+  if (done.url || done.open) goTo(done.url || done.open, { app: p.app }); else toast(both(p.does), { iconName: 'ok' });
 }
 const whichOf = (p, list, put) => palette({ title: both(p.does), only: list.map((x) => ({ id: 'which:' + x.uri, title: x.title || x.uri, detail: x.app_name ? shortName(x.app_name) : appName(x.app), after: x.updated ? when(x.updated) : '', icon: x.type || x.kind, run: () => begin(p, put(x)) })) });
 /** A plan as a row of the palette. {things}: it is for those; {group}: it goes under what one gets with it. */
@@ -1800,7 +1816,7 @@ function forgetWay() { if (way) session.set('left', [...(session.get('left') || 
 /** Back to where this was opened from: its window comes forward; with no window to bring, this page follows. */
 export async function goBack() {
   if (!way) return false; const { id } = way;
-  try { const got = await ask('/api/arrival/back', { method: 'POST', body: { id, mode: coarse() ? 'page' : undefined } }); forgetWay(); if (!got.opened && got.url) location.assign(got.url); return true; } catch (error) { if (error.status === 404) forgetWay(); complain(error); return false; }
+  try { const got = await ask('/api/arrival/back', { method: 'POST', body: { id, mode: openMode() } }); forgetWay(); if (got.url && (!got.opened || got.mode === 'url')) goTo(got.url, { app: got.origin?.app, name: got.origin?.app_name, same: true }); return true; } catch (error) { if (error.status === 404) forgetWay(); complain(error); return false; }
 }
 const later_ = (find, ms = 8000) => new Promise((resolve) => {
   const now = find(); if (now) { resolve(now); return; }
@@ -2015,8 +2031,8 @@ doc.addEventListener('pointerdown', (e) => {
 }, true);
 /** A style of its own for a module that draws in our layer. */
 const dress = (css) => { layer(); const sheets = host.shadowRoot.adoptedStyleSheets; if (!sheets.includes(css)) host.shadowRoot.adoptedStyleSheets = [...sheets, css]; };
-export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, here, convert, layer, dress, above, actionRows, openApp, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
-const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, here, goBack, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, here, convert, layer, dress, above, actionRows, openApp, goTo, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
+const api = { version: VERSION, page: pageThing, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, openApp, openMode, arrive, goTo, here, goBack, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 /** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */

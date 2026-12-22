@@ -262,7 +262,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert page.evaluate("document.activeElement.classList.contains('sr-hit')")
                 if width == 390:
                     page.keyboard.press("c")
-                    page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
+                    page.locator("hoard-gestures .h-toast", has_text="URI copiada").first.wait_for()
                     assert page.evaluate("navigator.clipboard.readText()") == "hoard://kafka/document/roof#page%3A1"
                     with context.expect_page() as tab_info:
                         page.keyboard.press("Control+Enter")
@@ -272,7 +272,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 page.keyboard.press("Enter")
                 wait_for(lambda: shown)
                 assert shown[-1] == ("kafka", hub.get("kafka").url.rstrip("/") + "/documents/roof?page=1")
-                page.locator("#toasts .toast", has_text="Abierto en").first.wait_for()
+                page.locator("hoard-gestures .h-toast", has_text="Abierto en").first.wait_for()
                 selected = page.locator(".sr-hit.is-return")
                 selected.wait_for()
                 assert selected.get_attribute("data-ref") == "hoard://kafka/document/roof"
@@ -359,7 +359,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 page.locator("#sr-results .sr-hit", has_text="Marta, la perita").locator(".sr-open").click()
                 wait_for(lambda: shown[-1][0] == "people")
                 assert shown[-1][1] == hub.get("people").url.rstrip("/") + "/"
-                page.locator("#toasts .toast", has_text="portada").first.wait_for()
+                page.locator("hoard-gestures .h-toast", has_text="portada").first.wait_for()
                 # ... and it offers the memory's own page of the item, which an app with deep links does not need.
                 marta = page.locator("#sr-results .sr-hit", has_text="Marta, la perita")
                 assert marta.locator(".sr-memory-page").inner_text() == "Ver en la memoria"
@@ -368,7 +368,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 marta.locator(".sr-memory-page").click()
                 wait_for(lambda: shown[-1][0] == "mopple")
                 assert shown[-1][1] == hub.get("mopple").url.rstrip("/") + "/item?uri=hoard%3A%2F%2Fpeople%2Fperson%2F7"
-                page.locator("#toasts .toast", has_text="Abierto en Mopple's Hoard").first.wait_for()
+                page.locator("hoard-gestures .h-toast", has_text="Abierto en Mopple's Hoard").first.wait_for()
                 # A stopped app: asked first; Cancel starts nothing; the confirmation starts it and opens the exact place.
                 row = page.locator("#sr-results .sr-hit", has_text="Guía para escribir cartas")
                 assert "parada" in row.inner_text()
@@ -384,7 +384,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert started == ["links"] and shown[-1][1] == hub.get("links").url.rstrip("/") + "/#/read/9"
                 # Copy the URI; related items open recorded links and can search the title.
                 row.locator(".sr-copy").click()
-                page.locator("#toasts .toast", has_text="URI copiada").first.wait_for()
+                page.locator("hoard-gestures .h-toast", has_text="URI copiada").first.wait_for()
                 assert page.evaluate("navigator.clipboard.readText()") == "hoard://links/document/article-9"
                 n = len(bodies)
                 row.locator(".sr-related").click()

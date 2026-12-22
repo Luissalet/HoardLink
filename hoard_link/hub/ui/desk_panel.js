@@ -166,7 +166,7 @@ async function click(e) {
   const t = chosen()[0], b = e.target.closest('button'); if (!b) return;
   if (b.dataset.due) return settle(b);
   if (b.dataset.back) { const x = back.l[+b.dataset.back]; back.at = 0; return act.open(x.uri, x.locator || '', x.title); }
-  if (b.dataset.focus) return window.hubOpenApplication ? window.hubOpenApplication(b.dataset.focus) : api(`/api/apps/${b.dataset.focus}/open`, {mode: 'window'});
+  if (b.dataset.focus) return window.hubOpenApplication?.(b.dataset.focus);
   if (b.dataset.to) { S.route = S.route === b.dataset.to ? null : b.dataset.to; S.other = false; draw(); $(`[data-to="${CSS.escape(b.dataset.to)}"]`, box)?.focus({preventScroll: true}); if (S.route) $('.orden', box)?.scrollIntoView({block: 'nearest'}); return; }
   if (b.dataset.when) { S.when = b.dataset.when; $$('[data-when]', box).forEach(x => x.setAttribute('aria-pressed', x.dataset.when === S.when)); return; }
   if (b.dataset.cmp) return against(S.versions[+b.dataset.cmp]);

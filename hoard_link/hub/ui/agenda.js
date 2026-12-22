@@ -120,7 +120,7 @@ export async function remove(i, at) { const s = await scope(i, at); if (!s) retu
 export async function rename(i, title, at) { const s = await scope(i, at); if (s) await change({id: i.id, action: 'rename', title, near: i.start, scope: s}, tr('Nombre cambiado', 'Name changed')); }
 export function openIn(i) {
   const uri = i.uri || '', url = i.url || '';
-  if (uri && !uri.startsWith('hoard://hub/')) { const g = window.hoardGestures; if (g?.open) g.open(uri); else import('/ui/open_uri.js').then(m => (m.openUri || window.hubOpenUri)?.(uri)).catch(() => { location.hash = '#mesa?u=' + encodeURIComponent(uri); }); } else if (/^https?:/.test(url)) open(url, '_blank', 'noopener');
+  if (uri && !uri.startsWith('hoard://hub/')) window.hoardGestures?.openThing?.({uri, title: i.title}, {outside: true}); else if (/^https?:/.test(url)) open(url, '_blank', 'noopener');
 }
 export const opens = i => !!i.uri && !i.uri.startsWith('hoard://hub/') || /^https?:/.test(i.url || '');
 

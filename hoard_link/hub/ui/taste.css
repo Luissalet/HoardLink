@@ -31,7 +31,6 @@
 .ta-change { overflow-wrap: anywhere; white-space: pre-line; color: var(--hoard-tinta-2); }
 .ta-change del { color: var(--hoard-tinta-3); text-decoration-color: var(--hoard-peligro); }
 .ta-change ins { color: var(--hoard-tinta); text-decoration: none; background: var(--hoard-acento-velo); }
-.ta-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 90; }
 @media (max-width: 899px) {
   .ta-main:has(.ta-detail) { grid-template-columns: minmax(0, 1fr); }
   .ta-detail { grid-row: 1; padding: 12px 0; border-left: 0; border-bottom: 1px solid var(--hoard-linea); }

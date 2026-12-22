@@ -31,7 +31,7 @@ def page(two):  # noqa: F811
 
 
 def again(tab):
-    return tab.locator(".mz-toasts").get_by_role("button", name="Rehacer")
+    return tab.locator("hoard-gestures .avisos").get_by_role("button", name="Rehacer")
 
 
 def go(tab, address):
@@ -48,7 +48,7 @@ def test_the_page_shows_the_clash_and_undoes_the_rest(page):
     again(tab).wait_for()
     assert [demo.w.slide(s)["title"] for s in "bc"] == ["Ventas", "Lo mío"]
     again(tab).click()
-    tab.locator(".mz-toasts").get_by_text("Rehecho").wait_for()
+    tab.locator("hoard-gestures .avisos").get_by_text("Rehecho").wait_for()
     assert demo.w.slide("b")["title"] == "Uno"
     go(tab, f"#hub/changes?uri={demo.uri}&to=ayer")
     for how, then in (("force", "Deshacer 2 cambios"), ("leave", "Deshacer"), ("force", "Deshacer 2 cambios")):      # one can change one's mind
@@ -74,7 +74,7 @@ def test_ctrl_z_on_the_desk_shows_the_last_change_and_enter_undoes_it(page):
     again(tab).wait_for()
     assert demo.w.slide("a")["title"] == "Portada"
     tab.keyboard.press("Control+Shift+z")
-    tab.locator(".mz-toasts").get_by_text("Rehecho").wait_for()
+    tab.locator("hoard-gestures .avisos").get_by_text("Rehecho").wait_for()
     assert demo.w.slide("a")["title"] == "Tres"
 
 

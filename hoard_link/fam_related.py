@@ -682,7 +682,7 @@ def install_fastapi(app: Any, *, path: str = RELATED_PATH, scope: Any = None, ex
                                 headers={"Cache-Control": "no-store"})
         body = await asyncio.to_thread(open_in_app, payload.get("uri"), payload.get("locator"),
                                        start=payload.get("start") is True,
-                                       mode="browser" if payload.get("mode") == "browser" else "window", title=payload.get("title"),
+                                       mode=payload["mode"] if payload.get("mode") in ("browser", "page") else "window", title=payload.get("title"),
                                        origin=_fam_open.page_origin(payload.get("origin"), request.headers.get("referer")))
         return JSONResponse(body, status_code=int(body.get("status") or 200), headers={"Cache-Control": "no-store"})
 

@@ -95,12 +95,7 @@
     if (data && data.ok === undefined) data.ok = res.ok;
     return data;
   }
-  function toast(msg, kind = "info", detail = "") {
-    const box = $("#toasts"); if (!box) return;
-    const e = el("div", `toast ${kind}`, msg);
-    if (detail) e.appendChild(el("small", "", detail));
-    box.appendChild(e); setTimeout(() => e.remove(), kind === "err" ? 9000 : 4500);
-  }
+  const toast = (...said) => window.hubToast(...said);      // desk_text.js
   function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); });
     for (const e of document.querySelectorAll("#family-panel [data-i18n-hint]")) { e.placeholder = t(e.dataset.i18nHint); e.setAttribute("aria-label", e.placeholder); } }
 

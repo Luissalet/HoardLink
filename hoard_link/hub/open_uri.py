@@ -791,8 +791,8 @@ class OpenUriFacet(Facet):
                "opened_app_name": page["app_name"]}
         if getattr(self.hub.config, "isolated", False):
             return {**out, "opened": False, "mode": "headless"}
-        if self._elsewhere():
-            return {**out, "url": page["url"], "app": page["app"], "opened": True, "mode": "url"}
+        if mode == "page" or self._elsewhere():
+            return {**out, "url": page["url"], "app": page["app"], "app_name": page["app_name"], "opened": False, "mode": "url"}
         shown = self._show(page["url"], page["app"], page["app_name"], mode)
         out.update(opened=bool(shown.get("ok")), mode=shown.get("mode") or mode)
         if not shown.get("ok"):
@@ -830,15 +830,22 @@ class OpenUriFacet(Facet):
                         "error": str(started.get("error") or "the app did not start"), "started": started}
             res = {**res, "state": "running", "action": "open"}
         cfg = self.hub.config
-        if mode == "page" or getattr(cfg, "isolated", False):
-            return {**res, "opened": False, "mode": "page" if mode == "page" else "headless", **({"started": started} if started else {})}
+        away, page = self._elsewhere(), mode == "page"
         app = self.hub.get(res["app"])
+        if page and not away and app is not None and app.kind == "window-app":      # it has no page for a phone: the memory's, or nothing
+            sheet = res.get("memory_page") or memory_page(res["uri"], res["locator"], {str(a["id"]): a for a in self._apps() if a.get("id")})
+            if sheet:
+                return self.open_memory_page({**res, "memory_page": sheet}, mode)
+            return {**res, "ok": False, "status": 409, "code": "only_here", "url": "", "error": f"{app.name} only opens on its own computer",
+                    "note": _note(f"{res['app_name']} solo se abre en su ordenador.", f"{res['app_name']} only opens on its own computer.")}
+        if getattr(cfg, "isolated", False) or page and not away:
+            return {**res, "opened": False, "mode": "page" if page else "headless", **({"started": started} if started else {})}
         route = open_route_of(app.family) if app else None
-        if self._elsewhere():
+        if away:
             if route and app.kind == "window-app":     # it is seen through the door (travel_screen.py): its own window goes to the place
                 shown = deliver_open(app, route, {"uri": res["uri"].partition("#")[0], "locator": res["locator"] or None}, res["state"])
                 res = {**res, "url": app.url, "exact": bool(shown.get("ok")) and res["exact"] and bool(shown.get("exact"))}
-            return {**res, "opened": True, "mode": "url", **({"started": started} if started else {})}
+            return {**res, "opened": False, "mode": "url", **({"started": started} if started else {})}
         if route:
             state = res["state"]
             remote = self.hub.placement.remote_app(app.id)

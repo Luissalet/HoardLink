@@ -80,7 +80,6 @@ html, body { height: 100%; margin: 0; }
 .yk-side li div { flex: 1; min-width: 0; }
 .yk-side li small { display: block; color: var(--hoard-tinta-3); font-size: var(--hoard-f0); }
 .yk-side li img { width: 52px; height: 40px; object-fit: cover; flex: none; border-radius: 2px; }
-.yk-toasts { position: fixed; left: 50%; bottom: 52px; translate: -50% 0; z-index: 90; display: grid; gap: 6px; justify-items: center; }
 .yk-cloths { display: grid; grid-template-columns: repeat(4, 34px); gap: 6px; padding: 8px; }
 .yk-cloths button { width: 34px; height: 46px; border: 0; border-radius: 2px; cursor: pointer; box-shadow: inset 2px 0 0 rgb(0 0 0 / .22), 0 0 0 1px var(--hoard-borde); }
 .yk-cloths button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--hoard-acento); }
@@ -99,5 +98,4 @@ html, body { height: 100%; margin: 0; }
   .yk-side { position: absolute; inset: 0; width: auto; border: 0; z-index: 6; }
   .yk-tool { left: 12px !important; right: 12px; top: auto !important; bottom: 14px; justify-content: space-around; }
   .yk-tool .h-btn { height: 42px; flex: 1; }
-  .yk-toasts { bottom: 76px; width: calc(100% - 24px); }
 }

@@ -105,14 +105,7 @@
     return data;
   }
 
-  function toast(msg, kind = "info", detail = "") {
-    const el = document.createElement("div");
-    el.className = `toast ${kind}`;
-    el.textContent = msg;
-    if (detail) { const s = document.createElement("small"); s.textContent = detail; el.appendChild(s); }
-    $("#toasts").appendChild(el);
-    setTimeout(() => el.remove(), kind === "err" ? 9000 : 4500);
-  }
+  const toast = (...said) => window.hubToast(...said);      // desk_text.js
 
   // ---- rendering ------------------------------------------------------------
   function fmtUptime(s) {
@@ -525,15 +518,16 @@
     stateFilter = 'all'; categoryFilter = 'todas'; filter = id; $('#search').value = id; $('#app-state-filter').value = 'all'; render();
     document.querySelectorAll('.hub-app-categories button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===0)));
   };
-  // The Hub runs on a machine that cannot open windows here: the page goes to the address itself.
-  const elsewhere = (url, id) => window.HubAway?.open ? window.HubAway.open(url, {app: id, name: snapshot?.apps.find((a) => a.id === id)?.name}) : void (location.href = url);
+  // On a phone, or with the Hub on a machine that cannot open windows here, the page goes to the address itself.
+  const openMode = () => window.hoardGestures?.openMode?.() || "window";
+  const said = (error) => { const both = String(error || "error").split(" / "); return both.length === 2 ? both[lang === "es" ? 0 : 1] : both.join(" / "); };
   window.hubOpenApplication = async (id) => {
     if (busy.has(id)) return;
     selectedApp = id; busy.add(id); render();
     try {
-      const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode:"window"});
-      if (result.mode === "url" && result.url) { elsewhere(result.url, id); return; }
-      toast(result.ok ? t("opened") : result.error || "error", result.ok ? "ok" : "err");
+      const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode: openMode()});
+      if (result.ok && result.mode === "url") { window.hoardGestures?.arrive?.(result); return; }
+      toast(result.ok ? t("opened") : said(result.error), result.ok ? "ok" : "err");
     } catch (e) { toast(String(e), "err"); }
     finally { busy.delete(id); await refresh(); }
   };
@@ -545,15 +539,15 @@
     okMsg = okMsg || messages[action] || "ok";
     busy.add(appId); render();
     try {
-      const res = await api(`/api/apps/${encodeURIComponent(appId)}/${action}`, body || {});
-      if (action === "open" && res.mode === "url" && res.url) { elsewhere(res.url, appId); busy.delete(appId); render(); return; }
+      const res = await api(`/api/apps/${encodeURIComponent(appId)}/${action}`, body || (action === "open" ? {mode: openMode()} : {}));
+      if (action === "open" && res.ok && res.mode === "url") { window.hoardGestures?.arrive?.(res); busy.delete(appId); render(); return; }
       const name = snapshot?.apps.find((a) => a.id === appId)?.name || appId;
       if (res.ok) {
         const extra = res.already ? t("already") : (res.ready === false ? t("not_ready") : (res.mode === "browser-tab" && action === "open" && body?.mode !== "browser" ? "tab" : ""));
         const report = res.modules, modules = report && (report.restored?.length || report.failed?.length) ? (report.message?.[lang] || report.message?.en || "") : "";
         toast(`${name}: ${okMsg}${extra ? " (" + extra + ")" : ""}`, res.modules?.failed?.length ? "err" : "ok", res.error || modules);
       } else {
-        toast(`${name}: ${res.error || "error"}`, "err", (res.log_tail || []).slice(-6).join("\n"));
+        toast(`${name}: ${said(res.error)}`, "err", (res.log_tail || []).slice(-6).join("\n"));
       }
     } catch (e) { toast(String(e), "err"); }
     busy.delete(appId);
@@ -575,7 +569,6 @@
   window.hubOpenLog = (appId) => openLog(appId);
   window.hubAppFolder = (appId) => api(`/api/apps/${encodeURIComponent(appId)}/folder`, {}).then((r) => { if (!r.ok) toast(r.error, "err"); });
   window.hubFaustus = (action) => runFaustus(action);
-  window.hubToast = (msg, kind, detail) => toast(msg, kind, detail);
   window.hubBatch = (action) => runBatch(action);
   window.hubSnapshot = () => snapshot;
   window.hubRefresh = () => refresh();

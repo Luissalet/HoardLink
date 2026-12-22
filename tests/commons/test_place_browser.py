@@ -108,7 +108,7 @@ def test_the_line_says_where_it_was_and_opens_what_was_beside(browser, app):
     page.wait_for_function("window.went && window.went.at === 7")
     line.get_by_role("button", name="Abrir lo de al lado").click()
     page.wait_for_timeout(200)
-    assert said[-1] == ("/api/places/open", {"uri": "hoard://demo/chapter/9", "only": ["hoard://demo/person/1", "hoard://demo/link/2"]})
+    assert said[-1] == ("/api/places/open", {"uri": "hoard://demo/chapter/9", "only": ["hoard://demo/person/1", "hoard://demo/link/2"], "mode": "window"})
     line.get_by_role("button", name="Cerrar").click()
     assert not line.is_visible()
     page.close()

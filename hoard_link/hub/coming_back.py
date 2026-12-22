@@ -805,9 +805,12 @@ class ComingBackFacet(Facet):
         wanted = [*(b["uri"] for b in found["beside"] if args.get("beside", True)), *([found["chat"]["uri"]] if found["chat"] and args.get("chat", True) else []), found["uri"]]
         if args.get("only"):
             wanted = [u for u in wanted if u in args["only"]]
-        done = []
+        mode = args["mode"] if args.get("mode") in ("browser", "page") else "window"
+        if mode == "page":                                       # one page to go to: the thing itself, or the last of what was asked
+            wanted = wanted[-1:]
+        done, res = [], {}
         for uri in wanted:
-            res = opener.open(uri, start=True, mode="browser" if args.get("mode") == "browser" else "window")
+            res = opener.open(uri, start=True, mode=mode)
             if res.get("ok") and screens is not None and callable(getattr(screens, "restore_window", None)):
                 try:
                     screens.restore_window(uri)
@@ -815,7 +818,8 @@ class ComingBackFacet(Facet):
                     logger.debug("a window stayed where its app put it", exc_info=True)
             done.append({"uri": uri, "ok": bool(res.get("ok")), "url": res.get("url"), **({} if res.get("ok") else {"error": res.get("note") or res.get("error") or res.get("reason")})})
         self.present()
-        return {"ok": done[-1]["ok"] if done else False, "opened": done}
+        goes = {"mode": "url", **{k: res.get(k) for k in ("url", "app", "app_name")}} if res.get("ok") and res.get("mode") in ("page", "url") else {}
+        return {"ok": done[-1]["ok"] if done else False, "opened": done, **goes}
 
     # -- routes ----------------------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:

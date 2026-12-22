@@ -158,6 +158,13 @@ abre nada aquí y la página que lo pide va a `url` ella misma, como en un telé
 `start: true` lo autoriza. En su ausencia la respuesta es `409 not_running` con el destino resuelto. Una ventana que
 ya está abierta va al sitio pedido; si se pide la dirección de la app sin más, solo pasa delante.
 
+Desde una página no hace falta llamar a la ruta: `hoardGestures.openThing({uri, title?, locator?})` abre una cosa y
+`hoardGestures.openApp(id)` una app, y las dos saben dónde está la persona. En el ordenador del Hub sale la ventana. En un
+teléfono, o en un navegador que mira el Hub desde otro equipo, piden `mode: "page"` y va la propia página. De viaje la
+respuesta es `mode: "url"` y se abre dentro del Hub. Quien llame a la ruta por su cuenta pasa la respuesta a
+`hoardGestures.arrive(respuesta)`. Una app de escritorio no tiene página para un teléfono: se abre su ficha de la memoria
+y, si la memoria está parada, la respuesta es `409 only_here` y la cosa se enseña en el vistazo.
+
 ### The way back
 
 `POST /api/open` also takes `title` and `origin: {page, title?, uri?, row?, scroll?, view?}`: where the person was. `page` is a

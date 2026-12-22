@@ -57,19 +57,18 @@
       return json(await fetch('/api/open/recall?' + qs({q, limit, passages: passages ? 1 : 0}), {signal}));
     },
     /** Opens it in the app's own window; a stopped app is started first only with start: true. */
-    async open(uri, locator, {start = false, mode = 'window', title, origin} = {}) {
+    async open(uri, locator, {start = false, mode = window.hoardGestures?.openMode?.() || 'window', title, origin} = {}) {
       const result = await json(await fetch('/api/open', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({uri, locator: locator || undefined, start, mode, title: title || undefined,
           origin: {...window.hoardGestures?.here?.(), ...origin}})}));      // where the person is, and what the caller knows better
       if (result?.ok) window.HubTodayHome?.resumeChanged?.();
-      // The Hub runs on a machine that cannot open windows here: the page goes to the address itself.
-      if (result?.mode === 'url' && result.url) { const detail = {app: result.app, name: title}; if (window.HubAway?.open) window.HubAway.open(result.url, detail); else location.href = result.url; }
+      if (result?.ok) window.hoardGestures?.arrive?.(result, title);      // with no window of its own, this page goes
       return result;
     },
     /** Opens a resolved hit ({uri, locator, open: {action, ok, note...}}) and says how it went in a toast; the one
         path the palette and the Search tab share. A stopped app is started first when the hit says action: start, so
         the caller asks before calling this. Resolves to the POST answer, or null when nothing was sent. */
-    async openHit(hit, {mode = 'window', origin} = {}) {
+    async openHit(hit, {mode, origin} = {}) {
       const toast = window.hubToast || (() => {});
       const where = hit?.open || {};
       if (where.ok === false || where.action === 'unavailable') { toast(say(where.note) || where.error || tr('No se puede abrir', 'Cannot open'), 'err'); return null; }
@@ -100,7 +99,7 @@
     },
     /** Opens the memory's page of a hit in the memory's own window (POST /api/open {target: "memory"}); the owning app
         is neither started nor opened. Resolves to the POST answer, or null when there is no such page. */
-    async openMemory(hit, {mode = 'window'} = {}) {
+    async openMemory(hit, {mode = window.hoardGestures?.openMode?.() || 'window'} = {}) {
       const toast = window.hubToast || (() => {});
       if (!this.memoryPage(hit?.open)) { toast(tr('La memoria central no puede mostrar este elemento ahora', 'The central memory cannot show this item now'), 'err'); return null; }
       let res = null;

@@ -63,13 +63,13 @@ def test_the_week_is_written_and_moved(page):
     # the page shows it at once; its app has it a moment later
     moved = lambda: next(r for r in apps["kafka"].rows if r["title"].startswith("Renovar el seguro"))["start"][:10]  # noqa: E731
     assert wait_for(lambda: moved() == "2026-12-25")
-    page.locator(".mz-toasts button").click()
+    page.locator("hoard-gestures .avisos button", has_text="Deshacer").click()
     page.locator('.cl-ba[title*="Sáb 26 dic"]', has_text="Renovar el seguro").wait_for()
     assert wait_for(lambda: moved() == "2026-12-26")
     flight = page.locator(".cl-ev", has_text="Vuelo IB3166")
     box = flight.bounding_box()
     _drag(page, box, (box["x"] + 60, box["y"] + 96))
-    page.locator(".mz-toasts", has_text="La hora la pone la aerolínea").wait_for()
+    page.locator("hoard-gestures .avisos", has_text="La hora la pone la aerolínea").wait_for()
     assert page.errors == []
 
 

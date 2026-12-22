@@ -48,7 +48,7 @@ function told(e) {
   const g = window.hoardGestures;
   if (g?.toast) g.toast(text, {ms: 8000, iconName: 'ok', actions: [...(first.uri ? [{title: tr('Abrir', 'Open'), run: () => openIt(first)}] : []), back]}); else notice(text, {label: back.title, run: back.run});
 }
-async function openIt(p) { const g = window.hoardGestures; if (g?.openThing) return g.openThing({uri: p.uri, title: p.title}); const r = await api('/api/open', {uri: p.uri}); if (r.ok === false || r.url) window.open(r.url || '/', '_blank'); }
+const openIt = async p => (await import('/api/family/gestures.js')).openThing({uri: p.uri, title: p.title}, {outside: true});
 
 /** Send something in: files, a DataTransfer, {text}, {url}. */
 export async function capture(what, source = 'drop') {

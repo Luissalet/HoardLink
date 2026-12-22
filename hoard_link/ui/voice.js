@@ -334,7 +334,7 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
       if (s.do === 'row') rows.find((r) => r.id === (s.row || thing?.id || s.id))?.run?.();
       else if (s.do === 'ask') toFaustus((s.things || context.selected), s.text || mine.text);
       else if (s.do === 'look' && thing?.uri) preview({ uri: thing.uri, title: thing.title, type: thing.type });
-      else if (thing?.uri) openThing(thing); else if (thing?.app || s.app) kit.openApp(thing?.app || s.app); else if (s.url || thing?.url) window.open(kit.hub() + (s.url || thing.url), '_blank', 'noopener');
+      else if (thing?.uri) openThing(thing); else if (thing?.app || s.app) kit.openApp(thing?.app || s.app); else if (s.url || thing?.url) kit.goTo(kit.hub() + (s.url || thing.url));
     }
     if (free && !done && open === api) listen({ hold: false });
   }

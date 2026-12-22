@@ -17,12 +17,7 @@
     if (data && data.ok === undefined) data.ok = res.ok;
     return data;
   }
-  function toast(msg, kind = "info", detail = "") {
-    const box = $("#toasts"); if (!box) return;
-    const e = el("div", `toast ${kind}`, msg);
-    if (detail) e.appendChild(el("small", "", detail));
-    box.appendChild(e); setTimeout(() => e.remove(), kind === "err" ? 9000 : 4500);
-  }
+  const toast = (...said) => window.hubToast(...said);      // desk_text.js
   function fmtWhen(v) {
     if (!v) return "";
     const d = typeof v === "number" ? new Date(v * 1000) : new Date(v);

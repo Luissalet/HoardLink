@@ -94,17 +94,17 @@ export async function api(path, body, opts = {}) {
   return data;
 }
 
-export function notice(text, action, {bad = false} = {}) {
-  let box = $('.mz-toasts');
-  if (!box) { box = el('<div class="mz-toasts h" role="status" aria-live="polite"></div>'); document.body.append(box); }
-  box.replaceChildren();
-  const t = el(`<div class="h-toast h-suelto"><span class="${bad ? 'h-error' : ''}">${esc(text)}</span>${action ? `<button class="h-btn h-btn-0 h-btn-s" type="button">${esc(action.label)}</button>` : '<span style="width:6px"></span>'}</div>`);
-  const away = () => { if (still()) return t.remove(); t.animate({opacity: 0, translate: '0 8px'}, {duration: 120, easing: 'cubic-bezier(.4,0,1,.6)', fill: 'forwards'}).onfinish = () => t.remove(); };
-  if (action) $('button', t).onclick = () => { away(); action.run(); };
-  box.append(t);
-  if (!still()) t.animate([{opacity: 0, translate: '0 8px'}, {opacity: 1, translate: '0 0'}], {duration: 150, easing: 'cubic-bezier(.2,.8,.2,1)'});
-  setTimeout(away, action ? 9000 : bad ? 7000 : 4200);
+/** A notice, drawn by the gestures as in every app: one place and one look. One with a button takes the place of the one before it. */
+let asked = null;
+export async function notice(text, action, {bad = false, detail = '', done = false} = {}) {
+  const {toast} = await import('/api/family/gestures.js'), said = {bad, detail, iconName: done ? 'ok' : null, ms: action ? 9000 : bad ? 9000 : 4500};
+  if (!action) return toast(text, said);
+  const own = {...said, actions: [{title: action.label, run: action.run}]}, there = asked?.node.isConnected && asked.node.dataset.va === undefined;
+  if (there) asked.update({text, ...own}); else asked = toast(text, own);
+  return asked;
 }
+/** The same for the scripts that are not modules: kind is 'ok', 'err' or 'info'. */
+window.hubToast = (text, kind = 'info', detail = '', action = null) => void notice(String(text), action, {bad: kind === 'err', done: kind === 'ok', detail: String(detail || '')});
 
 // One menu at a time, by the pointer or under a control. Rows: {label, icon, detail, run, danger} | {head} | '-' | {node}
 export function menu(at, rows, {width} = {}) {

@@ -647,7 +647,7 @@ class CanFacet(Facet):
             body.update(route=wanted[6:], args=given)
             return self.trials.begin(body, wanted) if args.get("trial") is True else self.materials.runner.convert(body, by=by)
         if wanted == "open":
-            return self.open_place(str(args.get("app") or ""), str(args.get("path") or ""), str(args.get("uri") or ""))
+            return self.open_place(str(args.get("app") or ""), str(args.get("path") or ""), str(args.get("uri") or ""), "page" if args.get("mode") == "page" else "window")
         ability = self.catalogue().abilities.get(wanted)
         if ability is None:
             return {"ok": False, "status": 404, "error": "that can no longer be done: ask again"}
@@ -660,16 +660,17 @@ class CanFacet(Facet):
             return facet.can_start(ability.extra["row"]["id"], {**given, **{k: args[k] for k in ("uri", "into", "text") if args.get(k)}})
         return {"ok": True, "state": "open", "act": "ask", "app": ability.app, "tool": ability.tool, "text": str(args.get("text") or ability.does["es"]), "uri": args.get("uri")}
 
-    def open_place(self, app_id: str, path: str, uri: str = "") -> dict[str, Any]:
+    def open_place(self, app_id: str, path: str, uri: str = "", mode: str = "window") -> dict[str, Any]:
         """An app at one of its own pages, started when it is not running: where something new is. ``mode: "url"`` when the
         page that asks has to go there itself."""
         opener = self.hub.facet("open_uri")
         if uri:
-            return opener.open(uri, start=True)
+            return opener.open(uri, start=True, mode=mode)
+        here = mode == "page" or getattr(self.hub.config, "isolated", False) or opener._elsewhere()       # the page that asks goes
         if app_id in ("hub", "hoardhub") and path.startswith(("#", "/")):        # a page of the Hub, asked from the window of an app
             cfg = self.hub.config
             url = str(cfg.url).rstrip("/") + "/" + path.lstrip("/")
-            shown = {"ok": False} if getattr(cfg, "isolated", False) or opener._elsewhere() else desktop.open_window(
+            shown = {"ok": False} if here else desktop.open_window(
                 url, desktop.HUB_WINDOW_ID, cfg.profiles_dir, name="Hoard Hub", browser=cfg.browser, size=(int(cfg.window_size[0]), int(cfg.window_size[1])), engine=cfg.window_engine,
                 home=str(cfg.url), icon=os.path.join(os.path.dirname(desktop.SHELL_DIR), "app-icon.png"), browser_url=lambda: ui_session.launch_url(url, cfg.data_dir))
             return {"ok": True, "app": "hub", "url": url, "opened": bool(shown.get("ok")), "mode": (shown.get("mode") or "window") if shown.get("ok") else "url"}
@@ -677,14 +678,14 @@ class CanFacet(Facet):
         if app is None or path and not path.startswith("/"):
             return {"ok": False, "status": 404, "error": "that page is not known"}
         if app.kind == "window-app" or not path:
-            return self.hub.open(app.id)
+            return self.hub.open(app.id, mode)
         remote = self.hub._on_spark(app)
         if remote is None and not self.materials.status(app.id)["running"] and not getattr(self.hub.config, "isolated", False):
             started = self.hub.start(app.id, wait=True)
             if not started.get("ok"):
                 return {"ok": False, "status": 409, "error": str(started.get("error") or "the app did not start")}
         url = str((remote or {}).get("url") or self.hub.reachable(app).url).rstrip("/") + path
-        shown = {"ok": False} if getattr(self.hub.config, "isolated", False) or opener._elsewhere() else opener._show(url, app.id, app.name, "window")
+        shown = {"ok": False} if here else opener._show(url, app.id, app.name, "window")
         return {"ok": True, "app": app.id, "url": url, "opened": True, "mode": shown.get("mode") or "window"} if shown.get("ok") else {"ok": True, "app": app.id, "url": url, "opened": False, "mode": "url"}
 
     # -- routes ------------------------------------------------------------------------------------------------------------------------
