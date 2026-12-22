@@ -91,6 +91,9 @@ def test_a_thing_is_reached_and_moved_and_put_back_with_the_keyboard_alone(desk)
         page.keyboard.press("Tab")
         if page.evaluate("document.activeElement.classList.contains('mz-grid')"):
             break
+    page.locator(".hub-skip").focus()
+    page.keyboard.press("Enter")
+    assert page.evaluate("document.activeElement.classList.contains('mz-grid')")                              # and straight to them
     chosen = page.locator('.mz-cel[aria-selected="true"]')
     page.keyboard.press("ArrowDown")
     uri = chosen.get_attribute("data-uri")

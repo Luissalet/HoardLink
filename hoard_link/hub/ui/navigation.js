@@ -511,7 +511,6 @@
     window.hubProjects = () => spaces;
     window.hubFacetLabel = facetLabel;
     window.hubNavigationView = () => ({section: activeView(), ...(route === 'project' || route === 'agora' ? {space_id: spaceId()} : {})});
-    $('.hub-skip').onclick = event => { event.preventDefault(); $('#hub-content').focus(); $('#hub-content').scrollIntoView(); };
     const resourcePage = $('#hub-resources');
     for (const selector of ['#strip', '#gpu-panel', '#lane-panel']) resourcePage.append($(selector));
     const systemIntro=node('div','hub-system-intro');const stateHelp=node('details','hub-fold');stateHelp.append(node('summary','',tr('Qué significa cada estado','What each state means')),node('p','',tr('Una aplicación parada está disponible bajo demanda. Un servicio sin estado confirmado necesita comprobarse; no significa que haya fallado.','A stopped app is available on demand. An unconfirmed service status needs checking; it does not mean failure.')));systemIntro.append(node('h2','',tr('Faustus y Hoards','Faustus and Hoards')),stateHelp);

@@ -23,6 +23,12 @@ export const section = (r = route()) => r === 'mesa' ? 'mesa' : SECTIONS.find(s 
 const badges = {};
 export function badge(id, n, on = true) { const v = n ? String(n) : ''; if (badges[id]?.v === v) return; badges[id] = {v, on}; $$(`[data-cuenta="${id}"]`).forEach(b => { b.textContent = v; b.classList.toggle('on', on); }); }
 
+// Past the bars, to the content of the view on screen: each one draws its own.
+$('.hub-skip').onclick = event => {
+  event.preventDefault(); const to = [$('.mz-grid'), $('#hub-content'), ...$$('main')].find(n => n?.getBoundingClientRect().height); if (!to) return;
+  if (!to.hasAttribute('tabindex')) to.tabIndex = -1; to.focus(); if (to.id === 'hub-content') to.scrollIntoView();
+};
+
 function frame() {
   const now = section(), c = s => `<span class="cuenta ${badges[s.id]?.on ? 'on' : ''}" data-cuenta="${s.id}">${badges[s.id]?.v || ''}</span>`;
   $('#bar').innerHTML = `<a class="logo-a" href="#mesa" aria-label="${tr('Mesa', 'Desk')}">${LOGO}</a><h1 class="solo-m">${esc(tr(...SECTIONS.find(s => s.id === now).name))}</h1><nav class="mz-secc" aria-label="${tr('Secciones', 'Sections')}">${SECTIONS.map(s => `<a href="${s.href}" ${s.id === now ? 'aria-current="page"' : ''}>${esc(tr(...s.name))}${c(s)}</a>`).join('')}</nav>
