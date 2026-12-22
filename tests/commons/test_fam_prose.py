@@ -123,3 +123,10 @@ def test_a_mark_stays_inside_its_paragraph():
     for found in fam_prose.check(text, genre="novel", lang="es")["findings"]:
         assert "\n" not in found["quote"], found
     assert any(f["id"] == "contrast" for f in fam_prose.check(text, genre="novel", lang="es")["findings"])
+
+
+def test_a_verb_of_saying_counts_only_beside_what_is_said():
+    text = ("Nora soltó el aire y abrió la carpeta.\n\n—Son tres recibos —susurró—. El último está sin pagar.\n\n—Ya —murmuró él.\n\n—Pues págalo —espetó Nora.\n\n"
+            "Él exclamó: «¡No me hables así, por favor!»\n\nDespués soltó la carpeta. Nadie había declarado el piso.")
+    said = [f["quote"] for f in fam_prose.check(text, genre="novel", lang="es", min="note")["findings"] if f["id"] == "said"]
+    assert said == ["susurró", "murmuró", "espetó", "exclamó"]

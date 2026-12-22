@@ -210,6 +210,13 @@ export class View {
     const middle = Math.floor((a + b) / 2), i = after(this.speech, middle) - 1;
     return i >= 0 && middle < this.speech[i][1];
   }
+  /** Words of the narrator's that go with a line of dialogue, before it or after it, in the same sentence. */
+  beside(a, b) {
+    const i = after(this.speech, a) - 1, gaps = [];
+    if (i >= 0) gaps.push(this.clean.slice(this.speech[i][1], a));
+    if (i + 1 < this.speech.length) gaps.push(this.clean.slice(b, this.speech[i + 1][0]));
+    return !this.spoken(a, b) && gaps.some((gap) => gap.length <= 60 && !/[.!?;\n]/.test(gap));
+  }
   told(s) { return (s.kind === "body" || s.kind === "quote") && !this.spoken(s.start, s.end); }
   back(a, b) { return b > a ? [this.at[a], this.at[b - 1] + 1] : [this.at[a], this.at[a]]; }
 }
@@ -477,7 +484,7 @@ class Reader {
       }
     }
     if (view.speech.length) {
-      const outside = (set) => [...set].flatMap((word) => places.get(word) || []).filter(([, a, b]) => !view.spoken(a, b));
+      const outside = (set) => [...set].flatMap((word) => places.get(word) || []).filter(([, a, b]) => view.beside(a, b));
       const fancy = outside(this.sets.said), plain = outside(this.sets.plain).length;
       if (fancy.length >= 3 && fancy.length > 0.6 * (fancy.length + plain)) for (const [, a, b] of fancy.sort((x, y) => x[1] - y[1])) this.add("said", a, b);
     }

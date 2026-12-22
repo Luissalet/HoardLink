@@ -273,6 +273,12 @@ class _View:
         i = bisect.bisect_right(self._talks, middle) - 1
         return i >= 0 and middle < self.speech[i][1]
 
+    def beside(self, a: int, b: int) -> bool:
+        """Words of the narrator's that go with a line of dialogue, before it or after it, in the same sentence."""
+        i = bisect.bisect_right(self._talks, a) - 1
+        gaps = ([self.clean[self.speech[i][1]:a]] if i >= 0 else []) + ([self.clean[b:self.speech[i + 1][0]]] if i + 1 < len(self.speech) else [])
+        return not self.spoken(a, b) and any(len(gap) <= 60 and not re.search(r"[.!?;\n]", gap) for gap in gaps)
+
     def told(self, sentence: dict[str, Any]) -> bool:
         """A sentence of the narrator's: in no line of dialogue."""
         return sentence["kind"] in ("body", "quote") and not self.spoken(sentence["start"], sentence["end"])
@@ -596,8 +602,8 @@ class _Reader:
                 else:
                     i += 1
         if view.speech:
-            fancy = [(a, b) for word in self.words["said"] for _, a, b in places.get(word, ()) if not view.spoken(a, b)]
-            plain = sum(1 for word in self.words["plain"] for _, a, b in places.get(word, ()) if not view.spoken(a, b))
+            fancy = [(a, b) for word in self.words["said"] for _, a, b in places.get(word, ()) if view.beside(a, b)]
+            plain = sum(1 for word in self.words["plain"] for _, a, b in places.get(word, ()) if view.beside(a, b))
             if len(fancy) >= 3 and len(fancy) > 0.6 * (len(fancy) + plain):
                 for a, b in sorted(fancy):
                     self.add("said", a, b)

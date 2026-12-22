@@ -68,13 +68,13 @@ async function check() {
   if (mine !== S.seq || !field()) return;
   if (!seen.ok) return say(seen.error || tr('No se ha podido leer', 'It could not be read'), true);
   say('');
-  const u = units(text), tail = n => { while (n > 0 && /\s/.test(text[n - 1])) n--; return n; }, taken = [];
+  const u = units(text), tail = n => { while (n > 0 && /\s/.test(text[n - 1])) n--; return n; }, taken = [], counts = new Map();
   S.marks = [];
   for (const f of [...seen.findings].sort((x, y) => (y.grade === 'fault') - (x.grade === 'fault') || y.weight - x.weight || x.start - y.start)) {
     const start = u(f.start), end = tail(u(f.end));
     if (end <= start || taken.some(([a, b]) => a < end && start < b)) continue;
     taken.push([start, end]);
-    const key = `${f.id}|${f.quote}|${text.slice(Math.max(0, start - 20), start)}`;
+    const same = `${f.id}|${f.quote}|${text.slice(Math.max(0, start - 20), start)}`, times = (counts.get(same) || 0) + 1, key = `${same}|${times}`; counts.set(same, times);
     if (!S.left.has(key)) S.marks.push({key, start, end, why: f.why, hint: f.hint, strong: f.grade === 'fault', fix: f.fix && {start: u(f.fix.start), end: u(f.fix.end), text: f.fix.text}, line: text.lastIndexOf('\n', start - 1)});
   }
   S.marks.sort((x, y) => x.start - y.start);
