@@ -87,7 +87,7 @@ def test_palette_keep_alive_theme_and_scale(tmp_path, width, monkeypatch):
                 page.goto(base + '/#hub/backups')
                 pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools option')
                 pages.first.wait_for(state='attached')
-                assert {'Resumen', 'Copias', 'Eventos', 'Ajustes'} <= {x.strip() for x in pages.all_text_contents()}
+                assert {'Estado', 'Copias', 'Eventos', 'Ajustes'} <= {x.strip() for x in pages.all_text_contents()}
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
                 assert not errors, errors
             finally:

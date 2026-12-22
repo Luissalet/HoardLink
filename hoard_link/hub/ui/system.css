@@ -233,3 +233,11 @@ dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{b
 .wt-actos{display:flex;gap:4px;justify-content:flex-end;flex-wrap:wrap}.wt-pide{grid-column:2/-1;display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;padding:4px 0}.wt-pide label{flex-basis:100%;color:var(--hoard-tinta-2)}.wt-pide [name=value]{flex:1 1 220px;min-width:0}
 .wt-nada{margin:0;color:var(--hoard-tinta-2)}.wt-agora:not(:empty),.wt-news:not([hidden]){margin-top:22px}
 @media (max-width:760px){.wt-fila{grid-template-columns:44px minmax(0,1fr)}.wt-foto{width:44px;height:32px}.wt-actos{grid-column:1/-1;justify-content:stretch}.wt-actos .h-btn{flex:1 1 auto;min-height:40px}.wt-dice{white-space:normal}}
+/* Lights: small and square, without a halo; focus always seen; what is touched on a phone, at the size of a finger */
+#sys :is(.hub-dot,.hub-tile .hub-dot,.placement-health .hub-dot).hub-dot.hub-dot{width:6px;height:6px;border-radius:2px;box-shadow:none}
+#sys .hub-launch-pic .hub-dot.hub-dot.hub-dot{width:7px;height:7px;border-radius:3px}
+:is(#sys,dialog) select:not(.h-sel):not([multiple]):focus-visible,:is(#sys,dialog) :is(tbody tr,.sm-line,.nt-row,.sr-row,.rule) select:not(.h-sel):not([multiple]):focus-visible{box-shadow:0 0 0 1px var(--hoard-base),0 0 0 3px var(--hoard-acento)}
+#sys .rb{height:18px;padding:0 6px;border-radius:var(--hoard-r1);font:500 var(--hoard-f0)/18px var(--hoard-sans);background:var(--hoard-pasar);color:var(--hoard-tinta-2);opacity:1}#sys .rb.dim{color:var(--hoard-tinta-3);background:none;padding:0 2px}#sys .rb.warn{color:var(--hoard-acento-tinta)}#sys .rb.bad{color:var(--hoard-peligro-tinta)}#sys .rb.info{color:var(--hoard-tinta)}
+@media (max-width:760px){
+ #sys .card .actions>button,#sys .card .app-management>summary{height:40px}#sys .hub-ibtn{width:38px;height:40px}#sys .ht-card .ht-row button.ht-main:not(.h-fila){min-height:40px}
+}
