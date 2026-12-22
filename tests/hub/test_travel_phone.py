@@ -90,12 +90,25 @@ def app(app_id: str, port: int, **family) -> SimpleNamespace:
 def test_every_app_of_the_pc_gets_its_address_once(tmp_path, monkeypatch):
     monkeypatch.delenv("HOARD_TRAVEL_PUBLIC", raising=False)
     monkeypatch.delenv("HOARD_TRAVEL_DOOR", raising=False)
+    monkeypatch.setattr(travel_phone, "_free", lambda port: True)
     apps = [app("writer", 8766), app("people", 5182), app("borges", 8766, absorbed_by={"id": "writer"}), app("hermes", 5221), app("tool", 0)]
     phone = travel_phone.Phone(hub(tmp_path, 8810, apps), tmp_path / "travel", lambda: {"http://127.0.0.1:5221": "https://spark.example.ts.net:5221"})
     config = phone.config("https://pc.example.ts.net")
     assert [(r["app"], r["listen"], r["public"]) for r in config["routes"]] == [
         ("hub", 28810, "https://pc.example.ts.net:8810"), ("people", 25182, "https://pc.example.ts.net:5182"), ("writer", 28766, "https://pc.example.ts.net:8766")]
     assert config["routes"][2]["screen"] and config["home"] and "http://127.0.0.1:5221" in config["also"]
+
+
+def test_a_port_that_windows_keeps_for_itself_is_not_waited_for(tmp_path, monkeypatch):
+    monkeypatch.delenv("HOARD_TRAVEL_PUBLIC", raising=False)
+    monkeypatch.delenv("HOARD_TRAVEL_DOOR", raising=False)
+    monkeypatch.setattr(travel_phone, "_free", lambda port: not 28790 <= port < 28890)
+    phone = travel_phone.Phone(hub(tmp_path, 8810, [app("writer", 8766), app("people", 5182)]), tmp_path / "travel", dict)
+    rows = {r["app"]: r["listen"] for r in phone.config("https://pc.example.ts.net")["routes"]}
+    assert rows == {"hub": 28947, "people": 25182, "writer": 28766}
+    monkeypatch.setattr(travel_phone, "_free", lambda port: False)                 # now they are taken, by the door itself
+    phone._routes = (0.0, {})
+    assert {r["app"]: r["listen"] for r in phone.config("https://pc.example.ts.net")["routes"]} == rows
 
 
 def test_it_opens_closes_and_stays_as_it_was_left(tmp_path, monkeypatch, network):
@@ -125,6 +138,17 @@ def test_it_opens_closes_and_stays_as_it_was_left(tmp_path, monkeypatch, network
             break
         time.sleep(0.1)
     assert str(port) not in json.loads(network.read_text())["web"]
+
+
+def test_the_hub_can_start_with_windows(tmp_path, monkeypatch):
+    monkeypatch.setattr(travel_phone.autostart, "_is_windows", lambda: True)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
+    phone = travel_phone.Phone(hub(tmp_path, 8810, []), tmp_path / "travel", dict)
+    assert phone.view()["login"] == {"can": True, "on": False}
+    done = phone.login(True)
+    script = travel_phone.autostart.script_path().read_text(encoding="utf-8")
+    assert done["ok"] and done["login"]["on"] and "--no-window" in script and "--port" in script and str(tmp_path) in script
+    assert phone.login(False)["login"]["on"] is False
 
 
 def test_a_pc_that_is_not_on_the_network_says_so(tmp_path, monkeypatch, network):

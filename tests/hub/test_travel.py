@@ -382,6 +382,7 @@ def test_a_program_that_stops_says_why(tmp_path, monkeypatch):
     assert travel_node._why("listening\nbye\n") == "listening\nbye"
 
 
+@linux
 def test_out_use_and_back(world):
     trip = world.trip()
     before = (world.notes_dir / "notes.db").read_bytes()

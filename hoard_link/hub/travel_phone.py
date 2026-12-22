@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import socket
 import sys
 import threading
 import time
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..atomic import read_json
-from . import travel_apps, travel_carry as carry, travel_front, travel_serve
+from . import autostart, travel_apps, travel_carry as carry, travel_front, travel_serve
 from .live_map import short_name
 from .travel_state import HUB
 
@@ -45,6 +46,7 @@ class Phone:
         self._stop = threading.Event()
         self._row: dict[str, Any] = {}
         self._routes: tuple[float, dict[str, Any]] = (0.0, {})
+        self._listens: dict[int, int] = {}
 
     # ---------------------------------------------------------------------------------------- what the page sees
     @property
@@ -52,8 +54,8 @@ class Phone:
         return bool((read_json(self.saved, {}) or {}).get("open"))
 
     def view(self) -> dict[str, Any]:
-        row = dict(self._row) if self._thread is not None and self._thread.is_alive() else {}
-        return {"open": self.wanted, "state": row.get("state") or ("closed" if not self.wanted else "opening"), "url": row.get("url") or "", "error": row.get("error"),
+        row, login = dict(self._row) if self._thread is not None and self._thread.is_alive() else {}, autostart.status()
+        return {"login": {"can": login["supported"], "on": login["installed"]}, "open": self.wanted, "state": row.get("state") or ("closed" if not self.wanted else "opening"), "url": row.get("url") or "", "error": row.get("error"),
                 "taken": row.get("taken") or [], "done": row.get("done") or 0, "total": row.get("total") or 0, "reached": row.get("reached"), "phones": row.get("phones") or []}
 
     def set(self, wanted: bool) -> dict[str, Any]:
@@ -64,6 +66,12 @@ class Phone:
             else:
                 self.close(forget=True)
         return {"ok": True, **self.view()}
+
+    def login(self, wanted: bool) -> dict[str, Any]:
+        """The Hub starts, without its window, when the person signs in to Windows: after a restart nobody else brings it back."""
+        config = self.hub.config
+        done = autostart.install(None, extra=["--data-dir", str(config.data_dir), "--port", str(config.port)]) if wanted else autostart.uninstall()
+        return {**self.view(), "ok": bool(done.get("ok")), **({} if done.get("ok") else {"error": str(done.get("error") or "")})}
 
     # ---------------------------------------------------------------------------------------- life
     def start(self) -> None:
@@ -84,6 +92,7 @@ class Phone:
             threading.Thread(target=travel_serve.unpublish, args=(self.ports,), name="hoard-phone-unpublish", daemon=True).start()
 
     def _live(self, stop: threading.Event) -> None:
+        self._listens.clear()
         awake, before = _stay_awake(True), os.environ.get(SWITCHES_ENV)
         if "--remote-debugging-port" not in (before or ""):
             os.environ[SWITCHES_ENV] = f"{before or ''} {WINDOW_SWITCHES}".strip()
@@ -129,7 +138,7 @@ class Phone:
         rig = bool(os.environ.get("HOARD_TRAVEL_PUBLIC"))
 
         def route(app: str, label: str, port: int, **more: Any) -> dict[str, Any]:
-            listen = int(os.environ.get("HOARD_TRAVEL_DOOR") or 20000) + port % 10000
+            listen = self._listen(port)
             return {"app": app, "name": label, "port": port, "listen": listen, "public": f"{name}:{listen if rig else port}", **more}
         port, data = int(self.hub.config.port), Path(self.hub.config.data_dir)
         rows, seen = [route(HUB, "Hoard Hub", port)], {port}
@@ -144,6 +153,14 @@ class Phone:
                   "hub": {"port": port, "token_file": str(data / "mcp-token"), "launch_file": str(data / "hub-ui-launch-token")}}
         self._routes = (time.monotonic(), config)
         return config
+
+    def _listen(self, port: int) -> int:
+        """Where the door waits for the visits of that port: always the same place, or another when Windows or a program has it."""
+        if port not in self._listens:
+            first = int(os.environ.get("HOARD_TRAVEL_DOOR") or 20000) + port % 10000
+            others = (20000 + (port + 137 * n) % 10000 for n in range(1, 60))
+            self._listens[port] = next((p for p in (first, *others) if p not in self._listens.values() and _free(p)), first)
+        return self._listens[port]
 
     async def _open(self, name: str, stop: threading.Event) -> None:
         loop, ended = asyncio.get_running_loop(), asyncio.Event()
@@ -173,6 +190,17 @@ class Phone:
             await travel_front.run(lambda: self._routes[1] or self.config(name), lambda: {"phase": "active", "home": True}, ended)
         finally:
             following.cancel()
+
+
+def _free(port: int) -> bool:
+    with socket.socket() as probe:
+        if os.name != "nt":
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)      # what is left of a door closed a moment ago
+        try:
+            probe.bind(("127.0.0.1", port))
+        except OSError:
+            return False
+    return True
 
 
 def _reached(url: str) -> bool:

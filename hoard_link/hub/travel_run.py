@@ -52,6 +52,9 @@ def _t(es: str, en: str) -> dict[str, str]:
 
 
 def _says(exc: BaseException) -> dict[str, str]:
+    if os.name == "nt" and isinstance(exc, PermissionError) and exc.filename:      # Windows: somebody has that file open
+        name = str(exc.filename).replace("/", "\\").rpartition("\\")[2]
+        return _t(f"otro programa tiene abierto {name}", f"another program has {name} open")
     text = str(exc) or type(exc).__name__
     if " / " in text:
         en, es = text.split(" / ", 1)

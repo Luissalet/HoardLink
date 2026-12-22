@@ -58,7 +58,8 @@ the machine, so the page that asked goes to the address itself.
 **Open to the phone**, on the same page, gives the Hub and every app of the PC an address on the private network without moving
 anything (`travel_phone.py`: the same door, inside the PC's Hub; `POST /api/travel/phone {open}`, `hub_phone_access`). What is opened
 from the phone opens on the phone, never on the PC's screen: the door marks what comes through it (`X-Hoard-Door`). It stays open or
-closed as it was left when the Hub starts again. While it is open the PC does not go to sleep by itself. Writer is seen as on a trip; when it was
+closed as it was left when the Hub starts again. While it is open the PC does not go to sleep by itself. A PC that restarts waits
+for somebody to sign in; `{login: true}` (**Start it with Windows**) brings the Hub back then, without its window. Writer is seen as on a trip; when it was
 already open, the phone offers to close it, as the person would, and open it again.
 
 ## Paths

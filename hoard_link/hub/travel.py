@@ -531,7 +531,7 @@ class TravelFacet(Facet):
         if what in ("prepare", "go"):
             return self.begin(what, body)
         if what == "phone":
-            return self.phone.set(body.get("open") is not False)
+            return self.phone.login(body["login"]) if isinstance(body.get("login"), bool) else self.phone.set(body.get("open") is not False)
         if what == "window":
             return self.show_window()
         if what == "return":
@@ -561,8 +561,9 @@ class TravelFacet(Facet):
                                                           "start of each app. The trip itself is started by the person, on the Hub's page.",
              "inputSchema": {"type": "object", "properties": {"apps": apps}, "additionalProperties": False}},
             {"name": "hub_phone_access", "description": "Use this PC from the phone, moving nothing: whether the Hub and the apps have their address on the person's private network "
-                                                        "(Tailscale), and which. With open: true or false, open it or close it. Keywords: móvil, desde fuera, acceso remoto.",
-             "inputSchema": {"type": "object", "properties": {"open": {"type": "boolean"}}, "additionalProperties": False}},
+                                                        "(Tailscale), and which. With open: true or false, open it or close it; with login, whether the Hub starts when the person "
+                                                        "signs in to Windows. Change them only when the person asks. Keywords: móvil, desde fuera, acceso remoto.",
+             "inputSchema": {"type": "object", "properties": {"open": {"type": "boolean"}, "login": {"type": "boolean"}}, "additionalProperties": False}},
         ]
 
     def handlers(self) -> dict[str, Any]:
@@ -572,7 +573,8 @@ class TravelFacet(Facet):
         def phone(args: dict[str, Any]) -> dict[str, Any]:
             if self.home is not None:
                 return {"ok": False, "error": "travelling"}
-            return self.phone.set(bool(args["open"])) if "open" in (args or {}) else {"ok": True, **self.phone.view()}
+            done = self.phone.login(bool(args["login"])) if "login" in (args or {}) else {"ok": True, **self.phone.view()}
+            return self.phone.set(bool(args["open"])) if done["ok"] and "open" in (args or {}) else done
         return {"hub_travel_status": lambda _a: self.look(), "hub_phone_access": phone,
                 "hub_travel_plan": lambda a: self.plan(str(a.get("node") or ""), bool(a.get("fresh"))) if self.home is None else {"ok": False, "error": "travelling"},
                 "hub_travel_prepare": lambda a: strip(self.begin("prepare", a or {})) if self.home is None else {"ok": False, "error": "travelling"}}

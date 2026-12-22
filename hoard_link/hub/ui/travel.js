@@ -54,7 +54,9 @@
       ${url ? `<span><a href="${esc(url)}" target="_blank" rel="noopener">${esc(shown)}</a>${from ? '' : `<button type="button" class="h-btn h-btn-0 h-btn-s" data-do="copy-phone">${tr('Copiar', 'Copy')}</button>`}</span>` : ''}${state ? `<span>${state}</span>` : ''}
       ${last && !last.online && !from ? `<span>${esc(device(last.name))}, ${tr('sin entrar en Tailscale desde el', 'not on Tailscale since')} ${day(last.seen)}. ${tr('Abre Tailscale en el móvil y entra.', 'Open Tailscale on the phone and sign in.')}</span>` : ''}
       ${p.taken?.length ? `<span class="vj-mal">${tr('Sin dirección: ', 'No address: ')}${p.taken.map(t => `${esc(t.app)} (${tr('puerto', 'port')} ${t.port})`).join(', ')}</span>` : ''}
-      <span>${tr('Mientras esté abierto, el PC no se duerme solo.', 'While it is open, the PC does not go to sleep by itself.')}</span></div>${from ? '' : `<button type="button" class="h-btn" data-do="phone-off" ${S.sent ? 'disabled' : ''}>${tr('Cerrar', 'Close')}</button>`}</section>`;
+      <span>${tr('Mientras esté abierto, el PC no se duerme solo.', 'While it is open, the PC does not go to sleep by itself.')}</span>
+      ${!p.login?.can ? '' : p.login.on ? `<span>${tr('Si Windows se reinicia, el Hub vuelve cuando alguien entre en la sesión.', 'If Windows restarts, the Hub comes back when somebody signs in.')}</span>`
+        : `<span>${tr('Si Windows se reinicia, el Hub no vuelve solo.', 'If Windows restarts, the Hub does not come back by itself.')}<button type="button" class="h-btn h-btn-0 h-btn-s" data-do="login" ${S.sent ? 'disabled' : ''}>${tr('Arrancarlo con Windows', 'Start it with Windows')}</button></span>`}</div>${from ? '' : `<button type="button" class="h-btn" data-do="phone-off" ${S.sent ? 'disabled' : ''}>${tr('Cerrar', 'Close')}</button>`}</section>`;
   }
 
   // ---------------------------------------------------------------------------------------------- choosing
@@ -220,7 +222,7 @@
     else if (what === 'off') { const r = await api('/api/travel/power-off', {}); if (!r.ok) return fail(r); S.off = Date.now() + (r.in_s || 30) * 1000; draw(); clearInterval(S.count); S.count = setInterval(() => { const n = document.getElementById('vj-off'); if (n) n.textContent = Math.max(0, Math.ceil((S.off - Date.now()) / 1000)); }, 500); }
     else if (what === 'stay') { const r = await api('/api/travel/power-cancel', {}); if (!r.ok) return fail(r); clearInterval(S.count); S.off = 0; draw(); }
     else if (what === 'wake') { S.sent = true; const r = await api('/api/travel/wake', {}); S.sent = false; S.said = r.ok ? tr('Orden enviada. En un par de minutos estará en la pantalla de entrada.', 'Sent. In a couple of minutes it will be at the sign-in screen.') : L(r.error); draw(); }
-    else if (what === 'phone' || what === 'phone-off') { S.sent = true; draw(); const r = await api('/api/travel/phone', {open: what === 'phone'}); S.sent = false; if (!r.ok) return fail(r); await look(); every(); }
+    else if (what === 'phone' || what === 'phone-off' || what === 'login') { S.sent = true; draw(); const r = await api('/api/travel/phone', what === 'login' ? {login: true} : {open: what === 'phone'}); S.sent = false; if (!r.ok) return fail(r); await look(); every(); }
     else if (what === 'again') { S.plan = null; draw(); await plan(true); draw(); every(); }
     else if (what === 'copy' || what === 'copy-phone') { try { await navigator.clipboard.writeText(what === 'copy' ? S.v.url : S.v.phone.url); e.textContent = tr('Copiada', 'Copied'); setTimeout(() => { e.textContent = tr('Copiar', 'Copy'); }, 1800); } catch (_) { /* the address is on screen */ } }
   }
