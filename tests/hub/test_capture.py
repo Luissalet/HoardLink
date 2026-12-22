@@ -108,6 +108,25 @@ def test_one_receipt_is_a_paper_an_expense_and_an_object_with_its_warranty(house
     assert {e["to"] if e["from"] == done["placed"][2]["uri"] else "" for e in hub.facet("refs").around(done["placed"][2]["uri"])["edges"]} >= {paper}
 
 
+def test_the_photo_of_a_phone_that_keeps_heic_is_read_and_kept_as_a_jpeg(house, tmp_path):
+    heif = pytest.importorskip("pillow_heif")
+    from PIL import Image
+    _hub, facet = house
+    heif.register_heif_opener()
+    img, exif = Image.new("RGB", (320, 200), "white"), Image.Exif()
+    exif[0x0110], exif[0x0132] = "Phone 9", "2026:12:20 18:03:11"
+    photo = tmp_path / "IMG_7001.HEIC"
+    img.save(photo, "HEIF", exif=exif.tobytes())
+    facet.said["IMG_7001.jpg"] = bank.RECEIPT_WASHER.replace("\t", "\n").replace("# ", "")
+    entry = facet.add({"files": [{"name": photo.name, "type": "image/heic", "data": photo.read_bytes()}], "wait": 10})["entries"][0]
+    row = facet._row(entry["id"])
+    assert (entry["what"], entry["type"]) == ("paper", "image/jpeg") and row["name"] == "IMG_7001.jpg" and (facet.folder / entry["id"] / "IMG_7001.HEIC").is_file()
+    assert capture_read.image_facts(row["path"], row["name"])["taken"] == "2026-12-20 18:03:11"
+    assert facet.add({"path": str(photo), "wait": 10})["entries"][0]["type"] == "image/jpeg" and photo.is_file()
+    voice = facet.add({"files": [{"name": "Nota de voz 03.12.weba", "type": "audio/webm", "data": b"\x1aE\xdf\xa3 nothing"}], "wait": 10})["entries"][0]
+    assert voice["title"].startswith("Nota de voz, ") and "weba" not in voice["title"]
+
+
 def test_the_same_yes_three_times_goes_alone_and_undo_asks_again(house, tmp_path):
     hub, facet = house
     pages = [u for u in bank.PAGES if "diariodelnorte" in u]

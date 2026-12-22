@@ -28,6 +28,7 @@ from ..text import fold
 from ..web import meta
 
 MAX_TEXT = 60_000
+_HEIC = (b"heic", b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1")
 _URL = re.compile(r"https?://[^\s<>\"'»)]+", re.I)
 _SHOT_NAME = re.compile(r"(?i)screen ?-?_?shot|captura|pantallazo|snip|^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d")
 #: Sides of common screens (the long one, in pixels), to know a screenshot without a name.
@@ -71,6 +72,29 @@ def single_url(text: str) -> tuple[str, str]:
         return "", ""
     rest = " ".join(text.replace(found[0], " ").split()).strip(" :-–—")
     return (found[0].rstrip(".,;"), rest) if len(rest.split()) <= 25 else ("", "")
+
+
+def as_jpeg(path: str, folder: Path, name: str) -> Optional[Path]:
+    """The photo of a phone that keeps them as HEIC, as a JPEG in ``folder`` with its date and its place: hardly anything else
+    draws or reads the other. None when it is not one, or this computer cannot open it (``pillow-heif`` is optional)."""
+    try:
+        with open(path, "rb") as fh:
+            head = fh.read(12)
+        if head[4:8] != b"ftyp" or head[8:12] not in _HEIC:
+            return None
+        import pillow_heif
+        from PIL import Image
+        pillow_heif.register_heif_opener()
+        out = folder / f"{Path(name).stem or 'foto'}.jpg"
+        with Image.open(path) as img:
+            keep = {k: img.info[k] for k in ("exif", "icc_profile") if img.info.get(k)}
+            folder.mkdir(parents=True, exist_ok=True)
+            img.convert("RGB").save(out, "JPEG", quality=92, **keep)
+        return out
+    except ImportError:
+        return None
+    except Exception:  # noqa: BLE001 - a broken photo is read as it came
+        return None
 
 
 def image_facts(path: str, name: str) -> dict[str, Any]:
@@ -339,7 +363,7 @@ def _sniffed(path: str, name: str) -> str:
     if head[:4] == b"RIFF":
         return {b"WAVE": "audio/wav", b"WEBP": "image/webp"}.get(head[8:12], "")
     if head[4:8] == b"ftyp":
-        return "image/heic" if head[8:12] in (b"heic", b"heix", b"mif1") else "audio/m4a" if head[8:12] == b"M4A " else "video/mp4"
+        return "image/heic" if head[8:12] in _HEIC else "audio/m4a" if head[8:12] == b"M4A " else "video/mp4"
     if head[:4] == b"\x1aE\xdf\xa3":
         return "video/webm"
     if head and b"\x00" not in head:

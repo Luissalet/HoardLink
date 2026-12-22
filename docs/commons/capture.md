@@ -69,7 +69,8 @@ In a page of the Hub: `import {capture, open, count} from '/ui/capture.js'`, or 
 
 ## How it decides
 
-1. **Reading** (`capture_read.py`). Documents with the light readers; photos, screenshots and scans with Kafka's OCR; recordings
+1. **Reading** (`capture_read.py`). Documents with the light readers; photos, screenshots and scans with Kafka's OCR (a phone's HEIC is first made a JPEG with its date and
+   its place, with the optional `pillow-heif`; the original stays); recordings
    with Boltagon, on the card or on the processor, with the names of the person's characters as words to expect; addresses by what the page says of itself (its JSON-LD and metadata). No model.
 2. **Sorting** (`capture_sort.py`). Signs with a weight that add up as independent evidence, on text without accents and with
    optional spaces, because a photo loses them. Each guess keeps the words that say so, and the amounts, dates, names and numbers.

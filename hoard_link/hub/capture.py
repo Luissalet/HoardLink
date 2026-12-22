@@ -38,7 +38,7 @@ from . import capture_sort as S
 from . import capture_ways as W
 from . import contract
 from .capture_model import ask_model
-from .capture_read import Reader, Reading
+from .capture_read import Reader, Reading, as_jpeg
 from .capture_show import app_label, day, does, facts_of
 from .facets import Facet, Reply, Request, deny_anonymous
 
@@ -302,6 +302,10 @@ class CaptureFacet(Facet):
         row = self._row(id_)
         if row is None:
             return
+        plain = as_jpeg(row["path"], self.folder / id_, row["name"]) if row["path"] else None
+        if plain is not None:                                            # the original stays where it is
+            self._set(id_, path=str(plain), name=plain.name, mime="image/jpeg", own=1, bytes=plain.stat().st_size, title="" if row["title"] == row["name"] else row["title"])
+            row = self._row(id_)
         type_ = "audio/webm" if row["name"].lower().endswith(".weba") else fm.type_of_file(row["name"]) if row["name"] else ""
         if row["mime"].startswith("audio/") and not type_.startswith("audio/"):      # a voice note recorded by a browser
             type_ = "audio/" + row["mime"][6:].removeprefix("x-")
@@ -314,6 +318,10 @@ class CaptureFacet(Facet):
             taken = str(reading.facts.get("taken") or "")[:10]
             title = {"es": "Foto del ", "en": "Photo, "}[self.lang] + day(taken, self.lang) if len(taken) == 10 and not reading.facts.get("screenshot") else \
                 {"es": "Captura del ", "en": "Screenshot, "}[self.lang] + day(date.fromtimestamp(row["at"]).isoformat(), self.lang)
+            for g in guesses:
+                g.title = title if g.title == row["name"] else g.title
+        elif reading.form == "audio" and title == row["name"]:            # nothing could be heard: when it was said
+            title = f"{ {'es': 'Nota de voz', 'en': 'Voice note'}[self.lang] }, {datetime.fromtimestamp(row['at']):%H:%M}".replace(", 0", ", ")
             for g in guesses:
                 g.title = title if g.title == row["name"] else g.title
         title = title[:300]

@@ -55,7 +55,7 @@ def test_what_a_phone_keeps_without_a_connection_goes_up_once(line, browser, tmp
     page.click(".cap-manda")
     page.wait_for_selector("[data-q] >> text=Sube al volver la conexión")
     page.set_input_files("[data-f=file]", _photo(tmp_path, facet, "IMG_77.jpg"))
-    page.wait_for_selector("[data-q] >> text=IMG_77.jpg")
+    page.wait_for_selector("[data-q] >> text=IMG_77")
     # What the phone's Share does: it opens the page with a form.
     page.evaluate("""(url) => { const f = document.createElement('form'); f.method = 'post'; f.action = '/capture/share'; f.enctype = 'multipart/form-data';
         for (const [n, v] of [['title', 'Faros'], ['text', url]]) { const i = document.createElement('input'); i.name = n; i.value = v; f.append(i); }

@@ -129,7 +129,7 @@ function rowOf(e, i) {
 }
 // What this device keeps until there is a connection: it is not in the Hub yet.
 function queuedRow(r) {
-  return `<li class="cap-f" data-q="${esc(r.id)}"><div class="cap-l"><span class="cap-mini cap-ic">${icon('moon')}</span><span class="cap-t"><b>${esc(r.title || tr('Algo compartido', 'Something shared'))}</b><small>${r.error ? `<span class="h-error">${esc(r.error)}</span>` : tr('Sube al volver la conexión', 'It goes up when the connection is back')}</small></span><small class="cap-h">${esc(when(r.at / 1000))}</small>${r.error ? `<button type="button" class="h-btn h-btn-s" data-a="resend">${tr('Reintentar', 'Try again')}</button>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="unsend" aria-label="${tr('Quitar', 'Remove')}" title="${tr('Quitar', 'Remove')}">${icon('x')}</button></div></li>`;
+  return `<li class="cap-f" data-q="${esc(r.id)}"><div class="cap-l"><span class="cap-mini cap-ic">${icon('moon')}</span><span class="cap-t"><b>${esc(String(r.title || '').replace(/\.(weba|m4a|ogg|heic|heif|jpe?g|png|webp|pdf)$/i, '') || tr('Algo compartido', 'Something shared'))}</b><small>${r.error ? `<span class="h-error">${esc(r.error)}</span>` : tr('Sube al volver la conexión', 'It goes up when the connection is back')}</small></span><small class="cap-h">${esc(when(r.at / 1000))}</small>${r.error ? `<button type="button" class="h-btn h-btn-s" data-a="resend">${tr('Reintentar', 'Try again')}</button>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s" data-a="unsend" aria-label="${tr('Quitar', 'Remove')}" title="${tr('Quitar', 'Remove')}">${icon('x')}</button></div></li>`;
 }
 function detail(e) {
   const edit = (e.facts || []).filter(f => ['amount', 'price', 'due', 'date'].includes(f.key)), rest = (e.facts || []).filter(f => !edit.includes(f)), p = e.places || [], off = S.off[e.id] || {}, set = S.set[e.id] || {};
@@ -236,7 +236,7 @@ async function voice(b) {
   b.setAttribute('aria-pressed', 'true'); b.setAttribute('aria-label', tr('Parar y guardar', 'Stop and keep'));
   recorder.onstop = () => {
     clearInterval(tick); stream.getTracks().forEach(t => t.stop()); text.placeholder = hint; b.removeAttribute('aria-pressed'); b.setAttribute('aria-label', tr('Grabar una nota de voz', 'Record a voice note')); const type = recorder.mimeType.split(';')[0]; recorder = null;
-    if (Date.now() - t0 > 700) capture([new File(parts, `Nota de voz ${new Date().toLocaleTimeString('es-ES').replace(/:/g, '')}.${{'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg'}[type] || 'weba'}`, {type})], 'voice');
+    if (Date.now() - t0 > 700) capture([new File(parts, `${tr('Nota de voz', 'Voice note')} ${new Date().toTimeString().slice(0, 5).replace(':', '.')}.${{'audio/webm': 'weba', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg'}[type] || 'weba'}`, {type})], 'voice');
   };
   recorder.start(1000);
 }
