@@ -16,14 +16,15 @@ def quiet_server(monkeypatch):
     monkeypatch.setattr(hub_server, "AgoraHTTP", lambda: idle)
 
 
-def test_a_second_hub_cannot_take_the_same_port(quiet_server):
-    first = hub_server._HubServer(("127.0.0.1", 0), hub_server._HubHandler, None)
+def test_a_second_hub_cannot_take_the_same_port(quiet_server, tmp_path):
+    hub = SimpleNamespace(config=SimpleNamespace(data_dir=str(tmp_path)))
+    first = hub_server._HubServer(("127.0.0.1", 0), hub_server._HubHandler, hub)
     try:
         with pytest.raises(OSError):
-            hub_server._HubServer(first.server_address, hub_server._HubHandler, None)
+            hub_server._HubServer(first.server_address, hub_server._HubHandler, hub)
     finally:
         first.server_close()
-    again = hub_server._HubServer(first.server_address, hub_server._HubHandler, None)
+    again = hub_server._HubServer(first.server_address, hub_server._HubHandler, hub)
     again.server_close()
 
 
