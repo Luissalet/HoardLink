@@ -152,6 +152,7 @@ def test_the_tray_keeps_what_is_dropped_on_it(world):
     page.mouse.down()
     page.mouse.move(box["x"] + 60, box["y"] + 40, steps=4)
     page.locator("hoard-gestures .bandeja").wait_for()
+    page.wait_for_function("!document.querySelector('hoard-gestures').shadowRoot.querySelector('.bandeja').getAnimations().length")   # it comes up from below
     page.mouse.move(640, 770, steps=6)
     page.mouse.up()
     page.locator("hoard-gestures .pz").wait_for()
@@ -166,8 +167,11 @@ def test_on_a_phone_a_long_press_looks_and_the_tray_stands_on_the_app_bar(world)
         "addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<nav style=\"position:fixed;inset:auto 0 0;height:60px\">Hoy</nav>'))"), tray=world.tray)
     page = phone.page
     expect(page.locator("hoard-gestures .asa")).to_be_visible()
-    box = page.locator("hoard-gestures .bandeja").bounding_box()
-    assert round(box["y"] + box["height"]) == 740
+    page.wait_for_function("getComputedStyle(document.documentElement).getPropertyValue('--hoard-copilot-bottom').trim() === '70px'")   # the button measures the bar first
+    page.wait_for_timeout(100)
+    box, key = page.locator("hoard-gestures .bandeja").bounding_box(), page.locator(".hoard-copilot-toggle").bounding_box()
+    assert round(box["y"] + box["height"]) == round(key["y"] + key["height"]) == 730                                     # both over the bar, which starts at 740
+    assert round(box["x"] + box["width"]) == round(key["x"])                                                            # and as one piece
     spot = page.locator("li >> nth=0").bounding_box()
     cdp = context.new_cdp_session(page)
     cdp.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [{"x": spot["x"] + 40, "y": spot["y"] + 8}]})
