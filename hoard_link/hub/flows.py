@@ -89,6 +89,17 @@ def never_arrived(error: str) -> bool:
     return any(word in low for word in NEVER_ARRIVED)
 
 
+def _said(answer: dict[str, Any]) -> str:
+    """Why an app did not do it, in words: its error, or the sentence beside it when the error is only a code word."""
+    error = answer.get("error") or answer.get("code") or ""
+    if isinstance(error, dict):
+        error = error.get("message") or error.get("error") or error.get("code") or ""
+    more = next((str(answer[k]) for k in ("message", "detail", "hint", "reason", "note") if isinstance(answer.get(k), str) and answer[k].strip()), "")
+    if more and not re.search(r"\s", str(error).strip()) and more != error:
+        return f"{error}: {more}" if error else more
+    return str(error or "failed")
+
+
 def substitute(value: Any, results: dict[str, Any]) -> Any:
     """``{"$result": id}`` replaced by that step's confirmed result, anywhere in ``value``."""
     if isinstance(value, dict):
@@ -253,13 +264,13 @@ class FlowsFacet(Facet):
             if isinstance(status, int) and status >= 500:
                 # A server error can describe a failure *after* a write, even "not found" or "invalid".
                 return None, prefix + "delivery outcome unknown"
-            return None, (prefix + str(res.get("error") or res.get("code") or "failed"))[:300]
+            return None, (prefix + _said(res))[:300]
         inner = _unwrap(res.get("result"))
         if isinstance(inner, dict) and (inner.get("outcome_unknown") or inner.get("submission_unknown")):
             return None, "delivery outcome unknown"
         if isinstance(inner, dict) and inner.get("ok") is False and inner.get("status") not in ("failed", "pending"):
             # The receiver answered and refused it ({ok: false}): nothing was done, it can be sent again.
-            return None, ("refused: " + str(inner.get("error") or inner.get("code") or "failed"))[:300]
+            return None, ("refused: " + _said(inner))[:300]
         return inner, None
 
     def _accepts(self, app: str, tool: str, schemas: dict[str, Any]):

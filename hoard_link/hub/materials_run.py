@@ -48,6 +48,30 @@ def clean_name(text: str) -> str:
     return re.sub(r'[<>:|?*/\\"\x00-\x1f]+', " ", text).strip()[:100] or "material"
 
 
+def read_text(path: str) -> str:
+    """A text file as it was written: UTF-8 (with or without its mark), UTF-16 with its mark, or the Windows one."""
+    with open(path, "rb") as fh:
+        raw = fh.read()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", "replace")
+    try:
+        return raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace")
+
+
+def named_by(record: Any, type_: str) -> dict[str, Any]:
+    """The title a loose record gives itself and, for a passage, the thing it was taken from."""
+    if not isinstance(record, dict) or fm.split_type(type_)[0] in ("table", "data"):
+        return {}
+    title = next((record[k] for k in ("title", "name") if isinstance(record.get(k), str) and record[k].strip()), "")
+    out: dict[str, Any] = {"title": " ".join(title.split())[:200]} if title else {}
+    ref = fm.parse_uri(record.get("uri")) if type_.startswith("quote") else None
+    if ref is not None:
+        out["origin"] = {"uri": ref.uri, "title": title, **({"revision": str(record["revision"])} if record.get("revision") else {})}
+    return out
+
+
 def file_revision(path: str) -> str:
     try:
         info = os.stat(path)
@@ -184,8 +208,16 @@ class Runner:
             path = os.path.abspath(os.path.expanduser(str(args["path"])))
             if not os.path.isfile(path):
                 return None, "that file is not there"
-            return {"path": path, "type": kind if "/" in kind else fm.type_of_file(path), "title": args.get("title") or os.path.splitext(os.path.basename(path))[0],
-                    "name": os.path.basename(path), "revision": file_revision(path)}, ""
+            type_ = kind if "/" in kind else fm.type_of_file(path)
+            start = {"path": path, "type": type_, "title": args.get("title") or os.path.splitext(os.path.basename(path))[0],
+                     "name": os.path.basename(path), "revision": file_revision(path)}
+            if type_.endswith("/json") and os.path.getsize(path) < 2_000_000:   # a record says its own name, and a passage where it is from
+                try:
+                    record = json.loads(read_text(path))
+                except ValueError:
+                    record = None
+                start.update({k: v for k, v in named_by(record, type_).items() if k != "title" or not args.get("title")})
+            return start, ""
         if args.get("text"):
             text = str(args["text"])
             marked = re.search(r"^(#{1,6} |[-*] |\d+\. )|\*\*|\[.+\]\(", text, re.M)
@@ -199,7 +231,8 @@ class Runner:
         if isinstance(args.get("json"), (dict, list)):
             if "/" not in kind:
                 return None, "json needs its type, such as expense/json"
-            return {"json": args["json"], "type": kind, "title": args.get("title") or "", "revision": ""}, ""
+            start = {"json": args["json"], "type": kind, "title": "", "revision": "", **named_by(args["json"], kind)}
+            return {**start, **({"title": args["title"]} if args.get("title") else {})}, ""
         return None, "uri, path, text, url or json is required"
 
     def launch(self, flow_id: str, confirm: Optional[list[str]] = None) -> None:
@@ -362,7 +395,7 @@ class Runner:
         if error is not None:
             from .flows import never_arrived
             self.facet.record(args["step"], False, (time.perf_counter() - started) * 1000, error)
-            if never_arrived(error) or error.startswith("refused:"):
+            if never_arrived(error) or error.startswith("refused:") or "module_disabled" in error:
                 return {"status": "failed", "error": error, "retryable": True}
             return {"status": "lost", "error": error}
         return self._collect(flow, step, held, answer, started, mark)
@@ -458,6 +491,11 @@ class Runner:
                 raise NoMaterial(f"{held.get('title') or held['uri']}: {got.get('error') or 'could not be taken out'}")
         type_ = got.get("type") or args["takes"]
         name = got.get("name") or (os.path.basename(got["path"]) if got.get("path") else f"{clean_name(title)}.{fm.suffix_of(type_)}")
+        written = {"quote": "text/markdown", "code": "text/plain"}.get(fm.split_type(type_)[0])
+        if written and "path" in marks and entry["types"] and not any(fm.split_type(t)[0] == fm.split_type(type_)[0] for t in entry["types"]):
+            # A passage or a program where a text is asked: the tool gets a text file, not a record or an extension it does not read.
+            got = {"text": self._text(got, type_) or ""}
+            type_, name = written, f"{os.path.splitext(name)[0]}.{fm.suffix_of(written)}"
         known.update(type=type_, format=fm.split_type(type_)[1], name=name)
         if "path" in marks:
             known["path"] = got.get("path") or self.facet.save(flow["flow_id"], name, fm.raw_bytes(got))
@@ -476,12 +514,17 @@ class Runner:
 
     @staticmethod
     def _text(got: dict[str, Any], type_: str) -> Optional[str]:
-        if got.get("path"):
-            with open(got["path"], encoding="utf-8-sig", errors="replace") as fh:
-                return fh.read()
-        if got.get("text") is not None:
-            return got["text"]
         body = got.get("json")
+        if got.get("path"):
+            text = read_text(got["path"])
+            if not type_.startswith("quote"):
+                return text
+            try:
+                body = json.loads(text)
+            except ValueError:
+                return text
+        elif got.get("text") is not None:
+            return got["text"]
         if body is None:
             return got.get("url")
         if type_.startswith("quote") and isinstance(body, dict) and body.get("text"):
@@ -529,7 +572,7 @@ class Runner:
                 uri = fm.uri_of(app, give["kind"], found) if found not in (None, "") else None
             ref = fm.parse_uri(uri)
             if ref is None:
-                raise NoMaterial(f"{tool} answered, but its answer has no {give['kind']} at {give.get('id') or give.get('uri')}")
+                raise NoMaterial(self._nothing(answer, tool, give["kind"], give.get("id") or give.get("uri")))
             row = self.facet.look(ref.uri, fresh=True) or {}
             return {"uri": row.get("uri") or ref.uri, "app": ref.app, "kind": ref.kind, "id": ref.id, "origin": self._origin(held),
                     "type": row.get("type") or self.facet.registry().type_of_kind(ref.app, ref.kind),
@@ -560,8 +603,15 @@ class Runner:
             got[place] = value
             break
         else:
-            raise NoMaterial(f"{tool} answered, but its answer has no {give['type']}")
+            raise NoMaterial(self._nothing(answer, tool, give["type"], next((give[p] for p in ("path", "text", "url", "json") if give.get(p)), "")))
         return self._material(flow, got, held)
+
+    @staticmethod
+    def _nothing(answer: Any, tool: str, what: str, where: Any) -> str:
+        """The app did its part and made nothing: what it says about it, or where the result was expected."""
+        said = answer if isinstance(answer, dict) else {}
+        why = next((" ".join(str(said[k]).split()) for k in ("message", "error", "note", "hint", "reason", "detail", "warning") if isinstance(said.get(k), str) and said[k].strip()), "")
+        return why[:300] if re.search(r"\s", why) else f"{tool} answered{f' «{why}»' if why else ''}, but its answer has no {what} at {where}"
 
     @staticmethod
     def _origin(held: dict[str, Any]) -> Optional[dict[str, Any]]:

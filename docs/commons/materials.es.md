@@ -133,6 +133,8 @@ Una presentación, un capítulo, una factura, un modelo 3D, una reunión. No son
 | `$project` | proyecto compartido, si lo hay |
 | `$lang` | `es` o `en` |
 
+A la herramienta le llega lo que sabe leer: una cita o un programa donde se pide texto van como fichero de texto (`.md`, `.txt`), no como JSON ni con una extensión que rechace. Un registro suelto (`contact/json`, `product/json`…) pone el título que él mismo trae en `title` o `name`, y una cita suelta, el `$origin` de su `uri`. Si la herramienta contesta que no ha hecho nada, se enseña lo que diga en `message`, `error`, `note` o `hint`: escríbelo para una persona.
+
 **`gives`.** Un objeto (o una lista si salen varias cosas; la primera es la principal):
 
 - Una cosa de la app: `{"kind": "deck", "id": "deck.id"}` o `{"kind": "deck", "uri": "uri"}`.

@@ -428,3 +428,71 @@ def test_the_list_is_fast_with_many_things(family):
     assert first["total"] == 6000 and first["took_ms"] < 300
     every = facet.things(limit=5000)
     assert len(every["things"]) == 5000 and every["version"] == facet.things(limit=5000)["version"] and every["took_ms"] < 1500
+
+
+# ---- what reaches the tool ---------------------------------------------------------------------------------------------------
+
+DESK = {"v": 1, "things": [{"kind": "note", "type": "text", "label": {"es": "Nota", "en": "Note"}, "formats": ["text/markdown"]}],
+        "accepts": [{"type": ["text/plain", "text/markdown"], "tool": "note_file", "args": {"path": "$path", "title": "$title?"}, "gives": {"kind": "note", "id": "id"},
+                     "does": {"es": "Guarda la nota", "en": "Keeps the note"}},
+                    {"type": "contact/json", "tool": "card_make", "args": {"name": "$title", "card": "$json"}, "gives": {"kind": "note", "id": "id"},
+                     "does": {"es": "Guarda la ficha", "en": "Keeps the card"}},
+                    {"type": "quote/json", "tool": "cite", "args": {"origin": "$origin", "text": "$text"}, "gives": {"kind": "note", "id": "id"},
+                     "does": {"es": "Guarda la cita", "en": "Keeps the quote"}}]}
+
+
+def _desk(add):
+    app = add("desk", DESK)
+
+    def keep(args):
+        n = str(len(app.things) + 1)
+        app.put("note", n, args.get("title") or args.get("name") or "x", Path(args["path"]).read_text(encoding="utf-8") if args.get("path") else args.get("text") or "")
+        return {"id": n}
+    app.handlers = {"note_file": keep, "card_make": keep, "cite": keep}
+    return app
+
+
+def _done(hub, **args):
+    facet = hub.facet("materials")
+    begun = facet.runner.convert(args)
+    return facet.runner.wait(begun["id"], 20) if begun.get("id") else begun
+
+
+def test_a_loose_record_says_its_name_and_where_it_is_from(family, tmp_path):
+    add, new_hub = family
+    desk, hub = _desk(add), new_hub()
+    card, quote_ = tmp_path / "x1.json", tmp_path / "x2.json"
+    card.write_text(json.dumps({"name": "Begoña Muñoz"}), encoding="utf-8")
+    quote_.write_text(json.dumps({"uri": "hoard://reader/article/1", "title": "El adobe", "text": "La cal deja pasar el vapor."}), encoding="utf-8")
+    assert _done(hub, path=str(card), type="contact/json", to="desk")["state"] == "done"
+    assert desk.calls[-1][1]["name"] == "Begoña Muñoz"
+    assert _done(hub, path=str(quote_), type="quote/json", route="quote/json>quote/json>desk:cite")["state"] == "done"
+    assert desk.calls[-1][1]["origin"]["uri"] == "hoard://reader/article/1" and desk.calls[-1][1]["text"].startswith("La cal deja pasar el vapor.")
+
+
+def test_a_passage_goes_as_text_where_a_text_is_asked(family, tmp_path):
+    add, new_hub = family
+    desk, hub = _desk(add), new_hub()
+    quote_ = tmp_path / "pasaje.json"
+    quote_.write_text(json.dumps({"title": "El adobe", "text": "La cal deja pasar el vapor."}), encoding="utf-8")
+    assert _done(hub, path=str(quote_), type="quote/json", route="quote/json>quote/json>desk:note_file")["state"] == "done"
+    sent = desk.calls[-1][1]["path"]
+    assert sent.endswith(".md") and desk.things[("note", "1")]["body"] == "La cal deja pasar el vapor.\n\n(El adobe)"
+    code = tmp_path / "agua.py"
+    code.write_text("print(1)\n", encoding="utf-8")
+    assert _done(hub, path=str(code), route="code/text>code/text>desk:note_file")["state"] == "done" and desk.calls[-1][1]["path"].endswith("agua.txt")
+    assert not fm.fits("code/zip", "text") and fm.fits("code/text", "text")
+
+
+def test_what_the_app_says_is_what_the_person_reads(family, tmp_path):
+    add, new_hub = family
+    desk, hub = _desk(add), new_hub()
+    old = tmp_path / "vieja.txt"
+    old.write_bytes("Peñaranda".encode("cp1252"))
+    desk.handlers["note_file"] = lambda args: {"id": "", "message": "Esa nota no trae nada que guardar."}
+    got = _done(hub, path=str(old), to="desk")
+    assert got["state"] == "failed" and got["error"] == "Esa nota no trae nada que guardar."
+    desk.handlers["note_file"] = lambda args: {"ok": False, "error": "failed", "message": "Aquí no hay vídeo."}
+    assert _done(hub, path=str(old), to="desk")["error"] == "refused: failed: Aquí no hay vídeo."
+    from hoard_link.hub.materials_run import read_text
+    assert read_text(str(old)) == "Peñaranda"

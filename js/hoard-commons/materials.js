@@ -47,7 +47,7 @@ const same = (have, want) => {
 /** Whether a material `have` can go where `want` is asked, as it is or by kinship. */
 export function fits(have, want) {
   if (same(have, want)) return true;
-  const ways = [...(KIN[have] ?? []), ...(String(have).includes("/") ? KIN[String(have).split("/")[0]] ?? [] : [])];
+  const ways = [...(KIN[have] ?? []), ...(/\/(?!zip$)/.test(String(have)) ? KIN[String(have).split("/")[0]] ?? [] : [])];   // a folder of code is not a text
   return ways.some((w) => same(w, want));
 }
 export const typeOfFile = (name) => EXTENSIONS[path.extname(String(name)).toLowerCase().slice(1)] ?? "data";

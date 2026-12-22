@@ -271,6 +271,9 @@ def call_app(app: App, tool: str, arguments: Optional[dict[str, Any]] = None, *,
     else:
         out.update(_error_metadata(body))
         out["error"] = _error_text(body) or f"HTTP {status}"
+        said = _error_message(body, str(getattr(app, "name", "") or ""))
+        if said:
+            out["message"] = said
         if status == 401:
             out["error"] = "the app refused the token in " + app.token_file + " (restart the app or the hub?)"
     return out
@@ -316,6 +319,18 @@ def _error_text(body: Any) -> str:
     if isinstance(body, str):
         return body[:500]
     return ""
+
+
+def _error_message(body: Any, app: str = "") -> str:
+    """The sentence that goes with an error that is only a code word (``module_disabled``), when the app gives one."""
+    while isinstance(body, dict) and isinstance(body.get("detail") or body.get("error"), dict):
+        body = body.get("detail") if isinstance(body.get("detail"), dict) else body["error"]
+    if not isinstance(body, dict):
+        return ""
+    said = " ".join(dict.fromkeys(str(body[k]).strip() for k in ("message", "detail", "hint", "fix") if isinstance(body.get(k), str) and body[k].strip()))
+    if body.get("error") == "module_disabled" or body.get("code") == "module_disabled":
+        said = said or f"The part «{body.get('module') or '?'}» is turned off: turn it on in {app or 'the app'} and try again."
+    return said[:400]
 
 
 def data_dir_size(path: str, *, limit_files: int = 200000) -> dict[str, Any]:

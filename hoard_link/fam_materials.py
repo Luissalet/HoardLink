@@ -197,7 +197,7 @@ def fits(have: str, want: str) -> bool:
     if _same(have, want):
         return True
     ways = KIN.get(have, ())
-    if "/" in have:
+    if "/" in have and not have.endswith("/zip"):                        # a folder of code is not a text
         ways = (*ways, *(w for w in KIN.get(have.partition("/")[0], ())))
     return any(_same(w, want) for w in ways)
 
