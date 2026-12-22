@@ -116,7 +116,7 @@
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
   let linkSource = null, linkBanner = null;
-  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
+  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, thingsBox, moreBtn;
   let filtersBox;
   const narrow = () => { try { return window.matchMedia("(max-width: 600px)").matches; } catch (_) { return false; } };
   // Only web addresses and family addresses are ever opened; anything else (javascript:, data:, file:...) is refused.
@@ -462,6 +462,7 @@
     destBox = el("div", "sr-dest"); box.appendChild(destBox);
     list = el("div", "sr-list"); list.id = "sr-results"; list.setAttribute("role", "list"); list.setAttribute("aria-label", t("results_label"));
     list.addEventListener("keydown", onListKey);
+    thingsBox = el("section", "sr-section sr-things"); box.appendChild(thingsBox);
     const memSection = el("section", "sr-section sr-memory");
     memSection.appendChild(list);
     box.appendChild(memSection);
@@ -594,6 +595,8 @@
       idle();
       controller = new AbortController();
     }
+    // A page of the memory or its filters are about the memory; the words alone are about anything.
+    if (!append) window.HubFind?.show(thingsBox, s.apps.length || s.kinds.length || q.startsWith("hoard://") ? "" : q, { signal: controller.signal });
     if (q.length < (force ? 1 : MIN_CHARS)) return;
     const mine = seq, signal = controller.signal;
     const offset = append ? nextOffset : 0;

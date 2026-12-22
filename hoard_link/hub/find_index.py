@@ -608,7 +608,7 @@ class FindIndex:
             ranked = [(r[0] + W["latest"] * 0.8 ** place[r[1]], *r[1:]) if r[1] in place else r for r in ranked]
         ranked.sort(key=lambda r: (-r[0], -docs[r[1]]["at"]))
         best = ranked[0][0]
-        floor = max(0.16 if asked.terms else 0.0, best * 0.42)
+        floor = max(0.25 if asked.terms else 0.0, best * 0.42)
         kept = [r for r in ranked[:max(limit, 1)] if r[0] >= floor]
         hits = []
         for score, doc, by_words, by_meaning, part, hit in kept:

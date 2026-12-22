@@ -9,7 +9,7 @@ from datetime import date
 import pytest
 
 from hoard_link import encoder
-from hoard_link.hub import find_words as fw
+from hoard_link.hub import find_words as fw, procs
 from hoard_link.hub.find_index import FindIndex, passages, plain
 
 from ._hub_fakes import http, serve, ui_headers
@@ -200,6 +200,7 @@ def family(tmp_path, monkeypatch):
     from hoard_link.hub.config import HubConfig
     from hoard_link.hub.core import Hub
     from .conftest import free_port
+    monkeypatch.setattr(procs, "_LISTENERS_TTL_S", 0.0)                    # who listens, as it is now
     monkeypatch.setattr(encoder, "installed", lambda which=None: False)
     monkeypatch.setattr(encoder, "load", lambda which=None: None)
     folder = tmp_path / "apps"

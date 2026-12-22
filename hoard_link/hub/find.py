@@ -47,7 +47,7 @@ LATER_S = 600.0                # a few new passages wait this long for company b
 LIST_ALL_S = 86400.0
 MEMORY_S = 120.0
 MEMORY_URIS_S = 7 * 86400.0
-SURE, NEAR = 0.62, 0.08        # :meth:`FindFacet.which`: good enough by itself, and too close to the next to choose
+SURE, NEAR = 0.65, 0.08        # :meth:`FindFacet.which`: good enough by itself, and too close to the next to choose
 #: Formats whose text says it all, best first.
 READABLE = ("text/markdown", "page/markdown", "recipe/markdown", "document/md", "text/plain", "document/txt", "text/srt", "text/vtt", "text/html", "page/html", "code/text")
 #: Types whose preview costs the app real work (waves, meshes, slides): only the preview somebody already looked at is read.
@@ -101,6 +101,7 @@ def lowest_priority() -> None:
 
 class FindFacet(Facet):
     id = "find"
+    ui_scripts = ("find.js",)
 
     def __init__(self, hub: Any):
         super().__init__(hub)
