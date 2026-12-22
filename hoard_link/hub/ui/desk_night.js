@@ -28,7 +28,8 @@ const made = p => p.kind === 'conversion' && p.from?.title ? `${L(p.kind_label)}
 const one = c => { const x = (c || []).find(y => typeof y.before === 'string' && typeof y.after === 'string' && y.after && y.before); return x && x.before.length + x.after.length < 220 ? x : null; };
 // -- what changes, in few words ---------------------------------------------------
 const known = new Map(); // proposal → its waiting changes
-const said = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? v.title || v.name || v.text || '' : String(v);
+// A yes or no is said with the label alone: «The page of the day: yes», and nothing before it.
+const said = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'boolean' ? (v ? tr('sí', 'yes') : '') : typeof v === 'object' ? v.title || v.name || v.text || '' : String(v);
 /** The text a stored call would write, without the ids and settings around it nor what its label says already. */
 const given = c => { const a = c.arguments || {}, text = [a.content, a.text, a.body, a.markdown, a.description, a.summary, a.notes, a.synopsis].find(v => typeof v === 'string' && v.trim()) || ''; const plain = text.replace(/<[^>]+>/g, ' ').replace(/\n{3,}/g, '\n\n').trim(); return (c.label || '').includes(plain) ? '' : plain; };
 // With nothing but its label to tell («Relación nueva: Tina pasa por la cocina»), what comes after the colon is what it writes.
@@ -226,7 +227,7 @@ export async function review(x) {
     if (!done.ok) return notice(done.error || tr('No se ha podido aplicar', 'It could not be applied'), null, {bad: true});
     const now = await api(to), p = now.proposal || now; if (p.changes) list = p.changes.map(norm); x.touched = true; paintAll();
   }
-  const str = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : v.$blob ? v.name || tr('fichero', 'file') : v.title || v.name || v.text || JSON.stringify(v);
+  const str = v => v == null ? '' : typeof v === 'string' ? v : typeof v === 'number' ? String(v) : typeof v === 'boolean' ? (v ? tr('sí', 'yes') : '') : v.$blob ? v.name || tr('fichero', 'file') : v.title || v.name || v.text || JSON.stringify(v);
   const side = async () => {
     const z = $('.rv-ve', w), img = x.night?.preview?.image;
     if (page && x.night.kind !== 'app') { z.replaceChildren(el(`<iframe sandbox="allow-same-origin" src="${esc(page)}" title="${esc(x.title)}"></iframe>`)); return; }
