@@ -121,7 +121,7 @@ async function follow(d, a, job, what) {
 }
 
 const stateOf = a => a.running ? tr('Cambiando', 'Changing') : a.unsure ? tr('Por confirmar', 'To be confirmed') : a.on_yesterday ? tr('En la de ayer', "On yesterday's") : NONE[a.state] ? tr(...NONE[a.state]) : a.changed ? '' : tr('Sin cambios', 'No changes');
-const RESULT = {ok: ['Arranca', 'It starts'], back: ['Ha vuelto a la de ayer', "It went back to yesterday's"], down: ['No arranca', 'It does not start'], skipped: ['No se ha abierto', 'Not opened']};
+const RESULT = {ok: ['Arranca', 'It starts'], back: ['Ha vuelto a la de ayer', "It went back to yesterday's"], down: ['No arranca', 'It does not start'], skipped: ['No se ha abierto', 'Not opened'], older: ['Abierta desde antes', 'Open since before']};
 
 /** Every app of the photo, Faustus and the Hub too; opening them all once; and removing the photo. */
 export async function list() {

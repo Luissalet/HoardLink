@@ -403,8 +403,11 @@ class YesterdayFacet(Facet):
             if rb.mend(app.id) is not None:
                 logger.warning("%s was cut while its version was changing: it is as it was before", app.id)
             commit = self._loaded(photo, app.id)
-            if commit is None or photo.closed(app.id) or procs.health(app).state in ("healthy", "mismatch"):
+            if commit is None or photo.closed(app.id):
                 return
+            now = procs.health(app)
+            if now.state == "foreign" or now.state == "healthy" and not now.asleep:
+                return                                          # it is running, with the version it was opened with
             look = threading.Thread(target=self._last_look, args=(photo, app.id, commit), name="hub-yesterday-last-look", daemon=True)
             look.start()
             look.join(LOOK_S)
@@ -620,9 +623,10 @@ class YesterdayFacet(Facet):
         return {"ok": True}
 
     # -- after an update -------------------------------------------------------------------------------------------------
-    def check(self, only: Any = None) -> dict[str, Any]:
+    def check(self, only: Any = None, restart: Optional[bool] = None) -> dict[str, Any]:
         """Open every app once with its new version and its real data, one at a time, and leave it as it was: the ones that do
-        not start go back by themselves."""
+        not start go back by themselves. One that is running since before the update is only opened again with ``restart``, which
+        is what naming the apps means."""
         if getattr(self.hub.config, "isolated", False):
             return passive_error()
         if rb.Photo.here() is None:
@@ -631,11 +635,11 @@ class YesterdayFacet(Facet):
             if self._check and self._check["running"]:
                 return {"ok": True, "check": self._check}
             self._check = {"running": True, "at": time.time(), "done": [], "now": None, "left": 0}
-        threading.Thread(target=self._check_all, args=([str(a) for a in only] if isinstance(only, list) else None,), name="hub-yesterday-check",
-                         daemon=True).start()
+        named = {known.id if (known := self.hub.get(str(a))) is not None else str(a) for a in only} if isinstance(only, list) and only else None
+        threading.Thread(target=self._check_all, args=(named, bool(named) if restart is None else restart), name="hub-yesterday-check", daemon=True).start()
         return {"ok": True, "check": self._check}
 
-    def _check_all(self, only: Optional[list[str]]) -> None:
+    def _check_all(self, only: Optional[set[str]], restart: bool) -> None:
         check = self._check or {}
         try:
             photo = rb.Photo.here()
@@ -655,24 +659,27 @@ class YesterdayFacet(Facet):
                 if self._closed.is_set():
                     return
                 check["now"] = app.id
-                check["done"].append(self._check_one(app))
+                check["done"].append(self._check_one(app, restart))
                 check["left"] -= 1
         finally:
             check.update(running=False, now=None, finished=time.time())
             self.forget()
 
-    def _check_one(self, app: App) -> dict[str, Any]:
+    def _check_one(self, app: App, restart: bool) -> dict[str, Any]:
         t0 = time.monotonic()
         host = self.hub.facet("app_host")
         was = procs.health(app)
         up = was.state == "healthy" and not was.asleep
         watch = self.hub.facet("keepalive")
         remembered = watch is not None and app.id in watch.remembered()
-        if not up:
-            self.hub.start(app.id, wait=True)                   # what happens next is the same as when anybody opens it
+        photo = rb.Photo.here()
+        older = up and photo is not None and photo.closed(app.id) is None
+        if older and (not restart or isinstance(was.body, dict) and was.body.get("busy")):
+            return {"app": app.id, "name": app.name, "result": "older", "why": "busy" if restart else "running", "seconds": 0}
+        if older or not up:
+            self.hub.restart(app.id) if older else self.hub.start(app.id, wait=True)    # from here it is as when anybody opens it
             while time.monotonic() < self._until.get(app.id, 0.0) and not self._closed.wait(0.5):
                 pass
-        photo = rb.Photo.here()
         now = procs.health(app)
         back = photo is not None and photo.standing(app.id) is not None
         row = {"app": app.id, "name": app.name, "result": "back" if back else "ok" if now.state == "healthy" else "down", "seconds": round(time.monotonic() - t0, 1)}
@@ -714,7 +721,7 @@ class YesterdayFacet(Facet):
         if action in ("back", "undo"):
             return self.change(str(body.get("app") or ""), action, body.get("parts"))
         if action == "check":
-            return self.check(body.get("apps"))
+            return self.check(body.get("apps"), body.get("restart") if isinstance(body.get("restart"), bool) else None)
         if action == "seen":
             return self.seen(str(body.get("id") or ""))
         if action == "delete":
@@ -764,8 +771,9 @@ class YesterdayFacet(Facet):
              "inputSchema": {"type": "object", "properties": {"app": app, "wait": {"type": "boolean"}}, "required": ["app"], "additionalProperties": False}},
             {"name": "hub_yesterday_check",
              "description": "After an update: open every updated app once with its real data, one at a time, and leave it as it was. The ones "
-                            "that fail three times go back to yesterday's version by themselves. wait=false returns at once; ask hub_yesterday.",
-             "inputSchema": {"type": "object", "properties": {"apps": {"type": "array", "items": {"type": "string"}}, "wait": {"type": "boolean"}},
+                            "that fail three times go back to yesterday's version by themselves. One running since before the update is left alone "
+                            "(result older) unless it is named in apps or restart is true. wait=false returns at once; ask hub_yesterday.",
+             "inputSchema": {"type": "object", "properties": {"apps": {"type": "array", "items": {"type": "string"}}, "restart": {"type": "boolean"}, "wait": {"type": "boolean"}},
                              "additionalProperties": False}},
             {"name": "hub_yesterday_delete",
              "description": "Delete the photo before its day comes. There is no way back afterwards: only with confirm=true, when the person says so.",
@@ -784,7 +792,7 @@ class YesterdayFacet(Facet):
             return {**asked, "ok": job.get("phase") == "done", "job": job}
 
         def check(a: dict[str, Any]) -> dict[str, Any]:
-            asked = self.check(a.get("apps"))
+            asked = self.check(a.get("apps"), a.get("restart"))
             while asked.get("ok") and a.get("wait", True) and (self._check or {}).get("running") and not self._closed.wait(1.0):
                 pass
             return strip({**asked, "check": self._check})

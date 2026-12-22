@@ -227,6 +227,22 @@ def test_after_an_update_every_app_is_opened_once_and_left_as_it_was(family):
     check = until(lambda: not family.facet._check["running"] and family.facet._check)
     assert [(r["app"], r["result"]) for r in check["done"]] == [("toy", "ok")]
     assert not family.toy.control.up(family.toy.sheet) and not family.hub.automation_blocked("toy")
+
+
+def test_an_app_open_since_before_the_update_is_only_opened_again_when_it_is_named(family):
+    family.take()
+    family.toy.version("next", __import__("hoard_link.hub.rollback_selftest", fromlist=["NEXT"]).NEXT)
+    family.facet.check()
+    check = until(lambda: not family.facet._check["running"] and family.facet._check)
+    assert check["done"][0]["result"] == "older" and family.toy.ask("/api/health")["version"] == "first"
+    family.facet.check(["toy"])
+    check = until(lambda: not family.facet._check["running"] and family.facet._check)
+    assert check["done"][0]["result"] == "ok" and family.toy.ask("/api/health")["version"] == "next" and family.photo.closed("toy")
+
+
+def test_the_one_that_fails_in_the_check_goes_back(family):
+    family.take()
+    family.load()
     family.toy.write("server.py", "raise RuntimeError('no')")
     family.facet.state["worked"].clear()
     family.facet.check(["toy"])

@@ -55,7 +55,7 @@ Hub itself does it from its watchdog.
 | `POST /api/yesterday/back {app, parts?}` | `hub_yesterday_back` | `parts`: `code`, `data`; both by default. Answers `job` |
 | `POST /api/yesterday/undo {app}` | `hub_yesterday_undo` | To the newer version |
 | `GET /api/yesterday/job?id=` | | `phase`: `stopping`, `preparing`, `moving`, `starting`, `returning`, `done`, `failed`, `cut` |
-| `POST /api/yesterday/check {apps?}` | `hub_yesterday_check` | Opens every updated app once with its data and leaves it as it was |
+| `POST /api/yesterday/check {apps?, restart?}` | `hub_yesterday_check` | Opens every updated app once with its data and leaves it as it was. One running since before the update is `older` and stays, unless it is named or `restart` is true |
 | `POST /api/yesterday/delete {confirm: true}` | `hub_yesterday_delete` | An app on yesterday's version keeps its part |
 
 `#hub/apps?version=<app>` opens the dialog of an app. An app that stopped working and could go back is also a row of `/api/waiting`. Event: `hub.app.version_failed {app, what, cause}`.
