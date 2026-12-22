@@ -194,6 +194,10 @@ dialog.md-dialog .md-field{font-size:var(--hoard-f1)}dialog.md-dialog .md-foot{b
  #sys .hub-home-status>*,#sys .hub-home-status>*:first-child{padding:12px 0}#sys .hub-home-status>*+*{border-left:0;border-top:1px solid var(--hoard-linea-suave)}
  #sys .sm-actions{flex:1 0 100%;flex-wrap:nowrap}#sys .sm-actions .h-btn{flex:1 1 auto;min-height:40px}#sys .sm-actions .h-btn-i{flex:0 0 44px}
  #sys .hub-table:has(.acts) :is(th,td).num{display:none}
+ #sys .hub-table:has(.acts),#sys .hub-table:has(.acts) tbody{display:block}#sys .hub-table:has(.acts) thead{display:none}
+ #sys .hub-table tr:has(.acts){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:7px 0;border-top:1px solid var(--hoard-linea-suave)}#sys .hub-table tr:has(.acts) td{border:0;padding:0;width:auto}
+ #sys .hub-table tr:has(.acts) .nm{grid-area:1/1}#sys .hub-table tr:has(.acts) .st{grid-area:2/1;padding-left:30px}#sys .hub-table tr:has(.acts) .acts{grid-area:1/2/span 2}
+ #sys .hub-status-tools .hub-seg{max-width:100%;overflow-x:auto;scrollbar-width:none}#sys .hub-status-q{flex:1 0 150px}
 }
 /* The day's cards of the summary: columns on the ground, a line above each */
 #sys .hub-today-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:22px 32px}#sys .ht-card{padding:9px 0 0;border:0;border-top:1px solid var(--hoard-linea);border-radius:0;background:none}
