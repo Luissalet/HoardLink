@@ -311,7 +311,15 @@ def test_words_that_only_look_alike_are_told_apart():
     from hoard_link.hub.can_plans import read, roots_of
     assert not roots_of("listen aloud") & roots_of("list the pages") and not roots_of("un cuento corto") & roots_of("las cuentas") and not roots_of("payment page") & roots_of("pagar")
     assert [w for w, _ in read("escuchar el capítulo 7 mientras cocino").terms] == ["escuchar", "capitulo", "7"]
+    assert not read("que Mateo salga a combatir").asks and read("qué sabemos de Mateo").asks and read("que sabemos de Mateo").asks
     assert read("¿esta frase suena a mí?").asks and not read("¿me haces un resumen?").asks
+
+
+def test_nobody_is_offered_to_delete_nor_anything_else_when_he_deletes(house):
+    can = house[0].facet("can")
+    can.keep_tools("book", [{"name": "map_delete", "description": "Delete a map. Borrar mapa."}, {"name": "map_check", "description": "Check a map. Repasar el mapa."}])
+    assert "book:map_delete" not in [p["key"] for p in can.plans("el mapa de Valdehierro")["plans"] if p["sure"]]
+    assert {p["key"] for p in can.plans("borra el mapa de Valdehierro")["plans"]} == {"book:map_delete"}
 
 
 def test_the_plumbing_every_app_has_is_not_something_to_do(house):

@@ -37,6 +37,8 @@ KNOWN = {
     ("prospero", "asset"): ("studio_delete_assets", {"ids": ["$id"]}),
     **{("silver", kind): ("trash", {"kind": kind, "ids": ["$id"], "action": "trash"}) for kind in ("trainer", "gym", "league")},
 }
+#: And what empties it from there, for the ones that only leave it in a bin of their own.
+THEN = {("silver", kind): {"action": "purge"} for kind in ("trainer", "gym", "league")}
 
 
 def discard_tool(kind: str, declared: Any, tools: list[dict[str, Any]]) -> Optional[tuple[str, dict[str, Any]]]:
@@ -206,6 +208,8 @@ class Trials:
         answer = self.can.hub.call_app(ref.app, tool, sent, caller="hub", timeout=60.0, reason=reason, agent="hub", session=session)
         if not answer.get("ok"):
             logger.warning("%s could not delete %s: %s", ref.app, ref.uri, answer.get("error"))
+        elif (ref.app, ref.kind) in THEN and tool == (KNOWN.get((ref.app, ref.kind)) or ("",))[0]:
+            self.can.hub.call_app(ref.app, tool, {**sent, **THEN[(ref.app, ref.kind)]}, caller="hub", timeout=60.0, reason="Prueba descartada", agent="hub", session=session)
         return materials.look(one["uri"], fresh=True) is None
 
     def _takes(self, app: str, tool: str) -> set[str]:

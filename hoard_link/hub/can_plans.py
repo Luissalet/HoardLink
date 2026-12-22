@@ -37,7 +37,7 @@ vigilar vigila rastrear pendiente watch track monitor|comprar compra pedido cons
 paquete envio pedido llega mensajero parcel shipment delivery|guardar archivar conservar meter keep save store|
 ensenar presentar exponer presentacion diapositivas powerpoint slides charla present presentation show|pintar colorear color colores paint colour|
 dibujar ilustrar ilustracion dibujo draw illustrate|retrato cara aspecto portrait face|animar animacion mover animate|video corto trailer pelicula videoclip clip film|
-montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|entrenador trainer|
+montar editar montaje cortar edit cut|jugar combate combatir batalla pelear retar partida play fight battle|jugar juego videojuego game play|entrenador trainer|
 investigar averiguar informe research investigate report|gastar gasto pagar pago cuentas dinero presupuesto spend expense money budget|
 cocinar receta cenar comer cena comida plato menu almuerzo cook recipe dinner meal lunch|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
 casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift birthday|quedar amigo amiga conocido friend meet|
@@ -73,7 +73,7 @@ for _said in """page pages|case cases|caso casos|casa casas|file files|fila fila
 rent rents|renta|minuto minutos|sala salas|partida partidas|partir parte partes partido|part parts|car cars|cara caras|cama camas|camara camaras|act acts|acta actas|red|redes|tiempo tiempos|temp temps|related relates|relato relatos|
 trail trailing|trailer trailers|order orders|orden ordenes|sello sellos|lighter|declared declares|computed computes|articulacion articulaciones|informacion|copa copas|copia copias|entrenador entrenadora entrenadores|trainer trainers|
 extracto extractos|tramo tramos|notice notices|drawer drawers|valido valida|cite cites cited|conocimiento|place places placed|voice voices voiced|face faces|price prices priced|piece pieces|invoice invoices|source sources|
-resource resources|reference references|device devices|service services|space spaces|choice choices|sentence sentences|sequence sequences|difference differences|soporte soportes|public|primo prima|register registers registered|registro registros""".replace("\n", "").split("|"):
+resource resources|reference references|device devices|service services|space spaces|choice choices|sentence sentences|sequence sequences|difference differences|soporte soportes|public|primo prima|register registers registered|registro registros|juego juegos""".replace("\n", "").split("|"):
     for _word in _said.split():
         _FORMS[_word] = _said.split()[0]
 #: Set phrases whose words say nothing one by one.
@@ -86,7 +86,7 @@ _IDIOMS = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:me|nos) (?:lo |la )?(?:lea|leas|lean|lee|lees)\b|\bleer?(?:me|nos)(?:lo|la)?\b|\bread (?:it |this )?to me\b|\bmientras (?:conduzco|cocino|plancho|corro|camino|friego|ando|voy|viajo)\b|\bwhile (?:i|driving|cooking|walking|running)\b", "escuchar"),
     (r"\brecuerda que (?:prefiero|me gusta|no me gusta|odio|soy|siempre|nunca|mi|vivo|trabajo|uso)\b|\bremember (?:that )?(?:i|my)\b", "memoria"),
     (r"\b(?:suena|suene|sonar) (?:a mi|como yo|a lo mio)\b|\bsounds? like me\b", "estilo"), (r"\ba medias\b|\bsin (?:acabar|terminar)\b|\bhalf[- ](?:done|finished)\b", "pendiente"),
-    (r"\b(?:dobla|doblar|doblame)\b.*\b(?:voz|voces|espanol|ingles)\b", "doblaje"), (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
+    (r"\b(?:dobla|doblar|doblame)\b.*\b(?:voz|voces|espanol|ingles)\b", "doblaje"), (r"\bque (?:me |nos )?(?:llevo|llevamos|llevar|meto|metemos|meter)\b", "maleta preparativos"), (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
 ))
 _WHILE = re.compile(r"\s*\b(?:mientras (?:conduzco|cocino|plancho|corro|camino|friego|limpio|ando|voy|viajo|entreno|hago la (?:comida|cena|compra))|while (?:i (?:drive|cook|walk|run|iron|clean)|driving|cooking|walking|running|cleaning))\b")
 #: Phrases that are one thing, and the words that say it.
@@ -98,6 +98,7 @@ _PHRASES = tuple((re.compile(p), said) for p, said in (
 _ASKS = re.compile(r"^(?:y |oye |dime |tell me )?(?:(?:a|de|en|con|por|para) )?(?:que|cuanto|cuanta|cuantos|cuantas|cuando|donde|quien|quienes|cual|cuales|hay|tengo|ensename|muestrame|busca|buscame|buscar|encuentra|encuentrame|search|find|what|how (?:much|many|long)|when|where|who|which|show me|is there|do i)\b(?! (?:puedo|podria|se puede|can i) (?:hacer|do))")
 _LET = re.compile(r"^que (?:me|nos|se|lo|la|los|las|le|les|te) ")
 _PLEASE = re.compile(r"^(?:puedes|podrias|quieres|can you|could you|will you|would you|haz|make)\b")
+_MAY = re.compile(r"^[Qq]ue (?:(?:el|la|los|las|mi|mis|tu|tus|este|esta|estos|estas|ese|esa) |[A-ZÁÉÍÓÚÑ])")      # «que Mateo salga a combatir», «que el dragón tenga escamas»
 _CLITIC = re.compile(r"^(.{3,}?(?:ar|er|ir|ando|iendo|a|e))(?:me|te|se|nos)?(?:lo|la|le|los|las|les|me|te|se|nos)$")
 
 ALIKE: dict[str, dict[str, float]] = {}
@@ -125,6 +126,8 @@ NEAR = 0.3
 #: What it costs to answer for the thing and to say nothing of what is to be done; to be a tool that Faustus has to use; and
 #: what it is worth that the app keeps things called like that.
 MUTE, TOOL, HOUSE, TWICE, THERE, FOR = 0.15, 0.06, 0.1, 0.3, 0.3, 0.85
+
+_ENDS = frozenset(_FORMS.get(w) or stem(w) for w in "quitar borrar eliminar descartar vaciar purgar olvidar desvincular cancelar delete remove trash purge discard forget unlink cancel erase".split())
 
 #: Verbs half of the abilities begin with.
 _COMMON = frozenset(stem(w) for w in """anadir anade guardar guarda leer lee abrir abre apuntar apunta anotar anota quitar quita borrar cambiar cambia editar edita meter mete
@@ -155,8 +158,12 @@ def ways(word: str) -> dict[str, float]:
     return out
 
 
+#: Where a word is not itself: nobody plays a «punto de partida».
+_PUNS = re.compile(r"\b(?:punto de partida|starting point|en juego|a la vista|de un vistazo|en cuenta|a mano|por mano)\b")
+
+
 def add_words(bag: dict[str, float], text: Any, worth: float) -> None:
-    for word in WORD.findall(low(text)):
+    for word in WORD.findall(_PUNS.sub(" ", low(text))):
         if len(word) < 2 and not word.isdigit() or word in EMPTY and word not in FORMATS:
             continue
         root, stripped = _FORMS.get(word) or stem(word), _CLITIC.match(word)
@@ -355,7 +362,7 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
     for pattern, instead in _PHRASES:
         folded = pattern.sub(instead, folded)
     folded = _WHILE.sub(" escuchar", folded)                          # «mientras cocino»: to be listened to, and nothing about cooking
-    asked.asks = bool(_ASKS.match(folded)) and not (_LET.match(folded) and "é" not in spoken[:6].lower() and "¿" not in spoken)
+    asked.asks = bool(_ASKS.match(folded)) and not _MAY.match(spoken.strip()) and not (_LET.match(folded) and "é" not in spoken[:6].lower() and "¿" not in spoken)
     asked.latest = bool(_LATEST.search(folded))
     when = read_when(folded, today) if today else None
     folded += "".join(" " + said for pattern, said in _IDIOMS if pattern.search(folded))
@@ -498,7 +505,8 @@ class Catalogue:
         for root, worth in self.about.get(app, {}).items():
             bag.setdefault(root, worth)
         notes = tool.get("annotations") if isinstance(tool.get("annotations"), dict) else {}
-        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag, {"also": synonyms, "core": roots_of(says["es"])},
+        self.abilities[f"{app}:{name}"] = Ability(f"{app}:{name}", app, says, "tool", goal_of(says["es"], ""), name, None, bag, {"also": synonyms, "core": roots_of(says["es"]),
+                                                             "ends": bool(roots_of(f"{name.replace('_', ' ')} {says['es'].split(' ')[0]}") & _ENDS)},
                                                  reads=notes.get("readOnlyHint") is True)
 
     def _houses(self) -> dict[str, frozenset[str]]:
@@ -701,6 +709,8 @@ class Catalogue:
                 more += HOUSE
             if ability.source == "tool":                              # and later still one whose only sentence is written for a model
                 less += TOOL + (0.0 if asked.asks else 0.03 if ability.reads else 0.0) + (0.06 if ability.does["es"] == ability.does["en"] else 0.0)
+                if ability.extra.get("ends") and not spoken & _ENDS:      # nobody is offered to delete what he did not ask to delete
+                    less += 0.5
             if asked.asks:
                 more += 0.12 if ability.source == "tool" and ability.reads else 0.0
                 less += (0.0 if ability.reads else 0.04) if ability.source == "tool" else 0.25 if ability.source == "material" else 0.0
@@ -717,6 +727,8 @@ class Catalogue:
                 before.others.append(thing)
 
         best = sorted((i for i, act in act_of.items() if act > (0.0 if fixed else 0.10)), key=lambda i: -act_of[i])
+        if asked.terms and next(iter(asked.terms[0][1])) in _ENDS:    # to do away with something: nothing else will do, and what does it is asked to Faustus
+            best = [i for i in best if self.order[i].extra.get("ends")]
         doable = [i for i in best if self.order[i].source == "material"][:60]
         for place, (thing, said) in enumerate(held):                  # with the things it names
             holder = self.holder(thing)
@@ -764,9 +776,11 @@ class Catalogue:
                 else:
                     put(i)
             named = held[0] if held and max(held[0][1], default=0.0) >= 0.9 else None
+            # The apps that can take what is named: there it has to go in first, and none of their tools knows of it yet.
+            takes = {self.order[self.at[self.ability_of(r.steps[0]).key]].app for r in self.reach(self.holder(named[0]), status, trust).values() if len(r.steps) == 1 and self.ability_of(r.steps[0])} if named else set()
             for i in best[:40]:
                 if self.order[i].source != "material":
-                    near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.75
+                    near_it = 0.9 if named and named[0]["app"] == self.order[i].app else 0.45 if self.order[i].app in takes else 0.75
                     put(i, thing=named[0] if named else None, said=[near_it * v for v in named[1]] if named else None)
         best_score = max((p.score for p in found.values()), default=0.0)     # what answers much worse than the best is noise, unless it is what he chose
         out = sorted((p for p in found.values() if fixed or p.score > best_score - 0.3 or p.ability.key in chosen), key=lambda p: (-p.score - 1.2 * chosen.get(p.ability.key, 0.0) ** 2, p.ability.key))
