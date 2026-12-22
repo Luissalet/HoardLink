@@ -25,4 +25,13 @@ class Keys {
   free(api = globalShortcut) { if (this.inUse) { try { api.unregister(this.inUse); } catch { /* it was not ours any more */ } this.inUse = ''; } }
 }
 
-module.exports = { Keys, SPARE };
+/** A key held down comes many times: only the first counts, until what it opened has gone some other way. */
+class Once {
+  constructor(ms = 200) { this.ms = ms; this.last = 0; }
+
+  first(now = Date.now()) { const held = now - this.last < this.ms; this.last = now; return !held; }
+
+  again() { this.last = 0; }
+}
+
+module.exports = { Keys, Once, SPARE };

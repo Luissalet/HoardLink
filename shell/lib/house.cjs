@@ -5,7 +5,7 @@ const { app, globalShortcut, ipcMain, Menu, screen, Tray } = require('electron')
 const path = require('node:path');
 const { readJson, writeJson } = require('./files.cjs');
 const { Edge } = require('./edge.cjs');
-const { Keys } = require('./keys.cjs');
+const { Keys, Once } = require('./keys.cjs');
 const { Little } = require('./little.cjs');
 const { Palette } = require('./palette.cjs');
 const { Panel } = require('./panel.cjs');
@@ -21,9 +21,10 @@ class House {
     this.notesFile = path.join(this.hubData, 'outside-notes.json');
     this.system = new System({ python: this.hub.starter[0], log: this.log });
     this.keys = new Keys({ log: this.log });
+    this.once = new Once();
     this.acted = 0;                // when the person last asked for something in one of these windows
     const common = { acted: () => { this.acted = Date.now(); }, hub: this.hub, glass: this.glass, log: this.log, system: this.system, colours: () => this.window.colours, openExternal: this.openExternal };
-    this.palette = new Palette({ ...common, does: { waiting: () => this.waiting.open(), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
+    this.palette = new Palette({ ...common, gone: () => this.once.again(), does: { waiting: () => this.waiting.open(), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
     this.edge = new Edge({ ...common, edge: () => this.now?.edge || 'off' });
     this.waiting = new Panel({ ...common, icon: this.window.icon, spot: () => this.tray?.getBounds() || {}, does: { desk: () => this.open('#mesa'), palette: () => this.palette.press(), go: (url) => this.go(url) } });
     this.pages = [this.palette.page, this.edge.page, this.edge.catcher, this.waiting.page];
@@ -63,12 +64,7 @@ class House {
   changed() { this.set(); }
 
   /** The key of the palette. Held down it comes many times: once is enough. */
-  pressed() {
-    const now = Date.now();
-    const held = now - (this.last || 0) < 200;
-    this.last = now;
-    if (!held) this.palette.press();
-  }
+  pressed() { if (this.once.first()) this.palette.press(); }
 
   /** What is watched: a game on the whole screen, and what is dragged to the edges. */
   look() { this.system.watch(this.edge.zones(), true); }

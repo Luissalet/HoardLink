@@ -14,7 +14,7 @@ const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const called = (front, chosen) => chosen?.program || (front?.exe || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').replace(/^./, (c) => c.toUpperCase());
 
 class Palette {
-  /** options: {hub, glass, log, system, colours, openExternal, does: {waiting(), desk(), note(body), start(), capture(), tray()}} */
+  /** options: {hub, glass, log, system, colours, openExternal, gone(), does: {waiting(), desk(), note(body), start(), capture(), tray()}} */
   constructor(options) {
     Object.assign(this, options);
     this.mode = 'hidden';
@@ -26,7 +26,7 @@ class Palette {
 
   /** The key. Again, and it goes. */
   async press(more = {}) {
-    if (this.mode !== 'hidden' && this.mode !== 'notice' && !more.things && !more.query) { this.hide(); return; }
+    if (this.mode !== 'hidden' && this.mode !== 'notice' && !more.things && !more.query) { this.hide({ keyed: true }); return; }
     const began = performance.now();
     const turn = this.turn = this.turn + 1;
     const asked = this.system.grab();
@@ -88,8 +88,9 @@ class Palette {
 
   giveBack() { this.acted(); this.system.allow(); return this.system.back(); }
 
-  hide({ back = true } = {}) {
+  hide({ back = true, keyed = false } = {}) {
     if (this.mode === 'hidden') return;
+    if (!keyed) this.gone();                  // the next press opens it, however soon it comes
     const had = this.mode;
     this.mode = 'hidden';
     this.turn += 1;
