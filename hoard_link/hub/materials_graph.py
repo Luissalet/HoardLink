@@ -109,6 +109,12 @@ class Step:
     def id(self) -> str:
         return f"{self.app}:{self.entry['id']}" + (f"#{self.give}" if self.give else "")
 
+    @property
+    def about(self) -> bool:
+        """It takes anything by its address and gives a loose text (what is known about it, a summary of its history):
+        that speaks of the thing, it is not the thing saved in another way."""
+        return self.takes == "@" and not self.out.thing and len({split_type(t)[0] for t in self.entry.get("types") or ()}) >= 8
+
 
 @dataclass
 class Route:
@@ -391,6 +397,8 @@ class Registry:
                 continue
             if path and into is not None and path[-1].entry["into"] is not None:
                 continue
+            if path and path[-1].about:
+                continue                                                 # words about the thing are not the thing: nothing is made from them
             key = (held.key, path[-1].app if path else "", len(path))
             popped[key] = popped.get(key, 0) + 1
             if popped[key] > 3:

@@ -114,6 +114,17 @@ def test_a_picture_of_a_thing_is_not_the_thing():
     assert [r.id for r in found] == ["text/plain>text/plain>slides:deck_from_markdown"]                          # storing it does not make it one
 
 
+def test_words_about_a_thing_are_an_end_and_not_a_stop():
+    everything = ["text", "quote", "document", "deck", "table", "image", "audio", "video", "mesh", "page", "link"]
+    memory = {"accepts": [{"type": everything, "tool": "known", "args": {"uri": "$uri", "title": "$title?"},
+                           "gives": {"type": "text/markdown", "text": "markdown"}, "does": DOES}]}
+    pictures = {"things": [{"kind": "photo", "type": "image", "label": _label("Foto"), "formats": ["image/png"]}], "accepts": []}
+    reg = _registry(pictures=pictures, memory=memory, slides=SLIDES, voice=VOICE)
+    start = reg.holder("pictures", "photo")
+    assert [r.steps[-1].tool for r in reg.routes(start, limit=20)] == ["known"]
+    assert reg.routes(start, "deck") == [] and reg.routes(start, "audio") == []
+
+
 def test_order_by_time_trust_and_what_is_running():
     def printer(time_="seconds"):
         return {"accepts": [{"type": "text", "tool": "pdf", "args": {"text": "$text"}, "gives": {"type": "document/pdf", "path": "p"}, "does": DOES, "time": time_}]}
