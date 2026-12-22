@@ -39,7 +39,7 @@ const moving = import(new URL('motion.js', import.meta.url).href).then((m) => { 
 
 const TEXT = {
   es: {
-    look: 'Vistazo', close: 'Cerrar', previous: 'Anterior', next: 'Siguiente', ask: 'Preguntar a Faustus', open: 'Abrir', openIn: (a) => `Abrir en ${a}`,
+    look: 'Vistazo', opening: (n) => (n ? `Abriendo «${n}»` : 'Abriendo'), close: 'Cerrar', previous: 'Anterior', next: 'Siguiente', ask: 'Preguntar a Faustus', open: 'Abrir', openIn: (a) => `Abrir en ${a}`,
     convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', hear: 'Escuchar luego', heard: (n) => `En la lista para escuchar: ${n}`, tonightQ: (q) => `Esta noche: ${q}`,
     askQ: (q) => `Preguntar a Faustus: ${q}`, copy: 'Copiar la dirección', save: (f) => `Guardar como ${f}`, actions: 'Hacer', goto: 'Ir a', found: 'Encontrado', recent: 'Lo último',
     placeholder: 'Convertir, mover, preguntar…', placeholderAll: 'Buscar o hacer', things: (n) => `${n} cosas`, none: 'Nada con esas palabras', space: 'Espacio', enter: 'Intro',
@@ -52,7 +52,7 @@ const TEXT = {
     backTo: (a) => `Volver a ${a}`, backSearch: (a) => (a ? `Volver a la búsqueda «${a}»` : 'Volver a la búsqueda'), backTitle: (a) => `Volver a «${a}»`, backHide: 'No volver', desk: 'la Mesa',
   },
   en: {
-    look: 'Quick look', close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
+    look: 'Quick look', opening: (n) => (n ? `Opening “${n}”` : 'Opening'), close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
     convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', hear: 'Listen later', heard: (n) => `In the list to listen to: ${n}`, tonightQ: (q) => `Tonight: ${q}`,
     askQ: (q) => `Ask Faustus: ${q}`, copy: 'Copy the address', save: (f) => `Save as ${f}`, actions: 'Do', goto: 'Go to', found: 'Found', recent: 'Latest',
     placeholder: 'Turn into, move, ask…', placeholderAll: 'Search or do', things: (n) => `${n} things`, none: 'Nothing with those words', space: 'Space', enter: 'Enter',
@@ -1140,10 +1140,11 @@ export async function openThing(thing) {
   if (thing.url && !thing.uri) { window.open(thing.url, '_blank', 'noopener'); return; }
   if (!thing.uri) return;
   if (typeof g.open === 'function' && thing.app === info.app && g.open(thing) !== false) return;
+  let note = null; const late = setTimeout(() => { note = toast(t('opening', thing.title), { iconName: 'open', ms: 0 }); }, 400);      // its app may have to start first
   try {
     const got = await ask('/api/open', { method: 'POST', body: { uri: thing.uri, start: true, title: thing.title || undefined, origin: here(thing.el), mode: coarse() ? 'page' : undefined } }).catch((error) => { if (error.body && error.body.url) return error.body; throw error; });
     if (!got.opened && got.url) follow_(got.url);
-  } catch (error) { complain(error); }
+  } catch (error) { complain(error); } finally { clearTimeout(late); note?.close(); }
 }
 /** No window of the family's to use: another tab, or this same one on a phone, where going back is the browser's own gesture. */
 const follow_ = (url) => { if (coarse()) location.assign(url); else window.open(url, '_blank', 'noopener'); };
@@ -1585,8 +1586,8 @@ export function palette({ things = null, query = '', form = null, into = null, o
     } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then(put((d) => { routes = d.routes || []; }), () => {});
   };
   /** Something else comes in front while it is open: what is written stays, and the first row is the first again. */
-  const take = (list) => { on = (list || []).map(asThing).filter(Boolean); routes = []; formats = []; earlier = []; goals = null; plans = []; if (!stepped) { active = 0; moved = false; } header(); render(); learn(); later(); };
-  pal = { close: box.close, input, take, things: () => on };
+  const receive = (list) => { on = (list || []).map(asThing).filter(Boolean); routes = []; formats = []; earlier = []; goals = null; plans = []; if (!stepped) { active = 0; moved = false; } header(); render(); learn(); later(); };
+  pal = { close: box.close, input, take: receive, things: () => on };
   if (form) { showForm(form); return pal; }
   if (only) return pal;
   loadNames().then((list) => { apps = list; if (pal) { header(); render(); } });

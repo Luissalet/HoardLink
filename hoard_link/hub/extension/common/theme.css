@@ -393,6 +393,11 @@ body{background:var(--hoard-base);color:var(--hoard-tinta);font-family:var(--hoa
 .h-carga::before{content:"";width:24px;height:5px;flex:none;border-radius:1px;background:repeating-linear-gradient(90deg,var(--hoard-acento) 0 4px,transparent 4px 5px);animation:h-segundero 5s steps(5,jump-none) infinite}
 @keyframes h-segundero{from{clip-path:inset(0 80% 0 0)}to{clip-path:inset(0)}}
 
+/* One view for another (motion.js, view): it melts, and nothing waits for it */
+::view-transition{pointer-events:none}
+::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:var(--hoard-vista,150ms)}
+::view-transition-old(root),::view-transition-new(root){animation-timing-function:linear}
+
 /* On a phone the list and its detail are two places: the detail comes from the side it opens to */
 @media (max-width:760px){
   .h-app>:is(.h-lateral,.h-inspector){transition:translate var(--hoard-t3) var(--hoard-curva),opacity var(--hoard-t1)}

@@ -6,7 +6,7 @@ that app.
 
 ## Install
 
-The Hub says it in **Apps → Browser**: open `chrome://extensions`, turn on developer mode, press “Load unpacked” and choose the folder. It has
+The Hub says it in **Inbox → Browser**: open `chrome://extensions`, turn on developer mode, press “Load unpacked” and choose the folder. It has
 the same fixed id as Faustus Browser Session (`cneonpjikbdhbaddfpmmdjemfdphlppa`), so it takes its place, keeps its saved sessions and needs no
 change in Faustus's relay. When the Hub brings a newer version, the extension reloads itself the next time the browser opens or within half an
 hour, unless one of its windows is open.
