@@ -43,15 +43,26 @@ HUB_NAMES: dict[str, tuple[str, str]] = {
 }
 _BACK = {fold: kept for kept, both in HUB_NAMES.items() for fold in both}
 
-#: The data events carry, by the last part of its path.
+#: The data events carry, by the last part of its path, with or without the «_id» that says it is which one.
 DATA_WORDS: dict[str, tuple[str, str]] = {
     "title": ("título", "title"), "name": ("nombre", "name"), "summary": ("resumen", "summary"), "text": ("texto", "text"), "subject": ("asunto", "subject"), "from_domain": ("remitente", "sender"),
     "from": ("remitente", "sender"), "to_state": ("estado", "state"), "from_state": ("estado anterior", "earlier state"), "state": ("estado", "state"), "status": ("estado", "status"), "stage": ("estado", "stage"),
     "service_kind": ("servicio", "service"), "kind": ("clase", "kind"), "type": ("tipo", "type"), "media_kind": ("formato", "format"), "app": ("app", "app"), "price": ("precio", "price"),
     "old_price": ("precio anterior", "earlier price"), "amount": ("importe", "amount"), "merchant": ("comercio", "merchant"), "store": ("tienda", "shop"), "shop": ("tienda", "shop"), "product": ("producto", "product"),
-    "url": ("enlace", "link"), "path": ("archivo", "file"), "file": ("archivo", "file"), "due": ("fecha", "date"), "due_on": ("fecha", "date"), "date": ("fecha", "date"), "when": ("cuándo", "when"), "where": ("dónde", "where"),
+    "url": ("enlace", "link"), "path": ("archivo", "file"), "file": ("archivo", "file"), "due": ("fecha", "date"), "due_on": ("fecha", "date"), "date": ("fecha", "date"), "when": ("fecha", "date"), "where": ("lugar", "place"),
     "carrier": ("transportista", "carrier"), "person": ("persona", "person"), "id": ("número", "number"), "uri": ("dirección", "address"), "source": ("app", "app"), "error": ("error", "error"), "repo": ("repositorio", "repository"),
-    "mode": ("modo", "mode"), "project": ("proyecto", "project"), "message": ("mensaje", "message"), "count": ("cuántas", "how many"), "reason": ("motivo", "reason"), "today": ("fecha", "date"),
+    "mode": ("modo", "mode"), "project": ("proyecto", "project"), "message": ("mensaje", "message"), "count": ("cantidad", "how many"), "reason": ("motivo", "reason"), "today": ("fecha", "date"),
+    "minutes": ("reunión", "meeting"), "doc": ("documento", "document"), "shipment": ("envío", "parcel"), "tracking_number": ("seguimiento", "tracking number"), "order_ref": ("pedido", "order"),
+    "deadline": ("plazo", "deadline"), "delivered_at": ("entrega", "delivery"), "items": ("cosas", "things"), "attendees": ("asistentes", "people there"), "action_items": ("tareas", "tasks"), "task": ("tarea", "task"),
+    "space": ("espacio", "space"), "until": ("fecha de fin", "end date"), "watch": ("búsqueda", "search"), "watcher_name": ("búsqueda", "search"), "label": ("nombre", "name"), "currency": ("moneda", "currency"),
+    "probable_cause": ("causa", "cause"), "burst": ("serie", "series"), "ref": ("referencia", "reference"), "model": ("modelo", "model"), "batch": ("lote", "batch"), "job": ("trabajo", "job"), "dir": ("carpeta", "folder"),
+    "agent": ("agente", "agent"), "commits": ("cambios", "commits"), "review_state": ("revisión", "review"),
+}
+#: What that data says when it is one of a few fixed words, read where a condition compares with the whole of it.
+VALUE_WORDS: dict[str, tuple[str, str]] = {
+    "app": ("una app", "an app"), "down": ("caída", "down"), "degraded": ("a medias", "degraded"), "up": ("en marcha", "running"), "healthy": ("en marcha", "running"), "running": ("en marcha", "running"),
+    "publish": ("publicación", "publication"), "render": ("vídeo", "video"), "video": ("vídeo", "video"), "image": ("imagen", "picture"), "audio": ("audio", "audio"), "failed": ("fallido", "failed"),
+    "delivered": ("entregado", "delivered"), "done": ("hecho", "done"), "open": ("abierto", "open"), "closed": ("cerrado", "closed"), "warning": ("aviso", "warning"), "critical": ("grave", "critical"),
 }
 #: Tools no app describes among its materials.
 TOOL_WORDS: dict[str, tuple[str, str]] = {
@@ -74,4 +85,4 @@ def kept_name(name: str, before: object) -> str:
     return str(before) if before and _BACK.get(name) == before else name
 
 
-__all__ = ["DATA_WORDS", "HUB_NAMES", "TOOL_WORDS", "kept_name", "named"]
+__all__ = ["DATA_WORDS", "HUB_NAMES", "TOOL_WORDS", "VALUE_WORDS", "kept_name", "named"]

@@ -35,7 +35,7 @@ from typing import Any, Callable, Iterable, Optional
 from .. import fam_materials as fm
 from ..money import parse_amount
 from . import actions, jobs
-from .shortcuts_names import DATA_WORDS, TOOL_WORDS, kept_name, named
+from .shortcuts_names import DATA_WORDS, TOOL_WORDS, VALUE_WORDS, kept_name, named
 
 TRIGGERS = ("thing", "event", "time", "button")
 OWN_STEPS = ("make", "write", "if", "notify", "faustus", "procedure", "order", "save", "place", "tray", "open")
@@ -174,12 +174,17 @@ def holds(cond: dict[str, Any], ctx: dict[str, Any]) -> bool:
 def data_word(path: str, lang: str, whole: bool = False) -> str:
     """How a piece of data is called: «el precio» (``whole``), «precio»; a name nobody put into words, as it is written."""
     last = str(path).split(".")[-1]
-    said = DATA_WORDS.get(last)
+    said = DATA_WORDS.get(last) or DATA_WORDS.get(last.removesuffix("_id"))
     if not said:
-        return ("«" + last.replace("_", " ") + "»") if whole else last.replace("_", " ")
+        plain = last.replace("_", " ")
+        return plain if not whole else f"«{plain}»" if lang == "es" else f"“{plain}”"
     if not whole:
         return said[0 if lang == "es" else 1]
-    return ("la " if feminine(said[0]) else "el ") + said[0] if lang == "es" else "the " + said[1]
+    if lang != "es":
+        return "the " + said[1]
+    many = said[0].split()[0].endswith("s")
+    one = said[0].split()[0].removesuffix("s") if many else said[0]
+    return (("las " if many else "la ") if feminine(one) else "los " if many else "el ") + said[0]
 
 
 def first_unmet(conds: Any, ctx: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -360,7 +365,7 @@ def to_job(doc: dict[str, Any], before: dict[str, Any]) -> Optional[dict[str, An
 # ---------------------------------------------------------------------------------------------------------------------
 
 _FEMININE = re.compile(r"(a|ión|dad|tud|umbre|triz)$")
-_MASCULINE = {"mapa", "día", "tema", "idioma", "problema", "programa", "sistema", "esquema", "clima", "diagrama"}
+_MASCULINE = {"mapa", "transportista", "día", "tema", "idioma", "problema", "programa", "sistema", "esquema", "clima", "diagrama"}
 _ALSO_FEMININE = {"app", "clase", "foto", "imagen", "serie", "clave", "parte", "base", "red", "web", "voz", "luz", "skill", "fuente", "tesis"}
 
 
@@ -494,6 +499,8 @@ class Words:
             name = FIELD_WORDS.get(field, (None, None))[0 if lang == "es" else 1] or data_word(field, lang, True)
             value = c.get("value")
             value = value if isinstance(value, list) else [v.strip() for v in str(value if value is not None else "").split(",") if v.strip()] if c.get("op") not in ("over", "under") else [value]
+            if c.get("op") in ("is", "not") and field.startswith("event."):
+                value = [VALUE_WORDS.get(str(v).casefold(), (v, v))[0 if lang == "es" else 1] for v in value]
             value = ", ".join(str(v) for v in value[:-1]) + ((" o " if lang == "es" else " or ") if len(value) > 1 else "") + str(value[-1]) if value else "…"
             op = OP_WORDS.get(str(c.get("op") or "contains"), OP_WORDS["contains"])[0 if lang == "es" else 1]
             parts.append(f"{op} {name}" if c.get("op") == "exists" else f"{name} {op} {value}")

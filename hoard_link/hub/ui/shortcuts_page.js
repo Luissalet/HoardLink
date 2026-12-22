@@ -6,7 +6,7 @@ import * as Edit from '/ui/shortcuts_edit.js';
 const S = {box: null, data: null, version: 0, gallery: null, filter: '', open: null, at: ''};
 export const query = () => new URLSearchParams(location.hash.split('?')[1] || '');
 export const go = q => { const next = '#hub/shortcuts' + (q ? '?' + q : ''); if (location.hash !== next) location.hash = next; else show(S.box); };
-export const names = {app: id => S.names?.[id] || id};
+export const names = {app: id => S.names?.[id] || String(id || '').replace(/^./, c => c.toUpperCase())};
 export const named = apps => { S.names = Object.fromEntries((apps || []).map(a => [a.id, a.name])); };
 export const KIND = {thing: 'shelves', event: 'bell', time: 'clock', button: 'bolt'};
 export const STATES = {queued: ['En cola', 'Queued'], running: ['En marcha', 'Under way'], waiting: ['Te espera', 'Waits for you'], input: ['Falta un dato', 'A detail is missing'], confirm: ['No se sabe si se hizo', 'Nobody knows whether it was done'], done: ['Hecho', 'Done'], skipped: ['Hecho', 'Done'], failed: ['Ha fallado', 'Failed'], discarded: ['Descartado', 'Discarded'], empty: ['Sin nada nuevo', 'Nothing new']};
@@ -85,7 +85,7 @@ function row(s) {
   return h('div.at-f' + (s.on ? '' : '.off'), null,
     h('input.h-int', {type: 'checkbox', role: 'switch', checked: s.on, 'aria-label': (s.on ? tr('Apagar ', 'Switch off ') : tr('Encender ', 'Switch on ')) + T(s.name), onchange: async e => { const r = await post('/switch', {id: s.id, on: e.target.checked}); if (!r.ok) { e.target.checked = s.on; notice(said(r), {label: tr('Abrir', 'Open'), run: () => go('id=' + encodeURIComponent(s.id))}, {bad: true}); } else load(true); }}),
     ic(KIND[s.kind] || 'bolt'),
-    h('a.at-n', {href: '#hub/shortcuts?id=' + encodeURIComponent(s.id)}, h('b', null, T(s.name)), h('span', null, wrong && s.on ? h('em', null, T(wrong)) : T(s.says))),
+    h('a.at-n', {href: '#hub/shortcuts?id=' + encodeURIComponent(s.id)}, h('b', null, T(s.name)), h('span', {title: T(wrong && s.on ? wrong : s.says), 'data-look': 'content'}, wrong && s.on ? h('em', null, T(wrong)) : T(s.says))),
     h('span.at-marcas', {'aria-hidden': 'true'}, s.apps.slice(0, 4).map(a => h('span', {title: names.app(a)}, appMark(a)))),
     h('span.at-u', null, next, past),
     iconBtn('play', tr('Ejecutar ahora', 'Run now'), e => runNow(s, e.currentTarget)), iconBtn('more', tr('Más', 'More'), e => more(s, e.currentTarget)));
@@ -159,5 +159,5 @@ async function would(rows) {
 function ready(g) {
   const take = () => g.taken ? go('id=' + encodeURIComponent(g.taken)) : begin({...g.doc, name: g.name, id: undefined, store: undefined}, {ready: true});
   const lacks = g.lacks?.length ? tr('Falta ', 'Needs ') + g.lacks.join(', ') : '';
-  return h('div.at-f.at-l', null, ic(g.icon || KIND[g.kind] || 'bolt'), h('button.at-n.is-plain', {type: 'button', onclick: take}, h('b', null, T(g.name)), h('span', null, lacks ? h('em', null, lacks) : T(g.says))), h('span.at-u'), h('span.at-marcas', null, g.apps.slice(0, 4).map(a => h('span', {title: names.app(a)}, appMark(a)))), button(g.taken ? tr('Abrir', 'Open') : tr('Usar', 'Use'), take, '.h-btn-s'));
+  return h('div.at-f.at-l', null, ic(g.icon || KIND[g.kind] || 'bolt'), h('button.at-n.is-plain', {type: 'button', onclick: take}, h('b', null, T(g.name)), h('span', {title: lacks || T(g.says), 'data-look': 'content'}, lacks ? h('em', null, lacks) : T(g.says))), h('span.at-u'), h('span.at-marcas', null, g.apps.slice(0, 4).map(a => h('span', {title: names.app(a)}, appMark(a)))), button(g.taken ? tr('Abrir', 'Open') : tr('Usar', 'Use'), take, '.h-btn-s'));
 }

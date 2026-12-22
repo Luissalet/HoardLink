@@ -548,7 +548,7 @@ class Runner:
         if state == "needs_confirm":
             raise Ask("confirm", {"es": "Se perdió la respuesta y no se sabe si llegó a hacerse", "en": "The answer was lost, and nobody knows whether it was done"})
         if state != "done":
-            raise Failed(str(shown.get("error") or "No ha salido"), str(shown.get("error") or "It did not come out"))
+            raise Failed(str(shown["error"])) if shown.get("error") else Failed("No ha salido", "It did not come out")
         return self.adopt(shown.get("result") or {}, run)
 
     def adopt(self, result: dict[str, Any], run: Optional[dict[str, Any]] = None) -> dict[str, Any]:

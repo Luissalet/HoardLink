@@ -21,9 +21,9 @@ GALLERY: tuple[dict[str, Any], ...] = (
     {"id": "g-meeting", "icon": "audio", "name": {"es": "Transcribir cada grabación", "en": "Transcribe every recording"},
      "when": {"on": "thing", "app": "baird", "kind": "recording", "change": "new"},
      "steps": [{"do": "make", "to": "talos/recording", "by": "scribe_import_file"}, {"do": "notify", "title": "${result.title}", "body": {"es": "Transcrita", "en": "Transcribed"}}], "places": ["palette"]},
-    {"id": "g-minutes", "icon": "deadline", "name": {"es": "Los plazos de cada acta, a la agenda", "en": "The deadlines of every meeting, to the calendar"},
-     "when": {"on": "thing", "app": "talos", "kind": "minutes", "change": "new"},
-     "steps": [{"do": "make", "to": "kafka/deadline", "by": "deadlines_import"}], "result": "propose", "places": ["palette"]},
+    {"id": "g-trip", "icon": "place", "name": {"es": "Las reservas que archivo, a su viaje", "en": "The bookings I file, to their trip"},
+     "when": {"on": "thing", "app": "kafka", "kind": "document", "change": "new"}, "only": [{"field": "thing.title", "op": "contains", "value": {"es": "reserva, billete, vuelo, hotel, embarque", "en": "booking, ticket, flight, hotel, boarding"}}],
+     "steps": [{"do": "make", "to": "hermes/segment", "by": "trip_paste"}], "result": "propose", "places": ["palette"]},
     {"id": "g-week", "icon": "page", "name": {"es": "Las lecturas de la semana, en un audio", "en": "The week's reading as one audio"},
      "when": {"on": "time", "at": "18:00", "days": ["fri"]}, "with": {"from": "things", "app": "links", "kind": "link", "since": "7d", "limit": 12, "as": "together"},
      "steps": [{"do": "write", "text": {"es": "Conviértelo en un guion para escucharlo de seguido: qué dice cada artículo y qué merece leerse entero. Frases cortas, sin listas ni enlaces, unos ocho minutos.",
@@ -42,7 +42,7 @@ GALLERY: tuple[dict[str, Any], ...] = (
      "when": {"on": "button"}, "with": {"from": "selected", "app": "vulcan", "kind": "model", "type": "mesh"},
      "steps": [{"do": "make", "to": "mercator/launch", "by": "launch_create"}, {"do": "open"}], "places": ["palette"]},
     {"id": "g-recipe", "icon": "recipe", "name": {"es": "Las recetas que guardo, al recetario", "en": "The recipes I save, to the cookbook"},
-     "when": {"on": "thing", "app": "links", "kind": "link", "change": "new"}, "only": [{"field": "thing.title", "op": "contains", "value": {"es": "receta", "en": "recipe"}}],
+     "when": {"on": "thing", "app": "links", "kind": "link", "change": "new"}, "only": [{"field": "thing.text", "op": "contains", "value": {"es": "ingredientes", "en": "ingredients"}}],
      "steps": [{"do": "make", "to": "cookhoard/recipe-draft", "by": "import_recipe_text"}, _TOLD], "places": ["palette"]},
 )
 

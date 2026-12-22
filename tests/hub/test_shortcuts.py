@@ -12,7 +12,7 @@ import pytest
 from hoard_link.hub import tools
 from hoard_link.hub.jobs import example_jobs
 from hoard_link.hub.rules import example_rules
-from hoard_link.hub.shortcuts_model import clock, first_unmet, from_job, from_rule, to_job, to_rule
+from hoard_link.hub.shortcuts_model import Words, clock, data_word, first_unmet, from_job, from_rule, to_job, to_rule
 
 from ._hub_fakes import http, serve, ui_headers, wait_for
 from .test_materials import DOES, READER, _label, _slides, family  # noqa: F401
@@ -67,6 +67,13 @@ def test_every_rule_and_job_comes_back_as_it_was():
         job = {"id": f"j{i}", "enabled": True, **job}
         back = to_job(from_job(job), job)
         assert back["then"] == job["then"] and back["at"] == job.get("at") and back["every"] == job.get("every") and back["days"] == job.get("days")
+
+
+def test_the_data_of_an_event_reads_as_words():
+    words = Words(None)
+    only = [{"field": "event.data.to_state", "op": "is", "value": "down"}, {"field": "event.data.service_kind", "op": "is", "value": "app"}]
+    assert words.only(only, "es") == "solo si el estado es caída y el servicio es una app" and words.only(only, "en") == "only if the state is down and the service is an app"
+    assert data_word("event.data.minutes_id", "es", True) == "la reunión" and data_word("event.data.attendees", "es", True) == "los asistentes" and data_word("event.data.foo_bar", "en", True) == "“foo bar”"
 
 
 def test_conditions_and_clocks():
@@ -332,7 +339,10 @@ def test_the_model_is_checked_against_what_there_is(written, monkeypatch):
             "steps": [{"do": "make", "chain": ["podcast:read_aloud"]}, {"do": "make", "chain": ["podcast:fly"]}], "result": "do", "missing": []}
     monkeypatch.setattr(written.link, "chat", lambda app, body: (200, {"ok": True, "json": said, "text": json.dumps(said)}))
     got = facet.write("cada mañana a las nueve, los artículos de ayer en audio")
-    assert got["how"] == "model" and [s["to"] for s in got["doc"]["steps"]] == ["podcast/episode"] and got["missing"] == ["podcast:fly"] and got["problems"] == []
+    assert got["how"] == "model" and [s["to"] for s in got["doc"]["steps"]] == ["podcast/episode"] and got["missing"] == ["Podcast"] and got["problems"] == []
+    said["steps"] = [{"do": "make", "chain": ["podcast:read-out-loud"], "to": "podcast/episode"}]                               # an id it got wrong, with what it wanted
+    got = facet.write("cada mañana a las nueve, los artículos de ayer en audio")
+    assert got["doc"]["steps"][0]["chain"] == ["podcast:read_aloud"] and got["missing"] == [] and got["problems"] == []
     monkeypatch.setattr(written.link, "chat", lambda app, body: (503, {"ok": False, "error": "unavailable"}))
     assert facet.write("cuando guarde un artículo, hazme una presentación")["how"] == "words"
 

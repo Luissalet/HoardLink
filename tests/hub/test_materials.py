@@ -486,6 +486,8 @@ def test_a_job_and_a_loose_text(family, tmp_path):
     assert done["state"] == "done", done
     assert voice.calls[0] == ("speak", {"text": "Hola\nque tal", "voice": "Ana"}) and polls == ["j1", "j1"]
     assert done["result"]["type"] == "audio/wav" and done["result"]["path"] == str(tmp_path / "out.wav") and done["title"].startswith("Hola → ")
+    voice.handlers["job_get"] = lambda a: {"state": "failed", "error": {"code": "no_voice", "message": "No voices here.", "message_es": "No hay voces."}}
+    assert tools.call(hub, "hub_convert", {"text": "Otra cosa", "to": "audio", "args": {"voice": "Ana"}, "full": True})["error"] == "No hay voces. / No voices here."
     assert tools.call(hub, "hub_convert", {"text": "Hola", "to": "mesh"})["reason"] == "no_route"
     made = tools.call(hub, "hub_convert", {"text": "Hola", "to": "document/pdf"})
     assert sum(ch.isdigit() for ch in made["id"]) == 8                       # no run of digits an app could take for a card and hide

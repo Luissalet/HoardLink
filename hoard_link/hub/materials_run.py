@@ -542,7 +542,7 @@ class Runner:
             if error:
                 silent += 1
                 if silent > 20:
-                    return None, f"the app stopped answering about its job: {error}"
+                    return None, "La app ha dejado de contestar mientras lo hacía / The app stopped answering while it made it"
                 continue
             silent, answer = 0, self._plain(answer)
             state = str(fm.pick(answer, wait["state"]) or "").lower()
@@ -550,8 +550,11 @@ class Runner:
                 return answer, None
             if state in failed:
                 said = fm.pick(answer, ["error", "job.error", "message", "job.message", "detail"])
-                return None, f"the job ended as {state}" + (f": {said}" if said else "")
-        return None, "the job took too long"
+                if isinstance(said, dict):                                # {code, message, message_es}: what it says, not how it is kept
+                    said, es = (str(said.get(k) or "").replace(" / ", "/").strip() for k in ("message", "message_es"))
+                    said = f"{es} / {said}" if es and said else es or said
+                return None, str(said) if said else f"No ha salido ({state}) / It did not come out ({state})"
+        return None, "Ha tardado demasiado / It took too long"
 
     def _known(self, flow: dict[str, Any], held: dict[str, Any], args: dict[str, Any]) -> dict[str, Any]:
         """What the marks of ``args`` stand for."""

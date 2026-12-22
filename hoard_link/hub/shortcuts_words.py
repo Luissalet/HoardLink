@@ -11,6 +11,7 @@ What could not be placed is given back in ``missing``, in the person's own words
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import time
@@ -506,7 +507,7 @@ class Reader:
 Shape: {{"name": short name in {'Spanish' if lang == 'es' else 'English'},
  "when": {{"on":"thing","app":..,"kind":..,"change":"new"|"changed"}} | {{"on":"event","type":event id}} | {{"on":"time","at":"HH:MM","days":["mon".."sun"|"weekdays"]}} | {{"on":"time","every":"6h"}} | {{"on":"button"}},
  "with": null | {{"from":"things","app":..,"kind":..,"since":"last"|"1d"|"7d"|"30d","as":"each"|"together","limit":10}} (for time and event) | {{"from":"selected","type":material type or "app","kind"}} (a button used on a thing),
- "only": [{{"field":"thing.title"|"thing.summary"|"event.data.<name>","op":"contains"|"lacks"|"is"|"over"|"under","value":..}}],
+ "only": [{{"field":"thing.title"|"thing.summary"|"thing.text"|"event.data.<name>","op":"contains"|"lacks"|"is"|"over"|"under","value":..}}],
  "steps": [{{"do":"make","chain":[ids of CAN DO, in order],"export":"document/pdf" only to save as a format}} | {{"do":"make","chain":[one id with +],"into":{{"latest":"app/kind"}}}} | {{"do":"write","text":what the language model has to write from it}} |
    {{"do":"notify","title":"${{result.title}}"}} | {{"do":"order","text":several pieces to make from it, in the person's words}} | {{"do":"tray"}} | {{"do":"open"}} | {{"do":"faustus","text":task,"at":"now"|"tonight"}} | {{"do":"hub","tool":"hub_mode_set","args":{{"mode":id}}}} | {{"do":"if","all":[conditions on result.title]}}],
  "result": "do", or "propose" when the person wants to be asked first,
@@ -552,9 +553,12 @@ Each step takes what the previous one gives. Do not add steps that were not aske
                 last = chain[-1].split(":", 1) if chain else ["", ""]
                 entry = next((e for a, e in (reg.accepts if reg else []) if a == last[0] and e["id"] == last[-1].split("#")[0]), None) or \
                     next((e for e in (reg.delivers.get(last[0], ()) if reg else ()) if e["id"] == last[-1].split("#")[0]), None)
-                if chain and entry is None:
-                    missing.append(" ".join(chain))
-                    continue
+                if chain and entry is None:                               # an id that does not exist: the one it most likely meant
+                    entry = self._meant(last[0], last[-1], str(step.get("to") or ""), reg)
+                    if entry is None:
+                        missing.append(self.facet.words().app(last[0]))
+                        continue
+                    chain[-1] = f"{last[0]}:{entry['id']}"
                 if entry is not None and not step.get("to"):
                     give = entry["gives"][0] if entry["gives"] else {}
                     step["to"] = step.get("export") or (f"{last[0]}/{give['kind']}" if give.get("kind") else give.get("type") or "")
@@ -570,6 +574,17 @@ Each step takes what the previous one gives. Do not add steps that were not aske
         if not doc["name"]:
             doc["name"] = self._name(doc, lang)
         return {"doc": doc, "missing": missing, "how": "model"}
+
+    @staticmethod
+    def _meant(app: str, wrong: str, to: str, reg: Any) -> Optional[dict[str, Any]]:
+        """The entry of ``app`` an id that does not exist most likely meant: one that gives what was said, or the closest name."""
+        if reg is None:
+            return None
+        plain = wrong.split("#")[0].replace("-", "_").casefold()
+        rows = [(difflib.SequenceMatcher(None, plain, str(e["id"]).replace("-", "_").casefold()).ratio(), e) for e in [*(e for a, e in reg.accepts if a == app), *reg.delivers.get(app, ())] if not e["outside"]]
+        same = [r for r in rows if to and any(to in (f"{app}/{g.get('kind')}", g.get("type")) for g in r[1]["gives"])]
+        best = max(same or [r for r in rows if r[0] >= 0.6], key=lambda r: r[0], default=None)
+        return best[1] if best else None
 
     def _holder_before(self, doc: dict[str, Any]) -> Any:
         holder = self.look._start(doc)

@@ -90,7 +90,7 @@ const DATA = {'thing.title': ['Título', 'Title'], 'thing.summary': ['Resumen', 
 let words = {};
 export const wordsOf = w => { words = w || {}; };
 const first = w => w ? w[0].toUpperCase() + w.slice(1) : '';
-export const dataName = (path, fields) => T(fields?.find(f => f.path === path)?.label) || (DATA[path] ? tr(...DATA[path]) : (last => first(words[last] ? tr(...words[last]) : last.replace(/_/g, ' ')))(path.split('.').pop()));
+export const dataName = (path, fields) => T(fields?.find(f => f.path === path)?.label) || (DATA[path] ? tr(...DATA[path]) : ((last, w = words[last] || words[last.replace(/_id$/, '')]) => first(w ? tr(...w) : last.replace(/_/g, ' ')))(path.split('.').pop()));
 /** An input where ${thing.title} is a word in a box. `fields()` gives what can be named; `onchange(text)` hears every change. */
 export function dataText(value, {fields, onchange, lines = false, placeholder = '', label = ''}) {
   const chip = path => h('span.at-d', {contenteditable: 'false', 'data-p': path}, dataName(path, fields()));
