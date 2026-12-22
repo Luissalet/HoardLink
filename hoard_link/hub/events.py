@@ -552,6 +552,10 @@ class EventLog:
         found = [t for t in (row[0], old[0] * 60.0 if old[0] is not None else None) if t is not None]
         return min(found) if found else None
 
+    @property
+    def closed(self) -> bool:
+        return self._closed
+
     def follow(self, after_id: int, timeout: float = 25.0) -> list[dict[str, Any]]:
         """Block up to ``timeout`` seconds for events with id > ``after_id``."""
         deadline = time.monotonic() + max(0.0, timeout)

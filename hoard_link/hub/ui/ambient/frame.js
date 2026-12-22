@@ -2,8 +2,9 @@
    How big a letter is, how much light it gives, the slow drift that keeps the panel from wearing, when to look again, what
    to do without the Hub. A view (./<view>.js) says {name, every, events, load(ctx), paint(root, data, ctx), open?, actions?}.
 
-   Everything is still unless something has changed: one request waits in the Hub until there is news, a view is painted
-   only when its data are different, and the drift is one step every two minutes. */
+   Everything is still unless something has changed: the panels share one connection that says when there is news (stream.js),
+   a view is painted only when its data are different, and the drift is one step every two minutes. */
+import '/ui/stream.js';
 const params = Object.fromEntries(new URLSearchParams(location.search));
 const view = decodeURIComponent(location.pathname.split('/')[2] || '');
 const key = params.key || '', preview = params.preview === '1';
@@ -154,13 +155,17 @@ function minute() {
   timer = setTimeout(minute, next);
 }
 
-/** One request that the Hub answers when there is news for this view, or after a while without any. */
+/** Asks the Hub for its place, its light and whether there is something new for this view, each time it is told that there may be. */
 async function listen() {
-  let misses = 0;
-  for (;;) {
+  let misses = 0, called = false, call = null;
+  const mine = ['hub.screens.news', ...(module?.events || [])].map(p => new RegExp('^' + p.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$'));
+  const news = () => { called = true; call?.(); }, quiet = ms => called ? null : new Promise(done => { call = done; setTimeout(done, ms); });
+  hubEvents.on(null, event => { if (mine.some(p => p.test(event.type))) news(); }); hubEvents.state(live => { if (live) news(); });
+  for (;; await quiet(hubEvents.live ? 60000 : 5000)) {
+    called = false;
     try {
       const events = encodeURIComponent((module?.events || []).join(','));
-      const next = await api(`/api/screens/panel?key=${encodeURIComponent(key)}&seq=${seq}&since=${since}&wait=25&events=${events}`);
+      const next = await api(`/api/screens/panel?key=${encodeURIComponent(key)}&seq=${seq}&since=${since}&events=${events}`);
       const before = JSON.stringify([panel.arc, panel.lang, panel.light, panel.hold]);
       const again = misses > 0 || next.fresh;
       if (misses > 1) say('');

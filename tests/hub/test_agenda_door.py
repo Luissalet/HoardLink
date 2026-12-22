@@ -45,6 +45,35 @@ def away(tmp_path):
         app.close()
 
 
+def test_the_tabs_of_a_phone_share_one_connection_through_the_door_and_lose_nothing_without_signal(away):
+    from .test_stream_browser import COUNT, HEAR
+    hub, _apps, address, line = away
+    with playwright.sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(args=["--no-proxy-server"])
+        except playwright.Error as exc:
+            pytest.skip(str(exc)[:80])
+        context = browser.new_context(viewport={"width": 390, "height": 844}, has_touch=True, is_mobile=True, locale="es-ES")
+        context.add_init_script(COUNT)
+        pages = [context.new_page() for _ in range(3)]
+        for page, path in zip(pages, ("/", "/#hub/map", "/#hub/today")):
+            page.goto(address + path)
+            page.wait_for_function("window.hubEvents?.live", timeout=20000)
+            page.evaluate(HEAR)
+        assert sum(q.evaluate("window.__streams.filter(s => s.readyState !== 2).length") for q in pages) == 1
+        said = lambda n: hub.events.emit("prueba.uno", source="hub", data={"n": n})                       # noqa: E731
+        heard = lambda want, s: all(wait_for(lambda q=q: q.evaluate("window.__ids") == want, timeout=s, step=0.05) for q in pages)      # noqa: E731
+        said(1)
+        assert heard([1], 1.5)
+        line.up = False
+        assert wait_for(lambda: not any(q.evaluate("hubEvents.live") for q in pages), timeout=10)
+        said(2)
+        said(3)
+        line.up = True
+        assert heard([1, 2, 3], 15)
+        browser.close()
+
+
 def test_a_phone_far_from_home_reads_and_changes_it(away):
     hub, apps, address, line = away
     with playwright.sync_playwright() as p:

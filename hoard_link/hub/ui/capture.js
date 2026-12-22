@@ -308,6 +308,6 @@ export async function page(node) {
   document.addEventListener('paste', e => { if (e.defaultPrevented || e.target.closest?.(FIELD)) return; e.preventDefault(); capture(e.clipboardData, 'paste'); });
   if (!q.get('id') && !small()) $('.cap-escribe', root).focus();
   import('/api/family/gestures.js').catch(() => {});
-  try { const es = new EventSource('/api/events/stream'); for (const n of ['capture.waiting', 'capture.placed']) es.addEventListener(n, () => { clearTimeout(page.t); page.t = setTimeout(load, 250); }); } catch (_) { /* it is asked for by hand */ }
+  import('/ui/stream.js').then(() => hubEvents.on('capture.waiting capture.placed', () => { clearTimeout(page.t); page.t = setTimeout(load, 250); })).catch(() => { /* it is asked for by hand */ });
   if (window.hoardCapture) { offerClip(); window.hoardCapture.onShown?.(() => { offerClip(); $('.cap-escribe', root).focus(); load(); }); }
 }

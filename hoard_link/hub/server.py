@@ -44,7 +44,7 @@ POST /api/agent/call           (bearer) {"tool": name, "arguments": {...}}
 
 The family layer (0.4): events, calls between apps, rules, jobs, backups
 GET  /api/events               ?since_id&type&source&since&until&text&limit
-GET  /api/events/stream        Server-Sent Events, ?since_id (long-lived), ?plain=1 without the event: line
+GET  /api/events/stream        Server-Sent Events, ?since_id (long-lived), ?plain=1 without the event: line, ?page=1[&map=1] the one of a browser
 GET  /api/events/stats         counts by type/source
 GET  /map                      the living map (live_map.py); its data under /api/map, and as it changes in /api/map/stream
 POST /api/events               (family token or the UI) {type, data, source?}
@@ -144,6 +144,7 @@ def _icon_thumbnail(path: str, revision: str, size: int) -> Optional[bytes]:
         return None
 #: The family's shared theme (hoard_link/ui/hoard-theme.css), served as /ui/hoard-theme.css.
 THEME_CSS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui", "hoard-theme.css")
+PAGE_STREAM_BACK = 2000            # a page that missed more events than these reads everything again instead of hearing them
 MAX_BODY = 256 * 1024
 HUB_APP_CALLS = frozenset(f"/api/apps/{app}/call" for app in HUB_IDS)
 PROXY_MAX_BODY = 4 * 1024 * 1024  # authenticated chapter/document handoffs
@@ -529,6 +530,52 @@ class _HubHandler(BaseHTTPRequestHandler):
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError, OSError):
             return
+
+    def _page_stream(self, since_id: Optional[int], with_map: bool) -> None:
+        """The one connection a browser keeps for all its pages (``ui/stream.js``): the events of the log, unnamed, after
+        ``since_id``, and with ``map`` the living map as ``map.all|state|moves``. ``hub.stream`` opens it and says from which
+        event; ``gap``: too many went by to tell them one by one. ``hub.beat`` when there is nothing else to say."""
+        log = self.hub.events
+        facet = self.hub.facet("live_map") if with_map and self._family_caller() is not None else None
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        turn, gone = threading.Lock(), threading.Event()
+
+        def write(chunk: bytes) -> None:
+            with turn:
+                if gone.is_set():
+                    raise BrokenPipeError
+                self.wfile.write(chunk)
+                self.wfile.flush()
+
+        def draw() -> None:
+            try:
+                facet.stream(lambda chunk: write(chunk.replace(b"event: ", b"event: map.", 1)))
+            except (OSError, ValueError):
+                pass
+
+        newest = log.last_id
+        gap = since_id is not None and newest - since_id > PAGE_STREAM_BACK
+        last = since_id if since_id is not None and 0 <= since_id <= newest and not gap else newest
+        try:
+            write(f"event: hub.stream\ndata: {json.dumps({'last': newest, 'from': last, 'gap': gap})}\n\n".encode("utf-8"))
+            if facet is not None:
+                threading.Thread(target=draw, name="hub-page-map", daemon=True).start()
+            while not log.closed:
+                batch = log.follow(last, timeout=15.0)
+                if not batch:
+                    write(f"event: hub.beat\ndata: {last}\n\n".encode("utf-8"))
+                    continue
+                last = max(last, *(int(e["id"]) for e in batch))
+                write("".join(f"id: {e['id']}\ndata: {json.dumps(e, ensure_ascii=False, default=str)}\n\n" for e in batch).encode("utf-8"))
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            return
+        finally:
+            gone.set()
 
     def _map_stream(self) -> None:
         """The living map as it changes (``live_map.LiveMapFacet.stream``)."""
@@ -1047,6 +1094,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                     since_ts=float(q("since")) if q("since") else None, until_ts=float(q("until")) if q("until") else None,
                     text=q("text"), limit=int(q("limit", 100) or 100),
                     newest_first=q("order", "desc") != "asc")})
+            if path == "/api/events/stream" and query.get("page", ["0"])[0] == "1":
+                return self._page_stream(int(query["since_id"][0]) if query.get("since_id", [""])[0].isdigit() else None, query.get("map", ["0"])[0] == "1")
             if path == "/api/events/stream":
                 return self._sse(int(query.get("since_id", ["0"])[0] or 0), plain=query.get("plain", ["0"])[0] in ("1", "true"))
             if path == "/api/events/stats":

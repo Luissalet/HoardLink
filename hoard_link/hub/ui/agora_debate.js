@@ -476,9 +476,7 @@
     return detail && !detail.hidden && k ? { detail, k } : null;
   }
 
-  function onDebateEvent(msg) {
-    let ev = null;
-    try { ev = JSON.parse(msg.data); } catch (e) { return; }
+  function onDebateEvent(ev) {
     live.events += 1;
     const d = (ev && ev.data) || {};
     const open = openBoard();
@@ -490,22 +488,14 @@
   }
 
   function connect() {
-    if (live.source || typeof EventSource === "undefined") return;
-    const src = new EventSource("/api/events/stream");
-    live.source = src;
-    src.onopen = () => {
-      const recovered = !live.healthy;
-      live.healthy = true;
-      const open = openBoard();
+    if (live.source || !window.hubEvents) return;
+    live.source = hubEvents;
+    hubEvents.on(DEBATE_EVENTS.join(" "), onDebateEvent);
+    hubEvents.state((on, missed) => {
+      const recovered = on && (!live.healthy || missed), open = openBoard();
+      live.healthy = on;
       if (recovered && open) refresh(open.detail, open.k, false);   // catch up on what happened while it was down
-    };
-    src.onerror = () => {
-      live.healthy = false;
-      // a dropped connection reconnects by itself; one refused with an HTTP error (a restarting hub) is CLOSED for
-      // good, so forget it and the 2 s tick opens a new stream
-      if (src.readyState === 2) { src.close(); if (live.source === src) live.source = null; }
-    };
-    for (const type of DEBATE_EVENTS) src.addEventListener(type, onDebateEvent);
+    });
   }
 
   let lastPoll = 0;

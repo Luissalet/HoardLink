@@ -55,7 +55,7 @@ _JOB = re.compile(r"^(?P<app>[a-z0-9_\-]+)\.job\.(?P<state>queued|started|progre
 _URI = re.compile(r"^hoard://([a-z0-9_-]+)/")
 _ARROW = re.compile(r"\s*→\s*[\w./ -]+$")
 #: Bus machinery that says nothing about what the family does.
-SILENT = frozenset({"agora.usage.reported", "agora.agent.heartbeat", "hub.manifest.reloaded", "hub.summary.changed", "hub.repos.scan",
+SILENT = frozenset({"hub.screens.news", "agora.usage.reported", "agora.agent.heartbeat", "hub.manifest.reloaded", "hub.summary.changed", "hub.repos.scan",
                     "hub.repos.fetch", "hub.repos.push_command", "hub.lane.acquired", "hub.lane.released", "hub.lane.expired", "hub.fleet.changed",
                     "hub.mode.saved", "hub.job.ran", "hub.sphere.changed", "tray.changed", "digest.item", "notify.held", "work.failed", "web.open",
                     "web.open.done", "proposal.changed", "hub.today.digest", "agent.undo", "waiting.changed", "faults.changed", "faustus.turn.ended"})

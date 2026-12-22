@@ -365,3 +365,17 @@ for the other apps that move.
 The opt-in [monitor capture policy](CAPTURE-POLICY.md) lets a worker validate each
 acquisition against the screen-memory database. Changes and issued permissions
 share the database's ordering. Provisioning and removal are explicit operator actions.
+
+## One connection of events per browser
+
+A browser opens six connections to one address. `ui/stream.js` keeps a single one for every page and tab of the Hub, the
+living map and the panels of the monitors: `hubEvents.on(types, fn)`, `hubEvents.state(fn)` and `hubEvents.map(fn)`. A page of
+the Hub never opens an `EventSource` of its own.
+
+- The page that holds the lock `hub-events` (`navigator.locks`) reads `GET /api/events/stream?page=1&since_id=N[&map=1]` and
+  tells the rest through a `BroadcastChannel`. It lets go when it closes, five seconds after it is hidden, or when the
+  browser freezes it; if it says nothing for eight seconds, another one takes the lock from it.
+- The next one asks from the last event it knew. A page that finds a gap reads it from `GET /api/events?since_id=`. After more than
+  2000 events it is told `missed`, and reads what it shows again.
+- With no page looked at there is no connection. Without locks (plain HTTP from another computer) each page has its own while
+  it is looked at.

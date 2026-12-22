@@ -1,6 +1,7 @@
 // What the Desk knows: things, projects, what the night left, conversions. Paints from the last copy in this browser
 // and asks the Hub again in the background, so an open page never blinks and never waits for an app.
 import {api, dayOf, ms, norm, notice, dayShort, today, tr} from '/ui/desk_text.js';
+import '/ui/stream.js';
 
 const bus = new EventTarget();
 export const on = (names, fn) => { for (const n of names.split(' ')) bus.addEventListener(n, e => fn(e.detail)); };
@@ -310,7 +311,6 @@ export async function start() {
 }
 const later = {}; const soon = (k, fn, wait = 350) => { clearTimeout(later[k]); later[k] = setTimeout(fn, wait); };
 function listen() {
-  let es; try { es = new EventSource('/api/events/stream'); } catch (_) { return; }
   const names = {
     'materials.converted': () => { loadJobs(); loadThings(); }, 'materials.failed': loadJobs, 'materials.stale': loadStale, 'things.changed': loadThings,
     'proposal.ready': loadNight, 'proposal.changed': loadNight, 'proposal.closed': loadNight, 'night.ready': loadNight, 'night.piece.ready': loadNight,
@@ -320,5 +320,6 @@ function listen() {
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),
     'hub.language': () => say('language'), 'capture.waiting': () => say('capture'), 'capture.placed': () => say('capture'),
   };
-  for (const [n, fn] of Object.entries(names)) es.addEventListener(n, () => soon(n, () => fn()));
+  hubEvents.on(Object.keys(names).join(' '), e => soon(e.type, () => names[e.type]()));
+  hubEvents.state((_, missed) => { if (missed) for (const fn of new Set(Object.values(names))) fn(); });
 }

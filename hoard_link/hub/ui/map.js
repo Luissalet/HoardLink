@@ -7,6 +7,7 @@ import {layout, length, next, stretch, way} from '/ui/map_house.js';
 import {inside} from '/ui/map_inside.js';
 import {Light} from '/ui/map_light.js';
 import {Time} from '/ui/map_time.js';
+import '/ui/stream.js';
 
 export const span = s => { s = Math.max(0, Math.round(s || 0)); return s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h ${String(Math.floor(s % 3600 / 60)).padStart(2, '0')} min` : `${Math.floor(s / 86400)} ${tr('d', 'd')}`; };
 export const gb = mb => num(mb / 1024, mb < 102400 ? 1 : 0);
@@ -272,14 +273,15 @@ export function mount(root, opts = {}) {
     S.shot = {drawn: true, at: Date.now() / 1000, floors: k.floors, places: Object.fromEntries(Object.entries(k.places).map(([id, p]) => [id, {...p, work: []}])), machines: k.machines.map(m => ({...m, on: true, gpus: []})), model: {name: k.model, state: 'unknown', busy: 0, servers: [], use: {hour: [], day: []}}, turns: [], flows: [], agents: [], waiting: [], way: [], trouble: [], say: {es: '', en: ''}}; windows(); size();
   }
   function connect() {
-    source?.close(); source = new EventSource('/api/map/stream'); const on = (n, f) => source.addEventListener(n, e => { try { f(JSON.parse(e.data)); } catch (x) { console.error(x); } });
-    on('all', all); on('state', p => { if (S.shot) patch(p); }); on('moves', list => { if (!S.shot) return; list.forEach(moved); time.add(list); if (S.at == null) new Set(list.flatMap(m => [m.a, m.b])).forEach(paint); });
-    source.onerror = () => { const mine = source; clearTimeout(connect.t); connect.t = setTimeout(() => { if (mine !== source || mine.readyState === 1) return; $('.m-di').textContent = tr('El Hub no responde. Se vuelve a intentar solo.', 'The Hub does not answer. It keeps trying by itself.'); if (mine.readyState === 2) connect(); }, 2500); };
+    const moves = list => { list.forEach(moved); time.add(list); if (S.at == null) new Set(list.flatMap(m => [m.a, m.b])).forEach(paint); };
+    const off = [hubEvents.map((what, data) => { if (what === 'all') all(data); else if (S.shot) (what === 'state' ? patch : moves)(data); }),
+      hubEvents.state(on => { clearTimeout(connect.t); if (!on) connect.t = setTimeout(() => { if (!document.hidden) $('.m-di').textContent = tr('El Hub no responde. Se vuelve a intentar solo.', 'The Hub does not answer. It keeps trying by itself.'); }, 2500); })];
+    source = {close() { clearTimeout(connect.t); off.forEach(stop => stop()); }};
   }
   const beat = setInterval(() => {
     if (document.hidden || !S.shot) return; const cut = clock() - 200; if (S.ring.length && S.ring[0].t < cut) S.ring = S.ring.filter(m => m.t >= cut); if (S.at == null) for (const id in S.box) if (S.box[id].classList.contains('luz') || S.imp[id] || MIDDLE.includes(id)) paint(id); pane.beat(); time.beat();
   }, 1000);
-  const seen = () => { clearTimeout(seen.t); if (document.hidden) seen.t = setTimeout(() => { source?.close(); source = null; }, 60000); else { if (!source) connect(); before = 0; wake(); } };
+  const seen = () => { if (!document.hidden) { before = 0; wake(); } };
 
   // -- hands -----------------------------------------------------------------------------------------------------------------------------------------
   stage.addEventListener('click', e => { if (e.target.closest('.v-abre')) open(e.target.closest('.v').dataset.app); });
@@ -298,5 +300,5 @@ export function mount(root, opts = {}) {
   const far = () => { const on = !!opts.screen || document.fullscreenElement === root; root.classList.toggle('lejos', on); S.far = on; requestAnimationFrame(size); }; document.addEventListener('fullscreenchange', far);
   const hand = () => { if (!S.far) return; root.classList.add('mano'); clearTimeout(hand.t); hand.t = setTimeout(() => root.classList.remove('mano'), 4000); }; root.addEventListener('pointermove', hand, {passive: true}); root.addEventListener('pointerdown', hand, {passive: true});
   const themed = () => { time.draw(); wake(); }, ready = () => { for (const id in S.box) S.box[id]._k = ''; paintAll(); }, ro = new ResizeObserver(size); [root, stage, time.canvas].forEach(n => ro.observe(n));      // the strip unfolds little by little, and the house gives way addEventListener('hub:theme', themed); document.addEventListener('visibilitychange', seen); document.addEventListener('hoard-gestures', ready, {once: true});
-  if (opts.screen) document.documentElement.requestFullscreen?.().catch(() => {}); drawn(); connect(); const self = {S, open, back, time, light: () => light, close() { clearInterval(beat); clearTimeout(seen.t); source?.close(); source = null; ro.disconnect(); document.removeEventListener('visibilitychange', seen); document.removeEventListener('fullscreenchange', far); clearTimeout(hand.t); document.removeEventListener('hoard-gestures', ready); removeEventListener('hub:theme', themed); cancelAnimationFrame(raf); root.replaceChildren(); root.className = ''; }}; window.hoardMap = self; return self;
+  if (opts.screen) document.documentElement.requestFullscreen?.().catch(() => {}); drawn(); connect(); const self = {S, open, back, time, light: () => light, close() { clearInterval(beat); source?.close(); source = null; ro.disconnect(); document.removeEventListener('visibilitychange', seen); document.removeEventListener('fullscreenchange', far); clearTimeout(hand.t); document.removeEventListener('hoard-gestures', ready); removeEventListener('hub:theme', themed); cancelAnimationFrame(raf); root.replaceChildren(); root.className = ''; }}; window.hoardMap = self; return self;
 }

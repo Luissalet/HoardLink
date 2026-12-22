@@ -48,6 +48,8 @@ from .screens_layer import MAX, MIN, NORMAL, Layer, Monitor, Window, overlap, sy
 
 logger = logging.getLogger("hoard_hub.screens")
 
+#: Something changed for the panels: their light, their place, what they show.
+NEWS = "hub.screens.news"
 BASE = "todo"
 TICK_S = 2.0
 SAMPLE_S = 4.0
@@ -139,6 +141,7 @@ class ScreensFacet(Facet):
         with self._news:
             self._seq += 1
             self._news.notify_all()
+        self.hub._safe_emit(NEWS, {"seq": self._seq})             # the panels do not wait with a connection each: they are told
 
     def _mode(self) -> str:
         modes = self.hub.facet("modes")
