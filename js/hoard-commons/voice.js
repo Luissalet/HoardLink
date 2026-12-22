@@ -104,8 +104,8 @@ function base64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x80
 // ------------------------------------------------------------------------------------------------------------ one spoken turn
 
 class Turn {
-  constructor({ context = {}, dictate: only = false, onText = null, onLevel = null, onAlone = null } = {}) {
-    Object.assign(this, { context, only, onText, onLevel, onAlone, whole: [], alone: false, at: Date.now(), parts: [], total: 0, sent: 0, seq: 0, id: null, over: false, dead: false, busy: false, state: { value: 0, index: 0 }, text: '', loud: 0, quiet: 0, floor: 0.004, began: 0 });
+  constructor({ context = {}, dictate: only = false, auto = false, onText = null, onLevel = null, onAlone = null } = {}) {
+    Object.assign(this, { context, only, auto, heard: false, lived: 0, onText, onLevel, onAlone, whole: [], alone: false, at: Date.now(), parts: [], total: 0, sent: 0, seq: 0, id: null, over: false, dead: false, busy: false, state: { value: 0, index: 0 }, text: '', loud: 0, quiet: 0, floor: 0.004, began: 0 });
     this.done = new Promise((resolve, reject) => { this.resolve = resolve; this.reject = reject; }); this.done.catch(() => {});
   }
   async start() {
@@ -117,11 +117,17 @@ class Turn {
     return this;
   }
   feed(pcm, level) {
-    if (this.over || this.dead) return; this.parts.push(pcm); this.total += pcm.length; if (!this.only && this.whole.length < 9000) this.whole.push(pcm); this.onLevel?.(level);
+    if (this.over || this.dead) return; this.parts.push(pcm); this.total += pcm.length; this.lived += pcm.length; if (!this.only && this.whole.length < 9000) this.whole.push(pcm); this.onLevel?.(level);
     // Speech is what stands out from the room: the floor follows the quiet slowly.
     this.floor = level < this.floor ? level * 0.3 + this.floor * 0.7 : Math.min(0.03, this.floor * 1.004); const speaking = level > Math.max(0.008, this.floor * 3.2);
     if (speaking) { this.loud += 20; this.quiet = 0; } else this.quiet += 20;
     if (this.ending && this.quiet >= 160) { this.finish(true); return; }
+    // Nobody has said anything yet: only the last moment is kept, so a word after a long silence is heard as soon and as well as any other.
+    if (this.auto && !this.heard) {
+      if (this.quiet >= 600) this.loud = 0;
+      if (this.loud >= 60) this.heard = true;
+      else { while (this.total - this.parts[0].length > RATE * 0.4) this.total -= this.parts.shift().length; this.whole = this.parts.slice(); if (!this.id && this.lived >= PIECE) this.pump(); return; }
+    }
     if (this.total - this.sent >= PIECE) this.pump();
   }
   take() {
@@ -139,7 +145,7 @@ class Turn {
     try {
       if (!this.id) this.id = (await this.post('/turn', { ...this.context, encoding: 'adpcm', lang: lang(), ...(this.only ? { dictate: true } : {}) })).turn;
       while (!this.dead) {
-        const last = this.over; if (!last && this.total - this.sent < PIECE) break;
+        const last = this.over; if (!last && ((this.auto && !this.heard) || this.total - this.sent < PIECE)) break;
         const samples = this.take(); const data = base64(pack(samples, this.state)); this.sent += samples.length;
         const got = await this.post(`/turn/${this.id}/audio`, { seq: this.seq, data_base64: samples.length ? data : '', final: last }); this.seq += 1;
         if (this.dead) return; if (got.text || last) { this.text = got.text; this.onText?.(got.text, last); }
@@ -269,13 +275,18 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
     if (state === 'doing') return; holding = held;
     if (!held && turn && !turn.over && !turn.dead) { if (state === 'listening') says.textContent = t('listening'); return; }        // the short press of a button that had begun as a long one
     hush(); turn?.cancel(); plan = null; list.replaceChildren(); words.value = ''; chosen = {}; left = new Set(); wave.levels = []; leaving = false; show('opening', t('opening'));
-    const mine = new Turn({ context, onAlone: () => { if (turn === mine && state === 'listening') says.textContent = t('alone'); }, onText: (heard) => { if (turn === mine) { words.value = heard; } }, onLevel: (level) => {
+    const mine = new Turn({ context: pending ? { ...context, answer: true } : context, auto: !held, onAlone: () => { if (turn === mine && state === 'listening') says.textContent = t('alone'); }, onText: (heard) => { if (turn === mine) { words.value = heard; } }, onLevel: (level) => {
       if (turn !== mine) return; if (state === 'opening') { show('listening', holding ? t('letGo') : t('listening')); navigator.vibrate?.(12); } wave.add(level);
       // A tap, or hands free: the person has finished when they have been quiet for a while after saying something.
-      if (!holding && mine.loud > 240 && mine.quiet > QUIET_MS) release(); else if (!holding && !free && mine.loud < 240 && mine.quiet > 7000) box.close(); else if (free && mine.loud < 240 && mine.total > RATE * 45) { mine.cancel(); idle += 1; if (idle > 5) endFree(true); else listen({ hold: false }); }
+      if (holding) return; const enough = mine.loud > (pending ? 100 : 240);         // a yes is very short
+      if (enough && mine.quiet > QUIET_MS) release(); else if (!free && !enough && mine.quiet > 7000) box.close();
+      else if (free && !enough && mine.heard && mine.quiet > 1500) { mine.cancel(); again_(); }                                              // a knock, a cough
+      else if (free && !mine.heard && mine.lived > RATE * 45) { mine.cancel(); idle += 1; if (idle > 5) endFree(true); else again_(); }
     } });
     turn = mine; mine.start(); mine.done.then((got) => { if (turn !== mine) return; idle = 0; if (got.kept) { kept(); return; } words.value = got.text; api.last = { waited_ms: Math.round(performance.now() - mine.stopped), heard_ms: got.heard_ms, read_ms: got.plan?.ms, text: got.text }; heard(got.plan, got.text); }, (error) => { if (turn === mine && error.name !== 'AbortError') wrong(error); });
   }
+  /** Goes on listening with what was asked still on the screen. */
+  function again_() { const asked = plan; listen({ hold: false }); if (asked) { plan = asked; draw(); } }
   /** No connection: it is on its way, and it will be seen among what waits. */
   async function kept() { toast(t('kept')); if (!free) { box.close(); return; } show('idle', t('kept')); await deviceVoice(t('kept')); if (open === api && free) listen({ hold: false }); }
   function release() { if (!turn || turn.over || turn.dead) return; if (leaving) { box.close(); return; } show('thinking', t('thinking')); turn.finish(); }
@@ -284,6 +295,7 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
   /** A yes or a no is a word or two: «vale lo del seguro y la portada no» is another order. */
   const short = (key, text) => t(key).test(text) && text.trim().split(/\s+/).length <= (key === 'stop' ? 4 : 3);
   async function heard(got, text) {
+    if (free && !String(text || '').trim()) { if (pending) plan = pending; again_(); return; }
     if (free && short('stop', text)) { endFree(); return; }
     if (free && pending && short('yes', text)) { plan = pending; pending = null; await run(); return; }
     if (free && pending && short('no', text)) { pending = null; show('idle', t('dropped')); listen({ hold: false }); return; }
@@ -294,7 +306,7 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
       if (page.length) await run({ stay: true });
     } else if (!free) yes.focus({ preventScroll: true });
     if (plan.say && (free || keep.get('aloud'))) { says.textContent = t('saying'); const mine = plan; await speak(plan.say).catch(() => {}); if (plan !== mine || open !== api) return; says.textContent = ''; }
-    if (free) { if (plan.confirm && plan.ready) pending = plan; const kept = plan; listen({ hold: false }); plan = kept; draw(); }
+    if (free) { if (plan.confirm && plan.ready) pending = plan; again_(); }
   }
   let pending = null;
 

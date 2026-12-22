@@ -74,6 +74,11 @@ SPOKEN = {
 }
 
 
+#: What answers a question asked aloud: a word alone is the hardest thing to hear.
+ANSWERS = {
+    "es": ("Sí", "No", "Vale", "Hazlo", "Adelante", "Cancela", "Déjalo", "Termina"),
+    "en": ("Yes", "No", "Do it", "Go ahead", "Cancel", "Leave it", "Stop listening"),
+}
 JOINS = {"de", "del", "la", "las", "los", "el", "y", "of", "the", "and"}
 
 
@@ -360,7 +365,8 @@ class TalkFacet(Facet):
             return {"ok": False, "status": 503, "code": "voice_off", "error": two("Boltagon está apagado", "Boltagon is off")}
         encoding = "adpcm" if body.get("encoding") == "adpcm" else "pcm_s16le"
         got = self._voice("POST", "/api/speech/turns", {"language": "en-GB" if body.get("lang") == "en" else "es-ES",
-                                                       "vocabulary": self.names(body), "encoding": encoding}, timeout=10)
+                                                       "vocabulary": [*(ANSWERS["en" if body.get("lang") == "en" else "es"] if body.get("answer") else ()), *self.names(body)][:MAX_NAMES],
+                                                       "encoding": encoding}, timeout=10)
         if not got.get("ok"):
             return got
         with self._lock:

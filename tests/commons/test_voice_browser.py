@@ -215,6 +215,18 @@ def test_hands_free_asks_aloud_takes_a_yes_and_ends_when_told(talk):
     assert hub.did == [{"plan": "t_1", "steps": [1], "choose": {}}] and hub.spoken == ["Conservar La casa. ¿Lo hago?"] * 2 + ["Conservado: La casa"] and hub.says == []
 
 
+def test_hands_free_keeps_the_question_when_it_hears_nothing(talk):
+    hub = talk(plan(KEEP, say="Conservar La casa. ¿Lo hago?"))
+    hub.says = ["conserva la casa", "", "sí", "termina"]
+    hub.page.evaluate("window.hoardGestures.handsFree(true)")
+    hub.page.get_by_text("Conservado: La casa").first.wait_for(timeout=60000)
+    hub.window.wait_for(state="detached", timeout=40000)
+    assert hub.spoken == ["Conservar La casa. ¿Lo hago?", "Conservado: La casa"] and len(hub.did) == 1 and hub.says == []
+    turns = [b.get("answer") for p, b in hub.asked if p == "/api/talk/turn"]
+    assert turns[:3] == [None, True, True]
+    assert samples(hub.pieces) < 16000 * 3.4 * 4                 # the silence before each one stays here
+
+
 def test_hands_free_leaves_a_question_to_faustus_and_goes_on_listening(talk):
     hub = talk(plan({"n": 1, "do": "ask", "ok": True, "changes_data": False, "waits": False, "icon": "faustus", "title": {"es": "Preguntar a Faustus", "en": "Ask Faustus"}, "detail": {"es": "", "en": ""}, "text": "¿Cuánto he gastado en luz?"}))
     hub.says = ["cuánto he gastado en luz", "termina"]

@@ -156,6 +156,15 @@ def test_what_waits_for_a_decision_and_its_changes(house):
     assert names[:2] == ["Memoria", "Conserva"] and "Kafka" in names and "caduca" in names
 
 
+def test_after_a_question_the_answers_come_first(house, monkeypatch):
+    sent = []
+    monkeypatch.setattr(contract, "app_request", lambda app, method, path, body=None, *, timeout=5.0: sent.append(body) or (201, {"turn_id": "b" * 32, "encoding": "adpcm", "max_seconds": 180}))
+    ask(house, "turn", {"encoding": "adpcm", "answer": True})
+    ask(house, "turn", {"encoding": "adpcm"})
+    first, second = ([w for w in body["vocabulary"]] for body in sent if body and "vocabulary" in body)
+    assert first[:3] == ["Sí", "No", "Vale"] and "Kafka" in first and "Vale" not in second
+
+
 def test_the_recogniser_is_given_names_and_not_sentences():
     given = {"Falta comprar filamento brillante": ["Falta"], "Clara Montes": ["Clara Montes"], "El faro de Nereida": ["Nereida"], "Memoria": ["Memoria"],
              "Factura de la luz de Valdehierro, marzo": ["Factura", "Valdehierro"], "Reunión con Clara de la Montaña el viernes": ["Reunión", "Clara de la Montaña"],
