@@ -97,7 +97,8 @@ def test_a_mark_keeps_the_sentence_and_what_is_not_read_can_be_seen(desk):
     assert desk.locator(".hpt .marked").inner_text() == "La luz giraba despacio."
     assert desk.locator(".hpt .out").count() == 0
     desk.evaluate("document.querySelector('hoard-player-text').setAttribute('skipped', '')")
-    assert "Véase el plano." in desk.locator(".hpt .out").inner_text() and "Nota al pie" in desk.locator(".hpt .out").inner_text()
+    # the text of a paragraph that has not been painted yet (``content-visibility``) reads empty
+    assert desk.locator(".hpt .out").text_content() == "Nota al pieVéase el plano."
 
 
 def test_another_text_can_be_read_while_one_sounds(desk):

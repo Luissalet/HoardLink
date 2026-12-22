@@ -79,6 +79,8 @@ def test_trace_view_updates_from_bus_and_opens_timeline(tmp_path):
                         ], source="hub")
                         playwright.expect(row).to_have_attribute("aria-label",
                                                                  "Interfaz del Hub → Transcripción, Llamadas 3, Mediana (p50) 40 ms, p95 90 ms, Errores 33,3\u00a0%", timeout=12000)
+                    # the figures of every row stand under each other, whatever the shared look of buttons says
+                    assert page.evaluate("new Set([...document.querySelectorAll('.trace-edge')].map(e => Math.round(e.children[2].getBoundingClientRect().left))).size === 1")
                     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                     assert errors == []
                     page.screenshot(path=evidence / f"trace-{viewport['width']}.png", full_page=True)

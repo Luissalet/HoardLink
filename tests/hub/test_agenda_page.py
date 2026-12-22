@@ -10,7 +10,7 @@ import pytest
 from hoard_link.hub.server import make_server
 
 from . import _agenda_year as year
-from ._hub_fakes import ui_url
+from ._hub_fakes import ui_url, wait_for
 
 
 @pytest.fixture
@@ -60,11 +60,12 @@ def test_the_week_is_written_and_moved(page):
     box = deadline.bounding_box()
     _drag(page, box, (lane["x"] + 60, box["y"] + 8))
     page.locator('.cl-ba[title*="Vie 25 dic"]', has_text="Renovar el seguro").wait_for()
-    moved = next(r for r in apps["kafka"].rows if r["title"].startswith("Renovar el seguro"))
-    assert moved["start"][:10] == "2026-12-25"
+    # the page shows it at once; its app has it a moment later
+    moved = lambda: next(r for r in apps["kafka"].rows if r["title"].startswith("Renovar el seguro"))["start"][:10]  # noqa: E731
+    assert wait_for(lambda: moved() == "2026-12-25")
     page.locator(".mz-toasts button").click()
     page.locator('.cl-ba[title*="Sáb 26 dic"]', has_text="Renovar el seguro").wait_for()
-    assert moved["start"][:10] == "2026-12-26"
+    assert wait_for(lambda: moved() == "2026-12-26")
     flight = page.locator(".cl-ev", has_text="Vuelo IB3166")
     box = flight.bounding_box()
     _drag(page, box, (box["x"] + 60, box["y"] + 96))
