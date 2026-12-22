@@ -711,14 +711,16 @@ class LiveMapFacet(Facet):
             servers.append({"id": e.get("recipe"), "name": e.get("title") or next(iter(e.get("models") or []), e.get("recipe")), "ok": e.get("ok"), "where": e.get("nodes") or [],
                             "running": figures.get("running"), "waiting": figures.get("waiting"), "tps": figures.get("decode_tps"), "kv": figures.get("kv_pct"), "main": bool(e.get("default"))})
         servers.sort(key=lambda s: (not s["main"], -(s["running"] or 0)))
-        use = {}
+        use, total = {}, {}
         for label, span in (("hour", 3600.0), ("day", 86400.0)):
-            total: dict[str, dict[str, float]] = {}
+            before, total = total, {}
             for row in self.sources.get(f"use-{label}", 15.0 if label == "hour" else 60.0, lambda span=span: self.past.totals(self._now() - span, self._now(), kind="turn"), wait=0.3, default=[]) or []:
                 who = total.setdefault(row["a"], {"n": 0, "tok": 0, "s": 0.0})
                 who["n"] += row["n"]
                 who["tok"] += row["tok"]
                 who["s"] += row["s"]
+            for name, hour in before.items():          # the day is added up less often, and it is never under its last hour
+                total[name] = {k: max(v, total.get(name, {}).get(k, 0)) for k, v in hour.items()}
             use[label] = sorted(({"who": who, "n": int(v["n"]), "tok": int(v["tok"]), "s": round(v["s"])} for who, v in total.items()), key=lambda r: -(r["tok"] or r["n"]))
         name = (servers[0]["name"] if servers else "") or next((t["model"] for t in turns if t.get("model")), "") or self._last_model()
         state = "on" if any(s["ok"] for s in servers) else "off" if servers or serving.get("endpoints") == [] else ("on" if turns else "unknown")
@@ -982,8 +984,12 @@ class LiveMapFacet(Facet):
                 more = len(busy) - 2
                 parts.append(", ".join(busy[:2]) + (f" y {more} más trabaja{'n' if more > 1 else ''}" if es else f" and {more} more at work") if more > 0 else _join(busy, "y" if es else "and"))
             if shot["agents"]:
-                n = len({a["id"] for a in shot["agents"]})
-                parts.append((f"{n} agente{'s' if n > 1 else ''} en el Ágora" if es else f"{n} agent{'s' if n > 1 else ''} in the Agora"))
+                n, one = len({a["id"] for a in shot["agents"]}), shot["agents"][0]
+                if len(shot["agents"]) == 1 and one["title"]:
+                    where = self.called(one["app"], lang) if one["app"] else ""
+                    parts.append(f"{one['name']} está con «{one['title']}»" + (f" en {where}" if where else "") if es else f"{one['name']} is on “{one['title']}”" + (f" in {where}" if where else ""))
+                else:
+                    parts.append((f"{n} agente{'s' if n > 1 else ''} en el Ágora" if es else f"{n} agent{'s' if n > 1 else ''} in the Agora"))
             lost = [t for t in shot["trouble"] if t["k"] == "machine"]
             parts[:0] = [t["text"][lang] for t in lost]
             wrong = next((t for t in shot["trouble"] if t["k"] in ("held", "failing")), None)

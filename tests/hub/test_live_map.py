@@ -158,6 +158,31 @@ def test_who_uses_the_model_and_a_turn_that_goes_on(house):
     assert not facet.build()["turns"]
 
 
+def test_an_agent_at_work_in_the_agora_is_named_with_its_task(house):
+    hub, _gate = house
+    facet, agora = hub.facet("live_map"), hub.facet("agora").agora
+    task = agora.task_add({"agent": "smith", "title": "Repasar los plazos", "kind": "bug", "repo": "links"})["task"]["id"]
+    assert not facet.build(wait=1)["agents"]          # written down, and nobody on it
+    agora.task_claim({"agent": "smith", "task_id": task})
+    shot = wait_for(lambda: next((s for s in [facet.build(wait=1)] if s["agents"]), None), 8, .1)
+    assert shot["say"]["es"].startswith("Smith está con «Repasar los plazos» en Links") and shot["places"]["links"]["work"][0]["who"] == "smith"
+    agora.task_claim({"agent": "mason", "task_id": agora.task_add({"agent": "mason", "title": "Otra", "kind": "bug", "repo": "kafka"})["task"]["id"]})
+    assert wait_for(lambda: "2 agentes en el Ágora" in facet.build(wait=1)["say"]["es"], 8, .1)
+    agora.task_release({"agent": "smith", "task_id": task, "drop": True, "reason": "x"})
+    assert wait_for(lambda: [a["id"] for a in facet.build(wait=1)["agents"]] == ["mason"], 8, .1)
+
+
+def test_the_day_is_never_under_its_last_hour(house):
+    hub, _gate = house
+    facet = hub.facet("live_map")
+    said = lambda n: hub.events.emit("faustus.turn.completed", {"session_id": f"s{n}", "model": "big", "input_tokens": 900, "output_tokens": 100, "origin": {"kind": "person"}}, source="faustus")          # noqa: E731
+    use = lambda span: {u["who"]: u["tok"] for u in facet.build(wait=1)["model"]["use"][span]}          # noqa: E731
+    said(1)
+    assert wait_for(lambda: use("day") == {"you": 1000}, 8, .1)
+    said(2)
+    assert wait_for(lambda: use("hour") == {"you": 2000}, 8, .1) and use("day") == {"you": 2000}
+
+
 def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn(house, monkeypatch):
     hub, _gate = house
     facet, asked = hub.facet("live_map"), []
