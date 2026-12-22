@@ -99,6 +99,7 @@
       if (a.state === 'left') { fail(out, tr('Sigue ahí: ', 'Still there: ') + (a.left || []).map(x => x.title).join(', ')); out.append(foot()); return; }
       if (!a.ok) { fail(out, L(a.error)); return; }
       T.notice(keep ? tr('Conservado', 'Kept') : tr('Descartado', 'Discarded'));
+      if (!key) { loadNews(); return; }                               // it was waiting from another day: it no longer does
       if (keep) out.replaceChildren(foot()); else { out.hidden = true; out.replaceChildren(); }
     };
     out.replaceChildren(look(r), foot(button(tr('Descartar', 'Discard'), '', () => settle(false)), button(tr('Conservar', 'Keep'), 'h-btn-1', () => settle(true))));
@@ -117,7 +118,7 @@
       again.onclick = search; p.append(again); found.replaceChildren(p); return;
     }
     const plans = d.plans || [], told = new Set(plans.map(p => p.key)), more = (fresh.news || []).filter(x => x.told && x.example && !told.has(x.example.key)), rest = (list.rows || []).filter(r => !told.has(r.id)).slice(0, 12);
-    found.replaceChildren(...(plans.length ? plans.map((p, i) => row(p, {first: !i && p.sure, key: 'q:' + p.id})) : [h(`<div class="h-vacio"><b>${esc(tr(`Nada con «${text}»`, `Nothing with “${text}”`))}</b></div>`)]));
+    found.replaceChildren(...(plans.length ? plans.map((p, i) => row(p, {first: !i && p.sure, key: 'q:' + p.id})) : [row({act: 'ask', key: 'faustus', id: 'faustus', text, does: {es: text, en: text}, apps: [{id: 'faustus', name: 'Faustus'}]}, {first: true})]));      // no app says it does that: he can still be asked
     if (more.length) found.append(h(`<h2>${tr('Nuevo', 'New')}</h2>`), ...more.map(x => row(x.example, {says: x.says, trying: true, key: x.id})));
     if (rest.length) found.append(h(`<h2>${tr('También', 'Also')}</h2>`), table(rest));
   }
