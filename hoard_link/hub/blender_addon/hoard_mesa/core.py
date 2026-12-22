@@ -244,6 +244,7 @@ def say(text, kind="ok", seconds=9.0, open_=""):
 
 def begin():
     _alive.set()
+    remember_link()
     for i in range(3):
         thread = threading.Thread(target=_worker, name="mesa-%d" % i, daemon=True)
         thread.start()
@@ -296,6 +297,8 @@ def _token(path):
 
 def ask(base, token_file, method, path, body=None, timeout=20.0, raw=False):
     """``(status, answer)``: JSON as Python, or the bytes and their type with ``raw``. Raises ``Away``."""
+    if not base:
+        raise Away("")
     headers, token = {"User-Agent": "hoard-mesa-blender/" + VERSION, "Accept": "*/*"}, _token(token_file)
     if token:
         headers["Authorization"] = "Bearer " + token

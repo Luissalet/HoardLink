@@ -200,23 +200,27 @@ def flush_outbox():
 
 
 def _flush(rows):
-    core.write_json(_outbox(), [])
-    core.later(_count, 0)
-    for entry in rows:
-        row = {**entry["row"], "state": "running", "open": "", "error": "", "at": time.time()}
-        if not Path(entry["body"]["path"]).is_file():
-            continue
-        try:
-            if entry.get("to"):
-                status, got = core.hub("POST", entry["to"], entry["body"], timeout=200)
-                if status == 200 and got.get("ok"):
-                    core.later(_returned, got, row, [])
+    """One at a time; each leaves the list when its app has answered, so what is not sent is still there next time."""
+    for n, entry in enumerate(rows):
+        row = next((r for r in S.sent if r.get("id") == entry["row"]["id"]), None) or {**entry["row"], "open": "", "error": "", "at": time.time()}
+        row["state"] = "running"
+        if Path(entry["body"]["path"]).is_file():
+            try:
+                if entry.get("to"):
+                    status, got = core.hub("POST", entry["to"], entry["body"], timeout=200)
+                    if status == 200 and got.get("ok"):
+                        core.later(_returned, got, row, entry.get("names") or {})
+                    else:
+                        core.later(_mark, row, "failed", "", str(got.get("error") or status))
                 else:
-                    core.later(_mark, row, "failed", "", str(got.get("error") or status))
-            else:
-                _follow(entry["body"], row)
-        except core.Away:
-            _keep_for_later(entry)
+                    _follow(entry["body"], row)
+            except core.Away:
+                row["state"] = "waiting"
+                return
+        else:
+            core.later(_mark, row, "failed", "", tr("el archivo que esperaba ya no está", "the file that was waiting is gone"))
+        core.write_json(_outbox(), rows[n + 1:])
+        core.later(_count, len(rows) - n - 1)
 
 
 # ------------------------------------------------------------------------------------------------------- the way back
@@ -242,11 +246,11 @@ def give_back(uri, as_proposal=False):
     title = found["title"]
     job, folder = export(objects, best_format({"stl": 1, "3mf": 1, "glb": 1}, objects), title, frame_of(objects))
     revision = found["revision"]
-    row = {"title": title, "app": found["app_name"], "state": "running", "open": "", "error": "", "at": time.time(), "id": uuid.uuid4().hex}
+    row = {"title": title, "app": found["app_name"], "state": "running", "open": "", "error": "", "at": time.time(), "id": uuid.uuid4().hex, "uri": uri}
     S.sent.insert(0, row)
     del S.sent[6:]
     body = {"uri": uri, "revision": revision, "title": title, "proposal": bool(as_proposal), "lang": core.lang(), "session": core.SESSION, "file": bpy.data.filepath}
-    core.do(_give_back, job, folder, body, row, [o.name for o in objects], key="back:" + uri, text=tr("Devolviendo %s a %s", "Returning %s to %s") % (title, row["app"]))
+    core.do(_give_back, job, folder, body, row, {o.name: pieces.print_of(o) for o in objects}, key="back:" + uri, text=tr("Devolviendo %s a %s", "Returning %s to %s") % (title, row["app"]))
     return row
 
 
@@ -256,7 +260,7 @@ def _give_back(job, folder, body, row, names):
     try:
         status, got = core.hub("POST", "/api/blender/return", body, timeout=200)
     except core.Away:
-        _keep_for_later({"body": body, "row": {k: row[k] for k in ("title", "app", "id")}, "to": "/api/blender/return"})
+        _keep_for_later({"body": body, "row": {k: row[k] for k in ("title", "app", "id", "uri")}, "names": names, "to": "/api/blender/return"})
         core.later(_mark, row, "waiting", "", tr("Vuelve en cuanto esté el Hub", "It goes back as soon as the Hub is on"))
         return
     if status != 200 or not got.get("ok"):
@@ -266,15 +270,18 @@ def _give_back(job, folder, body, row, names):
 
 
 def _returned(got, row, names):
-    row.update(state="done", open=str(got.get("open") or ""), how=got.get("how"))
-    for name in names:
+    row.update(state="done", open=str(got.get("open") or ""), how=got.get("how"), error="")
+    for name, sent in names.items():
         obj = bpy.data.objects.get(name)
-        if obj is None:
+        if obj is None or obj.get("hoard_uri") != row.get("uri", obj.get("hoard_uri")):      # another scene since then
             continue
         if got.get("revision") and not got.get("changed_there"):  # changed there too: its new version is still to be seen here
-            obj["hoard_revision"] = got["revision"]
+            obj["hoard_revision"], obj["hoard_uri"] = got["revision"], got.get("uri") or obj["hoard_uri"]
+            for home in obj.users_collection:
+                if home.get("hoard_uri") == row.get("uri"):
+                    home["hoard_uri"] = obj["hoard_uri"]
         if got.get("how") == "revision":
-            pieces.returned(obj)
+            pieces.returned(obj, sent)
     says = {"revision": tr("%s, versión nueva en %s", "%s, new version in %s"), "proposal": tr("%s, como propuesta en %s", "%s, as a proposal in %s"),
             "new": tr("%s, pieza nueva en %s", "%s, new part in %s"), "tray": tr("%s, en la bandeja: %s no recibe mallas", "%s, in the tray: %s takes no meshes")}
     core.say(says.get(got.get("how"), "%s, %s") % (row["title"], row["app"]), open_=row["open"])

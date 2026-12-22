@@ -536,13 +536,16 @@ class BlenderFacet(Facet):
             kept = self._keep_file(path, title)
             tray.add({"items": [{"path": kept, "title": title, "type": kind}]})
             how, result = "tray", {"path": kept}
-        now = materials.look(uri, fresh=True) if how == "revision" else None
+        # An app may keep the new version as a thing beside the old one: the scene follows what it has now.
+        made = fm.parse_uri(result.get("uri"))
+        mine = made.uri if made is not None and (made.app, made.kind) == (ref.app, ref.kind) else uri
+        now = materials.look(mine, fresh=True) if how == "revision" else None
         keep.update(how=how, result={k: result.get(k) for k in ("uri", "open", "path", "proposal") if result.get(k)}, **({"note": error} if error else {}))
         self.folder.mkdir(parents=True, exist_ok=True)
         write_json_atomic(self.folder / "returns.json", [keep, *self._returns()][:100])
         self.hub.events.emit("blender.returned", {"uri": uri, "title": title, "how": how, "app": ref.app}, source="hub")
         return {"ok": True, "how": how, "title": title, "app_name": name, "changed_there": changed, "open": result.get("open") or "", "id": keep["id"],
-                "revision": now["revision"] if now else "", **({"note": error} if error else {})}
+                "uri": now["uri"] if now else uri, "revision": now["revision"] if now else "", **({"note": error} if error else {})}
 
     def _convert(self, body: dict[str, Any], how: str) -> tuple[str, dict[str, Any], str]:
         runner = self.hub.facet("materials").runner

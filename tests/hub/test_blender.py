@@ -114,7 +114,8 @@ def test_a_piece_goes_back_as_a_revision_a_new_part_or_to_the_tray(family, tmp_p
     def back(app):
         uri = f"hoard://{app}/part/1"
         return facet.give_back({"uri": uri, "revision": hub.facet("materials").look(uri)["revision"], "path": str(stl), "title": "Carcasa", "after": {"size_mm": [1, 1, 1]}})
-    assert back("parts")["how"] == "revision" and made[-1]["of"] == "1" and Path(made[-1]["path"]).name == "Carcasa.stl"
+    went = back("parts")
+    assert went["how"] == "revision" and went["uri"] == "hoard://parts/part/1" and made[-1]["of"] == "1" and Path(made[-1]["path"]).name == "Carcasa.stl"
     assert back("plain")["how"] == "new" and made[-1]["from"] == "hoard://plain/part/1"              # the app is told what it comes from
     assert back("closed")["how"] == "tray" and hub.facet("tray").items()["items"][0]["title"] == "Carcasa"
     kept = facet.status()["returns"]

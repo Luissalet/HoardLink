@@ -68,15 +68,20 @@ def edited(obj):
     return bool(_edited.get(obj.name)) or _turned(obj) or (bool(len(obj.modifiers)) or "hoard_stack" in obj) and core.digest(_stack(obj)) != obj.get("hoard_stack", core.digest(""))
 
 
-def returned(obj):
-    """What is here is what its app has now."""
-    obj["hoard_print"], obj["hoard_stack"] = fingerprint(obj), core.digest(_stack(obj))
+def print_of(obj):
+    return [fingerprint(obj), core.digest(_stack(obj))]
+
+
+def returned(obj, sent=None):
+    """What was sent, now or a while ago (``print_of``), is what its app has: what changed since then is an edit."""
+    now = print_of(obj)
+    obj["hoard_print"], obj["hoard_stack"] = sent or now
     turn = turn_of(obj)
     if turn is not None:
         obj["hoard_turn"] = [float(turn[r][c]) for r in range(3) for c in range(3)]
     elif "hoard_turn" in obj:
         del obj["hoard_turn"]
-    _edited[obj.name] = False
+    _edited[obj.name] = obj["hoard_print"] != now[0]
 
 
 def look_at_changes():

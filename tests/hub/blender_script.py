@@ -144,6 +144,13 @@ def a_newer_revision_in_place():
     part = (core.second_blender(job, folder), meshio.read_stl(job["path"])[0])[1]
     near(part.vertices.min(axis=0), (-30, -20, 0))
     assert len(part.faces) > 12
+    # its app kept it as another part: the scene follows that one, and what changed while it travelled is still an edit
+    sent = {obj.name: pieces.print_of(obj)}
+    obj.data.vertices[0].co.z -= 1 / unit
+    row = {"title": "Bloque", "app": "Vulcan", "uri": uri}
+    send._returned({"how": "revision", "uri": "hoard://vulcan/model/9", "revision": "r3"}, row, sent)
+    assert (obj["hoard_uri"], obj["hoard_revision"], row["state"]) == ("hoard://vulcan/model/9", "r3", "done")
+    assert obj.users_collection[0]["hoard_uri"] == obj["hoard_uri"] and pieces.edited(obj) is True
 
 
 def a_branch_apart():
