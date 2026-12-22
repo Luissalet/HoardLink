@@ -124,6 +124,32 @@ def test_the_same_failed_call_waits_longer_each_time_and_another_one_does_not(bo
     assert box.call(args={"id": 7}, res={"ok": True, "status": 200}) is None
 
 
+def test_what_is_held_goes_through_again_when_the_app_is_updated_or_restarted_anywhere(box):
+    box.state.alive = True
+    facet, missing = box.facet, {"ok": False, "status": 404, "error": "unknown tool: proposal_list"}
+    signs = {"tools": "old", "run": "c1|100"}
+    facet._signs_of, facet._look = lambda app: signs, lambda app_id: None            # here it is looked at by hand
+
+    def hold():
+        for _ in range(AFTER):
+            assert box.call(tool="proposal_list", caller="hub", res=missing) is None
+        assert box.call(tool="proposal_list", caller="hub", res=missing)["code"] == "repeated_failure"
+        assert not facet._look_now("kafka") and len(facet.attention()) == 1           # which one it failed against
+    hold()
+    assert not facet._look_now("kafka") and len(facet.attention()) == 1               # still the same one
+    for now in (None, {"tools": "old"}, {}):                                          # not known, half known, away for a moment
+        signs = now
+        assert not facet._look_now("kafka") and len(facet.attention()) == 1
+    signs = {"tools": "old", "run": "c1|100"}
+    assert facet._look_now("kafka") and facet.attention() == []                       # it went away and is there again
+    assert box.call(tool="proposal_list", caller="hub", res={"ok": True, "status": 200}) is None
+    for other in ({"tools": "new", "run": "c1|100"}, {"tools": "new", "run": "c2|900"}):
+        hold()
+        signs = other
+        assert facet._look_now("kafka") and facet.status()["count"] == 0
+    assert box.hub.emitted[-1][0] == "hub.calls.resumed"
+
+
 def test_what_counts_as_away_and_as_the_same_call():
     assert app_away(REFUSED) and app_away({"ok": False, "status": 409, "code": "not_running", "error": "x"})
     assert not app_away({"ok": False, "status": None, "transport": "timeout", "error": "timed out"})

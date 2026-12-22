@@ -8,7 +8,8 @@ notices it at the one point those calls pass (``Hub._call_app_direct`` and the r
   answers; the moment it does, or the app's start event arrives, calls go through again.
 * **The same call fails the same way** (same caller, app, tool and arguments, same error): after :data:`AFTER` times it
   is held and tried again after a wait that grows (:data:`WAITS_S`). A change in the arguments is another call; times
-  and request ids do not count as a change.
+  and request ids do not count as a change. Meanwhile the Hub looks once a minute whether it is still the same app: when
+  it has started again or has other tools, whoever did it and on whatever machine, everything goes through again.
 
 What the person does on the Hub's own page and what an agent asks with ``hub_call_app`` is never held for its own
 errors, only told that the app is away. The person is notified once, quietly, and not at all when they closed the app
@@ -28,6 +29,7 @@ import time
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
+from . import contract
 from .facets import Facet, Request, deny_anonymous
 from .voice_identity import equivalent_ids
 
@@ -38,6 +40,7 @@ WAITS_S = (60.0, 300.0, 900.0, 1800.0, 3600.0, 7200.0)      # the last one repea
 QUIET_S = 6 * 3600.0        # failures further apart than this are not a run of failures
 ALIVE_CACHE_S = 3.0
 PROBE_S = 0.4
+LOOK_S = 60.0               # how often an app with held calls is asked whether it is still the same one
 KEEP = 400
 #: Callers with somebody waiting for the answer: their own mistakes are not a loop.
 ATTENDED = ("ui", "hub-tool")
@@ -96,9 +99,13 @@ class StalledCallsFacet(Facet):
     id = "stalled_calls"
 
     def __init__(self, hub: Any, *, clock: Callable[[], float] = time.time,
-                 alive: Optional[Callable[[Any], Optional[bool]]] = None):
+                 alive: Optional[Callable[[Any], Optional[bool]]] = None,
+                 signs: Optional[Callable[[Any], Optional[dict[str, str]]]] = None):
         super().__init__(hub)
         self.clock = clock
+        self._signs_of = signs or self._signs
+        self._seen: dict[str, dict[str, Any]] = {}      # app -> {at, signs}: which run of it the held calls failed against
+        self._looking: set[str] = set()
         self._alive_probe = alive or self._answers
         self._lock = threading.RLock()
         self._rows: dict[str, dict[str, Any]] = {}
@@ -154,6 +161,51 @@ class StalledCallsFacet(Facet):
             self._alive_at[app.id] = (time.monotonic(), value)
         return value
 
+    # -- is it still the same one? -----------------------------------------------
+    def _signs(self, app: Any) -> Optional[dict[str, str]]:
+        """What tells one run of an app from another: when it started, its commit and its tools. ``{}`` when nobody
+        answers there; None when it could not be known now."""
+        app = self.hub.reachable(app) if callable(getattr(self.hub, "reachable", None)) else app
+        listed = contract.app_tools(app, timeout=4.0)
+        if listed.get("transport") == "connection_failed":
+            return {}
+        signs: dict[str, str] = {}
+        if listed.get("ok"):
+            tools = sorted((str(t.get("name")), sorted((t.get("inputSchema") or {}).get("properties") or ())) for t in listed["tools"] if isinstance(t, dict))
+            signs["tools"] = hashlib.sha256(json.dumps(tools).encode()).hexdigest()[:16]
+        status, run = contract.app_request(app, "GET", "/api/family/faults/version", timeout=4.0)
+        if status == 200 and isinstance(run, dict) and run.get("started"):
+            signs["run"] = f"{run.get('commit')}|{run.get('started')}"
+        return signs or None
+
+    def _look(self, app_id: str) -> None:
+        """Ask, in the background and at most once every :data:`LOOK_S`, whether the app is another run of itself."""
+        now = self.clock()
+        with self._lock:
+            if app_id in self._looking or now - self._seen.get(app_id, {}).get("at", float("-inf")) < LOOK_S:
+                return
+            self._looking.add(app_id)
+        threading.Thread(target=self._look_now, args=(app_id,), name=f"stalled-{app_id}", daemon=True).start()
+
+    def _look_now(self, app_id: str) -> bool:
+        """True when it was another one and what was held against it goes through again."""
+        try:
+            app = self.hub.get(app_id)
+            signs = self._signs_of(app) if app is not None else None
+            with self._lock:
+                before = self._seen.get(app_id, {}).get("signs")
+                self._seen[app_id] = {"at": self.clock(), "signs": before if signs is None else signs}
+            if not signs or before is None or before and all(before.get(k, v) == v for k, v in signs.items()):
+                return False
+            self.app_is_back(app_id)
+            return True
+        except Exception:  # noqa: BLE001 - looked at again later
+            logger.debug("could not look at %s", app_id, exc_info=True)
+            return False
+        finally:
+            with self._lock:
+                self._looking.discard(app_id)
+
     # -- the rule --------------------------------------------------------------
     def admit(self, app: Any, tool: str, args: Any, caller: str) -> Optional[dict[str, Any]]:
         """None when the call may go, else its answer. Never raises: a broken guard lets calls through."""
@@ -182,7 +234,8 @@ class StalledCallsFacet(Facet):
                 if now >= row["retry_at"]:
                     self._attempt(row, now)
                     return None
-                return self._refuse(row, app, tool, now)
+            self._look(app.id)
+            return self._refuse(row, app, tool, now)
         except Exception:  # noqa: BLE001
             logger.exception("stalled-call check failed open")
             return None
@@ -253,6 +306,8 @@ class StalledCallsFacet(Facet):
                 for old in sorted(self._rows, key=lambda k: self._rows[k]["last_at"])[:len(self._rows) - KEEP]:
                     self._rows.pop(old, None)
             told = dict(row)
+        if kind == "call" and told["failures"] > 1:
+            self._look(app.id)
         if newly:
             self._stopped(told, app)
 
@@ -287,6 +342,7 @@ class StalledCallsFacet(Facet):
             rows = [self._rows.pop(k) for k in keys]
             for i in ids:
                 self._alive_at.pop(i, None)
+                self._seen.pop(i, None)
         held = [r for r in rows if r["held"]]
         for row in held:
             self._resumed(row)
@@ -326,11 +382,13 @@ class StalledCallsFacet(Facet):
             by_app.setdefault(r["app"], []).append(r)
         out = []
         for app, rows in by_app.items():
+            if not rows[0]["checks_itself"]:
+                self._look(app)                         # it may be another one by now, even if nobody has called since
             who, away = list(dict.fromkeys(self._who(c) for r in rows for c in r["callers"]))[:3], any(r["checks_itself"] for r in rows)
             es, en = ", ".join(who[:-1]) + (" y " if len(who) > 1 else "") + who[-1], ", ".join(who[:-1]) + (" and " if len(who) > 1 else "") + who[-1]
             some = len(who) > 1
             text = ({"es": f"Está cerrada y {es} la {'necesitan' if some else 'necesita'}", "en": f"It is closed and {en} {'need' if some else 'needs'} it"} if away
-                    else {"es": f"Falla siempre igual lo que le {'piden' if some else 'pide'} {es}; ya no se insiste", "en": f"What {en} {'ask' if some else 'asks'} of it always fails the same way; it is no longer repeated"})
+                    else {"es": f"Falla siempre igual lo que le {'piden' if some else 'pide'} {es}; se reintenta al actualizarla o reiniciarla", "en": f"What {en} {'ask' if some else 'asks'} of it always fails the same way; it is tried again when it is updated or restarted"})
             error = str(rows[0]["error"] or "")[:200]
             out.append({"kind": "calls", "code": "calls_held", "app": app, "name": rows[0]["app_name"], "text": text, "reason_text": None if away or not error else {"es": error, "en": error},
                         "href": "#hub/trace_graph", "launchable": away,
