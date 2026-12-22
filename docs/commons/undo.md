@@ -70,8 +70,9 @@ yes|partly|no, why, count, things: [{uri, title}], steps: [{n, uri, op, path, la
 `why`: `sent`, `no_record`, `seen_only`, `cannot_delete`, `cannot_restore`, `too_large`.
 
 A preview: `{plan, counts, things: [{uri, app, title, lines, result: [{op, path, label, now, then, context?}], conflicts:
-[{id, label, before, after, now, merged?, by: {who, agent?, id?, at?}, options}], gone}], cannot: [{id, why, tool, reason}],
-yours}`. `yours`, with `to`, is what changed since that hour and no agent did: it stays; `copy` says there is a backup from
+[{id, label, before, after, now, merged?, by: {who, agent?, id?, at?}, options}], settled, gone}], cannot: [{id, why, tool, reason}],
+yours}`. `settled` are the clashes that already have
+a `choice`, so that it can be another. `yours`, with `to`, is what changed since that hour and no agent did: it stays; `copy` says there is a backup from
 before, which the desk can bring back.
 
 The undos asked here are kept in `<hub data>/undo.db`. An undo over several apps that is cut goes on by itself if the Hub comes

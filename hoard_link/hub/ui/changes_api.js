@@ -81,21 +81,21 @@ const HOW = {leave: ['Dejarlo como está', 'Leave it as it is'], merge: ['Quitar
 const by = b => b.who === 'agent' ? agentName(b.agent) : b.who === 'undo' ? tr('Al deshacer otra cosa', 'By undoing something else') : tr('Tú', 'You');
 function clash(c, how) {
   const lines = [[tr('Antes', 'Before'), c.before], [tr('El agente', 'The agent'), c.after], [c.by.who === 'person' ? tr('Tú, después', 'You, later') : `${by(c.by)}, ${tr('después', 'later')}`, c.now]];
-  const then = {leave: c.now, merge: c.merged, force: c.before}[how];
   return `<div class="ca-choque" data-id="${esc(c.id)}"><div class="ca-donde"><span class="corta">${esc(placeName(c.label) || reasonOf(c))}</span><span class="h-ins h-ins-on">${tr('Cambió después', 'Changed since')}</span></div>
   ${c.op ? `<dl>${lines.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v === null || v === '' || v === undefined ? `<span class="t3">${tr('Nada', 'Nothing')}</span>` : esc(v)}</dd>`).join('')}</dl>` : ''}
-  <div class="h-seg" role="group" aria-label="${tr('Qué hacer', 'What to do')}">${c.options.map(o => `<button type="button" data-how="${o}" aria-pressed="${o === how}">${tr(...HOW[o])}</button>`).join('')}</div>
-  ${how === 'merge' || how === 'force' ? `<p class="ca-queda"><span class="t3">${tr('Quedará', 'It will be')}</span> ${then ? esc(then) : tr('nada', 'nothing')}</p>` : ''}</div>`;
+  <div class="h-seg" role="group" aria-label="${tr('Qué hacer', 'What to do')}">${c.options.map(o => `<button type="button" data-how="${o}" aria-pressed="${o === how}">${tr(...HOW[o])}</button>`).join('')}</div></div>`;
 }
 /** The preview inside `host`. Every choice asks the Hub again, so what is shown is what will happen. */
 export function planView(host, plan, {onDone, onCancel, cancel = tr('Cancelar', 'Cancel'), before = ''} = {}) {
+  const turns = [], turn = id => (turns.includes(id) || turns.push(id), turns.indexOf(id));
   let p = plan, busy = false; const choices = {...plan.choices}, op = opId();
   const paint = () => {
     const back = p.counts.changes ?? p.counts.back, sent = p.cannot, clashes = p.things.reduce((n, t) => n + t.conflicts.length, 0), top = $('.ca-rueda', host)?.scrollTop || 0;
     const things = p.things.filter(t => t.result.length || t.conflicts.length || t.gone.length);
+    const open = t => { const l = [...t.conflicts, ...t.settled || []]; l.forEach(c => turn(c.id)); return l.sort((a, b) => turn(a.id) - turn(b.id)); };     // a clash keeps its place once it is settled
     host.innerHTML = `<div class="ca-rueda">${before}
       ${sent.length ? `<section class="ca-no"><h3>${tr('Esto no vuelve', 'This does not come back')}</h3>${sent.map(c => `<div class="ca-fila">${mark(c.app)}<span class="corta">${esc(reasonOf(c))}</span><span class="t3 corta">${esc(c.things.map(t => t.title).filter(Boolean).join(', ') || agentName(c.agent))}</span><small>${esc(c.detail || whyText(c.why))}</small></div>`).join('')}</section>` : ''}
-      ${things.map(t => `<section><h3>${mark(t.app)}<span class="corta">${esc(t.title || t.app_name)}</span><small>${esc(t.app_name)}</small></h3>${t.conflicts.map(c => clash(c, choices[c.id] || 'leave')).join('')}${t.result.map(r => stepHtml({...r, before: r.now, after: r.then})).join('')}
+      ${things.map(t => `<section><h3>${mark(t.app)}<span class="corta">${esc(t.title || t.app_name)}</span><small>${esc(t.app_name)}</small></h3>${open(t).map(c => clash(c, choices[c.id] || c.choice || 'leave')).join('')}${t.result.map(r => stepHtml({...r, before: r.now, after: r.then})).join('')}
         ${t.gone.map(g => `<div class="ca-sitio ido"><div class="ca-donde"><span class="corta">${esc(placeName(g.label))}</span><small>${g.by?.who === 'agent' ? tr(`tapado por ${agentName(g.by.agent)}`, `hidden under ${agentName(g.by.agent)}`) : tr('ya no está', 'no longer there')}</small></div></div>`).join('')}</section>`).join('')}
       ${p.yours?.length ? `<section class="ca-tuyo"><h3>${tr('Lo has cambiado tú: se queda', 'You changed these: they stay')}</h3>${p.yours.map(y => `<div class="ca-fila">${mark(y.app)}<span class="corta">${esc(y.title)}</span><small>${esc(when(y.at))}</small>${y.copy ? `<button type="button" class="h-btn h-btn-0 h-btn-s" data-copia="${esc(y.uri)}" data-dia="${esc(y.copy.day)}">${tr('Cómo estaba', 'How it was')}</button>` : ''}</div>`).join('')}</section>` : ''}
       ${!things.length && !sent.length ? `<div class="h-vacio"><b>${tr('No hay nada que deshacer', 'There is nothing to undo')}</b></div>` : ''}</div>

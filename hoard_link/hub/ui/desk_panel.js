@@ -4,9 +4,9 @@ import {chosen, convert, D, editProject, goTo, loadJobs, loadQueue, loadThings, 
 import {ask} from '/ui/desk_text.js';
 
 let box = null, act = null, shownFor = '';
-const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, agents: null, can: null, agenda: null, more: false};
+const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, agents: null, can: null, agenda: null, touched: null, more: false};
 const cache = new Map(); // uri|revision → routes
-export function mount(host, actions) { box = host; act = actions; host.addEventListener('click', click); host.addEventListener('change', changed); loadAgenda(); }
+export function mount(host, actions) { box = host; act = actions; host.addEventListener('click', click); host.addEventListener('change', changed); loadAgenda(); touched(); }
 export const actions = () => act;
 
 export function draw(force = false) {
@@ -82,7 +82,8 @@ function working(j) {
 }
 // What the agents did to this thing, and taking the last of it back (changes_api.js).
 const agents = k => import('/ui/changes_api.js').then(async m => { const l = (await m.changesOf(k, 4)).filter(c => c.what !== 'undo'); if (V.sel.has(k) && V.sel.size === 1) { S.agents = {m, l}; draw(); } }).catch(() => {});
-export const again = () => { if (V.sel.size === 1 && !D.day) agents([...V.sel][0]); };
+export const again = () => { touched(); if (V.sel.size === 1 && !D.day) agents([...V.sel][0]); };
+const touched = () => import('/ui/changes_api.js').then(async m => { const r = await api('/api/changes/groups?by=thing&since=hoy&limit=4'); if (r.ok) { S.touched = {m, l: r.groups, n: r.totals.things}; if (!V.sel.size) draw(); } }).catch(() => {});
 function didHere() {
   const {m, l} = S.agents, on = l.find(c => c.state !== 'undone' && c.undo !== 'no');
   return `<div class="sec"><h3>${tr('Agentes', 'Agents')}</h3><div class="vers">${l.slice(0, 3).map(c => `<button type="button" class="h-fila" data-a="agents" title="${esc(m.reasonOf(c))}"><time>${esc(when(c.at))}</time><span class="h-crece">${esc(m.reasonOf(c))}</span><small>${c.state === 'undone' ? tr('deshecho', 'undone') : esc(m.agentName(c.agent))}</small></button>`).join('')}</div>${on ? `<div class="linea"><button type="button" class="h-btn h-btn-s" data-des="${esc(on.id)}">${tr('Deshacer lo último', 'Undo the last one')}</button></div>` : ''}</div>`;
@@ -134,6 +135,7 @@ function idle() {
   let h = '';
   if (run.length || bad.length) h += `<div class="sec"><h3>${tr('En marcha', 'Under way')}</h3>${run.map(j => { const s = j.steps?.find(x => x.state === 'running') || {}; return `<div class="mz-tarea"><div>${mark(s.app || '')}<span class="corta crece">${esc(D.by.get(j.from?.uri)?.title || j.title)}</span><span class="t3">${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></div><div class="h-prog" style="--v:${((j.done || 0) + .5) / Math.max(1, j.total || 1)}"></div></div>`; }).join('')}${bad.map(j => `<div class="dest"><button type="button" class="h-fila" data-job="${esc(j.id)}">${icon('redo')}<span class="h-crece">${esc(j.title)}</span><small class="h-error">${j.state === 'failed' ? tr('Falló', 'Failed') : tr('Te espera', 'Needs you')}</small></button></div>`).join('')}</div>`;
   if (q.length) h += `<div class="sec"><h3>${tr('Para esta noche', 'For tonight')} <small>${D.night?.window?.start || ''}</small></h3><div class="dest">${q.map(m => `<div class="h-fila">${icon('moon')}<span class="h-crece" title="${esc(m.instruction || '')}">${esc(m.title || m.instruction || '')}</span><button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-unq="${esc(m.id)}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></div>`).join('')}</div></div>`;
+  if (S.touched?.l.length) { const {m, l, n} = S.touched; h += `<div class="sec"><h3>${tr('Hoy, los agentes', 'Agents today')} <small>${n}</small></h3><div class="dest">${l.map(g => `<a class="h-fila" href="#hub/changes?since=hoy&uri=${encodeURIComponent(g.uri || g.key)}" style="text-decoration:none">${mark(g.app || g.apps?.[0] || '')}<span class="h-crece">${esc(g.title)}</span><small>${esc((g.agents || []).map(m.agentName).slice(0, 2).join(', '))}</small></a>`).join('')}</div><div class="linea"><a class="h-btn h-btn-s" href="#hub/changes">${tr('Ver y deshacer', 'See and undo')}</a></div></div>`; }
   h += dated();
   if (!h) h = `<div class="mz-vacio" style="padding:16px 12px"><b>${tr('Nada en marcha', 'Nothing under way')}</b>${tr('Elige una cosa para ver en qué se puede convertir.', 'Choose a thing to see what it can become.')}</div>`;
   set(h); bar('', '');

@@ -76,6 +76,7 @@ Each area has its own page with the full API, the copies it replaces (with paths
 | Compare (two versions of anything: what changed, in one line and piece by piece) | `fam_compare`, `ui/compare*.js` | `compare.js`, `compare-view.js`, `compare-mesh.js`, `compare-solid.js` | [commons/compare.md](commons/compare.md) |
 | Embeds (a thing of one app alive inside a document of another) | `fam_inlays` | `fam-inlays.js`, `embed.js` | [commons/embeds.md](commons/embeds.md) |
 | Prose (does a text read as if a machine had written it, and a writer's own voice) | `fam_prose` | `prose.js` | [commons/prose.md](commons/prose.md) |
+| What each agent changed, and undoing any part of it | `fam_undo` | — | [commons/undo.md](commons/undo.md) |
 | App plumbing | `atomic`, `tokens`, `ids`, `sqlkit`, `paths`, `net`, `appconfig`, `lanes`, `waiting`, `guard`, `agentkit` (+ `agent_journal`), `service`, `bridge` | `server.js`, `express.js` | [commons/plumbing.md](commons/plumbing.md) |
 | Materials (what each app accepts and delivers, its things, their previews and exports) | `fam_materials` | `materials.js` | [commons/materials.md](commons/materials.md) |
 | Printed codes and the phone | `codes` (QR, Data Matrix, short codes), `phone` (private network, home network) | — | [commons/codes.md](commons/codes.md) |

@@ -12,7 +12,7 @@ const filters = () => Object.fromEntries(Object.entries({since: S.since, app: S.
 
 export function show(box) {
   if (host !== box) { host = box; frame(); }
-  const at = location.hash;
+  let at = location.hash; try { at = decodeURIComponent(at); } catch (_) { /* a loose % */ }
   if (at !== seen) { seen = at; fromHash(); }
   if (!S.plan) load();
 }
@@ -41,7 +41,7 @@ function frame() {
   host.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.target.closest('input,textarea')) { e.preventDefault(); import('/ui/changes_api.js').then(m => e.shiftKey ? m.redoLast() : m.undoLast()); } });
   $('.ca-corte', host).onclick = e => { const b = e.target.closest('[data-op]'); if (b) { b.disabled = true; act(b.dataset.op, b.dataset.que); } };
   $('.ca-ver', host).addEventListener('click', detailClick);
-  onUndone(() => { S.plan = null; load(true); });
+  onUndone(() => load(true));                                  // a preview that is open stays: its own undo closes it
   addEventListener('focus', () => { if (host.offsetParent && !S.plan) load(true); });
   on('changes', () => { clearTimeout(load.t); load.t = setTimeout(() => { if (host.offsetParent && !S.plan) load(true); }, 600); });
 }
@@ -148,7 +148,7 @@ async function openPlan(select, title = '') {
   if (!S.groups.length) load(true);
 }
 /** The address stops asking for a preview that is over, so that reloading does not open it again. */
-function clean() { if (/[?&](plan|to)=/.test(location.hash)) { const q = new URLSearchParams(location.hash.split('?')[1]); q.delete('plan'); q.delete('to'); seen = '#hub/changes' + ([...q.keys()].length ? '?' + q : ''); history.replaceState(null, '', seen); } }
+function clean() { if (/[?&](plan|to)=/.test(location.hash)) { const q = new URLSearchParams(location.hash.split('?')[1]); q.delete('plan'); q.delete('to'); const at = '#hub/changes' + ([...q.keys()].length ? '?' + q : ''); seen = decodeURIComponent(at.replace(/\+/g, ' ')); history.replaceState(null, '', at); } }
 
 async function toHour(at) {
   const desk = await api('/api/desk'), projects = (desk.ok ? desk.projects || [] : []).filter(p => !p.archived), now = new Date();

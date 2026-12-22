@@ -288,6 +288,17 @@ def test_forcing_loses_the_later_edit_and_redoing_brings_it_back(w):
     assert w.slide("b")["title"] == "Título mío"
 
 
+def test_a_settled_clash_is_still_shown_with_what_was_chosen(w):
+    one = w.write("slide_update", agent="codex", session="s1", slide_id="b", title="Uno")
+    w.write("slide_update", agent="cursor", session="s2", slide_id="b", title="Dos")
+    [clash] = w.e.plan({"ids": [one]})["things"][0]["conflicts"]
+    for choice, then in (("force", ["Ventas"]), ("leave", []), ("also", ["Ventas"])):
+        [thing] = w.e.plan({"ids": [one]}, {clash["id"]: choice})["things"]
+        seen = thing["conflicts"] if choice == "leave" else thing["settled"]
+        assert [{k: v for k, v in c.items() if k != "choice"} for c in seen] == [clash], choice
+        assert [r["then"] for r in thing["result"]] == then and len(thing["conflicts"]) + len(thing["settled"]) == 1
+
+
 def test_the_edit_of_another_agent_on_top_is_named_and_can_go_too(w):
     one = w.write("slide_update", agent="codex", session="s1", slide_id="b", title="Uno")
     two = w.write("slide_update", agent="cursor", session="s2", slide_id="b", title="Dos")

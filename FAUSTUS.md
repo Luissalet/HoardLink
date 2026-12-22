@@ -327,6 +327,15 @@ Contract: `docs/commons/proposals.md`.
 since. To embed a thing, the app of the document has `embed_make {uri, part, mode, host}`, which gives the line to write in its text, and `embed_check {host}`.
 Contract: `docs/commons/embeds.md`.
 
+`hub_changes {since, app, uri, project, agent, session, q, by}` answers what agents
+changed, with each place before and after. To take something back, preview it with
+`hub_undo_plan` (`ids`, a filter, or `to: "18:00"` to put a thing, an app or a
+project back as it was) and pass its `plan` to `hub_undo`. The preview lists what
+changed later (`conflicts`, with the `options` for `choices`) and what cannot come
+back (`cannot`). An agent undoes its own changes; with others' the answer is
+`person_confirms` and the address where the person does it. Contract:
+`docs/commons/undo.md`.
+
 `hub_search_saved` returns the search's `href` with its saved filters. The
 command palette and the Home resume card use that address. The resume block
 returns the five most recently saved queries independently of opening history.

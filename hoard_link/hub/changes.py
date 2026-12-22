@@ -530,7 +530,7 @@ class ChangesFacet(Facet):
                 row = rows.get(f"{host}:{str(one.get('id')).partition('#')[0]}")
                 out["cannot"].append({**one, "id": f"{host}:{one.get('id')}", "app": row["app"] if row else host, "app_name": row["app_name"] if row else self._name(app, host),
                                       "things": [{**t, "title": t.get("title") or titles.get(t.get("uri")) or ""} for t in one.get("things") or ()]})
-        out["things"].sort(key=lambda t: (not t["conflicts"], t["app"], t["title"]))
+        out["things"].sort(key=lambda t: (not (t["conflicts"] or t["settled"]), t["app"], t["title"]))
         key = str(args.get("plan") or "") or secrets.token_hex(8)
         asked = {k: v for k, v in (old["asked"] if old else {**args, **{k: chosen[k] for k in ("since", "until", "to") if k in chosen}}).items()
                  if k in ("ids", "id", "uri", "app", "project", "agent", "session", "since", "until", "to", "q")}
@@ -567,7 +567,8 @@ class ChangesFacet(Facet):
         own = own or app
         return {**thing, "app": own.id, "app_name": self._name(own), "title": thing.get("title") or titles.get(thing.get("uri")) or "",
                 "lines": [f"{host}:{i}" for i in thing.get("lines") or ()],
-                "conflicts": [{**c, "id": f"{host}:{c['id']}", "by": {**c["by"], **({"id": f"{host}:{c['by']['id']}"} if c["by"].get("id") else {})}} for c in thing.get("conflicts") or ()],
+                **{part: [{**c, "id": f"{host}:{c['id']}", "by": {**c["by"], **({"id": f"{host}:{c['by']['id']}"} if c["by"].get("id") else {})}} for c in thing.get(part) or ()]
+                   for part in ("conflicts", "settled")},
                 "gone": [{**g, "id": f"{host}:{g['id']}"} for g in thing.get("gone") or ()]}
 
     def _plan_title(self, chosen: Mapping[str, Any], out: Mapping[str, Any]) -> str:

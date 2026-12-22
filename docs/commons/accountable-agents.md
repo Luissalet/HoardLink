@@ -104,6 +104,9 @@ Tool("slide_update", "...", SlideUpdateArgs, ann(False, False, True), run,
 * Use a **content** etag (a hash of the fields that matter), not a revision counter: undoing the newest write of a session restores the state the
   previous write left, and the older write's etag must match it again.
 
+An app that keeps proposals records every write place by place and undoes any part of it, also over later edits: [undo](undo.md). The route
+below uses those steps when a line has them and the hooks above otherwise.
+
 `POST /api/agent/undo {"session", "agent"?, "dry_run"?, "confirm"?, "reason"?}` (main token, or a scoped `all` token for its own agent):
 
 * Looks at the writes of that session (and agent, if given) that succeeded and were not undone, **newest first**, and nobody else's.

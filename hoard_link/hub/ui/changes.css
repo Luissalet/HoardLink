@@ -12,7 +12,6 @@
 .ca-choque dl{display:grid;grid-template-columns:104px 1fr;gap:3px 8px;margin:4px 0 8px;max-width:78ch}
 .ca-choque dt{color:var(--hoard-tinta-3)}.ca-choque dd{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--hoard-tinta-2);max-height:120px;overflow:auto}
 .ca-choque dd:last-of-type{color:var(--hoard-tinta)}
-.ca-queda{margin:8px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;max-width:78ch}
 .ca-fila{display:flex;align-items:center;gap:8px;min-height:var(--hoard-fila);border-top:1px solid var(--hoard-linea-suave);min-width:0}
 .ca-fila small{margin-left:auto;flex:none;color:var(--hoard-tinta-3);font-size:var(--hoard-f1)}.ca-fila>.t3{flex:0 1 auto}
 .ca-rueda section{margin:0 0 16px}
