@@ -252,7 +252,7 @@
     if (a.kind && a.kind.startsWith("profile_")) return `${a.kind} ${a.name}`;
     return a.kind || "?";
   }
-  function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id"]) delete c[k]; return c; }
+  function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id", "title"]) delete c[k]; return c; }
 
   function daysOf(days) {
     const list = [].concat(days || []), es = langOf() === 'es', short = {mon: 'lun', tue: 'mar', wed: 'mié', thu: 'jue', fri: 'vie', sat: 'sáb', sun: 'dom'};
@@ -265,7 +265,8 @@
     for (const r of items) {
       const card = el("div", "rule" + (r.enabled === false ? " off" : ""));
       const left = el("div");
-      left.appendChild(el("div", "r-name", r.name || r.id));
+      const own = typeof r.title !== "object" || !r.title, name = own ? r.name || r.id : r.title[langOf() === "es" ? "es" : "en"];      // the Hub's own ones, as Shortcuts calls them
+      left.appendChild(el("div", "r-name", name));
       if (kind === "rules") {
         const names={'links.watch.new':['Cuando se encuentra un enlace nuevo','When a watch finds a new link'],'hub.app.started':['Cuando se inicia una aplicación','When an application starts'],'hub.app.stopped':['Cuando se para una aplicación','When an application stops'],'agent.write':['Cuando un agente guarda un cambio','When an agent saves a change'],'agent.undo':['Cuando un agente deshace un cambio','When an agent undoes a change']};
         left.appendChild(el('div','r-when',names[r.when?.type]?.[langOf()==='es'?0:1] || (langOf()==='es'?'Evento personalizado · consulta los detalles':'Custom event · see details')));
@@ -274,17 +275,17 @@
       left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
       const last = r.last;
       left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)}, ${last.ok ? (langOf() === "es" ? "bien" : "ok") : (last.error || (langOf() === "es" ? "falló" : "failed"))}, ${last.ms} ms. ${t("ran")} ${r.runs}${r.skipped ? `, ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
-      if (r.note) left.appendChild(el("div", "hint", r.note));
+      if (r.note && own) left.appendChild(el("div", "hint", r.note));
       const technical=el('details','hub-rule-tech');technical.appendChild(el('summary','',langOf()==='es'?'Detalles técnicos':'Technical details'));technical.appendChild(el('pre','',JSON.stringify(stripRuntime(r),null,2)));left.appendChild(technical);
       card.appendChild(left);
       const acts = el("div", "r-actions");
       const b = (label, cls, fn) => { const x = el("button", cls, label); x.onclick = fn; acts.appendChild(x); };
       b(t("run"), "small", async () => {
         const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/run`, kind === "rules" ? { type: (r.when && r.when.type && !r.when.type.includes("*")) ? r.when.type : "manual.test", data: {} } : {});
-        toast(res.ok ? `${r.name}: ok · ${res.ms} ms` : `${r.name}: ${res.error || (res.results || []).filter((x) => !x.ok).map((x) => x.error).join("; ")}`, res.ok ? "ok" : "err");
+        toast(res.ok ? `${name}: ok · ${res.ms} ms` : `${name}: ${res.error || (res.results || []).filter((x) => !x.ok).map((x) => x.error).join("; ")}`, res.ok ? "ok" : "err");
         loaders[kind]();
       });
-      b(t("edit"), "small ghost", () => editJson(`${r.name || r.id}`, t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), stripRuntime(r), async (v) => { const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, v); if (res.ok) loaders[kind](); return res; }, {kind,object_id:r.id}));
+      b(t("edit"), "small ghost", () => editJson(`${name}`, t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), stripRuntime(r), async (v) => { const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, v); if (res.ok) loaders[kind](); return res; }, {kind,object_id:r.id}));
       b(r.enabled === false ? t("enable") : t("disable"), "small ghost", async () => { await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, { enabled: r.enabled === false }); loaders[kind](); });
       b(t("remove"), "small ghost danger", async () => { if (!confirm(t("confirm_remove"))) return; await api(`/api/${kind}/${encodeURIComponent(r.id)}/remove`, {}); loaders[kind](); });
       card.appendChild(acts);

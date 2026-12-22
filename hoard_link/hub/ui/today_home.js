@@ -80,10 +80,6 @@
     return rtf.format(Math.round(secs / 86400), 'day');
   }
   function agoSeconds(age) { return typeof age === 'number' ? ago(Date.now() / 1000 - age) : ''; }
-  function greeting() {
-    const h = new Date().getHours();
-    return h >= 6 && h < 13 ? tr('Buenos días', 'Good morning') : h >= 13 && h < 20 ? tr('Buenas tardes', 'Good afternoon') : tr('Buenas noches', 'Good evening');
-  }
 
   // -- small builders ---------------------------------------------------------------------------------------------------
   function toast(msg, kind, detail) { (window.hubToast || H.ctx.toast)(msg, kind, detail); }
@@ -441,15 +437,13 @@
     } else {
       host.replaceChildren();
       host.classList.add('hub-today');
-      if (ORDER === MACHINE) host.setAttribute('aria-labelledby', 'hub-today-title'); else host.setAttribute('aria-labelledby', 'ht-title-' + ORDER[0]);
+      if (ORDER === MACHINE) host.setAttribute('aria-labelledby', 'hub-page-title'); else host.setAttribute('aria-labelledby', 'ht-title-' + ORDER[0]);
       const head = el('div', 'hub-today-head');
-      const title = el('h2', '', greeting()); title.id = 'hub-today-title';
-      const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
       const stamp = el('span', 'hub-today-stamp');
       stamp.setAttribute('role', 'status');
       drawStamp(stamp);
       const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', refresh);
-      head.append(title, date, el('span', 'spacer'), stamp, again);
+      head.append(el('span', 'spacer'), stamp, again);
       const grid = el('div', 'hub-today-grid');
       for (const key of ORDER) grid.append(card(key));
       if (ORDER === MACHINE) host.append(head);

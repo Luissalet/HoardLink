@@ -796,6 +796,15 @@ class LiveMapFacet(Facet):
                                      "en": f"{m['name']} is not answering{when['en']}" + (f". {names['en']} {'live' if len(apps) > 1 else 'lives'} there" if apps else "")}})
         return out
 
+    def attention(self) -> list[dict[str, Any]]:
+        """For the one list of what is wrong now (:mod:`today_home`): the machines that do not answer and what went with them."""
+        rows = self.sources.get("apps", 3.0, self._apps, wait=1.0, default={}) or {}
+        up = str((rows.get("prometheus") or {}).get("state")) in UP
+        sparks = (self.sources.get("sparks", 12.0, self._sparks, wait=1.0, default={}) or {}) if up else {}
+        return [{"kind": "machine", "code": "machine_silent", "app": None, "name": t["at"], "text": t.get("detail") or t["text"],
+                 "reason_text": {"es": t["e"], "en": t["e"]} if t.get("e") else None, "href": "#map"}
+                for t in self._not_answering(self._machines({}, sparks, rows), rows)]
+
     def _last_heard(self) -> Optional[float]:
         """The last sign of life of what runs away from this PC, for a Hub that started when it was already silent."""
         said = [e["ts"] for app in ("faustus", "hermes", "tantalus", "prometheus") for e in self.hub.events.query(source=app, limit=1)]

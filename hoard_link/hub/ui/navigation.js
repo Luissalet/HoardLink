@@ -428,7 +428,7 @@
     const today = $('#facet-today'); if (today) today.hidden = route !== 'today';
     const group = groups.find(item => item.id === route);
     const project = route === 'project' || route === 'agora';
-    const title = route === 'help' ? tr('Ajustes', 'Settings') : route === 'today' ? tr('Agenda', 'Agenda') : group ? (group.defaultView && group.defaultView !== group.id ? pageLabel(group.defaultView) : labels(group.label)) : project ? (activeSpace()?.title || spaceId()) : facetLabel(route);
+    const title = route === 'help' ? tr('Ajustes', 'Settings') : route === 'today' ? tr('Agenda', 'Agenda') : group ? (group.defaultView && group.defaultView !== group.id ? pageLabel(group.defaultView) : labels(group.label)) : project ? (activeSpace()?.title || spaceId()) : pageLabel(route);
     $('#hub-page-title').textContent = title;
     $('#hub-page-description').textContent = group?.description ? labels(group.description) : project ? tr('Tu trabajo, conversaciones y decisiones en un mismo proyecto.', 'Project Agora · tasks, discussions and decisions in this space.') : descriptions[route] ? labels(descriptions[route]) : '';
     const breadcrumb = $('#hub-breadcrumb'); breadcrumb.replaceChildren();

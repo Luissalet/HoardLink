@@ -146,7 +146,7 @@ async function places() {
   const key = x => x.uri + '#' + (x.locator || ''), pins = b.pins || [], held = new Set(pins.map(key));
   back.l = [...pins, ...(b.items || []).filter(x => !held.has(key(x)))].slice(0, 6); if (!V.sel.size) draw();
 }
-const said = x => x.locator && window.HubWords?.where?.(x.locator) || (x.ts ? when(x.ts) : tr('fijado', 'pinned'));
+const said = x => x.locator ? window.HubWords?.where?.(x.locator) || x.locator.replace(/^page:/, tr('página ', 'page ')) : x.ts ? when(x.ts) : tr('fijado', 'pinned');
 function idle() {
   places();
   const run = running(), bad = D.jobs.filter(j => ['failed', 'needs_input', 'needs_confirm'].includes(j.state)).slice(0, 3), q = D.queue || [];

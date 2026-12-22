@@ -168,3 +168,21 @@ def test_a_real_hub_holds_the_calls_of_a_closed_app_and_its_rules(tmp_path):
         assert hub_tools.call(hub, "hub_stalled_calls", {})["count"] == 0
     finally:
         hub.close()
+
+
+def test_what_is_held_is_one_line_of_what_is_wrong_now(box):
+    for caller in ("tantalus", "ledger", "tantalus", "ledger"):
+        box.call(caller=caller)
+    (row,) = box.facet.attention()
+    assert row["app"] == "kafka" and row["launchable"] and "act" not in row and row["text"]["es"].startswith("Está cerrada y ")
+    box.hub.closed_by_person = True
+    assert box.facet.attention() == []                      # the person closed it: nothing to say
+    box.hub.closed_by_person = False
+    box.facet.retry(app="kafka")
+    assert box.facet.attention() == []
+    broken = {"ok": False, "status": 500, "error": "no such column: due"}
+    for _ in range(4):
+        box.call(tool="deadlines_add", args={"title": "x"}, res=broken)
+    (row,) = box.facet.attention()
+    assert not row["launchable"] and row["act"]["path"] == "/api/stalled-calls/retry" and row["act"]["body"] == {"app": "kafka"}
+    assert "no such column" in row["reason_text"]["es"]

@@ -647,11 +647,22 @@ class FaultsFacet(Facet):
         return {"ok": False, "status": 404, "error": "no such action of the faults"}
 
     # -- tools -----------------------------------------------------------------------------------------------------
+    def now(self, app: str = "") -> list[dict[str, Any]]:
+        """What is down, full, late or silent at this moment: the list of State, the status bar and the top of this page."""
+        home = self.hub.facet("today_home")
+        try:
+            block = home.report(block="attention")["blocks"]["attention"] if home is not None else {}
+        except Exception:  # noqa: BLE001 - the errors of the apps are still an answer
+            logger.debug("faults: what is wrong now could not be read", exc_info=True)
+            return []
+        return [{k: i.get(k) for k in ("app", "name", "text", "reason_text", "detail", "href") if i.get(k)} for i in (block.get("last") or block).get("items") or []
+                if not app or i.get("app") == app]
+
     @classmethod
     def tools(cls) -> list[dict[str, Any]]:
         text = {"type": "string"}
         return [
-            {"name": "hub_faults", "description": "What is wrong in the family's apps, one line per cause: what the person pointed at with F8 and the errors of pages and servers that bother them, "
+            {"name": "hub_faults", "description": "Everything that is wrong. now: what is down, full, late or not answering at this moment. faults, one line per cause: what the person pointed at with F8 and the errors of pages and servers that bother them, "
                                                   "with first and last time, what they affect and how the repair goes. With id, one whole: picture, element, steps, requests, traceback and where it is in the "
                                                   "source. Keywords: averías, qué falla, está mal, errores de las apps, bugs, broken.",
              "inputSchema": {"type": "object", "properties": {"id": text, "app": text, "all": {"type": "boolean", "description": "Also the minor ones."}, "closed": {"type": "boolean", "description": "Also the last 40 that ended."}}},
@@ -674,7 +685,8 @@ class FaultsFacet(Facet):
                 except LookupError as exc:
                     return {"ok": False, "status": 404, "error": str(exc)}
             return call
-        return {"hub_faults": guarded(lambda a: self.whole(a["id"]) if a.get("id") else self.listing(str(a.get("app") or ""), bool(a.get("all")), bool(a.get("closed")))),
+        return {"hub_faults": guarded(lambda a: self.whole(a["id"]) if a.get("id") else
+                                      {**self.listing(str(a.get("app") or ""), bool(a.get("all")), bool(a.get("closed"))), "now": self.now(str(a.get("app") or ""))}),
                 "hub_fault_note": guarded(lambda a: self.note(str(a.get("app") or ""), a)), "hub_fault_repair": guarded(lambda a: self.repair(str(a.get("id") or ""), a)),
                 "hub_fault_close": guarded(lambda a: self.set_status(str(a.get("id") or ""), OPEN if a.get("open") else CLOSED))}
 

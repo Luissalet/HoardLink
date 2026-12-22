@@ -548,6 +548,17 @@ class TodayHomeFacet(Facet):
                 items.append({"kind": "keepalive", "code": "keepalive_down", "app": app_id,
                               "name": row.get("name") or app_id, "text": _text("keepalive_down"), "href": "#hub/apps",
                               "launchable": bool(row.get("launchable"))})
+        for facet in getattr(self.hub, "facets", None) or []:       # whoever else knows of something wrong now gives ``attention()``
+            if facet is self or facet is yesterday or not callable(getattr(facet, "attention", None)):
+                continue
+            try:
+                more = facet.attention()
+            except Exception:  # noqa: BLE001 - one source less, said as such
+                logger.debug("today_home: %s did not say what is wrong", facet.id, exc_info=True)
+                sources[facet.id] = "failed"
+                continue
+            items += [{**row, "launchable": bool(row.get("launchable") and by_id.get(str(row.get("app")), {}).get("launchable"))}
+                      for row in more if not (row.get("app") and any(i["app"] == row["app"] for i in items))]
         disks = self._facet("disks")
         for row in reversed(disks.low() if disks is not None else []):
             code = f"disk_{row['level']}"
@@ -575,7 +586,7 @@ class TodayHomeFacet(Facet):
                                if omitted else None)
             items.append({"kind": "operations", "app": None, "name": name, "code": code, "text": _text(code),
                           "reason_text": reason_text, "href": href})
-        if len(sources) == 3 and not items:
+        if not items and {"memory", "restore", "keepalive"} <= set(sources):
             return _Block.unavailable("no_sources", sources=sources)
         out = {"items": items, "count": len(items), **({"partial": sources} if sources else {}),
                **({"memory_age_s": info["age_s"]} if info.get("stale") else {})}
@@ -1026,8 +1037,8 @@ class TodayHomeFacet(Facet):
     def tools(cls) -> list[dict[str, Any]]:
         return [{
             "name": TOOL_NAME,
-            "description": "The Hub's front page «Hoy»: what happened and where to carry on / portada del Hub, qué ha "
-                           "pasado, por dónde seguir.\nSix blocks, each with its own state: what needs attention (central "
+            "description": "How the Hub is and where to carry on / cómo está el Hub, qué ha pasado y por dónde seguir."
+                           "\nSix blocks, each with its own state: what needs attention (central "
                            "memory warnings, apps the restore could not bring back, keep-alive apps that are down), the "
                            "newest items in the central memory by app (each with where it opens), the freshness of the "
                            "memory's refresh sources, the items and apps opened lately from the Hub, the apps running / "

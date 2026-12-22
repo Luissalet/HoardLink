@@ -613,7 +613,6 @@ def test_front_page_in_a_browser(tmp_path, width, monkeypatch):
                     release_memory.set()
                 page.locator('.ht-card[data-block="memory"][data-state="ok"]').wait_for()
                 assert cards.count() == 5
-                assert page.locator("#hub-today-title").inner_text() in ("Buenos días", "Buenas tardes", "Buenas noches")
                 def shot(name):
                     if shots:
                         shots.mkdir(parents=True, exist_ok=True)

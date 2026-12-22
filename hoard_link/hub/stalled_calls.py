@@ -317,6 +317,26 @@ class StalledCallsFacet(Facet):
                         "retry_after_s": max(0, round(r["retry_at"] - now)), "checks_itself": r["kind"] == "app"})
         return {"ok": True, "held": out, "count": len(out), "avoided": sum(r["avoided"] for r in out)}
 
+    def attention(self) -> list[dict[str, Any]]:
+        """For the one list of what is wrong now (:mod:`today_home`): the apps somebody calls and calls in vain, one line each."""
+        blocked, by_app = getattr(self.hub, "automation_blocked", None), {}
+        for r in self.status()["held"]:
+            if r["checks_itself"] and callable(blocked) and blocked(r["app"]):
+                continue                                # the person closed it: they know
+            by_app.setdefault(r["app"], []).append(r)
+        out = []
+        for app, rows in by_app.items():
+            who, away = list(dict.fromkeys(self._who(c) for r in rows for c in r["callers"]))[:3], any(r["checks_itself"] for r in rows)
+            es, en = ", ".join(who[:-1]) + (" y " if len(who) > 1 else "") + who[-1], ", ".join(who[:-1]) + (" and " if len(who) > 1 else "") + who[-1]
+            some = len(who) > 1
+            text = ({"es": f"Está cerrada y {es} la {'necesitan' if some else 'necesita'}", "en": f"It is closed and {en} {'need' if some else 'needs'} it"} if away
+                    else {"es": f"Falla siempre igual lo que le {'piden' if some else 'pide'} {es}; ya no se insiste", "en": f"What {en} {'ask' if some else 'asks'} of it always fails the same way; it is no longer repeated"})
+            error = str(rows[0]["error"] or "")[:200]
+            out.append({"kind": "calls", "code": "calls_held", "app": app, "name": rows[0]["app_name"], "text": text, "reason_text": None if away or not error else {"es": error, "en": error},
+                        "href": "#hub/trace_graph", "launchable": away,
+                        **({} if away else {"act": {"label": {"es": "Volver a intentar", "en": "Try again"}, "path": "/api/stalled-calls/retry", "body": {"app": app}}})})
+        return out
+
     def get(self, req: Request) -> Optional[Any]:
         if req.path == "/api/stalled-calls":
             return deny_anonymous(req) or self.status()

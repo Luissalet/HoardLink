@@ -92,6 +92,7 @@
       const mark = el('i', 'h-canal'); mark.style.setProperty('--hoard-tono', `var(--hoard-tono-${x.app || 'hub'}, var(--hoard-tinta-3))`); app.prepend(mark);
       main.append(el('b', '', L(x.text))); const why = (x.reason_text && L(x.reason_text)) || x.detail || [x.lane, x.source].filter(Boolean).join(', '); if (why) main.append(el('small', '', why));
       if (x.launchable) acts.append(button(tr('Abrir la app', 'Open the app'), 'h-btn h-btn-s', b => { b.disabled = true; post(`/api/apps/${x.app}/start`).then(ask); }));
+      if (x.act) acts.append(button(L(x.act.label), 'h-btn h-btn-s', b => { b.disabled = true; post(x.act.path, x.act.body).then(ask); }));
       if (x.href && !(x.launchable && x.href === '#hub/apps')) { const go = el('a', 'h-btn h-btn-0 h-btn-s', tr('Ver', 'See')); go.href = x.href; acts.append(go); }
       head.append(app, main, acts); li.append(head); ul.append(li);
     }

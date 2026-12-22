@@ -106,6 +106,7 @@ from .browser_lanes import LaneError
 from .lease import LeaseError
 from .rules import example_rules
 from .jobs import example_jobs
+from .shortcuts_names import named
 from .events import canonical_type, event_types_help
 from .. import fam_gestures, fam_offline, modelq
 from .agora_social import BIG_BODIES as AGORA_BIG_BODIES
@@ -1037,10 +1038,10 @@ class _HubHandler(BaseHTTPRequestHandler):
                 st["conventions"] = event_types_help()
                 return self._json({"ok": True, **st})
             if path == "/api/rules":
-                return self._json({"ok": True, "rules": hub.rules.list(), "history": hub.rules.history[-30:],
+                return self._json({"ok": True, "rules": [{**r, "title": named(r.get("name"))} for r in hub.rules.list()], "history": hub.rules.history[-30:],
                                    "examples": example_rules()})
             if path == "/api/jobs":
-                return self._json({"ok": True, "jobs": hub.jobs.list(), "history": hub.jobs.history[-30:],
+                return self._json({"ok": True, "jobs": [{**j, "title": named(j.get("name"))} for j in hub.jobs.list()], "history": hub.jobs.history[-30:],
                                    "examples": example_jobs(), "enabled": hub.config.jobs_enabled})
             if path == "/api/backups":
                 st = hub.backups.status()
