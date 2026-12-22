@@ -369,3 +369,5 @@ body[data-section=mesa] #facet-modes{display:none}
 @media (max-width:760px){.mz-top .logo-a{width:40px;height:44px;margin-left:-10px;justify-content:center}.mz-top .fin .h-btn-i{width:38px}}
 .hub-skip{background:var(--hoard-tecla)!important;color:var(--hoard-tinta)!important;border-radius:5px;box-shadow:inset 0 1px 0 var(--hoard-filo),var(--hoard-s3)}
 @media (max-width:760px){.mz-top .sphere-chip,.mz-top .md-current{height:40px!important}}
+/* The photo of a page, seen from its corner: lines of text and not dust */
+.nf .mm.hoja{place-items:start}.nf .mm.hoja img{width:240%;height:auto;max-width:none;object-fit:initial}

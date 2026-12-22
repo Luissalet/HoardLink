@@ -17,8 +17,11 @@ export function mount(scroller, host) {
   new ResizeObserver(() => { if (grid.clientWidth !== lastW) draw(); else windowed(); }).observe(box);
 }
 
+// The shape a thing was given stays while this view is looked at: what is learned of it afterwards only fits it inside its place.
+const given = new Map(); let view = '';
+const shapeOf = t => { if (!given.has(t.uri)) given.set(t.uri, ratioOf(t)); return given.get(t.uri); };
 function size(t, W) {
-  const S = V.size, [r0, area] = SHAPE[t.type] || SHAPE.data, r = clamp(ratioOf(t) || r0, .42, 3.4);
+  const S = V.size, [r0, area] = SHAPE[t.type] || SHAPE.data, r = clamp(shapeOf(t) || r0, .42, 3.4);
   let w = Math.sqrt(S * S * 1.12 * area * r), h = w / r;
   const mh = S * 1.3, mw = Math.min(W, S * 2.15); if (h > mh) { h = mh; w = h * r; } if (w > mw) { w = mw; h = w / r; }
   if (h < S * .38) h = S * .38;
@@ -88,18 +91,19 @@ function lay(W) {
   const gap = phone.matches ? 18 : 26, gh = phone.matches ? 42 : 34;
   for (const s of S) {
     const top = y; items.push({key: 'h:' + s.id, kind: 'gh', y, h: gh, s}); y += gh;
-    let row = [], x = 0, rows = 0, cut = 0;
-    const close = () => {
-      const H = Math.max(...row.map(i => i.oh));
-      for (const i of row) { i.y = y + H - i.oh; i.h = i.oh + CAP; items.push(i); }
-      items.push({key: 'b:' + s.id + ':' + rows, kind: 'balda', y: y + H, h: 8}); y += H + CAP + 16; row = []; x = 0; rows++;
-    };
+    const all = [[]]; let x = 0, cut = 0;
     for (let k = 0; k < s.items.length; k++) {
-      const i = s.items[k], [w, h] = size(i.t, W);
-      if (row.length && x + w > W) { close(); if (s.rows && rows >= s.rows) { cut = s.items.length - k; break; } }
-      row.push({...i, kind: 'cel', x, w, oh: h}); x += w + gap;
+      const [w, h] = size(s.items[k].t, W);
+      if (all.at(-1).length && x + w > W) { if (s.rows && all.length >= s.rows) { cut = s.items.length - k; break; } all.push([]); x = 0; }
+      all.at(-1).push({...s.items[k], kind: 'cel', w, oh: h}); x += w + gap;
     }
-    if (row.length) close();
+    // One or two that did not fit by little: everybody moves up instead of leaving them alone on a shelf.
+    if (all.length > 1 && !cut) { const two = [...all.at(-2), ...all.at(-1)], room = W - gap * (two.length - 1), f = room / two.reduce((n, i) => n + i.w, 0); if (f > .84) { all.length -= 2; all.push(two.map(i => ({...i, w: Math.floor(i.w * f), oh: Math.round(i.oh * f)}))); } }
+    all.forEach((row, n) => {
+      if (!row.length) return; const H = Math.max(...row.map(i => i.oh)); let x = 0;
+      for (const i of row) { i.x = x; x += i.w + gap; i.y = y + H - i.oh; i.h = i.oh + CAP; items.push(i); }
+      items.push({key: 'b:' + s.id + ':' + n, kind: 'balda', y: y + H, h: 8}); y += H + CAP + 16;
+    });
     if (s.rest) { const h = phone.matches ? 46 : 32; items.push({key: 'r:' + s.id, kind: 'resto', y: y - (s.items.length ? 4 : 0), h, s, W}); y += h; }
     s.cut = cut; y += 6;
     if (s.pid !== undefined) items.push({key: 'z:' + s.id, kind: 'zona', y: top, h: y - top - 8, s});
@@ -110,6 +114,7 @@ function lay(W) {
 export function draw({move = false, first = null} = {}) {
   if (!grid) return first?.();
   const W = grid.clientWidth; if (!W) return first?.(); lastW = W;
+  const now = [W, V.size, V.view, grouping(), V.project, V.type, V.app, V.q, V.matter, V.pile?.key, D.day].join('|'); if (now !== view) { view = now; given.clear(); }
   const swap = drawn && drawn !== V.view; drawn = V.view;
   const change = () => { first?.(); plan = lay(W); plan.items.sort((a, b) => a.y - b.y); grid.style.height = plan.height + 'px'; grid.classList.toggle('lista', V.view === 'list'); windowed(true); };
   if (!move || !live.size) return change();
@@ -155,6 +160,12 @@ function make(i) {
   else n = el('<div class="mz-zona"></div>');
   n._kind = i.kind; if (i.job) n._job = i.key; else if (heirs.has(i.t?.uri) && i.kind === 'cel') $('.ob', n).classList.add('hereda'); update(n, i, true); return n;
 }
+// It rests on its shelf in its own proportions, also while its place was made for the ones its kind usually has.
+function stand(n) {
+  const i = n._i, ob = n.firstElementChild, r = i.pile || i.job ? 0 : n._r || 0, slot = i.w / i.oh; let w = i.w, h = i.oh;
+  if (r && Math.abs(r / slot - 1) > .03) { if (r > slot) h = Math.max(34, Math.round(w / r)); else w = Math.max(56, Math.round(h * r)); }
+  const k = w + 'x' + h + 'x' + i.oh; if (n._k === k) return; n._k = k; ob.style.height = h + 'px'; ob.style.width = w === i.w ? '' : w + 'px'; ob.style.marginTop = h === i.oh ? '' : i.oh - h + 'px';
+}
 function update(n, i, born) {
   if (i.kind === 'gh') {
     const h = `${i.s.pid !== undefined ? `<button type="button" data-ir="${i.s.pid ?? 'none'}">${esc(i.s.title)}</button>` : `<span>${esc(i.s.title)}</span>`}<small>${i.s.n}</small>${i.s.cut ? `<button type="button" class="ver" data-ir="${i.s.pid ?? 'none'}">${tr('Ver todo', 'See all')}</button>` : ''}`;
@@ -176,7 +187,7 @@ function update(n, i, born) {
     }
   } else {
     if (n._w !== i.w) { n.style.width = i.w + 'px'; n._w = i.w; }
-    const ob = n.firstElementChild; if (n._oh !== i.oh) { ob.style.height = i.oh + 'px'; n._oh = i.oh; }
+    n._i = i; stand(n);
     if (i.job) {
       const j = i.job, st = j.steps?.find(s => s.state === 'running') || j.steps?.[j.done] || {}, h = [j.done, j.total, st.app].join('|');
       if (n._h !== h) { n._h = h; write($('.mz-pend', n), `<span class="h-sub">${esc(L(st.does) || '')}</span>${steps(j.done, j.total, st.progress)}`); $('.mz-cap', n).innerHTML = `<b>${esc((D.by.get(j.from?.uri)?.title) || j.title || '')}</b><small>${mark(st.app || '')}<span>${esc(appName(st.app_name || st.app))}, ${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></small>`; }
@@ -188,7 +199,6 @@ function update(n, i, born) {
   if (n._rev !== rev || born) { n._rev = rev; n._t = t; paint(n); } else n._t = t;
   const on = !i.pile && V.sel.has(t.uri); if ((n.getAttribute('aria-selected') === 'true') !== on) n.setAttribute('aria-selected', on);
 }
-let settle = 0; const born0 = performance.now();
 function paint(n) {
   const t = n._t; if (!t) return; const ob = $('.ob', n), p = $('.p', n);
   if (!G || t.past && !seen(t) && t.now !== 'same') { if (G) show(n, t, sketch(t)); if (!G || !t.revision) return; }
@@ -209,10 +219,10 @@ function show(n, t, data) {
   if (ob.classList.contains('espera')) { const i = p.shadowRoot?.querySelector('img'); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
   if (D.day) return;
   // A few words are not the shape of a deck or a contact: those keep the shape of their kind.
-  const words = data.blocks?.[0]?.as === 'text' && !['text', 'document', 'recipe', 'page'].includes(t.type), first = !ratioOf(t);
+  const words = data.blocks?.[0]?.as === 'text' && !['text', 'document', 'recipe', 'page'].includes(t.type);
   const know = size => { if (study(t, data, size) && n._h !== undefined && n.isConnected) { const i = plan.items.find(x => live.get(x.key) === n); if (i) update(n, i); } };
   know(); const main = data.blocks?.[0], img = main?.as === 'image' && !main.width ? p.shadowRoot?.querySelector('img') : null;
-  const shape = r => { if (!words && learn(t.uri, r) && V.view !== 'list' && !n.dataset.pile && (first ? performance.now() - born0 < 4000 : true)) { clearTimeout(settle); settle = setTimeout(() => draw({move: performance.now() - born0 > 6000}), 160); /* while it loads, things find their place without a show */ } };
+  const shape = r => { if (!r || words) return; learn(t.uri, r); if (n._i && n._kind === 'cel') { n._r = clamp(r, .42, 6); stand(n); } };
   if (img) { const got = () => { if (!img.naturalWidth) return; know([img.naturalWidth, img.naturalHeight]); shape(clamp(img.naturalWidth / img.naturalHeight, .45, 3.2)); }; img.complete ? got() : img.addEventListener('load', got, {once: true}); } else shape(G.ratio(data));
 }
 export function select() { for (const n of live.values()) if (n.dataset.uri) { const on = V.sel.has(n.dataset.uri); if ((n.getAttribute('aria-selected') === 'true') !== on) n.setAttribute('aria-selected', on); } }

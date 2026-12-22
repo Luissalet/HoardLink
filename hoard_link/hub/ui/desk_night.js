@@ -105,7 +105,7 @@ function row(x, had) {
     $('.dos', n).textContent = x.text || ''; return true;
   };
   const told = tell(changes(x, tell));
-  if (img) { const i = new Image(); i.alt = ''; i.onload = () => mm.replaceChildren(i); i.src = img; } else if (G && !(small && (told || x.prop))) {
+  if (img) { const i = new Image(); i.alt = ''; i.onload = () => mm.replaceChildren(i); i.src = img; mm.classList.toggle('hoja', !small && ['document', 'text'].includes(x.type)); } else if (G && !(small && (told || x.prop))) {
     const text = x.night?.preview?.text, put = data => { if (mm.classList.contains('camb')) return; const o = el(`<span class="ob" data-t="${esc(x.type)}"><span class="p"></span></span>`); mm.replaceChildren(o); try { slide(o.firstElementChild, x, data) || G.paint(o.firstElementChild, data, {small: true}); } catch (_) { /* keep the icon */ } };
     if (text) put({title: x.title, blocks: [asBlock(text)]}); else if (x.uri) api('/api/things/preview?uri=' + encodeURIComponent(x.uri)).then(d => { if (d.ok && d.blocks?.length) put(d); });
   }
