@@ -121,15 +121,16 @@ def profile_dir(profiles_root: str, app_id: str) -> str:
 def open_window(
     url: str, app_id: str, profiles_root: str, *, browser: str = "auto", size: tuple[int, int] = (1280, 860),
     engine: str = "auto", name: str = "", icon: Optional[str] = None, browser_url: Optional[Callable[[], str]] = None,
-    home: str = "",
+    home: str = "", window: str = "", uri: str = "",
 ) -> dict[str, Any]:
     """Open ``url`` as a desktop window with its own profile: the Hoard
     Window shell when installed (``engine`` auto/shell), else a Chromium
     ``--app`` window. ``home`` is the app's own address when ``url`` is a place inside it: the shell
     takes a window that is already open to that place, and only brings it forward for the plain address. Falls back to the default browser (a tab) when
-    neither exists."""
+    neither exists. ``window`` names a small window beside the app's main one, in the same profile, and ``uri`` is the thing it
+    shows: what a pin of it in the taskbar opens."""
     if window_engine(engine) == "shell":
-        res = _open_shell_window(url, app_id, profiles_root, size=size, name=name, icon=icon, home=home)
+        res = _open_shell_window(url, app_id, profiles_root, size=size, name=name, icon=icon, home=home, window=window, uri=uri)
         if res.get("ok"):
             return res
     if browser_url is not None:
@@ -168,7 +169,7 @@ def relaunch_command(app_id: str, python: Optional[str] = None) -> str:
 
 
 def _open_shell_window(url: str, app_id: str, profiles_root: str, *, size: tuple[int, int], name: str,
-                       icon: Optional[str], home: str = "") -> dict[str, Any]:
+                       icon: Optional[str], home: str = "", window: str = "", uri: str = "") -> dict[str, Any]:
     found = find_shell()
     if found is None:
         return {"ok": False, "error": "Hoard Window shell not installed"}
@@ -177,6 +178,8 @@ def _open_shell_window(url: str, app_id: str, profiles_root: str, *, size: tuple
     os.makedirs(profile, exist_ok=True)
     cmd = [exe, folder, f"--hoard-url={url}", f"--hoard-id={app_id}", f"--hoard-name={name or app_id}",
            f"--hoard-size={size[0]}x{size[1]}", f"--user-data-dir={profile}"]
+    if window:
+        cmd.append(f"--hoard-window={window}")
     if home:
         cmd.append(f"--hoard-home={home}")
     if icon and os.path.isfile(icon) and icon.lower().endswith((".png", ".ico", ".jpg", ".jpeg")):
@@ -184,7 +187,7 @@ def _open_shell_window(url: str, app_id: str, profiles_root: str, *, size: tuple
     kwargs: dict[str, Any] = {}
     if sys.platform.startswith("win"):
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-        cmd.append("--hoard-relaunch=" + first_window.encoded(relaunch_command(app_id)))
+        cmd.append("--hoard-relaunch=" + first_window.encoded(relaunch_command("") + f' --uri "{uri}"' if uri else relaunch_command(app_id)))
     else:
         kwargs["start_new_session"] = True
     env = dict(os.environ)

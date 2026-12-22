@@ -2,7 +2,8 @@
 // What the launcher says on the command line: --hoard-url, --hoard-id, --hoard-name, --hoard-icon, --hoard-size=WxH,
 // --hoard-home (the app's own address, when --hoard-url is a place inside it),
 // --hoard-relaunch (base64url of the command a taskbar pin runs), --user-data-dir, --hoard-starting (somebody is already
-// starting the Hub), --hoard-hidden (stay next to the clock) and --hoard-outside=off.
+// starting the Hub), --hoard-hidden (stay next to the clock), --hoard-outside=off and --hoard-window=<key>: a small window
+// beside the app's main one, in the same profile.
 
 function reader(argv) {
   return (name, fallback = '') => {
@@ -26,6 +27,7 @@ function parse(argv = process.argv) {
   return {
     url: get('hoard-url'), home: get('hoard-home'), id, name: get('hoard-name', id), icon: get('hoard-icon'), dataDir: get('user-data-dir'),
     width: w || 1280, height: h || 860, relaunch, outside: get('hoard-outside', 'on') !== 'off',
+    window: get('hoard-window').replace(/[^a-z0-9_.-]/gi, '').slice(0, 80),
     starting: argv.includes('--hoard-starting'), hidden: argv.includes('--hoard-hidden'),
   };
 }

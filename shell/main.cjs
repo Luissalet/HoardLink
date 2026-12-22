@@ -38,8 +38,8 @@ function start() {
   if (process.platform === 'win32') app.setAppUserModelId(`hoard.${args.id}`);
   const log = logger(path.join(dataDir, 'hoard-window.log'));
 
-  // One window per app: a second launch shows the first, at the address it was given.
-  if (!app.requestSingleInstanceLock({ url: args.url, home: args.home, hidden: args.hidden })) { app.exit(0); return; }
+  // One window per app: a second launch shows the first, at the address it was given, or opens the small window it names.
+  if (!app.requestSingleInstanceLock({ url: args.url, home: args.home, hidden: args.hidden, window: args.window, name: args.name, icon: args.icon, width: args.width, height: args.height, relaunch: args.relaunch })) { app.exit(0); return; }
 
   const isHub = args.id === '_hub' && /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(new URL(args.url).origin);
   const hubData = dataFolder(dataDir, args.id);
@@ -162,7 +162,7 @@ function start() {
 
   // ---- the taskbar pin. Windows pins a window by the command that reopens it, and wants its icon in an .ico: the app's PNG
   // is wrapped in one (a PNG-in-ICO, 256 px) next to the window's other files.
-  function taskbarIcon(image) {
+  function taskbarIcon(image, folder = dataDir) {
     if (!image || image.isEmpty()) return '';
     try {
       const png = image.resize({ width: 256, height: 256, quality: 'best' }).toPNG();
@@ -173,7 +173,7 @@ function start() {
       head.writeUInt16LE(32, 12);          // bits per pixel
       head.writeUInt32LE(png.length, 14);
       head.writeUInt32LE(22, 18);          // image offset
-      const file = path.join(dataDir, 'hoard-window.ico');
+      const file = path.join(folder, 'hoard-window.ico');
       const data = Buffer.concat([head, png]);
       let same = false;
       try { same = fs.readFileSync(file).equals(data); } catch { /* not there yet */ }
@@ -181,18 +181,41 @@ function start() {
       return file;
     } catch (err) { log('taskbar-icon', String(err)); return ''; }
   }
-  function makePinnable(win, icon) {
+  function makePinnable(win, icon, one = args, folder = dataDir) {
     if (process.platform !== 'win32' || typeof win.setAppDetails !== 'function') return;
     const quoted = (a) => (/[\s"]/.test(a) ? `"${a.replace(/"/g, '\\"')}"` : a);
     const own = [process.execPath, ...process.argv.slice(1).filter((a) => !/^--hoard-(relaunch=|starting$|hidden$)/.test(a))];
-    const details = { appId: `hoard.${args.id}`, relaunchCommand: args.relaunch || own.map(quoted).join(' '), relaunchDisplayName: args.name };
-    const ico = taskbarIcon(icon);
+    const details = { appId: `hoard.${args.id}${one.window ? `.${one.window}` : ''}`, relaunchCommand: one.relaunch || own.map(quoted).join(' '), relaunchDisplayName: one.name };
+    const ico = taskbarIcon(icon, folder);
     if (ico) { details.appIconPath = ico; details.appIconIndex = 0; }
     try { win.setAppDetails(details); } catch (err) { log('pinnable-failed', String(err)); }
   }
 
+  // ---- small windows: a page of the app with its own name, icon, size and place, in the same process so the session is one
+  // (the mini apps of Faustus). The process ends with its last window.
+  const small = new Map();
+  let parts = null;                  // what a window needs; there from whenReady on
+  function openSmall(asked) {
+    const had = small.get(asked.window);
+    if (had?.win) {
+      had.show();
+      if (had.mine(asked.url) && had.view.webContents.getURL().split('#')[0] !== asked.url && /[?#]/.test(asked.url)) had.go(asked.url);
+      return;
+    }
+    const { AppWindow } = require('./lib/window.cjs');
+    const folder = path.join(dataDir, 'small', asked.window);
+    fs.mkdirSync(folder, { recursive: true });
+    const one = { ...args, ...asked, home: asked.url };
+    const it = new AppWindow({ args: one, dataDir: folder, hub, glass: parts.glass, log, openExternal, waiter: (_mine, say) => say({ lang: lang(), since: Date.now(), what: tr(`${args.id === 'faustus' ? 'Faustus' : args.name} no contesta`, `${args.id === 'faustus' ? 'Faustus' : args.name} does not answer`), how: tr('Se abre en cuanto conteste.', 'It opens as soon as it answers.') }), closed: () => { small.delete(asked.window); if (!small.size && !window) { hub.close(); app.quit(); } } });
+    small.set(asked.window, it);
+    makePinnable(it.win, it.icon, one, folder);
+    it.show();
+  }
+
   app.on('second-instance', (_e, argv, _dir, data) => {
-    const said = require('./lib/args.cjs').parse(argv);
+    const said = { ...require('./lib/args.cjs').parse(argv), ...data };
+    if (said.window) { openSmall(said); return; }
+    if (!window && !data?.hidden && parts) { parts.main({ ...args, ...said }); window.show(); return; }      // until now it only had small windows
     const asked = data?.url || said.url;
     const home = data?.home || said.home;
     if (data?.hidden) return;
@@ -209,15 +232,19 @@ function start() {
     setLanguage(hubData);
     Menu.setApplicationMenu(null);
     nativeTheme.themeSource = ['dark', 'light'].includes(settings().theme) ? settings().theme : 'system';
-    const glass = glassOf.follow(() => settings().glass, (material, why) => { log('glass', material, why); window?.setGlass(material); house?.setGlass(material); });
+    const glass = glassOf.follow(() => settings().glass, (material, why) => { log('glass', material, why); window?.setGlass(material); for (const w of small.values()) w.setGlass(material); house?.setGlass(material); });
     log('start', { url: args.url, id: args.id, electron: process.versions.electron, glass: glass.material, why: glass.why });
-    window = new AppWindow({
-      args, dataDir, hub, glass, log, home: isHub, hubOrigin: isHub ? hub.url : '', openExternal, waiter, waitDo, beforeHome: refresh,
-      closes: () => quitting || !house, closed: () => { house?.close(); hub.close(); app.quit(); }, arrived: () => { args.starting = false; },
-    });
-    wire(window);
-    makePinnable(window.win, window.icon);
-    window.win.on('query-session-end', () => { quitting = true; window.save(); });
+    const main = (one) => {
+      window = new AppWindow({
+        args: one, dataDir, hub, glass, log, home: isHub, hubOrigin: isHub ? hub.url : '', openExternal, waiter, waitDo, beforeHome: refresh,
+        closes: () => quitting || !house, closed: () => { window = null; if (small.size && !quitting) return; house?.close(); hub.close(); app.quit(); }, arrived: () => { args.starting = false; },
+      });
+      makePinnable(window.win, window.icon, one);
+      window.win.on('query-session-end', () => { quitting = true; window.save(); });
+    };
+    parts = { glass, main };
+    wire();
+    if (args.window) openSmall(args); else main(args);
     if (isHub) {
       const { ipcMain } = require('electron');
       ipcMain.handle('hoard:hub-session-ticket', ({ senderFrame, sender }) => (senderFrame && senderFrame === sender.mainFrame && isHubPage(senderFrame.url) ? hub.ticket() : null));
@@ -228,7 +255,7 @@ function start() {
         house = new House({ args, dataDir, hubData, hub, glass, log, window, settings, closeHub, refresh, openExternal, capture });
       }
     }
-    if (!(args.hidden && house)) window.show();
+    if (!(args.hidden && house)) window?.show();
     const file = path.join(hubData, 'outside.json');
     fs.watchFile(file, { interval: 4000, persistent: false }, () => {
       const now = settings();

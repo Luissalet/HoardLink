@@ -16,6 +16,7 @@ const MENU_W = 34;
 const CLEAR = '#00000000';
 const PAGES = path.join(__dirname, '..', 'pages');
 const ROOT = path.join(__dirname, '..');
+const all = new Set();      // the windows of this process: the main one of the app and its small ones
 
 function toHex(css) {
   css = String(css || '').trim();
@@ -37,6 +38,7 @@ class AppWindow {
     this.icon = this.args.icon && fs.existsSync(this.args.icon) ? nativeImage.createFromPath(this.args.icon) : null;
     this.origin = new URL(this.args.url).origin;
     this.build();
+    all.add(this);
     this.go(this.args.url, { first: true });
   }
 
@@ -47,7 +49,7 @@ class AppWindow {
     const bounds = kept?.bounds || places.middle({ width: this.args.width, height: this.args.height }, screen.getCursorScreenPoint(), displays);
     const mac = process.platform === 'darwin';
     const win = new BaseWindow({
-      ...bounds, minWidth: 480, minHeight: 360, title: this.args.name, icon: this.icon || undefined, show: false,
+      ...bounds, minWidth: Math.min(480, this.args.width), minHeight: Math.min(360, this.args.height), title: this.args.name, icon: this.icon || undefined, show: false,
       backgroundColor: this.clear ? CLEAR : this.colours.bg,
       ...(this.glass.material !== 'none' ? { backgroundMaterial: this.glass.material } : {}),
       ...(mac ? { titleBarStyle: 'hiddenInset' } : { titleBarStyle: 'hidden', titleBarOverlay: this.overlay() }),
@@ -131,7 +133,12 @@ class AppWindow {
       this.save();
       if (this.closes && !this.closes()) { e.preventDefault(); win.hide(); }
     });
-    win.on('closed', () => { this.win = null; this.closed?.(); });
+    win.on('closed', () => {
+      this.win = null;
+      all.delete(this);
+      for (const v of [this.view, this.bar]) if (!v.webContents.isDestroyed()) v.webContents.close();      // a view outlives its window
+      this.closed?.();
+    });
     this.toMaximize = Boolean(kept?.maximized);
   }
 
@@ -317,19 +324,22 @@ class AppWindow {
 }
 
 /** The messages of the pages, answered by the window they come from. */
-function wire(window) {
-  const from = (e) => window.view && e.sender === window.view.webContents;
-  ipcMain.on('hoard:menu', (_e, pos) => {
+function wire() {
+  const of = (e, page = true) => [...all].find((w) => w.win && (e.sender === w.view.webContents || (!page && e.sender === w.bar.webContents)));
+  ipcMain.on('hoard:menu', (e, pos) => {
+    const window = of(e, false);
+    if (!window) return;
     const b = window.bar.getBounds();
     window.menu({ screen: false, x: b.x + Math.round(pos?.x ?? 8), y: b.y + Math.round(pos?.y ?? BAR_H) });
   });
-  ipcMain.on('hoard:home', () => window.goHome());
-  ipcMain.on('hoard:reload', () => window.view.webContents.reload());
-  ipcMain.on('hoard:page', (e, page) => { if (from(e)) window.told(page); });
-  ipcMain.on('hoard:wait-do', (e, what) => { if (from(e) && window.waiting) window.waitDo?.(what); });
+  ipcMain.on('hoard:home', (e) => of(e, false)?.goHome());
+  ipcMain.on('hoard:reload', (e) => of(e, false)?.view.webContents.reload());
+  ipcMain.on('hoard:page', (e, page) => of(e)?.told(page));
+  ipcMain.on('hoard:wait-do', (e, what) => { const window = of(e); if (window?.waiting) window.waitDo?.(what); });
   // A file dragged out of the app (hoardWindow.startDrag): only from its page, only a local file that exists.
   ipcMain.on('hoard:start-drag', (e, file) => {
-    if (!from(e)) return;
+    const window = of(e);
+    if (!window) return;
     try { if (typeof file !== 'string' || !path.isAbsolute(file) || !fs.statSync(file).isFile()) return; } catch { return; }
     e.sender.startDrag({ file, icon: dragPicture(file, window.args.icon) });
     window.log('drag', file);

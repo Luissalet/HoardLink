@@ -52,6 +52,10 @@ What the window does:
   (`--user-data-dir`, the hub passes `data/profiles/<id>`), its own taskbar
   group and icon; launching it again shows the open window, and goes to the
   address it was given when it is one thing of the app.
+- **Small windows** — a page of an app can have a window beside the main one
+  (`--hoard-window=<key>`), in the same process and session, with its own name,
+  icon, size, place and taskbar button. The mini apps of Faustus open like
+  this. The process ends with its last window.
 - **Its place** — size, position and maximised state are kept for each set of
   monitors as soon as the window rests, and zoom for each app. A monitor that
   hangs somewhere else is followed; without it, the window opens whole on the
