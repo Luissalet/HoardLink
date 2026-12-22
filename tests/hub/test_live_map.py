@@ -213,7 +213,7 @@ def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn
     facet, asked = hub.facet("live_map"), []
     monkeypatch.setattr(facet, "_apps", lambda: {"faustus": {"id": "faustus", "reachable": True}})
     monkeypatch.setattr(facet, "_now", lambda: time.time() + 60)
-    talking = {"running": ["b", "c"], "runs": {"c": "r7"}, "queued": {"c": 1}, "details": {"b": {"started_at": 5.0, "label": "Una carta"}, "c": {"started_at": 9.0, "label": "Otra"}}}
+    talking = {"running": ["b", "c"], "runs": {"c": "r7"}, "queued": {"c": 1}, "details": {"b": {"started_at": 15.0, "label": "Una carta"}, "c": {"started_at": 9.0, "label": "Otra"}}}
 
     def faustus(method, path, body=None, *, run=""):
         asked.append((method, path, run))

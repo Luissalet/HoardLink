@@ -706,7 +706,7 @@ class LiveMapFacet(Facet):
             origin = r.get("origin") or {}
             out[r["id"]] = {"id": r["id"], "who": self._turn_of(origin), "since": r["since"], "x": origin.get("label") or "", "model": r.get("model") or "", "state": "running"}
         if talking is None:
-            return sorted(out.values(), key=lambda t: t["since"])
+            return sorted(out.values(), key=lambda t: (t["state"] == "queued", t.get("position") or 0, t["since"]))
         going, now = set(talking["running"]), self._now()
         for key in [k for k, t in out.items() if k not in going and now - t["since"] > 8 and not talking.get("unverified")]:
             del out[key]                    # it ended without saying so
@@ -721,7 +721,7 @@ class LiveMapFacet(Facet):
             place = (talking.get("queued") or {}).get(key) or detail.get("queued_position")
             if place:
                 held.update(state="queued", position=place)
-        return sorted(out.values(), key=lambda t: t["since"])
+        return sorted(out.values(), key=lambda t: (t["state"] == "queued", t.get("position") or 0, t["since"]))
 
     def _model(self, serving: dict[str, Any], turns: list[dict[str, Any]], now: float) -> dict[str, Any]:
         """The model: whether it is serving, how busy, and whose tokens the last hour and the last day were."""
