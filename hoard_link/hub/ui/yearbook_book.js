@@ -10,10 +10,6 @@
     es: { contents: "Contenido", threads: "Hilos", pairs: "La primera y la última", open: "Sigue abierto", index: "Índice", told: "Se cuenta en la página", also: "También", a: "a" },
     en: { contents: "Contents", threads: "Threads", pairs: "First and latest", open: "Still open", index: "Index", told: "Told on page", also: "Also", a: "to" },
   };
-  const TONES = { argus: 164, atlas: 329, babel: 145, baird: 54, boltagon: 106, borges: 20, cassandra: 188, cicero: 2, coase: 82, cook: 28, cookhoard: 28, daguerre: 299, dantzig: 11, darwin: 98, funes: 220,
-    galton: 248, gamerhoard: 278, gulliver: 116, hermes: 182, home: 60, hyde: 46, hypatia: 278, kafka: 125, laplace: 195, ledger: 319, links: 257, lumiere: 339, midas: 268, mopple: 208, nightingale: 238,
-    nikias: 68, phidias: 226, phileas: 309, prometheus: 61, prospero: 350, pygmalion: 154, repos: 230, scribe: 90, seurat: 30, silver: 173, talos: 233, tantalus: 135, vitruvius: 202, vulcan: 39, writer: 75 };
-  const tone = (app) => TONES[app] ?? [...String(app)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
   const el = (tag, cls = "", ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== "")); return n; };
   const ratio = (p) => Math.max(.2, Math.min(5, (p?.w || 4) / (p?.h || 3)));
 
@@ -105,7 +101,7 @@
         const y = top + n * band + band * .66, live = r.values.map((v, i) => (v ? i : -1)).filter((i) => i >= 0);
         if (!live.length) return;
         const first = live[0], last = live.at(-1), end = r.ended ? columns.findIndex((c) => c.key === r.ended) : -1;
-        const g = s("g", { class: "yb-ribbon", style: `--tone:${tone(r.app)}` });
+        const g = s("g", { class: "yb-ribbon", style: `--tone:var(--hoard-tono-${r.app}, var(--hoard-tinta-3))` });
         const from = r.before ? -bleed : x(first) - step * .3, open = r.state === "open";
         g.append(s("line", { x1: from, x2: x(last), y1: y, y2: y, class: "yb-hair" }));
         if (open && last < columns.length - 1) g.append(s("line", { x1: x(last), x2: width + bleed, y1: y, y2: y, class: "yb-hair yb-dots" }));
@@ -490,5 +486,5 @@
     return root;
   }
 
-  window.Yearbook = { compose, flow, tone, rowsFor };
+  window.Yearbook = { compose, flow, rowsFor };
 })();

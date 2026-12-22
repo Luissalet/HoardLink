@@ -93,7 +93,8 @@ chat. A file dropped in the tray from this computer's disk stays where it is; wh
 ## The theme
 
 `<html data-hoard-app="kafka">`, `<body class="h">` and `hoard-theme.css` before the app's CSS. Dark is the default; `data-theme="light"` on `<html>`
-turns it light. One accent for every app, only on what is on; the app's own tone, `--hoard-tono`, only on its mark (`.h-canal`). The fonts,
+turns it light. One accent for every app, only on what is on; the app's own tone, `--hoard-tono`, only on its mark (`.h-canal`); a page that names several apps takes each one from
+`var(--hoard-tono-<app>)`. The fonts,
 Radio Canada for the interface and Literata for literary text, are packaged (SIL OFL).
 
 | | |

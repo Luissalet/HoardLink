@@ -1278,7 +1278,7 @@ export async function listen(things, { style, first, when } = {}) {
   } catch (error) { complain(error); return null; }
 }
 const HEARD = new Set(['text', 'page', 'document', 'audio', 'quote']);
-const canHear = (x, formats = []) => Boolean(x && x.app !== 'boltagon' && (HEARD.has(bare(x.type)) || (!x.uri && (x.text || x.url)) || formats.some((f) => /^(text|page|audio)\//.test(f))));
+const canHear = (x, formats = []) => Boolean(x && !['boltagon', 'cyrano'].includes(x.app) && (HEARD.has(bare(x.type)) || (!x.uri && (x.text || x.url)) || formats.some((f) => /^(text|page|audio)\//.test(f))));
 /** askFaustus(things, 'the question'): Faustus's panel, with those things in front. */
 export function askFaustus(things = [], text = '') {
   const list = (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean);

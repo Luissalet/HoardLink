@@ -46,5 +46,7 @@ def test_every_app_has_its_own_tone_and_only_a_tone():
     css = THEME.read_text(encoding="utf-8")
     for app, tone in mod.TONES.items():
         assert f'html[data-hoard-app="{app}"]{{--hoard-tono:{tone}}}' in css
+        assert f"--hoard-tono-{app}:{tone};" in css      # for a page that names several apps
+    assert set(mod.SAME.values()) <= set(mod.TONES) and not set(mod.SAME) & set(mod.TONES)
     shared = {hue for hue in mod.HUES.values() if list(mod.HUES.values()).count(hue) > 1}
     assert shared <= {mod.HUES["boltagon"]}              # boltagon is the same app as cyrano

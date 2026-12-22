@@ -97,10 +97,10 @@
 .yb-col { font-size: 2.7px; fill: var(--ink-3); }
 .yb-grid { stroke: var(--rule); stroke-width: .12; }
 .yb-name { font-size: 3.15px; font-weight: 600; fill: var(--ink); paint-order: stroke; stroke: var(--paper); stroke-width: 1.2px; stroke-linejoin: round; }
-.yb-band { fill: oklch(.54 .075 var(--tone)); }
-.yb-hair { stroke: oklch(.54 .075 var(--tone)); stroke-width: .2; }
+.yb-band { fill: oklch(from var(--tone) .54 .075 h); }
+.yb-hair { stroke: oklch(from var(--tone) .54 .075 h); stroke-width: .2; }
 .yb-dots { stroke-dasharray: .2 1.3; stroke-linecap: round; stroke-width: .35; }
-.yb-knot { fill: var(--paper); stroke: oklch(.4 .07 var(--tone)); stroke-width: .45; }
+.yb-knot { fill: var(--paper); stroke: oklch(from var(--tone) .4 .07 h); stroke-width: .45; }
 .yb-hit { fill: transparent; }
 
 /* a story */

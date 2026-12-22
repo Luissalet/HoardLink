@@ -71,9 +71,9 @@ export const write = (node, html) => { if (node._h === html) return false; patch
 /** A job by its steps: lit what is done, dim what is being done, dark what is to come. Never a figure nobody has given. */
 export const steps = (done = 0, total = 1, part = 0) => { const n = Math.max(1, total || 1), d = Math.min(n, done || 0); return `<div class="h-prog" role="progressbar" ${n > 1 ? 'data-pasos ' : ''}style="--n:${n};--v:${((d + (part || 0)) / n).toFixed(3)};--hasta:${Math.min(1, (d + 1) / n).toFixed(3)}"></div>`; };
 
-// One tone per app, and only on its mark (guide: oklch(.74 .08 H)). Apps without one get a stable hue from their id.
-const HUE = {argus: 164, atlas: 329, babel: 145, baird: 54, boltagon: 106, borges: 20, cassandra: 188, cicero: 2, coase: 82, daguerre: 299, dantzig: 11, darwin: 98, funes: 220, galton: 248, gulliver: 116, hermes: 182, hyde: 46, hypatia: 278, kafka: 125, laplace: 195, ledger: 319, links: 257, lumiere: 339, midas: 268, mopple: 208, nightingale: 238, nikias: 68, phidias: 226, phileas: 309, prometheus: 61, prospero: 350, pygmalion: 154, scheherazade: 288, scribe: 90, seurat: 30, silver: 173, talos: 233, tantalus: 135, vitruvius: 202, vulcan: 39, writer: 75, writers: 75};
-export const tint = app => { if (app === 'faustus') return '#d9cfb8'; if (app in HUE) return `oklch(.74 .08 ${HUE[app]})`; let h = 7; for (const c of String(app)) h = (h * 31 + c.charCodeAt(0)) % 360; return `oklch(.74 .08 ${h})`; };
+// One tone per app, and only on its mark: the theme gives them all (scripts/hoard_palettes.py). An app without one, a small
+// app made at home, gets a stable one from its id.
+export const tint = app => { const id = String(app || ''); let h = 7; for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360; return `var(--hoard-tono-${id.replace(/[^\w-]/g, '')}, oklch(.74 .08 ${h}))`; };
 export const mark = app => `<i class="h-canal" style="--hoard-tono:${tint(app)};--tono:${tint(app)}"></i>`;
 export const appName = n => String(n || '').replace(/['’]s Hoard$/i, '').replace(/ ?Hoard$/i, '') || String(n || '');
 

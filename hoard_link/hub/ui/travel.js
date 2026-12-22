@@ -17,8 +17,7 @@
   const device = n => String(n || '').split('-').map(w => w.length < 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
   const spark = n => String(n || 'Spark').replace(/^Spark(\d+)$/, 'Spark $1');
   const whole = (n, node) => n ? tr(`El Hub y ${n} ${n === 1 ? 'app' : 'apps'} están en ${node}`, `The Hub and ${n} ${n === 1 ? 'app' : 'apps'} are on ${node}`) : tr(`El Hub está en ${node}`, `The Hub is on ${node}`);
-  const HUE = {argus: 164, atlas: 329, baird: 54, boltagon: 106, cicero: 2, coase: 82, cookhoard: 40, daguerre: 299, dantzig: 11, darwin: 98, dorian: 20, gargantua: 248, hermes: 182, hyde: 46, hypatia: 278, kafka: 125, ledger: 319, links: 257, maxwell: 195, mercator: 268, mopple: 208, nightingale: 238, nikias: 68, phidias: 226, prometheus: 61, prospero: 350, pygmalion: 154, seurat: 30, silver: 173, talos: 233, vitruvius: 202, vulcan: 39, writer: 75};
-  const mark = app => { let h = HUE[app]; if (h === undefined) { h = 7; for (const c of app) h = (h * 31 + c.charCodeAt(0)) % 360; } return `<i class="h-canal" style="--hoard-tono:oklch(.74 .08 ${h})"></i>`; };
+  const mark = app => `<i class="h-canal" style="--hoard-tono:var(--hoard-tono-${app}, var(--hoard-tinta-3))"></i>`;
 
   const STATE = {
     waiting: ['En cola', 'Queued'], code: ['Enviando el programa', 'Sending the program'], packages: ['Instalando', 'Installing'], trial: ['Probando', 'Trying it'], ready: ['Preparada', 'Ready'],
