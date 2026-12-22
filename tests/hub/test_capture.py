@@ -149,6 +149,30 @@ def test_the_photos_of_the_pages_of_a_paper_become_one(house, tmp_path):
     server.shutdown()
 
 
+def test_the_same_entry_said_yes_to_several_times_at_once_is_placed_once(house):
+    _hub, facet = house
+
+    def at_once(fn, n=6):
+        gate, out = threading.Barrier(n), []
+
+        def run():
+            gate.wait()
+            out.append(fn())
+        threads = [threading.Thread(target=run) for _ in range(n)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        return out
+    for i in range(4):
+        entry = facet.add({"text": f"Una idea suelta sobre el jardín, la número {i}", "wait": 20})["entries"][0]
+        seen = at_once(lambda: facet.place({"id": entry["id"], "wait": 60})["entry"])
+        assert {e["state"] for e in seen} == {"placed"} and all(len(e["placed"]) == 1 for e in seen), seen
+        assert len(_args(facet, "mopple", "mopple_keep")) == i + 1
+        calls = []
+        facet._take_back = lambda p, calls=calls: calls.append(p["id"]) or ""
+        at_once(lambda: facet.undo({"id": entry["id"]}))
+        assert len(calls) == 1 and facet.view(entry["id"])["state"] == "waiting"
+
+
 def test_two_receipts_of_the_same_shop_are_not_taken_for_one_paper(house, tmp_path):
     _hub, facet = house
     ids = [facet.add({"path": _photo(tmp_path, facet, f"r{n}.jpg", bank.RECEIPT_WASHER + f"\nTicket {n}", seed=n), "wait": 10})["ids"][0] for n in (1, 2)]

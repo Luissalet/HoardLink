@@ -95,6 +95,7 @@ class CaptureFacet(Facet):
         self._ways: dict[tuple[Any, ...], Any] = {}
         self._names: tuple[float, list[str]] = (0.0, [])
         self.closing = threading.Event()
+        self._back = threading.Lock()
         self.lang = "en" if str(getattr(hub.config, "language", "") or "es").lower().startswith("en") else "es"
         self.reader = Reader(ocr=self._ocr, extract=self._extract, hear=self._hear, fetch=self._fetch)
         self.today = date.today                                          # a test puts its own
@@ -293,6 +294,13 @@ class CaptureFacet(Facet):
         self.db.execute(f"UPDATE entries SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?", (*fields.values(), id_))
         with self._changed:
             self._changed.notify_all()
+
+    def _claim(self, id_: str) -> bool:
+        """Take an entry to place it: one of several who ask at once gets it, and the others see it on its way."""
+        got = self.db.execute("UPDATE entries SET state='placing', error='', touched=1, needs='{}', changed=? WHERE id=? AND state NOT IN ('placing','placed')", (time.time(), id_)).rowcount
+        with self._changed:
+            self._changed.notify_all()
+        return got == 1
 
     def _row(self, id_: Any) -> Optional[Any]:
         return self.db.one("SELECT * FROM entries WHERE id=?", (str(id_ or ""),))
@@ -646,8 +654,14 @@ class CaptureFacet(Facet):
         elif not (choice := choice or proposed):
             return {"ok": False, "status": 409, "reason": "no_place", "error": "no installed app takes this: say where with to"}
         extras = [str(e) for e in args["also"]] if isinstance(args.get("also"), list) else [e["id"] for e in now.get("also") or [] if e["picked"]] if choice == proposed else []
-        self._correct(row["id"], args, choice)
-        self._set(row["id"], state="placing", error="", touched=1, needs="{}")
+        if not self._claim(row["id"]):                                   # another window said yes to it a moment ago
+            self._wait([row["id"]], ("placing",), float(args.get("wait") or 0))
+            return {"ok": True, "entry": self.view(row["id"])}
+        try:
+            self._correct(row["id"], args, choice)
+        except Exception:
+            self._set(row["id"], state=row["state"], needs=row["needs"])
+            raise
         given, asked = args.get("args") if isinstance(args.get("args"), dict) else {}, json.loads(row["needs"] or "{}")
         job = str(asked.get("job") or "") if any(o["id"] == choice for o in (asked.get("ask") or {}).get("options") or ()) else ""
         self._work(row["id"], lambda: self._place(row["id"], choice, extras, into=str(args.get("into") or ""), route=to if ">" in to else "", given=given, job=job))
@@ -660,8 +674,8 @@ class CaptureFacet(Facet):
         given, into = args.get("args") if isinstance(args.get("args"), dict) else {}, str(args.get("into") or "")
         if not given and not into:
             return {"ok": False, "status": 409, "reason": "needs_answer", "error": "say it with args or into", "entry": self.view(row["id"])}
-        self._set(row["id"], state="placing", error="", needs="{}")
-        self._work(row["id"], lambda: self._rest(row["id"], rest, given, into))
+        if self._claim(row["id"]):
+            self._work(row["id"], lambda: self._rest(row["id"], rest, given, into))
         if args.get("wait"):
             self._wait([row["id"]], ("placing",), float(args["wait"]))
         return {"ok": True, "entry": self.view(row["id"])}
@@ -866,6 +880,10 @@ class CaptureFacet(Facet):
             return {"ok": False, "status": 404, "error": "no such entry"}
         if row["state"] == "discarded":
             return self.restore(args)
+        with self._back:                                                 # two windows: the second finds it taken back
+            return self._undo(row)
+
+    def _undo(self, row: Any) -> dict[str, Any]:
         shown, left = {p["job"]: p for p in self._placed(row["id"])}, []
         rows = self.db.query("SELECT * FROM placed WHERE entry=? AND state='done' AND undone IS NULL ORDER BY id DESC", (row["id"],))
         for p in rows:
