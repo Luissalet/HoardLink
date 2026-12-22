@@ -968,6 +968,7 @@ LAUNCHER_JS = r"""
     const under = document.elementsFromPoint(x, y).find((node) => !layer.contains(node) && node.localName !== 'hoard-gestures');
     let bar = null; let stuck = false; let scrolls = document.scrollingElement.scrollHeight > window.innerHeight + 1;
     for (let node = under; node && node !== document.body && node !== root; node = node.parentElement) {
+      if (node.matches('.h-app>.h-estado')) return;      // the shared theme gives it a place of its own there
       const rect = node.getBoundingClientRect(); const style = getComputedStyle(node);
       if (/fixed|sticky/.test(style.position)) stuck = true;
       if (!stuck && /auto|scroll/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) scrolls = true;

@@ -36,8 +36,19 @@ body{background:var(--hoard-base);color:var(--hoard-tinta);font-family:var(--hoa
 
 /* ── Things ───────────────────────────────────────────────────────────────────────────────────────────────────────
    A thing shows its own content (<hoard-preview uri="hoard://…" small>), at the shape it has: no equal boxes. */
-/* Faustus's key stays above the status bar. */
-:root:has(.h-app>.h-estado){--hoard-copilot-bottom:34px}
+/* Faustus's key covers nothing: with a mouse it is one more key of the status bar; on a phone the last row scrolls above it. */
+@media (min-width:761px){:root:has(.h-app>.h-estado){--hoard-copilot-bottom:34px}}
+@media (min-width:761px) and (pointer:fine){
+  :root:has(.h-app>.h-estado){--hoard-copilot-bottom:2px;--hoard-copilot-right:6px;--hoard-copilot-left:6px}
+  :root:has(.h-app>.h-estado) .hoard-copilot-toggle{width:34px;height:22px;min-width:0;min-height:0;border-radius:4px}
+  :root:has(.h-app>.h-estado) .hoard-copilot-toggle svg{width:15px;height:15px}
+  :root:has(.hoard-copilot-toggle) .h-app>.h-estado{padding-right:50px}
+  :root[data-hoard-copilot-position=left]:has(.hoard-copilot-toggle) .h-app>.h-estado{padding-right:13px;padding-left:50px}
+}
+@media (max-width:760px){.h-app .h-rueda::after{content:"";display:block;flex:none;grid-column:1/-1;height:64px}}
+/* One arrow for what folds, where the browser would draw its triangle. A summary without a mark, or with its own, stays as it is. */
+:where(.h) :where(details>summary){list-style-image:var(--hoard-galon)}
+:where(.h) :where(details[open]>summary){list-style-image:var(--hoard-galon-abierto)}
 .h-corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
 .h-cosas{display:flex;flex-wrap:wrap;align-items:flex-end;gap:22px 20px;padding:16px 20px}
