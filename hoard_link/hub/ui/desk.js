@@ -185,7 +185,7 @@ function pointer() {
   grid.addEventListener('click', e => {
     const c = e.target.closest('[data-uri]'), p = e.target.closest('[data-pile]'), g = e.target.closest('[data-ir]'), r = e.target.closest('[data-resto]');
     if (r) { const x = r.closest('.mz-resto')._rest[+r.dataset.resto]; return x.one ? pick(x.t.uri) : filter({pile: x.pile}); }
-    if (g) return filter({project: g.dataset.ir, pile: null}); if (p) return filter({pile: Board.sections().flatMap(s => s.items).find(i => i.pile?.key === p.dataset.pile)?.pile || null});
+    if (g) return filter({project: g.dataset.ir, pile: null}); if (p) return filter({pile: p._i?.pile || null});
     if (c) { if (phone.matches && V.sel.size === 1 && V.sel.has(c.dataset.uri)) return look(); pick(c.dataset.uri, {add: e.ctrlKey || e.metaKey, range: e.shiftKey}); }
   });
   grid.addEventListener('dblclick', e => { const c = e.target.closest('[data-uri]'); if (c && !D.day) open(c.dataset.uri); });

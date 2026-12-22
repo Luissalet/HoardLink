@@ -213,6 +213,9 @@ def test_a_shelf_is_filled_before_anything_is_piled_and_what_a_robot_gathers_goe
     loose, piles = [u for u in first[1] if u.startswith("hoard:")], [u for u in first[1] if u.startswith("pile:")]
     assert first[0][0] == "Hoy" and first[0][-1] == "Recogido por los agentes" and len(loose) >= 3 and not any("/r" in u.rsplit("/", 1)[1] for u in loose)
     assert len(piles) == 1 and "más de" in piles[0] and not page.errors
+    page.locator(".mz-cel[data-pile]").first.click()                                                      # a pile opens into its things
+    page.wait_for_function("document.querySelectorAll('.mz-cel[data-uri]').length > 6 && !document.querySelector('.mz-cel[data-pile]')")
+    assert not page.errors
 
 
 def test_a_view_with_nothing_goes_with_the_records_a_wide_table_shows_whole_columns_and_six_projects_stand(desk):
