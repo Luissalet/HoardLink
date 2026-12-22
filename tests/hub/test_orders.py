@@ -469,7 +469,7 @@ def test_colours_painted_on_the_points_of_a_model_count(tmp_path):
     assert mesh_colours(str(path)) == [(178, 26, 31)]
 
 
-def test_a_coloured_model_whose_parts_touch_has_no_holes():
+def test_a_coloured_model_whose_parts_touch_has_no_holes(tmp_path):
     from types import SimpleNamespace
 
     from hoard_link.hub import order_checks
@@ -481,6 +481,15 @@ def test_a_coloured_model_whose_parts_touch_has_no_holes():
         return [n["es"] for n in notes]
     assert said(0) == ["La malla está cerrada", "189 × 174 × 25 mm"]
     assert said(12)[0] == "La malla tiene agujeros: no se puede laminar"
+
+    coloured, whole, measured = tmp_path / "isla.3mf", tmp_path / "isla.stl", []
+    coloured.write_bytes(b"parts")
+    whole.write_bytes(b"one piece")
+    files = SimpleNamespace(take=lambda _uri, formats: {"ok": True, "path": str(whole if formats == "mesh/stl" else coloured)})
+    checks = SimpleNamespace(validate=lambda args: measured.append(args["path"]) or {"measures": {"bbox_mm": [189, 174, 25], "open_edges": 0}})
+    hub = SimpleNamespace(get=lambda _id: None, facet={"materials": files, "piece_checks": checks}.get)
+    assert order_checks.look(hub, {"id": "p1", "type": "mesh", "printable": True}, {"uri": "hoard://vulcan/terrain/1"}, [])["ok"] is True
+    assert measured == [str(whole)]                                         # to print, it is measured in one piece
 
 
 def test_the_original_goes_before_its_copies_and_what_is_named_can_be_taken_away(house):

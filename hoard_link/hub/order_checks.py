@@ -170,6 +170,8 @@ def look(hub: Any, piece: dict[str, Any], result: dict[str, Any], details: list[
         elif seen.get("path") and os.path.getsize(seen["path"]) == 0:
             notes.say("opens", False, "El archivo está vacío", "The file is empty")
         elif seen:
+            if kind == "mesh" and piece.get("printable") and result.get("uri"):                # its colours are in parts that touch; to print, it is measured in one piece
+                seen["whole"] = hub.facet("materials").take(result["uri"], "mesh/stl").get("path")
             check = {"image": _image, "design": _image, "video": _video, "audio": _audio, "mesh": _mesh, "deck": _deck, "document": _document, "text": _text, "table": _table}.get(kind)
             if check:
                 check(hub, piece, seen, details, params, lang, notes, measures)
@@ -240,7 +242,7 @@ def _audio(hub, piece, seen, details, params, lang, notes, measures) -> None:
 def _mesh(hub, piece, seen, details, params, lang, notes, measures) -> None:
     path = seen["path"]
     if piece.get("printable"):
-        _prints(hub, path, params, notes, measures)
+        _prints(hub, seen.get("whole") or path, params, notes, measures)
     else:
         facet = hub.facet("piece_checks")
         found = facet.validate({"path": path, "profile": "print-mesh", "requirements": {}}) if facet is not None and path.lower().endswith((".3mf", ".stl", ".obj", ".glb")) else {}
