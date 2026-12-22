@@ -620,8 +620,8 @@ def take(photo: Photo, sheets: list[dict[str, Any]], *, cut: str = "", saved: st
         if dry:
             return {"ok": not out, "apps": [{k: v for k, v in p.items() if k != "listings"} for p in plans], "raw": raw, "packed": packed}
         now = time.time()
-        photo.write_info(format=FORMAT, taken=photo.info().get("taken") or now, expires=photo.info().get("expires") or now + days * 86400,
-                         cut=_when(cut), days=days, **({"second": now} if second else {}))
+        photo.note(lambda info: info.update(format=FORMAT, taken=info.get("taken") or now, expires=info.get("expires") or now + days * 86400,
+                                            cut=_when(cut), days=days, **({"second": now} if second else {})))
         for p in out:
             p.pop("listings")
             p.update(state="no_room", at=now, seconds=0, stored=0)
@@ -644,11 +644,13 @@ def take(photo: Photo, sheets: list[dict[str, Any]], *, cut: str = "", saved: st
     bad = [r["id"] for r in [*results, *out] if r["state"] in ("failed", "no_room")]
     part = [r["id"] for r in results if r["state"] == "partial"]
     stored = sum((photo.app(a) or {}).get("stored") or 0 for a in photo.ids())
-    photo.write_info(stored=stored, seconds=round(time.monotonic() - t0, 1), missing=bad, partial=part)
+    states = {a: (photo.app(a) or {}).get("state") for a in photo.ids()}
+    photo.note(lambda info: info.update(stored=stored, seconds=round(time.monotonic() - t0, 1), partial=[a for a, s in states.items() if s == "partial"],
+                                        missing=[a for a, s in states.items() if s in ("failed", "no_room")]))
     say(T(f"Foto en {photo.root}: {gb(stored)} en {time.monotonic() - t0:.0f} s. Se borra sola el {_day(photo.info()['expires'])}.",
           f"Photo in {photo.root}: {gb(stored)} in {time.monotonic() - t0:.0f} s. It deletes itself on {_day(photo.info()['expires'])}."))
     if part:
-        say(T(f"Con ficheros que su app tiene cogidos: {', '.join(part)}. Ciérralas y repite con --second.",
+        say(T(f"Con ficheros que su app tiene cogidos: {', '.join(part)}. Ciérralas y repite con --repasa.",
               f"With files their app is holding: {', '.join(part)}. Close them and run it again with --second."))
     return {"ok": not bad, "root": str(photo.root), "apps": {r["id"]: r["state"] for r in [*results, *out]}, "stored": stored,
             "missing": bad, "partial": part}
