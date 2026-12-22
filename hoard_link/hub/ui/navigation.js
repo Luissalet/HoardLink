@@ -147,7 +147,7 @@
   function navigation() {
     const nav = $('#hub-navigation'), at = activeView(), key = columnOf(route === 'communication' || route === 'automation' || route === 'system' ? at : route);
     nav.replaceChildren();
-    for (const [title, ids] of columnGroups(key)) {
+    for (const [title, ids] of key === 'apps' && appsColumn ? [] : columnGroups(key)) {
       const section = node('div', 'lado-g');
       if (title) section.append(node('h3', '', labels(title)));
       for (const id of ids) {
@@ -446,11 +446,18 @@
       }
     };
   }
+  // Settings: what can be chosen here, and where each thing is set.
   function help(container) {
-    const section=node('section','hub-help');container.append(section);
-    void personSettings(section);
-    for(const [title,desc,href] of [[tr('Retomar un proyecto','Resume a project'),tr('Entra en Proyectos. Cada uno tiene su resumen y su propia ágora.','Open Projects. Each has an overview and its own Agora.'),'#hub/projects'],[tr('Encontrar una herramienta','Find a tool'),tr('Busca lo que quieres hacer, por ejemplo recetas, escribir una novela o analizar datos.','Search what you want to do, such as recipes, write a novel or analyze data.'),'#hub/apps'],[tr('Conexiones y modelos','Connections and models'),tr('Consulta qué servicios responden. Las aplicaciones paradas se inician cuando tú lo eliges.','Check which services respond. Stopped applications start when you choose.'),'#hub/system'],[tr('Avisos y notificaciones','Alerts and notifications'),tr('En Bandeja puedes consultar los avisos y configurar cómo recibirlos.','Inbox lets you read alerts and configure delivery.'),'#hub/notify'],[tr('Agenda, calendario y resúmenes','Agenda, calendar and digests'),tr('Consulta fechas, suscripción al calendario y opciones de resumen.','View dates, calendar subscription and digest options.'),'#hub/today']])rowLink(section,title,desc,href);
-    section.append(node('p','hub-empty',tr('Ctrl + K abre la búsqueda. El selector Personal de la cabecera cambia la esfera; ES / EN cambia el idioma.','Ctrl + K opens search. The Personal selector changes sphere; ES / EN changes language.')));
+    const section = node('section', 'hub-help'); container.append(section);
+    const line = (title, what, href) => { const n = href ? link('', href, 'hub-fila') : node('div', 'hub-fila'); n.append(node('b', '', title)); if (typeof what === 'string') n.append(node('span', '', what)); else if (what) n.append(what); section.append(n); return n; };
+    const choose = (options, now, pick) => { const seg = node('div', 'hub-seg'); seg.setAttribute('role', 'group'); for (const [id, label] of options) { const b = node('button', '', label); b.type = 'button'; b.setAttribute('aria-pressed', String(id === now)); b.onclick = () => pick(id, seg, b); seg.append(b); } return seg; };
+    const person = node('div'); line(tr('Tu nombre', 'Your name'), person); void personSettings(person);
+    line(tr('Apariencia', 'Appearance'), choose([['dark', tr('Oscura', 'Dark')], ['light', tr('Clara', 'Light')]], document.documentElement.dataset.theme === 'light' ? 'light' : 'dark', (id, seg, b) => { window.hubSetTheme?.(id); for (const x of seg.children) x.setAttribute('aria-pressed', String(x === b)); }));
+    line(tr('Idioma', 'Language'), choose([['es', 'Español'], ['en', 'English']], es() ? 'es' : 'en', id => { if (id !== (es() ? 'es' : 'en')) $('#hub-lang')?.click(); }));
+    const modes = node('button', 'small', tr('Ajustar modos', 'Adjust modes')); modes.type = 'button'; modes.onclick = () => window.HubModes?.openEditor?.(); line(tr('Modos de la Mesa', 'Desk modes'), modes);
+    for (const [title, what, href] of [[tr('Qué interrumpe', 'What interrupts'), tr('Resúmenes, horas y clases de aviso', 'Summaries, hours and kinds of notice'), '#hub/summaries'], [tr('Avisos', 'Notifications'), tr('Por dónde llegan', 'How they reach you'), '#hub/notify'],
+      [tr('Agenda y calendario', 'Agenda and calendar'), tr('Dirección para tu calendario', 'The address for your calendar'), '#hub/today'], [tr('Apps y arranque', 'Apps and start-up'), tr('Cuáles arrancan con el Hub y cuáles siguen vivas', 'Which start with the Hub and which are kept alive'), '#hub/apps'],
+      [tr('Motores y modelos', 'Engines and models'), tr('Qué responde ahora y qué usa la gráfica', 'What answers now and what uses the GPU'), '#hub/resources'], [tr('Copias de seguridad', 'Backups'), tr('Cuándo se hacen y qué guardan', 'When they run and what they keep'), '#hub/backups']]) line(title, what, href);
   }
   function show(next) {
     if(next==='home' && route!=='home'){homeData=null;homeError=false;if(homeLoading){homeEpoch++;homeLoading=false;}}
