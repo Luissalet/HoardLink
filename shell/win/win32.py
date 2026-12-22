@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import threading
 import time
 from ctypes import POINTER, byref, wintypes as w
 from typing import Any, Optional
@@ -101,6 +102,7 @@ _DropFile = _sign(shell32, "DragQueryFileW", w.UINT, w.HANDLE, w.UINT, w.LPWSTR,
 _UserState = _sign(shell32, "SHQueryUserNotificationState", HRESULT, POINTER(ctypes.c_int))
 _ItemsOf = _sign(shell32, "SHCreateShellItemArrayFromDataObject", HRESULT, PTR, POINTER(GUID), POINTER(PTR))
 _CoInit = _sign(ole32, "CoInitializeEx", HRESULT, PTR, w.DWORD)
+_CoEnd = _sign(ole32, "CoUninitialize", None)
 _CoCreate = _sign(ole32, "CoCreateInstance", HRESULT, POINTER(GUID), PTR, w.DWORD, POINTER(GUID), POINTER(PTR))
 _CoFree = _sign(ole32, "CoTaskMemFree", None, PTR)
 _ToGuid = _sign(ole32, "CLSIDFromString", HRESULT, w.LPCWSTR, POINTER(GUID))
@@ -192,6 +194,28 @@ class Com:
         return cls(got)
 
 
+def apart(work: Any, seconds: float = 3.0) -> Any:
+    """``work()`` in a thread as the Explorer wants it (an apartment of its own): it does not tell its window to any other
+    (0x8001010d, a call that waits for the input). Only plain values come out: what it used is let go in there."""
+    got: list[Any] = []
+    fell: list[Exception] = []
+
+    def run() -> None:
+        _CoInit(None, 2)
+        try:
+            got.append(work())
+        except Exception as exc:  # noqa: BLE001 - told by whoever asked
+            fell.append(exc.with_traceback(None))
+        finally:
+            _CoEnd()
+    thread = threading.Thread(target=run, name="hoard-explorer", daemon=True)
+    thread.start()
+    thread.join(seconds)
+    if fell:
+        raise fell[0]
+    return got[0] if got else []
+
+
 def _name(fn: Any, handle: Any, size: int) -> str:
     buffer = ctypes.create_unicode_buffer(size)
     fn(handle, buffer, size)
@@ -281,7 +305,7 @@ def desk(base: type) -> Any:                                 # noqa: C901 - one 
 
         def chosen(self, front: dict[str, Any], focused: Any, limit: int) -> dict[str, Any]:
             if front.get("kind"):
-                paths = self._files(front)
+                paths = apart(lambda: self._files(front))
                 got = {"paths": paths[:200], "more": len(paths) > 200} if paths else {}
             else:
                 got = self._words(front, focused, limit)
