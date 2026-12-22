@@ -1,4 +1,5 @@
 // Words, dates, icons and small DOM helpers shared by the Desk's modules.
+import {patch, still} from '/api/family/motion.js';
 export const lang = () => { try { return (localStorage.getItem('hub.lang') || document.documentElement.lang || navigator.language || 'es').startsWith('es') ? 'es' : 'en'; } catch (_) { return 'es'; } };
 export const tr = (es, en) => lang() === 'es' ? es : en;
 export const L = o => o && typeof o === 'object' ? (o[lang()] ?? o.es ?? o.en ?? '') : String(o ?? '');
@@ -63,6 +64,10 @@ const P = {
 };
 export const icon = (n, c = '') => `<svg class="ic ${c}" viewBox="0 0 16 16" aria-hidden="true"><path d="${P[n] || P.data}"/></svg>`;
 export const hasIcon = n => !!P[n];
+/** Writes `html` in a node touching only what is different: the chosen key slides, a bar grows and the focus stays. */
+export const write = (node, html) => { if (node._h === html) return false; patch(node, html); node._h = html; return true; };
+/** A job by its steps: lit what is done, dim what is being done, dark what is to come. Never a figure nobody has given. */
+export const steps = (done = 0, total = 1, part = 0) => { const n = Math.max(1, total || 1), d = Math.min(n, done || 0); return `<div class="h-prog" role="progressbar" ${n > 1 ? 'data-pasos ' : ''}style="--n:${n};--v:${((d + (part || 0)) / n).toFixed(3)};--hasta:${Math.min(1, (d + 1) / n).toFixed(3)}"></div>`; };
 
 // One tone per app, and only on its mark (guide: oklch(.74 .08 H)). Apps without one get a stable hue from their id.
 const HUE = {argus: 164, atlas: 329, babel: 145, baird: 54, boltagon: 106, borges: 20, cassandra: 188, cicero: 2, coase: 82, daguerre: 299, dantzig: 11, darwin: 98, funes: 220, galton: 248, gulliver: 116, hermes: 182, hyde: 46, hypatia: 278, kafka: 125, laplace: 195, ledger: 319, links: 257, lumiere: 339, midas: 268, mopple: 208, nightingale: 238, nikias: 68, phidias: 226, phileas: 309, prometheus: 61, prospero: 350, pygmalion: 154, scheherazade: 288, scribe: 90, seurat: 30, silver: 173, talos: 233, tantalus: 135, vitruvius: 202, vulcan: 39, writer: 75, writers: 75};
@@ -92,10 +97,11 @@ export function notice(text, action, {bad = false} = {}) {
   if (!box) { box = el('<div class="mz-toasts h" role="status" aria-live="polite"></div>'); document.body.append(box); }
   box.replaceChildren();
   const t = el(`<div class="h-toast h-suelto"><span class="${bad ? 'h-error' : ''}">${esc(text)}</span>${action ? `<button class="h-btn h-btn-0 h-btn-s" type="button">${esc(action.label)}</button>` : '<span style="width:6px"></span>'}</div>`);
-  if (action) $('button', t).onclick = () => { t.remove(); action.run(); };
+  const away = () => { if (still()) return t.remove(); t.animate({opacity: 0, translate: '0 8px'}, {duration: 120, easing: 'cubic-bezier(.4,0,1,.6)', fill: 'forwards'}).onfinish = () => t.remove(); };
+  if (action) $('button', t).onclick = () => { away(); action.run(); };
   box.append(t);
-  if (!reduced.matches) t.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}], {duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)'});
-  setTimeout(() => t.remove(), action ? 9000 : bad ? 7000 : 4200);
+  if (!still()) t.animate([{opacity: 0, translate: '0 8px'}, {opacity: 1, translate: '0 0'}], {duration: 150, easing: 'cubic-bezier(.2,.8,.2,1)'});
+  setTimeout(away, action ? 9000 : bad ? 7000 : 4200);
 }
 
 // One menu at a time, by the pointer or under a control. Rows: {label, icon, detail, run, danger} | {head} | '-' | {node}
@@ -116,7 +122,8 @@ export function menu(at, rows, {width} = {}) {
   const b = m.getBoundingClientRect();
   let x, y;
   if (at instanceof Element) { const r = at.getBoundingClientRect(); x = r.left; y = r.bottom + 4; if (y + b.height > innerHeight - 8) y = Math.max(8, r.top - b.height - 4); } else { x = at.x; y = at.y; if (y + b.height > innerHeight - 8) y = Math.max(8, y - b.height); }
-  m.style.left = clamp(x, 8, innerWidth - b.width - 8) + 'px'; m.style.top = y + 'px';
+  x = clamp(x, 8, innerWidth - b.width - 8); m.style.left = x + 'px'; m.style.top = y + 'px';
+  const o = at instanceof Element ? at.getBoundingClientRect() : {left: at.x, top: at.y, height: 0}; m.style.setProperty('--hoard-origen', `${clamp(o.left - x, 0, b.width)}px ${clamp(o.top + (o.height || 0) - y, 0, b.height)}px`); // it opens from where it was asked for
   const back = document.activeElement;
   const items = () => $$('button.h-fila:not([disabled])', m);
   (m.querySelector('input') || items()[0])?.focus();

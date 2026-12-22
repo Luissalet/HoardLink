@@ -11,7 +11,8 @@ theme and the gestures has all of it without writing anything.
 3. **A key sinks one pixel with no transition**, by pointer, by Enter or by its letter, and stays down with its lamp on while it works.
 4. **The page changes first and is drawn moving later.** Focus and keys are never held: with a look half closed, the arrows already move the list.
 5. **The second press wins**: every movement is taken over from where it is, never waited for.
-6. **Work in progress says what is known**: lit is done, dim is being done, dark is to come, and how long it has been. No invented figures.
+6. **One text is never drawn over another.** One goes, then the other comes; a row that leaves is covered by the next one at the same pace.
+7. **Work in progress says what is known**: lit is done, dim is being done, dark is to come, and how long it has been. No invented figures.
 
 | Curve | Value | For |
 |---|---|---|
@@ -45,7 +46,7 @@ theme and the gestures has all of it without writing anything.
 ```
 
 The key slides only if the page changes `aria-pressed` on the buttons it already has; a toolbar written again with `innerHTML` jumps.
-`patch(node, html)` writes only what is different.
+`patch(node, html)` writes only what is different, leaves alone what the page put there itself (`data-queda`) and does not put out a working key.
 
 ## In your own code
 
@@ -53,7 +54,7 @@ The key slides only if the page changes `aria-pressed` on the buttons it already
 import motion, { flip, leave, enter, working, view } from '/api/family/motion.js';      // React: from your copy of hoard_link/ui/motion.js
 
 flip(() => list.children, () => sort(list));                    // what stays goes to its new place (key: (n) => n.dataset.id when the nodes are new)
-leave(row, 'keep', { to: card });                               // decided: it sinks in, its picture goes to `to` and the rest comes up. Or 'discard'
+leave(row, 'keep', { to: () => cardOf(id) });                   // decided: what is below covers it, its picture goes to where it lives. Or 'discard'
 enter(row);                                                     // it is back: the gap opens again
 working(button, save());                                        // down until the promise ends; gives the promise back
 view(() => setDetail(id));                                      // one view for another, with View Transitions where there are
@@ -61,6 +62,9 @@ view(() => setDetail(id));                                      // one view for 
 
 * `flip` and `leave` measure before and after, so call them with the function that changes the page. In React, wrap the change in `flushSync`.
 * They use `translate`, `scale` and `opacity`, never `transform`: whatever place the page gives its elements stays.
+* `flip` takes `was: (node) => key` for what takes over from something else: the result of a job starts where the job was.
+* `leave` gives back a function that withdraws everything, for when the app says no and the row has to come back.
+* `glow(node)` is the light of something just done; `cool(node)`, the same for words that have just become part of a text.
 * `fuse({out, stay, rest}, 'keep' | 'discard' | 'undo')` melts a change into its text; `<hoard-proposal-text>` already does it.
 * `fly(source, from, to)` sends a copy of a picture from one box to another, over everything. The look and the tray use it.
 

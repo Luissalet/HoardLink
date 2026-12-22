@@ -90,9 +90,8 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 .mz-nuevo{border-bottom:1px solid var(--hoard-linea);background:var(--hoard-alza)}.mz-nuevo .mz-idea{border-top:0}
 .mz-noche>header{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 14px}
 .mz-noche>header b{font-weight:600}.mz-noche>header .ic{color:var(--hoard-tinta-3)}
-.nf{position:relative;display:grid;grid-template-columns:36px 52px minmax(0,1fr) auto;gap:10px;align-items:center;height:41px;padding:0 12px 0 14px;border-top:1px solid var(--hoard-linea-suave);overflow:hidden;transition:height var(--hoard-t3) var(--hoard-curva),opacity var(--hoard-t2)}
+.nf{position:relative;display:grid;grid-template-columns:36px 52px minmax(0,1fr) auto;gap:10px;align-items:center;height:41px;padding:0 12px 0 14px;border-top:1px solid var(--hoard-linea-suave);overflow:hidden}
 .nf:hover{background:var(--hoard-pasar)}.nf:focus-visible{outline-offset:-2px}
-.nf.fuera{height:0;opacity:0;border-top-width:0}
 .nf .mm{width:52px;height:33px;border-radius:3px;overflow:hidden;position:relative;background:var(--hoard-pozo);display:grid;place-items:center;color:var(--hoard-tinta-3)}
 .nf .mm img{width:100%;height:100%;object-fit:cover;display:block}
 .nf .mm>.ob{position:absolute;left:0;top:0;width:182px;height:116px;transform:scale(.2857);transform-origin:0 0;box-shadow:none}
@@ -119,9 +118,9 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 [data-theme=light] .mz-balda{background:#fff;box-shadow:0 1px 0 rgba(0,0,0,.2),0 7px 9px -5px rgba(0,0,0,.18)}
 .mz-zona{position:absolute;top:0;left:-20px;right:-20px;border-radius:4px;pointer-events:none}
 .mz-zona.cae{box-shadow:inset 0 0 0 1.5px var(--hoard-acento);background:var(--hoard-acento-velo)}
-.mueve .mz-cel,.mueve .mz-gh,.mueve .mz-balda{transition:transform var(--hoard-t3) var(--hoard-curva),width var(--hoard-t3) var(--hoard-curva)}
 .mz-cel{position:absolute;top:0;left:0;cursor:default;outline:none;user-select:none;-webkit-user-select:none;touch-action:manipulation;contain:layout style}
-.mz-cel::before{content:"";position:absolute;inset:-7px -8px -2px;border-radius:6px;transition:background-color var(--hoard-t2),box-shadow var(--hoard-t2)}
+.mz-cel::before{content:"";position:absolute;inset:-7px -8px -2px;border-radius:6px;transition:background-color var(--hoard-t1),box-shadow var(--hoard-t1)}
+.mz-cel:is(:hover,[aria-selected=true])::before,.mz-lf:is(:hover,[aria-selected=true]){transition-duration:0s}
 .mz-cel:hover::before{background:var(--hoard-pasar)}
 .mz-cel[aria-selected=true]{z-index:2;--hoard-tinta-3:var(--hoard-tinta-2)}
 .mz-cel[aria-selected=true]::before{background:var(--hoard-elegido);box-shadow:inset 0 0 0 1.5px var(--hoard-acento),var(--hoard-luz)}
@@ -284,7 +283,6 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .nf-dos{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:0}
  .nf{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:0;padding:0 14px 12px;border-top:0;transition:opacity var(--hoard-t2)}
  .nf:hover{background:none}
- .nf.fuera{flex-basis:0;padding:0;height:auto;opacity:0}
  .nf .hh{display:none}
  .nf .mm{width:100%;height:auto;min-height:min(46vw,210px);border-radius:4px}.nf .mm img{position:absolute;inset:0;object-fit:contain}.nf .mm>.ob{width:100%;height:100%;transform:none}
  .nf .mm .tx{padding:14px 16px}
@@ -310,7 +308,7 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .cb .bb .h-btn{height:40px;flex:1}
 }
 @media (max-height:640px) and (min-width:761px){.mz-tiempo{display:none}.mz-flot{bottom:calc(var(--est) + 12px)}}
-@media (prefers-reduced-motion:reduce){.mueve .mz-cel,.mueve .mz-gh,.mueve .mz-balda,.nf{transition:none}}
+
 /* The assistant opens from the top bar here, so its floating button does not cover the bars. */
 body.h .hoard-copilot-toggle{visibility:hidden;pointer-events:none}
 :root{--hoard-copilot-top:calc(var(--barra) + 8px);--hoard-copilot-bottom:calc(var(--est) - 38px)}
@@ -323,6 +321,7 @@ body[data-section=mesa] #facet-modes{display:none}
 /* Held place: the material and its sign, until the preview arrives */
 .ob.espera>.p{display:grid;place-items:center;color:var(--hoard-tinta-off)}.ob.espera>.p>.ic{width:20px;height:20px}
 .ob:is([data-t=text],[data-t=quote],[data-t=document],[data-t=task],[data-t=recipe]).espera>.p{color:#a9a8a3}
+.ob.espera.hereda{background:var(--hoard-pozo)}.ob.espera.hereda>.p>.ic{display:none} /* what a job has made comes in where it was being made */
 .ob>.p{transition:opacity var(--hoard-t3)}.ob>.p.llega{opacity:0;transition:none}
 /* Dated */
 .plz h3{display:flex;gap:6px}.plz.tarde h3{color:var(--hoard-peligro-tinta)}.sec.plz{padding-bottom:6px}
@@ -340,3 +339,12 @@ body[data-section=mesa] #facet-modes{display:none}
  .mz-resto{height:42px}.mz-resto button{height:40px;font-size:14px}
  .nf{align-items:stretch}.nf .mm.camb{height:auto;min-height:0;background:var(--hoard-pozo);display:flex;flex-direction:column;justify-content:center;place-items:stretch;padding:4px 14px;color:var(--hoard-tinta)}.nf .camb>div{padding:9px 0;border-top:1px solid var(--hoard-linea-suave)}.nf .camb>div:first-child{border-top:0}.nf .camb small{display:block;color:var(--hoard-tinta-3);font-size:12px;line-height:16px}.nf .camb p{margin:0;font-size:15px;line-height:21px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}.nf .camb .h-btn{height:40px;padding:0;color:var(--hoard-tinta-2)}
 }
+
+/* The section you are in is one key that slides along the bar */
+@supports (anchor-scope:--a){
+ .mz-secc{position:relative;anchor-scope:--seccion}.mz-secc a{position:relative}
+ .mz-secc a[aria-current=page]{anchor-name:--seccion;background:none;box-shadow:none}
+ .mz-secc:has([aria-current=page])::before{content:"";position:absolute;position-anchor:--seccion;inset:anchor(top) anchor(right) anchor(bottom) anchor(left);border-radius:var(--hoard-r2);background:linear-gradient(var(--hoard-tecla-alta),var(--hoard-tecla));box-shadow:inset 0 1px 0 var(--hoard-filo),0 0 0 1px var(--hoard-borde);pointer-events:none;transition:left var(--hoard-t3) var(--hoard-curva),right var(--hoard-t3) var(--hoard-curva)}
+}
+.mz-flot{transition:opacity var(--hoard-t1),translate var(--hoard-t2) var(--hoard-curva)}
+@starting-style{.mz-flot{opacity:0;translate:0 8px}}

@@ -1,5 +1,7 @@
 // What the night left and what agents propose: keep or discard, whole or change by change. Plus one idea a day.
-import {$, $$, api, appName, el, esc, hour, icon, L, mark, menu, notice, phone, reduced, tr, when} from '/ui/desk_text.js';
+import {$, $$, api, appName, el, esc, hour, icon, L, mark, menu, notice, phone, tr, when} from '/ui/desk_text.js';
+import {cellOf} from '/ui/desk_board.js';
+import motion from '/api/family/motion.js';
 import {D, loadNight, loadThings, loadQueue, mode, say, takeIdea, tonight, V} from '/ui/desk_data.js';
 
 let G = null, host = null, more = false;
@@ -8,14 +10,17 @@ export const mount = h => { host = h; };
 
 // Night pieces and proposals from any app, as one list. A piece that carries a proposal is shown once.
 const sent = new Set(); // decided without a connection: kept by the page's worker and sent on its return
+const gone = new Set(); // decided on the page while the Hub is told
+const names = x => [x.id, x.night?.proposal && 'p:' + x.night.proposal.app + '/' + x.night.proposal.id].filter(Boolean); // a night piece and the proposal it carries go together
+let back = ''; // the row that has just come back
 export function waiting() {
   const m = mode()?.home, ok = type => !m?.types?.length || !type || m.types.includes(type) || type === 'app';
   const pieces = (D.night?.pieces || []).filter(p => p.state === 'ready'), linked = new Set(pieces.map(p => p.proposal && p.proposal.app + '/' + p.proposal.id).filter(Boolean));
   const kind = {document: 'document', reply: 'text', deck: 'deck', csv: 'table', html: 'design', python: 'code', javascript: 'code'};
   const typeOf = p => D.by.get(p.thing?.uri)?.type || kind[p.kind];
   return [
-    ...pieces.filter(p => !sent.has('n:' + p.id) && ok(typeOf(p))).map(p => ({id: 'n:' + p.id, night: p, at: p.finished, title: p.title, app: p.proposal?.app || p.thing?.app || 'faustus', uri: p.thing?.uri, type: typeOf(p) || 'document', n: (p.changes || []).length, text: p.summary || L(p.changes_text), one: one(p.changes)})),
-    ...D.proposals.filter(p => p.counts?.pending && p.status !== 'open' && !linked.has(p.app + '/' + p.id) && !sent.has('p:' + p.app + '/' + p.id) && ok(D.by.get(p.uri)?.type)).map(p => ({id: 'p:' + p.app + '/' + p.id, prop: p, at: p.ready_at || p.updated_at, title: p.title, app: p.app, uri: p.uri, type: D.by.get(p.uri)?.type || 'document', n: p.counts.pending, text: p.summary || p.request})),
+    ...pieces.filter(p => !sent.has('n:' + p.id) && !gone.has('n:' + p.id) && ok(typeOf(p))).map(p => ({id: 'n:' + p.id, night: p, at: p.finished, title: p.title, app: p.proposal?.app || p.thing?.app || 'faustus', uri: p.thing?.uri, type: typeOf(p) || 'document', n: (p.changes || []).length, text: p.summary || L(p.changes_text), one: one(p.changes)})),
+    ...D.proposals.filter(p => p.counts?.pending && p.status !== 'open' && !linked.has(p.app + '/' + p.id) && !sent.has('p:' + p.app + '/' + p.id) && !gone.has('p:' + p.app + '/' + p.id) && ok(D.by.get(p.uri)?.type)).map(p => ({id: 'p:' + p.app + '/' + p.id, prop: p, at: p.ready_at || p.updated_at, title: p.title, app: p.app, uri: p.uri, type: D.by.get(p.uri)?.type || 'document', n: p.counts.pending, text: p.summary || p.request})),
   ];
 }
 const one = c => { const x = (c || []).find(y => typeof y.before === 'string' && typeof y.after === 'string' && y.after && y.before); return x && x.before.length + x.after.length < 220 ? x : null; };
@@ -47,7 +52,10 @@ export function draw() {
   const cap = phone.matches ? 99 : innerWidth >= 1700 ? 8 : 5, vis = more ? list : list.slice(0, cap), rest = list.length - vis.length;
   const done = (D.night?.pieces || []).filter(p => ['kept', 'discarded', 'continued'].includes(p.state)), asked = (D.night?.not_delivered || []).filter(x => x.asked), quiet = D.night?.questions || [];
   const key = JSON.stringify([list.map(x => [x.id, x.n, x.text]), idea?.id, done.length, more, phone.matches, asked.length, quiet.length, document.documentElement.lang, innerWidth >= 1700]);
-  if (host._key === key) return; host._key = key;
+  if (host._key === key) return; host._key = key; const come = back; back = '';
+  motion.flip(() => under(host), () => paintRows(m, list, vis, rest, done, asked, quiet, idea)); const n = come && $(`.nf[data-id="${CSS.escape(come)}"]`, host); if (n) motion.enter(n, {below: () => $$('.nf', n.parentNode).slice([...n.parentNode.children].indexOf(n) + 1)});
+}
+function paintRows(m, list, vis, rest, done, asked, quiet, idea) {
   if (!list.length && !idea && !quiet.length && !asked.length) { host.replaceChildren(); host._none = true; return; }
   const old = new Map($$('.nf', host).map(n => [n.dataset.id, n]));
   host.replaceChildren();
@@ -72,9 +80,10 @@ export function ideas() {
   junta.onclick = e => { const u = e.target.closest('[data-uri-go]'); if (u) e.preventDefault(); const j = e.target.closest('[data-j]')?.dataset.j; if (u) return say('go', u.dataset.uriGo); if (j === 'ver') say('pile', {uris: new Set(x.uris), key: x.id, label: x.title, where: ''}); else if (j) takeIdea(x, j === 'si'); };
 }
 function withLinks(text, things) { let h = esc(text); for (const t of things || []) if (t.uri && t.title) h = h.replace(esc(t.title), `<a class="uri" href="#mesa" data-uri-go="${esc(t.uri)}">${esc(t.title)}</a>`); return h; }
-function row(x) {
+function row(x, had) {
+  const sig = JSON.stringify([x.title, x.n, x.text, x.at, phone.matches, document.documentElement.lang]); if (had?._sig === sig) { had._x = x; return had; }      // the same row: its picture is already there
   const n = el(`<div class="nf" tabindex="0" data-id="${esc(x.id)}"><span class="t3 hh">${esc(when(x.at))}</span><span class="mm">${icon(x.type)}</span><div class="qq"><div><b>${esc(x.title)}</b>${x.n > 1 ? ` <span class="t3">${x.n} ${tr('cambios', 'changes')}</span>` : ''}</div><div class="dos">${esc(x.text || '')}</div></div><span class="bb"><button class="h-btn h-btn-0 h-btn-s" data-n="ver" type="button">${x.n > 1 ? tr('Revisar', 'Review') : tr('Ver', 'See')}</button><button class="h-btn h-btn-s" data-n="no" type="button">${tr('Descartar', 'Discard')}</button><button class="h-btn h-btn-s" data-n="si" type="button">${tr('Conservar', 'Keep')}</button></span></div>`);
-  n._x = x; const mm = $('.mm', n), img = x.night?.preview?.image, small = phone.matches;
+  n._x = x; n._sig = sig; const mm = $('.mm', n), img = x.night?.preview?.image, small = phone.matches;
   // What is decided is the change: it is what the row shows. On a phone it takes the place of the picture.
   const tell = list => {
     if (!list.length) return false; const c = list[0], more = Math.max(list.length, x.n) - 1;
@@ -107,11 +116,21 @@ export async function decide(x, keep, changes, {silent = false} = {}) {
   if (keep) loadThings(true); return res;
 }
 export async function undo(x) {
+  const id = x.id || (x.night ? 'n:' + x.night.id : 'p:' + x.prop.app + '/' + x.prop.id); names({...x, id}).forEach(i => gone.delete(i)); back = id;
   const r = x.night ? await api(`/api/night/deliveries/${encodeURIComponent(x.night.id)}/decide`, {decision: 'undo'}) : await api(`/api/proposals/${x.prop.app}/${encodeURIComponent(x.prop.id)}/undo`, {});
   if (!r.ok) notice(r.error || r.detail || tr('Ya no se puede deshacer: lo has cambiado después', 'It can no longer be undone: you changed it since'), null, {bad: true});
   host._key = ''; await loadNight(); loadThings(true);
 }
-async function leave(n, x, keep) { n.classList.add('fuera'); const [r] = await Promise.all([decide(x, keep), new Promise(ok => setTimeout(ok, reduced.matches ? 0 : 200))]); if (!r) n.classList.remove('fuera'); host._key = ''; if (r?.queued) draw(); else await loadNight(); $('.nf', host)?.focus({preventScroll: true}); }
+/** Everything under a row, down to the shelves: what comes up when it goes and makes room when it is back. */
+function under(n) { const out = []; for (let e = n.nextElementSibling; e; e = e.nextElementSibling) out.push(e); if (n !== host) for (let e = n.closest('.nf-dos')?.nextElementSibling; e; e = e.nextElementSibling) out.push(e); for (let e = host.nextElementSibling; e; e = e.nextElementSibling) out.push(e); return out; }
+/** Decided on the page at once, and the next row is ready for the next key. The Hub is told meanwhile; if it says no, the row is back. */
+async function leave(n, x, keep) {
+  const next = n.nextElementSibling || n.previousElementSibling, focus = n.contains(document.activeElement), list = under(n);
+  names(x).forEach(i => gone.add(i)); const cancel = motion.leave(n, keep ? 'keep' : 'discard', {to: () => x.uri && cellOf(x.uri)?.querySelector('.ob'), below: () => list, z: 8}); if (focus) next?.focus({preventScroll: true});
+  const count = $('header .h-ins', host), left = waiting().length; if (count && left) count.textContent = `${left} ${tr('por decidir', 'to decide')}`;
+  const r = await decide(x, keep); if (!r) { cancel?.(); names(x).forEach(i => gone.delete(i)); back = x.id; }
+  host._key = ''; if (r?.queued) draw(); else await loadNight();
+}
 
 export function click(e, go) {
   if (e.target.closest('a[data-uri-go]')) e.preventDefault();
@@ -125,8 +144,9 @@ export function click(e, go) {
   else if (a.startsWith('idea')) order(idea, a);
 }
 async function every(keep) {
-  const l = waiting(); $$('.nf', host).forEach(n => n.classList.add('fuera'));
-  const done = []; for (const x of l) if (await decide(x, keep, null, {silent: true})) done.push(x);
+  const l = waiting(), list = under(host); for (const x of l) names(x).forEach(i => gone.add(i));
+  motion.leave(host, keep ? 'keep' : 'discard', {below: () => list, remove: () => host.replaceChildren(), z: 8});
+  const done = []; for (const x of l) if (await decide(x, keep, null, {silent: true})) done.push(x); else names(x).forEach(i => gone.delete(i));
   host._key = ''; await loadNight(); loadThings(true);
   if (done.length) notice(keep ? tr(`${done.length} conservadas`, `${done.length} kept`) : tr(`${done.length} descartadas`, `${done.length} discarded`), {label: tr('Deshacer', 'Undo'), run: async () => { for (const x of done) await undo(x); }});
 }
@@ -146,8 +166,10 @@ export async function review(x) {
   let list = [], at = 0, page = '', summary = x.text;
   const w = el(`<div class="mz-rev h"><div class="h-velo"></div><div class="h-vistazo h-suelto" role="dialog" aria-modal="true" aria-label="${esc(x.title)}" tabindex="-1"><div class="rv-cab">${mark(x.app)}<b class="corta">${esc(x.title)}</b><span class="t3 corta crece no-m">${esc(x.text || '')}</span><button class="h-btn h-btn-0 h-btn-s no-m" data-r="abre" type="button" ${x.uri ? '' : 'hidden'}>${tr('Abrir en', 'Open in')} ${esc(appName(D.apps.get(x.app)?.name || x.night?.thing?.app_name || x.prop?.app_name || x.app))}</button><button class="h-btn h-btn-0 h-btn-i" data-r="x" type="button" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="rv-cu"><div class="rv-ve"></div><div class="rv-li"></div></div><div class="rv-pie"><span class="t3 crece rv-n"></span><button class="h-btn h-btn-0" data-r="sigue" type="button" ${x.night?.actions?.includes('continue') ? '' : 'hidden'}>${tr('Seguir con ello', 'Carry on')}</button><button class="h-btn" data-r="no" type="button"></button><button class="h-btn h-btn-1" data-r="si" type="button"></button></div></div></div>`);
   document.body.append(w); const v = $('.h-vistazo', w), back = document.activeElement; v.focus();
-  if (!reduced.matches) v.animate([{opacity: 0, transform: 'scale(.975)'}, {opacity: 1, transform: 'none'}], {duration: 150, easing: 'cubic-bezier(.2,.8,.2,1)'});
-  const close = () => { removeEventListener('keydown', key, true); w.remove(); back?.focus?.({preventScroll: true}); host._key = ''; loadNight(); };
+  const from = $(`.nf[data-id="${CSS.escape(x.id || '')}"]`, host)?.getBoundingClientRect(), b0 = v.getBoundingClientRect(); if (from) v.style.transformOrigin = `${from.left + from.width / 2 - b0.left}px ${from.top + from.height / 2 - b0.top}px`;
+  if (!motion.still()) v.animate([{opacity: 0, scale: '.965'}, {opacity: 1, scale: '1'}], {duration: 150, easing: motion.CURVE});
+  const away = () => { if (motion.still()) return w.remove(); w.inert = true; w.style.pointerEvents = 'none'; const o = {duration: 120, easing: 'linear', fill: 'forwards'}; $('.h-velo', w).animate({opacity: 0}, o); v.animate({opacity: 0, scale: '.98'}, o).onfinish = () => w.remove(); };
+  const close = () => { removeEventListener('keydown', key, true); away(); back?.focus?.({preventScroll: true}); host._key = ''; loadNight(); };
   const load = async () => {
     if (x.night) {
       const r = await api('/api/night/deliveries/' + encodeURIComponent(x.night.id)), p = r.piece || (r.ok ? r : x.night); x.night = {...x.night, ...p};
@@ -181,16 +203,26 @@ export async function review(x) {
   }
   const move = d => { at = Math.max(0, Math.min(list.length - 1, at + d)); paintAll(); $(`.cb[data-i="${at}"]`, w)?.scrollIntoView({block: 'nearest'}); };
   // Changes with a proposal behind them are applied one by one; a night piece on its own keeps the chosen ones at the end.
-  async function pick(i, how) {
-    const c = list[i]; if (!c) return; at = i;
-    if (x.via) {
-      const r = how === 'undo' ? await api(`/api/proposals/${x.via.app}/${x.via.id}/undo`, {changes: [c.id]}) : await api(`/api/proposals/${x.via.app}/${x.via.id}/decide`, {[how === 'si' ? 'keep' : 'discard']: [c.id]});
-      if (!r.ok) return notice(r.error || tr('No se ha podido aplicar', 'It could not be applied'), null, {bad: true});
-      let p = r.proposal; if (!p?.changes) { p = await api(`/api/proposals/${x.via.app}/${x.via.id}`); p = p.proposal || p; } if (p?.changes) list = p.changes.map(norm); if (how === 'si') x.touched = true;
-    } else c.status = how === 'undo' ? 'pending' : how === 'si' ? 'kept' : 'discarded';
-    const n = list.findIndex((y, k) => k > i && y.status === 'pending'); if (how !== 'undo' && n >= 0) at = n; paintAll(); $(`.cb[data-i="${at}"]`, w)?.scrollIntoView({block: 'nearest'});
+  let line = Promise.resolve(), late = 0;
+  function pick(i, how) {
+    const c = list[i]; if (!c) return; const was = c.status, card = $(`.cb[data-i="${i}"]`, w); at = i;
+    c.status = how === 'undo' ? 'pending' : how === 'si' ? 'kept' : 'discarded'; if (how === 'si' && x.via) x.touched = true;
+    const n = list.findIndex((y, k) => k > i && y.status === 'pending'); if (how !== 'undo' && n >= 0) at = n;
+    const done = () => { clearTimeout(late); paintAll(); $(`.cb[data-i="${at}"]`, w)?.scrollIntoView({block: 'nearest'}); };
+    if (how === 'undo') { done(); const k = $(`.cb[data-i="${i}"]`, w); motion.fuse({out: [$(was === 'kept' ? 'del' : 'ins', k)].filter(Boolean)}, 'undo'); }
+    else {                                                     // it melts into the text, or closes, and the next one is chosen already
+      $$('.cb', w).forEach(k => k.toggleAttribute('aria-current', false)); $(`.cb[data-i="${at}"]`, w)?.setAttribute('aria-current', 'true');
+      const [del, ins] = [$('del', card), $('ins', card)], t0 = performance.now(), end = () => { done(); if (how === 'si') motion.cool($(`.cb[data-i="${i}"] ins`, w), performance.now() - t0); };
+      motion.fuse(how === 'si' ? {out: [del].filter(Boolean), stay: [ins].filter(Boolean)} : {out: [ins].filter(Boolean), stay: [del].filter(Boolean)}, how === 'si' ? 'keep' : 'discard'); clearTimeout(late); late = setTimeout(end, motion.still() ? 0 : 150);
+    }
+    if (x.via) line = line.then(async () => {
+      const r = await api(`/api/proposals/${x.via.app}/${x.via.id}/${how === 'undo' ? 'undo' : 'decide'}`, how === 'undo' ? {changes: [c.id]} : {[how === 'si' ? 'keep' : 'discard']: [c.id]});
+      if (!r.ok) { c.status = was; done(); notice(r.error || tr('No se ha podido aplicar', 'It could not be applied'), null, {bad: true}); }
+    });
+    return line;
   }
   async function finish(keep) {
+    await line;
     const left = list.filter(c => c.status === 'pending');
     if (list.length > 1 && !left.length) { if (!x.via) { const yes = list.filter(c => c.status === 'kept').map(c => c.id); await decide(x, !!yes.length, yes.length && yes.length < list.length ? yes : null); } return close(); }
     if (x.via && !x.night) await decide(x, keep, left.map(c => c.id)); else if (x.via && left.length < list.length) await api(`/api/proposals/${x.via.app}/${x.via.id}/decide`, {[keep ? 'keep' : 'discard']: left.map(c => c.id)});

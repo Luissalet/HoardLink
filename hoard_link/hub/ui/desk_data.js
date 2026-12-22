@@ -215,11 +215,16 @@ export async function loadJobs(first = false) {
   const list = r.items || r.conversions || r.jobs || [];
   const fresh = [];
   for (const j of list) if (j.state !== 'running' && !settled.has(j.id)) { settled.add(j.id); if (!first && D.jobs.some(x => x.id === j.id && x.state === 'running')) fresh.push(j); }
+  for (const j of fresh) if (j.state === 'done' && j.result?.uri) heirs.set(j.result.uri, 'job:' + j.id);
   D.jobs = list; say('jobs');
-  for (const j of fresh) { if (j.state === 'done') { await loadThings(true); loadStale(); } if (j.by !== 'orders') say('settled', j); }
+  for (const j of fresh) { if (j.state === 'done') { await loadThings(true); loadStale(); } settledAt.add(j.id); if (j.by !== 'orders') say('settled', j); }
   watchJobs();
 }
 export function watchJobs() { clearTimeout(jobTimer); if (D.jobs.some(j => j.state === 'running')) jobTimer = setTimeout(() => loadJobs(), document.hidden ? 5000 : 1100); }
+// What a finished job has made takes its place on the desk: until it is there, the job keeps it.
+export const heirs = new Map();
+export const underway = () => D.jobs.filter(j => j.state === 'running' ? !D.by.has(j.result?.uri) : heirs.has(j.result?.uri) && !settledAt.has(j.id) && !D.by.has(j.result.uri));
+const settledAt = new Set();
 export const running = () => D.jobs.filter(j => j.state === 'running');
 export async function convert(t, route, {args, title, into} = {}) {
   const p = t.pid ? D.pby.get(t.pid) : null;

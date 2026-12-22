@@ -202,6 +202,31 @@ def test_patch_touches_only_what_is_different(world):
     assert out == ['<b data-key="b" class="x">dos</b><i style="--v:.6"></i><u>tres</u>', True, True, False]
 
 
+def test_a_decided_row_is_out_at_once_and_what_was_kept_lands_where_it_lives(world):
+    world.open()
+    page = world.page
+    out = page.evaluate("""(async () => { const m = hoardGestures.motion; document.body.insertAdjacentHTML('afterbegin', `<div id="rows"><div class="r" style="height:40px"><canvas width="60" height="40" style="width:60px;height:40px"></canvas>uno</div><div class="r" style="height:40px">dos</div></div>
+        <div id="place" style="position:relative;width:200px;height:140px"><p>antes</p></div>`);
+      const [one, two] = document.querySelectorAll('.r'), place = document.querySelector('#place'); m.leave(one, 'keep', { to: () => place });
+      const now = [one.isConnected, two.getAnimations().length, document.querySelectorAll('[data-hoard-vuela]').length];
+      await new Promise((ok) => setTimeout(ok, 420)); const held = Boolean(place.querySelector('[data-queda]')); place.firstElementChild.textContent = 'x'; place.firstElementChild.append('despues');
+      await new Promise((ok) => setTimeout(ok, 500)); return [...now, held, place.children.length, document.querySelectorAll('[data-hoard-vuela]').length]; })()""")
+    assert out == [False, 1, 2, True, 1, 0]
+
+
+def test_what_is_made_starts_where_it_was_being_made(world):
+    world.open()
+    assert world.page.evaluate("""(() => { const m = hoardGestures.motion; const d = document.createElement('div'); document.body.prepend(d); d.innerHTML = '<p>a</p><p>b</p><p>job</p>';
+      m.flip(() => d.children, () => { d.lastChild.remove(); d.insertAdjacentHTML('afterbegin', '<p>made</p>'); }, { key: (n) => n.textContent, was: (n) => (n.textContent === 'made' ? 'job' : null) });
+      return d.firstChild.getAnimations().length === 1 && parseFloat(getComputedStyle(d.firstChild).translate.split(' ')[1]) > 20; })()""")
+
+
+def test_a_working_key_stays_lit_when_the_page_is_written_again(world):
+    world.open()
+    assert world.page.evaluate("""(async () => { const m = hoardGestures.motion; const d = document.createElement('div'); document.body.append(d); const html = '<button class="h-btn">Encargar</button>'; m.patch(d, html); let end; const key = d.firstChild;
+      const done = m.working(key, new Promise((ok) => { end = ok; })); m.patch(d, html); const lit = key.getAttribute('aria-busy'); end(7); const said = await done; m.patch(d, html); return [lit, said, key.hasAttribute('aria-busy')]; })()""") == ["true", 7, False]
+
+
 def test_with_less_motion_everything_happens_and_nothing_moves(quiet):
     quiet.open()
     page = quiet.page

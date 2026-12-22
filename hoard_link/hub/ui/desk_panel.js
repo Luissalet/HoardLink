@@ -1,7 +1,8 @@
 // The inspector: what a thing is, where it came from, what it can become, and its earlier versions.
-import {$, $$, api, appName, dayName, el, esc, icon, L, mark, menu, notice, phone, plural, takes, tr, when, whenLong} from '/ui/desk_text.js';
+import {$, $$, api, appName, dayName, el, esc, icon, L, mark, menu, notice, phone, plural, takes, tr, when, whenLong, steps, write} from '/ui/desk_text.js';
 import {chosen, convert, D, editProject, goTo, loadJobs, loadQueue, loadThings, newProject, place, running, say, thing, tonight, V} from '/ui/desk_data.js';
 import {ask} from '/ui/desk_text.js';
+import {working as lit} from '/api/family/motion.js';
 
 let box = null, act = null, shownFor = '';
 const S = {route: null, routes: null, when: 'now', other: false, one: null, versions: null, agents: null, can: null, agenda: null, touched: null, more: false};
@@ -16,7 +17,7 @@ export function draw(force = false) {
   if (sel.length === 1) D.day ? past(sel[0]) : single(sel[0]); else if (sel.length) several(sel); else idle();
   box.classList.toggle('sube', sel.length > 0);
 }
-const set = html => { const r = $('.rueda', box), top = r.scrollTop, f = document.activeElement; if (r.contains(f) && /TEXTAREA|INPUT/.test(f.tagName)) return false; if (r._h === html) return true; r.innerHTML = html; r._h = html; r.scrollTop = top; return true; };
+const set = html => { const r = $('.rueda', box), top = r.scrollTop, f = document.activeElement; if (r.contains(f) && /TEXTAREA|INPUT/.test(f.tagName)) return false; if (write(r, html)) r.scrollTop = top; return true; };
 const row = (k, v) => v ? `<div class="d"><span>${esc(k)}</span><span>${v}</span></div>` : '';
 const uri = (u, title) => `<button type="button" class="uri" data-uri-go="${esc(u)}">${esc(title)}</button>`;
 
@@ -79,7 +80,7 @@ function chain(t, r) {
 }
 function working(j) {
   const src = D.by.get(j.from?.uri), to = (j.to || 'data').split('/')[0];
-  return `<div class="sec"><h3>${tr('En marcha', 'Under way')} <small>${(j.done || 0)}/${j.total || j.steps?.length || 1}</small></h3><div class="ruta"><div class="paso on">${icon(src?.type || 'data')}<span class="corta">${esc(src?.title || j.title || '')}</span></div>${(j.steps || []).map(s => `<div class="paso et ${s.state === 'done' || s.state === 'running' ? 'on' : ''}">${mark(s.app)}<b>${esc(appName(s.app_name || D.apps.get(s.app)?.name || s.app))}</b><span class="t3">${s.state === 'done' ? tr('hecho', 'done') : s.state === 'running' ? tr('ahora', 'now') : ''}</span><span class="q">${esc(L(s.does))}</span>${s.state === 'running' ? '<div class="h-prog" style="--v:.55"></div>' : ''}</div>`).join('')}<div class="paso">${icon(to)}<span>${esc(plural(to, D.labels.get(to)))}</span></div></div></div>`;
+  return `<div class="sec"><h3>${tr('En marcha', 'Under way')} <small>${(j.done || 0)}/${j.total || j.steps?.length || 1}</small></h3><div class="ruta"><div class="paso on">${icon(src?.type || 'data')}<span class="corta">${esc(src?.title || j.title || '')}</span></div>${(j.steps || []).map(s => `<div class="paso et ${s.state === 'done' || s.state === 'running' ? 'on' : ''}">${mark(s.app)}<b>${esc(appName(s.app_name || D.apps.get(s.app)?.name || s.app))}</b><span class="t3">${s.state === 'done' ? tr('hecho', 'done') : s.state === 'running' ? tr('ahora', 'now') : ''}</span><span class="q">${esc(L(s.does))}</span>${s.state === 'running' ? steps(0, 1, s.progress) : ''}</div>`).join('')}<div class="paso">${icon(to)}<span>${esc(plural(to, D.labels.get(to)))}</span></div></div></div>`;
 }
 // What the agents did to this thing, and taking the last of it back (changes_api.js).
 const agents = k => import('/ui/changes_api.js').then(async m => { const l = (await m.changesOf(k, 4)).filter(c => c.what !== 'undo'); if (V.sel.has(k) && V.sel.size === 1) { S.agents = {m, l}; draw(); } }).catch(() => {});
@@ -98,7 +99,7 @@ function past(t) {
   let h = head(t, row(tr('Qué es', 'What it is'), `<span class="corta">${kindOf(t)}</span>`) + row('App', `${mark(t.app)}${esc(appName(t.app_name))}`) + row(tr('De', 'From'), esc(whenLong(t.at / 1000))) + row(tr('Hoy', 'Today'), esc(now && now.summary !== t.summary ? now.summary : st)));
   h += `<div class="sec"><h3>${tr('Recuperar', 'Bring back')}</h3>`;
   if (t.now === 'same') h += `<p>${tr('Es la misma que tienes ahora.', 'It is the one you have now.')}</p>`;
-  else if (S.back) h += `<p>${esc(S.back)}</p><div class="linea" style="padding:0 12px"><div class="h-prog" style="flex:1;--v:.6"></div></div>`;
+  else if (S.back) h += `<p>${esc(S.back)}</p><div class="linea" style="padding:0 12px"><div class="crece">${steps(0, 1)}</div></div>`;
   else if (t.copy) h += `<p>${tr('Copia de su app', 'Backup of its app')}: ${esc(whenLong(t.copy.ts).replace(/^./, c => c.toLowerCase()))}. ${tr('Lo que tienes ahora no se toca.', 'What you have now is not touched.')}</p><div class="linea"><button type="button" class="h-btn h-btn-1" data-a="copy">${tr('Sacar una copia', 'Take a copy')}</button>${now && S.can?.propose ? `<button type="button" class="h-btn" data-a="propose">${tr('Proponer volver a esto', 'Propose going back')}</button>` : ''}</div>`;
   else h += `<p>${tr('De ese día quedan el título y los datos, no el contenido: no hay copia de su app.', 'Only the title and details of that day remain, not the content: there is no backup of its app.')}</p>`;
   h += '</div>'; if (S.versions?.length > 1) h += versions(t);
@@ -134,7 +135,7 @@ async function loadAgenda() { const r = await api('/api/today'); if (r.ok) { S.a
 function idle() {
   const run = running(), bad = D.jobs.filter(j => ['failed', 'needs_input', 'needs_confirm'].includes(j.state)).slice(0, 3), q = D.queue || [];
   let h = '';
-  if (run.length || bad.length) h += `<div class="sec"><h3>${tr('En marcha', 'Under way')}</h3>${run.map(j => { const s = j.steps?.find(x => x.state === 'running') || {}; return `<div class="mz-tarea"><div>${mark(s.app || '')}<span class="corta crece">${esc(D.by.get(j.from?.uri)?.title || j.title)}</span><span class="t3">${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></div><div class="h-prog" style="--v:${((j.done || 0) + .5) / Math.max(1, j.total || 1)}"></div></div>`; }).join('')}${bad.map(j => `<div class="dest"><button type="button" class="h-fila" data-job="${esc(j.id)}">${icon('redo')}<span class="h-crece">${esc(j.title)}</span><small class="h-error">${j.state === 'failed' ? tr('Falló', 'Failed') : tr('Te espera', 'Needs you')}</small></button></div>`).join('')}</div>`;
+  if (run.length || bad.length) h += `<div class="sec"><h3>${tr('En marcha', 'Under way')}</h3>${run.map(j => { const s = j.steps?.find(x => x.state === 'running') || {}; return `<div class="mz-tarea"><div>${mark(s.app || '')}<span class="corta crece">${esc(D.by.get(j.from?.uri)?.title || j.title)}</span><span class="t3">${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></div>${steps(j.done, j.total, s.progress)}</div>`; }).join('')}${bad.map(j => `<div class="dest"><button type="button" class="h-fila" data-job="${esc(j.id)}">${icon('redo')}<span class="h-crece">${esc(j.title)}</span><small class="h-error">${j.state === 'failed' ? tr('Falló', 'Failed') : tr('Te espera', 'Needs you')}</small></button></div>`).join('')}</div>`;
   if (q.length) h += `<div class="sec"><h3>${tr('Para esta noche', 'For tonight')} <small>${D.night?.window?.start || ''}</small></h3><div class="dest">${q.map(m => `<div class="h-fila">${icon('moon')}<span class="h-crece" title="${esc(m.instruction || '')}">${esc(m.title || m.instruction || '')}</span><button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-unq="${esc(m.id)}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></div>`).join('')}</div></div>`;
   if (S.touched?.l.length) { const {m, l, n} = S.touched; h += `<div class="sec"><h3>${tr('Hoy, los agentes', 'Agents today')} <small>${n}</small></h3><div class="dest">${l.map(g => `<a class="h-fila" href="#hub/changes?since=hoy&uri=${encodeURIComponent(g.uri || g.key)}" style="text-decoration:none">${mark(g.app || g.apps?.[0] || '')}<span class="h-crece">${esc(g.title)}</span><small>${esc((g.agents || []).map(m.agentName).slice(0, 2).join(', '))}</small></a>`).join('')}</div><div class="linea"><a class="h-btn h-btn-s" href="#hub/changes">${tr('Ver y deshacer', 'See and undo')}</a></div></div>`; }
   h += dated();
@@ -152,27 +153,26 @@ async function click(e) {
   if (b.dataset.des) { const c = S.agents.l.find(x => x.id === b.dataset.des); return S.agents.m.preview({ids: [c.id]}, {title: t.title, sub: `${S.agents.m.agentName(c.agent)}, ${when(c.at)}. ${S.agents.m.reasonOf(c)}`}); }
   if (b.dataset.unq) { await api(`/api/night/queue/${encodeURIComponent(b.dataset.unq)}/remove`, {}); return loadQueue(); }
   if (b.dataset.job) return broken(D.jobs.find(j => j.id === b.dataset.job), b);
-  const a = b.dataset.a; if (!a) return;
+  const a = b.dataset.a; if (!a || b.hasAttribute('aria-busy')) return;
   if (a === 'more') { S.more = true; draw(); } else if (a === 'other') { S.other = !S.other; S.route = null; draw(); $('[data-f=order]', box)?.focus(); }
   else if (a === 'ways') { const r = S.routes.find(x => x.id === S.route); menu(b, r.rest.map(x => ({label: x.steps.map(s => appName(s.app_name || s.app)).join(', '), detail: takes(x.time), run: () => { S.routes = S.routes.map(y => y === r ? {...x, rest: [r, ...r.rest.filter(z => z !== x)].map(({rest, ...z}) => z)} : y); S.route = x.id; draw(); }}))); }
-  else if (a === 'go') order(t, b); else if (a === 'redo') { b.disabled = true; const r = await api('/api/materials/redo', {uri: t.uri}); notice(r.ok ? tr('Rehaciendo. La de ahora se queda.', 'Redoing. This one stays.') : r.error || 'error', null, {bad: !r.ok}); loadJobs(); import('/ui/desk_data.js').then(m => m.loadStale()); }
+  else if (a === 'go') lit(b, order(t)); else if (a === 'redo') { const r = await lit(b, api('/api/materials/redo', {uri: t.uri})); notice(r.ok ? tr('Rehaciendo. La de ahora se queda.', 'Redoing. This one stays.') : r.error || 'error', null, {bad: !r.ok}); loadJobs(); import('/ui/desk_data.js').then(m => m.loadStale()); }
   else if (a === 'review') say('review', D.proposals.find(p => p.uri === t.uri)); else if (a === 'made') menu(b, (S.one?.made || []).map(x => ({label: x.title, icon: x.type, detail: appName(x.app_name), run: () => act.go(x.uri)})));
   else if (a === 'gather') { const v = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (v) newProject(v.title, [...V.sel]); }
   else if (a === 'agents') location.hash = '#hub/changes?uri=' + encodeURIComponent(t.uri); else if (a === 'tray' || a === 'hide') act[a](); else if (a === 'copy' || a === 'propose') recover(t, a);
 }
-async function order(t, b) {
+async function order(t) {
   const text = $('[data-f=order]', box)?.value.trim();
   if (S.other) {
     if (!text) return $('[data-f=order]', box)?.focus();
-    b.disabled = true; const l = chosen(), extra = {when: S.when, ...(l.length > 1 ? {uris: l.map(x => x.uri)} : {})};
+    const l = chosen(), extra = {when: S.when, ...(l.length > 1 ? {uris: l.map(x => x.uri)} : {})};
     const ok = await tonight(l.length > 1 ? {uri: l[0].uri, title: tr(`${l.length} cosas`, `${l.length} things`)} : t, l.length > 1 ? text + '\n' + l.map(x => `${x.title} (${x.uri})`).join('\n') : text, extra);
-    if (ok) { document.activeElement?.blur(); S.other = false; draw(); notice(S.when === 'now' ? tr('En marcha. Saldrá en la mesa al acabar.', 'Under way. It will show up on the desk.') : tr('Queda para esta noche', 'Left for tonight')); } else b.disabled = false; return;
+    if (ok) { document.activeElement?.blur(); S.other = false; draw(); notice(S.when === 'now' ? tr('En marcha. Saldrá en la mesa al acabar.', 'Under way. It will show up on the desk.') : tr('Queda para esta noche', 'Left for tonight')); } return;
   }
   const r = S.routes.flatMap(x => [x, ...x.rest]).find(x => x.id === S.route); if (!r) return;
   const args = {}; for (const i of $$('[data-ask]', box)) { if (i.required && !i.value.trim()) return i.focus(); if (i.value.trim()) args[i.dataset.ask] = i.value.trim(); }
-  b.disabled = true;
-  if (S.when === 'tonight') { const ok = await tonight(t, tr('Convertir en ', 'Turn into ') + L(r.to_label).toLowerCase(), {convert: {to: r.to, route: r.id, args}}); if (ok) { S.route = null; draw(); notice(tr('Queda para esta noche', 'Left for tonight')); } else b.disabled = false; return; }
-  document.activeElement?.blur(); const j = await convert(t, r, {args: Object.keys(args).length ? args : undefined}); if (j) { S.route = null; draw(); } else b.disabled = false;
+  if (S.when === 'tonight') { const ok = await tonight(t, tr('Convertir en ', 'Turn into ') + L(r.to_label).toLowerCase(), {convert: {to: r.to, route: r.id, args}}); if (ok) { S.route = null; draw(); notice(tr('Queda para esta noche', 'Left for tonight')); } return; }
+  document.activeElement?.blur(); const j = await convert(t, r, {args: Object.keys(args).length ? args : undefined}); if (j) { S.route = null; draw(); }
 }
 function broken(j, at) {
   menu(at, [{head: j.error || j.detail || L(j.steps?.find(s => s.error)?.error) || j.title}, {label: tr('Seguir donde se quedó', 'Resume where it stopped'), icon: 'redo', run: async () => { const r = await api('/api/materials/convert/resume', {id: j.id}); if (!r.ok) notice(r.error || 'error', null, {bad: true}); loadJobs(); }}, {label: tr('Verlo en Encargos', 'See it in Errands'), icon: 'open', run: () => { location.hash = '#hub/flows'; }}]);

@@ -32,16 +32,17 @@ const pose = (a, b, size) => ({ translate: `${(a.left + a.width / 2 - b.left - b
 
 // ------------------------------------------------------------------------------------------------------------ what stays travels
 
-/** flip(() => list.children, () => { change the page }, {key, size, ms, born}). `find` is asked before and after; what is in
- *  both goes from one place to the other, what is new appears, what is gone is gone. `key` names a node when the page makes new ones. */
-export function flip(find, change, { key = (n) => n, size = false, ms = MOVE, born = false } = {}) {
+/** flip(() => list.children, () => { change the page }, {key, size, ms, born, was}). `find` is asked before and after; what is in
+ *  both goes from one place to the other, what is new appears, what is gone is gone. `key` names a node when the page makes new ones;
+ *  `was` gives the name of what a new one takes over from, and it starts there. */
+export function flip(find, change, { key = (n) => n, size = false, ms = MOVE, born = false, was = null } = {}) {
   if (still()) return change();
   const before = new Map(); for (const n of find()) { const r = boxOf(n); if (r) before.set(key(n), r); }
   const play = () => {
     const now = [...find()]; for (const n of now) for (const a of ours(n, 'hoard-flip')) a.cancel();
     const after = now.map((n) => [n, box(n)]);
     for (const [n, b] of after) {
-      if (!b) continue; const a = before.get(key(n));
+      if (!b) continue; const a = before.get(key(n)) || (was && before.get(was(n)));
       if (!a) { if (born && seen(b)) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: LIGHT * 1.5, easing: 'linear', id: 'hoard-flip' }); continue; }
       if (!seen(b) && !seen(a)) continue;
       if (Math.abs(a.left - b.left) < 0.5 && Math.abs(a.top - b.top) < 0.5 && (!size || (Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5))) continue;
@@ -72,18 +73,25 @@ function copy(node) {
   return out;
 }
 
-/** fly(source, a, b, {layer, ms, fade, plain}): a copy of `source` from box `a` to box `b`. It is given back as
- *  {node, to(box, options), end()}: `to` changes where it goes from wherever it is, `end` takes it away. */
+/** fly(source, a, b, {layer, ms, plain, back, bare}): a copy of `source`, seen in box `a`, that will go to box `b`. It is given back
+ *  as {node, box, to(box, {ms, fade, then}), end()}: `to` sends it somewhere from wherever it is, `end` takes it away. */
 export function fly(source, a, b, { layer = doc.body, ms = MOVE, plain = false, back = false, bare = false, over = 0, z = 2147483000 } = {}) {
-  const w = Math.max(2, source.offsetWidth || a.width); const h = Math.max(2, source.offsetHeight || a.height);      // as it is laid out: the page may show it scaled
+  const grown = /^(IMG|CANVAS|VIDEO)$/.test(source.tagName) && b && b.width > a.width ? b : null;      // a picture is laid out as large as it will be seen; the rest, as the page has it, which may show it scaled
+  const w = Math.max(2, grown?.width || source.offsetWidth || a.width); const h = Math.max(2, grown?.height || source.offsetHeight || a.height);
   const node = doc.createElement('div'); node.inert = true; node.setAttribute('aria-hidden', 'true'); node.dataset.hoardVuela = '';
   node.style.cssText = `position:fixed;left:0;top:0;width:${w}px;height:${h}px;margin:0;z-index:${z};pointer-events:none;transform-origin:0 0;overflow:hidden;border-radius:2px;contain:strict${bare ? '' : ';box-shadow:0 1px 2px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.35)'}`;
-  const ink = copy(source); Object.assign(ink.style, { width: '100%', height: '100%', margin: '0', position: 'absolute', inset: '0', display: 'block', transform: 'none', objectFit: getComputedStyle(source).objectFit }); node.append(ink); layer.append(node); if (bare) { const frame = ink.shadowRoot?.querySelector('.pq'); if (frame) frame.style.background = 'none'; }      // the piece on its own, without its box
+  const css = getComputedStyle(source); const ink = copy(source); Object.assign(ink.style, { width: '100%', height: '100%', margin: '0', position: 'absolute', inset: '0', display: css.display.startsWith('inline') ? 'block' : css.display, transform: 'none', objectFit: css.objectFit }); node.append(ink); layer.append(node); if (bare) { const frame = ink.shadowRoot?.querySelector('.pq'); if (frame) frame.style.background = 'none'; }      // the piece on its own, without its box
   const at = (q) => `translate(${q.left.toFixed(2)}px,${q.top.toFixed(2)}px) scale(${(q.width / w).toFixed(4)},${(q.height / h).toFixed(4)})`;
   let gone = false; const end = () => { if (gone) return; gone = true; node.remove(); };
+  // With `plain` the sheet changes its proportions on the way and what is written on it does not: it grows evenly, wherever it is sent.
+  let even = null; const evenly = (p, q, time) => {
+    const [sx, sy, tx, ty] = [p.width / w, p.height / h, q.width / w, q.height / h]; const was = even;
+    even = ink.animate(Array.from({ length: 9 }, (_, i) => { const x = sx + (tx - sx) * i / 8, y = sy + (ty - sy) * i / 8, u = Math.min(x, y); return { scale: `${(u / x).toFixed(4)} ${(u / y).toFixed(4)}` }; }), { duration: time, easing: CURVE, fill: 'both' }); was?.cancel();
+  };
   const flight = {
     node, get box() { return node.getBoundingClientRect(); }, end,
     to(q, { ms: time = ms, fade = 0, then = end } = {}) {
+      if (plain) evenly(flight.last ? flight.box : a, q, time);
       const go = node.animate({ transform: at(q) }, { duration: time, easing: CURVE, fill: 'forwards' });
       if (fade) node.animate({ opacity: 0 }, { duration: Math.max(1, time - time * (1 - fade)) + over, delay: time * (1 - fade), easing: 'linear', fill: 'forwards' });
       let told = false; const done = () => { if (told || flight.last !== go) return; told = true; then(); }; flight.last = go; go.addEventListener('finish', done); go.addEventListener('cancel', done); setTimeout(done, time + over + 120);
@@ -91,28 +99,42 @@ export function fly(source, a, b, { layer = doc.body, ms = MOVE, plain = false, 
     },
   };
   node.style.transform = at(a);
-  if (plain) { ink.animate(back ? [{ opacity: 0 }, { opacity: 0, offset: 0.3 }, { opacity: 1 }] : [{ opacity: 1 }, { opacity: 0 }], { duration: back ? ms * 0.8 : ms * 0.45, easing: 'linear', fill: 'both' }); node.style.background = plain === true ? 'var(--hoard-alza,#2a2a29)' : plain; }
+  if (plain) { ink.style.transformOrigin = '0 0'; node.style.background = plain === true ? 'var(--hoard-alza,#2a2a29)' : plain; if (back) ink.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms * 0.6, easing: 'linear', fill: 'both' }); }      // going back it takes over from the real one
   return flight;
 }
 
 // ------------------------------------------------------------------------------------------------------------ deciding
 
-/** leave(row, 'keep' | 'discard' | 'gone', {gap}): the row is out of the page when this returns; what is seen of it goes, and
- *  what was below comes up. `to`: the box where a kept thing now lives; its picture goes there. */
-export function leave(row, how = 'gone', { to = null, below = null, remove = () => row.remove() } = {}) {
+/** leave(row, 'keep' | 'discard' | 'gone', {to, below, remove, z}): the row is out of the page when this returns; what is seen of
+ *  it is covered by what comes up from below, at the same pace, so one text is never drawn over another. `to`: the node (or a
+ *  function that gives it) where a kept thing now lives; its picture goes there. */
+export function leave(row, how = 'gone', { to = null, below = null, remove = () => row.remove(), z = 60 } = {}) {
   const r = boxOf(row); if (still() || !r) { remove(); return; }
-  const ghost = fly(row, r, r, { layer: row.parentElement?.closest('dialog,[popover]') || row.ownerDocument.body, z: 60 }); ghost.node.style.boxShadow = 'none'; ghost.node.style.borderRadius = '0';
-  const picture = to && how === 'keep' && pictureIn(row); const from = picture && boxOf(picture); const target = to && boxOf(to);
-  const rest = below || (() => { const out = []; for (let n = row.nextElementSibling; n; n = n.nextElementSibling) out.push(n); return out; });
-  if (from && target) land(fly(picture, from, target, { ms: 220, over: 40 }), target, to);
-  flip(rest, remove);
-  const g = ghost.node; const time = how === 'keep' ? 170 : 130;
-  if (how === 'keep') g.animate([{ filter: 'none' }, { filter: 'brightness(1.35)', offset: 0.25 }, { filter: 'none' }], { duration: time, easing: 'linear' });
-  const out = g.animate(how === 'keep' ? [{ opacity: 1, clipPath: 'inset(0)' }, { opacity: 0.9, clipPath: 'inset(0)', offset: 0.3 }, { opacity: 0, clipPath: 'inset(0 0 100% 0)' }] : [{ opacity: 1, translate: '0px 0px' }, { opacity: 0, translate: '-22px 0px' }], { duration: time, easing: how === 'keep' ? 'cubic-bezier(.4,0,.7,.4)' : 'cubic-bezier(.4,0,1,.6)', fill: 'forwards' });
-  out.onfinish = out.oncancel = ghost.end; setTimeout(ghost.end, time + 160);
+  const ghost = fly(row, r, r, { layer: row.parentElement?.closest('dialog,[popover]') || row.ownerDocument.body, z }); ghost.node.style.boxShadow = 'none'; ghost.node.style.borderRadius = '0';
+  const where = () => (typeof to === 'function' ? to() : to) || null; const aim = how === 'keep' && where(); const picture = aim && boxOf(aim) && pictureIn(row); const from = picture && boxOf(picture);
+  const flight = from && fly(picture, from, boxOf(aim), { ms: 220, bare: !/[1-9]/.test(getComputedStyle(aim).backgroundColor) });      // a thing without a box of its own flies without one
+  const after = []; if (!below) for (let n = row.nextElementSibling; n; n = n.nextElementSibling) after.push(n); const rest = below || (() => after);      // told before it goes: once out, it has nobody below
+  const next = box(rest()[0]); const covered = Boolean(next && Math.abs(next.top - r.bottom) < 4 && Math.abs(next.left - r.left) < 4);      // side by side, or alone: nothing comes to cover it
+  let place = null, target = null;      // where it lives is asked for once the page is as it will be
+  flip(rest, () => { remove(); for (const n of rest()) for (const a of ours(n, 'hoard-flip')) a.cancel(); place = flight && where(); target = boxOf(place); });
+  let held = null; if (flight) { if (target) land(flight, target, place, (h) => { held = h; }); else flight.end(); }
+  const g = ghost.node; const shutting = g.animate(covered ? { clipPath: ['inset(0)', 'inset(0 0 100% 0)'] } : { opacity: [1, 0] }, { duration: covered ? MOVE : LIGHT, easing: covered ? CURVE : 'linear', fill: 'forwards' });
+  if (how === 'keep') g.animate({ filter: ['brightness(1.5)', 'none'] }, { duration: CLOSE, easing: 'linear' });
+  if (how === 'discard') g.animate({ translate: ['0px 0px', '-24px 0px'], opacity: [1, 0] }, { duration: 130, easing: 'cubic-bezier(.3,0,.8,.5)', fill: 'forwards' });
+  shutting.onfinish = shutting.oncancel = ghost.end; setTimeout(ghost.end, MOVE + 160);
+  return () => { ghost.end(); flight?.end(); held?.remove(); };      // it could not be: nothing of it is left in sight
 }
-/** A kept thing reaches its place, which lights up and cools down. */
-function land(flight, target, place) { flight.to(target, { fade: 0.25, then: () => { flight.end(); glow(place); } }); }
+/** A kept thing reaches its place, which lights up and cools down. The place still shows what there was: what has landed stays on it
+ *  until its new picture is drawn, or a moment. */
+function land(flight, target, place, tell) {
+  flight.to(target, { then: () => {
+    glow(place); const ink = flight.node.firstChild; if (!ink || !place.isConnected || getComputedStyle(place).position === 'static') return flight.end();
+    const held = doc.createElement('div'); held.dataset.queda = ''; held.inert = true; held.setAttribute('aria-hidden', 'true'); held.style.cssText = `position:absolute;inset:0;z-index:1;overflow:hidden;border-radius:inherit;pointer-events:none;background:${getComputedStyle(place).backgroundColor}`;
+    held.append(ink); const under = [...place.children]; const veil = under.map((n) => n.animate({ opacity: 0 }, { duration: 1, fill: 'forwards' })); place.append(held); tell(held); flight.end();
+    let off = false; const away = () => { if (off) return; off = true; watch.disconnect(); clearTimeout(late); veil.forEach((v) => v.cancel()); held.animate({ opacity: [1, 0] }, { duration: CLOSE, easing: 'linear', fill: 'forwards' }).onfinish = () => held.remove(); };
+    const watch = new MutationObserver(away); for (const n of [place, ...[...place.querySelectorAll('*')].map((x) => !held.contains(x) && x.shadowRoot).filter(Boolean)]) watch.observe(n, { childList: true, subtree: true }); const late = setTimeout(away, 1600);
+  } });
+}
 /** The light of something that has just been done: at once, and out in half a second. */
 export function glow(node, { ms = COOL } = {}) {
   if (still() || !node) return; const c = getComputedStyle(node).getPropertyValue('--hoard-acento').trim() || '#ecb84f';
@@ -142,6 +164,11 @@ function shut(n, { ms = 150, open = false } = {}) {
   const wide = words.map((x) => x.getBoundingClientRect().width); for (const x of words) Object.assign(x.style, { display: 'inline-block', overflow: 'clip', whiteSpace: 'pre', textDecoration: 'inherit' });
   return [n.animate(way({ wordSpacing: '0px', opacity: 1, ...margins }, { wordSpacing: `${-space}px`, opacity: 0, ...gone }), o), ...words.map((x, i) => x.animate(way({ maxWidth: `${wide[i] + 0.5}px` }, { maxWidth: '0px' }), o))];
 }
+/** Words that have just become part of a text, losing their light. `gone`: how long ago it was. */
+export function cool(n, gone = 0) {
+  if (still() || !n) return; const s = getComputedStyle(n); const lit = s.getPropertyValue('--lit').trim() || s.getPropertyValue('--hoard-acento').trim() || '#ecb84f'; const mix = (p) => `color-mix(in srgb,${lit} ${p}%,transparent)`;
+  n.animate([{ background: mix(46), boxShadow: `0 1px 0 ${lit}` }, { background: mix(40), boxShadow: `0 1px 0 ${mix(80)}`, offset: 0.16 }, { background: mix(0), boxShadow: `0 1px 0 ${mix(0)}` }], { duration: COOL, delay: -gone, easing: 'cubic-bezier(.3,0,.5,1)', fill: 'both' });
+}
 /** fuse({out: [nodes that go], stay: [nodes that remain], rest: [controls that go]}, 'keep' | 'discard' | 'undo').
  *  Resolves when it has been seen. `keep`: what goes is what there was, what stays is the new text, which cools down into
  *  the page. `discard`: what goes is the new text and what there was gets its ink back. `undo`: the same way, backwards. */
@@ -151,8 +178,8 @@ export function fuse({ out = [], stay = [], rest = [] }, how = 'keep') {
   for (const n of rest) all.push(...shut(n, { ms: 130, open: back }));
   for (const n of out) all.push(...shut(n, { ms: how === 'discard' ? 130 : CLOSE, open: back }));
   for (const n of stay) {
-    const s = getComputedStyle(n); if (parseFloat(s.marginLeft)) all.push(n.animate(back ? [{ marginLeft: '0px' }, { marginLeft: s.marginLeft }] : [{ marginLeft: s.marginLeft }, { marginLeft: '0px' }], { duration: 130, easing: SHUT, fill: 'both' })); const lit = s.getPropertyValue('--lit').trim() || s.getPropertyValue('--hoard-acento').trim() || '#ecb84f'; const mix = (p) => `color-mix(in srgb,${lit} ${p}%,transparent)`;
-    if (how === 'keep') n.animate([{ background: mix(46), boxShadow: `0 1px 0 ${lit}` }, { background: mix(40), boxShadow: `0 1px 0 ${mix(80)}`, offset: 0.16 }, { background: mix(0), boxShadow: `0 1px 0 ${mix(0)}` }], { duration: COOL, easing: 'cubic-bezier(.3,0,.5,1)', fill: 'both' });
+    const s = getComputedStyle(n); if (parseFloat(s.marginLeft)) all.push(n.animate(back ? [{ marginLeft: '0px' }, { marginLeft: s.marginLeft }] : [{ marginLeft: s.marginLeft }, { marginLeft: '0px' }], { duration: 130, easing: SHUT, fill: 'both' }));
+    if (how === 'keep') cool(n);
     else if (how === 'discard') all.push(n.animate([{ color: 'var(--out,var(--hoard-quitado))', textDecorationColor: 'currentColor' }, { color: 'inherit', textDecorationColor: 'transparent' }], { duration: CLOSE, easing: 'linear', fill: 'both' }));
   }
   return Promise.all(all.map((a) => a.finished.catch(() => {}))).then(() => {});
@@ -189,23 +216,24 @@ export function view(change, { ms = CLOSE, name = '' } = {}) {
  *  the focus stays. Children with `data-key` or `id` are matched by it; the others, by place and tag. */
 export function patch(node, html) {
   const made = doc.createElement('template'); if (typeof html === 'string') made.innerHTML = html; else made.content.append(html);
-  const name = (n) => (n.nodeType === 1 ? n.getAttribute('data-key') || n.id || '' : '');
+  const name = (n) => (n.nodeType === 1 ? n.getAttribute('data-key') || n.id || '' : ''); const own = (n) => n.nodeType === 1 && n.hasAttribute('data-queda');      // put there by the page itself: it stays
   const alike = (a, b) => a.nodeType === b.nodeType && a.nodeName === b.nodeName && name(a) === name(b);
   const same = (a, b) => {
     if (a.nodeType !== 1) { if (a.data !== b.data) a.data = b.data; return; }
-    for (const { name: k } of [...a.attributes]) if (!b.hasAttribute(k)) a.removeAttribute(k);
+    for (const { name: k } of [...a.attributes]) if (!b.hasAttribute(k) && !(k === 'aria-busy' && working.n?.get(a))) a.removeAttribute(k);
     for (const { name: k, value } of b.attributes) if (a.getAttribute(k) !== value) a.setAttribute(k, value);
     if (a.nodeName === 'INPUT' && a !== doc.activeElement && a.type !== 'checkbox' && a.value !== (b.getAttribute('value') || '')) a.value = b.getAttribute('value') || '';
     children(a, b);
+    if (a.nodeName === 'SELECT' && a !== doc.activeElement) { const said = [...b.options].find((o) => o.hasAttribute('selected')); if (said && a.value !== said.value) a.value = said.value; }
   };
   const children = (a, b) => {
     let at = a.firstChild;
     for (const want of [...b.childNodes]) {
-      let have = at; while (have && !alike(have, want)) have = have.nextSibling;
-      if (have) { while (at !== have) { const gone = at; at = at.nextSibling; gone.remove(); } same(have, want); at = have.nextSibling; } else a.insertBefore(want, at);
+      let have = at; while (have && (own(have) || !alike(have, want))) have = have.nextSibling;
+      if (have) { while (at !== have) { const gone = at; at = at.nextSibling; if (!own(gone)) gone.remove(); } same(have, want); at = have.nextSibling; } else a.insertBefore(want, at);
     }
-    while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+    while (at) { const gone = at; at = at.nextSibling; if (!own(gone)) gone.remove(); }
   };
   children(node, made.content);
 }
-export default { patch, CURVE, LIGHT, CLOSE, MOVE, COOL, still, boxOf, flip, pictureIn, fly, leave, enter, glow, fuse, sink, working, view };
+export default { patch, CURVE, LIGHT, CLOSE, MOVE, COOL, still, boxOf, flip, pictureIn, fly, leave, enter, glow, cool, fuse, sink, working, view };

@@ -1,5 +1,5 @@
 // The Desk: the Hub's front page. Your things, not your apps, and what each can become.
-import {$, $$, addDays, api, appName, ask, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today} from '/ui/desk_text.js';
+import {$, $$, addDays, api, appName, ask, dateOf, dayName, el, esc, hour, icon, L, mark, menu, menuOpen, norm, notice, phone, plural, tr, today, write} from '/ui/desk_text.js';
 import {all, chosen, convert, D, editProject, forget, goTo, grouping, hiddenThing, hide, inMode, loadThings, mode, newProject, on, place, quiet, remember, running, say, setMode, shown, start, thing, V} from '/ui/desk_data.js';
 import * as Board from '/ui/desk_board.js';
 import * as News from '/ui/desk_news.js';
@@ -38,7 +38,7 @@ export function mount(host) {
   on('changes', () => { if (!root.hidden) { clearTimeout(changes.t); changes.t = setTimeout(Panel.again, 500); } });
   on('day', () => { const a = $('.mz-antes', root); a.hidden = !D.day; if (D.day) a.innerHTML = `<b>${esc(dayName(D.day))}</b><span class="t2 crece corta">${D.past ? tr(`${D.past.length} cosas`, `${D.past.length} things`) : ''}${D.since && D.day < D.since ? ', ' + tr('por la fecha que da cada app', 'by the date each app gives') : ''}</span><button type="button" class="h-btn h-btn-0 h-btn-s" data-agentes>${since().select ? tr('Dejarlo como estaba', 'Leave it as it was') : tr('Qué hicieron los agentes después', 'What agents did after')}</button><button type="button" class="h-btn h-btn-s">${tr('Volver a hoy', 'Back to today')}</button>`; Night.draw(); Time.follow(); Panel.draw(true); bar(); });
   on('day modes', () => News.draw());
-  on('ideas things day view', Night.ideas); on('go', go); on('pile', p => filter({pile: p})); on('settled', j => { Panel.settled(j); if (j.state === 'done' && j.result?.uri) { Board.fresh.add(j.result.uri); const t = D.by.get(j.result.uri); if (t && !t.pid) { const s = D.by.get(j.from?.uri); if (s?.pid) place([t.uri], s.pid); } Board.draw({move: true}); notice(tr('Listo: ', 'Ready: ') + (j.result.title || j.title), {label: tr('Ver', 'See'), run: () => go(j.result.uri)}); } else if (j.state !== 'done') notice((j.title || '') + ': ' + (j.error || L(j.steps?.find(s => s.error)?.error) || tr('se ha parado', 'it stopped')), null, {bad: true}); });
+  on('ideas things day view', Night.ideas); on('go', go); on('pile', p => filter({pile: p})); on('settled', j => { Panel.settled(j); if (j.state === 'done' && j.result?.uri) { Board.fresh.add(j.result.uri); const t = D.by.get(j.result.uri); if (t && !t.pid) { const s = D.by.get(j.from?.uri); if (s?.pid) place([t.uri], s.pid); } Board.draw({move: true}); Board.done(j.result.uri); notice(tr('Listo: ', 'Ready: ') + (j.result.title || j.title), {label: tr('Ver', 'See'), run: () => go(j.result.uri)}); } else if (j.state !== 'done') notice((j.title || '') + ': ' + (j.error || L(j.steps?.find(s => s.error)?.error) || tr('se ha parado', 'it stopped')), null, {bad: true}); });
   on('open', open); on('review', p => p && Night.review({id: 'p', prop: p, app: p.app, uri: p.uri, title: p.title, type: D.by.get(p.uri)?.type, n: p.counts?.pending, text: p.summary || p.request}));
   phone.addEventListener('change', () => { bar(); Night.draw(); Board.draw(); Panel.draw(true); });
   Shortcuts.start(() => { left(); bar(); }); bar(); left(); Panel.draw(); fromHash(); start().then(() => { Night.draw(); empty(); fromHash(); });
@@ -63,7 +63,11 @@ export function go(uri) {
   pick(uri); Board.draw(); if (!Board.reveal(uri)) { if (V.view !== 'list') V.project = t.pid || 'none'; Board.draw(); if (!Board.reveal(uri)) { V.pile = {key: uri, app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), where: ''}; Board.draw(); Board.reveal(uri); } }
   left(); bar();
 }
-function filter(change) { Object.assign(V, change); V.sel.clear(); remember(); lz.scrollTop = Math.min(lz.scrollTop, grid.offsetTop - 80 > 0 ? grid.offsetTop - 80 : 0); left(); bar(); Board.draw(); empty(); Panel.draw(); float(); say('view'); }
+function filter(change) {
+  // What stays goes to its new place from where it was seen, so the change and the scroll are made inside the drawing.
+  Board.draw({move: true, first: () => { Object.assign(V, change); V.sel.clear(); remember(); lz.scrollTop = Math.min(lz.scrollTop, grid.offsetTop - 80 > 0 ? grid.offsetTop - 80 : 0); }});
+  left(); bar(); empty(); Panel.draw(); float(); say('view');
+}
 const clear = () => { V.sel.clear(); V.focus = null; Board.select(); Panel.draw(); float(); };
 function pick(uri, {add = false, range = false} = {}) {
   if (range && V.anchor) { const l = Board.order(), a = l.indexOf(V.anchor), b = l.indexOf(uri); if (a >= 0 && b >= 0) V.sel = new Set(l.slice(Math.min(a, b), Math.max(a, b) + 1)); else V.sel.add(uri); }
@@ -90,7 +94,7 @@ function look() {
   G.preview(u, {from: Board.cellOf(u)?.querySelector('.ob') || undefined, step: d => { const k = ring.indexOf(u) + d; if (k < 0 || k >= ring.length) return null; u = ring[k]; if (sel.length < 2) { pick(u); } Board.reveal(u, {focus: false}); return {uri: u, from: Board.cellOf(u)?.querySelector('.ob') || undefined}; }, onClose: () => Board.cellOf(u)?.focus({preventScroll: true})});
 }
 const slim = t => ({uri: t.uri, app: t.app, kind: t.kind, title: t.title, type: t.type});
-function tray() { const l = chosen().map(slim); if (l.length && G) { G.tray.add(l); notice(tr('En la bandeja', 'In the tray')); } }
+function tray() { const l = chosen().map(slim); if (l.length && G) { G.tray.add(l); } }
 function question() { const l = chosen(); if (l.length && G) G.askFaustus(l.map(slim)); }
 
 // -- actions, one list for the bar, the menu and Ctrl K ------------------------------------------
@@ -121,7 +125,7 @@ function toProject(at) {
 function float() {
   const f = $('.mz-flot', root), l = chosen(); f.hidden = !l.length; if (!l.length) return;
   const h = `<b class="corta">${esc(l.length === 1 ? l[0].title : `${l.length} ${tr('cosas', 'things')}`)}</b>` + acts().filter(a => a.when(l) && ['look', 'ask', 'order', 'move', 'open'].includes(a.id)).filter(a => a.id !== 'open' || l.length === 1).map(a => `<button type="button" class="h-btn h-btn-0" data-f="${a.id}">${icon(a.icon)}${esc(L(a.title).replace(' en su app', '').replace(' in its app', ''))}${a.keys ? `<span class="h-tecl">${esc(a.keys)}</span>` : ''}</button>`).join('') + `<button type="button" class="h-btn h-btn-0 h-btn-i" data-f="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-f="x" aria-label="${tr('Soltar', 'Clear')}">${icon('x')}</button>`;
-  if (f._h !== h) { f.innerHTML = h; f._h = h; }
+  write(f, h);
 }
 
 // -- left column ---------------------------------------------------------------------------------
@@ -134,7 +138,7 @@ function left() {
   const h = `${Shortcuts.group()}${Matters.column()}<div class="lado-g"><h3>${tr('Proyectos', 'Projects')}<button type="button" data-s="new" aria-label="${tr('Proyecto nuevo', 'New project')}" title="${tr('Proyecto nuevo', 'New project')}">${icon('plus')}</button></h3>${line('', tr('Todos', 'All'), base.length, !V.project && !V.matter)}${D.projects.filter(p => n.get(p.id) || p.own || V.project === p.id).map(p => line(p.id, p.title, n.get(p.id), V.project === p.id)).join('')}${D.projects.length ? line('none', tr('Sin proyecto', 'No project'), none, V.project === 'none') : ''}</div>
   <div class="lado-g"><h3>${tr('Qué es', 'What it is')}</h3>${[...k].sort((a, b) => b[1] - a[1]).map(([t, c2]) => `<button type="button" class="h-fila" data-ty="${esc(t)}" aria-pressed="${V.type === t}">${icon(t)}<span class="h-crece">${esc(plural(t, D.labels.get(t)))}</span><small>${c2}</small></button>`).join('')}</div>
   ${D.desk.quiet?.length || D.desk.hidden?.length ? `<div class="lado-g"><button type="button" class="h-fila" data-s="hidden">${icon('hide')}<span class="h-crece">${tr('Fuera de la mesa', 'Off the desk')}</span></button></div>` : ''}`;
-  if (c._h !== h) { const top = c.scrollTop; c.innerHTML = h; c._h = h; c.scrollTop = top; }
+  write(c, h);
 }
 async function side(e) {
   const b = e.target.closest('button'); if (!b || Matters.click(b)) return;
@@ -153,7 +157,7 @@ function bar() {
   if (V.pile) crumbs.push(['pile', [V.pile.label, V.pile.where && V.pile.where.toLowerCase()].filter(Boolean).join(', ')]); if (V.q) crumbs.push(['q', '«' + V.q + '»']);
   const modes = m?.modes?.length ? `<div class="h-seg mz-modos" role="group" aria-label="${tr('Modo', 'Mode')}">${m.modes.map(x => `<button type="button" data-mo="${esc(x.id)}" aria-pressed="${x.id === m.active}">${esc(L(x.name))}</button>`).join('')}</div><button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s no-m" data-t="modes" aria-label="${tr('Ajustar modos', 'Adjust modes')}" title="${tr('Ajustar modos', 'Adjust modes')}">${icon('mode')}</button>` : '';
   const h = `${modes}${crumbs.map(([k, t]) => `<span class="mz-filtro"><span class="corta">${esc(t)}</span><button type="button" data-q="${k}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></span>`).join('')}<span class="crece no-m"></span>${V.view === 'list' ? '' : `<input class="h-des no-m" type="range" min="104" max="260" value="${V.size}" aria-label="${tr('Tamaño', 'Size')}" style="width:96px"><select class="h-sel no-m" aria-label="${tr('Orden', 'Order')}"><option value="project" ${grouping() === 'project' ? 'selected' : ''}>${tr('Por proyecto', 'By project')}</option><option value="recent" ${grouping() === 'recent' ? 'selected' : ''}>${tr('Por reciente', 'By recent')}</option></select>`}${Shortcuts.some() ? `<button type="button" class="h-btn h-btn-i solo-m" data-t="shortcuts" aria-label="${tr('Atajos', 'Shortcuts')}" title="${tr('Atajos', 'Shortcuts')}">${icon('bolt')}</button>` : ''}<button type="button" class="h-btn h-btn-i solo-m" data-t="filter" aria-label="${tr('Filtrar', 'Filter')}">${icon('filter')}</button><div class="h-seg vis no-m" role="group" aria-label="${tr('Vista', 'View')}"><button type="button" data-v="shelves" aria-pressed="${V.view !== 'list'}" aria-label="${tr('Baldas', 'Shelves')}" title="${tr('Baldas', 'Shelves')}">${icon('shelves')}</button><button type="button" data-v="list" aria-pressed="${V.view === 'list'}" aria-label="${tr('Lista', 'List')}" title="${tr('Lista', 'List')}">${icon('list')}</button></div>`;
-  if (b._h !== h && !(b.contains(document.activeElement) && document.activeElement.type === 'range')) { const s = $('.mz-modos', b)?.scrollLeft || 0; b.innerHTML = h; b._h = h; const n = $('.mz-modos', b); if (n) n.scrollLeft = s; const sel = $('select', b); if (sel) sel.onchange = () => filter({group: sel.value, pile: null}); }
+  if (b._h !== h && !(b.contains(document.activeElement) && document.activeElement.type === 'range')) { write(b, h); const sel = $('select', b); if (sel) sel.onchange = () => filter({group: sel.value, pile: null}); }
 }
 function tools(e) {
   const b = e.target.closest('button'); if (!b) return;
@@ -217,7 +221,7 @@ function keys() {
     if (a?.when(l)) { e.preventDefault(); a.go($(`.mz-flot [data-f=${a.id}]`, root)); }
   });
 }
-export function find(text) { const h = $('.mz-herr', root); let i = $('.mz-busca', h); if (!i) { i = el(`<input class="h-campo mz-busca" type="search" placeholder="${tr('Filtrar la mesa', 'Filter the desk')}" style="width:190px;height:26px;flex:none">`); h.insertBefore(i, $('.crece', h)); h._h = ''; i.oninput = () => { V.q = i.value; clearTimeout(find.t); find.t = setTimeout(() => { V.pile = null; left(); Board.draw(); empty(); lz.scrollTop = Math.min(lz.scrollTop, grid.offsetTop - 80); }, 120); }; i.onblur = () => { if (!i.value) { i.remove(); h._h = ''; } bar(); }; i.onkeydown = e => { if (e.key === 'Escape') { i.value = ''; i.oninput(); i.blur(); } if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); const u = Board.order()[0]; if (u) { pick(u); Board.reveal(u); } } }; } if (text !== undefined) { i.value = text; i.oninput(); } i.focus(); }
+export function find(text) { const h = $('.mz-herr', root); let i = $('.mz-busca', h); if (!i) { i = el(`<input class="h-campo mz-busca" data-queda type="search" placeholder="${tr('Filtrar la mesa', 'Filter the desk')}" style="width:190px;height:26px;flex:none">`); h.insertBefore(i, $('.crece', h)); h._h = ''; i.oninput = () => { V.q = i.value; clearTimeout(find.t); find.t = setTimeout(() => { V.pile = null; left(); Board.draw(); empty(); lz.scrollTop = Math.min(lz.scrollTop, grid.offsetTop - 80); }, 120); }; i.onblur = () => { if (!i.value) { i.remove(); h._h = ''; } bar(); }; i.onkeydown = e => { if (e.key === 'Escape') { i.value = ''; i.oninput(); i.blur(); } if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); const u = Board.order()[0]; if (u) { pick(u); Board.reveal(u); } } }; } if (text !== undefined) { i.value = text; i.oninput(); } i.focus(); }
 function drops() {
   let lit = null; const light = n => { if (lit !== n) { lit?.classList.remove('cae'); n?.classList.add('cae'); lit = n; } }, ours = e => e.dataTransfer && [...e.dataTransfer.types].includes('application/x-hoard-thing');
   let dragged = [];

@@ -1,5 +1,5 @@
 // The Hub's frame: sections on top, the machine at the bottom, and the older screens loaded when one is opened.
-import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, num, phone, tr} from '/ui/desk_text.js';
+import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, num, phone, tr, write} from '/ui/desk_text.js';
 import {D, on, V} from '/ui/desk_data.js';
 import * as Desk from '/ui/desk.js';
 import * as Line from '/ui/connection.js';
@@ -59,10 +59,10 @@ function status() {
   const list = M.apps?.apps || [], real = list.filter(a => a.id !== 'hub' && !a.alias_of), up = real.filter(a => a.state === 'running' && !a.asleep).length, n = Desk.shownNow() ? D.things.length : 0, job = D.jobs.filter(j => j.state === 'running'), night = D.night;
   const gb = v => num(v / 1024, v < 102400 ? 1 : 0), gpus = M.mem?.gpus || M.mem?.cards || [], used = gpus.reduce((s, g) => s + (g.used_mb || g.used || 0), 0), total = gpus.reduce((s, g) => s + (g.total_mb || g.total || 0), 0);
   const turn = !night || night.enabled === false ? '' : ['working', 'planning'].includes(night.state) ? tr('Turno de noche en marcha', 'Night turn under way') : night.window?.start ? tr('Turno de noche a la ', 'Night turn at ') + night.window.start.replace(/^0/, '') : '';
-  const h = [Line.line(), n ? `<span class="no-m">${num(n)} ${tr('cosas', 'things')}</span>` : '', `<button type="button" data-e="jobs">${job.length ? `<span class="vu h-prog" style="--v:${job.reduce((s, j) => s + (j.done || 0) / (j.total || 1), 0) / job.length || .2}"></span>${job.length} ${tr('en marcha', 'under way')}` : tr('Nada en marcha', 'Nothing under way')}</button>`, '<span class="crece"></span>',
+  const h = [Line.line(), n ? `<span class="no-m">${num(n)} ${tr('cosas', 'things')}</span>` : '', `<button type="button" data-e="jobs">${job.length ? `<span class="vu h-prog" style="--v:${(job.reduce((s, j) => s + (j.done || 0) / (j.total || 1), 0) / job.length).toFixed(3)};--hasta:1"></span>${job.length} ${tr('en marcha', 'under way')}` : tr('Nada en marcha', 'Nothing under way')}</button>`, '<span class="crece"></span>',
     M.att.length ? `<button type="button" class="toca" data-e="att">${M.att.length === 1 ? esc(L(M.att[0].text) || M.att[0].title || M.att[0].name) : `${M.att.length} ${tr('por mirar', 'to look at')}`}</button>` : '', turn ? `<button type="button" data-e="night">${icon('moon')}${esc(turn)}</button>` : '',
     total ? `<a href="#hub/resources">${tr('Gráficas', 'GPUs')}<span class="h-prog h-neutro" style="--v:${used / total}"></span>${gb(used)} ${tr('de', 'of')} ${gb(total)} GB</a>` : '', real.length ? `<a href="#hub/apps">${up} ${tr('de', 'of')} ${real.length} ${tr('apps en marcha', 'apps running')}</a>` : ''].join('');
-  const e = $('#est-hub'); if (e._h !== h) { e.innerHTML = h; e._h = h; }
+  write($('#est-hub'), h);
 }
 async function statusClick(e) {
   const b = e.target.closest('[data-e]'); if (!b) return; const a = b.dataset.e;

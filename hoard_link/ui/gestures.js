@@ -1258,12 +1258,17 @@ export function preview(what, options = {}) {
     const to = mesh ? centred(v, a.width * k, a.height * k) : h ? h.box : fitted(v, a.width, a.height); const same = mesh || Math.abs(to.width / to.height / (a.width / a.height) - 1) < 0.14;
     const mine = flight = M.fly(picture, a, to, { layer: box.dialog, plain: same ? false : paper(picture) || true, bare: Boolean(mesh) }); mine.to(to, { then: () => {} });
     // The picture gives way to the real thing once it is nearly there and there is something to see. Never later than it takes to read this.
-    const real = mesh ? panel.querySelector('.ver').firstElementChild : h?.node; if (real) real.style.opacity = '0'; let given = false;
-    const give = () => { if (given) return; given = true; const now = hero(); if (real) real.style.opacity = ''; if (mesh) for (const n of real.shadowRoot.querySelectorAll('.cot,.cotas,.vistas')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'linear' }); if (flight !== mine) return; if (now && !now.node.matches('.v3d')) mine.to(now.box, { ms: 90, then: () => {} }); mine.node.animate({ opacity: 0 }, { duration: 90, easing: 'linear', fill: 'forwards' }).onfinish = () => { mine.end(); if (flight === mine) flight = null; }; };
-    mine.give = give; setTimeout(async () => { while (flight === mine && !shownAt) await new Promise((ok) => { setTimeout(ok, 30); }); await Promise.race([stop?.ready, new Promise((ok) => { setTimeout(ok, 2500); })]); give(); }, 125); setTimeout(give, 3200);
+    const real = mesh ? panel.querySelector('.ver').firstElementChild : h?.node; if (real) real.style.opacity = '0'; let given = false; let wipe = null;
+    const swap = () => { if (real) real.style.opacity = ''; if (flight === mine) mine.node.animate({ opacity: 0 }, { duration: 70, easing: 'linear', fill: 'forwards' }).onfinish = () => { mine.end(); if (flight === mine) flight = null; }; };
+    const give = () => {
+      if (given) return; given = true; const now = hero(); if (mesh) for (const n of real.shadowRoot.querySelectorAll('.cot,.cotas,.vistas')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'linear' });
+      if (flight !== mine || !now || mesh) return swap();
+      if (!same) wipe = mine.node.firstChild.animate({ opacity: 0 }, { duration: 45, easing: 'linear', fill: 'forwards' }); mine.to(now.box, { ms: 45, then: swap });      // one takes the place of the other when both are in the same box, and never one text over another
+    };
+    mine.stay = () => { given = true; wipe?.cancel(); }; setTimeout(async () => { while (flight === mine && !shownAt) await new Promise((ok) => { setTimeout(ok, 30); }); await Promise.race([stop?.ready, new Promise((ok) => { setTimeout(ok, 2500); })]); give(); }, 110); setTimeout(give, 3200);
   };
   box.leave = (how) => {
-    const over = (ms) => ({ duration: ms, easing: 'linear', fill: 'forwards' }); box.veil.animate({ opacity: 0 }, over(150));
+    flight?.stay?.(); const over = (ms) => ({ duration: ms, easing: 'linear', fill: 'forwards' }); box.veil.animate({ opacity: 0 }, over(150));
     if (how === 'open') { flight?.end(); return panel.animate({ opacity: 0, scale: 1.025 }, { duration: 140, easing: 'cubic-bezier(.3,0,.8,.6)', fill: 'forwards' }); }       // it goes on to its app: forwards, not back
     const picture = home(); const a = picture && M.boxOf(picture); const h = hero();
     if (!a || !(flight || h)) { flight?.end(); return panel.animate({ opacity: 0, scale: 0.975 }, { duration: 120, easing: 'cubic-bezier(.4,0,1,.6)', fill: 'forwards' }); }
