@@ -111,3 +111,12 @@ def test_short_messages_are_read_together():
     assert voice["farewells"] == ["Un abrazo,"] and voice["greetings"] == ["Hola, …:"]
     theirs, = run_js("prose-voice.js", [{"fn": "profile", "args": [mails, {"name": "Correo", "genre": "mail", "examples": 0}]}])
     same(json.loads(json.dumps(voice)), theirs, "mail")
+
+
+def test_a_character_is_not_a_word_of_whoever_writes():
+    page = ("La puerta se abrió despacio y entró Concha con la bandeja. Nadie dijo nada durante un rato. Dejó las tazas en la mesa del comedor, y el perro levantó la cabeza. "
+            "Don Julián miró a Concha sin prisa. Luego hablaron del pozo, de la lluvia y de lo que costaba arreglar el tejado antes del invierno. En la playa había una concha rota. "
+            "Concha volvió a la cocina y fregó los platos. Concha cantaba bajito. Por la tarde fueron a ver a Concha y a su hermana.\n\n")
+    voice = fam_voice.profile([page * 12], genre="novel", lang="es")
+    assert "concha" not in [w for w, *_ in voice["favourites"]] and not [k for k, _ in voice["openings"] if "concha" in k.split() or "julián" in k.split()]
+    assert voice["openings"] and voice["never"] == []                    # 1,000 words: what is missing says nothing yet

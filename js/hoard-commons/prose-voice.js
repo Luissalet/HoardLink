@@ -219,8 +219,8 @@ function ownWords(view, named, plain) {
   for (const m of view.clean.matchAll(WORD)) {
     const w = m[0], key = low(w);
     if (isUpper(w[0])) {
-      if (key !== "i" && !key.startsWith("i'") && !starts.has(m.index) && !/[¿¡«“"(—–\-:.!?…]\s*$/u.test(view.clean.slice(Math.max(0, m.index - 3), m.index))) { named?.add(key); continue; }
-    } else plain?.add(key);
+      if (key !== "i" && !key.startsWith("i'") && !starts.has(m.index) && !/[¿¡«“"(—–\-:.!?…]\s*$/u.test(view.clean.slice(Math.max(0, m.index - 3), m.index))) { named?.set(key, (named.get(key) || 0) + 1); continue; }
+    } else plain?.set(key, (plain.get(key) || 0) + 1);
     out.push([key, m.index, m.index + w.length]);
   }
   return out;
@@ -230,7 +230,7 @@ function ownWords(view, named, plain) {
 /** The voice in `texts` (strings, or `{text, title, uri}`), all of one person and one kind of writing. */
 export function profile(texts, { name = "", genre = "general", lang, examples = 14 } = {}) {
   const items = textsOf(texts), kind = genreOf(genre), tongue = lang ? (String(lang).toLowerCase().startsWith("en") ? "en" : "es") : language(items.slice(0, 20).map((t) => t.text.slice(0, 4000)).join("\n"));
-  const where = side(kind), table = reference(tongue), pages = [], small = [], bags = [], origin = [], named = new Set(), plain = new Set(), counts = new Map(), spread = new Map(), openings = new Map(), greetings = new Map(), farewells = new Map();
+  const where = side(kind), table = reference(tongue), pages = [], small = [], bags = [], origin = [], named = new Map(), plain = new Map(), counts = new Map(), spread = new Map(), openings = new Map(), greetings = new Map(), farewells = new Map();
   const address = {}, marks = {}, passages = [], lengths = [];
   const more = (map, key, n = 1) => map.set(key, (map.get(key) || 0) + n);
   let total = 0, sentences = 0;
@@ -277,12 +277,13 @@ export function profile(texts, { name = "", genre = "general", lang, examples = 
   const own = onThemselves(pages, small, bags, origin, counts, spread, total, table, where);
   lengths.sort((x, y) => x - y);
   const at = (q) => (lengths.length ? lengths[Math.min(lengths.length - 1, Math.floor(q * lengths.length))] : 0);
-  const [favourites, never] = vocabularyOf(counts, spread, pages.length, total, table, where);
+  const names = new Set([...named].filter(([w, n]) => n > (plain.get(w) || 0)).map(([w]) => w));     // Concha, though there is a shell on some page
+  const [favourites, never] = vocabularyOf(counts, spread, pages.length, total, table, where, names);
   const ranked = (map) => [...map].sort((x, y) => y[1] - x[1] || byText(x[0], y[0]));
   const found = {
     v: 1, name, genre: kind, lang: tongue, texts: items.length, words: total, pages: pages.length, enough: total >= MIN_WORDS, traits: figures,
     sentences: { p10: at(0.1), p50: at(0.5), p90: at(0.9), p99: at(0.99) }, favourites, never,
-    openings: ranked(openings).filter(([, v]) => v >= Math.max(3, sentences * 0.006)).slice(0, 14),
+    openings: ranked(openings).filter(([k, v]) => v >= Math.max(3, sentences * 0.006) && !k.split(" ").some((w) => names.has(w))).slice(0, 14),
     address: Object.fromEntries(Object.entries(address).sort((x, y) => y[1] - x[1])), marks: Object.fromEntries(Object.entries(marks).sort((x, y) => y[1] - x[1] || byText(x[0], y[0]))),
     small: [centre, spreads], vocabulary: vocabulary.map(([w, v]) => `${w} ${v}`).join(" "), unseen: round(Math.log(PRIOR / (total + PRIOR)), 3), own,
   };
@@ -361,11 +362,11 @@ function letter(view, greetings, farewells) {
   }
 }
 
-function vocabularyOf(counts, spread, pages, total, table, where) {
+function vocabularyOf(counts, spread, pages, total, table, where, names) {
   const usual = table.words, column = where === "novel" ? 0 : 1, strong = [], never = [];
   for (const [word, n] of counts) {
     const size = spread.get(word).size;
-    if (n < 4 || word.length < 2 || size < Math.max(3, 0.08 * pages)) continue;
+    if (n < 4 || word.length < 2 || names.has(word) || size < Math.max(3, 0.08 * pages)) continue;
     const entry = usual.get(word), base = entry ? Math.max(entry[0], entry[1], 12) : 12, rate = (n * 1e6) / Math.max(total, 1);
     const score = Math.log((n + ((6 * base) / 1e6) * 100) / (total + 600)) - Math.log((base + 1) / 1e6), z = score * Math.sqrt(n);
     if (rate >= 2.2 * base && z >= 3) strong.push([z * Math.sqrt(size / Math.max(pages, 1)), word, n, rate / base]);
@@ -440,9 +441,9 @@ export function distance(text, voice, { limit = 8 } = {}) {
   traits.sort((x, y) => Math.abs(y.off) - Math.abs(x.off));
   const items = (voice.vocabulary || "").split(" "), known = new Map();
   for (let i = 0; i + 1 < items.length; i += 2) known.set(items[i], Number(items[i + 1]));
-  const unseen = voice.unseen || 0, usual = table.words, bag = new Map(), named = new Set(), plain = new Set();
+  const unseen = voice.unseen || 0, usual = table.words, bag = new Map(), named = new Map(), plain = new Map();
   for (const [w] of ownWords(view, named, plain)) bag.set(w, (bag.get(w) || 0) + 1);
-  for (const w of named) if (!plain.has(w)) bag.delete(w);
+  for (const w of named.keys()) if (!plain.has(w)) bag.delete(w);
   const got = raw(rates(words, table.small), here, bag, size, voice.small, voice.traits, (w) => known.get(w) ?? (usual.has(w) ? unseen : 0.5 * unseen), table, where);
   const [middle, lowest] = voice.own, total = Math.max(0, (middle - got) / ((middle - lowest) * Math.max(1, size)));
   return { ok: true, words: words.length, total: round(total, 2), verdict: words.length < 90 ? "short" : total <= 1 ? "near" : total <= 1.8 ? "off" : "far", traits: traits.slice(0, limit), sites: sitesOf(view, voice) };
