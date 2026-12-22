@@ -120,6 +120,7 @@ class Database(path, *, migrations=(), busy_timeout_ms=15000, wal=True, foreign_
     .backup_to(dest) -> Path                 # online backup (sqlite3 backup API) through a temp file
     .close()                                 # wal_checkpoint(TRUNCATE), idempotent
 copy_database(source, dest, *, timeout_s=30, check=True) -> Path   # a database other processes may have open
+keep_before(path, version, *, max_bytes=1 GB) -> Path | None       # the database as it is, beside it, before rewriting it
 check_fts5(conn_or_db) -> bool
 split_statements(sql) -> list[str]
 dumps(obj) -> str    loads(text, default=None)    row_dict(row)    row_dicts(rows)
@@ -137,6 +138,10 @@ dumps(obj) -> str    loads(text, default=None)    row_dict(row)    row_dicts(row
 * `copy_database` is how anything outside the app copies its database: read-only, with what is still in the `-wal`, without
   the transaction half way, one file, checked, and `dest` whole or untouched. `TimeoutError` when somebody holds it,
   `OSError(ENOSPC)` when the disk fills up.
+* Before a migration that rewrites or deletes (`UPDATE`, `DELETE`, `DROP`, `RENAME`, or code), the database is kept
+  beside it as `<name>.before-v<N>`: made once, only the newest stays, up to 1 GB, left out of the Hub's backups. Adding
+  tables or columns does not need it. An app that migrates by hand calls `keep_before` (`keepBefore` in Node) first,
+  outside any transaction, and adds the columns and fills them in the same transaction.
 * `get_setting` returns old plain-text values (written by the old copies) as text when they are not JSON.
 * **Bugs fixed:** the **lock leak** (`_Transaction.__enter__` took the lock, then ran `BEGIN IMMEDIATE`; one
   `database is locked` left the lock held and every other thread hung; present in all 16 copies); no re-entrant
