@@ -380,15 +380,19 @@ class _Reader:
     WORDS = {"keep": ("Conservar", "Keep"), "discard": ("Descartar", "Discard"), "continue": ("Seguir con", "Carry on with")}
 
     def _decided(self, do: str, wait: Waits, *, others: Iterable[Waits] = (), sure: bool = True, changes: Optional[list[int]] = None, rest: bool = False, reason: str = "") -> None:
-        path, body = wait.ways.get(do, ("", {}))
-        if path and (changes or rest):
-            body = {**body, **({do: changes} if do in body else {"changes": changes} if changes else {})}
-        if path and reason and do == "discard" and "decision" in body:
-            body = {**body, "reason": reason}
+        def way(one: Waits) -> Optional[dict[str, Any]]:
+            path, body = one.ways.get(do, ("", {}))
+            if path and (changes or rest):
+                body = {**body, **({do: changes} if do in body else {"changes": changes} if changes else {})}
+            if path and reason and do == "discard" and "decision" in body:
+                body = {**body, "reason": reason}
+            return {"path": path, "body": body} if path else None
+
+        start = way(wait)
         es, en = self.WORDS[do]
         what_es = "los demás cambios de " if rest else f"{'el cambio' if len(changes) == 1 else 'los cambios'} {' y '.join(map(str, changes))} de " if changes else ""
         what_en = "the other changes of " if rest else f"{'change' if len(changes) == 1 else 'changes'} {' and '.join(map(str, changes))} of " if changes else ""
-        self.add(do, f"{es} {what_es}{wait.title}", f"{en} {what_en}{wait.title}", with_=wait.card(), others=[w.card() for w in others], sure=sure and bool(path), start={"path": path, "body": body} if path else None,
+        self.add(do, f"{es} {what_es}{wait.title}", f"{en} {what_en}{wait.title}", with_=wait.card(), others=[{**w.card(), "start": way(w)} for w in others], sure=sure and bool(start), start=start,
                  changes=changes, rest=rest or None, reason=reason)
 
     def decide(self, c: Clause) -> bool:

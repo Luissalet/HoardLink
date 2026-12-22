@@ -34,7 +34,7 @@ export const POST_ALLOWED = /^\/api\/(can|can\/.*|search|find|find\/(picked|whic
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
 /** Routes that answer bytes (an image, a sound), where only the status can say that there are none. */
-export const FILES = /\/(asset|thumb|material|file|preview\.png)(\/|$)/;
+export const FILES = /\/(asset|thumb|material|file|preview\.png|later)(\/|$)/;
 const MAX_BODY = 90 * 1024 * 1024;
 const PASS = ["content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "cache-control", "etag", "last-modified"];
 

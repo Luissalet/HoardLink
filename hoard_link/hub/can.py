@@ -507,9 +507,10 @@ class CanFacet(Facet):
                 inside.setdefault(host[0], []).append(re.split(r"['’]s Hoard|\s·", app.name)[0])
         return [{"id": a.id, "name": a.name, "also": inside.get(a.id, [])} for a in list(self.hub.apps) if not hosted_module(a)]
 
-    def say(self, text: str, selected: Iterable[Any] = (), rows: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+    def say(self, text: str, selected: Iterable[Any] = (), rows: Iterable[dict[str, Any]] = (), now: Optional[datetime] = None) -> dict[str, Any]:
         """What a sentence asks for, in steps and in its order. It only understands: each step carries the route and the body
-        that do it. ``selected`` are addresses (or things with their address) and ``rows`` what the page in front offers."""
+        that do it. ``selected`` are addresses (or things with their address) and ``rows`` what the page in front offers.
+        ``now``: when it was said, for what was said without a connection («mañana», said yesterday, is today)."""
         started = time.perf_counter()
         cat, chosen = self.catalogue(), []
         for one in list(selected or [])[:30]:
@@ -518,7 +519,7 @@ class CanFacet(Facet):
             chosen.append(self._card(cat, row) if row is not None else {"title": given.get("uri") or "", "app": "", "type": "", **given})
         modes = self.hub.facet("modes")
         modes = [{"id": m["id"], "names": tuple(m["name"].values()) if isinstance(m.get("name"), dict) else (str(m.get("name")),)} for m in (modes.list() if modes is not None else [])]
-        around = Around(datetime.now().astimezone(), self._waiting(cat), chosen, self._apps(), modes, self._called(cat), lambda said, uri: self.plans(said, uri=uri, limit=6).get("plans") or [],
+        around = Around((now or datetime.now()).astimezone(), self._waiting(cat), chosen, self._apps(), modes, self._called(cat), lambda said, uri: self.plans(said, uri=uri, limit=6).get("plans") or [],
                         [r for r in list(rows or [])[:60] if isinstance(r, dict)], self.rank, cat.place)
         steps = understand(str(text or "")[:MAX_Q], around)
         return {"ok": True, "text": " ".join(str(text or "").split()), "steps": steps, "sure": bool(steps) and all(s["sure"] for s in steps), "took_ms": round((time.perf_counter() - started) * 1000, 1)}

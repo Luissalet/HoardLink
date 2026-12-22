@@ -162,7 +162,7 @@ class Turn {
 }
 
 /** No answer at all, or an app that could not reach the Hub. */
-const away = (error) => !error.status || error.status >= 502 && !error.data?.code;
+const away = (error) => !error.status || error.data?.reason === 'hub_unavailable' || error.status >= 502 && !error.data?.code;
 
 /** Whether a microphone button would work here. */
 export const canDictate = () => kit.canListen();
@@ -256,7 +256,7 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
     state = name; canvas.hidden = name !== 'listening' && name !== 'opening'; words.readOnly = !['plan', 'error', 'idle'].includes(name); says.textContent = line; yes.hidden = name !== 'plan' || !plan?.confirm;
     no.textContent = t(plan && !plan.confirm && name === 'plan' ? 'close' : 'cancel');
   };
-  const useful = () => (plan?.steps || []).filter((s) => s.ok && s.changes_data && !left.has(s.n));
+  const useful = () => (plan?.steps || []).filter((s) => s.ok && s.waits && !left.has(s.n));
 
   function listen({ hold: held = true } = {}) {
     if (state === 'doing') return; holding = held;
@@ -291,13 +291,13 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
 
   /** `at`: the step that was touched, to leave the keyboard where it was. */
   function draw(at = 0) {
-    const many = plan.steps.filter((s) => s.ok && s.changes_data).length > 1;
+    const many = plan.steps.filter((s) => s.ok && s.waits).length > 1;
     list.replaceChildren(...plan.steps.flatMap((s) => {
       if (s.do === 'answer') return [el('div.resp', null, both(s.title)), ...(s.lines || []).map((line) => el('button.h-fila', { type: 'button', onclick: () => { if (line.try) { const said = both(line.titles); words.value = said; read(said); } else if (line.uri || line.url) { box.close(); openThing(line.uri ? { uri: line.uri, title: line.title } : { url: line.url }); } } },
         el('b.h-crece', { ...(line.late ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, line.titles ? both(line.titles) : line.title), el('small', null, both(line.detail))))];
       const pick = chosen[s.n]; const thing = pick === undefined ? s.with : s.others[pick]; const other = (s.others || []).map((x, i) => [x, i]).filter(([, i]) => i !== pick); const title = pick === undefined ? both(s.title) : both(s.title).replace(s.with?.title || '\u0000', thing.title);
       return [el('div.paso', { ...(s.ok ? {} : { 'data-mal': '' }), ...(left.has(s.n) ? { 'data-fuera': '' } : {}) },
-        many && s.ok && s.changes_data ? el('input.h-cas', { type: 'checkbox', checked: !left.has(s.n), 'aria-label': title, 'data-n': String(s.n), onchange: (e) => { e.target.checked ? left.delete(s.n) : left.add(s.n); draw(s.n); } }) : icon(s.icon),
+        many && s.ok && s.waits ? el('input.h-cas', { type: 'checkbox', checked: !left.has(s.n), 'aria-label': title, 'data-n': String(s.n), onchange: (e) => { e.target.checked ? left.delete(s.n) : left.add(s.n); draw(s.n); } }) : icon(s.icon),
         el('div', null, el('b', null, title), both(s.detail) ? el('p', null, both(s.detail)) : null, other.length && s.ok ? el('div.otras', null, t('or'), other.slice(0, 3).map(([x, i]) => el('button.h-btn.h-btn-s', { type: 'button', title: x.app_name || '', onclick: () => { chosen[s.n] = i; draw(s.n); } }, x.title)), pick !== undefined ? el('button.h-btn.h-btn-s', { type: 'button', onclick: () => { delete chosen[s.n]; draw(s.n); } }, s.with.title) : null) : null))];
     }));
     const n = useful().length; yes.textContent = n > 1 ? t('doAll', n) : t('doIt'); yes.disabled = !n; yes.append(' ', el('kbd.h-tecl', null, lang() === 'es' ? 'Intro' : 'Enter'));
@@ -308,12 +308,12 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
   async function read(said) { if (!said.trim()) return; show('thinking', t('thinking')); try { const got = await hub('/read', { text: said, ...context, lang: lang() }); await heard(got.plan, said); } catch (error) { wrong(error); } }
 
   async function run({ stay = false } = {}) {
-    const mine = plan; if (!mine) return; const changes = mine.steps.filter((s) => s.ok && !['open', 'look', 'row', 'ask', 'answer'].includes(s.do) && !left.has(s.n)); const page = mine.steps.filter((s) => s.ok && ['open', 'look', 'row', 'ask'].includes(s.do));
+    const mine = plan; if (!mine) return; const changes = mine.steps.filter((s) => s.ok && !['open', 'look', 'row', 'ask', 'answer'].includes(s.do) && !left.has(s.n)); const page = mine.steps.filter((s) => s.ok && !left.has(s.n) && ['open', 'look', 'row', 'ask'].includes(s.do));
     let done = null;
     if (changes.length) { show('doing', t('doing')); try { done = await hub('/do', { plan: mine.id, steps: changes.map((s) => s.n), choose: chosen }); } catch (error) { wrong(error); return; } }
     if (!stay && !free) box.close();
     if (done) {
-      for (const r of done.results) if (r.job) kit.follow(r.job, r.title || '');
+      for (const r of done.results) { if (r.job) kit.follow(r.job, r.title || ''); if (r.ask) askFaustus(context.selected, r.ask); }
       const said = both(done.said); if (said) toast(said, { bad: !done.ok, ms: 9000, actions: done.undo ? [{ title: t('undo'), run: () => hub('/undo', { plan: mine.id }).then((r) => { toast(both(r.said) || t('undone')); told(); }, (error) => toast(error.message, { bad: true })) }] : [] });
       told(); if (free) { show('idle', said); await speak(said).catch(() => {}); if (open === api) listen({ hold: false }); }
     }
@@ -366,7 +366,7 @@ export function wire(button) { if (wired.has(button)) return; wired.add(button);
 
 /** On a phone there is no Ctrl K: a key on the edge, beside the tray, unless the page has a place of its own for it. */
 export async function edge() {
-  await styled; if (!(await canDictate()) || document.querySelector('[data-hoard-talk]')) return null; kit.dress(look);
+  await styled; if (!(await canDictate()) || [...document.querySelectorAll('[data-hoard-talk]')].some((b) => b.offsetParent)) return null; kit.dress(look);
   const key = el('button.asa-voz.h-suelto', { type: 'button', 'aria-label': t('hold') }, icon(MIC), t('talk')); key.style.bottom = kit.above(); kit.layer().append(key); wire(key);
   kit.layer().style.setProperty('--voz', key.offsetWidth + 8 + 'px'); return key;
 }

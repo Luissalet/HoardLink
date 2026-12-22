@@ -228,11 +228,47 @@ def test_yesterdays_tomorrow_is_today(house):
     assert asked == [then, None]
 
 
+def test_choosing_another_thing_never_does_it_to_the_first(house):
+    lid = {**LID, "start": {"path": "/api/night/deliveries/p_000000000002/decide", "body": {"decision": "discard"}}}
+    house.understands(step("discard", CASE, "/api/night/deliveries/p_000000000001/decide", {"decision": "discard"}, others=[lid, CHAPTER], sure=False))
+    plan = ask(house, "read", {"text": "descarta la tapa"})["plan"]
+    assert ask(house, "do", {"plan": plan["id"], "choose": {"1": 0}})["ok"] and house.asked == [("/api/night/deliveries/p_000000000002/decide", {"decision": "discard"})]
+    plan = ask(house, "read", {"text": "descarta la tapa"})["plan"]
+    done = ask(house, "do", {"plan": plan["id"], "choose": {"1": 1}})               # nothing says how to do it with this one
+    assert not done["ok"] and "no sé hacerlo con esa" in done["said"]["es"] and len(house.asked) == 1
+
+
+def test_what_could_be_another_thing_is_asked_first(house):
+    house.understands(step("open", CASE, "/api/open", {"uri": CASE["uri"]}, others=[LID], sure=False))
+    assert ask(house, "read", {"text": "abre lo del sensor"})["plan"]["confirm"]
+    house.understands(step("open", CASE, "/api/open", {"uri": CASE["uri"]}, others=[LID]))
+    assert not ask(house, "read", {"text": "abre la carcasa del sensor"})["plan"]["confirm"]
+
+
+def test_a_reminder_counted_from_the_date_of_a_thing(house, calendar):
+    agenda(house, {"title": "Póliza del coche", "start": "2027-01-03", "kind": "renewal", "app": "kafka", "url": "hoard://kafka/deadline/9"})
+    house.understands(step("remind", {"uri": "hoard://kafka/deadline/9", "title": "Póliza del coche"}, "/api/talk/remind", {"text": "La póliza"}, text="La póliza", before={"days": 2}))
+    plan = ask(house, "read", {"text": "recuérdame la póliza dos días antes"})["plan"]
+    assert plan["ready"] and plan["steps"][0]["detail"]["es"] == "el 1 de enero de 2027, 09:00"
+    ask(house, "do", {"plan": plan["id"]})
+    assert calendar[0].events_between(date(2027, 1, 1), date(2027, 1, 1))[0]["start"][:16] == "2027-01-01T09:00"
+
+
+def test_what_faustus_has_to_do_opens_his_conversation(house):
+    house.understands(step("convert", CHAPTER, "/api/can/start", {"id": "tool:x", "uri": CHAPTER["uri"]}), step("convert", CASE, "/api/can/start", {"id": "route:y", "uri": CASE["uri"]}))
+    plan = ask(house, "read", {"text": "…"})["plan"]
+    house.answers["/api/can/start"] = {"ok": True, "state": "open", "act": "ask", "text": "Traduce el capítulo"}
+    assert ask(house, "do", {"plan": plan["id"], "steps": [1]})["results"][0]["ask"] == "Traduce el capítulo"
+    plan = ask(house, "read", {"text": "…"})["plan"]
+    house.answers["/api/can/start"] = {"ok": True, "id": "c_1", "state": "running"}
+    assert ask(house, "do", {"plan": plan["id"], "steps": [2]})["results"][0]["job"] == "c_1"
+
+
 def test_shopping_goes_to_the_kitchen_and_comes_out(house):
     calls = []
     house.hub.get = lambda app: SimpleNamespace(id="cookhoard", url="x") if app == "cookhoard" else None
     house.hub.call_app = lambda app, tool, args, **_: calls.append((tool, args)) or {"ok": True, "result": {"items": [{"ingredient_id": "leche"}]}}
-    house.understands(step("shopping", None, "/api/talk/shopping", {"items": [{"name": "leche", "qty": 2}, {"name": "huevos"}]}))
+    house.understands(step("shopping", None, "/api/talk/shopping", {"items": [{"name": "leche", "qty": "2"}, {"name": "huevos"}]}))
     plan = ask(house, "read", {"text": "…"})["plan"]
     assert plan["steps"][0]["detail"] == two("2 leche y huevos", "2 leche and huevos")
     assert ask(house, "do", {"plan": plan["id"]})["said"]["es"] == "Añadido a la compra"

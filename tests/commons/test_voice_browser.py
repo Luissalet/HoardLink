@@ -19,7 +19,7 @@ PAGE = ('<!doctype html><html lang="es"><head><title>Demo</title><meta name="vie
         '<ul><li tabindex="0" aria-selected="true" data-hoard-thing="hoard://demo/paper/1" data-hoard-type="text">La casa</li></ul>'
         '<script>window.hoardGestures={actions:[{id:"pay",title:{es:"Marcar pagado",en:"Mark as paid"},when:t=>t.length>0,run:t=>{window.paid=t.map(x=>x.id)}}]}</script>'
         '<script type="module" src="/api/family/gestures.js"></script></body></html>')
-KEEP = {"n": 1, "do": "keep", "ok": True, "changes_data": True, "icon": "ok", "title": {"es": "Conservar «La casa»", "en": "Keep"}, "detail": {"es": "Writer", "en": "Writer"},
+KEEP = {"n": 1, "do": "keep", "ok": True, "changes_data": True, "waits": True, "icon": "ok", "title": {"es": "Conservar «La casa»", "en": "Keep"}, "detail": {"es": "Writer", "en": "Writer"},
         "with": {"uri": "hoard://demo/paper/1", "title": "La casa"}, "others": [{"uri": "hoard://demo/paper/2", "title": "Las cuentas"}]}
 DROP = {**KEEP, "n": 2, "do": "discard", "title": {"es": "Descartar «Carcasa»", "en": "Discard"}, "with": {"uri": "hoard://demo/model/2", "title": "Carcasa"}, "others": []}
 
@@ -169,7 +169,7 @@ def test_holding_ctrl_k_talks_and_a_yes_does_it(talk):
 
 
 def test_a_tap_listens_until_the_person_stops(talk):
-    look = {**KEEP, "do": "answer", "changes_data": False, "title": {"es": "Mañana tienes 1 cosa: Dentista, a las 17:00.", "en": "…"}, "detail": {"es": "", "en": ""}, "others": [],
+    look = {**KEEP, "do": "answer", "changes_data": False, "waits": False, "title": {"es": "Mañana tienes 1 cosa: Dentista, a las 17:00.", "en": "…"}, "detail": {"es": "", "en": ""}, "others": [],
             "lines": [{"title": "Dentista", "uri": "hoard://people/reminder/7", "detail": {"es": "mañana 17:00", "en": "tomorrow"}}]}
     hub = talk(plan(look))
     hub.page.locator("#mic").click()

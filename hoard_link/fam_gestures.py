@@ -63,7 +63,7 @@ GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD
 GET_ALLOWED = re.compile(r"/api/(apps|open|arrival|find|(can|things|materials|embeds|tray|night|proposals|world|places|matters|capture|listen|shortcuts|talk|prose)(/.*)?)")
 POST_ALLOWED = re.compile(r"/api/(can|can/.*|search|find|find/(picked|which)|open|arrival/back|compare|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|shortcuts/(run|decide)|tray/.*|night/.*|proposals/.*|capture/.*|prose/.*|world/.*|listen(/.*)?|talk/.*|places(/open)?)")
 #: Routes that answer bytes (an image, a sound), where only the status can say that there are none.
-FILES = re.compile(r"/(asset|thumb|material|file|preview\.png)(/|$)")
+FILES = re.compile(r"/(asset|thumb|material|file|preview\.png|later)(/|$)")
 MAX_BODY = 90 * 1024 * 1024
 TAG = b'<script type="module" src="/api/family/gestures.js"></script>'
 _PASS = ("content-type", "content-length", "content-range", "accept-ranges", "content-disposition", "cache-control", "etag", "last-modified")

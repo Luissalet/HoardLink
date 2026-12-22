@@ -101,6 +101,15 @@ def day_name(day: date, today: date, lang: str) -> str:
     return f"on {day.day} {MONTHS['en'][day.month - 1]}" + (f" {day.year}" if day.year != today.year else "")
 
 
+def _amount(value: Any) -> Any:
+    """«6» and 6 are six; what is not an amount is nothing."""
+    try:
+        n = float(str(value).replace(",", "."))
+    except ValueError:
+        return None
+    return None if not 0 < n < 1e6 else int(n) if n == int(n) else n
+
+
 def listed(names: list[str], lang: str) -> str:
     if len(names) < 2:
         return "".join(names)
@@ -363,13 +372,13 @@ class TalkFacet(Facet):
             say = getattr(self.hub.facet("can"), "say", None)
             # «mañana», said yesterday without a connection, is today.
             then = {"now": context["at"]} if context.get("at") and callable(say) and "now" in inspect.signature(say).parameters else {}
-            got = say(text, selected=[t["uri"] for t in context.get("selected") or []], rows=context.get("rows") or [], **then) if callable(say) else {}
+            got = say(text, selected=context.get("selected") or [], rows=context.get("rows") or [], **then) if callable(say) else {}
             steps = got.get("steps") or [{"do": "ask", "text": text}]
             plan["steps"] = [self._worded(n, dict(step), context) for n, step in enumerate(steps, 1)]
         else:
             plan["steps"] = [self._worded(1, {"do": "missing", "why": "silence"}, context)]
         steps = plan["steps"]
-        plan["confirm"] = any(s["changes_data"] and s["ok"] for s in steps)
+        plan["confirm"] = any(s["waits"] and s["ok"] for s in steps)
         plan["ready"] = bool(steps) and all(s["ok"] for s in steps)
         plan["say"] = self._spoken_plan(plan)
         plan["ms"] = round((time.perf_counter() - started) * 1000, 1)
@@ -390,6 +399,8 @@ class TalkFacet(Facet):
         does = step.get("does") if isinstance(step.get("does"), dict) else None
         out = {**step, "n": n, "do": do, "ok": True, "changes_data": do not in FREE and do != "missing", "icon": ICONS.get(do, "go"), "detail": two(app, app)}
         out["title"] = does or two(name or do, name or do)
+        if do == "row":
+            out["row"] = step.get("row") or step.get("id") or thing.get("id")
         if do in ("keep", "discard"):
             why = str(step.get("reason") or "")
             if why:
@@ -408,7 +419,9 @@ class TalkFacet(Facet):
             out["detail"] = two(words, words)
             out["title"] = does or (two("Apuntar", "Note down") if do == "note" else two("Preguntar a Faustus", "Ask Faustus"))
         elif do == "remind":
-            at = self._moment(step.get("at"))
+            at = self._moment(step.get("at")) or self._before(str(thing.get("uri") or ""), step.get("before"))
+            if at and not step.get("at") and step.get("start"):
+                out["start"] = {**step["start"], "body": {**(step["start"].get("body") or {}), "at": at.isoformat(timespec="minutes")}}
             words = str(step.get("text") or "")
             out["title"] = two(f"Recordar: {words}", f"Remind me: {words}")
             out["detail"] = {lang: f"{day_name(at.date(), self.now().date(), lang)}, {at:%H:%M}" for lang in ("es", "en")} if at else two("Falta cuándo", "When is missing")
@@ -426,7 +439,21 @@ class TalkFacet(Facet):
                             else two(f"No encuentro «{what}» entre lo que espera", f"“{what}” is not among what waits") if what else two("¿Qué cosa?", "Which one?"))
         if out["changes_data"] and do != "undo" and not (step.get("start") or {}).get("path"):
             out["ok"] = False if do not in ("remind",) else out["ok"]
+        # What changes something waits for a yes, and so does what could be another thing.
+        out["waits"] = out["changes_data"] or (step.get("sure") is False and bool(step.get("others")) and do != "answer")
         return out
+
+    def _before(self, uri: str, ahead: Any) -> Optional[datetime]:
+        """«Dos días antes»: of the date the thing has in the calendar."""
+        if not uri or not isinstance(ahead, dict):
+            return None
+        today = self.now().date()
+        item = next((i for i in self._items(today, today + timedelta(days=400)) if uri in (i.get("uri"), i.get("url"), i.get("thing"))), None)
+        if item is None:
+            return None
+        day, hour = self._when_of(item)
+        at = datetime.combine(day, datetime.strptime(hour or "09:00", "%H:%M").time()) - timedelta(days=float(ahead.get("days") or 0), hours=float(ahead.get("hours") or 0))
+        return at if at > self.now() else None
 
     @staticmethod
     def _moment(value: Any) -> Optional[datetime]:
@@ -444,7 +471,7 @@ class TalkFacet(Facet):
                 parts.append(s["title"][lang])
             elif not s["ok"]:
                 parts.append(s["title"][lang] + (f". {s['detail'][lang]}" if s["detail"][lang] else ""))
-        waiting = [s for s in plan["steps"] if s["changes_data"] and s["ok"]]
+        waiting = [s for s in plan["steps"] if s["waits"] and s["ok"]]
         if waiting:
             named = [re.sub(r"[«»“”]", "", s["title"][lang]) + (f": {s['detail'][lang]}" if s["do"] in ("note", "shopping", "night") and s["detail"][lang] else f", {s['detail'][lang]}" if s["do"] == "remind" else "")
                      for s in waiting[:4]]
@@ -732,8 +759,11 @@ class TalkFacet(Facet):
         if isinstance(other.get("start"), dict):
             return {**step, "with": other, "start": other["start"]}
         before, after = str((step.get("with") or {}).get("uri") or ""), str(other.get("uri") or "")
-        start = json.loads(json.dumps(step.get("start") or {}).replace(json.dumps(before)[1:-1], json.dumps(after)[1:-1])) if before and after else step.get("start")
-        return {**step, "with": other, "start": start}
+        said = json.dumps(step.get("start") or {})
+        start = json.loads(said.replace(json.dumps(before)[1:-1], json.dumps(after)[1:-1])) if before and after else {}
+        if step.get("start") and json.dumps(start) == said:
+            start = {}                                   # nothing in it names the thing: better not done than done to the first one
+        return {**step, "with": other, "start": start, "lost": bool(step.get("start")) and not start}
 
     def _carry_out(self, step: dict[str, Any], plan: dict[str, Any], by: str) -> dict[str, Any]:
         do, name = step["do"], self._named(step.get("with"))
@@ -741,6 +771,8 @@ class TalkFacet(Facet):
             got = self.undo({})
             return {**self._checked(got), "said": two("Deshecho", "Undone")}
         start = step.get("start") if isinstance(step.get("start"), dict) else {}
+        if step.get("lost"):
+            return {"ok": False, "error": two("no sé hacerlo con esa", "I cannot do it with that one")}
         if do in ("open", "look", "row", "ask", "answer") or not start.get("path"):
             return {"ok": True, "page": True, "said": None}          # done by the page itself: it has the window and the thing in front
         body = dict(start.get("body") or {})
@@ -753,7 +785,9 @@ class TalkFacet(Facet):
             return {"ok": False, "error": two("lo de debajo ha cambiado", "what was underneath has changed")}
         back = next((made for pattern, how in BACK if (m := pattern.fullmatch(start["path"])) and (made := how(m, body, got))), None)
         out: dict[str, Any] = {"ok": True, "undo": [{"path": back[0], "body": back[1]}] if back else []}
-        if start["path"] == "/api/materials/convert":
+        if start["path"] in ("/api/materials/convert", "/api/can/start"):
+            if got.get("act") == "ask":                  # Faustus does it: the page opens the conversation
+                return {"ok": True, "page": True, "said": None, "ask": got.get("text") or step["title"][plan["lang"]]}
             out.update(job=got.get("id"), state=got.get("state"), asks=got.get("asks"), title=got.get("title"))
         detail = step["detail"]
         out["said"] = {
@@ -781,7 +815,7 @@ class TalkFacet(Facet):
         app = self.hub.get("cookhoard") or self.hub.get("cook")
         if app is None:
             return {"ok": False, "status": 404, "error": two("Cook no está instalado", "Cook is not installed")}
-        items = [{"name": str(g["name"])[:100], **({"qty": g["qty"]} if isinstance(g.get("qty"), (int, float)) and g["qty"] > 0 else {})} for g in body.get("items") or [] if isinstance(g, dict) and str(g.get("name") or "").strip()]
+        items = [{"name": str(g["name"])[:100], **({"qty": n} if (n := _amount(g.get("qty"))) else {})} for g in body.get("items") or [] if isinstance(g, dict) and str(g.get("name") or "").strip()]
         if not items:
             return {"ok": False, "status": 400, "error": two("No se ha dicho qué comprar", "What to buy is missing")}
         got = self.hub.call_app(app.id, "shopping_add_lines", {"items": items}, caller="hub", agent="talk", timeout=40, reason="Lo ha dicho la persona en voz alta")

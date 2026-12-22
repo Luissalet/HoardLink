@@ -26,7 +26,7 @@ function frame() {
   const now = section(), c = s => `<span class="cuenta ${badges[s.id]?.on ? 'on' : ''}" data-cuenta="${s.id}">${badges[s.id]?.v || ''}</span>`;
   $('#bar').innerHTML = `<a class="logo-a" href="#mesa" aria-label="${tr('Mesa', 'Desk')}">${LOGO}</a><h1 class="solo-m">${esc(tr(...SECTIONS.find(s => s.id === now).name))}</h1><nav class="mz-secc" aria-label="${tr('Secciones', 'Sections')}">${SECTIONS.map(s => `<a href="${s.href}" ${s.id === now ? 'aria-current="page"' : ''}>${esc(tr(...s.name))}${c(s)}</a>`).join('')}</nav>
   <button type="button" class="h-btn hacer" id="hub-global-search">${icon('search')}<span class="crece corta">${tr('Hacer, ir o buscar', 'Do, go or find')}</span><span class="h-tecl">Ctrl K</span></button>
-  <div class="fin"><span id="sphere-slot"></span><button type="button" class="h-btn h-btn-0 h-btn-i solo-m" id="m-search" aria-label="${tr('Buscar', 'Search')}">${icon('search')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-faustus" aria-label="Faustus" title="${tr('Preguntar a Faustus', 'Ask Faustus')}">${icon('ask')}</button><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-theme" aria-label="${tr('Cambiar entre oscuro y claro', 'Switch between dark and light')}" title="${tr('Oscuro o claro', 'Dark or light')}">${icon('theme')}</button><button type="button" class="h-btn h-btn-0 h-btn-s no-m" id="hub-lang" title="Idioma / Language">${lang() === 'es' ? 'EN' : 'ES'}</button><a class="h-btn h-btn-0 h-btn-i no-m" href="#hub/help" aria-label="${tr('Ajustes', 'Settings')}" title="${tr('Ajustes', 'Settings')}">${icon('gear')}</a></div>`;
+  <div class="fin"><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-talk" data-hoard-talk hidden aria-label="${tr('Hablar', 'Talk')}" title="${tr('Mantén pulsado y habla', 'Hold and talk')}">${icon('mic')}</button><span id="sphere-slot"></span><button type="button" class="h-btn h-btn-0 h-btn-i solo-m" id="m-search" aria-label="${tr('Buscar', 'Search')}">${icon('search')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-faustus" aria-label="Faustus" title="${tr('Preguntar a Faustus', 'Ask Faustus')}">${icon('ask')}</button><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-theme" aria-label="${tr('Cambiar entre oscuro y claro', 'Switch between dark and light')}" title="${tr('Oscuro o claro', 'Dark or light')}">${icon('theme')}</button><button type="button" class="h-btn h-btn-0 h-btn-s no-m" id="hub-lang" title="Idioma / Language">${lang() === 'es' ? 'EN' : 'ES'}</button><a class="h-btn h-btn-0 h-btn-i no-m" href="#hub/help" aria-label="${tr('Ajustes', 'Settings')}" title="${tr('Ajustes', 'Settings')}">${icon('gear')}</a></div>`;
   $('#nav-m').innerHTML = ['mesa', 'agenda', 'communication', 'projects'].map(id => { const s = SECTIONS.find(x => x.id === id); return `<a href="${s.href}" ${id === now ? 'aria-current="page"' : ''}>${icon(s.icon)}<span>${esc(tr(...s.name))}</span>${c(s)}</a>`; }).join('') + `<button type="button" id="m-more" ${['map', 'orders', 'apps', 'automation', 'system'].includes(now) ? 'aria-current="page"' : ''}>${icon('more')}<span>${tr('Más', 'More')}</span></button>`;
   $('#hub-faustus').onclick = async e => { const b = e.currentTarget; await loadSystem(); const own = $('.hoard-copilot-toggle'); if (own?.getAttribute('aria-expanded') === 'true') own.click(); else dispatchEvent(new CustomEvent('hoard:copilot-open', {detail: {trigger: b}})); };
   $('#hub-global-search').onclick = $('#m-search').onclick = palette; $('#hub-theme').onclick = () => theme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
@@ -38,6 +38,11 @@ function current() {
   $$('#bar .mz-secc a').forEach((a, i) => SECTIONS[i].id === now ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   $$('#nav-m a').forEach(a => a.getAttribute('href') === SECTIONS.find(s => s.id === now).href ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   ['map', 'orders', 'apps', 'automation', 'system'].includes(now) ? $('#m-more').setAttribute('aria-current', 'page') : $('#m-more').removeAttribute('aria-current');
+}
+/** The microphone, where there is something to listen with. On a phone it is the key of the edge. */
+function hears() {
+  const show = () => window.hoardGestures?.canDictate?.().then(on => { $('#hub-talk').hidden = !on; }, () => {});
+  if (window.hoardGestures?.canDictate) show(); else document.addEventListener('hoard-gestures', show, {once: true});
 }
 // What the older screens put in their own header (the sphere, the mode) moves up here.
 function headerSlots() { const bar = $('#sphere-slot'); for (const n of $$('.top-actions .facet-slot')) bar.append(n); }
@@ -105,7 +110,7 @@ async function orders(yes) { // the page of orders: loaded the first time it is 
 }
 export function boot() {
   window.hubSetTheme = theme;
-  document.documentElement.lang = lang(); frame(); $('#est').onclick = statusClick; Desk.mount($('#mz')); Agenda.mount($('#ag')); here();
+  document.documentElement.lang = lang(); frame(); hears(); $('#est').onclick = statusClick; Desk.mount($('#mz')); Agenda.mount($('#ag')); here();
   addEventListener('hashchange', here); addEventListener('popstate', here);
   on('ordered', n => badge('orders', n));
   on('things jobs night', status); on('machine', () => { clearTimeout(machine.t); machine.t = setTimeout(machine, 400); });
