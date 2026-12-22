@@ -1538,7 +1538,10 @@ export function palette({ things = null, query = '', form = null, into = null, o
     const text = input.value.trim(); const out = way ? [{ id: 'back', group: t('goto'), title: wayText(), detail: wayFrom(), icon: 'previous', keys: BACK_KEYS(), keywords: 'volver atras regresar anterior back return', weight: on.length ? -1 : 20, run: goBack }] : []; const one = on.length === 1 ? on[0] : null; const movable = on.filter((x) => x.uri || x.path || x.text || x.url);
     if (only) return only;
     const said = new Set(plans.map((p) => p.id + (p.into?.uri || '')));
-    plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length && (!p.with || p.guessed || on.some((x) => x.uri === p.with.uri)) ? on : null }), always: true, weight: 62 - i * 3 }));
+    // Words that only name something («factura») ask for it: it goes first, and what can be done with it after.
+    const asked = plain(text).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2); const first = !on.length && found[0] && !found[0].deep ? plain(allWords(found[0].title)) : '';
+    const naming = asked.length > 0 && asked.every((w) => first.includes(w.replace(/e?s$/, '')));
+    plans.forEach((p, i) => out.push({ ...planRow(p, { things: on.length && (!p.with || p.guessed || on.some((x) => x.uri === p.with.uri)) ? on : null }), always: true, weight: naming ? 6 - i : 62 - i * 3 }));
     // Two of the same kind are mostly there to be compared: it goes first.
     const pair = on.length === 2 && on.every((x) => x.uri || x.text) && { id: 'compare', title: t('compare'), detail: on.map((x) => x.title).filter(Boolean).join(', '), icon: 'compare', weight: 9, keywords: 'comparar diferencias cambios antes despues compare diff changes before after', run: () => compareThings(...on) };
     const sort = (x) => x.type || (x.kind ? `${x.app}/${x.kind}` : ''); const alike = pair && sort(on[0]) && sort(on[0]) === sort(on[1]); if (alike) out.push({ ...pair, group: lang() === 'es' ? 'Con las dos' : 'With both' });

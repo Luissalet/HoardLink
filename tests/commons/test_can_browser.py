@@ -38,6 +38,19 @@ def test_a_sentence_and_enter_start_it(world):  # noqa: F811
     assert next(b for p, b in world.asked if p == "/api/materials/convert") | {"lang": ""} == {"uri": "hoard://writer/map/3", "to": "mesh", "route": "r7", "lang": ""}
 
 
+def test_the_thing_that_is_named_goes_before_what_can_be_done_with_it(world):  # noqa: F811
+    page = world.page
+    world.can = lambda path, body: {"ok": True, "plans": [plan("r7", "Recorta la imagen para imprimirla")]}
+    first = "(t) => document.querySelector('hoard-gestures').shadowRoot.querySelector('.h-paleta .h-fila b')?.textContent.startsWith(t)"
+    open_palette(page, "capítulos")
+    page.wait_for_function(first, arg="Capítulo 7")
+    page.wait_for_function("document.querySelector('hoard-gestures').shadowRoot.querySelector('.h-paleta').textContent.includes('Recorta')")
+    assert titles(page)[0] == "Capítulo 7"
+    page.keyboard.press("Escape")
+    open_palette(page, "imprimir el capítulo")
+    page.wait_for_function(first, arg="Recorta")
+
+
 def test_when_the_thing_was_not_said_it_asks_which(world):  # noqa: F811
     page = world.page
     others = [{"uri": "hoard://writer/map/4", "title": "Plano de la casa", "type": "image", "app": "writer"}]

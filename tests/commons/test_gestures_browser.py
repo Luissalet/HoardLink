@@ -70,7 +70,7 @@ class World:
             if path == "/api/materials/convert" and body.get("to") == "card" and not body.get("args"):
                 return send({"ok": True, "id": None, "state": "needs_input", "route": "r9", "asks": [{"arg": "deck", "label": {"es": "Mazo", "en": "Deck"}, "required": True}]})
             if path == "/api/find":
-                return send({"ok": True, "meaning": "ready", "things": [FOUND] if "carta" in body["q"] else []})
+                return send({"ok": True, "meaning": "ready", "things": [FOUND] if "carta" in body["q"] or "capítulo" in body["q"] else []})
             if path == "/api/materials/convert":
                 return send({"ok": True, "id": "m1", "state": "running", "title": "La casa → Presentación"})
             return send({"ok": True, "items": self.tray, "groups": []})

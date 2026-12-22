@@ -116,7 +116,8 @@ The Hub finds `<kind>_delete` by itself; an app that deletes in another way says
 
 ## On screen
 
-- **Ctrl K**, in every app (`gestures.js`): what the sentence asks for comes first and Enter starts it; with something
+- **Ctrl K**, in every app (`gestures.js`): what the sentence asks for comes first and Enter starts it (words that only name something ask for it:
+  the thing goes first and what can be done with it after); with something
   selected, what can be done with it in groups by what one gets.
 - **What I can do** (`#hub/can`, in Apps): the same with a sentence, what is new to try where it is told, and everything there is.
 - **The Desk**: one line while there is something new that has not been looked at. Block for the modes: `news`.
