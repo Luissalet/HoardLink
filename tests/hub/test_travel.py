@@ -130,6 +130,27 @@ def test_undoing_a_settle_that_did_not_start_leaves_everything(tmp_path):
     assert (tmp_path / "root" / "a").read_text() == "old"
 
 
+def test_a_path_of_windows_has_no_limit():
+    assert carry.unlimited("E:\\Hoards\\data/a", windows=True) == "\\\\?\\E:\\Hoards\\data\\a"
+    assert carry.unlimited("\\\\?\\E:\\x", windows=True) == "\\\\?\\E:\\x" and carry.unlimited("/home/x", windows=False) == "/home/x"
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="looks at who has the file open")
+def test_a_page_store_that_somebody_has_open_is_noticed(tmp_path):
+    store = tmp_path / "IndexedDB/http_127.0.0.1_5174.indexeddb.leveldb"
+    store.mkdir(parents=True)
+    for name in ("LOCK", "CURRENT", "000003.log"):
+        (store / name).write_bytes(b"")
+    assert carry.in_use(tmp_path) == []
+    holder = subprocess.Popen([sys.executable, "-c", "import sys,time; f = open(sys.argv[1]); print(1, flush=True); time.sleep(30)", str(store / "LOCK")], stdout=subprocess.PIPE)
+    try:
+        holder.stdout.readline()
+        assert carry.in_use(tmp_path) == ["IndexedDB/http_127.0.0.1_5174.indexeddb.leveldb/LOCK"]
+    finally:
+        holder.kill()
+        holder.wait()
+
+
 def test_names_that_windows_cannot_hold():
     assert carry.portable("notes/a:b?.md") == "notes/a%3Ab%3F.md" and carry.portable("con.txt") == "_con.txt" and carry.portable("ok/ñ 1.md") == "ok/ñ 1.md"
 

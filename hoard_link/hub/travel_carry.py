@@ -19,6 +19,7 @@ from __future__ import annotations
 import fnmatch
 import hashlib
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -78,10 +79,17 @@ def checksum(path: str | Path) -> str:
     return digest.hexdigest()
 
 
+def unlimited(path: str | Path, windows: bool = os.name == "nt") -> str:
+    """The spelling of a path that Windows does not cut at 260 characters. Without it a longer file is not even seen: the walk
+    names it, looking at it says that it does not exist, and it would be left behind without a word."""
+    text = str(path)
+    return text if not windows or text.startswith("\\\\") else "\\\\?\\" + ntpath.abspath(text)
+
+
 def manifest(root: str | Path, patterns: Iterable[str] = (), *, known: Optional[Manifest] = None) -> Manifest:
     """``{relative path: [size, mtime_ns, checksum?]}``. ``known`` is an earlier manifest of the same folder: a database whose
     size and date have not changed since keeps its checksum (only for folders nobody writes to)."""
-    base, patterns, out = str(root), [*ALWAYS_LEFT, *patterns], {}
+    base, patterns, out = unlimited(root), [*ALWAYS_LEFT, *patterns], {}
     for folder, dirs, files in os.walk(base):
         where = os.path.relpath(folder, base).replace(os.sep, "/")
         prefix = "" if where == "." else where + "/"
@@ -166,7 +174,7 @@ def send_files(root: str | Path, files: list[str], out: IO[bytes], progress: Opt
     """Stream ``files``; returns the bytes sent. Ends with an error if one of them changes while it is read."""
     sent = 0
     for rel in files:
-        path = os.path.join(str(root), *rel.split("/"))
+        path = os.path.join(unlimited(root), *rel.split("/"))
         with open(path, "rb") as fh:
             st = os.fstat(fh.fileno())
             put_message(out, {"file": rel, "size": st.st_size, "mtime": st.st_mtime_ns})
@@ -206,7 +214,7 @@ def portable(rel: str) -> str:
 def _inside(base: Path, rel: str) -> Path:
     if not rel or rel.startswith("/") or ".." in rel.split("/") or re.match(r"^[A-Za-z]:", rel) and os.name == "nt":
         raise CarryError(f"unexpected file name / nombre de fichero inesperado: {rel}")
-    return base.joinpath(*rel.split("/"))
+    return Path(unlimited(base)).joinpath(*rel.split("/"))
 
 
 def receive_files(root: str | Path, stream: IO[bytes], progress: Optional[Callable[[int], None]] = None, *,
@@ -359,9 +367,9 @@ def unsettle(root: str | Path, kept: str | Path, files: list[str], gone: list[st
 # ============================================================================================ databases of a stopped app
 def databases(root: str | Path, patterns: Iterable[str] = ()) -> list[str]:
     """The files that really are SQLite databases, whatever their name."""
-    out, patterns = [], [*ALWAYS_LEFT, *patterns]
-    for folder, dirs, files in os.walk(str(root)):
-        where = os.path.relpath(folder, str(root)).replace(os.sep, "/")
+    out, patterns, base = [], [*ALWAYS_LEFT, *patterns], unlimited(root)
+    for folder, dirs, files in os.walk(base):
+        where = os.path.relpath(folder, base).replace(os.sep, "/")
         prefix = "" if where == "." else where + "/"
         dirs[:] = [d for d in dirs if not left_out(prefix + d, patterns) and not os.path.islink(os.path.join(folder, d))]
         for name in files:
@@ -377,7 +385,7 @@ def databases(root: str | Path, patterns: Iterable[str] = ()) -> list[str]:
 
 
 def _connect(path: str | Path, mode: str) -> sqlite3.Connection:
-    where = Path(path).resolve().as_posix().replace("%", "%25").replace("?", "%3f").replace("#", "%23")
+    where = Path(str(path).removeprefix("\\\\?\\")).resolve().as_posix().replace("%", "%25").replace("?", "%3f").replace("#", "%23")
     return sqlite3.connect(f"file:{'' if where.startswith('/') else '/'}{where}?mode={mode}", uri=True, timeout=5)
 
 
@@ -424,7 +432,7 @@ def check_databases(root: str | Path, only: Optional[Iterable[str]] = None, patt
 
 def in_use(root: str | Path, patterns: Iterable[str] = ()) -> list[str]:
     """Databases of ``root`` that some process has open now (the app did not close, or another program reads them)."""
-    names = databases(root, patterns)
+    names = [*databases(root, patterns), *_browser_stores(root, patterns)]
     if sys.platform == "win32":
         return [rel for rel in names if _held_windows(str(_inside(Path(root), rel)))]
     paths, held = {os.path.realpath(_inside(Path(root), rel)): rel for rel in names}, set()
@@ -439,6 +447,19 @@ def in_use(root: str | Path, patterns: Iterable[str] = ()) -> list[str]:
     return sorted(held)
 
 
+def _browser_stores(root: str | Path, patterns: Iterable[str]) -> list[str]:
+    """The lock of each LevelDB folder: what a desktop app keeps in its page (Writer's books) lives there, and whoever has it
+    open holds that file."""
+    out, patterns, base = [], [*ALWAYS_LEFT, *patterns], unlimited(root)
+    for folder, dirs, files in os.walk(base):
+        where = os.path.relpath(folder, base).replace(os.sep, "/")
+        prefix = "" if where == "." else where + "/"
+        dirs[:] = [d for d in dirs if not left_out(prefix + d, patterns) and not os.path.islink(os.path.join(folder, d))]
+        if "LOCK" in files and "CURRENT" in files:
+            out.append(prefix + "LOCK")
+    return out
+
+
 def _held_windows(path: str) -> bool:
     """Open it asking for nobody else to have it open; refused while somebody has. Nothing is changed."""
     import ctypes
@@ -448,7 +469,7 @@ def _held_windows(path: str) -> bool:
     api.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD, wintypes.DWORD,
                                 wintypes.HANDLE]
     api.CreateFileW.restype = wintypes.HANDLE
-    handle = api.CreateFileW("\\\\?\\" + os.path.abspath(path), 0x80000000, 0, None, 3, 0x80, None)
+    handle = api.CreateFileW(unlimited(path), 0x80000000, 0, None, 3, 0x80, None)
     if handle in (None, wintypes.HANDLE(-1).value):
         return ctypes.get_last_error() in (32, 33)
     api.CloseHandle.argtypes = [wintypes.HANDLE]

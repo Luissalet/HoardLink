@@ -19,9 +19,9 @@ from pathlib import Path
 from typing import Any, Iterable, Optional
 
 if __package__:
-    from .travel_carry import checksum, database_of, databases, left_out, read_json, replace, ALWAYS_LEFT, PART, _connect
+    from .travel_carry import checksum, database_of, databases, left_out, read_json, replace, unlimited, ALWAYS_LEFT, PART, _connect
 else:
-    from travel_carry import checksum, database_of, databases, left_out, read_json, replace, ALWAYS_LEFT, PART, _connect
+    from travel_carry import checksum, database_of, databases, left_out, read_json, replace, unlimited, ALWAYS_LEFT, PART, _connect
 
 LARGEST_TEXT = 8 << 20
 _STRING = r'"((?:[^"\\]|\\.)*)"'
@@ -246,7 +246,7 @@ def as_it_left(listing: dict[str, list], root: str | Path, record: Optional[dict
 
 def write_back(root: str | Path, record: dict[str, Any], files: Iterable[str]) -> dict[str, int]:
     """On the PC, over the files that came back and still wait apart. Returns how many values were put back per file."""
-    base, paths, done = Path(root), Paths(record.get("pairs") or []), {}
+    base, paths, done = Path(unlimited(root)), Paths(record.get("pairs") or []), {}
     known = record.get("files") or {}
     for rel in files:
         path = base.joinpath(*rel.split("/"))

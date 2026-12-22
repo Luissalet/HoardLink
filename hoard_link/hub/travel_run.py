@@ -366,11 +366,12 @@ class Trip:
 
     @staticmethod
     def _close_window(item: dict[str, Any]) -> None:
-        """Ask its window to close, as the person would, so it saves what it was doing; never by force."""
+        """Ask its window to close, as the person would, so it saves what it was doing; never by force. The window can belong to
+        a child of the process that the Hub started."""
         if os.name != "nt":
             return
         from . import procs
-        run_hidden(["taskkill", "/PID", str(item["pid"])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
+        run_hidden(["taskkill", "/T", "/PID", str(item["pid"])], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
         for _ in range(60):
             if not procs.pid_running(int(item["pid"])):
                 return
