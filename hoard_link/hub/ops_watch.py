@@ -69,10 +69,12 @@ def backup_warnings(store: Any, inventory: dict[str, Any], now: float) -> list[d
 
 
 class OpsWatch:
-    def __init__(self, hub: Any, clock: Callable[[], float], notify: Callable[[dict[str, Any]], None]):
+    def __init__(self, hub: Any, clock: Callable[[], float], notify: Callable[[dict[str, Any]], None],
+                 settle: Callable[[set[tuple[str, str]]], None] = lambda active: None):
         self.hub = hub
         self.clock = clock
         self.notify = notify
+        self.settle = settle            # told what is still so after each look: the notice of what is not leaves
         self.warnings: list[dict[str, Any]] = []
         self._active: set[tuple[str, str]] = set()
         self._stop = threading.Event()
@@ -112,6 +114,7 @@ class OpsWatch:
                 self.notify(warning)
             active.add(key)
         self._active = active
+        self.settle(active)
 
     def _run(self) -> None:
         while not self._stop.is_set():

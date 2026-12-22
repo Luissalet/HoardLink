@@ -566,6 +566,12 @@ def test_no_fault_for_the_backups_somebody_turned_off(tmp_path, monkeypatch):
         job = hub.jobs.add({"name": "Nightly", "at": "04:00", "enabled": False, **copy})["job"]
         rule = hub.rules.add({"name": "On stop", "when": {"type": "hub.app.stopped"}, "enabled": False, **copy})["rule"]
         assert codes() == {"disk_low"}                                       # off on purpose: the page of the backups says it, and only there
+        home, notify = hub.facet("today_home"), hub.facet("notify")
+        for warning in ({"code": "backup_stale"}, {"code": "disk_low", "volume": "/"}):
+            home._notify_ops(warning)
+        home._settle_ops({("disk_low", "/")})                                # and the notice it left is over too
+        assert notify.query("SELECT dedupe_key, closed_how FROM notifications WHERE grp = 'operations' ORDER BY id", ()) == [
+            ("operations:backup_stale:", "resolved"), ("operations:disk_low:/", "")]
         assert http(f"{hub.config.url}/api/backups", headers=ui_headers(hub))[1]["automatic_off"] is True
         assert hub.jobs.update(job["id"], {"enabled": True})["ok"]
         assert {"backup_stale", "backup_same_disk"} <= codes()
@@ -583,12 +589,14 @@ def test_operations_notifies_once_per_episode(monkeypatch):
     monkeypatch.setattr(ops_watch, "backup_warnings", lambda *args: current.copy())
     hub = SimpleNamespace(backup_source_inventory=lambda: {}, backups=None, facet=lambda _: None,
                           config=SimpleNamespace(jobs_enabled=True, isolated=False))
-    watch = ops_watch.OpsWatch(hub, lambda: 0, seen.append)
+    settled = []
+    watch = ops_watch.OpsWatch(hub, lambda: 0, seen.append, settled.append)
     watch.check()
     watch.check()
-    assert seen == current
+    assert seen == current and settled == [{("backup_stale", "")}] * 2
     current.clear()
     watch.check()
+    assert settled[-1] == set()
     current.append({"code": "backup_stale"})
     watch.check()
     assert seen == current * 2

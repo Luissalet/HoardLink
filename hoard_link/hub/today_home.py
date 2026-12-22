@@ -214,7 +214,7 @@ class TodayHomeFacet(Facet):
         self.last_good_keep_s = LAST_GOOD_KEEP_S
         self._last_good: dict[str, tuple[float, dict[str, Any]]] = {}     # block (memory: per period) -> (time, answer)
 
-        self._ops = OpsWatch(hub, lambda: self.clock(), self._notify_ops)
+        self._ops = OpsWatch(hub, lambda: self.clock(), self._notify_ops, self._settle_ops)
         self.path = os.path.join(hub.config.data_dir, FILE_NAME)
         self._store = self._load()
 
@@ -446,6 +446,17 @@ class TodayHomeFacet(Facet):
             # The key outlives a restart of the Hub: the same standing warning is not a new one each time it starts.
             notify.send(text.get(lang, text["es"]), warning.get("volume") or "", group="operations", channels_override=[],
                         dedupe_key=f"operations:{warning['code']}:{warning.get('volume') or ''}")
+
+    def _settle_ops(self, active: set[tuple[str, str]]) -> None:
+        """The notice of a warning that is no longer so does not go on waiting: a disk with room again, a backup made, or
+        the backups turned off. A late refresh is not settled here: the panel that knows may not have answered yet."""
+        notify = self._facet("notify")
+        if notify is None:
+            return
+        still = {f"operations:{code}:{volume or ''}" for code, volume in active}
+        waiting = notify.query("SELECT id, dedupe_key FROM notifications WHERE closed_ts IS NULL AND "
+                               "(dedupe_key LIKE 'operations:backup%' OR dedupe_key LIKE 'operations:disk%')", ())
+        notify.close_notices([row[0] for row in waiting if row[1] not in still], "resolved", self.clock())
 
     def warm(self) -> None:
         """Start reading the memory panel's report in the background (one read at a time); returns at once."""
