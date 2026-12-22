@@ -25,6 +25,11 @@ _LISTED = re.compile(r"(?:Enlaces|Links):\s*(?:\[\[[^\]]*\]\][,;\s]*)+", re.IGNO
 _OUT = tuple(re.compile(p, re.IGNORECASE | re.MULTILINE) for p in (
     r"\(?hoard://[^\s)\]]+\)?", r"#{1,6}\s*(?:Relations|Relaciones|Links|Enlaces|Observations|Observaciones)\b", r"\*\([^)*]*\)?\*?",
     r"(?:^|(?<=\s))#{1,6}\s+", r"\*\*|__|`+", r"\(\s*\)|\[\s*\]", r"[⭐📌]"))
+#: The head of a note as its file has it, and what is left of one when the piece begins half way.
+_HEAD = re.compile(r"^.{0,400}?\b(?:hub_key|permalink|aliases|tags):.*?(?:\s---\s|$)|^\S*\"?\s*---\s+", re.IGNORECASE | re.DOTALL)
+_KEYS = re.compile(r"\b(?:tags|date|created|updated|hub_key|permalink|aliases|id|type|source):\s*(?:\[[^\]]*\]|\"[^\"]*\"?|\S+)", re.IGNORECASE)
+_WEB = re.compile(r"\]?\(?https?://(?:www\.)?([^/\s)]+)[^\s)]*\)?")
+_CODE = re.compile(r"[a-z0-9]+(?:_[a-z0-9]+)+")
 _LINKS = ((re.compile(r"\[\[[^\]|]+\|([^\]]+)\]\]"), r"\1"), (re.compile(r"\[\[([^\]]+)\]\]"), r"\1"), (re.compile(r"!?\[([^\]]*)\]\([^)\s]*\)?"), r"\1"))
 _NOBODY = frozenset({"", "capture", "document", "note", "untitled", "sin titulo", "entity", "concept", "text", "page", "item"})
 
@@ -33,8 +38,12 @@ def readable(text: Any) -> str:
     """The words, without what the memory writes for itself."""
     said = re.sub(r"(^|\[\[|\s)identity\s+(?=\S)", r"\1", str(text or ""), flags=re.IGNORECASE)
     said = _LISTED.sub(" ", _FROM.sub(" ", said))
+    if _KEYS.search(said) and "hub_key" in said or re.match(r"\S*\"?\s*---\s", said):
+        said = _KEYS.sub(" ", _HEAD.sub(" ", said) if "---" in said else said)
+        said = re.sub(r"^\s*\d{4}-\d\d-\d\dT[\d:.+Z-]+", " ", said)
     for shape, put in _LINKS:
         said = shape.sub(put, said)
+    said = _WEB.sub(r" \1 ", said)
     for shape in _OUT:
         said = shape.sub(" ", said)
     said = _IDS.sub(" ", said)
@@ -52,11 +61,11 @@ def about(*texts: Any) -> str:
 
 def title_of(title: Any, text: Any, uri: str = "") -> str:
     """A name a person knows it by; without one, how its text begins."""
-    said = re.sub(r"^\d+\.\s+", "", readable(title))
+    said = re.sub(r"^(?:\d+\.\s+|\d+\s*\|\s*)", "", readable(title))
     if fold(said) not in _NOBODY and said != uri.rsplit("/", 1)[-1]:
         return said
-    begins = re.sub(r"^\d+\.\s+", "", readable(text))
-    first = re.split(r"\s·\s|\s—\s|(?<=[.!?])\s", begins, maxsplit=1)[0]
+    begins = re.sub(r"^(?:\d+\.\s+|\d+\s*\|\s*)", "", readable(text))
+    first = re.split(r"\s·\s|\s—\s|\s\|\s|(?<=[.!?])\s", begins, maxsplit=1)[0]
     return first if len(first) <= 90 else first[:90].rsplit(" ", 1)[0] + "…"
 
 
@@ -82,36 +91,52 @@ def enough(asked: Asked, *texts: Any) -> bool:
     return has >= ENOUGH * sum(t.weight for t in terms)
 
 
-def _number(uri: str) -> str:
-    end = re.search(r"(\d+)$", uri)
-    return end[1] if end else ""
+def address(uri: str) -> str:
+    """The one address of a thing that the memory also calls ``document/<kind>-<number>``."""
+    kept = re.fullmatch(r"hoard://([^/]+)/document/([a-z]+)-(\d+)", uri)
+    uri = f"hoard://{kept[1]}/{kept[2]}/{kept[3]}" if kept else uri
+    return uri.replace("hoard://darwin/capture/", "hoard://darwin/source/")
+
+
+def _name(title: str) -> str:
+    return re.sub(r"[\W_]+", " ", re.sub(r"\.(?:docx?|pdf|md|txt|html?|pptx?)$", "", re.sub(r"^(?:enlace|link):\s*", "", fold(title)))).strip()
+
+
+def _same(a: str, b: str) -> bool:
+    """Two names of the same: one is the other with something around it."""
+    short, long = sorted((a, b), key=len)
+    return a == b or len(short) > 24 and short in long
 
 
 def tell(hits: Iterable[dict[str, Any]], asked: Asked, shown: Iterable[dict[str, Any]], limit: int = 5) -> list[dict[str, Any]]:
     """What of ``hits`` (:func:`search.mopple_hits`) is worth saying below ``shown`` (rows with uri, app and title): each once.
     ``of`` is there when the row stands for the thing the memory speaks of, which whoever calls has to know."""
-    hits, seen, names = list(hits), [(r["uri"], r.get("app") or "", fold(r.get("title") or "")) for r in shown], {}
+    hits, names = list(hits), {}
+    seen = [(address(r["uri"]), r.get("app") or "", _name(r.get("title") or "")) for r in shown]
+    pieces: set[str] = set()
     for h in hits:
         if h.get("app") in OWN and (of := about(h.get("title"), h.get("snippet"))):
-            names.setdefault(fold(readable(h.get("title"))), of)
+            names.setdefault(_name(readable(h.get("title"))), of)
     out: list[dict[str, Any]] = []
     for h in hits:
         app, uri = str(h.get("app") or ""), str(h.get("ref") or h.get("uri") or h.get("id") or "")
         text = readable(h.get("snippet"))
         title = title_of(h.get("title"), h.get("snippet"), uri)
-        of = (about(h.get("title"), h.get("snippet")) or names.get(fold(title), "")) if app in OWN else ""
-        uri, app = of or uri, of.split("/")[2] if of else app
-        name, number = fold(title), _number(uri)
-        more = fold(text).replace(name, "", 1).strip(" .,:;…-")
-        if not uri or not title or (app in OWN or h.get("kind") in ("entity", "gap")) and len(more) < 12:
-            continue                                                    # only a name: it says nothing
-        if any(u == uri or a == app and (t == name or number and _number(u) == number and (t in fold(text) or name in t)) for u, a, t in seen):
+        name = _name(title)
+        of = (about(h.get("title"), h.get("snippet")) or names.get(name, "")) if app in OWN else ""
+        uri, app = (of, of.split("/")[2]) if of else (address(uri), app)
+        more, piece = _name(text).replace(name, "", 1).strip(), _name(text)[:80]
+        if not uri or not name or _CODE.fullmatch(title) or (app in OWN or h.get("kind") == "entity") and len(more) < 12:
+            continue                                                    # a name with nothing under it, or the name of a tool
+        if any(u == uri or a == app and _same(t, name) for u, a, t in seen) or len(piece) > 40 and piece in pieces:
             continue
         if not enough(asked, title, text, " ".join(h.get("matched_words") or [])):
             continue
         seen.append((uri, app, name))
-        out.append({"uri": uri, "app": app, "kind": h.get("kind") or "", "title": title, "locator": "" if of else h.get("locator") or "", "updated": h.get("date") or None,
-                    "found": marked(text, asked), "memory": True, "own": app in OWN, **({"of": True} if of else {"open": h.get("open") or {}})})
+        pieces.add(piece)
+        out.append({"uri": uri, "app": app, "kind": uri.split("/")[3] if uri.count("/") > 3 else h.get("kind") or "", "title": title, "locator": "" if of or uri != str(h.get("ref") or uri) else h.get("locator") or "",
+                    "updated": h.get("date") or None, "found": marked(text if len(more) >= 3 else "", asked), "memory": True, "own": app in OWN,
+                    **({"of": True} if of else {"open": h.get("open") or {}} if uri == h.get("ref") else {})})
         if len(out) >= limit:
             break
     return out

@@ -49,7 +49,7 @@ WAKE_S, VISIT_S = 1200.0, 120.0 # now and then one app that sleeps is woken, for
 MEMORY_S = 120.0
 MEMORY_URIS_S = 7 * 86400.0
 SURE, NEAR = 0.65, 0.08        # :meth:`FindFacet.which`: good enough by itself, and too close to the next to choose
-FEW = 0.4
+FEW, PART = 0.4, 0.6
 NAMED = 0.85                    # this much of what was asked is in the title: the phrase is the name of that thing
 #: Formats whose text says it all, best first.
 READABLE = ("text/markdown", "page/markdown", "recipe/markdown", "document/md", "text/plain", "document/txt", "text/srt", "text/vtt", "text/html", "page/html", "code/text")
@@ -562,6 +562,8 @@ class FindFacet(Facet):
         got = self.index.search(asked, vector, limit=max(1, min(100, int(limit or 12))), today=today, types=types, apps=apps, since=since, until=until, people=self._relations())
         # Less than this of what was asked, and nothing like it in meaning: a word in common is not an answer.
         got["hits"] = [h for h in got["hits"] if not asked.terms or h["words"] >= FEW or h["meaning"] >= 0.45]
+        if asked.terms and got["hits"] and max(max(h["words"], h["meaning"]) for h in got["hits"]) < PART:
+            got["hits"] = got["hits"][:3]                               # only a part of what was asked, and in many: the best will do
         things = self._dress(got["hits"])
         return {"ok": True, "q": asked.text, "things": things, "named": self._clear(things) and got["hits"][0]["words"] >= NAMED,
                 "understood": self._understood(asked), "meaning": self._meaning_state(ready),
@@ -583,7 +585,7 @@ class FindFacet(Facet):
             if row.pop("of", False) and not kept:
                 continue                                                # it speaks of something that its app no longer has
             known = (self.materials.registry().kinds.get((row["app"], row["kind"])) if self.materials is not None else None) or {}
-            rows.append({**row, **{k: v for k, v in (kept[0] if kept else {}).items() if v}, "app_name": names.get(row["app"], ""),
+            rows.append({**row, **{k: v for k, v in (kept[0] if kept else {}).items() if v}, **({"here": True} if kept else {}), "app_name": names.get(row["app"], ""),
                          "type": (kept[0]["type"] if kept else "") or known.get("type") or MEMORY_TYPES.get(row["kind"]) or "text"})
         return {"ok": bool(got.get("ok")), "q": text, "things": rows, "memory": got.get("memory"), "total": got.get("total"), "apps": (got.get("facets") or {}).get("apps") or [],
                 **{k: got[k] for k in ("error", "code") if got.get(k)}}

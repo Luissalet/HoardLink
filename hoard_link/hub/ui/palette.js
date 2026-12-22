@@ -230,7 +230,7 @@
     const memory = q.length >= MEMORY_MIN && !actions && window.HubOpenUri ? await recallEverywhere(q, signal).catch(error => { if (error?.name === 'AbortError') throw error; return {ok: false}; }) : null;
     const recents = recent(), saved = recentHits(), central = tr('En la memoria', 'In the memory');
     const all = [...pinnedCommands(typed), ...savedSearchCommands(typed), ...(typed ? [] : recents.filter(id => saved[id]).map(id => hitCommand(saved[id], central))), ...pages(), ...projectCommands(),
-      ...appCommands().filter(cmd => !cmd.id.startsWith('open:') || cmd.app.state !== 'running'), ...globalActions(), ...(window.HubPaletteSources || []).flatMap(source => source()), ...(memory?.hits || []).map(hit => ({...hitCommand(hit, central), below: true}))];
+      ...appCommands().filter(cmd => !cmd.id.startsWith('open:') || cmd.app.state !== 'running'), ...globalActions(), ...(window.HubPaletteSources || []).flatMap(source => source()), ...(memory?.hits || []).map(hit => ({...hitCommand(hit, hit.here ? tr('Encontrado', 'Found') : central), below: true}))];
     // The words are matched there without the «>».
     const lead = text.startsWith('>') ? words(q) : null;
     const out = all.filter(cmd => !lead || cmd.mode !== 'go' && lead.every(w => fold([cmd.title, cmd.detail, cmd.keywords, cmd.group].join(' ')).includes(w)))
