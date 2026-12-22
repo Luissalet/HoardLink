@@ -960,6 +960,15 @@ class HoardCompare extends HTMLElement {
   attributeChangedCallback(name, before, after) { if (before === after || !this.isConnected) return; if (name === 'before' || name === 'after') this.#data = null; this.#go(); }
   set data(value) { this.#data = value; if (this.isConnected) this.#go(); }
   get data() { return this.#data; }
+  // every element has methods called `before` and `after`, so a framework that looks for a property of that name gives the two versions here
+  set before(value) { this.#side('before', value); }
+  get before() { return (...nodes) => Element.prototype.before.apply(this, nodes); }
+  set after(value) { this.#side('after', value); }
+  get after() { return (...nodes) => Element.prototype.after.apply(this, nodes); }
+  #side(name, value) {
+    if (value === undefined || typeof value === 'function') return; if (typeof value === 'string' && /^hoard:/i.test(value)) { this.setAttribute(name, value); return; }
+    const other = name === 'before' ? 'after' : 'before'; this.#data = { [other]: this.getAttribute(other), ...this.#data, [name]: value }; if (this.isConnected) this.#go();
+  }
   get result() { return this.#view?.result || null; }
   get merged() { return this.#view ? this.#view.merged : null; }
   next() { return this.#view?.next(); }
@@ -1426,11 +1435,12 @@ function take(route, things, into) {
 // The Hub joins a sentence («imprimir el mapa de mi novela»), or a thing, with what every app declares, and answers with
 // plans: what it does, with which thing of the person, through which apps (docs/commons/can.md).
 
-const plansFor = (text, uri, signal, limit = 4) => ask('/api/can', { method: 'POST', body: { q: text, limit, ...(uri ? { uri } : {}) }, signal }).then((d) => (d.plans || []).filter((p) => p.sure));
+const plansFor = (text, uri, signal, limit = 4) => ask('/api/can', { method: 'POST', body: { q: text, limit, ...(uri ? { uri } : {}) }, signal }).then((d) => (d.plans || []).filter((p) => p.sure).map((p) => ({ ...p, q: text })));
 const appsIn = (p) => (p.apps || []).map((a) => names[a.id] || shortName(a.name) || appName(a.id)).join(', ');
 /** Start a plan. Which thing, when it was not said, and what only the person knows are asked first. */
 export async function begin(p, { things = null, into = p.into, args = null } = {}) {
   const list = things || (p.with ? [asThing(p.with)] : p.loose ? [asThing(p.loose)] : []); const asks = p.asks || [];
+  if (p.q && p.key) { ask('/api/can/chose', { method: 'POST', body: { q: p.q, key: p.key } }).catch(() => {}); p = { ...p, q: '' }; }      // the next time it is said, this goes first
   if (p.act === 'convert') { const route = { id: p.id.replace(/^route:/, ''), to: p.gives, to_label: p.gives_label, does: p.does, asks }; take(route, list, into?.uri); return; }
   if (p.act === 'ask') { askFaustus(list, p.text || both(p.does)); return; }
   if (p.act === 'shortcut') { shortcut(p.id.replace(/^shortcuts:/, ''), list, p.does); return; }
@@ -1597,6 +1607,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     else if ((key === 'home' || key === 'end') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); moved = stepped = true; if (rows.length) active = key === 'home' ? 0 : rows.length - 1; marker(); }
     else if (key === 'tab') { e.preventDefault(); const starts = rows.map((r, i) => (i === 0 || groupOf(rows[i - 1]) !== groupOf(r) ? i : -1)).filter((i) => i >= 0); if (!starts.length) return; const now = starts.filter((i) => i <= active).length - 1; active = starts[(now + (e.shiftKey ? -1 : 1) + starts.length) % starts.length]; moved = true; marker(); }
     else if (key === 'enter') { e.preventDefault(); pick(active, e.shiftKey); }
+    else if (key === ' ' && !input.value && !stepped && on.length === 1 && !e.altKey) { e.preventDefault(); if (!e.repeat) preview(on[0]); }                    // nothing written yet: Space looks at what is in front
     else if (key === ' ' && (e.altKey || stepped) && rows[active]?.thing) { e.preventDefault(); if (!e.repeat) preview(rows[active].thing); }              // the arrows left the text: Space looks
     else if (key === 'backspace' && !input.value && on.length) drop();
     else if (e.target !== input && key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) input.focus();
