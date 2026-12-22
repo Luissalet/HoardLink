@@ -163,7 +163,7 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
         if names_nothing(written[words].most_common(1)[0][0], billed) or sum(
                 len(words) > 1 or subject(str(r.get("title") or ""), words[0]) for r in rows_) < .5 * len(rows_):      # «resuelto», a shop: they share it and it names nothing
             continue
-        if len(words) == 1 and sum(with_article(str(r.get("title") or ""), words[0]) for r in rows_) < .25 * len(rows_):       # «Luis», «Draw»: a word alone is the name of something when it has its article
+        if len(words) == 1 and sum(with_article(str(r.get("title") or ""), words[0]) for r in rows_) < .25 * len(rows_):       # «Pablo», «Draw»: a word alone is the name of something when it has its article
             continue
         rows_ = _together(rows_, day_of)
         apps = {(r["app"], r["kind"]) for r in rows_}
