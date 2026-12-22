@@ -537,11 +537,11 @@ class LiveMapFacet(Facet):
                 held.append({"u": r["uri"], "x": r["title"], "w": r["type"], "t": _epoch(r["updated"]), "v": r["revision"], **({"r": looks[r["uri"]]} if r["uri"] in looks else {})})
         return {"recent": recent, "count": count}
 
-    def _faustus(self, method: str, path: str, body: Any = None) -> tuple[Optional[int], dict[str, Any]]:
+    def _faustus(self, method: str, path: str, body: Any = None, *, run: str = "") -> tuple[Optional[int], dict[str, Any]]:
         """Faustus itself, wherever it runs, by the same way as its panel in the apps."""
         from .copilot import proxy_for
         try:
-            with proxy_for(self.hub).open("hub", {"path": path, "method": method, **({"body": body} if body is not None else {})}) as answer:
+            with proxy_for(self.hub).open("hub", {"path": path, "method": method, **({"body": body} if body is not None else {}), "headers": {"X-Odysseus-Run-Id": run}}) as answer:
                 got = json.loads(answer.read().decode("utf-8") or "{}")
                 return answer.status, got if isinstance(got, dict) else {}
         except (OSError, ValueError):
@@ -1087,7 +1087,8 @@ class LiveMapFacet(Facet):
     def stop_run(self, session: str) -> dict[str, Any]:
         if not _SESSION.fullmatch(session or ""):
             return {"ok": False, "status": 400, "error": "session is required"}
-        status, body = self._faustus("POST", "/api/chat/stop/" + quote(session, safe=""), {})
+        run = str(((self._faustus_runs() or {}).get("runs") or {}).get(session) or "")          # which turn, so a later one is never stopped by mistake
+        status, body = self._faustus("POST", "/api/chat/stop/" + quote(session, safe=""), {}, run=run)
         if status == 200 and body.get("stopped"):
             with self._lock:
                 self._runs.pop(session, None)

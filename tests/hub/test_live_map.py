@@ -163,17 +163,17 @@ def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn
     facet, asked = hub.facet("live_map"), []
     monkeypatch.setattr(facet, "_apps", lambda: {"faustus": {"id": "faustus", "reachable": True}})
     monkeypatch.setattr(facet, "_now", lambda: time.time() + 60)
-    talking = {"running": ["b", "c"], "queued": {"c": 1}, "details": {"b": {"started_at": 5.0, "label": "Una carta"}, "c": {"started_at": 9.0, "label": "Otra"}}}
+    talking = {"running": ["b", "c"], "runs": {"c": "r7"}, "queued": {"c": 1}, "details": {"b": {"started_at": 5.0, "label": "Una carta"}, "c": {"started_at": 9.0, "label": "Otra"}}}
 
-    def faustus(method, path, body=None):
-        asked.append((method, path))
+    def faustus(method, path, body=None, *, run=""):
+        asked.append((method, path, run))
         return (200, talking) if path == "/api/chat/activity" else (200, {"stopped": True})
     monkeypatch.setattr(facet, "_faustus", faustus)
     for session, origin in (("a", {"kind": "person"}), ("c", {"kind": "app", "name": "kafka", "label": "Leer un papel"})):
         facet._run_said("faustus.turn.started", {"ts": time.time(), "data": {"id": session + ":1", "session_id": session, "origin": origin}})
     turns = wait_for(lambda: next((s["turns"] for s in [facet.build(wait=1)] if [t["id"] for t in s["turns"]] == ["b", "c"]), None), 8, .1) or []
     assert [(t["id"], t["who"], t["x"], t["state"], t.get("position")) for t in turns] == [("b", "you", "Una carta", "running", None), ("c", "kafka", "Leer un papel", "queued", 1)]
-    assert facet.stop_run("c")["stopped"] and asked[-1] == ("POST", "/api/chat/stop/c") and not facet.stop_run("../x")["ok"]
+    assert facet.stop_run("c")["stopped"] and asked[-1] == ("POST", "/api/chat/stop/c", "r7") and not facet.stop_run("../x")["ok"]
 
 
 def test_a_conversion_shows_on_its_way_and_where_it_came_from(family):  # noqa: F811
