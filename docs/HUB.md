@@ -723,6 +723,8 @@ that accepts `editable-report`.
   restores the previous state if the enabled flag still matches the change.
   The switch passes the current automatic setting to the native app. If the app
   resets that setting when it stops a module, the undo request restores it.
+- A restart waits up to 15 s for what is left of the old server to let go of its port, then starts the new one. A
+  child that dies late no longer leaves the app off.
 - A restart of an app that declares `module_controls` (`hub_restart_app`, the Restart
   button, an automation or a watchdog) reads its modules first and, once the app
   answers again, switches on those that were on, with their automatic setting. Modules

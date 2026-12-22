@@ -47,6 +47,8 @@ FAUSTUS_CACHE_S = 6.0
 #: ``HOARD_HUB_AGENT_STOP_HOLD_S`` (30 min by default) or until the Hub restarts; then the app comes back by itself.
 STOP_BY_PERSON = "person"
 STOP_BY_AGENT = "agent"
+#: how long a restart waits for what is left of the old server to let go of its port
+RESTART_WAIT_S = 15.0
 AGENT_STOP_HOLD_S = 1800.0
 
 
@@ -891,6 +893,16 @@ class Hub:
             return False
         return True
 
+    def _ready_to_restart(self, app: Optional[App], stopped: dict[str, Any]) -> bool:
+        """Like :meth:`_can_restart`, giving what is still dying ``RESTART_WAIT_S`` to let go of the port: a child that
+        takes three seconds instead of two must not leave the app off."""
+        deadline = time.monotonic() + RESTART_WAIT_S
+        while not self._can_restart(app, stopped):
+            if not stopped.get("remaining") or time.monotonic() >= deadline:
+                return False
+            time.sleep(0.2)
+        return True
+
     def _restart(self, app_id: str, *, automatic: bool = False) -> dict[str, Any]:
         if automatic:
             app = self.get(app_id)
@@ -911,14 +923,14 @@ class Hub:
                     return {"ok": True, "app": app_id, "skipped": True, "busy": busy,
                             "reason": "work in progress; not restarted automatically"}
                 stopped = self._stop_app(app)
-                if not self._can_restart(app, stopped):
+                if not self._ready_to_restart(app, stopped):
                     return stopped
                 started = self.start(app_id, automatic=True)
                 started["stopped"] = stopped
                 return started
         # The stop half of a restart is never the person stopping the app: it stays remembered as running.
         stopped = self.stop(app_id, by=STOP_BY_AGENT)
-        if not self._can_restart(self.get(app_id), stopped):
+        if not self._ready_to_restart(self.get(app_id), stopped):
             return stopped
         time.sleep(0.5)
         started = self.start(app_id, automatic=automatic)
