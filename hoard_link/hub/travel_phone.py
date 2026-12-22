@@ -21,7 +21,7 @@ from typing import Any, Optional
 from urllib.parse import urlsplit
 
 from ..atomic import read_json
-from . import autostart, travel_apps, travel_carry as carry, travel_front, travel_serve
+from . import DEFAULT_PORT, autostart, travel_apps, travel_carry as carry, travel_front, travel_serve, watchdog
 from .live_map import short_name
 from .travel_state import HUB
 
@@ -48,6 +48,7 @@ class Phone:
         self._row: dict[str, Any] = {}
         self._routes: tuple[float, dict[str, Any]] = (0.0, {})
         self._listens: dict[int, int] = {}
+        self._login: tuple[float, dict[str, bool]] = (0.0, {})
 
     # ---------------------------------------------------------------------------------------- what the page sees
     @property
@@ -55,8 +56,8 @@ class Phone:
         return bool((read_json(self.saved, {}) or {}).get("open"))
 
     def view(self) -> dict[str, Any]:
-        row, login = dict(self._row) if self._thread is not None and self._thread.is_alive() else {}, autostart.status()
-        return {"login": {"can": login["supported"], "on": login["installed"]}, "open": self.wanted, "state": row.get("state") or ("closed" if not self.wanted else "opening"), "url": row.get("url") or "", "error": row.get("error"),
+        row = dict(self._row) if self._thread is not None and self._thread.is_alive() else {}
+        return {"login": self._comes_back(), "open": self.wanted, "state": row.get("state") or ("closed" if not self.wanted else "opening"), "url": row.get("url") or "", "error": row.get("error"),
                 "taken": row.get("taken") or [], "done": row.get("done") or 0, "total": row.get("total") or 0, "reached": row.get("reached"), "phones": row.get("phones") or []}
 
     def address(self, url: str) -> str:
@@ -77,10 +78,25 @@ class Phone:
         return {"ok": True, **self.view()}
 
     def login(self, wanted: bool) -> dict[str, Any]:
-        """The Hub starts, without its window, when the person signs in to Windows: after a restart nobody else brings it back."""
-        config = self.hub.config
-        done = autostart.install(None, extra=["--data-dir", str(config.data_dir), "--port", str(config.port)]) if wanted else autostart.uninstall()
+        """The Hub comes back by itself, without its window: when the person signs in to Windows and, once it runs, whenever it falls."""
+        port, data = int(self.hub.config.port), str(self.hub.config.data_dir)
+        if wanted:
+            done = watchdog.install(port, watchdog.extra_args(None if port == DEFAULT_PORT else port, data, None))
+        else:
+            done = watchdog.uninstall(port)
+            if done.get("ok"):
+                done = autostart.uninstall()
+        self._login = (0.0, {})
         return {**self.view(), "ok": bool(done.get("ok")), **({} if done.get("ok") else {"error": str(done.get("error") or "")})}
+
+    def _comes_back(self) -> dict[str, bool]:
+        """Whether something starts the Hub when the person signs in: its own task or the Startup folder."""
+        at, last = self._login
+        if not last or time.monotonic() - at > LOOK_S * 3:
+            login = autostart.status()
+            last = {"can": bool(login["supported"]), "on": bool(login["installed"] or watchdog.status(int(self.hub.config.port))["installed"])}
+            self._login = (time.monotonic(), last)
+        return last
 
     # ---------------------------------------------------------------------------------------- life
     def start(self) -> None:

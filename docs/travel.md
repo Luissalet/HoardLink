@@ -59,7 +59,8 @@ the machine, so the page that asked goes to the address itself.
 anything (`travel_phone.py`: the same door, inside the PC's Hub; `POST /api/travel/phone {open}`, `hub_phone_access`). What is opened
 from the phone opens on the phone, never on the PC's screen: the door marks what comes through it (`X-Hoard-Door`). It stays open or
 closed as it was left when the Hub starts again. While it is open the PC does not go to sleep by itself. A PC that restarts waits
-for somebody to sign in; `{login: true}` (**Start it with Windows**) brings the Hub back then, without its window. Writer is seen as on a trip; when it was
+for somebody to sign in; then the Hub comes back by itself when its watchdog or its login start is set, and `{login: true}` (**Make it come
+back**) sets the watchdog. Writer is seen as on a trip; when it was
 already open, the phone offers to close it, as the person would, and open it again.
 
 ## Paths

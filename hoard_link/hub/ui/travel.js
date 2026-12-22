@@ -56,7 +56,7 @@
       ${p.taken?.length ? `<span class="vj-mal">${tr('Sin dirección: ', 'No address: ')}${p.taken.map(t => `${esc(t.app)} (${tr('puerto', 'port')} ${t.port})`).join(', ')}</span>` : ''}
       <span>${tr('Mientras esté abierto, el PC no se duerme solo.', 'While it is open, the PC does not go to sleep by itself.')}</span>
       ${!p.login?.can ? '' : p.login.on ? `<span>${tr('Si Windows se reinicia, el Hub vuelve cuando alguien entre en la sesión.', 'If Windows restarts, the Hub comes back when somebody signs in.')}</span>`
-        : `<span>${tr('Si Windows se reinicia, el Hub no vuelve solo.', 'If Windows restarts, the Hub does not come back by itself.')}<button type="button" class="h-btn h-btn-0 h-btn-s" data-do="login" ${S.sent ? 'disabled' : ''}>${tr('Arrancarlo con Windows', 'Start it with Windows')}</button></span>`}${refused}</div>${from ? '' : `<button type="button" class="h-btn" data-do="phone-off" ${S.sent ? 'disabled' : ''}>${tr('Cerrar', 'Close')}</button>`}</section>`;
+        : `<span>${tr('Si Windows se reinicia o el Hub se cae, no vuelve solo.', 'If Windows restarts or the Hub falls, it does not come back by itself.')}<button type="button" class="h-btn h-btn-0 h-btn-s" data-do="login" ${S.sent ? 'disabled' : ''}>${tr('Que vuelva solo', 'Make it come back')}</button></span>`}${refused}</div>${from ? '' : `<button type="button" class="h-btn" data-do="phone-off" ${S.sent ? 'disabled' : ''}>${tr('Cerrar', 'Close')}</button>`}</section>`;
   }
 
   // ---------------------------------------------------------------------------------------------- choosing

@@ -157,15 +157,30 @@ def test_the_door_never_waits_on_the_port_of_an_app(monkeypatch):
     assert travel_serve.door(8810) == 28810 and travel_serve.door(28810) == 28947 and travel_serve.door(5182, {25182, 25319}.__contains__) == 25456
 
 
-def test_the_hub_can_start_with_windows(tmp_path, monkeypatch):
-    monkeypatch.setattr(travel_phone.autostart, "_is_windows", lambda: True)
+def test_the_hub_can_come_back_by_itself(tmp_path, monkeypatch):
+    tasks: dict = {}
+
+    def schtasks(what, *args):
+        name = args[args.index("/TN") + 1]
+        if what == "/Create":
+            tasks[name] = open(args[args.index("/XML") + 1], encoding="utf-16").read()
+        elif what == "/Delete":
+            tasks.pop(name)
+        return (0 if what != "/Query" or name in tasks else 1), ""
+    for module in (travel_phone.autostart, travel_phone.watchdog):
+        monkeypatch.setattr(module, "_is_windows", lambda: True)
+    for call in ("install", "uninstall", "status"):
+        monkeypatch.setitem(getattr(travel_phone.watchdog, call).__kwdefaults__, "run", schtasks)
+    monkeypatch.setattr(travel_phone.watchdog, "_user", lambda: "PC\\\\somebody")
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     phone = travel_phone.Phone(hub(tmp_path, 8810, []), tmp_path / "travel", dict)
     assert phone.view()["login"] == {"can": True, "on": False}
     done = phone.login(True)
-    script = travel_phone.autostart.script_path().read_text(encoding="utf-8")
-    assert done["ok"] and done["login"]["on"] and "--no-window" in script and "--port" in script and str(tmp_path) in script
-    assert phone.login(False)["login"]["on"] is False
+    assert done["ok"] and done["login"]["on"] and len(tasks) == 1 and str(tmp_path) in next(iter(tasks.values()))
+    assert phone.login(False)["login"]["on"] is False and not tasks
+    travel_phone.autostart.install(None)                                     # the person's own way of doing it also counts
+    phone._login = (0.0, {})
+    assert phone.view()["login"]["on"] is True
 
 
 def test_a_pc_that_is_not_on_the_network_says_so(tmp_path, monkeypatch, network):

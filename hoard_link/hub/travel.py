@@ -561,8 +561,8 @@ class TravelFacet(Facet):
                                                           "start of each app. The trip itself is started by the person, on the Hub's page.",
              "inputSchema": {"type": "object", "properties": {"apps": apps}, "additionalProperties": False}},
             {"name": "hub_phone_access", "description": "Use this PC from the phone, moving nothing: whether the Hub and the apps have their address on the person's private network "
-                                                        "(Tailscale), and which. With open: true or false, open it or close it; with login, whether the Hub starts when the person "
-                                                        "signs in to Windows. Change them only when the person asks. Keywords: móvil, desde fuera, acceso remoto.",
+                                                        "(Tailscale), and which. With open: true or false, open it or close it; with login, whether the Hub comes back by itself when "
+                                                        "it falls or the person signs in to Windows. Change them only when the person asks. Keywords: móvil, desde fuera, acceso remoto.",
              "inputSchema": {"type": "object", "properties": {"open": {"type": "boolean"}, "login": {"type": "boolean"}}, "additionalProperties": False}},
         ]
 
