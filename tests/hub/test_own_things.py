@@ -46,3 +46,19 @@ def test_a_project_is_named_by_what_its_things_are():
     assert groups(_papers([f"background removed: Leo Paz {w}" for w in "uno dos seis diez once doce".split()], "film", "asset")) == []
     assert groups(_papers([f"Somebody and the left hand {w}" for w in "uno dos seis diez once doce".split()], "film", "asset")) == []
     assert groups(_papers([f"Tienda Olmo S.L., Factura, {n}" for n in ("AB", "CD", "EF", "GH", "IJ")])) == []
+
+
+def test_only_what_is_being_worked_on_is_a_matter(hub, monkeypatch):
+    import json
+    back = hub.facet("coming_back")
+    now, day = back.clock(), 86400
+    rows = {f"hoard://{a}/{k}/{i}": {"uri": f"hoard://{a}/{k}/{i}", "app": a, "kind": k, "type": t, "title": title, "summary": "", "project": None, "apart": apart, "updated": None}
+            for i, (a, k, t, title, apart) in enumerate([("writer", "chapter", "text", "La sal y el faro, 1", ""), ("daguerre", "photo", "image", "El faro", ""), ("kafka", "paper", "document", "Olmo S.L., Factura, 1", ""),
+                                                        ("kafka", "paper", "document", "Olmo S.L., Factura, 2", ""), ("darwin", "source", "link", "Alguien en Instagram", "found"), ("writer", "chapter", "text", "Reforma", "")])}
+    u = list(rows)
+    monkeypatch.setattr(back, "things", lambda: rows)
+    back._edited = {u[5]: {int(now // day), int(now // day) - 3}}
+    for key, name, named, members in (("a", "La sal y el faro", 0, u[:2]), ("b", "Olmo", 0, u[2:4]), ("c", "Instagram", 0, [u[4], u[0]]), ("d", "Reforma de casa", 0, [u[5]]), ("e", "Capítulos sueltos", 0, [u[0]]), ("f", "Olmo", 1, u[2:4])):
+        back.db.execute("INSERT INTO matters(id, name, named, created, heat, last, members, words) VALUES (?,?,?,?,?,?,?,?)", (key, name, named, now, 5, now, json.dumps({m: [1, "words"] for m in members}), "{}"))
+    back._live = None
+    assert {m["id"] for m in back.matters(limit=9)["matters"]} == {"a", "d", "f"}                 # two apps, gone back to on two days, named by hand
