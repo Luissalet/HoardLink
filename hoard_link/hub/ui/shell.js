@@ -19,6 +19,8 @@ export const SECTIONS = [
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
 ];
 const route = () => /^#orders\b/.test(location.hash) ? 'making' : /^#map(\?|$)/.test(location.hash) ? 'map' : /^#(hub\/|agora)/.test(location.hash) || /^#agora/.test(location.hash) ? (/^#agora/.test(location.hash) ? 'agora' : /^#hub\/([a-z_]+)/.exec(location.hash)?.[1] || 'home') : 'mesa';
+// Copies of voice.js from before the Hub kept it look for this cookie, the same for every app of a machine: they stay quiet.
+document.cookie = 'hoard-hold=1; path=/; max-age=31536000; SameSite=Lax';
 export const section = (r = route()) => r === 'mesa' ? 'mesa' : SECTIONS.find(s => s.routes?.includes(r))?.id || 'system';
 const badges = {};
 export function badge(id, n, on = true) { const v = n ? String(n) : ''; if (badges[id]?.v === v) return; badges[id] = {v, on}; $$(`[data-cuenta="${id}"]`).forEach(b => { b.textContent = v; b.classList.toggle('on', on); }); }

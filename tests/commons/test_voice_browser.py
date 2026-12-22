@@ -33,6 +33,7 @@ class Hub:
     """The routes of the Hub the window calls, and what they were told. A real server: the audio thread loads its own file."""
 
     def __init__(self, page, plan_):
+        self.told = True                                         # nobody has to be told that the button talks
         self.short = {}                                          # what one thing heard means, when it is not the plan
         self.page, self.plan, self.pieces, self.did, self.asked, self.lose, self.kept, self.away, self.says, self.spoken = page, plan_, [], [], [], 0, [], False, [], []
         hub = self
@@ -81,7 +82,10 @@ class Hub:
             self.kept.append(body)
             return send({"ok": True, "late": True})
         if path == "/api/talk":
-            return send({"ok": True, "listen": {"ready": True}, "speak": {"ready": True}})
+            return send({"ok": True, "listen": {"ready": True}, "speak": {"ready": True}, "told": self.told})
+        if path == "/api/talk/told":
+            self.told = True
+            return send({"ok": True})
         if path == "/api/talk/turn":
             return send({"ok": True, "turn": "a" * 32, "encoding": "adpcm"})
         if path.endswith("/audio"):
@@ -283,10 +287,11 @@ def test_on_a_phone_the_button_of_faustus_talks_when_it_is_held(talk, browser):
         document.body.insertAdjacentHTML('beforeend', '<button class="hoard-copilot-toggle" style="position:fixed;right:14px;bottom:14px;width:44px;height:44px" onclick="opened++">F</button>'); })""")
     hub = Hub(page, plan(KEEP))
     key = page.locator(".hoard-copilot-toggle")
-    page.locator(".pista-voz").get_by_text("Mantén pulsado para hablar").wait_for(timeout=8000)          # said once
+    page.wait_for_function("document.querySelector('.hoard-copilot-toggle').getAttribute('aria-description')")
+    page.wait_for_timeout(1500)
+    assert not page.locator(".pista-voz").count()                                                        # it was said before, in some app
     box = key.bounding_box()
     page.mouse.click(box["x"] + 10, box["y"] + 10)
-    page.locator(".pista-voz").wait_for(state="detached")
     assert page.evaluate("opened") == 1 and not hub.window.count()                                       # a tap is still Faustus
     page.mouse.move(box["x"] + 10, box["y"] + 10)
     page.mouse.down()
@@ -299,6 +304,43 @@ def test_on_a_phone_the_button_of_faustus_talks_when_it_is_held(talk, browser):
     assert not any(p["final"] for p in hub.pieces) and page.evaluate("opened") == 1
     assert page.evaluate("[...document.querySelector('hoard-gestures').shadowRoot.querySelectorAll('*')].filter((n) => getComputedStyle(n).position === 'fixed' && n.offsetHeight > 20 && n.offsetHeight < 60).length") == 0
     page.close()
+    hub.close()
+
+
+PHONE = """addEventListener('DOMContentLoaded', () => { document.querySelector('#mic').remove();
+    document.body.insertAdjacentHTML('beforeend', '%s<button class="hoard-copilot-toggle" style="position:fixed;right:14px;bottom:14px;width:44px;height:44px">F</button>'); })"""
+
+
+@pytest.mark.parametrize("around, place", [
+    ("", "above"),
+    ('<button style="position:fixed;right:0;bottom:66px;width:390px;height:40px">Escribir</button>', "beside"),
+    ('<p style="position:fixed;margin:0;right:0;bottom:66px;width:390px">Lo que se lee aquí debajo ocupa la línea entera de la pantalla</p>', "beside"),
+    ('<button style="position:fixed;right:0;bottom:66px;width:390px;height:40px">Todo</button><a href="#x" style="position:fixed;left:0;bottom:20px;width:320px;height:30px">Escribir</a>', None)])
+def test_that_the_button_can_be_held_is_said_once_and_where_it_covers_nothing(browser, around, place):
+    context = browser.new_context(permissions=["microphone"], viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True, locale="es-ES")
+    context.add_init_script(PHONE % around)
+    hub = Hub(context.new_page(), plan(KEEP))
+    hub.told = False
+    hub.page.reload()
+    note = hub.page.locator(".pista-voz")
+    if place is None:
+        hub.page.wait_for_timeout(3000)
+        assert not note.count() and hub.told is False                                                    # another page will say it
+    else:
+        note.get_by_text("Mantén pulsado para hablar").wait_for(timeout=8000)
+        seen, key = note.bounding_box(), hub.page.locator(".hoard-copilot-toggle").bounding_box()
+        assert seen["y"] + seen["height"] <= key["y"] if place == "above" else seen["x"] + seen["width"] <= key["x"]
+        note.wait_for(state="detached", timeout=2600)
+        assert hub.told is True
+        other = browser.new_context(permissions=["microphone"], viewport={"width": 390, "height": 800}, has_touch=True, is_mobile=True, locale="es-ES")
+        other.add_init_script(PHONE % "")
+        page = other.new_page()                                                                          # another browser: the Hub knows
+        page.goto(hub.page.url)
+        page.wait_for_function("document.querySelector('.hoard-copilot-toggle')?.getAttribute('aria-description')")
+        page.wait_for_timeout(1500)
+        assert not page.locator(".pista-voz").count()
+        other.close()
+    context.close()
     hub.close()
 
 

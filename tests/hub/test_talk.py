@@ -365,3 +365,10 @@ def test_days_and_lists_as_people_say_them():
     assert day_name(date(2027, 1, 3), today, "en") == "on 3 January 2027"
     assert listed(["agua", "hielo", "ideas"], "es") == "agua, hielo e ideas" and listed(["pan", "hielo"], "es") == "pan y hielo"
     assert talk_module.TalkFacet.tools()[0]["name"] == "hub_talk"
+
+
+def test_that_the_button_talks_is_told_once_in_a_lifetime(house):
+    house.talk._voice_app = lambda: None
+    assert house.talk.status()["told"] is False
+    assert house.talk.told() == {"ok": True} and house.talk.status()["told"] is True
+    assert TalkFacet(house.hub, now=lambda: NOW).status()["told"] is True                                # also after a restart

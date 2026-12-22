@@ -6,7 +6,8 @@ connection to anywhere else.
 
 * **On a keyboard**: hold **Ctrl K** (a short press is the palette, as always) or press the microphone of the palette.
 * **On a phone**: hold the button of Faustus, or any button of the page with `data-hoard-talk`. Sliding the finger away cancels. A tap on
-  Faustus still opens it; the first time, a line beside it says that it can be held.
+  Faustus still opens it. A line beside it says once, for two seconds and only where it covers nothing, that it can be held: the Hub keeps
+  that it was said (`told` of `GET /api/talk`, `POST /api/talk/told`), so no other app or browser says it again.
 * A tap instead of a hold listens until the person stops talking.
 * **Hands free** keeps listening, answers aloud and takes "yes", "no" and "stop listening". A question only Faustus can answer is left with
   him, and what he finds waits with the rest. *Answer aloud* alone reads the short answer.

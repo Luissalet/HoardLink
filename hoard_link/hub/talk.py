@@ -170,6 +170,7 @@ class TalkFacet(Facet):
         self._turns: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
         self._plans: "OrderedDict[str, dict[str, Any]]" = OrderedDict()
         self._path = os.path.join(hub.config.data_dir, "talk.json")
+        self._learnt = False                                      # that the button of Faustus talks when it is held: said once in a lifetime
         self._said: list[dict[str, Any]] = self._load()         # said without a connection, waiting for a yes
         self._next = 0.0
         self._stop = threading.Event()
@@ -180,13 +181,14 @@ class TalkFacet(Facet):
     def _load(self) -> list[dict[str, Any]]:
         try:
             with open(self._path, encoding="utf-8") as fh:
-                rows = json.load(fh).get("said")
+                kept = json.load(fh)
+            self._learnt, rows = kept.get("told") is True, kept.get("said")
             return [r for r in rows if isinstance(r, dict) and r.get("id") and r.get("steps")] if isinstance(rows, list) else []
         except (OSError, ValueError, AttributeError):
             return []
 
     def _save(self) -> None:
-        write_text_atomic(self._path, json.dumps({"said": self._said[-100:]}, ensure_ascii=False, indent=1))
+        write_text_atomic(self._path, json.dumps({"told": self._learnt, "said": self._said[-100:]}, ensure_ascii=False, indent=1))
 
     def start(self) -> None:
         self._thread = threading.Thread(target=self._loop, name="hub-talk", daemon=True)
@@ -326,7 +328,18 @@ class TalkFacet(Facet):
             time.sleep(0.25)
         return False
 
+    def told(self) -> dict[str, Any]:
+        """Somebody has read it, or has held the button: no page of any app says it again."""
+        with self._lock:
+            if not self._learnt:
+                self._learnt = True
+                self._save()
+        return {"ok": True}
+
     def status(self) -> dict[str, Any]:
+        return {**self._status(), "told": self._learnt}
+
+    def _status(self) -> dict[str, Any]:
         app = self._voice_app()
         if app is None:
             return {"ok": True, "listen": {"ready": False, "state": "no_voice"}, "speak": {"ready": False}}
@@ -981,7 +994,7 @@ class TalkFacet(Facet):
                 return {"ok": True}
             return self.audio(turn.group(1), body)
         action: dict[str, Callable[[], Any]] = {
-            "/turn": lambda: self.open_turn(body), "/do": lambda: self.do(body), "/undo": lambda: self.undo(body), "/speech": lambda: self.speech(body),
+            "/turn": lambda: self.open_turn(body), "/told": self.told, "/do": lambda: self.do(body), "/undo": lambda: self.undo(body), "/speech": lambda: self.speech(body),
             "/read": lambda: {"ok": True, "plan": self.read(body.get("text"), self._context(body))},
             "/ask": lambda: self.ask(body), "/later": lambda: self.later(body, self._said_at(req)), "/forget": lambda: self.forget(body), "/remind": lambda: self.remind(body), "/shopping": lambda: self.shopping(body), "/take_back": lambda: self.take_back(body)}
         fn = action.get(req.path[len(ROUTE):])
