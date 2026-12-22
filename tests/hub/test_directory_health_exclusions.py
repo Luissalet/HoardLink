@@ -69,6 +69,7 @@ def request(directory, path):
     handler._guard = lambda: True
     replies = []
     handler._json = lambda body, status=200: replies.append((status, body))
+    handler.headers = {}
     handler.do_GET()
     [(status, body)] = replies
     assert status == 200, body
