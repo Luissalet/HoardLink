@@ -51,7 +51,7 @@ MACHINE_TOPICS = frozenset({"outage", "upkeep", "machine"})
 WAITS = frozenset({"reminder", "flight", "deadline", "payment_failed", "decision", "review", "store", "parcel_today"})
 INFO = ("arrived", "done", "fixed", "missed")
 #: What is taken from the list of everything that waits (``waiting.py``); the rest of it is read here from its owner, with more.
-WAITS = ("piece", "shortcut", "offer", "capture")
+LISTED = ("piece", "shortcut", "offer", "capture")
 ORDER = {"decide": 0, "broken": 1, "arrived": 2, "done": 3, "fixed": 4, "missed": 5}
 QUIET_AGENDA = frozenset({"cards", "incident", "birthday", "release"})
 DAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -332,7 +332,7 @@ class SinceLeft:
 
     def _read_waiting(self) -> list[dict[str, Any]]:
         facet = self.facet.facet("waiting")
-        return facet.rows(kind=",".join(WAITS)) if facet is not None else []
+        return facet.rows(kind=",".join(LISTED)) if facet is not None else []
 
     def _waits(self, left: float, back: float, now: float, rows: dict, items: list) -> list[dict[str, Any]]:
         """Pieces of an order, what a shortcut asks, what has no place yet and results made again."""

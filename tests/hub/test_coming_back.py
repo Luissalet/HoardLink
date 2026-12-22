@@ -113,6 +113,11 @@ def test_what_waits_comes_first_and_the_machine_is_left_out(life):
     assert station["title"].startswith("Carcasa") and "soporte" in station["text"]["es"] and "salió" in station["text"]["es"]
 
 
+def test_somebody_waiting_for_an_answer_waits_for_the_person(weekend):
+    asked = next(i for i in lines(weekend.found).values() if i["title"].startswith("Rosa Prieto"))
+    assert asked["what"] == "decide" and asked["actions"][:2] == ["done", "snooze"]
+
+
 def test_how_long_changes_how_much(life):
     assert life.found["read_s"] <= {"lunch": 90, "weekend": 150, "two_weeks": 300}[life.away], SinceLeft.text(life.found)
     assert life.found["took_ms"] < 6000
