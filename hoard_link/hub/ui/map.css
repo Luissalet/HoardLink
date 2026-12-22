@@ -50,7 +50,7 @@
 @container (max-width:66px) and (min-height:74px){.v-t{padding:7px 4px}.v-t b{writing-mode:vertical-rl;align-self:flex-start;line-height:20px;font-size:var(--hoard-f1)}}
 .v-t .fila{display:flex;gap:8px;font-size:var(--hoard-f1);line-height:19px;white-space:nowrap}
 .v-t .fila>span:first-child{flex:1;overflow:hidden;text-overflow:ellipsis}.v-t .fila>small{font-size:var(--hoard-f0);color:inherit;opacity:.8;flex:none}
-.v-t .lista{margin-top:7px;overflow:hidden;display:flex;flex-direction:column}
+.v-t>*,.v-t .lista>*{flex:none}.v-t .lista{flex:0 1 auto;min-height:0;margin-top:7px;overflow:hidden;display:flex;flex-direction:column}
 .medidor{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:center;font-size:var(--hoard-f0);line-height:14px;margin-top:5px}
 .medidor .h-prog{height:4px}
 .reparto{display:flex;height:3px;margin-top:8px;gap:2px;max-width:420px}
@@ -130,6 +130,8 @@
   .mapa{display:flex;flex-direction:column;overflow:auto;user-select:auto}.m-cab{order:0;flex:none}.m-lado{order:1;flex:none}.m-casa{order:2;flex:none}.m-horas{order:3;flex:none}.m-cab h1{flex:1}.m-cab .h-btn-i{width:40px;height:40px}.mapa>canvas{display:none}.m-cab{position:sticky!important;top:0;z-index:4!important;background:var(--hoard-canto);min-height:48px;flex-wrap:wrap;padding:6px 6px 6px 14px;gap:4px 10px}.m-cab .m-di{order:9;flex-basis:100%;white-space:normal;padding-bottom:4px}
   .m-casa{margin:8px 12px;height:auto!important}.m-casa .piso{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px;margin-bottom:12px}.m-casa .ala{position:static;grid-column:1/-1}.v{position:relative;height:46px;left:auto!important;top:auto!important;width:auto!important}.v.luz,.v.dice{height:76px}.v[data-app=faustus],.v[data-app=hub],.v[data-app=agora],.v[data-app=model]{grid-column:1/-1;height:60px}.v[data-app=faustus].luz,.v[data-app=agora].luz{height:118px}.v[data-app=model]{height:84px}
   .v.abierta{position:fixed;inset:0!important;height:auto;z-index:30;background:var(--hoard-base)!important;border-radius:0}.v-d>header{min-height:52px}.v-c,.una{display:block;overflow:auto}.v-c>div,.una .ficha{overflow:visible}.una .ver{height:46vh;padding:0 14px 8px}
-  .m-lado{width:auto;margin:8px 14px;overflow:visible}.m-horas{margin:8px 12px 20px;height:112px}.it .bot .h-btn{height:40px}
+  #vivo:has(.mapa.abre){z-index:50;inset:0}.mapa.abre .m-casa{z-index:50}.piso:last-child .v{height:76px}.piso:last-child .v[data-app=model]{height:84px}.v-d>header{flex-wrap:wrap;padding:6px 6px 6px 14px;gap:6px}.v-d>header .est{order:9;flex-basis:100%}.v-d>header h2{flex:1}.v-d .h-btn{min-height:40px}.v-d .h-btn-i{width:40px}
+  .m-cab .casa-a{padding:12px 10px 12px 0}.it .t{padding:12px 0;margin:-12px 0}.m-horas .hb{height:44px}.m-horas .hb .h-btn{height:40px}.m-horas .hb .h-seg{height:40px}.m-horas .hb .h-seg button{height:40px;min-width:40px}.m-horas .hb time{min-width:0}.m-horas canvas{inset:48px 0 0 0;height:calc(100% - 48px)}.m-horas .aguja{top:48px}.m-horas [data-t=play] span,.m-horas [data-t=tall]{display:none}
+  .m-lado{width:auto;margin:8px 14px;overflow:visible}.m-horas{margin:8px 12px 20px;height:136px}.it .bot .h-btn{height:40px}
 }
 @media (prefers-reduced-motion:reduce){.balda,.v-d,.m-horas{transition:none}}

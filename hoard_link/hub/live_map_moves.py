@@ -169,7 +169,7 @@ def moves_of(event: dict[str, Any], home: Callable[[str], tuple[str, str]]) -> l
                      dur=_num(data.get("elapsed_s")), e=_text(data.get("error")) or None)]
     if kind == "materials.converted":
         a, b = app_of(data.get("from")) or "you", str(data.get("app") or app_of(data.get("result")) or "hub")
-        return [move("made", a, b, _text(data.get("type"), 60), x=plain_title(data.get("title")) or None, u=_text(data.get("result"), 400) or None,
+        return [move("made", a, b, _text(data.get("type"), 60), x=plain_title(data.get("title")) or None, u=_text(data.get("result"), 400) or None, f=_text(data.get("from"), 400) or None,
                      id=_text(data.get("id"), 80) or None)]
     if kind == "materials.failed":
         failed = str(data.get("state") or "failed") == "failed"
