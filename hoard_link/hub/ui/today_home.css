@@ -3,6 +3,7 @@
 .hub-today { margin: 0 0 24px; min-width: 0; }
 .hub-today-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin: 0 0 12px; }
 .hub-today-head h2 { margin: 0; font-size: var(--hub-fs-4, 20px); line-height: var(--hub-lh-tight, 1.25); font-weight: 650; }
+.hub-today-date { color: var(--muted); font-size: var(--hub-fs-2, 14px); }
 .hub-today-head .spacer { flex: 1; }
 .hub-today-stamp { color: var(--muted); font-size: var(--hub-fs-1, 12px); }
 .hub-today-refresh { min-height: 32px; }

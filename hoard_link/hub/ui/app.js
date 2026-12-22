@@ -7,8 +7,8 @@
       start_all: "Start all", stop_all: "Stop all", rescan: "Rescan", refresh: "Refresh", close: "Close",
       manage_app: "Manage", app_details: "Details", start_open: "Start and open", no_match: "No applications match these filters.", open_window: "Open", open_browser: "Browser", start: "Start", stop: "Stop", restart: "Restart",
       close_windows: "Close windows", folder: "Folder", log: "Log", filter: "Filter apps…",
-      counts: (c) => `${c.total} apps · ${c.running} running${c.asleep ? ` · ${c.asleep} asleep` : ""} · ${c.windows} windows`,
-      state: { running: "running", asleep: "ready, asleep", starting: "starting", unknown: "checking", foreign: "port busy", down: "stopped" },
+      counts: (c) => `${c.total} apps · ${c.running} running · ${c.windows} windows`,
+      state: { running: "running", starting: "starting", unknown: "checking", foreign: "port busy", down: "stopped" },
       faustus_on: "Faustus reachable", faustus_off: "Faustus not running",
       faustus_starting: "Faustus starting…", faustus_stopping: "Faustus stopping…",
       unavailable: "unavailable", gpu_free: "free",
@@ -21,7 +21,7 @@
       psutil_missing: "psutil missing: no pid/stop",
       gpu_none: "No NVIDIA GPU found (nvidia-smi); leases are granted without a memory check.",
       gpu_probe_failed: "GPU detection failed. Memory could not be verified; new requests remain queued.",
-      gpu_summary: (n, l, q) => `${n}, ${l} lease${l === 1 ? "" : "s"}, ${q} queued`,
+      gpu_summary: (n, l, q) => `${n} GPU · ${l} lease${l === 1 ? "" : "s"} · ${q} queued`,
       used: "used", reserved: "reserved", available: "available", release: "Release", released: "lease released",
       queued: "queued", granted: "granted", no_leases: "No GPU leases.", expires: "expires in", owner: "owner",
       any_gpu: "any",
@@ -46,8 +46,8 @@
       start_all: "Arrancar todo", stop_all: "Parar todo", rescan: "Reescanear", refresh: "Actualizar", close: "Cerrar",
       manage_app: "Gestionar", app_details: "Detalles", start_open: "Iniciar y abrir", no_match: "No hay aplicaciones que coincidan con estos filtros.", open_window: "Abrir", open_browser: "Navegador", start: "Arrancar", stop: "Parar", restart: "Reiniciar",
       close_windows: "Cerrar ventanas", folder: "Carpeta", log: "Log", filter: "Filtrar apps…",
-      counts: (c) => `${c.total} apps · ${c.running} en marcha${c.asleep ? ` · ${c.asleep} en reposo` : ""} · ${c.windows} ventanas`,
-      state: { running: "en marcha", asleep: "en reposo", starting: "arrancando", unknown: "comprobando", foreign: "puerto ocupado", down: "parada" },
+      counts: (c) => `${c.total} apps · ${c.running} en marcha · ${c.windows} ventanas`,
+      state: { running: "en marcha", starting: "arrancando", unknown: "comprobando", foreign: "puerto ocupado", down: "parada" },
       faustus_on: "Faustus accesible", faustus_off: "Faustus apagado",
       faustus_starting: "Faustus arrancando…", faustus_stopping: "Parando Faustus…",
       unavailable: "no disponible", gpu_free: "libres",
@@ -60,7 +60,7 @@
       psutil_missing: "falta psutil: sin pid ni parar",
       gpu_none: "No se encontró GPU NVIDIA (nvidia-smi); las reservas se conceden sin comprobar memoria.",
       gpu_probe_failed: "Falló la detección de GPU. No se pudo verificar la memoria; las nuevas solicitudes siguen en cola.",
-      gpu_summary: (n, l, q) => `${n}, ${l} reserva${l === 1 ? "" : "s"}, ${q} en cola`,
+      gpu_summary: (n, l, q) => `${n} GPU · ${l} reserva${l === 1 ? "" : "s"} · ${q} en cola`,
       used: "usada", reserved: "reservada", available: "disponible", release: "Liberar", released: "reserva liberada",
       queued: "en cola", granted: "concedida", no_leases: "Sin reservas de GPU.", expires: "caduca en", owner: "dueño",
       any_gpu: "cualquiera",
@@ -105,7 +105,14 @@
     return data;
   }
 
-  const toast = (...said) => window.hubToast(...said);      // desk_text.js
+  function toast(msg, kind = "info", detail = "") {
+    const el = document.createElement("div");
+    el.className = `toast ${kind}`;
+    el.textContent = msg;
+    if (detail) { const s = document.createElement("small"); s.textContent = detail; el.appendChild(s); }
+    $("#toasts").appendChild(el);
+    setTimeout(() => el.remove(), kind === "err" ? 9000 : 4500);
+  }
 
   // ---- rendering ------------------------------------------------------------
   function fmtUptime(s) {
@@ -128,20 +135,16 @@
 
   // Retired identities stay in the API for family calls, not in the app launcher.
   function catalogApps(apps = snapshot?.apps || []) {
-    // An app that lives inside another is counted with it (the same rule as absorbed_host in knowledge_status.py).
-    const inside = (family) => family?.absorbed_by?.id && (family.absorbed_by.standalone ?? family.standalone) !== true;
-    return apps.filter((app) => !app.alias_of && !inside(app.family));
+    return apps.filter((app) => !app.alias_of && !(app.family?.absorbed_by && app.family?.standalone === false));
   }
 
   function render() {
     if (!snapshot) return;
     const availableApps = catalogApps();
     window.dispatchEvent(new CustomEvent('hub:apps', {detail: {apps: availableApps}}));
-    window.hubRead = {snapshot, apps: availableApps, busy: [...busy], faustusPending: [...faustusPending], batchBusy};      // kept for whoever is loaded after it was said
-    window.dispatchEvent(new CustomEvent('hub:snapshot', {detail: window.hubRead}));
+    window.dispatchEvent(new CustomEvent('hub:snapshot', {detail: {snapshot, apps: availableApps, busy: [...busy], faustusPending: [...faustusPending], batchBusy}}));
     const apps = availableApps.filter((a) => {
-      if (stateFilter === "running" && (a.state !== "running" || a.asleep)) return false;
-      if (stateFilter === "asleep" && !a.asleep) return false;
+      if (stateFilter === "running" && a.state !== "running") return false;
       if (stateFilter === "stopped" && a.state !== "down") return false;
       if (stateFilter === "attention" && !["foreign", "starting"].includes(a.state) && a.launchable) return false;
       if (categoryFilter !== "todas" && window.HubDiscovery.category(a) !== categoryFilter) return false;
@@ -149,8 +152,7 @@
     });
     counts.textContent = t("counts", {
       total: availableApps.length,
-      running: availableApps.filter((app) => app.state === "running" && !app.asleep).length,
-      asleep: availableApps.filter((app) => app.asleep).length,
+      running: availableApps.filter((app) => app.state === "running").length,
       windows: availableApps.reduce((sum, app) => sum + (app.windows || []).length, 0),
     });
     empty.hidden = apps.length > 0;
@@ -160,8 +162,7 @@
     const order = [];
     // Live apps first, then the rest by name: what is running is what you reach for.
     const rank = { running: 0, starting: 1, foreign: 2 };
-    const place = (a) => a.asleep ? 3 : rank[a.state] ?? 4;
-    apps.sort((x, y) => (place(x) - place(y)) || x.name.localeCompare(y.name));
+    apps.sort((x, y) => ((rank[x.state] ?? 3) - (rank[y.state] ?? 3)) || x.name.localeCompare(y.name));
     for (const a of apps) {
       let el = existing.get(a.id);
       if (!el) { el = tpl.content.firstElementChild.cloneNode(true); el.dataset.id = a.id; localize(el); bindCard(el); }
@@ -240,7 +241,6 @@
       const revision = app.icon_revision || "missing";
       const available = app.has_icon ? "1" : "0";
       if (url.searchParams.get("revision") === revision && url.searchParams.get("available") === available) continue;
-      if (!url.searchParams.get("size")) url.searchParams.set("size", "128");      // the original is over a megabyte
       url.searchParams.set("available", available);
       url.searchParams.set("revision", revision);
       img.src = url.href;
@@ -453,8 +453,8 @@
   }
 
   function updateCard(el, a) {
-    const busyNow = busy.has(a.id), shown = a.asleep ? "asleep" : a.state;
-    el.className = `card ${shown}${busyNow ? " busy" : ""}`;
+    const busyNow = busy.has(a.id);
+    el.className = `card ${a.state}${busyNow ? " busy" : ""}`;
     const img = $(".icon", el);
     img.onerror=()=>{if(!img.src.endsWith('/ui/fallback-icon.svg'))img.src='/ui/fallback-icon.svg';};
     // Keep a cached fallback separate from an icon found by a later rescan.
@@ -463,20 +463,17 @@
     $("h2", el).textContent = a.name;
     $("h2", el).title = a.id;
     const pill = $(".pill.state", el);
-    pill.className = `pill state ${shown}`;
-    pill.textContent = t("state")[shown] || shown;
-    pill.title = a.asleep ? (lang === "es" ? "No ocupa memoria. Se carga al abrirla o usarla." : "Uses no memory. It loads when it is opened or used.") : "";
+    pill.className = `pill state ${a.state}`;
+    pill.textContent = t("state")[a.state] || a.state;
     $(".port", el).textContent = a.port ? `:${a.port}` : "";
     const live = $(".live-meta", el);
-    if (live) live.textContent = a.process ? [a.process.uptime_s != null ? fmtUptime(a.process.uptime_s) : "", a.process.rss_mb != null ? `${Math.round(a.process.rss_mb)} MB` : ""].filter(Boolean).join(", ") : (a.port ? `:${a.port}` : "");
+    if (live) live.textContent = a.process ? [a.process.uptime_s != null ? fmtUptime(a.process.uptime_s) : "", a.process.rss_mb != null ? `${Math.round(a.process.rss_mb)} MB` : ""].filter(Boolean).join(" · ") : (a.port ? `:${a.port}` : "");
     const p = a.process;
     $(".pid", el).textContent = p ? `pid ${p.pid}` : "";
     $(".purpose", el).textContent = window.HubDiscovery.description(a, lang === "es");
     $(".purpose", el).title = a.purpose;
     const reason = $(".reason", el);
-    const up = a.asleep || a.state === "running" || a.state === "starting";      // it answers: how it would start does not matter
-    reason.hidden = a.launchable || (up && !a.where);
-    reason.textContent = reason.hidden ? "" : window.HubDiscovery.launchMessage(a, lang === "es");
+    if (!a.launchable) { reason.hidden = false; reason.textContent = window.HubDiscovery.launchMessage(a,lang==='es'); } else { reason.hidden = true; }
     const proc = $(".proc", el);
     if (p) {
       proc.hidden = false;
@@ -522,17 +519,13 @@
     stateFilter = 'all'; categoryFilter = 'todas'; filter = id; $('#search').value = id; $('#app-state-filter').value = 'all'; render();
     document.querySelectorAll('.hub-app-categories button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===0)));
   };
-  // On a phone, or with the Hub on a machine that cannot open windows here, the page goes to the address itself.
-  const openMode = () => window.hoardGestures?.openMode?.() || "window";
-  const said = (error) => { const both = String(error || "error").split(" / "); return both.length === 2 ? both[lang === "es" ? 0 : 1] : both.join(" / "); };
   window.hubOpenApplication = async (id) => {
     if (busy.has(id)) return;
     selectedApp = id; busy.add(id); render();
     try {
-      const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode: openMode()});
-      if (result.ok && result.mode === "url") { window.hoardGestures?.arrive?.(result); return; }
-      toast(result.ok ? t("opened") : said(result.error), result.ok ? "ok" : "err", result.ok ? "" : result.detail);
-    } catch (e) { if (!window.hoardGestures?.openKept?.(id)) toast(String(e), "err"); }
+      const result = await api(`/api/apps/${encodeURIComponent(id)}/open`, {mode:"window"});
+      toast(result.ok ? t("opened") : result.error || "error", result.ok ? "ok" : "err");
+    } catch (e) { toast(String(e), "err"); }
     finally { busy.delete(id); await refresh(); }
   };
 
@@ -543,17 +536,16 @@
     okMsg = okMsg || messages[action] || "ok";
     busy.add(appId); render();
     try {
-      const res = await api(`/api/apps/${encodeURIComponent(appId)}/${action}`, body || (action === "open" ? {mode: openMode()} : {}));
-      if (action === "open" && res.ok && res.mode === "url") { window.hoardGestures?.arrive?.(res); busy.delete(appId); render(); return; }
+      const res = await api(`/api/apps/${encodeURIComponent(appId)}/${action}`, body || {});
       const name = snapshot?.apps.find((a) => a.id === appId)?.name || appId;
       if (res.ok) {
         const extra = res.already ? t("already") : (res.ready === false ? t("not_ready") : (res.mode === "browser-tab" && action === "open" && body?.mode !== "browser" ? "tab" : ""));
         const report = res.modules, modules = report && (report.restored?.length || report.failed?.length) ? (report.message?.[lang] || report.message?.en || "") : "";
         toast(`${name}: ${okMsg}${extra ? " (" + extra + ")" : ""}`, res.modules?.failed?.length ? "err" : "ok", res.error || modules);
       } else {
-        toast(`${name}: ${said(res.error)}`, "err", (res.log_tail || []).slice(-6).join("\n"));
+        toast(`${name}: ${res.error || "error"}`, "err", (res.log_tail || []).slice(-6).join("\n"));
       }
-    } catch (e) { if (action !== "open" || !window.hoardGestures?.openKept?.(appId)) toast(String(e), "err"); }
+    } catch (e) { toast(String(e), "err"); }
     busy.delete(appId);
     await refresh();
   }
@@ -573,7 +565,8 @@
   window.hubOpenLog = (appId) => openLog(appId);
   window.hubAppFolder = (appId) => api(`/api/apps/${encodeURIComponent(appId)}/folder`, {}).then((r) => { if (!r.ok) toast(r.error, "err"); });
   window.hubFaustus = (action) => runFaustus(action);
-  window.hubBatch = (action, asked) => runBatch(action, asked);
+  window.hubToast = (msg, kind, detail) => toast(msg, kind, detail);
+  window.hubBatch = (action) => runBatch(action);
   window.hubSnapshot = () => snapshot;
   window.hubRefresh = () => refresh();
   window.hubLang = () => lang;
@@ -584,7 +577,6 @@
     const app = () => snapshot.apps.find((a) => a.id === id());
     const run = (action, body, okMsg) => appAction(id(), action, body, okMsg);
     $(".act-window", el).onclick = () => window.hubOpenApplication(id());
-    $(".card-head", el).onclick = () => { if (matchMedia("(max-width:760px)").matches) $(".act-window", el).click(); };      // on a phone one presses the app itself
     $(".act-browser", el).onclick = () => run("open", { mode: "browser" }, t("opened"));
     $(".act-start", el).onclick = () => run("start", {}, t("started"));
     $(".act-stop", el).onclick = () => run("stop", {}, t("stopped"));
@@ -716,7 +708,6 @@
     if (!d) return;
     const leases = d.leases || [], queue = d.queue || [];
     const probeFailed = d.inventory_status === "error";
-    window.hubLeasesRead = d;
     window.dispatchEvent(new CustomEvent('hub:leases', {detail: d}));
     $("#gpu-summary").textContent = t("gpu_summary", probeFailed ? "?" : (d.gpus || []).length, leases.length, queue.length);
     const cards = $("#gpu-cards");
@@ -836,30 +827,25 @@
   try { if (localStorage.getItem("hub.lane.collapsed") === "1") { $("#lane-body").hidden = true; $("#lane-toggle").setAttribute("aria-expanded", "false"); } } catch (e) { /* ignore */ }
 
   // ---- refresh loop -------------------------------------------------------------
-  let refreshing = null, late = 0;
-  // What is asked again by itself waits for the answer before: on a phone these four take the connections that the screen needs.
-  const asking = {}, calm = (name, ask) => asking[name] ||= ask().finally(() => { asking[name] = null; });
+  let refreshing = null;
   function refresh() {
     if (refreshing) return refreshing;
     refreshing = (async () => {
       try {
         snapshot = await api("/api/apps");
-        loginState = await api("/api/autostart").catch(() => loginState);      // the apps are shown without it
+        loginState = await api("/api/autostart");
         render();
-        calm("lease", refreshLeases);
-        calm("lane", refreshLanes);
+        refreshLeases();
+        refreshLanes();
       } catch (e) { counts.textContent = String(e); }
       refreshing = null;
-      // The Hub answers at once with its last look while it takes another. That one is asked for in a moment, not a turn later.
-      late = snapshot?.status_stale ? late + 1 : 0;
-      if (late && late < 5) setTimeout(refresh, 400 * late);
     })();
     return refreshing;
   }
   function schedule() {
-    timer?.(); backendsTimer?.();
-    timer = hubPulse(5000, refresh, {on: /^hub\.(app|apps|faustus|lane|lease|mode|placement|manifest|keepalive)\./, slow: 20000});
-    backendsTimer = hubPulse(20000, () => Promise.all([calm("backends", refreshBackends), calm("services", refreshServices)]), {on: /^hub\.(service|placement|fleet)\./});
+    clearInterval(timer); clearInterval(backendsTimer);
+    timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+    backendsTimer = setInterval(() => { if (!document.hidden) { refreshBackends(); refreshServices(); } }, 20000);
   }
 
   // ---- top bar --------------------------------------------------------------------
@@ -867,10 +853,8 @@
   $("#btn-rescan").onclick = async () => { const r = await api("/api/apps/rescan", {}); toast(`${t("rescan")}: ${catalogApps(r.apps || []).length} apps`, "ok"); await refresh(); await refreshBackends(true); };
   // Captured once: the page heading holds these buttons only while Applications is shown.
   const startAllButton = $("#btn-start-all"), stopAllButton = $("#btn-stop-all");
-  async function runBatch(action, asked = action !== "stop") {
+  async function runBatch(action) {
     if (batchBusy || (action === "start" && faustusPending.size)) return;
-    if (!asked && !await (await import("/ui/apps_more.js")).stopAll()) return;
-    if (batchBusy) return;
     batchBusy = true;
     const start = startAllButton, stop = stopAllButton;
     start.disabled = stop.disabled = true;
@@ -895,6 +879,6 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 
   applyI18n();
-  refresh().then(() => { calm("backends", refreshBackends); calm("services", refreshServices); });
+  refresh().then(() => { refreshBackends(); refreshServices(); });
   schedule();
 })();

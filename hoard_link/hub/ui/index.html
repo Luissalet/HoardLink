@@ -1,40 +1,26 @@
 <!doctype html>
-<html lang="es" data-hoard-app="hub" data-theme="dark">
+<html lang="en" data-hoard-app="hub">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hoard Hub</title>
 <link rel="icon" href="/ui/hub-icon-128.png" type="image/png">
-<link rel="manifest" href="/manifest.webmanifest">
-<meta name="theme-color" content="#212120">
+<meta name="theme-color" content="#1c1a14">
 <script src="/ui/browser-session.js"></script>
-<script src="/api/family/faults-watch.js"></script>
-<script>try{const d=document.documentElement;d.lang=(localStorage.getItem('hub.lang')||navigator.language||'es').startsWith('es')?'es':'en';const l=localStorage,a=l.getItem('hub.theme.auto');if(a==='1'||(!a&&!l.getItem('hub.theme')&&window.hoardWindow)){l.setItem('hub.theme.auto','1');l.setItem('hub.theme',matchMedia('(prefers-color-scheme: light)').matches?'light':'dark');}if(l.getItem('hub.theme')==='light'){d.dataset.theme=d.dataset.hubTheme='light';document.querySelector('meta[name="theme-color"]').content='#ececea';}}catch(e){}</script>
+<script>try{if(localStorage.getItem('hub.theme')==='light'){document.documentElement.dataset.hubTheme='light';document.querySelector('meta[name="theme-color"]').content='#f6f3ec';}}catch(e){}</script>
 <link rel="stylesheet" href="/ui/hoard-theme.css">
-<style>@import url(/ui/style.css) layer(system);
-@import url(/ui/navigation.css) layer(system);
-@import url(/ui/interiors.css) layer(system);
-@import url(/ui/workspace.css) layer(system);
-@import url(/ui/compact.css) layer(system);
-@import url(/ui/design-system.css) layer(system);
-@import url(/ui/orders.css) layer(system);
-@import url(/ui/compiled_ui.css) layer(system);</style>
+<link rel="stylesheet" href="/ui/style.css">
+<link rel="stylesheet" href="/ui/navigation.css">
+  <link rel="stylesheet" href="/ui/interiors.css">
+<link rel="stylesheet" href="/ui/workspace.css">
+<link rel="stylesheet" href="/ui/compact.css">
+<link rel="stylesheet" href="/ui/design-system.css">
+<link rel="stylesheet" href="/ui/orders.css">
+<link rel="stylesheet" href="/ui/compiled_ui.css">
 <link rel="stylesheet" href="/ui/browser-session.css">
-<link rel="stylesheet" href="/ui/system.css">
-<link rel="stylesheet" href="/ui/shell.css">
-<link rel="stylesheet" href="/ui/order_desk.css">
-<link rel="stylesheet" href="/ui/agenda.css">
-<link rel="stylesheet" href="/ui/back.css">
-<script type="module" src="/ui/shell.js"></script>
 </head>
-<body class="h">
-<div id="hub-back" class="h-fondo"></div>
+<body>
 <a class="hub-skip" href="#hub-content">Saltar al contenido / Skip to content</a>
-<header class="mz-top h-barra h-arriba" id="bar"></header>
-<main id="mz" hidden></main>
-<div id="vivo" hidden><div></div></div>
-<main id="ag" hidden></main>
-<div id="sys" hidden>
 <aside class="hub-sidebar" aria-label="Hoard Hub">
   <a class="hub-home-link" href="#hub/home"><img src="/ui/hub-icon-128.png" alt="" width="34" height="34"><span>Hoard Hub</span></a>
   <button id="hub-menu-toggle" aria-expanded="false" aria-controls="hub-navigation">Menú / Menu</button>
@@ -43,7 +29,8 @@
 </aside>
 <div class="hub-workspace">
 <header class="top">
-    <div id="hub-statusbar" class="hub-statusbar" aria-live="polite"></div>
+  <button id="hub-global-search" class="hub-global-search"><span>Buscar en tu espacio</span><kbd>Ctrl K</kbd></button>
+  <div id="hub-statusbar" class="hub-statusbar" aria-live="polite"></div>
   <div class="brand">
     <img src="/ui/hub-icon-128.png" alt="" width="36" height="36">
     <div>
@@ -60,7 +47,7 @@
   </div>
 </header>
 
-<div id="hub-content" role="main" tabindex="-1">
+<main id="hub-content" tabindex="-1">
 <div class="hub-page-heading"><div><p id="hub-breadcrumb" hidden></p><h1 id="hub-page-title">Hoard Hub</h1><p id="hub-page-description"></p></div><div id="hub-page-actions"></div></div>
 <div id="hub-context-tools" hidden></div>
 <section id="hub-landing" aria-labelledby="hub-page-title"></section>
@@ -107,10 +94,10 @@
   <div id="family-body" class="family-body">
     <div id="tab-events" class="tab-body">
       <div class="tab-tools">
-        <input id="events-filter" type="search" data-i18n-hint="f_event_type" placeholder="Kind (kafka.*, agent.call)" autocomplete="off">
-        <input id="events-source" type="search" data-i18n-hint="f_event_source" placeholder="Application" autocomplete="off" class="narrow">
+        <input id="events-filter" type="search" placeholder="type glob (scribe.*, agent.call)…" autocomplete="off">
+        <input id="events-source" type="search" placeholder="source" autocomplete="off" class="narrow">
         <button id="events-emit" class="ghost small" data-i18n="f_emit_test">Emit test event</button>
-        <span id="events-live" class="live"></span>
+        <span id="events-live" class="live" title="Server-Sent Events">● live</span>
       </div>
       <div id="events-list" class="events-list"></div>
     </div>
@@ -156,17 +143,16 @@
       </div>
       <div class="tab-tools">
         <span id="repos-filters" class="repo-chips"></span>
-        <input id="repos-filter" type="search" data-i18n-hint="f_repo_filter" placeholder="Repository, branch, issue" autocomplete="off" class="narrow">
+        <input id="repos-filter" type="search" placeholder="repo, branch, issue…" autocomplete="off" class="narrow">
       </div>
       <div id="repos-table" class="audit repos"></div>
-      <p class="muted"><a href="#hub/compiled_ui" data-i18n="f_compiled">Which build of its page each app serves</a></p>
     </div>
   </div>
 </section>
 
 <section id="hub-apps" hidden>
   <div id="hub-app-toolbar" class="hub-app-toolbar">
-    <label class="hub-app-state"><span data-hub-copy="state">Estado</span><select id="app-state-filter"><option value="all">Todas</option><option value="running">En marcha</option><option value="asleep">En reposo</option><option value="stopped">Paradas</option><option value="attention">Con incidencias</option></select></label>
+    <label class="hub-app-state"><span data-hub-copy="state">Estado</span><select id="app-state-filter"><option value="all">Todas</option><option value="running">En marcha</option><option value="stopped">Paradas</option><option value="attention">Con incidencias</option></select></label>
     <details class="hub-catalog-actions"><summary data-hub-copy="catalog_actions">Gestionar catálogo</summary><div id="hub-catalog-actions"></div></details>
   </div>
   <details class="hub-startup-groups"><summary data-hub-copy="startup_groups">Grupos de arranque</summary><div id="profiles" class="profiles" hidden></div></details>
@@ -189,12 +175,12 @@
   <div id="empty" class="empty" hidden></div>
 </section>
 
-</div>
+</main>
 
 <footer class="foot" id="foot"></footer>
 </div>
 
-</div>
+<div id="toasts" class="toasts"></div>
 
 <dialog id="log-dialog">
   <div class="dialog-head">
@@ -277,8 +263,17 @@
   <details id="edit-advanced"><summary>Configuración avanzada · JSON</summary><p class="hint" id="edit-hint"></p><textarea id="edit-body" spellcheck="false"></textarea></details>
   <div id="edit-error" class="err"></div>
 </dialog>
-<footer class="mz-est h-barra h-abajo" id="est"><span id="est-hub"></span><span id="hub-place"></span></footer>
-<nav class="nav-m h-barra h-abajo" id="nav-m" aria-label="Hoard Hub"></nav>
-<script src="/ui/away.js" defer></script>
+
+<script src="/ui/discovery.js"></script>
+<script src="/ui/app.js"></script>
+<script src="/ui/placement.js"></script>
+<script src="/ui/automation_form.js"></script>
+<script src="/ui/family.js"></script>
+<script src="/ui/facets.js"></script>
+<script src="/ui/status.js"></script>
+<script src="/ui/navigation.js"></script>
+<script src="/ui/palette.js"></script>
+<script src="/ui/copilot.js"></script>
+<script src="/api/copilot/launcher.js"></script>
 </body>
 </html>

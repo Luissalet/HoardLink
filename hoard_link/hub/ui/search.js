@@ -90,8 +90,6 @@
     down: { es: "La memoria central no está en marcha: solo responden las búsquedas propias de las apps.", en: "The central memory is not running: only the apps' own searches answer." },
     absent: { es: "La memoria central no está instalada: solo responden las búsquedas propias de las apps.", en: "The central memory is not installed: only the apps' own searches answer." },
     error: { es: "La memoria central no ha respondido. Las apps sí se han consultado.", en: "The central memory did not answer. The apps were still searched." },
-    slow: { es: "La memoria central tarda. Sigo buscando", en: "The central memory is taking a while. Still looking" },
-    slow_end: { es: "La memoria central tarda demasiado. Las apps sí se han consultado.", en: "The central memory is taking too long. The apps were still searched." },
     building: { es: "Preparando el índice para buscar dentro de las palabras; reintentando", en: "Preparing the index to search inside words; retrying" },
     failed: { es: "No se ha podido completar la búsqueda.", en: "The search could not be completed." },
     retry: { es: "Reintentar", en: "Retry" },
@@ -105,6 +103,11 @@
     no_search: { es: "Sin búsqueda propia", en: "No search of their own" },
     no_answer: { es: "no ha respondido", en: "did not answer" },
     searching_sources: { es: "Consultando otras fuentes…", en: "Searching other sources…" },
+    page: { es: "página", en: "page" },
+    line: { es: "línea", en: "line" },
+    fragment: { es: "fragmento", en: "fragment" },
+    section: { es: "sección", en: "section" },
+    at: { es: "en", en: "at" },
     older_memory: { es: "La memoria central es de una versión anterior: faltan recuentos, fechas o palabras resaltadas.", en: "The central memory is an older version: counts, dates or highlighted words are missing." },
     filters_memory: { es: "Con tipos o ámbito solo se consulta la memoria central.", en: "With types or a scope only the central memory is searched." },
     results_label: { es: "Resultados de la búsqueda", en: "Search results" },
@@ -113,10 +116,16 @@
   const count = (n) => `${n} ${t(n === 1 ? "result" : "results")}`;
   const es = () => ctx.lang() === "es";
   const OWN = { mail: { es: "Correo y chats", en: "Mail and chats" }, refs: { es: "Enlaces", en: "Links" }, notify: { es: "Avisos", en: "Notifications" } };
+  const KINDS = {
+    document: ["documento", "document"], note: ["nota", "note"], person: ["persona", "person"], link: ["enlace", "link"],
+    message: ["mensaje", "message"], mail: ["correo", "mail"], task: ["tarea", "task"], event: ["evento", "event"],
+    skill: ["habilidad", "skill"], fact: ["dato", "fact"], entity: ["entidad", "entity"], photo: ["foto", "photo"],
+    file: ["fichero", "file"], recipe: ["receta", "recipe"], project: ["proyecto", "project"], article: ["artículo", "article"],
+  };
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
   let linkSource = null, linkBanner = null;
-  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, backBox, freshBox, destBox, list, othersBox, thingsBox, moreBtn;
+  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, moreBtn;
   let filtersBox;
   const narrow = () => { try { return window.matchMedia("(max-width: 600px)").matches; } catch (_) { return false; } };
   // Only web addresses and family addresses are ever opened; anything else (javascript:, data:, file:...) is refused.
@@ -147,8 +156,7 @@
       Promise.resolve().then(job).catch(() => {}).finally(() => { sourceRunning--; pumpSources(); });
     }
   }
-  const SLOW_TRIES = 3;
-  let seq = 0, controller = null, timer = 0, retryTimer = 0, slowTries = 0, lastKey = null, builtLang = "";
+  let seq = 0, controller = null, timer = 0, retryTimer = 0, lastKey = null, builtLang = "";
   let memHits = [], total = null, hasMore = false, words = [], facets = null;
   let secondary = new Map(), pendingSources = new Set(), sourceSections = new Map();
   let memoryState = "", nextOffset = 0;
@@ -216,8 +224,18 @@
     frag.append(text.slice(pos));
     return frag;
   }
-  const readableLocator = (loc) => window.HubWords?.where(loc) ?? String(loc || "").trim();
-  const kindLabel = (k) => window.HubWords?.kind(k) || k;
+  function readableLocator(loc) {
+    const s = String(loc || "").trim();
+    if (!s) return "";
+    let m;
+    if ((m = /^(?:page|pag|pg|p)\s*[:.#]?\s*(\d+)$/i.exec(s))) return `${t("page")} ${m[1]}`;
+    if ((m = /^(?:line|l)\s*[:.#]?\s*(\d+)(?:\s*-\s*(\d+))?$/i.exec(s))) return `${t("line")} ${m[1]}${m[2] ? "–" + m[2] : ""}`;
+    if ((m = /^(?:chunk|part|c)\s*[:.#]?\s*(\d+)$/i.exec(s))) return `${t("fragment")} ${m[1]}`;
+    if ((m = /^(?:section|sec)\s*[:.#]\s*(.+)$/i.exec(s))) return `${t("section")} ${m[1]}`;
+    if ((m = /^(?:t|time)\s*[:=]\s*(\d+)(?:\.\d+)?s?$/i.exec(s))) { const n = +m[1]; return `${t("at")} ${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`; }
+    return s;
+  }
+  const kindLabel = (k) => (KINDS[k] ? KINDS[k][es() ? 0 : 1] : k);
   const apps = () => window.hubApplications?.() || [];
   const appName = (id, fallback) => apps().find((a) => a.id === id)?.name || fallback || id;
   function originLabel(h) {
@@ -250,7 +268,7 @@
   }
   function icon(appId) {
     const img = el("img", "sr-icon"); img.alt = ""; img.width = img.height = 20;
-    img.src = window.hubAppIcon ? window.hubAppIcon(appId) : `/api/apps/${encodeURIComponent(appId)}/icon?size=128`;
+    img.src = window.hubAppIcon ? window.hubAppIcon(appId) : `/api/apps/${encodeURIComponent(appId)}/icon`;
     img.onerror = () => { if (!img.src.endsWith("/ui/fallback-icon.svg")) img.src = "/ui/fallback-icon.svg"; };
     return img;
   }
@@ -280,7 +298,6 @@
       .sr-filters { display: grid; gap: 8px; }
       .sr-filters > summary { cursor: pointer; color: var(--muted); font-size: var(--hub-fs-1, 12px); width: max-content; }
       .sr-filters[open] { display: grid; gap: 10px; }
-      .sr-filters::details-content { display: grid; gap: 10px; }
       @media (min-width: 601px) { .sr-filters[open] > summary { display: none; } }
       @media (max-width: 600px) { .sr-dest, .sr-fresh { order: 2; } }
       .sr-chips { display: grid; gap: 6px; }
@@ -458,13 +475,11 @@
     statusLine = el("div", "sr-status");
     termsBox = el("div", "sr-status sr-terms");
     box.appendChild(statusLine); box.appendChild(termsBox);
-    backBox = el("div", "sr-back"); box.appendChild(backBox);
     notesBox = el("div", "sr-notes"); box.appendChild(notesBox);
     freshBox = el("div", "sr-fresh"); box.appendChild(freshBox);
     destBox = el("div", "sr-dest"); box.appendChild(destBox);
     list = el("div", "sr-list"); list.id = "sr-results"; list.setAttribute("role", "list"); list.setAttribute("aria-label", t("results_label"));
     list.addEventListener("keydown", onListKey);
-    thingsBox = el("section", "sr-section sr-things"); box.appendChild(thingsBox);
     const memSection = el("section", "sr-section sr-memory");
     memSection.appendChild(list);
     box.appendChild(memSection);
@@ -589,7 +604,6 @@
     if (!append) {
       const key = keyOf(s);
       if (!force && key === lastKey && !push) return;
-      if (key !== lastKey) slowTries = 0;
       lastKey = key;
       writeHash(push);
       controller?.abort();
@@ -597,9 +611,7 @@
       idle();
       controller = new AbortController();
     }
-    // A page of the memory or its filters are about the memory; the words alone are about anything.
-    if (!append) window.HubFind?.show(thingsBox, s.apps.length || s.kinds.length || q.startsWith("hoard://") ? "" : q, { signal: controller.signal });
-    if (q.length < (force ? 1 : MIN_CHARS)) { if (!append && !q) resume(); return; }
+    if (q.length < (force ? 1 : MIN_CHARS)) return;
     const mine = seq, signal = controller.signal;
     const offset = append ? nextOffset : 0;
     busy(true, append);
@@ -646,14 +658,9 @@
     memHits = []; total = null; hasMore = false; facets = null;
     secondary.clear(); pendingSources.clear(); sourceSections.clear();
     nextOffset = 0; memoryState = "";
-    for (const b of [chipsBox, termsBox, notesBox, backBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
+    for (const b of [chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
     moreBtn.hidden = true;
     statusLine.textContent = t("hint");
-  }
-  /** Nothing asked: what is pinned, what was opened last and the way back to where it was found. */
-  function resume() {
-    if (!backBox.firstChild) { const at = el("section", "hub-today"); at.dataset.only = "resume"; backBox.append(at); }
-    window.HubTodayHome?.mount(backBox.firstChild, ["resume"]);
   }
 
   function failed(r, append) {
@@ -688,8 +695,6 @@
     updateMore();
     renderOthers(s);
     if (r.memory === "building") scheduleRetry(r.retry_after_s || 5);
-    if (r.memory !== "slow") slowTries = 0;
-    else if (slowTries < SLOW_TRIES) { slowTries += 1; scheduleRetry(r.providers?.mopple?.retry_after_s || 2); }
   }
 
   function appendPage(r, offset) {
@@ -716,7 +721,6 @@
     moreBtn.textContent = `${t("more")} · ${memHits.length} ${t("of")} ${total}`;
   }
 
-  // A memory that is slow gets asked again by itself a few times before the page gives up on it.
   function scheduleRetry(seconds) {
     let left = Math.max(1, Math.round(seconds));
     const note = notesBox.querySelector(".sr-building small");
@@ -791,8 +795,6 @@
     else if (r.memory === "absent") note("sr-absent", t("absent"));
     else if (r.memory === "error") { const n = note("is-err sr-error", t("error")); n.appendChild(button("ghost small", t("retry"), () => run({ force: true }))); }
     else if (r.memory === "building") { const n = note("is-warn sr-building", t("building")); n.appendChild(el("small", "", "…")); }
-    else if (r.memory === "slow" && slowTries < SLOW_TRIES) { const n = note("is-warn sr-building sr-slow", t("slow")); n.appendChild(el("small", "", "…")); }
-    else if (r.memory === "slow") { const n = note("is-warn sr-slow", t("slow_end")); n.appendChild(button("ghost small", t("retry"), () => run({ force: true }))); }
     if (r.sources === "memory" && (st.kinds.length || st.scope)) note("sr-memonly", t("filters_memory"));
     for (const s of (r.skipped || []).filter((x) => x.hint)) note("is-warn", `${appName(s.app)}: ${s.hint}`);
     const unsupported = r.providers?.mopple?.unsupported || [];
@@ -1173,7 +1175,8 @@
     if (h.url) { openUrl(h.url); return; }
     const appId = g?.knowledge ? h.app : g?.app;
     if (!appId || g?.own) return;
-    window.hubOpenApplication?.(appId);
+    const r = await api(`/api/apps/${encodeURIComponent(appId)}/open`, { mode: "window" });
+    if (!r.ok) toast(r.error || "error", "err");
   }
 
   function confirmStart(row, ask, go) {
@@ -1216,7 +1219,6 @@
       if (!root) return;
       if (builtLang !== ctx.lang()) { build(); lastKey = null; }
       loadScopes();
-      if (backBox.firstChild) resume();
       fromLocation();
     },
   });

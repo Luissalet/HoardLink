@@ -57,7 +57,7 @@
     ms: { es: "ms", en: "ms" },
   };
   const t = (k) => L(S[k]);
-  let box, statusBox, hostsBox, recentHead, recentBox, fetchOut, searchOut, urlIn, modeSel, localCb, queryIn, newsCb;
+  let box, statusBox, hostsBox, recentBox, fetchOut, searchOut, urlIn, modeSel, localCb, queryIn, newsCb;
 
   function injectCss() {
     if (document.getElementById("css-web")) return;
@@ -107,7 +107,7 @@
   }
 
   function renderRecent(rows) {
-    recentBox.innerHTML = ""; recentHead.hidden = !rows.length;
+    recentBox.innerHTML = "";
     if (!rows.length) return;
     const tbl = el("table", "wb-tbl");
     for (const r of rows.slice(0, 10)) {
@@ -268,7 +268,7 @@
 
       box.appendChild(el("div", "wb-head", t("hosts")));
       hostsBox = el("div"); box.appendChild(hostsBox);
-      recentHead = el("div", "wb-head", t("recent")); recentHead.hidden = true; box.appendChild(recentHead);
+      box.appendChild(el("div", "wb-head", t("recent")));
       recentBox = el("div", "audit"); box.appendChild(recentBox);
     },
     load,

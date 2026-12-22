@@ -17,7 +17,12 @@
     if (data && data.ok === undefined) data.ok = res.ok;
     return data;
   }
-  const toast = (...said) => window.hubToast(...said);      // desk_text.js
+  function toast(msg, kind = "info", detail = "") {
+    const box = $("#toasts"); if (!box) return;
+    const e = el("div", `toast ${kind}`, msg);
+    if (detail) e.appendChild(el("small", "", detail));
+    box.appendChild(e); setTimeout(() => e.remove(), kind === "err" ? 9000 : 4500);
+  }
   function fmtWhen(v) {
     if (!v) return "";
     const d = typeof v === "number" ? new Date(v * 1000) : new Date(v);
@@ -180,7 +185,7 @@
     if (langBtn) langBtn.addEventListener("click", () => setTimeout(() => { relabel(); ctx.bus.dispatchEvent(new Event("lang")); for (const f of registry) if (f.placement !== "tab" || (f._btn && f._btn.classList.contains("on"))) f.load && f.load(ctx); }, 0));
     window.dispatchEvent(new Event('hub:facets-ready'));
     // facets poll on their own clock (ctx.every); one shared timer keeps it cheap
-    hubPulse(5000, () => { for (const f of registry) if (f.tick && (f.placement !== "tab" || (!$('#family-panel').hidden && !$('#family-body').hidden && f._btn?.classList.contains("on")))) { try { f.tick(ctx); } catch (e) { /* ignore */ } } });
+    setInterval(() => { for (const f of registry) if (f.tick && (f.placement !== "tab" || (!$('#family-panel').hidden && !$('#family-body').hidden && f._btn?.classList.contains("on")))) { try { f.tick(ctx); } catch (e) { /* ignore */ } } }, 5000);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot); else boot();
 })();

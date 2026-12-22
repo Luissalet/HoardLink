@@ -29,21 +29,7 @@
     kafka:['organizar','Guarda facturas, contratos y pólizas y avisa de sus plazos.','Keep invoices, contracts and policies and track their deadlines.','papeles facturas contratos seguros polizas plazos vencimientos pdf documentos tramites'],
     links:['organizar','Guarda enlaces, lecturas y descargas de vídeo.','Save links, reading and video downloads.','enlaces links lecturas descargas videos marcadores'],
     'kinect-hoard':['crear','Captura cámara, profundidad y cuerpo con un Kinect.','Capture camera, depth and body tracking with a Kinect.','kinect camara profundidad cuerpo esqueleto audio'],
-    baird:['crear','Graba lo que entra por HDMI, sigue llamadas y rellena formularios.','Record what comes in through HDMI, follow calls and fill in forms.','captura capturar pantalla grabar grabacion hdmi reunion llamada clip formulario'],
-    boltagon:['crear','Dicta, transcribe grabaciones y lee textos en voz alta.','Dictate, transcribe recordings and read texts aloud.','voz dictado dictar transcripcion transcribir subtitulos audio leer'],
-    dantzig:['analizar','Reparte recursos en un horario y configura productos con sus restricciones.','Schedule resources and configure products within their constraints.','horario turnos recursos planificar optimizar configurar restricciones'],
-    darwin:['sistema','Guarda los hallazgos que pueden mejorar la familia y qué salió de cada uno.','Keep the findings that could improve the family and what came of each.','hallazgos repositorios articulos ideas mejoras capacidades'],
-    drucker:['organizar','Lleva los encargos profesionales, de la propuesta a la entrega.','Run professional engagements, from the proposal to the delivery.','encargo encargos propuesta alcance entregable cliente consultoria'],
-    gargantua:['crear','Enseña repositorios por pantallas y reúne las líneas que elijas en proyectos y cuadernos.','Show repositories screen by screen and gather the lines you choose in projects and notebooks.','repositorio codigo pantallas lineas cuaderno leer'],
-    hyde:['crear','Conversa por escrito o de voz y compara estilos a ciegas.','Hold written or spoken conversations and compare styles blind.','conversacion conversar voz estilo avatar hablar'],
-    magellan:['analizar','Busca fuentes públicas y guarda lo que cambia en cada investigación.','Find public sources and keep what changes in each piece of research.','investigar investigacion fuentes web buscar paginas noticias'],
-    maxwell:['analizar','Calcula el calor y los esfuerzos de una pieza y busca su mejor forma.','Work out the heat and stress in a part and search for its best shape.','ingenieria calor esfuerzo tension simulacion pieza material'],
-    mopple:['sistema','Guarda la memoria, la biblioteca y los procedimientos que usan los agentes.','Keep the memory, the library and the procedures the agents use.','memoria biblioteca conocimiento procedimientos skills recuerdos'],
-    nikias:['crear','Colorea figuras para imprimirlas en 3D con varios colores.','Colour figures to print them in 3D with several colours.','color colorear figura impresion multicolor pintar 3mf'],
-    phidias:['crear','Rehace y esculpe escenarios de juegos para imprimirlos en 3D.','Rebuild and sculpt game scenery to print it in 3D.','esculpir escenario relieve textura impresion 3d figura'],
-    seurat:['crear','Dibuja modelos de vóxeles y convierte imágenes en ellos.','Draw voxel models and turn pictures into them.','voxel voxeles pixel sprite modelo'],
-    shannon:['crear','Diseña pequeños circuitos y comprueba conexiones, límites y firmware.','Design small circuits and check wiring, limits and firmware.','electronica circuito sensor cableado placa firmware arduino'],
-    cicero:['crear','Trabaja con documentos y presentaciones.','Work with documents and presentations.','presentación presentaciones documento diapositiva discurso'],
+        cicero:['crear','Trabaja con documentos y presentaciones.','Work with documents and presentations.','presentación presentaciones documento diapositiva discurso'],
   };
   const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const words = value => normalize(value).split(/[^a-z0-9]+/).filter(w => w.length > 2 && !['una','uno','los','las','del','con','para','quiero','necesito','como','hacer','mis','puedo','the','and','with','want'].includes(w)).map(w=>w.length>5 && /(?:ar|er|ir)$/.test(w)?w.slice(0,-2):w);
@@ -51,12 +37,6 @@
   window.HubDiscovery = {
     description(app, spanish) { const e=entry(app); return e ? e[spanish ? 1 : 2] : app.purpose || app.name; },
     launchMessage(app, spanish) {
-      if (app.where === 'PC') return spanish ? 'Se ha quedado en el PC.' : 'It stayed on the PC.';
-      if (app.where) {                                 // on another machine: where it is, not how it would start here
-        const place = app.where.replace(/^spark\s*(\d)/i, 'Spark $1');
-        if (app.state !== 'down') return spanish ? `Corre en ${place}.` : `It runs on ${place}.`;
-        return spanish ? `Está parada en ${place}. Se mueve desde «Ejecutar en».` : `It is stopped on ${place}. “Run on” moves it.`;
-      }
       const isolated = app.family?.isolated_instance?.unsupported;
       if (isolated?.en && isolated?.es && app.launch_reason === `${isolated.en} ${isolated.es}`) {
         return spanish ? isolated.es : isolated.en;

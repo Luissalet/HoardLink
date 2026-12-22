@@ -61,7 +61,8 @@ export function watchPendingCount(space, count) {
     const state = await shared(pending, space, loadPending);
     count(state.rows.length, state.incomplete);
   };
-  hubPulse(8000, refresh, {on: /^agora\./});
+  setInterval(refresh, 8000);
+  document.addEventListener('visibilitychange', refresh);
   bus.addEventListener('production-decision', refresh);
   refresh();
 }
@@ -129,14 +130,14 @@ export function mount(root, space, {archive = false, count, hideEmpty = false, d
     };
     await Promise.all([refreshPending(), refreshHistory()]);
   }
-  const stop = hubPulse(8000, () => {
+  const interval = setInterval(() => {
     if (!root.isConnected) {
-      stop();
+      clearInterval(interval);
       bus.removeEventListener('lang', refresh);
       bus.removeEventListener('production-decision', refresh);
       document.removeEventListener('visibilitychange', onVisibility);
-    } else return refresh();
-  }, {on: /^agora\./, slow: 30000});
+    } else refresh();
+  }, 8000);
   const onVisibility = () => { if (!document.hidden) refresh(); };
   bus.addEventListener('lang', refresh);
   bus.addEventListener('production-decision', refresh);

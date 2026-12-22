@@ -1,4 +1,4 @@
-/* Hoard Hub UI — "En marcha" / "Under way": the errands across apps on top (flows.js) and the work of each app below.
+/* Hoard Hub UI — jobs across apps ("Trabajos" / "Work"): what the family is doing right now.
    Active jobs with progress bar, GPU chip and elapsed time; finished ones below (failed only filter).
    The badge counts active jobs. Spanish and English. */
 (() => {
@@ -9,8 +9,8 @@
   const { el, api, L, fmtWhen } = ctx;
 
   const S = {
-    label: { es: "En marcha", en: "Under way" },
-    active: { es: "Trabajos en marcha", en: "Running work" },
+    label: { es: "Trabajos", en: "Work" },
+    active: { es: "En marcha", en: "Active" },
     finished: { es: "Terminados", en: "Finished" },
     failed_only: { es: "Solo fallidos", en: "Failed only" },
     none_active: { es: "Nada en marcha ahora mismo.", en: "Nothing running right now." },
@@ -25,7 +25,7 @@
     open: { es: "Abrir", en: "Open" },
   };
   const t = (k) => L(S[k]);
-  let box, flowsBox, activeBox, finishedBox, appSel, failedOnly, badge;
+  let box, activeBox, finishedBox, appSel, failedOnly, badge;
 
   function injectCss() {
     if (document.getElementById("css-work")) return;
@@ -42,7 +42,8 @@
       .wk-sub { color: var(--muted); font-size: var(--hub-fs-1, 12px); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       .wk-bar { height: 8px; width: 160px; border-radius: 999px; background: var(--hoard-elevated); overflow: hidden; }
       .wk-bar i { display: block; height: 100%; background: var(--accent); }
-      .wk-bar.idle { height: 5px; width: 24px; border-radius: 1px; background: none; } .wk-bar.idle i { background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 5px); animation: h-segundero 5s steps(5, jump-none) infinite; }
+      .wk-bar.idle i { width: 30%; background: var(--blue); opacity: .6; animation: wk-slide 1.6s ease-in-out infinite; }
+      @keyframes wk-slide { 0% { margin-left: 0; } 50% { margin-left: 70%; } 100% { margin-left: 0; } }
       .wk-right { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; font-family: var(--mono); font-size: var(--hub-fs-1, 12px); color: var(--muted); }
       .wk-err { color: var(--red); font-size: var(--hub-fs-1, 12px); grid-column: 2 / 4; }
       .wk-head { margin: 10px 0 4px; color: var(--muted); font-size: var(--hub-fs-1, 12px); text-transform: uppercase; letter-spacing: .4px; }
@@ -59,7 +60,7 @@
 
   function row(j) {
     const r = el("div", `wk-row ${j.status}${j.stale ? " stale" : ""}`);
-    const img = el("img"); img.src = (window.hubAppIcon ? window.hubAppIcon(j.app) : `/api/apps/${encodeURIComponent(j.app)}/icon?size=128`); img.alt = ""; img.onerror = () => { img.style.visibility = "hidden"; };
+    const img = el("img"); img.src = (window.hubAppIcon ? window.hubAppIcon(j.app) : `/api/apps/${encodeURIComponent(j.app)}/icon`); img.alt = ""; img.onerror = () => { img.style.visibility = "hidden"; };
     r.appendChild(img);
     const main = el("div");
     const title = el("div", "wk-title");
@@ -117,7 +118,6 @@
     mount(container) {
       injectCss();
       box = container;
-      flowsBox = el("div", "wk-flows"); box.appendChild(flowsBox);
       const tools = el("div", "tab-tools");
       appSel = el("select"); const all = el("option", "", t("all_apps")); all.value = ""; appSel.appendChild(all); appSel.onchange = load;
       const lab = el("label", "hint"); failedOnly = el("input"); failedOnly.type = "checkbox"; failedOnly.onchange = load;
@@ -128,9 +128,9 @@
       activeBox = el("div", "wk-list"); box.appendChild(activeBox);
       box.appendChild(el("div", "wk-head", t("finished")));
       finishedBox = el("div", "wk-list"); box.appendChild(finishedBox);
-      pollBadge(); hubPulse(10000, pollBadge, {on: /^(work|started|queued|cancelled|hub\.job)/, slow: 30000});
+      pollBadge(); setInterval(pollBadge, 10000);
     },
-    load: () => { window.HubFlows?.mount(flowsBox); return load(); },
+    load,
     tick: load,
   });
 })();

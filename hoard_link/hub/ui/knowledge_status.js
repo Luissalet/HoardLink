@@ -33,19 +33,6 @@
     refresh_problems: ['El plan de refresco tiene entradas no válidas', 'The refresh plan has invalid entries'],
     vectors_error: ['El relleno de vectores ha fallado', 'The vector filler failed'],
   };
-  const MATCHES = {
-    strict: ['todas las palabras', 'every word'], all: ['todas las palabras', 'every word'], any: ['cualquier palabra', 'any word'],
-    text: ['por el texto', 'by its text'], phrase: ['la frase exacta', 'the exact phrase'], semantic: ['por el sentido', 'by meaning'],
-  };
-  // What a lane's figures mean and what to do with them, in one line (knowledge_status.verdict).
-  const VERDICTS = {
-    unused: ['Preparada, sin usar todavía.', 'Set up, not used yet.'],
-    few: ['Pocas comparaciones para juzgar.', 'Too few comparisons to tell.'],
-    low: ['Encuentra poco de lo que encuentra la aplicación. No la cambies aún: mira si a la memoria le faltan sus datos.',
-      'It finds little of what the application finds. Do not switch yet: check whether the memory lacks its data.'],
-    partial: ['Encuentra parte de lo que encuentra la aplicación.', 'It finds part of what the application finds.'],
-    ready: ['Encuentra casi lo mismo que la aplicación. Se puede cambiar.', 'It finds nearly the same as the application. It can switch.'],
-  };
   const RESULTS = {
     complete: ['Completo', 'Complete'], failed: ['Fallido', 'Failed'], conflict: ['En conflicto', 'In conflict'],
     partial: ['Parcial', 'Partial'], skipped: ['Omitido', 'Skipped'], dry_run: ['Simulación', 'Dry run'],
@@ -54,8 +41,7 @@
   const WORKERS = {
     idle: ['en espera', 'idle'], waiting: ['en espera', 'waiting'], running: ['trabajando', 'working'],
     complete: ['al día', 'up to date'], available: ['disponible', 'available'], unavailable: ['sin modelo', 'no model'],
-    error: ['con error', 'failed'], no_model: ['sin modelo', 'no model'],
-    embedding_unavailable: ['el modelo no contesta', 'the model does not answer'],
+    error: ['con error', 'failed'],
   };
   const pick = (table, key) => (table[key] ? tr(...table[key]) : key);
   const locale = () => (lang() === 'es' ? 'es-ES' : 'en-GB');
@@ -182,8 +168,7 @@
       if (lane.backend && lane.stage && lane.backend !== lane.stage) {
         box.append(sub(tr(`Ajuste: ${lane.backend}`, `Setting: ${lane.backend}`)));
       }
-      if (lane.match) box.append(sub(tr('Busca ', 'Searches ') + pick(MATCHES, lane.match)));
-      if (VERDICTS[lane.verdict]) box.append(sub(tr(...VERDICTS[lane.verdict]), lane.verdict === 'low' ? 'ks-warn' : ''));
+      if (lane.match) box.append(sub(tr(`Coincidencia: ${lane.match}`, `Match: ${lane.match}`)));
       tr_.append(cell(tr('Etapa', 'Stage'), box));
     }
     const has = Boolean(lane) && lane.kind === 'read';

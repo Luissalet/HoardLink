@@ -26,7 +26,6 @@
 .ks-table .ks-text { padding-left: 12px; }
 .ks-table .ks-wide { width: 22%; }
 .ks-bad, .ks-sub.ks-bad { color: var(--red, #e07a6e); }
-.ks-warn, .ks-sub.ks-warn { color: var(--amber, #ecb84f); }
 .ks-stopped { margin-top: 10px; color: var(--muted); }
 .ks-stopped summary { cursor: pointer; width: fit-content; }
 @media (max-width: 760px) {

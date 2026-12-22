@@ -6,7 +6,7 @@
   const I18N = {
     en: {
       f_events: "Events", f_rules: "Rules", f_jobs: "Jobs", f_backups: "Backups", f_audit: "Audit",
-      f_event_type: "Kind (kafka.*, agent.call)", f_event_source: "Application", f_repo_filter: "Repository, branch, issue", f_emit_test: "Emit test event", f_new_rule: "New rule", f_new_job: "Schedule an action", f_templates: "Templates",
+      f_emit_test: "Emit test event", f_new_rule: "New rule", f_new_job: "Schedule an action", f_templates: "Templates",
       f_rules_hint: "When an event matches, run actions. Templates below.",
       f_jobs_hint: "Actions on a clock: every 6h, or daily at 04:00.",
       f_backup_now: "Back up now", f_verify: "Verify latest", f_prune: "Prune (keep 14 full backups)", f_audit_run: "Run audit",
@@ -18,8 +18,7 @@
       edit_rule_hint: "JSON. when: {type: glob, source?, where?}. then: [{kind: tool, app, tool, args} | {kind: hub, tool, args} | {kind: event, type, data} | {kind: start_app|stop_app|restart_app, app} | {kind: profile_start|profile_stop, name} | {kind: brain, key, entity: {name, type}, note: {folder, title, text, mode, date}, links: [{to, type, rel}]}]. ${event.data.x}, ${today}, ${now} in strings.",
       edit_job_hint: "JSON. every: '30m'|'6h'|'1d' or at: 'HH:MM' (+ days: [mon..sun|weekdays]). then: the same action list as rules.",
       confirm_remove: "Remove?", confirm_restore: (s, a) => `Restore ${a} from ${s} to a side folder next to its data?`,
-      backups_off: "Automatic backups are off.",
-      backup_summary: (s) => `${s.snapshots} backup${s.snapshots === 1 ? "" : "s"}, ${s.objects} files, ${fmtBytes(s.store_bytes)}${s.last ? ". Last " + fmtTs(s.last.ts) : ""}`,
+      backup_summary: (s) => `${s.snapshots} snapshot${s.snapshots === 1 ? "" : "s"} · ${fmtBytes(s.store_bytes)} in store · ${s.objects} files${s.last ? " · last " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Atlas shared files are unavailable for backup. Check its storage configuration." : `${issue.source}: ${issue.error}`,
       backup_running: "backing up…", backup_done: (r) => `snapshot ${r.snapshot}: ${r.totals.files} files, ${fmtBytes(r.totals.new_bytes)} new`,
       backup_incomplete: (n) => `SQLite databases omitted: ${n}`,
@@ -28,7 +27,7 @@
       audit_summary: (s) => `${s.apps} apps · ${s.running} running · shared contract ${s.shared_contract.length} · per-tool ${s.per_tool_contract.length} · no events ${s.no_events.length} · ${fmtBytes(s.data_bytes)} of data`,
       col: { app: "app", state: "state", contract: "contract", token: "token", events: "events", lib: "hoard_link", data: "data", git: ".gitignore", tools: "tools" },
       next: "next", last: "last", never: "never", at: "at", every: "every", ran: "ran", skipped: "skipped",
-      f_repos: "Repos", f_repos_refresh: "Refresh", f_compiled: "Which build of its page each app serves", close: "Close",
+      f_repos: "Repos", f_repos_refresh: "Refresh", close: "Close",
       r_copy_push: "Copy push command", r_fetch: "Fetch", r_folder: "Open folder", r_github: "View on GitHub",
       r_f_all: "All", r_f_unpushed: "Unpushed", r_f_never: "Never pushed", r_f_dirty: "Uncommitted", r_f_drift: "Drift", r_f_ci: "CI",
       r_col: { repo: "repo", branch: "branch", sync: "↑ unpushed / ↓ behind", changes: "changes", branches: "extra branches", ci: "CI", drift: "drift", docs: "docs", issues: "issues" },
@@ -44,7 +43,7 @@
     },
     es: {
       f_events: "Eventos", f_rules: "Reglas", f_jobs: "Programaciones", f_backups: "Copias", f_audit: "Auditoría",
-      f_event_type: "Tipo (kafka.*, agent.call)", f_event_source: "Aplicación", f_repo_filter: "Repositorio, rama, incidencia", f_emit_test: "Emitir evento de prueba", f_new_rule: "Nueva regla", f_new_job: "Programar una acción", f_templates: "Plantillas",
+      f_emit_test: "Emitir evento de prueba", f_new_rule: "Nueva regla", f_new_job: "Programar una acción", f_templates: "Plantillas",
       f_rules_hint: "Cuando llega un evento que encaja, se ejecutan acciones. Plantillas abajo.",
       f_jobs_hint: "Acciones con reloj: cada 6h, o a diario a las 04:00.",
       f_backup_now: "Copiar ahora", f_verify: "Verificar la última", f_prune: "Limpiar (conservar 14 completas)", f_audit_run: "Auditar",
@@ -56,8 +55,7 @@
       edit_rule_hint: "JSON. when: {type: patrón, source?, where?}. then: [{kind: tool, app, tool, args} | {kind: hub, tool, args} | {kind: event, type, data} | {kind: start_app|stop_app|restart_app, app} | {kind: profile_start|profile_stop, name} | {kind: brain, key, entity: {name, type}, note: {folder, title, text, mode, date}, links: [{to, type, rel}]}]. ${event.data.x}, ${today}, ${now} dentro de cadenas.",
       edit_job_hint: "JSON. every: '30m'|'6h'|'1d' o at: 'HH:MM' (+ days: [mon..sun|weekdays]). then: la misma lista de acciones que las reglas.",
       confirm_remove: "¿Quitar?", confirm_restore: (s, a) => `¿Restaurar ${a} desde ${s} en una carpeta aparte junto a sus datos?`,
-      backups_off: "Las copias automáticas están apagadas.",
-      backup_summary: (s) => `${s.snapshots} copia${s.snapshots === 1 ? "" : "s"}, ${s.objects} ficheros, ${fmtBytes(s.store_bytes)}${s.last ? ". Última " + fmtTs(s.last.ts) : ""}`,
+      backup_summary: (s) => `${s.snapshots} copia${s.snapshots === 1 ? "" : "s"} · ${fmtBytes(s.store_bytes)} en el almacén · ${s.objects} ficheros${s.last ? " · última " + fmtTs(s.last.ts) : ""}`,
       backup_source_error: (issue) => issue.source === "atlas-files" ? "Los archivos compartidos de Atlas no están disponibles para la copia. Revisa su configuración de almacenamiento." : `${issue.source}: ${issue.error}`,
       backup_running: "copiando…", backup_done: (r) => `copia ${r.snapshot}: ${r.totals.files} ficheros, ${fmtBytes(r.totals.new_bytes)} nuevos`,
       backup_incomplete: (n) => `Bases SQLite omitidas: ${n}`,
@@ -66,7 +64,7 @@
       audit_summary: (s) => `${s.apps} apps · ${s.running} en marcha · contrato compartido ${s.shared_contract.length} · por herramienta ${s.per_tool_contract.length} · sin eventos ${s.no_events.length} · ${fmtBytes(s.data_bytes)} de datos`,
       col: { app: "app", state: "estado", contract: "contrato", token: "token", events: "eventos", lib: "hoard_link", data: "datos", git: ".gitignore", tools: "tools" },
       next: "próxima", last: "última", never: "nunca", at: "a las", every: "cada", ran: "ejecutada", skipped: "saltada",
-      f_repos: "Repos", f_repos_refresh: "Actualizar", f_compiled: "Qué versión de su página sirve cada app", close: "Cerrar",
+      f_repos: "Repos", f_repos_refresh: "Actualizar", close: "Cerrar",
       r_copy_push: "Copiar comando de push", r_fetch: "Fetch", r_folder: "Abrir carpeta", r_github: "Ver en GitHub",
       r_f_all: "Todos", r_f_unpushed: "Con pendientes", r_f_never: "Sin push", r_f_dirty: "Cambios sin commitear", r_f_drift: "Deriva", r_f_ci: "CI",
       r_col: { repo: "repo", branch: "rama", sync: "↑ sin push / ↓ por detrás", changes: "cambios", branches: "ramas extra", ci: "CI", drift: "deriva", docs: "docs", issues: "avisos" },
@@ -97,9 +95,13 @@
     if (data && data.ok === undefined) data.ok = res.ok;
     return data;
   }
-  const toast = (...said) => window.hubToast(...said);      // desk_text.js
-  function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); });
-    for (const e of document.querySelectorAll("#family-panel [data-i18n-hint]")) { e.placeholder = t(e.dataset.i18nHint); e.setAttribute("aria-label", e.placeholder); } }
+  function toast(msg, kind = "info", detail = "") {
+    const box = $("#toasts"); if (!box) return;
+    const e = el("div", `toast ${kind}`, msg);
+    if (detail) e.appendChild(el("small", "", detail));
+    box.appendChild(e); setTimeout(() => e.remove(), kind === "err" ? 9000 : 4500);
+  }
+  function localize() { for (const root of ["#family-panel", "#edit-dialog", "#repo-dialog"]) $(root).querySelectorAll("[data-i18n]").forEach((e) => { e.textContent = t(e.dataset.i18n); }); }
 
   // ---- tabs ------------------------------------------------------------------------------
   let tab = (() => { try { return localStorage.getItem("hub.ftab") || "events"; } catch (e) { return "events"; } })();
@@ -157,24 +159,25 @@
     events = r.events || []; lastId = r.last_id || 0;
     renderEvents(); connectSse();
   }
-  // Live tail: the stream of pulse.js says that there is something, and this reads what is new since the last one.
+  // Live tail: the SSE stream names each event by its type, which EventSource
+  // cannot subscribe to generically, so the page polls /api/events?since_id
+  // every 2.5 s instead (cheap: an indexed id range). Other consumers
+  // (Cassandra) use the stream.
   function connectSse() {
     if (window.__hubEventPoll) return;
-    window.hubEvents?.state((on) => { $("#events-live").textContent = t(on ? "live_on" : "live_off"); $("#events-live").classList.toggle("off", !on); });
-    window.__hubEventPoll = hubPulse(2500, async () => {
+    window.__hubEventPoll = setInterval(async () => {
+      if (document.hidden) return;
       let r;
-      if (!lastId) {                                             // from now on: what went before is read when somebody opens Events
-        const head = await api("/api/events?limit=1").catch(() => null); if (!head?.ok) return;
-        lastId = head.last_id || 0; if (lastId) { $("#events-badge").textContent = String(lastId); return; }
-      }
       try { r = await api(`/api/events?since_id=${lastId}&limit=200&order=asc`); } catch (e) { r = { ok: false }; }
+      $("#events-live").textContent = r.ok ? t("live_on") : t("live_off");
+      $("#events-live").classList.toggle("off", !r.ok);
       if (!r.ok || !r.events || !r.events.length) return;
       for (const ev of r.events) { events.unshift(ev); lastId = Math.max(lastId, ev.id); }
       events = events.slice(0, MAX_ROWS);
       if (tab === "events") renderEvents(); else $("#events-badge").textContent = String(lastId);
       if (r.events.some((e) => e.type.startsWith("hub.rule.") || e.type.startsWith("hub.job."))) { if (tab === "rules") loadRules(); if (tab === "jobs") loadJobs(); }
       if (r.events.some((e) => e.type.startsWith("hub.backup."))) { if (tab === "backups") loadBackups(); }
-    }, {on: /./, slow: 30000});
+    }, 2500);
   }
   $("#events-filter").addEventListener("input", renderEvents);
   $("#events-source").addEventListener("input", renderEvents);
@@ -239,8 +242,7 @@
   }
   function describeAction(a) {
     const es=langOf()==='es'; const app=(window.hubApplications?.() || []).find(x=>x.id===a.app)?.name || a.app;
-    const own = {hub_backup_run: ['Crear una copia de seguridad', 'Create a backup'], hub_notify: ['Avisarte', 'Tell you'], hub_today_digest: ['Enviar el resumen', 'Send the digest'], hub_media_import: ['Transcribir y guardar en la biblioteca', 'Transcribe and keep in the library'], 'digest.item': ['Apuntarlo para el resumen', 'Note it for the digest']}[a.kind === 'hub' ? a.tool : a.kind === 'event' ? a.type : ''];
-    if (own) return own[es ? 0 : 1];
+    if(a.kind==='hub' && a.tool==='hub_backup_run')return es?'Crear una copia de seguridad':'Create a backup';
     if(a.kind==='start_app')return (es?'Iniciar ':'Start ')+app;
     if(a.kind==='stop_app')return (es?'Parar ':'Stop ')+app;
     if(a.kind==='restart_app')return (es?'Reiniciar ':'Restart ')+app;
@@ -254,12 +256,8 @@
     if (a.kind && a.kind.startsWith("profile_")) return `${a.kind} ${a.name}`;
     return a.kind || "?";
   }
-  function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id", "title"]) delete c[k]; return c; }
+  function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id"]) delete c[k]; return c; }
 
-  function daysOf(days) {
-    const list = [].concat(days || []), es = langOf() === 'es', short = {mon: 'lun', tue: 'mar', wed: 'mié', thu: 'jue', fri: 'vie', sat: 'sáb', sun: 'dom'};
-    return list.length ? ', ' + list.map(d => d === 'weekdays' ? (es ? 'de lunes a viernes' : 'Monday to Friday') : d === 'weekends' ? (es ? 'fines de semana' : 'weekends') : d === 'daily' ? (es ? 'todos los días' : 'every day') : es ? short[String(d).slice(0, 3).toLowerCase()] || d : d).join(', ') : '';
-  }
   // ---- rules ---------------------------------------------------------------------------------------
   function renderList(kind, items, examples, history) {
     const list = $(`#${kind}-list`); list.innerHTML = "";
@@ -267,30 +265,26 @@
     for (const r of items) {
       const card = el("div", "rule" + (r.enabled === false ? " off" : ""));
       const left = el("div");
-      const own = typeof r.title !== "object" || !r.title, name = own ? r.name || r.id : r.title[langOf() === "es" ? "es" : "en"];      // the Hub's own ones, as Shortcuts calls them
-      left.appendChild(el("div", "r-name", name));
-      const says = said.get(kind + "/" + r.id)?.[langOf() === "es" ? "es" : "en"];                                               // the whole of it in a sentence, as Shortcuts says it
-      if (says) left.appendChild(el("div", "r-when", says));
-      if (says) { if (r.next_run_ts && r.enabled !== false) left.appendChild(el("div", "r-then", `${t("next")} ${fmtTs(r.next_run_ts)}`)); }
-      else if (kind === "rules") {
+      left.appendChild(el("div", "r-name", r.name || r.id));
+      if (kind === "rules") {
         const names={'links.watch.new':['Cuando se encuentra un enlace nuevo','When a watch finds a new link'],'hub.app.started':['Cuando se inicia una aplicación','When an application starts'],'hub.app.stopped':['Cuando se para una aplicación','When an application stops'],'agent.write':['Cuando un agente guarda un cambio','When an agent saves a change'],'agent.undo':['Cuando un agente deshace un cambio','When an agent undoes a change']};
         left.appendChild(el('div','r-when',names[r.when?.type]?.[langOf()==='es'?0:1] || (langOf()==='es'?'Evento personalizado · consulta los detalles':'Custom event · see details')));
       }
-      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${daysOf(r.days)}`) + (r.next_run_ts ? `, ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
-      if (!says) left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
+      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${r.days ? " " + JSON.stringify(r.days) : ""}`) + (r.next_run_ts ? ` · ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
+      left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
       const last = r.last;
-      left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)}, ${last.ok ? (langOf() === "es" ? "bien" : "ok") : (last.error || (langOf() === "es" ? "falló" : "failed"))}, ${last.ms} ms. ${t("ran")} ${r.runs}${r.skipped ? `, ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
-      if (r.note && own) left.appendChild(el("div", "hint", r.note));
+      left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)} · ${last.ok ? "ok" : (last.error || "failed")} · ${last.ms} ms · ${t("ran")} ${r.runs}${r.skipped ? ` · ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));
+      if (r.note) left.appendChild(el("div", "hint", r.note));
       const technical=el('details','hub-rule-tech');technical.appendChild(el('summary','',langOf()==='es'?'Detalles técnicos':'Technical details'));technical.appendChild(el('pre','',JSON.stringify(stripRuntime(r),null,2)));left.appendChild(technical);
       card.appendChild(left);
       const acts = el("div", "r-actions");
       const b = (label, cls, fn) => { const x = el("button", cls, label); x.onclick = fn; acts.appendChild(x); };
       b(t("run"), "small", async () => {
         const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/run`, kind === "rules" ? { type: (r.when && r.when.type && !r.when.type.includes("*")) ? r.when.type : "manual.test", data: {} } : {});
-        toast(res.ok ? `${name}: ok · ${res.ms} ms` : `${name}: ${res.error || (res.results || []).filter((x) => !x.ok).map((x) => x.error).join("; ")}`, res.ok ? "ok" : "err");
+        toast(res.ok ? `${r.name}: ok · ${res.ms} ms` : `${r.name}: ${res.error || (res.results || []).filter((x) => !x.ok).map((x) => x.error).join("; ")}`, res.ok ? "ok" : "err");
         loaders[kind]();
       });
-      b(t("edit"), "small ghost", () => editJson(`${name}`, t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), stripRuntime(r), async (v) => { const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, v); if (res.ok) loaders[kind](); return res; }, {kind,object_id:r.id}));
+      b(t("edit"), "small ghost", () => editJson(`${r.name || r.id}`, t(kind === "rules" ? "edit_rule_hint" : "edit_job_hint"), stripRuntime(r), async (v) => { const res = await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, v); if (res.ok) loaders[kind](); return res; }, {kind,object_id:r.id}));
       b(r.enabled === false ? t("enable") : t("disable"), "small ghost", async () => { await api(`/api/${kind}/${encodeURIComponent(r.id)}/update`, { enabled: r.enabled === false }); loaders[kind](); });
       b(t("remove"), "small ghost danger", async () => { if (!confirm(t("confirm_remove"))) return; await api(`/api/${kind}/${encodeURIComponent(r.id)}/remove`, {}); loaders[kind](); });
       card.appendChild(acts);
@@ -317,17 +311,15 @@
     $(`#${kind}-badge`).textContent = items.length ? String(items.length) : "";
     $(`#${kind}-badge`).className = "badge" + (items.some((i) => i.last && !i.last.ok) ? " bad" : "");
   }
-  let said = new Map();
-  async function sentences() { const r = await api("/api/shortcuts").catch(() => null); if (r?.ok) said = new Map((r.shortcuts || []).map((x) => [`${x.store}/${x.id}`, x.says])); }
-  async function loadRules() { const [r] = await Promise.all([api("/api/rules"), sentences()]); if (r.ok) renderList("rules", r.rules || [], r.examples, r.history); }
-  async function loadJobs() { const [r] = await Promise.all([api("/api/jobs"), sentences()]); if (r.ok) renderList("jobs", r.jobs || [], r.examples, r.history); }
+  async function loadRules() { const r = await api("/api/rules"); if (r.ok) renderList("rules", r.rules || [], r.examples, r.history); }
+  async function loadJobs() { const r = await api("/api/jobs"); if (r.ok) renderList("jobs", r.jobs || [], r.examples, r.history); }
   $("#rule-new").onclick = () => editJson(t("f_new_rule"), t("edit_rule_hint"), { name: "", when: { type: "links.watch.new" }, then: [{ kind: "hub", tool: "hub_backup_run", args: {} }], cooldown_s: 5, enabled: true }, async (v) => { const res = await api("/api/rules", v); if (res.ok) loadRules(); return res; });
   $("#job-new").onclick = () => editJson(t("f_new_job"), t("edit_job_hint"), { name: "", at: "04:00", then: [{ kind: "hub", tool: "hub_backup_run", args: {} }], enabled: true }, async (v) => { const res = await api("/api/jobs", v); if (res.ok) loadJobs(); return res; });
 
   // ---- backups -----------------------------------------------------------------------------------------
   async function loadBackups() {
     const r = await api("/api/backups"); if (!r.ok) return;
-    $("#backup-summary").textContent = (r.automatic_off ? t("backups_off") + " " : "") + t("backup_summary", { ...r, snapshots: r.snapshots.length }) + `. ${r.root}`;
+    $("#backup-summary").textContent = t("backup_summary", { ...r, snapshots: r.snapshots.length }) + ` · ${r.root}`;
     const list = $("#backups-list"); list.innerHTML = "";
     for (const issue of r.source_errors || []) {
       list.appendChild(el("div", "hint", t("backup_source_error", issue)));
@@ -338,7 +330,7 @@
       const card = el("div", "rule" + (s.ok ? "" : " off"));
       const left = el("div");
       left.appendChild(el("div", "r-name", `${s.id}${s.label ? " · " + s.label : ""}`));
-      left.appendChild(el("div", "r-then", langOf() === "es" ? `${fmtTs(s.ts)}. ${s.files} ficheros, ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} nuevos)${s.skipped ? `, ${s.skipped} omitidos` : ""}. ${s.apps.join(", ")}` : `${fmtTs(s.ts)}. ${s.files} files, ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} new)${s.skipped ? `, ${s.skipped} skipped` : ""}. ${s.apps.join(", ")}`));
+      left.appendChild(el("div", "r-then", `${fmtTs(s.ts)} · ${s.files} files · ${fmtBytes(s.bytes)} (${fmtBytes(s.new_bytes)} new) · ${s.skipped} skipped · ${s.apps.join(", ")}`));
       if (s.sqlite_omitted) left.appendChild(el("div", "hint", t("backup_incomplete", s.sqlite_omitted)));
       card.appendChild(left);
       const acts = el("div", "r-actions");
@@ -378,8 +370,7 @@
     const s = r.summary;
     $("#audit-summary").textContent = t("audit_summary", s) + ` · hoard_link ${s.library_version}`;
     const recs = $("#audit-recs"); recs.innerHTML = "";
-    const es = langOf() === "es", named = (es ? {running: "en marcha", down: "parada", starting: "arrancando", foreign: "puerto ocupado", asleep: "en reposo", shared: "compartido", "per-tool": "por herramienta", unknown: "sin saber"} : {down: "stopped"});
-    for (const rec of (es && s.recomendaciones) || s.recommendations || []) recs.appendChild(el("div", "rec", rec));
+    for (const rec of s.recommendations || []) recs.appendChild(el("div", "rec", rec));
     const tbl = el("table"); const thead = el("thead"); const tr = el("tr");
     for (const c of ["app", "state", "contract", "token", "events", "lib", "data", "git", "tools"]) tr.appendChild(el("th", "", t("col")[c]));
     thead.appendChild(tr); tbl.appendChild(thead);
@@ -387,8 +378,8 @@
     for (const a of r.apps) {
       const row = el("tr");
       row.appendChild(el("td", "", a.name));
-      row.appendChild(el("td", a.state === "running" ? "ok" : "muted", named[a.state] || a.state || "?"));
-      row.appendChild(el("td", a.contract === "shared" ? "ok" : (a.contract === "per-tool" ? "warn" : "muted"), named[a.contract] || a.contract || "?"));
+      row.appendChild(el("td", a.state === "running" ? "ok" : "muted", a.state || "?"));
+      row.appendChild(el("td", a.contract === "shared" ? "ok" : (a.contract === "per-tool" ? "warn" : "muted"), a.contract || "?"));
       row.appendChild(el("td", a.token_present ? "ok" : "bad", a.token_present ? "✓" : "✗"));
       row.appendChild(el("td", a.events ? "ok" : (a.state === "running" ? "warn" : "muted"), a.events ? "✓" : "—"));
       row.appendChild(el("td", a.vendored_lags ? "warn" : (a.vendored_hoard_link ? "ok" : "muted"), a.vendored_hoard_link ? a.vendored_hoard_link.version : (a.stack === "node" ? "node" : "—")));
@@ -458,7 +449,7 @@
     for (const r of rows) {
       const row = el("tr", "repo-row"); row.tabIndex = 0;
       const nameTd = el("td", "repo-name");
-      if (r.app) { const img = el("img", "repo-icon"); img.src = (window.hubAppIcon ? window.hubAppIcon(r.app) : `/api/apps/${encodeURIComponent(r.app)}/icon?size=128`); img.alt = ""; img.width = 20; img.height = 20; nameTd.appendChild(img); }
+      if (r.app) { const img = el("img", "repo-icon"); img.src = (window.hubAppIcon ? window.hubAppIcon(r.app) : `/api/apps/${encodeURIComponent(r.app)}/icon`); img.alt = ""; img.width = 20; img.height = 20; nameTd.appendChild(img); }
       else nameTd.appendChild(el("span", "repo-icon ph", (r.name[0] || "?").toUpperCase()));
       nameTd.appendChild(document.createTextNode(r.name));
       row.appendChild(nameTd);
@@ -472,7 +463,7 @@
       }
       row.appendChild(sync);
       const ch = el("td", r.dirty.total ? "info" : "muted", r.dirty.total ? String(r.dirty.total) + (r.stash ? ` · ⚑${r.stash}` : "") : (r.stash ? `⚑${r.stash}` : "—"));
-      ch.title = langOf() === "es" ? `${r.dirty.staged} preparados, ${r.dirty.modified} modificados, ${r.dirty.untracked} sin seguir${r.stash ? `, ${r.stash} apartados` : ""}` : `${r.dirty.staged} staged, ${r.dirty.modified} modified, ${r.dirty.untracked} untracked${r.stash ? ", " + r.stash + " stash" : ""}`;
+      ch.title = `${r.dirty.staged} staged · ${r.dirty.modified} modified · ${r.dirty.untracked} untracked${r.stash ? " · " + r.stash + " stash" : ""}`;
       row.appendChild(ch);
       const br = el("td", r.stray_branches.length ? "warn" : "muted", r.extra_branches ? String(r.extra_branches) + (r.stray_branches.length ? ` (${r.stray_branches.length} ${t("r_stray")})` : "") : "—");
       if (r.stray_branches.length) br.title = r.stray_branches.join(", ");
@@ -519,12 +510,13 @@
   $("#repos-filter").addEventListener("input", renderRepoTable);
   // Poll: quickly while a scan or the CI lookups run, every 30 s otherwise (reading also starts a refresh once the
   // scan is older than 5 minutes), and only while the page is visible.
-  hubPulse(3000, async () => {
+  setInterval(async () => {
+    if (document.hidden) return;
     reposTick += 1;
     const busy = !reposSnap || reposSnap.refreshing || reposSnap.ci_pending;
     if (tab === "repos" && $("#family-panel") && !$("#family-panel").hidden && (busy || reposTick % 10 === 0)) await loadRepos();
     else if (tab === "repos") renderRepoSummary();
-  });
+  }, 3000);
 
   // ---- one repository: the detail dialog ---------------------------------------------------------------------------
   let openName = null, openPush = null;

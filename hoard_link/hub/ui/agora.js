@@ -259,8 +259,10 @@
       .ag-filterbar input, .ag-filterbar select, .ag-spacebar select { background: var(--hoard-sunken); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; min-width: 0; }
       .ag-filterbar input { flex: 1 1 220px; }
       .ag-card:focus-visible, .ag-th:focus-visible, .ag-dec:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      .ag-skel { border-radius: 5px; background: var(--card-2); min-height: 34px; }
+      .ag-skel { border-radius: 8px; background: linear-gradient(90deg, var(--card-2) 25%, var(--line) 50%, var(--card-2) 75%); background-size: 200% 100%; animation: ag-skel 1.4s linear infinite; min-height: 34px; }
       .ag-skel.tall { min-height: 60px; }
+      @keyframes ag-skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+      @media (prefers-reduced-motion: reduce) { .ag-skel { animation: none; } }
       .ag-error { border: 1px solid #6a3b2f; background: rgba(224, 122, 110, .08); border-radius: 12px; padding: 8px 10px; display: grid; gap: 6px; }
       .ag-error b { color: var(--red); }
       @media (min-width: 1200px) {
@@ -597,12 +599,6 @@
     }}));
   }
 
-  // What is half written outlives a reload of the page (the language button, a new version of the Hub), in this window only.
-  const written = {
-    get: (key) => { try { return sessionStorage.getItem('hub.draft.' + key) || ''; } catch (_) { return ''; } },
-    set: (key, text) => { try { if (text) sessionStorage.setItem('hub.draft.' + key, text); else sessionStorage.removeItem('hub.draft.' + key); } catch (_) { /* without a store it lives as long as the page */ } },
-  };
-
   function quickReply(th) {
     const sid = activeSpace, key = `${sid}:${th.id}`;
     let draft = quickReplies.get(key);
@@ -631,8 +627,7 @@
     }};
     quickReplies.set(key, draft);
     reply.onclick = () => { form.hidden = false; reply.setAttribute('aria-expanded', 'true'); ta.focus(); };
-    ta.value = written.get(key); ta.addEventListener('input', () => written.set(key, ta.value));
-    form.hidden = !ta.value; reply.setAttribute('aria-expanded', String(!!ta.value));
+    reply.setAttribute('aria-expanded', 'false');
     cancel.onclick = () => { form.hidden = true; reply.setAttribute('aria-expanded', 'false'); reply.focus(); };
     const submit = async (resolve) => {
       const body = ta.value.trim();
@@ -646,7 +641,7 @@
         const result = await rawApi('/api/agora/' + (resolve ? 'resolve' : 'post'),
           {...payload, ...(resolve ? {resolution:body} : {body, kind:'comment'})});
         if (!result?.ok) throw new Error(result?.error || t('quick_error'));
-        ta.value = ''; written.set(key, ''); form.hidden = true;
+        ta.value = ''; form.hidden = true;
         quickReplies.delete(key); node.remove();
         if (sid === activeSpace) {
           inboxFlights.delete(`${sid}:${spaceEpoch}`);
@@ -807,8 +802,6 @@
   function composer(thread, task, draftRevision, controls = {}) {
     const wrap = controls.wrap || el("div", "ag-compose"); wrap.replaceChildren();
     const ta = controls.textarea || el("textarea"); ta.placeholder = t("write"); ta.name = 'body';
-    const key = `${activeSpace}:thread:${thread.id}`, sent = () => { ta.value = ""; written.set(key, ""); };
-    ta.oninput = () => written.set(key, ta.value);
     let reviewRevision = draftRevision ?? (task && task.submission_revision);
     if (task && reviewRevision != null) ta.dataset.reviewRevision = String(reviewRevision);
     const row = el("div", "ag-row");
@@ -822,7 +815,7 @@
       const body = need(); if (!body) return;
       const r = await api("/api/agora/post", { thread_id: thread.id, body, kind: kind.value });
       if (r?.spaceChanged) return;
-      if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+      if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
     };
     row.appendChild(kind); row.appendChild(send);
     if (thread.kind !== "task") {
@@ -832,7 +825,7 @@
           const resolution = need(); if (!resolution) return;
           const r = await api("/api/agora/resolve", { thread_id: thread.id, resolution });
       if (r?.spaceChanged) return;
-          if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+          if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
         };
         row.appendChild(dec);
       } else {
@@ -841,7 +834,7 @@
           const reason = need(); if (!reason) return;
           const r = await api("/api/agora/reopen", { thread_id: thread.id, reason });
       if (r?.spaceChanged) return;
-          if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+          if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
         };
         row.appendChild(ro);
       }
@@ -870,7 +863,7 @@
           const body = need(); if (!body) return;
           const r = await api("/api/agora/task_review", { task_id: task.id, verdict, body, expected_submission_revision: reviewRevision });
       if (r?.spaceChanged) return;
-          if (r && r.ok) { sent(); refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
+          if (r && r.ok) { ta.value = ""; refreshDetail(); load(); } else toast((r && r.error) || "error", "err");
         };
         b.disabled = stale; voteButtons.push(b); row.appendChild(b);
       }
@@ -1061,7 +1054,7 @@
     if (thread.id) {
       const c = composer(thread, task, draftRevision, controls);
       detailBox.appendChild(c);
-      const ta = c.querySelector("textarea"); ta.value = draft || written.get(`${activeSpace}:thread:${thread.id}`);
+      const ta = c.querySelector("textarea"); ta.value = draft;
       if (focused) { ta.focus(); if (caret) ta.setSelectionRange(...caret); }
     }
     const firstNew = msgs.querySelector(".ag-msg.new");
@@ -1328,7 +1321,7 @@
       showProductionDecisions(activeSpace);
       skeleton(agentsBox, 2, true); skeleton(boardBox, 4, true); skeleton(threadsBox, 4);
       window.matchMedia("(min-width: 1200px)").addEventListener("change", () => showDetail(!detailBox.hidden));
-      pollBadge(); hubPulse(15000, pollBadge, {on: /^agora\./});
+      pollBadge(); setInterval(pollBadge, 15000);
       window.addEventListener("hashchange", openFromHash);
       setTimeout(openFromHash, 300);
       loadSpaces().catch(() => {});

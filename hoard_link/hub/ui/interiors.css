@@ -10,7 +10,6 @@ dialog input:not([type=checkbox]), dialog select { background: var(--bg-2); colo
 #hub-content .hint { font-size: var(--hub-fs-2, 14px); line-height: 1.6; }
 #hub-content .tab-tools { align-items: center; gap: 12px; }
 #hub-content .tab-tools > * { min-width: 0; }
-#hub-content .tab-tools > :is(#events-filter, #repos-filter) { flex: 0 1 260px; }
 #hub-content .chip { font-size: var(--hub-fs-1, 12px); line-height: 1.5; overflow-wrap: anywhere; }
 #hub-content .mg-status { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 0 0 24px; color: var(--muted); font-size: var(--hub-fs-2, 14px); }
 #hub-content .mg-status .mg-status-actions { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -109,18 +108,12 @@ dialog input:not([type=checkbox]), dialog select { background: var(--bg-2); colo
   #hub-content .mg-sender { grid-column:1; grid-column: 1; }
   #hub-content .mg-date { grid-column:2; grid-row:1; grid-column: 2; grid-row: 1; }
   #hub-content .mg-summary { grid-column:1/-1; grid-column: 1 / -1; }
-  #hub-content #repos-table table, #hub-content #repos-table tbody { display: block; }
-  #hub-content #repos-table thead { display: none; }
-  #hub-content #repos-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding: 20px 0; border-bottom: 1px solid var(--line); }
-  #hub-content #repos-table td { display: block; padding: 0; border: 0; }
-  #hub-content #repos-table td::before { content: attr(data-label); display: block; margin-bottom: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
-}
-@media (max-width: 1100px) {
-  #hub-content #audit-table table, #hub-content #audit-table tbody { display: block; }
-  #hub-content #audit-table thead { display: none; }
-  #hub-content #audit-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding: 20px 0; border-bottom: 1px solid var(--line); }
-  #hub-content #audit-table td { display: block; padding: 0; border: 0; }
-  #hub-content #audit-table td::before { content: attr(data-label); display: block; margin-bottom: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
+  #hub-content #audit-table table, #hub-content #repos-table table,
+  #hub-content #audit-table tbody, #hub-content #repos-table tbody { display: block; }
+  #hub-content #audit-table thead, #hub-content #repos-table thead { display: none; }
+  #hub-content #audit-table tr, #hub-content #repos-table tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+  #hub-content #audit-table td, #hub-content #repos-table td { display: block; padding: 0; border: 0; }
+  #hub-content #audit-table td::before, #hub-content #repos-table td::before { content: attr(data-label); display: block; margin-bottom: 6px; color: var(--muted); font-size: var(--hub-fs-1, 12px); }
 }
 @media (max-width: 760px) {
   #hub-content button, #hub-content select { min-height: 44px; }

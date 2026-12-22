@@ -292,7 +292,7 @@
   // ---- writing an order ------------------------------------------------------------------------------
   function setSpaceOptions(select) {
     const selected = select.value;
-    const last = lastOrder().space, preferred = spaces.some(s => s.id === last) ? last : spaces.some(s => s.id === "estudio") ? "estudio" : "ecosystem";
+    const preferred = spaces.find(s => s.id === "estudio") ? "estudio" : "ecosystem";
     select.replaceChildren(...spaces.map(space => {
       const option = el("option", "", space.title || space.id);
       option.value = space.id;
@@ -300,16 +300,15 @@
       return option;
     }));
     if (spaces.some(space => space.id === selected)) select.value = selected;
-    select.dispatchEvent(new Event("change", { bubbles: true }));
   }
-  // What the last order said and the next one probably says too.
-  function lastOrder() { try { return JSON.parse(localStorage.getItem("hub.orders.last")) || {}; } catch (_) { return {}; } }
 
   function composer() {
     const form = el("form", "ord-compose");
     form.append(el("h2", "", tr("Nueva orden", "New order")));
     const words = el("textarea"); words.rows = 3; words.name = "words";
-    words.placeholder = tr("La cartógrafa sube tres escalones bajo la lluvia…", "The cartographer climbs three steps in the rain…");
+    words.placeholder = tr("Qué quieres, con tus palabras. Por ejemplo: la cartógrafa sube tres escalones bajo la lluvia…",
+      "What you want, in your words. For example: the cartographer climbs three steps in the rain…");
+    words.setAttribute("aria-label", tr("La orden", "The order"));
     const grid = el("div", "ord-compose-grid");
     const field = (labelText, input) => { const l = el("label"); l.append(el("span", "", labelText), input); return l; };
     const title = el("input"); title.name = "title"; title.maxLength = 200; title.placeholder = tr("Se toma de la primera línea", "Taken from the first line");
@@ -333,14 +332,7 @@
     const row = el("div", "ord-compose-foot");
     row.append(el("small", "ord-muted", tr("Quien dirige la parte en trabajos y te trae aquí lo que haya que decidir.",
       "Whoever leads splits it into jobs and brings here what needs your decision.")), send);
-    const want = field(tr("Qué quieres", "What you want"), words); want.className = "ord-compose-want";
-    const more = el("details", "ord-compose-more"), told = el("span", "ord-muted"), head = el("summary");
-    head.append(tr("Más detalles", "More details"), told); more.append(head, grid, source.node);
-    form.append(want, more, row);
-    const kept = { space, deliverables: deliv, folder, audience, constraints };
-    const tell = () => { told.textContent = [space.selectedOptions[0]?.textContent, ...[title, deliv, folder, audience, constraints, keep, materials].map(i => i.value.trim().split("\n")[0])].filter(Boolean).join(", "); };
-    const recall = () => { const last = lastOrder(); for (const [name, input] of Object.entries(kept)) if (last[name] && (input !== space || spaces.some(s => s.id === last[name]))) input.value = last[name]; tell(); };
-    form.addEventListener("input", tell); form.addEventListener("change", tell); recall();
+    form.append(words, grid, source.node, row);
     form.onsubmit = async ev => {
       ev.preventDefault();
       if (!words.value.trim() && !title.value.trim()) {
@@ -366,8 +358,7 @@
       }
       if (!res?.ok) { ctx.toast(tr("No se ha creado la orden", "The order was not created"), "err", res?.error || ""); return; }
       ctx.toast(tr("Orden creada", "Order created"), "ok");
-      try { localStorage.setItem("hub.orders.last", JSON.stringify(Object.fromEntries(Object.entries(kept).map(([name, input]) => [name, input.value.trim()])))); } catch (_) { /* private window */ }
-      form.reset(); source.reset(); recall(); more.open = false; opened.add(res.order.id); lastSig = ""; await load();
+      form.reset(); source.reset(); opened.add(res.order.id); lastSig = ""; await load();
     };
     return form;
   }

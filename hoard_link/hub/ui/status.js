@@ -9,27 +9,22 @@
   const gb = mb => (mb / 1024).toFixed(1);
   let snap = null, apps = [], busy = new Set(), fPending = new Set(), batchBusy = false, gpu = null;
   const mounts = new Set();
-  const STATES = {running: ['En marcha', 'Running'], asleep: ['En reposo', 'Asleep'], starting: ['Arrancando', 'Starting'], unknown: ['Comprobando', 'Checking'], foreign: ['Puerto ocupado', 'Port busy'], down: ['Parada', 'Stopped'], unavailable: ['No disponible', 'Unavailable']};
-  // Asleep: the app host keeps its port and loads it with the first request, so it opens like a running one.
-  const stateOf = app => app.asleep ? 'asleep' : app.state === 'down' && !app.launchable ? 'unavailable' : app.state;
-  const answers = app => app.state === 'running';
+  const STATES = {running: ['En marcha', 'Running'], starting: ['Arrancando', 'Starting'], unknown: ['Comprobando', 'Checking'], foreign: ['Puerto ocupado', 'Port busy'], down: ['Parada', 'Stopped'], unavailable: ['No disponible', 'Unavailable']};
+  const stateOf = app => app.state === 'down' && !app.launchable ? 'unavailable' : app.state;
   const stateText = state => tr(...(STATES[state] || [state, state]));
-  const place = where => String(where || '').replace(/^spark\s*(\d)/i, 'Spark $1');
-  const stateSaid = app => app.where ? stateText(app.state === 'down' ? 'down' : stateOf(app)) + ' · ' + place(app.where) : stateText(stateOf(app));      // stopped on another machine is stopped, not missing here
-  const rank = {running: 0, starting: 1, unknown: 2, foreign: 3, asleep: 4, down: 5, unavailable: 6};
+  const rank = {running: 0, starting: 1, unknown: 2, foreign: 3, down: 4, unavailable: 5};
   const sorted = list => [...list].sort((a, b) => (rank[stateOf(a)] - rank[stateOf(b)]) || a.name.localeCompare(b.name));
-  const icon = app => window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon?size=128';
+  const icon = app => window.hubAppIcon ? window.hubAppIcon(app.id) : '/api/apps/' + encodeURIComponent(app.id) + '/icon';
   function img(app, size) {
-    const i = node('img'); i.loading = 'lazy'; i.src = icon(app); i.alt = ''; i.width = i.height = size;      // lazy first: with the address in place it is already on its way
+    const i = node('img'); i.src = icon(app); i.alt = ''; i.width = i.height = size; i.loading = 'lazy';
     i.onerror = () => { if (!i.src.endsWith('/ui/fallback-icon.svg')) i.src = '/ui/fallback-icon.svg'; };
     return i;
   }
   function tally() {
-    const c = {total: apps.length, running: 0, asleep: 0, starting: 0, attention: 0, stopped: 0, unavailable: 0};
+    const c = {total: apps.length, running: 0, starting: 0, attention: 0, stopped: 0, unavailable: 0};
     for (const a of apps) {
       const s = stateOf(a);
       if (s === 'running') c.running++;
-      else if (s === 'asleep') c.asleep++;
       else if (s === 'starting') { c.starting++; c.attention++; }
       else if (s === 'foreign') c.attention++;
       else if (s === 'unavailable') c.unavailable++;
@@ -124,7 +119,6 @@
   // ---- home overview ------------------------------------------------------------------------------------------
   function overview(box) {
     box.replaceChildren();
-    if (!snap) { box.append(node('p', 'hub-tile-sub', tr('Consultando…', 'Checking…'))); return; }      // nothing read yet is not zero apps nor a Faustus that is off
     const {f, state, label, cls} = faustus();
     const fz = node('section', 'hub-tile hub-tile-faustus ' + cls);
     const head = node('div', 'hub-tile-head'); head.append(node('span', 'hub-dot'), node('h2', '', 'Faustus'), node('span', 'hub-tile-state', label));
@@ -177,7 +171,7 @@
     }
     if (gpu && !(gpu.gpus || []).length) bars.append(node('p', 'hub-tile-sub', tr('Sin GPU NVIDIA detectada.', 'No NVIDIA GPU detected.')));
     gz.append(bars);
-    if (leases) { const key = node('p', 'hub-tile-sub hub-bar-key'); key.append(node('i', 'u'), tr('En uso', 'In use') + ' ', node('i', 'r'), tr('Reservado sin usar', 'Reserved, not in use')); gz.append(key); }
+    if (leases) gz.append(node('p', 'hub-tile-sub', tr('Azul: en uso · Morado: reserva sin usar', 'Blue: in use · Purple: unused reservation')));
     box.append(fz, hz, gz);
   }
 
@@ -205,17 +199,16 @@
     b.append(svg(name)); b.onclick = event => { event.stopPropagation(); onclick(event); }; return b;
   }
   const appById = id => apps.find(a => a.id === id);
-  const canOpen = a => answers(a) || (a.launchable && stateOf(a) !== 'unavailable');
+  const canOpen = a => stateOf(a) === 'running' || (a.launchable && stateOf(a) !== 'unavailable');
   const act = {
     window: a => window.hubOpenApplication?.(a.id),
     // A running app opens in a tab right away (synchronous, so the browser allows it); a stopped one is
     // started by the Hub, which then opens it in the default browser.
     tab: a => {
-      if (answers(a) && a.url) { const w = window.open(a.url, '_blank'); if (w) { try { w.opener = null; } catch (_) { /* cross-origin */ } return; } }
+      if (stateOf(a) === 'running' && a.url) { const w = window.open(a.url, '_blank'); if (w) { try { w.opener = null; } catch (_) { /* cross-origin */ } return; } }
       window.hubAppAction?.(a.id, 'open', {mode: 'browser'}, tr('abierta en el navegador', 'opened in the browser'));
     },
     start: a => window.hubAppAction?.(a.id, 'start'),
-    sleep: a => window.hubAppHost?.sleep(a.id),
     stop: a => window.hubAppAction?.(a.id, 'stop'),
     restart: a => window.hubAppAction?.(a.id, 'restart'),
     closeWindows: a => window.hubAppAction?.(a.id, 'close-windows'),
@@ -227,7 +220,7 @@
   // The one power control: start what is stopped, stop what runs.
   function powerButton(a) {
     const s = stateOf(a), working = busy.has(a.id) || batchBusy;
-    if (answers(a) || s === 'starting') return iconButton('stop', tr('Parar', 'Stop') + ' ' + a.name, () => act.stop(a), 'is-stop' + (working || (!a.stoppable && s !== 'starting') ? ' is-disabled' : ''));
+    if (s === 'running' || s === 'starting') return iconButton('stop', tr('Parar', 'Stop') + ' ' + a.name, () => act.stop(a), 'is-stop' + (working || (!a.stoppable && s !== 'starting') ? ' is-disabled' : ''));
     if (s === 'down' || (s === 'foreign' && a.port_adaptable)) return iconButton('play', tr('Arrancar sin abrir', 'Start without opening') + ' · ' + a.name, () => act.start(a), 'is-play' + (working || !a.launchable ? ' is-disabled' : ''));
     return null;
   }
@@ -242,7 +235,7 @@
     const head = node('div', 'hub-menu-head');
     head.append(img(a, 24));
     const t = node('span'); t.append(node('strong', '', a.name));
-    t.append(node('small', '', [stateSaid(a) + (s === 'down' && a.launchable ? tr(' · arranca al abrir', ' · starts on open') : ''), a.port ? ':' + a.port : '', p?.uptime_s != null && window.hubFmtUptime ? window.hubFmtUptime(p.uptime_s) : '', p?.rss_mb != null ? Math.round(p.rss_mb) + ' MB' : ''].filter(Boolean).join(' · ')));
+    t.append(node('small', '', [stateText(s) + (s === 'down' && a.launchable ? tr(' · arranca al abrir', ' · starts on open') : ''), a.port ? ':' + a.port : '', p?.uptime_s != null && window.hubFmtUptime ? window.hubFmtUptime(p.uptime_s) : '', p?.rss_mb != null ? Math.round(p.rss_mb) + ' MB' : ''].filter(Boolean).join(' · ')));
     head.append(t); m.append(head);
     if (s === 'unavailable') m.append(node('p', 'hub-menu-note', window.HubDiscovery?.launchMessage(a, es()) || a.launch_reason || tr('No se puede arrancar desde aquí.', 'Cannot be started from here.')));
     const item = (icon, label, fn, {disabled = false, danger = false, hint = ''} = {}) => {
@@ -257,10 +250,8 @@
     if (a.url) item('copy', tr('Copiar dirección', 'Copy address'), act.copy);
     sep();
     if (s === 'down' || (s === 'foreign' && a.port_adaptable)) item('play', s === 'foreign' ? tr('Arrancar en otro puerto', 'Start on another port') : tr('Arrancar sin abrir', 'Start without opening'), act.start, {disabled: working || !a.launchable});
-    if (s === 'asleep') item('play', tr('Cargar ahora', 'Load now'), act.start, {disabled: working});
-    if (s === 'running' && a.hosted?.sleep) item('close', tr('Poner en reposo', 'Put to sleep'), act.sleep, {disabled: working || !!a.hosted.open_requests});
     if (s === 'running') item('restart', tr('Reiniciar', 'Restart'), act.restart, {disabled: working || !a.launchable});
-    if (answers(a) || s === 'starting') item('stop', tr('Parar', 'Stop'), act.stop, {disabled: working || (!a.stoppable && s !== 'starting'), danger: true});
+    if (s === 'running' || s === 'starting') item('stop', tr('Parar', 'Stop'), act.stop, {disabled: working || (!a.stoppable && s !== 'starting'), danger: true});
     const wins = (a.windows || []).length;
     if (wins) item('close', tr(`Cerrar sus ventanas (${wins})`, `Close its windows (${wins})`), act.closeWindows, {disabled: working});
     sep();
@@ -317,7 +308,7 @@
       tile.querySelector('.hub-launch-pic .hub-dot').className = 'hub-dot is-' + s;
       const desc = window.HubDiscovery ? window.HubDiscovery.description(app, es()) : (app.purpose || '');
       const main = tile.querySelector('.hub-launch-main');
-      main.title = `${app.name} · ${stateSaid(app)}${app.where ? '' : app.port ? ' · :' + app.port : ''}\n${desc}\n` + (app.where ? (app.health?.detail || '') + '\n' : '') + (s === 'unavailable' ? tr('Clic: ver por qué no arranca', 'Click: see why it cannot start')
+      main.title = `${app.name} · ${stateText(s)}${app.where ? ' · ' + tr('en ', 'on ') + app.where : app.port ? ' · :' + app.port : ''}\n${desc}\n` + (app.where ? (app.health?.detail || '') + '\n' : '') + (s === 'unavailable' ? tr('Clic: ver por qué no arranca', 'Click: see why it cannot start')
         : tr('Clic: abrir en ventana · Clic central: abrir en pestaña · Clic derecho: más opciones', 'Click: open in a window · Middle click: open in a tab · Right click: more'));
       main.setAttribute('aria-label', `${app.name}, ${stateText(s)}. ${s === 'unavailable' ? tr('Ver por qué', 'See why') : tr('Abrir en ventana', 'Open in a window')}`);
       const tools = tile.querySelector('.hub-launch-tools');
@@ -326,7 +317,7 @@
         tools.dataset.sig = sig; tools.replaceChildren();
         if (canOpen(app)) tools.append(iconButton('tab', tr('Abrir en pestaña', 'Open in a tab') + ' · ' + app.name, () => act.tab(appById(app.id) || app), 'is-hover'));
         // Running on a Spark: say where instead of a start/stop that does not apply here.
-        if (app.where) { const w = node('span', 'hub-where', place(app.where)); w.title = app.health?.detail || ''; tools.append(w); }
+        if (app.where) { const w = node('span', 'hub-where', app.where); w.title = app.health?.detail || ''; tools.append(w); }
         const power = app.where ? null : powerButton(app); if (power) tools.append(power);
         tools.append(iconButton('more', tr('Más opciones', 'More options') + ' · ' + app.name, event => {
           const a = appById(app.id); if (!a) return; if (menuEl && menuFor === event.currentTarget) closeMenu(); else openMenu(a, event.currentTarget);
@@ -341,10 +332,10 @@
   }
 
   // ---- status table ------------------------------------------------------------------------------------------
-  const FILTERS = [['all', ['Todos', 'All']], ['running', ['En marcha', 'Running']], ['asleep', ['En reposo', 'Asleep']], ['attention', ['Incidencias', 'Attention']], ['stopped', ['Parados', 'Stopped']], ['unavailable', ['No disponibles', 'Unavailable']]];
+  const FILTERS = [['all', ['Todos', 'All']], ['running', ['En marcha', 'Running']], ['attention', ['Incidencias', 'Attention']], ['stopped', ['Parados', 'Stopped']], ['unavailable', ['No disponibles', 'Unavailable']]];
   const matches = (app, filter) => {
     const s = stateOf(app);
-    return filter === 'all' || (filter === 'running' && s === 'running') || (filter === 'asleep' && s === 'asleep') || (filter === 'attention' && (s === 'foreign' || s === 'starting')) || (filter === 'stopped' && s === 'down') || (filter === 'unavailable' && s === 'unavailable');
+    return filter === 'all' || (filter === 'running' && s === 'running') || (filter === 'attention' && (s === 'foreign' || s === 'starting')) || (filter === 'stopped' && s === 'down') || (filter === 'unavailable' && s === 'unavailable');
   };
   function savedFilter() { try { return localStorage.getItem('hub.status.filter') || 'all'; } catch (_) { return 'all'; } }
   function table(box) {
@@ -356,20 +347,21 @@
       const q = node('input', 'hub-status-q'); q.type = 'search'; q.oninput = () => table(box);
       const bulk = node('div', 'hub-status-bulk');
       bulk.append(button('', 'hub-btn hub-bulk-start', () => window.hubBatch?.('start')), button('', 'hub-btn hub-btn-danger hub-bulk-stop', () => window.hubBatch?.('stop')));
-      tools.append(seg, q); if (!box.classList.contains('hub-apps-table')) tools.append(bulk);      // the page of the apps has them behind «…»
+      tools.append(seg, q, bulk);
       const wrap = node('div', 'hub-table-wrap');
       const t = node('table', 'hub-table'); t.append(node('thead'), node('tbody')); wrap.append(t);
       const empty = node('p', 'hub-empty hub-status-empty'); empty.hidden = true;
       box.append(tools, wrap, empty);
     }
     const filter = savedFilter(); const c = tally();
-    const n = {all: c.total, running: c.running, asleep: c.asleep, attention: c.attention, stopped: c.stopped, unavailable: c.unavailable};
+    const n = {all: c.total, running: c.running, attention: c.attention, stopped: c.stopped, unavailable: c.unavailable};
     for (const b of box.querySelectorAll('.hub-seg button')) {
       const [id, label] = FILTERS.find(x => x[0] === b.dataset.filter);
-      b.textContent = tr(...label) + (snap ? ' ' + n[id] : ''); b.setAttribute('aria-pressed', String(id === filter)); b.hidden = id !== 'all' && !n[id] && id !== filter;
+      b.textContent = `${tr(...label)} ${n[id]}`; b.setAttribute('aria-pressed', String(id === filter)); b.hidden = id !== 'all' && !n[id] && id !== filter;
     }
     const q = box.querySelector('.hub-status-q'); q.placeholder = tr('Filtrar Hoards…', 'Filter Hoards…'); q.setAttribute('aria-label', q.placeholder);
-    for (const [which, label] of [['start', tr('Arrancar todo', 'Start all')], ['stop', tr('Parar todo', 'Stop all')]]) { const b = box.querySelector('.hub-bulk-' + which); if (b) b.textContent = label; }
+    box.querySelector('.hub-bulk-start').textContent = tr('Arrancar todo', 'Start all');
+    box.querySelector('.hub-bulk-stop').textContent = tr('Parar todo', 'Stop all');
     box.querySelectorAll('.hub-status-bulk button').forEach(b => { b.disabled = batchBusy; });
     const head = box.querySelector('thead');
     const labels = [tr('Estado', 'State'), 'Hoard', tr('Puerto', 'Port'), 'PID', tr('Activo', 'Uptime'), 'RAM', tr('Ventanas', 'Windows'), ''];
@@ -391,7 +383,7 @@
       const s = stateOf(a), p = a.process || null;
       row.className = 'is-' + s + (busy.has(a.id) ? ' is-busy' : '');
       row.querySelector('.st .hub-dot').className = 'hub-dot is-' + s;
-      row.querySelector('.st-label').textContent = busy.has(a.id) ? tr('Trabajando…', 'Working…') : stateSaid(a);
+      row.querySelector('.st-label').textContent = busy.has(a.id) ? tr('Trabajando…', 'Working…') : stateText(s) + (a.where ? ' · ' + a.where : '');
       row.querySelector('.st').title = a.health?.detail || (a.launchable ? '' : (window.HubDiscovery?.launchMessage(a, es()) || ''));
       row.querySelector('.nm strong').textContent = a.name;
       const desc = window.HubDiscovery ? window.HubDiscovery.description(a, es()) : (a.purpose || '');
@@ -434,11 +426,10 @@
     }
     for (const box of [...mounts]) { if (!box.isConnected && box.dataset.keep !== '1') { mounts.delete(box); continue; } kinds[box.dataset.hubStatus](box); }
   }
-  const read = d => {
-    snap = d.snapshot; apps = d.apps || []; busy = new Set(d.busy || []); fPending = new Set(d.faustusPending || []); batchBusy = !!d.batchBusy;
+  window.addEventListener('hub:snapshot', event => {
+    const d = event.detail; snap = d.snapshot; apps = d.apps || []; busy = new Set(d.busy || []); fPending = new Set(d.faustusPending || []); batchBusy = !!d.batchBusy;
     renderAll();
-  };
-  window.addEventListener('hub:snapshot', event => read(event.detail));
+  });
   window.addEventListener('hub:leases', event => { gpu = event.detail; renderAll(); });
   document.addEventListener('click', event => { if (event.target.closest?.('#btn-lang')) setTimeout(renderAll, 0); });
   // An app's Manage menu floats over the grid: close it when the click lands elsewhere or on Escape.
@@ -450,6 +441,5 @@
     table: (box, {keep = false} = {}) => { if (keep) box.dataset.keep = '1'; return mount(box, 'table'); },
     counts: tally,
   };
-  gpu = window.hubLeasesRead || null;
-  if (window.hubRead) read(window.hubRead); else statusbar();      // app.js may have read them before this file was here
+  statusbar();
 })();

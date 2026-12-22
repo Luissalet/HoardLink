@@ -26,15 +26,14 @@
   const PERIOD_TEXT = {'24h': ['en las últimas 24 horas', 'in the last 24 hours'], '7d': ['en los últimos 7 días', 'in the last 7 days']};
   function period() { try { const p = localStorage.getItem(PERIOD_KEY); return PERIOD_LABEL[p] ? p : '24h'; } catch (_) { return '24h'; } }
   const TITLES = {
-    attention: ['Averías', 'Faults'],
+    attention: ['Necesita atención', 'Needs attention'],
     memory: ['Novedades en la memoria', 'New in the memory'],
     resume: ['Seguir donde lo dejaste', 'Pick up where you left off'],
     freshness: ['Frescura de la memoria', 'Memory freshness'],
     apps: ['Aplicaciones', 'Applications'],
-    activity: ['Actividad en 24 h', 'Activity in 24 h'],
+    activity: ['Actividad de la familia · 24 h', 'Family activity · 24 h'],
   };
-  const MACHINE = ['attention', 'memory', 'freshness', 'apps', 'activity'];
-  let ORDER = MACHINE;        // what the place that is on show asks for: the machine in State, «resume» in Search
+  const ORDER = ['attention', 'memory', 'resume', 'freshness', 'apps', 'activity'];
   const EMPTY = {
     attention: ['Nada pendiente: la memoria central y las aplicaciones que vigilas están bien.', 'Nothing pending: the central memory and the apps you watch are fine.'],
     memory: ['La memoria central no ha registrado nada en este periodo.', 'The central memory recorded nothing in this period.'],
@@ -80,6 +79,10 @@
     return rtf.format(Math.round(secs / 86400), 'day');
   }
   function agoSeconds(age) { return typeof age === 'number' ? ago(Date.now() / 1000 - age) : ''; }
+  function greeting() {
+    const h = new Date().getHours();
+    return h >= 6 && h < 13 ? tr('Buenos días', 'Good morning') : h >= 13 && h < 20 ? tr('Buenas tardes', 'Good afternoon') : tr('Buenas noches', 'Good evening');
+  }
 
   // -- small builders ---------------------------------------------------------------------------------------------------
   function toast(msg, kind, detail) { (window.hubToast || H.ctx.toast)(msg, kind, detail); }
@@ -116,7 +119,7 @@
       return;
     }
     let res = null;
-    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title, origin: item.origin || {view: 'today', hash: '#hub/search', label: ''}}); }
+    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title, origin: item.origin || {view: 'today', hash: '#hub/home', label: ''}}); }
     catch (error) { toast(String(error), 'err'); return; }
     if (!res?.ok) toast(res?.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res?.note));
     else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info');
@@ -135,8 +138,7 @@
 
   // -- cards ----------------------------------------------------------------------------------------------------------------
   function attentionCard(block, list) {
-    const all = block.items || [], few = all.length > 5 ? all.slice(0, 4) : all;      // the whole list is one page: Averías
-    for (const item of few) {
+    for (const item of block.items || []) {
       const li = row('is-bad');
       const label = item.kind === 'memory' && item.app === 'mopple' && item.source ? `${item.name} · ${item.source}` : item.lane ? `${item.name} · ${item.lane}` : item.name;
       li.append(linkTo(label, item.href || '#hub/knowledge_status'), meta(say(item.text)));
@@ -144,7 +146,6 @@
       if (why) li.append(meta(why, 'ht-detail'));
       list.append(li);
     }
-    if (few.length < all.length) { const li = row(); li.append(linkTo(tr(`Ver las ${all.length}`, `See all ${all.length}`), '#hub/faults')); list.append(li); }
     if (block.partial?.memory === 'warming') {
       const li = el('li', 'ht-note ht-warming', tr('Comprobando la memoria central y las aplicaciones… Los avisos de la memoria aparecen en unos segundos.', 'Checking the central memory and the applications… Memory warnings show up in a few seconds.'));
       li.setAttribute('aria-busy', 'true');
@@ -159,9 +160,8 @@
       const main = button(item.title || item.uri, 'ht-main ht-link', () => openItem(item, key));
       main.title = item.uri;
       li.append(main);
-      if (item.last) li.append(meta(say(item.last), 'ht-detail'));
-      if (item.locator) li.append(tag(window.HubWords?.where(item.locator) || item.locator));
-      if (item.kind) li.append(tag(window.HubWords?.kind(item.kind) || item.kind));
+      if (item.locator) li.append(tag(tr('Pasaje', 'Passage') + ' · ' + item.locator));
+      if (item.kind) li.append(tag(item.kind));
       if (item.change) li.append(tag(item.change === 'new' ? tr('nuevo', 'new') : tr('cambiado', 'changed'), item.change === 'new' ? 'is-new' : 'is-changed'));
       if (when) { const w = meta(when, 'ht-when'); if (item.when) w.title = window.HubOpenUri?.absolute(item.when) || item.when; li.append(w); }
       const how = where.ok === false || where.action === 'unavailable' ? tr('no se puede abrir', 'cannot open')
@@ -211,7 +211,7 @@
       const where = block.period ? ' ' + tr(...(PERIOD_TEXT[block.period] || ['', ''])) : '';
       const sum = el('p', 'ht-counts ht-summary');
       sum.append(el('b', '', String(n)), document.createTextNode(' ' + tr(n === 1 ? 'elemento' : 'elementos', n === 1 ? 'item' : 'items') + where));
-      for (const k of block.kinds || []) sum.append(tag(window.HubWords?.kind(k.kind, k.count) || `${k.kind} ${k.count}`));
+      for (const k of block.kinds || []) sum.append(tag(`${k.kind} ${k.count}`));
       card.insertBefore(sum, list);
     }
     for (const group of block.groups || []) {
@@ -249,6 +249,15 @@
         list.append(li);
       }
     }
+    if (block.searches?.length) {
+      list.append(el('li', 'ht-group', tr('Búsquedas guardadas', 'Saved searches')));
+      for (const search of block.searches) {
+        const li = row('ht-saved-search');
+        li.dataset.key = 'search:' + search.id;
+        li.append(linkTo(search.query, search.href));
+        list.append(li);
+      }
+    }
     if (block.state === 'off') {
       list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
     }
@@ -257,7 +266,7 @@
       // Opened from a Hub page (a search): the way back to it, with its query, filters and the row.
       const back = item.origin;
       const li = list.lastElementChild;
-      if (back && typeof back.hash === 'string' && back.hash.startsWith('#hub/') && !['#hub/home', '#hub/search'].includes(back.hash) && li && !li.classList.contains('is-confirm')) {
+      if (back && typeof back.hash === 'string' && back.hash.startsWith('#hub/') && li && !li.classList.contains('is-confirm')) {
         const text = back.view === 'search'
           ? tr(`Volver a la búsqueda «${back.label || '…'}»`, `Back to the search “${back.label || '…'}”`)
           : tr('Volver a donde estaba', 'Back to where it was');
@@ -323,7 +332,7 @@
     const li = row(); li.dataset.key = key;
     if (!confirmRow(key, li)) {
       const where = app.where;
-      const state = where ? tr(`en ${where}`, `on ${where}`) : app.bucket === 'asleep' ? tr('en reposo', 'asleep') : ['running', 'foreign', 'starting'].includes(app.state) ? tr('en marcha', 'running') : tr('parada', 'stopped');
+      const state = where ? tr(`en ${where}`, `on ${where}`) : ['running', 'foreign', 'starting'].includes(app.state) ? tr('en marcha', 'running') : tr('parada', 'stopped');
       const stopped = !where && !['running', 'foreign', 'starting'].includes(app.state);
       li.append(button(app.name, 'ht-main ht-link', () => openApp(app, key)));
       if (when) li.append(meta(when, 'ht-when'));
@@ -336,29 +345,18 @@
     const counts = el('p', 'ht-counts');
     const chip = (n, es, en, cls) => { const a = linkTo('', '#hub/apps', 'ht-count ' + cls); a.append(el('b', '', String(n || 0)), document.createTextNode(' ' + tr(es, en))); counts.append(a); };
     chip(c.running, 'en marcha', 'running', 'is-ok');
-    if (c.asleep) chip(c.asleep, 'en reposo', 'asleep', '');
-    chip(c.stopped, c.stopped === 1 ? 'parada' : 'paradas', 'stopped', '');
+    chip(c.stopped, 'paradas', 'stopped', '');
     chip(c.elsewhere, 'en otra máquina', 'on another machine', 'is-info');
     card.insertBefore(counts, list);
     for (const app of block.shortcuts || []) appRow(app, `app:${app.id}`, list);
   }
   function activityCard(block, list) {
-    // First the things themselves, each with a way in; then how much happened in each application.
-    (block.things || []).forEach((item, i) => itemRow(item, `act:${i}`, list, `${item.app_name || item.app}, ${ago(item.ts)}`));
-    const say = (t) => window.HubWords?.event(t.type, t.count) || '';
     for (const a of block.apps || []) {
       const li = row('ht-activity');
-      const name = linkTo(a.name, '#hub/apps');
-      name.onclick = () => window.hubFocusApplication?.(a.app);
-      li.append(name, meta(tr(`${a.total} ${a.total === 1 ? 'cambio' : 'cambios'}`, `${a.total} ${a.total === 1 ? 'change' : 'changes'}`), 'ht-when'));
+      li.append(el('span', 'ht-main', a.name), meta(tr(`${a.total} ${a.total === 1 ? 'evento' : 'eventos'}`, `${a.total} ${a.total === 1 ? 'event' : 'events'}`), 'ht-when'));
       const types = el('span', 'ht-types');
-      const told = a.types.filter(say), others = a.types.filter(t => !say(t)), more = others.length + a.more_types;
-      for (const t of told) { const chip = tag(say(t)); chip.title = t.type; types.append(chip); }
-      if (more) {      // no words for them: how many kinds, and their names for whoever asks
-        const rest = meta(told.length ? tr(`y ${more} ${more === 1 ? 'clase' : 'clases'} más`, `and ${more} more ${more === 1 ? 'kind' : 'kinds'}`)
-          : tr(`de ${more} ${more === 1 ? 'clase' : 'clases'}`, `of ${more} ${more === 1 ? 'kind' : 'kinds'}`));
-        rest.title = others.map(t => `${t.type} ×${t.count}`).join(' · '); types.append(rest);
-      }
+      for (const t of a.types) types.append(tag(`${t.type} ×${t.count}`));
+      if (a.more_types) types.append(meta(tr(`+${a.more_types} tipos`, `+${a.more_types} types`)));
       li.append(types);
       list.append(li);
     }
@@ -394,8 +392,6 @@
     // The source fails now but the card has an earlier good answer: draw that one, saying clearly how old it is and why.
     const stale = block.state === 'unavailable' && block.stale && block.last && ['ok', 'empty', 'off'].includes(block.last.state);
     if ((block.state === 'unavailable' && !stale) || block.state === 'unsupported') {
-      // Without the central memory neither card has anything to say: the first one says it for both.
-      sec.hidden = name === 'freshness' && block.reason === 'memory_down' && data.blocks.memory?.reason === 'memory_down';
       const p = el('p', 'ht-empty ht-unavailable', pick(REASONS, block?.reason || 'failed', tr('No disponible.', 'Not available.')));
       if (name === 'memory' && block) sec.append(periodSwitch(block));
       sec.append(p);
@@ -446,16 +442,19 @@
     } else {
       host.replaceChildren();
       host.classList.add('hub-today');
-      if (ORDER === MACHINE) host.setAttribute('aria-labelledby', 'hub-page-title'); else host.setAttribute('aria-labelledby', 'ht-title-' + ORDER[0]);
+      host.setAttribute('aria-labelledby', 'hub-today-title');
       const head = el('div', 'hub-today-head');
+      const title = el('h2', '', greeting()); title.id = 'hub-today-title';
+      const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
       const stamp = el('span', 'hub-today-stamp');
       stamp.setAttribute('role', 'status');
       drawStamp(stamp);
       const again = button(tr('Actualizar', 'Refresh'), 'ghost hub-today-refresh', refresh);
-      head.append(el('span', 'spacer'), stamp, again);
+      head.append(title, date, el('span', 'spacer'), stamp, again);
       const grid = el('div', 'hub-today-grid');
       for (const key of ORDER) grid.append(card(key));
-      if (ORDER === MACHINE) host.append(head);
+      host.append(head);
+      window.HubFlows?.mount(host);
       host.append(grid);
     }
     if (wasHere && !pendingConfirm) {
@@ -466,7 +465,8 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
-    if (ORDER.includes('resume')) resumeChanged = false;
+    window.HubFlows?.refresh();
+    resumeChanged = false;
     const requestedPeriod = period();
     if (data.period !== requestedPeriod) delete data.blocks.memory;
     data.period = requestedPeriod;
@@ -487,7 +487,6 @@
       }
       if (name === 'resume' && reply?.settings) data.settings = reply.settings;
       if (name === 'attention') {
-        if (reply?.ok) window.dispatchEvent(new CustomEvent('hub:attention', {detail: incoming}));
         clearTimeout(warmTimer);
         if (incoming.partial?.memory === 'warming' || incoming.memory_age_s != null) {
           warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
@@ -508,14 +507,14 @@
   function tick() { if (visible() && Date.now() - loadedAt >= REFRESH_MS - 500 && !pendingConfirm) load(false); }
 
   window.HubTodayHome = {
-    /** Mount the cards into ``container`` (the page rebuilds often: the last answer renders at once); ``names``, only those. */
-    mount(container, names = MACHINE) {
-      host = container; ORDER = names; pendingConfirm = null;
+    /** Mount the cards into ``container`` (the Home page rebuilds often: the last answer renders at once). */
+    mount(container) {
+      host = container;
       render();
-      if (resumeChanged && names.includes('resume') || names.some(name => !data.blocks[name])) refresh();
+      if (resumeChanged) refresh();
       else if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
-        timer = window.hubPulse ? hubPulse(5000, tick) : setInterval(tick, 5000);
+        timer = setInterval(tick, 5000);
         document.addEventListener('visibilitychange', tick);
       }
     },
@@ -524,7 +523,7 @@
     resumeChanged: markResumeChanged,
   };
   // The Home page may have been drawn before this script ran: fill its empty slot.
-  const waiting = document.querySelector('section.hub-today:empty');
-  if (waiting) window.HubTodayHome.mount(waiting, waiting.dataset.only?.split(' ') || undefined);
+  const waiting = document.querySelector('#hub-landing section.hub-today:empty');
+  if (waiting) window.HubTodayHome.mount(waiting);
   window.dispatchEvent(new CustomEvent('hub:today-home-ready'));
 })();

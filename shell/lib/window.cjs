@@ -159,16 +159,25 @@ class AppWindow {
     if (this.toMaximize) { this.toMaximize = false; win.maximize(); }
     if (quiet) { win.showInactive(); return; }
     win.show();
+    this.above();
     win.focus();
     this.view.webContents.focus();
     if (process.platform === 'win32') setTimeout(() => this.lead(), 150);
   }
 
+  /** Windows leaves the window of a program that is not in use right behind the one that is: whoever pressed «open» in the Hub saw
+   *  nothing. Being the topmost for an instant puts it over the rest, without the focus, which is asked for in lead(). */
+  above() {
+    if (process.platform !== 'win32' || this.win.isAlwaysOnTop()) return;
+    this.win.setAlwaysOnTop(true);
+    this.win.setAlwaysOnTop(false);
+  }
+
   /** Windows only lets the program in use put a window in front. When the person has just asked for this one from the house, the
    *  house does it; if not, it waits in the taskbar as any other. */
   lead() {
-    if (!this.win || this.win.isDestroyed() || !this.win.isVisible() || this.win.isFocused()) return;
-    this.hub.ask('/api/outside/front', { method: 'POST', body: { window: numberOf(this.win) }, timeout: 2000 }).catch(() => {});
+    if (!this.win || this.win.isDestroyed() || !this.win.isVisible()) return;      // isFocused() says yes to a window that Windows left behind
+    this.hub.ask('/api/outside/front', { method: 'POST', body: { window: numberOf(this.win) }, timeout: 2000 }).then(({ status }) => { if (status !== 200) this.log?.('front', status); }, (err) => this.log?.('front', String(err)));
   }
 
   // ---- the page

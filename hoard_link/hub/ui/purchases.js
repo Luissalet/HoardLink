@@ -14,7 +14,7 @@
     filed: { es: "archivado", en: "filed" }, stored: { es: "guardado", en: "stored" }, closed: { es: "cerrado", en: "closed" },
     all: { es: "Todas", en: "All" },
     ph: { es: "Comercio, artículo o nº de pedido…", en: "Merchant, item or order no…" },
-    none: { es: "Aún no hay compras. Aparecen solas cuando Ledger lee un pago o Hermes un envío.", en: "No purchases yet. They appear by themselves when Ledger reads a payment or Hermes a parcel." },
+    none: { es: "Aún no hay compras. Aparecen solas cuando Ledger lee un pago o Phileas un envío.", en: "No purchases yet. They appear by themselves when Ledger reads a payment or Phileas a parcel." },
     close: { es: "Cerrar", en: "Close" }, reopen: { es: "Reabrir", en: "Reopen" },
     confirm_close: { es: "¿Dar esta compra por cerrada?", en: "Mark this purchase as closed?" },
     closed_ok: { es: "Compra cerrada", en: "Purchase closed" }, reopened: { es: "Compra reabierta", en: "Purchase reopened" },
@@ -133,7 +133,7 @@
       for (const x of [stageSel, input, summary]) tools.appendChild(x);
       box.appendChild(tools);
       list = el("div", "pc-list"); box.appendChild(list);
-      pollBadge(); hubPulse(20000, pollBadge, {on: /^purchases\./});
+      pollBadge(); setInterval(pollBadge, 20000);
     },
     load() { if (input) input.placeholder = t("ph"); return load(); },
     tick: load,

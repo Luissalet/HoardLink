@@ -1,6 +1,6 @@
-/* Hoard Hub UI — "Permisos de agentes" / "Agent permissions": the per-agent tokens of each app, and folded below the raw write
-   journal of the apps by session, with "Deshacer sesión" (a dry run first, then the confirmation). What agents changed in the
-   person's things, with its before and after, is the page "Cambios" (changes.js).
+/* Hoard Hub UI — "Sesiones de agente" / "Agent sessions".
+   What the agents wrote in the family apps (their write journals), grouped by agent and session, with "Deshacer sesión"
+   (a dry run first, then the confirmation) and the minting / revoking of the per-agent tokens of each app.
    Spanish and English; text goes in through textContent only. */
 (() => {
   "use strict";
@@ -9,9 +9,7 @@
   const { el, api, toast, L, fmtWhen } = H.ctx;
 
   const S = {
-    label: { es: "Permisos de agentes", en: "Agent permissions" },
-    journal: { es: "Diario de escrituras, por sesiones de agente", en: "Write journal, by agent session" },
-    seen: { es: "Ver qué han cambiado", en: "See what they changed" },
+    label: { es: "Sesiones de agente", en: "Agent sessions" },
     refresh: { es: "Actualizar", en: "Refresh" },
     filter: { es: "agente, app, sesión o razón…", en: "agent, app, session or reason…" },
     hint: { es: "Lo que han escrito los agentes en las apps que llevan diario. Cada fila es una sesión: puedes deshacerla entera.",
@@ -62,7 +60,7 @@
   };
   const t = (k) => L(S[k]);
   const PROFILES = ["read_only", "drafts", "all"];
-  let box, listEl, appsEl, tokensEl, journalEl, filterEl, data = null, tokenData = null, lastTokenShown = null;
+  let box, listEl, appsEl, tokensEl, filterEl, data = null, tokenData = null, lastTokenShown = null;
   const open = new Set();         // session keys with their detail open
   const panels = new Map();       // session key -> undo preview state
 
@@ -207,6 +205,8 @@
       for (const s of sessions) { listEl.appendChild(sessionCard(s)); shown++; }
     }
     if (!shown) listEl.appendChild(el("p", "hint", t("none")));
+    const badge = document.getElementById("agent_sessions-badge");
+    if (badge) badge.textContent = data.sessions.some((s) => s.undoable) ? String(data.sessions.filter((s) => s.undoable).length) : "";
   }
 
   async function load(refresh) {
@@ -214,6 +214,7 @@
     if (!r || !r.ok) { listEl.replaceChildren(el("p", "hint", (r && r.error) || t("unreachable"))); return; }
     data = r;
     draw();
+    if (tokensEl.open) loadTokens();
   }
 
   // ---- tokens
@@ -285,28 +286,24 @@
     mount(container) {
       injectCss();
       box = container;
-      const more = el("p", "hint");
-      const seen = el("a", "", t("seen")); seen.href = "#hub/changes"; more.appendChild(seen);
-      tokensEl = el("section", "as-tokens");
-      tokensEl.appendChild(el("div", "as-tokens-body"));
-      box.append(tokensEl, more);
-      journalEl = el("details", "as-journal");
-      journalEl.appendChild(el("summary", "", t("journal")));
-      journalEl.addEventListener("toggle", () => { if (journalEl.open) load(false); });
-      box.appendChild(journalEl);
       const bar = el("div", "tab-tools");
       const refresh = el("button", "primary small", t("refresh"));
       refresh.onclick = () => load(true);
       filterEl = el("input"); filterEl.type = "search"; filterEl.placeholder = t("filter"); filterEl.className = "narrow"; filterEl.setAttribute("aria-label", t("filter"));
       filterEl.oninput = draw;
       bar.append(refresh, filterEl, el("span", "hint", t("hint")));
-      journalEl.appendChild(bar);
+      box.appendChild(bar);
       appsEl = el("div", "as-apps");
-      journalEl.appendChild(appsEl);
+      box.appendChild(appsEl);
       listEl = el("div", "as-list");
-      journalEl.appendChild(listEl);
+      box.appendChild(listEl);
+      tokensEl = el("details", "as-tokens");
+      tokensEl.appendChild(el("summary", "", t("tokens")));
+      tokensEl.appendChild(el("div", "as-tokens-body"));
+      tokensEl.addEventListener("toggle", () => { if (tokensEl.open) loadTokens(); });
+      box.appendChild(tokensEl);
     },
-    load: () => { loadTokens(); if (journalEl.open) load(false); },
-    tick: () => { if (journalEl.open && !panels.size) load(false); },
+    load: () => load(false),
+    tick: () => { if (!panels.size) load(false); },
   });
 })();

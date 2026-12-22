@@ -146,7 +146,9 @@ html[data-hub-theme="light"] .hub-palette::backdrop { background: rgba(40, 32, 1
 .hub-palette-empty { padding: 18px 12px; color: var(--muted); }
 .hub-palette-hint { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: var(--hub-fs-1); color: var(--hoard-text-dim); }
 .hub-palette-note { margin: 2px 4px 6px; padding: 8px 10px; border-radius: 8px; font-size: var(--hub-fs-1); color: var(--muted); background: var(--hoard-sunken, transparent); }
-.hub-palette-note.is-loading::before { content: ""; display: inline-block; width: 24px; height: 5px; margin-right: 8px; border-radius: 1px; vertical-align: middle; background: repeating-linear-gradient(90deg, var(--accent) 0 4px, transparent 4px 5px); animation: h-segundero 5s steps(5, jump-none) infinite; }
+.hub-palette-note.is-loading::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: middle; }
+@media (prefers-reduced-motion: no-preference) { .hub-palette-note.is-loading::before { animation: hub-palette-pulse 1s ease-in-out infinite alternate; } }
+@keyframes hub-palette-pulse { to { opacity: .25; } }
 .hub-palette-note.is-down, .hub-palette-note.is-error { color: var(--amber); }
 .hub-palette-text .hub-palette-snippet { color: var(--hoard-text-dim); }
 .hub-palette-badge { flex: none; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); font-size: var(--hub-fs-1); color: var(--muted); }

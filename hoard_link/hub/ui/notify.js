@@ -21,9 +21,6 @@
     held_digest: { es: "Para el resumen", en: "For the digest" },
     held_rate: { es: "Demasiados", en: "Rate limit" },
     held_disabled: { es: "Desactivado", en: "Disabled" },
-    held_mode: { es: "Por el modo", en: "Because of the mode" },
-    held_silent: { es: "Solo archivado", en: "Only archived" },
-    older: { es: "Ver más antiguos", en: "See older ones" },
     search: { es: "Buscar…", en: "Search…" },
     mark_all: { es: "Marcar todo como visto", en: "Mark all as seen" },
     settings: { es: "Ajustes", en: "Settings" },
@@ -67,7 +64,6 @@
 
   let box, list, settingsBox, badge;
   let rows = [];
-  let older = false;             // the person is reading further back: the clock does not take them to the top
   let filters = { app: "", sphere: "", state: "all", q: "" };
   let cfgView = null;
   let shownIds = new Set();      // rows already on screen during a previous tick: those get auto-marked
@@ -153,8 +149,7 @@
       else if (c.skipped) title = t("skipped") + (c.error ? ` (${c.error})` : "");
       meta.appendChild(chip(label, cls, title));
     }
-    if (n.why) meta.appendChild(el("span", "", L(n.why)));
-    if (n.url) { const a = el("a", "chip info", "↗"); a.href = /^https?:/.test(n.url) ? `/n/${n.id}` : n.url; a.target = "_blank"; a.rel = "noopener"; meta.appendChild(a); }
+    if (n.url) { const a = el("a", "chip info", "↗"); a.href = n.url; a.target = "_blank"; a.rel = "noopener"; meta.appendChild(a); }
     main.appendChild(meta);
     row.appendChild(main);
     row.appendChild(el("span", "nt-when", fmtWhen(n.ts)));
@@ -165,21 +160,11 @@
     list.innerHTML = "";
     if (!rows.length) { list.appendChild(el("div", "hint", t("empty"))); return; }
     for (const n of rows) list.appendChild(renderRow(n));
-    if (rows.length % 80 === 0) {
-      const more = el("button", "ghost small nt-older", t("older")); more.type = "button";
-      more.onclick = async () => {
-        const r = await api(query() + "&before_id=" + rows[rows.length - 1].id); if (!r || !r.ok) return;
-        older = true; rows = rows.concat(r.notifications || []); renderList();
-        if (!(r.notifications || []).length) list.querySelector(".nt-older")?.remove();
-      };
-      list.appendChild(more);
-    }
     window.HubOpenUri?.links?.(list);          // hoard:// addresses in a notification's text open the item
     if (!window.HubOpenUri) window.addEventListener('hub:open-uri-ready', () => window.HubOpenUri?.links?.(list), {once: true});
   }
 
   async function loadRows() {
-    older = false;
     const r = await api(query());
     if (!r || !r.ok) return;
     rows = r.notifications || [];
@@ -375,8 +360,7 @@
       const appSel = mkSel("nt-app", [["", t("all_apps")]], () => { filters.app = appSel.value; loadRows(); });
       const sphereSel = mkSel("nt-sphere", [["", t("all_spheres")]], () => { filters.sphere = sphereSel.value; loadRows(); });
       const stateSel = mkSel("nt-state", [["all", t("state_all")], ["delivered", t("state_delivered")], ["held", t("state_held")], ["unseen", t("state_unseen")],
-        ["held_quiet", t("held_quiet")], ["held_duplicate", t("held_duplicate")], ["held_digest", t("held_digest")], ["held_rate", t("held_rate")],
-        ["held_mode", t("held_mode")], ["held_silent", t("held_silent")]],
+        ["held_quiet", t("held_quiet")], ["held_duplicate", t("held_duplicate")], ["held_digest", t("held_digest")], ["held_rate", t("held_rate")]],
         () => { filters.state = stateSel.value; loadRows(); });
       const q = el("input", "narrow nt-q"); q.type = "search"; q.placeholder = t("search");
       let timer = null; q.oninput = () => { clearTimeout(timer); timer = setTimeout(() => { filters.q = q.value.trim(); loadRows(); }, 250); };
@@ -386,20 +370,19 @@
       box.appendChild(tools);
       settingsBox = el("div", "nt-set"); settingsBox.hidden = true; box.appendChild(settingsBox);
       list = el("div", "nt-list"); box.appendChild(list);
-      pollBadge(); hubPulse(15000, pollBadge, {on: /^notify\./});
+      pollBadge(); setInterval(pollBadge, 15000);
       // the sphere filter lists the hub's spheres
       api("/api/spheres").then((r) => { if (r && r.ok) for (const s of r.spheres) { const o = el("option", "", L(s.name) || s.id); o.value = s.id; sphereSel.appendChild(o); } }).catch(() => {});
       // relabel on language change
       ctx.bus.addEventListener("lang", () => {
         appSel.options[0].textContent = t("all_apps"); sphereSel.options[0].textContent = t("all_spheres");
-        [...stateSel.options].forEach((o, i) => { o.textContent = t(["state_all", "state_delivered", "state_held", "state_unseen", "held_quiet", "held_duplicate", "held_digest", "held_rate", "held_mode", "held_silent"][i]); });
+        [...stateSel.options].forEach((o, i) => { o.textContent = t(["state_all", "state_delivered", "state_held", "state_unseen", "held_quiet", "held_duplicate", "held_digest", "held_rate"][i]); });
         q.placeholder = t("search"); mark.textContent = t("mark_all"); set.textContent = t("settings");
         if (settingsOpen && cfgView) renderSettings();
       });
     },
     async load() { await loadRows(); },
     async tick() {
-      if (older) return;
       await loadRows();
       // rows that were already on screen at the previous tick have been seen: clear them
       const stay = rows.filter((n) => !n.seen && shownIds.has(n.id)).map((n) => n.id);

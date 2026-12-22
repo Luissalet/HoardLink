@@ -85,7 +85,7 @@ body:not([data-hub-view]) #family-panel,body:not([data-hub-view]) #strip,body:no
 .hub-person-settings input{width:100%}
 .hub-person-settings p{flex:1 0 100%;margin:0}
 .hub-project-agora{padding:22px;background:var(--hoard-accent-soft);border:0;border-radius:8px;margin-bottom:30px}
-.hub-project-recent{margin-block:24px 28px}
+.hub-project-recent{margin-bottom:28px}
 .hub-project-details{font-size:var(--hub-fs-2, 14px);color:var(--muted);border-top:1px solid var(--line);padding-top:20px}
 .hub-project-details summary{cursor:pointer}.hub-project-details p{overflow-wrap:anywhere}
 .hub-system-intro{max-width:75ch;margin:4px 0 28px}.hub-system-intro h2{font-size:var(--hub-fs-4, 20px);margin:0 0 12px}.hub-system-intro p{font-size:var(--hub-fs-3, 16px);color:var(--muted)}
