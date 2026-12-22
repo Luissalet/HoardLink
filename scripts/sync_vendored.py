@@ -86,6 +86,7 @@ COPIED_JS = {
     "motion.js": "ui/motion.js",                                 # how things move; gestures.js loads it
     "faults.js": "ui/faults.js",                                 # «this is wrong»
     "faults-watch.js": "ui/faults-watch.js",
+    "player.js": "ui/player.js",                                 # <hoard-player>: long listening
     "embed.js": "ui/embed.js",
     "hoard-theme.css": "ui/hoard-theme.css",
     "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",

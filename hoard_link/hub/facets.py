@@ -104,6 +104,7 @@ FACET_MODULES = (
     "night",
     "faults",
     "yearbook",
+    "listen",
     "manifest_watch",
     "trace_graph",
     "shortcuts",

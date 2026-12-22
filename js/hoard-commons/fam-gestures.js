@@ -15,6 +15,7 @@ export const SCRIPT_PATH = "/api/family/gestures.js";
 export const WORLD_PATH = "/api/family/world.js";
 export const FAST_PATH = "/api/family/fast.js";
 export const MOTION_PATH = "/api/family/motion.js";
+export const PLAYER_PATH = "/api/family/player.js";
 export const THEME_PATH = "/api/family/theme.css";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
@@ -23,10 +24,10 @@ export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
-export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
+export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
-export const GET_ALLOWED = /^\/api\/(apps|open|find|(things|materials|embeds|tray|night|proposals|world|capture)(\/.*)?)$/;
-export const POST_ALLOWED = /^\/api\/(search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*)$/;
+export const GET_ALLOWED = /^\/api\/(apps|open|find|(things|materials|embeds|tray|night|proposals|world|capture|listen)(\/.*)?)$/;
+export const POST_ALLOWED = /^\/api\/(search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*|listen(\/.*)?)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
 /** Routes that answer bytes (an image, a sound), where only the status can say that there are none. */
@@ -107,6 +108,7 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
   };
   app.get(SCRIPT_PATH, (req, res) => marked(req, res, read("gestures.js"), "application/javascript; charset=utf-8"));
   app.get(WORLD_PATH, (req, res) => marked(req, res, read("world.js") || "", "application/javascript; charset=utf-8"));
+  app.get(PLAYER_PATH, (req, res) => marked(req, res, read("player.js") || "", "application/javascript; charset=utf-8"));
   app.get(FAST_PATH, (req, res) => marked(req, res, read("fast.js") || "", "application/javascript; charset=utf-8"));
   app.get(MOTION_PATH, (req, res) => marked(req, res, read("motion.js") || "", "application/javascript; charset=utf-8"));
   app.get(THEME_PATH, (req, res) => marked(req, res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));

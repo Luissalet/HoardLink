@@ -7,7 +7,7 @@ Three gestures, the same in every app, and one theme. The code is `hoard_link/ui
 * **Space**: a large look at what is selected, growing from its thumbnail: image, gallery, text, table, audio with its waveform, video,
   a model that turns with its sizes, PDF, link, colours, data. Arrows go to the next thing; Space or Escape closes it.
 * **Ctrl K**: do something with what is selected. Turn it into something else (the Hub's routes, with their path and time), the app's own
-  actions, ask Faustus with it in front, have it done tonight, go to another app, find anything in the family. Any words, in Spanish
+  actions, ask Faustus with it in front, have it done tonight, listen to it later, go to another app, find anything in the family. Any words, in Spanish
   or English.
 * **Tray**: the bottom edge. What is left there is the same in every window and survives a reload, because the Hub keeps it. Drag to it,
   from it, and onto anything that can take what you drag.
@@ -58,7 +58,7 @@ shared palette opens and has a row for the page's own. `provide(id, async (text,
 typed: `{title, detail, group, icon, keys, after, badge, keywords, always, weight, confirm, danger, run, alt: {run}}`.
 
 It gives back `preview(what, {from, list, step, onClose})`, `palette({things, query})`, `convert(things, {to, into, args})`, `ask(things, text)`,
-`tonight(things, text, {convert?: {to, route, args}})`, `tray`, `toast(text, {actions, progress, ms})`, `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
+`tonight(things, text, {convert?: {to, route, args}})`, `listen(things, {style, first})`, `tray`, `toast(text, {actions, progress, ms})`, `paint(container, preview, {small})`, `ratio(preview)`, `selected()`,
 `dragData(event)` and `openThing(thing)`; the module exports the same names. Events on `document`: `hoard-gestures`, `hoard-look`
 `{uri, el}`, `hoard-converted` `{job, result}`, `hoard-tray` `{items}`.
 

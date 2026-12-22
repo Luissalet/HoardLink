@@ -17,7 +17,7 @@
 //   onDrop: (things, target) => true          the app takes the drop itself
 //   off: ['space', 'palette', 'search', 'tray', 'trayUI', 'drag', 'touch']   or  true  for all of them
 //
-// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), provide(), toast(), paint(), ratio().
+// and it gives back: preview(), palette(), tray, convert(), ask(), tonight(), listen(), provide(), toast(), paint(), ratio().
 // <hoard-preview uri="hoard://…" small></hoard-preview> paints a thing anywhere; .data = {blocks} paints without asking.
 
 const VERSION = '1';
@@ -36,7 +36,7 @@ const moving = import(new URL('motion.js', import.meta.url).href).then((m) => { 
 const TEXT = {
   es: {
     look: 'Vistazo', close: 'Cerrar', previous: 'Anterior', next: 'Siguiente', ask: 'Preguntar a Faustus', open: 'Abrir', openIn: (a) => `Abrir en ${a}`,
-    convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', tonightQ: (q) => `Esta noche: ${q}`,
+    convert: 'Convertir en', add: 'Añadir a', tray: 'Bandeja', toTray: 'Dejar en la bandeja', tonight: 'Que lo haga esta noche', hear: 'Escuchar luego', heard: (n) => `En la lista para escuchar: ${n}`, tonightQ: (q) => `Esta noche: ${q}`,
     askQ: (q) => `Preguntar a Faustus: ${q}`, copy: 'Copiar la dirección', save: (f) => `Guardar como ${f}`, actions: 'Hacer', goto: 'Ir a', found: 'Encontrado', recent: 'Lo último',
     placeholder: 'Convertir, mover, preguntar…', placeholderAll: 'Buscar o hacer', things: (n) => `${n} cosas`, none: 'Nada con esas palabras', space: 'Espacio', enter: 'Intro',
     what: 'Qué es', app: 'App', changed: 'Cambiada', project: 'Proyecto', from: 'Viene de', within: 'Incrustado en', loading: 'Cargando', noPreview: 'Sin vista previa',
@@ -48,7 +48,7 @@ const TEXT = {
   },
   en: {
     look: 'Quick look', close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
-    convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', tonightQ: (q) => `Tonight: ${q}`,
+    convert: 'Turn into', add: 'Add to', tray: 'Tray', toTray: 'Leave in the tray', tonight: 'Have it done tonight', hear: 'Listen later', heard: (n) => `In the list to listen to: ${n}`, tonightQ: (q) => `Tonight: ${q}`,
     askQ: (q) => `Ask Faustus: ${q}`, copy: 'Copy the address', save: (f) => `Save as ${f}`, actions: 'Do', goto: 'Go to', found: 'Found', recent: 'Latest',
     placeholder: 'Turn into, move, ask…', placeholderAll: 'Search or do', things: (n) => `${n} things`, none: 'Nothing with those words', space: 'Space', enter: 'Enter',
     what: 'What it is', app: 'App', changed: 'Changed', project: 'Project', from: 'Comes from', within: 'Embedded in', loading: 'Loading', noPreview: 'No preview',
@@ -1184,6 +1184,19 @@ export async function tonight(things, instruction = '', extra = {}) {
     toast(t('queued') + (list.length === 1 && list[0].title ? ': ' + list[0].title : ''), { iconName: 'moon' });
   } catch (error) { complain(error); }
 }
+/** listen(things, {style: 'read' | 'talk', first}): the list to listen to takes them, with its sound ready before it is needed. */
+export async function listen(things, { style, first, when } = {}) {
+  const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && (x.uri || x.path || x.url || x.text)); if (!list.length) return null;
+  try {
+    const got = await ask('/api/listen', { method: 'POST', body: { things: list.map((x) => ({ ...sourceOf(x), ...(x.title ? { title: x.title } : {}) })), ...(style ? { style } : {}), ...(first ? { first } : {}), ...(when ? { when } : {}) } });
+    const name = got.added.length === 1 ? got.added[0].title : t('things', got.added.length);
+    toast(t('heard', name), { iconName: 'audio', ms: 7000, actions: [{ title: t('open'), run: () => openThing({ uri: got.added[0].uri, title: got.added[0].title }) }] });
+    for (const x of got.failed || []) toast([x.title, x.error].filter(Boolean).join(': '), { bad: true, ms: 9000 });
+    return got;
+  } catch (error) { complain(error); return null; }
+}
+const HEARD = new Set(['text', 'page', 'document', 'audio', 'quote']);
+const canHear = (x, formats = []) => Boolean(x && x.app !== 'boltagon' && (HEARD.has(bare(x.type)) || (!x.uri && (x.text || x.url)) || formats.some((f) => /^(text|page|audio)\//.test(f))));
 /** askFaustus(things, 'the question'): Faustus's panel, with those things in front. */
 export function askFaustus(things = [], text = '') {
   const list = (Array.isArray(things) ? things : [things]).map(asThing).filter(Boolean);
@@ -1280,7 +1293,7 @@ export function preview(what, options = {}) {
     const view = !data && old ? old : el('div.ver'); const card = el('aside.ficha');
     if (data) last?.(); else slow = setTimeout(() => { if (mine !== turn) return; last?.(); view.replaceChildren(el('div.espera', null, el('span.h-carga', null, t('loading')))); }, old ? 140 : 180);
     const button = (title, ic, run) => el('button.h-btn', { type: 'button', onclick: run }, icon(ic), title);
-    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), button(t('open'), 'open', leaveTo(() => openThing(thing), 'open')), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
+    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), canHear(thing) ? button(t('hear'), 'audio', () => listen([thing])) : null, button(t('open'), 'open', leaveTo(() => openThing(thing), 'open')), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
     panel.replaceChildren(el('div.cab', null, kind, name, sub, el('span.crece'), seg, nav(-1, t('previous'), 'previous'), nav(1, t('next'), 'next'),
       el('button.h-btn.no-m', { type: 'button', onpointerdown: noFocus, onclick: leaveTo(() => askFaustus([thing])) }, t('ask')), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onpointerdown: noFocus, onclick: () => box.close() }, icon('x'))), el('div.cuerpo', null, view, card), acts);
     panel.focus({ preventScroll: true });
@@ -1377,6 +1390,7 @@ export function palette({ things = null, query = '', form = null, into = null } 
       one && one.uri && !one.page && { id: 'open', title: one.app && one.app !== info.app ? t('openIn', appName(one.app)) : t('open'), icon: 'open', keywords: 'abrir ir open go', run: () => openThing(one) },
       { id: 'ask', title: t('ask'), icon: 'faustus', keywords: 'preguntar chat ayuda ask help agente', run: () => askFaustus(on, '') },
       movable.some((x) => x.uri) && { id: 'night', title: t('tonight'), icon: 'moon', keywords: 'noche turno terminar acabar night later finish luego', run: () => tonight(on) },
+      movable.some((x) => canHear(x, one ? formats : [])) && { id: 'listen', title: t('hear'), icon: 'audio', keywords: 'escuchar oir audio podcast leer voz alta camino lista viaje luego listen later hear read aloud road', run: () => listen(movable) },
       movable.length > 0 && !isOff('tray') && !on[0].tray && { id: 'tray', title: t('toTray'), icon: 'tray', keywords: 'bandeja guardar llevar mover tray keep carry move', run: () => tray.add(on) },
       one && one.uri && { id: 'copy', title: t('copy'), icon: 'copy', keywords: 'copiar enlace direccion copy link address', run: () => copy(one.uri) },
       ...(one ? formats.map((f) => ({ id: 'save:' + f, title: t('save', nameOf(f)), icon: 'save', keywords: `guardar descargar exportar bajar save download export ${f} ${ALSO[bare(f)] || ''}`, weight: -4, quiet: true, run: () => saveAs(one, f) })) : []));
@@ -1693,7 +1707,7 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 
 /** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
 export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
-const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 /** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */
