@@ -61,6 +61,7 @@ _FIXED: dict[str, tuple[str, str, str]] = {          # key -> (Spanish verb, Spa
     "word_out": ("quitar", "palabras sueltas de la frase", "drop single words from the sentence"),
     "rewrite": ("reescribir", "la frase entera", "rewrite the whole sentence"),
     "to_list": ("convertir", "párrafos en listas", "turn paragraphs into lists"), "from_list": ("convertir", "listas en párrafos", "turn lists into paragraphs"),
+    "line+": ("añadir", "líneas o viñetas", "add lines or bullets"), "line-": ("quitar", "líneas o viñetas", "take out lines or bullets"),
     "in_dialogue": ("tocar", "los diálogos", "touch the dialogue"),
     "lines<=1": ("dejar", "una sola línea", "leave a single line"), "lines>=4": ("dejar", "cuatro líneas o más", "leave four lines or more"),
     "lines>=7": ("dejar", "siete líneas o más", "leave seven lines or more"),
@@ -410,17 +411,40 @@ def value_traits(before: Any, after: Any) -> set[str]:
         out |= {"item+:" + x[:40] for x in has - had} | {"item-:" + x[:40] for x in had - has}
         return out | ({"items+"} if has - had else set()) | ({"items-"} if had - has else set())
     old, new = before if isinstance(before, str) else flat_text(before), after if isinstance(after, str) else flat_text(after)
+    lines = _line_traits(old, new)
+    if lines:
+        return out | lines | {t for t in _text_traits("", new) if t.startswith("lines")}
     if isinstance(after, str) and _is_label(after) and (_empty(before) or _is_label(before)):
         out.add("sets:" + after.strip())
         if not _empty(before):
             out.add("from:" + str(before).strip())
         return out | {t for t in _text_traits(old, new) if t[:-1] in _PAIR or t == "spelling"}
+    return out | _prose_traits(old, new)
+
+
+def _line_traits(old: str, new: str) -> set[str]:
+    """Whole lines put into a list or taken out of it, the rest as it was; empty when it is something else."""
+    a, b = [x.strip() for x in old.splitlines() if x.strip()], [x.strip() for x in new.splitlines() if x.strip()]
+    if not a or not b or len(a) == len(b) or max(len(a), len(b)) < 2:
+        return set()
+    short, long = (a, b) if len(a) < len(b) else (b, a)
+    rest = iter(long)
+    if not all(any(line == other for other in rest) for line in short):
+        return set()
+    if short is b:
+        return {"line-"}
+    kept = Counter(a)
+    added = [x for x in b if not kept[x] or kept.subtract([x])]
+    return {"line+"} | {t for t in _text_traits("", "\n".join(added)) if not t.startswith("lines")}
+
+
+def _prose_traits(old: str, new: str) -> set[str]:
     if _TAG.search(old) or _TAG.search(new):                                  # a page: its style apart from what it says
         style = _css_traits(old, new) | {name + ("+" if b > a else "-") for name, a, b in (
             (n, _marks(old, [], "")[n], _marks(new, [], "")[n]) for n in ("gradient", "shadow", "heading", "link")) if a != b}
         said, says = _MARKUP.sub(" ", old).strip(), _MARKUP.sub(" ", new).strip()
-        return out | style | (_text_traits(said, says) if said != says and "{" not in says else set())
-    return out | _text_traits(old, new)
+        return style | (_text_traits(said, says) if said != says and "{" not in says else set())
+    return _text_traits(old, new)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -487,11 +511,25 @@ def traits(change: Mapping[str, Any]) -> list[str]:
         if isinstance(after, Mapping):
             found |= {f"sets:{v.strip()}" for k, v in after.items() if k != "id" and _is_label(v) and not _ID.search(v)}
         return sorted(found)
-    if isinstance(change.get("anchor"), Mapping) and _empty(before) and isinstance(after, str):
-        return sorted(_text_traits("", after) | {"longer"})                  # put between two sentences
-    if isinstance(change.get("anchor"), Mapping) and _empty(after) and isinstance(before, str):
-        return ["shorter"]                                                    # a whole passage out
-    return sorted(value_traits(before, after))
+    anchor = change.get("anchor")
+    if not isinstance(anchor, Mapping):
+        return sorted(value_traits(before, after))
+    # a passage of a longer text: how many lines it has says nothing about the text
+    if _empty(before) and isinstance(after, str):                             # put between two sentences, or as a line of its own
+        found = _text_traits("", after) | ({"line+"} if _own_line(anchor, after) else {"longer"})
+    elif _empty(after) and isinstance(before, str):
+        found = {"line-"} if _own_line(anchor, before) else {"shorter"}
+    else:
+        found = _line_traits(str(before), str(after)) or _prose_traits(str(before), str(after))
+    return sorted(t for t in found if not t.startswith("lines"))
+
+
+def _own_line(anchor: Mapping[str, Any], text: str) -> bool:
+    """A whole line of a list, not a sentence of a paragraph."""
+    prefix, suffix = str(anchor.get("prefix") or ""), str(anchor.get("suffix") or "")
+    if "\n" not in prefix + suffix + text.strip("\n") and "\n" not in text:
+        return False
+    return (not prefix or prefix.endswith("\n") or text.startswith("\n")) and (not suffix or suffix.startswith("\n") or text.endswith("\n"))
 
 
 #: Traits of one word or one value: there are hundreds, so they need more proof than the rest.

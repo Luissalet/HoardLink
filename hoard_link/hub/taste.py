@@ -581,7 +581,7 @@ class TasteFacet(Facet):
         if held:
             rows = [r for r in rows if r not in learned]
         rows = rows[:MOST_TOLD * 2]
-        lines, said = self._lines(rows, app, kind, lang)
+        lines, said = self._lines(rows, app, kind, lang, words=not held)
         if proposal and (said or held):
             self.db.execute("INSERT INTO told(proposal, app, kind, ts, preferences, held) VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT(proposal) DO UPDATE SET "
                             "preferences = excluded.preferences, held = excluded.held", (proposal, app, kind, time.time(), dumps(said), int(held)))
@@ -589,19 +589,19 @@ class TasteFacet(Facet):
                 if lang == "en" else "Lo que la persona conserva y descarta aquí, por lo que ha decidido antes. Si el encargo dice otra cosa, manda el encargo.")
         return {"ok": True, "app": app, "kind": kind, "text": "\n".join([head, *lines]) if lines else "", "preferences": said}
 
-    def _lines(self, rows: Sequence[Mapping[str, Any]], app: str, kind: str, lang: str) -> tuple[list[str], list[str]]:
+    def _lines(self, rows: Sequence[Mapping[str, Any]], app: str, kind: str, lang: str, *, words: bool = True) -> tuple[list[str], list[str]]:
         lines, said = [], []
         fields = {r["field"] for r in self.db.query("SELECT DISTINCT field FROM cases WHERE app = ? AND kind = ? LIMIT 3", (app, kind))}
-        words: dict[tuple[str, str, str], list[Mapping[str, Any]]] = defaultdict(list)
+        singles: dict[tuple[str, str, str], list[Mapping[str, Any]]] = defaultdict(list)
         for r in rows:                                                     # single words of one place go in one line
             if r["trait"].startswith(("word+:", "word-:")):
-                words[(r["field"], r["trait"][:6], r["lean"])].append(r)
+                singles[(r["field"], r["trait"][:6], r["lean"])].append(r)
         for r in rows:
             if len(lines) >= MOST_TOLD:
                 break
             if r["id"] in said:
                 continue
-            view, group = self._view(r), words.get((r["field"], r["trait"][:6], r["lean"]), []) if r["trait"].startswith("word") and not r["text"] else []
+            view, group = self._view(r), singles.get((r["field"], r["trait"][:6], r["lean"]), []) if r["trait"].startswith("word") and not r["text"] else []
             text, stats = view["do"][lang], view["stats"]
             if len(group) > 1:
                 group = [g for g in group if not g["text"]]
@@ -618,7 +618,7 @@ class TasteFacet(Facet):
             lines.append("- " + text)
             said += [g["id"] for g in group] if len(group) > 1 else [r["id"]]
         why = self.db.query("SELECT DISTINCT why FROM cases WHERE app = ? AND kind = ? AND why <> '' AND verdict IN ('discarded', 'undone') AND ts > ? ORDER BY ts DESC LIMIT 3",
-                            (app, kind, time.time() - 120 * learner.DAY))
+                            (app, kind, time.time() - 120 * learner.DAY)) if words else []
         if why:                                                            # the person's own words on a refusal
             lines.append(("- On discarding it said: " if lang == "en" else "- Al descartar dijo: ") + "; ".join(f"«{w['why'][:160]}»" for w in why))
         return lines, said

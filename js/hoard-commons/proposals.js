@@ -487,7 +487,7 @@ summary:focus-visible{outline:2px solid var(--lit);outline-offset:1px}
 :host([brief]) ol{max-height:min(38vh,360px);overflow:auto}
 :host([brief]) li{display:grid;grid-template-columns:minmax(120px,24%) minmax(0,1fr) auto;gap:2px 12px;align-items:baseline;padding:4px 0 4px 8px}
 :host([brief]) li .value{margin:0;max-height:6.2em}
-:host([brief]) li .why{grid-column:2/-1;margin:0}
+:host([brief]) li .why,:host([brief]) li .because{grid-column:2/-1;margin:0}
 @container (max-width:560px){:host([brief]) li{grid-template-columns:minmax(0,1fr) auto}:host([brief]) li .value,:host([brief]) li .why{grid-column:1/-1}:host([brief]) li>.row{grid-column:2;grid-row:1}}
 `;
 

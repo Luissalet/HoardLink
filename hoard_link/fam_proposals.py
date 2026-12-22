@@ -1093,7 +1093,7 @@ class Proposals:
         """Notice what the person did by hand to a change they had just kept: the corrected value goes with the change
         (``corrected``), and says as much about what they want as keeping it."""
         now = self.clock()
-        if not uri or now - self._followed.get(uri, 0) < 30:
+        if not uri or now - self._followed.get(uri, 0) < 5:
             return
         self._followed[uri] = now
         rows = self.db.query("SELECT * FROM changes WHERE uri = ? AND op = 'set' AND status = ? AND decided_ts > ? ORDER BY decided_ts", (uri, KEPT, now - FOLLOW_S))

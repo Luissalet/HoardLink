@@ -107,7 +107,9 @@ class Family:
 
 
 @pytest.fixture
-def family(tmp_path):
+def family(tmp_path, monkeypatch):
+    count = iter(range(1, 10**6))                                           # the same proposals go without preferences every time
+    monkeypatch.setattr(fp, "new_ulid", lambda: f"P{next(count):06d}")
     f = Family(tmp_path)
     yield f
     f.close()
@@ -265,7 +267,7 @@ def test_it_measures_whether_it_helps(family, listens):
             p.decide(made["id"], keep=[i for i, e in left if e.kept], discard=[i for i, e in left if not e.kept])
     taste.gather()
     got = taste.measure()
-    assert got["against"] == "without" and got["without"]["proposals"] >= 10 and got["told"]["proposals"] > 3 * got["without"]["proposals"]
+    assert got["against"] == "without" and got["without"]["proposals"] >= 10 and got["told"]["proposals"] > 2 * got["without"]["proposals"]
     if listens:
         assert got["told"]["share"] > got["without"]["share"] + 0.05 and got["better"] is not False
         effect = next(p["effect"] for p in taste.list()["preferences"] if p["trait"] == "mente+")

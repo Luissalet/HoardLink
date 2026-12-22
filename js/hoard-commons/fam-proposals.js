@@ -823,7 +823,7 @@ export class Proposals {
    * and says as much about what they want as keeping it. */
   * follow(uri, docs = new Map()) {
     const now = this.clock();
-    if (!uri || now - (this.followed.get(uri) ?? 0) < 30) return;
+    if (!uri || now - (this.followed.get(uri) ?? 0) < 5) return;
     this.followed.set(uri, now);
     const rows = this.db.all("SELECT * FROM changes WHERE uri = ? AND op = 'set' AND status = ? AND decided_ts > ? ORDER BY decided_ts", uri, KEPT, now - FOLLOW_S);
     const all = rows.map((r) => ({ pid: r.proposal_id, at: r.decided_ts, change: Proposals.change(r) }));
