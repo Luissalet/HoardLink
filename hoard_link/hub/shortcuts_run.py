@@ -73,6 +73,8 @@ class Failed(Exception):
         super().__init__(es)
         if not en and es.count(" / ") == 1:                              # the family writes some errors in both languages
             es, en = es.split(" / ")
+        if re.fullmatch(r"HTTP \d{3}", es.strip()):                       # a number says nothing to the person
+            es, en = f"La app no ha podido hacerlo ({es.strip()})", f"The app could not do it ({es.strip()})"
         self.said, self.code = {"es": es, "en": en or es}, code
 
 
