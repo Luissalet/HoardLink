@@ -3,7 +3,7 @@
 Prometheus moves the machines and runs the heavy jobs (it lives on a Spark, so it works with this computer off); the Hub adds what needs this
 computer: the repositories, the agents of the Agora and bringing their work back.
 
-* ``GET /api/workshop``: everything the page shows; ``GET /api/workshop/providers``: who can be sent, with its models and quota left;
+* ``GET /api/workshop``: everything the page shows; ``GET /api/workshop/status``: the machines now, as Prometheus says; ``GET /api/workshop/providers``: who can be sent, with its models and quota left;
 * ``POST /api/workshop/call`` ``{name, arguments}``: a ``workshop_*`` tool of Prometheus, for the shared part of the page;
 * ``POST /api/workshop/files``, ``GET /api/workshop/file?u=``, ``/workshop/ui.js``, ``/workshop/ui.css``: streamed (``workshop_relay``);
 * ``POST /api/workshop/orders``, ``/orders/<id>/<keep|discard|stop|continue|remove>``; ``GET /orders/<id>``, ``/orders/<id>/<worker>/shots/<file>``;
@@ -147,6 +147,8 @@ class WorkshopFacet(Facet):
     def _get(self, req: Request, rest: list[str]) -> Any:
         if rest == [""]:
             return self.overview()
+        if rest == ["status"]:                               # reading is a GET: a window that cannot write still shows the machines
+            return self.status(fresh=True) or self._seen[1]
         if rest == ["providers"]:
             return {"ok": True, "providers": self.orders.launcher.providers()}
         if rest == ["brief"]:

@@ -135,7 +135,7 @@
       const top = root.querySelector('.en-maq'), bottom = root.querySelector('.en-tra');
       let status = null, asked = 0;                                  // both parts read the same status at the same time: one request
       const call = (name, args = {}) => { if (name !== 'workshop_status') return tool(name, args); if (!status || Date.now() - asked > 900) { asked = Date.now(); status = tool(name, args); } return status; };
-      const tool = async (name, args) => { const r = await api('/api/workshop/call', {name, arguments: args}); if (r?.ok === false || r?.error) throw Object.assign(new Error(r?.error || tr('No se pudo', 'It could not be done')), r); return r; };
+      const tool = async (name, args) => { const r = await (name === 'workshop_status' ? api('/api/workshop/status') : api('/api/workshop/call', {name, arguments: args})); if (r?.ok === false || r?.error) throw Object.assign(new Error(r?.error || tr('No se pudo', 'It could not be done')), r); return r; };
       const common = {lang: lang(), call, upload, link: u => `/api/workshop/file?u=${encodeURIComponent(u)}`};
       top.replaceChildren(); bottom.replaceChildren();
       const a = m.mount(top, {...common, parts: ['machines']}), b = m.mount(bottom, {...common, parts: ['tasks']});
@@ -252,6 +252,6 @@
       bus.addEventListener('lang', () => { shared?.each(m => m.setLang(lang())); const keep = shared && [root.querySelector('.en-maq'), root.querySelector('.en-tra')]; build(); if (keep) { root.querySelector('.en-maq').replaceWith(keep[0]); root.querySelector('.en-tra').replaceWith(keep[1]); } });
       load();
     },
-    load, tick: () => { if (Date.now() - at > (data?.orders?.some(o => o.state === 'working') ? 4000 : 15000)) load(); },
+    load, tick: () => { if (Date.now() - at > (!data?.prometheus?.sparks || data.orders?.some(o => o.state === 'working') ? 4000 : 15000)) load(); },
   });
 })();

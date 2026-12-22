@@ -284,6 +284,7 @@ def test_the_page_and_the_tools_of_the_hub(shell, prometheus):  # noqa: F811
     f = facet(shell, prometheus)
     page = ask(f, "GET", "/api/workshop")
     assert page["prometheus"]["mode"] == "workshop" and page["repos"] == ["writer"] and page["orders"] == []
+    assert ask(f, "GET", "/api/workshop/status")["sparks"][0]["id"] == "spark1" and ask(facet(shell, ""), "GET", "/api/workshop/status")["code"] == "prometheus_unavailable"
     assert ask(f, "GET", "/api/workshop", who=None)["status"] == 401 and ask(f, "GET", "/api/otra") is None
     assert ask(f, "POST", "/api/workshop/call", {"name": "files_delete"})["status"] == 404
     assert ask(f, "POST", "/api/workshop/call", {"name": "workshop_close"})["code"] == "busy"
