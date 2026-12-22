@@ -176,6 +176,7 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 
 /* Time */
 .mz-tiempo{position:absolute;inset:auto 0 var(--est);height:46px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;border-top:1px solid var(--hoard-linea);z-index:9}
+.mz-tiempo.sin{display:none}
 .mz-tiempo>button.pag{width:24px;border:0;background:none;color:var(--hoard-tinta-3);cursor:pointer;display:grid;place-items:center;border-right:1px solid var(--hoard-linea-suave)}
 .mz-tiempo>button.pag:hover{color:var(--hoard-tinta);background:var(--hoard-pasar)}
 .pista{position:relative;cursor:ew-resize;touch-action:none;margin:0 10px;outline-offset:-3px}

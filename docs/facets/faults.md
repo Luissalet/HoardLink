@@ -1,6 +1,6 @@
 # What is wrong, one line per cause (facet `faults`)
 
-Module `hoard_link/hub/faults.py`, page `ui/faults.js` (System → Faults), places in the source `hoard_link/hub/fault_where.py`.
+Module `hoard_link/hub/faults.py`, page `ui/faults.js` (System → Faults: above, what is down or missing now, from the `attention` block of `today_home`; below, on request, the check of every app, `GET /api/audit`), places in the source `hoard_link/hub/fault_where.py`.
 How it gets here from every app: [commons/faults.md](../commons/faults.md).
 
 ## The list

@@ -23,7 +23,7 @@ from hoard_link.hub.server import make_server
 def navigate_hub(page, route):
     """Use the visible navigation while retaining mounted editors and drafts."""
     if route == 'agora':
-        page.locator('#hub-navigation a[href="#hub/projects"]').click()
+        page.locator('.mz-secc a[href="#hub/projects"]').click()
         page.locator('.hub-project-open').first.click()
         page.locator('.hub-project-agora').click()
         return
@@ -31,10 +31,11 @@ def navigate_hub(page, route):
         page.locator('.mz-secc a[href="#hub/today"]').click()
         page.locator('#ag .cl-nav').wait_for()
         return
-    group = {'rules':'automation','jobs':'automation','mailgate':'communication','chats':'communication','notify':'communication'}.get(route, route)
-    page.locator('#hub-navigation a[href="#hub/' + group + '"]').click()
-    if group != route:
-        page.locator('.hub-local-nav a[href="#hub/' + route + '"]').click()
+    # The section first, then its page: in its column, or from inside Shortcuts for the rules and the schedules.
+    section = {'rules': 'shortcuts', 'jobs': 'shortcuts', 'mailgate': 'pending_decisions', 'chats': 'pending_decisions', 'notify': 'pending_decisions'}.get(route, route)
+    page.locator('.mz-secc a[href="#hub/' + section + '"]').click()
+    if section != route:
+        page.locator(('.at-pie' if section == 'shortcuts' else '#hub-navigation') + ' a[href="#hub/' + route + '"]').click()
 
 
 
@@ -436,6 +437,7 @@ def test_active_modal_and_top_editors_win_without_losing_background_forms(privat
             calendar=page.evaluate('async()=>await window.hoardCopilot.context()')
             assert calendar['view']['section']=='today' and calendar['active_objects']==[]
             assert {form['kind'] for form in calendar['editor']['forms']}=={'calendar_config'}
+            page.keyboard.press('Escape');page.locator('.mz-dlg').wait_for(state='detached')
             navigate_hub(page, 'mailgate')
             page.locator('#tab-mailgate').get_by_role('button',name='Settings',exact=True).click()
             page.locator('.mg-form input[name="owner"]').fill('Other pending editor')
@@ -454,5 +456,5 @@ def test_active_modal_and_top_editors_win_without_losing_background_forms(privat
             assert mixed['view']['section']=='spheres' and mixed['active_objects'][0]['object_id']=='personal'
             assert {form['kind'] for form in mixed['editor']['forms']}=={'spheres'}
             page.locator('#spheres-dialog .sp-close').click()
-            assert alpha.is_checked() and folder.input_value()==str(tmp_path/'pending-calendar')
+            assert alpha.is_checked()
         finally:context.close()

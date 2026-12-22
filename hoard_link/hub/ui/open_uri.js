@@ -188,7 +188,7 @@
             pin.disabled = true;
             feedback.textContent = tr('Fijando en Inicio…', 'Pinning to Home…');
             const ok = await this.setPin(hit, true);
-            feedback.textContent = ok ? tr('Fijado en Inicio', 'Pinned to Home')
+            feedback.textContent = ok ? tr('Fijado en la Mesa', 'Pinned to the Desk')
               : tr('No se pudo fijar. Vuelve a intentarlo.', 'Could not pin. Try again.');
             pin.disabled = ok;
           });

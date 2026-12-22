@@ -121,14 +121,15 @@
     projects: [[null, ['projects']]],
     communication: [[null, ['pending_decisions', 'summaries', 'changes', 'mailgate', 'chats', 'purchases', 'browser', 'notify']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps', 'can']]],
-    automation: [[null, ['shortcuts', 'work', 'taste']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'jobs']]],
-    system: [[['Máquina', 'Machine'], ['home', 'model', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
+    automation: [[null, ['shortcuts', 'work', 'taste']]],
+    system: [[['Máquina', 'Machine'], ['home', 'model', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
   const PAGE_LABEL = {home: ['Estado', 'State'], orders: ['Órdenes', 'Orders'], pending_decisions: ['Por decidir', 'To decide'], projects: ['Todos los espacios', 'All spaces'], apps: ['Apps', 'Apps'],
     shortcuts: ['Atajos', 'Shortcuts'], today: ['Agenda', 'Agenda'], summaries: ['Resumen', 'Summary'], notify: ['Todos los avisos', 'All notifications'], help: ['Ajustes', 'Settings'], search: ['Buscar', 'Search'], agora: ['Tareas y conversaciones', 'Tasks and conversations'], project: ['Resumen', 'Overview']};
   // Pages that are part of another one: their address still opens them, and the line of the other is the lit one.
-  const WITHIN = {flows: 'work', resources: 'home'};
+  const WITHIN = {flows: 'work', resources: 'home', rules: 'shortcuts', jobs: 'shortcuts', audit: 'faults'};
+  const ALSO = {automation: ['rules', 'jobs']};      // opened from inside their page; Ctrl K still takes one straight there
   const hasPage = id => ['home', 'projects', 'apps', 'help', 'today', 'pending_decisions', 'resources'].includes(id) || facetButtons().some(b => b.dataset.tab === id);
   const pageLabel = id => PAGE_LABEL[id] ? labels(PAGE_LABEL[id]) : facetLabel(id);
   function columnOf(id) {
@@ -144,7 +145,7 @@
   }
   // Every page with the section it lives in, for Ctrl K.
   const SECTION = {orders: ['Órdenes', 'Orders'], projects: ['Ágora', 'Agora'], communication: ['Avisos', 'Inbox'], apps: ['Apps', 'Apps'], automation: ['Automatizar', 'Automate'], system: ['Sistema', 'System']};
-  window.hubPages = () => Object.keys(COLUMNS).flatMap(key => columnGroups(key).flatMap(([, ids]) => ids.map((id, i) => ({id, title: id === 'apps' || id === 'projects' ? labels(SECTION[key]) : pageLabel(id), section: labels(SECTION[key])}))));
+  window.hubPages = () => Object.keys(COLUMNS).flatMap(key => [...columnGroups(key), [null, ALSO[key] || []]].flatMap(([, ids]) => ids.map((id, i) => ({id, title: id === 'apps' || id === 'projects' ? labels(SECTION[key]) : pageLabel(id), section: labels(SECTION[key])}))));
   function columnLine(text, href, current, count, attention) {
     const line = link('', href, 'h-fila');
     line.append(node('span', 'h-crece', text));
@@ -417,6 +418,7 @@
       [tr('Motores y modelos', 'Engines and models'), tr('Qué responde ahora y qué usa la gráfica', 'What answers now and what uses the GPU'), '#hub/resources'], [tr('Copias de seguridad', 'Backups'), tr('Cuándo se hacen y qué guardan', 'When they run and what they keep'), '#hub/backups']]) line(title, what, href);
   }
   function show(next) {
+    if (next === 'audit') { history.replaceState(null, '', '#hub/faults?review=1'); next = 'faults'; }
     next = {communication: 'pending_decisions', system: 'home'}[next] || next;
     if(next==='project' && route!=='project' && !boards.get(spaceId())?.loading)boards.delete(spaceId());
     if (!groups.some(group => group.id === next) && !['project', 'resources', 'agora', 'help', 'today'].includes(next) && !facetButtons().some(btn => btn.dataset.tab === next)) next = 'home';

@@ -92,8 +92,8 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 # On the phone: a strip of pages, or one list when there are too many to walk along.
                 pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools :is(.hub-local-nav a, option)')
                 for route, expected in [('communication', {'pending_decisions', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
-                                        ('jobs', {'shortcuts', 'jobs', 'rules', 'work', 'taste'}),
-                                        ('home', {'home', 'faults', 'services', 'backups', 'audit', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
+                                        ('shortcuts', {'shortcuts', 'work', 'taste'}),
+                                        ('home', {'home', 'faults', 'services', 'backups', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
                                                   'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'compiled_ui', 'help', 'app_host'})]:
                     page.goto(base + '/#hub/' + route)
                     pages.first.wait_for(state='attached')
@@ -108,7 +108,8 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                         page.wait_for_url('**/#hub/' + option)
                         page.locator(shown).wait_for()
                 # what is part of another page keeps its address, and lights the line of that page
-                for alone, within, shown in (('flows', 'work', '#tab-flows'), ('resources', 'home', '#hub-resources')):
+                for alone, within, shown in (('flows', 'work', '#tab-flows'), ('resources', 'home', '#hub-resources'), ('rules', 'shortcuts', '#tab-rules'),
+                                             ('jobs', 'shortcuts', '#tab-jobs'), ('audit', 'faults', '#tab-faults .av-repaso[open] #audit-run')):
                     page.goto(base + '/#hub/' + alone)
                     page.locator(shown).wait_for(state='attached')
                     if width > 760:

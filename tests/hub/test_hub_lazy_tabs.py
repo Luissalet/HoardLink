@@ -34,7 +34,7 @@ def test_secondary_tabs_load_only_on_visit_and_retry_a_failed_download(tmp_path)
                 page.on("request", record)
                 page.route("**/ui/web.js", fail_first_download)
                 page.goto(ui_url(hub, "/#hub/home"))
-                page.locator('.ht-card[data-block="resume"]').wait_for()
+                page.locator('.ht-card[data-block="apps"]').wait_for()
                 assert requests == []
                 page.keyboard.press("Control+k")
                 page.locator(".h-paleta input").fill("Web")

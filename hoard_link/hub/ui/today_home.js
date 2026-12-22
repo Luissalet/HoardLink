@@ -33,7 +33,8 @@
     apps: ['Aplicaciones', 'Applications'],
     activity: ['Actividad en 24 h', 'Activity in 24 h'],
   };
-  const ORDER = ['attention', 'memory', 'resume', 'freshness', 'apps', 'activity'];
+  const MACHINE = ['attention', 'memory', 'freshness', 'apps', 'activity'];
+  let ORDER = MACHINE;        // what the place that is on show asks for: the machine in State, «resume» in Search
   const EMPTY = {
     attention: ['Nada pendiente: la memoria central y las aplicaciones que vigilas están bien.', 'Nothing pending: the central memory and the apps you watch are fine.'],
     memory: ['La memoria central no ha registrado nada en este periodo.', 'The central memory recorded nothing in this period.'],
@@ -119,7 +120,7 @@
       return;
     }
     let res = null;
-    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title, origin: item.origin || {view: 'today', hash: '#hub/home', label: ''}}); }
+    try { res = await window.HubOpenUri.open(item.uri, item.locator, {start: where.action === 'start', title: item.title, origin: item.origin || {view: 'today', hash: '#hub/search', label: ''}}); }
     catch (error) { toast(String(error), 'err'); return; }
     if (!res?.ok) toast(res?.error || tr('No se pudo abrir', 'Could not open'), 'err', say(res?.note));
     else toast(res.exact ? tr(`Abierto en ${res.app_name}`, `Opened in ${res.app_name}`) : say(res.note), res.exact ? 'ok' : 'info');
@@ -250,15 +251,6 @@
         list.append(li);
       }
     }
-    if (block.searches?.length) {
-      list.append(el('li', 'ht-group', tr('Búsquedas guardadas', 'Saved searches')));
-      for (const search of block.searches) {
-        const li = row('ht-saved-search');
-        li.dataset.key = 'search:' + search.id;
-        li.append(linkTo(search.query, search.href));
-        list.append(li);
-      }
-    }
     if (block.state === 'off') {
       list.append(el('li', 'ht-note', tr('El historial está apagado: el Hub no apunta lo que abres.', 'History is off: the Hub does not note what you open.')));
     }
@@ -267,7 +259,7 @@
       // Opened from a Hub page (a search): the way back to it, with its query, filters and the row.
       const back = item.origin;
       const li = list.lastElementChild;
-      if (back && typeof back.hash === 'string' && back.hash.startsWith('#hub/') && li && !li.classList.contains('is-confirm')) {
+      if (back && typeof back.hash === 'string' && back.hash.startsWith('#hub/') && !['#hub/home', '#hub/search'].includes(back.hash) && li && !li.classList.contains('is-confirm')) {
         const text = back.view === 'search'
           ? tr(`Volver a la búsqueda «${back.label || '…'}»`, `Back to the search “${back.label || '…'}”`)
           : tr('Volver a donde estaba', 'Back to where it was');
@@ -449,7 +441,7 @@
     } else {
       host.replaceChildren();
       host.classList.add('hub-today');
-      host.setAttribute('aria-labelledby', 'hub-today-title');
+      if (ORDER === MACHINE) host.setAttribute('aria-labelledby', 'hub-today-title'); else host.setAttribute('aria-labelledby', 'ht-title-' + ORDER[0]);
       const head = el('div', 'hub-today-head');
       const title = el('h2', '', greeting()); title.id = 'hub-today-title';
       const date = el('span', 'hub-today-date', new Date().toLocaleDateString(locale(), {weekday: 'long', day: 'numeric', month: 'long'}));
@@ -460,7 +452,7 @@
       head.append(title, date, el('span', 'spacer'), stamp, again);
       const grid = el('div', 'hub-today-grid');
       for (const key of ORDER) grid.append(card(key));
-      host.append(head);
+      if (ORDER === MACHINE) host.append(head);
       host.append(grid);
     }
     if (wasHere && !pendingConfirm) {
@@ -471,7 +463,7 @@
 
   async function load(fresh = false) {
     if (inflight) return inflight;
-    resumeChanged = false;
+    if (ORDER.includes('resume')) resumeChanged = false;
     const requestedPeriod = period();
     if (data.period !== requestedPeriod) delete data.blocks.memory;
     data.period = requestedPeriod;
@@ -492,6 +484,7 @@
       }
       if (name === 'resume' && reply?.settings) data.settings = reply.settings;
       if (name === 'attention') {
+        if (reply?.ok) window.dispatchEvent(new CustomEvent('hub:attention', {detail: incoming}));
         clearTimeout(warmTimer);
         if (incoming.partial?.memory === 'warming' || incoming.memory_age_s != null) {
           warmTimer = setTimeout(() => { if (visible() && !pendingConfirm) load(false); }, WARMING_MS);
@@ -512,11 +505,11 @@
   function tick() { if (visible() && Date.now() - loadedAt >= REFRESH_MS - 500 && !pendingConfirm) load(false); }
 
   window.HubTodayHome = {
-    /** Mount the cards into ``container`` (the Home page rebuilds often: the last answer renders at once). */
-    mount(container) {
-      host = container;
+    /** Mount the cards into ``container`` (the page rebuilds often: the last answer renders at once); ``names``, only those. */
+    mount(container, names = MACHINE) {
+      host = container; ORDER = names; pendingConfirm = null;
       render();
-      if (resumeChanged) refresh();
+      if (resumeChanged && names.includes('resume') || names.some(name => !data.blocks[name])) refresh();
       else if (Date.now() - loadedAt > REFRESH_MS) load(false);
       if (!timer) {
         timer = window.hubPulse ? hubPulse(5000, tick) : setInterval(tick, 5000);
@@ -528,7 +521,7 @@
     resumeChanged: markResumeChanged,
   };
   // The Home page may have been drawn before this script ran: fill its empty slot.
-  const waiting = document.querySelector('#hub-landing section.hub-today:empty');
-  if (waiting) window.HubTodayHome.mount(waiting);
+  const waiting = document.querySelector('section.hub-today:empty');
+  if (waiting) window.HubTodayHome.mount(waiting, waiting.dataset.only?.split(' ') || undefined);
   window.dispatchEvent(new CustomEvent('hub:today-home-ready'));
 })();

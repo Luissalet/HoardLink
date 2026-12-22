@@ -27,7 +27,7 @@ def test_tabs_reopen_collapsed_panel_without_expanding_on_reload(tmp_path):
             names=page.locator('#family-tabs [data-tab]').evaluate_all('(xs)=>xs.map(x=>x.dataset.tab)')
             assert 'purchases' in names and 'events' in names
             for name in names:
-                if name=='agora':
+                if name in ('agora','audit'):      # the Agora has its own page; the check of every app is inside Faults
                     continue
                 page.goto(cfg.url+'/#hub/'+name)
                 page.locator(f'#tab-{name}').wait_for()

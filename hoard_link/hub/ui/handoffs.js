@@ -264,7 +264,7 @@
   }
 
   /** The same list in a dialog, for a page without room for it (Home, a preview). */
-  function openDialog(item, origin = {view: "today", hash: "#hub/home", label: ""}) {
+  function openDialog(item, origin = {view: "today", hash: "#hub/search", label: ""}) {
     const dialog = el("dialog", "hub-handoff-dialog");
     dialog.setAttribute("aria-labelledby", "hub-handoff-title");
     const heading = el("h2", "", t("title"));

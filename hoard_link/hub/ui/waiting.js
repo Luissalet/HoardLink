@@ -4,7 +4,7 @@ import {$, $$, api, appName, el, esc, icon, L, lang, mark, menu, notice, tr, whe
 import {D, on, say} from '/ui/desk_data.js';
 
 const S = {rows: null, counts: {}, kind: '', bad: false, busy: new Set(), last: null};
-let box = null, news = null, turn = 0;
+let box = null, news = null, going = false, again = 0;
 const quiet = new Set(['discard', 'dismiss', 'tomorrow', 'continue', 'tonight']);
 
 export function mount(host) {
@@ -16,10 +16,12 @@ export function mount(host) {
   window.HubSummaries?.mountHome(news, {news: true});
   draw(); load();
 }
+/** One reading at a time: what is asked meanwhile is read after it, and a fresh one is never lost to one that is not. */
 export async function load(fresh = false) {
   if (!box?.isConnected || document.hidden) return;
-  const mine = ++turn, r = await api('/api/waiting?limit=300' + (fresh ? '&fresh=1' : ''));
-  if (mine !== turn) return;
+  if (going) { again = Math.max(again, fresh ? 2 : 1); return; }
+  going = true; const r = await api('/api/waiting?limit=300' + (fresh ? '&fresh=1' : '')); going = false;
+  if (again) { const next = again === 2; again = 0; if (next) return load(true); load(); }
   S.bad = !r.ok; if (r.ok) { S.rows = r.waiting.filter(x => x.kind !== 'gate'); S.counts = r.counts; }      // the Agora's come below, with their pieces
   draw();
   if (r.ok && r.counts?.total !== undefined && D.waiting?.total !== r.counts.total) { D.waiting = {...D.waiting, ...r.counts}; say('waiting'); }      // the number beside the page's name says what the page shows

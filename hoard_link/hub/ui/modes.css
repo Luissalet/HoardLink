@@ -10,8 +10,6 @@
 .md-item:hover, .md-item:focus-visible { background: var(--card-2, var(--hoard-elevated)); }
 .md-item[aria-checked="true"] { font-weight: 650; color: var(--accent-2, var(--accent)); }
 .md-edit { border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 4px; color: var(--muted); }
-.is-out-of-mode { display: none !important; }
-.md-focus { margin: 0 0 16px; }
 .md-dialog { width: min(760px, 94vw); max-height: 88vh; overflow: auto; padding: 16px; background: var(--bg-2, var(--card)); color: var(--text);
   border: 1px solid var(--line); border-radius: 12px; }
 .md-dialog::backdrop { background: rgb(0 0 0 / .5); }

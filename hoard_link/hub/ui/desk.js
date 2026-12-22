@@ -25,7 +25,7 @@ export function mount(host) {
   </section>
   <aside class="col-der h-panel insp" aria-label="${tr('Datos y acciones', 'Details and actions')}"><i class="tira" data-ancho="der"></i><div class="asa solo-m"><div></div><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="ve" aria-label="${tr('Vistazo', 'Quick look')}">${icon('eye')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="abre" aria-label="${tr('Más', 'More')}">${icon('down')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="x" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="rueda"></div></aside>`;
   lz = $('.mz-lz', host); grid = $('.mz-grid', host);
-  Board.mount(lz, grid); News.mount($('.mz-nuevo', host), {past: () => !!D.day, mode}); Night.mount($('.mz-noche', host)); Panel.mount($('.col-der', host), {go, tray, hide: () => { hide([...V.sel]); clear(); }});
+  Board.mount(lz, grid); News.mount($('.mz-nuevo', host), {past: () => !!D.day, mode}); Night.mount($('.mz-noche', host)); Panel.mount($('.col-der', host), {go, open, tray, hide: () => { hide([...V.sel]); clear(); }});
   Time.mount($('.mz-tiempo', host)); Matters.mount($('.col-izq', host), filter); Back.mount($('.mz-vuelta', host)); widths(); pointer(); keys(); drops();
   $('.mz-noche', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); u ? go(u.dataset.uriGo) : Night.click(e); });
   $('.col-der', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); if (u) go(u.dataset.uriGo); const m = e.target.closest('[data-m]')?.dataset.m; if (m === 'x') clear(); if (m === 've') look(); if (m === 'abre') $('.col-der', host).classList.toggle('abre'); });
@@ -34,7 +34,7 @@ export function mount(host) {
   $('.mz-antes', host).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (!('agentes' in b.dataset)) return goTo(null); const s = since(); if (s.select) changes(m => m.preview(s.select, {title: tr('Dejar como estaba: ', 'Leave as it was: ') + s.name, sub: dayName(D.day)})); else location.hash = '#hub/changes?since=' + s.to; });
   on('things', () => { left(); bar(); Board.draw({move: true}); empty(); Panel.draw(); }); on('night stale', () => { Night.draw(); Board.draw({move: true}); Panel.draw(); left(); });
   on('matters', () => { left(); bar(); if (V.matter) { Board.draw({move: true}); empty(); } });
-  on('modes', () => { bar(); left(); Night.draw(); Board.draw({move: true}); empty(); }); let ran = '[]'; on('jobs', () => { const now = JSON.stringify(running()); if (now !== ran) { ran = now; Board.draw({move: true}); } Panel.draw(); say('machine'); });
+  on('modes', () => { const b = mode()?.home?.blocks; $('.mz-tiempo', host).classList.toggle('sin', !!b?.length && !b.includes('time') && !D.day); bar(); left(); Night.draw(); Board.draw({move: true}); empty(); if (!V.sel.size) Panel.draw(); }); let ran = '[]'; on('jobs', () => { const now = JSON.stringify(running()); if (now !== ran) { ran = now; Board.draw({move: true}); } Panel.draw(); say('machine'); });
   on('changes', () => { if (!root.hidden) { clearTimeout(changes.t); changes.t = setTimeout(Panel.again, 500); } });
   on('day', () => { const a = $('.mz-antes', root); a.hidden = !D.day; if (D.day) a.innerHTML = `<b>${esc(dayName(D.day))}</b><span class="t2 crece corta">${D.past ? tr(`${D.past.length} cosas`, `${D.past.length} things`) : ''}${D.since && D.day < D.since ? ', ' + tr('por la fecha que da cada app', 'by the date each app gives') : ''}</span><button type="button" class="h-btn h-btn-0 h-btn-s" data-agentes>${since().select ? tr('Dejarlo como estaba', 'Leave it as it was') : tr('Qué hicieron los agentes después', 'What agents did after')}</button><button type="button" class="h-btn h-btn-s">${tr('Volver a hoy', 'Back to today')}</button>`; Night.draw(); Time.follow(); Panel.draw(true); bar(); });
   on('day modes', () => News.draw()); host.classList.add('naciendo'); on('first', () => host.classList.remove('naciendo'));
@@ -76,11 +76,11 @@ function pick(uri, {add = false, range = false} = {}) {
 }
 /** The Hub runs where it cannot open windows: the page opens the address itself. */
 const elsewhere = (url, t) => window.HubAway?.open ? window.HubAway.open(url, {app: t?.app, name: t?.title}) : void (location.href = url);
-export async function open(uri) {
-  if (!uri) return; const t = D.by.get(uri), far = !['127.0.0.1', 'localhost'].includes(location.hostname) || phone.matches;
-  if (far) { const w = window.open('', '_blank'), r = await api('/api/open?uri=' + encodeURIComponent(uri)); if (r.mode === 'url' && r.url) { w?.close(); return elsewhere(r.url, t); } if (r.url && r.action !== 'unavailable') { const u = new URL(r.url, location.href); if (['127.0.0.1', 'localhost'].includes(u.hostname)) u.hostname = location.hostname; if (r.action === 'start') await api('/api/open', {uri, start: true, mode: 'none'}); if (w) w.location = u.href; else location.href = u.href; } else { w?.close(); notice(L(r.note) || r.error || tr('No se puede abrir', 'It cannot be opened'), null, {bad: true}); } return; }
+export async function open(uri, locator = '', name = '') {
+  if (!uri) return; const t = D.by.get(uri) || (name ? {title: name} : null), at = locator ? {locator} : {}, far = !['127.0.0.1', 'localhost'].includes(location.hostname) || phone.matches;
+  if (far) { const w = window.open('', '_blank'), r = await api('/api/open?uri=' + encodeURIComponent(uri) + (locator ? '&locator=' + encodeURIComponent(locator) : '')); if (r.mode === 'url' && r.url) { w?.close(); return elsewhere(r.url, t); } if (r.url && r.action !== 'unavailable') { const u = new URL(r.url, location.href); if (['127.0.0.1', 'localhost'].includes(u.hostname)) u.hostname = location.hostname; if (r.action === 'start') await api('/api/open', {uri, ...at, start: true, mode: 'none'}); if (w) w.location = u.href; else location.href = u.href; } else { w?.close(); notice(L(r.note) || r.error || tr('No se puede abrir', 'It cannot be opened'), null, {bad: true}); } return; }
   notice(tr('Abriendo ', 'Opening ') + (t ? '«' + t.title + '»' : ''));
-  const r = await api('/api/open', {uri, start: true, mode: 'window', title: t?.title}); if (r.mode === 'url' && r.url) return elsewhere(r.url, t);
+  const r = await api('/api/open', {uri, ...at, start: true, mode: 'window', title: t?.title}); if (r.mode === 'url' && r.url) return elsewhere(r.url, t);
   if (!r.ok) notice(L(r.note) || r.error || tr('No se puede abrir', 'It cannot be opened'), null, {bad: true});
 }
 async function memory(uri) {

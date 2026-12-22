@@ -543,8 +543,8 @@ class TodayHomeFacet(Facet):
                     continue
                 if row.get("state") in RUNNING_STATES:
                     continue
-                if any(i["app"] == app_id and i["kind"] == "restore" for i in items):
-                    continue
+                if any(i["app"] == app_id and (i["kind"] == "restore" or i["code"] == "mopple_down") for i in items):
+                    continue                              # said already, in its own words
                 items.append({"kind": "keepalive", "code": "keepalive_down", "app": app_id,
                               "name": row.get("name") or app_id, "text": _text("keepalive_down"), "href": "#hub/apps",
                               "launchable": bool(row.get("launchable"))})

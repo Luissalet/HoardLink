@@ -5,6 +5,10 @@ the sphere and who may interrupt. The Hub brings four, all editable: **Todo** (n
 **Taller** (the workshop apps and ComfyUI) and **Trabajo** (the work sphere). Module `hoard_link/hub/modes.py`, page
 `ui/modes.js` (the selector in the header, its editor, the commands of Ctrl K), store `<data>/modes.json`.
 
+`home.blocks` are the pieces of the Desk that show with the things: `back` (since you left), `resume` (where you left it), `news`
+(what can be done now), `night`, `suggestion` and `time` (the timeline); an empty list is everything. System → State does not
+change with the mode.
+
 ## Entering
 
 The page and the notices change at once; apps and models follow on a worker (`applying: true`).

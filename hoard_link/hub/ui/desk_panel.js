@@ -138,13 +138,25 @@ async function settle(b) {
 }
 // Nothing chosen: what is under way, what is left for tonight, what is due.
 async function loadAgenda() { const r = await api('/api/today'); if (r.ok) { S.agenda = r.agenda || null; if (!V.sel.size) draw(); } }
+// Where the person was: what is pinned and what was opened last, each at its place. Search has the whole list.
+const back = {l: [], at: 0};
+async function places() {
+  if (Date.now() - back.at < 60000) return; back.at = Date.now();
+  const r = await api('/api/today/home?block=resume'), b = r.blocks?.resume; if (!r.ok || !b) return;
+  const key = x => x.uri + '#' + (x.locator || ''), pins = b.pins || [], held = new Set(pins.map(key));
+  back.l = [...pins, ...(b.items || []).filter(x => !held.has(key(x)))].slice(0, 6); if (!V.sel.size) draw();
+}
+const said = x => x.locator && window.HubWords?.where?.(x.locator) || (x.ts ? when(x.ts) : tr('fijado', 'pinned'));
 function idle() {
+  places();
   const run = running(), bad = D.jobs.filter(j => ['failed', 'needs_input', 'needs_confirm'].includes(j.state)).slice(0, 3), q = D.queue || [];
   let h = '';
   if (run.length || bad.length) h += `<div class="sec"><h3>${tr('En marcha', 'Under way')}</h3>${run.map(j => { const s = j.steps?.find(x => x.state === 'running') || {}; return `<div class="mz-tarea"><div>${mark(s.app || '')}<span class="corta crece">${esc(D.by.get(j.from?.uri)?.title || j.title)}</span><span class="t3">${(j.done || 0) + 1} ${tr('de', 'of')} ${j.total || 1}</span></div>${steps(j.done, j.total, s.progress)}</div>`; }).join('')}${bad.map(j => `<div class="dest"><button type="button" class="h-fila" data-job="${esc(j.id)}">${icon('redo')}<span class="h-crece">${esc(j.title)}</span><small class="h-error">${j.state === 'failed' ? tr('Falló', 'Failed') : tr('Te espera', 'Needs you')}</small></button></div>`).join('')}</div>`;
   if (q.length) h += `<div class="sec"><h3>${tr('Para esta noche', 'For tonight')} <small>${D.night?.window?.start || ''}</small></h3><div class="dest">${q.map(m => `<div class="h-fila">${icon('moon')}<span class="h-crece" title="${esc(m.ask || m.instruction || '')}">${esc(m.title || m.ask || m.instruction || '')}</span>${m.title && (m.ask || m.instruction) ? `<small class="corta" style="max-width:52%">${esc(m.ask || m.instruction)}</small>` : ''}<button type="button" class="h-btn h-btn-0 h-btn-s h-btn-i" data-unq="${esc(m.id)}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></div>`).join('')}</div></div>`;
   if (S.touched?.l.length) { const {m, l, n} = S.touched; h += `<div class="sec"><h3>${tr('Hoy, los agentes', 'Agents today')} <small>${n}</small></h3><div class="dest">${l.map(g => `<a class="h-fila" href="#hub/changes?since=hoy&${g.uri ? 'uri' : 'app'}=${encodeURIComponent(g.uri || g.app)}" style="text-decoration:none">${mark(g.app || g.apps?.[0] || '')}<span class="h-crece">${esc(g.title || g.reasons?.[0] || tr('Algo que ya no está', 'Something that is gone'))}</span><small>${esc((g.agents || []).map(m.agentName).slice(0, 2).join(', '))}</small></a>`).join('')}</div><div class="linea"><a class="h-btn h-btn-s" href="#hub/changes">${tr('Ver y deshacer', 'See and undo')}</a></div></div>`; }
   h += dated();
+  const m = D.modes?.modes?.find(x => x.id === D.modes.active)?.home, focus = m?.focus;
+  if (!D.day && (back.l.length || focus) && (!m?.blocks?.length || m.blocks.includes('resume'))) h += `<div class="sec"><h3>${tr('Seguir donde lo dejaste', 'Pick up where you left off')}</h3><div class="dest">${focus ? `<button type="button" class="h-fila" data-focus="${esc(focus)}">${mark(focus)}<span class="h-crece">${tr('Abrir', 'Open')} ${esc(appName(window.hubApplications?.().find(a => a.id === focus)?.name || focus))}</span></button>` : ''}${back.l.map((x, i) => `<button type="button" class="h-fila" data-back="${i}" title="${esc(x.app_name || '')}">${mark(x.app)}<span class="h-crece">${esc(x.title || x.uri)}</span><small>${esc(said(x))}</small></button>`).join('')}</div><a class="mz-mas" href="#hub/search">${tr('Ver todo', 'See all')}</a></div>`;
   if (!h) h = `<div class="mz-vacio" style="padding:16px 12px"><b>${tr('Nada en marcha', 'Nothing under way')}</b>${tr('Elige una cosa para ver en qué se puede convertir.', 'Choose a thing to see what it can become.')}</div>`;
   set(h); bar('', '');
 }
@@ -153,6 +165,8 @@ const bar = (a, b) => { const n = $('.asa>div', box); if (n) n.innerHTML = `<b>$
 async function click(e) {
   const t = chosen()[0], b = e.target.closest('button'); if (!b) return;
   if (b.dataset.due) return settle(b);
+  if (b.dataset.back) { const x = back.l[+b.dataset.back]; back.at = 0; return act.open(x.uri, x.locator || '', x.title); }
+  if (b.dataset.focus) return window.hubOpenApplication ? window.hubOpenApplication(b.dataset.focus) : api(`/api/apps/${b.dataset.focus}/open`, {mode: 'window'});
   if (b.dataset.to) { S.route = S.route === b.dataset.to ? null : b.dataset.to; S.other = false; draw(); $(`[data-to="${CSS.escape(b.dataset.to)}"]`, box)?.focus({preventScroll: true}); if (S.route) $('.orden', box)?.scrollIntoView({block: 'nearest'}); return; }
   if (b.dataset.when) { S.when = b.dataset.when; $$('[data-when]', box).forEach(x => x.setAttribute('aria-pressed', x.dataset.when === S.when)); return; }
   if (b.dataset.cmp) return against(S.versions[+b.dataset.cmp]);

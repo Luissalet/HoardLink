@@ -153,11 +153,12 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     saved.get_by_role("button", name="Guardar esta búsqueda").click()
                     saved.get_by_role("link", name="factura agua").wait_for()
                     other = context.new_page()
-                    other.goto(ui_url(hub, "/#hub/home"))
+                    other.goto(ui_url(hub, "/#hub/search"))
                     resume = other.locator('.ht-card[data-block="resume"]')
                     resume.get_by_label("Recordar lo que abro").uncheck()
                     other.locator('.ht-card[data-block="resume"][data-state="off"]').wait_for()
-                    shortcut = resume.get_by_role("link", name="factura agua")
+                    other.locator(".sr-saved summary").click()
+                    shortcut = other.locator(".sr-saved").get_by_role("link", name="factura agua")
                     assert "order=recent" in shortcut.get_attribute("href")
                     if shots:
                         shortcut.scroll_into_view_if_needed()
@@ -165,7 +166,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     shortcut.click()
                     other.wait_for_function("() => document.querySelector('.sr-q')?.value === 'factura agua'")
                     assert other.locator("select.sr-order").input_value() == "recent"
-                    other.evaluate("location.hash = '#hub/home'")
+                    other.evaluate("location.hash = '#hub/search'")
                     resume.get_by_label("Recordar lo que abro").check()
                     other.locator('.ht-card[data-block="resume"][data-state="ok"]').wait_for()
                     other.keyboard.press("Control+k")
@@ -254,7 +255,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                     assert preview.is_visible() and "q=gotera" in page.evaluate("location.hash")
                     tab.close()
                     preview.get_by_role("button", name="Fijar pasaje").click()
-                    preview.get_by_role("status").get_by_text("Fijado en Inicio").wait_for()
+                    preview.get_by_role("status").get_by_text("Fijado en la Mesa").wait_for()
                     page.keyboard.press("Escape")
                 page.locator(".sr-q").focus()
                 page.keyboard.press("ArrowDown")
@@ -282,7 +283,7 @@ def test_search_tab(tmp_path, width, monkeypatch):
                 assert restored.locator(".sr-q").input_value() == "gotera"
                 if width == 390:
                     assert restored.evaluate("window.HubOpenUri.open('hoard://kafka/document/roof#page%3A2')")["ok"]
-                    restored.evaluate("location.hash = '#hub/home'")
+                    restored.evaluate("location.hash = '#hub/search'")
                     resume = restored.locator('.ht-card[data-block="resume"]')
                     first_passage = resume.locator('.ht-row[data-key^="res:"]', has_text="página 1")
                     first_passage.get_by_role("button", name="Carta del seguro del tejado").wait_for()

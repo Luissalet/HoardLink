@@ -1,5 +1,6 @@
-/* Hoard Hub: «Averías» (facet faults). What is wrong in the apps, one line per cause, from GET /api/faults: what somebody
-   pointed at with F8 first, then the errors that bother. A line opens to its picture, the place in the source and what was
+/* Hoard Hub: «Averías» (facet faults). Everything that is wrong. First what is down or missing now, the same list as State
+   and the status bar (GET /api/today/home?block=attention); then the errors of the apps, one line per cause, from
+   GET /api/faults: what somebody pointed at with F8 first. Last, the check of every app (GET /api/audit), when asked for. A line opens to its picture, the place in the source and what was
    done; a repair is looked at (before and after) and kept or discarded right there. Plain DOM, es + en. */
 (() => {
   'use strict';
@@ -9,7 +10,7 @@
   const tr = (es, en) => L({es, en});
   const CSS = '/ui/faults.css';
   if (!document.querySelector(`link[href="${CSS}"]`)) { const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = CSS; document.head.append(link); }
-  let box, list, data = null, all = false, open = '', loadedAt = 0, failed = false;
+  let box, now, list, review, attention = null, data = null, all = false, open = '', loadedAt = 0, failed = false;
   const whole = new Map();
   const button = (label, cls, onclick) => { const b = el('button', cls, label); b.type = 'button'; b.onclick = e => { e.stopPropagation(); onclick(b); }; return b; };
   const when = ts => {
@@ -82,12 +83,37 @@
     right.append(el('small', 'av-pie', [d.version, d.commit?.slice(0, 7), Object.keys(d.screens || {}).slice(0, 3).join(', ')].filter(Boolean).join(', ')));
     return pane;
   }
+  /** What is down, full or late now, each with the way to put it right. */
+  function drawNow() {
+    if (!now) return; now.replaceChildren(); const items = attention?.items || []; if (!items.length) return;
+    const ul = el('ul', 'av-lista av-ahora');
+    for (const x of items) {
+      const li = el('li', 'av-fila'), head = el('div', 'av-cab'), app = el('span', 'av-app', x.name || 'Hub'), main = el('span', 'av-main'), acts = el('span', 'av-acts');
+      const mark = el('i', 'h-canal'); mark.style.setProperty('--hoard-tono', `var(--hoard-tono-${x.app || 'hub'}, var(--hoard-tinta-3))`); app.prepend(mark);
+      main.append(el('b', '', L(x.text))); const why = (x.reason_text && L(x.reason_text)) || x.detail || [x.lane, x.source].filter(Boolean).join(', '); if (why) main.append(el('small', '', why));
+      if (x.launchable) acts.append(button(tr('Abrir la app', 'Open the app'), 'h-btn h-btn-s', b => { b.disabled = true; post(`/api/apps/${x.app}/start`).then(ask); }));
+      if (x.href && !(x.launchable && x.href === '#hub/apps')) { const go = el('a', 'h-btn h-btn-0 h-btn-s', tr('Ver', 'See')); go.href = x.href; acts.append(go); }
+      head.append(app, main, acts); li.append(head); ul.append(li);
+    }
+    now.append(el('h3', 'av-tit', tr('Ahora mismo', 'Right now')), ul);
+  }
+  async function ask() {
+    const res = await api('/api/today/home?block=attention').catch(() => null), block = res?.blocks?.attention;
+    if (block && block.state !== 'unavailable') { attention = block; dispatchEvent(new CustomEvent('hub:attention', {detail: block})); drawNow(); render(); }
+  }
+  /** The check of every app: contract, access, events, copy of the shared code and data. It asks them all, so only on request. */
+  function drawReview() {
+    const tab = document.querySelector('#tab-audit'); if (!review || !tab || review.contains(tab.firstElementChild)) return;
+    review.append(el('summary', '', tr('Revisar todas las aplicaciones', 'Check every application')), ...tab.children);
+    review.addEventListener('toggle', () => { if (review.open && !document.querySelector('#audit-table').childElementCount) document.querySelector('#audit-run').click(); });
+  }
   function render() {
     if (!list) return; list.replaceChildren();
     if (failed) { const v = el('div', 'h-vacio'); v.append(el('b', '', tr('No se pudo leer', 'It could not be read')), button(tr('Reintentar', 'Try again'), 'h-btn', load)); list.append(v); return; }
     if (!data) { list.append(el('span', 'h-carga', tr('Leyendo', 'Reading'))); return; }
-    if (!data.faults.length) { const v = el('div', 'h-vacio'); v.append(el('b', '', tr('Nada roto', 'Nothing broken')), el('span', '', tr('F8 en cualquier app apunta lo que veas mal.', 'F8 in any app notes what you see wrong.'))); list.append(v); }
-    else { const ul = el('ul', 'av-lista'); ul.append(...data.faults.map(line)); list.append(ul); }
+    if (!data.faults.length && attention?.items?.length) list.append(el('p', 'av-nada', tr('Las aplicaciones no han dado errores. F8 en cualquiera apunta lo que veas mal.', 'The applications have given no errors. F8 in any of them notes what you see wrong.')));
+    else if (!data.faults.length) { const v = el('div', 'h-vacio'); v.append(el('b', '', tr('Nada roto', 'Nothing broken')), el('span', '', tr('F8 en cualquier app apunta lo que veas mal.', 'F8 in any app notes what you see wrong.'))); list.append(v); }
+    else { if (attention?.items?.length) list.append(el('h3', 'av-tit', tr('Errores', 'Errors'))); const ul = el('ul', 'av-lista'); ul.append(...data.faults.map(line)); list.append(ul); }
     const foot = el('div', 'av-mas');
     if (data.minor || all) foot.append(button(all ? tr('Solo lo que molesta', 'Only what bothers') : tr(`Ver ${data.minor} menores`, `Show ${data.minor} minor ones`), 'h-btn h-btn-0 h-btn-s', () => { all = !all; load(); }));
     if (foot.childNodes.length) list.append(foot);
@@ -98,11 +124,12 @@
     if (res?.ok) { for (const f of [...res.faults, ...res.closed]) { const old = whole.get(f.id); if (old && (old.status !== f.status || JSON.stringify(old.work?.at) !== JSON.stringify(f.work?.at) || old.times !== f.times)) whole.delete(f.id); } data = res; }
     render();
   }
-  const hash = () => { const m = /^#hub\/faults\?id=(f_[0-9a-f]{12})/.exec(location.hash); if (m && open !== m[1]) { open = m[1]; if (data && ![...data.faults, ...data.closed].some(f => f.id === open)) { all = true; load(); } else render(); } };
+  const hash = () => { if (review && /^#hub\/faults\?(.*&)?review=1/.test(location.hash)) { review.open = true; review.scrollIntoView({block: 'start'}); } const m = /^#hub\/faults\?id=(f_[0-9a-f]{12})/.exec(location.hash); if (m && open !== m[1]) { open = m[1]; if (data && ![...data.faults, ...data.closed].some(f => f.id === open)) { all = true; load(); } else render(); } };
   H.register('faults', {
     placement: 'tab', label: {es: 'Averías', en: 'Faults'}, order: 58,
     copilot: {context: () => ({active_objects: open ? [{type: 'fault', id: open}] : [], view: {section: 'faults'}, pending_forms: []}), refresh: load},
-    mount(container) { box = container; list = el('div', 'av'); box.replaceChildren(list); hash(); addEventListener('hashchange', hash); bus.addEventListener('lang', render); render(); load(); },
-    load, tick: () => { if (Date.now() - loadedAt > 15000) load(); },
+    mount(container) { box = container; now = el('div', 'av'); list = el('div', 'av'); review = el('details', 'av av-repaso'); box.replaceChildren(now, list, review); drawReview(); addEventListener('hashchange', hash);
+      bus.addEventListener('lang', () => { drawNow(); render(); review.querySelector('summary').textContent = tr('Revisar todas las aplicaciones', 'Check every application'); }); render(); load(); hash(); addEventListener('hub:attention', e => { attention = e.detail; drawNow(); }); },
+    load: () => { ask(); hash(); return load(); }, tick: () => { if (Date.now() - loadedAt > 15000) { load(); ask(); } },
   });
 })();

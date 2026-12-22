@@ -116,7 +116,7 @@
 
   let st = { ...DEFAULTS, apps: [], kinds: [] };
   let linkSource = null, linkBanner = null;
-  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox, thingsBox, moreBtn;
+  let root, input, statusLine, live, controlsBox, chipsBox, termsBox, notesBox, backBox, freshBox, destBox, list, othersBox, thingsBox, moreBtn;
   let filtersBox;
   const narrow = () => { try { return window.matchMedia("(max-width: 600px)").matches; } catch (_) { return false; } };
   // Only web addresses and family addresses are ever opened; anything else (javascript:, data:, file:...) is refused.
@@ -457,6 +457,7 @@
     statusLine = el("div", "sr-status");
     termsBox = el("div", "sr-status sr-terms");
     box.appendChild(statusLine); box.appendChild(termsBox);
+    backBox = el("div", "sr-back"); box.appendChild(backBox);
     notesBox = el("div", "sr-notes"); box.appendChild(notesBox);
     freshBox = el("div", "sr-fresh"); box.appendChild(freshBox);
     destBox = el("div", "sr-dest"); box.appendChild(destBox);
@@ -597,7 +598,7 @@
     }
     // A page of the memory or its filters are about the memory; the words alone are about anything.
     if (!append) window.HubFind?.show(thingsBox, s.apps.length || s.kinds.length || q.startsWith("hoard://") ? "" : q, { signal: controller.signal });
-    if (q.length < (force ? 1 : MIN_CHARS)) return;
+    if (q.length < (force ? 1 : MIN_CHARS)) { if (!append && !q) resume(); return; }
     const mine = seq, signal = controller.signal;
     const offset = append ? nextOffset : 0;
     busy(true, append);
@@ -644,9 +645,14 @@
     memHits = []; total = null; hasMore = false; facets = null;
     secondary.clear(); pendingSources.clear(); sourceSections.clear();
     nextOffset = 0; memoryState = "";
-    for (const b of [chipsBox, termsBox, notesBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
+    for (const b of [chipsBox, termsBox, notesBox, backBox, freshBox, destBox, list, othersBox]) b.replaceChildren();
     moreBtn.hidden = true;
     statusLine.textContent = t("hint");
+  }
+  /** Nothing asked: what is pinned, what was opened last and the way back to where it was found. */
+  function resume() {
+    if (!backBox.firstChild) { const at = el("section", "hub-today"); at.dataset.only = "resume"; backBox.append(at); }
+    window.HubTodayHome?.mount(backBox.firstChild, ["resume"]);
   }
 
   function failed(r, append) {
@@ -1210,6 +1216,7 @@
       if (!root) return;
       if (builtLang !== ctx.lang()) { build(); lastKey = null; }
       loadScopes();
+      if (backBox.firstChild) resume();
       fromLocation();
     },
   });

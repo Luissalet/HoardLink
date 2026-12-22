@@ -56,8 +56,9 @@ function list() {
   if (on.length) out.push(group(tr('Encendidos', 'On'), on.map(row), on.length));
   if (off.length) out.push(group(tr('Apagados', 'Off'), off.map(row), off.length));
   if (rows.length) out.push(group(tr('Procedimientos de Faustus', 'Procedures of Faustus'), rows.map(procedure), rows.length));
+  const foot = terms.length ? null : h('p.at-pie', null, tr('También una a una, con su evento y sus acciones: ', 'Also one by one, with their event and their actions: '), h('a', {href: '#hub/rules'}, tr('reglas', 'rules')), ', ', h('a', {href: '#hub/jobs'}, tr('programaciones', 'schedules')));
   if (!out.length) out.push(terms.length ? h('p.at-nada', null, tr('Ninguno con esas palabras', 'None with those words')) : h('div.h-vacio', null, h('b', null, tr('Todavía no hay atajos', 'No shortcuts yet')), button(tr('Ver los que vienen hechos', 'See the ready ones'), () => go('new'), '.h-btn-1')));
-  const held = S.box.querySelector('.at-lista > .at-todos'), all = h('div.at-todos', null, out);
+  const held = S.box.querySelector('.at-lista > .at-todos'), all = h('div.at-todos', null, out, foot);
   if (held) held.replaceWith(all); else S.box.replaceChildren(h('div.at-lista', null, sentence(), h('div.at-filtra-m', null, filter('at-filtro', () => list())), all)); S.box.scrollTop = top;
 }
 const group = (title, rows, n) => h('section.at-g', null, h('h3', null, title, n ? h('small', null, String(n)) : null), rows);

@@ -11,6 +11,7 @@
 #sys .at input.h-int:not(:checked){background:var(--hoard-pozo)}
 :is([data-theme=light],[data-hub-theme=light]) #sys .at input.h-int:checked{background:linear-gradient(var(--hoard-acento-bajo),var(--hoard-acento-bajo)) 4px 50%/3px 8px no-repeat,var(--hoard-pozo)}
 #sys .at .at-nada{padding:14px 20px;color:var(--hoard-tinta-2)}
+#sys .at .at-pie{margin:0;padding:18px 20px 24px;color:var(--hoard-tinta-3)}#sys .at .at-pie a{color:var(--hoard-tinta-2)}
 #sys .at-filtra{width:170px}
 .at-filtra-m{display:none}
 

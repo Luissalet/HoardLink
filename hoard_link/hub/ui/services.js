@@ -7,7 +7,7 @@
   const text = (es, en) => L({ es, en });
   const labels = { web: ["Web", "Web"], media: ["Descargas", "Downloads"], stt: ["Transcripción", "Transcription"],
     dictation: ["Dictado", "Dictation"], tts: ["Voz", "Voice"], docs: ["Documentos y OCR", "Documents and OCR"], embed: ["Embeddings", "Embeddings"],
-    mail: ["Correo saliente", "Outgoing mail"] };
+    mail: ["Correo saliente", "Outgoing mail"], know: ["Memoria central", "Central memory"], storage: ["Archivos compartidos", "Shared files"] };
   const states = { ready: ["Responde", "Responding"], down: ["No responde", "Not responding"],
     missing: ["Sin registrar", "Not registered"], incompatible: ["Pendiente de actualizar", "Update needed"], disabled: ["Apagado", "Disabled"],
     timed_out: ["Sin confirmar a tiempo", "Unconfirmed at deadline"], stopped: ["Parado", "Stopped"],

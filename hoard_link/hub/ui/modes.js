@@ -1,5 +1,5 @@
 /* Hoard Hub: modes (facet modes). The selector in the header, the editor and the commands of the palette, over
-   /api/modes. The active mode decides what the Home page shows (window.HubModes.shows(block); an empty list is
+   /api/modes. The active mode decides what the Desk shows (window.HubModes.shows(block); an empty list is
    everything) and the app it is about gets the first place there; leaving is choosing «Todo».
    Plain DOM, every text es + en, nothing from the data is injected as HTML. */
 (() => {
@@ -15,10 +15,8 @@
     document.head.append(link);
   }
   const BLOCKS = {
-    attention: ['Necesita atención', 'Needs attention'], summary: ['Resumen', 'Summary'], resume: ['Seguir donde lo dejaste', 'Pick up where you left off'],
-    projects: ['Proyectos', 'Projects'], apps: ['Aplicaciones', 'Applications'], memory: ['Novedades en la memoria', 'New in the memory'],
-    freshness: ['Frescura de la memoria', 'Memory freshness'], activity: ['Actividad', 'Activity'], status: ['Estado de la máquina', 'Machine status'],
-    things: ['Cosas', 'Things'], suggestion: ['Propuesta del día', 'Suggestion of the day'], night: ['Turno de noche', 'Night shift'], time: ['Barra del tiempo', 'Timeline'],
+    back: ['Desde que te fuiste', 'Since you left'], resume: ['Seguir donde lo dejaste', 'Pick up where you left off'], news: ['Lo que ahora se puede hacer', 'What can be done now'],
+    night: ['Turno de noche', 'Night shift'], suggestion: ['Propuesta del día', 'Suggestion of the day'], time: ['Barra del tiempo', 'Timeline'],
   };
   const WHY = {window: ['tiene una ventana abierta', 'it has an open window'], working: ['está trabajando', 'it is working'], gpu: ['usa la gráfica', 'it uses the GPU'],
     calls: ['la están usando', 'someone is using it'], keep_alive: ['siempre en marcha', 'always running'], service: ['da servicio a otras', 'other apps lean on it'],
@@ -34,27 +32,10 @@
     document.documentElement.dataset.hubMode = view.active;
     if (before !== JSON.stringify([view.active, view.home])) {
       window.dispatchEvent(new CustomEvent('hub:mode', {detail: {active: view.active, home: view.home}}));
-      paintHome();
     }
     drawSelector();
   }
   const shows = block => !view?.home?.blocks?.length || view.home.blocks.includes(block);
-  function paintHome() {
-    const parts = {'.hub-home-status': 'status', '.hub-attention': 'attention', '.hub-resume': 'projects', '.hub-home-apps': 'apps', '.hub-summary': 'summary'};
-    const landing = document.querySelector('#hub-landing');
-    if (!landing) return;
-    for (const [selector, block] of Object.entries(parts)) for (const node of landing.querySelectorAll(selector)) node.classList.toggle('is-out-of-mode', !shows(block));
-    for (const card of landing.querySelectorAll('.ht-card')) card.classList.toggle('is-out-of-mode', !shows(card.dataset.block));
-    let focus = landing.querySelector('.md-focus');
-    const app = view?.home?.focus;
-    if (!app) { focus?.remove(); return; }
-    if (focus?.dataset.app === app) return;
-    focus?.remove();
-    focus = el('div', 'md-focus'); focus.dataset.app = app;
-    focus.append(button(tr(`Abrir ${nameOf(app)}`, `Open ${nameOf(app)}`), 'primary', () => window.hubOpenApplication?.(app)));
-    landing.prepend(focus);
-  }
-
   async function refresh() {
     const res = await api('/api/modes').catch(() => null);
     if (res?.ok) { readAt = Date.now(); apply(res); }
@@ -150,10 +131,8 @@
     const from = none ? null : appsField(tr('Solo de estas apps', 'Only from these apps'), kept.apps);
     const inProjects = none || !(desk.projects.length || kept.projects.length) ? null : checks(withKept(desk.projects, kept.projects), kept.projects, tr('Solo de estos proyectos', 'Only from these projects'));
     if (types) form.append(types.node, from.node); if (inProjects) form.append(inProjects.node);
-    const ON_DESK = ['night', 'suggestion', 'time'], part = (keys, legend) => checks(keys.map(k => [k, tr(...BLOCKS[k])]), mode.home.blocks, legend);
-    const above = part(ON_DESK, tr('Con las cosas', 'With the things')), page = part(Object.keys(BLOCKS).filter(k => !ON_DESK.includes(k) && k !== 'things'), tr('En la página Resumen (nada marcado en ninguna: todo)', 'On the Overview page (nothing ticked in either: everything)'));
-    form.append(above.node, page.node);
-    const blocks = {get: () => { const l = [...above.get(), ...page.get()]; return l.length && mode.home.blocks.includes('things') ? [...l, 'things'] : l; }};
+    const blocks = checks(Object.entries(BLOCKS).map(([k, name]) => [k, tr(...name)]), mode.home.blocks, tr('Con las cosas (nada marcado: todo)', 'With the things (nothing ticked: everything)'));
+    form.append(blocks.node);
     const chosen = () => ({types: types ? types.get() : [], apps: from ? from.get() : [], projects: inProjects ? inProjects.get() : kept.projects});
     let read = () => ({});
     if (!none) {
@@ -230,9 +209,8 @@
 
   H.register('modes', {
     placement: 'header', label: {es: 'Modo', en: 'Mode'}, order: 5,
-    mount(container) { slot = container; slot.classList.add('md-slot'); refresh(); bus.addEventListener('lang', () => { closeMenu(); drawSelector(); document.querySelector('.md-focus')?.remove(); paintHome(); }); },
+    mount(container) { slot = container; slot.classList.add('md-slot'); refresh(); bus.addEventListener('lang', () => { closeMenu(); drawSelector(); }); },
     load: refresh, tick: () => { if (Date.now() - readAt > 20000) refresh(); },
   });
-  new MutationObserver(() => { if (view) paintHome(); }).observe(document.querySelector('#hub-landing') || document.body, {childList: true, subtree: true});
   window.HubModes = {active: () => view?.active, list: () => view?.modes || [], set, shows, openEditor, refresh};
 })();
