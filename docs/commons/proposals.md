@@ -208,7 +208,8 @@ the shared code would apply it.
 
 ## What is learned from the decisions
 
-`decide` takes `why` (the person's words), and `POST …/<id>/why {why, changes?}` adds it afterwards. A change the person edits by hand
+`decide` takes `why` (the person's words), and `POST …/<id>/why {why, changes?}` adds it afterwards: to those changes, or to the
+whole last decision. Undoing a change takes its reason away. A change the person edits by hand
 within three days of keeping it gets `corrected`, the value they left. The Hub learns from all of it what they usually keep: the
 answers to `proposal_open` and `proposal_add` bring `preferences` and `reconsider` for the agent ([taste.md](taste.md)).
 

@@ -70,7 +70,8 @@ CREATE TABLE decisions (
   undone INTEGER NOT NULL DEFAULT 0
 );`, `
 ALTER TABLE changes ADD COLUMN corrected TEXT;
-ALTER TABLE decisions ADD COLUMN why TEXT NOT NULL DEFAULT '';`];
+ALTER TABLE decisions ADD COLUMN why TEXT NOT NULL DEFAULT '';`, `
+ALTER TABLE changes ADD COLUMN why TEXT NOT NULL DEFAULT '';`];
 
 const STATUS = { invalid_arguments: 400, not_found: 404, conflict: 409, too_large: 413, unsupported: 415 };
 const fail = (code, message, extra = {}) => Object.assign(new Error(message), { code, expose: true, ...extra, status: extra.status ?? STATUS[code] ?? 400 });
@@ -484,14 +485,14 @@ export class Proposals {
     const applied = parse(r.applied);
     return { id: r.id, n: r.n, uri: r.uri, op: r.op, path: r.path, label: r.label, anchor: parse(r.anchor), before: parse(r.before), after: parse(r.after),
       position: parse(r.position), reason: r.reason, depends_on: parse(r.depends_on, []), status: r.status, stale_reason: r.stale_reason, current: parse(r.current),
-      tool: r.tool, arguments: parse(r.arguments), applied, corrected: parse(r.corrected), decided_at: iso(r.decided_ts), decided_by: r.decided_by,
+      tool: r.tool, arguments: parse(r.arguments), applied, corrected: parse(r.corrected), why: r.why ?? "", decided_at: iso(r.decided_ts), decided_by: r.decided_by,
       undoable: r.op !== "call" || !applied || !!applied.undo };
   }
 
   changesOf(pid) { return this.db.all("SELECT * FROM changes WHERE proposal_id = ? ORDER BY n", pid).map(Proposals.change); }
 
   save(change, values) {
-    const text = new Set(["path", "uri", "label", "reason", "status", "stale_reason", "tool", "decided_by", "decided_ts"]);
+    const text = new Set(["path", "uri", "label", "reason", "status", "stale_reason", "tool", "why", "decided_by", "decided_ts"]);
     const keys = Object.keys(values);
     Object.assign(change, values);
     this.db.run(`UPDATE changes SET ${keys.map((k) => `${k} = ?`).join(", ")} WHERE id = ?`, ...keys.map((k) => (text.has(k) ? values[k] ?? null : dump(values[k]))), change.id);
@@ -814,15 +815,16 @@ export class Proposals {
     }.bind(this));
   }
 
-  /** The reason of a decision already taken: the last one, or the last about one of `changes`. */
+  /** The reason of what is already decided: that of `changes`, each one its own, or that of the whole last decision. */
   sayWhy(pid, why, changes = null) {
     return this.run(function* work() {
       this.row(pid);
-      const wanted = gone(changes) ? [] : this.pick(this.changesOf(pid), changes, [KEPT, DISCARDED]).map((c) => c.id);
-      const row = this.db.all("SELECT * FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC", pid)
-        .find((d) => !wanted.length || [...parse(d.kept, []), ...parse(d.discarded, [])].some((i) => wanted.includes(i)));
-      if (!row) throw fail("not_found", "There is no such decision.");
-      this.db.run("UPDATE decisions SET why = ? WHERE id = ?", oneLine(why), row.id);
+      const all = gone(changes) || changes === "" || (Array.isArray(changes) && !changes.length);
+      const chosen = all ? [] : this.pick(this.changesOf(pid), changes, [KEPT, DISCARDED]);
+      const last = all ? this.db.get("SELECT id FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC LIMIT 1", pid) : null;
+      if (!chosen.length && !last) throw fail("not_found", "There is no such decision.");
+      for (const change of chosen) this.save(change, { why: oneLine(why) });
+      if (last) this.db.run("UPDATE decisions SET why = ? WHERE id = ?", oneLine(why), last.id);
       return { ok: true, proposal: this.settle(pid) };
     }.bind(this));
   }
@@ -1018,7 +1020,7 @@ export class Proposals {
               continue;
             }
           }
-          this.save(change, { status: PENDING, stale_reason: null, current: null, applied: undefined, decided_ts: null, decided_by: null });
+          this.save(change, { status: PENDING, stale_reason: null, current: null, applied: undefined, why: "", decided_ts: null, decided_by: null });
           result[more.includes(change) ? "also_undone" : "undone"].push(change.id);
         }
         left = again;

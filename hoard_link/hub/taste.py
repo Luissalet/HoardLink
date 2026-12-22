@@ -150,7 +150,7 @@ def _cases_of(row: Mapping[str, Any], changes: list[dict[str, Any]], decisions: 
             taken_back.update(dict.fromkeys(kept, d["ts"]))
         for ident in dropped:
             taken_back.pop(ident, None)
-        if "why" in d.keys() and d["why"]:
+        if "why" in d.keys():
             whys.update(dict.fromkeys(dropped or kept, d["why"]))
     refused = {c["id"] for c in changes if c["status"] == fp.DISCARDED}
     out = []
@@ -166,7 +166,7 @@ def _cases_of(row: Mapping[str, Any], changes: list[dict[str, Any]], decisions: 
             verdict, ts = UNDONE, taken_back[c["id"]]
         if verdict:
             out.append(case_of(c, app=str(c["uri"]).split("/")[2] if str(c["uri"]).startswith("hoard://") else app, proposal=row["id"], title=row["title"],
-                               agent=row["agent"], verdict=verdict, ts=ts, why=whys.get(c["id"], "")))
+                               agent=row["agent"], verdict=verdict, ts=ts, why=c.get("why") or whys.get(c["id"], "")))
     return out
 
 

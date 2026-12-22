@@ -98,6 +98,8 @@ CREATE TABLE decisions (
 """, """
 ALTER TABLE changes ADD COLUMN corrected TEXT;
 ALTER TABLE decisions ADD COLUMN why TEXT NOT NULL DEFAULT '';
+""", """
+ALTER TABLE changes ADD COLUMN why TEXT NOT NULL DEFAULT '';
 """]
 
 
@@ -653,7 +655,7 @@ class Proposals:
                 "status": row["status"], "stale_reason": row["stale_reason"], "current": _load(row["current"]),
                 "tool": row["tool"], "arguments": _load(row["arguments"]), "applied": applied,
                 "corrected": _load(row["corrected"]) if "corrected" in row.keys() else None,      # a store its app has not opened since
-                "decided_at": _iso(row["decided_ts"]), "decided_by": row["decided_by"],
+                "why": row["why"] if "why" in row.keys() else "", "decided_at": _iso(row["decided_ts"]), "decided_by": row["decided_by"],
                 "undoable": row["op"] != "call" or not applied or bool(applied.get("undo"))}
 
     def _changes(self, pid: str) -> list[dict[str, Any]]:
@@ -662,7 +664,7 @@ class Proposals:
     def _save(self, change: dict[str, Any], **values: Any) -> None:
         """Write the given columns of a change and keep the dict equal to its row."""
         change.update(values)
-        columns = {"path", "uri", "label", "reason", "status", "stale_reason", "tool", "decided_by", "decided_ts"}
+        columns = {"path", "uri", "label", "reason", "status", "stale_reason", "tool", "why", "decided_by", "decided_ts"}
         packed = {k: (v if k in columns else _dump(v)) for k, v in values.items()}
         self.db.execute(f"UPDATE changes SET {', '.join(k + ' = ?' for k in packed)} WHERE id = ?", (*packed.values(), change["id"]))
 
@@ -1077,17 +1079,21 @@ class Proposals:
         return result
 
     def say_why(self, pid: str, why: str, changes: Any = None) -> dict[str, Any]:
-        """The reason of a decision already taken: the last one, or the last about one of ``changes``."""
+        """The reason of what is already decided: that of ``changes``, each one its own, or that of the whole last decision."""
+        said = " ".join(str(why or "").split())[:400]
         with self._lock:
             self._row(pid)
-            wanted = {c["id"] for c in self._pick(self._changes(pid), changes, (KEPT, DISCARDED))} if changes else set()
-            for row in self.db.query("SELECT * FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC", (pid,)):
-                if not wanted or wanted & {*_load(row["kept"], []), *_load(row["discarded"], [])}:
-                    self.db.execute("UPDATE decisions SET why = ? WHERE id = ?", (" ".join(str(why or "").split())[:400], row["id"]))
-                    self._touch(pid)
-                    self._told(self._row(pid), self._counts(pid))
-                    return {"ok": True, "proposal": self._summary(self._row(pid))}
-        raise AppError("not_found", "There is no such decision.")
+            chosen = self._pick(self._changes(pid), changes, (KEPT, DISCARDED))
+            last = None if changes else self.db.one("SELECT id FROM decisions WHERE proposal_id = ? AND undone = 0 ORDER BY id DESC LIMIT 1", (pid,))
+            if not chosen and last is None:
+                raise AppError("not_found", "There is no such decision.")
+            for change in chosen:
+                self._save(change, why=said)
+            if last is not None:
+                self.db.execute("UPDATE decisions SET why = ? WHERE id = ?", (said, last["id"]))
+            self._touch(pid)
+            self._told(self._row(pid), self._counts(pid))
+            return {"ok": True, "proposal": self._summary(self._row(pid))}
 
     def _follow(self, uri: str, docs: Optional[dict[str, Any]] = None) -> None:
         """Notice what the person did by hand to a change they had just kept: the corrected value goes with the change
@@ -1390,7 +1396,7 @@ class Proposals:
                                 result["conflicts"].append(said)
                                 again.append(change)
                             continue
-                    self._save(change, status=PENDING, stale_reason=None, current=None, applied=None, decided_ts=None, decided_by=None)
+                    self._save(change, status=PENDING, stale_reason=None, current=None, applied=None, why="", decided_ts=None, decided_by=None)
                     result["also_undone" if change["id"] in also else "undone"].append(change["id"])
                 left = again
             result["conflicts"][:0] = firm

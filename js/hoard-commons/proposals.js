@@ -256,7 +256,7 @@ class Store {
     const p = this.proposalOf(id);
     this.explaining = ''; this.draft = '';
     if (p && why.trim()) {
-      try { await this.ask(`/${p.id}/why`, { why, changes: [id] }); (this.explained ??= new Set()).add(id); } catch (error) { this.error = error.code ? error.message : 'offline'; }
+      try { await this.ask(`/${p.id}/why`, { why, changes: [id] }); const c = this.changes.find((x) => x.id === id); if (c) c.why = why; } catch (error) { this.error = error.code ? error.message : 'offline'; }
     }
     this.tell();
   }
@@ -495,7 +495,7 @@ summary:focus-visible{outline:2px solid var(--lit);outline-offset:1px}
 function buttons(s, change, t, how = '') {
   const stop = (fn) => (event) => { event.stopPropagation(); fn(); };
   if (!WAITING.has(change.status) && !how) {
-    if (change.status === 'discarded' && !s.explained?.has(change.id) && s.explaining !== change.id) {
+    if (change.status === 'discarded' && !change.why && s.explaining !== change.id) {
       return h('span', { class: 'row' },
         h('button', { type: 'button', class: 'plain', 'data-key': `${change.id}why`, onclick: stop(() => { s.explaining = change.id; s.draft = ''; s.tell(); }) }, t.sayWhy),
         h('button', { type: 'button', class: 'plain', disabled: !change.undoable, 'data-key': `${change.id}undo`, onclick: stop(() => s.undo(change.id)) }, t.undo));

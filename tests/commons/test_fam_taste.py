@@ -132,7 +132,25 @@ def test_the_reason_of_a_refusal(app):
     p.decide(pid, discard=[1], why="  demasiado \n seco ")
     p.decide(pid, discard=[2])
     p.call_tool("proposal_decide", {"proposal": pid, "why": "así no habla nadie", "changes": [2]})
-    assert [r["why"] for r in p.db.query("SELECT why FROM decisions ORDER BY id")] == ["demasiado seco", "así no habla nadie"]
+    assert [r["why"] for r in p.db.query("SELECT why FROM decisions ORDER BY id")] == ["demasiado seco", ""]
+    assert [c["why"] for c in p.get(pid)["changes"]] == ["", "así no habla nadie"]
+
+
+def test_each_change_of_one_decision_has_its_own_reason(app, tmp_path):
+    from hoard_link.hub.taste import read_cases
+    p, _docs, _clock, _sent = app
+    pid = p.open("hoard://demo/page/1", "x", changes=[{"path": "title", "after": "Dos"}, {"path": "text", "quote": "El tren llegó tarde.", "after": "El tren tardó."}])["id"]
+    p.decide(pid, discard="all", why="no toques esto")
+    p.say_why(pid, "así no habla nadie", [2])
+    said = lambda: {c["id"][-1]: c["why"] for c in read_cases(p.db.path, "demo", 0)[1]}
+    assert said() == {"1": "no toques esto", "2": "así no habla nadie"}
+    p.undo(pid, [2])                                              # taken back: the reason goes with it
+    p.decide(pid, discard=[2])
+    assert p.get(pid)["changes"][1]["why"] == "" and said()["2"] == ""
+
+
+def test_a_reason_needs_a_decision(app):
+    p, _docs, _clock, _sent = app
     with pytest.raises(fp.AppError):
         p.say_why(p.open("hoard://demo/page/1", "z", changes=[{"path": "title", "after": "Q"}])["id"], "nada")
 
@@ -177,6 +195,10 @@ const two = await p.open(uri, "y", { changes: [{ path: "title", after: "Cuatro" 
 await p.decide(two.id, { discard: [1], why: " demasiado \n seco " });
 await p.callTool("proposal_decide", { proposal: two.id, why: "así no" });
 assert.deepEqual(p.db.all("SELECT why FROM decisions ORDER BY id").map((r) => r.why), ["", "así no"]);
+const three = await p.open(uri, "z", { changes: [{ path: "title", after: "Cinco" }, { path: "text", quote: "La casa olía a pan viejo.", after: "La casa apestaba." }] });
+await p.decide(three.id, { discard: "all" }); await p.sayWhy(three.id, "muy fuerte", [2]);
+assert.deepEqual((await p.get(three.id)).changes.map((c) => c.why), ["", "muy fuerte"]);
+await p.undo(three.id, [2]); assert.equal((await p.get(three.id)).changes[1].why, "");
 p.close(); console.log("ok");
 """
 
@@ -192,4 +214,5 @@ def test_the_same_in_node(hub, tmp_path):
     from hoard_link.hub.taste import read_cases
     rows = {c["id"].rsplit("-", 1)[1] + c["verdict"]: c for c in read_cases(data / "proposals.db", "demo", 0)[1]}
     assert json.loads(rows["1corrected"]["against"]) == ["mente+"] or "mente+" in rows["1corrected"]["against"]
-    assert rows["1discarded"]["why"] == "así no"
+    said = [(c["id"].rsplit("-", 1)[1], c["why"]) for c in read_cases(data / "proposals.db", "demo", 0)[1] if c["verdict"] == "discarded"]
+    assert ("1", "así no") in said and ("1", "") in said
