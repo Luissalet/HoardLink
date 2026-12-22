@@ -56,6 +56,8 @@ class _Pantry(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "result": {"item": args["item"], "qty": args.get("qty", 1), "note": "x" * 5000}})
         if tool in ("agenda_send", "job_get"):
             return self._send(200, {"ok": True, "result": {"status": "failed", "code": "missing_project", "error": "Choose a project first"}})
+        if tool not in {t["name"] for t in _Pantry.tools}:
+            return self._send(404, {"error": f"Unknown tool: {tool}"})
         return self._send(200, {"ok": True, "result": args})
 
 
@@ -91,7 +93,7 @@ def test_an_order_goes_to_the_pantry_in_one_call(hub):
     assert _Pantry.kept == {"eggs": 12, "rice": 2, "Order 7, eggs": 2}
     assert out["ok"] is True and out["done"] == 4 and "failed" not in out and "note" not in out
     assert out["calls"][0] == {"n": 1, "id": "order", "tool": "cook.order_read", "ok": True, "result": {"id": 7, "lines": [{"item": "eggs", "qty": 12}, {"item": "rice", "qty": 2}]}}
-    assert out["calls"][1]["times"] == 2 and "trimmed" in out and len(json.dumps(out)) < 4000
+    assert out["calls"][1]["times"] == 2 and "trimmed" not in out                                     # what fits is not cut
     assert {(c["reason"], c["agent"]) for c in _Pantry.calls} == {("Put the order away", "tester")}
 
 
@@ -105,10 +107,25 @@ def test_what_fails_does_not_stop_the_rest_and_says_what_was_left(hub):
     first, second, third, fourth, fifth = out["calls"]
     assert first["ok"] is False and first["code"] == "not_food" and "result" not in first
     assert second["skipped"] == "it uses call bad, which was not done"
-    assert third["result"]["item"] == "milk" and "there is no colour; there is item, qty, note" in third["result"]["missing"][0]
+    assert third["result"] == {"item": "milk", "missing": ["colour: there is no colour; there is item, qty, note"]}
     assert fourth["ok"] is False and fourth["times"] == 3 and fourth["failed"][0]["element"] == 1 and len(fourth["result"]) == 2
     assert "there is no colour" in fifth["skipped"]
     assert (out["done"], out["failed"], out["skipped"]) == (3, 2, 2) and out["ok"] is True and "repeat only the rest" in out["note"]
+
+
+def test_answers_are_short_and_a_wrong_field_is_not_worth_another_call():
+    names = {"rows": [{"name": f"tool_{n}", "text": "x" * 400, "empty": None} for n in range(200)]}
+
+    def send(tool, args):
+        return {"ok": True, "small": 1} if tool == "hub_small" else {"ok": True, **names}
+    out = call_many.run({"calls": [{"tool": "hub_small"}, {"tool": "hub_long"}, {"tool": "hub_long", "keep": ["rows.*.name"]}, {"tool": "hub_small", "keep": ["big"]}]}, send)
+    small, long, kept, wrong = (c["result"] for c in out["calls"])
+    assert small == {"ok": True, "small": 1} and len(kept["rows.*.name"]) == 200 and "trimmed" in out
+    assert long["rows"][-1].startswith("… +") and "empty" not in long["rows"][0] and 5000 < len(json.dumps(out, ensure_ascii=False)) < 17_000
+    assert wrong == {"missing": ["big: there is no big; there is ok, small"], "answer": {"ok": True, "small": 1}}
+    whole = call_many.run({"calls": [{"tool": "hub_long"}], "full": True}, send)
+    assert whole["calls"][0]["result"]["rows"][199] == names["rows"][199] and "trimmed" not in whole
+    assert sum(call_many.shares([10, 5000, 90_000, 90_000], 16_000)) == 16_000 and call_many.shares([10, 20], 100) == [10, 20]
 
 
 def test_stop_ends_there(hub):
@@ -127,6 +144,14 @@ def test_an_argument_that_does_not_exist_changes_nothing(hub):
     read = tools.call(hub, "hub_call_app", {"app": "cook", "tool": "order_read", "arguments": {"text": "x", "wait_seconds": 5}}, agent="tester")
     assert read["ok"] is True and "wait_seconds" in read["notes"][0]                                  # reading goes on, and says it
     assert tools.call(hub, "hub_call_app", {"app": "cook", "tool": "free", "arguments": {"a": 1, "b": 2}}, agent="tester")["result"] == {"a": 1, "b": 2}
+
+
+def test_a_tool_that_does_not_exist_names_the_near_ones(hub):
+    out = tools.call(hub, "hub_call_app", {"app": "cook", "tool": "set_pantry", "arguments": {"item": "eggs"}}, agent="tester")
+    assert out["ok"] is False and out["code"] == "unknown_tool" and out["did_you_mean"] == ["pantry_set"]
+    assert many(hub, {"app": "cook", "tool": "orders_read"})["calls"][0]["did_you_mean"] == ["order_read"]
+    assert call_check.nearest_tools("list_deadlines", ["deadlines_list", "deadline_add", "doc_list", "folder_scan"])[0] == "deadlines_list"
+    assert call_check.nearest_tools("weather", ["deadlines_list", "folder_scan"]) == []
 
 
 def test_an_app_that_learned_an_argument_is_not_refused_from_memory(hub):

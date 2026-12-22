@@ -30,13 +30,14 @@ Code: `hoard_link/hub/call_many.py`, `hoard_link/hub/call_check.py`. Tests: `tes
 
 ## What is checked around a call
 
-Both tools look at the same two things. The calls between apps, the rules and the Hub's own calls are not touched.
+Both tools look at the same three things. The calls between apps, the rules and the Hub's own calls are not touched.
 
 - **The arguments exist.** An app that ignores what it does not know answers ok to `{"item": "eggs", "quantity": 12}` and keeps one egg, because
   the argument is `qty`. A call that changes something is not sent when a name is not in the schema of the tool:
   `{"ok": false, "code": "unknown_arguments", "unknown": ["quantity"], "did_you_mean": {"quantity": "qty"}, "takes": […]}`. A read goes on and says it in
   `notes`. The catalogue of the app is read again before refusing, a schema with `additionalProperties: true` takes anything, and
   `"_as_is": true` inside the arguments sends them as they are.
+- **The tool exists.** `list_deadlines` where the app says `deadline_list` comes back with the near names in `did_you_mean`.
 - **ok is ok.** When an app answers 200 and its result says `ok: false`, or `status: "failed"` with its error or its code in a call that changes
   something, the answer is `ok: false` with that reason. Asking for a job that failed is still ok.
 

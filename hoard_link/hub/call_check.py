@@ -94,6 +94,20 @@ def nearest(name: str, known: set[str]) -> str:
     return low[same[0]] if same else ""
 
 
+def nearest_tools(name: str, known: Any) -> list[str]:
+    """The tools somebody meant by ``name``: the ones with its words in any order, then the ones written almost the same."""
+    def words(text: str) -> set[str]:
+        return {w.rstrip("s") for w in text.lower().split("_") if w}
+    want = words(name)
+    marks = []
+    for tool in known:
+        has = words(tool)
+        mark = len(want & has) / max(1, len(want | has)) + difflib.SequenceMatcher(None, name.lower(), tool.lower()).ratio() / 2
+        if want & has and mark >= 0.5 or mark >= 0.42:
+            marks.append((-mark, tool))
+    return [tool for _, tool in sorted(marks)[:4]]
+
+
 def before(hub: Any, app_id: str, tool: str, arguments: dict[str, Any]) -> tuple[Optional[dict[str, Any]], dict[str, Any], list[str]]:
     """``(refusal or None, arguments to send, things to say with the answer)``."""
     args = dict(arguments)
@@ -114,7 +128,7 @@ def before(hub: Any, app_id: str, tool: str, arguments: dict[str, Any]) -> tuple
     said = ", ".join(f"{name} ({meant[name]}?)" if name in meant else name for name in extra)
     if _reads(row):
         return None, args, [f"{tool} does not take {said}: ignored / no tiene ese argumento y no se ha usado."]
-    needs = [str(k) for k in _schema(row).get("required") or [] if k not in args]
+    needs = [str(k) for k in _schema(row).get("required") or [] if k not in args and k not in _PASS]
     return {"ok": False, "app": app_id, "tool": tool, "status": 400, "code": "unknown_arguments", "unknown": extra,
             **({"did_you_mean": meant} if meant else {}), **({"missing": needs} if needs else {}), "takes": sorted(known),
             "error": f"Nothing was done: {tool} does not take {said}. / No se ha hecho nada: la herramienta no tiene ese argumento.",
@@ -122,9 +136,12 @@ def before(hub: Any, app_id: str, tool: str, arguments: dict[str, Any]) -> tuple
 
 
 def after(hub: Any, app_id: str, tool: str, answer: Any, notes: list[str]) -> Any:
-    """The answer, with ``ok`` false when what the app did went wrong although it answered."""
+    """The answer, with ``ok`` false when what the app did went wrong although it answered, and the near names of a tool that is not there."""
     if not isinstance(answer, dict):
         return answer
+    if answer.get("ok") is False and "did_you_mean" not in answer and (tools := _listing(hub, app_id)) and tool not in tools:
+        near = nearest_tools(tool, tools)
+        answer = {**answer, "code": "unknown_tool", **({"did_you_mean": near} if near else {})}
     inner = answer.get("result")
     if answer.get("ok") and isinstance(inner, dict):
         wrong = inner.get("ok") is False

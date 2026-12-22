@@ -21,6 +21,7 @@ MAX_CALLS = 40
 MAX_RUNS = 200
 ROOM = 16_000                     # characters of all the answers together, unless ``full``
 FULL_ROOM = 200_000
+_ALL = 1 << 40
 _NEVER = frozenset((NAME, "hub_lifecycle"))
 _WHOLE = re.compile(r"^\$([A-Za-z0-9_-]+)((?:\.[^.\s${}]+)*)$")
 _INSIDE = re.compile(r"\$\{([A-Za-z0-9_-]+)((?:\.[^.\s${}]+)*)\}")
@@ -180,11 +181,25 @@ def _trim(value: Any, text: int, rows: int, depth: int) -> tuple[Any, bool]:
     return value, False
 
 
+def _size(value: Any) -> int:
+    return len(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def shares(sizes: list[int], room: int) -> list[int]:
+    """The room of each answer: the short ones whole, and what they leave for the long ones."""
+    out = [0] * len(sizes)
+    for n, i in enumerate(sorted(range(len(sizes)), key=sizes.__getitem__)):
+        out[i] = min(sizes[i], room // (len(sizes) - n))
+        room -= out[i]
+    return out
+
+
 def short(value: Any, room: int) -> tuple[Any, bool]:
-    """``value`` in about ``room`` characters, and whether something was left out."""
-    for text, rows, depth in ((600, 30, 6), (300, 15, 5), (160, 8, 4), (90, 4, 3), (60, 2, 2)):
+    """``value`` in about ``room`` characters, and whether something was left out. What fits only loses its empty fields; then go the
+    long texts, then the long lists, and only at the end what is inside."""
+    for text, rows, depth in ((_ALL, _ALL, 60), (2000, 200, 60), (900, 100, 60), (400, 60, 60), (200, 40, 60), (160, 20, 12), (120, 10, 7), (90, 5, 5), (60, 3, 3), (60, 2, 2)):
         out, cut = _trim(value, text, rows, depth)
-        if len(json.dumps(out, ensure_ascii=False, default=str)) <= room:
+        if _size(out) <= room:
             return out, cut
     return out, True
 
@@ -195,9 +210,8 @@ def pick(value: Any, paths: list[str]) -> dict[str, Any]:
         try:
             out[path] = walk(value, [p for p in str(path).split(".") if p], str(path))
         except Missing as exc:
-            out[path] = None
             out.setdefault("missing", []).append(str(exc))
-    return out
+    return out if any(path in out for path in paths) else {**out, "answer": value}         # a wrong name is not worth another call
 
 
 # ---- the calls ---------------------------------------------------------------------------------------------------------------
@@ -316,8 +330,7 @@ def _why(raw: Any, value: Any) -> dict[str, Any]:
 
 
 def _reply(calls: list[dict[str, Any]], seen: list[dict[str, Any]], counts: dict[str, int], *, full: bool) -> dict[str, Any]:
-    room = (FULL_ROOM if full else ROOM) // max(1, sum(1 for r in seen if "value" in r))
-    trimmed = False
+    told: list[tuple[dict[str, Any], Any]] = []
     for call, row in zip(calls, seen):
         if "value" not in row:
             continue
@@ -327,7 +340,10 @@ def _reply(calls: list[dict[str, Any]], seen: list[dict[str, Any]], counts: dict
             continue
         if isinstance(call.get("keep"), list) and call["keep"]:
             value = [pick(v, call["keep"]) for v in value] if "times" in row else pick(value, call["keep"])
-        if not full or len(json.dumps(value, ensure_ascii=False, default=str)) > room:
+        told.append((row, value if full else _trim(value, _ALL, _ALL, 60)[0]))
+    trimmed = False
+    for (row, value), room in zip(told, shares([_size(value) for _, value in told], FULL_ROOM if full else ROOM)):
+        if _size(value) > room:
             value, cut = short(value, max(400, room))
             trimmed = trimmed or cut
         if value not in ({}, [], None, ""):
