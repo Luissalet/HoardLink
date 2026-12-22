@@ -134,15 +134,21 @@ def _check(command):
     return None
 
 
+def _begun(row):
+    """An order that goes on by itself, or why it could not start: the same words the panel shows."""
+    return {"ok": True} if row not in (False, None) else {"ok": False, "error": (S.note or {}).get("text") or "it is already on its way"}
+
+
 def _swap(command):
-    pieces.found()
-    return {"ok": pieces.newer(command["uri"]) is not False}
+    if command["uri"] not in pieces.found():
+        return {"ok": False, "error": "that part is not in the scene"}
+    return _begun(pieces.newer(command["uri"]))
 
 
 def _back(command):
     pieces.found()
     row = send.give_back(command["uri"], bool(command.get("proposal")))
-    return {"ok": bool(row)}
+    return _begun(row)
 
 
 def _take(command):
@@ -150,11 +156,11 @@ def _take(command):
     if route is None:
         return {"ok": False, "error": "no way there", "ways": [{"app": r["app"], "to": r["to_type"], "does": core.of(r["does"])} for r in S.routes]}
     row = send.take(route, _objects(command))
-    return {"ok": bool(row)}
+    return _begun(row)
 
 
 def _tray(command):
-    return {"ok": bool(send.to_tray(_objects(command)))}
+    return _begun(send.to_tray(_objects(command)))
 
 
 def _branch_open(command):
