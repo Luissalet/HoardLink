@@ -16,6 +16,9 @@ agent use one address wherever Faustus runs.
 | `POST /api/night/tonight` | `{action: start, stop, skip or resume, minutes?, max_pieces?}` |
 | `POST /api/night/settings` | `{enabled?, start?, end?, max_pieces?, max_tokens?, suggestions?}` |
 
+`GET /api/night` gives the `state` of the turn as it is: `skipped` when the person let it rest even if Faustus has not closed it
+yet, and `waits: person` while it waits for them to finish with the machine.
+
 A piece has `state` (`ready`, `kept`, `discarded`, `continued`), `title`, `summary`, `kind` and `kind_label`, `why` it was chosen,
 the `thing` it belongs to, `changes_text` and `changes`, `preview` (`text`, `url`, `image`), `checks`, `actions` and, once
 decided, `result` (`url` inside Faustus or `uri` / `open` of an app). Texts for the person come as `{es, en}`; dates are

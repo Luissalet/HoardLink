@@ -88,11 +88,21 @@ class NightFacet(Facet):
             return {"ok": False, "status": status if status >= 400 else 502, "error": str(detail or f"HTTP {status}")[:400]}
         return data
 
+    def _how(self) -> dict[str, Any]:
+        """What the turn that goes on is really doing: resting because the person said so, or waiting for them to finish (``waits``)."""
+        plan = self._json("GET", "/plan", timeout=12)
+        now = plan.get("night") if isinstance(plan.get("night"), dict) else {}
+        if now.get("state") in ("skipped", "stopped"):
+            return {"state": now["state"]}
+        return {"waits": str(now["waiting_for"])} if now.get("waiting_for") and not plan.get("making") else {}
+
     def deliveries(self, night: str = "") -> dict[str, Any]:
         """The pieces to show: from Faustus, or the last ones seen while it is down."""
         found = self._json("GET", "/deliveries" + ("?" + urllib.parse.urlencode({"night": night}) if night else ""), timeout=12)
         if night:
             return found
+        if found.get("ok") and found.get("state") in ("planning", "working"):
+            found = {**found, **self._how()}
         with self._lock:
             if found.get("ok"):
                 try:

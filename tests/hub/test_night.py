@@ -82,6 +82,16 @@ def test_the_pieces_come_from_faustus_and_the_last_ones_stay_while_it_is_down(fa
     assert ask(facet, "POST", f"/api/night/deliveries/{PIECE}/decide", {"decision": "keep"})["status"] == 503
 
 
+def test_a_turn_that_rests_or_waits_is_not_under_way(facet, monkeypatch):
+    plan = {"ok": True, "night": {"state": "skipped", "waiting_for": ""}, "making": None}
+    monkeypatch.setattr(facet, "_json", lambda method, path, *a, **k: {"ok": True, "state": "working", "pieces": []} if path == "/deliveries" else plan)
+    assert facet.deliveries()["state"] == "skipped"
+    plan["night"] = {"state": "working", "waiting_for": "person"}
+    assert (facet.deliveries()["state"], facet.deliveries()["waits"]) == ("working", "person")
+    plan["making"] = {"id": PIECE, "title": "x"}
+    assert "waits" not in facet.deliveries()
+
+
 def test_a_preview_is_a_page_that_reaches_nothing(facet):
     page = ask(facet, "GET", f"/api/night/deliveries/{PIECE}/preview")
     assert isinstance(page, Reply) and page.body == b"<p>pieza</p>" and "sandbox" in page.headers["Content-Security-Policy"]
