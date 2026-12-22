@@ -54,6 +54,7 @@ FACET_MODULES = (
     "arrivals",
     "handoffs",
     "flows",
+    "miniapps",
     "materials",
     "compare",
     "can",
@@ -210,6 +211,7 @@ class Facet:
     ui_deferred_tab: tuple[str, str, str, int] | None = None
     #: A program that is not an app of the family but takes its materials: ``{id, name, materials}`` (the block an app puts
     #: in its manifest). Its tools are the ones of the facet; :meth:`guest_status` says whether it can take something now.
+    #: With ``lists: True`` it also has things of its own: :meth:`guest_ask` and :meth:`guest_fetch` answer the routes of an app.
     guest: dict[str, Any] | None = None
 
     def __init__(self, hub: Any):
@@ -237,6 +239,14 @@ class Facet:
     def guest_status(self) -> dict[str, Any]:
         """``{running, can_start, reason}`` of the program, as :meth:`materials.MaterialsFacet.status` says it of an app."""
         return {"running": False, "can_start": False, "reason": "not_installed"}
+
+    def guest_ask(self, path: str, timeout: float = 8.0) -> tuple[Optional[int], Any]:
+        """``(status, JSON)`` of ``GET path`` (``/api/family/things…``), for a guest that lists."""
+        return None, {"error": "it has no list"}
+
+    def guest_fetch(self, src: str, headers: Optional[dict[str, str]] = None, timeout: float = 60.0) -> tuple[Optional[int], dict[str, str], bytes]:
+        """``(status, headers, bytes)`` of a file of its things."""
+        return None, {}, b""
 
     def info(self) -> dict[str, Any]:
         data: dict[str, Any] = {"id": self.id, "ui_scripts": list(self.ui_scripts)}

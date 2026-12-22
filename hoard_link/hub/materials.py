@@ -184,8 +184,9 @@ class MaterialsFacet(Facet):
             guests = [f.guest for f in getattr(self.hub, "facets", None) or [] if f.guest]
             found = Registry([{"id": a.id, "name": a.name, "family": a.family} for a in self.hub.apps]
                              + [{"id": g["id"], "name": g["name"], "family": {"materials": g["materials"]}} for g in guests])
-            for g in guests:                                     # it takes things; it has no list of its own to be asked for
-                found.declared.pop(g["id"], None)
+            for g in guests:                                     # it takes things; most have no list of their own to be asked for
+                if not g.get("lists"):
+                    found.declared.pop(g["id"], None)
             found.fields = self._fields
             self._registry = found
         return found
@@ -364,6 +365,9 @@ class MaterialsFacet(Facet):
             self._busy.discard(app)
 
     def ask(self, app_id: str, path: str, timeout: float = 8.0) -> tuple[Optional[int], Any]:
+        guest = self.hub.guest(app_id)
+        if guest is not None:
+            return guest.guest_ask(path, timeout)
         app = self.hub.get(app_id)
         if app is None:
             return None, {"error": f"unknown app: {app_id}"}
@@ -542,6 +546,8 @@ class MaterialsFacet(Facet):
         listed = []
         for app_id in sorted(set(reg.declared) | set(by_app), key=lambda a: reg.names.get(a, a).casefold()):
             state, last = self.status(app_id), asked.get(app_id)
+            if self.hub.guest(app_id) is not None and not state["running"] and not by_app.get(app_id):
+                continue                                                     # not there, and it has never been
             listed.append({"app": app_id, "name": reg.names.get(app_id, app_id), "running": state["running"], "can_start": state["can_start"],
                            "seen": fm.iso(last["seen"]) if last else None, "things": by_app.get(app_id, 0),
                            **({"error": last["error"]} if last and last["error"] else {})})
@@ -713,6 +719,9 @@ class MaterialsFacet(Facet):
 
     def fetch(self, app_id: str, src: str, headers: Optional[dict[str, str]] = None, timeout: float = 60.0) -> tuple[Optional[int], dict[str, str], bytes]:
         """Bytes from an app, with its token."""
+        guest = self.hub.guest(app_id)
+        if guest is not None:
+            return guest.guest_fetch(src, headers, timeout)
         app = self.hub.get(app_id)
         if app is None or not src.startswith("/") or src.startswith("//"):
             return None, {}, b""

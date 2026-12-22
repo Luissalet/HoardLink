@@ -115,13 +115,15 @@ def deliver_open(app: Any, route: str, payload: dict[str, Any], state: str) -> d
 
 #: Faustus is not one of the Hub's apps (it has no manifest of its own), yet it owns ``hoard://faustus/...`` addresses.
 #: Its pages, as Studio serves them (``src/family_memory.py``): a conversation, a brain note and a saved family example open exactly;
-#: any other kind (a memory, an indexed document, a concept) opens Studio's home, with the central memory's page.
+#: any other kind (a memory, an indexed document, a concept) opens Studio's home, with the central memory's page. A mini
+#: app opens in a window of its own (``miniapps``).
 FAUSTUS_APP = "faustus"
 FAUSTUS_OPEN = (
     {"uri": "hoard://faustus/chat/{id}", "path": "/studio?s={id}"},
     {"uri": "hoard://faustus/note/{id}", "path": "/api/brain/family-note/{id}?locator={locator}"},
     {"uri": "hoard://faustus/note/{id}", "path": "/api/brain/family-note/{id}"},
     {"uri": "hoard://faustus/example/{id}", "path": "/library?type=family&example={id}"},
+    {"uri": "hoard://faustus/miniapp/{id}", "path": "/apps/{id}"},
 )
 
 
@@ -771,6 +773,12 @@ class OpenUriFacet(Facet):
         """Nobody sits at this machine (the Hub is on a trip): the page that asked goes to the address itself."""
         return bool(getattr(getattr(self.hub, "placement", None), "here", False))
 
+    def show_small(self, url: str, app_id: str, own: dict[str, Any]) -> dict[str, Any]:
+        """A page of an app in a small window beside its main one, with the same session: ``own`` is ``{window, name, size, icon, uri}``."""
+        cfg = self.hub.config
+        return open_window(url, app_id, cfg.profiles_dir, browser=cfg.browser, size=tuple(own["size"]), engine=cfg.window_engine,
+                           name=own.get("name") or app_id, icon=own.get("icon"), window=own["window"], uri=own.get("uri") or "")
+
     def open_memory_page(self, res: dict[str, Any], mode: str = "window") -> dict[str, Any]:
         """Open the central memory's page for a resolved URI (``res["memory_page"]``) in the memory's own window.
         ``409 no_memory_page`` when the resolution offers none (an exact place, or the memory is not running)."""
@@ -832,7 +840,9 @@ class OpenUriFacet(Facet):
             payload = {"uri": res["uri"].partition("#")[0], "locator": res["locator"] or None}
             shown = deliver_open(app, route, payload, state)
         else:
-            shown = self._show(res["url"], res["app"], res["app_name"], mode)
+            minis = self.hub.facet("miniapps") if res["app"] == FAUSTUS_APP and mode == "window" and hasattr(self.hub, "facet") else None
+            own = minis.window(res["uri"]) if minis is not None else None
+            shown = self.show_small(res["url"], res["app"], own) if own else self._show(res["url"], res["app"], res["app_name"], mode)
         out = {**res, "opened": bool(shown.get("ok")), "mode": shown.get("mode") or mode}
         if route and shown["ok"]:
             out["exact"] = res["exact"] and shown["exact"]
