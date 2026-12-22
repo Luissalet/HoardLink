@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .. import fam_materials as fm
-from .._process import run_hidden
+from .._process import popen_hidden, run_hidden
 from ..atomic import read_json, write_json_atomic
 from .facets import Facet, Reply, Request, deny_anonymous
 
@@ -491,7 +491,7 @@ class BlenderFacet(Facet):
             return {"ok": False, "status": 409, "code": "not_installed", "error": "Put the Mesa in Blender first, from /blender / Pon antes la Mesa en Blender, desde /blender"}
         before = {w["session"] for w in self.windows()}
         try:
-            subprocess.Popen([row["path"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=os.name != "nt")
+            popen_hidden([row["path"]], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=os.name != "nt")
         except OSError as exc:
             return {"ok": False, "status": 500, "error": str(exc)}
         until = time.monotonic() + 60

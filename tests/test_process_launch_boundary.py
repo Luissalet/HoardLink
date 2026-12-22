@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ USER_OPEN = {
     ("net.py", "open_in_browser", "webbrowser.open", "url"),
     ("hub/desktop.py", "open_folder", "os.startfile", "path"),
 }
+LINUX_ONLY = {"hub/travel_node.py", "hub/workshop_remote.py"}      # sent alone to a Spark; they import fcntl, so Windows cannot run them
+IN_BLENDER = {"hub/blender_addon/hoard_mesa/branch.py", "hub/blender_addon/hoard_mesa/core.py"}      # runs in Blender's own Python, without hoard_link
 EMBEDDED = {"launch.py": "_SPAWNER", "hub/integration_checks.py": "REMOTE_RUNNER"}
 LAUNCHERS = {
     "subprocess.run", "subprocess.Popen", "subprocess.call", "subprocess.check_call",
@@ -169,6 +172,9 @@ def test_process_launches_use_the_shared_boundary():
         if path == "_process.py":
             continue  # The only implementation that calls the standard-library launchers.
         source = file.read_text(encoding="utf-8-sig")
+        if path in LINUX_ONLY:
+            assert re.search(r"^import fcntl$", source, re.M), f"{path} could run on Windows"
+            continue
         launches = list(_direct_launches(source, path))
         if path in EMBEDDED:
             assignment = next(node for node in ast.parse(source).body if isinstance(node, ast.Assign)
@@ -179,6 +185,8 @@ def test_process_launches_use_the_shared_boundary():
                 permitted.remove(site)
                 continue
             name = site[2]
+            if path in IN_BLENDER and re.search(r"extra = \{\"creationflags\": 0x08000000 .*if os\.name == \"nt\"", source) and "**extra)" in source:
+                continue
             violations.append(f"{site[0]}:{line}: {name}")
     assert not violations, "Launch through hoard_link.proc or hoard_link._process:\n" + "\n".join(violations)
     assert not permitted, f"Remove obsolete process exceptions: {sorted(permitted)}"

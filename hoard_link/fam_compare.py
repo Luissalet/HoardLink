@@ -2115,6 +2115,8 @@ def _samples(block: Mapping[str, Any]) -> Any:
     import wave
 
     import numpy as np
+
+    from ._process import run_hidden
     if block.get("samples") is not None:
         return np.asarray(block["samples"], np.float32)
     raw, path = block.get("bytes"), block.get("path")
@@ -2149,8 +2151,8 @@ def _samples(block: Mapping[str, Any]) -> Any:
     if not tool:
         return None
     try:
-        done = subprocess.run([*tool, "-v", "error", "-nostdin", "-i", "pipe:0" if raw else str(path), "-ac", "1", "-ar", str(_RATE), "-f", "f32le", "pipe:1"],
-                              input=raw, capture_output=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        done = run_hidden([*tool, "-v", "error", "-nostdin", "-i", "pipe:0" if raw else str(path), "-ac", "1", "-ar", str(_RATE), "-f", "f32le", "pipe:1"],
+                              input=raw, capture_output=True, timeout=120)
     except (OSError, subprocess.SubprocessError):
         return None
     return np.frombuffer(done.stdout, "<f4") if done.returncode == 0 and done.stdout else None

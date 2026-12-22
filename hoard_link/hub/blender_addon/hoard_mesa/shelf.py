@@ -3,6 +3,7 @@ the apps themselves while the Hub is off."""
 
 from __future__ import annotations
 
+import os
 import threading
 import time
 
@@ -215,7 +216,7 @@ def note_scene():
     from . import branch, pieces
     core.remember_link()
     active = bpy.context.view_layer.objects.active if bpy.context.view_layer else None
-    _mine.update(session=core.SESSION, pid=__import__("os").getpid(), blender=bpy.app.version_string, addon=core.VERSION,
+    _mine.update(session=core.SESSION, pid=os.getpid(), blender=bpy.app.version_string, addon=core.VERSION,
                  file=bpy.data.filepath, scene=bpy.context.scene.name, objects=len(bpy.context.scene.objects),
                  active=active.name if active else None, selected=[o.name for o in bpy.context.selected_objects][:50],
                  pieces=[{"uri": u, "revision": p["revision"], "title": p["title"], "edited": p["edited"]} for u, p in pieces.found().items()],

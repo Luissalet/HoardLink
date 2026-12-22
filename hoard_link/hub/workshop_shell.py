@@ -26,8 +26,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
 
+from .._process import run_hidden
+
 HERE = Path(__file__).resolve().parent
-NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 AUTHOR = ("Luissalet", "luissalet@users.noreply.github.com")
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=20", "-o", "StrictHostKeyChecking=accept-new"]
 MARK = "@@taller "
@@ -85,7 +86,7 @@ def one_at_a_time(path: Path, wait_s: float = 600.0) -> Iterator[None]:
 
 
 class Shell:
-    def __init__(self, data_dir: str | os.PathLike, *, run: Callable[..., Any] = subprocess.run, ssh: str = "", home: Optional[Path] = None):
+    def __init__(self, data_dir: str | os.PathLike, *, run: Callable[..., Any] = run_hidden, ssh: str = "", home: Optional[Path] = None):
         self.data, self._run = Path(data_dir), run
         self.folder = self.data / "workshop"
         windows = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "OpenSSH" / "ssh.exe"
@@ -195,7 +196,7 @@ class Shell:
     def _exec(self, args: list[str], *, data: Optional[bytes] = None, timeout: Optional[float] = None, cwd: str = "") -> subprocess.CompletedProcess:
         # ssh inherits the caller's input when it has none of its own, and then sometimes never ends: it always gets a closed one.
         feed = {"input": data} if data is not None else {"stdin": subprocess.DEVNULL}
-        return self._run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, cwd=cwd or None, **({"creationflags": NO_WINDOW} if NO_WINDOW else {}), **feed)
+        return self._run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, cwd=cwd or None, **feed)
 
     def _prelude(self, copy: Optional[dict[str, Any]], env: Optional[dict[str, str]] = None) -> str:
         lines = ['W=${TALLER_ROOT:-$HOME/work}; [ -f "$W/env.sh" ] && . "$W/env.sh"', "export PYTHONIOENCODING=utf-8 LC_ALL=C.UTF-8"]
@@ -278,7 +279,7 @@ class Shell:
         many = " ".join(re.sub(r"(?<!\\)'", "'", self._there(f, copy)) if not re.search(r"[*?]", f) else self._globbed(f, copy) for f in files)
         script = f'{self._prelude(copy)}\nset -- {many}\nfor f in "$@"; do [ -e "$f" ] || {{ echo "$f does not exist" >&2; exit 3; }}; done\nA=(); for f in "$@"; do A+=(-C "$(dirname "$f")" "$(basename "$f")"); done\ntar -chf - "${{A[@]}}"'
         p = self._run([self.ssh, *SSH_OPTIONS, self.spark(spark)["ssh"], "bash -c " + shlex.quote(script)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                      timeout=timeout, **({"creationflags": NO_WINDOW} if NO_WINDOW else {}))
+                      timeout=timeout)
         if p.returncode:
             raise WorkshopError(p.stderr.decode("utf-8", "replace").strip()[-300:] or "the files did not come", "not_found" if p.returncode == 3 else "remote")
         out, target = [], Path(dest)
@@ -441,8 +442,7 @@ class Shell:
 
     def _unpack(self, row: dict[str, Any], part: str, into: Path) -> None:
         script = f'{self._prelude(row)}\ncd {shlex.quote(part)} && tar -cf - .'
-        p = self._run([self.ssh, *SSH_OPTIONS, self.spark(row["spark"])["ssh"], "bash -c " + shlex.quote(script)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                      **({"creationflags": NO_WINDOW} if NO_WINDOW else {}))
+        p = self._run([self.ssh, *SSH_OPTIONS, self.spark(row["spark"])["ssh"], "bash -c " + shlex.quote(script)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if p.returncode:
             raise WorkshopError(f"{part} is not built in {row['copy']}", "not_found")
         with tarfile.open(fileobj=io.BytesIO(p.stdout)) as tar:
