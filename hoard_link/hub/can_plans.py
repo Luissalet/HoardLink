@@ -41,7 +41,7 @@ montar editar montaje cortar edit cut|jugar combate combatir batalla pelear reta
 investigar averiguar informe research investigate report|gastar gasto pagar pago cuentas dinero presupuesto spend expense money budget|
 cocinar receta cenar comer cena comida plato cook recipe dinner|despensa nevera ingredientes pantry|viajar viaje vuelo hotel reserva maleta escapada trip travel flight booking|
 casa hogar mueble habitacion home house room|garantia manual averia warranty|regalar regalo cumpleanos cumple gift present birthday|quedar amigo amiga conocido friend meet|
-web pagina sitio website site page|grabar grabacion record recording|reunion junta llamada meeting call|grafico grafica graficos chart graph plot|tabla hoja excel csv columnas filas spreadsheet table|
+web pagina sitio website site page|correo email mail bandeja mensaje|grabar grabacion record recording|reunion junta llamada meeting call|grafico grafica graficos chart graph plot|tabla hoja excel csv columnas filas spreadsheet table|
 figura miniatura muneco estatuilla personaje figure miniature|maqueta relieve terreno ciudad edificio terrain city|pieza soporte carcasa caja tapa part bracket case|
 mapa plano territorio map|novela libro manuscrito novel book manuscript|capitulo escena chapter scene|cuento relato historia story|cancion musica song music|voz hablar voice speak|
 foto imagen fotografia photo picture image|documento papel pdf word document paper|enlace url link|articulo noticia article|apuntes notas nota note notes|idea ocurrencia|
@@ -80,6 +80,15 @@ for _group in re.split(r"[|\n]", _DOING.strip()):
 for _root, _others in _ALIKE.items():
     for _other in _others:
         ALIKE.setdefault(_root, {}).setdefault(_other, 0.7)
+
+#: Verbs that only say that something is to be made: the word after them says what.
+_MAKING = frozenset(stem(w) for w in """convertir convierte conviertelo pasar pasa pasalo pasala transformar transforma sacar saca preparar prepara preparame mandar manda montar monta crear crea generar genera armar enviar envia
+turn convert transform create build generate prepare send export""".split())
+_MAKING_SAID = frozenset("haz hazme hacer hacerme haga".split())
+#: Everyday orders that name what is to be done with something, in any of their forms.
+_IMPERATIVE = re.compile(r"^(?:imprim|escuch|traduc|resum|transcrib|dibuj|pint|vend|cocin|estudi|comprim|aliger|anim|escul|subtitul|vigil|public|compar|print|listen|translat|summar|transcrib|draw|paint|sell|cook|stud|compress|watch|publish|compare)")
+_MADE = re.compile(r"\b(?:haz(?:me)?|hacer(?:me)?|haga|prepara(?:r|me)?|crea(?:r|me)?|genera(?:r|me)?|monta(?:r|me)?|saca(?:r|me)?|quiero|necesito|querria|dame|make(?: me)?|create|build|generate|i want|i need|give me|get)\s+"
+                   r"(?:una?\s+|unos\s+|unas\s+|el\s+|la\s+|los\s+|las\s+|an?\s+|the\s+|some\s+)?([a-z0-9]+)")
 
 #: Said around what is wanted, never what is wanted.
 EMPTY = STOP | frozenset("""
@@ -126,7 +135,8 @@ def roots_of(text: Any) -> frozenset[str]:
 _DONE = roots_of("imprimir impreso imprimi cocinar comprar compra pagar pago pague cobro escrito vender")
 #: The words of each type, from the vocabulary of the search and from what the type is called.
 _OF_TYPE: dict[str, dict[str, float]] = defaultdict(dict)
-for _root, _types in TYPE_WORDS.items():
+for _word, _types in TYPE_WORDS.items():                              # as they are written; here, their stems
+    _root = _FORMS.get(_word) or stem(_word)
     if _root in _DONE:
         continue
     for _type, _much in _types.items():
@@ -174,6 +184,10 @@ def goal_of(does: str, gives: str, into: bool = False) -> str:
 #: What only some texts hold. A tool that reads one of these out of any text is right when that is what was asked, and a
 #: poor thing to offer with a chapter in hand.
 _HELD_BY_FEW = frozenset(("expense", "deadline", "contact", "product", "recipe", "task", "place", "item", "game", "mesh", "card"))
+
+
+#: Things whose picture is not them: printing the silhouette of the picture of a part is not printing the part.
+_MORE_THAN_A_PICTURE = frozenset(("mesh", "deck", "video", "audio", "table", "document", "page"))
 
 
 def far_fetched(entry: Optional[dict[str, Any]], gives: str) -> bool:
@@ -226,6 +240,7 @@ class Asked:
     at: list[bool] = field(default_factory=list)                      # words said after «en», «al», «con»: where something goes
     latest: bool = False
     url: str = ""
+    verb: bool = False                                                # it begins with what is to be done, and it is not only «make»
     body: str = ""                                                    # the words given to work on: «apunta: comprar pan»
 
 
@@ -248,17 +263,22 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
     quoted = re.search(r"«([^»]{12,})»|“([^”]{12,})”|\"([^\"]{12,})\"", raw)
     if quoted and not asked.body:
         asked.body = next(g for g in quoted.groups() if g)
-    folded = low(spoken)
+    folded = re.sub(r"\b(?:tres dimensiones|three dimensions)\b", "3d", low(spoken))
     asked.latest = bool(_LATEST.search(folded))
     when = read_when(folded, today) if today else None
     folded += "".join(" " + said for pattern, said in _IDIOMS if pattern.search(folded))
-    for word in _BECOMES.findall(folded):
-        asked.into.update(TYPE_WORDS.get(_FORMS.get(word) or stem(word), {}))
+    for word in [*_BECOMES.findall(folded), *_MADE.findall(folded)]:
+        asked.into.update(TYPE_WORDS.get(word, {}))
         if word in FORMATS:
             asked.into.add("format:" + FORMATS[word])
+    ends = WORD.findall(folded)
+    if not asked.into and len(ends) > 1 and ends[-2] not in STOP and (_FORMS.get(ends[0]) or stem(ends[0])) in _MAKING:      # «pásalo audio», as it is heard
+        asked.into.update(TYPE_WORDS.get(ends[-1], {}))
     for word in _FROM.findall(folded):
-        asked.source.update(TYPE_WORDS.get(_FORMS.get(word) or stem(word), {}))
+        asked.source.update(TYPE_WORDS.get(word, {}))
     seen: set[str] = set()
+    first = next((h.group() for h in WORD.finditer(folded) if h.group() not in EMPTY or h.group() in _MAKING_SAID), "")
+    asked.verb = bool(_IMPERATIVE.match(first)) and (_FORMS.get(first) or stem(first)) not in _MAKING
     for hit in WORD.finditer(folded):
         word = hit.group()
         if (word in EMPTY and word not in FORMATS) or len(word) < 2 and not word.isdigit():
@@ -271,7 +291,7 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
             seen.add(root)
             asked.terms.append((word, many))
             asked.at.append(bool(_AT.search(folded[:hit.start()])))
-            asked.lean.append(0.6 if _OF.search(folded[:hit.start()]) else 1.0)
+            asked.lean.append((0.3 if asked.into else 0.6) if root in _MAKING else 0.6 if _OF.search(folded[:hit.start()]) else 1.0)
     return asked
 
 
@@ -288,6 +308,8 @@ class Plan:
     others: list[dict[str, Any]] = field(default_factory=list)
     loose: Optional[dict[str, str]] = None                            # {"url"} or {"text"}
     covers: tuple[float, ...] = ()
+    sure: bool = False                                                # good enough to be the answer
+    missed: tuple[str, ...] = ()                                      # what was said and nothing in it answers
 
 
 def _kind_words(row: dict[str, Any]) -> frozenset[str]:
@@ -442,6 +464,22 @@ class Catalogue:
     def holder(self, row: dict[str, Any]) -> Any:
         return self.reg.holder(row["app"], row["kind"], type_=row["type"], formats=row.get("formats") or ())
 
+    def place(self, text: str) -> str:
+        """The app that is for what a few words say («el correo», «las recetas»), when one stands out; else empty."""
+        asked = read(text)
+        if not asked.terms:
+            return ""
+        many: dict[str, float] = defaultdict(float)
+        for ability in self.order:                                    # how much of what it does is about that
+            many[ability.app] += min(self.answers(ability.words, asked)) >= 0.7
+        holds: dict[str, float] = defaultdict(float)
+        for (app, _), thing in self.reg.kinds.items():                # and whether it keeps things called that
+            bag: dict[str, float] = {}
+            add_words(bag, " ".join(thing["label"].values()), 1.0)
+            holds[app] = max(holds[app], min(self.answers(bag, asked)))
+        scores = sorted(((2 * min(self.answers(bag, asked)) + holds[app] + 0.6 * math.log1p(many.get(app, 0.0)), app) for app, bag in self.about.items()), reverse=True)
+        return scores[0][1] if scores and scores[0][0] >= 0.8 and (len(scores) < 2 or scores[0][0] >= 1.2 * scores[1][0]) else ""
+
     # -- an intention -----------------------------------------------------------------------------------------------------------
     def cover(self, asked: Asked) -> tuple[list[float], dict[int, list[float]]]:
         """The weight of each word asked and, for every ability that answers some, how well it answers each."""
@@ -497,6 +535,10 @@ class Catalogue:
                 act_of[i] = act_of.get(i, 0.0) + 0.45 * close
                 rows.setdefault(i, nothing)
         found: dict[str, Plan] = {}
+        # What it begins with is what is to be done: an ability that does not say so is not it, however well it knows the thing.
+        verb = bool(asked.verb and asked.terms)
+        # What it must become counts when something here gives it.
+        becomes = any(f"format:{g.partition('/')[2]}" in asked.into or fm.split_type(g)[0] in asked.into for a in self.order if (g := str(a.extra.get("gives") or "")))
         held = [(t, self.answers(self.thing_words(t), asked)) for t in things[:14]]
 
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
@@ -505,13 +547,17 @@ class Catalogue:
             score = sum(w * v for w, v in zip(weights, pairs)) / whole + 0.45 * near.get(ability.key, 0.0)
             gives = str(ability.extra.get("gives") or "")
             base = fm.split_type(gives)[0] if gives else ""
-            if base in asked.into or f"format:{gives.partition('/')[2]}" in asked.into:
-                score += 0.14
+            if becomes and (base in asked.into or f"format:{gives.partition('/')[2]}" in asked.into):
+                score += 0.3
+            elif becomes and ability.source == "material":
+                score -= 0.1
             if thing is not None:
                 own = fm.split_type(thing["type"])[0]
                 score += (0.08 if own in asked.source else 0.0) - (0.12 if own in asked.into and base not in asked.into else 0.0)
                 score -= 0.015 * min(place, 12) + (0.10 if guessed else 0.0)
             if route is not None:
+                if route.start.base in _MORE_THAN_A_PICTURE and route.steps[0].takes.startswith("image"):
+                    score -= 0.22                                     # done with a picture of it, not with it
                 score += 0.10 * route.score - 0.05 * (len(route.steps) - 1) - (0.25 if route.blocked else 0.0)
             elif ability.source == "material":
                 score -= 0.12
@@ -525,7 +571,9 @@ class Catalogue:
             if ability.source == "tool":
                 score -= 0.10 + (0.04 if ability.reads else 0.0)
             score += min(0.06, 0.02 * used.get(ability.key, 0))
-            plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs)), found.get(ability.key)
+            sure = score >= (0.62 if ability.source != "tool" else 0.8) and act >= 0.12 and (not verb or (row or rows.get(i) or nothing)[0] >= 0.4 or near.get(ability.key, 0.0) >= 0.5)
+            plan, before = Plan(ability, score, act, thing, into, route, guessed, [], loose, tuple(pairs), sure,
+                                tuple(word for (word, _), value, lean in zip(asked.terms, pairs, asked.lean) if value < 0.3 and lean >= 0.6)), found.get(ability.key)
             if before is None or score > before.score + 1e-9:
                 if before is not None:
                     plan.others = ([before.thing] if before.thing else []) + before.others

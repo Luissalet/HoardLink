@@ -131,7 +131,7 @@ def test_from_the_sentence_to_the_piece(house):
     assert status == 200 and plan["act"] == "convert" and plan["with"]["title"] == "Costa de Valdehierro" and plan["goal"] == "print"
     status, job = http(base + "/api/can/start", {"id": plan["id"], "uri": plan["with"]["uri"]}, headers=ui)
     assert status == 200 and job["id"]
-    done = wait_for(lambda: (lambda c: c if c["state"] == "done" else None)(hub.facet("materials").runner.conversion(job["id"])))
+    done = wait_for(lambda: (lambda c: c if c["state"] == "done" and c["result"] else None)(hub.facet("materials").runner.conversion(job["id"])))
     assert done["result"]["title"] == "Costa en relieve" and len(made) == 1
     assert wait_for(lambda: hub.facet("can").plans("imprimir el mapa de Valdehierro")["plans"][0]["used"] == 1)
 

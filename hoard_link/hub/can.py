@@ -5,6 +5,7 @@
 * ``GET /api/can?uri=hoard://…`` everything that can be done with that thing, grouped by what one gets;
 * ``POST /api/can/start {id, uri?, into?, args?, text?, trial?}`` starts one; with ``trial`` its result waits for
   ``POST /api/can/settle {id, keep}`` and discarding it leaves nothing behind (:mod:`can_trial`);
+* ``POST /api/can/say {text, selected?, rows?}`` what a sentence said out loud asks for, step by step (:mod:`can_say`);
 * ``GET /api/can/news``, ``POST /api/can/news/seen {ids}`` what can be done today and could not yesterday (:mod:`can_news`);
 * ``GET /api/can/all?goal=&q=`` everything there is, to look through.
 
@@ -26,7 +27,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from datetime import date
+from datetime import date, datetime
 from typing import Any, Iterable, Optional
 from urllib.parse import quote
 
@@ -34,9 +35,12 @@ from .. import fam_materials as fm
 from . import dojo
 from .can_plans import GOAL_NAMES, GOALS, Ability, Asked, Catalogue, Plan, add_words, goal_of, read
 from .can_news import News
+from .can_say import DECISIONS, Around, Waits, understand
 from .can_things import rank
 from .can_trial import Trials
+from .core import hosted_module
 from .facets import Facet, Request, deny_anonymous
+from .say_words import Item, Names
 
 logger = logging.getLogger("hoard_hub.can")
 
@@ -46,6 +50,10 @@ WHOLE = 4000              # up to here every thing is weighed; beyond, only thos
 START_S = 8.0
 MAX_Q = 600
 MODE_WORDS = "modo mode ponerme concentrarme empezar trabajar rato start focus work"
+
+
+def _short(name: Any) -> str:
+    return re.sub(r"['’]s Hoard$|\s+Hoard$", "", str(name or ""))
 
 
 class CanFacet(Facet):
@@ -66,6 +74,7 @@ class CanFacet(Facet):
         self._cat: Optional[Catalogue] = None
         self._state: tuple[float, frozenset[str]] = (0.0, frozenset())
         self._tools_rev = 0
+        self._names: tuple[Any, Optional[Names]] = (None, None)
         self._closing = threading.Event()
         self.trials, self.news = Trials(self), News(self)
 
@@ -300,7 +309,7 @@ class CanFacet(Facet):
         out: dict[str, Any] = {
             "id": ability.key, "key": ability.key, "does": ability.does, "goal": ability.goal, "with": self._card(cat, plan.thing), "others": [self._card(cat, t) for t in plan.others],
             "into": self._card(cat, plan.into), "guessed": plan.guessed, "apps": [], "gives": None, "gives_label": None, "time": "seconds", "needs": [], "starts": [], "asks": [],
-            "safety": "safe", "sure": plan.score >= (0.62 if ability.source != "tool" else 0.8) and plan.act >= 0.12, "used": (used or {}).get(re.sub(r"~\d+$", "", ability.key), 0), "score": round(max(0.0, min(1.0, plan.score)), 2)}
+            "safety": "safe", "sure": plan.sure, "missed": list(plan.missed), "used": (used or {}).get(re.sub(r"~\d+$", "", ability.key), 0), "score": round(max(0.0, min(1.0, plan.score)), 2)}
         if plan.route is not None:
             seen = cat.reg.describe(plan.route, self.materials.status)
             out.update(id="route:" + plan.route.id, act="convert", gives=seen["to"], gives_label=seen["to_label"], time=seen["time"], needs=seen["needs"], starts=seen["starts"], asks=seen["asks"],
@@ -462,6 +471,58 @@ class CanFacet(Facet):
             out.append(round(min(1.0, sum(w * a for w, a in zip(asked.lean, answers)) / whole), 3))
         return out
 
+    # -- a sentence said out loud ----------------------------------------------------------------------------------------------------
+    def _called(self, cat: Catalogue) -> Names:
+        """Every thing by what it is called, built again when they change."""
+        row = self.materials.rows("SELECT count(*) AS n, max(updated) AS last, max(rowid) AS top FROM things")[0]
+        key = (row["n"], row["last"], row["top"], cat)
+        if self._names[0] != key:
+            items = []
+            for r in self.materials.rows("SELECT uri, app, kind, type, title, updated FROM things ORDER BY updated DESC LIMIT ?", (WHOLE,)):
+                label = (cat.reg.kinds.get((r["app"], r["kind"])) or {}).get("label") or {}
+                items.append(Item(key=r["uri"], uri=r["uri"], title=r["title"], group="thing", app=r["app"], app_name=_short(cat.reg.names.get(r["app"], r["app"])), type=r["type"], kind=r["kind"],
+                                  also=(*label.values(), *fm.label_of(fm.split_type(r["type"])[0]).values())))
+            self._names = (key, Names(items))
+        return self._names[1]
+
+    def _waiting(self, cat: Catalogue) -> list[Waits]:
+        """What waits for a decision, with the route that takes each answer (facet ``waiting``)."""
+        facet, out = self.hub.facet("waiting"), []
+        for r in facet.rows() if facet is not None else []:
+            ways = {a["id"]: (a["path"], dict(a.get("body") or {})) for a in r.get("actions") or [] if a.get("id") in DECISIONS and not a.get("ask")}
+            if not ways or r.get("kind") == "gate":
+                continue
+            spot = fm.parse_uri(r["uri"]) if r.get("uri") else None
+            label = (cat.reg.kinds.get((spot.app, spot.kind)) or {}).get("label") or {} if spot else {}
+            type_ = str(r.get("type") or (cat.reg.kinds.get((spot.app, spot.kind)) or {}).get("type") or "" if spot else r.get("type") or "")
+            words = [*label.values(), *(fm.label_of(fm.split_type(type_)[0]).values() if fm.is_type(type_) else ())]
+            out.append(Waits(r["id"], r["kind"], str(r.get("title") or ""), r.get("app") or "", _short(r.get("app_name") or r.get("app") or ""), r.get("uri") or "", type_, " ".join(words),
+                             int(r.get("n") or 0) if r["kind"] == "proposal" else 0, float(r.get("at") or 0.0), ways))
+        return out
+
+    def _apps(self) -> list[dict[str, Any]]:
+        inside: dict[str, list[str]] = {}
+        for app in list(self.hub.apps):
+            if host := hosted_module(app):
+                inside.setdefault(host[0], []).append(re.split(r"['’]s Hoard|\s·", app.name)[0])
+        return [{"id": a.id, "name": a.name, "also": inside.get(a.id, [])} for a in list(self.hub.apps) if not hosted_module(a)]
+
+    def say(self, text: str, selected: Iterable[Any] = (), rows: Iterable[dict[str, Any]] = ()) -> dict[str, Any]:
+        """What a sentence asks for, in steps and in its order. It only understands: each step carries the route and the body
+        that do it. ``selected`` are addresses (or things with their address) and ``rows`` what the page in front offers."""
+        started = time.perf_counter()
+        cat, chosen = self.catalogue(), []
+        for one in list(selected or [])[:30]:
+            given = one if isinstance(one, dict) else {"uri": str(one)}
+            row = self.materials.look(given.get("uri")) if given.get("uri") else None
+            chosen.append(self._card(cat, row) if row is not None else {"title": given.get("uri") or "", "app": "", "type": "", **given})
+        modes = self.hub.facet("modes")
+        modes = [{"id": m["id"], "names": tuple(m["name"].values()) if isinstance(m.get("name"), dict) else (str(m.get("name")),)} for m in (modes.list() if modes is not None else [])]
+        around = Around(datetime.now().astimezone(), self._waiting(cat), chosen, self._apps(), modes, self._called(cat), lambda said, uri: self.plans(said, uri=uri, limit=6).get("plans") or [],
+                        [r for r in list(rows or [])[:60] if isinstance(r, dict)], self.rank, cat.place)
+        steps = understand(str(text or "")[:MAX_Q], around)
+        return {"ok": True, "text": " ".join(str(text or "").split()), "steps": steps, "sure": bool(steps) and all(s["sure"] for s in steps), "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+
     # -- doing it ------------------------------------------------------------------------------------------------------------------
     def begin(self, args: dict[str, Any], by: str = "hub") -> dict[str, Any]:
         """Start a plan by its ``id``. Conversions answer as ``/api/materials/convert``; the rest say what was done or what
@@ -505,7 +566,7 @@ class CanFacet(Facet):
         return self.plans(text, uri=uri, limit=req.q_int("limit", 6)) if text else self.with_thing(uri, limit=req.q_int("limit", 60))
 
     def post(self, req: Request) -> Optional[Any]:
-        if req.path not in ("/api/can", "/api/can/start", "/api/can/settle", "/api/can/news", "/api/can/news/seen"):
+        if req.path not in ("/api/can", "/api/can/start", "/api/can/settle", "/api/can/say", "/api/can/news", "/api/can/news/seen"):
             return None
         denied = deny_anonymous(req)
         if denied:
@@ -515,6 +576,10 @@ class CanFacet(Facet):
             if not text and not uri:
                 return {"ok": False, "status": 400, "error": "q or uri is required"}
             return self.plans(text, uri=uri, limit=int(req.body.get("limit") or 6)) if text else self.with_thing(uri)
+        if req.path == "/api/can/say":
+            if not str(req.body.get("text") or "").strip():
+                return {"ok": False, "status": 400, "error": "text is required"}
+            return self.say(req.body["text"], req.body.get("selected") or [], req.body.get("rows") or [])
         if req.path == "/api/can/settle":
             return self.trials.settle(str(req.body.get("id") or ""), req.body.get("keep") is True)
         if req.path == "/api/can/news/seen":
@@ -538,6 +603,11 @@ class CanFacet(Facet):
             {"name": "hub_can_settle", "description": "Keep or discard the result of a trial. Conservar o descartar una prueba. Discarding deletes only what the trial made and says what could not be taken away. "
              "Sinónimos: me lo quedo, quítalo, no me vale.",
              "inputSchema": {"type": "object", "properties": {"id": {"type": "string"}, "keep": {"type": "boolean"}}, "required": ["id", "keep"], "additionalProperties": False}},
+            {"name": "hub_can_say", "description": "What a sentence said out loud asks for, step by step, without doing anything: keep or discard what waits by its name, convert, leave for tonight, open, change mode, "
+             "answer, note, remind, shop. Entender una frase con uno o varios encargos. Each step says if it is sure and carries the route and body that do it. selected are the addresses of what «this» is. "
+             "Sinónimos: interpreta esta orden, qué me está pidiendo, dictado.",
+             "inputSchema": {"type": "object", "properties": {"text": {"type": "string", "maxLength": MAX_Q}, "selected": {"type": "array", "items": {"type": "string"}, "maxItems": 30}}, "required": ["text"],
+                             "additionalProperties": False}, "annotations": {"readOnlyHint": True}},
             {"name": "hub_news", "description": "What the house can do today that it could not do before, what touches the person first, with one of his things to try it. Qué hay de nuevo. "
              "Sinónimos: novedades, qué sabe hacer ahora, qué ha cambiado.",
              "inputSchema": {"type": "object", "properties": {"q": {"type": "string"}, "all": {"type": "boolean"}, "limit": {"type": "integer", "minimum": 1, "maximum": 200}}, "additionalProperties": False},
@@ -554,5 +624,5 @@ class CanFacet(Facet):
             if not text and not uri:
                 return {"ok": False, "error": "q or uri is required"}
             return self.plans(text, uri=uri, limit=int(a.get("limit") or 6)) if text else self.with_thing(uri, limit=int(a.get("limit") or 60))
-        return {"hub_can": can, "hub_can_start": lambda a: self.begin(a, by="agent"), "hub_can_settle": lambda a: self.trials.settle(str(a.get("id") or ""), a.get("keep") is True),
+        return {"hub_can": can, "hub_can_say": lambda a: self.say(a.get("text") or "", a.get("selected") or []), "hub_can_start": lambda a: self.begin(a, by="agent"), "hub_can_settle": lambda a: self.trials.settle(str(a.get("id") or ""), a.get("keep") is True),
                 "hub_news": lambda a: self.news.rows(q=str(a.get("q") or "").strip(), all_=a.get("all") is True, limit=int(a.get("limit") or 6)), "hub_news_add": self.news.add}

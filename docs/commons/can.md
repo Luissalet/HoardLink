@@ -1,7 +1,8 @@
 # What can I do
 
 From a sentence, from a thing, and what is new. The Hub answers; no app writes code for it and no model is called. Facet
-`can` (`hoard_link/hub/can.py`), with the search in `can_plans.py`, trials in `can_trial.py` and news in `can_news.py`.
+`can` (`hoard_link/hub/can.py`), with the search in `can_plans.py`, sentences said out loud in `can_say.py`, trials in
+`can_trial.py` and news in `can_news.py`.
 
 ## Where the answers come from
 
@@ -46,7 +47,25 @@ Inside the Hub: `hub.facet("can").plans(text, uri="", limit=6)`, `.with_thing(ur
 `.rank(text, options) -> [0..1]`, for whoever has its own list of what can be done at a point (`{title, does, type, app}`).
 A facet adds its own with `can_do() -> [{id, does: {es, en}, words?, goal?, url?, asks?}]` and `can_start(id, args)`.
 
-Tools: `hub_can`, `hub_can_start`, `hub_can_settle`, `hub_news`, `hub_news_add`.
+Tools: `hub_can`, `hub_can_start`, `hub_can_settle`, `hub_can_say`, `hub_news`, `hub_news_add`.
+
+## A sentence said out loud
+
+`POST /api/can/say {text, selected?, rows?}` (`hub.facet("can").say(text, selected=(), rows=())`, tool `hub_can_say`) takes a
+sentence with one or several orders and answers what each one is. It only understands: nothing is started.
+
+```json
+{"ok": true, "sure": true, "steps": [
+  {"do": "discard", "does": {"es": "Descartar Carcasa del sensor", "en": "Discard Carcasa del sensor"}, "with": {"id": "night:p_3f0c", "title": "Carcasa del sensor", "uri": "hoard://vulcan/model/9"},
+   "others": [], "sure": true, "changes_data": true, "reason": "es demasiado gruesa", "start": {"path": "/api/night/deliveries/p_3f0c/decide", "body": {"decision": "discard", "reason": "es demasiado gruesa"}}}]}
+```
+
+- `do`: `keep`, `discard`, `continue` (what waits, from `/api/waiting`; with `changes: [1, 2]` or `rest: true` for some of them), `undo`, `convert` (`to`, `plan`), `night`, `tray`,
+  `tray_clear`, `look`, `open`, `mode`, `note`, `remind` (`at`, or `before` when it is counted from the date of a thing), `shopping` (`items`), `answer` (`about`: due, agenda, pending, working,
+  night, parcels, changes, tray, when, help; `when: {from, to, name, part?}`), `ask` (Faustus, with `text`), `row` (one of `rows`, what the page offers) and `missing` (`name`: nothing that waits is called that).
+- `start` is what does it. Without it, whoever asked shows it or asks which. `sure: false` means ask first: `others` are the ones it could also be.
+- «esto», «lo» are `selected` (addresses, or things with their `uri`). What was said after the first order without a verb of its own takes the one before.
+- Names are compared as they sound (`say_words.py`), so «Fidias» and «la cacasa» are found. When the one to be left out («todo menos…») is not found, nothing is kept or discarded.
 
 ## Telling something new
 
