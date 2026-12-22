@@ -49,6 +49,7 @@ El vocabulario es cerrado. Un material se escribe `tipo` o `tipo/formato` (`mesh
 | `recipe` | receta o menú | `json`, `markdown` |
 | `game` | juego, partida, combate | `json` |
 | `card` | tarjeta de estudio | `json`, `csv` |
+| `miniapp` | aplicación pequeña de una página | `html` |
 | `model` | modelo de IA, entrenamiento, evaluación | `json`, `safetensors`, `gguf` |
 | `data` | datos sueltos que no son nada de lo anterior | `json`, `zip` |
 

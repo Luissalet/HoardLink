@@ -247,7 +247,7 @@ def test_a_document_says_the_page_and_does_not_mind_where_lines_break():
     if shutil.which("node"):
         script = f"""import {{ compare, plain }} from {json.dumps((JS_DIR / "compare.js").as_uri())}; const r = compare({json.dumps(a)}, {json.dumps(b)});
           console.log(JSON.stringify([plain(r), r.changes.map((c) => c.boxes), r.parts[0].plan.sheets]));"""
-        node, boxes, sheets = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        node, boxes, sheets = json.loads(subprocess.run(["node", "--input-type=module", "-"], input=script, capture_output=True, text=True, encoding="utf-8", check=True).stdout)     # too long for a command line on Windows
         assert node == json.loads(json.dumps(got)) and sheets[:3] == [[0, 0], [1, 1], [2, 2]]
         assert boxes[0][0] == [] and boxes[0][1][0][0] == 0 and len(boxes[2][1]) == 1 and boxes[2][1][0][3] - boxes[2][1][0][1] < 0.12       # the word, not its line
     assert fc.compare({"as": "document", "src": "a"}, {"as": "document", "src": "b"})["unknown"]

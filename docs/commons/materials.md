@@ -54,6 +54,7 @@ The vocabulary is closed. A material is written `type` or `type/format` (`mesh`,
 | `recipe` | recipe or menu | `json`, `markdown` |
 | `game` | game, match, encounter | `json` |
 | `card` | study card | `json`, `csv` |
+| `miniapp` | small app of one page | `html` |
 | `model` | AI model, training run, evaluation | `json`, `safetensors`, `gguf` |
 | `data` | loose data that is none of the above | `json`, `zip` |
 

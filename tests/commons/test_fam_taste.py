@@ -84,6 +84,7 @@ def test_a_normal_write_as_a_proposal_hears_it_too(hub, app):
 def test_without_a_hub_nothing_changes(app, monkeypatch):
     p, _docs, _clock, _sent = app
     monkeypatch.setitem(family._state, "app", "demo")
+    monkeypatch.setitem(family._state, "enabled", True)
     monkeypatch.setattr(family, "_hub", lambda: "http://127.0.0.1:9")
     monkeypatch.setattr(fam_taste, "_quiet_until", 0.0)
     made = p.call_tool("proposal_open", {"uri": "hoard://demo/page/1", "request": "x", "changes": [{"path": "title", "after": "Dos"}]})
@@ -205,7 +206,7 @@ p.close(); console.log("ok");
 
 def test_the_same_in_node(hub, tmp_path):
     script = tmp_path / "t.mjs"
-    script.write_text(SCRIPT % {"dir": JS_DIR.as_posix()}, encoding="utf-8")
+    script.write_text(SCRIPT % {"dir": JS_DIR.as_uri()}, encoding="utf-8")
     data = tmp_path / "data"
     data.mkdir()
     (data / "mcp-token").write_text("t", encoding="utf-8")

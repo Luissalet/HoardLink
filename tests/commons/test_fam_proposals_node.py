@@ -244,7 +244,7 @@ p.kind("month", { load: (id) => (id === "12" ? doc : null), apply: () => undefin
 const uri = "hoard://demo/month/12";
 console.log(JSON.stringify([await p.callTool("proposal_document", { uri }), await p.callTool("proposal_document", { uri, path: "rows", limit: 1 }),
   await p.read(uri, "rows/1/amount"), await p.read("hoard://demo/month/13").catch((e) => e.code)]));
-""" % JS_DIR.as_posix(), encoding="utf-8")
+""" % JS_DIR.as_uri(), encoding="utf-8")
     done = subprocess.run([node(), "--no-warnings", str(script), str(tmp_path / "d")], capture_output=True, text=True, encoding="utf-8", timeout=60)
     assert done.returncode == 0, done.stderr
     outline, page, value, missing = json.loads(done.stdout)
