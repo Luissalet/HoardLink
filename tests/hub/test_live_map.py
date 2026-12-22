@@ -221,6 +221,8 @@ def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn
     assert [(t["id"], t["who"], t["x"], t["state"], t.get("position")) for t in turns] == [("b", "you", "Una carta", "running", None), ("c", "kafka", "Leer un papel", "queued", 1)]
     assert facet.stop_run("c")["stopped"] and asked[-1] == ("POST", "/api/chat/stop/c", "r7") and not facet.stop_run("../x")["ok"]
     assert [t["id"] for t in facet.build()["turns"]] == ["b"]          # the list Faustus gave a moment ago still had it
+    shot = facet.build()
+    assert facet.say({**shot, "turns": [{**turns[1]}]})["es"].startswith("1 conversación espera a Faustus")          # waiting is not being at rest
 
 
 def test_a_conversion_shows_on_its_way_and_where_it_came_from(family):  # noqa: F811

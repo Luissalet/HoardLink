@@ -1007,6 +1007,9 @@ class LiveMapFacet(Facet):
             who = [t["who"] for t in shot["turns"] if t.get("state") != "queued"]
             if who:
                 parts.append(("Faustus " if es else "Faustus is ") + self._works_for(who, lang))
+            elif shot["turns"]:
+                n = len(shot["turns"])
+                parts.append(f"{n} {'conversaciones esperan' if n > 1 else 'conversación espera'} a Faustus" if es else f"{n} conversation{'s wait' if n > 1 else ' waits'} for Faustus")
             busy = []
             for app_id, p in shot["places"].items():
                 if app_id in ("faustus", "hub"):
