@@ -262,6 +262,10 @@ def test_what_was_chosen_after_a_sentence_goes_first_the_next_time(house):
     assert again[0]["key"] == "book:atlas_open" and again[0]["sure"] is True and "book:map_check" in [p["key"] for p in again]
     assert can.plans("imprimir el mapa de Valdehierro")["plans"][0]["act"] == "convert"
     assert can.chose("repasar el mapa", "book:gone")["kept"] is False
+    (one,) = can.learned()                                            # it is seen where everything learnt is, and forgotten there
+    assert one["cases"] == 1 and one["text"]["es"] == "«repasar el mapa de Valdehierro»: abrir el atlas de mapas"
+    assert http(house[1] + one["forget"]["path"], one["forget"]["body"], headers=ui_headers(house[0]))[0] == 200 and can.learned() == []
+    assert can.plans("repasar el mapa de Valdehierro")["plans"][0]["key"] == "book:map_check"
 
 
 def test_the_plumbing_every_app_has_is_not_something_to_do(house):

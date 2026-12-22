@@ -28,7 +28,7 @@ goes to a tool that reads, through Faustus, and not to a conversion.
 | `POST /api/can {q, uri?, limit?}` (also `GET /api/can?q=`) | the ways to do what a sentence says, best first, with the person's things already in them |
 | `GET /api/can?uri=hoard://…` | everything that can be done with a thing, in groups by what one gets |
 | `POST /api/can/start {id, uri?, into?, args?, text?, trial?}` | starts a plan; conversions answer as `/api/materials/convert` |
-| `POST /api/can/chose {q, key}` | what was started after a sentence: said again, or said of another thing, it goes first |
+| `POST /api/can/chose {q, key}` | what was started after a sentence: said again, or said of another thing, it goes first. `{forget: n}` takes one back (`learned()` lists them) |
 | `POST /api/can/settle {id, keep}` | keeps or discards the result of a trial |
 | `GET /api/can/trials` | trials that wait for a decision |
 | `GET /api/can/news?q=&all=&limit=`, `POST /api/can/news/seen {ids}`, `POST /api/can/news` | what is new, what has been looked at, and telling something new |

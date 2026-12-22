@@ -70,7 +70,7 @@ class CanFacet(Facet):
             PRAGMA journal_mode=WAL;
             CREATE TABLE IF NOT EXISTS tools (app TEXT PRIMARY KEY, body TEXT NOT NULL, seen REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS kept (key TEXT PRIMARY KEY, body TEXT NOT NULL, seen REAL NOT NULL);
-            CREATE TABLE IF NOT EXISTS chosen (words TEXT NOT NULL, about TEXT NOT NULL, key TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(words, about));
+            CREATE TABLE IF NOT EXISTS after_saying (words TEXT NOT NULL, about TEXT NOT NULL, key TEXT NOT NULL, at REAL NOT NULL, said TEXT NOT NULL, times INTEGER NOT NULL, PRIMARY KEY(words, about));
         """)
         self._db.commit()
         self._built: tuple[Any, ...] = ()
@@ -405,15 +405,24 @@ class CanFacet(Facet):
         words, about = self._asked_for(asked, self.named(cat, asked) if asked.terms else [])
         if key not in cat.abilities or not words:
             return {"ok": True, "kept": False}
-        self._write("INSERT OR REPLACE INTO chosen(words, about, key, at) VALUES(?,?,?,?)", (" ".join(words), about, key, time.time()))
-        self._write("DELETE FROM chosen WHERE at < (SELECT min(at) FROM (SELECT at FROM chosen ORDER BY at DESC LIMIT 500))")
+        self._write("INSERT INTO after_saying(words, about, key, at, said, times) VALUES(?,?,?,?,?,1) ON CONFLICT(words, about) DO UPDATE SET "
+                    "times=CASE WHEN key=excluded.key THEN times+1 ELSE 1 END, key=excluded.key, at=excluded.at, said=excluded.said", (" ".join(words), about, key, time.time(), asked.text[:200]))
+        self._write("DELETE FROM after_saying WHERE at < (SELECT min(at) FROM (SELECT at FROM after_saying ORDER BY at DESC LIMIT 500))")
         return {"ok": True, "kept": True}
+
+    def learned(self) -> list[dict[str, Any]]:
+        """What has been learnt here, for the page that shows it all together: ``[{id, text, cases, forget}]``."""
+        cat = self.catalogue()
+        rows = self._rows("SELECT rowid, key, said, times FROM after_saying ORDER BY at DESC LIMIT 60")
+        return [{"id": f"said:{n}", "cases": times, "forget": {"path": "/api/can/chose", "body": {"forget": n}},
+                 "text": {"es": f"«{said}»: {does['es'][:1].lower()}{does['es'][1:]}", "en": f"“{said}”: {does['en'][:1].lower()}{does['en'][1:]}"}}
+                for n, key, said, times in rows if (does := getattr(cat.abilities.get(key), "does", None))]
 
     def _chosen(self, asked: Any, things: list[dict[str, Any]]) -> dict[str, float]:
         """What was started the other times something like this was said, with how much alike it was."""
         words, about = self._asked_for(asked, things)
         out: dict[str, float] = {}
-        for said, kind, key in self._rows("SELECT words, about, key FROM chosen ORDER BY at DESC LIMIT 500") if words else ():
+        for said, kind, key in self._rows("SELECT words, about, key FROM after_saying ORDER BY at DESC LIMIT 500") if words else ():
             before = set(said.split())
             alike = len(before & set(words)) / len(before | set(words)) * (1.0 if kind == about else 0.8)
             if alike >= 0.6 and key not in out and alike > 0.85 * max(out.values(), default=0.0):
@@ -697,6 +706,9 @@ class CanFacet(Facet):
                 return {"ok": False, "status": 400, "error": "q or uri is required"}
             return self.plans(text, uri=uri, limit=int(req.body.get("limit") or 6)) if text else self.with_thing(uri)
         if req.path == "/api/can/chose":
+            if isinstance(req.body.get("forget"), int):
+                self._write("DELETE FROM after_saying WHERE rowid=?", (req.body["forget"],))
+                return {"ok": True}
             return self.chose(str(req.body.get("q") or ""), str(req.body.get("key") or ""))
         if req.path == "/api/can/say":
             if not str(req.body.get("text") or "").strip():
