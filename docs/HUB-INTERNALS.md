@@ -144,7 +144,7 @@ per-app start lock: the central memory, the family service owners, apps named in
 apps declaring `"service": true` first, then the rest, three at a time, each with a health wait and one retry. One
 failure never blocks the others. Hosted apps (`x-family.absorbed_by`) bring back their host; placed apps,
 `auto_start: false` apps, window apps and `apps.never_restore` are skipped. `hub.json` `apps.restore_on_start`
-(`on`/`off`) is the switch on the Applications page. The report (`data/app-restore-last.json`) is read with
+(`on`/`off`) is the switch behind «…» on the Applications page. The report (`data/app-restore-last.json`) is read with
 `hub_restore_status` or `GET /api/app-restore`; `hub_restore_apps` or `POST /api/app-restore` (`only_failed`,
 `wait`) runs a pass on demand, idempotently. Each pass emits `hub.apps.restored`. On Windows apps start with
 `CREATE_NO_WINDOW` and try to leave the Hub's job object (`CREATE_BREAKAWAY_FROM_JOB`) so they outlive a Hub
@@ -159,6 +159,14 @@ purchases, web and the central memory panel use this mechanism.
 Clients can request a small app icon with `GET /api/apps/<id>/icon?size=64`
 or `size=128`. The latter is shared by the Hub's cards and lists. The Hub
 revalidates thumbnails by icon revision. Omitting `size` returns the original.
+
+The Applications page keeps next to its title the quick actions and «…»
+(`ui/apps_more.js`): start all, stop all, read the folders again, yesterday's
+versions, restore at startup, the last restore, and restart or stop the Hub.
+Stopping everything asks first, whoever presses it (`window.hubBatch`), and so
+do the two of the Hub: stopped, it is gone from the phone too and only starts
+from the PC. The line of the last restore shows by itself only while it runs or
+when some app did not start.
 
 The Hub page groups its sidebar in three sections and puts each page's actions
 next to its title. Ctrl+K (⌘K) opens a command palette that goes to any page,

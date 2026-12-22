@@ -2,7 +2,8 @@
 
 ## Server controls
 
-In Applications, confirm **Restart Hub** or **Stop Hub**. Only the headless server offers these controls.
+In Applications, «…» has **Restart Hub** and **Stop Hub**; both ask first. A stopped Hub is gone from the phone too and only starts
+from the PC. Only the headless server offers these controls.
 The Hub session or its own bearer token can read `GET /api/hub-lifecycle` and post
 `{"action":"restart"}` or `{"action":"stop"}` there. Busy servers refuse the request.
 An acknowledgement means the request was accepted. Check for a new `generation`

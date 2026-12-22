@@ -1,6 +1,10 @@
 # Order sources and job ownership
 
-In **Orders → New order → Source dossier**, choose a Drucker engagement, a Writer project and chapter, or a Coase
+A new order asks for one thing: what is wanted. The rest is under **More details**, whose line says what it is now: the project,
+deliverables, folder, audience and constraints of the last order are there already (kept in this browser); the title, what must
+not be lost and the materials start empty.
+
+In **Orders → New order → More details → Source dossier**, choose a Drucker engagement, a Writer project and chapter, or a Coase
 company dossier. The reader uses the app's existing bridge, with the app running and the relevant module enabled.
 It leaves the app's record in place. **Dossier file** also accepts saved JSON results from those source tools,
 including Coase's backend evidence packet. File selection works with the source app closed. Both paths use the
