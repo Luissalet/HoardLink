@@ -3,7 +3,8 @@
 Two versions of a thing, one against the other: what changed as data, in one line, and on screen, piece by piece. No model is called: everything
 is counted. Code: `hoard_link/fam_compare.py` (Python), `hoard_link/ui/compare.js` (Node and browser; both run `tests/vectors/compare.json`),
 `compare-view.js` (`<hoard-compare>`), `compare-mesh.js` and `compare-solid.js` (3D), `compare-slides.js` (decks and albums), `compare-sound.js` and
-`compare-wave.js` (sound), `compare-pages.js` (documents), `hoard_link/hub/compare.py` and `compare_pages.py` (the Hub). `hoard_link/ui/` is
+`compare-wave.js` (sound), `compare-pages.js` (documents), `compare-film.js` (videos), `hoard_link/hub/compare.py`, `compare_pages.py` and
+`compare_film.py` (the Hub). `hoard_link/ui/` is
 canonical; `js/hoard-commons/` holds the copies (`scripts/sync_vendored.py`).
 
 ## In a page
@@ -29,12 +30,12 @@ records, any object, or `null` (there was nothing).
 | `before`, `after` | addresses. `?revision=…` is that version; `?at=<ISO date>`, the one of that moment |
 | `before-label`, `after-label` | «18:00», "Draft 3" |
 | `choose` | lets the person choose, change by change, what stays (everything starts kept) |
-| `view` | `together`, `sides` (text); `sides`, `page`, `text` (document); `curtain`, `blink`, `difference`, `sides` (picture); `distance`, `blink`, `sides` (solid) |
+| `view` | `together`, `sides` (text); `sides`, `page`, `text` (document); `sides`, `curtain`, `one` (video); `curtain`, `blink`, `difference`, `sides` (picture); `distance`, `blink`, `sides` (solid) |
 | `bare`, `fill` | without the bar of the summary; as tall as its box, scrolling inside |
 
 Events: `hoard-compare` `{result, error?}`, `hoard-compare-go` `{change}`, `hoard-compare-choose` `{kept, discarded, merged}`. Members: `result`,
 `merged`, `next()`, `previous()`, `go(id)`, `keep(ids | 'all')`, `discard(ids | 'all')`. Keys, with the focus inside: J and K go through the changes, A keeps,
-X discards (as in the proposals), the arrows move the curtain or turn the solid, `+ - 0` zoom. In a sound, Space plays and B goes to the other one at the same moment; in a
+X discards (as in the proposals), the arrows move the curtain or turn the solid, `+ - 0` zoom. In a sound or a video, Space plays and B goes to the other one at the same moment; in a
 document page by page, B shows the page of before in its place.
 
 `glance` (also exported by `compare.js`) gives a text as one line, with what did not change cut when it is long, and the rest as one line per change.
@@ -71,7 +72,7 @@ import { compare, merge, plain } from './hoard-commons/compare.js';       // pla
   Solid: `width depth height weight volume closed turned place` (`box` in millimetres, `delta`: more than zero sticks out). Code: `lines indent`.
   Deck or album: `picture`, with `pair: [before, now]` (−1: it was not there). Sound: `stretch pause level length`, with `at: [[from, to], [from, to]]` in
   seconds of each. Document: those of a text, with `pages: [before, now]` (from 1; 0: none), `picture` and `layout` (the same text, laid out in another way).
-  Objects: `field item`; `minor: true` is a saving date and the like, which the summary leaves out.
+  Video: `shot length tone picture`, with `pair` as in a deck and `at` as in a sound, and what the sound says apart from the cuts. Objects: `field item`; `minor: true` is a saving date and the like, which the summary leaves out.
 - `names` calls the fields of an object: `{"eyes": "Ojos"}` or `{"eyes": {"es": …, "en": …}}`. The usual ones have a name already.
 - `unknown: true`: it cannot compare the inside; the page shows the two and says so. `parts[n].partial`: only the beginning of a side came.
 - Texts are cut where the proposals cut them (`sentences` of `fam_proposals`), joining the passages of one sentence («El Sr. Ortiz»).
@@ -91,6 +92,10 @@ A document is compared by its text, and each change is marked on the page. The H
 numbers stay out, a word cut at the end of a line is one word and a paragraph that goes on in the next page is one paragraph, so another font or margin is
 not a change of every line. `GET /api/compare/sheets?src=` (text, words with their boxes, pictures) and `GET /api/compare/page?src=&n=&w=` (a page drawn)
 take in `src` the address a preview gives for the file.
+
+Two videos are compared shot by shot: a shot that lasts less is found inside the one of before, so both play at the same moment of it.
+`GET /api/compare/film?before=&after=` reads a few small frames a second and the sound with ffmpeg; without it, or when a file is not one the Hub serves,
+the two are shown and nothing is claimed.
 
 ## Earlier versions
 

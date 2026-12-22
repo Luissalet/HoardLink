@@ -2500,6 +2500,8 @@ def _compare_blocks(x: Any, y: Any, names: Mapping[str, Any], deck: bool = False
         got = _compare_audio(x, y)
     elif kind == "document":
         got = _compare_document(x, y)
+    elif kind == "video" and y.get("against"):                             # measured apart: hub/compare_film.py
+        got = {"plan": {}, **{k: y["against"][k] for k in ("changes", "clauses", "measures")}}
     elif kind == "mesh":
         got = _compare_mesh(x, y)
     elif kind == "json":

@@ -5,7 +5,8 @@
 answer, a table, a list of records or any object. The arithmetic is in :mod:`hoard_link.fam_compare`; here the sides are
 fetched: their previews whole, the bytes of their pictures, meshes and sounds, and the pages of their documents. The page paints it with
 ``<hoard-compare>``, which asks for the pages of a document here: ``GET /api/compare/sheets?src=`` (text, words with their boxes and pictures) and
-``GET /api/compare/page?src=&n=&w=`` (a page drawn), where ``src`` is the address a preview gives for the file.
+``GET /api/compare/page?src=&n=&w=`` (a page drawn), and for what two videos have in common: ``GET /api/compare/film?before=&after=`` (shots, pairs
+and changes). ``src``, ``before`` and ``after`` are there the address a preview gives for the file.
 """
 
 from __future__ import annotations
@@ -18,11 +19,11 @@ from typing import Any, Optional
 from urllib.parse import parse_qs, urlsplit
 
 from .. import fam_compare
-from . import compare_pages
+from . import compare_film, compare_pages
 from .facets import Facet, Reply, Request, deny_anonymous
 
 MAX_LIMIT = 5000
-FILES = ("image", "mesh", "audio", "document")   # blocks whose file is read to compare it
+FILES = ("image", "mesh", "audio", "document", "video")   # blocks whose file is read to compare it
 SHORT = 400
 KEEP_FILES, KEEP_S = 6, 600.0        # documents in the hand while somebody looks at them
 
@@ -32,7 +33,8 @@ class CompareFacet(Facet):
 
     def __init__(self, hub: Any) -> None:
         super().__init__(hub)
-        self._lock = threading.Lock()
+        self._lock, self._reading = threading.Lock(), threading.Lock()
+        self._told: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._files: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
         self._sheets: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._drawn: OrderedDict[tuple[str, int, int], tuple[bytes, str]] = OrderedDict()
@@ -71,6 +73,41 @@ class CompareFacet(Facet):
             return {**block, "sheets": self.sheets(body)}
         except (compare_pages.Unreadable, ImportError):
             return block
+
+    # -- the shots of two videos -------------------------------------------------------------------------------------------------------
+    def film(self, a: bytes, b: bytes) -> dict[str, Any]:
+        key = hashlib.sha1(a).hexdigest() + hashlib.sha1(b).hexdigest()
+        with self._lock:
+            known = self._told.get(key)
+        if known is None:
+            with self._reading:                                      # one at a time: it takes the machine for a while
+                known = compare_film.compare_films(*(compare_film.read_film(v) for v in (a, b)))
+            with self._lock:
+                self._told[key] = known
+                while len(self._told) > KEEP_FILES:
+                    self._told.popitem(last=False)
+        return known
+
+    def _films(self, before: Any, after: Any) -> None:
+        """What only two videos together say, in the block of the second."""
+        rows = [[b for b in side.get("blocks") or [] if b.get("as") == "video" and b.get("bytes")] if isinstance(side, dict) and isinstance(side.get("blocks"), list) else [] for side in (before, after)]
+        for x, y in zip(*rows):
+            try:
+                y["against"] = self.film(x["bytes"], y["bytes"])
+            except (compare_film.Unreadable, ImportError):
+                pass
+
+    def _video(self, req: Request) -> Any:
+        materials = self.hub.facet("materials")
+        files = [self._bytes(materials, req.q(k)) if materials is not None else None for k in ("before", "after")]
+        if not files[0] or not files[1]:
+            return {"ok": False, "status": 404, "error": "that file is not there"}
+        try:
+            return {"ok": True, **self.film(*files)}
+        except compare_film.Unreadable as exc:
+            return {"ok": False, "status": 415, "error": str(exc)}
+        except ImportError:
+            return {"ok": False, "status": 501, "error": "ffmpeg is not installed"}
 
     # -- the pages of a document ------------------------------------------------------------------------------------------------------
     def sheets(self, body: bytes) -> dict[str, Any]:
@@ -134,6 +171,7 @@ class CompareFacet(Facet):
             sides = [self.side(before), self.side(after)]
         except LookupError as exc:
             return {"ok": False, "status": 404, "error": str(exc)}
+        self._films(*sides)
         result = fam_compare.compare(*sides, names=names if isinstance(names, dict) else None)
         return {"ok": True, **(fam_compare.limited(result, max(1, min(MAX_LIMIT, limit))) if limit else result)}
 
@@ -141,6 +179,8 @@ class CompareFacet(Facet):
     def get(self, req: Request) -> Optional[Any]:
         if req.path in ("/api/compare/sheets", "/api/compare/page"):
             return deny_anonymous(req) or self._document(req)
+        if req.path == "/api/compare/film":
+            return deny_anonymous(req) or self._video(req)
         if req.path != "/api/compare":
             return None
         return deny_anonymous(req) or self._asked({"before": req.q("before"), "after": req.q("after"), "limit": req.q_int("limit")})
@@ -161,7 +201,8 @@ class CompareFacet(Facet):
         side = {"description": "An address (hoard://<app>/<kind>/<id>, with ?revision=<r> or ?at=<ISO date> for an earlier version), a text, a table {columns, rows}, a list of records or any object."}
         return [{"name": "hub_compare", "annotations": {"readOnlyHint": True},
                  "description": "What changed between two versions of a thing, or between two things / qué ha cambiado entre dos versiones.\nTexts by sentence and word (what moved is a move), "
-                                "tables by cell and formula with rows followed when they move, pictures (how much and where), solids (sizes, volume), objects by field. A one-line summary "
+                                "tables by cell and formula with rows followed when they move, pictures (how much and where), decks slide by slide, documents with the page, "
+                                "sounds and videos with their seconds, solids (sizes, volume), objects by field. A one-line summary "
                                 "with figures and each change with its place, before and after. hub_thing_versions lists the earlier versions kept. Long values are cut at 400 characters. "
                                 "Keywords: comparar, diferencia, antes y después, versiones, diff.",
                  "inputSchema": {"type": "object", "additionalProperties": False, "required": ["before", "after"], "properties": {

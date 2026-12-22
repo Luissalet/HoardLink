@@ -12,12 +12,12 @@ import { kit, paint, parse, previewOf, styled } from './gestures.js';
 const { el, icon, lang, reduced, shade, windowed } = kit;
 
 const TEXT = {
-  es: { before: 'Antes', after: 'Después', together: 'Juntos', sides: 'Lado a lado', page: 'Una página', text: 'Solo el texto', curtain: 'Cortina', blink: 'Parpadeo', difference: 'Diferencia', distance: 'Distancia', of: (a, b) => `${a} de ${b}`, next: 'Siguiente cambio', previous: 'Cambio anterior',
+  es: { before: 'Antes', after: 'Después', together: 'Juntos', sides: 'Lado a lado', page: 'Una página', one: 'Uno a uno', text: 'Solo el texto', curtain: 'Cortina', blink: 'Parpadeo', difference: 'Diferencia', distance: 'Distancia', of: (a, b) => `${a} de ${b}`, next: 'Siguiente cambio', previous: 'Cambio anterior',
     all: 'Ver todo', only: 'Solo los cambios', loading: 'Comparando', down: 'pasa más abajo', up: 'pasa más arriba', above: 'estaba más arriba', below: 'estaba más abajo', was: (n) => `estaba en la fila ${n}`, field: 'Dato', keep: 'Conservar', discard: 'Descartar',
     keepAll: 'Conservar todo', discardAll: 'Descartar todo', apply: 'Conservar lo elegido', staying: (a, b) => `Se conservan ${a} de ${b}`, lost: 'Esa versión ya no está guardada', gone: 'Ya no existe', failed: 'No se pudo abrir', empty: 'vacío', change: 'Cambio', compare: 'Comparar',
     close: 'Cerrar', split: 'Aquí se parte', joined: 'Aquí se unía', dont: 'No sé comparar esto por dentro. Estas son las dos.', partial: 'Solo está comparado el principio.', none: 'No había nada', now: 'Ya no está', unkept: 'El fichero de entonces no se guardó',
     same: { paragraph: (n) => (n === 1 ? '1 párrafo igual' : `${n} párrafos iguales`), row: (n) => (n === 1 ? '1 fila igual' : `${n} filas iguales`), line: (n) => (n === 1 ? '1 línea igual' : `${n} líneas iguales`), page: (n) => (n === 1 ? '1 página igual' : `${n} páginas iguales`) } },
-  en: { before: 'Before', after: 'After', together: 'Together', sides: 'Side by side', page: 'One page', text: 'Text only', curtain: 'Curtain', blink: 'Blink', difference: 'Difference', distance: 'Distance', of: (a, b) => `${a} of ${b}`, next: 'Next change', previous: 'Previous change',
+  en: { before: 'Before', after: 'After', together: 'Together', sides: 'Side by side', page: 'One page', one: 'One by one', text: 'Text only', curtain: 'Curtain', blink: 'Blink', difference: 'Difference', distance: 'Distance', of: (a, b) => `${a} of ${b}`, next: 'Next change', previous: 'Previous change',
     all: 'Show all', only: 'Changes only', loading: 'Comparing', down: 'moves further down', up: 'moves further up', above: 'was further up', below: 'was further down', was: (n) => `was in row ${n}`, field: 'Field', keep: 'Keep', discard: 'Discard',
     keepAll: 'Keep all', discardAll: 'Discard all', apply: 'Keep what I chose', staying: (a, b) => `Keeping ${a} of ${b}`, lost: 'That version is no longer kept', gone: 'It no longer exists', failed: 'It could not be opened', empty: 'empty', change: 'Change', compare: 'Compare',
     close: 'Close', split: 'Split here', joined: 'Joined here', dont: 'I cannot compare the inside of this. These are the two.', partial: 'Only the beginning is compared.', none: 'There was nothing', now: 'It is not there any more', unkept: 'Its file from back then was not kept',
@@ -112,7 +112,7 @@ export const loaders = {
 /** kind → async (x, y) => y with what comes of measuring one against the other (`against`), when both were read. */
 export const pairers = {};
 /** Kinds whose reading and painting live in their own file, loaded the first time one is compared. */
-const APART = { mesh: 'compare-solid.js', gallery: 'compare-slides.js', audio: 'compare-wave.js', document: 'compare-pages.js' };
+const APART = { mesh: 'compare-solid.js', gallery: 'compare-slides.js', audio: 'compare-wave.js', document: 'compare-pages.js', video: 'compare-film.js' };
 async function withFiles(X, Y) {
   const kinds = new Set((X.blocks || []).map((b) => b.as).filter((as) => (Y.blocks || []).some((b) => b.as === as || (GROUP.has(as) && GROUP.has(b.as)))));
   if ([...X.blocks || [], ...Y.blocks || []].some((b) => b.as === 'gallery') && kinds.has('image')) kinds.add('gallery'); if (kinds.has('gallery')) kinds.add('image');

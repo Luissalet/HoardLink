@@ -20,7 +20,7 @@ export const THEME_PATH = "/api/family/theme.css";
 export const PLACE_PATH = "/api/family/place.js";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
-export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "compare-slides.js", "compare-sound.js", "compare-wave.js", "compare-pages.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
+export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "compare-slides.js", "compare-sound.js", "compare-wave.js", "compare-pages.js", "compare-film.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
 /** Hold and talk (docs/commons/talk.md): the window and the part that runs in the audio thread. */
 export const VOICE_PATHS = Object.freeze({ "/api/family/voice.js": "voice.js", "/api/family/voice-mic.js": "voice-mic.js", "/api/family/offline.js": "offline.js" });
 export const FONTS_PATH = "/api/family/fonts/";

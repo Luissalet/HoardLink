@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import shutil
+import subprocess
 import urllib.request
 from urllib.parse import quote
 
@@ -164,3 +166,74 @@ def test_a_document_is_read_as_it_was_written(family):  # noqa: F811
         assert result["summary"]["es"] == "Un párrafo nuevo en la página 3" and result["changes"][0]["pages"] == [0, 3]
     finally:
         server.shutdown()
+
+
+def _film(np, shots, fps=5.0, sound=None):
+    """What ``read_film`` gives of a video whose shots are ``(which, first frame, last frame, light)``: a square that crosses a scene."""
+    from hoard_link.hub import compare_film
+
+    frames = []
+    for n, first, last, light in shots:
+        rnd = np.random.default_rng(n)
+        sky, ground, thing = rnd.integers(30, 210, (3, 3))
+        for t in range(first, last):
+            f = np.zeros((36, 64, 3), np.float32) + sky
+            f[24:] = ground
+            f[8 + n % 9:18 + n % 9, 4 + t:16 + t] = thing
+            frames.append(np.clip(f + light, 0, 255).astype(np.uint8))
+    frames = np.stack(frames)
+    small = np.stack([np.asarray(Image.fromarray(f).resize(compare_film.SMALL, Image.Resampling.BOX), np.float32) for f in frames])
+    return {"fps": fps, "seconds": len(frames) / fps, "frames": frames, "small": small, "shots": compare_film._shots(small, fps), "samples": np.zeros(0, np.float32) if sound is None else sound}
+
+
+def test_two_videos_shot_by_shot():
+    np = pytest.importorskip("numpy")
+    from hoard_link import fam_compare
+    from hoard_link.hub import compare_film
+    a = _film(np, [(1, 0, 15, 0), (2, 0, 20, 0), (3, 0, 12, 0), (4, 0, 15, 0), (5, 0, 17, 0), (6, 0, 15, 0)])
+    b = _film(np, [(1, 0, 15, 0), (2, 3, 13, 0), (4, 0, 15, 0), (9, 0, 10, 0), (3, 0, 12, 0), (6, 0, 15, 30)])
+    assert [len(f["shots"]) for f in (a, b)] == [6, 6]
+    got = compare_film.compare_films(a, b)
+    assert [(c["op"], c["how"], c["pair"]) for c in got["changes"]] == [("change", "length", [1, 1]), ("add", "shot", [-1, 3]), ("move", "shot", [2, 4]), ("remove", "shot", [4, -1]), ("change", "tone", [5, 5])]
+    assert next(p["off"] for p in got["pairs"] if p["i"] == 1) == 0.6                     # it begins three frames later: the same moment is found
+    view = [{"type": "video", "blocks": [{"as": "video", "src": s, **more}]} for s, more in (("a", {}), ("b", {"against": got}))]
+    told = fam_compare.compare(*view)
+    assert told["summary"]["es"] == "El plano 6 es más claro, fuera el plano 5, nuevo el plano 4" and [c["id"] for c in told["changes"]] == ["c1", "c2", "c3", "c4", "c5"]
+    assert compare_film.compare_films(a, a)["changes"] == []
+
+
+def test_ffmpeg_reads_a_video_and_the_hub_answers(family, tmp_path):  # noqa: F811
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    from hoard_link.hub import compare_film
+    files = {}
+    for name, colours in (("/a", ("red", "navy", "green")), ("/b", ("red", "green"))):
+        parts = "".join(f"color=c={c}:s=96x64:r=10:d=1.6[{n}];" for n, c in enumerate(colours))
+        out = tmp_path / f"{name[1:]}.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-filter_complex", parts + "".join(f"[{n}]" for n in range(len(colours))) + f"concat=n={len(colours)}", str(out)], check=True, stdin=subprocess.DEVNULL)
+        files[name] = out.read_bytes()
+    film = compare_film.read_film(files["/a"])
+    assert film["shots"] == [[0, 8], [8, 16], [16, 24]] and film["fps"] == 5 and film["frames"].shape[1:] == (106, 160, 3) and len(film["samples"]) == 0
+    with pytest.raises(compare_film.Unreadable):
+        compare_film.read_film(b"nothing")
+    add, new_hub = family
+    add("reader", READER)
+    hub = new_hub()
+    hub.facet("materials").asset = lambda app, src, range_="": Reply(body=files[src], content_type="video/mp4") if src in files else {"ok": False, "status": 404}
+    server = serve(hub)
+    try:
+        headers, base = ui_headers(hub), hub.config.url
+        src = {k: quote(f"/api/things/asset?app=reader&src={quote(k, safe='')}", safe="") for k in ("/a", "/b", "/c")}
+        status, got = http(base + f"/api/compare/film?before={src['/a']}&after={src['/b']}", headers=headers)
+        assert status == 200 and [(c["op"], c["pair"]) for c in got["changes"]] == [("remove", [1, -1])] and got["shots"][1][0]["picture"].startswith("data:image/webp")
+        assert http(base + f"/api/compare/film?before={src['/a']}&after={src['/c']}", headers=headers)[0] == 404 and http(base + f"/api/compare/film?before={src['/a']}&after={src['/b']}")[0] == 401
+    finally:
+        server.shutdown()
+
+
+def test_a_kept_file_is_given_by_pieces(family):  # noqa: F811
+    _add, new_hub = family
+    facet = new_hub().facet("materials")
+    whole = facet._saved(b"0123456789", "video/mp4", "")
+    piece = facet._saved(b"0123456789", "video/mp4", "bytes=4-6")
+    assert whole.status == 200 and whole.headers["Accept-Ranges"] == "bytes" and (piece.status, piece.body, piece.headers["Content-Range"]) == (206, b"456", "bytes 4-6/10")

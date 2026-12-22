@@ -55,7 +55,7 @@ ASSET_KEEP_BYTES = 2_000_000
 ASSET_KEEP_FILES = 3000
 FILE_KEEP_BYTES = 16_000_000          # a solid, a sound or a PDF somebody looked at: its earlier version can be compared later
 KEPT_BYTES = 2_000_000_000            # what each of the two folders of kept files may take
-KEPT_KINDS = ("model/", "audio/", "application/pdf", "application/sla", "application/octet-stream")
+KEPT_KINDS = ("model/", "audio/", "video/", "application/pdf", "application/sla", "application/octet-stream")
 RANGE_BYTES = 8 * 1024 * 1024
 KEEP_VERSIONS = 30        # earlier views of each thing
 RESUME_DELAY_S = 12.0
@@ -672,12 +672,23 @@ class MaterialsFacet(Facet):
             self._prune(os.path.dirname(target))
         return f"/api/things/asset?kept={name}"
 
-    def kept_asset(self, name: str) -> Any:
+    @staticmethod
+    def _saved(body: bytes, kind: str, range_: str, **headers: str) -> Reply:
+        """A kept file, whole or the piece asked for: without pieces a sound or a video cannot be moved about in."""
+        headers = {"Accept-Ranges": "bytes", **headers}
+        match = re.fullmatch(r"bytes=(\d+)-(\d*)", range_ or "")
+        first = int(match.group(1)) if match else 0
+        if not match or first >= len(body):
+            return Reply(body=body, content_type=kind, headers=headers)
+        last = min(len(body) - 1, int(match.group(2)) if match.group(2) else first + RANGE_BYTES - 1)
+        return Reply(status=206, body=body[first:last + 1], content_type=kind, headers={**headers, "Content-Range": f"bytes {first}-{last}/{len(body)}"})
+
+    def kept_asset(self, name: str, range_: str = "") -> Any:
         path = os.path.join(self.folder, "versions", name)
         if not re.fullmatch(r"[0-9a-f]{64}", name) or not os.path.isfile(path):
             return {"ok": False, "status": 404, "error": "not found"}
         with open(path, "rb") as fh, open(path + ".type", encoding="utf-8") as kind:
-            return Reply(body=fh.read(), content_type=kind.read(), headers={"Cache-Control": "private, max-age=31536000, immutable"})
+            return self._saved(fh.read(), kind.read(), range_, **{"Cache-Control": "private, max-age=31536000, immutable"})
 
     def _version(self, ref: fm.Ref, key: str, name: str, revision: str, at: str, full: bool) -> dict[str, Any]:
         missing = {"ok": False, "status": 404, "reason": "no_version", "error": "that version is no longer kept"}
@@ -761,7 +772,7 @@ class MaterialsFacet(Facet):
                 return {"ok": False, "status": 502, "error": f"the app answered {status}"}
         if os.path.isfile(kept) and os.path.isfile(kept + ".type"):
             with open(kept, "rb") as fh, open(kept + ".type", encoding="utf-8") as kind_fh:
-                return Reply(body=fh.read(), content_type=kind_fh.read())
+                return self._saved(fh.read(), kind_fh.read(), range_)
         return {"ok": False, "status": 404, "error": "not found"}
 
     @staticmethod
@@ -1086,7 +1097,7 @@ class MaterialsFacet(Facet):
             return self.thumb(req.q("uri"))
         if path == "/api/things/asset":
             if req.q("kept"):
-                return self.kept_asset(str(req.q("kept")))
+                return self.kept_asset(str(req.q("kept")), str((req.headers or {}).get("Range") or ""))
             return self.asset(req.q("app") or "", req.q("src") or "", str((req.headers or {}).get("Range") or ""))
         if path == "/api/things/material":
             got = self.take(req.q("uri") or "", req.q("type") or "")
