@@ -10,7 +10,7 @@ One thing, or several in parts of it. An item is `{what, as, area, params?}`.
 
 | `what` | | `as` |
 |---|---|---|
-| `mesa`, `mapa`, `faustus`, `sparks`, `camara` | the Desk, the live map, Faustus, the Sparks (through Prometheus), what Baird sees | `ambient`, `window` |
+| `mesa`, `mapa`, `faustus`, `sparks`, `camara` | the Desk with what waits for a decision (`/api/waiting`), the live map, Faustus, the Sparks (through Prometheus), what Baird sees | `ambient`, `window` |
 | `dia` | the hour, what expires, today's agenda, what waits in the summary | `ambient` |
 | `negro` | off, for a monitor that distracts | `ambient` |
 | `app:<id>` | an app's window | `window` |
@@ -68,7 +68,9 @@ export default {
 
 `ctx` is `{w, h, u, lang, L, tr, api, el, when, clock, params, night, tame, repaint}`. `el(tag, class, …children)` makes
 nodes; `when(epoch, 'ago' | 'left' | 'at')` a time that writes itself; `tame(img)` dims a picture. Rows with
-`data-amb-least="n"` go away, the highest first, when not everything fits. Colours: `--amb-tinta`, `-2`, `-3`, `--amb-acento`,
+`data-amb-least="n"` go away whole when not everything fits, the highest first of those that make room; with room to spare
+the letters grow while no `una` or `dos` line is cut. Under `300 * u` of height it is a quarter of a monitor: show less, not
+smaller. Colours: `--amb-tinta`, `-2`, `-3`, `--amb-acento`,
 `--amb-mal`, `--amb-linea`, `--amb-pozo`. No WebGL, no animation, no blur, and no times or counters inside the data.
 `tests/hub/test_ambient_budget.py` tries every view in the folder: add what yours reads to `SAMPLES`.
 
@@ -96,4 +98,5 @@ keys. `screens_win32.py` is the one of Windows, with `ctypes` alone. Elsewhere s
 `HOARD_SCREENS_SIM=<file.json>` gives a Hub a desk that lives in that file: `{"monitors": [...], "windows": [...]}`.
 
 On Windows, `python scripts/check_screens.py` reads the monitors and says what the Hub would move, without moving anything;
-with `--move` it asks first, and moves only a small window of its own through every monitor.
+with `--move` it asks first, and moves only a small window of its own through every monitor. `tests/hub/test_screens_win32.py`
+needs a Windows desktop nobody is using (`HOARD_DESKTOP_TESTS=1`): the «Windows desktop» workflow runs it.
