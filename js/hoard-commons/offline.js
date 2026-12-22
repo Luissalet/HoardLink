@@ -315,10 +315,13 @@
     }
     // One answer that does not come is enough: the rest of the page does not wait for the same silence again, layer after layer.
     let silent = 0;
+    // A page that says it is the build this worker keeps does not ask again for each of its files.
+    const built = mark.split("-")[0]; let same = false;
     async function fresh(event, name, key, otherwise) {
       const old = await caches.open(name).then((c) => c.match(key));
       const asked = fetch(event.request).then((response) => {
         silent = 0;
+        if (event.request.mode === "navigate") same = response.headers.get("X-Hoard-Build") === built;
         reached(!AWAY.has(response.status));
         if (response.status === 200 && !response.redirected) {     // the page has its answer while the copy is kept
           const kept = remember(name, key, response.clone()).catch(() => {});
@@ -333,6 +336,7 @@
         if (!first) silent = Date.now() + 8000;
         asked.catch(() => {});
       } catch { reached(false); }
+      if (event.request.mode === "navigate") same = true;       // the page that was kept, with the files that were kept
       return old;
     }
     async function piece(request) {                               // a file kept on purpose, with jumps inside it
@@ -392,7 +396,7 @@
         event.respondWith(fresh(event, DATA, whole, () => json({ ok: false, error: "offline", code: "offline" }, 503)));
       } else if (!path.startsWith("/api/") || /^\/api\/family\/([\w-]+\.js|theme\.css|fonts\/.+)$/.test(path)) {
         const steady = /^\/assets\/|^\/api\/family\/fonts\//.test(path) || target.searchParams.has("v");       // its name changes with it
-        event.respondWith(steady ? caches.open(PAGES).then((c) => c.match(whole)).then((own) => own || fresh(event, PAGES, whole, nothing)) : fresh(event, PAGES, whole, nothing));
+        event.respondWith(steady || same ? caches.open(PAGES).then((c) => c.match(whole)).then((own) => own || fresh(event, PAGES, whole, nothing)) : fresh(event, PAGES, whole, nothing));
       }
     });
     async function outgoing(request, whole) {

@@ -323,6 +323,8 @@ class _HubHandler(BaseHTTPRequestHandler):
                 if int(email.utils.parsedate_to_datetime(since).timestamp()) >= mtime:
                     self.send_response(304)
                     self.send_header("Cache-Control", "max-age=3600" if cache else "no-cache")
+                    if path.endswith("index.html"):
+                        self.send_header(offline.BUILD_HEADER, offline.build())
                     self.end_headers()
                     return
             except (TypeError, ValueError, IndexError, OverflowError):
@@ -334,6 +336,8 @@ class _HubHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Last-Modified", email.utils.formatdate(mtime, usegmt=True))
         self.send_header("Cache-Control", "max-age=3600" if cache else "no-cache")
+        if path.endswith("index.html"):
+            self.send_header(offline.BUILD_HEADER, offline.build())
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)

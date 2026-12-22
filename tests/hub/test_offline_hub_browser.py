@@ -6,6 +6,7 @@ import threading
 import pytest
 
 pytest.importorskip("playwright")
+from hoard_link.hub import offline                                                 # noqa: E402
 from hoard_link.hub.server import make_server                                    # noqa: E402
 
 from ..commons.line import Line                                                  # noqa: E402
@@ -74,3 +75,19 @@ def test_the_phone_can_install_it(line):
     status, manifest = http(line.hub.config.url + "/manifest.webmanifest")
     assert status == 200 and manifest["start_url"] == "/" and {i["sizes"] for i in manifest["icons"]} >= {"128x128", "512x512"}
     assert wait_for(lambda: ("share_target" in manifest) == (line.hub.facet("capture") is not None))
+
+
+def test_a_page_of_the_build_that_is_kept_does_not_ask_for_its_files_again(line, page, monkeypatch):
+    page.goto(ui_url(line.hub))
+    page.wait_for_function("navigator.serviceWorker.controller", timeout=60000)
+    page.reload()
+    page.wait_for_selector("text=Café")
+    asked = []
+    page.context.on("request", lambda r: asked.append(r.url) if r.service_worker and "/ui/" in r.url and r.url.endswith(".js") else None)
+    page.reload()
+    page.wait_for_selector("text=Café")
+    assert not [u for u in asked if u.endswith(("/shell.js", "/desk.js", "/desk_text.js"))]
+    monkeypatch.setattr(offline, "build", lambda: "another")                       # the Hub was updated: nothing of the old one is mixed in
+    page.reload()
+    page.wait_for_selector("text=Café")
+    assert [u for u in asked if u.endswith("/desk.js")]

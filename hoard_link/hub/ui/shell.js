@@ -19,6 +19,11 @@ export const SECTIONS = [
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
 ];
 const route = () => /^#orders\b/.test(location.hash) ? 'making' : /^#map(\?|$)/.test(location.hash) ? 'map' : /^#(hub\/|agora)/.test(location.hash) || /^#agora/.test(location.hash) ? (/^#agora/.test(location.hash) ? 'agora' : /^#hub\/([a-z_]+)/.exec(location.hash)?.[1] || 'home') : 'mesa';
+// On a phone what opens Faustus is not here until it is used: what is asked out loud, or from the palette, brings it and is asked then.
+addEventListener('hoard:copilot-ask', async e => {
+  if (window.__hoardCopilotLauncher) return; e.preventDefault(); notice(tr('Abriendo Faustus', 'Opening Faustus')); await loadSystem();
+  if (window.__hoardCopilotLauncher) dispatchEvent(new CustomEvent('hoard:copilot-ask', {cancelable: true, detail: e.detail})); else notice(tr('Faustus no contesta ahora', 'Faustus does not answer now'), null, {bad: true});
+});
 // Copies of voice.js from before the Hub kept it look for this cookie, the same for every app of a machine: they stay quiet.
 document.cookie = 'hoard-hold=1; path=/; max-age=31536000; SameSite=Lax';
 export const section = (r = route()) => r === 'mesa' ? 'mesa' : SECTIONS.find(s => s.routes?.includes(r))?.id || 'system';
@@ -38,6 +43,7 @@ function frame() {
   <div class="fin"><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-talk" data-hoard-talk hidden aria-label="${tr('Hablar', 'Talk')}" title="${tr('Mantén pulsado y habla', 'Hold and talk')}">${icon('mic')}</button><span id="sphere-slot"></span><button type="button" class="h-btn h-btn-0 h-btn-i solo-m" id="m-search" aria-label="${tr('Buscar', 'Search')}">${icon('search')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" id="hub-faustus" data-hoard-hold aria-label="Faustus" title="${tr('Preguntar a Faustus', 'Ask Faustus')}">${icon('ask')}</button><button type="button" class="h-btn h-btn-0 h-btn-i no-m" id="hub-theme" aria-label="${tr('Cambiar entre oscuro y claro', 'Switch between dark and light')}" title="${tr('Oscuro o claro', 'Dark or light')}">${icon('theme')}</button><button type="button" class="h-btn h-btn-0 h-btn-s no-m" id="hub-lang" title="Idioma / Language">${lang() === 'es' ? 'EN' : 'ES'}</button><a class="h-btn h-btn-0 h-btn-i no-m" href="#hub/help" aria-label="${tr('Ajustes', 'Settings')}" title="${tr('Ajustes', 'Settings')}">${icon('gear')}</a></div>`;
   $('#nav-m').innerHTML = ['mesa', 'agenda', 'communication', 'projects'].map(id => { const s = SECTIONS.find(x => x.id === id); return `<a href="${s.href}" ${id === now ? 'aria-current="page"' : ''}>${icon(s.icon)}<span>${esc(tr(...s.name))}</span>${c(s)}</a>`; }).join('') + `<button type="button" id="m-more" ${['map', 'orders', 'apps', 'automation', 'system'].includes(now) ? 'aria-current="page"' : ''}>${icon('more')}<span>${tr('Más', 'More')}</span></button>`;
   if (now === 'mesa' && !loading) try { $('#sphere-slot').style.minWidth = (+localStorage.getItem('hub.sphere.w') || 0) + 'px'; } catch (_) { /* no storage */ }
+  $('#hub-faustus').addEventListener('pointerdown', () => void loadSystem(), {once: true});      // it comes while the finger is still down, or while one talks
   $('#hub-faustus').onclick = async e => { const b = e.currentTarget; await loadSystem(); const own = $('.hoard-copilot-toggle'); if (own?.getAttribute('aria-expanded') === 'true') own.click(); else dispatchEvent(new CustomEvent('hoard:copilot-open', {detail: {trigger: b}})); };
   $('#hub-global-search').onclick = $('#m-search').onclick = palette; $('#hub-theme').onclick = () => theme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   $('#hub-lang').onclick = () => speak(lang() === 'es' ? 'en' : 'es', true);
@@ -125,6 +131,7 @@ async function statusClick(e) {
 
 // -- the older screens ---------------------------------------------------------------------------------------
 let loading = null;
+$('#sys').dataset.espera = tr('Abriendo', 'Opening');      // said while the older screens come: on a phone's network that is seconds
 const SCRIPTS = ['pulse.js', 'discovery.js', 'app.js', 'placement.js', 'automation_form.js', 'family.js', 'facets.js', 'status.js', 'navigation.js', 'palette.js', 'copilot.js'];
 export function loadSystem() {
   return loading ||= (async () => {
@@ -165,7 +172,7 @@ export function boot() {
   on('language', async () => { const r = await api('/api/language'); if (r.ok) speak(r.language); });
   on('open faustus', () => {}); machine(); attention(); setInterval(() => { if (!document.hidden) machine(); }, 60000); setInterval(() => { if (!document.hidden) attention(); }, 120000);
   addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !window.hoardGestures?.palette && !window.HubPalette) { e.preventDefault(); loadSystem().then(palette); } });
-  if (!phone.matches) (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, 1500));
+  (window.requestIdleCallback || setTimeout)(() => setTimeout(loadSystem, phone.matches ? 3000 : 1500));      // on a phone, once the Desk has had the line for itself: Notices is one press away
 }
 boot();
 if (window.hoardWindow) api('/api/outside').then(now => { const mine = localStorage.getItem('hub.theme.auto') === '1' ? 'system' : localStorage.getItem('hub.theme') || 'system'; if (now?.ok && now.settings.theme !== mine) return api('/api/outside', {theme: mine}); }).catch(() => {});      // the glass goes with the page

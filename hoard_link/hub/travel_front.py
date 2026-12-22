@@ -338,6 +338,8 @@ class Front:
             low = name.lower()
             if low in HOP or low == "x-frame-options":            # the Desk shows the apps in its own page
                 continue
+            if low == "content-security-policy":
+                value = self._framed(value)
             out.append((name, self.outward.text(value) if low in ("location", "content-security-policy", "link", "refresh",
                                                                   "access-control-allow-origin", "content-location") else value))
         change = kind in TEXT and status != 206 and not _get(headers, "content-encoding") and not empty
@@ -379,6 +381,12 @@ class Front:
         writer.write(chunk(turn.feed(b"", True), True))
         await writer.drain()
         return keep
+
+    def _framed(self, policy: str) -> str:
+        """The Desk also shows the apps that say who may frame them, and what they frame themselves: a slide, a page."""
+        desk = next((route.public for route in self.routes if route.app == "hub"), "")
+        return re.sub(r"(?i)\bframe-ancestors([^;]*)", lambda m: " ".join(["frame-ancestors", "'self'", *(
+            w for w in m[1].split() if w.lower() not in ("'none'", "'self'")), *([desk] if desk else [])]), policy)
 
     @staticmethod
     async def _tunnel(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, up_reader: asyncio.StreamReader,

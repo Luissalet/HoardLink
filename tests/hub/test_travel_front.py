@@ -90,12 +90,14 @@ def test_an_address_cut_anywhere_is_still_turned():
 async def test_a_page_asks_as_if_it_were_at_home(door):
     seen, at = [], door.at
     page = f'<a href="http://127.0.0.1:{at["hub"]}/x"></a><script src="/a.js"></script>'.encode()
-    server = await upstream(at["app"], reply(page, "text/html; charset=utf-8", "X-Frame-Options: DENY", f"Location: http://127.0.0.1:{at['app']}/y"), seen)
+    server = await upstream(at["app"], reply(page, "text/html; charset=utf-8", "X-Frame-Options: DENY", f"Location: http://127.0.0.1:{at['app']}/y",
+                                                   "Content-Security-Policy: default-src 'self'; frame-ancestors 'none'; base-uri 'none'"), seen)
     body = json.dumps({"back": f"{NAME}:5182/z"}).encode()
     status, fields, got = await ask(at["app_door"], "POST", "/save", body, Origin=f"{NAME}:5182", Referer=f"{NAME}:5182/p", Content_Type="application/json", Accept_Encoding="gzip, br",
                                     Tailscale_User_Login="x@y")
     assert status == 200 and got == f'<a href="{NAME}:8810/x"></a><script src="/a.js"></script>'.encode()
     assert "x-frame-options" not in fields and fields["location"] == f"{NAME}:5182/y" and fields["content-encoding"] == "gzip"
+    assert fields["content-security-policy"] == f"default-src 'self'; frame-ancestors 'self' {NAME}:8810; base-uri 'none'"      # the Desk shows it in its own page
     head, sent = seen[0]
     assert f"Host: 127.0.0.1:{at['app']}" in head and f"Origin: http://127.0.0.1:{at['app']}" in head and f"Referer: http://127.0.0.1:{at['app']}/p" in head
     assert "tailscale" not in head.lower() and json.loads(sent) == {"back": f"http://127.0.0.1:{at['app']}/z"}

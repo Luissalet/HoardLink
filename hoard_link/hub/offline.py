@@ -6,12 +6,36 @@ the Hub take part. On this computer the page does not install the worker: there 
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import os
+import time
 from typing import Any
 
 from .. import fam_offline
 
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+#: What the page says of itself; the worker that keeps those same files gives them at once, without asking for each one.
+BUILD_HEADER = "X-Hoard-Build"
+_built: tuple[float, str] = (0.0, "")
+
+
+def build() -> str:
+    """What names the files of the page as they are on the disk now: another one as soon as any of them changes."""
+    global _built
+    at, name = _built
+    if not name or time.monotonic() - at > 3.0:
+        mark = hashlib.sha1()      # noqa: S324 - tells two builds apart, nothing else
+        for folder in (UI_DIR, os.path.join(os.path.dirname(os.path.dirname(UI_DIR)), "ui")):
+            for base, folders, names in os.walk(folder):
+                folders[:] = sorted(d for d in folders if not d.startswith((".", "__")))
+                for file in sorted(names):
+                    with contextlib.suppress(OSError):
+                        info = os.stat(os.path.join(base, file))
+                        mark.update(f"{os.path.relpath(os.path.join(base, file), folder)}|{info.st_size}|{info.st_mtime_ns}\n".encode())
+        name = mark.hexdigest()[:12]
+        _built = (time.monotonic(), name)
+    return name
 
 #: What the Desk and the screens a phone opens read (whole paths, without the query).
 READS = (
@@ -57,7 +81,7 @@ def serve(path: str, *, capture: bool = True) -> Any:
     what the phone shares."""
     share = SHARE if capture else None
     if path == fam_offline.WORKER_PATH:
-        text = fam_offline.worker(name="the Hub", prefix="hub", mark=fam_offline.build_mark(UI_DIR), reads=READS, sends=SENDS, share=share,
+        text = fam_offline.worker(name="the Hub", prefix="hub", mark=build(), reads=READS, sends=SENDS, share=share,
                                   shell=SHELL if capture else SHELL[:1])
         return text.encode("utf-8"), "application/javascript; charset=utf-8", {"Service-Worker-Allowed": "/", "Cache-Control": "no-cache"}
     if path == fam_offline.MANIFEST_PATH:

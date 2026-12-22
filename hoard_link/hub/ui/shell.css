@@ -385,3 +385,4 @@ body[data-section=mesa] #facet-modes{display:none}@media (max-width:760px){body[
 @media (max-width:1420px) and (min-width:761px){.mz-flot .h-tecl{display:none}}
 @media (max-width:1040px) and (min-width:761px){.mz-flot .pal{display:none}.mz-flot .h-btn{padding:0 9px}.mz-top [data-hub-capture]{font-size:0;gap:0;padding:0 8px}.mz-flot b{max-width:140px}#hub-lang,#hub-theme{display:none!important}.mz-secc a{padding:0 6px}}
 @media (max-width:900px) and (min-width:761px){.mz-secc a{padding:0 5px;font-size:var(--hoard-f1)}#hub-talk{display:none!important}.mz-top .md-current{max-width:84px;overflow:hidden}}
+#sys:not(.listo)::before{content:attr(data-espera);position:fixed;left:14px;top:62px;font:500 var(--hoard-f2)/1.4 var(--hoard-sans);color:var(--hoard-tinta-2)}
