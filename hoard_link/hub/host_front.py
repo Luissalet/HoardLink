@@ -204,6 +204,8 @@ class App:
         self.ended.set()
         self.active = 0                     # connections with a real request on them
         self.last_used = time.monotonic()
+        self.settled = threading.Event()        # not being put to sleep at this moment
+        self.settled.set()
         self.cpu = None
         self.weight = (None, 0.0, None)     # pid, when, memory: reading it is not free and pages ask every second
         self.loads = 0
@@ -302,7 +304,7 @@ class App:
                 while self.state == "stopping":
                     self.lock.release()
                     try:
-                        self.ended.wait(15)
+                        self.settled.wait(20)
                     finally:
                         self.lock.acquire()
                     if not self.ended.is_set():
@@ -450,8 +452,8 @@ class App:
                 return
             before, self.internal, self.control, self.proc = self.state, None, None, None
             self.ended.set()
-            if before in ("loading", "closed"):
-                return
+            if before in ("loading", "closed") or before == "stopping" and not self.settled.is_set():
+                return                          # whoever asked for it goes on from here
             self.state = "asleep"
             fault = before in ("loaded", "alone")
             if fault:
@@ -481,6 +483,13 @@ class App:
             running = self.state in ("loaded", "alone", "loading", "stopping") and not self.ended.is_set()
             control, was = self.control, self.state
             self.state = "stopping" if running and state != "closed" else state
+            self.settled.clear()
+        try:
+            return self._unload(state, running, control, was)
+        finally:
+            self.settled.set()
+
+    def _unload(self, state, running, control, was):
         if state == "closed":
             self.unlisten()
         if running:
@@ -495,14 +504,14 @@ class App:
                 kill_tree(self.pid)
                 self.ended.wait(5)
             log.info("%s: %s", self.id, "closed" if state == "closed" else "asleep")
+        if running and self.ended.is_set():     # before it counts as asleep: what changes from then on makes the answers old
+            self._save(data=data_signature(self.spec["data_dir"]), replays=[
+                [*key, day, base64.b64encode(raw).decode("ascii")] for key, (day, raw) in self.replays.items()])
         with self.lock:
             if self.state == "stopping" and self.ended.is_set():
                 self.state = "asleep"
         if state != "closed" and was == "alone":
             self.listen()
-        if running and self.ended.is_set():
-            self._save(data=data_signature(self.spec["data_dir"]), replays=[
-                [*key, day, base64.b64encode(raw).decode("ascii")] for key, (day, raw) in self.replays.items()])
         return self.ended.is_set()
 
     def _kept(self):
