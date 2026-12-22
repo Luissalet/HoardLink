@@ -37,6 +37,14 @@
     theme: 'tema|theme|m', thesis: 'tesis|thesis|f|tesis|theses', ticket: 'incidencia|ticket|f', timeline: 'línea de tiempo|timeline|f|líneas de tiempo', topic: 'tema|topic|m', tournament: 'torneo|tournament|m', trainer: 'entrenador|trainer|m', transcript: 'transcripción|transcript|f', trial: 'prueba|trial|f',
     trip: 'viaje|trip|m', turn: 'turno|turn|m', twin: 'gemelo|twin|m', tx: 'movimiento|transaction|m', version: 'versión|version|f', video: 'vídeo|video|m', watch: 'vigilancia|watch|f|vigilancias|watches', warranty: 'garantía|warranty|f', watcher: 'vigilante|watcher|m', website: 'web|website|f', workflow: 'flujo|flow|m',
     workbook: 'cuaderno|workbook|m', world: 'mundo|world|m', writing: 'escrito|writing|m',
+    'agent-campaign': 'campaña de agentes|agent campaign|f|campañas de agentes', 'capture-source': 'fuente de captura|capture source|f|fuentes de captura', check: 'contraste|fact check|m', copy: 'ejemplar|copy|m',
+    cover: 'carta de presentación|cover letter|f|cartas de presentación', cut: 'figura en piezas|figure in parts|f|figuras en piezas|figures in parts', cv: 'CV|CV|m|CV|CVs',
+    'decision-example': 'ejemplo de decisión|decision example|m|ejemplos de decisión', 'decision-trial': 'prueba de decisión|decision trial|f|pruebas de decisión', 'design-system': 'sistema de diseño|design system|m|sistemas de diseño',
+    'guided-rehearsal': 'ensayo guiado|guided rehearsal|m|ensayos guiados', migration: 'migración|migration|f', motion: 'pieza en movimiento|motion piece|f|piezas en movimiento', notebook: 'cuaderno|notebook|m', play: 'partida|game|f',
+    print: 'impresión|print|f', 'print-item': 'pieza en la cola|queued piece|f|piezas en la cola', 'rag-run': 'prueba de búsqueda|retrieval run|f|pruebas de búsqueda', 'rag-set': 'batería de búsqueda|retrieval set|f|baterías de búsqueda',
+    rehearsal: 'ensayo|rehearsal|m', relief: 'maqueta|relief model|f', 'saved-dashboard': 'panel|dashboard|m', scan: 'escaneo|scan|m', seed: 'semilla|seed|f', 'source-reference': 'referencia|reference|f',
+    'speech-run': 'prueba de voz|speech run|f|pruebas de voz', 'studio-project': 'proyecto|project|m', suit: 'traje|suit|m', 'suit-evaluation': 'evaluación de traje|suit evaluation|f|evaluaciones de traje',
+    teacherexam: 'examen para clase|class exam|m|exámenes para clase', translation: 'traducción|translation|f', 'video-run': 'prueba de vídeo|video run|f|pruebas de vídeo', voice: 'voz|voice|f', 'web-run': 'prueba de web|web run|f|pruebas de web',
   };
   // What happened, by the last word of an event's name: Spanish without its ending ('añadid' + o / a / os / as), or whole.
   const DONE = {
@@ -73,7 +81,8 @@
   }
   /** kind('document') → 'documento'; kind('document', 2) → '2 documentos'. */
   function kind(name, count, lang = spoken()) {
-    const row = known(KINDS, String(name || '').toLowerCase());
+    const id = String(name || '').toLowerCase().replace(/[\s_]+/g, '-');
+    const row = known(KINDS, id) || known(KINDS, id.split('-').at(-1));      // a compound nobody has words for yet: what it is, without its surname
     const one = row ? row[lang] : plain(name);
     if (count === undefined || count === null) return one;
     const many = row ? row[3 + lang] || plural(one, lang) : one;

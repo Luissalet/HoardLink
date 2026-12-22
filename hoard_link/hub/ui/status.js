@@ -174,7 +174,7 @@
     }
     if (gpu && !(gpu.gpus || []).length) bars.append(node('p', 'hub-tile-sub', tr('Sin GPU NVIDIA detectada.', 'No NVIDIA GPU detected.')));
     gz.append(bars);
-    if (leases) gz.append(node('p', 'hub-tile-sub', tr('Azul: en uso · Morado: reserva sin usar', 'Blue: in use · Purple: unused reservation')));
+    if (leases) { const key = node('p', 'hub-tile-sub hub-bar-key'); key.append(node('i', 'u'), tr('En uso', 'In use'), node('i', 'r'), tr('Reservado sin usar', 'Reserved, not in use')); gz.append(key); }
     box.append(fz, hz, gz);
   }
 

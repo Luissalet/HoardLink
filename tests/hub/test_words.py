@@ -23,6 +23,11 @@ def test_kinds_agree_in_number_and_language():
     assert say(["kind", "odd-thing"], ["kind", "odd-thing", 2, 0], ["kind", "constructor"]) == ["odd thing", "2 odd thing", "constructor"]
 
 
+def test_what_a_memory_brings_has_words_and_a_compound_without_them_says_what_it_is():
+    assert say(["kind", "guided-rehearsal", 2, 0], ["kind", "capture source", 1, 0], ["kind", "capture_source", None, 1], ["kind", "night-run", 3, 0]) == [
+        "2 ensayos guiados", "1 fuente de captura", "capture source", "3 ejecuciones"]
+
+
 def test_places_read_as_a_person_would_say_them():
     assert say(["where", "page:3", 0], ["where", "l:3-9", 1], ["where", "t:75", 0], ["where", "v2", 0], ["where", "item:7f", 0], ["where", None]) == [
         "página 3", "lines 3 to 9", "minuto 1:15", "versión 2", "item:7f", ""]

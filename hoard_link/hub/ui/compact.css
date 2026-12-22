@@ -155,8 +155,10 @@ body #hub-content .tab-body { padding:14px 16px; border-radius:10px; }
 .hub-gpu-bar { display:grid; grid-template-columns:14px minmax(0,1fr) auto; align-items:center; gap:8px; color:var(--muted); text-decoration:none; font-size:var(--hub-fs-1, 12px); }
 .hub-gpu-bar b { color:var(--text); font-family:var(--mono); font-size:var(--hub-fs-1, 12px); }
 .hub-bar { display:flex; height:7px; border-radius:4px; background:var(--card-2); overflow:hidden; }
-.hub-bar .u { background:var(--blue); }
-.hub-bar .r { background:var(--violet); opacity:.7; }
+.hub-bar .u, .hub-bar-key .u { background:var(--blue); }
+.hub-bar .r, .hub-bar-key .r { background:var(--violet); opacity:.45; }
+.hub-bar-key i { display:inline-block; width:12px; height:7px; border-radius:2px; margin-right:6px; }
+.hub-bar-key .r { margin-left:14px; }
 .hub-gpu-detail { grid-column:2 / -1; display:grid; gap:3px; overflow-wrap:anywhere; color:var(--text); line-height:1.35; }
 .hub-gpu-free { color:var(--muted); }
 .hub-gpu-num { font-family:var(--mono); font-size:var(--hub-fs-1, 12px); white-space:nowrap; }
