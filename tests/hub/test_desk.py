@@ -208,3 +208,10 @@ def test_the_first_page_is_drawn_once_per_revision(family, tmp_path, monkeypatch
     assert got["ok"] and got["pages"] == 3 and desk.look(A)["image"] == got["image"] and drawn == [str(pdf)]
     assert desk.page(got["image"].split("key=")[1]).body == b"\xff\xd8jpg" and not desk.page("../x")["ok"]
     assert not desk.look(B)["ok"] and not desk.look("hoard://reader/article/99")["ok"]
+
+
+def test_one_word_of_a_project_in_one_app_is_a_coincidence():
+    rows = [_row(f"hoard://daguerre/photo/{i}", t, "image") for i, t in enumerate(["Cresta norte", "Ladera norte al sol", "Viento del norte"])]
+    project = [{"id": "p1", "title": "Norte Logística"}]
+    assert not [g for g in groups(rows, project) if g["project"]]
+    assert [g["project"] for g in groups([*rows, _row("hoard://links/link/3", "Rutas del norte", "page")], project)] == ["p1"]

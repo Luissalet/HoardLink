@@ -80,6 +80,9 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
     ranked = []
     for words, rows_ in found.items():
         if words in known:                                                 # more of a project that exists
+            whole = names(str(known[words].get("title") or ""))
+            if len(words) == 1 and len(whole) > 1 and len({r["app"] for r in rows_}) < 2:      # one word of its name, in one app: a coincidence
+                continue
             ranked.append((3.0 * len(rows_) + 5 * len(words), words, rows_, known[words]))
             continue
         rows_ = _together(rows_, day_of)
