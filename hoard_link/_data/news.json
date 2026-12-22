@@ -33,7 +33,7 @@
   "says": {"es": "De viaje tienes el Hub y todas tus apps en el móvil, con el PC encendido en casa o con todo llevado a una Spark", "en": "On a trip the Hub and all your apps are on your phone, with the PC on at home or with everything taken to a Spark"},
   "does": {"es": "Abre el Hub y las apps al móvil, o se las lleva de viaje", "en": "Opens the Hub and the apps to the phone, or takes them on a trip"},
   "try": {"open": "#hub/travel"}, "words": "móvil teléfono fuera de casa usar encendido viaje viajar movil fuera llevar vacaciones apagado travel away phone"},
- {"app": "hub", "id": "screens", "since": "2026-12-22", "weight": 1.95,
+ {"app": "hub", "id": "screens", "since": "2026-12-22", "weight": 2.3,
   "says": {"es": "Cada uno de tus monitores enseña lo que quieras en cada modo: la Mesa, el mapa, el día o una app", "en": "Each of your monitors shows what you want in each mode: the Desk, the map, the day or an app"},
   "does": {"es": "Elige qué enseña cada monitor", "en": "Chooses what each monitor shows"},
   "try": {"open": "#hub/screens"}, "words": "pantallas monitores seis colocar ventanas escena monitors layout"},
