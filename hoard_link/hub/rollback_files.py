@@ -47,14 +47,16 @@ PART_BYTES = 192 << 20
 CHUNK = 1 << 20
 
 #: Names of folders and files that stay out: they are not the person's work and each version makes its own.
-SKIP = [p for p in DEFAULT_EXCLUDE if "/" not in p and not p.startswith("*-") or p in ("*_cache", "*-cache")] + [
-    "node_modules", ".git", "Cache", "Code Cache", "GPUCache", "Dawn*Cache", "GrShaderCache", "ShaderCache", "Crashpad",
+SKIP = [p for p in DEFAULT_EXCLUDE if ("/" not in p and not p.startswith("*-") or p in ("*_cache", "*-cache")) and p != "legacy-material"] + [
+    "node_modules", "Cache", "Code Cache", "GPUCache", "Dawn*Cache", "GrShaderCache", "ShaderCache", "Crashpad",
     "blob_storage", "CacheStorage", "ScriptCache", "Network", "*.pid", "models", "ollama", "ollama-*", "*.placement-tmp"]
 #: Written once by the app, or by the person, and big or many: listed and linked.
 HEAVY = frozenset(("." + s) for s in (
     "mp4 mkv mov webm avi m4v ts mpg mpeg wav mp3 flac ogg opus m4a aac aiff mid sf2 png jpg jpeg webp gif bmp tif tiff avif heic "
     "exr hdr psd kra stl 3mf obj glb gltf ply fbx blend blend1 usd usdz dae step stp vox npz gcode bgcode safetensors gguf "
     "onnx pt pth ckpt tflite zip 7z rar tar gz xz zst whl iso exe msi dll pyd so dylib node jar wasm ttf otf woff woff2").split())
+#: Nobody writes again on what is in these folders: a second name is enough, whatever it is.
+SETTLED = re.compile(r"(^|/)(legacy-material|\.git/(objects|lfs))/")
 #: Suffixes that are never a SQLite file, so that nobody opens thousands of images to look.
 PLAIN = HEAVY | frozenset("." + s for s in "json jsonl txt md log csv tsv html css js mjs cjs map xml yaml yml toml svg py pdf docx "
                                            "xlsx pptx srt vtt ics lock url tmp ldb".split())
@@ -216,10 +218,7 @@ def remove_tree(folder: "str | os.PathLike[str]") -> list[str]:
         try:
             mode = os.stat(path).st_mode
             os.chmod(path, mode | stat.S_IWRITE)
-            linked = os.stat(path).st_nlink > 1
             (os.rmdir if os.path.isdir(path) and not os.path.islink(path) else os.unlink)(path)
-            if linked and not mode & stat.S_IWRITE:
-                left.append(path)                       # the attribute belongs to the file, and the app has it under its own name
         except OSError:
             left.append(path)
 
@@ -321,6 +320,9 @@ def scan(root: str, *, skip: Iterable[str] = (), only: Optional[Iterable[str]] =
                     continue
                 if everything:
                     out.entries[rel] = {"k": "file", "s": st.st_size, "m": st.st_mtime_ns}
+                    continue
+                if SETTLED.search(rel):
+                    out.entries[rel] = {"k": "heavy", "s": st.st_size, "m": st.st_mtime_ns}
                     continue
                 base = next((item.name[:-len(end)] for end in SIDECARS if item.name.endswith(end)), None)
                 if base is not None and base in names:

@@ -98,6 +98,25 @@ def test_a_photo_cut_half_way_goes_on_with_what_is_missing(tmp_path, monkeypatch
     assert not list(photo.root.rglob("*.part"))
 
 
+def test_what_nobody_writes_again_gets_a_second_name_and_comes_back(tmp_path, monkeypatch):
+    sheet = plain(tmp_path)
+    data = Path(sheet["data"][0]["path"])
+    for rel in ("designs/one/.git/objects/ab/cdef", "legacy-material/old.json", "designs/one/.git/HEAD", "designs/one/page.html"):
+        (data / rel).parent.mkdir(parents=True, exist_ok=True)
+        (data / rel).write_text(rel, encoding="utf-8")
+    os.chmod(data / "designs/one/.git/objects/ab/cdef", 0o444)      # as git leaves them
+    monkeypatch.setattr(rb, "LINK_MANY", 2)                         # many: the small ones are linked without looking inside
+    photo = rb.Photo(tmp_path / "photo")
+    assert rb.take(photo, [sheet], **QUIET)["ok"]
+    kinds = {rel: e["k"] for rel, e in photo.entries("plain", 0).items()}
+    assert kinds["designs/one/.git/objects/ab/cdef"] == kinds["legacy-material/old.json"] == "heavy" and kinds["designs/one/.git/HEAD"] == "file"
+    assert files.remove_tree(data / "designs") == []                # the new version removes a whole project
+    root = str(data)
+    files.Swap(tmp_path / "work", root).prepare(files.scan(root), photo.entries("plain", 0), str(photo.folder("plain"))).apply()
+    assert (data / "designs/one/.git/objects/ab/cdef").read_text() == "designs/one/.git/objects/ab/cdef" and (data / "designs/one/page.html").is_file()
+    assert rb.delete(photo)["ok"] and (data / "legacy-material/old.json").is_file()
+
+
 def test_a_disk_that_fills_up_leaves_out_one_app_and_nothing_half_written(tmp_path, monkeypatch):
     sheets = [plain(tmp_path, a) for a in ("alpha", "bravo")]
     photo = rb.Photo(tmp_path / "photo")

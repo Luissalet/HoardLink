@@ -49,7 +49,7 @@ DAYS = 21
 RESERVE = 5 << 30
 #: What each kind usually takes once compressed, to say it before starting.
 SHRINK = {"db": 0.35, "file": 0.45, "unit": 0.7}
-#: More heavy files than this in an app, and only the ones over ``LINK_MIN`` get a link.
+#: More heavy files than this in an app, and only the ones over ``LINK_MIN`` are looked at inside.
 LINK_MANY, LINK_MIN = 20000, 256 << 10
 LIVE = ("stopping", "preparing", "moving", "starting", "returning")
 MODULES = ("atomic.py", "sqlkit.py", "net.py", "_process.py", "_private_file_windows.py", "service_contracts.py", "_data/family-services.json",
@@ -555,18 +555,20 @@ class Taking:
             return
         many = len(heavy) > LINK_MANY
         same_disk = files.volume(listing.root) == files.volume(folder)
-        rels = [rel for rel, e in heavy.items() if not many or e["s"] >= LINK_MIN]
+        rels = [rel for rel, e in heavy.items() if same_disk or not many or e["s"] >= LINK_MIN]
 
         def look(batch: list[str]) -> None:
             linked = files.link_heavy(listing.root, batch, str(folder / f"links-{index}")) if same_disk else set()
             for rel in batch:
                 entry = heavy[rel]
+                if rel in linked:
+                    entry["l"] = f"links-{index}"
+                if many and entry["s"] < LINK_MIN:
+                    continue
                 try:
                     entry["f"] = files.fingerprint(files.join(listing.root, rel), entry["s"])
                 except OSError:
                     continue
-                if rel in linked:
-                    entry["l"] = f"links-{index}"
 
         for job in [self.pool.submit(look, rels[n:n + 400]) for n in range(0, len(rels), 400)]:
             job.result()
