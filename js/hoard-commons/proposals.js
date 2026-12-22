@@ -158,12 +158,18 @@ export function words(before, after) {
 
 const stores = new Map();
 let active = null;
+/** How things move (motion.js), asked for with the first change there is to show. Without it the page changes all the same. */
+let M = null; let moving = null;
+const motion = () => (moving ??= import(new URL('motion.js', import.meta.url).href).then((m) => { M = m; }, () => {}));
+/** How long what has just been decided is still told: the text it leaves cools down in half a second. */
+const TOLD = 520;
 
 class Store {
   constructor(key, { uri = '', proposal = '', endpoint = DEFAULT_ENDPOINT } = {}) {
     this.key = key; this.uri = uri; this.proposal = proposal; this.endpoint = endpoint;
     this.proposals = []; this.current = ''; this.error = ''; this.busy = false; this.loaded = false;
     this.listeners = new Set(); this.timer = 0; this.seen = '';
+    this.just = new Map(); this.waiting = 0; this.turn = 0; this.line = Promise.resolve(); this.batches = [];      // what was decided a moment ago, and what is still on its way to the app
   }
 
   /** Every change of the proposals shown, in order. */
@@ -198,17 +204,20 @@ class Store {
   }
 
   async refresh() {
+    if (this.waiting) return;                       // the app is behind what the page already shows
+    const turn = this.turn;
     try {
       const ids = this.proposal ? [this.proposal] : (await this.ask(`?uri=${encodeURIComponent(this.uri)}`)).proposals.map((p) => p.id);
       for (const p of this.proposals) if (p.fresh && !ids.includes(p.id)) ids.push(p.id);        // just closed here: still shown, with its undo
       const found = await Promise.all(ids.map((id) => this.ask(`/${encodeURIComponent(id)}`).catch((e) => (e.code === 'not_found' ? null : Promise.reject(e)))));
+      if (turn !== this.turn) return;               // decided something meanwhile: that answer is old
       const fresh = new Set(this.proposals.filter((p) => p.fresh).map((p) => p.id));
       const next = found.filter(Boolean).map((p) => ({ ...p, fresh: fresh.has(p.id) }));
       const seen = JSON.stringify(next);
       this.loaded = true;
       if (seen === this.seen && !this.error) return;
       this.seen = seen; this.proposals = next; this.error = '';
-      if (this.pending.length && !active) active = this;
+      if (this.pending.length) { motion(); if (!active) active = this; }
       if (this.current && !this.changes.some((c) => c.id === this.current)) this.current = '';
       this.tell();
     } catch (error) {
@@ -221,25 +230,43 @@ class Store {
 
   /** `keep` / `discard`: change ids, or 'all'. */
   async decide({ keep = [], discard = [] } = {}) {
-    const by = new Map();
+    const by = new Map(); const hopes = [];
     const put = (list, key) => {
-      if (list === 'all') for (const p of this.proposals) by.set(p.id, { ...(by.get(p.id) ?? {}), [key]: 'all' });
-      else for (const id of [].concat(list)) { const p = this.proposalOf(id); if (p) { const e = by.get(p.id) ?? {}; (e[key] ??= []).push(id); by.set(p.id, e); } }
+      const status = key === 'keep' ? 'kept' : 'discarded';
+      if (list === 'all') { for (const p of this.proposals) { by.set(p.id, { ...(by.get(p.id) ?? {}), [key]: 'all' }); hopes.push(...p.changes.filter((c) => c.status === PENDING).map((c) => [c.id, status])); } } else
+        for (const id of [].concat(list)) { const p = this.proposalOf(id); if (p) { const e = by.get(p.id) ?? {}; (e[key] ??= []).push(id); by.set(p.id, e); hopes.push([id, status]); } }
     };
     put(keep, 'keep'); put(discard, 'discard');
-    return this.act([...by].map(([id, body]) => [`/${id}/decide`, body, id]));
+    if (hopes.length) this.batches.push(hopes.map(([id]) => id));
+    return this.act([...by].map(([id, body]) => [`/${id}/decide`, body, id]), hopes);
   }
 
   /** The last decision, or that of one change. */
-  async undo(change = '') {
-    const p = change ? this.proposalOf(change) : this.proposals.find((x) => x.id === this.last) ?? this.proposals.find((x) => x.counts.kept + x.counts.discarded);
-    return p ? this.act([[`/${p.id}/undo`, change ? { changes: [change] } : {}, p.id]]) : null;
+  async undo(change = '', of = null) {
+    const p = of ?? (change ? this.proposalOf(change) : null) ?? this.proposals.find((x) => x.id === this.last) ?? this.proposals.find((x) => x.counts.kept + x.counts.discarded);
+    const back = change ? [change] : this.batches.pop() ?? [];
+    if (back.length && this.current) this.current = back[0];            // on to what has just come back
+    return p ? this.act([[`/${p.id}/undo`, change ? { changes: [change] } : {}, p.id]], back.map((id) => [id, PENDING])) : null;
   }
 
-  async act(calls) {
-    if (this.busy || !calls.length) return null;
-    this.busy = true; this.error = ''; active = this; this.tell();
-    const done = { kept: [], undone: [], failed: [], stale: [] };
+  /** A decision shows on the page at once and is sent in its turn, so A, A, A decides three without waiting for anybody. What
+   *  the app does not take comes back with its reason. A call is different: it is done when the app says so. */
+  act(calls, hopes = []) {
+    if (!calls.length) return Promise.resolve(null);
+    active = this; this.error = ''; const at = Date.now(); const before = [];
+    for (const [id, status] of hopes) {
+      const c = this.changes.find((x) => x.id === id); if (!c || c.status === status) continue;
+      if (c.op === 'call' && status !== PENDING) { c.running = true; continue; }
+      const p = this.proposalOf(id); this.last = p.id; p.fresh = true; before.push([c, p, c.status]); this.just.set(id, { how: { kept: 'keep', discarded: 'discard' }[status] ?? 'undo', was: c.status, at });
+      p.counts[c.status] = Math.max(0, (p.counts[c.status] ?? 0) - 1); p.counts[status] = (p.counts[status] ?? 0) + 1; c.status = status; c.undoable = status !== PENDING;
+    }
+    this.waiting += 1; this.turn += 1; this.busy = true; this.tell();
+    const out = this.line.then(() => this.send(calls, before)); this.line = out.catch(() => {});
+    return out;
+  }
+
+  async send(calls, before = []) {
+    const done = { kept: [], undone: [], failed: [], stale: [] }; let wrong = '';
     try {
       for (const [path, body, id] of calls) {
         const out = await this.ask(path, body);
@@ -250,15 +277,20 @@ class Store {
         done.failed.push(...(out.failed ?? []), ...(out.conflicts ?? []));
         done.stale.push(...(out.stale ?? []));
       }
-      if (done.failed.length) this.error = done.failed[0].error || 'failed';
-    } catch (error) { this.error = error.code ? error.message : 'offline'; }
-    this.busy = false; this.seen = '';
-    const shown = this.error;
-    await this.refresh();
-    if (shown) { this.error = shown; this.tell(); }
+      if (done.failed.length) wrong = done.failed[0].error || 'failed';
+    } catch (error) { wrong = error.code ? error.message : 'offline'; }
+    this.waiting -= 1; this.seen = '';
+    if (wrong) for (const [c, p, was] of before) { this.just.delete(c.id); if (c.status !== was) { p.counts[c.status] -= 1; p.counts[was] = (p.counts[was] ?? 0) + 1; c.status = was; } }      // it did not go through: it is as it was
+    for (const p of this.proposals) for (const c of p.changes) delete c.running;
+    if (!this.waiting) { this.busy = false; await this.refresh(); }
+    if (wrong) this.error = wrong;
+    if (wrong || this.waiting) this.tell();
     if (done.kept.length || done.undone.length) document.dispatchEvent(new CustomEvent('hoard-proposal-applied', { detail: { uri: this.uri, ...done } }));
     return done;
   }
+
+  /** What is still being told of a change: how it was decided, for the half second it lasts; and that it was kept, until the app has written it. */
+  told(id) { const x = this.just.get(id); const age = x ? Date.now() - x.at : Infinity; return age < TOLD || (age < 20000 && x.how === 'keep' && !x.written) ? x : null; }
 
   select(id, { quiet = false } = {}) {
     active = this;
@@ -286,8 +318,9 @@ class Store {
     const all = this.changes;
     const from = all.indexOf(change);
     const next = [...all.slice(from + 1), ...all.slice(0, from)].find((c) => c.status === PENDING);
-    await this.decide({ [verb]: [change.id] });
-    if (next && this.changes.some((c) => c.id === next.id && WAITING.has(c.status))) this.select(next.id);
+    const done = this.decide({ [verb]: [change.id] });
+    if (next) this.select(next.id);                 // on to the next one now: the answer comes later
+    await done;
   }
 }
 
@@ -392,8 +425,12 @@ del{color:var(--out);text-decoration:line-through;text-decoration-thickness:1px}
 del+ins{margin-left:.3em}
 button{display:inline-flex;align-items:center;gap:6px;height:24px;margin:0;padding:0 8px;border:0;border-radius:4px;font:500 var(--hoard-f1,12.5px)/1 var(--sans);
   color:var(--ink);background:var(--key);box-shadow:0 0 0 1px var(--edge);cursor:pointer;white-space:nowrap}
-button:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--line),0 0 0 1px var(--edge)}
+button{transition:box-shadow .15s,background-color .09s}
+button:hover:not(:disabled){box-shadow:inset 0 0 0 1px var(--line),0 0 0 1px var(--edge);transition-duration:0s}
 button.main{color:var(--lit-ink);background:var(--lit);font-weight:600}
+button:not(.plain):not(:disabled):is(:active,[data-hundida],[aria-busy=true]){translate:0 1px;box-shadow:inset 0 1px 2px rgba(0,0,0,.42),0 -1px 0 1px var(--edge);transition-duration:0s}
+button.main:not(:disabled):is(:active,[data-hundida],[aria-busy=true]){background:var(--lit-low)}
+button[aria-busy=true]{cursor:progress;pointer-events:none}
 button.plain{color:var(--ink-2);background:none;box-shadow:none}
 button.plain:hover:not(:disabled){color:var(--ink);background:var(--pass)}
 button:disabled{color:var(--ink-3);background:none;box-shadow:0 0 0 1px var(--line);cursor:default}
@@ -440,17 +477,17 @@ summary:focus-visible{outline:2px solid var(--lit);outline-offset:1px}
 @container (max-width:560px){:host([brief]) li{grid-template-columns:minmax(0,1fr) auto}:host([brief]) li .value,:host([brief]) li .why{grid-column:1/-1}:host([brief]) li>.row{grid-column:2;grid-row:1}}
 `;
 
-/** Keep and discard (the chosen change has the lit one, with its keys), or undo once it is decided. */
-function buttons(s, change, t) {
+/** Keep and discard (the chosen change has the lit one, with its keys), or undo once it is decided. `how`: the one just pressed, still down. */
+function buttons(s, change, t, how = '') {
   const stop = (fn) => (event) => { event.stopPropagation(); fn(); };
-  if (!WAITING.has(change.status)) {
-    return h('button', { type: 'button', class: 'plain', disabled: s.busy || !change.undoable, 'data-key': `${change.id}undo`, onclick: stop(() => s.undo(change.id)) }, t.undo);
+  if (!WAITING.has(change.status) && !how) {
+    return h('button', { type: 'button', class: 'plain', disabled: !change.undoable, 'data-key': `${change.id}undo`, onclick: stop(() => s.undo(change.id)) }, t.undo);
   }
   const chosen = s.current === change.id;
   const key = (letter) => (chosen ? h('kbd', {}, letter) : null);
   return h('span', { class: 'row' },
-    change.status === PENDING ? h('button', { type: 'button', class: chosen ? 'main' : 'plain', disabled: s.busy, 'data-key': `${change.id}keep`, onclick: stop(() => s.decide({ keep: [change.id] })) }, t.keep, key('A')) : null,
-    h('button', { type: 'button', class: chosen ? '' : 'plain', disabled: s.busy, 'data-key': `${change.id}discard`, onclick: stop(() => s.decide({ discard: [change.id] })) }, t.discard, key('X')));
+    change.status === PENDING || how ? h('button', { type: 'button', class: chosen || how === 'keep' ? 'main' : 'plain', 'data-hundida': how === 'keep', 'aria-busy': change.running ? 'true' : null, 'data-key': `${change.id}keep`, onclick: stop(() => s.decide({ keep: [change.id] })) }, t.keep, key('A')) : null,
+    h('button', { type: 'button', class: chosen || how === 'discard' ? '' : 'plain', 'data-hundida': how === 'discard', 'data-key': `${change.id}discard`, onclick: stop(() => s.decide({ discard: [change.id] })) }, t.discard, key('X')));
 }
 
 function problem(s, t) {
@@ -515,9 +552,9 @@ class Panel extends Base {
         h('span', { class: 'row' },
           h('span', { class: 'meta', role: 'status' }, p.status === 'open' ? `${t.working}. ` : '', c.pending ? t.left(c.pending, c.total) : t.none(c.total)),
           placed.length ? h('button', { type: 'button', 'data-key': `${p.id}next`, class: 'plain', onclick: () => s.step(1) }, t.next, h('kbd', {}, 'J')) : null,
-          c.kept + c.discarded ? h('button', { type: 'button', 'data-key': `${p.id}undo`, class: 'plain', disabled: s.busy, onclick: () => s.act([[`/${p.id}/undo`, {}, p.id]]) }, t.undo, h('kbd', {}, 'Z')) : null,
-          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}discard`, class: 'plain', disabled: s.busy, onclick: () => s.decide({ discard: ids }) }, t.discardAll) : null,
-          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, disabled: s.busy, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null)),
+          c.kept + c.discarded ? h('button', { type: 'button', 'data-key': `${p.id}undo`, class: 'plain', onclick: () => s.undo('', p) }, t.undo, h('kbd', {}, 'Z')) : null,
+          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}discard`, class: 'plain', onclick: () => s.decide({ discard: ids }) }, t.discardAll) : null,
+          ids.length > 1 ? h('button', { type: 'button', 'data-key': `${p.id}keep`, onclick: () => s.decide({ keep: ids }) }, t.keepAll) : null)),
       p.summary || p.request ? h('p', { class: 'asked' }, p.summary || p.request) : null,
       problem(s, t),
       ...this.lists(s, p, listed, placed, t));
@@ -559,10 +596,28 @@ const INLINE = `${BASE}
 .change{cursor:pointer}
 .change[aria-current="true"] ins{background:color-mix(in srgb,var(--lit) 48%,transparent)}
 .acts{display:inline-flex;margin:0 4px;vertical-align:baseline}
+.cool{animation:cool .5s cubic-bezier(.3,0,.5,1) both}
+@keyframes cool{from{background:color-mix(in srgb,var(--lit) 46%,transparent);box-shadow:0 1px 0 var(--lit)}16%{background:color-mix(in srgb,var(--lit) 40%,transparent)}to{background:transparent;box-shadow:0 1px 0 transparent}}
+@media (prefers-reduced-motion:reduce){.cool{animation:none;background:none;box-shadow:none}}
 `;
 
 class Inline extends Base {
   static get observedAttributes() { return ['uri', 'path', 'text', 'endpoint', 'lang']; }
+
+  played = new Set(); fusing = null; again = false;
+
+  /** The changes to paint in this text: those that wait and, for half a second, those just decided. A kept one is found by what
+   *  it says now if the app has already written it, and by what it said before if it has not. */
+  changes(s, path, text) {
+    const told = s.changes.filter((c) => c.path === path && c.op !== 'call' && s.told(c.id));
+    if (told.length) { clearTimeout(this.later); this.later = setTimeout(() => this.paint(), TOLD + 20); }
+    const more = told.filter((c) => !WAITING.has(c.status)).map((c) => {
+      const now = s.told(c.id); const there = c.status === 'kept' && c.after && c.anchor && locate(text, c.anchor).why && !locate(text, { ...c.anchor, quote: c.after }).why;
+      if (there || (c.status === 'kept' && !c.after && locate(text, c.anchor ?? { quote: c.before }).why)) now.written = true;
+      return there ? { ...c, status: PENDING, before: c.after, after: '', anchor: { ...c.anchor, quote: c.after }, written: true, now } : { ...c, status: PENDING, now };
+    });
+    return [...s.at(path).map((c) => { const now = s.told(c.id); return now ? { ...c, now } : c; }), ...more];
+  }
 
   connectedCallback() {
     if (!this.shadowRoot) this.attachShadow({ mode: 'open' });
@@ -573,7 +628,7 @@ class Inline extends Base {
   }
 
   disconnectedCallback() {
-    this.off?.(); this.off = null; this.watcher?.disconnect();
+    this.off?.(); this.off = null; this.watcher?.disconnect(); clearTimeout(this.later); this.fusing = null;
     texts.delete(this); this.shows = [];
     if (this.store) repaintBrief(this.store);
   }
@@ -590,25 +645,39 @@ class Inline extends Base {
   paint() {
     const s = this.store;
     if (!s) return;
+    if (this.fusing) { this.again = true; return; }              // it is being seen to melt: what comes meanwhile is painted right after
     const t = TEXT[langOf(this)];
     const text = this.getAttribute('text') ?? this.textContent;
-    const list = segments(text, s.at(this.getAttribute('path') || ''));
-    const out = [];
+    const path = this.getAttribute('path') || '';
+    const list = segments(text, this.changes(s, path, text));
+    const out = []; const moves = [];
+    const cooling = (now, words2) => (M && !M.still() ? h('ins', { class: 'cool', style: `animation-delay:${now.at - Date.now()}ms` }, words2) : words2);
     for (let i = 0; i < list.length; i += 1) {
       const p = list[i];
       if (!p.change) { out.push(p.text); continue; }
-      const change = p.change;
-      const pair = p.type === 'del' && list[i + 1]?.change === change;
+      const { now, written, ...change } = p.change;              // `now`: decided a moment ago; `written`: the app has already put it in the text
+      const pair = p.type === 'del' && list[i + 1]?.change === p.change;
       if (pair) i += 1;
+      const how = now?.how ?? '';
+      if (written) { out.push(cooling(now, p.text)); continue; }
+      if (how && how !== 'undo' && (!M || M.still() || this.played.has(now))) { out.push(how === 'keep' ? cooling(now, change.after ?? '') : change.before ?? ''); continue; }
       const shown = pair ? pieces(words(p.text, list[i].text)) : [h(p.type, {}, p.text)];
-      out.push(h('span', { class: 'change', 'aria-current': String(s.current === change.id), 'data-change': change.id, title: change.reason || null, onclick: () => s.select(change.id) }, ...shown),
-        h('span', { class: 'acts' }, buttons(s, change, t)));
+      const acts = h('span', { class: 'acts' }, buttons(s, change, t, how === 'undo' ? '' : how));
+      if (how && !this.played.has(now) && M && !M.still()) {
+        this.played.add(now); const gone = how === 'keep' ? 'DEL' : how === 'discard' ? 'INS' : now.was === 'kept' ? 'DEL' : 'INS';
+        moves.push([{ out: shown.filter((n) => n.nodeName === gone), stay: shown.filter((n) => n.nodeType === 1 && n.nodeName !== gone), rest: [acts] }, how]);
+      }
+      out.push(h('span', { class: 'change', 'aria-current': String(s.current === change.id), 'data-change': change.id, title: change.reason || null, onclick: () => s.select(change.id) }, ...shown), acts);
     }
-    const shows = [...new Set(list.filter((p) => p.change).map((p) => p.change.id))];
+    const shows = [...new Set(list.filter((p) => p.change && WAITING.has(s.changes.find((c) => c.id === p.change.id)?.status)).map((p) => p.change.id))];
     this.toggleAttribute('data-marked', shows.length > 0);
     if (shows.join() !== (this.shows ?? []).join()) { this.shows = shows; repaintBrief(s); }
     dress(this.shadowRoot, INLINE);
     this.shadowRoot.replaceChildren(h('span', { class: 'text' }, ...out));
+    if (moves.length) {
+      const mine = this.fusing = {}; const end = () => { if (this.fusing !== mine) return; this.fusing = null; this.again = false; this.paint(); };
+      Promise.all(moves.map(([piece, how]) => M.fuse(piece, how))).then(end, end); setTimeout(end, 400);
+    }
     if (this.was !== s.current) this.shadowRoot.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
     this.was = s.current;
   }

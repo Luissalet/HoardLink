@@ -1,0 +1,62 @@
+/* ── Light and movement ───────────────────────────────────────────────────────────────────────────────────────────
+   Light turns on at once and goes out in 90 ms, like a lamp. A key sinks one pixel with no transition, by pointer, by
+   keyboard or by its shortcut. What changes place travels; nothing moves on its own. docs/commons/motion.md says when not to. */
+@property --hoard-lumbre{syntax:"<number>";inherits:false;initial-value:0}
+:root{--hoard-lumbre-c:255 255 255; --hoard-lumbre-a:.8; --hoard-lumbre-y:.5px}
+:root[data-theme=light],:root[data-hub-theme=light]{--hoard-lumbre-c:60 48 20; --hoard-lumbre-a:.5; --hoard-lumbre-y:calc(100% - .5px)}
+
+/* A key pressed for less than you can see (a tap, Enter, its letter) stays down for 90 ms: gestures.js marks it with data-hundida */
+.h-btn:not(.h-btn-0):not([disabled]):is(:active,[data-hundida],[aria-busy=true]),.h-btn:not(.h-btn-0)[aria-pressed=true]{translate:0 1px;--hoard-lumbre:0;background-image:none;background-color:var(--hoard-tecla-baja);box-shadow:inset 0 1px 2px rgba(0,0,0,.42),0 -1px 0 1px var(--hoard-borde);transition-duration:0s}
+.h-btn-1:not(.h-btn-0):not([disabled]):is(:active,[data-hundida],[aria-busy=true]){background-color:var(--hoard-acento-bajo);box-shadow:inset 0 1px 3px rgba(0,0,0,.42),0 -1px 0 1px rgba(0,0,0,.5)}
+.h-btn-x.h-lleno:not([disabled]):is(:active,[data-hundida],[aria-busy=true]){background-color:var(--hoard-peligro);filter:brightness(.86)}
+.h-btn-0:not([disabled]):is([data-hundida],[aria-busy=true]){background-color:var(--hoard-elegido);transition-duration:0s}
+
+/* At work: the key stays down and its lamp comes on if it takes longer than 300 ms. --v (0 to 1) when the part done is known */
+.h-btn[aria-busy=true]{cursor:progress;pointer-events:none}
+.h-btn:not(.h-btn-1)[aria-busy=true]{color:var(--hoard-acento-tinta)}
+.h-btn:is(:not(.h-btn-0),.h-btn-0)[aria-busy=true]{--hoard-lumbre:1;transition:--hoard-lumbre var(--hoard-t2) 300ms;background-image:linear-gradient(color-mix(in srgb,var(--hoard-lampara,var(--hoard-acento)) calc(var(--hoard-lumbre)*100%),transparent) 0 0);background-repeat:no-repeat;background-position:0 100%;background-size:calc(var(--v,1)*100%) 2px}
+.h-btn-1[aria-busy=true]{--hoard-lampara:#fff1c4}
+
+/* One key slides along the track to what is chosen; the same with the line under a tab */
+@supports (anchor-scope:--a){
+  :where(.h-seg,.h-tabs){position:relative}
+  .h-seg{anchor-scope:--hoard-elegida}.h-tabs{anchor-scope:--hoard-pestana}
+  .h-seg>button{position:relative}
+  .h-seg>button:is([aria-pressed=true],[aria-selected=true]){anchor-name:--hoard-elegida;background:none;box-shadow:none}
+  .h-seg:has(>:is([aria-pressed=true],[aria-selected=true]))::before{content:"";position:absolute;position-anchor:--hoard-elegida;inset:2px anchor(right) 2px anchor(left);border-radius:var(--hoard-r1);background:linear-gradient(var(--hoard-tecla-alta),var(--hoard-tecla));box-shadow:inset 0 1px 0 var(--hoard-filo),0 0 0 1px var(--hoard-borde);pointer-events:none;transition:left var(--hoard-t3) var(--hoard-curva),right var(--hoard-t3) var(--hoard-curva)}
+  .h-tabs>button[aria-selected=true]{anchor-name:--hoard-pestana}
+  .h-tabs>button[aria-selected=true]::after{content:none}
+  .h-tabs:has(>[aria-selected=true])::after{content:"";position:absolute;position-anchor:--hoard-pestana;left:calc(anchor(left) + 9px);right:calc(anchor(right) + 9px);bottom:-1px;height:2px;background:var(--hoard-tinta);pointer-events:none;transition:left var(--hoard-t3) var(--hoard-curva),right var(--hoard-t3) var(--hoard-curva)}
+}
+
+/* A tick you have just made draws itself (gestures.js marks it with data-recien); one that was there does not */
+.h-cas{position:relative}
+.h-cas[data-recien]:checked::before{content:"";position:absolute;inset:0;border-radius:inherit;background:var(--hoard-acento);animation:h-descubre var(--hoard-t2) linear forwards}
+@keyframes h-descubre{to{clip-path:inset(0 0 0 100%)}}
+
+/* Loose layers come from where they were asked for, and are usable from the first frame */
+.h-menu{transform-origin:var(--hoard-origen,0 0);transition:opacity var(--hoard-t1),scale var(--hoard-t2) var(--hoard-curva)}
+.h-dialogo{transition:opacity var(--hoard-t1),scale var(--hoard-t2) var(--hoard-curva)}
+.h-velo{transition:opacity var(--hoard-t2)}
+.h-flot{transition:opacity var(--hoard-t1),translate var(--hoard-t2) var(--hoard-curva)}
+.h-paleta{transition:opacity var(--hoard-t1)}
+@starting-style{
+  .h-menu{opacity:0;scale:.965}
+  .h-dialogo{opacity:0;scale:.98}
+  .h-velo,.h-paleta{opacity:0}
+  .h-flot{opacity:0;translate:0 8px}
+}
+
+/* Work in progress says what is known: lit is done, dim is being done, dark is to come. --n steps, --v done and --hasta being done (0 to 1) */
+.h-prog{background-image:linear-gradient(color-mix(in srgb,var(--hoard-acento) 34%,transparent) 0 0);background-repeat:no-repeat;background-size:calc(var(--hasta,0)*100%) 100%}
+.h-prog[data-pasos]::after{background:repeating-linear-gradient(90deg,transparent 0 calc((100% + 2px)/var(--n,1) - 2px),var(--hoard-pozo) 0 calc((100% + 2px)/var(--n,1)))}
+/* No figure: one more mark each second, so it tells the time and never hurries */
+.h-carga::before{content:"";width:24px;height:5px;flex:none;border-radius:1px;background:repeating-linear-gradient(90deg,var(--hoard-acento) 0 4px,transparent 4px 5px);animation:h-segundero 5s steps(5,jump-none) infinite}
+@keyframes h-segundero{from{clip-path:inset(0 80% 0 0)}to{clip-path:inset(0)}}
+
+/* On a phone the list and its detail are two places: the detail comes from the side it opens to */
+@media (max-width:760px){
+  .h-app>:is(.h-lateral,.h-inspector){transition:translate var(--hoard-t3) var(--hoard-curva),opacity var(--hoard-t1)}
+  @starting-style{.h-app[data-ve=inspector]>.h-inspector{translate:28px 0;opacity:0}.h-app[data-ve=lateral]>.h-lateral{translate:-28px 0;opacity:0}}
+}
+@media (prefers-reduced-motion:reduce){.h-carga::before{animation:none}.h-cas[data-recien]:checked::before{content:none}}

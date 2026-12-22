@@ -42,18 +42,17 @@ body{background:var(--hoard-base);color:var(--hoard-tinta);font-family:var(--hoa
 .h-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
 .h-cosas{display:flex;flex-wrap:wrap;align-items:flex-end;gap:22px 20px;padding:16px 20px}
 .h-cosa{position:relative;display:block;min-width:0;padding:0;border:0;background:none;text-align:left;cursor:default;color:var(--hoard-tinta);font:400 var(--hoard-f1)/16px var(--hoard-sans)}
-.h-cosa::before{content:"";position:absolute;inset:-7px -8px;border-radius:6px;transition:background-color var(--hoard-t2),box-shadow var(--hoard-t2)}
+.h-cosa::before{content:"";position:absolute;inset:-7px -8px;border-radius:6px;transition:background-color var(--hoard-t1),box-shadow var(--hoard-t1)}
+.h-cosa:is(:hover,[aria-selected=true])::before{transition-duration:0s}
 .h-cosa:hover::before{background:var(--hoard-pasar)}
 .h-cosa[aria-selected=true]::before{background:var(--hoard-elegido);box-shadow:inset 0 0 0 1.5px var(--hoard-acento),var(--hoard-luz)}
 .h-cosa>*{position:relative}
 .h-cosa>b{display:block;margin-top:8px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .h-cosa>small{display:flex;align-items:center;gap:6px;font-size:var(--hoard-f0);color:var(--hoard-tinta-3);white-space:nowrap;overflow:hidden}
 [data-hoard-drop].h-suelta,[data-hoard-thing].h-suelta{background-color:var(--hoard-acento-velo);box-shadow:inset 0 0 0 1px var(--hoard-acento)}
-.h-hoja{background:var(--hoard-papel);color:var(--hoard-papel-tinta);border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.4),0 0 0 1px rgba(0,0,0,.35)}
+.h-hoja{--hoard-tinta:var(--hoard-papel-tinta);--hoard-tinta-2:#4f4e4a;--hoard-tinta-3:#66655f;--hoard-tinta-off:#a3a29b;--hoard-linea-suave:rgba(0,0,0,.11);--hoard-pasar:rgba(0,0,0,.055);--hoard-elegido:rgba(0,0,0,.09);--hoard-quitado:#a2584d;--hoard-acento-tinta:#7b5200;--hoard-peligro-tinta:#a12e1f;--hoard-tecla:#fbfaf6;--hoard-tecla-alta:#ffffff;--hoard-tecla-baja:#dcdad2;--hoard-borde:rgba(0,0,0,.25);--hoard-filo:rgba(255,255,255,.9);--hoard-filo-alto:#fff;--hoard-lumbre-c:60 48 20;--hoard-lumbre-a:.5;--hoard-lumbre-y:calc(100% - .5px);   /* what is put on paper is read on paper, in the dark too */
+  background:var(--hoard-papel);color:var(--hoard-papel-tinta);border-radius:2px;box-shadow:0 1px 3px rgba(0,0,0,.4),0 0 0 1px rgba(0,0,0,.35)}
 .h-lee{font:400 17px/28px var(--hoard-serif);text-wrap:pretty}
 
 /* ── Waiting ──────────────────────────────────────────────────────────────────────────────────────────────────── */
 .h-carga{display:inline-flex;align-items:center;gap:8px;color:var(--hoard-tinta-2)}
-.h-carga::before{content:"";width:20px;height:5px;background:repeating-linear-gradient(90deg,var(--hoard-acento) 0 4px,transparent 4px 5px);animation:h-vu 700ms steps(4) infinite alternate}
-@keyframes h-vu{from{clip-path:inset(0 80% 0 0)}to{clip-path:inset(0)}}
-@media (prefers-reduced-motion:reduce){.h-carga::before{animation:none}}

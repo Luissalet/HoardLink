@@ -27,6 +27,9 @@ const HEADERS = { 'X-Hoard-Request': '1' };
 const URI_RE = /^hoard:\/\/([a-z0-9][a-z0-9_-]*)\/([^/?#]+)\/([^?#]+)/i;
 const doc = document;
 const root = doc.documentElement;
+/** How things move (motion.js). Without it everything works the same and nothing travels. */
+let M = null;
+const moving = import(new URL('motion.js', import.meta.url).href).then((m) => { M = m; g.motion ||= m.default; return m; }).catch(() => null);
 
 // ------------------------------------------------------------------------------------------------------------ words
 
@@ -240,8 +243,9 @@ own.replaceSync(`
 .h-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.35;stroke-linecap:round;stroke-linejoin:round}
 .t3{color:var(--hoard-tinta-3)}.t2{color:var(--hoard-tinta-2)}.crece{flex:1;min-width:0}.corta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 dialog.capa{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;padding:0;background:none;color:var(--hoard-tinta);overflow:hidden}
-dialog.capa:not([open]){display:none}
+dialog.capa:not([open]):not(:popover-open){display:none}
 dialog.capa::backdrop{background:none}
+[data-hoard-vuela] [data-hoard-painted]{width:100%;height:100%}
 .velo{position:fixed;inset:0;background:var(--hoard-velo)}
 dialog.capa>.h-suelto:focus{outline:none}
 .cab{display:flex;align-items:center;gap:10px;height:42px;padding:0 7px 0 14px;border-bottom:1px solid var(--hoard-linea);flex:none}
@@ -272,14 +276,14 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-l .nada{padding:10px 8px;color:var(--hoard-tinta-3)}
 .pide{padding:12px 14px 14px;border-top:1px solid var(--hoard-linea);display:flex;flex-direction:column;gap:8px}
 .avisos{position:fixed;z-index:85;left:50%;transform:translateX(-50%);bottom:calc(18px + var(--sube,0px));display:flex;flex-direction:column;gap:6px;align-items:center;width:max-content;max-width:calc(100vw - 24px)}
-.h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta);animation:entra var(--hoard-t3) var(--hoard-curva)}
+.h-toast{max-width:min(640px,calc(100vw - 24px));color:var(--hoard-tinta)}.h-toast .reloj{font-size:var(--hoard-f0);min-width:26px;text-align:right}.h-toast .reloj:empty{display:none}
 .h-toast .h-prog{width:96px;flex:none}.h-toast .corta{max-width:380px}.h-toast[role=alert] .corta{white-space:normal;max-width:460px;padding:5px 0}
 .avisos.dentro{bottom:3px}.avisos.dentro>.h-toast:not(:last-child){display:none}
-@keyframes entra{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .bandeja{position:fixed;z-index:70;left:50%;bottom:var(--hoard-tray-bottom,0px);transform:translateX(-50%);max-width:calc(100vw - 16px);color:var(--hoard-tinta);display:flex;align-items:stretch;border-radius:9px 9px 0 0;overflow:hidden}
 .bandeja .asa{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px;border:0;background:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f0)/1 var(--hoard-sans);cursor:pointer}
 .bandeja .asa:hover{color:var(--hoard-tinta)}
 .bandeja .asa .h-ic{width:14px;height:14px}
+.bandeja .asa.marcha .h-prog{width:44px;flex:none}.bandeja .asa+.asa{border-left:1px solid var(--hoard-linea-suave)}
 .bandeja.abierta{height:92px}
 .bandeja .cosas{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 10px;overflow-x:auto;scrollbar-width:none;min-width:120px}
 .bandeja .lado{display:flex;flex-direction:column;justify-content:center;gap:2px;padding:0 6px;border-left:1px solid var(--hoard-linea-suave)}
@@ -601,12 +605,12 @@ function paintLarge(raiz, data, b) {
       box.append(video); box.play = () => (video.paused ? video.play() : video.pause()); clean.push(() => { video.pause(); video.removeAttribute('src'); video.load(); });
       break;
     }
-    case 'mesh': box.classList.add('fija'); clean.push(meshView(box, b)); break;
+    case 'mesh': box.classList.add('fija'); box.ready = new Promise((ok) => { clean.push(meshView(box, b, ok)); }); break;
     case 'document':
       // The browser's own viewer when it has one and the app lets its files be framed; else the first page as a picture.
       if (b.image) box.append(el('div.folio', null, el('img', { src: imageOf(b.image).src, alt: data.title || '' })));
       else box.append(el('div.espera', null, el('a.h-btn', { href: b.src, target: '_blank', rel: 'noopener' }, icon('open'), t('open'))));
-      if (b.src && navigator.pdfViewerEnabled !== false) framed(b.src).then((yes) => { if (yes && box.isConnected) { box.classList.add('fija'); box.replaceChildren(el('iframe', { src: b.src + '#toolbar=0&navpanes=0&view=FitH', title: data.title || '' })); } });
+      if (b.src && navigator.pdfViewerEnabled !== false) framed(b.src).then((yes) => { if (!yes || !box.isConnected) return; const page = el('iframe', { src: b.src + '#toolbar=0&navpanes=0&view=FitH', title: data.title || '', style: 'visibility:hidden', onload: () => { box.classList.add('fija'); page.style.visibility = ''; box.replaceChildren(...[...box.childNodes].filter((n) => n === page)); } }); box.append(page); });
       break;
     case 'colors': box.append(el('div.muestras', null, (b.items || []).map((c) => el('div', null, el('i', { style: `background:${/^#[0-9a-f]{3,8}$/i.test(c.value) ? c.value : 'transparent'}` }), el('div', null, both(c.name)), el('span.t3', null, c.value))))); break;
     case 'facts': box.append(el('div.datos', null, (b.items || []).map((f) => el('div', null, el('span', null, both(f.label)), el('span', null, both(f.value)))))); break;
@@ -617,19 +621,23 @@ function paintLarge(raiz, data, b) {
     default: box.append(el('div.espera', null, t('noPreview')));
   }
   clean.play = () => box.play && (box.play(), true);
+  const picture = box.querySelector('.foto img,.folio img'); clean.ready = box.ready || (picture && !(picture.complete && picture.naturalWidth) ? picture.decode().catch(() => {}) : null);
   clean.angle = () => box.angle?.();
   return clean;
 }
 
+/** What each container shows, by container: the look starts from it, before anybody answers. */
+const painted = new WeakMap();
+const paintedIn = (node, uri) => { if (!node) return null; for (const n of [node, ...node.querySelectorAll('[data-hoard-painted]')]) { const d = painted.get(n); if (d && d.blocks?.length && (!uri || !d.uri || d.uri === uri)) return d; } return null; };
 /** Paint a preview answer ({uri, type, title, blocks}) inside `container`, at the size the container has. Returns the
  *  function that cleans it up. {small} paints its first block to be recognised at a glance; {block} picks another. */
 export function paint(container, data, { small = false, block = null, onratio = null } = {}) {
-  const raiz = shade(container);
+  const raiz = shade(container); container.setAttribute('data-hoard-painted', ''); painted.set(container, data);
   raiz.style.display = 'block'; raiz.style.width = '100%'; raiz.style.height = '100%'; raiz.style.position = 'relative';
   const b = block === null ? mainOf(data) : (data.blocks || [])[block];
   const clean = small ? paintSmall(raiz, data || {}, b, { ratio: onratio }) : paintLarge(raiz, data || {}, b);
   const stop = () => { (typeof clean === 'function' ? [clean] : clean).forEach((f) => f()); raiz.replaceChildren(); };
-  stop.play = clean.play; stop.angle = clean.angle;
+  stop.play = clean.play; stop.angle = clean.angle; stop.ready = clean.ready || null;
   return stop;
 }
 
@@ -827,7 +835,7 @@ function meshPicture(b, revision = '') {
   return pictures.get(key);
 }
 
-function meshView(box, b) {
+function meshView(box, b, ready = () => {}) {
   const canvas = el('canvas.v3d'); const lines = doc.createElementNS('http://www.w3.org/2000/svg', 'svg'); lines.setAttribute('class', 'cot');
   const wait = el('div.espera', { style: 'position:absolute;inset:0' }, el('span.h-carga', null, t('loading')));
   box.append(canvas, wait);
@@ -871,7 +879,7 @@ function meshView(box, b) {
   const up = (e) => { pointers.delete(e.pointerId); pinch = 0; rest(); };
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!scene) return; moving = true; scene.zoom = Math.max(0.3, Math.min(12, scene.zoom * Math.exp(-e.deltaY * 0.0012))); render(); rest(); }, { passive: false });
-  const size = new ResizeObserver(fit); size.observe(canvas);
+  const size = new ResizeObserver(fit); size.observe(canvas); canvas.shot = () => scene?.draw(14);      // for whoever copies it: a canvas like this one is blank a moment after it is drawn
   loadMesh(b).then((mesh) => {
     if (gone) return; scene = new Scene(canvas); scene.load(mesh); wait.remove(); box.append(lines);
     if (Array.isArray(b.view)) { [scene.yaw, scene.pitch] = b.view; scene.zoom = b.view[2] || 1; scene.pan = [b.view[3] || 0, b.view[4] || 0]; }      // the angle someone chose
@@ -879,8 +887,8 @@ function meshView(box, b) {
     const button = el('button.h-btn.cotas', { type: 'button', 'aria-pressed': String(showDims), onclick: () => { showDims = !showDims; store.set('dims', showDims); button.setAttribute('aria-pressed', String(showDims)); render(); } }, t('dims'));
     if (b.size_mm || (b.format || '') === 'stl') box.append(button);
     box.append(el('div.h-seg.vistas', null, [['perspective', -0.95, 0.5], ['front', -Math.PI / 2, 0], ['top', -Math.PI / 2, 1.5607], ['side', 0, 0]].map(([key, y, p]) => el('button', { type: 'button', onclick: () => turn(y, p) }, t(key)))));
-    fit();
-  }).catch(() => { if (gone) return; wait.replaceChildren(b.image ? el('img', { src: imageOf(b.image).src, alt: '', style: 'max-width:100%;max-height:100%' }) : el('span', null, t('noPreview'))); });
+    fit(); requestAnimationFrame(() => requestAnimationFrame(ready));
+  }).catch(() => { ready(); if (gone) return; wait.replaceChildren(b.image ? el('img', { src: imageOf(b.image).src, alt: '', style: 'width:100%;height:100%;object-fit:contain' }) : el('span', null, t('noPreview'))); });
   return () => { gone = true; cancelAnimationFrame(frame); cancelAnimationFrame(anim); size.disconnect(); if (scene) scene.gl.getExtension('WEBGL_lose_context')?.loseContext(); };
 }
 
@@ -1037,12 +1045,15 @@ function windowed(className, label, { onclose, aside = false } = {}) {
   const dialog = el('dialog.capa', { 'aria-label': label }, veil, panel);
   let closed = false;
   const place = () => { const top = windows[windows.length - 1]; if (!aside) { (top ? top.dialog : raiz).append(toasts); toasts.classList.toggle('dentro', Boolean(top)); } };
-  const close = () => {
+  const close = (how) => {
     if (closed) return; closed = true; windows.splice(windows.indexOf(handle), 1); place();
-    let ended = false; const finish = () => { if (ended) return; ended = true; if (dialog.open) dialog.close(); dialog.remove(); handle.after?.(); };
-    const leaving = handle.leave && !reduced() ? handle.leave() : null;
-    if (leaving) { dialog.style.pointerEvents = 'none'; leaving.onfinish = finish; setTimeout(finish, 240); } else finish();
-    onclose?.();
+    // The keyboard goes back to the page now. What is still seen going is a picture over it: it holds neither focus nor pointer.
+    const going = handle.leave && !reduced() && !doc.hidden; if (dialog.open) dialog.close();
+    if (going && dialog.showPopover) { dialog.inert = true; dialog.popover = 'manual'; try { dialog.showPopover(); } catch { /* it just goes */ } }
+    const leaving = going && dialog.matches(':popover-open') ? handle.leave(how) : null;
+    let ended = false; const finish = () => { if (ended) return; ended = true; dialog.remove(); };
+    if (leaving) { leaving.addEventListener('finish', finish); setTimeout(finish, 260); } else finish();
+    handle.after?.(); onclose?.();
   };
   for (const type of ['keydown', 'keyup', 'keypress']) dialog.addEventListener(type, (e) => { e.stopPropagation(); if (type === 'keydown') handle.key?.(e); });
   dialog.addEventListener('cancel', (e) => { e.preventDefault(); if (!handle.escape?.()) close(); });
@@ -1051,24 +1062,47 @@ function windowed(className, label, { onclose, aside = false } = {}) {
   return handle;
 }
 
-/** toast('Hecho', {actions: [{title, run}], progress: 0..1, ms: 0}) → {update, close} */
-export function toast(text, { actions = [], progress = null, ms = 5200, bad = false, iconName = null } = {}) {
+/** toast('Hecho', {actions: [{title, run}], progress: 0..1 | {n, v, to}, since, ms: 0}) → {update, close}. `progress` says what is
+ *  known: of `n` steps, `v` done and `to` the end of the one being done (0 to 1). `since` shows how long it has been. */
+export function toast(text, { actions = [], progress = null, since = 0, ms = 5200, bad = false, iconName = null, from = null, fold = null } = {}) {
   layer();
-  const node = el('div.h-toast.h-suelto', bad ? { role: 'alert' } : null); let timer = 0;
+  const node = el('div.h-toast.h-suelto', bad ? { role: 'alert' } : null); let timer = 0; let tick = 0; let resting = 0; let gone = false;
+  const bar = el('div.h-prog', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100' }); const time = el('small.t3.reloj');
+  const clockwork = () => { clearTimeout(tick); if (gone || !since) return; const s = (Date.now() - since) / 1000; time.textContent = s < 3 ? '' : s < 60 ? `${Math.floor(s)} s` : clock(s); tick = setTimeout(clockwork, doc.hidden ? 5000 : 1000 - ((Date.now() - since) % 1000)); };
   const handle = {
-    update({ text: words = text, actions: list = [], progress: value = null, ms: wait = 5200, bad: wrong = false }) {
-      text = words; if (wrong) node.setAttribute('role', 'alert'); else node.removeAttribute('role');
-      node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta', { title: words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words), value !== null ? el('div.h-prog', { style: `--v:${value}` }) : null,
+    node, bar, time,
+    update({ text: words = text, actions: list = [], progress: value = null, since: began = since, ms: wait = 5200, bad: wrong = false }) {
+      text = words; since = value !== null ? began : 0; if (wrong) node.setAttribute('role', 'alert'); else node.removeAttribute('role'); if (value === null && handle.folded) handle.unfold();
+      if (value !== null) { const { n = 1, v = 0, to = 0 } = typeof value === 'object' ? value : { v: value }; bar.toggleAttribute('data-pasos', n > 1); bar.style.cssText = `--n:${n};--v:${v.toFixed(3)};--hasta:${to.toFixed(3)}`; bar.setAttribute('aria-valuenow', String(Math.round(v * 100))); }
+      node.replaceChildren(...[iconName ? icon(iconName) : null, el('span.corta', { title: words, ...(wrong ? { style: 'color:var(--hoard-peligro-tinta)' } : {}) }, words), value !== null ? bar : null, value !== null && since ? time : null,
         ...list.map((a) => el('button.h-btn' + (a.quiet ? '.h-btn-0' : '') + '.h-btn-s', { type: 'button', onclick: () => { if (a.stay !== true) handle.close(); a.run(); } }, both(a.title))),
-        el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', 'aria-label': t('close'), style: 'width:24px', onclick: () => handle.close() }, icon('x'))].filter(Boolean));
-      clearTimeout(timer); if (wait) timer = setTimeout(handle.close, wait);
+        el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', 'aria-label': value !== null && fold ? t('fold') : t('close'), title: value !== null && fold ? t('fold') : null, style: 'width:24px', onclick: () => (value !== null && fold ? handle.fold() : handle.close()) }, icon(value !== null && fold ? 'down' : 'x'))].filter(Boolean));
+      clearTimeout(timer); if (wait) timer = setTimeout(handle.close, wait); clockwork();
+      clearTimeout(resting); if (value !== null && fold && !handle.folded) { const rest = () => { if (node.matches(':hover,:focus-within')) resting = setTimeout(rest, 2000); else handle.fold(); }; resting = setTimeout(rest, 7000); }
     },
-    close() { clearTimeout(timer); node.remove(); },
+    // What takes long is put away by itself: a small bar stays in the bottom edge, and the notice comes back when it ends.
+    fold() { if (gone || handle.folded || !fold) return; clearTimeout(resting); handle.folded = true; const r = node.getBoundingClientRect(); const place = fold(handle); away(node, place && M?.boxOf(place), r); },
+    unfold() { if (gone || !handle.folded) return; handle.folded = false; fold(handle); toasts.append(node); rise(node); },
+    close() { if (gone) return; gone = true; clearTimeout(timer); clearTimeout(tick); clearTimeout(resting); if (handle.folded) { handle.folded = false; fold(handle); node.remove(); } else away(node); },
   };
-  handle.update({ text, actions, progress, ms, bad });
-  toasts.append(node);
-  while (toasts.children.length > 4) toasts.firstChild.remove();
+  handle.update({ text, actions, progress, since, ms, bad });
+  toasts.append(node); rise(node, from);
+  const shown2 = [...toasts.children].filter((n) => !n.dataset.va); while (shown2.length > 4) shown2.shift().remove();
   return handle;
+}
+/** A notice comes up from the edge, or from the key that asked for it. */
+function rise(node, from = null) {
+  if (!M || M.still()) return; const b = node.getBoundingClientRect(); const far = from && b.width ? { translate: `${(from.left + from.width / 2 - b.left - b.width / 2).toFixed(1)}px ${(from.top + from.height / 2 - b.top - b.height / 2).toFixed(1)}px`, scale: String(Math.max(0.3, Math.min(1, from.width / b.width)).toFixed(3)), opacity: 0.2 } : { translate: '0px 8px', scale: '1', opacity: 0 };
+  node.animate([far, { translate: '0px 0px', scale: '1', opacity: 1 }], { duration: from ? 220 : M.CLOSE, easing: M.CURVE });
+}
+/** It goes: down to the edge, or into the place that keeps it. The others close up. */
+function away(node, into = null) {
+  if (!node.isConnected) return; if (!M || M.still()) { node.remove(); return; }
+  const box = node.getBoundingClientRect(); const parent = node.parentElement; const up = parent.getBoundingClientRect(); const rest = [...parent.children].filter((n) => n !== node); node.dataset.va = ''; node.inert = true;
+  M.flip(() => rest, () => { node.style.cssText += `;position:absolute;left:50%;margin-left:${-box.width / 2}px;bottom:${up.bottom - box.bottom}px;width:${box.width}px`; });
+  const to = into ? { translate: `${(into.left + into.width / 2 - box.left - box.width / 2).toFixed(1)}px ${(into.top + into.height / 2 - box.top - box.height / 2).toFixed(1)}px`, scale: String(Math.max(0.12, into.width / box.width).toFixed(3)), opacity: 0 } : { translate: '0px 8px', scale: '1', opacity: 0 };
+  const go = node.animate([{ translate: '0px 0px', scale: '1', opacity: 1 }, to], { duration: into ? M.MOVE : 120, easing: into ? 'cubic-bezier(.5,0,.3,1)' : 'cubic-bezier(.4,0,1,.6)', fill: 'forwards' });
+  let done = false; const end = () => { if (done) return; done = true; if (node.dataset.va === undefined) return; delete node.dataset.va; node.inert = false; go.cancel(); node.style.cssText = ''; node.remove(); }; go.onfinish = end; setTimeout(end, 400);
 }
 const complain = (error) => { if (error?.name !== 'AbortError') toast((error && error.message) || t('failed'), { bad: true, ms: 7000 }); };
 
@@ -1095,7 +1129,8 @@ const running = () => store.get('jobs') || [];
 const dispatch = (name, detail) => doc.dispatchEvent(new CustomEvent(name, { detail }));
 function follow(id, title) {
   if (jobs.has(id)) return jobs.get(id);
-  const note = toast(title || t('working'), { progress: 0.04, ms: 0 }); let wait = 900;
+  const began = running().find((x) => x.id === id)?.at || Date.now(); const lately = Date.now() - began < 1500;
+  const note = toast(title || t('working'), { progress: { n: 1, v: 0, to: 1 }, since: began, ms: 0, from: lately ? lastKey() : null, fold: isOff('tray') || isOff('trayUI') ? null : foldJob }); let wait = 900;
   const forgetJob = () => { store.set('jobs', running().filter((x) => x.id !== id)); jobs.delete(id); };
   const done = new Promise((resolve) => {
     const failed = (error, name) => {
@@ -1107,7 +1142,8 @@ function follow(id, title) {
       try { job = await ask('/api/materials/convert?id=' + q(id)); } catch (error) { if (error.status === 404) failed(error); else { wait = Math.min(8000, wait * 1.5); setTimeout(look, wait); } return; }
       const name = job.title || title || t('working'); const steps = job.steps || []; const step = steps.find((s) => s.state === 'running');
       if (job.state === 'running' || job.state === 'waiting') {
-        note.update({ text: step ? `${name}. ${both(step.does)}` : name, progress: Math.max(0.04, Math.min(0.97, ((job.done || 0) + (step?.progress || 0.35)) / Math.max(1, job.total || 1))), ms: 0 });
+        const n = Math.max(1, job.total || steps.length || 1); const over = Math.min(n, job.done || 0); const part = Math.max(0, Math.min(1, Number(step?.progress) || 0));      // only what the job says: the step in hand is dim until it tells how far it is
+        note.update({ text: step ? `${name}. ${both(step.does)}` : name, progress: { n, v: (over + part) / n, to: Math.min(1, (over + 1) / n) }, ms: 0 });
         wait = Math.min(4000, wait * 1.15); setTimeout(look, wait); return;
       }
       const again = (body) => ask('/api/materials/convert/resume', { method: 'POST', body: { id, ...body } }).then(() => remember(id, title)).then(resolve, complain);
@@ -1177,19 +1213,52 @@ export function preview(what, options = {}) {
   if (answer && answer.title) thing.title = answer.title;
   if (look) { look.show(thing, answer, options.from); return look; }
   const list = (options.list || []).map(asThing).filter(Boolean);
-  let at = options.from || thing.el || null; let stop = null; let turn = 0;
-  const box = windowed('h-vistazo', t('look'), { onclose: () => { setTimeout(() => stop?.(), 200); look = null; options.onClose?.(thing.uri); } });
+  let at = options.from || thing.el || null; let stop = null; let turn = 0; let flight = null; let shownAt = 0;
+  const box = windowed('h-vistazo', t('look'), { onclose: () => { const last = stop; setTimeout(() => last?.(), 280); stop = null; turn += 1; look = null; options.onClose?.(thing.uri); } });
   box.after = () => { const back = thing.el; if (back && shown(back) && back.tabIndex >= 0 && !windows.length) back.focus({ preventScroll: true }); };      // once closed: the browser gives the focus back to where it was before
   const { panel } = box;
   const noFocus = (e) => e.preventDefault();
-  const rect = (node) => { const r = node && shown(node) && node.getBoundingClientRect(); return r && r.width > 8 && r.bottom > 0 && r.top < innerHeight ? r : null; };
-  const grow = (node, back) => {
-    if (!node || reduced()) return null; const a = rect(node.querySelector('hoard-preview,img,canvas,video')) || rect(node); const b = panel.getBoundingClientRect(); if (!a) return null;
-    const small = { transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})`, opacity: 0.35 };
-    return panel.animate(back ? [{ transform: 'none', opacity: 1 }, { ...small, opacity: 0 }] : [small, { transform: 'none', opacity: 1 }], { duration: back ? 150 : 200, easing: 'cubic-bezier(.2,.8,.2,1)', fill: back ? 'forwards' : 'none' });
+  // -- the thing itself goes from its place to the window and back ------------------------------------------------
+  const HERO = '.foto img,.folio img,.v3d,video,.hoja,.onda,.h-tabla,pre,.datos,.sitio,.muestras';
+  /** What the window is about and the box where it is seen. */
+  const hero = () => {
+    const v = panel.querySelector('.ver'); const node = v?.firstElementChild?.shadowRoot?.querySelector(HERO); const r = node && node.getBoundingClientRect(); if (!r || r.width < 8 || r.height < 8) return null;
+    const w = v.getBoundingClientRect(); const left = Math.max(r.left, w.left), top = Math.max(r.top, w.top); return { node, box: new DOMRect(left, top, Math.min(r.right, w.right) - left, Math.min(r.bottom, w.bottom) - top) };
   };
-  panel.style.transformOrigin = '0 0';
-  box.leave = () => { const going = grow(at, true); box.veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, fill: 'forwards' }); return going || panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 110, fill: 'forwards' }); };
+  const fitted = (r, w, h, air = 32) => { const k = Math.min((r.width - air) / w, (r.height - air) / h); return new DOMRect(r.left + (r.width - w * k) / 2, r.top + (r.height - h * k) / 2, w * k, h * k); };
+  const centred = (r, w, h) => new DOMRect(r.left + (r.width - w) / 2, r.top + (r.height - h) / 2, w, h);
+  /** A model is as tall as its view: this is how much bigger it is seen in `v` than in the picture of 4:3 drawn inside `a`. */
+  const grown = (v, a) => Math.min(v.width, v.height) / Math.min(a.height, a.width * 0.75);
+  /** The place of the thing on the page, only while it still shows that thing. */
+  const home = () => { const picture = M?.pictureIn(at); const said = picture && painted.get(picture)?.uri; return picture && (!said || !thing.uri || said === thing.uri) && M.boxOf(picture) ? picture : null; };
+  const paper = (picture) => { const inside = picture.shadowRoot?.querySelector('.pq'); const c = inside && getComputedStyle(inside).backgroundColor; return c && c !== 'rgba(0, 0, 0, 0)' ? c : ''; };
+  const arrive = () => {
+    if (!M || M.still() || !look) return; box.veil.animate([{ opacity: 0 }, { opacity: 1 }], { duration: M.CLOSE, easing: 'linear' });
+    const picture = home(); const b = panel.getBoundingClientRect();
+    if (!picture) {                        // a row with nothing to show: the window comes out of it
+      const r = at && M.boxOf(at); if (r) panel.style.transformOrigin = `${r.left + r.width / 2 - b.left}px ${r.top + r.height / 2 - b.top}px`;
+      panel.animate([{ opacity: 0, scale: 0.965 }, { opacity: 1, scale: 1 }], { duration: M.CLOSE, easing: M.CURVE }); return;
+    }
+    panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: 'linear' });
+    const a = M.boxOf(picture); const h = hero(); const mesh = h?.node.matches('.v3d'); const v = panel.querySelector('.ver').getBoundingClientRect(); const k = mesh ? grown(v, a) : 1;
+    const to = mesh ? centred(v, a.width * k, a.height * k) : h ? h.box : fitted(v, a.width, a.height); const same = mesh || Math.abs(to.width / to.height / (a.width / a.height) - 1) < 0.14;
+    const mine = flight = M.fly(picture, a, to, { layer: box.dialog, plain: same ? false : paper(picture) || true, bare: Boolean(mesh) }); mine.to(to, { then: () => {} });
+    // The picture gives way to the real thing once it is nearly there and there is something to see. Never later than it takes to read this.
+    const real = mesh ? panel.querySelector('.ver').firstElementChild : h?.node; if (real) real.style.opacity = '0'; let given = false;
+    const give = () => { if (given) return; given = true; const now = hero(); if (real) real.style.opacity = ''; if (mesh) for (const n of real.shadowRoot.querySelectorAll('.cot,.cotas,.vistas')) n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'linear' }); if (flight !== mine) return; if (now && !now.node.matches('.v3d')) mine.to(now.box, { ms: 90, then: () => {} }); mine.node.animate({ opacity: 0 }, { duration: 90, easing: 'linear', fill: 'forwards' }).onfinish = () => { mine.end(); if (flight === mine) flight = null; }; };
+    mine.give = give; setTimeout(async () => { while (flight === mine && !shownAt) await new Promise((ok) => { setTimeout(ok, 30); }); await Promise.race([stop?.ready, new Promise((ok) => { setTimeout(ok, 2500); })]); give(); }, 125); setTimeout(give, 3200);
+  };
+  box.leave = (how) => {
+    const over = (ms) => ({ duration: ms, easing: 'linear', fill: 'forwards' }); box.veil.animate({ opacity: 0 }, over(150));
+    if (how === 'open') { flight?.end(); return panel.animate({ opacity: 0, scale: 1.025 }, { duration: 140, easing: 'cubic-bezier(.3,0,.8,.6)', fill: 'forwards' }); }       // it goes on to its app: forwards, not back
+    const picture = home(); const a = picture && M.boxOf(picture); const h = hero();
+    if (!a || !(flight || h)) { flight?.end(); return panel.animate({ opacity: 0, scale: 0.975 }, { duration: 120, easing: 'cubic-bezier(.4,0,1,.6)', fill: 'forwards' }); }
+    panel.animate({ opacity: 0 }, over(110)); const v = panel.querySelector('.ver').getBoundingClientRect(); const model = !flight && h.node.matches('.v3d') && h.node.width > 2; let back = flight; let to = a;
+    if (model) { const k = 1 / grown(v, a); back = M.fly(h.node, v, v, { layer: box.dialog, bare: true }); to = centred(a, v.width * k, v.height * k); }      // as it was left, turned or not
+    else if (!back) { const same = Math.abs(h.box.width / h.box.height / (a.width / a.height) - 1) < 0.14; back = M.fly(picture, h.box, a, { layer: box.dialog, plain: same ? false : paper(picture) || true, back: true }); }
+    if (h) (model ? panel.querySelector('.ver').firstElementChild : h.node).style.opacity = '0';
+    if (flight) back.node.animate({ opacity: 1 }, over(30)); return back.to(to, { ms: 165, fade: model ? 0.3 : 0, then: back.end });
+  };
   const near = (dir) => {
     if (options.step) return options.step(dir);
     const all = list.length > 1 ? list : visibleThings().map(asThing); const i = all.findIndex((x) => x.uri === thing.uri);
@@ -1197,18 +1266,21 @@ export function preview(what, options = {}) {
   };
   const go = (dir) => {
     const next = near(dir); const to = next && asThing(next); if (!to) return;
-    at = next.from || to.el || at; if (to.el) { to.el.scrollIntoView({ block: 'nearest' }); pressed = to.el; }
+    flight?.end(); flight = null; at = next.from || to.el || at; if (to.el) { to.el.scrollIntoView({ block: 'nearest' }); pressed = to.el; }
     dispatch('hoard-look', { uri: to.uri, el: to.el || null }); draw(to, null);
   };
-  const leaveTo = (run) => () => { box.close(); run(); };
+  const leaveTo = (run, how) => () => { box.close(how); run(); };
   const row = (label, value) => (value ? el('div.d', null, el('span', null, label), el('span', { title: typeof value === 'string' ? value : null }, value)) : null);
   async function draw(next, data) {
-    const mine = ++turn; stop?.(); stop = null; thing = next;
+    const mine = ++turn; const last = stop; stop = null; thing = next; shownAt = 0;
+    // What the page already shows of it is painted at once, and what its app answers later only if it says something else.
+    data = data || thing.preview || paintedIn(at, thing.uri) || null; const guess = data && data !== answer ? data : null; const old = panel.querySelector('.ver'); let slow = 0;
     const name = el('b.corta', null, thing.title || ''); const sub = el('span.t2.corta', { style: 'flex:0 1 auto' }); const kind = el('span', { style: 'display:contents' }, icon(thing.type || thing.kind)); const seg = el('div.h-seg.no-m', { hidden: true });
     const nav = (dir, label, ic) => el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': label, title: label, onpointerdown: noFocus, onclick: () => go(dir) }, icon(ic));
-    const view = el('div.ver', null, el('div.espera', null, el('span.h-carga', null, t('loading')))); const card = el('aside.ficha');
+    const view = !data && old ? old : el('div.ver'); const card = el('aside.ficha');
+    if (data) last?.(); else slow = setTimeout(() => { if (mine !== turn) return; last?.(); view.replaceChildren(el('div.espera', null, el('span.h-carga', null, t('loading')))); }, old ? 140 : 180);
     const button = (title, ic, run) => el('button.h-btn', { type: 'button', onclick: run }, icon(ic), title);
-    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), button(t('open'), 'open', leaveTo(() => openThing(thing))), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
+    const acts = el('div.acc', null, button(t('convert'), 'go', () => palette({ things: [thing] })), button('Faustus', 'faustus', leaveTo(() => askFaustus([thing]))), isOff('tray') ? null : button(t('tray'), 'tray', () => tray.add([thing])), button(t('open'), 'open', leaveTo(() => openThing(thing), 'open')), isOff('faults') || !window.__hoardWatch || !at?.isConnected ? null : button(lang() === 'es' ? 'Está mal' : 'It is wrong', WARN, leaveTo(() => setTimeout(() => window.__hoardWatch.point({ el: at }), 260))));
     panel.replaceChildren(el('div.cab', null, kind, name, sub, el('span.crece'), seg, nav(-1, t('previous'), 'previous'), nav(1, t('next'), 'next'),
       el('button.h-btn.no-m', { type: 'button', onpointerdown: noFocus, onclick: leaveTo(() => askFaustus([thing])) }, t('ask')), el('button.h-btn.h-btn-0.h-btn-i', { type: 'button', 'aria-label': t('close'), title: 'Esc', onpointerdown: noFocus, onclick: () => box.close() }, icon('x'))), el('div.cuerpo', null, view, card), acts);
     panel.focus({ preventScroll: true });
@@ -1227,17 +1299,20 @@ export function preview(what, options = {}) {
     };
     paintCard();
     if (thing.uri) { thingOf(thing.uri).then((x) => { one = x; paintCard(); }, () => {}); routesOf(thing.uri).then((r) => { routes = r; paintCard(); }, () => {}); }
-    try {
-      data = data || thing.preview || await previewOf(thing.uri); if (mine !== turn) return;
-      if (data.title) { thing.title = thing.title || data.title; name.textContent = thing.title; } type = data.type || type; kind.replaceChildren(icon(type || thing.kind));
+    const put = (data) => {
+      clearTimeout(slow); if (data.title) { thing.title = thing.title || data.title; name.textContent = thing.title; } type = data.type || type; kind.replaceChildren(icon(type || thing.kind));
       const blocks = data.blocks || []; const main = blocks.map((b, i) => [b, i]).filter(([b]) => b.as !== 'facts'); if (main.length) facts = blocks.filter((b) => b.as === 'facts').flatMap((b) => b.items || []);
       const show = (index) => {
-        stop?.(); panel.toggleAttribute('data-bajo', brief(blocks[index])); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
+        if (stop) stop(); else if (!guess) last?.(); panel.toggleAttribute('data-bajo', brief(blocks[index])); view.className = blocks[index]?.as === 'mesh' ? 'ver aire' : 'ver'; const frame = el('div', { style: 'position:relative;height:100%' }); view.replaceChildren(frame); view.scrollTop = 0; stop = paint(frame, { ...data, uri: thing.uri || data.uri }, { block: index });
         [...seg.children].forEach((x) => x.setAttribute('aria-pressed', String(Number(x.dataset.i) === index)));
       };
       if (main.length > 1) { seg.hidden = false; seg.replaceChildren(...main.map(([b, i]) => el('button', { type: 'button', 'data-i': String(i), onpointerdown: noFocus, onclick: () => show(i) }, blockName(b)))); }
-      show(main.length ? main[0][1] : 0); paintCard();
-    } catch (error) { if (mine === turn) view.replaceChildren(el('div.espera', null, el('span', null, error.status === 404 ? t('noPreview') : error.message || t('noPreview')))); }
+      show(main.length ? main[0][1] : 0); shownAt = performance.now(); paintCard();
+    };
+    try {
+      if (data) put(data); if (data && !guess) return;
+      const said = await previewOf(thing.uri); if (mine !== turn) return; if (!guess || JSON.stringify(said.blocks) !== JSON.stringify(guess.blocks)) put(said);
+    } catch (error) { clearTimeout(slow); shownAt ||= performance.now(); if (mine === turn && !guess) view.replaceChildren(el('div.espera', null, el('span', null, error.status === 404 ? t('noPreview') : error.message || t('noPreview')))); }
   }
   box.key = (e) => {
     const node = e.composedPath()[0]; const is = (s) => node instanceof Element && node.matches(s); const key = e.key.toLowerCase();
@@ -1248,10 +1323,10 @@ export function preview(what, options = {}) {
     else if (key === 'arrowright' || key === 'arrowleft') { e.preventDefault(); go(key === 'arrowright' ? 1 : -1); }
     else if (key === 'arrowdown' || key === 'arrowup') { const v = panel.querySelector('.ver'); e.preventDefault(); if (v && v.scrollHeight > v.clientHeight + 4) v.scrollBy({ top: key === 'arrowdown' ? 90 : -90 }); else go(key === 'arrowdown' ? 1 : -1); }
     else if (key === 'pagedown' || key === 'pageup') { const v = panel.querySelector('.ver'); v?.scrollBy({ top: (key === 'pagedown' ? 0.85 : -0.85) * v.clientHeight }); }
-    else if (key === 'enter' && !is('button,a')) { e.preventDefault(); if (!stop?.play?.()) leaveTo(() => openThing(thing))(); }
+    else if (key === 'enter' && !is('button,a')) { e.preventDefault(); if (!stop?.play?.()) leaveTo(() => openThing(thing), 'open')(); }
   };
   look = { close: box.close, show: (next, data, node) => { at = node || next.el || at; draw(next, data); }, get uri() { return thing.uri; }, next: () => go(1), previous: () => go(-1) };
-  loadNames(); draw(thing, answer); styled.then(() => { if (look) grow(at, false); });
+  loadNames(); draw(thing, answer); const mine = look; Promise.all([styled, moving]).then(() => { if (look === mine) arrive(); });
   return look;
 }
 /** Little to see: it gets a smaller window. */
@@ -1407,7 +1482,9 @@ export const tray = {
   async refresh() { try { const d = await ask('/api/tray' + (rev ? '?rev=' + q(rev) : '')); if (!d.same) { rev = d.rev || ''; setTray(d.items || []); } } catch { /* the Hub is off: asked again when the pointer comes back */ } return tray.items(); },
   async add(things) {
     const list = (Array.isArray(things) ? things : [things]).map(asThing).filter((x) => x && !(x.tray && !x.uri));
-    if (list.length) try { await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); } catch (error) { complain(error); }
+    // What is seen of each thing sets off from where it is. It is not moved: a copy of its picture travels to the place it now has below.
+    const setOff = M && !M.still() ? list.slice(0, 6).map((x) => { const picture = M.pictureIn(look && x.uri === look.uri ? null : x.el); const r = picture && M.boxOf(picture); if (x.uri && r) lately.set(x.uri, paintedIn(picture)); return r ? { uri: x.uri, flight: null, picture, r } : null; }).filter(Boolean) : [];
+    if (list.length) try { await trayPost('add', { items: list.map(({ uri, title, type, text, url, path }) => ({ uri, title, type, text, url, path })) }); flash(); setOff.forEach(carry); } catch (error) { complain(error); }
     return tray.items();
   },
   async addFiles(files) {
@@ -1416,8 +1493,26 @@ export const tray = {
   },
   remove: (id) => trayPost('remove', { id }).catch(complain),
   async clear() { const n = held.length; if (!n) return; try { await trayPost('clear'); toast(`${t('tray')}: ${t('things', n)}`, { iconName: 'trash', actions: [{ title: t('undo'), run: () => trayPost('undo').catch(complain) }] }); } catch (error) { complain(error); } },
-  open() { clearTimeout(glow); trayOpen = true; drawTray(); }, close() { clearTimeout(glow); trayOpen = false; drawTray(); },
+  open() { clearTimeout(glow); trayOpen = true; drawTray(); },
+  close() {
+    clearTimeout(glow); trayOpen = false; if (!M || M.still() || dragging || !trayBox?.classList.contains('abierta')) { drawTray(); return; }
+    const down = trayBox.animate({ translate: '0px 68px' }, { duration: M.CLOSE, easing: 'cubic-bezier(.4,0,.7,.4)', fill: 'forwards' }); down.onfinish = () => { down.cancel(); drawTray(); };
+  },
 };
+/** The previews of what has just been left, so its place below is painted when it lands. */
+const lately = new Map();
+/** Once the tray has its place for it, the picture goes there and becomes it. */
+function carry({ uri, picture, r }) {
+  const item = held.find((x) => x.uri === uri); const place = item && trayBox?.querySelector(`[data-id="${CSS.escape(item.id)}"] .mm`); const b = place && place.getBoundingClientRect(); if (!b || !b.width || !picture.isConnected) return;
+  const sliding = parseFloat((getComputedStyle(trayBox).translate || '').split(' ')[1]) || 0; const to = new DOMRect(b.left, b.top - sliding, b.width, b.height);
+  place.style.opacity = '0'; const flight = M.fly(picture, M.boxOf(picture) || r, to, { layer: raiz }); flight.to(to, { ms: 230, then: () => { place.style.opacity = ''; flight.node.animate({ opacity: 0 }, { duration: 60, fill: 'forwards' }).onfinish = flight.end; setTimeout(flight.end, 120); } });
+}
+/** The jobs put away in the bottom edge: {handle} by its bar. Pressing one brings its notice back. */
+const folded = new Map();
+function foldJob(handle) {
+  if (handle.folded) folded.set(handle, el('button.asa.marcha', { type: 'button', title: handle.node.querySelector('.corta')?.textContent || t('working'), 'aria-label': handle.node.querySelector('.corta')?.textContent || t('working'), onclick: () => handle.unfold() }, handle.bar, handle.time)); else folded.delete(handle);
+  drawTray(); return folded.get(handle) || null;
+}
 let channel = null; try { channel = new BroadcastChannel('hoard-tray'); channel.onmessage = () => tray.refresh(); } catch { /* one window */ }
 function setTray(items) { const same = JSON.stringify(items) === JSON.stringify(held); held = items; if (same) return; channel?.postMessage(1); dispatch('hoard-tray', { items: tray.items() }); drawTray(); }
 function flash() { trayOpen = true; drawTray(); clearTimeout(glow); glow = setTimeout(() => { if (!trayBox?.matches(':hover,:focus-within') && !dragging) tray.close(); }, 2600); }
@@ -1432,17 +1527,19 @@ function above() {
   return '';
 }
 function drawTray() {
-  const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging);
+  const wanted = !isOff('tray') && !isOff('trayUI') && (held.length > 0 || dragging || folded.size > 0);
   if (!wanted) { trayBox?.remove(); trayBox = null; toasts?.style.removeProperty('--sube'); return; }
   layer(); if (!trayBox) { trayBox = el('div.bandeja.h-suelto', { role: 'region', 'aria-label': t('tray') }); raiz.append(trayBox); wireTray(trayBox); }
-  const open = trayOpen || Boolean(dragging); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
-  if (!open) { trayBox.replaceChildren(el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length)))); return; }
+  const open = (trayOpen && (held.length > 0 || !folded.size)) || Boolean(dragging); const was = trayBox.classList.contains('abierta'); trayBox.classList.toggle('abierta', open); trayBox.style.bottom = above(); toasts.style.setProperty('--sube', open ? '92px' : '26px');
+  if (open !== was && M && !M.still()) { for (const a of trayBox.getAnimations()) a.cancel(); if (open) trayBox.animate([{ translate: '0px 68px' }, { translate: '0px 0px' }], { duration: M.MOVE, easing: M.CURVE }); }
+  if (!open) { trayBox.replaceChildren(...[held.length ? el('button.asa', { type: 'button', 'aria-expanded': 'false', onclick: () => tray.open() }, icon('tray'), t('tray'), el('span.t3', null, String(held.length))) : null, ...folded.values()].filter(Boolean)); return; }
   const had = new Map([...trayBox.querySelectorAll('.pz')].map((n) => [n.dataset.id, n])); const pieces = held.map((item) => had.get(item.id) || piece(item));
-  trayBox.replaceChildren(el('div.cosas', null, pieces.length ? pieces : el('div.suelta', null, icon('tray'), t('drop'))), el('div.lado', null, el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('fold'), 'aria-label': t('fold'), onclick: () => tray.close() }, icon('down')), held.length ? el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('clear'), 'aria-label': t('clear'), onclick: () => tray.clear() }, icon('trash')) : null));
+  const put = () => trayBox.replaceChildren(el('div.cosas', null, pieces.length ? pieces : el('div.suelta', null, icon('tray'), t('drop'))), el('div.lado', null, el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('fold'), 'aria-label': t('fold'), onclick: () => tray.close() }, icon('down')), held.length ? el('button.h-btn.h-btn-0.h-btn-i.h-btn-s', { type: 'button', title: t('clear'), 'aria-label': t('clear'), onclick: () => tray.clear() }, icon('trash')) : null));
+  if (was && M) M.flip(() => [...trayBox.querySelectorAll('.pz')], put, { ms: M.CLOSE, born: true }); else put();
 }
 function piece(item) {
   const thing = heldThing(item); const mini = el('hoard-preview', { small: true, fill: true, style: 'display:block;width:100%;height:100%' });
-  if (thing.preview) mini.data = thing.preview; else mini.setAttribute('uri', thing.uri || '');
+  const known = thing.preview || lately.get(thing.uri); if (known) mini.data = known; else mini.setAttribute('uri', thing.uri || '');
   const at = (id) => trayBox?.querySelector(`[data-id="${CSS.escape(id)}"]`) || null;
   const view = () => preview(thing, { from: node, step: (() => { let i = held.findIndex((x) => x.id === item.id); return (dir) => { const next = held[i + dir]; if (!next) return null; i += dir; return { ...heldThing(next), from: at(next.id) }; }; })() });
   const node = el('div.pz', { tabindex: '0', role: 'button', 'data-id': item.id, title: item.title || '', draggable: 'true', ondblclick: () => openThing(thing), onclick: (e) => { if (e.target.closest('.qt')) return; if (coarse()) view(); else node.focus(); },
@@ -1562,6 +1659,16 @@ doc.addEventListener('pointerdown', (e) => {
 doc.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') hovered = e.target instanceof Element ? e.target.closest(THING) : null; }, { passive: true });
 // The edge of a key lights up where the pointer is.
 doc.addEventListener('pointermove', (e) => { const b = e.composedPath()[0]; const key = b instanceof Element && b.closest('.h-btn'); if (key) key.style.setProperty('--x', e.clientX - key.getBoundingClientRect().x + 'px'); }, { passive: true });
+// A key pressed with Enter, by its letter or for less than an instant goes down all the same; a tick just made draws itself.
+let downAt = 0; let last = null;
+/** Where the key that was pressed a moment ago is, for what is born of it. */
+function lastKey() { return last && performance.now() - last.at < 1600 ? last.box : null; }
+doc.addEventListener('pointerdown', () => { downAt = performance.now(); }, { capture: true, passive: true });
+doc.addEventListener('click', (e) => {
+  const n = e.composedPath()[0]; const key = n instanceof Element && n.closest('.h-btn,button,[role=option],[role=menuitem]'); if (!key) return;
+  const r = key.getBoundingClientRect(); if (r.width) last = { box: r, at: performance.now() }; if (M && key.matches('.h-btn') && (e.detail === 0 || performance.now() - downAt < 70)) M.sink(key);
+}, { capture: true, passive: true });
+doc.addEventListener('change', (e) => { const n = e.composedPath()[0]; if (n instanceof Element && n.matches('.h-cas') && n.checked) { n.dataset.recien = ''; setTimeout(() => { delete n.dataset.recien; }, 300); } }, true);
 doc.addEventListener('dragstart', (e) => {
   if (isOff('drag') || !(e.target instanceof Element) || e.target === host || (e.dataTransfer && [...e.dataTransfer.types].includes(DRAG_TYPE))) return;
   const node = e.target.closest(THING); const thing = node && e.target === node && asThing(node); if (!thing) return; const all = selected();
@@ -1585,7 +1692,7 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 // ------------------------------------------------------------------------------------------------------------ start
 
 /** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
-export const kit = { el, icon, ask, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
+export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
 const api = { version: VERSION, preview, palette, tray, convert, ask: askFaustus, tonight, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)

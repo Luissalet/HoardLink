@@ -83,6 +83,7 @@ COPIED_JS = {
     "compare-solid.js": "ui/compare-solid.js",
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "fast.js": "ui/fast.js",
+    "motion.js": "ui/motion.js",                                 # how things move; gestures.js loads it
     "faults.js": "ui/faults.js",                                 # «this is wrong»
     "faults-watch.js": "ui/faults-watch.js",
     "embed.js": "ui/embed.js",
