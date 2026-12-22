@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any, Iterable, Optional
 
 from .. import dates, merchants, money, tracking
@@ -77,7 +77,7 @@ milk eggs bread butter cheese flour sugar apples bananas onions garlic chicken r
 detergent""".split())
 _COOK = r"\b(horne[ao]|hornear|bat(ir|e|imos)\b|sofri[ea]|sofreir|coce[rd]|cuec[ea]|hierv[ea]|hervir|mezcla|mezclar|anad(e|ir)|amas[ae]r?|tritura|triturar|reposar|dora(r)?\b|fuego (medio|lento|bajo|alto)|precalienta|remuev[ea]|vierte|bake|simmer|whisk|stir|chop|preheat|boil)"
 _QTY = r"(?:^|[\s•\-])(\d+([.,/]\d+)?|media|medio|un|una|½|¼)\s*(kg|gr?|gramos|ml|cl|l|litros?|cucharad(a|ita)s?|tazas?|vasos?|dientes?|pizca|sobres?|hojas?|rebanadas?|cups?|tbsp|tsp|oz)\b"
-_DURABLE = r"\b(lavadora|secadora|lavavajillas|nevera|frigorifico|congelador|horno|microondas|vitroceramica|campana|caldera|termo|calentador|taladro|lijadora|sierra|atornillador|amoladora|compresor|televisor|television|smart ?tv|portatil|ordenador|monitor|movil|telefono|tableta|tablet|impresora|escaner|aspirador|aspiradora|cafetera|batidora|robot de cocina|freidora|tostadora|plancha|ventilador|estufa|radiador|deshumidificador|purificador|silla|sillon|sofa|mesa|escritorio|estanteria|armario|cama|colchon|somier|lampara|bicicleta|patinete|camara|objetivo|auriculares|altavoz|barra de sonido|router|teclado|raton|disco duro|reloj|mochila|maleta|consola|mando|proyector|tarjeta grafica|washing machine|fridge|dishwasher|drill|laptop|headphones|vacuum|printer|chair|desk|sofa|mattress|lamp|bicycle|camera|speaker)\b"
+_DURABLE = r"\b(lavadora|secadora|lavavajillas|nevera|frigorifico|congelador|horno|microondas|vitroceramica|campana|caldera|termo|calentador|taladro|lijadora|sierra|atornillador|amoladora|compresor|televisor|television|smart ?tv|portatil|ordenador|monitor|movil|telefono|tableta|tablet|impresora|escaner|aspirador|aspiradora|cafetera|batidora|robot de cocina|freidora|tostadora|plancha|ventilador|estufa|radiador|deshumidificador|purificador|silla|sillon|sofa|mesa|escritorio|estanteria|armario|cama|colchon|somier|lampara|bicicleta|patinete|camara|objetivo|auriculares|altavoz|barra de sonido|hervidor|exprimidor|licuadora|humidificador|secador|bascula|olla|sarten|cafetera|cepillo electrico|maquina de coser|kettle|toaster|blender|router|teclado|raton|disco duro|reloj|mochila|maleta|consola|mando|proyector|tarjeta grafica|washing machine|fridge|dishwasher|drill|laptop|headphones|vacuum|printer|chair|desk|sofa|mattress|lamp|bicycle|camera|speaker)\b"
 _NOT_ITEM = r"\b(total|subtotal|iva|base imponible|transporte|envio|portes|instalacion|montaje|descuento|cuota|potencia|energia|impuesto|recargo|limpieza|empaste|consulta|servicio|mano de obra|pagado|tarjeta|efectivo|cambio|entrega|garantia|prima|consumo|gasoleo|gasolina|alquiler|renta|shipping|discount|tax|vat)\b"
 _ROOMS = r"(armario|cajon|cajonera|balda|estante|estanteria|caja|trastero|garaje|pasillo|cocina|salon|dormitorio|bano|despacho|altillo|sotano|desvan|terraza|mueble|mesilla|comoda|perchero|taller|maletero|drawer|shelf|closet|cupboard|garage|attic|basement|box)"
 _ASK_VERBS = (r"llamar|llama|escribir a|contestar|responder|preguntar|avisar|pedir|pide|reservar|renovar|devolver(le|les|lo|la)?|recoger|entregar|enviar|mandar(le|les)?|llevar|"
@@ -488,6 +488,9 @@ def _document(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
         paper *= .6
     if any(g.what == "ticket" and g.score > .7 for g in rows):
         paper *= .55
+    till = not kind and amount is not None and len(words) < 70 and priced >= 2 and has(folded, r"\btotal\b") and cooked < .6 and max(trip, ship) < .5
+    if till:                                                             # lines with their price and a total: a till slip, whatever it calls itself
+        kind, paper, why = "receipt", max(paper, .74 if picture and not shot else .5), why or ["TOTAL"]
     if picture and not shot and kind and len(words) >= 12:
         paper = max(paper, .74)                                          # a photographed paper that says what it is
     if paper >= .3:
@@ -497,7 +500,7 @@ def _document(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
         rows.append(Guess("contact", .6 + (.15 if card["emails"] else 0) + (.12 if card["phones"] else 0) + (.05 if card.get("role") else 0), card["name"], card["phones"][:1] + card["emails"][:1], card))
     if shot or len(words) < 60:
         said = _when(text, folded, today)
-        if said and paper < .45 and (shot or not kind) and not page_like_shop(folded) and trip < .5 and ship < .5:
+        if said and said["due"] >= today.isoformat() and paper < .45 and (shot or not kind) and not page_like_shop(folded) and trip < .5 and ship < .5:
             rows.append(Guess("reminder", .78 if has(folded, _EVENT) else .5, _event_title(text, r.title), [said["due"]], said))
     if shot and page_like_shop(folded):
         price = next((float(p.amount) for p in money.find_prices(text) if p.amount > 0), None)
@@ -587,7 +590,21 @@ def _when(text: str, folded: str, today: date) -> Optional[dict[str, Any]]:
         due = _weekday(folded, today)
     if due is None or due < today - timedelta(days=1):
         return None
-    return {"due": due.isoformat(), "time": time_of(folded)}
+    return {"due": due.isoformat(), "time": _hour(text, today) or time_of(folded)}
+
+
+def _spoken(text: str, today: date) -> dict[str, Any]:
+    """What :func:`dates.parse_when` reads of a short sentence, as if it were said that morning."""
+    try:
+        return (dates.parse_when(text, now=datetime.combine(today, datetime.min.time()).replace(hour=9)) if len(text) < 400 else None) or {}
+    except (ValueError, OverflowError):
+        return {}
+
+
+def _hour(text: str, today: date) -> str:
+    """«a las cinco y media de la tarde»: 17:30. Empty when only the part of the day was said."""
+    said = _spoken(text, today)
+    return str(said["at"])[11:16] if said and not said.get("all_day") and not said.get("part") else ""
 
 
 _WHEN = re.compile(r"(?i)[\s,]*(?<!\w)(?:(?:para |antes d)?(?:el |del |este |próximo |on |by |next )?(?:pasado mañana|mañana|hoy|esta tarde|esta noche|tomorrow|today|tonight|"
@@ -596,9 +613,10 @@ _WHEN = re.compile(r"(?i)[\s,]*(?<!\w)(?:(?:para |antes d)?(?:el |del |este |pr�
                    r"(?:a las|at) \d{1,2}(?:[:.h]\d{0,2})?\s?(?:h|am|pm)?|\d{1,2}:\d{2}\s?h?)(?!\w)")
 
 
-def bare(text: str) -> str:
+def bare(text: str, today: Optional[date] = None) -> str:
     """A reminder without the words of its day, which are wrong the day after: «mañana a las 10:30 dentista» is «Dentista»."""
-    left = " ".join(_WHEN.sub(" ", text).split()).strip(" ,.;:-")
+    said = _spoken(text, today) if today else {}
+    left = " ".join(_WHEN.sub(" ", said.get("rest") or text).split()).strip(" ,.;:-")
     left = re.sub(r"(?i)\s+(antes|para|el|del|a|on|by)$", "", left)
     kept = left if len(re.sub(r"\W", "", left)) >= 4 else text.strip()
     return kept[:1].upper() + kept[1:]
@@ -688,11 +706,17 @@ def _words(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
         elif has(folded, _EVENT) and time_of(folded):
             score = max(score, .6)
         if score >= .3 and not (bought and food):
-            title = bare(body) if said else body[:1].upper() + body[1:]
+            title = bare(body, today) if said else body[:1].upper() + body[1:]
             rows.append(Guess("reminder", score, title[:160], [x for x in ((said or {}).get("due"), lead and lead.group(0).strip()) if x], said or {}))
     # money said in a sentence
     paid = has(folded, r"\b(he pagado|pague|me ha costado|me costo|he gastado|gaste|cobr(e|ado)|i paid|i spent|cost me)\b")
     cost = money.find_prices(text) or [None]
+    slip = re.fullmatch(r"\s*([^\d\n]{3,40}?)[\s:,]+(\d{1,4}[.,]\d{2}|\d{1,4}(?:[.,]\d{1,2})?\s*(?:€|euros?|eur))\s*", text, re.I) if len(words) <= 7 and not paid else None
+    if slip and not has(folded, r"precio|cuesta|vale|baj[ae]|presupuesto|mide|pesa"):                 # «taxi 14,20»
+        value, name = money.parse_amount(re.sub(r"[^\d.,]", "", slip[2])), " ".join(slip[1].split())
+        if value:
+            rows.append(Guess("expense", .76, name[:1].upper() + name[1:], [slip[2].strip()], {"amount": float(value), "currency": currency_of(text), "date": today.isoformat(),
+                                                                                                "merchant": name[:1].upper() + name[1:], "concept": text[:200], "paid": True}))
     if short and paid:
         value = float(cost[0].amount) if cost[0] else next((float(money.parse_amount(m)) for m in re.findall(r"\d+(?:[.,]\d{1,2})?", text) if money.parse_amount(m)), None)
         if value:
@@ -710,7 +734,7 @@ def _words(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
             rows.append(Guess("item", .72 if durable else .5, thing[:1].upper() + thing[1:], [place[:40]], {"name": thing[:1].upper() + thing[1:], "place": place, "note": text[:300]}))
         rows.append(Guess("note", .6, text[:80], [kept.group(1)]))
     # writing
-    idea, why = weigh(folded, text, ((_WRITE, .7), (r"^\W*(idea|escena|dialogo)\s*:", .5), (r"^\s*[—–]\s*[¿¡]?[a-z]", .6), (r"\bidea (para|de)\b", .35)))
+    idea, why = weigh(folded, text, ((_WRITE, .7), (r"\bcap(itulo)?\.? ?\d{1,3}\b", .5), (r"^\W*titulos? (para|de|del)\b", .4), (r"^\W*(idea|escena|dialogo)\s*:", .5), (r"^\s*[—–]\s*[¿¡]?[a-z]", .6), (r"\bidea (para|de)\b", .35)))
     known = next((n for n in names if len(n) >= 3 and re.search(r"(?<!\w)" + re.escape(fold(n)) + r"(?!\w)", folded)), None)
     if known:
         idea = 1 - (1 - idea) * .5

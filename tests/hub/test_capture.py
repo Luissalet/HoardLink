@@ -230,13 +230,22 @@ def test_agents_have_the_same_door(house):
     assert facet.learned()[0]["text"]["es"].startswith("Idea para escribir")
 
 
+@pytest.mark.parametrize("said,what,title,data", [
+    ("dentista el jueves a las cinco y media", "reminder", "Dentista", {"due": "2026-12-24", "time": "17:30"}),
+    ("taxi 14,20", "expense", "Taxi", {"amount": 14.2}), ("la ventana mide 1,20", "note", "la ventana mide 1,20", {}),
+    ("título para el cap 4: La luz que nadie pidió", "idea", "título para el cap 4: La luz que nadie pidió", {})])
+def test_a_short_sentence_is_what_it_says(said, what, title, data):
+    top = capture_sort.sort(capture_read.Reader().read(text=said), today=TODAY)[0]
+    assert (top.what, top.title) == (what, title) and {k: top.data.get(k) for k in data} == data
+
+
 def test_the_form_reader_keeps_bytes_as_they_are():
     raw = b'--b\r\nContent-Disposition: form-data; name="files"; filename="x.bin"\r\n\r\n\r\n--c\r\n\x00\xff\r\n--b--'
     assert read_form("multipart/form-data; boundary=b", raw)["files"][0]["data"] == b"\r\n--c\r\n\x00\xff"
     assert read_form("multipart/form-data", raw) == {"files": []}
 
 
-@pytest.mark.parametrize("name,least", [("capture_bank", 58), ("capture_bank_second", 38)])
+@pytest.mark.parametrize("name,least", [("capture_bank", 58), ("capture_bank_second", 38), ("capture_bank_third", 29)])
 def test_the_banks_of_invented_entries(name, least, tmp_path):
     """The proposal is a right place, or the question offers one; and nothing is ever sure and wrong."""
     module, seen = _module(name), json.loads((HERE / "capture_seen.json").read_text(encoding="utf-8"))

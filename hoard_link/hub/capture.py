@@ -665,10 +665,10 @@ class CaptureFacet(Facet):
         """One thing to one place, as a conversion: ``{state, uri, title, app, error?, ask?}``. ``quiet``: added to ``into`` without counting as a place."""
         facet, way = self._materials(), None if route or quiet else self._way(g, reading, place)
         if way is None and not route and not quiet:
-            return {"state": "failed", "error": f"Ninguna app instalada recibe esto ({place or S.WHATS[g.what]['es'].lower()})"}
+            return {"state": "failed", "error": self._say(f"Ninguna app instalada recibe esto ({S.WHATS[g.what]['es'].lower()})", f"No installed app takes this ({S.WHATS[g.what]['en'].lower()})")}
         load = W.payload(g.what, way["way"].material if way else "file" if row["path"] else "url" if reading.url else "text", reading, g.data, g.title)
         if load is None:
-            return {"state": "failed", "error": "No hay nada que entregar"}
+            return {"state": "failed", "error": self._say("No hay nada que entregar", "There is nothing to hand over")}
         ask = {**load, "args": {**W.arguments(g.what, g.data), **(given or {})}, "origin": origin}
         if route:
             ask["route"] = route
@@ -678,13 +678,13 @@ class CaptureFacet(Facet):
             app, _, kind = way["into"].partition("/")
             spots = [t for t in facet.things(app=app, limit=100)["things"] if t["kind"] == kind]
             if not into and len(spots) != 1:
-                return {"state": "failed", "error": "" if spots else f"Aún no hay nada en {way['app_name']} que lo reciba", "ask": _choose("into", spots, f"{g.what}>{place}", None) if spots else None}
+                return {"state": "failed", "error": "" if spots else self._say(f"Aún no hay nada en {way['app_name']} que lo reciba", f"There is nothing in {way['app_name']} to take it yet"), "ask": _choose("into", spots, f"{g.what}>{place}", None) if spots else None}
             ask["into"] = into or spots[0]["uri"]
         else:
             ask["to"] = way["to"]
         job = facet.runner.convert({k: v for k, v in ask.items() if v not in (None, "")}, by="capture")
         if not job.get("ok") or not job.get("id"):
-            return {"state": "failed", "error": str(job.get("error") or "Falta un dato")[:300], "ask": self._asked(job, way, g)}
+            return {"state": "failed", "error": str(job.get("error") or self._say("Falta un dato", "Something is missing"))[:300], "ask": self._asked(job, way, g)}
         n = 0 if quiet else self.db.execute("INSERT INTO placed(entry, what, place, app, flow, title, state, auto, at) VALUES (?,?,?,?,?,?,?,?,?)",
                                             (row["id"], g.what, (way or {}).get("place") or route, (way or {}).get("app") or "", job["id"], g.title, "running", int(auto), time.time())).lastrowid
         return self._ended(self._finish(job["id"], 6 * 3600.0), n, way, g)
@@ -692,7 +692,8 @@ class CaptureFacet(Facet):
     def _ended(self, done: dict[str, Any], n: int, way: Optional[dict[str, Any]], g: S.Guess) -> dict[str, Any]:
         result = done.get("result") or {}
         if done.get("state") == "needs_confirm":                         # it was sent and nobody knows whether it did it: not twice on a guess
-            done = {**done, "error": f"No se sabe si ha llegado a {(way or {}).get('app_name') or 'la app'}: míralo allí antes de repetirlo"}
+            there = (way or {}).get("app_name") or self._say("la app", "the app")
+            done = {**done, "error": self._say(f"No se sabe si ha llegado a {there}: míralo allí antes de repetirlo", f"Nobody knows whether it reached {there}: look there before doing it again")}
         if done.get("state") == "done":
             title, app = result.get("title") or g.title, result.get("app") or (way or {}).get("app") or ""
             if n:
@@ -700,14 +701,21 @@ class CaptureFacet(Facet):
             return {"state": "done", "uri": result.get("uri") or "", "title": title, "app": app}
         if n:
             self.db.execute("DELETE FROM placed WHERE id=?", (n,))
-        error = re.sub(r"^(HTTP \d+: |refused: )+", "", str(done.get("error") or "No se ha podido guardar"))[:300]
+        error = re.sub(r"^(HTTP \d+: |refused: )+", "", str(done.get("error") or self._say("No se ha podido guardar", "It could not be kept")))[:300]
         said = [s for s in re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿])", error) if not re.search(r"\b[a-z]+_[a-z_]+\b", s)]      # what is for an agent to call is left out
-        error, name = " ".join(said) or error, (way or {}).get("app_name") or "La app"
+        error, name = " ".join(said) or error, (way or {}).get("app_name") or self._say("La app", "The app")
         if error == "module_disabled":
-            error = f"Esa parte de {name} está apagada: enciéndela allí"
+            error = self._say(f"Esa parte de {name} está apagada: enciéndela allí", f"That part of {name} is off: turn it on there")
+        elif "did not start" in error:
+            error = self._say(f"{name} no arranca", f"{name} does not start")
+        elif "answered, but its answer has no" in error:                   # it read it and made nothing of it
+            error = self._say(f"{name} lo ha leído y no ha sacado nada de ahí", f"{name} read it and got nothing out of it")
         elif re.fullmatch(r"[a-z]+(_[a-z]+)*", error):                    # a bare code says nothing to a person
-            error = f"{name} no lo ha aceptado ({error})"
+            error = self._say(f"{name} no lo ha aceptado ({error})", f"{name} did not take it ({error})")
         return {"state": "failed", "error": error, "ask": self._asked(done, way, g)}
+
+    def _say(self, es: str, en: str) -> str:
+        return en if str(self.hub.config.language or "es").startswith("en") else es
 
     def _asked(self, job: dict[str, Any], way: Optional[dict[str, Any]], g: S.Guess) -> Optional[dict[str, Any]]:
         """When the app needs something only the person knows (which account), the things of that app with that name are the answers."""
