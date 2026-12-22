@@ -141,3 +141,13 @@ def test_without_a_queue_it_says_so_and_does_not_insist(door, tmp_path):
     for _ in range(3):
         out = ask(facet, "GET", "/api/model/queue")
     assert (out["ok"], out["status"], out["text"]["es"]) == (False, 503, "La cola del modelo no contesta") and len(hub.called) == 1
+
+
+def test_the_names_of_the_functions_are_said_in_spanish():
+    from hoard_link.hub.model_words import words
+
+    said = {t: words(t)["es"] for t in ("outline_generate", "chapter-summary", "offer-check", "mail-triage", "ocr-fix", "translate-chapter", "index", "chat", "", "fragua-quantum", "slide-notes")}
+    assert said == {"outline_generate": "Generar esquema", "chapter-summary": "Resumen de capítulo", "offer-check": "Comprobar oferta", "mail-triage": "Clasificar correo",
+                    "ocr-fix": "Corregir OCR", "translate-chapter": "Traducir capítulo", "index": "Índice", "chat": "Conversación", "": "Sin decir para qué",
+                    "fragua-quantum": "Fragua quantum", "slide-notes": "Notas de diapositiva"}
+    assert words("outline_generate")["en"] == "Outline generate"

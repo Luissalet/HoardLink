@@ -29,6 +29,7 @@ from typing import Any, Callable, Optional
 
 from .. import atomic, modelq
 from .facets import Facet, Request, deny_anonymous
+from .model_words import words
 
 logger = logging.getLogger("hoard_hub.model")
 
@@ -36,19 +37,8 @@ ROUTE = "/api/model"
 PACES = ("normal", "slow", "night", "off")
 AWAY = {"es": "La cola del modelo no contesta", "en": "The model's queue does not answer"}
 KEEP = 2000                   # pieces of work whose decisions are still counted
-#: What is not an app but asks for the model, and the functions whose own name says little.
+#: What is not an app but asks for the model.
 NAMES = {"ui": "Hub", "hub": "Hub", "codex": "Codex", "claude": "Claude", "opencode": "OpenCode", "faustus": "Faustus"}
-TASKS = {"chat": ("Conversación", "Conversation"), "agent": ("Trabajo de un agente", "Work of an agent"), "night-piece": ("Turno de noche", "Night turn"), "title": ("Títulos", "Titles"),
-         "summary": ("Resúmenes", "Summaries"), "vision": ("Mirar imágenes", "Looking at pictures"), "link-chat": ("Sin decir para qué", "Without saying what for"),
-         "": ("Sin decir para qué", "Without saying what for")}
-
-
-def words(task: str) -> dict[str, str]:
-    """A function's short name as a person reads it."""
-    if task in TASKS:
-        return dict(zip(("es", "en"), TASKS[task]))
-    text = task.replace("-", " ").replace("_", " ").strip()
-    return {"es": text[:1].upper() + text[1:], "en": text[:1].upper() + text[1:]}
 
 
 class ModelFacet(Facet):
