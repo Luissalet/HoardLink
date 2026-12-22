@@ -266,6 +266,16 @@ With no saved session, the normal startup selection applies. Only the keep-alive
 list gets ongoing restart attempts. `HOARD_HUB_KEEP_ALIVE=0` disables the
 supervisor, including session recovery.
 
+## The Desk
+
+The Hub opens on the person's things from every app (`#mesa`), not on the apps: [docs/facets/desk.md](docs/facets/desk.md).
+
+- To know what the person has and how they group it: `hub_desk`. To see it as it was on a day: `hub_desk {day}`.
+- What you make shows up on its shelf by itself when its app declares the kind in `x-family.materials`; a thing made by a conversion joins the project of the one it came from. To put it somewhere else: `hub_desk_place {uris, project}`, which answers with an `undo`.
+- A change on something that exists goes as a proposal, and the Desk asks the person to keep or discard it.
+- To bring back an earlier state, `hub_desk_versions` and `hub_desk_recover {uri, day, as: copy or proposal}`. Neither writes over what there is now.
+- `hub_desk_ideas` lists loose things that look like one project; `hub_desk_due` settles a dated item in the app that keeps it.
+
 ## Hub page and command palette
 
 Facets can describe a deferred tab in `GET /api/facets` so its destination is
