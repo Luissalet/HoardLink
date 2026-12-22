@@ -35,6 +35,13 @@ whose original changed, a proposal of session `embeds`: the marks are found in w
 What the person discards does not come back until the original changes again. `refit(block, snapshot, mark, host)` gives a block app its block again;
 `title(uri)` names the document. A server that is not Starlette calls `fam_inlays.answer(inlays, method, path, query, body)`.
 
+```js
+const inlays = createInlays({ app: "writer", dataDir, proposals, title: (uri) => … });     // refit too, for an app of blocks
+installInlays(app, inlays);                                                               // Express, after express.json() and before the SPA
+```
+
+is the same in Node (`fam-inlays.js`), over the same folder and with the same marks: either twin reads what the other wrote.
+
 | route | |
 |---|---|
 | `POST /api/family/embeds {uri, part, mode, host, title}` | `{mark, embed, snapshot}` |
