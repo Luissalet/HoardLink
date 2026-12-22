@@ -160,9 +160,9 @@
     form.innerHTML = `<header><b>${esc(tr('Mandar agentes', 'Send agents'))}</b><button type="button" class="h-btn h-btn-0 h-btn-i" data-x aria-label="${esc(tr('Cerrar', 'Close'))}"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></header>
       <div class="en-campos"><label class="en-que"><span>${esc(tr('Qué quieres', 'What you want'))}</span><textarea class="h-campo" name="goal" rows="7" placeholder="${esc(tr('Pule la ficha de cada obra\n- La portada, más grande\n- Las notas, con teclado', 'Polish the page of each work\n- A bigger cover\n- Notes with the keyboard'))}"></textarea><small>${esc(tr('Cada línea con guion es el encargo de un agente.', 'Each line with a dash is one agent’s part.'))}</small></label>
       <div class="en-repos"><span>${esc(tr('Dónde', 'Where'))}</span><input class="h-campo" type="search" name="find" autocomplete="off" aria-label="${esc(tr('Buscar repositorio', 'Find a repository'))}" placeholder="${esc(tr('Buscar repositorio', 'Find a repository'))}"><div class="en-elige" role="group" aria-label="${esc(tr('Dónde', 'Where'))}"></div></div>
-      <div class="en-tres"><label><span>${esc(tr('Agente', 'Agent'))}</span><select class="h-sel" name="provider"></select></label><label><span>${esc(tr('Modelo', 'Model'))}</span><select class="h-sel" name="model"></select></label><label><span>${esc(tr('Esfuerzo', 'Effort'))}</span><select class="h-sel" name="effort"></select></label></div>
+      <details class="en-otros"><summary>${esc(tr('Más detalles', 'More details'))}<span data-dicho></span></summary><div class="en-tres"><label><span>${esc(tr('Agente', 'Agent'))}</span><select class="h-sel" name="provider"></select></label><label><span>${esc(tr('Modelo', 'Model'))}</span><select class="h-sel" name="model"></select></label><label><span>${esc(tr('Esfuerzo', 'Effort'))}</span><select class="h-sel" name="effort"></select></label></div>
       <div class="en-tres"><label data-n><span>${esc(tr('Cuántos', 'How many'))}</span><input class="h-campo" name="agents" type="number" min="1" max="24" value="1"></label><label><span>${esc(tr('Hasta', 'Until'))}</span><input class="h-campo" name="until" type="time" value="${ends ? new Date(ends * 1000 - 9e5).toTimeString().slice(0, 5) : ''}"></label><label><span>${esc(tr('Máquina', 'Machine'))}</span><select class="h-sel" name="node"><option value="">${esc(tr('La más libre', 'The freest'))}</option>${sparks.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select></label></div>
-      <label class="en-que"><span>${esc(tr('Prueba que debe pasar para conservarlo', 'Test that must pass to keep it'))}</span><input class="h-campo en-mono" name="tests" spellcheck="false" autocomplete="off" placeholder="uv run pytest -q tests/test_notes.py"></label>
+      <label class="en-que"><span>${esc(tr('Prueba que debe pasar para conservarlo', 'Test that must pass to keep it'))}</span><input class="h-campo en-mono" name="tests" spellcheck="false" autocomplete="off" placeholder="uv run pytest -q tests/test_notes.py"></label><p class="en-dato" data-faltan></p></details>
       <p class="en-donde" aria-live="polite" hidden></p><p class="en-error" role="alert" hidden></p></div>
       <footer><span class="en-resumen" aria-live="polite"></span><button type="button" class="h-btn" data-x>${esc(tr('Cancelar', 'Cancel'))}</button><button class="h-btn h-btn-1">${esc(tr('Mandar', 'Send'))}</button></footer>`;
     veil.onclick = shut; form.querySelectorAll('[data-x]').forEach(b => { b.onclick = shut; });
@@ -178,28 +178,38 @@
       const p = parts(f.goal.value), n = p.length || Math.max(1, Math.min(24, Number(f.agents.value) || 1)); f.agents.disabled = p.length > 0; if (p.length) f.agents.value = p.length;
       form.querySelector('.en-resumen').textContent = chosen.size ? `${p.length || n === 1 ? count(n, 'agente', 'agentes', 'agent', 'agents') : tr(`${n} agentes haciendo lo mismo`, `${n} agents doing the same`)}, ${[...chosen].join(', ')}` : '';
       send.disabled = f.goal.value.trim().length < 8 || !chosen.size;
+      const who = providers?.find(x => x.id === f.provider.value), named = s => s.value ? s.selectedOptions[0]?.textContent : '';
+      form.querySelector('[data-dicho]').textContent = [who?.name, named(f.model), named(f.effort), named(f.node) || tr('la más libre', 'the freest'), f.until.value && tr(`hasta las ${f.until.value}`, `until ${f.until.value}`), f.tests.value.trim()].filter(Boolean).join(', ');
+      where(n);
     };
-    // before sending: where it goes when no Spark is a workshop, and what to do for each agent that cannot be sent
-    const where = () => {
-      const can = sparks.filter(s => !f.node.value || s.id === f.node.value), shops = can.filter(s => s.mode === 'workshop'), loose = can.filter(s => s.mode === 'free'), note = form.querySelector('.en-donde');
-      const lines = [!can.length ? tr('Prometheus no contesta: el encargo espera a que vuelva.', 'Prometheus does not answer: the order waits until it is back.')
-        : shops.length ? '' : loose.length ? tr(`Antes de empezar se prepara ${loose.length === 1 ? loose[0].name : 'una Spark sin modelo'}. No se descarga nada.`, `${loose.length === 1 ? loose[0].name : 'A Spark without a model'} is prepared first. Nothing is unloaded.`)
-          : tr('El modelo ocupa las Sparks: el encargo espera a que pases una a taller.', 'The model holds the Sparks: the order waits until you turn one into a workshop.'),
-      ...(providers || []).filter(p => !p.ready && p.step).map(p => `${p.name}: ${L(p.step)}`)].filter(Boolean);
-      note.hidden = !lines.length; note.innerHTML = lines.map(x => `<span>${esc(x)}</span>`).join('');
+    // before sending: which Spark it goes to (as workshop_orders.py chooses it), how long until it starts, and what happens with what it hands in
+    const free = s => s.memory?.available || 0, prepared = new Map(), waits = (data?.orders || []).flatMap(o => o.workers.filter(w => w.started > o.created).map(w => w.started - o.created)).sort((a, b) => a - b);
+    const usual = waits.length ? tr(` en unos ${span(waits[waits.length >> 1])}`, ` in about ${span(waits[waits.length >> 1])}`) : tr(' en cuanto llega el código', ' as soon as the code is there');
+    const where = n => {
+      const can = sparks.filter(s => !f.node.value || s.id === f.node.value), shops = can.filter(s => s.mode === 'workshop').sort((a, b) => (a.agents || 0) - (b.agents || 0) || a.id.localeCompare(b.id));
+      const loose = can.filter(s => s.mode === 'free').sort((a, b) => (a.working || 0) - (b.working || 0) || free(b) - free(a) || a.id.localeCompare(b.id))[0], names = shops.slice(0, n).map(s => s.name);
+      const say = !can.length ? tr('Prometheus no contesta: el encargo espera a que vuelva.', 'Prometheus does not answer: the order waits until it is back.')
+        : shops.length ? (names.length > 1 ? tr(`Se reparten entre ${names.slice(0, -1).join(', ')} y ${names.at(-1)}`, `They are shared among ${names.slice(0, -1).join(', ')} and ${names.at(-1)}`) + tr(` y empiezan${usual}.`, ` and start${usual}.`) : tr(`Va a ${names[0]} y empieza${usual}.`, `It goes to ${names[0]} and starts${usual}.`))
+          : loose ? tr(`Antes se prepara ${loose.name}${prepared.get(loose.id) ? `, unos ${span(prepared.get(loose.id))}` : ''}. No se descarga nada.`, `${loose.name} is prepared first${prepared.get(loose.id) ? `, about ${span(prepared.get(loose.id))}` : ''}. Nothing is unloaded.`)
+            : tr('El modelo ocupa las Sparks: el encargo espera a que pases una a taller.', 'The model holds the Sparks: the order waits until you turn one into a workshop.');
+      const note = form.querySelector('.en-donde'); note.hidden = false;
+      note.innerHTML = [say, tr('Lo que entregue no toca el PC hasta que lo conserves.', 'What it hands in does not touch the PC until you keep it.')].map(x => `<span>${esc(x)}</span>`).join('');
+      if (!shops.length && loose && !prepared.has(loose.id)) { prepared.set(loose.id, 0); api('/api/workshop/call', {name: 'workshop_plan', arguments: {action: 'open', nodes: [loose.id]}}).catch(() => null).then(p => { if (p?.seconds && form.isConnected) { prepared.set(loose.id, p.seconds); sum(); } }); }
     };
-    f.node.onchange = where;
+    form.onchange = sum;
     pick.onclick = e => { const b = e.target.closest('[data-r]'); if (!b) return; chosen.has(b.dataset.r) ? chosen.delete(b.dataset.r) : chosen.add(b.dataset.r); b.setAttribute('aria-pressed', chosen.has(b.dataset.r)); sum(); };
     f.find.oninput = few; f.find.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); pick.querySelector('[data-r]')?.click(); } };
     f.goal.oninput = f.agents.oninput = sum;
     const options = (select, rows, value) => { select.innerHTML = rows.map(([v, n, off]) => `<option value="${esc(v)}"${off ? ' disabled' : ''}>${esc(n)}</option>`).join(''); if (rows.some(r => r[0] === value && !r[2])) select.value = value; };
-    const models = keep => { const p = providers?.find(x => x.id === f.provider.value); options(f.model, [['', tr('El de siempre', 'The usual')], ...(p?.models || []).map(m => [m.id, m.name])], keep ? was.model : ''); efforts(keep); };
-    const efforts = keep => { const p = providers?.find(x => x.id === f.provider.value), m = p?.models.find(x => x.id === f.model.value) || p?.models.find(x => x.id === p.model); options(f.effort, [['', tr('El de siempre', 'The usual')], ...(m?.efforts || []).map(x => typeof x === 'string' ? [x, x] : [x.id || x.value, x.name || x.id || x.value])], keep ? was.effort : ''); f.effort.disabled = f.effort.options.length < 2; };
+    const EFFORT = {minimal: ['Mínimo', 'Minimal'], low: ['Bajo', 'Low'], medium: ['Medio', 'Medium'], high: ['Alto', 'High'], xhigh: ['Muy alto', 'Very high'], max: ['Máximo', 'Maximum'], ultra: ['Ultra', 'Ultra']}, usualOne = tr('El de siempre', 'The usual');
+    const models = keep => { const p = providers?.find(x => x.id === f.provider.value); options(f.model, [['', usualOne], ...(p?.models || []).filter(m => m.id !== 'default').map(m => [m.id, m.name])], keep ? was.model : ''); efforts(keep); };
+    const efforts = keep => { const p = providers?.find(x => x.id === f.provider.value), m = p?.models.find(x => x.id === f.model.value) || p?.models.find(x => x.id === p.model), rows = (m?.efforts || []).map(x => typeof x === 'string' ? [x, EFFORT[x] ? tr(...EFFORT[x]) : x] : [x.id || x.value, x.name || x.id || x.value]).filter(x => x[0] !== 'default'); options(f.effort, [['', usualOne], ...rows], keep ? was.effort : ''); f.effort.disabled = f.effort.options.length < 2; };
     f.provider.onchange = () => models(false); f.model.onchange = () => efforts(false);
-    few(); sum(); where(); options(f.provider, [['', tr('Mirando quién puede', 'Seeing who can')]], ''); f.goal.focus();
+    few(); sum(); options(f.provider, [['', tr('Mirando quién puede', 'Seeing who can')]], ''); f.goal.focus();
     api('/api/workshop/providers').catch(() => null).then(r => {
       providers = r?.providers || providers || [];
-      options(f.provider, providers.map(p => [p.id, p.ready ? p.name + (p.left != null ? tr(`, queda el ${p.left} %`, `, ${p.left} % left`) : '') : `${p.name}: ${tr('no puede ahora', 'not available now')}`, !p.ready || p.left === 0]), was.provider || 'claude'); models(true); where();
+      options(f.provider, providers.map(p => [p.id, p.ready ? p.name + (p.left != null ? tr(`, queda el ${p.left} %`, `, ${p.left} % left`) : '') : `${p.name}: ${tr('no puede ahora', 'not available now')}`, !p.ready || p.left === 0]), was.provider || 'claude'); models(true); sum();
+      form.querySelector('[data-faltan]').innerHTML = providers.filter(p => !p.ready && p.step).map(p => esc(`${p.name}: ${L(p.step)}`)).join('<br>');
       if (!providers.some(p => p.ready)) { wrong.hidden = false; wrong.textContent = r?.error || tr('Ningún agente tiene la sesión iniciada en este PC. Abre uno e inicia sesión una vez.', 'No agent is signed in on this PC. Open one and sign in once.'); }
     });
     form.onsubmit = async e => {
