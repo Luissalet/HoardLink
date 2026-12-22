@@ -369,9 +369,26 @@ class CanFacet(Facet):
         if near is None and not (found and found[0].sure) and (hint := self.meaning.near(asked.text)):
             found = search(hint)                                      # its words were not enough: what it means
         shown = [self.shown(cat, p, asked.text, used) for p in found]
-        several = self._several(cat, asked.text, uri)
-        return {"ok": True, "q": asked.text, "plans": ([several] if several else []) + shown[:limit - 1 if several else limit], "named": [self.card(cat, t) for t in things[:5]],
+        first = [p for p in (self._several(cat, asked.text, uri),) if p] or self._heard(cat, asked.text, uri, used)
+        shown = [p for p in shown if p["key"] not in {f["key"] for f in first}]
+        return {"ok": True, "q": asked.text, "plans": first + shown[:max(0, limit - len(first))], "named": [self.card(cat, t) for t in things[:5]],
                 "took_ms": round((time.perf_counter() - started) * 1000, 1)}
+
+    def _heard(self, cat: Catalogue, text: str, uri: str, used: dict[str, int]) -> list[dict[str, Any]]:
+        """What a facet understands by itself in a sentence (``can_hear(text) -> {id: args}``): nothing is left to ask, so it goes first."""
+        out = []
+        for facet in list(getattr(self.hub, "facets", None) or []):
+            hear = getattr(facet, "can_hear", None)
+            if facet is self or not callable(hear):
+                continue
+            for id_, args in (hear(text) or {}).items():
+                ability = cat.abilities.get(f"{facet.id}:{id_}")
+                if ability is None:
+                    continue
+                plan = self.shown(cat, Plan(ability, 1.0, 1.0), text, used)
+                row = self.materials.look(uri) if uri else None
+                out.append({**plan, "with": self.card(cat, self._slim(row)) if row else None, "args": args, "asks": [a for a in plan["asks"] if a.get("arg") not in args], "sure": True})
+        return out
 
     def _several(self, cat: Catalogue, text: str, uri: str) -> Optional[dict[str, Any]]:
         """«El arte de Inés, su modelo 3D y una figura» are several pieces: an order (facet ``orders``), which is shown whole in

@@ -811,6 +811,10 @@ class OpenUriFacet(Facet):
             return res
         if target == "memory" or res.get("reason") == "memory_page":
             return self.open_memory_page(res, mode)
+        if res["action"] == "unavailable" and res["app"] == FAUSTUS_APP and hasattr(self.hub, "_refresh_faustus"):
+            self.hub._refresh_faustus()                                  # what was known of it may be from before it started
+            self.hub.invalidate_snapshot()
+            res = self.resolve(uri, locator)
         if res["action"] == "unavailable":
             return {**res, "ok": False, "status": 409, "code": "unavailable",
                     "error": f"{res['app']} is not running and cannot be started here"}

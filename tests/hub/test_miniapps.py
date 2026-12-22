@@ -132,6 +132,10 @@ def test_one_opens_in_a_window_of_its_own(house, monkeypatch):
     assert kw["window"] == "miniapp-lavadoras" and kw["size"] == (420, 640) and kw["name"] == "Lavadoras" and open(kw["icon"], "rb").read() == PNG
     hub.facet("open_uri").open("hoard://faustus/memory/1")
     assert "window" not in shown[1][2]
+    hub._faustus_cache = (time.time(), {"reachable": False, "url": hub.config.faustus_urls[0]})                  # seen before it started
+    hub.invalidate_snapshot()
+    hub.snapshot()
+    assert hub.facet("open_uri").open("hoard://faustus/miniapp/lavadoras")["opened"]
 
 
 def test_any_thing_becomes_a_mini_app(house):
@@ -172,6 +176,21 @@ def test_the_page_and_the_tools_ask_for_one(house, monkeypatch):
     assert tools.call(hub, "hub_miniapp_make", {"request": "Un marcador"})["ok"] and len(shown) == 1
     assert hub.facet("miniapps").make({"request": " "})["ok"] is False
     assert hub.facet("miniapps").can_do()[0]["asks"][0]["arg"] == "request"
+
+
+def test_a_sentence_that_asks_for_one_is_heard(house, monkeypatch):
+    hub, faustus = house
+    minis, can = hub.facet("miniapps"), hub.facet("can")
+    minis.base()
+    first = can.plans("hazme un contador de vueltas")["plans"][0]
+    assert first["id"] == "miniapps:make" and first["sure"] and first["args"] == {"request": "hazme un contador de vueltas"} and first["asks"] == [] and first["apps"][0]["name"] == "Faustus"
+    for said in ("una ruleta con mis recetas", "make me a timer for the eggs", "quiero una app para contar vueltas"):
+        assert minis.can_hear(said), said
+    for said in ("abre el contador", "una app", "imprime el mapa", "quiero que la app de la cocina vaya mejor", "contador"):
+        assert not minis.can_hear(said), said
+    monkeypatch.setattr(open_uri, "open_window", lambda *a, **kw: {"ok": False})
+    done = can.begin({"id": first["id"], "args": first["args"], "uri": "hoard://cookhoard/recipe/7"})
+    assert done["ok"] and "/apps/?job=" in done["url"] and faustus.asked[-1][2]["uris"] == ["hoard://cookhoard/recipe/7"]
 
 
 def test_what_faustus_says_on_the_bus_refreshes_the_list(house):

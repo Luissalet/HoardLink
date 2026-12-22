@@ -35,6 +35,11 @@ KIND = "miniapp"
 LOOK_S = 15.0
 AWAY = {"es": "Faustus no contesta", "en": "Faustus does not answer"}
 _JOB = re.compile(r"m[0-9a-f]{6,20}")
+_KINDS = (r"(?:mini\s?-?app|app|apli?caci[oó]n(?:cita)?|contador|marcador|ruleta|tablero|cuenta\s+atr[aá]s|temporizador|cron[oó]metro|calculadora|checklist|lista\s+de\s+comprobaci[oó]n|"
+          r"counter|score\s?board|wheel|countdown|timer|stopwatch|calculator|tracker|picker|packing\s+list)")
+#: A sentence that asks for an app and says which: a verb of asking and one of the things it can be, near each other.
+_ASKED = re.compile(r"^\W*(?:(?:hazme|haz|h[aá]game|cr[eé]ame|crea|m[oó]ntame|monta|prep[aá]rame|necesito|quiero|querr[ií]a|me\s+hace\s+falta|make(?:\s+me)?|build(?:\s+me)?|create|i\s+need|i\s+want)\s+)?"
+                    rf"(?:una?|otra?|an?|another|el|la|the)\s+(?:\w+\s+)?{_KINDS}s?\b\s+\S", re.I)
 #: What Faustus holds and takes, as its manifest would say it (docs/commons/materials.md).
 MATERIALS = {
     "v": 1,
@@ -190,12 +195,19 @@ class MiniappsFacet(Facet):
 
     # -- «Qué puedo hacer» -----------------------------------------------------------------------------------------------------
     def can_do(self) -> list[dict[str, Any]]:
-        return [{"id": "make", "does": {"es": "Hacer una app pequeña", "en": "Make a mini app"},
+        return [{"id": "make", "app": FAUSTUS_APP, "does": {"es": "Hacer una app pequeña", "en": "Make a mini app"}, "time": "minutes",
                  "words": "hazme una app aplicacion miniapp contador marcador ruleta tablero lista temporizador cronometro calculadora herramienta para apuntar make me an app counter scoreboard wheel tracker",
                  "asks": [{"arg": "request", "label": {"es": "Qué tiene que hacer", "en": "What it has to do"}, "required": True}]}]
 
+    def can_hear(self, text: str) -> dict[str, dict[str, Any]]:
+        """«Hazme un contador de vueltas» asks for one and says which."""
+        return {"make": {"request": text}} if _ASKED.search(str(text or "")) and self.guest_status()["running"] else {}
+
     def can_start(self, _id: str, args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-        return self.make(args or {}, show=True)
+        args = args or {}
+        made = self.make({**args, "uris": args.get("uris") or [u for u in (args.get("uri"),) if u]}, show=True)
+        shown = made.get("window") or {}
+        return made if shown.get("opened") or not shown.get("url") else {**made, "url": shown["url"]}      # with no window of its own, the page that asks opens it
 
     # -- routes and tools --------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:

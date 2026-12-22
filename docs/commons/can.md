@@ -53,7 +53,8 @@ goes to a tool that reads, through Faustus, and not to a conversion.
 
 Inside the Hub: `hub.facet("can").plans(text, uri="", limit=6)`, `.with_thing(uri)`, `.begin({...})` and
 `.rank(text, options) -> [0..1]`, for whoever has its own list of what can be done at a point (`{title, does, type, app}`).
-A facet adds its own with `can_do() -> [{id, does: {es, en}, words?, goal?, url?, asks?}]` and `can_start(id, args)`.
+A facet adds its own with `can_do() -> [{id, does: {es, en}, words?, goal?, url?, asks?}]` and `can_start(id, args)`. With
+`can_hear(text) -> {id: args}` it says that a sentence is surely for it and what it already answers: the plan goes first, with `args`.
 
 Tools: `hub_can`, `hub_can_start`, `hub_can_settle`, `hub_can_say`, `hub_news`, `hub_news_add`.
 

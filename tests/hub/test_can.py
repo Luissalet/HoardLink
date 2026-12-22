@@ -201,6 +201,10 @@ def test_what_a_stopped_app_can_do_is_remembered_and_other_parts_of_the_hub_add_
     notes.can_start = lambda id_, args: {"ok": True, "did": id_}
     plan = can.plans("recoge la bandeja")["plans"][0]
     assert plan["act"] == "facet" and can.begin({"id": plan["id"]}) == {"ok": True, "did": "sweep"}
+    notes.can_do = lambda: [{"id": "sweep", "does": says("Recoge la bandeja", "Tidies the tray"), "asks": [{"arg": "what", "label": says("Qué", "What"), "required": True}]}]
+    notes.can_hear = lambda text: {"sweep": {"what": "mapas"}} if text.startswith("quita los mapas") else {}
+    heard = can.plans("quita los mapas de en medio")["plans"]
+    assert heard[0]["id"] == "tray:sweep" and heard[0]["sure"] and heard[0]["args"] == {"what": "mapas"} and heard[0]["asks"] == [] and [p["id"] for p in heard].count("tray:sweep") == 1
     writing = can.plans("quiero entrar en el modo escribir")["plans"][0]
     assert writing["act"] == "mode" and writing["mode"] == "escribir"
 
