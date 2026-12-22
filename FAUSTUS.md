@@ -413,6 +413,8 @@ operation as `hub_ref_link`.
 Use `hub_ref_publish {id}` or `POST /api/refs/publish` to publish a recorded
 link to the central memory. It sends both URIs and the relation type with
 an idempotency key. Labels and notes stay in the Hub.
+To know which tool does something, call `hub_tool_find {q}` with a plain sentence («leer un capítulo con una voz por personaje») before reading any catalogue: it searches every app, also the stopped ones. `hub_app_tools {app, tool}` explains the arguments of one tool and `hub_call_app` starts the app by itself. For what the family can turn into something else, `hub_convert {uri, to}` is enough.
+
 To find a thing of the person («the invoice from the garage», «la escena donde Inés miente»), call `hub_find {q}` with
 their own words: it understands dates, people, types and apps, answers things of any app, also stopped ones, with the
 passage that matches, and each result's `uri` works in `hub_thing_preview`, `hub_routes` and `hub_convert`.

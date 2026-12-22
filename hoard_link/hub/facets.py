@@ -74,6 +74,7 @@ FACET_MODULES = (
     "talk",
     "browser_extension",
     "capabilities",
+    "toolbox",
     "production",
     "hub_app_calls",
     "station_drafts",

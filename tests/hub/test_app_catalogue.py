@@ -76,7 +76,8 @@ def app_catalogue_server(tmp_path):
         hub = Hub(config)
         # Give the isolated Hub a single synthetic upstream on its allocated loopback port.
         hub._apps[APP] = SimpleNamespace(
-            id=APP, url=f"http://127.0.0.1:{app_server.server_port}", token_file="",
+            id=APP, name="Vitruvius", purpose="", family={}, manifest_path="", agent_contract=True,
+            url=f"http://127.0.0.1:{app_server.server_port}", token_file="",
         )
         server = stack.enter_context(make_server(hub))
         for listener in (app_server, server):
@@ -178,7 +179,7 @@ def test_legacy_and_opt_in_catalogue_over_http(app_catalogue_server):
     config, hub, catalogue, app_reads = app_catalogue_server
     url = f"{config.url}/api/agent/tools/{app_catalogue.NAME}"
     headers = {"Authorization": f"Bearer {hub.token}"}
-    status, response = _http(url, {"app": APP}, headers)
+    status, response = _http(url, {"app": APP, "full": True}, headers)
     assert status == 200
     legacy = response["result"]
     assert legacy == {"ok": True, "app": APP, "contract": "shared", **catalogue}
@@ -187,15 +188,21 @@ def test_legacy_and_opt_in_catalogue_over_http(app_catalogue_server):
 
     status, response = _http(url, {"app": APP, "summary": True}, headers)
     assert status == 200
-    assert [item["name"] for item in response["result"]["tools"]] == [item["name"] for item in catalogue["tools"]]
-    assert set(response["result"]["tools"][-1]) == {"name", "description", "required"}
+    assert [item["name"] for item in response["result"]["tools"]] == [item["name"] for item in catalogue["tools"][:200]]
+    assert set(response["result"]["tools"][-1]) == {"name", "description", "required"} and response["result"]["more"] == 61
 
-    status, response = _http(url, {"app": APP, "tool": "app_project_list"}, headers)
+    status, response = _http(url, {"app": APP, "offset": 250}, headers)
+    assert status == 200 and len(response["result"]["tools"]) == 11 and "more" not in response["result"]
+    assert response["result"]["tools"][-1] == "fixture_tool_243(id, depth?) · Read fixture_tool_243."
+
+    status, response = _http(url, {"app": APP, "tool": "app_project_list", "full": True}, headers)
     assert status == 200
     assert response["result"]["tools"] == [catalogue["tools"][16]]
+    status, response = _http(url, {"app": APP, "tool": "app_project_list"}, headers)
+    assert status == 200 and response["result"]["args"]["id*"] == "str"
     status, response = _http(url, {"app": APP, "tool": "unknown"}, headers)
     assert status == 400 and response["result"]["code"] == "unknown_app_tool"
 
     status, response = _http(url, {"app": APP}, {**headers, app_catalogue.SCOPE_HEADER: "{bad"})
     assert status == 400 and response["result"]["code"] == "worker_app_not_allowed"
-    assert len(app_reads) == 4
+    assert len(app_reads) == 6

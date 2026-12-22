@@ -105,8 +105,25 @@ def _ensure_hub() -> bool:
     return ensure_hub(_url())
 
 
+INSTRUCTIONS = """The Hub joins a family of local apps (writing, 3D printing, presentations, sources, design, video, voice, money, papers, home, \
+travel, games, study…) and lets you use all of them from here. To do an errand:
+1. hub_tool_find {q: "a plain sentence"} says which tools do it, in any app, also stopped ones, with their arguments.
+2. What the person has are things with an address, hoard://<app>/<kind>/<id>: hub_things lists them, hub_thing_preview shows one.
+3. hub_convert turns a thing, a file, a text or a web address into something else (a page into a presentation, a text into a PDF or an audio, a \
+picture into a mesh), across apps, and keeps where it came from. `to` may be a list and `uris` several things. hub_routes says what is possible.
+4. hub_call_app runs any tool and starts its app. A write needs `reason`; its answer names the things it made.
+5. To change something the person already has, call with mode="propose": they keep or discard each change.
+Give the person the address or the `open` link of what you made, and check it with hub_thing_preview before saying it is done.
+Also here: hub_night_queue (leave it for tonight), hub_tray_add, hub_changes, hub_events and rules, backups, GPU leases, repositories (read only), \
+and hub_agora_*, where the coding agents and the person coordinate."""
+
+
 def _text(payload: Any) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, indent=1, default=str)}]}
+    # No indentation: it was a quarter of every answer. Images go as images, not as letters.
+    from .agent_call import pictures
+    payload, images = pictures(payload)
+    return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False, separators=(",", ":"), default=str)},
+                        *({"type": "image", **image} for image in images)]}
 
 
 def _discoverable_tools() -> list[dict[str, Any]]:
@@ -125,17 +142,7 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
         return {"jsonrpc": "2.0", "id": msg_id, "result": {
             "protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
             "serverInfo": {"name": "hoard-hub", "version": HUB_VERSION},
-            "instructions": "Local desktop hub for a family of agent-controlled apps: list them, see which are running, "
-                            "start/stop them, open them as windows, and arbitrate GPU memory (VRAM leases) between them. "
-                            "It is also the family's bus: hub_events shows what the apps reported (agent calls, "
-                            "finished transcripts, backups), hub_rule_add automates 'when X then Y' across apps, "
-                            "hub_job_add schedules actions, hub_backup_* keeps deduplicated copies of every app's data, "
-                            "hub_call_app reaches any app's tool and hub_family_audit checks they all speak the same "
-                            "contract. hub_link_status / hub_link_chat show and use the local model every app shares. hub_repos reports the state of every git repository (unpushed commits, dirty, stray "
-                            "branches, drifted copies of hoard_link and the theme, CI) — read-only: the hub never pushes. "
-                            "hub_agora_* is the Agora where the coding agents and the person coordinate: heartbeat, "
-                            "inbox, tasks with locks, reviews, debates, escalations and the decision log. "
-                            "Use hub_list_apps first to learn the ids.",
+            "instructions": INSTRUCTIONS,
         }}
     if method == "notifications/initialized" or method == "initialized":
         return None
@@ -199,11 +206,13 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
             # transport grace; losing observation must not cause a re-POST.
             try:
                 budget = max(1.0, min(float(args.get("timeout_s") or 120.0), 900.0))
-                wait = max(90.0, budget + 15.0)
+                wait = max(90.0, budget + 80.0)          # the app may have to start first
             except (TypeError, ValueError, OverflowError):
-                wait = 135.0
+                wait = 200.0
         elif name == call_many.NAME:
             wait = max(90.0, call_many.budget(args) + 20.0)
+        elif name in ("hub_convert", "hub_convert_status", "hub_convert_resume", "hub_app_tools"):
+            wait = 200.0
         elif name == KNOWLEDGE_SCAN_TOOL:
             wait = KNOWLEDGE_SCAN_TIMEOUT
         elif name.startswith("hub_blender"):                     # it waits for what Blender is doing

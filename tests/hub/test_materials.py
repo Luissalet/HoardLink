@@ -387,7 +387,7 @@ def test_things_previews_and_a_stopped_app(family):
     facet.on_change(heard.extend)
     assert facet.refresh_all()["ok"] is True
     assert {r["title"] for r in facet.all_rows()} == {"Con barra", "Otro", "Sobre el café"} and all(r["gone"] is False for r in heard)
-    got = tools.call(hub, "hub_things", {"q": "cafe"})
+    got = tools.call(hub, "hub_things", {"q": "cafe", "full": True})
     assert [t["title"] for t in got["things"]] == ["Sobre el café"] and got["things"][0]["type_label"]["es"] == "Artículo"
     server = serve(hub)
     try:
@@ -433,7 +433,7 @@ def test_convert_lineage_stale_and_redo(family):
     hub = new_hub()
     facet = hub.facet("materials")
     facet.refresh_all()
-    routes = tools.call(hub, "hub_routes", {"uri": "hoard://reader/article/1"})
+    routes = tools.call(hub, "hub_routes", {"uri": "hoard://reader/article/1", "full": True})
     assert [r["to"] for r in routes["routes"]] == ["deck"] and routes["routes"][0]["ready"] is True
     done = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "deck"})
     assert done["state"] == "done", done
@@ -453,13 +453,13 @@ def test_convert_lineage_stale_and_redo(family):
     again = tools.call(hub, "hub_redo", {"uri": "hoard://slides/deck/1"})
     assert again["state"] == "done" and again["result"]["uri"] == "hoard://slides/deck/2" and slides.things[("deck", "2")]["body"].endswith("Otro texto")
     assert tools.call(hub, "hub_stale", {})["total"] == 0 and ("deck", "1") in slides.things
-    tree = tools.call(hub, "hub_lineage", {"uri": "hoard://reader/article/1"})
+    tree = tools.call(hub, "hub_lineage", {"uri": "hoard://reader/article/1", "full": True})
     assert [m["result"]["uri"] for m in tree["made"]] == ["hoard://slides/deck/2"]
 
-    saved = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "document/pdf", "title": "Mi café"})
+    saved = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "document/pdf", "title": "Mi café", "full": True})
     assert saved["state"] == "done" and saved["result"]["name"] == "Mi café.pdf" and Path(saved["result"]["path"]).read_text(encoding="utf-8").endswith("Otro texto")
     assert [s["tool"] for s in saved["steps"]] == ["deck_from_markdown", "family_material"]
-    assert [m["result"]["type"] for m in tools.call(hub, "hub_lineage", {"uri": "hoard://slides/deck/3"})["made"]] == ["document/pdf"]
+    assert [m["result"]["type"] for m in facet.lineage("hoard://slides/deck/3")["made"]] == ["document/pdf"]
 
 
 def test_a_job_and_a_loose_text(family, tmp_path):
@@ -475,7 +475,7 @@ def test_a_job_and_a_loose_text(family, tmp_path):
                   {"sheet": lambda a: {"path": str(Path(a["out_dir"], "sheet.pdf").write_bytes(b"%PDF") and Path(a["out_dir"], "sheet.pdf"))}})
     (tmp_path / "out.wav").write_bytes(b"RIFF")
     hub = new_hub()
-    done = tools.call(hub, "hub_convert", {"text": "Hola\nque tal", "to": "audio", "args": {"voice": "Ana"}})
+    done = tools.call(hub, "hub_convert", {"text": "Hola\nque tal", "to": "audio", "args": {"voice": "Ana"}, "full": True})
     assert done["state"] == "done", done
     assert voice.calls[0] == ("speak", {"text": "Hola\nque tal", "voice": "Ana"}) and polls == ["j1", "j1"]
     assert done["result"]["type"] == "audio/wav" and done["result"]["path"] == str(tmp_path / "out.wav") and done["title"].startswith("Hola → ")
@@ -500,7 +500,7 @@ def test_a_conversion_goes_on_after_a_closed_hub_and_a_stopped_app(family, tmp_p
     video = add("video", VIDEO, {"clip_from_audio": lambda a: {"id": 1}})
     video.put("clip", "1", "Clip", "x")
     hub = new_hub()
-    begun = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "video", "wait_s": 0})
+    begun = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "to": "video", "wait_s": 0, "full": True})
     assert begun["total"] == 2 and asked.wait(5)
     hub.close()                                                             # it closes while the job goes on
     video.down()
@@ -557,9 +557,9 @@ def test_a_format_that_does_not_come_out_goes_on_by_the_next_route(family):
         return {"path": str(Path(a["out"], "hoja.pdf"))}
     printer.handlers["sheet"] = sheet
     hub = new_hub()
-    first = tools.call(hub, "hub_routes", {"from": "text/plain", "to": "document/pdf"})["routes"][0]
+    first = tools.call(hub, "hub_routes", {"from": "text/plain", "to": "document/pdf", "full": True})["routes"][0]
     assert first["steps"][0]["app"] == "shelf"
-    done = tools.call(hub, "hub_convert", {"text": "Hola", "to": "document/pdf"})
+    done = tools.call(hub, "hub_convert", {"text": "Hola", "to": "document/pdf", "full": True})
     assert done["state"] == "done" and done["result"]["path"].endswith("hoja.pdf") and done["route"].endswith("printer:sheet"), done
     assert [x["uri"] for x in done["left"]] == ["hoard://shelf/paper/p1"]                  # what the first way made is still there, and it is said
     assert len(printer.calls) == len(shelf.calls) == 1

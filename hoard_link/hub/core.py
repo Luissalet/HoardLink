@@ -1374,6 +1374,9 @@ class Hub:
             with self._lock:
                 if self._apps.get(app.id) is app:
                     self._trace_catalogues[app.id] = (app.url, app.token_file, names)
+            toolbox = self.facet("toolbox")
+            if toolbox is not None:
+                toolbox.keep(app.id, result)
         return result
 
     def _on_spark(self, app: App) -> Optional[dict[str, Any]]:

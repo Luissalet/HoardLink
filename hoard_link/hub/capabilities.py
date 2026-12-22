@@ -122,5 +122,24 @@ class CapabilitiesFacet(Facet):
           {'name':'hub_recipe_plan','description':'Plan cross-Hoard design, AI, 3D, research, meetings, purchases, writing, PC and career workflows using declared capabilities. Ver proveedores y carencias por etapa; no afirma ejecución.','inputSchema':{'type':'object','properties':{'id':{'type':'string'}},'additionalProperties':False},'annotations':{'readOnlyHint':True}},
         ]
 
+    def find_for_agent(self,args):
+        """The apps in a line each and, above all, the tools that do it; the whole rows with check."""
+        found=self.find(args)
+        if args.get('check') is True:
+            return found
+        box=self.hub.facet('toolbox') if hasattr(self.hub,'facet') else None
+        tools=box.find(args['query'],limit=8).get('tools',[]) if box is not None and args.get('query') else []
+        def short(text):
+            text=str(text or '')
+            return text if len(text)<=150 else text[:149].rsplit(' ',1)[0]+'…'
+        apps=[{'app':r['app'],'purpose':short(r['purpose'])} for r in found['apps'][:6 if tools else 20]]
+        return {'ok':True,'tools':tools,'apps':apps,'matched':found['matched']}
+
+    def recipes_for_agent(self,args):
+        """Only names until one is asked for."""
+        if args.get('id'):
+            return self.recipes(args)
+        return {'ok':True,'recipes':[{'id':r['id'],'title':r['title']} for r in RECIPES],'next':'id gives the stages of one; hub_tool_find finds the tools'}
+
     def handlers(self):
-        return {'hub_capability_find':self.find,'hub_recipe_plan':self.recipes}
+        return {'hub_capability_find':self.find_for_agent,'hub_recipe_plan':self.recipes_for_agent}

@@ -1116,39 +1116,48 @@ class MaterialsFacet(Facet):
         start = {"uri": uri, "path": {"type": "string", "description": "A local file, instead of uri."}, "text": {"type": "string", "description": "A text, instead of uri."},
                  "url": {"type": "string", "description": "A web address, instead of uri."}}
         wait = {"type": "number", "minimum": 0, "maximum": 100, "default": 25}
+        full = {"type": "boolean", "description": "Every field, in both languages."}
+        lang = {"type": "string", "enum": ["es", "en"]}
         return [
             tool("hub_things", "The person's recent things across every app / las cosas de todas las apps.\nPresentations, chapters, models, invoices, recordings... newest first, also of "
                  "stopped apps, with address, type, date, project, summary and whether what was made from them is outdated. Filter by type, app, words (q), since (ISO) or project. "
                  "Keywords: cosas recientes, qué tengo, últimos documentos.",
-                 {"type": text, "app": text, "q": text, "since": text, "project": text, "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
-                  "offset": {"type": "integer", "minimum": 0}}),
+                 {"type": text, "app": text, "q": text, "since": text, "project": text, "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 25},
+                  "offset": {"type": "integer", "minimum": 0}, "full": full}),
             tool("hub_thing_preview", "Look at a thing without opening its app / ver una cosa sin abrir su app.\nThe content in blocks: text, table rows, pictures, sound, model size, "
                  "facts. With the app stopped, the last view kept (saved: true).", {"uri": uri}, ("uri",)),
             tool("hub_thing_versions", "The earlier versions of a thing that can still be looked at / las versiones de antes de una cosa.\nNewest first, with revision and date. Read one with "
                  "hub_compare: {\"before\": \"<uri>?revision=<revision>\", \"after\": \"<uri>\"}.", {"uri": uri}, ("uri",)),
             tool("hub_routes", "What can be done with a thing or a file, and through which apps / en qué se puede convertir.\nWithout to: everything, nearest first. With to: the ways to "
-                 "that type, format, app or app/kind, best first, with id, steps, time and which apps would be started. from=audio/wav starts from a loose material; into=<uri> asks what "
-                 "can be added to a thing. Run one with hub_convert. Keywords: convertir, camino, enviar a, transformar.",
+                 "that type, format, app or app/kind, best first. from=audio/wav starts from a loose material; into=<uri> asks what can be added to a thing. When there is no way, it "
+                 "says what the thing can become and which tools come close. No need to ask before hub_convert, which picks the best one. Keywords: convertir, camino, enviar a, transformar.",
                  {"uri": uri, "from": {"type": "string", "description": "A type, instead of uri."}, "to": kind, "into": uri, "limit": {"type": "integer", "minimum": 1, "maximum": 60},
-                  "outside": {"type": "boolean", "description": "Also what publishes or sends something out."}}),
+                  "outside": {"type": "boolean", "description": "Also what publishes or sends something out."}, "lang": lang, "full": full}),
             tool("hub_convert", "Turn a thing, a file, a text or an address into something else, across apps / convertir.\nPicks the best route to `to`, or runs `route` (an id of "
                  "hub_routes); `into` adds it to a thing. Starts the apps it needs, keeps where the result came from and can be resumed. Waits wait_s (25) and answers its state; ask "
-                 "hub_convert_status for the rest. Example: {\"uri\": \"hoard://links/link/12\", \"to\": \"deck\"}. Keywords: convertir, pasar a, hacer una presentación de.",
-                 {**start, "to": kind, "route": text, "into": uri, "title": text, "type": {"type": "string", "description": "The material of path or text, when its name does not say it."},
-                  "args": {"type": "object", "description": "Answers to the route's asks, by arg."}, "lang": {"type": "string", "enum": ["es", "en"]}, "wait_s": wait}, read=False),
+                 "hub_convert_status for the rest. Several at once: `to` as a list makes several results of one thing; `uris` puts several things in one result, or adds them all with `into`. "
+                 "Examples: {\"uri\": \"hoard://links/link/12\", \"to\": \"deck\"}, {\"text\": \"# Informe…\", \"to\": \"document/pdf\"}, {\"uris\": [\"hoard://links/link/12\", "
+                 "\"hoard://links/link/13\"], \"to\": \"deck\"}. Keywords: convertir, pasar a, hacer una presentación de.",
+                 {**start, "uris": {"type": "array", "items": uri, "maxItems": 24, "description": "Several things, instead of uri."},
+                  "to": {"anyOf": [kind, {"type": "array", "items": kind, "maxItems": 8}], "description": kind["description"] + " Or a list of them."},
+                  "route": text, "into": uri, "title": text, "type": {"type": "string", "description": "The material of path or text, when its name does not say it."},
+                  "args": {"type": "object", "description": "Answers to the route's asks, by arg."}, "lang": lang, "wait_s": wait, "full": full}, read=False),
             tool("hub_convert_status", "How a conversion is going, its result and where to open it; without id, the latest ones / cómo va una conversión.",
-                 {"id": text, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "wait_s": {**wait, "default": 0}}),
+                 {"id": text, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "wait_s": {**wait, "default": 0}, "full": full}),
             tool("hub_convert_resume", "Go on with a conversion that stopped / seguir con una conversión.\nargs answers what it asked for (asks); confirm=true calls again a tool whose answer "
                  "was lost.", {"id": text, "args": {"type": "object"}, "confirm": {"type": "boolean"}, "wait_s": wait}, ("id",), read=False),
             tool("hub_stale", "Results made from something that has changed since / lo que se ha quedado viejo.\nEach with its origin, the revision it was made with, the one of now, whether the "
                  "person edited the result, and whether hub_redo can make it again.", {"uri": {"type": "string", "description": "Only those of this origin or result."}}),
             tool("hub_redo", "Make an outdated result again from its origin as it is now, along the same route / rehacer.\nThe old one is kept. uri (or path) of the result, or id of hub_stale.",
                  {"uri": uri, "path": text, "id": {"type": "integer"}, "wait_s": wait}, read=False),
-            tool("hub_lineage", "What a thing was made from and what was made from it, all the way / de dónde salió y qué salió de ella.", {"uri": uri}, ("uri",)),
+            tool("hub_lineage", "What a thing was made from and what was made from it, all the way / de dónde salió y qué salió de ella.", {"uri": uri, "full": full}, ("uri",)),
             tool("hub_materials", "What each app holds, takes and gives, and the vocabulary of types / qué acepta y entrega cada app.\napp narrows it to one.", {"app": text}),
         ]
 
     def handlers(self) -> dict[str, Any]:
+        from . import materials_tools as short
+        from .agent_call import lean
+
         def seconds(a: dict[str, Any], default: float) -> float:
             value = a.get("wait_s", default)
             return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else default
@@ -1165,19 +1174,21 @@ class MaterialsFacet(Facet):
             if a.get("app"):
                 seen["apps"] = [r for r in seen["apps"] if r["app"] == a["app"]]
             return {"ok": True, **seen}
+
+        def preview(a: dict[str, Any]) -> dict[str, Any]:
+            uri, wrong = short.address(self, a.get("uri"))
+            return wrong or lean(clean(self.preview(uri)))
         return {
-            "hub_things": lambda a: self.things(type_=a.get("type") or "", app=a.get("app") or "", q=a.get("q") or "", since=a.get("since") or "", project=a.get("project") or "",
-                                                limit=a.get("limit") or 40, offset=a.get("offset") or 0),
-            "hub_thing_preview": lambda a: clean(self.preview(a.get("uri"))),
-            "hub_thing_versions": lambda a: clean(self.versions(a.get("uri"))),
-            "hub_routes": lambda a: clean(self.routes(uri=a.get("uri") or "", from_=a.get("from") or "", to=a.get("to") or "", into=a.get("into") or "", limit=a.get("limit") or 0,
-                                                      outside=a.get("outside") is True)),
-            "hub_convert": lambda a: clean(then(self.runner.convert({k: v for k, v in a.items() if k != "wait_s"}, by="hub-tool"), a)),
-            "hub_convert_status": lambda a: clean(self.runner.wait(a["id"], seconds(a, 0.0)) if a.get("id") else self.runner.conversions(a.get("limit") or 20)),
-            "hub_convert_resume": lambda a: clean(then(self.runner.resume(a), a)),
-            "hub_stale": lambda a: self.stale(uri=a.get("uri") or ""),
-            "hub_redo": lambda a: clean(then(self.redo(a, by="hub-tool"), a)),
-            "hub_lineage": lambda a: clean(self.lineage(a.get("uri") or "")),
+            "hub_things": lambda a: short.things(self, a),
+            "hub_thing_preview": preview,
+            "hub_thing_versions": lambda a: clean(self.versions(short.address(self, a.get("uri"))[0])),
+            "hub_routes": lambda a: short.routes(self, a),
+            "hub_convert": lambda a: short.convert(self, a),
+            "hub_convert_status": lambda a: short.status(self, self.runner.wait(a["id"], seconds(a, 0.0)) if a.get("id") else self.runner.conversions(a.get("limit") or 20), a),
+            "hub_convert_resume": lambda a: short.status(self, then(self.runner.resume(a), a), a),
+            "hub_stale": lambda a: lean(self.stale(uri=a.get("uri") or "")),
+            "hub_redo": lambda a: short.status(self, then(self.redo(a, by="hub-tool"), a), a),
+            "hub_lineage": lambda a: short.lineage(self, a),
             "hub_materials": materials,
         }
 

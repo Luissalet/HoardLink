@@ -402,7 +402,7 @@ def test_rules_jobs_backups_over_http_and_tools(fserved, tmp_path):
     # proxy tool
     res = tools.call(hub, "hub_call_app", {"app": "contract", "tool": "echo", "arguments": {"z": 2}})
     assert res["ok"] and res["result"]["echoed"] == {"z": 2}
-    assert tools.call(hub, "hub_app_tools", {"app": "contract"})["tools"][0]["name"] == "echo"
+    assert tools.call(hub, "hub_app_tools", {"app": "contract", "full": True})["tools"][0]["name"] == "echo"
     # backups over http
     contract_dir = Path(hub.get("contract").data_dir)
     (contract_dir / "notes.txt").write_text("hello", encoding="utf-8")

@@ -100,7 +100,7 @@ def test_worker_catalogue_and_app_call_match_the_general_agent_contract(tmp_path
             entry["name"] for entry in listing["tools"]}
         for invoke in (named, mcp_call):
             assert [row["id"] for row in invoke("hub_list_apps", {})["apps"]] == [app.id]
-            assert [row["name"] for row in invoke("hub_app_tools", {"app": app.id})["tools"]] == ["fixture_echo"]
+            assert [row["name"] for row in invoke("hub_app_tools", {"app": app.id, "summary": True})["tools"]] == ["fixture_echo"]
             answer = invoke("hub_call_app", {"app": app.id, "tool": "fixture_echo", "arguments": {"value": "fixture"}})
             assert answer["result"] == {"echo": "fixture"}
             assert fixture.calls[-1]["agent"] == agent

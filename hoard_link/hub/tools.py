@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from . import app_catalogue, call_check, call_many, dojo, website_handoff
+from . import agent_call, app_catalogue, call_check, call_many, dojo, website_handoff
 from .browser_lanes import LaneError
 
 LANE_TOOL_OWNER = "mcp"            # lanes taken through the tools belong to this owner
@@ -92,10 +92,10 @@ def catalogue() -> list[dict[str, Any]]:
         {
             "name": "hub_list_apps",
             "description": "List the local apps and whether each runs. Keywords: apps, list, which are open, estado, qué hay abierto.\n"
-                           "Returns id, name, purpose, url, port, state (running|starting|foreign|down), pid, memory, windows, launchable; "
+                           "Returns id, name, purpose, url and state (running|starting|foreign|down), and why an app cannot start when it cannot; "
                            "an app hosted inside another whose module is switched off there is down with hosted_off, "
-                           "hosted_in and module.",
-            "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
+                           "hosted_in and module. full adds port, pid, memory and windows. hub_tool_find says which app does something.",
+            "inputSchema": {"type": "object", "properties": {"full": {"type": "boolean"}}, "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         },
         {
@@ -393,9 +393,10 @@ def catalogue() -> list[dict[str, Any]]:
         },
         {
             "name": "hub_call_app",
-            "description": "Call a tool of another app by id through the hub (it uses that app's token). Keywords: llamar, usar app.\n"
-                           "hub_app_tools lists what an app offers. Prefer the app's own MCP tools when they are connected; "
-                           "this is for apps that are not, and for rules.",
+            "description": "Call a tool of any app / usar una herramienta de cualquier app. Keywords: llamar, usar app.\n"
+                           "Starts the app when it is stopped. hub_tool_find says which tool; a refused call answers what it expects. "
+                           "After a write, `things` names what it made, with the address to go on from (hub_convert, hub_thing_preview). "
+                           "Prefer the app's own MCP tools when they are connected.",
             "inputSchema": {"type": "object", "properties": {"app": _APP_ID, "tool": {"type": "string"},
                                                             "arguments": {"type": "object"},
                                                             "reason": {"type": "string", "minLength": 3, "maxLength": 300,
@@ -412,14 +413,19 @@ def catalogue() -> list[dict[str, Any]]:
         call_many.TOOL,
         {
             "name": app_catalogue.NAME,
-            "description": "List an app's tools or inspect one schema. Keywords: catálogo, herramientas de, qué sabe hacer."
-                           "\nScoped workers get a preview of the app instructions and summaries of their allowed tools. "
-                           "Use tool for one full schema.",
+            "description": "Tools of one app: search, list, explain one. Keywords: catálogo, herramientas de, qué sabe hacer."
+                           "\nWith tool or tools, their arguments explained (required ones end in *). With query, the ones that fit a sentence. "
+                           "Without either, names and arguments, 80 at a time. Works with the app stopped. hub_tool_find searches every app at once."
+                           "\nScoped workers get a preview of the app instructions and summaries of their allowed tools.",
             "inputSchema": {"type": "object", "properties": {
                 "app": _APP_ID,
+                "query": {"type": "string", "description": "What you want to do, to search inside this app."},
+                "tool": {"type": "string", "minLength": 1, "description": "Exact tool ID: its arguments explained."},
+                "tools": {"type": "array", "items": {"type": "string"}, "maxItems": 12, "description": "Several exact tool IDs at once."},
+                "full": {"type": "boolean", "description": "The JSON schemas as the app gives them (long)."},
                 "summary": {"type": "boolean", "description": "List names, one-line descriptions and required arguments."},
                 "include_instructions": {"type": "boolean", "description": "Return the full app instructions."},
-                "tool": {"type": "string", "minLength": 1, "description": "Exact tool ID for its full schema."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 400}, "offset": {"type": "integer", "minimum": 0},
             }, "required": ["app"], "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         },
@@ -641,9 +647,22 @@ def catalogue() -> list[dict[str, Any]]:
 def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Callable[[dict[str, Any]], Any]]:
     from . import portable_profiles
 
-    def list_apps(_: dict[str, Any]) -> Any:
+    def list_apps(a: dict[str, Any]) -> Any:
         snap = hub.snapshot()
-        return {"apps": [_compact(a) for a in snap["apps"]], "counts": snap["counts"], "faustus": snap["faustus"]}
+        rows = [_compact(x) for x in snap["apps"]]
+        if a.get("full") is True:
+            return {"apps": rows, "counts": snap["counts"], "faustus": snap["faustus"]}
+        short = []
+        for r in rows:
+            purpose = str(r["purpose"] or "")
+            row = {k: r[k] for k in ("id", "name", "url", "state")}
+            row["purpose"] = purpose if len(purpose) <= 150 else purpose[:149].rsplit(" ", 1)[0].rstrip(",;:.") + "…"
+            row.update({k: r[k] for k in ("hosted_off", "hosted_in", "module") if r.get(k)})
+            if not r["launchable"] and r["state"] == "down":
+                row["cannot_start"] = r["launch_reason"]
+            short.append(row)
+        faustus = snap["faustus"] if isinstance(snap["faustus"], dict) else {}
+        return {"apps": short, "counts": snap["counts"], "faustus": {k: faustus.get(k) for k in ("url", "reachable")}}
 
     def app_status(args: dict[str, Any]) -> Any:
         app = hub.get(str(args.get("app", "")))
@@ -703,10 +722,16 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
         refused, args, notes = call_check.before(hub, app, tool, relay_mode(a.get("arguments"), a))
         if refused is not None:
             return refused
-        return call_check.after(hub, app, tool, hub.call_app(
-            app, tool, args, caller="hub-tool", timeout=max(1.0, min(timeout, 900.0)),
+        return call_check.after(hub, app, tool, agent_call.call(
+            hub, app, tool, args, caller="hub-tool", timeout=max(1.0, min(timeout, 900.0)),
             reason=a.get("reason") if isinstance(a.get("reason"), str) else None,
             agent=agent or "hub-tool", session=session or None), notes)
+
+    def start_app(a: dict[str, Any]) -> Any:
+        app, automatic = str(a.get("app", "")), bool(a.get("_automatic"))
+        if automatic or not a.get("wait", True):
+            return hub.start(app, wait=bool(a.get("wait", True)), automatic=automatic)
+        return agent_call.start(hub, app)
 
     def rule_run(a: dict[str, Any]) -> Any:
         rule = hub.rules.get(str(a.get("id") or ""))
@@ -809,7 +834,7 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
         "hub_faustus_stop": lambda _: hub.faustus_stop(by="agent"),
         "hub_placement_status": lambda _: hub.placement.status(),
         "hub_placement_switch": lambda a: hub.placement.switch(str(a.get("to") or ""), str(a.get("node") or "")),
-        "hub_start_app": lambda a: hub.start(str(a.get("app", "")), wait=bool(a.get("wait", True)), automatic=bool(a.get("_automatic"))),
+        "hub_start_app": start_app,
         "hub_stop_app": lambda a: hub.stop(str(a.get("app", "")), by="agent"),
         "hub_restart_app": lambda a: hub.restart(str(a.get("app", "")), automatic=bool(a.get("_automatic"))),
         "hub_open_app": lambda a: hub.open(str(a.get("app", "")), mode=str(a.get("mode") or "window"),

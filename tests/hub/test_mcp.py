@@ -105,7 +105,7 @@ def test_native_appcall_observes_explicit_work_or_preserves_unknown_without_retr
         assert json.loads(result['content'][0]['text'])['result'] == {'fixture': 'completed'}
 
 
-@pytest.mark.parametrize('value,expected', [(None, 135), (900, 915), (9999, 915), (1, 90), (-1, 90), ('900', 915), ('bad', 135)])
+@pytest.mark.parametrize('value,expected', [(None, 200), (900, 980), (9999, 980), (1, 90), (-1, 90), ('900', 980), ('bad', 200)])
 def test_appcall_observation_matches_official_tool_budget_and_grace(monkeypatch, value, expected):
     captured = []
     monkeypatch.setattr(mcp, '_ensure_hub', lambda: True)
