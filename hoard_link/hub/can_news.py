@@ -53,7 +53,7 @@ def read_notes(rows: Any, app: str = "") -> list[dict[str, Any]]:
         if says is None or not (row.get("app") or app):
             continue
         out.append({"id": f"{row.get('app') or app}:{row.get('id') or low(says['es'])[:40]}", "app": str(row.get("app") or app), "says": says, "since": str(row.get("since") or ""),
-                    "try": row.get("try") if isinstance(row.get("try"), dict) else {}, "words": str(row.get("words") or ""), "image": str(row.get("image") or ""), "goal": str(row.get("goal") or ""),
+                    "try": row.get("try") if isinstance(row.get("try"), dict) else {}, "words": str(row.get("words") or ""), "image": str(row.get("image") or ""), "goal": str(row.get("goal") or ""), "makes": str(row.get("makes") or ""),
                     "needs_apps": [str(a) for a in row.get("apps") or []], "weight": float(row.get("weight") or 0.0)})
     return out
 
@@ -67,11 +67,13 @@ def as_abilities(notes: Iterable[dict[str, Any]], names: Iterable[str]) -> list[
         if way.get("tool") or not (way.get("open") or _both(way.get("ask"))) or note["app"] not in here or any(a not in here for a in note["needs_apps"]):
             continue
         bag: dict[str, float] = {}
-        add_words(bag, note["words"], 0.9)
+        add_words(bag, f"{note['words']} {note.get('makes') or ''}", 0.9)
+        makes: dict[str, float] = {}
+        add_words(makes, note.get("makes"), 1.0)
         add_words(bag, " ".join(note["says"].values()), 0.9)
         add_words(bag, " ".join((_both(way.get("ask")) or {}).values()), 0.9)
         out.append(Ability("place:" + note["id"], note["app"], note["says"], "place", note.get("goal") or goal_of(note["says"]["es"], ""), words=bag,
-                           extra={"note": note, "with": str(way.get("with") or "")}))
+                           extra={"note": note, "with": str(way.get("with") or ""), "makes": makes}))
     return out
 
 
@@ -288,8 +290,9 @@ class News:
         item["example"] = self.leads(cat, note, his)
 
     @staticmethod
-    def _spot(app: str, path: str, card: Optional[dict[str, Any]]) -> dict[str, str]:
-        """Where a note opens with a thing of his in it: a page of its app, or an address its app knows how to reach."""
+    def _spot(app: str, path: str, card: Optional[dict[str, Any]], said: str = "") -> dict[str, str]:
+        """Where a note opens with a thing of his in it, or with what he ``said``: a page of its app, or an address its app knows how to reach."""
+        path = path.replace("$said", quote(said, safe="")) if said else re.sub(r"[?&][\w-]+=\$said", "", path)
         path = path[1:] if app == "hub" and path.startswith("/#") else path
         at = fm.parse_uri(card["uri"]) if card else None
         if at is None and "$" in path or not path.startswith(("hoard://", "$uri", "/", "#")):
@@ -299,15 +302,15 @@ class News:
             path = path.replace("$id", at.id if inside else quote(at.id, safe="")).replace("$uri", card["uri"] if inside else quote(card["uri"], safe=""))
         return {"path": "", "uri": path} if inside else {"path": path}
 
-    def leads(self, cat: Catalogue, note: dict[str, Any], his: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    def leads(self, cat: Catalogue, note: dict[str, Any], his: list[dict[str, Any]], said: str = "") -> Optional[dict[str, Any]]:
         """What a note opens or asks for, with the first of ``his`` things in it and the others at hand."""
         cards = [self.can.card(cat, t) for t in his]
         card, path, ask = cards[0] if cards else None, str(note["try"].get("open") or ""), _both(note["try"].get("ask"))
         out: dict[str, Any] = {"key": "place:" + str(note["id"]), "with": card}
-        if spot := self._spot(note["app"], path, card):
+        if spot := self._spot(note["app"], path, card, said):
             out.update(act="open", app=note["app"], **spot)
-            if len(cards) > 1 and "$" in path:
-                out.update(others=cards[1:], places={c["uri"]: s.get("uri") or s["path"] for c in cards if (s := self._spot(note["app"], path, c))})
+            if len(cards) > 1 and "$" in path.replace("$said", ""):
+                out.update(others=cards[1:], places={c["uri"]: s.get("uri") or s["path"] for c in cards if (s := self._spot(note["app"], path, c, said))})
             return out
         if ask:
             return {**out, "act": "ask", "text": ask}

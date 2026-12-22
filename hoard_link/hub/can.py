@@ -347,7 +347,7 @@ class CanFacet(Facet):
             out.update(act=str(ability.extra["row"].get("act") or "facet"), apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, "Hub")}],
                        **{k: v for k, v in ability.extra["row"].items() if k in ("url", "asks", "time", "text", "safety")})
         elif ability.source == "place":
-            lead = self.news.leads(cat, ability.extra["note"], [t for t in (plan.thing, *plan.others) if t]) or {"act": "ask", "text": ability.does}
+            lead = self.news.leads(cat, ability.extra["note"], [t for t in (plan.thing, *plan.others) if t], text) or {"act": "ask", "text": ability.does}
             out.update({k: v for k, v in lead.items() if k != "key"}, apps=[{"id": ability.app, "name": cat.reg.names.get(ability.app, ability.app.title())}])
             if out["act"] == "ask":
                 out.update(text=text or out["text"], needs=["model"])

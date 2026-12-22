@@ -296,6 +296,10 @@ def tells_itself(ability: "Ability") -> bool:
     return named or fm.split_type(str(ability.extra.get("gives") or "text"))[0] in _ANOTHER_THING
 
 
+def _saying(ability: "Ability") -> set[str]:
+    return {root for root, worth in ability.words.items() if worth >= 0.8}
+
+
 def is_a(want: str, thing: dict[str, Any]) -> bool:
     """``want`` is ``app/kind`` or a material type."""
     app, slash, kind = want.partition("/")
@@ -693,10 +697,15 @@ class Catalogue:
             if near_to and near_to[0][0] >= 0.2 * sum(rest) > 0 and (len(near_to) < 2 or near_to[0][0] >= 1.8 * near_to[1][0]) and near_to[0][1] != held[0][0]["app"]:
                 about = near_to[0][1]
 
+        # What is to be made, when it is not something he has: the first thing it says.
+        heads = [] if asked.asks or verb and held and max(held[0][1], default=0.0) >= 0.9 else [{root for root, worth in many.items() if worth == 1.0} for _, many in asked.terms[:2]]
+
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
             ability, act, does = self.order[i], act_of.get(i, 0.0), row or rows.get(i) or nothing
             pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(does, said or nothing, into_said or nothing)]
             cover = sum(w * v for w, v in zip(weights, pairs)) / whole
+            if (makes := ability.extra.get("makes")) and heads and (heads[0] & makes.keys() or len(heads) > 1 and heads[0] & _saying(ability) and heads[1] & makes.keys()):
+                cover = act = max(cover, 0.92)                        # «un gancho de pared para la mochila, 8 kg»: the rest says how he wants it
             gives = str(ability.extra.get("gives") or "")
             base = fm.split_type(gives)[0] if gives else ""
             more, less = 0.0, 0.0                                     # what speaks for it, worth as much as it answers; what speaks against it

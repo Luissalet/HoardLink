@@ -391,6 +391,10 @@ def test_what_is_new_is_what_was_not_declared_a_day_ago(house, monkeypatch):
     walk = next(p for g in can.with_thing(told["book:walk"]["with"]["uri"])["groups"] for p in g["plans"] if p["key"] == "place:book:walk")      # it is one of the things to do with it
     assert (walk["act"], walk["app"], walk["path"]) == ("open", "book", told["book:walk"]["path"]) and can.one("place:book:inside")["plan"]["uri"] == told["book:inside"]["uri"]
     assert can.plans("pasea por el mapa")["plans"][0]["key"] == "place:book:walk" == told["book:walk"]["key"]
+    can.news.add({"app": "workshop", "id": "part", "says": says("Pide una pieza y sale dibujada"), "makes": "gancho tapa hook", "try": {"open": "/#/new?ask=$said"}})      # the page gets what he said
+    assert next(p for p in can.plans("un gancho de pared para la mochila, 8 kg")["plans"][:1] if p["sure"])["path"] == "/#/new?ask=un%20gancho%20de%20pared%20para%20la%20mochila%2C%208%20kg"
+    assert all(p["key"] != "place:workshop:part" for p in can.plans("busca una tapa para la olla de casa")["plans"] if p["sure"])
+    assert can.one("place:workshop:part")["plan"]["path"] == "/#/new"
     assert told["book:walk"]["path"] == "/#/maps/m1" and told["book:walk"]["with"]["title"] == "Costa de Valdehierro" and told["hub:undo"]["path"] == "#hub/changes" and told["book:inside"]["uri"] == "hoard://book/map/m1#legend" and "book:none" not in told
     opened = can.begin({"id": "open", "app": "book", "path": "/#/maps/m1"})
     assert opened["ok"] and opened["url"].endswith("/#/maps/m1") and can.begin({"id": "open", "app": "book", "path": "javascript:x"})["ok"] is False
