@@ -16,7 +16,7 @@ import pytest
 from hoard_link.hub import __main__ as hub_main, desktop, ui_session
 from hoard_link.hub.config import HubConfig
 
-from ._hub_fakes import free_port, http, make_hub, serve, wait_for
+from ._hub_fakes import free_port, http, make_hub, serve, ui_url, wait_for
 
 SHELL_MAIN = Path(__file__).resolve().parents[2] / "shell" / "main.cjs"
 PREVIOUS_SHELL = "fcfe52c63ac0c95a5b4538a49b8d71fbfc771a2e"
@@ -305,6 +305,29 @@ def test_hub_shell_without_ticket_can_reload_and_recover_a_write_session(
             process.wait(timeout=10)
         server.shutdown()
         server.server_close()
+        hub.close()
+
+
+def test_an_app_with_many_streams_open_still_answers_in_its_own_window(tmp_path):
+    """A browser gives six connections to an address; an app that keeps more streams than that would stop answering."""
+    exe, playwright_api = _native_dependencies()
+    hub, port, log_path = make_hub(tmp_path, []), free_port(), tmp_path / "shell.log"
+    server = serve(hub)
+    process = None
+    try:
+        with log_path.open("w", encoding="utf-8") as log, playwright_api.sync_playwright() as pw:
+            process = subprocess.Popen(_hidden_shell_command(exe, tmp_path / "boot", SHELL_MAIN, port, ui_url(hub), tmp_path / "profile"), stdout=log, stderr=log)
+            page = _shell_page(_shell_context(pw, port, log_path).contexts[0], hub.config.url)
+            answered = page.evaluate("""async () => {
+                const open = await Promise.all(Array.from({length: 9}, () => new Promise(ok => { const s = new EventSource('/api/events/stream'); s.onopen = () => ok(true); setTimeout(ok, 6000, false); })));
+                return [open.filter(Boolean).length, await Promise.race([fetch('/api/health').then(r => r.status), new Promise(ok => setTimeout(ok, 6000, 'waiting'))])];
+            }""")
+            assert answered == [9, 200]
+    finally:
+        if process:
+            process.terminate()
+            process.wait(timeout=10)
+        server.shutdown()
         hub.close()
 
 

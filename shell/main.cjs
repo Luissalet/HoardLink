@@ -34,6 +34,8 @@ function start() {
   // treats it as hidden and never paints it. A desktop app window is never "occluded" for us.
   app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
+  // Six connections to an address are few for the windows of an app that keeps streams of its own open: here there is no limit.
+  app.commandLine.appendSwitch('ignore-connections-limit', '127.0.0.1,localhost');
   app.setName(args.name);
   if (process.platform === 'win32') app.setAppUserModelId(`hoard.${args.id}`);
   const log = logger(path.join(dataDir, 'hoard-window.log'));
