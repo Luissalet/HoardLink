@@ -4,6 +4,9 @@ Loading the Hub takes seconds; the window shell takes a fraction of one. When a 
 first and says that the Hub is on its way (``--hoard-starting``), and shows the page as soon as it answers. This file is
 read before the rest, so it uses nothing but the standard library and nothing of the package.
 
+A Hub that starts without a window (at login) brings the shell too, next to the clock, once it is up (``beside``): the key of
+the palette, the edge of the screen and the icon belong to it (``outside.py``).
+
 It does nothing when the Hub is asked for something else (no window, a browser, a task), when it is an isolated copy, or
 when the shell is not installed: then the window opens as always, once the Hub is up.
 """
@@ -47,10 +50,11 @@ def _option(argv: Sequence[str], name: str) -> str:
     return ""
 
 
-def plan(argv: Sequence[str], env: Optional[dict[str, str]] = None, platform: str = sys.platform, repo: str = REPO) -> Optional[dict[str, Any]]:
-    """What to run (``{cmd, url}``), or None when this start has no window of ours."""
+def plan(argv: Sequence[str], env: Optional[dict[str, str]] = None, platform: str = sys.platform, repo: str = REPO,
+         beside: bool = False) -> Optional[dict[str, Any]]:
+    """What to run (``{cmd, url}``), or None when this start has no window of ours. ``beside``: next to the clock, no window open."""
     env = dict(os.environ) if env is None else env
-    if any(a.split("=")[0] in WITHOUT for a in argv):
+    if any(a.split("=")[0] in WITHOUT and not (beside and a == "--no-window") for a in argv):
         return None
     data = os.path.abspath(_option(argv, "--data-dir") or env.get("HOARD_HUB_DATA_DIR") or os.path.join(repo, "data"))
     try:
@@ -76,7 +80,7 @@ def plan(argv: Sequence[str], env: Optional[dict[str, str]] = None, platform: st
     width, height = size if isinstance(size, list) and len(size) == 2 else (1280, 860)
     url, icon = f"http://127.0.0.1:{port}", os.path.join(repo, "app-icon.png")
     cmd = [exe, folder, f"--hoard-url={url}", f"--hoard-id={WINDOW_ID}", "--hoard-name=Hoard Hub", f"--hoard-size={width}x{height}",
-           f"--user-data-dir={os.path.join(data, 'profiles', WINDOW_ID)}", "--hoard-starting"]
+           f"--user-data-dir={os.path.join(data, 'profiles', WINDOW_ID)}", "--hoard-hidden" if beside else "--hoard-starting"]
     if os.path.isfile(icon):
         cmd.append(f"--hoard-icon={icon}")
     if platform.startswith("win"):
@@ -105,11 +109,11 @@ def _processes() -> Any:
     return module
 
 
-def at_once(argv: Sequence[str]) -> Optional[subprocess.Popen]:
+def at_once(argv: Sequence[str], beside: bool = False) -> Optional[subprocess.Popen]:
     """Open the window now if this start has one. Never raises: the Hub opens it later if this fails."""
     global process
     try:
-        what = plan(argv)
+        what = plan(argv, beside=beside)
         if what is None:
             return None
         env = {k: v for k, v in os.environ.items() if k != "ELECTRON_RUN_AS_NODE"}

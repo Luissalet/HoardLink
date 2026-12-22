@@ -168,7 +168,7 @@ El Hub:
 
 ```powershell
 python -m hoard_link.hub                      # servidor en 127.0.0.1:8810 y ventana de escritorio
-python -m hoard_link.hub --no-window          # solo servidor
+python -m hoard_link.hub --no-window          # sin abrir la ventana: en Windows quedan su icono, su tecla y la bandeja del borde
 python -m hoard_link.hub --profile NAME       # arranca un perfil definido en hub.json
 python -m hoard_link.hub --install-autostart  # arranca sin ventana al iniciar sesión en Windows
 ```

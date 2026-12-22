@@ -51,6 +51,13 @@ def test_starts_without_a_window_of_ours(repo, argv):
     assert _plan(repo, *argv) is None
 
 
+def test_a_start_without_a_window_brings_the_shell_next_to_the_clock(repo):
+    got = first_window.plan(["--no-window", "--profile", "video"], {}, "win32", str(repo), beside=True)
+    assert "--hoard-hidden" in got["cmd"] and "--hoard-starting" not in got["cmd"]
+    assert first_window.plan(["--no-window", "--port", "9000"], {}, "win32", str(repo), beside=True) is None
+    assert first_window.plan(["--no-window", "--isolated-unit=x"], {}, "win32", str(repo), beside=True) is None
+
+
 def test_no_window_without_the_shell_or_when_another_engine_is_chosen(repo):
     assert _plan(repo, HOARD_HUB_WINDOW_ENGINE="chromium") is None
     assert _plan(repo, HOARD_HUB_PORT="9000") is None

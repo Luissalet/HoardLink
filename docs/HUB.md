@@ -58,7 +58,8 @@ python -m hoard_link.hub --watchdog-status
   ```
 
   `pythonw` is taken from next to the interpreter that ran the command
-  (falls back to that interpreter). Headless is the default (`--no-window`);
+  (falls back to that interpreter). Without a window is the default (`--no-window`):
+  only what works outside it starts too, next to the clock ([outside](facets/outside.md)).
   `--window` launches `--stay` instead, which opens the hub's window at
   login and keeps serving after it is closed. Under `pythonw` the hub logs
   to `data/logs/hub.log`, rotated by size (10 MB x 5 backups); the HTTP

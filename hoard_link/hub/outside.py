@@ -14,7 +14,9 @@ one of them · ``/show {what, things?}`` opens one of the three on the screen ·
 from __future__ import annotations
 
 import json
+import os
 import re
+import sys
 import threading
 import time
 from collections import OrderedDict
@@ -24,6 +26,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from ..atomic import replace_with_retry
 from ..ids import new_ulid
+from . import first_window
 from .config import system_language
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 from .first_window import relaunch_line
@@ -58,6 +61,15 @@ def keys_of(value: Any) -> Optional[str]:
     return "+".join([*held, key.upper() if len(key) == 1 or re.fullmatch(r"[fF]\d+", key) else key[0].upper() + key[1:]])
 
 
+def on_a_desk() -> bool:
+    """Windows, in the session of somebody who has logged in: a service has no screen (session 0)."""
+    if not sys.platform.startswith("win"):
+        return False
+    import ctypes
+    session = ctypes.c_ulong()
+    return bool(ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(session)) and session.value)  # type: ignore[attr-defined]
+
+
 class OutsideFacet(Facet):
     id = "outside"
     ui_scripts = ()
@@ -69,6 +81,7 @@ class OutsideFacet(Facet):
         self._now: dict[str, Any] = {}
         self._files: OrderedDict[str, Path] = OrderedDict()
         self._waits: dict[str, threading.Event] = {}
+        self._started: Optional[list[str]] = None          # how the Hub was started, when it was without a window
 
     # ---- settings
     def settings(self) -> dict[str, Any]:
@@ -77,6 +90,15 @@ class OutsideFacet(Facet):
         except (OSError, ValueError):
             kept = {}
         return {**DEFAULTS, **(kept if isinstance(kept, dict) else {})}
+
+    def stand_by(self, argv: list[str]) -> bool:
+        """The Hub started without a window: the shell goes next to the clock, so that the key, the edge and the icon work
+        from the start. Not when the three are off. If it is already there, it stays as it is."""
+        self._started = list(argv)
+        kept = self.settings()
+        if not (kept["keys"] or kept["edge"] != "off" or kept["notices"]) or not on_a_desk():
+            return False
+        return first_window.at_once(argv, beside=True) is not None
 
     def view(self, _args: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         with self._lock:
@@ -100,11 +122,14 @@ class OutsideFacet(Facet):
         if not new:
             return {"ok": False, "status": 400, "error": "keys, edge, notices, glass, theme"}
         with self._lock:
+            idle = not self._now
             kept = {**self.settings(), **new}
             draft = self.settings_file.with_suffix(".tmp")
             draft.write_text(json.dumps(kept, ensure_ascii=False, indent=1), encoding="utf-8")
             replace_with_retry(draft, self.settings_file)
         self.hub.events.emit("outside.changed", {"changed": sorted(new)}, source="hub")
+        if idle and self._started is not None:
+            self.stand_by(self._started)                    # it was all off, and something is wanted again
         return self.view()
 
     def now(self, args: dict[str, Any]) -> dict[str, Any]:

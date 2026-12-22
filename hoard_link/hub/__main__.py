@@ -1,7 +1,7 @@
 """``python -m hoard_link.hub`` — start the hub and open its window.
 
     python -m hoard_link.hub                  # server + desktop window
-    python -m hoard_link.hub --no-window      # server only (for a service, or an agent)
+    python -m hoard_link.hub --no-window      # no window open; on Windows its icon, its key and the edge tray work
     python -m hoard_link.hub --browser        # server + a browser tab instead of a window
     python -m hoard_link.hub --port 8810 --roots "D:/apps;E:/more apps"
     python -m hoard_link.hub --profile video  # also start a profile once the hub is up
@@ -237,7 +237,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--port", type=int, default=None, help=f"listen port (default {DEFAULT_PORT})")
     parser.add_argument("--roots", default=None, help="folders that contain app folders, ';'-separated")
     parser.add_argument("--data-dir", default=None, help="where hub.json, logs, profiles and the token live")
-    parser.add_argument("--no-window", action="store_true", help="do not open the hub's own window")
+    parser.add_argument("--no-window", action="store_true", help="do not open the hub's own window (on Windows its icon, its key and the tray at the edge still work)")
     parser.add_argument("--browser", action="store_true", help="open a browser tab instead of a window")
     parser.add_argument("--native", action="store_true", help="force a pywebview window (needs pywebview)")
     parser.add_argument("--stay", action="store_true", help="keep serving after the window closes")
@@ -381,6 +381,9 @@ def main(argv: Optional[list[str]] = None) -> int:
         return 0
 
     if args.no_window:
+        outside = None if cfg.isolated else hub.facet("outside")
+        if outside is not None:
+            outside.stand_by(sys.argv[1:] if argv is None else argv)
         return serve()
 
     use_native = (args.native or desktop.hub_window_native_available()) and not args.browser

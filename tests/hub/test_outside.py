@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from hoard_link.hub import first_window, outside as outside_module
 from hoard_link.hub.facets import Reply, Request
 from hoard_link.hub.outside import OutsideFacet, keys_of
 from hoard_link.hub.tray import TrayFacet
@@ -62,6 +63,29 @@ def test_settings_are_a_file_that_keeps_what_others_put_in_it(outside, tmp_path)
         assert outside.change(bad)["ok"] is False
     assert outside.post(_request("/api/outside", "POST", {"edge": "off"}, caller="kafka"))["status"] == 403
     assert outside.get(_request("/api/outside", caller=None))["status"] == 401
+
+
+def test_the_key_works_from_the_start_of_a_hub_without_a_window_unless_all_is_off(outside, monkeypatch):
+    started = []
+    monkeypatch.setattr(first_window, "at_once", lambda argv, beside=False: started.append((argv, beside)) or object())
+    assert outside.stand_by(["--no-window"]) is False and started == []                 # no desk here: a server
+    monkeypatch.setattr(outside_module, "on_a_desk", lambda: True)
+    outside.change({"keys": "", "edge": "off", "notices": False})
+    assert outside.stand_by(["--no-window"]) is False and started == []
+    outside.change({"glass": "off"})
+    assert started == []
+    outside.change({"edge": "right"})
+    assert started == [(["--no-window"], True)]
+    outside.now({"keys": "Ctrl+Alt+K"})
+    outside.change({"keys": "F9"})                                                      # it is there and reads the file by itself
+    assert len(started) == 1
+
+
+def test_a_hub_that_opened_its_window_needs_no_other(outside, monkeypatch):
+    monkeypatch.setattr(outside_module, "on_a_desk", lambda: True)
+    monkeypatch.setattr(first_window, "at_once", lambda *a, **k: pytest.fail("the window is there"))
+    outside.change({"keys": "", "edge": "off", "notices": False})
+    outside.change({"edge": "right"})
 
 
 def test_what_was_chosen_comes_as_things_with_a_look(outside, tmp_path):

@@ -42,6 +42,10 @@ Addresses that `act` understands, besides the things of the family (`hoard://cic
 
 Events: `outside.changed`, `outside.show`, `outside.open` and `outside.front` (for the shell).
 
+## From the start of Windows
+
+A Hub that starts without a window (`--no-window`, as at login) starts the shell too, next to the clock, with no window open (`--hoard-hidden`). With no key, no edge and no notices it does not; turning one of them on starts it. Only on Windows, in the session of a person, and for the Hub of the family (port 8810, its own data): an isolated copy or a service starts nothing.
+
 ## The Hub is off
 
 The palette is there all the same. What is noted down is kept in `<data>/outside-notes.json` and comes in through the capture door when the Hub is back, once.

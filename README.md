@@ -170,7 +170,7 @@ The Hub:
 
 ```powershell
 python -m hoard_link.hub                      # server on 127.0.0.1:8810 plus desktop window
-python -m hoard_link.hub --no-window          # server only
+python -m hoard_link.hub --no-window          # no window open: on Windows its icon, its key and the edge tray work
 python -m hoard_link.hub --profile NAME       # start a profile defined in hub.json
 python -m hoard_link.hub --install-autostart  # start headless at Windows login
 ```
