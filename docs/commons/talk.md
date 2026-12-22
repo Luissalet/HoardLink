@@ -7,7 +7,8 @@ connection to anywhere else.
 * **On a keyboard**: hold **Ctrl K** (a short press is the palette, as always) or press the microphone of the palette.
 * **On a phone**: the *Talk* key on the bottom edge, or any button of the page with `data-hoard-talk`. Sliding the finger away cancels.
 * A tap instead of a hold listens until the person stops talking.
-* **Hands free** keeps listening, answers aloud and takes "yes", "no" and "stop listening". *Answer aloud* alone reads the short answer.
+* **Hands free** keeps listening, answers aloud and takes "yes", "no" and "stop listening". A question only Faustus can answer is left with
+  him, and what he finds waits with the rest. *Answer aloud* alone reads the short answer.
 * The sentence stays on the screen and can be corrected by hand; the steps follow what it says now.
 
 ## Who does what
@@ -54,6 +55,7 @@ hoardGestures.handsFree(true)
 | `POST /api/talk/read {text, selected, rows, app, lang}` | the plan of a sentence that was typed |
 | `POST /api/talk/do {plan, steps?, choose?}` | does it, or only those steps, or with another of the things offered |
 | `POST /api/talk/undo {plan?}` | takes it back; without `plan`, the last |
+| `POST /api/talk/ask {text, selected}` | leaves a question to Faustus, who starts on it now |
 | `POST /api/talk/speech {text, lang}` | a short answer as sound |
 | `POST /api/talk/later {pieces, said_at, …}` | a whole turn recorded without a connection |
 | `POST /api/talk/remind {text, at, uri?}` | a reminder: a task in the Hub's calendar with an alarm. Any alarm of that calendar is told by the Hub's notices at its time |

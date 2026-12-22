@@ -270,6 +270,14 @@ def test_what_faustus_has_to_do_opens_his_conversation(house):
     assert ask(house, "do", {"plan": plan["id"], "steps": [2]})["results"][0]["job"] == "c_1"
 
 
+def test_a_question_from_somebody_who_is_not_looking(house):
+    assert ask(house, "ask", {"text": "¿cuánto he gastado en luz?", "selected": [CASE]})["said"]["es"].startswith("Se lo dejo a Faustus")
+    assert house.asked == [("/api/night/queue", {"instruction": "¿cuánto he gastado en luz?", "when": "now", "source": "talk", "uri": CASE["uri"], "title": CASE["title"]})]
+    house.answers["/api/night/queue"] = {"ok": False, "status": 503, "error": "Faustus está parado / Faustus is stopped"}
+    off = ask(house, "ask", {"text": "¿cuánto he gastado en luz?"})
+    assert off["status"] == 503 and off["error"]["es"] == "Faustus está parado" and ask(house, "ask", {})["status"] == 400
+
+
 def test_shopping_goes_to_the_kitchen_and_comes_out(house):
     calls = []
     house.hub.get = lambda app: SimpleNamespace(id="cookhoard", url="x") if app == "cookhoard" else None

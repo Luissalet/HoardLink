@@ -103,6 +103,8 @@ class Hub:
                 out.setparams((1, 2, 16000, 0, "NONE", ""))
                 out.writeframes(b"\0\0" * 3200)
             return send(sound.getvalue(), "audio/wav")
+        if path == "/api/talk/ask":
+            return send({"ok": True, "said": {"es": "Se lo dejo a Faustus", "en": "Faustus is on it"}})
         if path == "/api/talk/undo":
             self.did.append("undo")
             return send({"ok": True, "said": {"es": "Deshecho", "en": "Undone"}})
@@ -211,6 +213,15 @@ def test_hands_free_asks_aloud_takes_a_yes_and_ends_when_told(talk):
     hub.page.get_by_text("Conservado: La casa").first.wait_for(timeout=60000)
     hub.window.wait_for(state="detached", timeout=40000)
     assert hub.did == [{"plan": "t_1", "steps": [1], "choose": {}}] and hub.spoken == ["Conservar La casa. ¿Lo hago?"] * 2 + ["Conservado: La casa"] and hub.says == []
+
+
+def test_hands_free_leaves_a_question_to_faustus_and_goes_on_listening(talk):
+    hub = talk(plan({"n": 1, "do": "ask", "ok": True, "changes_data": False, "waits": False, "icon": "faustus", "title": {"es": "Preguntar a Faustus", "en": "Ask Faustus"}, "detail": {"es": "", "en": ""}, "text": "¿Cuánto he gastado en luz?"}))
+    hub.says = ["cuánto he gastado en luz", "termina"]
+    hub.page.evaluate("window.hoardGestures.handsFree(true)")
+    hub.window.wait_for(state="attached")
+    hub.window.wait_for(state="detached", timeout=60000)
+    assert [b["text"] for p, b in hub.asked if p == "/api/talk/ask"] == ["¿Cuánto he gastado en luz?"] and hub.spoken == ["Se lo dejo a Faustus"] and hub.says == []
 
 
 def test_without_a_connection_the_turn_waits_and_leaves_later(talk):

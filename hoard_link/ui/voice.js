@@ -327,12 +327,16 @@ export function talk({ hold = true, things = null, free = false, text = '' } = {
       told(); if (free) { show('idle', said); await speak(said).catch(() => {}); if (open === api) listen({ hold: false }); }
     }
     for (const s of page) {
+      if (free && s.do === 'ask') {                                      // nobody is going to look at a panel: Faustus gets it and its answer waits with the rest
+        const got = await hub('/ask', { text: s.text || mine.text, selected: context.selected }).catch((error) => ({ said: error.message })); const said = both(got.said); show('idle', said); await speak(said).catch(() => {}); continue;
+      }
       const pick = chosen[s.n]; const thing = pick === undefined ? s.with : s.others[pick];
       if (s.do === 'row') rows.find((r) => r.id === (s.row || thing?.id || s.id))?.run?.();
       else if (s.do === 'ask') toFaustus((s.things || context.selected), s.text || mine.text);
       else if (s.do === 'look' && thing?.uri) preview({ uri: thing.uri, title: thing.title, type: thing.type });
       else if (thing?.uri) openThing(thing); else if (thing?.app || s.app) kit.openApp(thing?.app || s.app); else if (s.url || thing?.url) window.open(kit.hub() + (s.url || thing.url), '_blank', 'noopener');
     }
+    if (free && !done && open === api) listen({ hold: false });
   }
   /** The pages that show what changed ask again. */
   function told() { window.hoardGestures?.tray?.refresh?.(); document.dispatchEvent(new CustomEvent('hoard-proposal-applied', { detail: { by: 'voice' } })); document.dispatchEvent(new CustomEvent('hoard-talk-done', { detail: { plan } })); }

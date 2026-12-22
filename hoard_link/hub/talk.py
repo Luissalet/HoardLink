@@ -821,6 +821,17 @@ class TalkFacet(Facet):
         self._woken.set()
         return {"ok": True, "id": f"hub:event:{event['id']}", "undo": agenda.book.keep_undo(steps)}
 
+    def ask(self, body: dict[str, Any]) -> dict[str, Any]:
+        """A question for Faustus from somebody who is not looking at the screen: he works on it now and it waits with the rest."""
+        text = " ".join(str(body.get("text") or "").split())[:4000]
+        if not text:
+            return {"ok": False, "status": 400, "error": two("Falta la pregunta", "The question is missing")}
+        thing = next(iter(self._context(body)["selected"]), {})
+        got = self._call("/api/night/queue", {"instruction": text, "when": "now", "source": "talk", **({"uri": thing["uri"], "title": thing.get("title") or ""} if thing.get("uri") else {})})
+        if not got.get("ok"):
+            return {"ok": False, "status": int(got.get("status") or 502), "error": self._checked(got)["error"], "said": two("Faustus no contesta ahora", "Faustus does not answer now")}
+        return {"ok": True, "said": two("Se lo dejo a Faustus. Te aviso cuando esté", "Faustus is on it. I will tell you when it is ready"), "mark": got.get("mark")}
+
     def shopping(self, body: dict[str, Any]) -> dict[str, Any]:
         app = self.hub.get("cookhoard") or self.hub.get("cook")
         if app is None:
@@ -923,7 +934,7 @@ class TalkFacet(Facet):
         action: dict[str, Callable[[], Any]] = {
             "/turn": lambda: self.open_turn(body), "/do": lambda: self.do(body), "/undo": lambda: self.undo(body), "/speech": lambda: self.speech(body),
             "/read": lambda: {"ok": True, "plan": self.read(body.get("text"), self._context(body))},
-            "/later": lambda: self.later(body, self._said_at(req)), "/forget": lambda: self.forget(body), "/remind": lambda: self.remind(body), "/shopping": lambda: self.shopping(body), "/take_back": lambda: self.take_back(body)}
+            "/ask": lambda: self.ask(body), "/later": lambda: self.later(body, self._said_at(req)), "/forget": lambda: self.forget(body), "/remind": lambda: self.remind(body), "/shopping": lambda: self.shopping(body), "/take_back": lambda: self.take_back(body)}
         fn = action.get(req.path[len(ROUTE):])
         return fn() if fn else {"ok": False, "status": 404, "error": "no such action"}
 
