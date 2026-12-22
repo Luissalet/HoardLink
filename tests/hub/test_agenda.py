@@ -302,6 +302,14 @@ def test_a_phrase_goes_where_it_belongs(vera, text, where, start, title):
     assert (read["where"], read["start"], read["title"]) == (where, start, title)
 
 
+def test_a_phrase_that_waited_counts_from_when_it_was_written(vera):
+    vera.at("2026-12-26T10:00:00+01:00")
+    written = datetime.fromisoformat("2026-12-22T21:00:00+01:00")
+    made = vera.agenda.add({"text": "comprar adaptador mañana a las 9:30"}, said=written)
+    assert made["start"] == "2026-12-23T09:30:00"
+    assert vera.agenda.add({"text": "comprar adaptador mañana a las 9:30"})["start"] == "2026-12-27T09:30:00"
+
+
 def test_a_phrase_with_place_guest_and_clash(vera):
     read = vera.agenda.parse("cena con Marta Gil en Casa Lucio hoy a las 9")
     assert (read["title"], read["place"], read["person"], read["start"]) == ("Cena con Marta Gil", "Casa Lucio", "Marta Gil", "2026-12-22T21:00:00")

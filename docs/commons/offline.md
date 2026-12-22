@@ -62,6 +62,7 @@ installOffline(app, { name: "Links Hoard", staticDir: DIST, reads: [/^\/api\/lin
 
 - It serves `/sw.js` (scope `/`), `/manifest.webmanifest` and `/api/family/offline.js`. `service.install_pwa(…, reads=…, sends=…, share=…)` is the same. One service worker per app: a page that already registers `/sw.js` needs nothing else; the rest call `hoardOffline.register()`.
 - `reads` and `sends` are regular expressions of whole paths, without the query.
+- `hoardOffline.last(key)` is what `read(key, …)` kept, without asking anybody: `{data, at}` or nothing. For what a page prepares before it is needed (the coming weeks of a calendar).
 - A POST in `sends` without a connection is answered `202 {"ok": true, "queued": true, "id": "…"}`. A kept answer carries `X-Hoard-Kept` (ms). What is in neither list goes to the network as always, and a stream of events is never kept.
 - When the worker is installed it keeps the page with everything it loads, following its modules and styles.
 - `share`: the phone's Share sends a form (`title`, `text`, `url`, `files`) to `share.at` (`/share-in` by default). If the app answers there, its answer is shown; without a connection the form waits for `share.to` and the page goes to `share.then`.

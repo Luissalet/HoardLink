@@ -90,7 +90,7 @@ export async function api(path, body, opts = {}) {
   try { data = await res.json(); } catch (_) { data = {}; }
   if (!data || typeof data !== 'object') data = {};
   if (data.ok === undefined) data.ok = res.ok;
-  data.http = res.status; data.etag = res.headers.get('ETag') || '';
+  data.http = res.status; data.etag = res.headers.get('ETag') || ''; data.keptAt = +res.headers.get('X-Hoard-Kept') || 0;
   return data;
 }
 

@@ -26,7 +26,7 @@ import time
 from datetime import date, datetime, time as dtime, timedelta, timezone
 from typing import Any, Callable, Iterable, Optional
 
-from .. import bizdays, codes, fam_agenda, ics, phone, recur, tz as zones
+from .. import bizdays, codes, fam_agenda, fam_offline, ics, phone, recur, tz as zones
 from ..dates import parse_when
 from ..text import fold
 from . import agenda_time as timing
@@ -409,12 +409,13 @@ class AgendaFacet(Facet):
             return next((p["id"] for p in places[1:] if p["limit"]), "calendar")
         return best[0]
 
-    def parse(self, text: str) -> dict[str, Any]:
-        """``dentista el jueves a las 5 en la calle Mayor`` → what, when, where, with whom and in which app it would go."""
+    def parse(self, text: str, *, said: Optional[datetime] = None) -> dict[str, Any]:
+        """``dentista el jueves a las 5 en la calle Mayor`` → what, when, where, with whom and in which app it would go.
+        ``said``: when it was written, for a phrase that waited in a phone; its «tomorrow» counts from then."""
         text = " ".join(str(text or "").split())[:400]
         if not text:
             raise AgendaError("Escribe qué y cuándo", "Write what and when")
-        when = parse_when(text, now=self._now().astimezone(zones.zone(self.home) or timezone.utc), tz=self.home)
+        when = parse_when(text, now=(said or self._now()).astimezone(zones.zone(self.home) or timezone.utc), tz=self.home)
         rest = when["rest"] if when else text
         place = person = ""
         m = re.search(r"\s@\s*(\S.*)$", rest) or re.search(
@@ -484,11 +485,11 @@ class AgendaFacet(Facet):
     def _undo_token(self, steps: list[dict[str, Any]]) -> str:
         return self.book.keep_undo(steps) if steps else ""
 
-    def add(self, raw: dict[str, Any], *, by: str = "person") -> dict[str, Any]:
+    def add(self, raw: dict[str, Any], *, by: str = "person", said: Optional[datetime] = None) -> dict[str, Any]:
         """Create a date from a phrase, from its fields, or from a phrase with some fields corrected by hand."""
         fields = dict(raw)
         if raw.get("text"):
-            read = self.parse(raw["text"])
+            read = self.parse(raw["text"], said=said)
             fields = {**{k: read[k] for k in ("title", "start", "end", "all_day", "minutes", "rule", "place", "person", "tz", "due", "where")},
                       **{k: v for k, v in raw.items() if k != "text" and v is not None}}
             if raw.get("start") and "end" not in raw:
@@ -1002,7 +1003,7 @@ class AgendaFacet(Facet):
 
     def _post(self, rest: str, body: dict[str, Any], req: Request) -> Any:
         simple: dict[str, Callable[[], Any]] = {
-            "/parse": lambda: self.parse(body.get("text") or ""), "/add": lambda: self.add(body), "/change": lambda: self.change(body),
+            "/parse": lambda: self.parse(body.get("text") or ""), "/add": lambda: self.add(body, said=fam_offline.did_at(req.headers or {})), "/change": lambda: self.change(body),
             "/undo": lambda: self.undo(str(body.get("undo") or "")), "/when": lambda: self.when(body), "/place": lambda: self.place(body)}
         if rest in simple:
             return simple[rest]()

@@ -64,9 +64,22 @@ date and which reserved stretch could move. Every half hour the plan is checked 
 
 `#hub/today`: `agenda.js` (what is shown, changes and their way back), `agenda_grid.js` (hours, month, list and the pointer),
 `agenda_panel.js` (month and calendars on the left; work with a date, the chosen thing and its gaps on the right), `agenda_new.js` (the
-phrase), `agenda_share.js` (subscriptions, calendars from outside, hours), `agenda_time.js` (days and hours as text) and `agenda.css`.
+phrase), `agenda_share.js` (subscriptions, calendars from outside, hours), `agenda_away.js` (without a connection), `agenda_time.js`
+(days and hours as text) and `agenda.css`.
 The browser never converts a zone: it draws `wall`.
 
 Dragging moves a thing in its app; what sets its own date says why and offers to reserve that time; a deadline dropped on the hours
 reserves them; an empty stretch drawn with the pointer asks what it is. Holding a thing over the arrows turns the page. Keys: `N` new, `T` today,
 `D` `S` `M` `L` views, arrows, `X` done, `Del` remove, `Ctrl Z` undo, `Shift` + arrows move by a quarter of an hour or a day.
+
+On a phone the bar stands at the bottom, over the navigation; a thing opens as a sheet with «Tomorrow», «Monday» and «A week later»
+to put it off with one touch, and touching a day of the month opens its list.
+
+## Without a connection
+
+A phone that installed the page keeps from a week ago to two months ahead (`agenda:ahead` in `hoardOffline`, renewed every ten
+minutes while the Hub answers), so any of those days opens, also the ones never looked at. «Now» and «today» are the ones of the
+phone, which on a trip has the clock of the place. Moving, finishing, renaming, removing, reserving and writing something new wait in
+the phone and leave in order when the connection is back; meanwhile they are drawn as «Not sent» and can be taken back. Nobody reads a
+phrase there: the day and the hour are chosen by hand, or left for the Hub, which reads «tomorrow» from the moment it was written
+(`X-Hoard-Did-At`).

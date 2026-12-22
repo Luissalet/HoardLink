@@ -16,7 +16,7 @@ const end = i => i.wall.end || (i.all_day ? i.wall.start : plus(i.wall.start, 30
 const strip = i => i.all_day || lasting(i.wall.start, end(i)) >= 1440 || i.busy === false && lasting(i.wall.start, end(i)) >= 240;
 const lastDay = i => { const e = end(i); return !i.all_day && e.slice(11) === '00:00' && e > i.wall.start ? add(e.slice(0, 10), -1) : e.slice(0, 10); };
 const past = i => (i.all_day ? lastDay(i) < S.today : end(i) < nowWall()) || i.done;
-const cls = i => [past(i) && 'ya', i.done && 'hecho', i.busy === false && 'libre', i.clash && 'choca', i.kind === 'block' && 'bloque', S.sel === i.id && 'on', S.fresh === i.id && 'nueva', i.priority === 'high' && isWork(i) && !past(i) && 'urge'].filter(Boolean).join(' ');
+const cls = i => [past(i) && 'ya', i.done && 'hecho', i.waits && 'espera', i.busy === false && 'libre', i.clash && 'choca', i.kind === 'block' && 'bloque', S.sel === i.id && 'on', S.fresh === i.id && 'nueva', i.priority === 'high' && isWork(i) && !past(i) && 'urge'].filter(Boolean).join(' ');
 const attrs = i => `data-id="${esc(i.id)}" ${i.uri ? `data-hoard-thing="${esc(i.uri)}" data-hoard-title="${esc(i.title)}"` : ''} data-hoard-drag="off" role="button" tabindex="0" aria-pressed="${S.sel === i.id}" style="--tono:${tint(i.app.startsWith('cal:') ? 'cal' : i.app)};`;
 const there = i => i.wall.end_there ? ` (${hm(i.wall.end_there)} ${tr('en', 'in')} ${i.wall.end_place})` : i.wall.start_there ? ` (${hm(i.wall.start_there)} ${tr('en', 'in')} ${i.wall.start_place})` : '';
 export const hours = i => i.all_day ? '' : hm(i.wall.start) + (i.wall.end ? `–${hm(i.wall.end)}${i.wall.end.slice(11) !== '00:00' && i.wall.end.slice(0, 10) > i.wall.start.slice(0, 10) ? ` +${between(i.wall.start.slice(0, 10), i.wall.end.slice(0, 10))}` : ''}` : '');
@@ -90,9 +90,11 @@ function list() {
   const [from, to] = span(), all = items(); days = [...Array(between(from, to) + 1)].map((_, n) => add(from, n)); const was = viewed === 'list' + from ? $('.cl-li', host)?.scrollTop : 0;
   const rows = days.map(d => {
     const mine = all.filter(i => i.wall.start.slice(0, 10) === d || d === from && i.wall.start.slice(0, 10) < d && lastDay(i) >= d).sort((a, b) => (b.all_day - a.all_day) || a.wall.start.localeCompare(b.wall.start)), z = zoneOf(d), h = S.data.holidays?.[d]; if (!mine.length && d !== S.today) return '';
-    return `<section data-cell="${d}"><h3 class="${d === S.today ? 'hoy' : ''}"><button type="button" data-day="${d}">${esc(near(d, S.today))}</button><small>${esc([h, z && (z.from === d || d === from) ? `${z.place}${z.ahead ? `, ${z.ahead > 0 ? '+' : '−'}${long(Math.abs(z.ahead))}` : ''}` : ''].filter(Boolean).join(', '))}</small></h3>${mine.map(i => `<div class="cl-lf ${cls(i)}" ${attrs(i)}" aria-label="${esc(says(i))}"><time>${i.all_day ? lastDay(i) > d ? tr('hasta ', 'to ') + esc(short(lastDay(i)).replace(/^\S+ /, '')) : '' : hours(i)}</time><b>${esc(i.title)}</b><span class="cl-lp">${esc([i.place, there(i).replace(/^ \(|\)$/g, '') || i.detail].filter(Boolean).join(', '))}</span><span class="cl-la">${esc(appName(i.app_name))}</span></div>`).join('') || `<p>${tr('Nada', 'Nothing')}</p>`}</section>`;
+    return `<section data-cell="${d}"><h3 class="${d === S.today ? 'hoy' : ''}"><button type="button" data-day="${d}">${esc(near(d, S.today))}</button><small>${esc([h, z && (z.from === d || d === from) ? `${z.place}${z.ahead ? `, ${z.ahead > 0 ? '+' : '−'}${long(Math.abs(z.ahead))}` : ''}` : ''].filter(Boolean).join(', '))}</small></h3>${mine.map(i => `<div class="cl-lf ${cls(i)}" ${attrs(i)}" aria-label="${esc(says(i))}"><time>${i.all_day ? lastDay(i) > d ? tr('hasta ', 'to ') + esc(short(lastDay(i)).replace(/^\S+ /, '')) : '' : hours(i).replace(/–(.*)$/, '<i>–$1</i>')}</time><b>${esc(i.title)}</b><span class="cl-lp">${esc([i.waits && tr('Sin enviar', 'Not sent'), i.place, there(i).replace(/^ \(|\)$/g, '') || i.detail].filter(Boolean).join(', '))}</span><span class="cl-la">${esc(appName(i.app_name))}</span></div>`).join('') || `<p>${tr('Nada', 'Nothing')}</p>`}</section>`;
   }).join('');
-  host.innerHTML = `<div class="cl-li">${rows || `<div class="mz-vacio"><b>${tr('Nada en estas semanas', 'Nothing in these weeks')}</b></div>`}<button type="button" class="h-btn cl-sigue" data-g="on">${tr('Ver más adelante', 'See further on')}</button></div>`; if (was) $('.cl-li', host).scrollTop = was; viewed = 'list' + from;
+  const html = `<div class="cl-li">${rows || `<div class="mz-vacio"><b>${tr('Nada en estas semanas', 'Nothing in these weeks')}</b></div>`}${S.data.until && to >= S.data.until ? `<p class="t3 cl-sigue">${tr('Guardado hasta el ', 'Kept until ')}${esc(short(S.data.until))}</p>` : `<button type="button" class="h-btn cl-sigue" data-g="on">${tr('Ver más adelante', 'See further on')}</button>`}</div>`;
+  if (html === host._list && $('.cl-li', host) && !$('.lleva', host)) return;             // the same days read again: a finger on its way down keeps its line
+  host.innerHTML = host._list = html; if (was) $('.cl-li', host).scrollTop = was; viewed = 'list' + from;
 }
 
 export function draw() {
@@ -177,6 +179,8 @@ function up(e) {
 }
 function click(e) {
   if (Date.now() - ate < 250) return; const g = e.target.closest('[data-g]')?.dataset.g;
+  // on a phone a day of the month is small: touching it anywhere opens it
+  const c = phone.matches && S.view === 'month' && spot(e.clientX, e.clientY); if (c?.day) { go(c.day, 'list'); return; }
   if (g === 'lane') { S.open = S.open === days[0] ? '' : days[0]; draw(); return; } if (g === 'on') { S.list += 28; go(''); return; }
   const s = e.target.closest('[data-slot]'); if (s) { const w = S.when; put(w.slots?.length ? [w.slots[+s.dataset.slot]] : w.pieces); return; }
   const m = e.target.closest('[data-more]'); if (m) { const d = m.dataset.more; menu(m, [{head: near(d, S.today)}, ...items().filter(i => i.wall.start.slice(0, 10) <= d && lastDay(i) >= d).map(i => ({label: i.title, mark: i.app, detail: hours(i).split('–')[0], run: () => pick(i.id)})), '-', {label: tr('Ver el día', 'See the day'), icon: 'right', run: () => go(d, 'day')}], {width: 280}); return; }

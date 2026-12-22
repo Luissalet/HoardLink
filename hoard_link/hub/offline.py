@@ -23,6 +23,7 @@ READS = (
     r"/api/night/(plan|queue|deliveries/[^/]+(/preview(\.png)?)?)",
     r"/api/summary/(last|hours)",
     r"/api/today/(home|agenda|return)",
+    r"/api/agenda/(plan|settings|event|calendars)",
     r"/api/(places/recent|matters/(one|of)|comeback|materials/(stale|lineage|routes))",
     r"/api/capture(/(one|count|habits|file/[^/]+))?",
     r"/api/family/gestures/info",
@@ -38,6 +39,7 @@ SENDS = (
     r"/api/desk/(place|project|order|hide|title|undo)",
     r"/api/capture(/.*)?",
     r"/api/talk/later",
+    r"/api/agenda/(add|change|undo|place|lasts|apart)",
     r"/api/(places|matters/edit|comeback/(settle|close))",
 )
 #: The door of ``capture``: it answers by itself while there is a Hub, and what arrives without one waits here.

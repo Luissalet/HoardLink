@@ -42,7 +42,7 @@ Hoard Hub es el centro de la familia de aplicaciones locales Hoard: reúne tus c
 **Ver y contar**
 - Mapa: la familia como una casa de noche, con cada app encendida cuando trabaja, quién tiene el modelo y qué falla ([mapa vivo](docs/facets/live-map.md)).
 - Pantallas: qué se ve en cada monitor en cada modo ([pantallas](docs/facets/screens.md)).
-- Agenda con las fechas de todas las apps: mover un plazo lo cambia en su app, y se puede suscribir desde el móvil ([agenda](docs/facets/agenda.md)).
+- Agenda con las fechas de todas las apps: mover un plazo lo cambia en su app; el móvil se puede suscribir a ella, y en su página se lee y se cambia también sin conexión ([agenda](docs/facets/agenda.md)).
 - El anuario: un año, un mes o un proyecto contado con tus cosas, en pantalla y en PDF ([anuario](docs/YEARBOOK.md)).
 - Miniapps que Faustus hace con una frase, en su ventana y en la Mesa ([miniapps](docs/facets/miniapps.md)), y una lista común para escuchar ([escuchar](docs/facets/listen.md)).
 

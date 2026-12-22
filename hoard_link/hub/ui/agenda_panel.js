@@ -76,11 +76,17 @@ function dated(i, at) {
   const from = f('from') || (i.all_day ? '10:00' : i.wall.start.slice(11, 16)), was = i.wall.end && !i.all_day ? lasting(i.wall.start, i.wall.end) : 60; let end = at.name === 'until' && f('until') ? `${day}T${f('until')}` : i.wall.end || i.all_day ? plus(`${day}T${from}`, was) : '';
   if (end && end <= `${day}T${from}`) end = plus(end, 1440); return move(i, {start: `${day}T${from}`, end, all_day: false}, at);
 }
+/** Where a thing is usually put off to, one touch away. */
+function jumps(i) {
+  const t = S.today, d = i.wall.start.slice(0, 10), base = d > t ? d : t;
+  return [[tr('Mañana', 'Tomorrow'), add(t, 1)], [tr('El lunes', 'Monday'), add(mondayOf(base), 7)], [tr('Una semana más', 'A week later'), add(base, 7)]].filter(([, x], n, l) => x !== d && l.findIndex(o => o[1] === x) === n);
+}
 function thing(i) {
   const can = i.can || [], own = isOwn(i) && full?.id === i.id ? full : null, others = i.sources.filter(s => s.id !== i.id), clash = (i.clash || []).map(item).filter(Boolean), w = S.when?.id === i.id ? S.when : null;
   const opt = (l, v) => l.map(([k, a, b]) => `<option value="${k}" ${String(k) === String(v ?? '') ? 'selected' : ''}>${tr(a, b)}</option>`).join(''), rule = (own?.rule || '').replace(/;?(BYDAY|UNTIL|COUNT|BYMONTHDAY|BYMONTH|WKST)=[^;]*/g, ''), known = REP.some(r => r[0] === rule);
   return `<div class="cuerpo">${can.includes('rename') ? `<input class="nom" name="title" value="${esc(i.title)}" aria-label="${tr('Nombre', 'Name')}" maxlength="200">` : `<div class="nom">${esc(i.title)}</div>`}
   ${can.includes('move') ? dates(i, can) : row(tr('Cuándo', 'When'), `<span class="cl-cu2">${esc(when(i))}</span>`)}${i.wall.start_there || i.wall.end_there ? row(tr('Allí', 'There'), esc([i.wall.start_there && `${hm(i.wall.start_there)} ${tr('en', 'in')} ${i.wall.start_place}`, i.wall.end_there && `${tr('llega', 'arrives')} ${hm(i.wall.end_there)} ${tr('en', 'in')} ${i.wall.end_place}`].filter(Boolean).join(', '))) : ''}
+  ${can.includes('move') && phone.matches && !i.rule ? `<div class="linea cl-dur cl-pasa" role="group" aria-label="${tr('Pasar a otro día', 'Move to another day')}">${jumps(i).map(([n, d]) => `<button type="button" class="h-btn h-btn-s" data-jump="${d}">${n}</button>`).join('')}</div>` : ''}
   ${!i.all_day && i.lasts ? row(tr('Dura', 'Lasts'), long(i.lasts)) : ''}${own ? '' : row(tr('Lugar', 'Place'), esc(i.place)) + row(tr('Con', 'With'), esc(i.person))}
   ${row(tr('En', 'In'), `${mark(i.app.startsWith('cal:') ? 'cal' : i.app)}${opens(i) ? `<button type="button" class="uri" data-do="open">${esc(name(i))}</button>` : esc(name(i))}`)}${others.map(s => row(tr('Y en', 'And in'), `${mark(s.app)}<span class="corta">${esc(appName(s.app_name))}</span>${s.sure === false || i.sources[0].sure === false ? `<button type="button" class="uri" data-apart="${esc(s.id)}">${tr('Son dos', 'They are two')}</button>` : ''}`)).join('')}
   ${own ? `<label class="d"><span>${tr('Lugar', 'Place')}</span><input class="h-campo" name="place" value="${esc(own.place)}"></label><label class="d"><span>${tr('Con', 'With')}</span><input class="h-campo" name="person" value="${esc(own.person)}"></label>
@@ -104,6 +110,7 @@ export const find = i => look({id: i.id, near: i.start, title: i.title, minutes:
 function click(e) {
   const b = e.target.closest('button'), i = item(S.sel), w = S.when, n = e.target.closest('[data-w]'); if (!b) { if (n) { pick(n.dataset.w); const d = item(n.dataset.w)?.wall.start.slice(0, 10), [a, z] = span(); if (d && (d < a || d > z)) go(d); } return; }
   const q = b.dataset;
+  if (q.jump) { const far = between(i.wall.start.slice(0, 10), q.jump), to = w => w && add(w.slice(0, 10), far) + w.slice(10); move(i, {start: to(i.wall.start), end: i.all_day && last(i) === i.wall.start ? '' : to(i.wall.end || ''), all_day: i.all_day}, b); return; }
   if (q.find) { const x = item(q.find); look({id: q.find, near: x?.start, title: x?.title || S.late.find(l => l.id === q.find)?.title, minutes: x?.minutes || S.late.find(l => l.id === q.find)?.minutes || null}); } else if (q.min) { look({...w.q, id: w.id || undefined, title: w.title, minutes: +q.min, again: true}); if (w.id) api('/api/agenda/lasts', {id: w.key || w.id, minutes: +q.min}).then(() => loadWork()); }
   else if (q.slot) { const s = (w.slots?.length ? w.slots : w.pieces)[+q.slot]; put([s]); } else if (q.p === 'pieces') put(w.pieces); else if (q.p === 'after') put([w.after]); else if (q.p === 'again') look({...w.q, id: w.id, title: w.title, minutes: w.full, again: true});
   else if (q.cede) { const c = w.could_move[+q.cede]; change({id: c.id, action: 'move', start: c.to.start, end: c.to.end, all_day: false, near: c.start, clock: 'home'}, tr(`${c.title}: ahora, ${short(c.to.start)}`, `${c.title}: now ${short(c.to.start)}`)).then(r => r && look(w.q)); }

@@ -11,6 +11,7 @@ const WHAT = [
   [/^\/api\/tray/, 'La bandeja', 'The tray', 'tray'],
   [/^\/api\/(desk|matters)/, 'Un cambio en la mesa', 'A change on the desk', 'shelves'],
   [/^\/api\/summary/, 'Un aviso resuelto', 'A notice settled', 'bell'],
+  [/^\/api\/agenda/, 'Un cambio en la agenda', 'A change in the calendar', 'deadline'],
 ];
 const what = row => { const w = WHAT.find(([p]) => p.test(row.url)); return {label: row.title || (w ? tr(w[1], w[2]) : tr('Un cambio', 'A change')), icon: w?.[3] || 'note'}; };
 async function count() { left = await off.waiting().catch(() => []); show(); }

@@ -5,6 +5,7 @@ import {on} from '/ui/desk_data.js';
 import * as Grid from '/ui/agenda_grid.js';
 import * as Panel from '/ui/agenda_panel.js';
 import {compose} from '/ui/agenda_new.js';
+import * as Away from '/ui/agenda_away.js';
 
 const kept = (() => { try { return JSON.parse(localStorage.getItem('hub.agenda') || '{}'); } catch (_) { return {}; } })();
 export const S = {
@@ -27,11 +28,18 @@ export const item = id => (S.data?.items || []).find(i => i.id === id) || S.work
 export const zoneOf = day => S.clock === 'home' ? null : (S.data?.zones || []).find(z => z.from <= day && day <= z.to) || null;
 export const isOwn = i => i.id.startsWith('hub:event:');
 
+/** Some days of the calendar: the Hub's answer or, without a connection, what the phone keeps. What waits to be sent is on both. */
+async function ask(q, from, to) {
+  let res = await api('/api/agenda?' + q);
+  if (Away.nobody(res) || res.keptAt) { const own = await Away.answer(from, to, S.sphere, res.keptAt || 0); if (own) res = own; else if (res.keptAt) { res.now = Away.clock(); res.today = res.now.slice(0, 10); } } else if (res.ok) void Away.ahead(S.sphere);
+  if (Away.nobody(res) && res.code === 'offline') res.error = tr('Sin conexión, y estos días no están guardados', 'No connection, and these days are not kept');
+  return res.ok ? Away.over(res) : res;
+}
 export async function load({refresh = false, quiet = false} = {}) {
   if (!S.day) S.day = S.today || new Date().toLocaleDateString('sv');
   const [from, to] = span(), q = new URLSearchParams({from, to, clock: S.clock, ...(S.sphere ? {sphere: S.sphere} : {}), ...(refresh ? {refresh: 1} : {})}), key = String(q), mine = ++asked;
   if (!quiet && seen.has(key)) { S.data = seen.get(key); draw(); }
-  const res = await api('/api/agenda?' + q);
+  const res = await ask(q, from, to);
   if (mine !== asked) return;
   if (!res.ok) { if (!S.data) S.data = {items: [], sources: [], zones: [], holidays: {}, modes: [], error: L(res.error) || tr('No se ha podido leer la agenda', 'The calendar could not be read')}; else notice(L(res.error) || tr('No se ha podido leer la agenda', 'The calendar could not be read'), {label: tr('Reintentar', 'Retry'), run: load}, {bad: true}); draw(); return; }
   const first = !S.today;
@@ -40,7 +48,7 @@ export async function load({refresh = false, quiet = false} = {}) {
   draw();
 }
 export async function loadWork() {
-  const t = S.today || new Date().toLocaleDateString('sv'), [a, p] = await Promise.all([api('/api/agenda?' + new URLSearchParams({from: add(t, -14), to: add(t, 30), ...(S.sphere ? {sphere: S.sphere} : {})})), api('/api/agenda/plan')]);
+  const t = S.today || new Date().toLocaleDateString('sv'), [a, p] = await Promise.all([ask(new URLSearchParams({from: add(t, -14), to: add(t, 30), ...(S.sphere ? {sphere: S.sphere} : {})}), add(t, -14), add(t, 30)), api('/api/agenda/plan')]);
   if (a.ok) S.work = a.items.filter(i => !i.done && i.all_day && WORK.has(i.kind) && (i.can?.length || i.minutes));
   if (p.ok) S.late = p.late || [];
   Panel.draw();
@@ -71,10 +79,14 @@ function fromHash() {
 }
 
 // -- changes ------------------------------------------------------------------------------------------------------
+const DRAWN = {move: b => ({what: 'move', start: b.start, end: b.end, all_day: b.all_day}), done: () => ({what: 'done', done: true}), reopen: () => ({what: 'done', done: false}), remove: () => ({what: 'remove'}), rename: b => ({what: 'rename', title: b.title})};
+/** What was done waits in the phone: say it, draw it and let it be taken back. */
+export function waits(said, q) { seen.clear(); last = ''; notice(tr(`${said}, sin enviar`, `${said}, not sent yet`), {label: tr('Deshacer', 'Undo'), run: () => Away.drop(q).then(() => { seen.clear(); load({quiet: true}); loadWork(); })}); load({quiet: true}); loadWork(); }
 /** Run one change, say what happened where, and offer the way back. */
 export async function change(body, said, {before} = {}) {
-  const res = await api('/api/agenda/change', body);
+  const res = await Away.post('/api/agenda/change', body, {title: said, mark: DRAWN[body.action] && {id: body.id, ...DRAWN[body.action](body)}});
   if (!res.ok) { before?.(); draw(); refused(res, body); return null; }
+  if (res.queued) { waits(said, res.q); return res; }
   if (S.sel === body.id && res.id && res.id !== body.id) S.sel = res.id;
   done(said, res.undo); return res;
 }
@@ -86,13 +98,16 @@ export function refused(res, body) {
 let last = '';
 export async function back(token = last) {
   if (!token) return; last = '';
-  const res = await api('/api/agenda/undo', {undo: token});
+  const res = await Away.post('/api/agenda/undo', {undo: token}, {title: tr('Deshacer un cambio', 'Undo a change')});
+  if (res.queued) return notice(tr('Se deshará al volver la conexión', 'It will be undone when the connection is back'));
   seen.clear(); notice(res.ok ? tr('Deshecho', 'Undone') : L(res.error) || tr('No se ha podido deshacer', 'It could not be undone'), null, {bad: !res.ok}); load({quiet: true}); loadWork();
 }
 /** Keep a stretch for a thing. */
 export async function reserve(i, start, minutes, extra = {}) {
-  const res = await api('/api/agenda/place', {id: i.id, near: i.start, title: i.title, start, minutes, clock: S.clock, ...extra});
+  const said = tr(`Reservado: ${short(start)}`, `Reserved: ${short(start)}`), res = await Away.post('/api/agenda/place', {id: i.id, near: i.start, title: i.title, start, minutes, clock: S.clock, ...extra},
+    {title: `${i.title}, ${short(start)}`, mark: extra.pieces?.length > 1 || extra.clock === 'home' && zoneOf(start.slice(0, 10)) ? null : {what: 'new', title: i.title, kind: 'block', start, end: plus(start, minutes)}});
   if (!res.ok) { refused(res, {}); return; }
+  if (res.queued) { S.when = null; waits(said, res.q); return; }
   S.when = null; done(tr(`Reservado: ${short(start)}`, `Reserved: ${short(start)}`), res.undo);
 }
 /** Which ones of a repetition: asked where the pointer is. */
@@ -116,7 +131,7 @@ export async function move(i, to, at) {
     where + (to.start === own.wall.start && to.end ? to.all_day ? tr('hasta el ', 'until ') + short(to.end) : tr('ahora dura ', 'now it lasts ') + long(lasting(to.start, to.end)) : tr('ahora, ', 'now ') + short(to.start)), {before: () => Object.assign(i, own)});
 }
 export async function finish(i) { await change({id: i.id, action: i.done ? 'reopen' : 'done', near: i.start}, i.done ? tr('Pendiente otra vez', 'Open again') : tr(`Hecho: ${i.title}`, `Done: ${i.title}`)); }
-export async function remove(i, at) { const s = await scope(i, at); if (!s) return; if (await change({id: i.id, action: 'remove', near: i.start, scope: s}, tr(`Quitado: ${i.title}`, `Removed: ${i.title}`))) pick(''); }
+export async function remove(i, at) { if (i.id.startsWith('later:')) { await Away.drop(i.id.slice(6)); pick(''); seen.clear(); load({quiet: true}); return; } const s = await scope(i, at); if (!s) return; if (await change({id: i.id, action: 'remove', near: i.start, scope: s}, tr(`Quitado: ${i.title}`, `Removed: ${i.title}`))) pick(''); }
 export async function rename(i, title, at) { const s = await scope(i, at); if (s) await change({id: i.id, action: 'rename', title, near: i.start, scope: s}, tr('Nombre cambiado', 'Name changed')); }
 export function openIn(i) {
   const uri = i.uri || '', url = i.url || '';
@@ -143,7 +158,7 @@ export function mount(host) {
     <button type="button" class="h-btn h-btn-s" data-a="today">${tr('Hoy', 'Today')}</button><b class="cl-t corta"></b>
     <button type="button" class="h-btn h-btn-0 h-btn-s cl-reloj no-m" data-a="clock" hidden></button>
     <div class="h-seg cl-v no-m" role="group" aria-label="${tr('Vista', 'View')}">${VIEWS.map(([v, a, b]) => `<button type="button" data-v="${v}">${tr(a, b)}</button>`).join('')}</div>
-    <select class="h-sel cl-vm solo-m" aria-label="${tr('Vista', 'View')}">${VIEWS.map(([v, a, b]) => `<option value="${v}">${tr(a, b)}</option>`).join('')}</select>
+    <select class="h-sel cl-vm solo-m" aria-label="${tr('Vista', 'View')}">${VIEWS.map(([v, a, b]) => `<option value="${v}">${v === 'week' ? tr('3 días', '3 days') : tr(a, b)}</option>`).join('')}</select>
     <button type="button" class="h-btn h-btn-1 h-btn-s cl-mas" data-a="new" title="N">${icon('plus')}<span class="no-m">${tr('Nueva', 'New')}</span></button>
     <button type="button" class="h-btn h-btn-0 h-btn-i" data-a="more" aria-label="${tr('Más', 'More')}">${icon('more')}</button></div></section>
   <aside class="col-der h-panel insp" aria-label="${tr('Lo que queda y lo elegido', 'What is left and what is chosen')}"><div class="asa solo-m"><div></div><button type="button" class="h-btn h-btn-0 h-btn-i" data-a="close" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="rueda"></div></aside>`;
@@ -161,6 +176,8 @@ export function mount(host) {
   const sphere = () => { const s = document.documentElement.dataset.sphere || ''; if (s !== S.sphere) { S.sphere = s; if (shown) { load(); loadWork(); } } };
   new MutationObserver(sphere).observe(document.documentElement, {attributes: true, attributeFilter: ['data-sphere']}); sphere();
   api('/api/agenda/settings').then(r => { if (r.ok) { S.prefs = r; if (shown) Grid.draw(); } });
+  addEventListener('hoard-offline', ({detail}) => { if (['sent', 'failed', 'dropped', 'online'].includes(detail.what)) void Away.tidy().then(() => { stale(); if (detail.what !== 'dropped') void Away.ahead(S.sphere, true); }); });
+  navigator.serviceWorker?.addEventListener('controllerchange', () => void Away.ahead(S.sphere)); setTimeout(() => void Away.tidy().then(() => Away.ahead(S.sphere)), 4000);
   on('agenda', stale); on('things', () => { if (Date.now() - S.at > 60000) stale(); });
   window.hubAgenda = {stale, context: () => { const i = item(S.sel); return {active_objects: i ? [{kind: 'calendar_item', object_id: i.id, title: i.title, uri: i.uri || ''}] : [], view: {section: 'today', day: S.day, view: S.view}, pending_forms: window.hubAgenda.forms?.() || []}; }};
 }
