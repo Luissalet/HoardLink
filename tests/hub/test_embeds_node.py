@@ -66,7 +66,7 @@ if (mode === "forms") {
 
 def run(asked, **more):
     script = JS_DIR.parent / "hoard-commons"
-    return subprocess.Popen([node(), "--input-type=module", "-e", SCRIPT % {"dir": script.as_posix()}], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", **more), json.dumps(asked)
+    return subprocess.Popen([node(), "--input-type=module", "-e", SCRIPT % {"dir": script.as_uri()}], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", **more), json.dumps(asked)
 
 
 def test_both_twins_read_and_write_the_same(tmp_path, table):  # noqa: F811
