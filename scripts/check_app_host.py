@@ -383,6 +383,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 if not app.launchable:
                     raise RuntimeError(app.launch_reason)
                 row["alone"] = alone(app, folder / app.id / "alone", port)
+                if host.call("/status").get("ok") is not True:      # a front with nothing to serve ends within a minute, and some apps take longer to look at
+                    host.close()
+                    host = Host(folder / f"front-{app.id}")
                 row["hosted"] = hosted(host, app, folder / app.id / "hosted", port, row["alone"])
                 row["problems"] = row["hosted"]["problems"]
             except Exception as exc:  # noqa: BLE001 - one app never stops the check of the rest
