@@ -219,6 +219,9 @@ def test_the_list_of_faustus_says_who_queues_what_ended_quietly_and_stops_a_turn
         facet._run_said("faustus.turn.started", {"ts": time.time(), "data": {"id": session + ":1", "session_id": session, "origin": origin}})
     turns = wait_for(lambda: next((s["turns"] for s in [facet.build(wait=1)] if [t["id"] for t in s["turns"]] == ["b", "c"]), None), 8, .1) or []
     assert [(t["id"], t["who"], t["x"], t["state"], t.get("position")) for t in turns] == [("b", "you", "Una carta", "running", None), ("c", "kafka", "Leer un papel", "queued", 1)]
+    queue = [{"id": str(i), "who": "kafka", "x": "Leer un papel", "since": 5.0 + i, "state": "queued", "position": i} for i in (3, 1, 2)] + [{"id": "9", "who": "you", "x": "", "since": 9.0, "state": "queued", "position": 4}]
+    rows = facet._on_the_way([], [], [], {}, {}, queue, {}, set())
+    assert [(r["id"], r["why"]["es"], r["do"]) for r in rows] == [("1", "3 en cola para Kafka: 1 por delante", []), ("9", "En cola: 4 por delante", ["stop"])]          # the same three times is one line
     assert facet.stop_run("c")["stopped"] and asked[-1] == ("POST", "/api/chat/stop/c", "r7") and not facet.stop_run("../x")["ok"]
     assert [t["id"] for t in facet.build()["turns"]] == ["b"]          # the list Faustus gave a moment ago still had it
     shot = facet.build()

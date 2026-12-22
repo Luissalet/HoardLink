@@ -918,12 +918,21 @@ class LiveMapFacet(Facet):
                    "t": j.get("updated_ts"), "open": j.get("url") or None, "eta": j.get("eta_s")}
             row["why"] = self._why_job(j, lease, now)
             out.append(row)
-        for t in turns:
-            if t["who"] == "you" or t.get("position"):
-                out.append({"k": "turn", "id": t["id"], "x": t.get("x") or "", "state": t.get("state"), "app": "faustus", "p": None, "path": [t["who"], "faustus", "model"], "since": t["since"], "t": t["since"],
-                            "why": {"es": f"En cola: {t['position']} por delante" if t.get("position", 0) > 0 else "Faustus está en ello", "en": f"Queued: {t['position']} ahead" if t.get("position", 0) > 0 else "Faustus is on it"}, "do": ["stop"]})
+        held_up: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for t in sorted(turns, key=lambda t: t.get("position") or 0):
+            row = {"k": "turn", "id": t["id"], "x": t.get("x") or "", "state": t.get("state"), "app": "faustus", "p": None, "path": [t["who"], "faustus", "model"], "since": t["since"], "t": t["since"], "do": ["stop"]}
+            if t.get("position"):
+                same = held_up.setdefault((t["who"], row["x"]), [])
+                same.append(row)
+                if len(same) > 1:          # the same errand many times in the queue is one line, and each is in the window of the model
+                    same[0].update(why=self._why_queued(t["who"], len(same), same[0]["place"]), do=[])
+                    continue
+                out.append({**row, "why": self._why_queued(t["who"], 1, t["position"]), "place": t["position"]})
+                same[0] = out[-1]
+            elif t["who"] == "you":
+                out.append({**row, "why": {"es": "Faustus está en ello", "en": "Faustus is on it"}})
         rank = {"failed": 0, "running": 1, "queued": 2, "waiting": 2, "paused": 2, "done": 3}
-        out.sort(key=lambda r: (rank.get(str(r["state"]), 2), -(r.get("t") or 0)))
+        out.sort(key=lambda r: (rank.get(str(r["state"]), 2), r.get("place") or 0, -(r.get("t") or 0)))
         seen: set[tuple[str, str]] = set()
         kept = []
         for r in out:               # the same thing made again and again is one line
@@ -934,6 +943,10 @@ class LiveMapFacet(Facet):
             seen.add(key)
             kept.append(r)
         return kept[:30]
+
+    def _why_queued(self, who: str, many: int, ahead: int) -> dict[str, str]:
+        es, en = ("", "") if who == "you" else (f" para {self.called(who, 'es')}", f" for {self.called(who, 'en')}")
+        return {"es": f"{f'{many} en cola' if many > 1 else 'En cola'}{es}: {ahead} por delante", "en": f"{f'{many} queued' if many > 1 else 'Queued'}{en}: {ahead} ahead"}
 
     @staticmethod
     def _why_order(order: dict[str, Any], making: list[dict[str, Any]], held: Optional[dict[str, str]]) -> dict[str, str]:
