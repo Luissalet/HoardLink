@@ -102,7 +102,7 @@ function question() { const l = chosen(); if (l.length && G) G.askFaustus(l.map(
 function acts() {
   return [
     {id: 'look', title: {es: 'Vistazo', en: 'Quick look'}, icon: 'eye', keys: tr('Espacio', 'Space'), when: l => l.length > 0, go: look},
-    {id: 'open', title: {es: 'Abrir en su app', en: 'Open in its app'}, icon: 'open', keys: 'Intro', when: l => l.length === 1 && !D.day, go: () => open([...V.sel][0])},
+    {id: 'open', title: {es: 'Abrir en su app', en: 'Open in its app'}, icon: 'open', keys: tr('Intro', 'Enter'), when: l => l.length === 1 && !D.day, go: () => open([...V.sel][0])},
     {id: 'ask', title: {es: 'Preguntar', en: 'Ask'}, icon: 'ask', keys: 'P', when: l => l.length > 0 && !D.day, go: question},
     {id: 'order', title: {es: 'Encargar…', en: 'Have it done…'}, icon: 'orders', keys: 'E', when: () => !D.day, go: () => { location.hash = '#orders/new' + (V.sel.size ? '?' + new URLSearchParams([...V.sel].slice(0, 30).map(u => ['u', u])) : ''); }},
     {id: 'move', title: {es: 'Llevar a…', en: 'Move to…'}, icon: 'move', keys: 'L', when: l => l.length > 0 && !D.day, go: at => toProject(at)},
@@ -111,7 +111,7 @@ function acts() {
     {id: 'memory', title: {es: 'Ver en la memoria', en: 'See in the memory'}, icon: 'data', keys: '', when: l => l.length === 1 && !D.day, go: () => memory([...V.sel][0])},
     {id: 'title', title: {es: 'Cambiar título', en: 'Rename'}, icon: 'pencil', keys: 'F2', when: l => l.length === 1 && !D.day && !!$('.insp input.nom'), go: () => { const i = $('.insp input.nom'); i?.focus(); i?.select(); }},
     {id: 'agents', title: {es: 'Cambios de los agentes', en: "Agents' changes"}, icon: 'undo', keys: '', when: l => l.length === 1 && !D.day, go: () => { location.hash = '#hub/changes?uri=' + encodeURIComponent([...V.sel][0]); }},
-    {id: 'hide', title: {es: 'Quitar de la mesa', en: 'Take off the desk'}, icon: 'hide', keys: 'Supr', when: l => l.length > 0 && !D.day && l.some(t => !hiddenThing(t)), go: () => { hide([...V.sel]); clear(); }},
+    {id: 'hide', title: {es: 'Quitar de la mesa', en: 'Take off the desk'}, icon: 'hide', keys: tr('Supr', 'Del'), when: l => l.length > 0 && !D.day && l.some(t => !hiddenThing(t)), go: () => { hide([...V.sel]); clear(); }},
     {id: 'show', title: {es: 'Devolver a la mesa', en: 'Back on the desk'}, icon: 'eye', keys: '', when: l => l.some(hiddenThing), go: () => hide([...V.sel], true)},
   ];
 }

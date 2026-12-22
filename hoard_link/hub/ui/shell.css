@@ -90,7 +90,8 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 .mz-nuevo{border-bottom:1px solid var(--hoard-linea);background:var(--hoard-alza)}.mz-nuevo .mz-idea{border-top:0}
 .mz-turno>header{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px 0 14px}
 .mz-turno>header b{font-weight:600}.mz-turno>header .ic{color:var(--hoard-tinta-3)}
-.nf{position:relative;display:grid;grid-template-columns:36px 52px minmax(0,1fr) auto;gap:10px;align-items:center;height:41px;padding:0 12px 0 14px;border-top:1px solid var(--hoard-linea-suave);overflow:hidden}
+:root:lang(en){--hh:58px}
+.nf{position:relative;display:grid;grid-template-columns:var(--hh,36px) 52px minmax(0,1fr) auto;gap:10px;align-items:center;height:41px;padding:0 12px 0 14px;border-top:1px solid var(--hoard-linea-suave);overflow:hidden}
 .nf:hover{background:var(--hoard-pasar)}.nf:focus-visible{outline-offset:-2px}
 .nf .mm{width:52px;height:33px;border-radius:3px;overflow:hidden;position:relative;background:var(--hoard-pozo);display:grid;place-items:center;color:var(--hoard-tinta-3)}
 .nf .mm img{width:100%;height:100%;object-fit:cover;display:block}
