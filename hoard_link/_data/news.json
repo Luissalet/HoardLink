@@ -48,7 +48,7 @@
  {"app": "baird", "id": "where-you-left-it", "goal": "play", "since": "2026-12-22", "weight": 2.0,
   "says": {"es": "Juega con Baird mirando y, al volver, verás dónde lo dejaste, con tu último minuto y una pista", "en": "Play with Baird watching and, on coming back, you see where you left it, with your last minute and a hint"},
   "does": {"es": "Enseña dónde dejaste cada partida", "en": "Shows where you left each game"},
-  "try": {"open": "/partidas.html"}, "words": "partida retomar juego donde lo deje pista atascado resume hint game"},
+  "try": {"open": "/partidas.html"}, "words": "partida retomar seguir juego por donde iba donde lo deje pista atascado resume hint game"},
  {"app": "hub", "id": "order-several", "goal": "draw", "since": "2026-12-22", "weight": 1.2,
   "says": {"es": "Pide varias piezas de una vez: el retrato de un personaje, su modelo 3D y la figura para imprimir", "en": "Ask for several pieces at once: the portrait of a character, its 3D model and the figure to print"},
   "does": {"es": "Pide varias piezas de una vez: retrato, modelo 3D, figura", "en": "Orders several pieces at once: portrait, 3D model, figure"},

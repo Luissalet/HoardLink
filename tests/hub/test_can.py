@@ -84,6 +84,7 @@ def test_the_small_words_of_an_order_say_nothing():
     assert asked.asks and "acord" in {root for _, many in asked.terms for root in many}
     assert [word for word, _ in cp.read("apunta que Marta me debe veinte euros").terms] == ["apunta", "marta", "debe"]
     assert "diez" not in [word for word, _ in cp.read("avísame diez días antes de que acabe el contrato").terms]
+    assert cp.read("dale vida a la foto del faro").terms[0][0] == "anima" and cp.stem("deshacer") in cp.read("deshaz lo del capítulo").terms[0][1]
     assert "vend" in " ".join(root for _, many in cp.read("sube a la tienda el soporte de auriculares").terms for root in many)
 
 

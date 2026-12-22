@@ -62,7 +62,7 @@ _FORMS: dict[str, str] = {}
 for _root, _said in {
     "leer": "lee lea lean leeme leame leanme lees leo leido leida leyendo leyera", "oir": "oye oiga oido oyendo oyera", "decir": "di dime diga digo dicho", "ver": "ve vea veo visto",
     "imprimir": "impreso impresa impresos impresas", "vender": "vendo venda vendes", "cenar": "ceno cenas cenamos cene", "jugar": "juego juegue jugamos", "seguir": "sigue siga sigo siguiendo", "pedir": "pide pida pido",
-    "traer": "trae traiga traigo", "decision": "decidio decidimos decidieron decidido decidida acordo acordamos acordaron", "aprender": "aprenda aprendo",
+    "traer": "trae traiga traigo", "deshacer": "deshaz deshazlo deshago deshagas deshecho deshice deshizo", "decision": "decidio decidimos decidieron decidido decidida acordo acordamos acordaron", "aprender": "aprenda aprendo",
 }.items():
     for _word in _said.split():
         _FORMS[_word] = stem(_root)
@@ -97,7 +97,7 @@ _AMOUNT = re.compile(rf"(?<=\w)\s+(?:de )?{_COUNT} (?:euros?|dolares|dollars|€
 #: Phrases that are one thing, and the words that say it.
 _PHRASES = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:tres dimensiones|three dimensions)\b", "3d"), (r"\bjuego de (?:preguntas|tarjetas)\b", "test preguntas"),
-    (r"\b(?:pon(?:le|er|erle|ga|me)?|dar(?:le)?|dale) (?:una )?cara a\b", "retrato de"), (r"\bput a face (?:to|on)\b", "portrait of"),
+    (r"\b(?:pon(?:le|er|erle|ga|me)?|dar(?:le)?|dale) (?:una )?cara a\b", "retrato de"), (r"\bput a face (?:to|on)\b", "portrait of"), (r"\b(?:dale|da|dar(?:le)?) vida a\b", "anima"), (r"\bbring to life\b", "animate"),
     (r"\b(?:sub(?:e|ir)|pon(?:er)?|cuelga|colgar|mete(?:r)?|saca(?:r)?) (.{3,60}?) (?:a|en) la tienda\b|\b(?:sube|pon|cuelga|mete) (?:a|en) la tienda (.{3,60})", r"vender \1\2"),
 ))
 #: It wants to know, or to see, and not to have something made.
@@ -123,7 +123,7 @@ _MAKING = frozenset(stem(w) for w in """convertir convierte conviertelo pasar pa
 turn convert transform create build generate prepare send export""".split())
 _MAKING_SAID = frozenset("haz hazme hacer hacerme haga".split())
 #: Everyday orders that name what is to be done with something, in any of their forms.
-_IMPERATIVE = re.compile(r"^(?:imprim|grab|record|dobl|escan|scan|escuch|traduc|resum|transcrib|dibuj|pint|vend|cocin|estudi|comprim|aliger|anim|escul|subtitul|vigil|public|compar|print|listen|translat|summar|transcrib|draw|paint|sell|cook|stud|compress|watch|publish|compare)")
+_IMPERATIVE = re.compile(r"^(?:imprim|grab|record|dobl|escan|scan|escuch|traduc|resum|transcrib|dibuj|pint|vend|cocin|estudi|comprim|aliger|anim|escul|subtitul|vigil|public|compar|deshaz|deshac|recuper|restaur|print|listen|translat|summar|transcrib|draw|paint|sell|cook|stud|compress|watch|publish|compare|undo|recover|restor)")
 _MADE = re.compile(r"\b(?:haz(?:me)?|hacer(?:me)?|haga|prepara(?:r|me)?|crea(?:r|me)?|genera(?:r|me)?|monta(?:r|me)?|saca(?:r|me)?|quiero|necesito|querria|dame|make(?: me)?|create|build|generate|i want|i need|give me|get)\s+"
                    r"(?:una?\s+|unos\s+|unas\s+|el\s+|la\s+|los\s+|las\s+|an?\s+|the\s+|some\s+)?([a-z0-9]+)")
 
@@ -145,7 +145,7 @@ add save read open note write remove delete change edit list set put busca busca
 
 #: Said around what is wanted, never what is wanted.
 EMPTY = STOP - frozenset("guarda abre abreme open busca buscame buscar search find".split()) | frozenset("""
-puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas ayudame ayuda favor porfa manera forma modo saber algo alguna algun
+puedo puede podria podrias podemos pueden poder querria quisiera gustaria apetece apeteceria necesito tengo hay hacer haz hago hazme hagas hizo hice hicieron hiciste ayudame ayuda favor porfa manera forma modo saber algo alguna algun
 poner pon ponme ponle ponles ponlo ponla ponlos ponlas ponmelo ponmela ponselo cuentame cuentanos explicame dejar deja deje sacar llevar mandame tener tenga usar uso utilizar mientras cuando luego ahora hoy manana antes despues ultimo ultima nuevo nueva bien mejor facil rapido
 todo toda mis mio mia tuyo sin con eso esto esta ese aqui alli ella ello estar parece creo ver mira quiera would could want need please make let get put some something way able like
 lleva llevo lleve llevas llevan llevarme llevaba queda quedan quede quedo quedaba pide pido pidas dejo dejas dejan pone pongo pongas dice diga digo viene vengo venga vaya mientras cuanto cuanta cuantos cuantas
