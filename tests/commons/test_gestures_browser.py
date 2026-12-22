@@ -230,7 +230,7 @@ def test_a_thing_leaves_the_page_as_a_file_and_a_dropped_one_stays_where_it_is(w
         return data.getData('DownloadURL');
     }""")
     assert out.startswith("application/octet-stream:") and ".pdf:http://demo.test/" in out and "type=document%2Fpdf" in out
-    page.evaluate("""() => { hoardGestures.pathsOf = (files) => files.map((f) => (f.name === 'a.stl' ? 'E:\\\\piezas\\\\a.stl' : 'C:\\\\Users\\\\x\\\\AppData\\\\Local\\\\Temp\\\\b.png'));
+    page.evaluate("""() => { hoardGestures.pathsOf = (files) => files.map((f) => (f.name === 'a.stl' ? 'E:\\\\piezas\\\\a.stl' : 'C:\\\\Users\\\\example-user\\\\AppData\\\\Local\\\\Temp\\\\b.png'));
         return hoardGestures.tray.addFiles([new File(['x'], 'a.stl'), new File(['y'], 'b.png')]); }""")
     kept = [(path, body) for path, body in world.asked if path.startswith("/api/tray/")]
     assert kept[0] == ("/api/tray/add", {"items": [{"path": "E:\\piezas\\a.stl", "title": "a.stl"}]})
