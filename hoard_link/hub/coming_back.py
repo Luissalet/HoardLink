@@ -41,6 +41,7 @@ from ..since import resolve_since
 from ..sqlkit import Database, dumps, loads
 from . import matter_groups as mg
 from . import own_things
+from .desk_ideas import stem, with_article
 from .facets import Facet, Request, deny_anonymous
 from .since_left import SinceLeft, ready
 
@@ -451,6 +452,11 @@ class ComingBackFacet(Facet):
             return True
         if own_things.names_nothing(r["name"], billed):
             return False
+        words = [w for w in own_things.plain(r["name"]).split() if len(w) > 2]
+        if len(words) == 1 and not any((t.get("project") or {}).get("title") == r["name"] for t in rows.values()):      # a word alone names something when it is said inside a sentence: «the …», «a trip to …»
+            titles = [str(rows[u].get("title") or "") for u in loads(r["members"], {}) if u in rows]
+            if sum(with_article(t, stem(words[0]), own_things.SMALL) for t in titles) < .25 * len(titles):
+                return False
         mine = [rows[u] for u in loads(r["members"], {}) if u in rows and not rows[u].get("apart")]
         works = [t for t in mine if own_things.is_work(t, billed)]
         if not works:

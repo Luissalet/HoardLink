@@ -22,12 +22,25 @@ def test_an_address_is_called_by_what_is_said_of_it(title, summary, said):
 
 def test_a_label_a_network_or_a_shop_names_nothing():
     billed = own.issuers([{"type": "document", "title": "Cerezo Mascotas S.L.U., Factura, A-001", "summary": ""}, {"type": "expense", "title": "Frutas Olmo", "summary": "12 €"},
-                          {"type": "document", "title": "Luz, más luz", "summary": "Ensayo"}])
-    assert billed == {"cerezo mascotas s l u", "frutas olmo"}
-    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026"):
+                          {"type": "document", "title": "Luz, más luz", "summary": "Ensayo"}, {"type": "product", "kind": "shipment", "title": "Botica Abedul", "summary": "En camino"}])
+    assert billed == {"cerezo mascotas s l u", "frutas olmo", "botica abedul"}
+    for bad in ("Fin de la garantía", "Instagram", "X", "Cerezo Mascotas S", "Frutas Olmo", "tienda.com", "Factura", "Otra Casa S.L.", "2026", "Job", "Tasks", "MRW", "Correos Express", "Correos Express, tarde", "Botica Abedul"):
         assert own.names_nothing(bad, billed), bad
-    for good in ("La sal y el faro", "Reforma de la cocina", "Exámenes de julio", "Luz"):
+    for good in ("La sal y el faro", "Reforma de la cocina", "Exámenes de julio", "Luz", "Correo de la abuela", "El trabajo de Olmo"):
         assert not own.names_nothing(good, billed), good
+
+
+def test_what_the_agents_keep_for_themselves_is_theirs():
+    assert own.kind_apart(1, 1, 0, type_="text", key=("mopple", "skill")) == own.kind_apart(3, 3, 0, key=("anyapp", "procedure")) == own.kind_apart(2, 2, 0, key=("hub", "thread")) == "found"
+    assert own.kind_apart(1, 1, 0, type_="text", key=("anyapp", "note")) == ""
+
+
+def test_a_view_with_nothing_in_it_is_told():
+    table = {"as": "table", "columns": ["Día", "Precio"], "rows": []}
+    for empty in ([], None, [table], [table, {"as": "text", "text": "Sin resultados todavía"}], [{"as": "text", "text": "  "}], [{"as": "facts", "items": [{"label": "Estado", "value": "-"}]}]):
+        assert own.is_bare(empty), empty
+    for full in ([{**table, "rows": [["1", "2"]]}], [{"as": "image", "src": "a.png"}], [{"as": "text", "text": "Una tarde larga y sin viento, de esas que no se acaban nunca del todo."}], [{"as": "link", "url": "https://site.example"}]):
+        assert not own.is_bare(full), full
 
 
 def _papers(titles, app="study", kind="document"):
@@ -62,3 +75,14 @@ def test_only_what_is_being_worked_on_is_a_matter(hub, monkeypatch):
         back.db.execute("INSERT INTO matters(id, name, named, created, heat, last, members, words) VALUES (?,?,?,?,?,?,?,?)", (key, name, named, now, 5, now, json.dumps({m: [1, "words"] for m in members}), "{}"))
     back._live = None
     assert {m["id"] for m in back.matters(limit=9)["matters"]} == {"a", "d", "f"}                 # two apps, gone back to on two days, named by hand
+
+
+def test_a_word_alone_is_a_matter_when_it_is_said_inside_a_sentence(hub):
+    import json
+    back = hub.facet("coming_back")
+    rows = {f"hoard://writer/chapter/{i}": {"uri": f"hoard://writer/chapter/{i}", "app": "writer", "kind": "chapter", "type": "text", "title": t, "project": None}
+            for i, t in enumerate(["Un viaje a Lisboa", "Hotel en Lisboa", "Kiosk", "Kiosk 2"])}
+    u, back._edited = list(rows), {}
+    back._edited = {x: {1, 3} for x in u}
+    row = lambda name, members: {"name": name, "named": 0, "pinned": 0, "added": "[]", "members": json.dumps({m: [1, "words"] for m in members})}  # noqa: E731
+    assert back._worth(row("Lisboa", u[:2]), rows, set()) and not back._worth(row("Kiosk", u[2:]), rows, set())

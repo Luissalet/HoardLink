@@ -87,7 +87,7 @@ def subject(title: str, root: str) -> bool:
 
 
 def called(titles: Sequence[str], root: str) -> str:
-    """The longest run of words with that one that most of them share: «La cartógrafa bajo la lluvia» and not «Cartógrafa»."""
+    """The longest run of words with that one that most of them share: «El puerto bajo la nieve» and not «Puerto»."""
     count: Counter = Counter()
     written: dict[str, Counter] = defaultdict(Counter)
     for title in titles:
@@ -112,9 +112,10 @@ def _named(title: str) -> bool:
     return len(title) <= 90 and first is not None and fold(first.group(0)) not in _ORDERS
 
 
-def with_article(title: str, root: str) -> bool:
-    words = [m.group(0) for m in _WORD.finditer(title)]
-    return any(stem(w) == root and fold(before) in _WITH_ARTICLE for before, w in zip(words, words[1:]))
+def with_article(title: str, root: str, before: Iterable[str] = ()) -> bool:
+    """The word said with its article, or after one of ``before`` («to», «in»…)."""
+    words, small = [m.group(0) for m in _WORD.finditer(title)], _WITH_ARTICLE | set(before)
+    return any(stem(w) == root and fold(b) in small for b, w in zip(words, words[1:]))
 
 
 def key_of(project: str, words: Sequence[str]) -> str:

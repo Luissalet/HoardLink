@@ -30,7 +30,7 @@ fecha date anexo original escaneado scanned firmado signed adjunto attachment ca
 #: What a paper of a shop says it is: whoever is named before it sold or billed something.
 _BILLS = frozenset("""garantia warranty factura facturas invoice ticket recibo receipt compra purchase pedido order pago payment suscripcion subscription poliza cuota
 extracto devolucion refund renovacion presupuesto""".split())
-_SMALL = frozenset("de del la el los las un una y o a en por para con sin al su sus the of and or for to in on with by at my".split())
+SMALL = frozenset("de del la el los las un una y o a en por para con sin al su sus the of and or for to in on with by at my".split())
 #: What a person makes or keeps to work with. Movements, contacts, stock and dates are records.
 WORKS = frozenset("text document deck image audio video voice mesh print page link code design style character quote table recipe game place".split())
 #: Kinds of record that name who sold or billed: the first piece of the title is a shop, a company or a person.
@@ -39,6 +39,16 @@ _FOR = re.compile(r"^(?:para|for)\s", re.I)
 _TOLD = re.compile(r"^(?:le[ií]d|read\b|abiert|opened\b|guardad|saved\b|visto|seen\b|capturad|captured\b|recogid|encontrad|found\b)", re.I)
 #: Kinds that are a robot's finds, for apps whose manifest does not say it yet.
 GATHERED = frozenset({("darwin", "source"), ("coase", "source")})
+#: What the agents keep for themselves: how they do things and what they say to each other.
+AGENTS = frozenset("skill skills procedure playbook memory memo agent agent-note agent_note prompt rule thread space ticket handoff".split())
+AGENT_APPS = frozenset({"mopple", "hub"})
+#: Who only carries a parcel.
+CARRIERS = ("correos", "correosexpress", "correos express", "seur", "mrw", "gls", "dhl", "ups", "fedex", "tipsa", "nacex", "ctt", "ctt express", "celeritas", "inpost", "dpd",
+            "zeleris", "envialia", "sending", "ecoscooting", "paack", "boyaca", "asm", "royal mail", "usps", "chronopost", "colissimo", "evri", "poste italiane")
+#: Words alone that a program gives a thing, or that say its kind.
+_PLAIN = frozenset("""job jobs task tasks file files item items run runs output input result results data dataset list set page image picture video audio text table figure sheet
+chart report note new user world map scene shot frame part object thing trabajo tarea archivo fichero dato lista pagina imagen foto texto tabla figura hoja grafico informe
+escena plano parte objeto cosa ventas pokemon""".split())
 _PAGES = frozenset("reel reels watch shorts status search p i post posts article articles blog product products item es en index.html".split())
 MANY = 20                       # fewer than this of a kind says nothing about the kind
 
@@ -57,7 +67,7 @@ def is_address(title: Any) -> bool:
 
 def kind_apart(n: int, names: int, addresses: int, *, gathered: bool = False, type_: str = "", key: tuple[str, str] = ("", "")) -> str:
     """What a whole kind of an app is, from how many it has, how many different titles and how many are addresses."""
-    if gathered or key in GATHERED or n >= MANY and addresses >= .5 * n:
+    if gathered or key in GATHERED or key[0] in AGENT_APPS or key[1] in AGENTS or n >= MANY and addresses >= .5 * n:
         return "found"
     base = type_.split("/")[0]
     if n >= MANY and (names <= .2 * n and base in ("text", "document", "data", "card") or names <= .05 * n and base not in ("expense", "deadline", "contact", "product", "task")):
@@ -85,13 +95,33 @@ def issuers(rows: Iterable[Mapping[str, Any]]) -> set[str]:
         kind, title = str(r.get("type") or "").split("/")[0], str(r.get("title") or "")
         if kind not in _BILLED:
             continue
+        if str(r.get("kind") or "") in ("shipment", "parcel"):                            # it goes by the name of who sends it or brings it
+            out.add(plain(title))
+            continue
         head, _, tail = title.partition(",")
         words = set(_WORD.findall(fold(tail))) | set(_WORD.findall(fold(str(r.get("summary") or "").partition(",")[0])))
         if kind == "expense" or words & _BILLS:
             name = plain(head)
-            if name and not set(name.split()) <= LABELS | _SMALL:
+            if name and not set(name.split()) <= LABELS | SMALL:
                 out.add(name)
     return out
+
+
+def is_bare(blocks: Any) -> bool:
+    """A view with nothing to look at: a table without rows, a page that says nothing."""
+    said = 0
+    for b in blocks if isinstance(blocks, list) else []:
+        kind = b.get("as") if isinstance(b, dict) else ""
+        if kind == "table":
+            if b.get("rows"):
+                return False
+        elif kind in ("text", "code"):
+            said += len(str(b.get("text") or "").strip())
+        elif kind == "facts":
+            said += 60 * (len(b.get("items") or []) > 1)
+        elif kind:
+            return False
+    return said < 60 or any(isinstance(b, dict) and b.get("as") == "table" for b in blocks[:1])
 
 
 def is_billed(row: Mapping[str, Any], billed: Iterable[str]) -> bool:
@@ -107,12 +137,16 @@ def is_work(row: Mapping[str, Any], billed: Iterable[str]) -> bool:
 def names_nothing(name: Any, billed: Iterable[str] = ()) -> bool:
     """A name that does not say what somebody is working on."""
     text, words = " ".join(str(name or "").split()), plain(name).split()
-    real = [w for w in words if w not in _SMALL and not w.isdigit()]
+    real = [w for w in words if w not in SMALL and not w.isdigit()]
+    if len(real) == 1 and (real[0] in _PLAIN or real[0].removesuffix("s") in _PLAIN):
+        return True
     if not real or is_address(text) or all(w in LABELS or w in NETWORKS or len(w) < 2 for w in real) or _COMPANY.search(text):
         return True
     if _DOMAIN.search(text) and len(real) <= 3:
         return True
     flat = " ".join(words)
+    if flat in CARRIERS or flat.startswith(tuple(c + " " for c in CARRIERS if len(c) > 4)):
+        return True
     return any(flat == b or b.startswith(flat + " ") or flat.startswith(b + " ") and len(b) > 3 for b in billed)
 
 
