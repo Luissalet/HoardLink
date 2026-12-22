@@ -16,6 +16,7 @@ if os.name != "nt" or not os.environ.get("HOARD_DESKTOP_TESTS"):
 import ctypes
 import threading
 
+from hoard_link._process import popen_hidden
 from hoard_link.hub import desktop, screens_plan as sp
 from hoard_link.hub.screens import ScreensFacet
 from hoard_link.hub.screens_layer import MAX, MIN, NORMAL
@@ -132,11 +133,12 @@ def test_the_keys_are_heard_anywhere_and_given_back(layer):
     assert none == []
 
 
-def test_the_views_and_the_windows_of_a_scene(hub, layer, window):  # noqa: F811
+def test_the_views_and_the_windows_of_a_scene(hub, layer, window, monkeypatch):  # noqa: F811
     """The whole way: the Hub starts the shell, the view lies under every window and takes no focus, and the Hub's own
     window opens and goes to its half."""
     if desktop.find_shell() is None:
         pytest.skip("install the window shell (npm ci in shell/)")
+    monkeypatch.setattr(desktop, "popen_hidden", popen_hidden)          # the suite opens no window; this one does, on a desktop of its own, and closes it
     front = window("Pantallas D")
     user32.SetForegroundWindow(ctypes.c_void_p(front.handle))
     time.sleep(.2)
