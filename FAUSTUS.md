@@ -516,6 +516,14 @@ keeps or discards each change. `hub_blender_run` without `branch` changes the sc
 `hub_blender_check` is the print check, `hub_blender_return {uri}` takes an edited piece back to its app and `hub_blender_update_piece {uri}`
 puts its current version in the same place. All of it: `docs/facets/blender.md`.
 
+## Yesterday's version of an app
+
+There may be a photo of every app from before the last big update. `hub_yesterday` says when it was taken, each app's version then and now, and
+which ones went back by themselves because they did not start. When the person says an app got worse or does not open after an update, read
+`hub_yesterday_lost {app}` (what would go out of sight, set aside and not deleted) and tell them before `hub_yesterday_back {app, parts?}`; only when they ask.
+`hub_yesterday_undo {app}` returns to the new version with its data as it left it. After loading new versions, `hub_yesterday_check` opens every
+updated app once. `docs/facets/yesterday.md`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.
