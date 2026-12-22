@@ -116,6 +116,7 @@ function acts() {
     {id: 'memory', title: {es: 'Ver en la memoria', en: 'See in the memory'}, icon: 'data', keys: '', when: l => l.length === 1 && !D.day, go: () => memory([...V.sel][0])},
     {id: 'title', title: {es: 'Cambiar título', en: 'Rename'}, icon: 'pencil', keys: 'F2', when: l => l.length === 1 && !D.day && !!$('.insp input.nom'), go: () => { const i = $('.insp input.nom'); i?.focus(); i?.select(); }},
     {id: 'agents', title: {es: 'Cambios de los agentes', en: "Agents' changes"}, icon: 'undo', keys: '', when: l => l.length === 1 && !D.day, go: () => { location.hash = '#hub/changes?uri=' + encodeURIComponent([...V.sel][0]); }},
+    {id: 'prose', title: {es: 'Repasar la prosa', en: 'Go over the prose'}, icon: 'text', keys: '', when: l => l.length === 1 && !D.day && ['text', 'document', 'page'].includes(l[0].type), go: () => { location.hash = '#hub/prose?uri=' + encodeURIComponent([...V.sel][0]); }},
     {id: 'hide', title: {es: 'Quitar de la mesa', en: 'Take off the desk'}, icon: 'hide', keys: tr('Supr', 'Del'), when: l => l.length > 0 && !D.day && l.some(t => !hiddenThing(t)), go: () => { hide([...V.sel]); clear(); }},
     {id: 'show', title: {es: 'Devolver a la mesa', en: 'Back on the desk'}, icon: 'eye', keys: '', when: l => l.some(hiddenThing), go: () => hide([...V.sel], true)},
   ];

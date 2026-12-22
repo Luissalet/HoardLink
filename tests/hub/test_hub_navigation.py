@@ -92,7 +92,7 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 # On the phone: a strip of pages, or one list when there are too many to walk along.
                 pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools :is(.hub-local-nav a, option)')
                 for route, expected in [('communication', {'pending_decisions', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
-                                        ('shortcuts', {'shortcuts', 'work', 'taste'}),
+                                        ('shortcuts', {'shortcuts', 'work', 'taste', 'prose'}),
                                         ('home', {'home', 'faults', 'services', 'backups', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
                                                   'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'compiled_ui', 'help', 'app_host'})]:
                     page.goto(base + '/#hub/' + route)

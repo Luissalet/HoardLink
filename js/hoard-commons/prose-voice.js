@@ -371,7 +371,7 @@ function vocabularyOf(counts, spread, pages, total, table, where) {
     if (rate >= 2.2 * base && z >= 3) strong.push([z * Math.sqrt(size / Math.max(pages, 1)), word, n, rate / base]);
   }
   strong.sort((x, y) => y[0] - x[0] || byText(x[1], y[1]));
-  for (const [word, entry] of usual) {
+  for (const [word, entry] of total >= 5000 ? usual : []) {           // in a chapter or two an absence says nothing
     const wanted = (Math.min(entry[column], entry[2]) * total) / 1e6;
     if (wanted >= 5 && !counts.has(word) && word.length > 2) never.push([wanted, word]);
   }

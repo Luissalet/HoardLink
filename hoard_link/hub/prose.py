@@ -7,8 +7,11 @@
 * ``GET /api/prose/voices/<id>``, ``GET /api/prose/voices/<id>/brief?about=``, ``POST /api/prose/voices/<id>/compare``
   ``{text | uri}`` and ``POST /api/prose/voices/<id>/delete`` (it goes to a folder beside the others, not away).
 
+* ``POST /api/prose/text`` ``{uri}``: the text of a thing, for the page (``#hub/prose``, ``?uri=`` opens it there); ``POST /api/prose/rewrite`` ``{text, genre?, voice?, ask?}``: the family's own model
+  writes it again without the tells and in that voice, twice at most, and the best version comes back.
+
 A voice is one JSON file in ``<data>/voices/``, on this machine: figures, words and a few passages its owner chose. It is worked out
-when they ask for it and at no other time. Tools: ``hub_prose_check`` and ``hub_voice``.
+when they ask for it and at no other time. Tools: ``hub_prose_check``, ``hub_prose_rewrite`` and ``hub_voice``.
 """
 
 from __future__ import annotations
@@ -31,6 +34,29 @@ ROUTE = "/api/prose"
 ID = re.compile(r"[a-z0-9][a-z0-9-]{0,63}")
 TEXTS = "text,document/markdown,document/docx,document/pdf"
 MAX_TEXT = 2_000_000
+MAX_REWRITE = 24_000
+REWRITE = {
+    "es": ("Corriges un texto de una persona para que suene escrito por ella. Te doy el texto entre <<< y >>> y, delante, lo que hay que corregir. Devuelve el texto entero corregido y nada más: sin comillas, "
+           "sin explicaciones, sin saludarme. Los mismos párrafos y en el mismo orden. No cambies datos, nombres, cifras ni lo que se dice; no añadas nada que no esté. Lo que ya está bien, déjalo como está, "
+           "palabra por palabra. Frases concretas, verbos normales, ninguna moraleja, nada de «no es X, sino Y», ni tres cosas en fila, ni palabras de folleto."),
+    "en": ("You correct a person's text so that it reads as written by them. The text comes between <<< and >>> and, before it, what has to be corrected. Give back the whole text corrected and nothing else: no quotation "
+           "marks around it, no explanations, no greeting. The same paragraphs in the same order. Do not change facts, names, figures or what is said; add nothing. What is already right stays as it is, word for word. "
+           "Concrete sentences, plain verbs, no morals, no “not X but Y”, no threes, no brochure words."),
+}
+_FACTS = re.compile(r"\d+(?:[.,:]\d+)*")
+
+
+def _plain(answer: str) -> str:
+    """The text of an answer: without the marks it was asked between, a fence or its thinking."""
+    said = re.sub(r"<think>[\s\S]*?</think>", "", answer).strip()
+    inside = re.search(r"<<<\s*([\s\S]*?)\s*>>>", said)
+    said = inside.group(1) if inside else said
+    return re.sub(r"^```\w*\n|\n```$", "", said).strip()
+
+
+def _keeps(before: str, after: str) -> bool:
+    words = len(before.split())
+    return len(after.split()) >= (0.66 if words > 120 else 0.45) * words and set(_FACTS.findall(before)) <= set(_FACTS.findall(after))
 
 
 def _wrong(error: str, status: int = 400) -> dict[str, Any]:
@@ -39,6 +65,7 @@ def _wrong(error: str, status: int = 400) -> dict[str, Any]:
 
 class ProseFacet(Facet):
     id = "prose"
+    ui_scripts = ("prose.js",)
 
     def __init__(self, hub: Any):
         super().__init__(hub)
@@ -169,6 +196,47 @@ class ProseFacet(Facet):
             return _wrong(f"no such voice: {id}", 404)
         return {**fam_voice.brief(voice, about=about, lang=lang, examples=max(0, min(8, examples))), "id": key}
 
+    def rewrite(self, args: dict[str, Any]) -> dict[str, Any]:
+        """The text written again by the model the Hub serves: without what reads as a machine's and, with a voice, as its owner
+        writes. The same things are said in the same paragraphs: a version that loses a figure or too much of it is thrown away."""
+        text, wrong = self.text_of(args)
+        if wrong:
+            return wrong
+        if len(text) > MAX_REWRITE:
+            return _wrong(f"too long to write again at once: {MAX_REWRITE} characters at most", 413)
+        voice = None
+        if args.get("voice"):
+            _, voice = self.find(args["voice"])
+            if voice is None:
+                return _wrong(f"no such voice: {args['voice']}", 404)
+        genre = fam_prose.genre_of(args.get("genre") or (voice or {}).get("genre") or "general")
+        lang = args.get("lang") or (voice or {}).get("lang") or fam_prose.language(text)
+        wish, system = str(args.get("ask") or "").strip()[:600], REWRITE["es" if lang == "es" else "en"]
+        if voice:
+            system += "\n\n" + fam_voice.brief(voice, about=text[:1500], lang=lang, examples=3, max=4200)["text"]
+        failed: list[dict[str, Any]] = []
+
+        def again(now: str, advice: str) -> str:
+            if failed:
+                return now
+            asked = "\n\n".join(part for part in (advice, wish) if part)
+            status, got = self.hub.link.chat("hoard-hub", {"messages": [{"role": "system", "content": system}, {"role": "user", "content": f"{asked}\n\n<<<\n{now}\n>>>"}],
+                                                          "need": "person", "effort": "low", "max_tokens": min(8000, 400 + len(now)), "temperature": 0.5, "timeout_s": 300, "task": "prose-rewrite"})
+            if status != 200 or not got.get("ok"):
+                failed.append({"ok": False, "status": status if status >= 400 else 502, "error": str(got.get("detail") or got.get("error") or "the model did not answer")})
+                return now
+            return _plain(str(got.get("text") or got.get("content") or ""))
+        seen = fam_prose.check(text, genre=genre, lang=lang, voice=voice)
+        said, best = fam_prose.advice(seen), text
+        if said or wish or voice:                                  # asked for: also when the text would pass as it is
+            new = again(text, said)
+            best = new if _keeps(text, new) else text
+        done = fam_prose.polish(best, again, genre=genre, lang=lang, voice=voice, tries=1)
+        if failed and done["text"].strip() == text.strip():
+            return failed[0]
+        return {"ok": True, "text": done["text"], "changed": done["text"].strip() != text.strip(), "genre": genre, "lang": lang,
+                "before": seen["counts"], "after": fam_prose.check(done["text"], genre=genre, lang=lang, voice=voice)["counts"]}
+
     # -- routes ------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
         if not req.path.startswith(ROUTE + "/"):
@@ -198,6 +266,11 @@ class ProseFacet(Facet):
         parts = req.path[len(ROUTE) + 1:].split("/")
         if parts in (["check"], ["fix"]):
             return self.check({**body, **({"do": "fix"} if parts == ["fix"] else {})})
+        if parts == ["text"]:
+            text, wrong = self.text_of(body)
+            return wrong or {"ok": True, "text": text, "lang": fam_prose.language(text)}
+        if parts == ["rewrite"]:
+            return self.rewrite(body)
         if parts == ["voices"]:
             return self.keep(body["profile"], id=str(body.get("id") or ""), source=str(body.get("source") or "")) if body.get("profile") else self.make(body)
         if parts[0] == "voices" and parts[2:] == ["compare"]:
@@ -223,6 +296,12 @@ class ProseFacet(Facet):
                                                              "min": {"type": "string", "enum": list(fam_prose.GRADES)}}, "additionalProperties": False},
             "annotations": {"readOnlyHint": True},
         }, {
+            "name": "hub_prose_rewrite",
+            "description": "Write a text again without what makes it read as a machine's, with the family's own model / reescribir un texto para que no suene a máquina.\nThe same facts, figures and paragraphs; "
+                           "two rounds at most and the best version comes back, with how many tells there were and are left. voice: write it as that person does (hub_voice). ask: what else is wanted, in a sentence. "
+                           "Nothing is saved anywhere. An agent that can write corrects its own text instead: hub_prose_check says where.",
+            "inputSchema": {"type": "object", "properties": {**source, "genre": genre, "lang": lang, "voice": text, "ask": text}, "additionalProperties": False},
+        }, {
             "name": "hub_voice",
             "description": "The voice of the person who signs, to write as they do / la voz de quien firma.\ndo: list (default), brief (what they do and never do, with passages of theirs: read it before "
                            "writing in their name; about says what is going to be written), compare (how far a text is from the voice, and where), make (work one out from texts or uris the person "
@@ -247,7 +326,7 @@ class ProseFacet(Facet):
                 return self.compare(args["voice"], args)
             key, _ = self.find(args["voice"])
             return self.remove(key) if key else _wrong("no such voice", 404)
-        return {"hub_prose_check": self.check, "hub_voice": voice}
+        return {"hub_prose_check": self.check, "hub_prose_rewrite": self.rewrite, "hub_voice": voice}
 
 
 __all__ = ["ProseFacet"]

@@ -523,7 +523,7 @@ def _vocabulary(counts: dict[str, int], spread: dict[str, set[int]], pages: int,
             strong.append((z * (len(spread[word]) / max(pages, 1)) ** 0.5, word, n, rate / base))
     strong.sort(key=lambda x: (-x[0], x[1]))
     never = []
-    for word, entry in usual.items():
+    for word, entry in usual.items() if total >= 5000 else ():           # in a chapter or two an absence says nothing
         wanted = min(entry[column], entry[2]) * total / 1e6
         if wanted >= 5 and word not in counts and len(word) > 2:
             never.append((wanted, word))

@@ -64,6 +64,33 @@ def test_a_voice_is_made_kept_asked_for_and_put_aside(facet, tmp_path):
     assert ask(facet, "GET", "/api/prose/voices/..%2Fhub")["ok"] is False and facet.voice("../hub") is None
 
 
+def test_the_model_writes_it_again_twice_at_most_and_a_bad_version_is_thrown_away(facet):
+    text = ("Espero que este correo te encuentre bien. Te mando la factura 114 de marzo, que vence el 12.\n\nNo es solo un cambio de fechas, es una nueva forma de trabajar. "
+            "El jueves paso por el taller y recojo las dos cajas que quedaron en la entrada.")
+    good = "Te mando la factura 114 de marzo, que vence el 12.\n\nCambian las fechas. El jueves paso por el taller y recojo las dos cajas que quedaron en la entrada."
+    said, asked = [], []
+
+    def chat(app, body):
+        asked.append(body["messages"])
+        return 200, {"ok": True, "text": said[min(len(asked), len(said)) - 1]}
+    facet.hub.link = SimpleNamespace(chat=chat)
+    run = facet.handlers()["hub_prose_rewrite"]
+    said[:] = ["<think>a ver</think><<<\n" + good + "\n>>>"]
+    got = run({"text": text, "genre": "mail"})
+    assert got["ok"] and got["text"] == good and got["changed"] and got["after"]["fault"] == 0 and len(asked) == 1
+    assert "factura 114" in asked[0][1]["content"] and "«" in asked[0][1]["content"]
+    said[:], asked[:] = ["Te mando la factura."], []                                 # the number is gone, and most of the text
+    got = run({"text": text, "genre": "mail"})
+    assert "114" in got["text"] and "recojo las dos cajas" in got["text"] and len(asked) <= 2
+    facet.keep(facet.make({"name": "Correo", "genre": "mail", "texts": [PAGE * 6]}) and facet.find("correo")[1], id="correo")
+    said[:], asked[:] = [good], []
+    assert run({"text": good, "voice": "correo", "ask": "más corto"})["ok"] and "más corto" in asked[0][1]["content"] and "Correo" in asked[0][0]["content"]
+    facet.hub.link = SimpleNamespace(chat=lambda app, body: (503, {"ok": False, "error": "unavailable", "detail": "no hay modelo"}))
+    assert run({"text": good, "voice": "correo"}) == {"ok": False, "status": 503, "error": "no hay modelo"}
+    assert run({"text": "a" * 30_000})["status"] == 413 and run({"text": good, "voice": "nadie"})["status"] == 404
+    assert ask(facet, "POST", "/api/prose/text", {"uri": "hoard://writer/chapter/7"})["lang"] == "es"
+
+
 def test_only_the_family_reads_it_and_the_tools_have_who_runs_them(facet):
     assert ask(facet, "GET", "/api/prose/voices", caller=None)["status"] == 401 and ask(facet, "POST", "/api/prose/check", {"text": "x"}, caller=None)["status"] == 401
     assert ask(facet, "GET", "/api/other") is None

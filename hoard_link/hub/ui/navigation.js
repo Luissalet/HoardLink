@@ -35,7 +35,7 @@
     {id: 'projects', label: ['Ágora', 'Agora'], description: ['Cada proyecto tiene su propia ágora, sus tareas y sus conversaciones.', 'Each project has its own Agora, tasks and conversations.']},
     {id: 'apps', label: ['Aplicaciones', 'Applications'], description: ['Abre una aplicación o gestiona sus grupos de arranque.', 'Open an app or manage startup groups.']},
     {id: 'communication', label: ['Avisos', 'Inbox'], defaultView: 'pending_decisions', facets: ['summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'refs', 'search'], description: ['Lo que espera tu decisión, lo que han dicho tus aplicaciones, el correo y los chats.', 'What waits for your decision, what your apps said, mail and chats.']},
-    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'shortcuts', facets: ['shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste'], description: ['Lo que se hace solo y lo que está en marcha.', 'What runs on its own and what is under way.']},
+    {id: 'automation', label: ['Automatizar', 'Automate'], defaultView: 'shortcuts', facets: ['shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste', 'prose'], description: ['Lo que se hace solo y lo que está en marcha.', 'What runs on its own and what is under way.']},
     {id: 'system', label: ['Sistema', 'System'], defaultView: 'resources', facets: ['resources', 'model', 'workshop', 'faults', 'services', 'knowledge_status', 'capabilities', 'skills', 'agent_sessions', 'repos', 'compiled_ui', 'integration', 'events', 'trace_graph', 'backups', 'audit', 'web', 'screens'], description: ['Recursos, servidores y mantenimiento del entorno compartido.', 'Resources, servers and shared environment maintenance.']},
   ];
   const descriptions = {
@@ -54,6 +54,7 @@
     flows: ['Continúa encargos entre aplicaciones y abre sus resultados.', 'Resume cross-app deliveries and open their results.'],
     purchases: ['Compras, pedidos y su estado a lo largo del proceso.', 'Purchases, orders and their progress.'],
     taste: ['Lo que conservas y descartas de lo que proponen los agentes, para que propongan mejor.', 'What you keep and discard of what agents propose, so that they propose better.'],
+    prose: ['Lo que hace que un texto tuyo parezca escrito por una máquina, y las voces con las que escriben por ti.', 'What makes a text of yours read as written by a machine, and the voices others write for you in.'],
     services: ['Comprueba qué aplicación ofrece cada servicio compartido.', 'Check which application supplies each shared service.'],
     knowledge_status: ['De dónde lee su conocimiento cada aplicación en marcha, y el refresco y los vectores de la memoria central.', 'Where each running application reads its knowledge from, and the central memory\'s refresh and vectors.'],
     capabilities: ['Encuentra herramientas disponibles y sus requisitos.', 'Find available tools and their requirements.'],
@@ -121,7 +122,7 @@
     projects: [[null, ['projects']]],
     communication: [[null, ['pending_decisions', 'summaries', 'changes', 'mailgate', 'chats', 'purchases', 'browser', 'notify']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps', 'can']]],
-    automation: [[null, ['shortcuts', 'work', 'taste']]],
+    automation: [[null, ['shortcuts', 'work', 'taste', 'prose']]],
     system: [[['Máquina', 'Machine'], ['home', 'model', 'faults', 'travel', 'workshop', 'screens', 'app_host', 'services', 'web', 'backups']], [['Memoria', 'Memory'], ['knowledge_status', 'brain']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };
