@@ -616,7 +616,7 @@ def begin_return(epoch: int) -> dict[str, Any]:
     held = {app: names for app, names in held.items() if names}
     if held:
         cancel_return(ticket)
-        return {"ok": False, "error": "still open on the Spark / siguen abiertos en la Spark: " + json.dumps(held)}
+        return {"ok": False, "error": "still open on the Spark / siguen abiertos en la Spark: " + ", ".join(f"{app} ({', '.join(files)})" for app, files in held.items())}
     refused = {app: carry.fold_journals(app_dir(app) / "data") for app in [HUB, *data["apps"]]}
     return {"ok": True, "pass": ticket, "record": RECORD.read(), "journals": {a: r for a, r in refused.items() if r}}
 

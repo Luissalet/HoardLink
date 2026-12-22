@@ -123,6 +123,7 @@
  :is(.vj,#vj) .vj-movil{flex-wrap:wrap;gap:12px;padding:12px 14px}
  :is(.vj,#vj) .vj-movil>.h-crece{flex:1 1 200px}
  :is(.vj,#vj) .vj-movil>.h-btn{flex:1 1 100%;justify-content:center}
+ :is(.vj,#vj) .vj-movil [data-do="login"]{display:flex;margin-left:-10px}
  :is(.vj,#vj) .vj-marcha{padding:12px 14px}
  :is(.vj,#vj)>.h-aviso{margin:10px 14px 0}
  :is(.vj,#vj) .vj-fuera{grid-template-columns:minmax(0,1fr);gap:20px;padding:16px 14px}
