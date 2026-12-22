@@ -340,7 +340,7 @@ const tokenFile = path.join(scratchDir, "mcp-token"); fs.writeFileSync(tokenFile
 const hits = [];
 const fake = http.createServer((req, res) => {
   let data = ""; req.on("data", (c) => (data += c)); req.on("end", () => {
-    const body = JSON.parse(data); hits.push({ auth: req.headers.authorization, body });
+    const body = JSON.parse(data); hits.push({ auth: req.headers.authorization, agent: req.headers["x-agent-id"] ?? null, session: req.headers["x-agent-session"] ?? null, body });
     const reply = (status, o, raw) => { res.writeHead(status, { "content-type": "application/json" }); res.end(raw ?? JSON.stringify(o)); };
     if (req.headers.authorization !== "Bearer " + "k".repeat(40)) return reply(401, { error: "Invalid MCP token." });
     switch (body.name) {
@@ -396,8 +396,12 @@ def test_bridge_registers_tools_and_proxies_calls():
         results.noToken = await noToken.call("echo", {});
         const down = make({ baseUrl: "http://127.0.0.1:1" });
         results.down = await down.call("hang", {});
+        const before = hits.length;
+        await make().call("echo", {}, { _meta: { "hoard/agent": "faustus", "hoard/session": "talk-1" } });
+        await make().call("echo", {}, { _meta: { "hoard/session": " " } });
+        const callers = hits.slice(before).map((h) => [h.agent, h.session]);
         fake.close();
-        return { reg, info: b.server.info, options: b.server.options, connected: b.server.connected !== null, results, auth: hits[0].auth, first: hits[0].body };
+        return { callers, reg, info: b.server.info, options: b.server.options, connected: b.server.connected !== null, results, auth: hits[0].auth, first: hits[0].body };
     """)
     assert out["info"] == {"name": "fake-hoard", "version": "1.2.3"} and out["options"] == {"instructions": "Hello."} and out["connected"] is True
     assert [r[0] for r in out["reg"]] == ["echo", "slow", "slow_write", "fail", "html", "hang"]
@@ -414,6 +418,7 @@ def test_bridge_registers_tools_and_proxies_calls():
     assert parse(r["refused"])["code"] == "token_refused" and "Fake's Hoard" in parse(r["refused"])["error"]
     assert parse(r["noToken"])["code"] == "no_token"
     assert parse(r["down"])["code"] == "not_running" and "outcome_unknown" not in parse(r["down"])          # never reached the app: safe to retry
+    assert out["callers"] == [["faustus", "talk-1"], [None, None]]                       # each conversation is a session of its own
     assert out["auth"] == "Bearer " + "k" * 40 and out["first"] == {"name": "echo", "arguments": {"a": 1}}
 
 

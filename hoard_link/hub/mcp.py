@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from typing import Any, Optional
 
 from .._hubclient import NoRedirect
-from ..bridge import agent_headers
+from ..bridge import agent_headers, called_by
 from . import DEFAULT_PORT, HUB_VERSION, SERVICE, app_catalogue, call_many
 from .agora_orders import ORDER_TOOL, WORKER_ORDER_TASK_ENV, WORKER_ORDER_TASK_HEADER
 from .agora_worker_credentials import TOKEN_ENV as WORKER_TOKEN_ENV, worker_token
@@ -260,7 +260,8 @@ def serve_stdio() -> None:
         except ValueError:
             continue
         try:
-            reply = handle(msg)
+            with called_by((msg.get("params") or {}).get("_meta")):
+                reply = handle(msg)
         except Exception as exc:  # noqa: BLE001
             reply = {"jsonrpc": "2.0", "id": msg.get("id"), "error": {"code": -32000, "message": str(exc)}}
         if reply is not None:

@@ -612,9 +612,12 @@ export function postJson(base, pathname, payload, { token = "", timeoutMs = 9000
 }
 
 /** Who calls and how, from the environment of the MCP server (the same as hoard_link.bridge.agent_headers): `HOARD_AGENT_ID`,
- * `HOARD_AGENT_SESSION`, `HOARD_AGENT_MODE=propose` and `HOARD_PROPOSAL`. */
-export function agentHeaders(env = process.env) {
+ * `HOARD_AGENT_SESSION`, `HOARD_AGENT_MODE=propose` and `HOARD_PROPOSAL`. `meta` is the `_meta` of one request (`extra._meta`): a
+ * server answers many conversations and each says its own `hoard/agent` and `hoard/session`, which come before the environment. */
+export function agentHeaders(env = process.env, meta = null) {
   const out = {};
+  const said = (key) => (typeof meta?.[key] === "string" && meta[key].trim() ? meta[key] : null);
+  env = { ...env, ...(said("hoard/agent") ? { HOARD_AGENT_ID: meta["hoard/agent"] } : {}), ...(said("hoard/session") ? { HOARD_AGENT_SESSION: meta["hoard/session"] } : {}) };
   for (const [name, header, limit] of [["HOARD_AGENT_ID", "X-Agent-Id", 80], ["HOARD_AGENT_SESSION", "X-Agent-Session", 120],
     ["HOARD_AGENT_MODE", "X-Hoard-Mode", 20], ["HOARD_PROPOSAL", "X-Hoard-Proposal", 80]]) {
     const value = String(env[name] ?? "").replace(/[^ -~]/g, "").trim().slice(0, limit);
@@ -766,7 +769,7 @@ export function createBridge({ app = "", service = "", version = "0.0.0", McpSer
         if (error.code === "ENOENT") return reply({ error: text.noToken, code: "no_token" }, true);
         throw error;
       }
-      const response = await postJson(resolveBase(), "/api/agent/call", { name: tool.name, arguments: args }, { token: tokenValue, timeoutMs, headers: agentHeaders() });
+      const response = await postJson(resolveBase(), "/api/agent/call", { name: tool.name, arguments: args }, { token: tokenValue, timeoutMs, headers: agentHeaders(process.env, extra?._meta) });
       const body = response.body;
       if (response.status === 401) return reply({ error: text.tokenRefused, code: "token_refused" }, true);
       if (!response.ok) {

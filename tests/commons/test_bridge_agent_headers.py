@@ -9,7 +9,7 @@ import threading
 
 import pytest
 
-from hoard_link.bridge import CatalogBridge, agent_headers
+from hoard_link.bridge import CatalogBridge, agent_headers, called_by
 
 TOKEN = "k" * 40
 
@@ -106,6 +106,8 @@ async def test_the_urllib_fallback_sends_it_too(recorder, monkeypatch):
 def test_a_call_takes_whoever_waits_for_it_to_the_app(recorder):
     """The turn of the person travels in the ``_meta`` of the call, and what the app then asks the model is waited for by them."""
     memory = pytest.importorskip("mcp.shared.memory")
+    if not hasattr(memory, "create_connected_server_and_client_session"):
+        pytest.skip("mcp 2.x: test_bridge_mcp_contract covers it over stdio")
     import asyncio
 
     from hoard_link import modelq
@@ -123,3 +125,14 @@ def test_a_call_takes_whoever_waits_for_it_to_the_app(recorder):
     said = asyncio.run(go())
     assert said["hoard/class"] == "person" and [c["turn"] for c in recorder.calls] == [said["hoard/turn"], None, None]
     assert recorder.calls[0]["class"] == "person" and recorder.calls[0]["work"] == "r_1" and recorder.calls[1]["class"] is None
+
+
+def test_what_the_call_says_comes_before_the_environment():
+    env = {"HOARD_AGENT_ID": "cursor", "HOARD_AGENT_SESSION": "chat-7", "HOARD_AGENT_MODE": "propose"}
+    with called_by({"hoard/agent": "faustus", "hoard/session": "talk-1", "progressToken": 3}):
+        assert agent_headers(env) == {"X-Agent-Id": "faustus", "X-Agent-Session": "talk-1", "X-Hoard-Mode": "propose"}
+        with called_by({"hoard/session": "  "}):
+            assert agent_headers(env)["X-Agent-Session"] == "chat-7"
+    assert agent_headers(env)["X-Agent-Id"] == "cursor"
+    with called_by(None):
+        assert agent_headers({}) == {}

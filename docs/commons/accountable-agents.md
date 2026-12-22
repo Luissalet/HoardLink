@@ -36,6 +36,16 @@ headers (and the agent id also as `caller`, so apps that predate the headers sti
 HOARD_AGENT_ID=codex-sparks  HOARD_AGENT_SESSION=run-42   # set by whoever launches the MCP server
 ```
 
+One MCP server often answers many conversations, and each of them is a session. The client says which in the `_meta` of the
+request, and the bridge (`called_by` in Python, `agentHeaders(env, meta)` in Node, also the Hub's own) sends it before the
+variables:
+
+```json
+{"method": "tools/call", "params": {"name": "proposal_open", "arguments": {}, "_meta": {"hoard/agent": "faustus", "hoard/session": "<conversation>"}}}
+```
+
+Without a session, `proposal_open` cannot keep the next writes apart and what a conversation did cannot be undone as one.
+
 `bridge.agent_headers()` is the function that does it. Nothing else changes in an app's `mcp_server.py`.
 
 The audit event `agent.call` now carries `session` too.

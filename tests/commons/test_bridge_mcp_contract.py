@@ -43,7 +43,7 @@ def private_api():
             self.reply({'tools': tools})
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            calls.append(body)
+            calls.append({**body, 'agent': self.headers.get('X-Agent-Id'), 'session': self.headers.get('X-Agent-Session')})
             name = body['name']
             entered.set()
             if name in ('slow', 'slow_write', 'cancel'): time.sleep(.25)
@@ -147,3 +147,13 @@ async def test_native_client_cancellation_keeps_session_usable_without_replay(tm
             assert not result.get('isError')
             assert json.loads(result['content'][0]['text']) == {'echo': {'value': 'after cancel'}}
         assert [call['name'] for call in calls] == ['cancel', 'echo']
+
+@pytest.mark.asyncio
+async def test_two_conversations_of_one_server_are_two_sessions(tmp_path):
+    if SDK == '1.9.0': pytest.skip('the client of mcp 1.9 cannot say anything about a call')
+    with private_api() as (port, calls, _, __):
+        async with native_session(tmp_path, port) as session:
+            for talk in ('talk-1', 'talk-2'):
+                await session.call_tool('echo', {}, meta={'hoard/agent': 'faustus', 'hoard/session': talk})
+            await session.call_tool('echo', {})
+        assert [(call['agent'], call['session']) for call in calls] == [('faustus', 'talk-1'), ('faustus', 'talk-2'), (None, None)]

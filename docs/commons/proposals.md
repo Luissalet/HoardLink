@@ -142,7 +142,7 @@ promises; `sandbox` is synchronous. The work of one app goes through one queue.
 A write goes into a proposal when it carries `X-Hoard-Mode: propose` (the MCP bridge sends it with
 `HOARD_AGENT_MODE=propose`), `"mode": "propose"` in the body of `/api/agent/call` or the reserved argument
 `_mode: "propose"`; when it names one (`X-Hoard-Proposal`, `"proposal"`, `_proposal`); or when the same session
-(`X-Agent-Session`) called `proposal_open` and has not handed it over with `proposal_ready`. Without an id it goes to the
+(`X-Agent-Session`, or `hoard/session` in the `_meta` of an MCP call) called `proposal_open` and has not handed it over with `proposal_ready`. Without an id it goes to the
 open proposal of that session, or a new one is opened with the call's `reason`. `_mode: "apply"` runs it directly.
 
 1. **Rehearsal**, for the tools listed in `rehearse`: a transaction is opened, the pending changes of the proposal are put
