@@ -49,10 +49,11 @@ KINDS: dict[str, dict[str, str]] = {
     "offer": {"es": "Versión nueva", "en": "New version"},
     "gate": {"es": "Entrega de producción", "en": "Production delivery"},
     "capture": {"es": "Sin sitio", "en": "No place yet"},
+    "said": {"es": "Dicho sin conexión", "en": "Said without a connection"},
     "suggestion": {"es": "Idea del día", "en": "Idea of the day"},
 }
 #: Events after which the list may be another one.
-HEARD = ("proposal.", "night.", "hub.summary.", "notify.", "materials.", "order.", "agora.order", "shortcut.", "capture.", "world.")
+HEARD = ("proposal.", "night.", "hub.summary.", "notify.", "materials.", "order.", "agora.order", "shortcut.", "capture.", "world.", "talk.")
 KEEP, DISCARD = {"es": "Conservar", "en": "Keep"}, {"es": "Descartar", "en": "Discard"}
 #: What a part of the Hub may say in one word, with the words of the button.
 NAMED = {"keep": KEEP, "discard": DISCARD, "again": {"es": "Repetir", "en": "Do it again"}, "skip": {"es": "Saltar", "en": "Skip"}, "answer": {"es": "Contestar", "en": "Answer"},

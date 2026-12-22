@@ -69,6 +69,7 @@ FACET_MODULES = (
     "resources",
     "capture",
     "tray",
+    "talk",
     "capabilities",
     "production",
     "hub_app_calls",

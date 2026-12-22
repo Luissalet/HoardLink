@@ -15,7 +15,7 @@ UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 #: What the Desk and the screens a phone opens read (whole paths, without the query).
 READS = (
-    r"/api/(apps|modes|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo)",
+    r"/api/(apps|modes|talk|tray|proposals|night|summary|today|things|waiting|matters|places|agenda|calendar|world|screens|deshacer|undo)",
     r"/api/waiting/count",
     r"/api/desk(/(timeline|at|versions))?",
     r"/api/things/(one|preview|thumb)",
@@ -37,6 +37,7 @@ SENDS = (
     r"/api/tray(/.*)?",
     r"/api/desk/(place|project|order|hide|title|undo)",
     r"/api/capture(/.*)?",
+    r"/api/talk/later",
     r"/api/(places|matters/edit|comeback/(settle|close))",
 )
 #: The door of ``capture``: it answers by itself while there is a Hub, and what arrives without one waits here.

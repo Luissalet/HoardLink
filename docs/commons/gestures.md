@@ -8,7 +8,7 @@ Three gestures, the same in every app, and one theme. The code is `hoard_link/ui
   a model that turns with its sizes, PDF, link, colours, data. Arrows go to the next thing; Space or Escape closes it.
 * **Ctrl K**: do something with what is selected. Turn it into something else (the Hub's routes, with their path and time), the app's own
   actions, ask Faustus with it in front, have it done tonight, listen to it later, go to another app, find anything in the family. Any words, in Spanish
-  or English.
+  or English. Held instead of pressed, it listens ([talk](talk.md)).
 * **Tray**: the bottom edge. What is left there is the same in every window and survives a reload, because the Hub keeps it. Drag to it,
   from it, and onto anything that can take what you drag.
 
@@ -49,7 +49,7 @@ window.hoardGestures = Object.assign(window.hoardGestures || {}, {
   ctrlK: true,                              // the app gives all its commands here: one palette, always this one
   open: (thing) => navigate(thing.id),      // open one of the app's things without leaving the page
   onDrop: (things, target) => false,        // true when the app took the drop itself
-  off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', or true for all
+  off: [],                                  // 'space', 'palette', 'search' (the family search inside Ctrl K), 'tray', 'trayUI', 'drag', 'touch', 'talk', or true for all
 });
 ```
 

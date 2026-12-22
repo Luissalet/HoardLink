@@ -50,14 +50,16 @@ INFO_PATH = "/api/family/gestures/info"
 COMPARE_PATHS = {"/api/family/" + name: name for name in (
     "compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js",
     "embed.js")}                                      # <hoard-embed> and <hoard-embedded>, for the pages that ask for them
+#: Hold and talk (``docs/commons/talk.md``): the window and the part that runs in the audio thread.
+VOICE_PATHS = {"/api/family/voice.js": "voice.js", "/api/family/voice-mic.js": "voice-mic.js", "/api/family/offline.js": "offline.js"}
 FONTS_PATH = "/api/family/fonts/"
 HUB_PATH = "/api/family/hub"
 FONTS = ("radio-canada.woff2", "literata.woff2", "literata-italic.woff2")
 #: What a session guard may let through before the page has its cookie: files that say nothing about the person.
-GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, *COMPARE_PATHS, THEME_PATH, INFO_PATH, *(FONTS_PATH + name for name in FONTS), *_faults.FAULTS_PUBLIC_PATHS)
+GESTURES_PUBLIC_PATHS = (SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, *COMPARE_PATHS, *VOICE_PATHS, THEME_PATH, INFO_PATH, *(FONTS_PATH + name for name in FONTS), *_faults.FAULTS_PUBLIC_PATHS)
 #: The Hub's routes the page may reach through the app.
-GET_ALLOWED = re.compile(r"/api/(apps|open|find|(can|things|materials|embeds|tray|night|proposals|world|capture|listen|shortcuts)(/.*)?)")
-POST_ALLOWED = re.compile(r"/api/(can|can/.*|search|find|find/(picked|which)|open|compare|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|shortcuts/(run|decide)|tray/.*|night/.*|proposals/.*|capture/.*|world/.*|listen(/.*)?)")
+GET_ALLOWED = re.compile(r"/api/(apps|open|find|(can|things|materials|embeds|tray|night|proposals|world|capture|listen|shortcuts|talk)(/.*)?)")
+POST_ALLOWED = re.compile(r"/api/(can|can/.*|search|find|find/(picked|which)|open|compare|apps/[^/]+/open|things/refresh|materials/(convert|convert/resume|redo)|shortcuts/(run|decide)|tray/.*|night/.*|proposals/.*|capture/.*|world/.*|listen(/.*)?|talk/.*)")
 #: Routes that answer bytes (an image, a sound), where only the status can say that there are none.
 FILES = re.compile(r"/(asset|thumb|material|file|preview\.png)(/|$)")
 MAX_BODY = 90 * 1024 * 1024
@@ -254,7 +256,7 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
                 return JSONResponse({"ok": False, "code": "too_large"}, status_code=413)
             body = await request.body()
             headers["Content-Type"] = request.headers.get("content-type") or "application/json"
-        slow = path.endswith("/open") or path == "/api/search"
+        slow = path.endswith("/open") or path == "/api/search" or path.startswith("/api/talk/")
         status, got, answer = await asyncio.to_thread(ask_hub, request.method, target + ("?" + query if query else ""), body=body,
                                                       headers=headers, timeout=90.0 if slow else 30.0)
         if answer is None:
@@ -278,7 +280,7 @@ def install_fastapi(app: Any, *, app_id: str = "", name: str = "", root: Union[s
     app.add_route(THEME_PATH, text(theme, "text/css"), methods=["GET"], include_in_schema=False)
     for path in _faults.FAULTS_PUBLIC_PATHS:
         app.add_route(path, text(functools.partial(_read, path.rsplit("/", 1)[1]), "application/javascript"), methods=["GET"], include_in_schema=False)
-    for path, name in COMPARE_PATHS.items():
+    for path, name in {**COMPARE_PATHS, **VOICE_PATHS}.items():
         app.add_route(path, text(functools.partial(_read, name), "application/javascript"), methods=["GET"], include_in_schema=False)
     app.add_route(INFO_PATH, info, methods=["GET"], include_in_schema=False)
     app.add_route(FONTS_PATH + "{name}", fonts, methods=["GET"], include_in_schema=False)
@@ -301,7 +303,7 @@ def serve_file(path: str) -> Optional[tuple[bytes, str, str]]:
         return script().encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
     if path == WORLD_PATH:
         return _read("world.js").encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
-    if path in COMPARE_PATHS and (body := _read(COMPARE_PATHS[path])):
+    if (name := {**COMPARE_PATHS, **VOICE_PATHS}.get(path)) and (body := _read(name)):
         return body.encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"
     if path == PLAYER_PATH:
         return _read("player.js").encode("utf-8"), "application/javascript; charset=utf-8", "no-cache"

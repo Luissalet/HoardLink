@@ -20,14 +20,16 @@ export const THEME_PATH = "/api/family/theme.css";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
 export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
+/** Hold and talk (docs/commons/talk.md): the window and the part that runs in the audio thread. */
+export const VOICE_PATHS = Object.freeze({ "/api/family/voice.js": "voice.js", "/api/family/voice-mic.js": "voice-mic.js", "/api/family/offline.js": "offline.js" });
 export const FONTS_PATH = "/api/family/fonts/";
 export const HUB_PATH = "/api/family/hub";
 export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "literata-italic.woff2"]);
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
-export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
+export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, ...Object.keys(COMPARE_PATHS), ...Object.keys(VOICE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
-export const GET_ALLOWED = /^\/api\/(apps|open|find|(can|things|materials|embeds|tray|night|proposals|world|capture|listen|shortcuts)(\/.*)?)$/;
-export const POST_ALLOWED = /^\/api\/(can|can\/.*|search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|shortcuts\/(run|decide)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*|listen(\/.*)?)$/;
+export const GET_ALLOWED = /^\/api\/(apps|open|find|(can|things|materials|embeds|tray|night|proposals|world|capture|listen|shortcuts|talk)(\/.*)?)$/;
+export const POST_ALLOWED = /^\/api\/(can|can\/.*|search|find|find\/(picked|which)|open|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|shortcuts\/(run|decide)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|world\/.*|listen(\/.*)?|talk\/.*)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;
 /** Routes that answer bytes (an image, a sound), where only the status can say that there are none. */
@@ -112,7 +114,7 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
   app.get(FAST_PATH, (req, res) => marked(req, res, read("fast.js") || "", "application/javascript; charset=utf-8"));
   app.get(MOTION_PATH, (req, res) => marked(req, res, read("motion.js") || "", "application/javascript; charset=utf-8"));
   app.get(THEME_PATH, (req, res) => marked(req, res, read("hoard-theme.css") || "", "text/css; charset=utf-8"));
-  for (const [at, file] of Object.entries(COMPARE_PATHS)) app.get(at, (req, res) => marked(req, res, read(file) || "", "application/javascript; charset=utf-8"));
+  for (const [at, file] of Object.entries({ ...COMPARE_PATHS, ...VOICE_PATHS })) app.get(at, (req, res) => marked(req, res, read(file) || "", "application/javascript; charset=utf-8"));
   app.get(INFO_PATH, (req, res) => send(res, JSON.stringify(describe(manifest, { app: appId || familyStatus().app || "", name, things: hasRoute(app, "/api/family/things/preview") })), "application/json", "no-store"));
   for (const file of FONTS) {
     app.get(FONTS_PATH + file, (req, res) => {
@@ -128,7 +130,7 @@ export function installGestures(app, { root = process.cwd(), app: appId = "", na
     const headers = { "User-Agent": "hoard-link", ...token() };
     for (const h of ["range", "if-none-match", "accept-language"]) if (req.headers[h]) headers[h] = req.headers[h];
     try {
-      const init = { method: req.method, headers, redirect: "manual", signal: AbortSignal.timeout(where.endsWith("/open") || where === "/api/search" ? 90000 : 30000) };
+      const init = { method: req.method, headers, redirect: "manual", signal: AbortSignal.timeout(where.endsWith("/open") || where === "/api/search" || where.startsWith("/api/talk/") ? 90000 : 30000) };
       if (req.method === "POST") { init.body = await bodyOf(req); headers["Content-Type"] = req.headers["content-type"] || "application/json"; }
       const answer = await transport(familyStatus().hub + target, init);
       res.status(answer.status);

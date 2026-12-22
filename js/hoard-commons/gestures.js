@@ -44,7 +44,7 @@ const TEXT = {
     left: 'En la bandeja', dropHere: (a) => `Soltar en ${a}`, noRoute: (a) => `${a} no puede recibir esto`, choose: 'Qué hago con esto', working: 'En marcha', done: 'Hecho', undo: 'Deshacer',
     copied: 'Dirección copiada', queued: 'Se hará esta noche', confirm: 'Falta un dato', lost: 'No se sabe si se hizo', repeat: 'Repetir', answer: 'Continuar', back: 'Volver', own: (a) => `Comandos de ${a}`, yes: 'Sí', cancel: 'Cancelar',
     seconds: 'segundos', minutes: 'minutos', hours: 'horas', perspective: 'Perspectiva', front: 'Alzado', top: 'Planta', side: 'Perfil', dims: 'Cotas', play: 'Escuchar', pause: 'Pausa',
-    rows: (n) => `${n} filas`, pages: (n) => (n === 1 ? '1 página' : `${n} páginas`), of: (a, b) => `${a} de ${b}`, visit: 'Abrir la página', unselect: 'Sin selección',
+    talk: 'Hablar: mantén pulsado', rows: (n) => `${n} filas`, pages: (n) => (n === 1 ? '1 página' : `${n} páginas`), of: (a, b) => `${a} de ${b}`, visit: 'Abrir la página', unselect: 'Sin selección',
   },
   en: {
     look: 'Quick look', close: 'Close', previous: 'Previous', next: 'Next', ask: 'Ask Faustus', open: 'Open', openIn: (a) => `Open in ${a}`,
@@ -56,7 +56,7 @@ const TEXT = {
     left: 'In the tray', dropHere: (a) => `Drop in ${a}`, noRoute: (a) => `${a} cannot take this`, choose: 'What to do with this', working: 'Working', done: 'Done', undo: 'Undo',
     copied: 'Address copied', queued: 'It will be done tonight', confirm: 'One detail is missing', lost: 'Nobody knows whether it was done', repeat: 'Repeat', answer: 'Continue', back: 'Back', own: (a) => `${a} commands`, yes: 'Yes', cancel: 'Cancel',
     seconds: 'seconds', minutes: 'minutes', hours: 'hours', perspective: 'Perspective', front: 'Front', top: 'Top', side: 'Side', dims: 'Sizes', play: 'Play', pause: 'Pause',
-    rows: (n) => `${n} rows`, pages: (n) => (n === 1 ? '1 page' : `${n} pages`), of: (a, b) => `${a} of ${b}`, visit: 'Open the page', unselect: 'Nothing selected',
+    talk: 'Talk: hold it down', rows: (n) => `${n} rows`, pages: (n) => (n === 1 ? '1 page' : `${n} pages`), of: (a, b) => `${a} of ${b}`, visit: 'Open the page', unselect: 'Nothing selected',
   },
 };
 const TYPES = {
@@ -120,7 +120,7 @@ const ICONS = {
   chart: 'M2.5 2.5v11h11M5.5 11V8M8.5 11V5M11.5 11V6.5', person: 'M8 2.5a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4M2.8 13.5c.4-2.7 2.4-4.2 5.2-4.2s4.8 1.5 5.2 4.2', place: 'M8 14s4.5-4.2 4.5-7.5a4.5 4.5 0 0 0-9 0C3.5 9.8 8 14 8 14zM8 5v3',
   code: 'M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5', note: 'M10.5 2.5l3 3-7.5 7.5H3v-3z', search: 'M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9M10.3 10.3l3.2 3.2', x: 'M4 4l8 8M12 4l-8 8', next: 'M6 3.5 10.5 8 6 12.5', previous: 'M10 3.5 5.5 8 10 12.5',
   down: 'M3.5 6 8 10.5 12.5 6', play: 'M5 3v10l8-5z', pause: 'M5.5 3v10M10.5 3v10', eye: 'M1.5 8S4 3.8 8 3.8 14.5 8 14.5 8 12 12.2 8 12.2 1.5 8 1.5 8zM8 6.2a1.8 1.8 0 1 0 0 3.6 1.8 1.8 0 0 0 0-3.6', faustus: 'M8 1.8 13.5 13 8 10.4 2.5 13z',
-  moon: 'M12.8 9.6A5.3 5.3 0 0 1 6.4 3.2a5.3 5.3 0 1 0 6.4 6.4z', tray: 'M2.5 9.5h3l1 2h3l1-2h3v4h-11zM8 2.5v5M5.800 5.500 8 7.700l2.200-2.200', copy: 'M5.500 5.500h8v8h-8zM10.500 5.500v-3h-8v8h3', save: 'M8 2.500v7M5 6.700l3 3 3-3M3 13h10', open: 'M9 3h4v4M13 3 7.500 8.500M11 9.500V13H3V5h3.500',
+  moon: 'M12.8 9.6A5.3 5.3 0 0 1 6.4 3.2a5.3 5.3 0 1 0 6.4 6.4z', tray: 'M2.5 9.5h3l1 2h3l1-2h3v4h-11zM8 2.5v5M5.800 5.500 8 7.700l2.200-2.200', copy: 'M5.500 5.500h8v8h-8zM10.500 5.500v-3h-8v8h3', save: 'M8 2.500v7M5 6.700l3 3 3-3M3 13h10', mic: 'M8 2a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0V4a2 2 0 0 0-2-2M3.800 7.500a4.200 4.200 0 0 0 8.400 0M8 11.700V14M5.800 14h4.400', open: 'M9 3h4v4M13 3 7.500 8.500M11 9.500V13H3V5h3.500',
   app: 'M2.500 2.500H7V7H2.500zM9 2.500h4.500V7H9zM2.500 9H7v4.500H2.500zM9 9h4.500v4.500H9z', plus: 'M8 3v10M3 8h10', color: 'M8 2.500c2.500 2.800 3.800 4.800 3.800 6.700a3.800 3.800 0 0 1-7.600 0C4.200 7.300 5.500 5.300 8 2.500z', go: 'M3 8h10M9 4l4 4-4 4', ok: 'M3.500 8.500l3 3 6-7', trash: 'M3 4.500h10M6 4.500V3h4v1.500M4.500 4.500l.6 9h5.800l.6-9',
 };
 Object.assign(ICONS, { quote: ICONS.text, voice: ICONS.audio, page: ICONS.link, style: ICONS.color, character: ICONS.person, contact: ICONS.person, expense: ICONS.table, item: ICONS.product, recipe: ICONS.note, game: ICONS.app, card: ICONS.note, model: ICONS.chart, data: ICONS.table });
@@ -263,6 +263,7 @@ dialog.capa>.h-suelto:focus{outline:none}
 .pal-s{display:flex;align-items:center;gap:7px;min-height:30px;padding:8px 8px 0 14px;font-size:var(--hoard-f1);color:var(--hoard-tinta-2);flex:none}
 .pal-s .h-btn-0{height:22px;width:22px;padding:0;margin-left:auto}
 .h-paleta input{color:var(--hoard-tinta);outline:none;flex:none}
+.pal-e{position:relative;flex:none}.pal-e input{width:100%;box-sizing:border-box}.pal-e:has(.micro:not([hidden])) input{padding-right:44px}.pal-e .micro{position:absolute;right:8px;top:50%;transform:translateY(-50%);touch-action:none}
 .h-paleta input::placeholder{color:var(--hoard-tinta-3)}
 .pal-l{overflow:auto;padding:4px 6px 8px;border-top:1px solid var(--hoard-linea);scrollbar-width:thin;scrollbar-color:var(--hoard-tecla-alta) transparent}
 .pal-l h4{margin:0;padding:6px 8px 2px;font-size:var(--hoard-f0);line-height:18px;font-weight:500;color:var(--hoard-tinta-3)}
@@ -306,7 +307,7 @@ dialog.capa>.h-suelto:focus{outline:none}
   .acc{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--hoard-linea);overflow-x:auto;scrollbar-width:none;flex:none}.acc .h-btn{flex:1 0 auto}
   .cab .no-m{display:none}
   .h-paleta{top:8px;max-height:calc(100dvh - 16px)}.pal-l .h-fila{height:44px}.pal-l .h-fila>.h-tecl{display:none}.pal-l .h-fila>.otra{display:none!important}.h-paleta input{height:52px;font-size:16px}
-  .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:12px;transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
+  .bandeja .asa{height:38px;padding:0 14px}.pal-s .h-btn-0{width:40px;height:40px}.pal-s{padding-top:2px}.bandeja:not(.abierta){left:calc(12px + var(--voz,0px));transform:none}.pz .qt{opacity:1;width:36px;height:36px;right:-2px;top:-2px;padding:10px;background:none;filter:drop-shadow(0 0 2px #000)}
 }
 `);
 
@@ -1403,6 +1404,10 @@ export function palette({ things = null, query = '', form = null, into = null, o
   const { panel } = box;
   const input = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'lista' }); input.value = query;
   const head = el('div.pal-s'); const listing = el('div.pal-l', { id: 'lista', role: 'listbox' });
+  // Hold Ctrl K, or the microphone, and talk: the same actions, said aloud (voice.js).
+  let talking = false; const hold = async () => { if (talking || isOff('talk')) return; talking = true; let up = false; const lift = (e) => { if (['k', 'control', 'meta'].includes(e.key?.toLowerCase())) up = true; }; addEventListener('keyup', lift, true); const things = on; try { if (!(await canListen())) return; const v = await voice(); if (up) return; box.close(); v.talk({ hold: true, things }); } catch (error) { complain(error); } finally { talking = false; removeEventListener('keyup', lift, true); } };
+  const micro = el('button.h-btn.h-btn-0.h-btn-i.micro', { type: 'button', hidden: true, 'data-hoard-talk': 'on', 'aria-label': t('talk'), title: t('talk') }, icon('mic')); const field = el('div.pal-e', null, input, micro);
+  canListen().then(async (can) => { if (!can) return; const v = await voice(); micro.hidden = false; v.holds(micro, { start: (held) => { const things = on; if (pal) box.close(); v.talk({ hold: held, things }); }, end: () => v.talking()?.release(), cancel: () => v.talking()?.cancel() }); }).catch(() => {});
   const lead = () => on.find((x) => x.uri || x.path || x.url || x.text);
   const header = () => {
     input.placeholder = title || (on.length ? t('placeholder') : t('placeholderAll')); input.setAttribute('aria-label', input.placeholder); head.hidden = !on.length; if (!on.length) return;
@@ -1504,7 +1509,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
   }
   input.addEventListener('input', () => { moved = stepped = false; found = found.filter(() => false); plans = []; render(); clearTimeout(timer); timer = setTimeout(later, 80); });
   box.key = (e) => {
-    const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); box.close(); return; } if (asking || e.isComposing) return;
+    const key = e.key.toLowerCase(); if ((e.ctrlKey || e.metaKey) && key === 'k') { e.preventDefault(); if (!e.repeat) box.close(); else if (!input.value && !asking) hold(); return; } if (asking || e.isComposing) return;
     if (key === 'arrowdown' || key === 'arrowup') { e.preventDefault(); moved = stepped = true; if (rows.length) active = (active + (key === 'arrowdown' ? 1 : -1) + rows.length) % rows.length; marker(); }
     else if (key === 'tab') { e.preventDefault(); const starts = rows.map((r, i) => (i === 0 || groupOf(rows[i - 1]) !== groupOf(r) ? i : -1)).filter((i) => i >= 0); if (!starts.length) return; const now = starts.filter((i) => i <= active).length - 1; active = starts[(now + (e.shiftKey ? -1 : 1) + starts.length) % starts.length]; moved = true; marker(); }
     else if (key === 'enter') { e.preventDefault(); pick(active, e.shiftKey); }
@@ -1513,7 +1518,7 @@ export function palette({ things = null, query = '', form = null, into = null, o
     else if (e.target !== input && key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) input.focus();
   };
   box.escape = () => { if (asking && !form) { back(); return true; } return false; };
-  panel.append(head, input, listing); header(); render(); input.focus(); input.select();
+  panel.append(head, field, listing); header(); render(); input.focus(); input.select();
   pal = { close: box.close, input };
   if (form) { showForm(form); return pal; }
   if (only) return pal;
@@ -1778,8 +1783,20 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 // ------------------------------------------------------------------------------------------------------------ start
 
 /** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
-export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert };
-const api = { version: VERSION, preview, palette, tray, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
+/** Hold and talk (voice.js), loaded the first time it is needed; on a phone, at the start: there is no Ctrl K there. */
+const voice = () => import('./voice.js');
+const canListen = async () => { if (!navigator.mediaDevices?.getUserMedia || isOff('talk')) return false; const s = await cached('talk', 60000, () => ask('/api/talk')).catch(() => null);
+  try { if (s) localStorage.setItem('hoard-voice.can', s.listen?.ready ? '1' : '0'); else return localStorage.getItem('hoard-voice.can') === '1'; } catch { /* private mode */ } return Boolean(s?.listen?.ready); };   // without a connection, what it said last: the sound waits
+const dictate = (input, options) => { const held = voice().then((v) => v.dictate(input, options)); const done = held.then((h) => h.done); done.catch(() => {}); return { stop: () => held.then((h) => h.stop()), cancel: () => { held.then((h) => h.cancel(), () => {}); }, done }; };
+doc.addEventListener('pointerdown', (e) => {
+  const key = e.target instanceof Element && !e.button && e.target.closest('[data-hoard-talk]'); if (!key || key.dataset.hoardTalk === 'on') return; e.preventDefault(); key.dataset.hoardTalk = 'on';
+  let up = false; const lift = () => { up = true; }; addEventListener('pointerup', lift, { once: true });                 // the first press loads the code; from then on the button talks by itself
+  voice().then((v) => { v.wire(key); removeEventListener('pointerup', lift); const now = v.talk({ hold: !up }); if (!up) addEventListener('pointerup', () => now.release(), { once: true }); }, complain);
+}, true);
+/** A style of its own for a module that draws in our layer. */
+const dress = (css) => { layer(); const sheets = host.shadowRoot.adoptedStyleSheets; if (!sheets.includes(css)) host.shadowRoot.adoptedStyleSheets = [...sheets, css]; };
+export const kit = { el, icon, ask, moving, lang, both, shade, windowed, reduced, clock, bars, loadMesh, readMesh, Scene, appName, loadNames, mark, openThing, convert, layer, dress, above, actionRows, openApp, follow: (id, title) => remember(id, title), canListen, info: () => info, hub: () => info.hub };
+const api = { version: VERSION, preview, palette, tray, talk: (options) => voice().then((v) => v.talk(options)), handsFree: (on) => voice().then((v) => v.handsFree(on)), dictate, canDictate: canListen, convert, begin, ask: askFaustus, tonight, listen, provide, toast, paint, ratio, compare: compareWindow, selected, openThing, dragData, previewOf, ready, info: () => ({ ...info }), close: () => [...windows].reverse().forEach((w) => w.close()) };
 for (const [key, value] of Object.entries(api)) if (!(key in g)) g[key] = value;
 export { el, icon, windowed, ask, both, lang, appName, toneOf, when, typeName, markdown, loadNames };      // for the other modules of the family (embed.js)
 /** «This is wrong»: faults-watch.js listens to F8 and loads faults.js. */
@@ -1789,6 +1806,7 @@ export default g;
 async function start() {
   await Promise.all([ready, styled]); if (g.off === true || root.dataset.hoardGestures === 'off') return;
   layer(); dispatch('hoard-gestures', { version: VERSION });
+  if (coarse() && !nested && !isOff('talk')) setTimeout(() => voice().then((v) => v.edge()).catch(() => {}), 600);
   for (const job of running()) if (Date.now() - job.at < 6 * 36e5) follow(job.id, job.title); else store.set('jobs', running().filter((x) => x.id !== job.id));
   if (isOff('tray')) return; tray.refresh();
   addEventListener('focus', () => tray.refresh()); doc.addEventListener('visibilitychange', () => { if (!doc.hidden) tray.refresh(); });

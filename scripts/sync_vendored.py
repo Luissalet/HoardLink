@@ -88,6 +88,8 @@ COPIED_JS = {
     "faults-watch.js": "ui/faults-watch.js",
     "player.js": "ui/player.js",                                 # <hoard-player>: long listening
     "embed.js": "ui/embed.js",
+    "voice.js": "ui/voice.js",                                   # hold and talk
+    "voice-mic.js": "ui/voice-mic.js",                           # its part in the audio thread
     "hoard-theme.css": "ui/hoard-theme.css",
     "fonts/radio-canada.woff2": "ui/fonts/radio-canada.woff2",
     "fonts/literata.woff2": "ui/fonts/literata.woff2",
@@ -136,6 +138,10 @@ JS_COMPANIONS = {
     "ui/offline.js": ("offline.js", "fam-offline.js", "fam_offline.py"),
     "ui/compare.js": GESTURES,
     "ui/compare-view.js": GESTURES,
+    "ui/voice.js": GESTURES,
+    "ui/voice-mic.js": GESTURES,
+    "voice.js": GESTURES,
+    "voice-mic.js": GESTURES,
     "compare.js": GESTURES,
     "compare-view.js": GESTURES,
     "fam_compare.py": GESTURES,
