@@ -188,8 +188,14 @@ export async function pick({ type = 'character', reads = null, title = null, pro
     const take = async () => {
       if (!chosen) return; go.disabled = true;
       const moment = card.querySelector('select')?.value || ''; const uri = chosen.uri + (moment ? '#at:' + moment : ''); let data = null;
-      try { data = await ask(`/api/things/material?uri=${q(uri)}&type=${chosen.type}/json,data/json`); } catch (error) { said(error); go.disabled = false; return; }
-      const stage = chosen.stages.find((s) => s.at === moment); const json = data.json || {};
+      const stage = chosen.stages.find((s) => s.at === moment);
+      try { data = await ask(`/api/things/material?uri=${q(uri)}&type=${chosen.type}/json,data/json`); } catch (error) {
+        // their app is closed: what the Hub remembers of them is the same card, without the picture
+        const values = moment ? await ask('/api/world?uri=' + q(chosen.uri)).then((got) => got.thing.stages.find((s) => s.at === moment)?.values, () => null) : chosen.values;
+        if (!values) { said(error); go.disabled = false; return; }
+        data = { json: { name: chosen.title, uri: chosen.uri, project: chosen.project?.title, at: stage ? { id: stage.at, label: stage.label, order: stage.order } : null, traits: Object.fromEntries(Object.entries(values).map(([part, said_]) => [part, { values: said_ }])) } };
+      }
+      const json = data.json || {};
       result = { uri, name: chosen.title, at: json.at || (stage && { id: stage.at, label: stage.label, order: stage.order }) || null, card: json, prompt: promptOf(json.traits || chosen.values, reads), thing: chosen };
       box.close();
     };

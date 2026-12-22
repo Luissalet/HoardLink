@@ -116,6 +116,18 @@ def test_choose_somebody_and_make_again_what_was_left_behind(family, tmp_path, p
         page.wait_for_function("window.found")
         found = page.evaluate("window.found")
         assert found["uri"] == "hoard://book/character/2#at:start" and found["prompt"] == "Barba: de una semana" and found["at"]["id"] == "start"
+        # their app is closed by now: what is known of them is enough
+        book.down()
+        page.evaluate("() => { window.found = null; hoardWorld.pick({ reads: ['look'] }).then((v) => { window.found = v; }); }")
+        window.get_by_role("searchbox").fill("teo")
+        window.get_by_text("de una semana").wait_for()
+        expect(window.locator("[role=option]")).to_have_count(1)
+        window.get_by_role("combobox").select_option("start")
+        window.get_by_text("en la ceja izquierda").wait_for(state="detached")
+        window.get_by_role("button", name="Elegir").click()
+        page.wait_for_function("window.found")
+        found = page.evaluate("window.found")
+        assert found["card"]["name"] == "Teo Ansúrez" and found["card"]["traits"]["look"]["values"] == {"Barba": "de una semana"} and found["prompt"] == "Barba: de una semana"
         page.set_viewport_size({"width": 390, "height": 844})
         page.evaluate("() => { hoardWorld.pick(); }")
         window.get_by_text("negro, largo").wait_for()
