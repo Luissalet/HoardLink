@@ -168,6 +168,10 @@ occlusion tracking: a window launched by a background process is not given
 the foreground, and with occlusion tracking on it was treated as hidden and
 never painted (a blank window with only the caption buttons).
 
+The window of the Hub opens before the Hub answers, starts it and says so. Closed, it
+goes on next to the clock. It also draws the palette that works in any program, the tray
+at the edge of the screen and the list of what waits: [outside](facets/outside.md).
+
 An older Hub window can still read conversations and show pending decisions.
 The notice above the page title scrolls with the page. Close that window and
 reopen the Hub to restore writes.
