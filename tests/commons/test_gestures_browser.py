@@ -244,3 +244,15 @@ def test_the_palette_takes_what_comes_while_it_is_open(world):
     page.evaluate("u => pal.take([{uri: u}])", ROWS[0][0])
     page.locator("hoard-gestures [role=option]", has_text="Presentación").wait_for()
     assert page.evaluate("pal.input.value") == "pre" and page.evaluate("pal.things().length") == 1
+def test_the_palette_goes_to_its_ends_with_control_home_and_end(world):
+    page = world.page
+    page.click("li >> nth=2")
+    page.keyboard.press("Control+k")
+    page.locator("hoard-gestures [role=option]").nth(1).wait_for()
+    where = """() => { const o = [...document.querySelector('hoard-gestures').shadowRoot.querySelectorAll('[role=option]')];
+        return [o.findIndex(x => x.getAttribute('aria-selected') === 'true'), o.length]; }"""
+    page.keyboard.press("Control+End")
+    at, total = page.evaluate(where)
+    assert total > 1 and at == total - 1
+    page.keyboard.press("Control+Home")
+    assert page.evaluate(where)[0] == 0
