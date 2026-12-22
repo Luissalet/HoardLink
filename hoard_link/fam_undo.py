@@ -32,16 +32,18 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Sequence
+from urllib.parse import parse_qsl
 from urllib.parse import quote as _quote
 
 from . import agent_journal, family
 from .agentkit import AppError
 from .atomic import write_bytes_atomic
-from .fam_proposals import (AFTER, DISCARDED, KEPT, MISSING, STORE_FILE, _around, _dump, _index_of, _load, _parse, _set_steps, _splice, _stays, diff, join_path, locate, make_anchor, place_in, same, sentences, split_path, text_steps, walk)
+from .fam_proposals import (AFTER, DISCARDED, KEPT, MISSING, STORE_FILE, _around, _dump, _index_of, _load, _parse, _plain, _set_steps, _splice, _stays, diff, join_path, locate, make_anchor, place_in, same, sentences, split_path, text_steps, walk)
 from .ids import id_time, is_ulid, new_ulid
 
 log = logging.getLogger("hoard_link.undo")
 
+ROUTE = "/api/agent/changes"
 FOLDER = "agent_changes"           # the steps of a line that is too long for the journal
 MAX_INLINE = 96 * 1024
 MAX_STEPS = 4000
@@ -781,6 +783,33 @@ class Changes:
         family.record_write(row)
         return row
 
+    def around(self, name: str, arguments: Mapping[str, Any], run: Callable[[], Any], *, agent: str = "", session: str = "", reason: str = "",
+               read_only: bool = False, uris: Iterable[str] = ()) -> Any:
+        """What an agent's call goes through in an app with its own server: ``run()``, with its line written afterwards. The
+        record never fails a call."""
+        given = _plain(dict(arguments or {}))
+        if read_only:
+            self.looked(name, given, session or agent)
+            return run()
+        t0, watch, result, problem = time.monotonic(), None, None, None
+        try:
+            watch = self.begin(name, given, session=session or agent, uris=uris)
+        except Exception:  # noqa: BLE001 - its line will say that it was not seen
+            log.warning("what %s may touch could not be read", name, exc_info=True)
+        try:
+            result = run()
+            return result
+        except Exception as error:
+            problem = error
+            raise
+        finally:
+            try:
+                self.note(watch, name, given, result, agent=agent, session=session, reason=reason, ok=problem is None, error=str(problem or ""),
+                          ms=int((time.monotonic() - t0) * 1000))
+            except Exception:  # noqa: BLE001
+                self.drop(watch)
+                log.exception("the changes of %s could not be recorded", name)
+
     def append(self, row: Mapping[str, Any]) -> dict[str, Any]:
         stored = self.journal.append({"ts": round(self.clock(), 3), **row})
         self._written += 1
@@ -1392,6 +1421,21 @@ def answer(engine: Changes, verb: str, asked: Mapping[str, Any]) -> tuple[dict[s
         return {"ok": False, "error": str(error), "code": "invalid_arguments"}, 400
 
 
+def serve(engine: Changes, method: str, path: str, query: str = "", raw: bytes = b"") -> Optional[tuple[dict[str, Any], int]]:
+    """Those routes for an app with its own server: ``(body, status)``, or None when the path is not one of them. The app looks
+    at its token before it answers."""
+    verb = path[len(ROUTE):].strip("/") if path == ROUTE or path.startswith(ROUTE + "/") else None
+    if verb is None or (method, verb) not in (("GET", ""), ("POST", "plan"), ("POST", "apply")):
+        return None
+    if not verb:
+        return answer(engine, "list", dict(parse_qsl(query)))
+    try:
+        asked = json.loads(raw or b"{}")
+    except ValueError:
+        asked = None
+    return answer(engine, verb, asked) if isinstance(asked, Mapping) else ({"ok": False, "error": "Not JSON.", "code": "invalid_arguments"}, 400)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # small pieces
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1594,5 +1638,5 @@ def _digest_of(items: Sequence[_Item], live: Mapping[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:20]
 
 
-__all__ = ["Changes", "answer", "FOLDER", "fold", "kept_rows", "read_folder", "whole_steps", "steps_between", "take_back", "merge_words", "overlap", "matches",
+__all__ = ["Changes", "answer", "serve", "ROUTE", "FOLDER", "fold", "kept_rows", "read_folder", "whole_steps", "steps_between", "take_back", "merge_words", "overlap", "matches",
            "public_line", "public_step", "shown", "undoable"]

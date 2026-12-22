@@ -218,6 +218,24 @@ def test_when_a_thing_was_made_tells_who_made_it_and_what_is_near_is_read_before
     assert [s["path"] for s in w.e.one(one)["change"]["steps"]] == ["slides/b/title"]               # the call names a slide, and the deck was near
 
 
+def test_an_app_with_its_own_server_records_and_serves(w):
+    who = {"agent": "cursor", "session": "run-9", "reason": "porque sí"}
+    run = lambda tool, **args: w.e.around(tool, args, lambda: call_tool(w.listed, w.app, tool, args, cap=False), read_only=tool == "deck_get", **who)  # noqa: E731
+    assert run("deck_get", deck_id=D1)["title"] == "Trimestre" and w.e.lines() == []
+    assert run("slide_update", slide_id="b", title="Uno") == {"slide_id": "b"}
+    with pytest.raises(AppError):
+        run("slide_update", slide_id="b", title="")
+    assert [(r["tool"], r["ok"], r["session"]) for r in w.e.rows()] == [("slide_update", True, "run-9"), ("slide_update", False, "run-9")]
+    ask = lambda method, path, query="", body=None: fu.serve(w.e, method, "/api/agent/changes" + path, query, b"" if body is None else json.dumps(body).encode())  # noqa: E731
+    listed, status = ask("GET", "", "session=run-9")
+    assert status == 200 and [c["undo"] for c in listed["changes"]] == ["yes"]
+    select = {"session": "run-9"}
+    plan, _ = ask("POST", "/plan", body={"select": select})
+    done, status = ask("POST", "/apply", body={"op": "x", "select": select, "digest": plan["digest"]})
+    assert status == 200 and done["complete"] and w.slide("b")["title"] == "Ventas"
+    assert ask("POST", "/plan", body=[1])[1] == 400 and ask("GET", "/plan") is None and fu.serve(w.e, "GET", "/api/agent/changesets") is None
+
+
 def test_only_a_part_of_a_write(w):
     one = w.write("slide_update", slide_id="b", title="Otro título", notes=NOTES.replace("12 %", "9 %"))
     steps = w.e.one(one)["change"]["steps"]

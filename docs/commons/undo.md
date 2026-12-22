@@ -54,6 +54,11 @@ record, list and undo. Worth adding:
 Routes, with the app's token: `GET /api/agent/changes`, `POST /api/agent/changes/plan {select, choices}`,
 `POST /api/agent/changes/apply {op, select, choices, digest}`. The Hub is the one that calls them.
 
+A Python app with its own server (neither the agent router nor FastAPI) does two things: it runs each call through
+`proposals.changes.around(name, arguments, run, agent=…, session=…, reason=…, read_only=…)`, and answers
+`fam_undo.serve(proposals.changes, method, path, query, raw)` after looking at its token. Without the routes the Hub lists what
+its agents did and says that the app is too old to undo it.
+
 An app whose `DATA_DIR` is not the folder with `agent_journal.jsonl` and `proposals.db` says where they are, from there, in
 `x-family.record_dir` (Writer: `".."`).
 
