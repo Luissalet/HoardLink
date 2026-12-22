@@ -403,7 +403,7 @@ class Runner:
         for entry in run["steps"]:
             said = {x: words.step(entry["step"], x) for x in ("es", "en")}
             row = {"id": entry["id"], "do": entry["do"], "state": entry["state"], "app": said["es"]["app"], "es": said["es"]["text"], "en": said["en"]["text"]}
-            for key in ("error", "held", "conversion", "note"):
+            for key in ("error", "held", "conversion", "note", "order"):
                 if entry.get(key):
                     row[key] = entry[key]
             if entry.get("started") and entry.get("finished"):
@@ -737,6 +737,30 @@ class Runner:
         res = night._json("POST", "/queue", body)
         if not res.get("ok"):
             raise Failed(str(res.get("error") or "Faustus no contesta"), code=str(res.get("code") or ""))
+        return None
+
+    @staticmethod
+    def as_things(held: Optional[dict[str, Any]]) -> list[Any]:
+        """What is in hand as the orders take it."""
+        if not held:
+            return []
+        if held.get("uri"):
+            return [held["uri"]]
+        found = {k: held[k] for k in ("path", "url", "text") if held.get(k)}
+        return [{**found, "title": held.get("title") or ""}] if found else []
+
+    def _do_order(self, run: dict[str, Any], entry: dict[str, Any], step: dict[str, Any]) -> Any:
+        orders = self.hub.facet("orders")
+        if orders is None:
+            raise Failed("Los encargos no están disponibles", "Orders are not available")
+        words = str(actions.render(step.get("text") or "", self.context(run)))
+        res = orders.begin({"words": words, "things": self.as_things(run.get("held")), "lang": self.facet.lang(), "title": run["name"][self.facet.lang()]}, by=f"shortcut:{run['shortcut']}")
+        if not res.get("ok"):
+            raise Failed(str(res.get("error") or "No se pudo encargar / It could not be ordered"), code=str(res.get("reason") or ""))
+        made = res["order"] if isinstance(res.get("order"), dict) else res
+        n = len([p for p in made.get("pieces") or [] if not p.get("implicit")])
+        entry["order"] = str(made.get("id") or "")
+        entry["note"] = {"es": f"{n} {'pieza' if n == 1 else 'piezas'} en marcha", "en": f"{n} {'piece' if n == 1 else 'pieces'} under way"}
         return None
 
     def _do_procedure(self, run: dict[str, Any], entry: dict[str, Any], step: dict[str, Any]) -> Any:

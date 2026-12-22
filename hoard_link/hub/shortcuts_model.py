@@ -38,7 +38,7 @@ from . import actions, jobs
 from .shortcuts_names import DATA_WORDS, TOOL_WORDS, kept_name, named
 
 TRIGGERS = ("thing", "event", "time", "button")
-OWN_STEPS = ("make", "write", "if", "notify", "faustus", "procedure", "save", "place", "tray", "open")
+OWN_STEPS = ("make", "write", "if", "notify", "faustus", "procedure", "order", "save", "place", "tray", "open")
 STEP_KINDS = OWN_STEPS + actions.KINDS
 OPS = ("is", "not", "contains", "lacks", "over", "under", "exists")
 PLACES = ("home", "palette", "phone")
@@ -91,13 +91,22 @@ EVENTS: dict[str, tuple[str, str]] = {
     "night.ready": ("acabe el turno de noche", "the night turn ends"),
     "night.piece.ready": ("Faustus acabe algo que le encargaste", "Faustus finishes something you ordered"),
     "digest.item": ("algo entre en el resumen del día", "something goes into the digest of the day"),
+    "order.done": ("acabe un encargo", "an order ends"),
+    "order.piece.ready": ("esté lista una pieza de un encargo", "a piece of an order is ready"),
+    "order.piece.stopped": ("se pare una pieza de un encargo", "a piece of an order stops"),
+    "capture.placed": ("se guarde en su sitio algo que has capturado", "something you captured reaches its place"),
+    "capture.waiting": ("algo que has capturado espere un sitio", "something you captured waits for a place"),
+    "world.changed": ("cambie algo de tu mundo", "something in your world changes"),
+    "fault.reported": ("señales un fallo de una app", "you point at something wrong in an app"),
+    "chat.received": ("llegue un mensaje de un chat", "a chat message arrives"),
     "agora.task.added": ("se cree una tarea en el Ágora", "a task is added to the Agora"),
     "agora.task.done": ("se termine una tarea del Ágora", "a task of the Agora is finished"),
     "agora.task.claimed": ("alguien coja una tarea del Ágora", "someone takes a task of the Agora"),
 }
 #: Machinery nobody would start a shortcut from; it can still be typed by its name.
 QUIET_EVENTS = ("trace.", "hub.call", "agent.call", "web.", "hub.lease.", "hub.lane.", "agora.usage.", "agora.agent.", "hub.rule.", "hub.job.",
-                "shortcut.", "hub.link.", "hub.keepalive.", "refs.", "tray.", "hub.calls.", "hub.repos.scan", "hub.manifest.", "faustus.turn.")
+                "shortcut.", "hub.link.", "hub.keepalive.", "refs.", "tray.", "hub.calls.", "hub.repos.scan", "hub.manifest.", "faustus.turn.", "things.changed", "waiting.", "desk.", "faults.changed", "comeback.", "matters.", "hub.agenda.", "hub.summary.", "hub.fleet.", "hub.workshop.",
+                "changes.", "talk.", "order.started", "order.changed", "order.piece.started", "embeds.", "outside.", "model.")
 
 DAY_NAMES = {"es": ("lunes", "martes", "miércoles", "jueves", "viernes", "sábados", "domingos"),
              "en": ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")}
@@ -265,7 +274,7 @@ def problems(doc: dict[str, Any], *, make: Optional[Callable[[dict[str, Any]], O
                     out.append(_problem(sid, said["es"], said["en"]))
         elif do == "if" and not step.get("all"):
             out.append(_problem(sid, "Pon la condición", "Set the condition"))
-        elif do in ("write", "faustus") and not str(step.get("text") or "").strip():
+        elif do in ("write", "faustus", "order") and not str(step.get("text") or "").strip():
             out.append(_problem(sid, "Di qué tiene que hacer", "Say what it has to do"))
         elif do == "procedure" and not step.get("procedure"):
             out.append(_problem(sid, "Elige el procedimiento", "Choose the procedure"))
@@ -578,6 +587,8 @@ class Words:
             tonight = step.get("at") == "tonight"
             lead = ("Se lo deja a Faustus para esta noche: " if tonight else "Se lo encarga a Faustus: ") if es else ("Leaves it to Faustus for tonight: " if tonight else "Asks Faustus: ")
             return {"text": lead + _short(self._text(step.get("text"), lang)), "app": "faustus"}
+        if do == "order":
+            return {"text": ("Encarga: " if es else "Orders: ") + _short(self._text(step.get("text"), lang)), "app": ""}
         if do == "procedure":
             name = step.get("title") or step.get("procedure") or "…"
             return {"text": f"Ejecuta «{name}»" if es else f"Runs “{name}”", "app": "faustus"}

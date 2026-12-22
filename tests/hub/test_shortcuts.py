@@ -439,3 +439,25 @@ def test_a_button_is_found_by_what_it_does_and_a_sentence_is_kept_switched_off(f
     kept = sc.write("cuando entre un artículo, haz una presentación con el texto", "es", model=False, keep=True)
     assert kept["saved"]["on"] is False and kept["url"].endswith("/#hub/shortcuts?id=" + kept["saved"]["id"])
 
+
+def test_a_step_orders_several_pieces_and_shows_them_before(family):
+    add, new_hub = family
+    reader = add("reader", READER)
+    _slides(add), add("podcast", PODCAST)
+    reader.put("article", "a1", "El cobre", "Texto del cobre")
+    hub = new_hub()
+    hub.facet("materials").refresh_all()
+    sc = hub.facet("shortcuts")
+    sc.runner.start()
+    doc = sc.reader.write("cuando entre un artículo, encárgame una presentación y un audio, y avísame", "es", model=False)["doc"]
+    assert [s["do"] for s in doc["steps"]] == ["order", "notify"] and doc["steps"][0]["text"] == "una presentación y un audio"
+    seen = sc.look.preview(doc)["steps"][0]["pieces"]
+    assert {p["type"] for p in seen} == {"deck", "audio"}
+    kept = sc.save({**doc, "result": "propose"})["shortcut"]
+    waits = _run(hub, sc.run({"id": kept["id"], "latest": True})["run"]["id"], "waiting")
+    assert not hub.facet("orders").live()
+    sc.decide({"run": waits["id"], "decision": "keep"})
+    done = _run(hub, waits["id"])
+    order = hub.facet("orders").order(done["steps"][0]["order"])
+    assert order and len(order["pieces"]) >= 2
+

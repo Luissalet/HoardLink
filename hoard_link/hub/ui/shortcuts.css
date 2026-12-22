@@ -130,6 +130,8 @@
 .at-dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 10px;font-size:var(--hoard-f1);line-height:20px;width:100%}
 .at-dl dt{color:var(--hoard-tinta-3)}.at-dl dd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
+#sys .at-pzs{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px 16px;line-height:26px}.at-pzs li{display:flex;align-items:center;gap:7px}.at-pzs .ic{color:var(--hoard-tinta-3)}
+
 /* the past, the history */
 .at-habria{display:flex;flex-direction:column;gap:8px;align-items:flex-start;padding:12px 14px 10px}
 #sys .at-habria>b{font-size:var(--hoard-f3);line-height:21px;font-weight:600;text-wrap:balance}

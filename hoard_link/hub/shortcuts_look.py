@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import time
 from datetime import datetime, timedelta
@@ -23,6 +24,7 @@ from .shortcuts_model import EVENTS, QUIET_EVENTS, a_an, both, data_word, first_
 from .shortcuts_names import DATA_WORDS
 from .shortcuts_run import view_of
 
+logger = logging.getLogger("hoard_hub.shortcuts")
 _COLUMNS = ("uri", "app", "kind", "type", "title", "summary", "updated", "created", "revision", "project_uri", "project_title", "formats")
 PEEK = 1600
 #: Ready-made requests for a text by the language model.
@@ -329,6 +331,8 @@ class Looker:
                 row.update(how="live", says={"title": str(actions.render(step.get("title") or "", ctx)) or (held or {}).get("title") or both(doc["name"])["es"], "body": str(actions.render(step.get("body") or "", ctx))})
             elif do == "save":
                 row.update(how="live", says={"title": os.path.join(str(actions.render(step.get("folder") or "", ctx)), str((held or {}).get("name") or (held or {}).get("title") or "")), "body": ""})
+            elif do == "order":
+                row.update(how="live", pieces=self._pieces(str(actions.render(step.get("text") or "", ctx)), held))
             elif do in ("faustus", "procedure"):
                 row.update(how="live" if do == "faustus" else "try", says={"title": str(actions.render(step.get("text") or step.get("title") or "", ctx)), "body": ""})
                 if do == "procedure":
@@ -348,6 +352,19 @@ class Looker:
             row["same"] = held is before
             out["steps"].append(row)
         return out
+
+    def _pieces(self, text: str, held: Optional[dict[str, Any]]) -> list[dict[str, Any]]:
+        """What an order would make, without starting it."""
+        orders = self.hub.facet("orders")
+        if orders is None or not text.strip():
+            return []
+        try:
+            plan = orders.plan({"words": text, "things": self.facet.runner.as_things(held) if held and not held.get("ghost") else []})
+        except Exception:  # noqa: BLE001 - the page goes on without it
+            logger.debug("the order was not planned", exc_info=True)
+            return []
+        return [{"name": p.get("name"), "type": p.get("type"), "title": p.get("title")} for p in plan.get("pieces") or [] if not p.get("implicit")] \
+            + [{"name": both(m.get("name") or m.get("words") or ""), "missing": True, "why": both(m.get("why"))} for m in plan.get("missing") or [] if isinstance(m, dict)]
 
     def _look_at_make(self, step: dict[str, Any], holder: Optional[Holder], held: Optional[dict[str, Any]], row: dict[str, Any]) -> tuple[Optional[Holder], Optional[dict[str, Any]]]:
         end = self.after(holder, step) if holder else None
@@ -581,6 +598,8 @@ class Looker:
                     rows.append(one("Ponerlo en un proyecto", "Put it in a project", {"do": "place", "project": ""}, "data"))
             rows.append(one("Guardar una copia en una carpeta", "Save a copy in a folder", {"do": "save", "folder": ""}, "save"))
         rows.append(one("Seguir solo si…", "Go on only if…", {"do": "if", "all": [{"field": "result.title" if holder is not None else "event.data.title", "op": "contains", "value": ""}]}, "search"))
+        if holder is not None and self.hub.facet("orders") is not None:
+            rows.append(one("Encargar varias piezas", "Order several pieces", {"do": "order", "text": ""}, "orders", ("Un retrato, su modelo 3D y una figura; cada una espera a que la conserves", "A portrait, its 3D model and a figure; each waits for you to keep it")))
         rows.append(one("Encargárselo a Faustus", "Leave it to Faustus", {"do": "faustus", "text": "", "at": "now"}, "faustus", ("Trabaja aparte y te lo enseña para conservar o descartar", "It works apart and shows it to you to keep or discard"), "faustus"))
         rows.append(one("Dejárselo a Faustus para esta noche", "Leave it to Faustus for tonight", {"do": "faustus", "text": "", "at": "tonight"}, "moon", app="faustus"))
         rows.append(one("Ejecutar un procedimiento de Faustus", "Run a procedure of Faustus", {"do": "procedure", "procedure": "", "inputs": {}}, "play", app="faustus"))

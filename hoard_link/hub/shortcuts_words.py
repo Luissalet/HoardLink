@@ -131,6 +131,11 @@ class Reader:
         head, rest = self._split(" ".join(_ASK_FIRST.sub(" ", plain).split()))
         self._when(head, rest, doc, quoted)
         clauses = [c for c in re.split(r"\s*(?:[,;.:]|\by (?:luego|despues|tambien|ademas)\b|\band (?:then|also)\b|\b(?:luego|despues|then)\b|\by\b|\band\b)\s*", rest) if c.strip()]
+        ordered = re.search(r"(?:^|[,;.:]|\by\b|\band\b)\s*(encarg\w*|order)\b\s*(.+)$", rest) if self.facet.hub.facet("orders") is not None else None
+        if ordered:                                                      # «encárgame su retrato, un modelo 3D y una figura»: the pieces go together
+            told = re.search(r"[,;.]?\s*(?:\by\b|\band\b|,)\s*(?:que )?(?:me )?(avis\w*|tell me|let me know)[^,]*$", ordered[2])
+            words = ordered[2][:told.start()] if told else ordered[2]
+            clauses = [c for c in clauses if rest.find(c) < ordered.start(1)] + ([told[1]] if told else [])
         for clause in clauses:
             raw = clause
             clause = " ".join(re.sub(r"\b(pero|but|por favor|please|que)\b", " ", clause).split())
@@ -146,6 +151,8 @@ class Reader:
                 continue
             step["id"] = f"s{len(doc['steps']) + 1}"
             doc["steps"].append(step)
+        if ordered and words.strip():
+            doc["steps"].append({"do": "order", "text": self._own_words(words.strip(" ,.;"), text, False), "id": f"s{len(doc['steps']) + 1}"})
         self._order(doc)
         doc["name"] = self._name(doc, lang)
         return {"doc": doc, "missing": missing}
@@ -500,7 +507,7 @@ Shape: {{"name": short name in {'Spanish' if lang == 'es' else 'English'},
  "with": null | {{"from":"things","app":..,"kind":..,"since":"last"|"1d"|"7d"|"30d","as":"each"|"together","limit":10}} (for time and event) | {{"from":"selected","type":material type or "app","kind"}} (a button used on a thing),
  "only": [{{"field":"thing.title"|"thing.summary"|"event.data.<name>","op":"contains"|"lacks"|"is"|"over"|"under","value":..}}],
  "steps": [{{"do":"make","chain":[ids of CAN DO, in order],"export":"document/pdf" only to save as a format}} | {{"do":"make","chain":[one id with +],"into":{{"latest":"app/kind"}}}} | {{"do":"write","text":what the language model has to write from it}} |
-   {{"do":"notify","title":"${{result.title}}"}} | {{"do":"tray"}} | {{"do":"open"}} | {{"do":"faustus","text":task,"at":"now"|"tonight"}} | {{"do":"hub","tool":"hub_mode_set","args":{{"mode":id}}}} | {{"do":"if","all":[conditions on result.title]}}],
+   {{"do":"notify","title":"${{result.title}}"}} | {{"do":"order","text":several pieces to make from it, in the person's words}} | {{"do":"tray"}} | {{"do":"open"}} | {{"do":"faustus","text":task,"at":"now"|"tonight"}} | {{"do":"hub","tool":"hub_mode_set","args":{{"mode":id}}}} | {{"do":"if","all":[conditions on result.title]}}],
  "result": "do", or "propose" when the person wants to be asked first,
  "missing": [parts of the request that nothing here can do, in the person's words]}}
 Each step takes what the previous one gives. Do not add steps that were not asked for. "today" or "this week" on a schedule is "since".
