@@ -754,9 +754,10 @@ async function readMesh(buffer, format) {
   return { parts, min, max, format };
 }
 const meshes = new Map();
+let landed = Promise.resolve();                                           // reading a model and drawing it for the first time takes a while: not during a journey
 const loadMesh = (b) => {
   if (!meshes.has(b.src)) {
-    meshes.set(b.src, fetch(b.src, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then((bytes) => readMesh(bytes, b.format)).catch((e) => { meshes.delete(b.src); throw e; }));
+    meshes.set(b.src, fetch(b.src, { credentials: 'same-origin' }).then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); }).then(async (bytes) => { await landed; return readMesh(bytes, b.format); }).catch((e) => { meshes.delete(b.src); throw e; }));
     if (meshes.size > 6) meshes.delete(meshes.keys().next().value);
   }
   return meshes.get(b.src);
@@ -899,8 +900,8 @@ function meshView(box, b, ready = () => {}) {
   canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up); canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); if (!scene) return; moving = true; scene.zoom = Math.max(0.3, Math.min(12, scene.zoom * Math.exp(-e.deltaY * 0.0012))); render(); rest(); }, { passive: false });
   const size = new ResizeObserver(fit); size.observe(canvas); canvas.shot = () => scene?.draw(14);      // for whoever copies it: a canvas like this one is blank a moment after it is drawn
-  loadMesh(b).then((mesh) => {
-    if (gone) return; scene = new Scene(canvas); scene.load(mesh); wait.remove(); box.append(lines);
+  loadMesh(b).then(async (mesh) => {
+    await landed; if (gone) return; scene = new Scene(canvas); scene.load(mesh); wait.remove(); box.append(lines);
     if (Array.isArray(b.view)) { [scene.yaw, scene.pitch] = b.view; scene.zoom = b.view[2] || 1; scene.pan = [b.view[3] || 0, b.view[4] || 0]; }      // the angle someone chose
     box.angle = () => [scene.yaw, scene.pitch, scene.zoom, ...scene.pan];
     const button = el('button.h-btn.cotas', { type: 'button', 'aria-pressed': String(showDims), onclick: () => { showDims = !showDims; store.set('dims', showDims); button.setAttribute('aria-pressed', String(showDims)); render(); } }, t('dims'));
@@ -1391,7 +1392,7 @@ export function preview(what, options = {}) {
     else if (key === 'enter' && !is('button,a')) { e.preventDefault(); if (!stop?.play?.()) leaveTo(() => openThing(thing), 'open')(); }
   };
   look = { close: box.close, show: (next, data, node) => { at = node || next.el || at; draw(next, data); }, get uri() { return thing.uri; }, next: () => go(1), previous: () => go(-1) };
-  loadNames(); draw(thing, answer); const mine = look; Promise.all([styled, moving]).then(() => { if (look === mine) arrive(); });
+  if (M && !M.still() && at) landed = new Promise((ok) => { setTimeout(ok, M.MOVE + 20); }); loadNames(); draw(thing, answer); const mine = look; Promise.all([styled, moving]).then(() => { if (look === mine) arrive(); });
   return look;
 }
 /** Little to see: it gets a smaller window. */

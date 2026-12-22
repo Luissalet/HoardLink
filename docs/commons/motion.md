@@ -35,6 +35,7 @@ theme and the gestures has all of it without writing anything.
 * **What repeats by itself.** Nothing breathes, floats or shimmers. The one mark that moves on its own, `.h-carga`, adds one mark a second.
 * **Behind**: a hidden page, or less motion asked for (`prefers-reduced-motion`), gets the change and nothing else. `still()` says so.
 * **Glass**: move what is under it or the whole panel, with `translate`, `scale` and `opacity`. Never its blur.
+* **From one section to another**, or a long page for another: a cut, with the key that slides. A passage would explain nothing.
 * **When in doubt.** A cut is better than a movement that explains nothing.
 
 ## What comes with the theme
@@ -60,6 +61,7 @@ working(button, save());                                        // down until th
 view(() => setDetail(id));                                      // one view for another, with View Transitions where there are
 ```
 
+* What is heavy waits for the journey to end: the look reads and draws a model 220 ms after it opens, under the picture that has travelled.
 * `flip` and `leave` measure before and after, so call them with the function that changes the page. In React, wrap the change in `flushSync`.
 * They use `translate`, `scale` and `opacity`, never `transform`: whatever place the page gives its elements stays.
 * `flip` takes `was: (node) => key` for what takes over from something else: the result of a job starts where the job was.
@@ -72,3 +74,5 @@ view(() => setDetail(id));                                      // one view for 
 
 Press things fast: Space twice, an arrow held down, A four times over four proposed changes. The last press has to win and none may be lost.
 `document.getAnimations().length` is 0 a second after you stop. Then look at it frame by frame, and take out what you doubt.
+With the Desk full (400 things, 1440 and 1920 at density 2, on a GPU) every movement stays at 60 frames a second and nothing is drawn at rest. Without a
+GPU the glass is what costs: `backdrop-filter` is the first thing to look at.
