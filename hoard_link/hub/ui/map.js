@@ -118,10 +118,15 @@ export function mount(root, opts = {}) {
     const rest = [...v.children[1].children].slice(1).map(n => n.textContent).join('. '), say = `${name}. ${off ? tr('Cerrada', 'Closed') : state === 'asleep' ? tr('En reposo', 'Asleep') : lit ? tr('Trabaja', 'Working') : tr('Abierta', 'Open')}.${waits ? tr(` Te esperan ${waits}.`, ` ${waits} wait for you.`) : ''} ${rest}`.replace(/\s+/g, ' ').trim();
     if (v._s !== say) { v._s = say; v.firstChild.setAttribute('aria-label', say); } shelf(id, v, p);
   }
+  /** How tall the name and each line of a window are: read once for each size of the page, never while painting. */
+  function lineOf() {
+    if (S.line?.far === S.far) return S.line; const b = stage.querySelector('.v-t b'), q = stage.querySelector('.v-t .q'); if (!b) return {name: 25, row: 16};
+    S.line = {far: S.far, name: b.offsetTop + b.offsetHeight, row: q?.offsetHeight || Math.round(b.offsetHeight * .92)}; return S.line;
+  }
   /** The last things of an app, on the sill of its window, at the shape each one has. */
   function shelf(id, v, p) {
     const past = S.at != null, had = past ? (p?.things || []).filter(t => t.t && t.t <= S.at) : p?.things || [], list = past ? [...time.made(id, S.at).filter(t => !had.some(h => h.u === t.u)), ...had].sort((a, b) => b.t - a.t).slice(0, 5) : had, r = small.matches ? null : S.to?.rects[id]; if (!r || S.focus === id && S.z > .5) return; if (!list.length) { if (v._k) { v._k = ''; v._u = new Set(); v.children[2].replaceChildren(); } return; }
-    const head = v.children[1].firstElementChild, says = v.children[1].lastElementChild, name = head ? head.offsetTop + head.offsetHeight : 25, tall = Math.round(Math.min(r.h - name - 18, r.h * .54, 190)); v.classList.toggle('llena', !!says && says !== head && says.offsetTop + says.offsetHeight + tall + 12 > r.h); const key = `${tall}|${Math.round(r.w / 8)}|${list.map(t => t.u + (t.v || '')).join('|')}`; if (tall < 26 || v._k === key) return;
+    const said = v.children[1].childElementCount - 1, {name, row: step} = lineOf(), tall = Math.round(Math.min(r.h - name - 18, r.h * .54, 190)); v.classList.toggle('llena', said > 0 && name + said * step + tall + 12 > r.h); const key = `${tall}|${Math.round(r.w / 8)}|${list.map(t => t.u + (t.v || '')).join('|')}`; if (tall < 26 || v._k === key) return;
     const was = v._u; v._k = key; v._u = new Set(list.map(t => t.u)); let x = 0; const keep = [];
     for (const t of list) {
       const k = ratioOf(t), h = Math.round(Math.min(tall * (k > 2 ? .62 : k < .95 ? 1 : .86), (r.w - 16) / k)), w = Math.round(h * k); if (keep.length && x + w > r.w - 16) continue; if (keep.length > 4) break;

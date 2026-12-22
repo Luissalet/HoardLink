@@ -48,7 +48,7 @@ export class Time {
     const d = this.day; if (!d || this.view.until != null) return; for (const m of moves) { if (m.st === 'start') continue; const bin = Math.floor(m.t / d.step) * d.step; if (!this.bins.has(bin)) this.bins.set(bin, []); const rows = this.bins.get(bin), a = machine(m.a), b = machine(m.b); let r = rows.find(x => x.k === m.k && x.a === a && x.b === b); if (!r) rows.push(r = {k: m.k, a, b, n: 0, s: 0, bad: 0, tok: 0}); r.n += m.n; r.s += m.d; r.bad += m.ok ? 0 : m.n; r.tok += m.tok || 0; this.active.add(a).add(b); if (['job', 'made', 'thing', 'power', 'wait', 'stall', 'move', 'gpu'].includes(m.k)) d.marks.push(m); this.fine?.push(m); }
     this.dirty = true;
   }
-  beat() { if (this.view.until == null && (this.dirty || !this.drawn || Date.now() - this.drawn > 20000)) { this.dirty = false; this.draw(); } if (this.S.at == null) this.stamp(); }
+  beat() { if (!this.run && (this.view.until == null && (this.dirty || !this.drawn || Date.now() - this.drawn > 20000))) { this.dirty = false; this.draw(); } if (this.S.at == null) this.stamp(); }
 
   // -- any moment of it ------------------------------------------------------------------------------------------------------------------------------
   /** What went on around a moment: while it plays, everything that went by in the last quarter of a second. */
