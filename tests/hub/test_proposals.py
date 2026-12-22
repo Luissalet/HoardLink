@@ -90,6 +90,20 @@ def test_only_some_of_a_change_and_the_files_proposed(family):
     assert http(hub.config.url + f"/api/proposals/asleep/blob/{file['$blob']}")[0] == 401
 
 
+def test_an_app_that_keeps_its_record_beside_its_data(family):
+    hub, _docs, _p, asleep, _live = family
+    app = hub.get("asleep")                                    # Writer: its data are its backups, one folder further in
+    app.data_dir, app.family = str(Path(app.data_dir) / "backups"), {**app.family, "record_dir": ".."}
+    pid = asleep.open("hoard://asleep/note/9", "Otra", changes=[{"path": "title", "after": "Despierta"}])["id"]
+    asleep.ready(pid)
+    file = asleep.add_blob(b"\x89PNG", name="p.png", mime="image/png")
+    page = ui_headers(hub)
+    assert [r["id"] for r in http(hub.config.url + "/api/proposals", headers=page)[1]["proposals"]] == [pid]
+    assert http(hub.config.url + f"/api/proposals/asleep/{pid}", headers=page)[1]["changes"][0]["after"] == "Despierta"
+    got = urllib.request.urlopen(urllib.request.Request(hub.config.url + f"/api/proposals/asleep/blob/{file['$blob']}?mime=image/png", headers=page))
+    assert got.read() == b"\x89PNG"
+
+
 def test_the_tools(family):
     from hoard_link.hub import facets, tools
 

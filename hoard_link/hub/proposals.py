@@ -24,6 +24,7 @@ from urllib.parse import unquote
 
 from ..atomic import write_text_atomic
 from ..fam_proposals import BLOBS, CLOSED, IDLE_READY_S, OPEN, PENDING, READY, STORE_FILE, WITHDRAWN, Proposals, _iso, _mime, _public
+from .changes_remote import record_folders
 from .facets import Facet, Reply, Request, deny_anonymous
 
 logger = logging.getLogger("hoard_hub.proposals")
@@ -163,8 +164,7 @@ class ProposalsFacet(Facet):
             return False
 
     def _store(self, app: Any) -> Optional[Path]:
-        path = Path(app.data_dir) / STORE_FILE if app is not None and app.data_dir else None
-        return path if path is not None and path.is_file() else None
+        return next((folder / STORE_FILE for folder in record_folders(app) if (folder / STORE_FILE).is_file()), None)
 
     def _local(self, path: Path) -> list[dict[str, Any]]:
         stat = path.stat()
@@ -341,8 +341,8 @@ class ProposalsFacet(Facet):
     def blob(self, app_id: str, sha: str, mime: Any = "") -> Any:
         """A proposed file, from the app's own folder: also when the app is stopped."""
         app = self.hub.get(app_id) if re.fullmatch(r"[0-9a-f]{64}", sha) else None
-        file = Path(app.data_dir) / BLOBS / sha if app is not None and app.data_dir else None
-        if file is None or not file.is_file():
+        file = next((folder / BLOBS / sha for folder in record_folders(app) if (folder / BLOBS / sha).is_file()), None)
+        if file is None:
             return {"ok": False, "status": 404, "code": "not_found", "error": "That file is no longer kept."}
         return Reply(body=file.read_bytes(), content_type=_mime(mime), headers={"Cache-Control": "private, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff",
                                                                                 "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox"})

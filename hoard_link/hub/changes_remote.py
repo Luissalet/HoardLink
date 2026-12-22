@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import sqlite3
 import threading
 import time
@@ -155,16 +156,18 @@ def asker(app: Any, timeout: float) -> Any:
     return ask
 
 
-def record_folder(app: Any) -> Optional[Path]:
-    """Where an app on this computer keeps its record: its data folder, or the one its manifest names from there
-    (``x-family.record_dir``: Writer declares its backups as its data, and the record is beside them). None: it has none yet."""
-    if not app.data_dir:
-        return None
+def record_folders(app: Any) -> list[Path]:
+    """Where an app on this computer may keep its record: its data folder, and the one its manifest names from there
+    (``x-family.record_dir``: Writer declares its backups as its data, and the record is beside them)."""
+    if app is None or not app.data_dir:
+        return []
     family = app.family if isinstance(app.family, dict) else {}
-    for folder in (Path(app.data_dir), *([Path(app.data_dir) / str(family["record_dir"])] if family.get("record_dir") else ())):
-        if (folder / JOURNAL_FILE).is_file() or (folder / STORE_FILE).is_file():
-            return folder
-    return None
+    return [Path(app.data_dir), *([Path(os.path.normpath(os.path.join(app.data_dir, str(family["record_dir"]))))] if family.get("record_dir") else ())]
+
+
+def record_folder(app: Any) -> Optional[Path]:
+    """The one that has it; None: it has none yet."""
+    return next((folder for folder in record_folders(app) if (folder / JOURNAL_FILE).is_file() or (folder / STORE_FILE).is_file()), None)
 
 
 class Remotes:
