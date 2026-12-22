@@ -123,9 +123,11 @@ def test_it_finds_what_was_hidden_in_the_stores_and_makes_nothing_up(family):
     names = ["adverbios fuera en la novela", "no añadir diapositivas", "no subir cantidades en recetas", "sin sombras"]
     w = world(7, names=names, proposals=260)
     family.play(w.edits)
-    assert family.taste.gather() > 200
-    assert family.taste.learn()["new"] >= 3
+    family.taste.gather()                                                   # some may have been read already, on its own: what counts is that all are in
+    assert family.taste.db.one("SELECT COUNT(DISTINCT app || '/' || proposal) AS n FROM cases")["n"] > 200
+    family.taste.learn()
     told = [p for p in family.taste.list()["preferences"] if p["state"] == "active"]
+    assert len(told) >= 3
     scopes = [(p["trait"], p["lean"], tuple(x for x in (p["app"], p["kind"], p["field"]) if x)) for p in told]
     for trait, lean, scope in scopes:
         assert any(made_up.matches(t, trait, lean, scope) or made_up.near(t, trait, lean, scope) for t in w.tastes), scopes
