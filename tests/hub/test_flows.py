@@ -139,6 +139,12 @@ def test_a_lost_answer_is_asked_back_and_never_guessed(tmp_path):
         kafka.app.stop()
 
 
+def test_an_answer_that_refuses_is_not_a_lost_one():
+    from hoard_link.hub.flows import never_arrived
+    assert all(never_arrived(f"HTTP {n}: the drawing has letters in it") for n in (400, 409, 413, 415, 422, 429))
+    assert not any(never_arrived(e) for e in ("HTTP 408: took too long", "HTTP 500: delivery outcome unknown", "delivery outcome unknown", "timed out after 422 seconds"))
+
+
 def test_bad_errands_are_refused():
     assert validate({"flow_id": "x", "steps": [{"id": "a", "app": "k", "tool": "t", "arguments": {"r": {"$result": "b"}}}]})[1]
     assert validate({"flow_id": "x", "steps": [{"id": "a", "app": "k", "tool": "t"}, {"id": "a", "app": "k", "tool": "t"}]})[1]

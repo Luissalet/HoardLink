@@ -80,13 +80,15 @@ def _ref_of(result: Any) -> Any:
 #: Errors that mean the request never reached the receiver (it is down, unknown, refused the connection, has no such
 #: tool or refused the arguments): sending it again is safe.
 NEVER_ARRIVED = ("refused", "10061", "not running", "connection_failed", "unreachable", "unknown tool", "no such tool",
-                 "not found", "unknown app", "http 400", "http 404", "http 401", "http 403", "invalid", "not permitted",
-                 "is down", "no app")
+                 "not found", "unknown app", "invalid", "not permitted", "is down", "no app")
+#: Any answer that says the request was wrong (what it was given does not fit, is too big, clashes with what there is) comes
+#: before doing it. The one that says it took too long does not.
+REFUSED_STATUS = re.compile(r"\bhttp 4(?!08)\d\d\b")
 
 
 def never_arrived(error: str) -> bool:
     low = str(error or "").lower()
-    return any(word in low for word in NEVER_ARRIVED)
+    return bool(REFUSED_STATUS.search(low)) or any(word in low for word in NEVER_ARRIVED)
 
 
 def _said(answer: dict[str, Any]) -> str:
