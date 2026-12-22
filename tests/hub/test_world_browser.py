@@ -79,6 +79,7 @@ def test_choose_somebody_and_make_again_what_was_left_behind(family, tmp_path, p
     _maker(add, "voices", VOICES, "cast", "voice")
     book.say("1", "Nerea Vidal", [START])
     book.say("2", "Teo Ansúrez", [{**START, "set": {"look": {"Barba": "de una semana"}, "voice": {"Voz": "ronca"}}}, SCAR])
+    book.say("9", "Brújula", [{**START, "set": {"look": {"Material": "latón"}}}, {**SCAR, "set": {"look": {"Estado": "partida en dos"}}}], kind="card")
     hub = new_hub()
     hub.facet("materials").refresh_all()
     tools.call(hub, "hub_convert", {"uri": "hoard://book/character/1", "to": "image"})
@@ -93,6 +94,11 @@ def test_choose_somebody_and_make_again_what_was_left_behind(family, tmp_path, p
         whole = page.locator("hoard-world")
         whole.get_by_role("button", name="Voices: voz").wait_for()
         _shot(page, "aviso")
+        # In a side panel the buttons go under the text, however wide the window is
+        below = """() => { const host = document.querySelector('hoard-world'); const row = [...host.shadowRoot.querySelectorAll('.obra')].find((r) => r.querySelector('.actos button'));
+            const ask = () => row.querySelector('.actos').getBoundingClientRect().top >= row.children[1].getBoundingClientRect().bottom;
+            host.style.cssText = 'display:block;width:700px'; const wide = ask(); host.style.width = '320px'; const narrow = ask(); host.style.cssText = ''; return [wide, narrow]; }"""
+        assert page.evaluate(below) == [False, True]
         notice.get_by_role("button", name="Rehacer").click()
         notice.get_by_text("Hay una versión nueva").wait_for()
         page.wait_for_function("document.querySelector('hoard-made-from').shadowRoot.querySelector('hoard-compare')?.result")
@@ -116,6 +122,19 @@ def test_choose_somebody_and_make_again_what_was_left_behind(family, tmp_path, p
         page.wait_for_function("window.found")
         found = page.evaluate("window.found")
         assert found["uri"] == "hoard://book/character/2#at:start" and found["prompt"] == "Barba: de una semana" and found["at"]["id"] == "start"
+        # an object, from the same window: its own list and its own traits
+        page.evaluate("() => { window.found = null; hoardWorld.pick({ type: 'character,place,item', reads: { character: ['look'], item: ['look'] } }).then((v) => { window.found = v; }); }")
+        expect(window.locator("[role=option]")).to_have_count(2)
+        window.get_by_role("button", name="Lugares").click()
+        window.get_by_text("Aún no hay lugares").wait_for()
+        assert window.get_by_role("button", name="Elegir").is_disabled()
+        window.get_by_role("button", name="Objetos").click()
+        window.get_by_text("partida en dos").wait_for()
+        _shot(page, "elegir-objeto")
+        window.get_by_role("button", name="Elegir").click()
+        page.wait_for_function("window.found")
+        found = page.evaluate("window.found")
+        assert (found["kind"], found["uri"], found["prompt"], found["card"]["name"]) == ("item", "hoard://book/card/9", "Material: latón. Estado: partida en dos", "Brújula")
         # their app is closed by now: what is known of them is enough
         book.down()
         page.evaluate("() => { window.found = null; hoardWorld.pick({ reads: ['look'] }).then((v) => { window.found = v; }); }")

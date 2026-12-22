@@ -58,6 +58,8 @@ and a sentence in both languages. `hub_stale` agrees: a change in a part that wa
 ```js
 const who = await hoardWorld.pick({ type: 'character', reads: ['look', 'clothes', 'age'] });
 // null, or {uri: 'hoard://writer/character/7#at:wr_3', name, at, card, prompt: 'Ojos: verdes. Cicatriz: en la ceja izquierda'}
+// several kinds: the person says which. An object is any other card with traits; `reads` may be a list for each kind, and `kind` comes back
+const what = await hoardWorld.pick({ type: 'character,place,item', reads: { character: ['look', 'clothes', 'age'], place: ['look', 'layout'], item: ['look'] } });
 await hoardWorld.made('hoard://silver/trainer/12', who);      // when no conversion of the Hub made it
 ```
 

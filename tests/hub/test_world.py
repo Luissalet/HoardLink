@@ -19,6 +19,14 @@ CROP = {"at": "c7", "label": {"es": "Capítulo 7", "en": "Chapter 7"}, "order": 
 
 # ---- the reckoning ---------------------------------------------------------------------------------------------------------
 
+def test_a_trait_without_an_article_says_what_it_is():
+    at = {"order": 3, "label": {"es": "Capítulo 3", "en": "Chapter 3"}}
+    burned = {"part": "look", "trait": "Estado", "before": None, "now": "quemado", "since": at}
+    assert fw.sentence(burned) == {"es": "Estado: quemado, desde el capítulo 3", "en": "Estado: quemado, since chapter 3"}
+    assert fw.sentence({**burned, "trait": "Cicatriz", "now": "en la ceja"})["es"] == "La cicatriz es posterior (capítulo 3)"
+    assert fw.sentence({**burned, "since": None})["es"] == "Estado: quemado"
+
+
 def test_a_sentence_reads_as_one():
     said = fw.sentence({"trait": "Voz", "before": "Grave, arrastra las eses", "now": "Ronca de tanto gritar", "since": {"label": {"es": "Capítulo 5", "en": "Chapter 5"}, "order": 5}})
     assert said == {"es": "Voz: antes grave, arrastra las eses; ahora ronca de tanto gritar, desde el capítulo 5", "en": "Voz: was grave, arrastra las eses; now ronca de tanto gritar, since chapter 5"}
@@ -52,7 +60,8 @@ def test_what_leaves_a_result_behind():
 
 # ---- with apps -----------------------------------------------------------------------------------------------------------------
 
-BOOK = {"things": [{"kind": "character", "type": "character", "label": _label("Personaje"), "formats": ["character/json", "text/markdown"]}]}
+BOOK = {"things": [{"kind": "character", "type": "character", "label": _label("Personaje"), "formats": ["character/json", "text/markdown"]},
+                   {"kind": "card", "type": "text", "label": _label("Ficha"), "formats": ["data/json"]}]}
 STUDIO = {"things": [{"kind": "portrait", "type": "image", "label": _label("Retrato"), "formats": ["image/png"]}],
           "accepts": [{"type": "character/json", "tool": "draw", "args": {"card": "$json"}, "gives": {"kind": "portrait", "id": "id"}, "does": DOES}]}
 READS = {"things": [{"kind": "reading", "type": "audio", "label": _label("Lectura"), "formats": ["audio/wav"]}],
@@ -64,8 +73,8 @@ VOICES = {"things": [{"kind": "voice", "type": "voice", "label": _label("Voz"), 
 class Book(App):
     """The app that has the characters: it answers for each moment."""
 
-    def say(self, id_, name, stages):
-        self.put("character", id_, name, json.dumps(stages), updated=f"2026-12-21T10:00:{len(stages):02d}Z", stages=stages)
+    def say(self, id_, name, stages, kind="character"):
+        self.put(kind, id_, name, json.dumps(stages), updated=f"2026-12-21T10:00:{len(stages):02d}Z", stages=stages)
 
     def _things(self, q):
         return [fm.thing(k, i, t["title"], updated=t["updated"], revision=t["revision"], traits={"stages": t["stages"]}) for (k, i), t in self.things.items() if q.wants(k) and q.id in (None, i)]

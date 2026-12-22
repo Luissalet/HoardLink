@@ -169,13 +169,15 @@ class WorldFacet(Facet):
             logger.exception("could not work out what can be made of %s", row["uri"])
             return []
         have = {(r["result"]["app"], r["type"]) for r in made}
-        out, taken = [], set()
+        out, taken, own = [], set(), str(row["type"]).split("/")[0]
         for r in routes:
             kind = str(r.get("to_type") or r.get("to") or "").split("/")[0]
             if kind not in MAKES or (r["app"], kind) in taken:
                 continue
             taken.add((r["app"], kind))
-            out.append({"route": r["id"], "to": f"{r['app']}/{kind}", "type": kind, "label": r.get("to_label") or fm.label_of(kind), "app": r["app"], "app_name": r["app_name"],
+            # a place in somebody's cast is still a place
+            label = fm.label_of(own) if kind == "character" and own in ("place", "item") else r.get("to_label") or fm.label_of(kind)
+            out.append({"route": r["id"], "to": f"{r['app']}/{kind}", "type": kind, "label": label, "app": r["app"], "app_name": r["app_name"],
                         "does": r["does"], "time": r["time"], "needs": r["needs"], "asks": r["asks"], "ready": r["ready"], "starts": r["starts"], "have": (r["app"], kind) in have})
         return out[:12]
 
@@ -240,7 +242,9 @@ class WorldFacet(Facet):
         where, args = ["traits<>''"], []
         kinds = [t for t in (type_ or "").split(",") if t]
         if kinds:
-            where.append(f"(type IN ({','.join('?' * len(kinds))}) OR kind IN ({','.join('?' * len(kinds))}))")
+            # an object of a story is a card like the others in its app: what has traits and is neither somebody nor somewhere
+            other = " OR (type NOT IN ('character','place') AND kind NOT IN ('character','place'))" if "item" in kinds else ""
+            where.append(f"(type IN ({','.join('?' * len(kinds))}) OR kind IN ({','.join('?' * len(kinds))}){other})")
             args += [*kinds, *kinds]
         for word in fm._fold(q).split()[:8]:
             where.append("folded LIKE ?")
