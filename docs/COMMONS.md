@@ -133,3 +133,11 @@ agent that still connects by the old name receives that identity's skills. The S
 starts in the owner's folder, or the file a placeholder default of the manifest names (Writer's Node adapter), and marks the
 identity as handing its skills out when that program does. Writer's adapter (`electron/aibridge/skills.ts`) reads the same
 copy: `WH_SKILLS_DIR` (the manifests pass `{DATA_DIR}/skills`), else `backups/skills` beside the token's folder.
+
+## Words
+
+[glossary.md](commons/glossary.md) has the names every app uses for the same thing, in Spanish and in English, the words to avoid and
+how to write a label, an empty list or an error. `python scripts/check_texts.py ../"Kafka's Hoard"` reads an app's interface without
+running it and lists the texts that exist in one language only, keys that are missing, `{names}` that do not match, and words or labels the
+glossary changes. `--review` adds what a person should look at, `--list` prints every text and `--json` serves another script. It exits
+with 1 when something fails. A line with `texts: ignore` in a comment is left out.
