@@ -1263,7 +1263,7 @@ class _HubHandler(BaseHTTPRequestHandler):
                 args = args if isinstance(args, dict) else {}
                 if name == "hub_call_app":
                     args = {**args, "arguments": proposals.relay_mode(args.get("arguments"), args, self.headers)}
-                elif not name.startswith("hub_"):              # a tool of an app, called by its own name
+                elif name == "hub_call_many" or not name.startswith("hub_"):      # several calls, or an app's tool by its own name
                     args = proposals.relay_mode(args, body, self.headers)
                 result, status = self._invoke_agent(name, args,
                                                     self._agent_identity(body, tool=name), envelope=body)

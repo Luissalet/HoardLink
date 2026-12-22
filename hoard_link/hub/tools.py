@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from typing import Any, Callable
 
-from . import app_catalogue, dojo, website_handoff
+from . import app_catalogue, call_check, call_many, dojo, website_handoff
 from .browser_lanes import LaneError
 
 LANE_TOOL_OWNER = "mcp"            # lanes taken through the tools belong to this owner
@@ -409,6 +409,7 @@ def catalogue() -> list[dict[str, Any]]:
                                                             "timeout_s": {"type": "number", "default": 120}},
                             "required": ["app", "tool"], "additionalProperties": False},
         },
+        call_many.TOOL,
         {
             "name": app_catalogue.NAME,
             "description": "List an app's tools or inspect one schema. Keywords: catálogo, herramientas de, qué sabe hacer."
@@ -698,10 +699,14 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
             timeout = 120.0
         from .proposals import relay_mode
 
-        return hub.call_app(str(a.get("app") or ""), str(a.get("tool") or ""), relay_mode(a.get("arguments"), a),
-                            caller="hub-tool", timeout=max(1.0, min(timeout, 900.0)),
-                            reason=a.get("reason") if isinstance(a.get("reason"), str) else None,
-                            agent=agent or "hub-tool", session=session or None)
+        app, tool = str(a.get("app") or ""), str(a.get("tool") or "").strip()
+        refused, args, notes = call_check.before(hub, app, tool, relay_mode(a.get("arguments"), a))
+        if refused is not None:
+            return refused
+        return call_check.after(hub, app, tool, hub.call_app(
+            app, tool, args, caller="hub-tool", timeout=max(1.0, min(timeout, 900.0)),
+            reason=a.get("reason") if isinstance(a.get("reason"), str) else None,
+            agent=agent or "hub-tool", session=session or None), notes)
 
     def rule_run(a: dict[str, Any]) -> Any:
         rule = hub.rules.get(str(a.get("id") or ""))
@@ -774,6 +779,7 @@ def handlers(hub: Hub, *, agent: str = "", session: str = "") -> dict[str, Calla
         "hub_event_emit": event_emit,
         "hub_event_stats": lambda a: {"ok": True, **hub.events.stats(a.get("since"))},
         "hub_call_app": call_app,
+        call_many.NAME: call_many.handler(hub, agent, session),
         website_handoff.NAME: lambda a: website_handoff.publish_piece(hub, a),
         app_catalogue.NAME: lambda a: app_catalogue.list_tools(hub, a),
         "hub_rules": lambda _: {"ok": True, "rules": hub.rules.list(), "history": hub.rules.history[-20:]},

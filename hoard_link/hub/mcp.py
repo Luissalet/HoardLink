@@ -23,7 +23,7 @@ from typing import Any, Optional
 
 from .._hubclient import NoRedirect
 from ..bridge import agent_headers
-from . import DEFAULT_PORT, HUB_VERSION, SERVICE, app_catalogue
+from . import DEFAULT_PORT, HUB_VERSION, SERVICE, app_catalogue, call_many
 from .agora_orders import ORDER_TOOL, WORKER_ORDER_TASK_ENV, WORKER_ORDER_TASK_HEADER
 from .agora_worker_credentials import TOKEN_ENV as WORKER_TOKEN_ENV, worker_token
 from .knowledge import TIMEOUT_S as KNOWLEDGE_SCAN_TIMEOUT, TOOL_NAME as KNOWLEDGE_SCAN_TOOL
@@ -202,6 +202,8 @@ def handle(msg: dict[str, Any]) -> Optional[dict[str, Any]]:
                 wait = max(90.0, budget + 15.0)
             except (TypeError, ValueError, OverflowError):
                 wait = 135.0
+        elif name == call_many.NAME:
+            wait = max(90.0, call_many.budget(args) + 20.0)
         elif name == KNOWLEDGE_SCAN_TOOL:
             wait = KNOWLEDGE_SCAN_TIMEOUT
         elif name == "hub_agora_console_worker" and args.get("leader_id") == "faustus":
