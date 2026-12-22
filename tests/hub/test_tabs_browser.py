@@ -32,7 +32,7 @@ def test_tabs_reopen_collapsed_panel_without_expanding_on_reload(tmp_path):
                 page.goto(cfg.url+'/#hub/'+name)
                 page.locator(f'#tab-{name}').wait_for()
                 assert page.locator('#family-panel').is_visible(),name
-                assert page.locator('#family-body .tab-body:visible').count()==1,name
+                page.wait_for_function("() => [...document.querySelectorAll('#family-body .tab-body')].filter(n => !n.hidden).length === 1")
                 assert page.locator('#family-tabs .tab.on').get_attribute('data-tab')==name
             page.reload()
             page.locator(f'#tab-{name}').wait_for()

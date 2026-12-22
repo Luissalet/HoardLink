@@ -64,7 +64,7 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 pytest.skip('Headless Chromium is not installed')
             browser = p.chromium.launch(headless=True)
             try:
-                page = browser.new_page(viewport={'width': width, 'height': 844})
+                page = browser.new_page(viewport={'width': width, 'height': 844}, locale='en-GB')
                 errors = []
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 base = hub.config.url
