@@ -161,7 +161,7 @@ button.primary:hover { background:var(--accent-2); }
 .foot { padding:22px 38px; font-size:var(--hub-fs-1, 12px); color:var(--muted); background:transparent; border-top:1px solid var(--line); }
 .foot summary { cursor:pointer; }
 .foot p { overflow-wrap:anywhere; line-height:1.7; }
-.hub-skip { position:absolute; left:16px; top:-90px; z-index:20; background:var(--accent); color:var(--hoard-accent-ink); padding:12px; border-radius:8px; }
+.hub-skip { position:fixed; left:16px; top:-90px; z-index:200; background:var(--accent); color:var(--hoard-accent-ink); padding:12px; border-radius:8px; }
 .hub-skip:focus { top:12px; }
 #hub-content .ag-msgs,#hub-content .ag-split > .ag-wrap,#hub-content .ag-split > .ag-detail { max-height:none; min-height:0; overflow:visible; position:static; }
 #hub-content .wb-text { max-height:none; overflow:visible; }

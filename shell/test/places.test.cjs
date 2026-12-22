@@ -43,6 +43,7 @@ test('without its monitor it comes whole onto the first one, and never outside',
 test('what an earlier version of the window wrote is read, and it can read ours', () => {
   const old = { maximized: true, zoom: 1, bounds: at(-1880, 122, 1280, 860) };
   assert.deepEqual(recall(old, SIX), { bounds: at(-1080, 44, 1080, 860), maximized: true });      // half of it was on a monitor that is no longer there
+  assert.deepEqual(recall(remember({}, { bounds: at(-1880, 122, 1080, 860), maximized: true }, SIX, 1), SIX).bounds, at(-1080, 44, 1080, 860));
   assert.deepEqual(recall({ bounds: at(-300, 100) }, SIX).bounds, at(-300, 100));                    // across two that are
   const ours = remember(old, { bounds: at(100, 100) }, SIX, 1);
   assert.deepEqual([ours.bounds, ours.maximized, ours.zoom], [at(100, 100), false, 1]);

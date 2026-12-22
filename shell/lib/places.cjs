@@ -55,7 +55,11 @@ function remember(state, { bounds, maximized = false, fullScreen = false }, disp
 function recall(state, displays) {
   if (!displays.length) return null;
   const same = (state.places || {})[setOf(displays)];
-  if (same && reachable(same.bounds, displays)) return { bounds: same.bounds, maximized: Boolean(same.maximized) };
+  if (same && reachable(same.bounds, displays)) {
+    // Maximised, what is kept is where it goes when it stops being so, perhaps from before these monitors: whole, on its own.
+    const own = same.maximized && (displays.find((d) => d.id === same.on?.id) || displayOf(same.bounds, displays));
+    return { bounds: own ? fit(same.bounds, own.workArea) : same.bounds, maximized: Boolean(same.maximized) };
+  }
   const last = state.last || (state.bounds ? { bounds: state.bounds, maximized: state.maximized } : null);
   if (!last || !(last.bounds?.width > 0)) return null;
   const on = last.on;

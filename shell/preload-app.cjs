@@ -54,6 +54,20 @@ function tell() {
   ipcRenderer.send('hoard:page', page);
 }
 
+// ---- the focus of a window that has just come
+// Windows gives it to the first thing of the page, as if somebody had pressed Tab: a «skip to content» nobody asked for.
+let came = 0; let tabbed = -Infinity; let before = null;
+const FIRST = 'a[href],button,input,select,textarea,[tabindex]';
+const arrives = () => { came = performance.now(); };
+addEventListener('focus', (e) => { if (e.target === window) arrives(); }, true);
+addEventListener('blur', (e) => { if (e.target === window) before = document.activeElement; }, true);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) arrives(); });
+addEventListener('keydown', (e) => { if (e.key === 'Tab') tabbed = performance.now(); }, true);
+addEventListener('focusin', ({ target }) => {
+  const now = performance.now();
+  if (now - came < 250 && now - tabbed > 1000 && target !== before && target.matches?.('a[href^="#"]') && target === document.querySelector(FIRST)) target.blur();
+}, true);
+
 // ---- the app's own bar as title bar
 const BAR = '[data-hoard-titlebar],.h-barra.h-arriba';
 let bar = null;
