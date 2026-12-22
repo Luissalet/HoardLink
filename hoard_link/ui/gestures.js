@@ -158,9 +158,13 @@ export function parse(uri) {
 /** Who this page is: {app, name, hub, things, open: {kind: pattern}}. */
 let info = { app: root.dataset.hoardApp || '', name: doc.title, hub: FAMILY + 'hub', things: false, open: {} };
 const asked = (tries = 0) => fetch(FAMILY + 'gestures/info', { credentials: 'same-origin', headers: HEADERS }).then((r) => (r.ok ? r.json()
-  : r.status === 401 && tries < 4 ? new Promise((next) => { setTimeout(next, 400 * 2 ** tries); }).then(() => asked(tries + 1)) : null));   // the page may still be getting its session
+  : r.status === 401 && tries < 4 ? new Promise((next) => { setTimeout(next, 400 * 2 ** tries); }).then(() => asked(tries + 1)) : null), () => null);   // the page may still be getting its session
 export const ready = asked()
-  .then((data) => { if (data && typeof data.app === 'string') info = { ...info, ...data }; return info; }).catch(() => info);
+  .then((data) => {
+    // Without an answer (no connection), the last one: where the Hub is does not change from one day to the next.
+    try { if (data && typeof data.app === 'string') localStorage.setItem('hoard-gestures.info', JSON.stringify(data)); else data = JSON.parse(localStorage.getItem('hoard-gestures.info')); } catch { /* private mode */ }
+    if (data && typeof data.app === 'string') info = { ...info, ...data }; return info;
+  }).catch(() => info);
 
 class Failure extends Error { constructor(message, status, body) { super(message); this.status = status; this.body = body; } }
 async function ask(path, { method = 'GET', body, base, raw, type, signal } = {}) {
@@ -1968,9 +1972,9 @@ doc.addEventListener('contextmenu', (e) => { if (long || press) e.preventDefault
 // ------------------------------------------------------------------------------------------------------------ start
 
 /** What another module of the family draws with (world.js, compare-view.js): the same nodes, look, windows, 3D and way to the Hub. */
-/** Hold and talk (voice.js), loaded the first time it is needed; on a phone, at the start: there is no Ctrl K there. */
+/** Hold and talk (voice.js; the browser extension does not carry it), loaded the first time it is needed; on a phone, at the start: there is no Ctrl K there. */
 const voice = () => import('./voice.js');
-const canListen = async () => { if (!navigator.mediaDevices?.getUserMedia || isOff('talk')) return false; const s = await cached('talk', 60000, () => ask('/api/talk')).catch(() => null);
+const canListen = async () => { if (!navigator.mediaDevices?.getUserMedia || isOff('talk') || !import.meta.url.startsWith('http')) return false; const s = await cached('talk', 60000, () => ask('/api/talk')).catch(() => null);
   try { if (s) localStorage.setItem('hoard-voice.can', s.listen?.ready ? '1' : '0'); else return localStorage.getItem('hoard-voice.can') === '1'; } catch { /* private mode */ } return Boolean(s?.listen?.ready); };   // without a connection, what it said last: the sound waits
 const dictate = (input, options) => { const held = voice().then((v) => v.dictate(input, options)); const done = held.then((h) => h.done); done.catch(() => {}); return { stop: () => held.then((h) => h.stop()), cancel: () => { held.then((h) => h.cancel(), () => {}); }, done }; };
 doc.addEventListener('pointerdown', (e) => {
@@ -1991,7 +1995,7 @@ export default g;
 async function start() {
   await Promise.all([ready, styled]); if (g.off === true || root.dataset.hoardGestures === 'off') return;
   layer(); dispatch('hoard-gestures', { version: VERSION });
-  if (coarse() && !nested && !isOff('talk')) setTimeout(() => voice().then((v) => v.edge()).catch(() => {}), 600);
+  if (coarse() && !nested && !isOff('talk') && !isOff('talkKey')) setTimeout(() => voice().then((v) => v.edge()).catch(() => {}), 600);
   import(FAMILY + 'place.js').catch(() => {});                        // where each thing was left (place.js)
   if (!isOff('model')) import(FAMILY + 'modelq.js').catch(() => {});  // who is waiting for the model, and how long
   for (const job of running()) if (Date.now() - job.at < 6 * 36e5) follow(job.id, job.title); else store.set('jobs', running().filter((x) => x.id !== job.id));

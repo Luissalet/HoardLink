@@ -67,6 +67,12 @@ EXAMPLES = {
            "Note that we need more filament", "Remind me to call the accountant on Monday at ten"],
 }
 
+#: What orders begin with and what they are about: with the names, the recogniser is told to expect them.
+SPOKEN = {
+    "es": ("Conserva", "Descarta", "Apunta", "Recuérdame", "Enséñame", "Resúmeme", "Léeme", "Conviértelo", "Llévame a", "Abre", "Deshaz", "caduca", "vence", "la bandeja", "la lista de la compra", "esta noche", "el modo"),
+    "en": ("Keep", "Discard", "Note", "Remind me", "Show me", "Convert it", "Take me to", "Open", "Undo", "due", "the tray", "the shopping list", "tonight", "mode"),
+}
+
 
 def two(es: str, en: str) -> dict[str, str]:
     return {"es": es, "en": en}
@@ -236,6 +242,10 @@ class TalkFacet(Facet):
                 self._save()
             self.hub.events.emit("talk.said", {"waiting": len(self._said)}, source="hub")
             title = ". ".join(x for x in (title, "Espera tu sí" if lang == "es" else "Waiting for your yes") if x)
+        elif not adds and all(s["do"] in ("open", "look", "row", "mode") for s in plan["steps"]):
+            return {"ok": True, "text": text, "late": True, "done": None, "waits": 0}          # to be seen then, not hours later
+        elif not adds and all(s["do"] == "answer" for s in plan["steps"]):
+            title = " ".join(s["title"][lang] for s in plan["steps"])
         elif not adds:
             kept = self._call("/api/capture/add", {"text": text, "source": "voice"})
             title = ("Guardado en Capturar" if lang == "es" else "Kept in Capture") if kept.get("ok") else ("Dicho sin conexión" if lang == "es" else "Said without a connection")
@@ -313,7 +323,7 @@ class TalkFacet(Facet):
                 logger.debug("the names of the things could not be read", exc_info=True)
         apps = [re.sub(r"['’]s? Hoard$| Hoard$", "", str(a.name)) for a in self.hub.apps]
         out: list[str] = []
-        for name in [*found[:50], *apps, *found[50:]]:
+        for name in [*found[:40], *SPOKEN["en" if context.get("lang") == "en" else "es"], *apps, *found[40:]]:
             # A long title is said by its first words.
             short = " ".join(re.sub(r"[«»\"“”()\[\]/\\|_#]", " ", name).split()[:5]).strip(" .,:;-")
             if len(short) > 2 and not short.isdigit() and short.lower() not in {o.lower() for o in out}:
@@ -417,7 +427,7 @@ class TalkFacet(Facet):
         elif do in ("note", "ask"):
             words = str(step.get("text") or "")
             out["detail"] = two(words, words)
-            out["title"] = does or (two("Apuntar", "Note down") if do == "note" else two("Preguntar a Faustus", "Ask Faustus"))
+            out["title"] = two("Apuntar", "Note down") if do == "note" else does or two("Preguntar a Faustus", "Ask Faustus")
         elif do == "remind":
             at = self._moment(step.get("at")) or self._before(str(thing.get("uri") or ""), step.get("before"))
             if at and not step.get("at") and step.get("start"):
@@ -569,7 +579,7 @@ class TalkFacet(Facet):
     def _answer_due(self, step: dict[str, Any], _context: dict[str, Any]) -> dict[str, Any]:
         a, b, name = self._span(step, 14)
         late = 30 if name in ("", "urgent", "week", "until", "month") else 0
-        items = [i for i in self._items(a - timedelta(days=late), b) if i.get("kind") in ("deadline", "renewal", "exam", "maintenance") or i.get("priority") == "urgent"]
+        items = [i for i in self._items(a - timedelta(days=late), b) if i.get("kind") in ("deadline", "renewal", "exam", "maintenance") or i.get("priority") == "urgent" or i.get("kind") == "task" and i.get("all_day") and not i.get("done")]
         if name == "urgent":
             items = [i for i in items if self._when_of(i)[0] <= b or i.get("priority") in ("urgent", "high")]
         return self._told(items, none=two("No caduca nada en esos días.", "Nothing is due in those days."),

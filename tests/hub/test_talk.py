@@ -152,7 +152,8 @@ def test_what_waits_for_a_decision_and_its_changes(house):
     house.understands({"do": "answer", "about": "changes", "with": CHAPTER})
     answer = ask(house, "read", {"text": "?"})["plan"]["steps"][0]
     assert answer["title"]["es"] == "1 cambio en «La casa del puerto»: La lluvia ya estaba." and answer["lines"][0]["title"] == "1. Párrafo 3"
-    assert house.talk.names({"selected": []})[:3] == ["La casa del puerto", "Memoria", "Kafka"]
+    names = house.talk.names({"selected": []})
+    assert names[:3] == ["La casa del puerto", "Memoria", "Conserva"] and "Kafka" in names and "caduca" in names
 
 
 @pytest.fixture
@@ -214,6 +215,11 @@ def test_what_was_said_without_a_connection(house, calendar, monkeypatch):
     assert ask(house, "forget", row["actions"][1]["body"])["ok"] and not ask(house, "forget", {"plan": "s_no"})["ok"]
     later("la bisagra tiene que ser de latón", {"do": "ask", "text": "la bisagra tiene que ser de latón"})
     assert house.asked[-1] == ("/api/capture/add", {"text": "la bisagra tiene que ser de latón", "source": "voice"})
+    asked = len(house.asked)
+    later("¿qué hay en la bandeja?", {"do": "answer", "about": "tray"})
+    assert told[-1][:2] == ("La bandeja está vacía.", "¿qué hay en la bandeja?")
+    later("abre el capítulo", step("open", CHAPTER))                                                                    # too late to look at it
+    assert len(house.asked) == asked and told[-1][0] == "La bandeja está vacía."
     now = later("conserva lo del capítulo", KEEP, said="2026-12-22T09:59:50")                                            # the connection came back at once
     assert now["plan"]["confirm"] and "late" not in now
     assert ask(house, "later", {"pieces": []})["status"] == 400

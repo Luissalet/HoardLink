@@ -41,7 +41,7 @@ hoardGestures.handsFree(true)
 ```
 
 `dictate` writes at the caret and tells the field with `input`. Events on `document`: `hoard-talk-done` `{plan}`, after something was done.
-`hoardGestures.off` takes `'talk'`.
+`hoardGestures.off` takes `'talk'`, and `'talkKey'` for the key of the phone alone. A page with its own way to Faustus gives it as `hoardGestures.ask(things, text)`.
 
 ## The Hub
 
@@ -69,7 +69,8 @@ Tools: `hub_talk {text, do?}` and `hub_talk_undo`.
 
 The page records the turn whole and leaves it with [offline.js](offline.md). When the connection is back the Hub understands it as of the
 moment it was said. What only adds (a note, a reminder, the shopping list, the tray) is done; what decides something waits for a yes in
-`GET /api/waiting` (`kind: said`); a sentence that asks for nothing goes to the door of the captures. One notice tells which of them it was.
+`GET /api/waiting` (`kind: said`); a question is answered in the notice; a sentence
+that asks for nothing goes to the door of the captures. One notice tells which of them it was.
 Hands free says it is kept with the voice of the phone, when it has one of its own. Dictating into a field needs a connection.
 
 ## The voice on the processor

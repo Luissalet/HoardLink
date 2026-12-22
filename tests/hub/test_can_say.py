@@ -81,7 +81,7 @@ def _short(step):
     ("Aprueba la memoria y enséñame la carcasa", "keep:memo look:Carcasa del sensor"),
     ("Pon el modo escribir", "mode:escribir"), ("Voy a jugar", "mode:jugar"), ("Quita el modo", "mode:todo"), ("Vacía la bandeja", "tray_clear"),
     ("¿Qué me caduca esta semana?", "answer:due:week"), ("Que tengo mañana", "answer:agenda:tomorrow"), ("¿Qué ha preparado Faustus esta noche?", "answer:night"),
-    ("¿Tengo algo el jueves por la tarde?", "answer:agenda:day"), ("¿Cuándo vence el soporte?", "answer:when"), ("¿Qué hay en la bandeja?", "answer:tray"), ("What do I have tomorrow?", "answer:agenda:tomorrow"),
+    ("¿Tengo algo el jueves por la tarde?", "answer:agenda:day"), ("¿Cuándo vence el soporte?", "answer:when"), ("¿Qué hay en la bandeja?", "answer:tray"), ("¿Qué espera mi decisión?", "answer:pending"), ("What do I have tomorrow?", "answer:agenda:tomorrow"),
     ("¿Cuánto he gastado en luz este año?", "ask"), ("Escribe un correo a Marta para mover la cita al jueves", "ask"), ("¿Qué opinas del soporte?", "ask"),
     ("Apunta que la bisagra necesita dos milímetros más y otra arandela", "note"), ("Recuérdame llamar al gestor el lunes a las diez", "remind"), ("Añade leche y seis huevos a la lista de la compra", "shopping"),
 ])

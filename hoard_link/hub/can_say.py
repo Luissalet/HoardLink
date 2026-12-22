@@ -114,7 +114,7 @@ _ABOUT: tuple[tuple[str, re.Pattern[str]], ...] = tuple((a, re.compile(p)) for a
     ("tray", r"\b(?:bandeja|tray)\b"),
     ("night", r"\b(?:prepar\w+|hecho|hizo|trabaj\w+|dejado|terminado|made|done|prepared|worked)\b.*\b(?:esta noche|anoche|la noche|last night|tonight|overnight)\b|\b(?:esta noche|anoche|last night)\b.*\b(?:prepar\w+|hecho|hizo|made|done)\b|^que hay de (?:esta|la) noche"),
     ("changes", r"\b(?:cambios?|cambiado|propuest[oa]s?|proposed|changes?|changed)\b"),
-    ("pending", r"\b(?:por decidir|sin decidir|pendientes?|por revisar|me esperan?|esperando(?:me)?|decidir|to decide|waiting for me|pending)\b"),
+    ("pending", r"\b(?:por decidir|sin decidir|pendientes?|por revisar|me esperan?|esperando(?:me)?|decidir|to decide|waiting for me|pending)\b|\bque (?:cosas )?esperan?\b|\bwhat(?:'s| is) waiting\b"),
     ("working", r"\b(?:en marcha|en curso|esta haciendo|estan haciendo|haciendose|trabajando|corriendo|running|going on|working on|in progress)\b"),
     ("parcels", r"\b(?:paquetes?|pedidos?|envios?|parcels?|packages?|deliver(?:y|ies))\b"),
     ("due", r"\b(?:caduc\w+|venc\w+|vence|plazos?|expir\w+|deadlines?|due|urgentes?|urgent)\b"),

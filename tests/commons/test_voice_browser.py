@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import io
 import json
 import math
 import struct
@@ -32,7 +33,7 @@ class Hub:
     """The routes of the Hub the window calls, and what they were told. A real server: the audio thread loads its own file."""
 
     def __init__(self, page, plan_):
-        self.page, self.plan, self.pieces, self.did, self.asked, self.lose, self.kept, self.away = page, plan_, [], [], [], 0, [], False
+        self.page, self.plan, self.pieces, self.did, self.asked, self.lose, self.kept, self.away, self.says, self.spoken = page, plan_, [], [], [], 0, [], False, [], []
         hub = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -88,12 +89,20 @@ class Hub:
                 request.close_connection = True
                 return request.connection.close()
             self.pieces.append(body)
-            return send({"ok": True, "text": "conserva la casa" if body["final"] else "conserva", "final": body["final"], "heard_ms": 5, **({"plan": self.plan} if body["final"] else {})})
+            heard = (self.says.pop(0) if self.says else "conserva la casa") if body["final"] else "conserva"
+            return send({"ok": True, "text": heard, "final": body["final"], "heard_ms": 5, **({"plan": self.plan} if body["final"] else {})})
         if path == "/api/talk/read":
             return send({"ok": True, "plan": self.plan})
         if path == "/api/talk/do":
             self.did.append(body)
             return send({"ok": True, "results": [], "said": {"es": "Conservado: La casa", "en": "Kept"}, "undo": True})
+        if path == "/api/talk/speech":
+            self.spoken.append(body["text"])
+            sound = io.BytesIO()
+            with wave.open(sound, "wb") as out:
+                out.setparams((1, 2, 16000, 0, "NONE", ""))
+                out.writeframes(b"\0\0" * 3200)
+            return send(sound.getvalue(), "audio/wav")
         if path == "/api/talk/undo":
             self.did.append("undo")
             return send({"ok": True, "said": {"es": "Deshecho", "en": "Undone"}})
@@ -193,6 +202,15 @@ def test_a_lost_answer_repeats_the_same_piece(talk):
     hub.page.locator("#mic").click()
     hub.window.get_by_text("Conservar «La casa»").wait_for(timeout=15000)
     assert [p["seq"] for p in hub.pieces] == list(range(len(hub.pieces)))
+
+
+def test_hands_free_asks_aloud_takes_a_yes_and_ends_when_told(talk):
+    hub = talk(plan(KEEP, say="Conservar La casa. ¿Lo hago?"))
+    hub.says = ["conserva la casa", "vale lo de la casa y las cuentas no", "sí, hazlo", "termina"]        # the second is another order, not a yes
+    hub.page.evaluate("window.hoardGestures.handsFree(true)")
+    hub.page.get_by_text("Conservado: La casa").first.wait_for(timeout=60000)
+    hub.window.wait_for(state="detached", timeout=40000)
+    assert hub.did == [{"plan": "t_1", "steps": [1], "choose": {}}] and hub.spoken == ["Conservar La casa. ¿Lo hago?"] * 2 + ["Conservado: La casa"] and hub.says == []
 
 
 def test_without_a_connection_the_turn_waits_and_leaves_later(talk):
