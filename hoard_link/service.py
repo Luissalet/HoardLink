@@ -453,11 +453,19 @@ def _build_id(static_dir: Optional[Path], version: str) -> str:
 
 def install_pwa(app: Any, *, name: str, short_name: str, theme: str, background: str, cache: str, icons: Sequence[Mapping[str, Any]] = (),
                 start_url: str = "/", lang: str = "en", static_dir: Union[str, "os.PathLike[str]", None] = None,
-                version: str = "0") -> None:
+                version: str = "0", reads: Sequence[str] = (), sends: Sequence[str] = (), share: Optional[Mapping[str, Any]] = None) -> None:
     """``/manifest.webmanifest`` and ``/sw.js`` (the worker described in the module's template: network-first navigations,
     cache-first ``/assets/``, never ``/api/``). ``cache`` is the cache-name prefix (``"kafka-hoard"``); the build id after it is
     the hash of ``<static_dir>/index.html`` (so a new build starts a new cache) or ``version`` when there is no built client.
-    ``icons`` empty means the two standard ``/icon-192.png`` / ``/icon-512.png``."""
+    ``icons`` empty means the two standard ``/icon-192.png`` / ``/icon-512.png``.
+
+    ``reads`` (addresses answered from what was kept when there is no connection), ``sends`` (requests that may leave later) or
+    ``share`` (receive what the phone shares) bring in the worker of ``fam_offline`` (``docs/commons/offline.md``)."""
+    if reads or sends or share:
+        from . import fam_offline
+        fam_offline.install_fastapi(app, name=name, short_name=short_name, prefix=cache, theme=theme, background=background, icons=icons, start_url=start_url,
+                                    lang=lang, static_dir=static_dir, version=version, reads=reads, sends=sends, share=share)
+        return
     from starlette.requests import Request
     from starlette.responses import Response
 

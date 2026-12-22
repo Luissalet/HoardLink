@@ -76,6 +76,7 @@ GENERATED_JS = (
 #: Node commons that are plain copies of files of the Python package: ``js/hoard-commons/<name>`` <- ``hoard_link/<path>``.
 COPIED_JS = {
     "gestures.js": "ui/gestures.js",
+    "offline.js": "ui/offline.js",                               # window.hoardOffline and the service worker of an app
     "compare.js": "ui/compare.js",                               # what changed between two versions, as data
     "compare-view.js": "ui/compare-view.js",                     # <hoard-compare>, and below what it loads for solids
     "compare-mesh.js": "ui/compare-mesh.js",
@@ -120,6 +121,10 @@ JS_COMPANIONS = {
     "ui/gestures.js": GESTURES,
     "ui/hoard-theme.css": ("hoard-theme.css",),
     "hoard-theme.css": ("ui/hoard-theme.css",),
+    "fam_offline.py": ("fam-offline.js", "offline.js", "ui/offline.js", "fam_gestures.py", "service.py"),
+    "fam-offline.js": ("offline.js",),
+    "offline.js": ("fam-offline.js", "ui/offline.js", "fam_offline.py"),
+    "ui/offline.js": ("offline.js", "fam-offline.js", "fam_offline.py"),
     "ui/compare.js": GESTURES,
     "ui/compare-view.js": GESTURES,
     "compare.js": GESTURES,
