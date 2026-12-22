@@ -43,4 +43,6 @@ def test_a_project_is_named_by_what_its_things_are():
     rain = _papers(["La cartógrafa bajo la lluvia · Montaje 1", "La cartógrafa bajo la lluvia · plano 2", "Letra de la cartógrafa bajo la lluvia", "La cartógrafa bajo la lluvia, voz", "Retrato de la cartógrafa"])
     assert [f["title"] for f in groups(rain)] == ["La cartógrafa bajo la lluvia"]
     assert groups(_papers([f"Luis vs {w}" for w in "Ana Eva Leo Noa Pau Sol".split()])) == [] == groups(_papers([f"Draw the person shown, {w}" for w in "uno dos seis diez once doce".split()]))
+    assert groups(_papers([f"background removed: Leo Paz {w}" for w in "uno dos seis diez once doce".split()], "film", "asset")) == []
+    assert groups(_papers([f"Somebody and the left hand {w}" for w in "uno dos seis diez once doce".split()], "film", "asset")) == []
     assert groups(_papers([f"Tienda Olmo S.L., Factura, {n}" for n in ("AB", "CD", "EF", "GH", "IJ")])) == []

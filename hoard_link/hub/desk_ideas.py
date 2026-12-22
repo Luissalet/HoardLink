@@ -38,7 +38,7 @@ _COUNTED = {"examen": ("Exámenes de {}", "es"), "ejercicio": ("Ejercicios de {}
             "photo": ("{} photos", "en"), "report": ("{} reports", "en"), "recipe": ("{} recipes", "en"), "trip": ("{} trips", "en")}
 _MONTHS = ("enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(),
            "january february march april may june july august september october november december".split())
-_WITH_ARTICLE = {"el", "la", "los", "las", "del", "al", "the"}
+_WITH_ARTICLE = {"el", "la", "los", "las", "del", "al"}                    # «the» stands before anything: «the left hand», «the exact copy»
 _ARTICLES = {"el", "la", "los", "las", "un", "una", "the", "a", "an"}
 
 
@@ -102,6 +102,16 @@ def called(titles: Sequence[str], root: str) -> str:
     return written[best].most_common(1)[0][0]
 
 
+#: How a request to a drawing tool, or what the tool calls its result, begins.
+_ORDERS = frozenset("background removed draw edit apply render preview sprite layer capa crop upscale upscaled resize resized dibuja recorta quita".split())
+
+
+def _named(title: str) -> bool:
+    """A title and not the sentence something was asked for with, or what a tool did to it («background removed: …»)."""
+    first = _WORD.search(title)
+    return len(title) <= 90 and first is not None and fold(first.group(0)) not in _ORDERS
+
+
 def with_article(title: str, root: str) -> bool:
     words = [m.group(0) for m in _WORD.finditer(title)]
     return any(stem(w) == root and fold(before) in _WITH_ARTICLE for before, w in zip(words, words[1:]))
@@ -118,7 +128,7 @@ def groups(rows: Iterable[Mapping[str, Any]], projects: Sequence[Mapping[str, An
     taken, refused = set(taken), set(refused)
     loose = [r for r in rows if r["uri"] not in taken and r.get("type") in WORKS and r.get("app") not in BOOKS]
     billed = issuers(loose)
-    loose = [r for r in loose if not is_billed(r, billed)][:4000]                      # what a shop sent is kept, not worked on
+    loose = [r for r in loose if not is_billed(r, billed) and _named(str(r.get("title") or ""))][:4000]        # what a shop sent is kept, not worked on
     found: dict[tuple[str, ...], list[Mapping[str, Any]]] = defaultdict(list)
     written: dict[tuple[str, ...], Counter] = defaultdict(Counter)
     for row in loose:
