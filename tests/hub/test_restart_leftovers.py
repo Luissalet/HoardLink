@@ -88,3 +88,12 @@ def test_restart_through_mcp_preserves_leftovers(served, monkeypatch):
     result = json.loads(response["result"]["content"][0]["text"])
     assert result["ok"] and result["stopped"]["remaining"] == [800002]
     assert procs.health(hub.get("launch")).state == "healthy"
+
+
+def test_the_apps_reserve_memory_for_eight_threads_of_maths_and_no_more_unless_told():
+    from hoard_link.hub.__main__ import lean_maths
+    seen = []
+    for windows, cores, env in ((True, 20, {}), (True, 20, {"OPENBLAS_NUM_THREADS": "20"}), (True, 8, {}), (False, 20, {})):
+        lean_maths(env, windows, cores)
+        seen.append(env.get("OPENBLAS_NUM_THREADS"))
+    assert seen == ["8", "20", None, None]

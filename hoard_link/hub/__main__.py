@@ -232,6 +232,13 @@ def _mend(cfg: HubConfig) -> None:
         logging.getLogger("hoard_hub").exception("the change of version of the Hub could not be undone")
 
 
+def lean_maths(env: dict[str, str], windows: bool = sys.platform == "win32", cores: Optional[int] = None) -> None:
+    """On Windows numpy's OpenBLAS reserves some 32 MB per core in each process that imports it, used or not, and scipy as much again: 1.3 GB
+    an app on 20 cores. The apps the Hub starts inherit eight threads, as fast for what they solve, unless the person set a number."""
+    if windows and (cores or os.cpu_count() or 1) > 8:
+        env.setdefault("OPENBLAS_NUM_THREADS", "8")
+
+
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(prog="hoard-hub", description="Desktop hub for a family of local, agent-controlled apps.")
     parser.add_argument("--port", type=int, default=None, help=f"listen port (default {DEFAULT_PORT})")
@@ -257,6 +264,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--version", action="version", version=f"hoard-hub {HUB_VERSION}")
     args = parser.parse_args(argv)
 
+    lean_maths(os.environ)
     env = dict(os.environ)
     if args.data_dir:
         env["HOARD_HUB_DATA_DIR"] = args.data_dir
