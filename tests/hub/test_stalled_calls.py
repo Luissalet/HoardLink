@@ -267,3 +267,8 @@ def test_a_tool_an_app_does_not_have_asks_for_an_update_and_what_nobody_asks_for
     assert box.facet.attention()
     box.state.now += 200
     assert box.facet.attention() == [] and box.hub.emitted[-1][0] == "hub.calls.resumed"           # it has stopped asking
+    for _ in range(3):
+        box.call(caller="ledger")
+    assert box.facet.attention()[0]["launchable"]
+    box.state.now += 1900
+    assert box.facet.attention() == []                                                            # closed, and nobody needs it now

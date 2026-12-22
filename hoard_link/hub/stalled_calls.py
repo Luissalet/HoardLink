@@ -11,6 +11,8 @@ notices it at the one point those calls pass (``Hub._call_app_direct`` and the r
   and request ids do not count as a change. Meanwhile the Hub looks once a minute whether it is still the same app: when
   it has started again or has other tools, whoever did it and on whatever machine, everything goes through again.
 
+Once nobody has asked for it again in half an hour, it is no longer held nor counted among what is wrong.
+
 What the person does on the Hub's own page and what an agent asks with ``hub_call_app`` is never held for its own
 errors, only told that the app is away. The person is notified once, quietly, and not at all when they closed the app
 themselves. ``GET /api/stalled-calls``, ``POST /api/stalled-calls/retry`` and the tools ``hub_stalled_calls`` and
@@ -371,7 +373,7 @@ class StalledCallsFacet(Facet):
     def _forget_over(self, now: float) -> None:
         """Whoever called has stopped calling: nothing is failing any more."""
         with self._lock:
-            over = [k for k, r in self._rows.items() if r["held"] and r["kind"] == "call"
+            over = [k for k, r in self._rows.items() if r["held"]
                     and now - max(r["last_at"], r["last_asked"] or 0.0) > max(OVER_S, 2 * WAITS_S[min(r["step"], len(WAITS_S)) - 1])]
             rows = [self._rows.pop(k) for k in over]
         for row in rows:
