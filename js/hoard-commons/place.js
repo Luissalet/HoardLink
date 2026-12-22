@@ -12,7 +12,7 @@
 //     text: () => editor.getText(),            // from here come «the last thing you wrote» and what was left half done
 //     where: () => 'La cocina',                // the part of it one is in, in words
 //     view: () => ({ line: 212 }),             // whatever the app needs to go back there (JSON, 8 KB)
-//     restore: (view) => editor.goTo(view),    // called once, on opening it again, before anything is touched
+//     restore: (view, found, asked) => editor.goTo(view),   // on opening it again, before anything is touched; asked: «Go back there»
 //     left: () => ['Revisar la fecha'],        // what is still to do, if the app knows it better
 //   });
 //   stop();                                    // on leaving the thing; hiding or closing the page saves it too
@@ -136,7 +136,7 @@ export async function beside(found) {
 export function back(uri, found) {
   const visit = open.get(uri); const view = (found || visit?.card)?.place?.view;
   document.dispatchEvent(new CustomEvent('hoard-place-back', { detail: { uri, view } }));
-  if (view != null && visit?.options.restore) { visit.options.restore(view, found); return true; }
+  if (view != null && visit?.options.restore) { visit.options.restore(view, found, true); return true; }
   return false;
 }
 

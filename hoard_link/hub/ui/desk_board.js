@@ -70,7 +70,7 @@ export function sections() {
     return out;
   }
   const out = buckets(list).map(b => ({...b, ...part(b.things, b)}));
-  const wait = D.day || V.pile ? [] : pend.filter(x => !V.project || x.pid === (V.project === 'none' ? null : V.project));
+  const wait = D.day || V.pile || V.matter ? [] : pend.filter(x => !V.project || x.pid === (V.project === 'none' ? null : V.project));
   if (wait.length) { if (out[0]?.id === 'd:today') out[0].items.unshift(...wait); else out.unshift({id: 'd:today', title: tr('Hoy', 'Today'), n: wait.length, items: wait}); }
   return out;
 }

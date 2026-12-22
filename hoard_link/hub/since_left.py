@@ -50,6 +50,8 @@ MACHINE = re.compile(r"\b(backup|snapshot|sync|re?index|embed|vector|refresh|sca
 MACHINE_TOPICS = frozenset({"outage", "upkeep", "machine"})
 WAITS = frozenset({"reminder", "flight", "deadline", "payment_failed", "decision", "review", "store", "parcel_today"})
 INFO = ("arrived", "done", "fixed", "missed")
+#: What is taken from the list of everything that waits (``waiting.py``); the rest of it is read here from its owner, with more.
+WAITS = ("piece", "shortcut", "offer", "capture")
 ORDER = {"decide": 0, "broken": 1, "arrived": 2, "done": 3, "fixed": 4, "missed": 5}
 QUIET_AGENDA = frozenset({"cards", "incident", "birthday", "release"})
 DAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
@@ -265,11 +267,11 @@ class SinceLeft:
         if self.facet._dirty and time.monotonic() - self.facet._grouped > 10:
             self.facet.regroup()
         jobs = [self._pool.submit(self._run, "agenda", lambda: self._read_agenda(left, now + AHEAD_S)), self._pool.submit(self._run, "night", self._read_night),
-                self._pool.submit(self._run, "mail", self._read_mail)]
+                self._pool.submit(self._run, "mail", self._read_mail), self._pool.submit(self._run, "waiting", self._read_waiting)]
         wait(jobs, timeout=SLOW_S)
         agenda, rows = self._slow.get("agenda") or [], self.facet.things()
         items: list[dict[str, Any]] = []
-        for part in (self._proposals, self._night, self._conversions, self._jobs, self._writes, lambda *a: self._notices(*a, agenda), lambda *a: self._deadlines(*a, agenda), self._mail, self._arrivals):
+        for part in (self._proposals, self._night, self._waits, self._conversions, self._jobs, self._writes, lambda *a: self._notices(*a, agenda), lambda *a: self._deadlines(*a, agenda), self._mail, self._arrivals):
             try:
                 items += part(left, back, now, rows, items)
             except Exception:  # noqa: BLE001 - one source that fails leaves the rest
@@ -326,6 +328,21 @@ class SinceLeft:
             thing = q.get("thing") or {}
             out.append(self._item(f"q:{q['id']}", "decide", q.get("title") or "", both(str(q.get("question") or ""), str(q.get("question") or "")), back, app="faustus",
                                   things=[thing["uri"]] if thing.get("uri") else [], actions=("answer", "seen"), ref={"kind": "question", "id": q["id"]}))
+        return out
+
+    def _read_waiting(self) -> list[dict[str, Any]]:
+        facet = self.facet.facet("waiting")
+        return facet.rows(kind=",".join(WAITS)) if facet is not None else []
+
+    def _waits(self, left: float, back: float, now: float, rows: dict, items: list) -> list[dict[str, Any]]:
+        """Pieces of an order, what a shortcut asks, what has no place yet and results made again."""
+        out = []
+        for r in self._slow.get("waiting") or []:
+            able, where, title = {a["id"] for a in r["actions"] if not a.get("ask")}, str(r.get("open") or ""), say(r["title"])
+            uri = str(r.get("uri") or "")
+            out.append(self._item(f"e:{r['id']}", "decide", title["es"], r["text"], r["at"] or back, app=r["app"], things=[uri.split("#")[0]] if uri.startswith("hoard://") else [], expires=r["expires"],
+                                  actions=(*(a for a in ("keep", "discard") if a in able), *(("review",) if where else ()), "snooze"), ref={"kind": "waiting", "id": r["id"]},
+                                  url="" if where.startswith("hoard://") else where, title_i18n=title, n=r["n"], old=bool(r["at"]) and r["at"] < left))
         return out
 
     # conversions between apps: a detail that is missing, what failed, what came out
@@ -412,7 +429,7 @@ class SinceLeft:
             undoable = bool(seen[-1]["session"]) and all(t["ref"] for t in seen)
             more = len(uris) - 1
             out.append(self._item(f"w:{app}/{session}", "done", f"{title} y {more} más" if more else title, text, seen[-1]["ts"], app=app, things=uris,
-                                  actions=("keep", "discard") if undoable else ("seen",), ref={"kind": "write", "app": app, "session": seen[-1]["session"]},
+                                  actions=("keep", "discard") if undoable else ("seen",), ref={"kind": "write", "app": app, "session": seen[-1]["session"], "since": left},
                                   **({"children": [rows[u]["title"] for u in uris], "title_i18n": both(f"{title} y {more} más", f"{title} and {more} more")} if more else {})))
         return out
 
@@ -724,6 +741,10 @@ class SinceLeft:
             res = self.hub.facet("night")._json("POST", f"/deliveries/{ref['id']}/decide", {"decision": action}, timeout=240)
             if not res.get("ok"):
                 return say(res.get("error"))
+        elif kind == "waiting" and action in ("keep", "discard"):
+            res = self.hub.facet("waiting").act(ref["id"], action)
+            if not res.get("ok"):
+                return say(res.get("error"))
         elif kind == "group" and ref.get("notices"):
             self.hub.facet("notify").close_notices(ref["notices"], "seen", now)
         elif kind == "notice":
@@ -748,6 +769,11 @@ class SinceLeft:
             app = self.hub.get(ref["app"])
             if app is None or not ref.get("session"):
                 return both("No se puede deshacer desde aquí", "It cannot be undone from here")
+            known, error = self._undo_writes(ref)
+            if known:
+                if not error:
+                    self._mark(item, action)
+                return error
             if self.hub.app_status(app).get("state") != "running":
                 self.hub.start(app.id, wait=True)
             status, res = contract.app_request(app, "POST", "/api/agent/undo", {"session": ref["session"], "confirm": True, "reason": "Discarded on coming back"}, timeout=60)
@@ -756,6 +782,20 @@ class SinceLeft:
                 return both("Lo has cambiado después: no se toca", "You changed it since: it is left as it is") if clash else both("Su app no ha podido deshacerlo", "Its app could not undo it")
         self._mark(item, action)
         return None
+
+    def _undo_writes(self, ref: dict[str, Any]) -> tuple[bool, Optional[dict[str, str]]]:
+        """Undo what an agent did, through the Hub's own list of changes (``changes.py``), which can also put it back.
+        ``(False, …)`` when that list does not know these changes: the app is asked itself then."""
+        changes = self.hub.facet("changes")
+        if changes is None:
+            return False, None
+        res = changes.undo({"app": ref["app"], "session": ref["session"], **({"since": ref["since"]} if ref.get("since") else {})}, "person")
+        if not res.get("ok"):
+            return res.get("code") != "nothing", say(res.get("error"))
+        if res.get("undone") or res.get("state") == "running":
+            ref["op"] = res["op"]
+            return True, None
+        return True, both("Lo has cambiado después: no se toca", "You changed it since: it is left as it is") if res.get("left") else both("Su app no ha podido deshacerlo", "Its app could not undo it")
 
     def _undo(self, item: dict[str, Any], row: Any) -> Optional[dict[str, str]]:
         if row is None:
@@ -779,6 +819,12 @@ class SinceLeft:
                 res = self.hub.call_app(ref["app"], tool, {name: str(ref["id"]).rsplit(":", 1)[-1], "state": "open", "date": f"{datetime.fromtimestamp(item['expires']):%Y-%m-%d}"}, caller="hub", timeout=15.0)
                 if not res.get("ok"):
                     return say(res.get("error") or "no answer")
+        elif kind == "waiting" and action in ("keep", "discard"):
+            return both("Se deshace en su sitio: ábrelo", "It is undone in its own place: open it")
+        elif kind == "write" and action == "discard" and ref.get("op"):
+            res = self.hub.facet("changes").act({"op": ref["op"], "action": "redo"}, "person")
+            if not res.get("ok"):
+                return say(res.get("error"))
         elif kind == "write" and action == "discard":
             return both("Ya está deshecho en su app; no se puede rehacer desde aquí", "It is already undone in its app; it cannot be redone from here")
         self.db.executemany("DELETE FROM settled WHERE key=?", [(k,) for k in [item["id"], *((ref.get("ids") or []) if kind == "group" else [])]])

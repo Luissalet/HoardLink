@@ -73,7 +73,7 @@ function paintRows(m, list, vis, rest, done, asked, quiet, idea) {
 let junta = null;
 export function ideas() {
   if (!host) return; junta ||= host.insertAdjacentElement('afterend', el('<div class="mz-junta"></div>'));
-  const x = !D.day && !V.pile && !V.q && !V.type && !V.project ? (D.ideas || []).find(i => i.uris.filter(u => D.by.has(u)).length) : null, l = (x?.uris || []).map(u => D.by.get(u)).filter(Boolean);
+  const x = !D.day && !V.pile && !V.q && !V.type && !V.project && !V.matter ? (D.ideas || []).find(i => i.uris.filter(u => D.by.has(u)).length) : null, l = (x?.uris || []).map(u => D.by.get(u)).filter(Boolean);
   const key = x ? x.id + l.length + document.documentElement.lang : ''; if (junta._k === key) return; junta._k = key; junta._x = x; if (!x) return junta.replaceChildren();
   const some = l.slice(0, 3), rest = l.length - some.length, names = some.map(t => `<a class="uri" href="#mesa" data-uri-go="${esc(t.uri)}">${esc(t.title)}</a>`).join(', ') + (rest > 0 ? tr(` y ${rest} más`, ` and ${rest} more`) : '');
   junta.innerHTML = `<div class="mz-idea">${icon('folder')}<p>${x.project ? tr('Van con', 'They go with') : tr('Parecen un proyecto', 'They look like one project')} <b>«${esc(x.title)}»</b>: ${names}</p><button class="h-btn h-btn-0 h-btn-s" data-j="no" type="button">${tr('Ahora no', 'Not now')}</button>${l.length > 3 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-j="ver" type="button">${tr('Ver', 'See')}</button>` : ''}<button class="h-btn h-btn-s" data-j="si" type="button">${x.project ? tr('Juntar', 'Add') : tr('Crear proyecto', 'Create project')}</button></div>`;

@@ -19,7 +19,7 @@ const stop = track('hoard://writer/chapter/7', {
   text: () => editor.getText(),          // from here come «the last thing you wrote» and what was left half done
   where: () => 'La cocina',              // the part one is in, in words
   view: () => ({ line: 212 }),           // what the app needs to go back there (JSON, up to 8 KB)
-  restore: (view) => editor.goTo(view),  // called once on opening it again, before anything is touched
+  restore: (view, found, asked) => editor.goTo(view),   // on opening it again, before anything is touched; `asked` when «Go back there» was pressed
   left: () => ['Revisar la fecha'],      // what is still to do, if the app knows it better than the text
 });
 stop();                                  // on leaving the thing; hiding or closing the page saves it too
@@ -82,6 +82,8 @@ in words («3d», «ayer», «el viernes», a date).
 
 - `what`: `decide` (waits for the person), `broken` (failed and still does), `arrived`, `done`, `fixed` (failed and came out later),
   `missed` (its date went by). The life of the machine is not here: apps that fell and rose, copies, indexing.
+- Pieces of an order, shortcuts, things with no place yet and results made again come from the list of everything that waits
+  ([waiting.md](waiting.md)) and are answered through it (`ref.kind` `waiting`).
 - `first`: what has a date, nearest first. How long one was away changes how many informative lines each matter shows (`shown`).
 - `POST /api/comeback/settle {ids | matter, action, until?}`: `keep`, `discard`, `done`, `snooze`, `seen`, `retry`, `undo`. Each goes to
   the owner of the line (the proposal in its app, the deadline in its app, the notice in the notices).

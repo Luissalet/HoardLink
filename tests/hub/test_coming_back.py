@@ -155,6 +155,37 @@ def test_settling_goes_to_the_owner_and_back(weekend):
     assert facet.since.settle({"ids": [rosa["id"]], "action": "snooze", "until": "tomorrow"})["ok"] and rosa["id"] not in lines(facet.since.view(fresh=True))
 
 
+def test_the_list_of_what_waits_is_read_and_answered_there(weekend, monkeypatch):
+    from hoard_link.hub.waiting import action, row
+    hub, asked = weekend.hub, []
+    waiting = hub.facet("waiting")
+    piece = row("piece:o1/2", "piece", {"es": "Carcasa del sensor", "en": "Sensor case"}, text={"es": "Lista para mirar", "en": "Ready to look at"}, at=weekend.left + 3600, app="vulcan",
+                open="/orders?id=o1", actions=[action("keep", "Conservar", "/api/orders/decide"), action("again", "Repetir", "/api/orders/decide", ask={"arg": "why", "label": "Por qué"})])
+    offer = row("proposal:writer/zz", "proposal", "Repetida", app="writer", actions=[])
+    monkeypatch.setattr(waiting, "sources", lambda: {"another": lambda: [piece, offer]})
+    monkeypatch.setattr(waiting, "act", lambda id, wanted, value=None: asked.append((id, wanted)) or {"ok": True})
+    since = hub.facet("coming_back").since
+    found = lines(since.view(fresh=True))
+    line = found["e:piece:o1/2"]
+    assert line["what"] == "decide" and line["actions"] == ["keep", "review", "snooze"] and line["url"] == "/orders?id=o1" and line["title"] == "Carcasa del sensor"
+    assert not any("zz" in k for k in found)                                 # a proposal is told once, by its own reader
+    assert since.settle({"ids": ["e:piece:o1/2"], "action": "keep"})["settled"] == ["e:piece:o1/2"] and asked == [("piece:o1/2", "keep")]
+    assert "e:piece:o1/2" not in lines(since.view(fresh=True))
+    assert since.settle({"ids": ["e:piece:o1/2"], "action": "undo"})["failed"][0]["error"]["es"].startswith("Se deshace en su sitio")
+
+
+def test_what_an_agent_did_is_undone_and_put_back_with_the_list_of_changes(weekend, monkeypatch):
+    changes, asked = weekend.hub.facet("changes"), []
+    monkeypatch.setattr(changes, "undo", lambda args, by="person", agent="", **_: asked.append(args) or {"ok": True, "op": "op1", "state": "done", "undone": [{"id": "x"}], "left": []})
+    monkeypatch.setattr(changes, "act", lambda args, by="person", agent="": asked.append(args) or {"ok": True, "op": "op2", "state": "done"})
+    since = weekend.hub.facet("coming_back").since
+    line = next(i for i in lines(since.view(fresh=True)).values() if i["ref"].get("kind") == "write" and i["ref"].get("session"))
+    assert since.settle({"ids": [line["id"]], "action": "discard"})["settled"] == [line["id"]]
+    assert asked[0]["app"] == line["ref"]["app"] and asked[0]["session"] == line["ref"]["session"] and line["id"] not in lines(since.view(fresh=True))
+    assert since.settle({"ids": [line["id"]], "action": "undo"})["settled"] == [line["id"]] and asked[1] == {"op": "op1", "action": "redo"}
+    assert line["id"] in lines(since.view(fresh=True))
+
+
 def test_it_ends(weekend):
     facet = weekend.hub.facet("coming_back")
     for m in facet.since.view()["matters"]:
