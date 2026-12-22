@@ -19,6 +19,7 @@
   if starts.len() == 0 or page < starts.first().location().page() { return }
   if ends.len() > 0 and page > ends.first().location().page() { return }
   if query(<silent>).any(m => m.location().page() == page) { return }
+  if query(<spread-from>).any(m => { let from = m.location().page(); calc.even(from) and from + 1 == page }) { return }
   let current = none; let opens = false
   for o in openings {
     let p = o.location().page()

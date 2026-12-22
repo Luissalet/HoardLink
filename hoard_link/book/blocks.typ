@@ -97,26 +97,32 @@
   place(if opens { bottom } else { auto }, float: true, clearance: 0pt, body)
 } } else { body }
 
+// Across two facing pages. The text goes on behind it until a right-hand page is
+// reached, and the picture takes the two that follow; a chapter that ends before
+// that leaves the blank.
+#let spread-half(d, p, half) = block(width: 100%, height: d.block-h, breakable: false, context {
+  silent; [#metadata((src: p.src)) <plate>]; if half == 0 { mark(get(p, "id"), kind: "image") }
+  let w = d.W + d.bleed; let h = d.H + 2 * d.bleed
+  place(top + left, dx: if half == 0 { edge-x(d, false) } else { -mm(d.inside) }, dy: -mm(d.top) - d.bleed,
+    block(width: w, height: h, clip: true, place(top + left, dx: if half == 0 { 0pt } else { -w }, cropped(p, 2 * w, h))))
+})
+#let spread-now(d, p) = { [#metadata(none) <spread-from>]; pagebreak(weak: true, to: "even"); spread-half(d, p, 0); pagebreak(); spread-half(d, p, 1); pagebreak(weak: true) }
+#let spread-chance(d, p, key, n, last: false) = {
+  [#metadata((key: key, n: n)) <spread-chance>]
+  context {
+    // Behind text on a right-hand page, or with a left-hand page still empty.
+    let head = d.slug + mm(d.top) + 0.3 * d.L
+    let good = query(<spread-chance>).filter(m => m.value.key == key and { let at = m.location().position(); calc.odd(at.page) == (at.y > head) })
+    if good.len() > 0 { if good.first().value.n == n { for half in (0, 1) { place(top, float: true, clearance: 0pt, spread-half(d, p, half)) } } }
+    else if last { spread-now(d, p) }
+  }
+}
+
 #let picture(d, p) = {
   let fit = get(p, "fit", default: "width")
   if fit == "page" { return plate(d, p) }
   if fit == "top" { return top-bleed(d, p) }
-  if fit == "spread" {
-    return {
-      pagebreak(weak: true, to: "even")
-      for half in (0, 1) {
-        silent; [#metadata((src: p.src)) <plate>]
-        if half == 0 { mark(get(p, "id"), kind: "image") }
-        block(width: 100%, height: d.block-h, breakable: false, context {
-          let w = d.W + d.bleed; let h = d.H + 2 * d.bleed
-          place(top + left, dx: if half == 0 { edge-x(d, false) } else { -mm(d.inside) }, dy: -mm(d.top) - d.bleed,
-            block(width: w, height: h, clip: true, place(top + left, dx: if half == 0 { 0pt } else { -w }, cropped(p, 2 * w, h))))
-        })
-        if half == 0 { pagebreak() }
-      }
-      pagebreak(weak: true)
-    }
-  }
+  if fit == "spread" { return spread-now(d, p) }
   settle-figure(d, p, layout(size => {
     let (iw, ih) = sized(p)
     let wide = "side" in d and get(p, "wide", default: false)
@@ -272,8 +278,15 @@
 #let flow(d, blocks, first: false, depth: 0, flush: true) = {
   let flush = flush; let start = first
   let moves = get(d, "float", default: false)
-  for b in blocks {
+  let waiting = none; let chances = 0
+  for (at, b) in blocks.enumerate() {
     let t = b.t
+    if waiting != none and t in ("p", "break") { chances += 1; spread-chance(d, waiting.b, waiting.key, chances) }
+    if t == "image" and get(b, "fit") == "spread" and depth == 0 {
+      if waiting != none { spread-chance(d, waiting.b, waiting.key, chances + 1, last: true) }
+      waiting = (b: b, key: b.src + str(at) + get(b, "id", default: "")); chances = 0
+      continue
+    }
     let stays = not (moves and t in ("image", "images", "table") and get(b, "fit") != "here")
     if t == "p" {
       if start { opening(d, b); start = false } else { paragraph(d, b, flush: flush or get(b, "flush", default: false)) }
@@ -304,4 +317,5 @@
       if stays and (t != "image" or get(b, "fit", default: "width") not in ("page", "top")) { start = false }
     }
   }
+  if waiting != none { spread-chance(d, waiting.b, waiting.key, chances + 1, last: true) }
 }
