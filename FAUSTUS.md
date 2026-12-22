@@ -463,6 +463,16 @@ Three questions about the person, answered by the facet `coming_back` ([docs/com
 - «¿En qué ando?», «enséñame lo de la mudanza»: `hub_matters` (`id` takes a name). `hub_matter_edit` names, joins, corrects, closes and undoes.
 - «¿Por dónde iba con…?»: `hub_resume`; `hub_resume_open` opens it with what was beside it and its conversation.
 
+## Blender
+
+`hub_blender` lists the Blenders of the computer, the windows open now, what each scene holds from the family and what is edited or outdated.
+`hub_blender_bring {uris}` puts things in the open Blender at their real size and opens it when it is closed; `hub_blender_scene` reads the
+scene with sizes in mm. To change something, open a branch with `hub_blender_branch {request, objects?}`, work in it with
+`hub_blender_run {code, branch}`, look with `hub_blender_look {branch}` and end with `hub_blender_branch_ready {branch, summary}`: the person
+keeps or discards each change. `hub_blender_run` without `branch` changes the scene the person has open, only when they ask for that.
+`hub_blender_check` is the print check, `hub_blender_return {uri}` takes an edited piece back to its app and `hub_blender_update_piece {uri}`
+puts its current version in the same place. All of it: `docs/facets/blender.md`.
+
 ## Outbound mail service
 
 The Hub owns mail through its existing gateway and connected Faustus accounts. hub_mail_accounts checks outgoing configuration; hub_mail_compose saves a remote draft by default or sends only for explicit mode=send. to/cc/bcc, subject/body/html and absolute gateway-local attachment paths are supported. SMTP acceptance, partial delivery and unknown outcomes are distinguished. Python fam_mail.send and Node fam-services.mailSend call the authenticated gateway without retrying or switching senders. Ledger Cobros uses this service; automatic notice sending is off by default. See docs/commons/services.md#outbound-mail.
