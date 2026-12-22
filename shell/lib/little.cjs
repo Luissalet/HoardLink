@@ -41,7 +41,7 @@ class Little {
 
   /** Its page of the Hub, or what it can do without one. */
   load() {
-    if (this.win.isDestroyed()) return;
+    if (this.win.isDestroyed() || !this.route) return;                 // one with nothing of the Hub in it
     this.win.webContents.loadURL(this.hub.url + this.route).catch(() => {});
   }
 

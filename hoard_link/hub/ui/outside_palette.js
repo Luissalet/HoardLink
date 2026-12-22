@@ -76,6 +76,8 @@ G.provide('outside', async (text, things, signal) => {
   if (signal.aborted) return [];
   const waits = count?.counts?.total ?? count?.total ?? 0;
   if (waits) rows.push({ id: 'waiting', title: tr('Lo que espera', 'What waits'), detail: '', after: String(waits), icon: 'task', group: { es: 'A mano', en: 'At hand' }, keywords: 'espera decidir pendiente waiting decide', run: () => (shell ? say('waiting') : location.assign('/outside/waiting')) });
+  const carried = G.tray.items().length;
+  if (carried && shell) rows.push({ id: 'tray', title: tr('Bandeja', 'Tray'), after: String(carried), icon: 'tray', group: { es: 'A mano', en: 'At hand' }, keywords: 'llevar carry', run: () => say('tray') });
   rows.push(...things6);
   rows.push({ id: 'capture', title: tr('Capturar', 'Capture'), icon: 'plus', group: G.appName('hub'), keywords: 'foto pegar portapapeles archivo capture paste clipboard photo', run: () => (shell ? say('capture') : location.assign('/capture')) });
   rows.push({ id: 'desk', title: tr('Abrir la Mesa', 'Open the Desk'), icon: 'app', group: G.appName('hub'), keywords: 'mesa hub inicio desk home', run: () => (shell ? say('desk') : location.assign('/')) });

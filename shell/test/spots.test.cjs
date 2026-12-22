@@ -15,10 +15,12 @@ test('everything the house shows is whole inside the work area of its monitor', 
   }
 });
 
-test('the edge takes the taskbar in, and waits longer where another monitor goes on', () => {
-  const low = Object.fromEntries(zonesOf('bottom', SIX).map((z) => [z.id, z]));
-  assert.equal(low[1].rect.y + low[1].rect.height, 1080);
-  assert.ok(low[1].dwell < 0.1 && low[4].dwell < 0.1, 'nothing under the lower ones');
-  assert.ok(low[2].dwell > 0.2, 'another one is under it');
+test('the edge that calls the tray leaves the taskbar out, and waits longer where the pointer may be passing by', () => {
+  const bars = zonesOf('bottom', SIX);
+  assert.ok(bars.every((z, i) => z.rect.y + z.rect.height === SIX[i].workArea.y + SIX[i].workArea.height && z.dwell > 0.1));
+  const bare = SIX.map((d) => ({ ...d, workArea: d.bounds }));
+  const [first, above] = zonesOf('bottom', bare);
+  assert.ok(first.dwell < 0.1, 'nothing under it');
+  assert.ok(above.dwell > 0.2, 'another one is under it');
   assert.equal(zonesOf('off', SIX).length, 0);
 });

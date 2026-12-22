@@ -5,9 +5,10 @@
 const SIZES = { palette: [680, 440], ask: [680, 620], look: [1040, 720] };
 const EDGE = 18;               // a notice, from the taskbar
 const STRIP = { width: 620, height: 104 };
-const TOUCH = 26;              // how near the edge something dragged has to come
-const OUTER_S = 0.06;          // where the screen ends
-const INNER_S = 0.3;           // where another monitor goes on: it may only be passing by
+const TOUCH = 36;              // how near the edge something dragged has to come
+// How long it has to stay there: where the screen ends, the pointer stops by itself; over a taskbar or where another monitor
+// goes on, it may only be passing by.
+const DWELL = { end: 0.06, bar: 0.16, on: 0.3 };
 
 const within = (v, low, high) => Math.min(Math.max(v, low), Math.max(low, high));
 
@@ -36,21 +37,20 @@ function stripOf(edge, area) {
   };
 }
 
-/** The strip along the edge of each display that calls the tray: [{id, rect: {x, y, width, height}, dwell}]. */
+/** The strip along the edge of each display that calls the tray: [{id, rect: {x, y, width, height}, dwell}]. The taskbar is left
+ *  out: something may be dragged to one of its buttons. */
 function zonesOf(edge, displays) {
   if (!['bottom', 'top', 'left', 'right'].includes(edge)) return [];
   return displays.map((d) => {
-    const a = d.workArea;
-    const strip = stripOf(edge, a);
-    const b = d.bounds;
-    // From the work area to the very end of the display: the taskbar is part of the edge.
-    const rect = edge === 'bottom' ? { x: strip.x, y: a.y + a.height - TOUCH, width: strip.width, height: b.y + b.height - (a.y + a.height) + TOUCH }
-      : edge === 'top' ? { x: strip.x, y: b.y, width: strip.width, height: a.y - b.y + TOUCH }
-        : edge === 'left' ? { x: b.x, y: strip.y, width: a.x - b.x + TOUCH, height: strip.height }
-          : { x: a.x + a.width - TOUCH, y: strip.y, width: b.x + b.width - (a.x + a.width) + TOUCH, height: strip.height };
-    const beyond = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, ...(edge === 'bottom' ? { y: b.y + b.height + 2 } : edge === 'top' ? { y: b.y - 2 } : edge === 'left' ? { x: b.x - 2 } : { x: b.x + b.width + 2 }) };
-    const goesOn = displays.some((o) => o !== d && beyond.x >= o.bounds.x && beyond.x < o.bounds.x + o.bounds.width && beyond.y >= o.bounds.y && beyond.y < o.bounds.y + o.bounds.height);
-    return { id: String(d.id), rect, dwell: goesOn ? INNER_S : OUTER_S };
+    const { bounds: b, workArea: a } = d;
+    const s = stripOf(edge, a);
+    const rect = edge === 'bottom' ? { ...s, y: a.y + a.height - TOUCH, height: TOUCH } : edge === 'top' ? { ...s, height: TOUCH }
+      : edge === 'left' ? { ...s, width: TOUCH } : { ...s, x: a.x + a.width - TOUCH, width: TOUCH };
+    const bar = edge === 'bottom' ? b.y + b.height > a.y + a.height : edge === 'top' ? a.y > b.y : edge === 'left' ? a.x > b.x : b.x + b.width > a.x + a.width;
+    const mid = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    const beyond = edge === 'bottom' ? { ...mid, y: b.y + b.height + 2 } : edge === 'top' ? { ...mid, y: b.y - 2 } : edge === 'left' ? { ...mid, x: b.x - 2 } : { ...mid, x: b.x + b.width + 2 };
+    const on = displays.some((o) => o !== d && beyond.x >= o.bounds.x && beyond.x < o.bounds.x + o.bounds.width && beyond.y >= o.bounds.y && beyond.y < o.bounds.y + o.bounds.height);
+    return { id: String(d.id), rect, dwell: bar ? DWELL.bar : on ? DWELL.on : DWELL.end };
   });
 }
 

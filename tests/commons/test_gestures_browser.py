@@ -219,3 +219,28 @@ def test_words_find_a_thing_with_its_passage_and_space_looks_at_it(world):
     page.keyboard.press("Enter")
     page.wait_for_timeout(400)
     assert ("/api/find/picked", {"q": "carta escondida", "uri": "hoard://other/chapter/7"}) in world.asked
+
+
+def test_a_thing_leaves_the_page_as_a_file_and_a_dropped_one_stays_where_it_is(world):
+    page = world.page
+    out = page.evaluate("""async () => {
+        const row = document.querySelector('[data-hoard-thing]'), data = new DataTransfer(); row.draggable = true;
+        row.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); await new Promise((r) => setTimeout(r, 300));
+        row.dispatchEvent(new DragEvent('dragstart', {bubbles: true, dataTransfer: data})); row.dispatchEvent(new DragEvent('dragend', {bubbles: true}));
+        return data.getData('DownloadURL');
+    }""")
+    assert out.startswith("application/octet-stream:") and ".pdf:http://demo.test/" in out and "type=document%2Fpdf" in out
+    page.evaluate("""() => { hoardGestures.pathsOf = (files) => files.map((f) => (f.name === 'a.stl' ? 'E:\\\\piezas\\\\a.stl' : 'C:\\\\Users\\\\x\\\\AppData\\\\Local\\\\Temp\\\\b.png'));
+        return hoardGestures.tray.addFiles([new File(['x'], 'a.stl'), new File(['y'], 'b.png')]); }""")
+    kept = [(path, body) for path, body in world.asked if path.startswith("/api/tray/")]
+    assert kept[0] == ("/api/tray/add", {"items": [{"path": "E:\\piezas\\a.stl", "title": "a.stl"}]})
+    assert (kept[1][0], kept[1][1]["name"]) == ("/api/tray/file", "b.png")            # lent for the drop: its bytes are kept
+
+
+def test_the_palette_takes_what_comes_while_it_is_open(world):
+    page = world.page
+    page.evaluate("() => { window.pal = hoardGestures.palette({things: []}); }")
+    page.keyboard.type("pre")
+    page.evaluate("u => pal.take([{uri: u}])", ROWS[0][0])
+    page.locator("hoard-gestures [role=option]", has_text="Presentación").wait_for()
+    assert page.evaluate("pal.input.value") == "pre" and page.evaluate("pal.things().length") == 1

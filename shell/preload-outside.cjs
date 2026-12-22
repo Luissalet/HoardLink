@@ -9,7 +9,7 @@ contextBridge.exposeInMainWorld('hoardOutside', {
   on: (fn) => { ipcRenderer.on('outside:tell', (_e, message) => fn(message)); },
   say: (what, data) => ipcRenderer.send('outside:say', String(what), data || {}),
   /** The real path of each file of a drop: '' for one that is not on the disk (a picture of a page). */
-  paths: (files) => [...files].map((f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } }),
+  pathsOf: (files) => [...files].map((f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } }),
 });
 if (process.isMainFrame && process.argv.includes(`--hoard-hub-origin=${location.origin}`)) {
   contextBridge.exposeInMainWorld('hoardHubSession', {

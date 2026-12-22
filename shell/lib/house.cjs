@@ -1,9 +1,10 @@
 'use strict';
 // The house outside its windows: the icon next to the clock, the palette over any program, the tray at the edge of the screen
 // and what waits for a decision. The Hub lives here: closing its window hides it, and "Cerrar Hoard Hub" stops the Hub itself.
-const { app, globalShortcut, ipcMain, Menu, Tray } = require('electron');
+const { app, globalShortcut, ipcMain, Menu, screen, Tray } = require('electron');
 const path = require('node:path');
 const { readJson, writeJson } = require('./files.cjs');
+const { Edge } = require('./edge.cjs');
 const { Keys } = require('./keys.cjs');
 const { Palette } = require('./palette.cjs');
 const { System } = require('./system.cjs');
@@ -19,8 +20,9 @@ class House {
     this.system = new System({ python: this.hub.starter[0], log: this.log });
     this.keys = new Keys({ log: this.log });
     const common = { hub: this.hub, glass: this.glass, log: this.log, system: this.system, colours: () => this.window.colours, openExternal: this.openExternal };
-    this.palette = new Palette({ ...common, does: { waiting: () => this.open('#mesa'), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open() } });
-    this.pages = [this.palette.page];
+    this.palette = new Palette({ ...common, does: { waiting: () => this.open('#mesa'), desk: () => this.open('#mesa'), note: (body) => this.keepNote(body), start: () => this.hub.start(), capture: () => this.capture?.open(), tray: () => this.edge.open() } });
+    this.edge = new Edge({ ...common, edge: () => this.now?.edge || 'off' });
+    this.pages = [this.palette.page, this.edge.page, this.edge.catcher];
     ipcMain.on('outside:say', (e, what, data) => { for (const page of this.pages) if (page.from(e.sender)) page.said(what, data); });
 
     this.tray = new Tray(this.window.icon.resize({ width: 32, height: 32, quality: 'best' }));
@@ -31,6 +33,7 @@ class House {
     this.system.on('full', ({ on }) => { this.log('full-screen', on); try { globalShortcut.setSuspended(on); } catch { /* not on this system */ } });
     this.system.start();
 
+    for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => this.look());
     this.hub.on('up', () => { for (const page of this.pages) page.load(); this.tell(); this.sendNotes(); });
     this.hub.on('event', (event) => this.heard(event));
     this.hub.follow();
@@ -53,9 +56,9 @@ class House {
   changed() { this.set(); }
 
   /** What is watched: a game on the whole screen, and what is dragged to the edges. */
-  look() { this.system.watch([], true); }
+  look() { this.system.watch(this.edge.zones(), true); }
 
-  setGlass(material) { for (const page of this.pages) page.setGlass(material); this.tell(); }
+  setGlass(material) { for (const page of [this.palette, this.edge]) page.setGlass(material); this.tell(); }
 
   /** The Hub knows what this window managed to do with its settings. */
   tell(more = {}) {
@@ -73,6 +76,7 @@ class House {
 
   show({ what, key, things, query }) {
     if (what === 'palette') this.palette.press({ things: things?.length ? things : undefined, query: query || undefined });
+    else if (what === 'tray') this.edge.open();
     else return;
     this.tell({ shown: key });
   }
@@ -109,6 +113,7 @@ class House {
     this.tray.setContextMenu(Menu.buildFromTemplate([
       { label: tr(`Abrir ${this.args.name}`, `Open ${this.args.name}`), click: () => this.open() },
       { label: tr('Buscar o hacer', 'Search or do'), accelerator: this.keys.inUse || undefined, registerAccelerator: false, click: () => this.palette.press() },
+      { label: tr('Bandeja', 'Tray'), click: () => this.edge.open() },
       ...(this.capture ? [{ label: tr('Capturar', 'Capture'), accelerator: this.capture.key || undefined, registerAccelerator: false, click: () => this.capture.open() }] : []),
       { type: 'separator' },
       { label: tr(`Cerrar ${this.args.name}`, `Close ${this.args.name}`), click: () => this.closeHub() },

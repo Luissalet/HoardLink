@@ -13,7 +13,7 @@ const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
 const called = (front, chosen) => chosen?.program || (front?.exe || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').replace(/^./, (c) => c.toUpperCase());
 
 class Palette {
-  /** options: {hub, glass, log, system, colours, openExternal, does: {waiting(), desk(), note(body), start(), capture()}} */
+  /** options: {hub, glass, log, system, colours, openExternal, does: {waiting(), desk(), note(body), start(), capture(), tray()}} */
   constructor(options) {
     Object.assign(this, options);
     this.mode = 'hidden';
@@ -64,6 +64,7 @@ class Palette {
     else if (what === 'note') this.does.note(data);
     else if (what === 'start') this.does.start();
     else if (what === 'capture') this.does.capture();
+    else if (what === 'tray') this.does.tray();
   }
 
   turnTo({ mode, width, height }) {

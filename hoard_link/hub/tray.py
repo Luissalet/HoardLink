@@ -196,6 +196,8 @@ class TrayFacet(Facet):
                 added.append(self._put(url=url, title=title or (urlsplit(url).hostname or url), type="link/url"))
             elif item.get("path"):
                 path = Path(str(item["path"]))
+                if path.is_absolute() and path.is_dir():
+                    return {"ok": False, "status": 400, "error": f"{path.name} es una carpeta: abre y elige sus archivos / {path.name} is a folder: open it and choose its files"}
                 if not path.is_absolute() or not path.is_file():
                     return {"ok": False, "status": 404, "error": f"no such file: {path}"}
                 added.append(self._put(path=str(path), title=title or path.name, type=kind or material_of(path.name), size=path.stat().st_size))
@@ -260,6 +262,9 @@ class TrayFacet(Facet):
 
     def file(self, key: str, req: Request) -> Any:
         row = self.db.one("SELECT * FROM tray WHERE id=?", (key,))
+        if row is not None and (row["text"] or row["url"]):              # dragged out of the window, a text and an address are files too
+            body = row["text"] or f"[InternetShortcut]\r\nURL={row['url']}\r\n"
+            return Reply(body=body.encode("utf-8"), content_type="text/plain; charset=utf-8", headers={"X-Content-Type-Options": "nosniff"})
         if row is None or not row["path"] or not Path(row["path"]).is_file():
             return {"ok": False, "status": 404, "error": "that file is no longer in the tray"}
         return serve(Path(row["path"]), req, row["mime"])

@@ -49,6 +49,13 @@ def test_a_file_is_kept_and_served_with_ranges(tray):
     assert (part.status, part.body, part.headers["Content-Range"]) == (206, b"lid", "bytes 2-4/140")
 
 
+def test_a_text_and_an_address_leave_the_window_as_files_and_a_folder_is_told_apart(tray, tmp_path):
+    items = tray.add({"items": [{"text": "La marea dejó el muelle"}, {"url": "https://example.org/a"}]})["items"]
+    text, link = (tray.get(_request(f"/api/tray/file/{i['id']}")) for i in items)
+    assert text.body.decode() == "La marea dejó el muelle" and link.body == b"[InternetShortcut]\r\nURL=https://example.org/a\r\n"
+    assert "carpeta" in tray.add({"items": [{"path": str(tmp_path)}]})["error"]
+
+
 def test_what_is_not_valid_is_refused(tray):
     for bad in ({"uri": "file:///etc/passwd"}, {"url": "javascript:alert(1)"}, {"path": "relative.txt"}, {"text": "  "}):
         assert tray.add({"items": [bad]})["ok"] is False

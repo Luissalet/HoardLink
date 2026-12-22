@@ -1,7 +1,7 @@
 'use strict';
 // Lets an app know it runs inside a Hoard window (no Node access), on real glass or not, and joins its own top bar to
 // the window: a header of the shared theme (.h-barra.h-arriba across the page) becomes the title bar.
-const { contextBridge, ipcRenderer, webFrame } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 const said = (name) => (process.argv.find((a) => a.startsWith(`--${name}=`)) || '').slice(name.length + 3);
 let glass = said('hoard-glass') || 'none';
@@ -14,6 +14,8 @@ contextBridge.exposeInMainWorld('hoardWindow', {
   // Drag a local file out of the app as a real file (call it from a dragstart
   // handler after preventDefault): any program accepts the drop.
   startDrag: (file) => ipcRenderer.send('hoard:start-drag', String(file || '')),
+  // Where each file of a drop is on this computer: '' for one that is on no disk (a picture of a page).
+  pathsOf: (files) => [...files].map((f) => { try { return webUtils.getPathForFile(f); } catch { return ''; } }),
   // 'acrylic' when Windows draws a blurred desktop behind this window, else 'none'.
   glass: () => glass,
   onGlass: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
