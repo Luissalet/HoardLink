@@ -35,6 +35,8 @@ import { fileURLToPath } from "node:url";
 
 export const FAMILY_VERSION = "0.8.2";
 const DEFAULT_URL = "http://127.0.0.1:8810";
+/** The folder this file is installed in, `<app>/server`; the Hub's app host says it when it lends its own copy (host_worker.mjs). */
+const INSTALL_DIR = globalThis[Symbol.for("hoard.installed")] || path.dirname(fileURLToPath(import.meta.url));
 export const TRACE_HEADER = "X-Hoard-Trace";
 const ROOT_PARENT = "0".repeat(32);
 const traceContext = new AsyncLocalStorage();
@@ -54,7 +56,7 @@ function findHubUrl() {
   if (process.env.HOARD_HUB_DATA_DIR) candidates.push(path.join(process.env.HOARD_HUB_DATA_DIR, "url"));
   if (process.env.HOARD_LINK_DIR) candidates.push(path.join(process.env.HOARD_LINK_DIR, "data", "url"));
   // this file lives in <app>/server/ (vendored) or <HoardLink>/js/ (the source)
-  const here = path.dirname(fileURLToPath(import.meta.url));
+  const here = INSTALL_DIR;
   for (const up of [path.resolve(here, "..", ".."), path.resolve(here, "..")]) {
     for (const name of ["HoardLink", "Hoard Link", "hoard-link"]) candidates.push(path.join(up, name, "data", "url"));
   }
@@ -893,7 +895,7 @@ const MAIL_ISOLATION_ERRORS = {
   hub: "sin pasarela en un Hub de pruebas: correo desactivado / no mail gateway in a test hub: mail is off",
   data: "sin pasarela con datos de pruebas: correo desactivado / no mail gateway with test data: mail is off",
 };
-const INSTALL_DATA = fileURLToPath(new URL("../data", import.meta.url));
+const INSTALL_DATA = path.join(INSTALL_DIR, "..", "data");
 
 function mailHubOrigin(value) {
   try {
@@ -936,7 +938,7 @@ export function mailIsolation() {
  *  folder above (five levels), the usual places (E:\Development\IA\Faustus, ~/faustus ...), then `extra`. Sync; the hub's own hint is faustusHubHint(). */
 export function faustusDir(setting = null, { env = process.env, extra = [], searchParents = true, commonPaths = COMMON_FAUSTUS_PATHS } = {}) {
   const candidates = [callValue(setting), ...FAUSTUS_ENV.map((k) => env[k])].filter(nonEmpty).map(expandHome);
-  let dir = path.dirname(fileURLToPath(import.meta.url));
+  let dir = INSTALL_DIR;
   for (let i = 0; searchParents && i < 5; i += 1) {
     dir = path.dirname(dir);
     candidates.push(path.join(dir, "faustus"), path.join(dir, "Faustus"));

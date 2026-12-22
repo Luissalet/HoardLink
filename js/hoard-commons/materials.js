@@ -305,7 +305,7 @@ export function stlSize(full) {
 const fold = (v) => String(v ?? "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const hash = (v) => crypto.createHash("sha1").update(v).digest("hex").slice(0, 16);
 /** The app's faustus-plugin.json: the nearest one above this (vendored) copy, or above `start`. */
-export function findManifest(start = HERE) {
+export function findManifest(start = globalThis[Symbol.for("hoard.installed")] || HERE) {        // the app, also when the Hub hosts it
   for (let dir = path.resolve(start), i = 0; i < 7; i++, dir = path.dirname(dir)) {
     const candidate = path.join(dir, "faustus-plugin.json");
     if (fs.existsSync(candidate)) return candidate;

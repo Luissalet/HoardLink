@@ -1,15 +1,15 @@
 # The app host
 
 The Hub loads a hosted app when somebody uses it and takes it out of memory when nobody does. The repository of the app
-does not change: `python -m app` keeps starting it on its own, with the shared code it vendors, for whoever downloads it.
+does not change: `python -m app` or `node server/index.js` keeps starting it on its own, with the shared code it vendors, for whoever downloads it.
 
 ## What runs
 
 - **The front** (`hoard_link/hub/host_front.py`): one small process (about 15 MB, standard library only) that listens on
   the port of every hosted app. The address, the web origin and the token file of each app stay the same.
-- **One process per loaded app** (`host_worker.py`), with the app's own interpreter and packages and its normal launch
-  command. `package.hoard_link` resolves to the Hub's copy, so every hosted app runs the same version of the shared code,
-  whatever its vendored copy says.
+- **One process per loaded app** (`host_worker.py`, or `host_worker.mjs` for a Node app), with the app's own interpreter and
+  packages and its normal launch command. `package.hoard_link`, or `server/hoard-link.js` and `server/hoard-commons/`,
+  resolve to the Hub's copy, so every hosted app runs the same version of the shared code, whatever its vendored copy says.
 
 A sleeping app answers its health check (`"hosted": {"loaded": false}`) and its tool list from the front. Any other
 request loads it, and the caller waits for the answer. When it has been unused for the idle time (10 minutes unless
@@ -49,8 +49,9 @@ compatible dependencies to maintain: each app keeps its own environment.
 `sleep: false` is for an app that works by itself (a clock, a queue, a watcher): it is loaded at once, stays loaded and is
 loaded again if it falls. Without the key the app runs as always. `x-family.isolated_instance` is needed to check it.
 
-An app can be hosted when its launch command is Python (`-m package` or a script), it serves one loopback port and it
-reads its port from that command. To be put to sleep it must keep everything it needs on disk and report work that
+An app can be hosted when its launch command is Python (`-m package` or a script) or Node (a script), it serves one loopback
+port and it reads its port from that command. Lending the shared code to a Node app needs Node 22.15 or later; with an older
+one the app uses the copy it vendors. To be put to sleep it must keep everything it needs on disk and report work that
 outlives a request as `busy: true` (or `{"working": true}`) in its health answer. An app that always says `true` or
 `false` is taken at its word; for the rest the front looks at the process itself, as above.
 

@@ -2,6 +2,7 @@
 back to sleep, and comes back when its process dies (host_front.py, host_worker.py, app_host.py)."""
 import json
 import os
+import shutil
 import socket
 import struct
 import subprocess
@@ -302,6 +303,66 @@ def test_the_console_of_a_windows_program_is_not_work():
     assert [c.name() for c in host_front.programs(Process())] == ["ffmpeg.exe"]
 
 
+NODE_APP = '''
+import fs from "node:fs"; import http from "node:http"; import net from "node:net"; import path from "node:path";
+import { FAMILY_VERSION } from "./hoard-link.js";
+import { freePort } from "./hoard-commons/server.js";
+const port = Number(process.env.TOY_PORT);
+const refused = await new Promise((done) => net.connect(port, "127.0.0.1").on("connect", () => done("")).on("error", (e) => done(e.code)));
+await new Promise((done, fail) => { const probe = net.createServer().on("error", fail).listen(port, "127.0.0.1", () => probe.close(done)); });
+const itself = () => fetch(`http://127.0.0.1:${port}/api/health`).then((r) => r.json());
+const server = http.createServer(async (req, res) => {
+  if (req.headers.host !== `127.0.0.1:${port}`) return res.writeHead(403).end("{}");
+  if (req.url === "/die") process.exit(3);
+  const say = (body) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+  if (req.url === "/api/health") return say({ service: "toy", version: "3" });
+  if (req.url === "/api/agent/tools") return say({ tools: [{ name: "toy_hello" }] });
+  return say({ pid: process.pid, version: FAMILY_VERSION, refused, itself: await itself(), port: server.address().port, probe: typeof freePort,
+    argv: process.argv.slice(2), exec: process.execArgv, spec: "HOARD_HOST_SPEC" in process.env, cwd: process.cwd() });
+});
+server.listen({ port, host: "127.0.0.1" });
+process.on("SIGINT", () => server.close(() => { fs.writeFileSync("ended", ""); process.exit(0); }) && server.closeAllConnections());
+'''
+
+
+def node():
+    found = shutil.which("node")
+    return found if found and subprocess.run([found, "-e", "process.exit(require('node:module').registerHooks ? 0 : 1)"]).returncode == 0 else None
+
+
+@pytest.mark.skipif(node() is None, reason="needs Node 22.15 or later")
+def test_a_node_app_runs_with_the_hubs_library_and_its_own_port(front, tmp_path):
+    folder, port = tmp_path / "toy", free_port()
+    commons = folder / "server" / "hoard-commons"
+    commons.mkdir(parents=True)
+    (folder / "package.json").write_text('{"type": "module"}')
+    (folder / "server" / "index.js").write_text(NODE_APP)
+    (folder / "server" / "hoard-link.js").write_text('export const FAMILY_VERSION = "old";')
+    (commons / "server.js").write_text("export const freePort = 1;")
+    spec = {"kind": "node", "python": node(), "argv": ["server/index.js", "--x"], "flags": ["--no-warnings"], "env": {"TOY_PORT": str(port)},
+            "library_dir": str(app_host.LIBRARY_JS), "code_dirs": [str(folder / "server")]}
+    front.open((folder, port), **spec, idle_s=0.5)
+    seen = get(port)[1]
+    from hoard_link import __version__
+    assert seen["version"] == __version__ and seen["probe"] == "function" and front.row()["library"] == "hub"
+    assert seen["port"] == port and seen["refused"] == "ECONNREFUSED" and seen["itself"]["service"] == "toy"
+    assert seen["argv"] == ["--x"] and seen["exec"] == ["--no-warnings"] and not seen["spec"] and seen["cwd"] == str(folder)
+    until(lambda: front.row()["state"] == "asleep")
+    assert (folder / "ended").exists() and get(port, "/api/agent/tools")[1]["tools"][0]["name"] == "toy_hello"
+    with ThreadPoolExecutor(4) as pool:
+        assert len({body["pid"] for _, body in pool.map(lambda _: get(port, "/x"), range(4))} - {seen["pid"]}) == 1
+    with pytest.raises(Exception):
+        get(port, "/die")
+    assert get(port)[0] == 200                              # it comes back
+    front.post("/quit", keep=True)                          # and it joins the next front
+    pid = seen["pid"]
+    front.proc.wait(10)
+    front.start()
+    front.open((folder, port), **spec)
+    again = get(port)[1]["pid"]
+    assert front.row()["loads"] == 0 and again != pid
+
+
 def test_web_pages_cannot_drive_the_front(front):
     assert get(front.port, "/quit", {"Origin": "http://evil.example"}, body=b"{}")[0] == 403
 
@@ -314,6 +375,10 @@ def test_no_module_of_the_hub_folder_hides_one_of_python():
 def test_commands_and_declarations():
     assert app_host.python_command(["-I", "-X", "utf8", "-m", "pkg", "-m"]) == (["-I", "-X", "utf8"], ["-m", "pkg", "-m"])
     assert app_host.python_command(["app.py", "--port", "1"]) == ([], ["app.py", "--port", "1"])
+    assert app_host.node_command(["--import", "./x.mjs", "--no-warnings", "server/index.js", "-p"]) == (
+        ["--import", "./x.mjs", "--no-warnings"], ["server/index.js", "-p"])
+    assert app_host.node_command(["-e", "1"]) is None and app_host.app_command("npm.cmd", ["start"]) is None
+    assert app_host.app_command(r"C:/node/node.exe", ["a.mjs"]) == {"kind": "node", "flags": [], "argv": ["a.mjs"]}
     assert app_host.python_command(["-c", "x"]) is None and app_host.python_command(["server.js"]) is None
     app = registry.App("a", "A", "", "", "http://127.0.0.1:1", "/", None)
     assert not app_host.declared(app)["ok"]

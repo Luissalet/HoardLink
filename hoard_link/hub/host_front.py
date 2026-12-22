@@ -26,6 +26,7 @@ import contextlib
 import json
 import logging
 import os
+import pathlib
 import re
 import selectors
 import socket
@@ -161,7 +162,7 @@ def code_signature(spec):
     for folder in (spec["app_dir"], *spec.get("code_dirs", ())):
         try:
             with os.scandir(folder) as rows:
-                newest = max([newest, *(r.stat().st_mtime_ns for r in rows if r.name.endswith((".py", ".json", ".toml")))])
+                newest = max([newest, *(r.stat().st_mtime_ns for r in rows if r.name.endswith((".py", ".json", ".toml", ".js", ".mjs")))])
         except OSError:
             pass
     for name in ("HEAD", os.path.join("logs", "HEAD")):
@@ -361,7 +362,11 @@ class App:
         python = spec["python"]
         if spec.get("base_python") and not self.saved.get("launcher"):      # Windows: a venv's python.exe only starts the real one; go straight to it
             env["__PYVENV_LAUNCHER__"], python = python, spec["base_python"]
-        command = [python, *spec["flags"], os.path.join(HERE, "host_worker.py")]
+        if spec.get("kind") == "node":
+            worker = pathlib.Path(HERE, "host_worker.mjs").as_uri()
+            command = [python, *spec["flags"], "--import", worker, *spec["argv"]]
+        else:
+            command = [python, *spec["flags"], os.path.join(HERE, "host_worker.py")]
         roll(self.log_path)
         try:
             with open(self.log_path, "ab") as out:
@@ -1104,7 +1109,7 @@ def app_adopt(app, conn, message):
     return True
 
 
-CODE_TIME = max(os.stat(os.path.join(HERE, name)).st_mtime_ns for name in ("host_front.py", "host_worker.py"))
+CODE_TIME = max(os.stat(os.path.join(HERE, name)).st_mtime_ns for name in ("host_front.py", "host_worker.py", "host_worker.mjs"))
 
 
 def code_time():

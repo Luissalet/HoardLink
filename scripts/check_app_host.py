@@ -273,12 +273,12 @@ class Host:
 
     def open(self, run: Run) -> dict[str, Any]:
         app = run.app
-        flags, argv = app_host.python_command(run.argv)
+        command = app_host.app_command(app.launch.executable, run.argv)
         return self.call("/open", {"app": {
             "id": app.id, "name": app.name, "port": run.port, "cwd": app.launch.cwd, "app_dir": app.folder,
-            "code_dirs": [str(c.parent) for c in drift.find_vendored(app.folder, app_host.LIBRARY)], "python": app.launch.executable,
-            "base_python": app_host.base_python(app.launch.executable), "flags": flags, "argv": argv, "env": run.env,
-            "library_dir": str(app_host.LIBRARY), "logs_dir": str(run.folder), "token_file": str(run.token_file),
+            **command, **app_host.shared_code(app, command["kind"]), "python": app.launch.executable,
+            "base_python": app_host.base_python(app.launch.executable) if command["kind"] == "python" else None, "env": run.env,
+            "logs_dir": str(run.folder), "token_file": str(run.token_file),
             "data_dir": str(run.data), "service": app.expect_service, "health": app.health_path, "sleep": True, "idle_s": 3600,
             "timeout": app.launch.readiness_timeout_s + 20}})
 
@@ -313,6 +313,8 @@ def hosted(host: Host, app: registry.App, folder: Path, port: int, before: dict[
     expect(f"it needed its own copy of the shared library: {row.get('error')}", row.get("library") == "hub")
     answers = visit(run.base, app, run.token, {str(folder): "", folder.as_posix(): "", json.dumps(str(folder))[1:-1]: ""})
     behind = sum(len(part) for copy in drift.find_vendored(app.folder, app_host.LIBRARY) for part in drift.plan_tree(app_host.LIBRARY, copy))
+    behind += bool(drift.vendored_js_stale(app.folder, app_host.LIBRARY_JS / "hoard-link.js"))
+    behind += sum(map(len, drift.vendored_js_commons_plan(app.folder, app_host.LIBRARY_JS / "hoard-commons") or ()))
     different = [k for k in sorted(set(answers) | set(before["answers"]))
                  if not same(k, before["answers"].get(k), answers.get(k), current=not behind)]
     use = tree(row["pid"])

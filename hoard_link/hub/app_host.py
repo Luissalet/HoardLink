@@ -44,7 +44,9 @@ WATCH_S = 20.0
 STATUS_REUSE_S = 1.0
 LIBRARY = Path(__file__).resolve().parents[1]
 HERE = Path(__file__).resolve().parent
+LIBRARY_JS = LIBRARY.parent / "js"
 OPTIONS_WITH_VALUE = ("-X", "-W")
+NODE_OPTIONS_WITH_VALUE = ("-r", "--require", "--import", "-C", "--conditions")
 
 
 def declared(app: App) -> dict[str, Any]:
@@ -71,6 +73,34 @@ def python_command(argv: list[str]) -> Optional[tuple[list[str], list[str]]]:
     if rest[:1] == ["-m"] and len(rest) > 1 or rest and rest[0].lower().endswith((".py", ".pyw")):
         return flags, rest
     return None
+
+
+def node_command(argv: list[str]) -> Optional[tuple[list[str], list[str]]]:
+    """The same for ``node``: ``(options, [script, …])``."""
+    flags, rest = [], list(argv)
+    while rest and rest[0].startswith("-"):
+        if rest[0] in ("-e", "--eval", "-p", "--print"):
+            return None
+        flags.append(rest.pop(0))
+        if flags[-1] in NODE_OPTIONS_WITH_VALUE and rest:
+            flags.append(rest.pop(0))
+    return (flags, rest) if rest and rest[0].lower().endswith((".js", ".mjs", ".cjs")) else None
+
+
+def app_command(executable: str, argv: list[str]) -> Optional[dict[str, Any]]:
+    """What the front needs to run a launch command, ``{kind, flags, argv}``; None when it can only be started as it is."""
+    name = os.path.basename(executable).lower()
+    kind = "node" if name in ("node", "node.exe") else "python" if name.startswith("python") else ""
+    parts = {"node": node_command, "python": python_command}[kind](argv) if kind else None
+    return {"kind": kind, "flags": parts[0], "argv": parts[1]} if parts else None
+
+
+def shared_code(app: App, kind: str) -> dict[str, Any]:
+    """Where the shared package is: this repository's, and the folders of the app that vendor it."""
+    if kind == "node":
+        return {"library_dir": str(LIBRARY_JS), "code_dirs": [os.path.join(app.folder, "server")]}
+    from .drift import find_vendored
+    return {"library_dir": str(LIBRARY), "code_dirs": sorted({str(copy.parent) for copy in find_vendored(app.folder, LIBRARY)})}
 
 
 def base_python(python: str) -> Optional[str]:
@@ -197,8 +227,8 @@ class AppHostFacet(Facet):
             return {"es": "El Hub no sabe arrancarla aquí.", "en": "The Hub cannot start it here."}
         if app.port is None or app.host not in ("127.0.0.1", "localhost"):
             return {"es": "No está en este equipo.", "en": "It is not on this machine."}
-        if not os.path.basename(app.launch.executable).lower().startswith("python") or python_command(app.launch.argv) is None:
-            return {"es": "No es una app de Python.", "en": "It is not a Python app."}
+        if app_command(app.launch.executable, app.launch.argv) is None:
+            return {"es": "No es una app de Python ni de Node.", "en": "It is neither a Python nor a Node app."}
         if not block["declared"]:
             return {"es": "Su manifiesto no dice que pueda alojarse.", "en": "Its manifest does not say it can be hosted."}
         return None
@@ -209,14 +239,13 @@ class AppHostFacet(Facet):
                 and self.refusal(app) is None and not self.hub.placement.local_block(app.id))
 
     def _spec(self, app: App) -> dict[str, Any]:
-        from .drift import find_vendored
         launch, block = app.launch, declared(app)
-        flags, argv = python_command(launch.argv)
+        command = app_command(launch.executable, launch.argv)
         env = self.hub.launch_env(app)
         return {"id": app.id, "name": app.name, "port": app.port, "cwd": launch.cwd, "app_dir": app.folder,
-                "code_dirs": sorted({str(copy.parent) for copy in find_vendored(app.folder, LIBRARY)}),
-                "python": launch.executable, "base_python": base_python(launch.executable), "flags": flags, "argv": argv,
-                "env": env, "library_dir": str(LIBRARY), "logs_dir": os.path.abspath(self.hub.config.logs_dir),
+                **command, **shared_code(app, command["kind"]), "python": launch.executable,
+                "base_python": base_python(launch.executable) if command["kind"] == "python" else None,
+                "env": env, "logs_dir": os.path.abspath(self.hub.config.logs_dir),
                 "token_file": app.token_file, "data_dir": app.data_dir, "service": app.expect_service,
                 "health": app.health_path, "sleep": block["sleep"],
                 "idle_s": round((block["idle_minutes"] or self.settings["idle_minutes"]) * 60),
