@@ -280,13 +280,13 @@ input.nom:hover{background:var(--hoard-pasar)}input.nom:focus{outline:none;backg
  .mz-flot{display:none}
 
  /* The night first: one piece per page, decided with the thumb */
- .mz-noche>header{height:44px;padding:0 6px 0 14px}.mz-noche>header .ic{width:18px;height:18px}
+ .mz-noche>header{height:46px;padding:0 14px}.mz-noche>header .h-btn{height:32px}.mz-noche>header .ic{width:18px;height:18px}
  .nf-dos{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:0}
  .nf{flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;height:auto;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto;gap:0;padding:0 14px 12px;border-top:0;transition:opacity var(--hoard-t2)}
  .nf:hover{background:none}
  .nf.fuera{flex-basis:0;padding:0;height:auto;opacity:0}
  .nf .hh{display:none}
- .nf .mm{width:100%;height:auto;min-height:min(46vw,210px);border-radius:4px}.nf .mm>.ob{width:100%;height:100%;transform:none}
+ .nf .mm{width:100%;height:auto;min-height:min(46vw,210px);border-radius:4px}.nf .mm img{position:absolute;inset:0;object-fit:contain}.nf .mm>.ob{width:100%;height:100%;transform:none}
  .nf .mm .tx{padding:14px 16px}
  .nf .qq{padding:10px 0 12px;line-height:20px;min-height:74px}.nf .qq b{font-size:15px}.nf .qq .dos{font-size:13px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
  .nf .bb{display:grid;grid-template-columns:1fr 1fr;gap:8px}.nf .bb .h-btn{height:48px;font-size:15px}.nf .bb [data-n=ver]{display:none}

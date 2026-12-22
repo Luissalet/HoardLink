@@ -196,9 +196,14 @@
     if (key === 'apps' && appsColumn && matchMedia('(max-width:760px)').matches) { box.hidden = false; box.append(appsColumn); return; }
     const pages = ['project', 'agora'].includes(route) ? ['project', 'agora'] : columnGroups(key).flatMap(([, ids]) => ids);
     box.hidden = pages.length < 2; if (box.hidden) return;
+    if (pages.length > 12) {
+      const pick = node('select'); pick.setAttribute('aria-label', tr('En esta sección', 'In this section'));
+      for (const [name, ids] of columnGroups(key)) { const g = node('optgroup'); g.label = name ? labels(name) : tr('Otras', 'Other'); for (const id of ids) { const o = node('option', '', pageLabel(id)); o.value = id; o.selected = activeView() === id || route === id; g.append(o); } pick.append(g); }
+      pick.onchange = () => { location.hash = '#hub/' + pick.value; }; box.append(pick); return;
+    }
     const nav = node('nav', 'hub-local-nav'); nav.setAttribute('aria-label', tr('En esta sección', 'In this section'));
     for (const id of pages) { const a = link(pageLabel(id), '#hub/' + id); if (activeView() === id || route === id) a.setAttribute('aria-current', 'page'); nav.append(a); }
-    box.append(nav); requestAnimationFrame(() => { const on = nav.querySelector('[aria-current]'); if (on) nav.scrollLeft = on.offsetLeft - 16; });
+    box.append(nav); for (const wait of [0, 300, 1200]) setTimeout(() => { const on = nav.querySelector('[aria-current]'); if (on && !nav._moved) nav.scrollLeft += on.getBoundingClientRect().left - nav.getBoundingClientRect().left - 24; }, wait); nav.addEventListener('touchstart', () => { nav._moved = true; }, {passive: true});
   }
   function projectRows(container, limit) {
     const list = node('div', 'hub-project-list');

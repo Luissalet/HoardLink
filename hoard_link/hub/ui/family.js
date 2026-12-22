@@ -254,6 +254,10 @@
   }
   function stripRuntime(r) { const c = { ...r }; for (const k of ["runs", "last", "created_ts", "skipped", "last_run_ts", "next_run_ts", "running", "id"]) delete c[k]; return c; }
 
+  function daysOf(days) {
+    const list = [].concat(days || []), es = langOf() === 'es', short = {mon: 'lun', tue: 'mar', wed: 'mié', thu: 'jue', fri: 'vie', sat: 'sáb', sun: 'dom'};
+    return list.length ? ', ' + list.map(d => d === 'weekdays' ? (es ? 'de lunes a viernes' : 'Monday to Friday') : d === 'weekends' ? (es ? 'fines de semana' : 'weekends') : d === 'daily' ? (es ? 'todos los días' : 'every day') : es ? short[String(d).slice(0, 3).toLowerCase()] || d : d).join(', ') : '';
+  }
   // ---- rules ---------------------------------------------------------------------------------------
   function renderList(kind, items, examples, history) {
     const list = $(`#${kind}-list`); list.innerHTML = "";
@@ -266,7 +270,7 @@
         const names={'links.watch.new':['Cuando se encuentra un enlace nuevo','When a watch finds a new link'],'hub.app.started':['Cuando se inicia una aplicación','When an application starts'],'hub.app.stopped':['Cuando se para una aplicación','When an application stops'],'agent.write':['Cuando un agente guarda un cambio','When an agent saves a change'],'agent.undo':['Cuando un agente deshace un cambio','When an agent undoes a change']};
         left.appendChild(el('div','r-when',names[r.when?.type]?.[langOf()==='es'?0:1] || (langOf()==='es'?'Evento personalizado · consulta los detalles':'Custom event · see details')));
       }
-      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${r.days ? " " + JSON.stringify(r.days) : ""}`) + (r.next_run_ts ? ` · ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
+      else left.appendChild(el("div", "r-when", (r.every ? `${t("every")} ${r.every}` : `${t("at")} ${r.at}${daysOf(r.days)}`) + (r.next_run_ts ? ` · ${t("next")} ${fmtTs(r.next_run_ts)}` : "")));
       left.appendChild(el("div", "r-then", "→ " + (r.then || []).map(describeAction).join(" ; ")));
       const last = r.last;
       left.appendChild(el("div", "r-last " + (last ? (last.ok ? "ok" : "bad") : ""), last ? `${t("last")} ${fmtTs(last.ts)} · ${last.ok ? "ok" : (last.error || "failed")} · ${last.ms} ms · ${t("ran")} ${r.runs}${r.skipped ? ` · ${t("skipped")} ${r.skipped}` : ""}` : `${t("last")}: ${t("never")}`));

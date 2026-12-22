@@ -89,26 +89,30 @@ def test_project_navigation_preserves_scope_and_all_tools(tmp_path, width):
                 page.goto(base + '/?space_id=beta#hub/agora')
                 page.locator('.ag-card', has_text='Beta task').wait_for()
                 assert page.locator('.ag-card', has_text='Alpha task').count() == 0
-                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '.hub-local-nav a')
+                # On the phone: a strip of pages, or one list when there are too many to walk along.
+                pages = page.locator('#hub-navigation a.h-fila' if width > 760 else '#hub-context-tools :is(.hub-local-nav a, option)')
                 for route, expected in [('communication', {'summaries', 'today', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs'}),
                                         ('jobs', {'jobs', 'rules', 'flows', 'work'}),
                                         ('home', {'home', 'resources', 'services', 'backups', 'audit', 'knowledge_status', 'brain', 'web', 'capabilities', 'skills',
                                                   'agent_sessions', 'trace_graph', 'events', 'repos', 'integration', 'compiled_ui', 'help', 'app_host'})]:
                     page.goto(base + '/#hub/' + route)
-                    pages.first.wait_for()
-                    options = [hash.removeprefix('#hub/') for hash in pages.evaluate_all('(items) => items.map(item => item.hash)')]
+                    pages.first.wait_for(state='attached')
+                    options = pages.evaluate_all("(items) => items.map(item => item.value || item.hash.replace('#hub/', ''))")
                     assert set(options) >= expected
                     for option in options:
                         if option in ('home', 'help'):
                             shown = '#hub-landing'
                         else:
                             shown = {'resources': '#hub-resources', 'today': '#ag'}.get(option, '#tab-' + option)
-                        pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
+                        if pages.first.evaluate("(item) => item.tagName") == 'OPTION':
+                            page.locator('#hub-context-tools > select').select_option(option)
+                        else:
+                            pages.and_(page.locator(f'[href="#hub/{option}"]')).click()
                         page.wait_for_url('**/#hub/' + option)
                         page.locator(shown).wait_for()
                         if option == 'today':              # the calendar is a page of its own
                             page.go_back()
-                            pages.first.wait_for()
+                            pages.first.wait_for(state='attached')
                 # The header field opens the family's palette with the Hub's rows; its last entry runs the content search.
                 page.locator('#hub-global-search' if width > 760 else '#m-search').click()
                 palette = page.locator('.h-paleta')
