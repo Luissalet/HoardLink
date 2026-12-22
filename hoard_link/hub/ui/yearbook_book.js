@@ -11,7 +11,7 @@
     en: { contents: "Contents", threads: "Threads", pairs: "First and latest", open: "Still open", index: "Index", told: "Told on page", also: "Also", a: "to" },
   };
   const TONES = { argus: 164, atlas: 329, babel: 145, baird: 54, boltagon: 106, borges: 20, cassandra: 188, cicero: 2, coase: 82, cook: 28, cookhoard: 28, daguerre: 299, dantzig: 11, darwin: 98, funes: 220,
-    galton: 248, gamer: 278, gulliver: 116, hermes: 182, home: 60, hyde: 46, hypatia: 278, kafka: 125, laplace: 195, ledger: 319, links: 257, lumiere: 339, midas: 268, mopple: 208, nightingale: 238,
+    galton: 248, gamerhoard: 278, gulliver: 116, hermes: 182, home: 60, hyde: 46, hypatia: 278, kafka: 125, laplace: 195, ledger: 319, links: 257, lumiere: 339, midas: 268, mopple: 208, nightingale: 238,
     nikias: 68, phidias: 226, phileas: 309, prometheus: 61, prospero: 350, pygmalion: 154, repos: 230, scribe: 90, seurat: 30, silver: 173, talos: 233, tantalus: 135, vitruvius: 202, vulcan: 39, writer: 75 };
   const tone = (app) => TONES[app] ?? [...String(app)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
   const el = (tag, cls = "", ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.flat().filter((k) => k !== null && k !== undefined && k !== "")); return n; };

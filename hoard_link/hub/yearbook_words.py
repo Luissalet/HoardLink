@@ -42,7 +42,7 @@ KIND_NOUNS: dict[str, tuple[str, str]] = {
 }
 #: What an app brought into the year, when what matters is that it began: ``app: (Spanish, English)``.
 ARRIVALS: dict[str, tuple[str, str]] = {
-    "vulcan": ("la impresora", "the printer"), "writer": ("la escritura", "the writing"), "gamer": ("los juegos", "the games"), "cookhoard": ("la cocina", "the kitchen"),
+    "vulcan": ("la impresora", "the printer"), "writer": ("la escritura", "the writing"), "gamerhoard": ("los juegos", "the games"), "cookhoard": ("la cocina", "the kitchen"),
     "cook": ("la cocina", "the kitchen"), "hypatia": ("el estudio", "the studying"), "daguerre": ("la fotografía", "the photographs"), "repos": ("el código", "the code"),
     "links": ("las lecturas", "the reading"), "nikias": ("los pinceles", "the brushes"), "seurat": ("los vóxeles", "the voxels"),
 }
@@ -175,6 +175,7 @@ _CAPTIONS: dict[tuple[str, str], tuple[str, str]] = {
     ("mesh", "made"): ("Salió de la impresora {on}", "Off the printer {on}"),
     ("print", "made"): ("Salió de la impresora {on}", "Off the printer {on}"),
     ("recipe", "made"): ("Se cocinó {on}", "Cooked {on}"),
+    ("recipe", "arrived"): ("Entró en el recetario {on}", "Joined the recipes {on}"),
     ("image", "made"): ("Foto {of}", "Taken {on}"),
     ("audio", "made"): ("Se grabó {on}", "Recorded {on}"),
     ("video", "made"): ("Vídeo {of}", "Filmed {on}"),
@@ -266,6 +267,7 @@ _CLAUSES: dict[tuple[str, str], tuple[str, str]] = {
     ("mesh", "made"): ("salió de la impresora {it}", "{it} came off the printer"),
     ("print", "made"): ("salió de la impresora {it}", "{it} came off the printer"),
     ("recipe", "made"): ("se cocinó {it}", "{it} was cooked"),
+    ("recipe", "arrived"): ("entró en el recetario {it}", "{it} joined the recipes"),
     ("page", "made"): ("se guardó {it}", "{it} was saved"),
     ("link", "made"): ("se guardó {it}", "{it} was saved"),
     ("text", "made"): ("se escribió {it}", "{it} was written"),

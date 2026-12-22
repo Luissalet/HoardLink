@@ -97,7 +97,7 @@ def ledger() -> list[dict[str, Any]]:
     return [ms.milestone("made", "expense", "e1", "Impresora 3D", at="2026-06-03", about="money", type="expense")]
 
 
-APPS = {"writer": ("Writer", writer), "vulcan": ("Vulcan", vulcan), "cookhoard": ("Cook", cook), "gamer": ("GamerHoard", gamer), "links": ("Links", links), "hermes": ("Hermes", hermes),
+APPS = {"writer": ("Writer", writer), "vulcan": ("Vulcan", vulcan), "cookhoard": ("Cook", cook), "gamerhoard": ("GamerHoard", gamer), "links": ("Links", links), "hermes": ("Hermes", hermes),
         "hypatia": ("Hypatia", hypatia), "daguerre": ("Daguerre", daguerre), "repos": ("Código", repos), "ledger": ("Ledger", ledger)}
 EDGES = [["hoard://links/link/l4", "hoard://repos/repo/estacion", "source"], ["hoard://repos/repo/estacion", "hoard://vulcan/print/sensor1", "made"],
          ["hoard://vulcan/print/sensor1", "hoard://vulcan/print/estacion", "made"]]

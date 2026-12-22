@@ -47,7 +47,7 @@ MAX_PICTURES = 260
 SEEN = ("image", "mesh", "print", "game", "recipe", "place", "design", "video", "character", "deck", "page", "item", "document")
 #: «The novel», «the printer»: words for what an app holds.
 WORDS = {"writer": ("novela", "libro", "manuscrito", "novel", "book"), "vulcan": ("impresora", "imprimir", "impresion", "printer", "printing"),
-         "hypatia": ("curso", "carrera", "estudiar", "estudio", "course", "studying"), "gamer": ("juego", "jugar", "game"), "cookhoard": ("cocinar", "cocina", "cooking"),
+         "hypatia": ("curso", "carrera", "estudiar", "estudio", "course", "studying"), "gamerhoard": ("juego", "jugar", "game"), "cookhoard": ("cocinar", "cocina", "cooking"),
          "daguerre": ("fotos", "fotografia", "camara", "photos", "photography")}
 
 
