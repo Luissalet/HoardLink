@@ -43,7 +43,6 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional
 from urllib.parse import quote, unquote
@@ -168,7 +167,6 @@ VOCABULARY_JSON = json.dumps({
 }, ensure_ascii=False, indent=1) + "\n"
 
 
-@lru_cache(maxsize=4096)
 def split_type(value: Any) -> tuple[str, str]:
     """``("mesh", "stl")`` of ``"mesh/stl"``, ``("mesh", "")`` of ``"mesh"``; ValueError when it is not in the
     vocabulary (an unknown format of a known type is kept: formats grow, types do not)."""
@@ -508,6 +506,10 @@ def _give(raw: Any, kinds: dict[str, dict[str, Any]]) -> tuple[Optional[dict[str
         if not set(places) & {"id", "uri"}:
             return None, "gives: a thing needs id or uri (where they are in the answer)"
         out["kind"] = raw["kind"]
+        if raw.get("formats"):                                           # when it does not come in all the formats of its kind
+            if not all(is_type(f) and "/" in str(f) for f in _list(raw["formats"])):
+                return None, "gives: formats is a list of type/format"
+            out["formats"] = ["/".join(split_type(f)) for f in _list(raw["formats"])]
     elif raw.get("type"):
         if not is_type(raw["type"]) or "/" not in str(raw["type"]):
             return None, f"gives: type {raw.get('type')!r} must be type/format"

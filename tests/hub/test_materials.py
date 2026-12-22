@@ -189,6 +189,18 @@ def test_the_general_list_does_not_go_round_in_circles():
     assert {r.steps[0].tool for r in reg.routes(reg.holder("slides", "deck"), "desk/sheet")} == {"sheet_from_text", "deck_note"}
 
 
+def test_what_a_tool_makes_may_come_in_fewer_formats_than_its_kind():
+    shelf = {"things": [{"kind": "paper", "type": "document", "label": _label("Papel"), "formats": ["document/pdf", "text/markdown"]}],
+             "accepts": [{"type": "text", "tool": "file_text", "args": {"text": "$text"}, "gives": {"kind": "paper", "id": "id"}, "does": DOES}]}
+    reg = _registry(slides=SLIDES, shelf=shelf, reader=READER)
+    pdf = lambda **more: [[s.app for s in r.steps] for r in reg.routes(reg.holder("reader", "article"), "document/pdf", **more)]
+    assert pdf()[0] == ["shelf"]
+    assert pdf(trust=lambda key: 0.82 if key == "shelf:file_text>document/pdf" else 0.9)[0] == ["slides"]      # it did not come out in it
+    shelf["accepts"][0]["gives"]["formats"] = ["text/markdown"]
+    reg = _registry(slides=SLIDES, shelf=shelf, reader=READER)
+    assert pdf() == [["slides"]]
+
+
 def test_what_can_be_added_to_things_of_other_apps():
     face = {"things": [{"kind": "person", "type": "contact", "label": _label("Persona"), "formats": ["contact/json"]}],
             "accepts": [{"type": "document", "into": "person", "tool": "attach", "args": {"id": "$into", "uri": "$uri"}, "does": DOES}]}
@@ -235,7 +247,7 @@ class App:
 
     def _material(self, ref, type_):
         t = self.things.get((ref.kind, ref.id))
-        if not t:
+        if not t or (t.get("only") and type_ not in t["only"]):
             return None
         return fm.url("https://example.test/a") if type_ == "link/url" else fm.content(t["body"], type_)
 
@@ -489,6 +501,32 @@ def test_a_lost_answer_waits_for_the_person_and_an_ask_for_its_answer(family):
     hub.rescan()
     asks = tools.call(hub, "hub_convert", {"uri": "hoard://reader/article/1", "route": "reader/article>text/markdown>post:letter"})
     assert asks["state"] == "needs_input" and asks["id"] is None and asks["asks"][0]["arg"] == "to"
+
+
+def test_a_format_that_does_not_come_out_goes_on_by_the_next_route(family):
+    add, new_hub = family
+    shelf_says = {"things": [{"kind": "paper", "type": "document", "label": _label("Papel"), "formats": ["document/pdf", "text/markdown"]}],
+                  "accepts": [{"type": "text", "tool": "file_text", "args": {"text": "$text"}, "gives": {"kind": "paper", "id": "id"}, "does": DOES}]}
+    shelf = add("shelf", shelf_says)
+    shelf.handlers["file_text"] = lambda a: (shelf.put("paper", "p1", "Hola", a["text"], only=["text/markdown"]), {"id": "p1"})[1]
+    printer = add("printer", {"accepts": [{"type": "text", "tool": "sheet", "args": {"text": "$text", "out": "$folder"}, "gives": {"type": "document/pdf", "path": "path"},
+                                           "does": DOES, "time": "minutes"}]})
+
+    def sheet(a):
+        Path(a["out"], "hoja.pdf").write_bytes(b"%PDF")
+        return {"path": str(Path(a["out"], "hoja.pdf"))}
+    printer.handlers["sheet"] = sheet
+    hub = new_hub()
+    first = tools.call(hub, "hub_routes", {"from": "text/plain", "to": "document/pdf"})["routes"][0]
+    assert first["steps"][0]["app"] == "shelf"
+    done = tools.call(hub, "hub_convert", {"text": "Hola", "to": "document/pdf"})
+    assert done["state"] == "done" and done["result"]["path"].endswith("hoja.pdf") and done["route"].endswith("printer:sheet"), done
+    assert [x["uri"] for x in done["left"]] == ["hoard://shelf/paper/p1"]                  # what the first way made is still there, and it is said
+    assert len(printer.calls) == len(shelf.calls) == 1
+    again = tools.call(hub, "hub_convert", {"text": "Hola otra vez", "to": "document/pdf"})
+    assert again["state"] == "done" and "left" not in again and len(shelf.calls) == 1      # learnt
+    chosen = tools.call(hub, "hub_convert", {"text": "Hola", "route": first["id"]})
+    assert chosen["state"] == "failed" and len(printer.calls) == 2                         # the way the person chose is not changed for another
 
 
 def test_adding_to_a_thing(family):

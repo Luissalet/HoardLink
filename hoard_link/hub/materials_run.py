@@ -93,6 +93,7 @@ class Runner:
         self.hub = facet.hub
         self._lock = threading.Lock()
         self._threads: dict[str, threading.Thread] = {}
+        self._again: set[str] = set()                                    # conversions that go on by another route
 
     @property
     def flows(self) -> Any:
@@ -183,18 +184,13 @@ class Runner:
         if missing:
             return {"ok": True, "id": None, "state": "needs_input", "asks": missing, "route": route.id, "to": wanted or shown["to"],
                     "from": {k: start[k] for k in ("uri", "path", "type", "title", "revision") if start.get(k)}}
-        steps, previous = [], None
-        for i, step in enumerate(route.steps, 1):
-            steps.append({"id": f"s{i}", "app": step.app, "tool": step.tool, "via": facet.id, "needs": [previous] if previous else [],
-                          "arguments": {"takes": step.takes, "entry": step.entry, "give": step.give, "step": step.id, "from": previous}})
-            previous = f"s{i}"
-        if route.export:
-            steps.append({"id": f"s{len(steps) + 1}", "app": route.end.app, "tool": "family_material", "via": facet.id, "needs": [previous] if previous else [],
-                          "arguments": {"export": route.export, "from": previous}})
+        steps = self._steps(route)
         title, lang = " ".join(str(args.get("title") or "").split())[:200], self.lang(args)
         meta = {"start": start, "to": wanted or shown["to"], "route": route.id, "into": into, "title": title, "args": given, "lang": lang,
                 "project": args.get("project"), "replaces": replaces, "offers": offers, "by": by, "time": shown["time"], "does": shown["does"],
                 **({"propose": True} if args.get("propose") is True else {}), **({"say": say} if say else {})}
+        if chosen:
+            meta["chosen"] = True
         if start.get("traits"):
             meta["reads"] = fw.reads_for(route.export or shown["to_type"], args.get("reads") or (route.steps[0].entry.get("reads") if route.steps else None))
         flow_id = f"mat-{time.strftime('%Y%m%d-%H%M%S')}-{secrets.token_hex(3)}"
@@ -240,10 +236,53 @@ class Runner:
             return {**start, **({"title": args["title"]} if args.get("title") else {})}, ""
         return None, "uri, path, text, url or json is required"
 
+    def _steps(self, route: Any, prefix: str = "s") -> list[dict[str, Any]]:
+        """The steps of a route as ``flows`` keeps them."""
+        steps, previous = [], None
+        for i, step in enumerate(route.steps, 1):
+            steps.append({"id": f"{prefix}{i}", "app": step.app, "tool": step.tool, "via": self.facet.id, "needs": [previous] if previous else [],
+                          "arguments": {"takes": step.takes, "entry": step.entry, "give": step.give, "step": step.id, "from": previous}})
+            previous = f"{prefix}{i}"
+        if route.export:
+            steps.append({"id": f"{prefix}{len(steps) + 1}", "app": route.end.app, "tool": "family_material", "via": self.facet.id,
+                          "needs": [previous] if previous else [], "arguments": {"export": route.export, "from": previous}})
+        return steps
+
+    def _another_way(self, flow: dict[str, Any]) -> bool:
+        """What a route made cannot be had in the format asked for: take the next route, unless the person chose this one. What
+        was made on the way stays in its app and is said (``left``)."""
+        from .flows import validate
+        meta, failed = flow["material"], next((s for s in flow["steps"] if s["status"] == "failed"), None)
+        if failed is None or failed.get("reason") != "no_format" or meta.get("chosen") or meta.get("into") or len(meta.get("tried") or []) >= 3:
+            return False
+        reg, start = self.facet.registry(), meta["start"]
+        held = self.facet.holder(start["uri"])[0] if start.get("uri") else reg.loose(start["type"])
+        tried = [*(meta.get("tried") or []), meta["route"]]
+        found = reg.routes(held, meta["to"], status=self.facet.status, trust=self.facet.trust(), limit=5) if held else []
+        route = next((r for r in found if not r.blocked and r.id not in tried and not any(s.lacks or any(a["required"] for a in s.entry["asks"]) for s in r.steps)), None)
+        if route is None:
+            return False
+        fresh, error = validate({"flow_id": flow["flow_id"], "title": flow.get("title") or "", "steps": self._steps(route, f"r{len(tried)}s")})
+        if fresh is None:
+            logger.warning("no second way for %s: %s", flow["flow_id"], error)
+            return False
+        for step in fresh["steps"]:
+            step["via"] = self.facet.id
+        shown = reg.describe(route, self.facet.status)
+        made = [{k: s["result"].get(k) for k in ("uri", "title", "app")} for s in flow["steps"] if s["status"] == "done" and (s.get("result") or {}).get("uri")]
+        meta.update(tried=tried, route=route.id, left=[*(meta.get("left") or []), *made], time=shown["time"], does=shown["does"])
+        flow["steps"] = fresh["steps"]
+        self.flows._save(flow)
+        self._again.add(flow["flow_id"])
+        return True
+
     def launch(self, flow_id: str, confirm: Optional[list[str]] = None) -> None:
         def work() -> None:
             try:
                 self.flows.run(flow_id, confirm)
+                while flow_id in self._again:
+                    self._again.discard(flow_id)
+                    self.flows.run(flow_id)
             except Exception:  # noqa: BLE001
                 if not self.facet.closing.is_set():
                     logger.exception("conversion %s stopped", flow_id)
@@ -291,6 +330,8 @@ class Runner:
         out = {"ok": True, "id": flow["flow_id"], "state": state, "title": flow.get("title") or "", "to": meta["to"], "route": meta["route"],
                "from": {k: meta["start"][k] for k in ("uri", "path", "url", "type", "title", "revision") if meta["start"].get(k)}, "done": view["completed"],
                "total": view["total"], "time": meta.get("time"), "steps": steps, "result": None, "created": fm.iso(flow.get("created")), "updated": fm.iso(flow.get("updated"))}
+        if meta.get("left"):
+            out["left"] = meta["left"]
         if asks:
             out["asks"] = asks
         if state in ("failed", "needs_confirm", "needs_input"):
@@ -358,6 +399,12 @@ class Runner:
                 return {"status": "failed", "error": why, "retryable": True}
         if args.get("export"):
             got = self.facet.take(held["uri"], args["export"])
+            maker = next((s["arguments"].get("step") for s in flow["steps"] if s["id"] == args.get("from")), None)
+            missing = got.get("reason") in ("no_format", "not_found")
+            if maker and (got.get("ok") or missing):
+                self.facet.record(f"{maker}>{args['export']}", bool(got.get("ok")), (time.perf_counter() - started) * 1000, str(got.get("error") or ""))
+            if maker:
+                mark(reason="no_format" if missing else None)
             if not got.get("ok"):
                 return {"status": "failed", "error": got.get("error") or "could not be saved", "retryable": True}
             return {"status": "done", "result": self._material(flow, got, held)}
@@ -652,7 +699,7 @@ class Runner:
     def flow_finished(self, flow: dict[str, Any]) -> None:
         """Called by ``flows`` when a run of an errand ends: keep where each result came from, and say so."""
         meta = flow.get("material")
-        if not meta or meta.get("recorded") or self.facet.closing.is_set():
+        if not meta or meta.get("recorded") or self.facet.closing.is_set() or self._another_way(flow):
             return
         shown = self.conversion(flow["flow_id"])
         if shown.get("state") != "done":

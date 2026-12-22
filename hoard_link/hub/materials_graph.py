@@ -230,7 +230,7 @@ class Registry:
         return Holder(type=type_, formats=(type_,) if "/" in type_ else tuple(f"{type_}/{f}" for f in TYPES[type_][2]))
 
     def _out(self, app: str, entry: dict[str, Any], give: dict[str, Any]) -> Holder:
-        return self.holder(app, give["kind"]) if give.get("kind") else self.loose(give["type"])
+        return self.holder(app, give["kind"], formats=give.get("formats") or ()) if give.get("kind") else self.loose(give["type"])
 
     # -- one step ---------------------------------------------------------------------------------------------------------
     @staticmethod
@@ -379,7 +379,7 @@ class Registry:
             if best_cost is not None and not many and cost > best_cost + 2.5:
                 break
             if path:
-                route = self._finish(start, path, held, cost, to, into, state)
+                route = self._finish(start, path, held, cost, to, into, state, trust)
                 if route is not None and not (many and len(path) > 1 and held.thing and held.app == start.app) and self._keep(route, found, many, reached, limit):
                     found.setdefault(route.id, route)
                     if not route.blocked:
@@ -420,7 +420,7 @@ class Registry:
         return self._tidy(rows, many)[:limit]
 
     def _finish(self, start: Holder, path: tuple[Step, ...], held: Holder, cost: float, to: str, into: Optional[tuple[str, str]],
-                state: Callable[[str], dict[str, Any]]) -> Optional[Route]:
+                state: Callable[[str], dict[str, Any]], trust: Optional[Callable[[str], float]] = None) -> Optional[Route]:
         export = ""
         if into is not None:
             if path[-1].entry["into"] is None:
@@ -431,6 +431,8 @@ class Registry:
                 return None
             export = asked
             cost += 0.1 * held.formats.index(export) if export else 0.0
+            if export and trust is not None:                             # what that tool makes has not come out in it before
+                cost += 8.0 * max(0.0, 0.9 - trust(f"{path[-1].id}>{export}"))
         apps = [start.app] if start.thing else []
         apps += [a for s in path for a in (s.app, *s.entry.get("uses", ()))]
         return Route(start, list(path), held, export, cost + (0.15 if export else 0.0), self._blocked(apps, state))

@@ -116,6 +116,7 @@ export function readDeclaration(manifest) {
         if (g?.kind) {
           if (!kinds.has(g.kind)) bad.push(`gives: kind ${JSON.stringify(g.kind)} is not one of things`);
           else if (!places.includes("id") && !places.includes("uri")) bad.push("gives: a thing needs id or uri (where they are in the answer)");
+          else if (list(g.formats).some((f) => !isType(f) || !String(f).includes("/"))) bad.push("gives: formats is a list of type/format");
         } else if (g?.type) {
           if (!isType(g.type) || !String(g.type).includes("/")) bad.push(`gives: type ${JSON.stringify(g.type)} must be type/format`);
           else if (!CONTENT_MARKS.some((p) => places.includes(p))) bad.push("gives: a material needs path, text, url or json (where it is in the answer)");
