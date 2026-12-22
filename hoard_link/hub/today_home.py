@@ -343,10 +343,14 @@ class TodayHomeFacet(Facet):
         with self._lock:
             rows = [dict(e) for e in self._store["opened"] if e.get("origin")]
         row = next((e for e in rows if e["uri"] == want), None) if want else (rows[0] if rows else None)
+        facet, left = self._facet("coming_back"), None
+        if facet is not None and (want or row):
+            place = facet.place(want or row["uri"])
+            left = {"last": place["last"], "left": place["left"], "beside": place["beside"], "days": place["days"]} if place.get("ok") and place.get("last") else None
         if row is None:
-            return {"ok": True, "found": False, **({"uri": want} if want else {})}
+            return {"ok": True, "found": False, **({"uri": want} if want else {}), **({"where_left": left} if left else {})}
         base = str(getattr(self.hub.config, "url", "") or "").rstrip("/")
-        return {"ok": True, "found": True, **row, "url": f"{base}/{row['origin']['hash']}" if base else row["origin"]["hash"]}
+        return {"ok": True, "found": True, **row, **({"where_left": left} if left else {}), "url": f"{base}/{row['origin']['hash']}" if base else row["origin"]["hash"]}
 
     def record_app(self, app_id: Any) -> bool:
         """Note an app opened from the Hub. False when the setting is off."""
@@ -732,12 +736,33 @@ class TodayHomeFacet(Facet):
                **({"partial": partial} if partial else {})}
         return _Block.ok(**out) if sources or by_app else _Block.empty(**out)
 
+    def _with_places(self, opened: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """What was opened from the Hub together with what was used in the apps themselves, the last thing first, each with
+        what was done last in it (:mod:`coming_back`)."""
+        facet = self._facet("coming_back")
+        try:
+            places = facet.recent(HISTORY_SHOWN * 2)["places"] if facet is not None else []
+        except Exception:  # noqa: BLE001 - the Hub's own record is enough
+            logger.debug("today_home: the places did not answer", exc_info=True)
+            places = []
+        rows = {e["uri"]: e for e in reversed(opened)}
+        for p in places:
+            kept = rows.get(p["uri"])
+            row = kept if kept is not None else {"uri": p["uri"], "title": p["title"], "app": p["app"], "ts": 0.0}
+            row["ts"] = max(float(row.get("ts") or 0), float(p["at"]))
+            if p.get("last"):
+                row["last"] = p["last"]["text"]
+            rows[p["uri"]] = row
+        return sorted(rows.values(), key=lambda e: -float(e.get("ts") or 0))[:HISTORY_SHOWN]
+
     def _resume(self, apps: list[dict[str, Any]]) -> dict[str, Any]:
         with self._lock:
             enabled = bool(self._store["history"])
             opened = [dict(e) for e in self._store["opened"][:HISTORY_SHOWN]]
             used = dict(self._store["apps"])
             pins = [dict(e) for e in self._store["pins"]]
+        if enabled:
+            opened = self._with_places(opened)
         open_apps = self._open_apps(apps) if opened or pins else apps
         extras: dict[str, Any] = {}
         saved = self._facet("saved_searches")

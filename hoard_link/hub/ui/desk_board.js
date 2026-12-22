@@ -74,7 +74,7 @@ export function sections() {
   return out;
 }
 // With nothing in a project yet, days say more than one endless "no project".
-export const byProject = () => grouping() === 'project' && !V.project && !V.pile && D.projects.some(p => p.n);
+export const byProject = () => grouping() === 'project' && !V.project && !V.matter && !V.pile && D.projects.some(p => p.n);
 const jobProject = j => { const t = D.by.get(j.from?.uri); return t ? t.pid : j.pid ?? origin.get(j.id) ?? null; };
 
 function lay(W) {

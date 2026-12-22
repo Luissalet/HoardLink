@@ -116,6 +116,7 @@ FACET_MODULES = (
     "trace_graph",
     "shortcuts",
     "waiting",
+    "coming_back",
 )
 
 #: ``(agent, session)`` of the tool call being answered, for a facet that treats what an agent did itself differently.

@@ -8,6 +8,8 @@ import * as Panel from '/ui/desk_panel.js';
 import * as Made from '/ui/order_strip.js';
 import * as Time from '/ui/desk_time.js';
 import * as Shortcuts from '/ui/shortcuts_desk.js';
+import * as Matters from '/ui/desk_matters.js';
+import * as Back from '/ui/desk_back.js';
 
 let root, lz, grid, G = null;
 export const gestures = () => G;
@@ -18,19 +20,20 @@ export function mount(host) {
   host.innerHTML = `
   <aside class="col-izq h-panel" aria-label="${tr('Proyectos y tipos', 'Projects and kinds')}"><div class="rueda"></div><i class="tira" data-ancho="izq"></i></aside>
   <section class="mz-cen">
-    <div class="mz-lz" tabindex="-1"><div class="mz-antes" hidden></div><div class="mz-noche"></div><div class="mz-nuevo"></div><div class="mz-grid" role="listbox" aria-multiselectable="true" aria-label="${tr('Mesa', 'Desk')}"></div><div class="mz-nada"></div></div>
+    <div class="mz-lz" tabindex="-1"><div class="mz-antes" hidden></div><div class="mz-vuelta"></div><div class="mz-noche"></div><div class="mz-nuevo"></div><div class="mz-grid" role="listbox" aria-multiselectable="true" aria-label="${tr('Mesa', 'Desk')}"></div><div class="mz-nada"></div></div>
     <div class="mz-herr h-barra"></div><div class="mz-flot h-suelto" hidden></div><div class="mz-tiempo h-barra"></div>
   </section>
   <aside class="col-der h-panel insp" aria-label="${tr('Datos y acciones', 'Details and actions')}"><i class="tira" data-ancho="der"></i><div class="asa solo-m"><div></div><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="ve" aria-label="${tr('Vistazo', 'Quick look')}">${icon('eye')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="abre" aria-label="${tr('Más', 'More')}">${icon('down')}</button><button type="button" class="h-btn h-btn-0 h-btn-i" data-m="x" aria-label="${tr('Cerrar', 'Close')}">${icon('x')}</button></div><div class="rueda"></div></aside>`;
   lz = $('.mz-lz', host); grid = $('.mz-grid', host);
   Board.mount(lz, grid); News.mount($('.mz-nuevo', host), {past: () => !!D.day, mode}); Night.mount($('.mz-noche', host)); Panel.mount($('.col-der', host), {go, tray, hide: () => { hide([...V.sel]); clear(); }});
-  Time.mount($('.mz-tiempo', host)); widths(); pointer(); keys(); drops();
+  Time.mount($('.mz-tiempo', host)); Matters.mount($('.col-izq', host), filter); Back.mount($('.mz-vuelta', host)); widths(); pointer(); keys(); drops();
   $('.mz-noche', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); u ? go(u.dataset.uriGo) : Night.click(e); });
   $('.col-der', host).addEventListener('click', e => { const u = e.target.closest('[data-uri-go]'); if (u) go(u.dataset.uriGo); const m = e.target.closest('[data-m]')?.dataset.m; if (m === 'x') clear(); if (m === 've') look(); if (m === 'abre') $('.col-der', host).classList.toggle('abre'); });
   $('.col-izq', host).addEventListener('click', side); $('.mz-herr', host).addEventListener('click', tools); $('.mz-herr', host).addEventListener('input', slide);
   $('.mz-flot', host).addEventListener('click', e => { const a = e.target.closest('[data-f]')?.dataset.f; if (a) run(a, e.target.closest('button')); });
   $('.mz-antes', host).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (!('agentes' in b.dataset)) return goTo(null); const s = since(); if (s.select) changes(m => m.preview(s.select, {title: tr('Dejar como estaba: ', 'Leave as it was: ') + s.name, sub: dayName(D.day)})); else location.hash = '#hub/changes?since=' + s.to; });
   on('things', () => { left(); bar(); Board.draw({move: true}); empty(); Panel.draw(); }); on('night stale', () => { Night.draw(); Board.draw({move: true}); Panel.draw(); left(); });
+  on('matters', () => { left(); bar(); if (V.matter) { Board.draw({move: true}); empty(); } });
   on('modes', () => { bar(); left(); Night.draw(); Board.draw({move: true}); empty(); }); on('jobs', () => { Board.draw({move: true}); Panel.draw(); say('machine'); });
   on('changes', () => { if (!root.hidden) { clearTimeout(changes.t); changes.t = setTimeout(Panel.again, 500); } });
   on('day', () => { const a = $('.mz-antes', root); a.hidden = !D.day; if (D.day) a.innerHTML = `<b>${esc(dayName(D.day))}</b><span class="t2 crece corta">${D.past ? tr(`${D.past.length} cosas`, `${D.past.length} things`) : ''}${D.since && D.day < D.since ? ', ' + tr('por la fecha que da cada app', 'by the date each app gives') : ''}</span><button type="button" class="h-btn h-btn-0 h-btn-s" data-agentes>${since().select ? tr('Dejarlo como estaba', 'Leave it as it was') : tr('Qué hicieron los agentes después', 'What agents did after')}</button><button type="button" class="h-btn h-btn-s">${tr('Volver a hoy', 'Back to today')}</button>`; Night.draw(); Time.follow(); Panel.draw(true); bar(); });
@@ -39,7 +42,7 @@ export function mount(host) {
   on('open', open); on('review', p => p && Night.review({id: 'p', prop: p, app: p.app, uri: p.uri, title: p.title, type: D.by.get(p.uri)?.type, n: p.counts?.pending, text: p.summary || p.request}));
   phone.addEventListener('change', () => { bar(); Night.draw(); Board.draw(); Panel.draw(true); });
   Shortcuts.start(() => { left(); bar(); }); bar(); left(); Panel.draw(); fromHash(); start().then(() => { Night.draw(); empty(); fromHash(); });
-  import('/api/family/gestures.js').then(m => { G = {...window.hoardGestures, ...m}; Board.setPainter(G); Night.setPainter(G); Night.draw(); hook(); }).catch(e => console.error('gestures', e));
+  import('/api/family/gestures.js').then(m => { G = {...window.hoardGestures, ...m}; Board.setPainter(G); Night.setPainter(G); Back.setPainter(G); G.provide?.('asuntos', text => [...Back.rows(text), ...Matters.rows(text)]); Night.draw(); hook(); }).catch(e => console.error('gestures', e));
   Made.start($('.mz-noche', host));
 }
 export const shownNow = () => !root.hidden;
@@ -56,7 +59,7 @@ function fromHash() {
 // -- moving around -----------------------------------------------------------------------------
 export function go(uri) {
   const t = thing(uri); if (!t) { open(uri); return; }
-  if (!shown().some(x => x.uri === uri)) { V.project = null; V.type = V.app = V.pile = null; V.q = ''; if (!inMode(t)) setMode('todo'); }
+  if (!shown().some(x => x.uri === uri)) { V.project = V.matter = null; V.type = V.app = V.pile = null; V.q = ''; if (!inMode(t)) setMode('todo'); }
   pick(uri); Board.draw(); if (!Board.reveal(uri)) { if (V.view !== 'list') V.project = t.pid || 'none'; Board.draw(); if (!Board.reveal(uri)) { V.pile = {key: uri, app: t.app, kind: t.kind, type: t.type, label: plural(t.type, t.type_label), where: ''}; Board.draw(); Board.reveal(uri); } }
   left(); bar();
 }
@@ -98,6 +101,7 @@ function acts() {
     {id: 'ask', title: {es: 'Preguntar', en: 'Ask'}, icon: 'ask', keys: 'P', when: l => l.length > 0 && !D.day, go: question},
     {id: 'order', title: {es: 'Encargar…', en: 'Have it done…'}, icon: 'orders', keys: 'E', when: () => !D.day, go: () => { location.hash = '#orders/new' + (V.sel.size ? '?' + new URLSearchParams([...V.sel].slice(0, 30).map(u => ['u', u])) : ''); }},
     {id: 'move', title: {es: 'Llevar a…', en: 'Move to…'}, icon: 'move', keys: 'L', when: l => l.length > 0 && !D.day, go: at => toProject(at)},
+    {id: 'matter', title: {es: 'Cambiar de asunto', en: 'Change its matter'}, icon: 'folder', keys: '', when: l => l.length > 0 && !D.day, go: at => Matters.change(at instanceof Element || at?.x ? at : Board.cellOf([...V.sel][0]) || $('.mz-flot', root), [...V.sel])},
     {id: 'tray', title: {es: 'A la bandeja', en: 'To the tray'}, icon: 'tray', keys: 'B', when: l => l.length > 0 && !D.day, go: tray},
     {id: 'memory', title: {es: 'Ver en la memoria', en: 'See in the memory'}, icon: 'data', keys: '', when: l => l.length === 1 && !D.day, go: () => memory([...V.sel][0])},
     {id: 'title', title: {es: 'Cambiar título', en: 'Rename'}, icon: 'pencil', keys: 'F2', when: l => l.length === 1 && !D.day && !!$('.insp input.nom'), go: () => { const i = $('.insp input.nom'); i?.focus(); i?.select(); }},
@@ -127,14 +131,14 @@ function left() {
   for (const t of base) if (t.pid) n.set(t.pid, (n.get(t.pid) || 0) + 1); else none++;
   for (const t of kinds) k.set(t.type, (k.get(t.type) || 0) + 1);
   const line = (id, title, count, on, extra = '') => `<button type="button" class="h-fila" data-pr="${esc(id)}" aria-current="${on}" ${id && id !== 'none' ? `data-hoard-own-drop="1"` : id === 'none' ? 'data-hoard-own-drop="1"' : ''}><span class="h-crece">${esc(title)}</span>${extra}<small>${count || ''}</small></button>`;
-  const h = `${Shortcuts.group()}<div class="lado-g"><h3>${tr('Proyectos', 'Projects')}<button type="button" data-s="new" aria-label="${tr('Proyecto nuevo', 'New project')}" title="${tr('Proyecto nuevo', 'New project')}">${icon('plus')}</button></h3>${line('', tr('Todos', 'All'), base.length, !V.project)}${D.projects.filter(p => n.get(p.id) || p.own || V.project === p.id).map(p => line(p.id, p.title, n.get(p.id), V.project === p.id)).join('')}${D.projects.length ? line('none', tr('Sin proyecto', 'No project'), none, V.project === 'none') : ''}</div>
+  const h = `${Shortcuts.group()}${Matters.column()}<div class="lado-g"><h3>${tr('Proyectos', 'Projects')}<button type="button" data-s="new" aria-label="${tr('Proyecto nuevo', 'New project')}" title="${tr('Proyecto nuevo', 'New project')}">${icon('plus')}</button></h3>${line('', tr('Todos', 'All'), base.length, !V.project && !V.matter)}${D.projects.filter(p => n.get(p.id) || p.own || V.project === p.id).map(p => line(p.id, p.title, n.get(p.id), V.project === p.id)).join('')}${D.projects.length ? line('none', tr('Sin proyecto', 'No project'), none, V.project === 'none') : ''}</div>
   <div class="lado-g"><h3>${tr('Qué es', 'What it is')}</h3>${[...k].sort((a, b) => b[1] - a[1]).map(([t, c2]) => `<button type="button" class="h-fila" data-ty="${esc(t)}" aria-pressed="${V.type === t}">${icon(t)}<span class="h-crece">${esc(plural(t, D.labels.get(t)))}</span><small>${c2}</small></button>`).join('')}</div>
   ${D.desk.quiet?.length || D.desk.hidden?.length ? `<div class="lado-g"><button type="button" class="h-fila" data-s="hidden">${icon('hide')}<span class="h-crece">${tr('Fuera de la mesa', 'Off the desk')}</span></button></div>` : ''}`;
   if (c._h !== h) { const top = c.scrollTop; c.innerHTML = h; c._h = h; c.scrollTop = top; }
 }
 async function side(e) {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.pr !== undefined) filter({project: b.dataset.pr || null, pile: null}); else if (b.dataset.ty) filter({type: V.type === b.dataset.ty ? null : b.dataset.ty, pile: null});
+  const b = e.target.closest('button'); if (!b || Matters.click(b)) return;
+  if (b.dataset.pr !== undefined) filter({project: b.dataset.pr || null, matter: null, pile: null}); else if (b.dataset.ty) filter({type: V.type === b.dataset.ty ? null : b.dataset.ty, pile: null});
   else if (b.dataset.s === 'new') { const v = await ask(tr('Proyecto nuevo', 'New project'), [{name: 'title', label: tr('Nombre', 'Name')}], {ok: tr('Crear', 'Create')}); if (v) newProject(v.title, [...V.sel]); }
   else if (b.dataset.s === 'hidden') hiddenMenu(b); else if (b.dataset.at) Shortcuts.run(b.dataset.at, b, chosen(), G);
 }
@@ -145,7 +149,7 @@ function shift(id, d) { const l = D.projects.map(p => p.id), i = l.indexOf(id), 
 // -- toolbar ---------------------------------------------------------------------------------------
 function bar() {
   const b = $('.mz-herr', root), m = D.modes, crumbs = [], p = V.project && V.project !== 'none' ? D.pby.get(V.project)?.title : V.project === 'none' ? tr('Sin proyecto', 'No project') : null;
-  if (phone.matches && p) crumbs.push(['project', p]); if (phone.matches && V.type) crumbs.push(['type', plural(V.type, D.labels.get(V.type))]);
+  if (V.matter) crumbs.push(['matter', Matters.nameOf(V.matter)]); if (phone.matches && p) crumbs.push(['project', p]); if (phone.matches && V.type) crumbs.push(['type', plural(V.type, D.labels.get(V.type))]);
   if (V.pile) crumbs.push(['pile', [V.pile.label, V.pile.where && V.pile.where.toLowerCase()].filter(Boolean).join(', ')]); if (V.q) crumbs.push(['q', '«' + V.q + '»']);
   const modes = m?.modes?.length ? `<div class="h-seg mz-modos" role="group" aria-label="${tr('Modo', 'Mode')}">${m.modes.map(x => `<button type="button" data-mo="${esc(x.id)}" aria-pressed="${x.id === m.active}">${esc(L(x.name))}</button>`).join('')}</div><button type="button" class="h-btn h-btn-0 h-btn-i h-btn-s no-m" data-t="modes" aria-label="${tr('Ajustar modos', 'Adjust modes')}" title="${tr('Ajustar modos', 'Adjust modes')}">${icon('mode')}</button>` : '';
   const h = `${modes}${crumbs.map(([k, t]) => `<span class="mz-filtro"><span class="corta">${esc(t)}</span><button type="button" data-q="${k}" aria-label="${tr('Quitar', 'Remove')}">${icon('x')}</button></span>`).join('')}<span class="crece no-m"></span>${V.view === 'list' ? '' : `<input class="h-des no-m" type="range" min="104" max="260" value="${V.size}" aria-label="${tr('Tamaño', 'Size')}" style="width:96px"><select class="h-sel no-m" aria-label="${tr('Orden', 'Order')}"><option value="project" ${grouping() === 'project' ? 'selected' : ''}>${tr('Por proyecto', 'By project')}</option><option value="recent" ${grouping() === 'recent' ? 'selected' : ''}>${tr('Por reciente', 'By recent')}</option></select>`}${Shortcuts.some() ? `<button type="button" class="h-btn h-btn-i solo-m" data-t="shortcuts" aria-label="${tr('Atajos', 'Shortcuts')}" title="${tr('Atajos', 'Shortcuts')}">${icon('bolt')}</button>` : ''}<button type="button" class="h-btn h-btn-i solo-m" data-t="filter" aria-label="${tr('Filtrar', 'Filter')}">${icon('filter')}</button><div class="h-seg vis no-m" role="group" aria-label="${tr('Vista', 'View')}"><button type="button" data-v="shelves" aria-pressed="${V.view !== 'list'}" aria-label="${tr('Baldas', 'Shelves')}" title="${tr('Baldas', 'Shelves')}">${icon('shelves')}</button><button type="button" data-v="list" aria-pressed="${V.view === 'list'}" aria-label="${tr('Lista', 'List')}" title="${tr('Lista', 'List')}">${icon('list')}</button></div>`;
@@ -157,12 +161,12 @@ function tools(e) {
   else if (b.dataset.q) filter({[b.dataset.q]: b.dataset.q === 'q' ? '' : null});
   else if (b.dataset.t === 'modes') import('/ui/shell.js').then(m => m.loadSystem()).then(() => window.HubModes?.openEditor ? window.HubModes.openEditor(D.modes?.active) : notice(tr('Los modos no están disponibles', 'Modes are not available'), null, {bad: true}));
   else if (b.dataset.t === 'shortcuts') Shortcuts.open(b, chosen(), G);
-  else if (b.dataset.t === 'filter') menu(b, [{label: tr('Lista', 'List'), icon: 'list', run: () => { V.view = V.view === 'list' ? 'shelves' : 'list'; filter({}); }}, {head: tr('Proyectos', 'Projects')}, {label: tr('Todos', 'All'), icon: 'folder', run: () => filter({project: null})}, ...D.projects.filter(p => p.n).map(p => ({label: p.title, icon: 'folder', detail: String(p.n), run: () => filter({project: p.id})})), {head: tr('Qué es', 'What it is')}, {label: tr('De todo', 'Everything'), icon: 'data', run: () => filter({type: null})}, ...[...new Set(D.things.map(t => t.type))].map(t => ({label: plural(t, D.labels.get(t)), icon: t, run: () => filter({type: t})}))]);
+  else if (b.dataset.t === 'filter') menu(b, [{label: tr('Lista', 'List'), icon: 'list', run: () => { V.view = V.view === 'list' ? 'shelves' : 'list'; filter({}); }}, ...(D.matters.length ? [{head: tr('Asuntos', 'Matters')}, ...D.matters.map(m => ({label: m.name, icon: 'folder', detail: m.waiting ? tr(`${m.waiting} por decidir`, `${m.waiting} to decide`) : String(m.things), run: () => filter({matter: m.id, project: null})}))] : []), {head: tr('Proyectos', 'Projects')}, {label: tr('Todos', 'All'), icon: 'folder', run: () => filter({project: null})}, ...D.projects.filter(p => p.n).map(p => ({label: p.title, icon: 'folder', detail: String(p.n), run: () => filter({project: p.id})})), {head: tr('Qué es', 'What it is')}, {label: tr('De todo', 'Everything'), icon: 'data', run: () => filter({type: null})}, ...[...new Set(D.things.map(t => t.type))].map(t => ({label: plural(t, D.labels.get(t)), icon: t, run: () => filter({type: t})}))]);
 }
 function slide(e) { if (e.target.type !== 'range') return; V.size = +e.target.value; remember(); cancelAnimationFrame(slide.f); slide.f = requestAnimationFrame(() => Board.draw()); }
 function empty() {
   const n = $('.mz-nada', root), none = D.loaded && !shown().length && !running().length; if (!none) { if (n.firstChild) n.replaceChildren(); return; }
-  const h = D.error ? `<b>${esc(D.error)}</b><div class="linea"><button type="button" class="h-btn" data-e="retry">${tr('Reintentar', 'Try again')}</button></div>` : V.q || V.type || V.project || V.pile ? `<b>${tr('Nada con ese filtro', 'Nothing matches')}</b><div class="linea"><button type="button" class="h-btn" data-e="all">${tr('Quitar filtros', 'Clear filters')}</button></div>` : !all().length ? (D.day ? `<b>${tr('Ese día la mesa estaba vacía', 'The desk was empty that day')}</b>` : `<b>${tr('Aún no hay nada en la mesa', 'Nothing on the desk yet')}</b>${tr('Lo que hagas en cualquier app aparece aquí.', 'What you make in any app shows up here.')}<div class="linea"><a class="h-btn" href="#hub/apps">${tr('Abrir una app', 'Open an app')}</a></div>`) : `<b>${tr('En este modo no hay nada', 'Nothing in this mode')}</b><div class="linea"><button type="button" class="h-btn" data-e="mode">${tr('Ver todo', 'See everything')}</button></div>`;
+  const h = D.error ? `<b>${esc(D.error)}</b><div class="linea"><button type="button" class="h-btn" data-e="retry">${tr('Reintentar', 'Try again')}</button></div>` : V.q || V.type || V.project || V.matter || V.pile ? `<b>${tr('Nada con ese filtro', 'Nothing matches')}</b><div class="linea"><button type="button" class="h-btn" data-e="all">${tr('Quitar filtros', 'Clear filters')}</button></div>` : !all().length ? (D.day ? `<b>${tr('Ese día la mesa estaba vacía', 'The desk was empty that day')}</b>` : `<b>${tr('Aún no hay nada en la mesa', 'Nothing on the desk yet')}</b>${tr('Lo que hagas en cualquier app aparece aquí.', 'What you make in any app shows up here.')}<div class="linea"><a class="h-btn" href="#hub/apps">${tr('Abrir una app', 'Open an app')}</a></div>`) : `<b>${tr('En este modo no hay nada', 'Nothing in this mode')}</b><div class="linea"><button type="button" class="h-btn" data-e="mode">${tr('Ver todo', 'See everything')}</button></div>`;
   n.innerHTML = `<div class="mz-vacio">${h}</div>`; n.onclick = e => { const a = e.target.closest('[data-e]')?.dataset.e; if (a === 'retry') loadThings(true); if (a === 'all') filter({q: '', type: null, project: null, pile: null, app: null}); if (a === 'mode') setMode('todo'); };
 }
 

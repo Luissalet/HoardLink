@@ -160,6 +160,7 @@
       const main = button(item.title || item.uri, 'ht-main ht-link', () => openItem(item, key));
       main.title = item.uri;
       li.append(main);
+      if (item.last) li.append(meta(say(item.last), 'ht-detail'));
       if (item.locator) li.append(tag(window.HubWords?.where(item.locator) || item.locator));
       if (item.kind) li.append(tag(window.HubWords?.kind(item.kind) || item.kind));
       if (item.change) li.append(tag(item.change === 'new' ? tr('nuevo', 'new') : tr('cambiado', 'changed'), item.change === 'new' ? 'is-new' : 'is-changed'));

@@ -55,6 +55,7 @@ function single(t) {
     + row(tr('Proyecto', 'Project'), projects(t)));
   if (st) h += `<div class="sec"><h3>${tr('Se ha quedado atrás', 'Out of date')}</h3><p>${tr('Sale de', 'It comes from')} ${st.source?.uri ? uri(st.source.uri, st.source.title || '') : esc(st.source?.title || '')}, ${tr('que ha cambiado después.', 'which has changed since.')}${st.edited ? ' ' + tr('La has tocado a mano: al rehacerla saldrá otra y esta se queda.', 'You edited it by hand: redoing makes a new one and keeps this.') : ''}</p><div class="linea"><button class="h-btn h-btn-s" data-a="redo" type="button" ${st.can_redo === false ? 'disabled' : ''}>${tr('Rehacer', 'Redo')}</button></div></div>`;
   if (prop) h += `<div class="sec"><h3>${tr('Cambios por decidir', 'Changes to decide')} <small>${prop.counts.pending}</small></h3><p>${esc(prop.summary || prop.request || '')}</p><div class="linea"><button class="h-btn h-btn-s" data-a="review" type="button">${tr('Revisar', 'Review')}</button></div></div>`;
+  h += `<div class="sec vt-ido"><hoard-place uri="${esc(t.uri)}"></hoard-place></div>`;
   h += job ? working(job) : into(t);
   if (S.agents?.l.length) h += didHere();
   if (S.versions?.length > 1) h += versions(t);

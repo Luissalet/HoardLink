@@ -447,6 +447,12 @@ The person points at it with F8 in any page; errors of pages and servers join th
 gives the short list and, with `id`, one whole: element, steps, failed requests, traceback and `where` (file and line in the source). Read it before
 looking for a bug somebody mentions. `hub_fault_note {app, words, key?, how?, severity?}` writes down one you find; `hub_fault_repair {id}` has it
 repeated in a copy of the app and mended in a branch; `hub_fault_close {id}` ends it. `docs/facets/faults.md`.
+## Coming back
+Three questions about the person, answered by the facet `coming_back` ([docs/commons/coming-back.md](docs/commons/coming-back.md)):
+- «Ponme al día», «¿qué ha pasado desde el viernes?»: `hub_comeback` (`since` in words, `format: "text"` to read it out). Lines are settled with
+  `hub_comeback_settle` (`keep`, `discard`, `done`, `snooze`, `seen`, `undo`); each goes to the app that owns it. Discard or done only what the person says.
+- «¿En qué ando?», «enséñame lo de la mudanza»: `hub_matters` (`id` takes a name). `hub_matter_edit` names, joins, corrects, closes and undoes.
+- «¿Por dónde iba con…?»: `hub_resume`; `hub_resume_open` opens it with what was beside it and its conversation.
 
 ## Outbound mail service
 

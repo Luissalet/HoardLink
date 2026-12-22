@@ -12,10 +12,11 @@ export const D = {
   night: null, proposals: [], stale: new Map(), jobs: [], queue: [], modes: null, summary: null,
   day: null, past: null, days: [],
   did: [], // what was arranged here and can be put back, the last one at the end: Ctrl Z
+  matters: [], matterOf: new Map(),      // what the person is busy with (desk_matters.js)
 };
-export const V = {project: null, type: null, app: null, pile: null, q: '', group: 'auto', view: 'shelves', size: innerWidth >= 2200 ? 190 : innerWidth >= 1700 ? 165 : 150, sel: new Set(), focus: null, anchor: null};
+export const V = {matter: null, project: null, type: null, app: null, pile: null, q: '', group: 'auto', view: 'shelves', size: innerWidth >= 2200 ? 190 : innerWidth >= 1700 ? 165 : 150, sel: new Set(), focus: null, anchor: null};
 try { Object.assign(V, JSON.parse(localStorage.getItem('hub.desk.2') || '{}')); } catch (_) { /* first visit */ }
-V.sel = new Set(); V.focus = V.anchor = V.pile = V.type = V.app = null; V.q = '';
+V.sel = new Set(); V.focus = V.anchor = V.pile = V.type = V.app = V.matter = null; V.q = '';
 export function remember() { try { localStorage.setItem('hub.desk.2', JSON.stringify({project: V.project, group: V.group, view: V.view, size: V.size})); } catch (_) { /* private window */ } }
 
 // -- a small copy in this browser ------------------------------------------------
@@ -134,9 +135,10 @@ export function inMode(t) {
 }
 export const all = () => D.day && D.past ? D.past : D.things;
 export function shown({project = true, type = true} = {}) {
-  const words = norm(V.q).split(/\s+/).filter(Boolean), free = words.length || V.type || V.pile;
+  const words = norm(V.q).split(/\s+/).filter(Boolean), free = words.length || V.type || V.pile || V.matter;
   return all().filter(t => (words.length || V.pile || V.type === t.type && V.app === t.app || !hiddenThing(t)) && inMode(t)
     && (!project || !V.project || (V.project === 'none' ? !t.pid : t.pid === V.project))
+    && (!project || !V.matter || D.matterOf.get(V.matter)?.has(t.uri))
     && (!type || !V.type || t.type === V.type) && (!V.app || t.app === V.app)
     && (free || !D.projectUris?.has(t.uri)) && (!V.pile || V.pile.uris?.has(t.uri) || !V.pile.uris && t.app === V.pile.app && (V.pile.kind ? t.kind === V.pile.kind : t.type === V.pile.type && record(t)) && (!V.pile.from || t.day >= V.pile.from && t.day <= V.pile.to) && (V.pile.pid === undefined || t.pid === V.pile.pid))
     && words.every(w => t.key.includes(w)));
@@ -204,6 +206,7 @@ export async function loadStale() { const s = await api('/api/materials/stale');
 export async function loadModes() { const m = await api('/api/modes'); if (m.ok) { D.modes = m; say('modes'); } }
 export async function setMode(id) { if (D.modes) { D.modes.active = id; say('modes'); } const m = await api('/api/modes/set', {id}); if (m.ok) { D.modes = m.modes ? m : D.modes; say('modes'); } else { notice(m.error || tr('No se ha podido cambiar de modo', 'The mode could not be changed'), null, {bad: true}); loadModes(); } }
 export async function loadQueue() { const q = await api('/api/night/queue'); if (q.ok) { D.queue = q.queue || q.marks || q.items || []; say('jobs'); } }
+export async function loadMatters() { const m = await api('/api/matters'); if (m.ok) { D.matters = m.matters || []; D.closedMatters = m.closed || []; D.matterOf = new Map(D.matters.map(x => [x.id, new Set(x.uris)])); if (V.matter && !D.matterOf.has(V.matter)) V.matter = null; say('matters'); } }
 export async function loadSummary() { const s = await api('/api/summary/last'); if (s.ok) { D.summary = s; say('summary'); } }
 
 let jobTimer = 0; const settled = new Set();
@@ -251,7 +254,7 @@ export async function start() {
   if (desk) setDesk(desk);
   if (things) { adopt(things); say('things'); }
   await Promise.all([loadDesk(), loadThings(), loadModes()]);
-  loadNight(); loadStale(); loadQueue(); loadJobs(true); loadSummary(); setTimeout(loadIdeas, 1200);
+  loadNight(); loadStale(); loadQueue(); loadJobs(true); loadSummary(); loadMatters(); setTimeout(loadIdeas, 1200);
   listen();
   setInterval(() => { if (!document.hidden) loadThings(); }, 120000);   // 'things.changed' brings the rest at once
   setInterval(() => { if (!document.hidden) { loadNight(); loadStale(); loadSummary(); } }, 90000);
@@ -265,7 +268,7 @@ function listen() {
     'proposal.ready': loadNight, 'proposal.changed': loadNight, 'proposal.closed': loadNight, 'night.ready': loadNight, 'night.piece.ready': loadNight,
     'hub.mode.changed': loadModes, 'hub.mode.applied': loadModes, 'hub.mode.saved': loadModes, 'hub.summary.changed': loadSummary, 'notify.sent': loadSummary, 'desk.changed': loadDesk, 'hub.agenda.changed': () => say('agenda'),
     'agent.write': () => say('changes'), 'agent.undo': () => say('changes'), 'changes.undone': () => { say('changes'); loadThings(); }, 'changes.cut': () => say('changes'),
-    'order.started': () => say('orders'), 'order.piece.ready': () => say('orders'), 'order.piece.stopped': () => say('orders'), 'order.changed': () => say('orders'), 'order.done': () => { say('orders'); loadThings(); },
+    'order.started': () => say('orders'), 'order.piece.ready': () => say('orders'), 'order.piece.stopped': () => say('orders'), 'order.changed': () => say('orders'), 'order.done': () => { say('orders'); loadThings(); }, 'matters.changed': loadMatters, 'comeback.ready': () => say('comeback'), 'comeback.changed': () => say('comeback'),
     'app.started': () => say('machine'), 'app.stopped': () => say('machine'), 'hub.app.started': () => say('machine'), 'hub.app.stopped': () => say('machine'),
   };
   for (const [n, fn] of Object.entries(names)) es.addEventListener(n, () => soon(n, () => fn()));
