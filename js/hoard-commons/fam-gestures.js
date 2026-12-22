@@ -20,7 +20,7 @@ export const THEME_PATH = "/api/family/theme.css";
 export const PLACE_PATH = "/api/family/place.js";
 export const INFO_PATH = "/api/family/gestures/info";
 /** Two versions of a thing, one against the other: what changed and <hoard-compare> (docs/commons/compare.md). */
-export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "compare-slides.js", "compare-sound.js", "compare-wave.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
+export const COMPARE_PATHS = Object.freeze(Object.fromEntries(["compare.js", "compare-view.js", "compare-mesh.js", "compare-solid.js", "compare-slides.js", "compare-sound.js", "compare-wave.js", "compare-pages.js", "embed.js"].map((name) => ["/api/family/" + name, name])));
 /** Hold and talk (docs/commons/talk.md): the window and the part that runs in the audio thread. */
 export const VOICE_PATHS = Object.freeze({ "/api/family/voice.js": "voice.js", "/api/family/voice-mic.js": "voice-mic.js", "/api/family/offline.js": "offline.js" });
 export const FONTS_PATH = "/api/family/fonts/";
@@ -29,7 +29,7 @@ export const FONTS = Object.freeze(["radio-canada.woff2", "literata.woff2", "lit
 /** What a session guard may let through before the page has its cookie: files that say nothing about the person. */
 export const GESTURES_PUBLIC_PATHS = Object.freeze([SCRIPT_PATH, MOTION_PATH, FAST_PATH, PLAYER_PATH, WORLD_PATH, PLACE_PATH, ...Object.keys(COMPARE_PATHS), ...Object.keys(VOICE_PATHS), THEME_PATH, INFO_PATH, ...FONTS.map((name) => FONTS_PATH + name), ...FAULTS_PUBLIC_PATHS]);
 /** The Hub's routes the page may reach through the app (the same ones as the Python twin). */
-export const GET_ALLOWED = /^\/api\/(apps|open|arrival|find|(can|things|materials|embeds|tray|night|proposals|world|places|matters|capture|listen|shortcuts|talk|prose)(\/.*)?)$/;
+export const GET_ALLOWED = /^\/api\/(apps|open|arrival|find|(can|compare|things|materials|embeds|tray|night|proposals|world|places|matters|capture|listen|shortcuts|talk|prose)(\/.*)?)$/;
 export const POST_ALLOWED = /^\/api\/(can|can\/.*|search|find|find\/(picked|which)|open|arrival\/back|compare|apps\/[^/]+\/open|things\/refresh|materials\/(convert|convert\/resume|redo)|shortcuts\/(run|decide|write)|tray\/.*|night\/.*|proposals\/.*|capture\/.*|prose\/.*|world\/.*|listen(\/.*)?|talk\/.*|places(\/open)?)$/;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TAG = `<script type="module" src="${SCRIPT_PATH}"></script>`;

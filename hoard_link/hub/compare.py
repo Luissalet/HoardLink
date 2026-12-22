@@ -3,24 +3,39 @@
 ``POST /api/compare {before, after, names?, limit?}`` and the tool ``hub_compare``. Each side is an address
 (``hoard://…``, with ``?revision=…`` or ``?at=…`` for an earlier version), a text, a block of a preview, a whole preview
 answer, a table, a list of records or any object. The arithmetic is in :mod:`hoard_link.fam_compare`; here the sides are
-fetched: their previews whole, and the bytes of their pictures and meshes. The page paints it with ``<hoard-compare>``.
+fetched: their previews whole, the bytes of their pictures, meshes and sounds, and the pages of their documents. The page paints it with
+``<hoard-compare>``, which asks for the pages of a document here: ``GET /api/compare/sheets?src=`` (text, words with their boxes and pictures) and
+``GET /api/compare/page?src=&n=&w=`` (a page drawn), where ``src`` is the address a preview gives for the file.
 """
 
 from __future__ import annotations
 
+import hashlib
+import threading
+import time
+from collections import OrderedDict
 from typing import Any, Optional
 from urllib.parse import parse_qs, urlsplit
 
 from .. import fam_compare
+from . import compare_pages
 from .facets import Facet, Reply, Request, deny_anonymous
 
 MAX_LIMIT = 5000
-FILES = ("image", "mesh", "audio")   # blocks whose file is read to compare it
+FILES = ("image", "mesh", "audio", "document")   # blocks whose file is read to compare it
 SHORT = 400
+KEEP_FILES, KEEP_S = 6, 600.0        # documents in the hand while somebody looks at them
 
 
 class CompareFacet(Facet):
     id = "compare"
+
+    def __init__(self, hub: Any) -> None:
+        super().__init__(hub)
+        self._lock = threading.Lock()
+        self._files: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
+        self._sheets: OrderedDict[str, dict[str, Any]] = OrderedDict()
+        self._drawn: OrderedDict[tuple[str, int, int], tuple[bytes, str]] = OrderedDict()
 
     def side(self, value: Any) -> Any:
         """What an address holds, with the files the comparison reads; anything else, as it came."""
@@ -38,10 +53,81 @@ class CompareFacet(Facet):
                                    if b.get("as") == "gallery" else b for b in view["blocks"]]}
 
     @staticmethod
-    def _with_file(materials: Any, block: dict[str, Any]) -> dict[str, Any]:
-        query = {k: v[0] for k, v in parse_qs(urlsplit(str(block.get("src") or "")).query).items()}
+    def _bytes(materials: Any, src: Any) -> Optional[bytes]:
+        """The file behind the address a preview gives."""
+        query = {k: v[0] for k, v in parse_qs(urlsplit(str(src or "")).query).items()}
         got = materials.kept_asset(query["kept"]) if query.get("kept") else materials.asset(query["app"], query["src"]) if query.get("app") and query.get("src") else None
-        return {**block, "bytes": got.body} if isinstance(got, Reply) and got.body else block
+        return got.body if isinstance(got, Reply) and got.body else None
+
+    def _with_file(self, materials: Any, block: dict[str, Any]) -> dict[str, Any]:
+        if block.get("lost"):
+            return block
+        body = self._bytes(materials, block.get("src"))
+        if body is None:
+            return block
+        if block.get("as") != "document":
+            return {**block, "bytes": body}
+        try:
+            return {**block, "sheets": self.sheets(body)}
+        except (compare_pages.Unreadable, ImportError):
+            return block
+
+    # -- the pages of a document ------------------------------------------------------------------------------------------------------
+    def sheets(self, body: bytes) -> dict[str, Any]:
+        key = hashlib.sha1(body).hexdigest()
+        with self._lock:
+            known = self._sheets.get(key)
+        if known is None:
+            known = compare_pages.read_pages(body)
+            with self._lock:
+                self._sheets[key] = known
+                while len(self._sheets) > KEEP_FILES:
+                    self._sheets.popitem(last=False)
+        return known
+
+    def _file(self, src: str) -> Optional[bytes]:
+        with self._lock:
+            kept = self._files.get(src)
+            if kept and time.monotonic() - kept[0] < KEEP_S:
+                self._files.move_to_end(src)
+                return kept[1]
+        materials = self.hub.facet("materials")
+        body = self._bytes(materials, src) if materials is not None else None
+        if body is not None:
+            with self._lock:
+                self._files[src] = (time.monotonic(), body)
+                while len(self._files) > KEEP_FILES:
+                    self._files.popitem(last=False)
+        return body
+
+    def _document(self, req: Request) -> Any:
+        src = str(req.q("src") or "")
+        drawing = req.path.endswith("/page")
+        body = self._file(src) if drawing else None
+        if body is None:                                             # what changed is asked first, and always looks again
+            with self._lock:
+                self._files.pop(src, None)
+            body = self._file(src)
+        if body is None:
+            return {"ok": False, "status": 404, "error": "that file is not there"}
+        try:
+            if not drawing:
+                return {"ok": True, **self.sheets(body)}
+            n, wide = max(0, req.q_int("n", 0)), max(200, min(2400, req.q_int("w", 1000)))
+            key = (hashlib.sha1(body).hexdigest(), n, wide)
+            with self._lock:
+                got = self._drawn.get(key)
+            if got is None:
+                got = compare_pages.draw_page(body, n, wide)
+                with self._lock:
+                    self._drawn[key] = got
+                    while len(self._drawn) > 80:
+                        self._drawn.popitem(last=False)
+            return Reply(body=got[0], content_type=got[1], headers={"Cache-Control": "private, max-age=600"})
+        except compare_pages.Unreadable as exc:
+            return {"ok": False, "status": 415, "error": str(exc)}
+        except ImportError:
+            return {"ok": False, "status": 501, "error": "the reader of documents is not installed"}
 
     def compare(self, before: Any, after: Any, names: Any = None, limit: int = 0) -> dict[str, Any]:
         try:
@@ -53,6 +139,8 @@ class CompareFacet(Facet):
 
     # -- routes and tool -----------------------------------------------------------------------------------------------------------
     def get(self, req: Request) -> Optional[Any]:
+        if req.path in ("/api/compare/sheets", "/api/compare/page"):
+            return deny_anonymous(req) or self._document(req)
         if req.path != "/api/compare":
             return None
         return deny_anonymous(req) or self._asked({"before": req.q("before"), "after": req.q("after"), "limit": req.q_int("limit")})

@@ -190,3 +190,42 @@ def test_node_aligns_them_too(tmp_path):
     mine = [[c["op"], c["how"], c["at"]] for c in fc.compare(*pairs[0])["changes"]]
     assert [c[:2] for c in node] == [c[:2] for c in mine] == [["remove", "stretch"], ["add", "stretch"]]
     assert all(abs(p - q) <= 0.2 for x, y in zip(node, mine) for r, s in zip(x[2], y[2]) for p, q in zip(r, s))
+
+
+def _sheets(paragraphs, wide=60, high=30, pictures=(), head="Memoria"):
+    """A document laid out by hand: ``wide`` letters a line and ``high`` lines a page, as hub/compare_pages.py gives it."""
+    text, words, page, line = "", [], 0, 0
+    for k, paragraph in enumerate(paragraphs):
+        text += "\n\n" if k else ""
+        column = 0
+        for n, word in enumerate(paragraph.split()):
+            if column + len(word) > wide:
+                line, column = line + 1, 0
+            if line >= high:
+                page, line = page + 1, 0
+            text += " " if n else ""
+            words.append([len(text), len(text) + len(word), page, round(0.1 + column / wide * 0.8, 4), round(0.1 + line / high * 0.8, 4), round(0.1 + (column + len(word)) / wide * 0.8, 4), round(0.12 + line / high * 0.8, 4)])
+            text += word
+            column += len(word) + 1
+        line += 2
+    return {"as": "document", "src": f"{head}{len(text)}{pictures}", "sheets": {"text": text, "words": words, "pages": [[595, 842]] * (page + 1), "pictures": [list(p) for p in pictures]}}
+
+
+def test_a_document_says_the_page_and_does_not_mind_where_lines_break():
+    paragraphs = [" ".join(f"palabra{(n * 7 + k * 13) % 97} dice" for k in range(18)) + f" y acaba en {n}. Otra frase del párrafo {n} cierra." for n in range(24)]
+    a = _sheets(paragraphs, pictures=[(1, "aa", 0.5, 0.5, 0.8, 0.7)])
+    again = fc.compare(a, _sheets(paragraphs, wide=52, high=26, pictures=[(1, "aa", 0.5, 0.5, 0.8, 0.7)]))
+    assert [c["how"] for c in again["changes"]] == ["layout"] and again["summary"]["es"].startswith("El mismo texto con otra maquetación")
+    later = [*paragraphs[:3], "Este es nuevo y no estaba. Lo pidió el cliente.", *paragraphs[3:14], *paragraphs[15:]]
+    later[20] = later[20].replace("cierra", "termina")
+    b = _sheets(later, pictures=[(1, "bb", 0.5, 0.52, 0.8, 0.72)])
+    got = fc.compare(a, b)
+    assert got["summary"] == {"es": "Una frase cambiada, fuera un párrafo de la página 4, otra imagen en la página 2", "en": "One changed sentence, a paragraph of page 4 is out, another picture on page 2"}
+    assert [(c["op"], c["how"], c["pages"]) for c in got["changes"]] == [("add", "paragraph", [0, 1]), ("remove", "paragraph", [4, 0]), ("change", "words", [5, 5]), ("change", "picture", [2, 2])]
+    if shutil.which("node"):
+        script = f"""import {{ compare, plain }} from {json.dumps((JS_DIR / "compare.js").as_uri())}; const r = compare({json.dumps(a)}, {json.dumps(b)});
+          console.log(JSON.stringify([plain(r), r.changes.map((c) => c.boxes), r.parts[0].plan.sheets]));"""
+        node, boxes, sheets = json.loads(subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+        assert node == json.loads(json.dumps(got)) and sheets[:3] == [[0, 0], [1, 1], [2, 2]]
+        assert boxes[0][0] == [] and boxes[0][1][0][0] == 0 and len(boxes[2][1]) == 1 and boxes[2][1][0][3] - boxes[2][1][0][1] < 0.12       # the word, not its line
+    assert fc.compare({"as": "document", "src": "a"}, {"as": "document", "src": "b"})["unknown"]

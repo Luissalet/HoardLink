@@ -85,6 +85,7 @@ COPIED_JS = {
     "compare-slides.js": "ui/compare-slides.js",                 # decks and albums
     "compare-sound.js": "ui/compare-sound.js",
     "compare-wave.js": "ui/compare-wave.js",
+    "compare-pages.js": "ui/compare-pages.js",                   # documents, with their pages
     "world.js": "ui/world.js",                                   # <hoard-made-from> and hoardWorld.pick
     "fast.js": "ui/fast.js",
     "motion.js": "ui/motion.js",                                 # how things move; gestures.js loads it

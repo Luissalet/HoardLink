@@ -19,6 +19,8 @@ import json
 import math
 import re
 import unicodedata
+from bisect import bisect_right
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Any, Optional, Union
 
@@ -2371,6 +2373,86 @@ def _compare_audio(x: Mapping[str, Any], y: Mapping[str, Any]) -> dict[str, Any]
         out.add(4, f"{num(abs(db), 'es', 0)} dB más {'alto' if db > 0 else 'bajo'}", f"{num(abs(db), 'en', 0)} dB {'louder' if db > 0 else 'quieter'}")
     return {"changes": changes, "clauses": out, "plan": {}, "measures": {"seconds": [round(a["seconds"], 1), round(b["seconds"], 1)]}}
 
+# ------------------------------------------------------------------ documents with their pages
+
+def _compare_document(x: Mapping[str, Any], y: Mapping[str, Any]) -> dict[str, Any]:
+    """Two documents read page by page (``sheets``, from ``hub/compare_pages.py``): their text compared as a text, and each change
+    with its page; the pictures by their content. Where the lines happened to break is not a change."""
+    P, Q = x.get("sheets"), y.get("sheets")
+    if not P or not Q or x.get("lost") or y.get("lost"):
+        return {"changes": [], "clauses": _Clauses(), "plan": {}, "measures": {}, "unknown": x.get("src") != y.get("src") or bool(x.get("lost") or y.get("lost"))}
+    r = _compare_text(P["text"], Q["text"])
+    plan = r["plan"]
+    changes = [c for c in r["changes"] if c["how"] not in ("split", "joined")]
+    starts: list[list[int]] = []
+    for units, head in ((plan["A"], plan["head"][0]), (plan["B"], plan["head"][1])):
+        at, mine = len(head), []
+        for u in units:
+            mine.append(at)
+            at += len(u["t"]) + len(u["tail"])
+        starts.append(mine)
+    ends = [[w[1] for w in s["words"]] for s in (P, Q)]
+
+    def page(k: int, at: int) -> int:
+        rows = (P, Q)[k]["words"]
+        return rows[min(len(rows) - 1, bisect_right(ends[k], at))][2] if rows else 0
+
+    for c in changes:
+        c["pages"] = [page(k, starts[k][g[0]]) + 1 if g else 0 for k, g in enumerate((c["ga"], c["gb"]))]
+        n = c["pages"][1] or c["pages"][0]
+        away = c["op"] == "move" and c["pages"][0] != c["pages"][1]
+        c["label"] = _say(f"Página {n}" + (f", antes en la {c['pages'][0]}" if away else ""), f"Page {n}" + (f", before on {c['pages'][0]}" if away else ""))
+    n, m = len(P["pages"]), len(Q["pages"])
+    share: Counter[tuple[int, int]] = Counter()
+    for f in plan["flow"]:
+        if "same" in f or (f.get("ga") and f.get("gb") and f.get("side") == "whole"):
+            share[page(0, starts[0][f["ga"][0]]), page(1, starts[1][f["gb"][0]])] += f["gb"][1] - f["gb"][0] + 1
+    mate = {j: i for (i, j), _n in sorted(share.items(), key=lambda e: e[1])}
+    left, fresh, pics = list(P["pictures"]), [], []
+    for q in Q["pictures"]:
+        same = next((p for p in left if p[1] == q[1]), None)
+        if same:
+            left.remove(same)
+        else:
+            fresh.append(q)
+
+    def over(p: Sequence[float], q: Sequence[float]) -> float:
+        w, h = min(p[4], q[4]) - max(p[2], q[2]), min(p[5], q[5]) - max(p[3], q[3])
+        return w * h / ((p[4] - p[2]) * (p[5] - p[3]) + (q[4] - q[2]) * (q[5] - q[3]) - w * h) if w > 0 and h > 0 else 0.0
+
+    def picture(op: str, at: int, pages: list[int]) -> dict[str, Any]:
+        return {"op": op, "how": "picture", "path": f"pages/{at + 1}", "label": _say(f"Imagen de la página {at + 1}", f"Picture on page {at + 1}"), "before": None, "after": None, "pages": pages}
+
+    for q in fresh:
+        old = next((p for p in left if mate.get(q[0]) == p[0] and over(p, q) > 0.4), None)
+        if old:
+            left.remove(old)
+        pics.append(picture("change" if old else "add", q[0], [old[0] + 1 if old else 0, q[0] + 1]))
+    pics += [picture("remove", p[0], [p[0] + 1, 0]) for p in left]
+    changes += pics
+    out = _Clauses(c for c in r["clauses"] if not re.search("párrafo|título", c["es"]))
+
+    def tell(weight: float, op: str, how: str, k: int, one: Sequence[str], many: Sequence[str]) -> None:
+        some = [c for c in changes if c["op"] == op and c["how"] == how]
+        if some:
+            out.add(weight, *(t.replace("#", str(some[0]["pages"][k] if len(some) == 1 else len(some))) for t in (one if len(some) == 1 else many)))
+
+    tell(7, "remove", "paragraph", 0, ("fuera un párrafo de la página #", "a paragraph of page # is out"), ("fuera # párrafos", "# paragraphs are out"))
+    tell(6, "add", "paragraph", 1, ("un párrafo nuevo en la página #", "a new paragraph on page #"), ("# párrafos nuevos", "# new paragraphs"))
+    tell(5, "move", "paragraph", 1, ("un párrafo cambia de sitio", "a paragraph moves"), ("# párrafos cambian de sitio", "# paragraphs move"))
+    tell(6.5, "change", "picture", 1, ("otra imagen en la página #", "another picture on page #"), ("# imágenes distintas", "# different pictures"))
+    tell(6.4, "add", "picture", 1, ("una imagen nueva en la página #", "a new picture on page #"), ("# imágenes nuevas", "# new pictures"))
+    tell(6.3, "remove", "picture", 0, ("fuera la imagen de la página #", "the picture of page # is out"), ("fuera # imágenes", "# pictures are out"))
+    if n != m:
+        d = abs(n - m)
+        out.add(4.5, f"{d} {'página' if d == 1 else 'páginas'} {'más' if m > n else 'menos'}", f"{d} {'page' if d == 1 else 'pages'} {'more' if m > n else 'fewer'}")
+    if not changes:
+        moved = sum(1 for w, v in zip(P["words"], Q["words"]) if w[2] != v[2] or abs(w[3] - v[3]) > 0.006 or abs(w[4] - v[4]) > 0.006)
+        if n != m or len(P["words"]) != len(Q["words"]) or moved > max(3, len(P["words"]) * 0.02):
+            changes.append({"op": "change", "how": "layout", "path": "layout", "label": _say("Maquetación", "Layout"), "before": n, "after": m, "pages": [1, 1]})
+            out.add(9, "el mismo texto con otra maquetación", "the same text laid out in another way")
+    return {"changes": changes, "clauses": out, "plan": {}, "measures": {"pages": [n, m], "words": r["measures"]["words"]}}
+
 
 _KIND = {k: k for k in ("text", "code", "table", "image", "gallery", "audio", "video", "mesh", "document", "facts", "colors", "json")}
 _NEW = {"text": ("texto", "text"), "code": ("código", "code"), "table": ("tabla", "table"), "image": ("imagen", "picture"), "gallery": ("imágenes", "pictures"), "audio": ("audio", "audio"), "video": ("vídeo", "video"),
@@ -2414,6 +2496,8 @@ def _compare_blocks(x: Any, y: Any, names: Mapping[str, Any], deck: bool = False
         got = _compare_gallery(x, y, deck)
     elif kind == "audio":
         got = _compare_audio(x, y)
+    elif kind == "document":
+        got = _compare_document(x, y)
     elif kind == "mesh":
         got = _compare_mesh(x, y)
     elif kind == "json":

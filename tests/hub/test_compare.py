@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import io
 import urllib.request
 from urllib.parse import quote
 
+import pytest
 from PIL import Image
 
 from hoard_link import fam_materials as fm
 from hoard_link.hub import tools
+from hoard_link.hub.facets import Reply
 
 from ._hub_fakes import http, serve, ui_headers
 from .test_materials import READER, family  # noqa: F401 - the fixture
@@ -112,3 +115,52 @@ def test_a_sound_is_kept_when_someone_hears_it(family):  # noqa: F811
     facet.asset("reader", "/x?n=1", "bytes=0-")                                          # a piece of it is not the whole
     facet.status = lambda app: {"running": False}
     assert facet.asset("reader", "/x?n=0").body == b"0123456789" and facet.asset("reader", "/x?n=1")["status"] == 404
+
+
+def _pdf(pymupdf, paragraphs, tail):
+    """A4 pages with a running head and a number, and a word cut at the end of a line."""
+    doc, y, page = pymupdf.open(), 0, None
+    for paragraph in paragraphs:
+        for line in paragraph.split("\n"):
+            if page is None or y > 740:
+                page, y = doc.new_page(width=595, height=842), 90
+                page.insert_text((60, 40), "Memoria del faro", fontsize=9)
+                page.insert_text((290, 815), f"Página {len(doc)}", fontsize=9)
+            page.insert_text((60, y), line, fontsize=11)
+            y += 15
+        y += 14
+    page.draw_rect(pymupdf.Rect(60, 760, 60 + tail, 780), fill=(0, 0, 0))
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def test_a_document_is_read_as_it_was_written(family):  # noqa: F811
+    pymupdf = pytest.importorskip("pymupdf")
+    from hoard_link.hub import compare_pages
+    long = [f"El párrafo {n} cuenta algo del faro y de la gente que vive en él; se corta a mi-\ntad de palabra, como en los libros, y luego sigue en otra línea del todo normal." for n in range(40)]
+    first, second = _pdf(pymupdf, long, 10), _pdf(pymupdf, [*long[:30], "Uno nuevo, que no estaba.", *long[30:]], 10)
+    sheet = compare_pages.read_pages(first)
+    assert len(sheet["pages"]) == 3 and "Memoria" not in sheet["text"] and "Página" not in sheet["text"] and "a mitad de palabra" in sheet["text"]
+    assert all(sheet["text"][w[0]:w[1]].strip() for w in sheet["words"]) and sheet["text"].count("\n\n") == 39
+    add, new_hub = family
+    add("reader", READER)
+    hub = new_hub()
+    files = {"/a": first, "/b": second, "/c": b"not a document"}
+    hub.facet("materials").asset = lambda app, src, range_="": Reply(body=files[src], content_type="application/pdf") if src in files else {"ok": False, "status": 404}
+    server = serve(hub)
+    try:
+        headers, base = ui_headers(hub), hub.config.url
+        src = {k: quote(f"/api/things/asset?app=reader&src={quote(k, safe='')}", safe="") for k in ("/a", "/b", "/c", "/d")}
+        status, got = http(base + f"/api/compare/sheets?src={src['/a']}", headers=headers)
+        assert status == 200 and got["text"] == sheet["text"]
+        with urllib.request.urlopen(urllib.request.Request(base + f"/api/compare/page?src={src['/a']}&n=1&w=400", headers=headers)) as r:
+            assert r.headers["Content-Type"] in ("image/webp", "image/png") and Image.open(io.BytesIO(r.read())).width == 400
+        assert http(base + f"/api/compare/page?src={src['/a']}&n=9", headers=headers)[0] == 415 and http(base + f"/api/compare/sheets?src={src['/c']}", headers=headers)[0] == 415
+        assert http(base + f"/api/compare/sheets?src={src['/d']}", headers=headers)[0] == 404 and http(base + f"/api/compare/sheets?src={src['/a']}")[0] == 401
+        view = {k: {"as": "document", "src": f"/api/things/asset?app=reader&src=%2F{k}"} for k in "ab"}
+        facet = hub.facet("compare")
+        result = facet.compare(*({"type": "document", "blocks": [facet._with_file(hub.facet("materials"), view[k])]} for k in "ab"))
+        assert result["summary"]["es"] == "Un párrafo nuevo en la página 3" and result["changes"][0]["pages"] == [0, 3]
+    finally:
+        server.shutdown()
