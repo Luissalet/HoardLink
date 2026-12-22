@@ -35,7 +35,8 @@ class House {
     this.tray.on('click', () => { if (this.now?.notices === false) this.open(); else this.waiting.toggle(); });
     this.tray.on('double-click', () => { this.waiting.hide(); this.open(); });
 
-    this.system.on('ready', () => { for (const page of this.pages) this.system.dress(page.win); this.look(); });
+    this.system.on('ready', () => { for (const page of this.pages) this.system.dress(page.win); this.look(); this.tell(); });
+    this.system.on('gone', () => this.tell());
     this.system.on('full', ({ on }) => { this.log('full-screen', on); try { globalShortcut.setSuspended(on); } catch { /* not on this system */ } });
     this.system.start();
     app.on('before-quit', () => { Little.ends = true; });
