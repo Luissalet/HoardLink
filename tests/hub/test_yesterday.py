@@ -185,6 +185,12 @@ def test_an_app_that_already_worked_is_not_put_back_without_asking(family):
     family.hub.start("toy")
     until(lambda: family.facet.state["news"])
     assert family.facet.state["news"][0]["what"] == "asks" and family.photo.standing("toy") is None
+    row = next(r for r in family.ask("/api/waiting")["waiting"] if r["app"] == "toy")
+    assert row["title"] == {"es": "Toy no arranca", "en": "Toy does not start"} and [x["id"] for x in row["actions"]] == ["back", "leave"]
+    done = family.ask("/api/waiting/act", {"id": row["id"], "action": "back"})
+    assert done["ok"], done
+    until(lambda: family.photo.standing("toy"))
+    assert family.toy.ask("/api/health")["version"] == "first" and not family.facet.waiting()
 
 
 def test_the_photo_of_an_app_that_stays_on_its_version_is_brought_up_to_date_when_it_changes(family):

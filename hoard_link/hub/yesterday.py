@@ -248,6 +248,8 @@ class YesterdayFacet(Facet):
             threading.Thread(target=self._change_away, args=(photo, real, job, args), name="hub-yesterday-away", daemon=True).start()
         else:
             self._spawn(photo, args, job, hub=real != "hub")
+        if why != "auto":
+            self.seen(real)                                     # somebody is seeing to it
         self.forget()
         return {"ok": True, "app": real, "job": job, "what": what, "parts": parts}
 
@@ -596,6 +598,15 @@ class YesterdayFacet(Facet):
         return [{"kind": "version", "code": f"version_{n['what']}", "app": n["app"], "name": n["name"], "id": n["id"],
                  "text": n["text"], "reason_text": {"es": n["cause"], "en": n["cause"]}, "href": f"#hub/apps?version={n['app']}"}
                 for n in self.state["news"] if not n.get("seen")]
+
+    def waiting(self) -> list[dict[str, Any]]:
+        """An app that does not start and may have things of the person made with its new version: what to do is theirs to say."""
+        from .waiting import action, row
+        return [row(f"version:{n['id']}", "question", _text(f"{n['name']} no arranca", f"{n['name']} does not start"), text=_text(n["cause"], n["cause"]),
+                    at=n["at"], app=n["app"], open=f"#hub/apps?version={n['app']}", ref=n["id"],
+                    actions=[action("back", _text("Volver a la de ayer", "Go back to yesterday's"), "/api/yesterday/back", {"app": n["app"]}),
+                             action("leave", _text("Dejarla así", "Leave it"), "/api/yesterday/seen", {"id": n["id"]})])
+                for n in self.state["news"] if n["what"] == "asks" and not n.get("seen")]
 
     def seen(self, news_id: str) -> dict[str, Any]:
         with self._lock:
