@@ -324,6 +324,30 @@ def test_another_git_with_the_index_for_a_moment_is_waited_for(tmp_path):
         apps.git = real
 
 
+def test_whoever_is_asked_by_the_app_it_has_to_stop_does_not_stop_itself(tmp_path):
+    """The Hub opens the program that puts the Hub back: that program is a child of the process it ends."""
+    done = tmp_path / "done"
+    inside = ("import sys, time; from hoard_link.hub import rollback_apps as a; time.sleep(0.3); a._end(int(sys.argv[1]), alone=sys.argv[3] == 'hub'); "
+              "open(sys.argv[2], 'w').write('ended it')")
+    outside = ("import os, subprocess, sys, time; other = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); print(other.pid, flush=True); "
+               "subprocess.Popen([sys.executable, '-c', sys.argv[1], str(os.getpid()), sys.argv[2], sys.argv[3]], start_new_session=True); time.sleep(60)")
+    psutil = pytest.importorskip("psutil")
+    for what in ("hub", "app"):
+        done.unlink(missing_ok=True)
+        parent = subprocess.Popen([sys.executable, "-c", outside, inside, str(done), what], stdout=subprocess.PIPE, text=True)
+        other = psutil.Process(int(parent.stdout.readline()))
+        try:
+            assert parent.wait(20) != 0
+            deadline = time.monotonic() + 10
+            while not done.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert done.read_text() == "ended it"
+            assert (other.is_running() and other.status() != psutil.STATUS_ZOMBIE) == (what == "hub")     # what the Hub opened stays
+        finally:
+            if other.is_running():
+                other.kill()
+
+
 def test_what_was_done_is_said_in_both_languages(tmp_path):
     sheet = plain(tmp_path)
     data = Path(sheet["data"][0]["path"])
@@ -331,6 +355,8 @@ def test_what_was_done_is_said_in_both_languages(tmp_path):
     rb.take(photo, [sheet], **QUIET)
     database(data / "main.db", ["Contrato de alquiler"])
     (data / "Carta.txt").write_text("x", encoding="utf-8")
+    with closing(sqlite3.connect(data / "index.db")) as conn:       # made by the new version, with nothing in it
+        conn.execute("CREATE TABLE words (word TEXT)")
     seen = rb.lost(photo, "plain")
     assert seen["total"] == 2 and seen["fits"] and not seen["on_yesterday"]
     assert any("1 nuevo: Contrato de alquiler" in line for line in sentences(seen, "es")), sentences(seen, "es")

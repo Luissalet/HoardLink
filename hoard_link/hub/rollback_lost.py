@@ -248,6 +248,20 @@ def _read_then(parts: str, entry: dict[str, Any], tmp: str) -> str:
     return tmp
 
 
+def _empty(path: str) -> bool:
+    """A database that the program made for itself and nobody has put anything in."""
+    try:
+        conn = sqlite3.connect(Path(files._plain(path)).absolute().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            names = [n for (n,) in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+                     if not files.VERSION_TABLES.match(n)]
+            return not any(conn.execute('SELECT 1 FROM "' + n.replace('"', '""') + '" LIMIT 1').fetchone() for n in names)
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error):
+        return False
+
+
 def compare(root: str, now: files.Listing, then: dict[str, dict[str, Any]], parts: str, *, budget_s: float = 10.0) -> dict[str, Any]:
     deadline = time.monotonic() + budget_s
     out: dict[str, Any] = {"things": [], "files": {"new": [], "changed": [], "gone": []}, "quiet": 0, "stay": {"count": 0, "bytes": 0},
@@ -304,7 +318,7 @@ def compare(root: str, now: files.Listing, then: dict[str, dict[str, Any]], part
             finally:
                 if os.path.exists(tmp):
                     os.unlink(tmp)
-            if QUIET_FILES.search(rel) or rel.lower().endswith((".jsonl", ".log")) or (kind == "db" and (a or {}).get("s", 1) == 0):
+            if QUIET_FILES.search(rel) or rel.lower().endswith((".jsonl", ".log")) or (kind == "db" and b is None and _empty(files.join(root, rel))):
                 out["quiet"] += 1
                 continue
             out["files"]["new" if b is None else "gone" if a is None else "changed"].append(rel)

@@ -479,13 +479,14 @@ class Direct:
     def stop(self, sheet: dict[str, Any], patience: float = 25.0) -> None:
         if sheet["id"] == "hub":
             self._hold_the_hub(sheet, True)
+            self._close_the_hub(sheet)
         if sheet["id"] == "faustus" and not sheet.get("fixed"):
             self._runtime(sheet, "stop")
         elif self.child is not None and self.child.poll() is None:
             _end(self.child.pid)
             self.child.wait(10)
         for pid in self._owners(sheet):
-            _end(pid)
+            _end(pid, alone=sheet["id"] == "hub")               # what the Hub opened is not the Hub: it stays
         deadline = time.monotonic() + patience
         while listening(sheet.get("port")):
             if time.monotonic() > deadline:
@@ -511,6 +512,17 @@ class Direct:
                 post(front + "/quit", {}, timeout=60)
             except OSError:
                 pass
+
+    def _close_the_hub(self, sheet: dict[str, Any], patience: float = 30.0) -> None:
+        """Ask it to end by itself, as its own menu does. One that cannot answer is ended afterwards."""
+        try:
+            token = Path(sheet["data"][0]["path"], "mcp-token").read_text(encoding="utf-8").strip()
+            said = post(sheet["url"] + "/api/hub-lifecycle", {"action": "stop", "force": True}, timeout=10, token=token)
+        except (OSError, UnicodeError):
+            return
+        deadline = time.monotonic() + (patience if said.get("ok") else 0)
+        while listening(sheet.get("port")) and time.monotonic() < deadline:
+            time.sleep(0.3)
 
     def _runtime(self, sheet: dict[str, Any], action: str) -> dict[str, Any]:
         launch = sheet["launch"]
@@ -758,13 +770,16 @@ def _runs_from(pid: int, folder: str) -> bool:
     return any(folder in os.path.normcase(t) for t in texts if t)
 
 
-def _end(pid: int) -> None:
-    """End a process and what it started, giving it a moment to close."""
+def _end(pid: int, alone: bool = False) -> None:
+    """End a process and what it started (not with ``alone``), giving it a moment to close. Whoever asks is never among them,
+    although the one to end had opened it."""
     ps = _psutil()
     if ps is not None:
         try:
             root = ps.Process(pid)
-            family = [root, *root.children(recursive=True)]
+            me = ps.Process()
+            mine = {me.pid, *(c.pid for c in me.children(recursive=True))}
+            family = [root, *(() if alone else (c for c in root.children(recursive=True) if c.pid not in mine))]
         except Exception:  # noqa: BLE001 - already gone
             return
         def alive() -> list[Any]:
@@ -788,11 +803,11 @@ def _end(pid: int) -> None:
                 time.sleep(0.05)
         return
     if WINDOWS:
-        run_hidden(["taskkill", "/PID", str(pid), "/T", "/F"], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
+        run_hidden(["taskkill", "/PID", str(pid), *([] if alone else ["/T"]), "/F"], stdin=subprocess.DEVNULL, capture_output=True, timeout=30)
         return
     for sig, wait in ((signal.SIGTERM, 8.0), (signal.SIGKILL, 3.0)):
         try:
-            os.killpg(pid, sig) if os.getpgid(pid) == pid else os.kill(pid, sig)
+            os.killpg(pid, sig) if os.getpgid(pid) == pid and not alone else os.kill(pid, sig)
         except (ProcessLookupError, PermissionError):
             return
         deadline = time.monotonic() + wait
