@@ -1,6 +1,6 @@
 // What the night left and what agents propose: keep or discard, whole or change by change. Plus one idea a day.
 import {$, $$, api, appName, el, esc, hour, icon, L, mark, menu, notice, phone, tr, when} from '/ui/desk_text.js';
-import {cellOf} from '/ui/desk_board.js';
+import {cellOf, slide} from '/ui/desk_board.js';
 import motion from '/api/family/motion.js';
 import {D, loadNight, loadThings, loadQueue, mode, say, takeIdea, tonight, V} from '/ui/desk_data.js';
 
@@ -19,10 +19,12 @@ export function waiting() {
   const kind = {document: 'document', reply: 'text', deck: 'deck', csv: 'table', html: 'design', python: 'code', javascript: 'code'};
   const typeOf = p => D.by.get(p.thing?.uri)?.type || kind[p.kind];
   return [
-    ...pieces.filter(p => !sent.has('n:' + p.id) && !gone.has('n:' + p.id) && ok(typeOf(p))).map(p => ({id: 'n:' + p.id, night: p, at: p.finished, title: p.title, app: p.proposal?.app || p.thing?.app || 'faustus', uri: p.thing?.uri, type: typeOf(p) || 'document', n: (p.changes || []).length, text: p.summary || L(p.changes_text), one: one(p.changes)})),
+    ...pieces.filter(p => !sent.has('n:' + p.id) && !gone.has('n:' + p.id) && ok(typeOf(p))).map(p => ({id: 'n:' + p.id, night: p, at: p.finished, title: p.title, app: p.proposal?.app || p.thing?.app || 'faustus', uri: p.thing?.uri, type: typeOf(p) || 'document', n: (p.changes || []).length, text: made(p) || p.summary || L(p.changes_text), one: one(p.changes)})),
     ...D.proposals.filter(p => p.counts?.pending && p.status !== 'open' && !linked.has(p.app + '/' + p.id) && !sent.has('p:' + p.app + '/' + p.id) && !gone.has('p:' + p.app + '/' + p.id) && ok(D.by.get(p.uri)?.type)).map(p => ({id: 'p:' + p.app + '/' + p.id, prop: p, at: p.ready_at || p.updated_at, title: p.title, app: p.app, uri: p.uri, type: D.by.get(p.uri)?.type || 'document', n: p.counts.pending, text: p.summary || p.request})),
   ];
 }
+// What a conversion left for the night made, and out of what.
+const made = p => p.kind === 'conversion' && p.from?.title ? `${L(p.kind_label)}${tr(' a partir de «', ' made from “')}${p.from.title}${tr('»', '”')}` : '';
 const one = c => { const x = (c || []).find(y => typeof y.before === 'string' && typeof y.after === 'string' && y.after && y.before); return x && x.before.length + x.after.length < 220 ? x : null; };
 // -- what changes, in few words ---------------------------------------------------
 const known = new Map(); // proposal → its waiting changes
@@ -95,7 +97,7 @@ function row(x, had) {
   };
   const told = tell(changes(x, tell));
   if (img) { const i = new Image(); i.alt = ''; i.onload = () => mm.replaceChildren(i); i.src = img; } else if (G && !(small && (told || x.prop))) {
-    const text = x.night?.preview?.text, put = data => { if (mm.classList.contains('camb')) return; const o = el(`<span class="ob" data-t="${esc(x.type)}"><span class="p"></span></span>`); mm.replaceChildren(o); try { G.paint(o.firstElementChild, data, {small: true}); } catch (_) { /* keep the icon */ } };
+    const text = x.night?.preview?.text, put = data => { if (mm.classList.contains('camb')) return; const o = el(`<span class="ob" data-t="${esc(x.type)}"><span class="p"></span></span>`); mm.replaceChildren(o); try { slide(o.firstElementChild, x, data) || G.paint(o.firstElementChild, data, {small: true}); } catch (_) { /* keep the icon */ } };
     if (text) put({title: x.title, blocks: [asBlock(text)]}); else if (x.uri) api('/api/things/preview?uri=' + encodeURIComponent(x.uri)).then(d => { if (d.ok && d.blocks?.length) put(d); });
   }
   return n;
@@ -175,7 +177,7 @@ export async function review(x) {
       const r = await api('/api/night/deliveries/' + encodeURIComponent(x.night.id)), p = r.piece || (r.ok ? r : x.night); x.night = {...x.night, ...p};
       if (p.proposal?.id) { const q = await api(`/api/proposals/${p.proposal.app}/${encodeURIComponent(p.proposal.id)}`); if (q.ok && (q.proposal || q).changes) { x.via = {app: p.proposal.app, id: p.proposal.id}; list = (q.proposal || q).changes.map(norm); } }
       if (!list.length) list = (p.changes || []).map(c => ({id: c.n, where: c.where, before: c.before, after: c.after ?? c.text ?? '', why: c.why, status: 'pending', kind: c.kind, words: c.words}));
-      page = p.preview?.url || ''; summary = [p.summary, L(p.why) && tr('Por qué: ', 'Why: ') + L(p.why)].filter(Boolean).join('. ').replace('..', '.');
+      page = p.preview?.url || ''; summary = [made(p) || p.summary, L(p.why) && tr('Por qué: ', 'Why: ') + L(p.why)].filter(Boolean).join('. ').replace('..', '.');
     } else { const r = await api(`/api/proposals/${x.prop.app}/${encodeURIComponent(x.prop.id)}`), p = r.proposal || r; x.via = {app: x.prop.app, id: x.prop.id}; list = (p.changes || []).map(norm); summary = p.summary || p.request; }
     side(); paintAll();
   };
@@ -208,11 +210,12 @@ export async function review(x) {
     if (page && x.night.kind !== 'app') { z.replaceChildren(el(`<iframe sandbox="allow-same-origin" src="${esc(page)}" title="${esc(x.title)}"></iframe>`)); return; }
     if (img) { z.replaceChildren(el(`<div class="foto"><img src="${esc(img)}" alt=""></div>`)); return; }
     if (!x.uri || !G) { z.replaceChildren(); return; }
-    const d = await api('/api/things/preview?uri=' + encodeURIComponent(x.uri)); if (d.ok && d.blocks?.length) { const o = el(`<div class="ob"><div class="p"></div></div>`); z.replaceChildren(o); G.paint(o.firstElementChild, d, {}); }
+    const d = await api('/api/things/preview?uri=' + encodeURIComponent(x.uri)); if (d.ok && d.blocks?.length) { const o = el(`<div class="ob"><div class="p"></div></div>`); z.replaceChildren(o); if (slide(o.firstElementChild, x, d)) o.classList.add('entera'); else G.paint(o.firstElementChild, d, {}); }
   };
   const lit = ['text', 'quote', 'document', 'character'].includes(x.type);
   function paintAll() {
     const z = $('.rv-li', w), keepTop = z.scrollTop, left = list.filter(c => c.status === 'pending').length;
+    $('.rv-cu', w).classList.toggle('sola', !list.length && !phone.matches && !x.night?.why?.es);
     z.replaceChildren(...(summary ? [el(`<p>${esc(summary)}</p>`)] : []), ...list.map((c, i) => {
       const st = {kept: 'si', discarded: 'no', stale: 'no'}[c.status] || '', live = c.status === 'pending';
       const words = !c.before && !c.after && c.words ? `${c.kind === 'added' ? tr('Escribe', 'Writes') : tr('Cambia', 'Changes')} ${c.words} ${tr('palabras', 'words')}` : '';

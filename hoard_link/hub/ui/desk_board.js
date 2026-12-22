@@ -198,7 +198,7 @@ function paint(n) {
 }
 function sketch(t) { return {blocks: [{as: 'text', format: 'markdown', text: '# ' + t.title + '\n\n' + (t.summary || '')}], title: t.title, type: t.type}; }
 // A deck that only gives its titles is drawn as a slide: its title where a slide has it, and what comes after.
-function slide(p, t, data) {
+export function slide(p, t, data) {
   const b = data.blocks?.[0]; if (t.type !== 'deck' || b?.as !== 'text' || p.shadowRoot) return false;
   const lines = String(b.text || '').split('\n').map(x => x.replace(/^\s*(#+|\d+[.)]|[-*])\s*/, '').trim()).filter(Boolean); if (!lines.length) lines.push(t.title);
   p.innerHTML = `<div class="lam"><b>${esc(lines[0])}</b>${lines.slice(1, 4).map(x => `<span>${esc(x)}</span>`).join('')}</div>`; return true;
