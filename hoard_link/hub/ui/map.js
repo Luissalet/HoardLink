@@ -114,7 +114,7 @@ export function mount(root, opts = {}) {
     const html = `<b><span>${esc(name)}</span>${waits ? `<span class="h-ins h-ins-on">${waits}</span>` : ''}</b>${own ? own.html : (d.q ? `<span class="q ${d.bad ? 'mal' : ''}">${esc(glue(d.q))}</span>` : '') + under(d.q2, d.more)}`;
     steady[id] = d.lit ? (own?.level ?? .72 + Math.min(.3, (p?.work.length || 1) * .06)) + (id === 'faustus' ? Math.min(.25, S.shot.turns.length * .06) : id === 'model' ? Math.min(.25, S.shot.model.busy * .07) : 0) : 0;
     const lit = !!(d.lit || d.warm), off = state === 'off'; if (v._h !== html) { v._h = html; v.children[1].innerHTML = html; }
-    v.dataset.e = off ? 'off' : state; v.classList.toggle('luz', lit); v.classList.toggle('dice', !own && !!d.q); v.children[3].style.width = d.p != null ? `${(d.p * 100).toFixed(1)}%` : '0';
+    v.dataset.e = off ? 'off' : state; v.classList.toggle('luz', lit); v.classList.toggle('mala', !!d.bad); v.classList.toggle('dice', !own && !!d.q); v.children[3].style.width = d.p != null ? `${(d.p * 100).toFixed(1)}%` : '0';
     const rest = [...v.children[1].children].slice(1).map(n => n.textContent).join('. '), say = `${name}. ${off ? tr('Cerrada', 'Closed') : state === 'asleep' ? tr('En reposo', 'Asleep') : lit ? tr('Trabaja', 'Working') : tr('Abierta', 'Open')}.${waits ? tr(` Te esperan ${waits}.`, ` ${waits} wait for you.`) : ''} ${rest}`.replace(/\s+/g, ' ').trim();
     if (v._s !== say) { v._s = say; v.firstChild.setAttribute('aria-label', say); } shelf(id, v, p);
   }
@@ -235,7 +235,7 @@ export function mount(root, opts = {}) {
     const past = S.at != null ? time.levels(S.at) : null, panes = [];
     for (const id in S.box) {
       const r = S.now.rects[id], bad = !past && wrongAt(id); if (!r) continue; S.imp[id] = past ? 0 : (S.imp[id] || 0) * Math.exp(-dt / 2); if (S.imp[id] < .02) S.imp[id] = 0; S.red[id] = Math.max(bad && !steady[id] ? 1 : 0, (S.red[id] || 0) * Math.exp(-dt / 2.2));
-      const goal = past ? past[id]?.l || 0 : Math.min(1.15, Math.max(steady[id] || 0, bad ? (bad.k === 'job' ? .16 : .3) : 0) + S.imp[id] * .8), was = S.lum[id] || 0, l = was + (goal - was) * (1 - Math.exp(-dt / (past ? .10 : goal > was ? .07 : .45))); S.lum[id] = Math.abs(goal - l) < .008 ? goal : l; if (S.lum[id] !== goal || S.imp[id]) slow = true;
+      const goal = past ? past[id]?.l || 0 : Math.min(1, Math.max(steady[id] || 0, bad ? (bad.k === 'job' ? .16 : .3) : 0) + S.imp[id] * .8), was = S.lum[id] || 0, l = was + (goal - was) * (1 - Math.exp(-dt / (past ? .10 : goal > was ? .07 : .45))); S.lum[id] = Math.abs(goal - l) < .008 ? goal : l; if (S.lum[id] !== goal || S.imp[id]) slow = true;
       const e = S.box[id].dataset.e; panes.push({x: r.x, y: r.y, w: Math.max(0, r.w), h: Math.max(0, r.h), on: e === 'off' ? 0 : e === 'asleep' ? .74 : 1, lum: S.lum[id] * (S.focus === id ? 1 - .78 * S.z : 1), red: past ? past[id]?.red || 0 : S.red[id], tilt: tiltOf(id), near: S.near === id ? 1 : 0}); if (!light) S.box[id].style.setProperty('--l', S.lum[id].toFixed(2));
     }
     if (light) { const o = stage.getBoundingClientRect(), p = root.getBoundingClientRect(), segs = []; if (!time.tall()) lines(now, segs); light.draw({panes: time.tall() ? [] : panes, lines: segs, day: day(), look: S.look, dx: o.left - p.left, dy: o.top - p.top}); }

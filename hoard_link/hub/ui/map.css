@@ -3,7 +3,7 @@
 :where(.mapa) :where(button,canvas,h1,h2,h3,p,a,b,i,small,span,time,ul,li,table,td,header,main,aside,section,article,div){margin:0;min-width:0;min-height:0;letter-spacing:normal;text-transform:none}
 :where(.mapa) :where(button,h1,h2,h3,a,small,td,time){font:inherit;line-height:inherit;color:inherit}
 .mapa{position:fixed;inset:0;overflow:hidden;background:#111110;color:var(--hoard-tinta);display:grid;grid-template:"cab cab" 40px "casa lado" minmax(0,1fr) "horas horas" auto/minmax(0,1fr) auto;user-select:none;--sombra:0 1px 2px rgba(0,0,0,.55)}
-[data-theme=light] .mapa{background:#bcbdbb;--sombra:none}
+[data-theme=light] .mapa{background:#cecfcd;--sombra:none}
 .mapa.dentro{position:absolute}
 .mapa>canvas{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .mapa>*:not(canvas){position:relative;z-index:1}
@@ -27,10 +27,11 @@
 .v-t b>span:first-child{overflow:hidden;text-overflow:ellipsis}
 .v-t b .h-ins{height:16px;padding:0 5px;margin-left:auto}
 .v-t .q,.v-t .q2{font-size:var(--hoard-f1);line-height:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.v-t .q2{color:inherit;opacity:.86;font-size:var(--hoard-f0)}
+.v-t .q2{color:inherit;font-size:var(--hoard-f0)}
 .v[data-e=off]{color:#8b8a86}.v[data-e=off] .v-t b{color:#8b8a86;font-weight:400}
-[data-theme=light] .v[data-e=off],[data-theme=light] .v[data-e=off] .v-t b{color:#5b5c5a}
-.v.luz{color:#dedad0}.v.luz .v-t b{color:#fff;font-weight:600}
+[data-theme=light] .v[data-e=off],[data-theme=light] .v[data-e=off] .v-t b{color:#50514f}
+.v.mala,.v.mala .v-t b{color:#e6dcd8}[data-theme=light] .v.mala,[data-theme=light] .v.mala .v-t b{color:#3a2a27}.v.mala .mal{color:#ffc2b6}[data-theme=light] .v.mala .mal{color:#7c1a10}
+.v.luz{color:#f0ece2}.v.luz .v-t b{color:#fff;font-weight:600}
 [data-theme=light] .v.luz{color:#33332f}[data-theme=light] .v.luz .v-t b{color:#111}
 .v .mal{color:var(--hoard-peligro-tinta)}
 .v:has(.v-abre:hover) .v-t b{color:var(--hoard-tinta)}
@@ -115,7 +116,7 @@
 /* Plain light, without WebGL. */
 .sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,221,168,calc(.44*var(--l,0))),transparent 72%),#212120;box-shadow:inset 0 1px 0 rgba(255,255,255,.08);transition:background-color .3s}
 .sin-gl .v[data-e=off]{background-color:#191918}
-[data-theme=light] .sin-gl .v,[data-theme=light].sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,246,224,var(--l,0)),transparent 78%),#dcdddb}[data-theme=light] .sin-gl .v[data-e=off]{background-color:#cbccca}
+[data-theme=light] .sin-gl .v,[data-theme=light].sin-gl .v{background:radial-gradient(120% 130% at 34% 104%,rgba(255,246,224,var(--l,0)),transparent 78%),#e6e7e5}[data-theme=light] .sin-gl .v[data-e=off]{background-color:#d6d7d5}
 
 /* A screen that stays on, read from afar. */
 .mapa.lejos{cursor:none;grid-template-rows:auto minmax(0,1fr) auto;--hoard-f0:max(15.5px,1.45vh);--hoard-f1:max(16.5px,1.55vh);--hoard-f2:max(18.5px,1.74vh);--hoard-f3:max(21px,2vh)}.mapa.lejos .m-cab{min-height:64px;padding:0 20px}.mapa.lejos .m-cab .casa-a,.mapa.lejos .m-cab h1{display:none}
