@@ -1585,8 +1585,8 @@ export function palette({ things = null, query = '', form = null, into = null, o
     } else if (one) ask('/api/materials/routes?from=' + q(one.type || (one.url ? 'link/url' : 'text/plain'))).then(put((d) => { routes = d.routes || []; }), () => {});
   };
   /** Something else comes in front while it is open: what is written stays, and the first row is the first again. */
-  const take = (list) => { on = (list || []).map(asThing).filter(Boolean); routes = []; formats = []; earlier = []; goals = null; plans = []; if (!stepped) { active = 0; moved = false; } header(); render(); learn(); later(); };
-  pal = { close: box.close, input, take, things: () => on };
+  const receive = (list) => { on = (list || []).map(asThing).filter(Boolean); routes = []; formats = []; earlier = []; goals = null; plans = []; if (!stepped) { active = 0; moved = false; } header(); render(); learn(); later(); };
+  pal = { close: box.close, input, take: receive, things: () => on };
   if (form) { showForm(form); return pal; }
   if (only) return pal;
   loadNames().then((list) => { apps = list; if (pal) { header(); render(); } });
