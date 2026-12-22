@@ -25,7 +25,7 @@ from typing import Any, Iterable, Optional
 
 from ..dates import find_dates
 from ..text import fold
-from .find_words import RELATIONS, WORD, Asked, ear, low, near_misses, stem, stems, words
+from .find_words import RELATIONS, VERSION, WORD, Asked, ear, low, near_misses, stem, stems, words
 
 PART = 480                      # characters of a passage
 MAX_PARTS = 80                  # passages of one thing that get a vector
@@ -94,7 +94,7 @@ CREATE TABLE IF NOT EXISTS terms (term TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS sounds (ear TEXT NOT NULL, term TEXT NOT NULL, PRIMARY KEY (ear, term)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS picks (q TEXT NOT NULL, uri TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 1, at REAL NOT NULL, PRIMARY KEY (q, uri)) WITHOUT ROWID;
 """
-SCHEMA = zlib.crc32(TABLES.encode()) >> 1      # another shape has another number by itself
+SCHEMA = zlib.crc32(TABLES.encode(), VERSION) >> 1      # another shape, or other stems, have another number by themselves
 RETRY_S = 3600.0
 
 

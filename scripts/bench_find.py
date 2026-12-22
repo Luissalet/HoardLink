@@ -200,7 +200,7 @@ class Before:
         from types import SimpleNamespace
         from hoard_link.hub.materials import MaterialsFacet
         apps = [SimpleNamespace(id=a, name=a, family={"materials": {"things": []}}) for a in sorted({r["app"] for r in rows})]
-        hub = SimpleNamespace(config=SimpleNamespace(data_dir=tempfile.mkdtemp(prefix="bench-find-")), apps=apps, get=lambda _a: None, events=SimpleNamespace(emit=lambda *_a, **_k: None))
+        hub = SimpleNamespace(config=SimpleNamespace(data_dir=tempfile.mkdtemp(prefix="bench-find-")), apps=apps, get=lambda _a: None, guest=lambda _a: None, events=SimpleNamespace(emit=lambda *_a, **_k: None))
         self.facet = MaterialsFacet(hub)
         by_app: dict[str, list[dict]] = {}
         for r in rows:

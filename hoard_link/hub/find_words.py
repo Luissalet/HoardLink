@@ -10,6 +10,7 @@ from __future__ import annotations
 import calendar
 import re
 import unicodedata
+import zlib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from functools import lru_cache
@@ -24,9 +25,9 @@ WORD = re.compile(r"[^\W_]+(?:[.,]\d+)*", re.UNICODE)
 _ENDINGS = {end: 4 if len(end) >= 5 or end in ("ador", "ing", "ed") else 3 for end in (
     "amientos", "imientos", "amiento", "imiento", "aciones", "iciones", "uciones", "acion", "icion", "ucion", "adores", "adoras", "ador", "adora",
     "ariamos", "eriamos", "iriamos", "aremos", "eremos", "iremos", "abamos", "aramos", "ieramos", "iesemos", "iamos", "arian", "erian", "irian",
-    "aron", "ieron", "ando", "iendo", "yendo", "aban", "abas", "aran", "eran", "iran", "aria", "eria", "iria", "ados", "adas", "idos", "idas",
+    "aron", "ieron", "ando", "iendo", "yendo", "aban", "abas", "aran", "eran", "iran", "aria", "iria", "ados", "adas", "idos", "idas",
     "ado", "ada", "ido", "ida", "aba", "ara", "ere", "are", "ire", "amos", "emos", "imos", "arse", "erse", "irse", "arlo", "erlo", "irlo",
-    "ar", "er", "ir", "an", "en", "as", "es", "os", "io", "ia", "a", "e", "o", "i", "ing", "ed", "s")}
+    "ar", "er", "ir", "an", "en", "as", "es", "os", "io", "ia", "ios", "ias", "a", "e", "o", "i", "ing", "ed", "s")}
 _LONGEST = max(map(len, _ENDINGS))
 _BROKEN_IE, _BROKEN_UE, _DIGIT = re.compile(r"(?<=[^aeiougq])ie(?=[^aeiou])"), re.compile(r"(?<=[^aeiougq])ue(?=[^aeiou])"), re.compile(r"\d")
 
@@ -35,6 +36,10 @@ _BROKEN_IE, _BROKEN_UE, _DIGIT = re.compile(r"(?<=[^aeiougq])ie(?=[^aeiou])"), r
 _NUMBERS = {w: str(n) for n, said in enumerate("""cero zero|uno one|dos two ii|tres three iii tercer tercero tercera third|cuatro four iv|cinco five quinto quinta fifth|seis six vi sexto sexta sixth
 siete seven vii septimo septima seventh|ocho eight viii octavo octava eighth|nueve nine ix noveno novena ninth|diez ten decimo decima tenth|once eleven xi|doce twelve xii|trece thirteen xiii|catorce fourteen xiv
 quince fifteen xv|dieciseis sixteen xvi|diecisiete seventeen xvii|dieciocho eighteen xviii|diecinueve nineteen xix|veinte twenty xx""".replace("\n", "|").split("|")) for w in said.split()}
+
+
+#: What is stored depends on this: the index is made again when it changes.
+VERSION = zlib.crc32(repr((sorted(_ENDINGS.items()), sorted(_NUMBERS.items()), _BROKEN_IE.pattern, _BROKEN_UE.pattern)).encode())
 
 
 @lru_cache(maxsize=200_000)
