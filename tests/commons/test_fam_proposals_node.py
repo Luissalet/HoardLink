@@ -103,6 +103,30 @@ const tests = {
     await assert.rejects(p.add(id, [{ path: "title", after: "Bien" }, { path: "slides/zz/title", after: "x" }]), { code: "not_found" });
     assert.equal((await p.get(id)).changes.length, 5);
   },
+  async order() {
+    let seed = 7; const rnd = (n) => { seed = (seed * 1103515245 + 12345) %% 2147483648; return Math.floor(seed / 65536) %% n; };
+    const some = (ids) => { const out = [...ids]; for (let i = out.length - 1; i > 0; i -= 1) { const j = rnd(i + 1); [out[i], out[j]] = [out[j], out[i]]; } return out; };
+    for (let turn = 0; turn < 40; turn += 1) {
+      const [app, plain] = [demo(`order${turn}`), demo(`plain${turn}`)]; const renames = turn %% 2;
+      for (const one of [app, plain]) for (const id of ["e", "f", "g"]) one.add({ id, title: id.toUpperCase() }, one.ids().at(-1));
+      const tool = { name: "slides_order", description: "Order.", annotations: { readOnlyHint: false }, run: null };
+      app.p.kind("deck", { load: app.load, apply: (ref, value) => app.apply(ref, value !== MISSING && ref.op === "insert" && renames && ref.parts[1].length === 1 ? { ...value, id: `${value.id}2` } : value) });
+      app.p.tools([...app.tools, { ...tool, run: (a) => { app.order(a.order); return {}; } }], { rehearse: ["slide_add", "slide_delete", "slides_order"] });
+      const was = app.slides().map((s) => s.title); const { id } = await app.p.open(URI, "x", { session: "s1" });
+      const run = (name, args) => app.p.plan(name, args, { write: true, session: "s1", agent: "f" })();
+      for (let k = 0; k < 5; k += 1) {
+        const ids = plain.ids(); const what = rnd(4);
+        if (what > 1) { const order = some(ids); plain.order(order); await run("slides_order", { order }); }
+        else if (what && ids.length > 2) { const slide = ids[rnd(ids.length)]; plain.db.run("DELETE FROM slides WHERE id = ?", slide); await run("slide_delete", { slide_id: slide }); }
+        else { const item = { id: `k${k}`, title: `K${k}`, after: ids[rnd(ids.length)] }; plain.add(item, item.after); await run("slide_add", item); }
+      }
+      await app.p.decide(id, { keep: "all" });
+      assert.deepEqual(app.slides().map((s) => s.title), plain.slides().map((s) => s.title), `turn ${turn}`);   // what was proposed is what stays
+      await app.p.undo(id, "all");
+      assert.deepEqual(app.slides().map((s) => s.title), was, `undo ${turn}`);
+      app.p.close();
+    }
+  },
   async rehearsal() {
     const app = sync("rehearsal"); const { p } = app;
     const unsaid = (await p.plan("slide_update", { deck_id: "d1", slide_id: "a", title: "Uno" }, { write: true, mode: "propose", session: "s0" })()).proposal.id;

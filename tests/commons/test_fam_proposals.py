@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import random
 
 import pytest
 
@@ -397,6 +398,79 @@ def test_an_order_kept_after_a_delete_is_undone_with_it(p, app):
     assert ids(app) == ["a", "d", "b"]
     out = p.undo(pid, "all")                                            # it followed the one that was taken out
     assert len(out["undone"]) == 2 and not out["conflicts"] and ids(app) == ["a", "b", "c", "d"]
+
+
+@pytest.mark.parametrize("new_ids", [False, True])
+def test_a_list_comes_back_in_its_order(tmp_path, new_ids):
+    rng = random.Random(7)
+    for turn in range(16):
+        app = App(tmp_path / str(turn))
+        for sid in "efgh":
+            app.add("d1", {"id": sid, "title": sid.upper()}, ids(app)[-1])
+        app.new_ids = new_ids
+        p = make(app, tmp_path / str(turn))
+        was = [s["title"] for s in app.slides("d1")]
+        pid = opened(p, session="s1")["id"]
+        order = rng.sample("abcdefgh", 8) if turn % 2 else list("abcdefgh")
+        run(p, "slides_order", {"deck_id": "d1", "order": order})
+        for sid in rng.sample("abcdefgh", rng.randint(2, 5)):
+            run(p, "slide_delete", {"slide_id": sid})
+        changes = [c["id"] for c in p.get(pid)["changes"]]
+        rng.shuffle(changes)
+        half = len(changes) // 2 if turn % 4 > 1 else 0                 # kept at once, or in two goes
+        for some in filter(None, (changes[:half], changes[half:])):
+            p.decide(pid, keep=some)
+        kept = [s["title"] for s in app.slides("d1")]
+        if turn % 3 and half:
+            p.undo(pid), p.undo(pid)
+        else:
+            p.undo(pid, "all")
+        assert [s["title"] for s in app.slides("d1")] == was, (turn, order, kept)
+        if not half:                                                    # and it still says the same
+            p.decide(pid, keep="all")
+            assert [s["title"] for s in app.slides("d1")] == kept, (turn, order)
+        p.close()
+
+
+def test_a_list_is_kept_as_it_was_left_in_the_proposal(tmp_path):
+    rng = random.Random(3)
+    for turn in range(20):
+        app, plain = App(tmp_path / f"a{turn}"), App(tmp_path / f"b{turn}")
+        for one in (app, plain):
+            for sid in "efg":
+                one.add("d1", {"id": sid, "title": sid.upper()}, ids(one)[-1])
+        p = make(app, tmp_path / f"a{turn}")
+        pid = opened(p, session="s1")["id"]
+        for k in range(1 + turn % 6):
+            now, what = ids(plain), rng.choice(("order", "order", "delete", "add"))
+            if what == "order":
+                order = rng.sample(now, len(now))
+                plain.order("d1", order)
+                run(p, "slides_order", {"deck_id": "d1", "order": order})
+            elif what == "delete" and len(now) > 2:
+                sid = rng.choice(now)
+                plain.delete(sid)
+                run(p, "slide_delete", {"slide_id": sid})
+            else:
+                item = {"id": f"k{k}", "title": f"K{k}", "after": rng.choice(now)}
+                plain.add("d1", item, item["after"])
+                run(p, "slide_add", {"deck_id": "d1", **item})
+        assert [s["id"] for s in run(p, "deck_get", {"deck_id": "d1"})["slides"]] == ids(plain), turn
+        p.decide(pid, keep="all")
+        assert ids(app) == ids(plain), turn
+        p.undo(pid, "all")
+        assert ids(app) == list("abcdefg"), turn
+        p.close()
+
+
+def test_one_of_two_neighbours_taken_out_comes_back_in_its_place(p, app):
+    pid = opened(p, {"path": "slides/b", "op": "delete"}, {"path": "slides/c", "op": "delete"})["id"]
+    p.decide(pid, keep="all")
+    first, second = [c["id"] for c in p.get(pid)["changes"]]
+    p.undo(pid, [second])
+    assert ids(app) == ["a", "c", "d"]
+    p.undo(pid, [first])
+    assert ids(app) == ["a", "b", "c", "d"]
 
 
 def test_order_and_delete_through_tools(p, app):

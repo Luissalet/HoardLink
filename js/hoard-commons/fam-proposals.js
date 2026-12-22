@@ -148,6 +148,22 @@ function common(a, b) {
 
 const position = (items, at) => ({ after: at ? items[at - 1].id : null, index: at });
 
+/** What moved in a list, in the order that rebuilds it: `[item, the one it followed, the one it follows]`. An item that still
+ *  follows the same one, which moves too, goes first to where that one goes, and that one lands before it. */
+function movesOf(before, after) {
+  const old = before.map((i) => String(i.id)); const now = after.map((i) => String(i.id));
+  const a = old.filter((k) => now.includes(k)); const b = now.filter((k) => old.includes(k));
+  if (a.join("\n") === b.join("\n")) return [];
+  const fixed = new Set(common(a, b).map(([i]) => a[i])); const out = [];
+  for (const key of b) {
+    if (fixed.has(key)) continue;
+    const was = position(before, old.indexOf(key)).after; const is = position(after, now.indexOf(key)).after;
+    const at = same(was, is) ? out.findIndex((step) => step[0] === String(is)) : -1;
+    if (at >= 0) out.splice(at, 0, [key, was, out[at][2]]); else out.push([key, was, is]);
+  }
+  return out;
+}
+
 /** The steps from one document to another: `{ op, parts, before, after, position? }`. */
 export function diff(before, after, parts = []) {
   if (same(before, after)) return [];
@@ -165,13 +181,8 @@ export function diff(before, after, parts = []) {
     const now = after.map((i) => String(i.id));
     old.forEach((key, at) => { if (!now.includes(key)) steps.push({ op: "delete", parts: [...parts, key], before: before[at], after: MISSING, position: position(before, at) }); });
     now.forEach((key, at) => { if (!old.includes(key)) steps.push({ op: "insert", parts: [...parts, key], before: MISSING, after: after[at], position: position(after, at) }); });
-    const a = old.filter((k) => now.includes(k));
-    const b = now.filter((k) => old.includes(k));
-    if (a.join("\n") !== b.join("\n")) {
-      const fixed = new Set(common(a, b).map(([i]) => a[i]));
-      for (const key of b) if (!fixed.has(key)) steps.push({ op: "set", parts: [...parts, key, AFTER], before: position(before, indexOf(before, key)).after, after: position(after, indexOf(after, key)).after });
-    }
-    for (const key of b) steps.push(...diff(before[indexOf(before, key)], after[indexOf(after, key)], [...parts, key]));
+    for (const [key, was, is] of movesOf(before, after)) steps.push({ op: "set", parts: [...parts, key, AFTER], before: was, after: is });
+    for (const key of now.filter((k) => old.includes(k))) steps.push(...diff(before[indexOf(before, key)], after[indexOf(after, key)], [...parts, key]));
     return steps;
   }
   return [{ op: "set", parts, before, after }];
@@ -286,12 +297,30 @@ function places(doc, limit = 12) {
   return out.join(", ");
 }
 
-/** What others depend on first, then in the order they were proposed. */
+/** For a change that adds an item to a list, takes one out or moves it: the list and the item. */
+function homeOf(change) {
+  const parts = splitPath(change.path); const at = (n) => ({ parts: parts.slice(0, -n), list: JSON.stringify([change.uri, ...parts.slice(0, -n)]), item: parts[parts.length - n] });
+  if ((change.op === "insert" || change.op === "delete") && change.position && parts.length) return at(1);
+  if (change.op === "set" && parts.length > 1 && parts[parts.length - 1] === AFTER) return at(2);
+  return null;
+}
+
+/** What others depend on first, then in the order they were proposed. A new item waits for the one it goes after to be in its place. */
 function ordered(changes) {
   const list = [...changes].sort((a, b) => a.n - b.n);
   const wanted = new Map(list.map((c) => [c.id, c]));
   const out = []; const seen = new Set();
-  const visit = (c) => { if (seen.has(c.id)) return; seen.add(c.id); for (const d of c.depends_on) if (wanted.has(d)) visit(wanted.get(d)); out.push(c); };
+  const lists = new Map();
+  for (const c of list) { const home = c.op === "delete" ? null : homeOf(c); if (home) { if (!lists.has(home.list)) lists.set(home.list, new Map()); lists.get(home.list).set(home.item, c); } }
+  const visit = (c) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    for (const d of c.depends_on) if (wanted.has(d)) visit(wanted.get(d));
+    const there = c.op === "insert" ? lists.get(homeOf(c)?.list) : null; const beside = there?.get(String(c.position.after));
+    if (beside?.op === "insert") visit(beside);
+    else if (beside) for (const move of there.values()) { if (move.op === "set") visit(move); if (move === beside) break; }   // and those that move before it
+    out.push(c);
+  };
   list.forEach(visit);
   return out;
 }
@@ -943,7 +972,11 @@ export class Proposals {
       this.shift(uri, where, text, now, spots, new Set(group.map((c) => c.id)), changes);
       return moved.map((m) => ({ anchor: makeAnchor(now, ...m) }));
     }
-    const record = {};
+    const record = {}; const home = first.op === "insert" ? null : homeOf(first);
+    if (home) {                                                     // where the item was, to put it back there
+      const items = yield* this.value(uri, joinPath(home.parts), docs); const at = Array.isArray(items) ? indexOf(items, home.item) : -1;
+      if (at >= 0) record.place = position(items, at);
+    }
     if (first.op === "set" && (yield* this.value(uri, where, docs)) === MISSING) record.created = true;
     const after = first.op === "insert" ? yield* this.place(first, docs) : null;
     const made = yield this.put(uri, where, first.op, first.op === "delete" ? MISSING : first.after, after, first);
@@ -1026,13 +1059,14 @@ export class Proposals {
       const lean = (c) => { for (const o of rows) if (o.depends_on.includes(c.id) && o.status === KEPT && !chosen.includes(o) && !more.includes(o)) { more.push(o); lean(o); } };
       chosen.filter((c) => c.status === KEPT).forEach(lean);
       const result = { ok: true, undone: [], also_undone: [], conflicts: [] };
-      const firm = []; let left = ordered([...chosen, ...more]).reverse();
+      const firm = []; const kept = this.asKept(pid, ordered(rows));
+      let left = kept.filter((c) => chosen.includes(c) || more.includes(c)).reverse();
       for (let size = Infinity; left.length && left.length < size;) {  // one that does not fit may fit once the others are back
         size = left.length; result.conflicts = [];
         const again = [];
         for (const change of left) {
           if (change.status === KEPT) {
-            try { yield* this.takeBack(change, rows); } catch (error) {
+            try { yield* this.takeBack(change, kept); } catch (error) {
               const said = { id: change.id, code: error?.code ?? "failed", error: String(error?.message ?? error).slice(0, 300) };
               if (change.op === "call") firm.push(said); else { result.conflicts.push(said); again.push(change); }
               continue;
@@ -1052,6 +1086,40 @@ export class Proposals {
       result.proposal = this.settle(pid);
       return result;
     }.bind(this));
+  }
+
+  /** The changes in the order they were kept. */
+  asKept(pid, changes) {
+    const turns = new Map(); let turn = 0;
+    for (const row of this.db.all("SELECT kept FROM decisions WHERE proposal_id = ? ORDER BY id", pid)) for (const id of parse(row.kept, [])) turns.set(id, turn += 1);
+    return [...changes].sort((a, b) => (turns.get(a.id) ?? 0) - (turns.get(b.id) ?? 0));
+  }
+
+  /** An item is in its list again: what was kept later and stood where it is now follows it, and what named it by an id it
+   *  no longer has names the new one. */
+  cameBack(source, after, where, made, rows) {
+    const old = splitPath(where); const now = splitPath(made); const [was, is] = [old[old.length - 1], now[now.length - 1]];
+    const home = homeOf(source).list; const moved = (parts) => joinPath([...now, ...parts.slice(old.length)]);
+    let later = false;
+    for (const change of rows) {
+      if (change.id === source.id) { later = true; continue; }
+      if (change.uri !== source.uri) continue;
+      const parts = splitPath(change.path); const values = {}; let applied = change.applied ?? {};
+      const mine = homeOf(change)?.list === home;
+      if (later && mine && change.status === KEPT && applied.place && String(applied.place.after) === String(after)) {
+        values.applied = applied = { ...applied, place: { after: is, index: applied.place.index + 1 } };
+      }
+      if (is !== was) {
+        if (under(parts, old)) values.path = moved(parts);
+        if (applied.path && under(splitPath(applied.path), old)) values.applied = applied = { ...applied, path: moved(splitPath(applied.path)) };
+        if (mine) {
+          if (applied.place && String(applied.place.after) === was) values.applied = { ...applied, place: { ...applied.place, after: is } };
+          if (change.position && String(change.position.after) === was) values.position = { ...change.position, after: is };
+          if (parts[parts.length - 1] === AFTER) for (const k of ["before", "after"]) if (String(change[k]) === was) values[k] = is;
+        }
+      }
+      if (Object.keys(values).length) this.save(change, values);
+    }
   }
 
   * takeBack(change, rows) {
@@ -1077,15 +1145,18 @@ export class Proposals {
     }
     if (change.op === "delete") {
       if (now !== MISSING) throw fail("conflict", "There is something in its place again.");
-      const made = yield this.put(uri, where, change.position ? "insert" : "set", change.before, change.position ? yield* this.place(change, docs) : null, change);
+      const after = change.position ? yield* this.place(applied.place ? { ...change, position: applied.place } : change, docs) : null;
+      const made = yield this.put(uri, where, change.position ? "insert" : "set", change.before, after, change);
+      if (change.position) this.cameBack(change, after, where, typeof made === "string" && made ? made : where, rows);
       if (typeof made === "string" && made && made !== where) { const p = splitPath(made); this.save(change, { path: made, before: { ...change.before, id: p[p.length - 1] } }); }
       return;
     }
     if (parts[parts.length - 1] === AFTER) {
       if (now === MISSING) throw edited();
       const items = yield* this.value(uri, joinPath(parts.slice(0, -2)), docs);
-      if (!gone(change.before) && (!Array.isArray(items) || indexOf(items, change.before) < 0)) throw fail("conflict", "The item it followed is gone.");
-      yield this.put(uri, where, "set", change.before, null, change);
+      const back = applied.place ? applied.place.after : change.before;
+      if (!gone(back) && (!Array.isArray(items) || indexOf(items, back) < 0)) throw fail("conflict", "The item it followed is gone.");
+      yield this.put(uri, where, "set", back, null, change);
       return;
     }
     if (!same(now, "value" in applied ? applied.value : change.after)) throw edited();
@@ -1277,7 +1348,9 @@ export class Proposals {
   /** Turn what a rehearsed tool did into changes of the proposal, joined with those it already had. */
   fold(pid, { steps, base, after }, reason) {
     const touched = new Map();
-    for (const [uri, found] of steps) for (const step of found) {
+    for (const [uri, found] of steps) {
+     const lists = new Map();
+     for (const step of found) {
       const { parts } = step; const where = joinPath(parts);
       const waiting = this.changesOf(pid).filter((c) => c.uri === uri && WAITS.has(c.status) && c.op !== "call");
       const above = waiting.find((c) => (c.op === "insert" || (c.op === "set" && !c.anchor)) && under(parts, splitPath(c.path)) && (c.path !== where || c.op === "insert"));
@@ -1290,6 +1363,8 @@ export class Proposals {
         }
         continue;
       }
+      if (parts[parts.length - 1] === AFTER) { lists.set(joinPath(parts.slice(0, -2)), parts.slice(0, -2)); continue; }
+      if (step.position) lists.set(joinPath(parts.slice(0, -1)), parts.slice(0, -1));
       const here = waiting.filter((c) => under(splitPath(c.path), parts));
       const before = walk(base.get(uri), parts); const value = walk(after.get(uri), parts);
       if (same(before, value) && (before === MISSING) === (value === MISSING)) { here.forEach((c) => this.drop(c)); continue; }
@@ -1307,8 +1382,30 @@ export class Proposals {
         const made = this.insert(pid, { ...change, depends_on: implied(change, current) });
         touched.set(made.id, made);
       }
+     }
+     for (const home of lists.values()) for (const made of this.foldOrder(pid, uri, home, base.get(uri), after.get(uri), reason)) touched.set(made.id, made);
     }
     return [...touched.values()];
+  }
+
+  /** The moves of a list, all of them again: where each item goes depends on the others. */
+  foldOrder(pid, uri, home, base, now, reason) {
+    const before = walk(base, home); const after = walk(now, home);
+    if (!Array.isArray(before) || !Array.isArray(after) || !isItems(before) || !isItems(after)) return [];
+    const list = JSON.stringify([uri, ...home]);
+    const here = this.changesOf(pid).filter((c) => WAITS.has(c.status) && homeOf(c)?.list === list);
+    for (const c of here) {
+      const at = c.op === "insert" ? indexOf(after, homeOf(c).item) : -1;
+      if (at >= 0 && !same(c.position, position(after, at))) this.save(c, { position: position(after, at) });
+    }
+    const want = movesOf(before, after).map(([key, was, is]) => ({ path: joinPath([...home, key, AFTER]), before: was, after: is }));
+    const have = here.filter((c) => c.op === "set");
+    while (want.length && have.length && have[0].path === want[0].path && same([have[0].before, have[0].after], [want[0].before, want[0].after])) { want.shift(); have.shift(); }
+    have.forEach((c) => this.drop(c));
+    return want.map((one) => {
+      const change = { uri, label: this.label(uri, one.path, now ?? base), reason, op: "set", ...one };
+      return this.insert(pid, { ...change, depends_on: implied(change, this.changesOf(pid)) });
+    });
   }
 
   // ---- the common tools
