@@ -41,6 +41,7 @@ from . import contract, desktop, first_page, isolated_apps, procs
 from .desk_ideas import groups
 from .facets import Facet, Reply, Request, deny_anonymous, deny_unless_hub
 from .loopback_ports import free_loopback_ports
+from .touched import automatic, crowd
 
 logger = logging.getLogger("hoard_hub.desk")
 
@@ -82,6 +83,10 @@ DUES: dict[str, dict[str, Any]] = {
 
 def fold(text: Any) -> str:
     return "".join(c for c in unicodedata.normalize("NFD", str(text or "")) if not unicodedata.combining(c)).lower().strip()
+
+
+def same_contents(a: Any, b: Any) -> bool:
+    return (a or "") == (b or "") or automatic(a) and automatic(b)
 
 
 def seconds(value: Any) -> float:
@@ -175,7 +180,7 @@ class DeskFacet(Facet):
                 last, gone = known.get(r["uri"]), bool(r.get("gone"))
                 project = dumps(r["project"]) if r.get("project") else None
                 values = (str(r.get("title") or ""), str(r.get("summary") or ""), project, str(r.get("revision") or ""))
-                if last is not None and bool(last["gone"]) == gone and (last["title"], last["summary"] or "", last["project"], last["revision"] or "") == values:
+                if last is not None and bool(last["gone"]) == gone and (last["title"], last["summary"] or "", last["project"]) == values[:3] and same_contents(last["revision"], values[3]):
                     continue
                 if last is None and gone:
                     continue
@@ -227,7 +232,7 @@ class DeskFacet(Facet):
                 continue
             seen.add(r["uri"])
             current = now.get(r["uri"])
-            state = "gone" if current is None else "same" if (current.get("revision") or "") == (r["revision"] or "") and r["next"] is None else "changed"
+            state = "gone" if current is None else "same" if same_contents(current.get("revision"), r["revision"]) and r["next"] is None else "changed"
             out.append({"uri": r["uri"], "app": r["app"], "kind": r["kind"], "type": r["type"], "title": r["title"], "summary": r["summary"],
                         "project": loads(r["project"]) if r["project"] else None, "updated": iso(r["updated"] or r["ts"]), "revision": r["revision"], "now": state,
                         "copy": None if state == "same" else self._copy_of(snapshots, r["app"], r["ts"], r["next"] or float("inf"), end)})
@@ -254,8 +259,14 @@ class DeskFacet(Facet):
             day = (first + timedelta(days=i)).strftime("%Y-%m-%d")
             table[day] = {"day": day, "n": 0, "hours": [0] * 24, "copy": False}
         hidden = {r["key"] for r in self.db.query("SELECT key FROM hidden WHERE what='kind'")}
-        for r in self.db.query("SELECT ts, app, kind FROM history WHERE ts>=? AND ts<?", (first.timestamp(), end)):
-            if f"{r['app']}/{r['kind']}" in hidden:
+        rows = self.db.query("SELECT ts, app, kind, EXISTS (SELECT 1 FROM history b WHERE b.uri=h.uri AND b.id<h.id) AS again FROM history h WHERE ts>=? AND ts<?", (first.timestamp(), end))
+        written: dict[str, list[float]] = {}
+        for r in rows:
+            if r["again"]:
+                written.setdefault(r["app"], []).append(r["ts"])
+        many = {app: crowd(times) for app, times in written.items()}
+        for r in rows:
+            if f"{r['app']}/{r['kind']}" in hidden or r["again"] and many[r["app"]](r["ts"]):               # an app reading its things again is not a day's work
                 continue
             when = datetime.fromtimestamp(r["ts"])
             row = table.get(when.strftime("%Y-%m-%d"))
@@ -466,7 +477,7 @@ class DeskFacet(Facet):
             refused = {r["key"] for r in self.db.query("SELECT key FROM hidden WHERE what='idea'")}
             quiet = set(desk["quiet"])
             found = groups([r for r in rows if f"{r['app']}/{r['kind']}" not in quiet and r["type"] != "data" and not r.get("apart")], projects, taken=taken, refused=refused,
-                           day_of=lambda r: seconds(r.get("updated")) / 86400)
+                           day_of=lambda r: seconds(r.get("touched") or r.get("updated")) / 86400)
             self._ideas = (time.time(), found)
         return {"ok": True, "ideas": found}
 

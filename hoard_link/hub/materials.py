@@ -39,6 +39,7 @@ from .. import fam_materials as fm
 from .. import fam_world as fw
 from ..web.urls import normalize_url
 from . import own_things
+from . import touched as tw
 from .contract import app_request, read_token
 from .core import hosted_module
 from .facets import Facet, Reply, Request, deny_anonymous
@@ -140,7 +141,7 @@ class MaterialsFacet(Facet):
             CREATE INDEX IF NOT EXISTS webs_uri ON webs(uri);
         """)
         # What the facet ``world`` keeps: the traits of a thing by moment, and of each result the moment and the traits it was made with.
-        for table, column in (("things", "traits TEXT NOT NULL DEFAULT ''"), ("made", "source_at TEXT NOT NULL DEFAULT ''"), ("made", "reads TEXT NOT NULL DEFAULT ''"),
+        for table, column in (("things", "touched TEXT NOT NULL DEFAULT ''"), ("things", "traits TEXT NOT NULL DEFAULT ''"), ("made", "source_at TEXT NOT NULL DEFAULT ''"), ("made", "reads TEXT NOT NULL DEFAULT ''"),
                               ("made", "used TEXT NOT NULL DEFAULT ''"), ("made", "offer TEXT NOT NULL DEFAULT ''"), ("made", "offers INTEGER")):
             if column.split()[0] not in {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}:
                 self._db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
@@ -229,7 +230,7 @@ class MaterialsFacet(Facet):
     def all_rows(self) -> list[dict[str, Any]]:
         """Every kept thing, in the shape :meth:`on_change` gives, with ``apart`` (own_things) when it is not the person's work."""
         apart = self.apart()
-        return [{**self._plain_row(r), "apart": apart(r)} for r in self.rows(f"SELECT {_COLUMNS} FROM things ORDER BY updated DESC, uri")]
+        return [{**self._plain_row(r), "touched": r["touched"] or r["updated"], "apart": apart(r)} for r in self.rows(f"SELECT {_COLUMNS}, touched FROM things ORDER BY updated DESC, uri")]
 
     def _without_view(self) -> dict[str, str]:
         """The tables and pages whose view, already seen, has nothing in it, with the revision it was seen in. Each view is read once."""
@@ -329,6 +330,11 @@ class MaterialsFacet(Facet):
             self._wake.set()
 
     def _loop(self) -> None:
+        try:                                            # what was kept before there was ``touched``, also of the apps that are closed
+            for r in self.rows("SELECT DISTINCT app FROM things WHERE touched=''"):
+                self._touch(r["app"], {})
+        except Exception:  # noqa: BLE001 - each app says it again when it is read
+            logger.exception("the days of the things could not be worked out")
         while not self.closing.is_set():
             self._wake.wait(TICK_S if self._dirty else 5.0)
             self._wake.clear()
@@ -465,11 +471,11 @@ class MaterialsFacet(Facet):
 
     def _keep(self, app: str, rows: list[dict[str, Any]]) -> list[str]:
         """Store the rows; the addresses whose revision is another than the one known."""
-        seen, changed, told = fm.iso(time.time()), [], []
+        seen, changed, told, was = fm.iso(time.time()), [], [], {}
         names = _COLUMNS.split(", ")
         with self._lock:
             for r in rows:
-                old = self._db.execute(f"SELECT {_COLUMNS} FROM things WHERE uri=?", (r["uri"],)).fetchone()
+                old = self._db.execute(f"SELECT {_COLUMNS}, touched FROM things WHERE uri=?", (r["uri"],)).fetchone()
                 before = self._plain_row(dict(zip(names, old))) if old else None
                 project = r.get("project") if isinstance(r.get("project"), dict) else {}
                 title, summary = str(r.get("title") or "")[:300], str(r.get("summary") or "")[:160]
@@ -481,21 +487,52 @@ class MaterialsFacet(Facet):
                     told.append(now)
                     if before is not None and before["revision"] != now["revision"]:
                         changed.append(r["uri"])
-                self._db.execute(f"INSERT OR REPLACE INTO things({_COLUMNS}, folded) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                                 (*values, fm._fold(f"{title} {summary} {project.get('title') or ''}")))
+                if old:
+                    was[r["uri"]] = {**dict(zip(names, old)), "touched": old[-1]}
+                touched = fm.iso(r.get("touched")) or (old[-1] if old and before["updated"] == now["updated"] else "")
+                self._db.execute(f"INSERT OR REPLACE INTO things({_COLUMNS}, folded, touched) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                                 (*values, fm._fold(f"{title} {summary} {project.get('title') or ''}"), touched))
                 stages = fw.clean_stages(r.get("traits"))
                 if stages:
                     self._db.execute("UPDATE things SET traits=? WHERE uri=?", (json.dumps({"stages": stages}, ensure_ascii=False), r["uri"]))
                 if r.get("web") or before is not None:
                     self.on_web(r["uri"], r.get("web"), type_=str(r["type"]))
             self._db.commit()
+        self._touch(app, was)
         self._changed(told)
         return changed
+
+    def _touch(self, app: str, was: Mapping[str, Mapping[str, Any]]) -> None:
+        """Say when something was last done with what was just written (:mod:`touched`). ``was``: the rows as they were."""
+        if not self.rows("SELECT 1 FROM things WHERE app=? AND touched='' LIMIT 1", (app,)):
+            return
+        rows = self.rows("SELECT uri, title, summary, project_title, revision, updated, created, touched FROM things WHERE app=?", (app,))
+        many = tw.crowd(tw.old_when_written(r) for r in rows)
+        back, events = self.hub.facet("coming_back"), self.hub.events
+        visits = back.visits(0.0) if back is not None else []
+
+        def somebody(uri: str, at: float) -> bool:
+            if not visits or at < visits[0][0] or any(a - tw.HERE_S <= at <= b + tw.HERE_S for a, b in visits):
+                return True
+            return bool(events.query(type="agent.write|materials.converted", since_ts=at - tw.NEAR_S, until_ts=at + tw.NEAR_S, limit=1, text=uri.rsplit("/", 1)[-1]))
+        first = [r for r in rows if not r["touched"] and r["uri"] not in was and tw.automatic(r["revision"])]
+        desk = self.hub.facet("desk") if first else None
+        past = tw.last_told(desk.db.query("SELECT uri, ts, title, summary FROM history WHERE app=? AND gone=0 ORDER BY uri, ts, id", (app,))) if desk is not None else {}
+        said = []
+        for r in rows:
+            if not r["touched"]:
+                told = past.get(r["uri"]) if r["uri"] not in was else None
+                said.append((min(told or r["created"] or r["updated"], r["updated"]) if told is not None and tw.old_when_written(r) else tw.when(r, was.get(r["uri"]), many, somebody), r["uri"]))
+            elif r["touched"] == r["updated"] and r["created"] and many(tw.old_when_written(r)):              # the rest of them came later
+                said.append((tw.when(r, None, many, somebody), r["uri"]))
+        with self._lock:
+            self._db.executemany("UPDATE things SET touched=? WHERE uri=?", said)
+            self._db.commit()
 
     def _kept(self, ref: fm.Ref) -> Optional[dict[str, Any]]:
         """The kept row of a thing, however its address was written (an id with bars may come encoded or not)."""
         forms = ref.forms()
-        return next(iter(self.rows(f"SELECT {_COLUMNS}, traits FROM things WHERE uri IN ({','.join('?' * len(forms))})", tuple(forms))), None)
+        return next(iter(self.rows(f"SELECT {_COLUMNS}, touched, traits FROM things WHERE uri IN ({','.join('?' * len(forms))})", tuple(forms))), None)
 
     def look(self, uri: Any, *, fresh: bool = False) -> Optional[dict[str, Any]]:
         """One thing: what is kept, or what its app says now (``fresh``, or when it is not kept)."""
@@ -538,6 +575,7 @@ class MaterialsFacet(Facet):
                 "uri": r["uri"], "app": r["app"], "app_name": reg.names.get(r["app"], r["app"]), "kind": r["kind"], "type": r["type"],
                 "type_label": (reg.kinds.get((r["app"], r["kind"])) or {}).get("label") or fm.label_of(r["type"]),
                 "title": own_things.title_of(r["title"], r["summary"]), "summary": r["summary"], "updated": r["updated"] or None, "created": r["created"] or None, "revision": r["revision"],
+                **({"touched": r["touched"]} if r.get("touched") and r["touched"] != r["updated"] else {}),
                 "project": {"uri": r["project_uri"], "title": r["project_title"]} if r["project_uri"] or r["project_title"] else None,
                 "formats": json.loads(r["formats"]), "running": state["running"], "can_start": state["can_start"], "seen": r["seen"],
                 "aspect": aspects.get(r["uri"]), "stale": behind.get(r["uri"], 0), "made_from": origin.get(r["uri"])})
@@ -569,7 +607,7 @@ class MaterialsFacet(Facet):
         limit, offset = max(1, min(MAX_LIST, int(limit or 60))), max(0, int(offset or 0))
         clause = " AND ".join(where)
         total = self.rows(f"SELECT count(*) AS n FROM things WHERE {clause}", tuple(args))[0]["n"]
-        rows = self.rows(f"SELECT {_COLUMNS} FROM things WHERE {clause} ORDER BY updated DESC, uri LIMIT ? OFFSET ?", (*args, limit, offset))
+        rows = self.rows(f"SELECT {_COLUMNS}, touched FROM things WHERE {clause} ORDER BY updated DESC, uri LIMIT ? OFFSET ?", (*args, limit, offset))
         by_app: dict[str, int] = {}
         by_type: dict[str, int] = {}
         for c in self.rows(f"SELECT app, type, count(*) AS n FROM things WHERE {' AND '.join(base)} GROUP BY app, type", tuple(base_args)):

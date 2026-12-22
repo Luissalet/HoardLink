@@ -269,7 +269,7 @@ class App:
         self.things[(kind, id_)] = {"title": title, "body": body, "updated": updated, "revision": hashlib.sha1(body.encode()).hexdigest()[:10], **more}
 
     def _things(self, q):
-        return [fm.thing(k, i, t["title"], updated=t["updated"], revision=t["revision"], uri=t.get("uri")) for (k, i), t in self.things.items()
+        return [fm.thing(k, i, t["title"], updated=t["updated"], revision=t["revision"], uri=t.get("uri"), **{f: t[f] for f in ("created", "project", "summary", "touched") if f in t}) for (k, i), t in self.things.items()
                 if q.wants(k) and q.id in (None, i)]
 
     def _preview(self, ref):

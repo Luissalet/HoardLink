@@ -195,6 +195,7 @@ The latest things first. `since` is an ISO date, `limit` goes from 1 to 500 (100
 ```
 
 - `revision` changes if, and only if, the content changes. It is how the Hub knows what has become outdated. Without one, the helper takes it from the date.
+- `touched` (optional): when somebody last did something with it. Send it if your app rewrites its things by itself (reads them again, migrates them) and dates them with that moment; without it the Hub works it out.
 - `summary`: one useful fact, up to 160 characters.
 - `type` and `formats` in the row win over those of the manifest: they are for a thing unlike the others of its kind, and also count in `?type=` and in `material`.
 - `project` is `null` when there is none.

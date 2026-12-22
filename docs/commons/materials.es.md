@@ -192,6 +192,7 @@ Las cosas más recientes primero. `since` es una fecha ISO, `limit` de 1 a 500 (
 ```
 
 - `revision` cambia si, y solo si, cambia el contenido. Con ella el Hub sabe qué se ha quedado viejo. Si no das una, la ayuda la saca de la fecha.
+- `touched` (opcional): cuándo hizo alguien algo con ella por última vez. Mándalo si tu app reescribe sus cosas por su cuenta (las relee, las migra) y les pone esa fecha; sin él, el Hub lo deduce.
 - `summary`: un dato útil, hasta 160 caracteres. No «Presentación creada con Cicero».
 - `type` y `formats` en la fila mandan sobre los del manifiesto: valen para una cosa que no es como las demás de su clase, también en `?type=` y en `material`.
 - `project` es `null` si no tiene.
