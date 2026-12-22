@@ -54,7 +54,7 @@ An app that asks the model with a client of its own (`httpx` in Python, `fetch` 
 
 ## With the model unloaded or down
 
-`person` and `sight` get `ModelAway` at once: `es`, `en`, `back_at`, `retry_after`. It is an `Unavailable` and a `BackendError`, so code that looked after either keeps working. Through the Hub, `error` is `no_model` and `code` is `model_away`. What can wait goes to the queue and waits there, even when the model is in no list. Do not try again in a loop: `retry_after` is already spread so that not everybody comes back at once. `ModelStopped` is the person's own decision.
+`person` and `sight` get `ModelAway` at once: `es`, `en`, `back_at`, `retry_after`. It is an `Unavailable` and a `BackendError`, so code that looked after either keeps working. Through the Hub, `error` is `no_model` and `code` is `model_away`. What said that it can wait (`need="due"`, `"back"` or `"night"`) goes to the queue and waits there, even when the model is in no list: an hour for the background, six for the night, five minutes when nobody knows when it comes back. A background call that said nothing is told at once unless the model is about to be there, so an app that has another way of doing it goes on. Do not try again in a loop: `retry_after` is already spread so that not everybody comes back at once. `ModelStopped` is the person's own decision.
 
 ## Seeing it
 

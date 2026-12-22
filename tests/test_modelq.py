@@ -213,7 +213,7 @@ def test_a_job_keeps_who_asked_for_it_while_they_may_be_looking(monkeypatch):
         lanes.run_now(Job("tidy", fn=lambda: seen.append((modelq.need_of(), modelq.current()["task"]))))
     finally:
         lanes.stop()
-    assert seen == [("person", "index"), ("back", ["X-Hoard-Class", "X-Hoard-Work"]), ("back", "tidy")]
+    assert seen == [("person", "index"), ("back", ["X-Hoard-Work"]), ("back", "tidy")]
 
 
 def test_an_app_tells_its_page_what_waits_and_stops_it(queue):

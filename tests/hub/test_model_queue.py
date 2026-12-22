@@ -135,6 +135,21 @@ def test_what_is_kept_and_discarded_goes_to_the_account_of_the_work(door, tmp_pa
     assert door["posts"][-1][1] == {"work": "p_7", "kept": 3, "discarded": 4}
 
 
+def test_the_hub_writes_down_where_the_queue_is_without_being_asked(door, tmp_path, monkeypatch):
+    monkeypatch.setattr(ModelFacet, "first_look_s", 0.02)
+    quiet = ModelFacet(Hub(tmp_path, door["url"]))
+    quiet.start()
+    hub = Hub(tmp_path, door["url"])
+    hub.config.jobs_enabled = True
+    facet = ModelFacet(hub)
+    facet.start()
+    end = time.time() + 3
+    while time.time() < end and modelq.remembered() is None:
+        time.sleep(0.01)
+    facet.close(), quiet.close()
+    assert modelq.remembered()["model"] == "m" and hub.called == [("prometheus", "model_queue")] and quiet.hub.called == []
+
+
 def test_without_a_queue_it_says_so_and_does_not_insist(door, tmp_path):
     hub = Hub(tmp_path)
     facet = ModelFacet(hub)

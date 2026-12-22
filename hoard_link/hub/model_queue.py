@@ -53,12 +53,27 @@ class ModelFacet(Facet):
         self._works: Optional[dict[str, Any]] = None
         self._off: Optional[Callable[[], None]] = None
         self._asked = 0.0
+        self._stop = threading.Event()
         self._own: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    first_look_s = 40.0
 
     def start(self) -> None:
         self._off = self.hub.events.subscribe(self._heard)
+        config = self.hub.config
+        if getattr(config, "jobs_enabled", False) and not getattr(config, "isolated", False):
+            threading.Thread(target=self._keep_known, name="hoard-hub-model-where", daemon=True).start()
+
+    def _keep_known(self) -> None:
+        """Where the queue is, written down for every app of this machine: with the model unloaded nobody lists it, and they can still say so."""
+        wait = self.first_look_s
+        while not self._stop.wait(wait):
+            if modelq.remembered() is None and self._find():
+                logger.info("the model's queue is at %s", (modelq.remembered() or {}).get("base"))
+            wait = 600.0
 
     def close(self) -> None:
+        self._stop.set()
         if self._off is not None:
             self._off()
 

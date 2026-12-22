@@ -23,7 +23,7 @@ export function task(said, work) {
 /** Somebody has just asked for this where there is no page (a voice, a message) and waits for it. */
 export const personTurn = (how, work) => task({ need: "person", turn: Q.newTurn(how, familyStatus().app) }, work);
 /** What goes on after the person has been answered. */
-export const nobody = (work) => { const { turn, need, ...rest } = Q.store.getStore() || {}; return Q.store.run({ ...rest, need: "back" }, work); };
+export const nobody = (work) => { const { turn, need, ...rest } = Q.store.getStore() || {}; return Q.store.run(rest, work); };
 /** The headers of a call to the model with a client of one's own. */
 export const modelHeaders = (said = {}) => Q.headers(said, familyStatus().app);
 
