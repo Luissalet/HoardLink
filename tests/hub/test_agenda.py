@@ -447,13 +447,13 @@ def test_the_way_of_the_phone(vera, monkeypatch):
     def run(args, timeout):
         ran.append(args)
         if args[:2] == ["status", "--json"]:
-            return 0, json.dumps({"BackendState": "Running", "Self": {"DNSName": "pc.red.ts.net."}})
+            return 0, json.dumps({"BackendState": "Running", "Self": {"DNSName": "pc.tailnet.ts.net."}})
         if args[:2] == ["serve", "--bg"]:
             served["on"] = True
         if args[-1] == "off":
             served["on"] = False
         port = (vera.today._cfg.get("ics") or {}).get("lan_port")
-        return 0, json.dumps({"Web": {f"pc.red.ts.net:{port}": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{port}"}}}}} if served["on"] else {})
+        return 0, json.dumps({"Web": {f"pc.tailnet.ts.net:{port}": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{port}"}}}}} if served["on"] else {})
     from .conftest import free_port
     monkeypatch.setattr("hoard_link.hub.agenda.HOME_PORT", free_port())
     monkeypatch.setattr(vera.agenda, "_run", run)
@@ -462,7 +462,7 @@ def test_the_way_of_the_phone(vera, monkeypatch):
     assert vera.agenda.feeds()["feeds"][0]["phone"] is False
     opened = vera.agenda.reach({"open": True})
     row, port = opened["feeds"][0], opened["home_port"]
-    assert opened["private"] == "ready" and row["phone"] and row["url"] == f"https://pc.red.ts.net:{port}/calendar/{feed['token']}.ics"
+    assert opened["private"] == "ready" and row["phone"] and row["url"] == f"https://pc.tailnet.ts.net:{port}/calendar/{feed['token']}.ics"
     assert row["urls"]["home"] == f"http://192.168.1.20:{port}/calendar/{feed['token']}.ics"
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/calendar/{feed['token']}.ics", timeout=30) as r:
         assert r.read(15) == b"BEGIN:VCALENDAR"

@@ -203,7 +203,10 @@ def _run(job: dict, isolate: bool, timeout: float) -> dict:
     try:
         from ._process import run_hidden as run
     except ImportError:          # run as a file, outside the package
-        run = subprocess.run
+        spec = importlib.util.spec_from_file_location("_process", HERE / "_process.py")
+        shared = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(shared)
+        run = shared.run_hidden
     try:
         done = run([sys.executable, "-P", str(HERE / "fam_book.py"), "--job", str(path)], capture_output=True, timeout=timeout, check=False)
     except subprocess.TimeoutExpired as exc:

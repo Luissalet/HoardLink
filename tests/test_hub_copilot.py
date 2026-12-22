@@ -90,7 +90,8 @@ def test_info_panel_and_common_launcher(private_host):
     from hoard_link.copilot_launcher import LAUNCHER_JS
     from hoard_link.app_bridge import BRIDGE_JS
     assert request(hub,'/api/copilot/launcher.js').read()==(LAUNCHER_JS + "\n" + BRIDGE_JS).encode()
-    with request(hub,'/') as response:assert b'/ui/copilot.js' in response.read()
+    with request(hub,'/') as response:assert b'/ui/shell.js' in response.read()
+    with request(hub,'/ui/shell.js') as response:assert b"'copilot.js'" in response.read()
 
 
 def test_native_json_origin_and_stream_header(private_host):
