@@ -108,10 +108,12 @@ export function mount(root, opts = {}) {
     return {name: m.name, off: !m.on, lit: !past && (m.gpus ? using : util > .05), level: m.gpus ? .5 : .25 + util * .6, html: (m.gpus || []).slice(0, 3).map(g => meter(g.used / g.total, `${gb(g.used)} ${tr('de', 'of')} ${gb(g.total)} GB`) + under(g.by.map(title).join(', '))).join('') + (m.total ? meter(m.used / m.total, `${num(m.used / 2 ** 30)} ${tr('de', 'of')} ${num(m.total / 2 ** 30)} GB`) + under([m.temp ? `${num(m.temp)} °C` : '', m.watts ? `${num(m.watts)} W` : ''].filter(Boolean).join(', ')) : '') + under(m.apps ? apps(m.apps) : '') + (m.on ? '' : line(tr('Apagada', 'Off')))};
   }
   const wrongAt = id => place(id)?.bad || S.shot.machines.find(m => m.id === id)?.lost, steady = {};
+  const off_ = p => !UP.has(p.state) && !p.bad;
   function paint(id) {
     const v = S.box[id]; if (!v) return; const p = place(id), own = !p || id === 'faustus' || id === 'hub' ? special(id) : null; if (!p && !own) return;
     const d = own || doing(id), past = S.at != null, state = past ? time.stateAt(id, S.at) : own ? (own.off ? 'off' : 'running') : UP.has(p.state) ? p.state : 'off', name = own ? own.name : p.name, waits = !past && p?.waits;
-    const html = `<b><span>${esc(name)}</span>${waits ? `<span class="h-ins h-ins-on">${waits}</span>` : ''}</b>${own ? own.html : (d.q ? `<span class="q ${d.bad ? 'mal' : ''}">${esc(glue(d.q))}</span>` : '') + under(d.q2, d.more)}`;
+    const far = !past && p?.where && p.where !== 'PC' && !off_(p) ? p.where.replace(/^spark\s*(\d)/i, 'Spark $1') : '';
+    const html = `<b><span>${esc(name)}</span>${far ? `<i class="don">${esc(far)}</i>` : ''}${waits ? `<span class="h-ins h-ins-on">${waits}</span>` : ''}</b>${own ? own.html : (d.q ? `<span class="q ${d.bad ? 'mal' : ''}">${esc(glue(d.q))}</span>` : '') + under(d.q2, d.more)}`;
     steady[id] = d.lit ? (own?.level ?? .72 + Math.min(.3, (p?.work.length || 1) * .06)) + (id === 'faustus' ? Math.min(.25, S.shot.turns.length * .06) : id === 'model' ? Math.min(.25, S.shot.model.busy * .07) : 0) : 0;
     const lit = !!(d.lit || d.warm), off = state === 'off'; if (v._h !== html) { v._h = html; v.children[1].innerHTML = html; }
     v.dataset.e = off ? 'off' : state; v.classList.toggle('luz', lit); v.classList.toggle('mala', !!d.bad); v.classList.toggle('dice', !own && !!d.q); v.children[3].style.width = d.p != null ? `${(d.p * 100).toFixed(1)}%` : '0';

@@ -43,7 +43,8 @@
 .balda hoard-preview{flex:none;display:block;border-radius:2px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.45)}
 @container (max-height:66px){.balda{display:none}}
 @container (max-height:44px){.v-t{padding:0 8px;justify-content:center}.v-t .q,.v-t .q2{display:none}}
-.v-t .mas{font-style:normal}
+.v-t .mas{font-style:normal}.v-t .don{font:400 var(--hoard-f0)/16px var(--hoard-sans);color:inherit;opacity:.8;margin-left:auto}.v-t .don+.h-ins{margin-left:0}
+@container (max-width:128px){.v-t .don{display:none}}
 @container (max-width:150px){.v-t .mas{display:none}}
 @container (max-width:98px){.v-t{padding-left:7px;padding-right:3px}.v-t .q,.v-t .q2,.v-t .h-ins,.balda{display:none}}
 @container (max-width:98px) and (max-height:44px){.v-t{padding:0 5px}.v-t b{font-size:var(--hoard-f0)}}
