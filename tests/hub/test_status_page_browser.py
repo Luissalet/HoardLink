@@ -28,7 +28,7 @@ def test_an_app_says_where_it_runs_and_what_is_not_read_yet_is_not_zero(tmp_path
         assert card("Kafka").locator(".reason").is_hidden()                                             # it answers: how it would start does not matter
         assert card("Prometheus").locator(".reason").inner_text().startswith("Está parada en Spark 3.")
         held = []
-        page.route("**/api/apps", held.append)                                                          # the first reading takes a while
+        page.route("**/api/apps", lambda route: held.append(route))                                                          # the first reading takes a while
         page.goto(ui_url(hub, "/#hub/resources"))
         page.reload()
         page.locator(".hub-tile-sub", has_text="Consultando…").wait_for()
