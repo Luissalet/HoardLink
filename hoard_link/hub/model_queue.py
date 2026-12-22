@@ -17,8 +17,10 @@ Tools: ``hub_model_queue``, ``hub_model_spend``, ``hub_model_pace``, ``hub_model
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import socket
 import threading
 import time
 import urllib.error
@@ -117,7 +119,20 @@ class ModelFacet(Facet):
         return True
 
     # -- what it says --------------------------------------------------------------
+    def _computer(self, address: str) -> str:
+        """The queue calls who does not say which app it is by its address: that is a computer of the house with a name."""
+        placement = getattr(self.hub, "placement", None)
+        with contextlib.suppress(Exception):                                         # the list of the Sparks is Prometheus' and may be missing
+            if placement is not None and (name := placement.spark_at(address)):
+                return name
+        with contextlib.suppress(OSError):
+            if address in {row[4][0] for row in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)}:
+                return "PC"
+        return address
+
     def _name(self, app: str) -> str:
+        if app.startswith("equipo-"):
+            return self._computer(app[len("equipo-"):])
         known = self.hub.get(app) if app else None
         return getattr(known, "name", "") or NAMES.get(app) or (app[:1].upper() + app[1:])
 

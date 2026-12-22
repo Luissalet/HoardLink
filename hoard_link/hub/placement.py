@@ -654,6 +654,13 @@ class Placement:
             if isinstance(value, str) and value.strip()
         }
 
+    def spark_at(self, address: str) -> str:
+        """The name of the Spark with this address, «Spark 3», or nothing."""
+        for node in (*self._configured_sparks(), self._default_node or {}, self.state()["node"] or {}):
+            if address and address in (node.get("host"), node.get("api_host")):
+                return re.sub(r"(?i)^spark[\s_-]*(\d)", r"Spark \1", str(node.get("name") or node.get("ssh") or ""))
+        return ""
+
     def _prometheus_ssh_config(self) -> str:
         """Write Prometheus's own SSH configuration without changing ~/.ssh/config on the Spark."""
         lines = ["# written by the Hoard Hub (placement): how Prometheus reaches the Sparks from here", ""]

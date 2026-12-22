@@ -14,6 +14,7 @@ import pytest
 from hoard_link import modelq
 from hoard_link.hub.facets import Request
 from hoard_link.hub.model_queue import ModelFacet
+from hoard_link.hub.placement import Placement
 
 ROW = {"ticket": "q_1", "app": "argus", "task": "offer-check", "class": "back", "since": 1.0, "eta_s": 12}
 
@@ -92,6 +93,23 @@ def test_it_is_found_through_prometheus_and_told_with_names(door, tmp_path):
     assert spent["days"] == 7 and spent["rows"][0]["label"]["es"] == "Turno de noche" and spent["rows"][0]["app_name"] == "Faustus"
     assert hub.called == [("prometheus", "model_queue")], "once its address is known nobody is asked again"
     assert ask(facet, "GET", "/api/model/queue", who=None)["status"] == 401 and ask(facet, "GET", "/api/otra") is None
+
+
+def test_who_does_not_say_its_name_is_the_computer_it_asks_from(door, tmp_path):
+    hub = Hub(tmp_path, door["url"])
+    facet = ModelFacet(hub)
+    assert facet._name("equipo-192.0.2.7") == "192.0.2.7", "an address nobody knows"
+    class Known(Placement):
+        def __init__(self):
+            self._default_node = None
+
+        def _configured_sparks(self):
+            return [{"name": "Spark3", "ssh": "spark-3", "host": "192.0.2.7"}]
+
+        def state(self):
+            return {"node": None}
+    hub.placement = Known()
+    assert (facet._name("equipo-192.0.2.7"), facet._name("equipo-192.0.2.8"), facet._name("equipo-127.0.0.1")) == ("Spark 3", "192.0.2.8", "PC")
 
 
 def test_an_app_is_slowed_down_and_a_call_is_stopped(door, tmp_path):
