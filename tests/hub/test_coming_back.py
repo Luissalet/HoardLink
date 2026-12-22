@@ -290,3 +290,16 @@ def test_a_thing_only_looked_at_says_so(weekend):
     assert facet.place(uri)["last"]["idle"] is True
     facet.left({"uri": uri, "title": "Visto", "start": weekend.now - 30, "end": weekend.now, "spent_s": 20, "did": {"words": 12}}, "links")
     assert "idle" not in facet.place(uri)["last"]
+
+
+def test_an_app_that_goes_down_half_way_leaves_the_rest(weekend):
+    since = weekend.hub.facet("coming_back").since
+    before = lines(weekend.found)
+    dated = next(i for i in before.values() if i["ref"].get("kind") == "agenda" and "done" in i["actions"])
+    weekend.apps[dated["app"]].stop()
+    after = lines(since.view(fresh=True))
+    assert {k for k, i in before.items() if i["app"] != dated["app"]} <= set(after)              # its last word stays, and everybody else's
+    failed = since.settle({"ids": [dated["id"]], "action": "done"})
+    assert failed["settled"] == [] and failed["failed"][0]["error"]["es"] and dated["id"] in lines(since.view(fresh=True))
+    seen = next(i for i in after.values() if i["what"] == "arrived" and i["app"] != dated["app"])
+    assert since.settle({"ids": [seen["id"]], "action": "seen"})["settled"] == [seen["id"]]

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from hoard_link import fam_place
+from hoard_link import fam_place, family
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -44,6 +44,7 @@ def hub(monkeypatch):
     server = HTTPServer(("127.0.0.1", 0), Page)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("HOARD_HUB_URL", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setitem(family._state, "hub_url", None)                       # whatever another test configured
     yield got
     server.shutdown()
 
@@ -65,6 +66,7 @@ def test_python_says_it_and_reads_it(hub):
 
 def test_without_a_hub_nothing_happens(monkeypatch):
     monkeypatch.setenv("HOARD_HUB_URL", "http://127.0.0.1:9")
+    monkeypatch.setitem(family._state, "hub_url", None)
     began = time.monotonic()
     fam_place.left("hoard://vulcan/asset/7", title="Carcasa")
     assert time.monotonic() - began < .5
