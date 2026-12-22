@@ -82,13 +82,15 @@ _IDIOMS = tuple((re.compile(p), said) for p, said in (
     (r"\bque no se me (?:olvide|pase|escape)\b|\bdon'?t let me forget\b", "avisar"), (r"\bdonde (?:esta|anda|viene)\b", "seguir"),
     (r"\b(?:(?:para|antes de) (?:ver|verme con|quedar con) a?|(?:he quedado|quedo|quedamos|me reuno|reunirme) con|before (?:i )?(?:see|meet|meeting|seeing)) ", "quedar"),
     (r"\b(?:donde|en que sitio|where) (?:lo |la |los |las )?(?:guarde|deje|puse|meti|tengo|tenemos|he (?:guardado|dejado|puesto|metido)|esta guardad[oa]|did i (?:put|leave|store)|is my|are my)\b", "localizar"),
-    (r"\ben la mano\b|\ben 3d\b", "imprimir"), (r"\ben alto\b|\ba viva voz\b|\bout loud\b", "escuchar"), (r"\bpor escrito\b", "transcribir"),
+    (r"\b(?:cesta|carrito)\b", "compra lista"), (r"\bingredientes\b", "compra falta"), (r"\ben la mano\b|\ben 3d\b", "imprimir"), (r"\ben alto\b|\ba viva voz\b|\bout loud\b", "escuchar"), (r"\bpor escrito\b", "transcribir"),
     (r"\b(?:me|nos) (?:lo |la )?(?:lea|leas|lean|lee|lees)\b|\bleer?(?:me|nos)(?:lo|la)?\b|\bread (?:it |this )?to me\b|\bmientras (?:conduzco|cocino|plancho|corro|camino|friego|ando|voy|viajo)\b|\bwhile (?:i|driving|cooking|walking|running)\b", "escuchar"),
     (r"\brecuerda que (?:prefiero|me gusta|no me gusta|odio|soy|siempre|nunca|mi|vivo|trabajo|uso)\b|\bremember (?:that )?(?:i|my)\b", "memoria"),
     (r"\b(?:suena|suene|sonar) (?:a mi|como yo|a lo mio)\b|\bsounds? like me\b", "estilo"), (r"\ba medias\b|\bsin (?:acabar|terminar)\b|\bhalf[- ](?:done|finished)\b", "pendiente"),
     (r"\b(?:dobla|doblar|doblame)\b.*\b(?:voz|voces|espanol|ingles)\b", "doblaje"), (r"\bque (?:me |nos )?(?:llevo|llevamos|llevar|meto|metemos|meter)\b", "maleta preparativos"), (r"\bquien (?:prometio|dijo|quedo en|se encarga)\b|\bwho promised\b", "prometido"), (r"\bcuanto (?:gaste|he gastado|gasto|llevo)\b", "gasto"),
 ))
 _WHILE = re.compile(r"\s*\b(?:mientras (?:conduzco|cocino|plancho|corro|camino|friego|limpio|ando|voy|viajo|entreno|hago la (?:comida|cena|compra))|while (?:i (?:drive|cook|walk|run|iron|clean)|driving|cooking|walking|running|cleaning))\b")
+#: Where it will be heard says nothing of what is heard: «quiero oír el cuento en el coche».
+_ON_THE_WAY = re.compile(r"(?<=\w)\s+(?:en|por) (?:el|la|mi) (?:coche|avion|tren|autobus|bus|metro|barco|cama|sofa|camino|viaje)\b")
 #: Phrases that are one thing, and the words that say it.
 _PHRASES = tuple((re.compile(p), said) for p, said in (
     (r"\b(?:tres dimensiones|three dimensions)\b", "3d"), (r"\bjuego de (?:preguntas|tarjetas)\b", "test preguntas"),
@@ -391,6 +393,8 @@ def read(text: Any, today: Optional[date] = None) -> Asked:
     folded = low(spoken).lstrip(" ¿¡«\"")
     for pattern, instead in _PHRASES:
         folded = pattern.sub(instead, folded)
+    if re.search(r"\b(?:oir|oirl[oae]s?|escuch\w+|leeme\w*|listen|hear)\b", folded):
+        folded = _ON_THE_WAY.sub("", folded)
     folded = _WHILE.sub(" escuchar", folded)                          # «mientras cocino»: to be listened to, and nothing about cooking
     asked.asks = bool(_ASKS.match(folded)) and not _MAY.match(spoken.strip()) and not (_LET.match(folded) and "é" not in spoken[:6].lower() and "¿" not in spoken)
     asked.latest = bool(_LATEST.search(folded))
@@ -726,6 +730,8 @@ class Catalogue:
         # What is to be made, when it is not something he has: the first thing it says.
         heads = [] if asked.asks or verb and held and max(held[0][1], default=0.0) >= 0.9 else [{root for root, worth in many.items() if worth == 1.0} for _, many in asked.terms[:2]]
 
+        clear = {fm.split_type(t["type"])[0] for t, said in held if any(v > 0.95 for v in said) and roots_of(t.get("title")) & spoken}      # of what kind is what it names
+
         def put(i: int, *, row=None, thing=None, said=None, into=None, into_said=None, route=None, loose=None, guessed=False, place=0) -> None:
             ability, act, does = self.order[i], act_of.get(i, 0.0), row or rows.get(i) or nothing
             pairs = [max(a, 0.96 * s, 0.96 * t) for a, s, t in zip(does, said or nothing, into_said or nothing)]
@@ -742,7 +748,7 @@ class Catalogue:
             if thing is not None:
                 own = fm.split_type(thing["type"])[0]
                 more += 0.08 if own in asked.source else 0.0
-                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed and ability.source != "place" else 0.0)
+                less += (0.12 if own in asked.into and base not in asked.into else 0.0) + 0.015 * min(place, 12) + (0.10 if guessed and ability.source != "place" else 0.0) + (0.35 if guessed and own in clear else 0.0)      # «dibuja a Inés» is not for whoever else can be drawn
                 if not fixed:                                         # it answers for the thing and not for what is to be done with it
                     left = [w * (1.0 - max(s, t)) for w, s, t in zip(weights, said or nothing, into_said or nothing)]
                     done = sum(w * max(0.0, a - max(s, t)) for w, a, s, t in zip(weights, does, said or nothing, into_said or nothing))

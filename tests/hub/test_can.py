@@ -93,6 +93,15 @@ def test_the_number_of_a_chapter_is_not_the_number_of_passes():
     assert _plans("traduce el capítulo 3 al inglés", cat, [four, THINGS[1]])[0].thing["title"] == "Capítulo 3. El faro"
 
 
+def test_what_is_for_one_is_not_offered_with_another():
+    cast = {"things": [{"kind": "hero", "type": "character", "label": says("Personaje", "Character"), "formats": ["image/png"]}],
+            "delivers": [{"kind": "hero", "tool": "draw", "args": {"id": "$id"}, "gives": {"kind": "hero", "id": "id"}, "does": says("Dibuja el retrato del personaje", "Draws the portrait of the character")}]}
+    cat = cp.Catalogue(Registry([{"id": "cast", "name": "Cast", "family": {"materials": cast}}, {"id": "book", "name": "Book", "family": {"materials": {
+        "things": [{"kind": "person", "type": "character", "label": says("Personaje", "Character"), "formats": ["character/json"]}]}}}]), {})
+    ines, keeper = _thing(1, "book", "person", "character", "Inés Quiroga", ["character/json"]), _thing(2, "cast", "hero", "character", "Farera", ["image/png"])
+    assert not any(p.sure for p in _plans("dibuja a Inés", cat, [ines, keeper])) and _plans("dibuja el retrato del personaje", cat, [keeper])[0].sure
+
+
 def test_the_words_an_ability_shares_with_a_name_are_still_its_name():
     wall = _thing(7, "workshop", "piece", "mesh", "Pieza del muro", ["mesh/stl"])
     plan = _plans("usa el mapa de la costa como imagen de la pieza", things=[THINGS[2], wall])[0]      # «Graba la imagen en la pieza» says both
@@ -187,6 +196,11 @@ def test_what_a_page_is_for_is_also_an_answer():
     assert _plans("hazme una presentación con el capítulo 3", _catalogue(more=asked))[0].ability.tool == "deck_from_markdown"
     assert _plans("quiero imprimir el mapa de mi novela", cat)[0].ability.key == "workshop:relief"
     assert "place:book:walk" not in [p.ability.key for p in _plans("quiero jugar mi novela", cat, [t for t in THINGS if t["kind"] != "map"])]      # nothing of his to open it with
+
+
+def test_where_it_will_be_heard_is_not_what_is_heard():
+    words = lambda text: [w for w, _ in cp.read(text).terms]      # noqa: E731
+    assert words("quiero oír el cuento en el coche") == words("quiero oír el cuento") and "coche" in words("guarda la foto en el coche")
 
 
 def test_reading_a_sentence():
