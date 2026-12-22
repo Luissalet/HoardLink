@@ -54,6 +54,7 @@ NOUNS: tuple[Noun, ...] = (
     _n("maqueta|scale model|relief map|diorama", "mesh", "Maqueta", "Scale model", made_from=("place", "image"), printable=True),
     _n("modelo 3d|3d model|modelo tridimensional|malla|mesh|escultura|sculpture|busto|bust|modelo|model", "mesh", "Modelo 3D", "3D model"),
     _n("pieza|part|stl", "mesh", "Pieza", "Part", source=True),
+    _n("gancho|soporte|bisagra|percha|colgador|abrazadera|llavero|engranaje|escuadra|hook|bracket|hinge|hanger|clamp|keychain|gear", "mesh", "Pieza", "Part", printable=True),
     _n("trabajo de impresion|print job|gcode|laminado", "print", "Impresión", "Print job", made_from=("mesh",)),
     _n("presentacion|presentation|diapositiva|slide|deck", "deck", "Presentación", "Presentation"),
     _n("informe|report|memoria", "document", "Informe", "Report"),

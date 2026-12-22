@@ -40,6 +40,8 @@ MAX_PIECES = 60
 _KEEPS = re.compile(r"(?:^|\| )(guarda|anade|archiva|importa|recibe|registra|apunta|mete|pone|adjunta|lleva|trae|deja|crea una nota|"
                     r"save|keep|add|import|file|store|receive|record|attach|put|bring|create a note|creates a note)")
 
+#: What designs or copies something has made it, however little it takes.
+_DESIGNS = re.compile(r"^(disena|copia|calca|design|copies|traces)")
 _LOOKS = re.compile(r"^(busca|abre|mira|comprueba|revisa|find|look|open|check|search)")
 
 
@@ -140,9 +142,9 @@ class Planner:
             found.append(Route(held, [], held, asked, 0.4))
         count, popped, best = itertools.count(), {}, 1e9
         heap: list[tuple[float, int, Holder, tuple[Step, ...]]] = [(0.0, next(count), held, ())]
-        while heap and len(found) < 40:
+        while heap and len(found) < 600:
             cost, _, at, path = heapq.heappop(heap)
-            if cost > best + 3.5:
+            if cost > best + 5.5:
                 break
             there = False
             if path:
@@ -155,14 +157,14 @@ class Planner:
                 continue
             spot = (at.key, path[-1].app if path else "")
             popped[spot] = popped.get(spot, 0) + 1
-            if popped[spot] > 2:
+            if popped[spot] > 4:
                 continue
             seen = {s.out.key for s in path} | {held.key}
             for step in self.steps(at):
                 if step.out.key in seen or (path and not at.thing and step.app == path[-1].app):
                     continue
                 own = path and at.thing and step.app == at.app
-                if there and not (own and step.entry["side"] == "delivers"):
+                if there and not (own and (step.entry["side"] == "delivers" or self._heavy(step) and step.out.base == at.base)):
                     continue
                 if path and not own and (at.base not in PIVOTS or self.keeps(path[-1])):
                     continue                                                   # kept somewhere: only that app goes on with it
@@ -189,7 +191,7 @@ class Planner:
         if key not in self.memo:
             told = fold(f"{step.entry['does'].get('es', '')} | {step.entry['does'].get('en', '')}")
             taken = "" if step.takes == "@" else split_type(step.takes)[0]
-            self.memo[key] = bool(_KEEPS.search(told)) or (bool(taken) and (taken == step.out.base or step.out.base in MEDIA))
+            self.memo[key] = bool(_KEEPS.search(told)) or (bool(taken) and (taken == step.out.base or step.out.base in MEDIA and not _DESIGNS.match(told)))
         return self.memo[key]
 
     def price(self, step: Step) -> float:
@@ -247,16 +249,21 @@ class Planner:
             if self.keeps(last) and not (want.printable and origin.base == base):
                 cost += 3.0                                                    # an app that puts away what it is given has not made it
             cost += min(1.5, 0.12 * max(0, len(last.entry["types"]) - 7))      # and one that takes anything makes nothing in particular
-        if origin.id == "words" and not any(self._heavy(s) for s in route.steps):
+        if origin.id == "words" and not (self._heavy(last) or _DESIGNS.match(fold(last.entry["does"].get("es", "")))):
             return None                                                        # somebody has to make it out of a sentence
         if base in _SEEN and origin.base not in _WRITTEN and route.steps[0].takes.startswith("text"):
             cost += 1.2                                                        # made from what is written of it, not from what it looks like
+        if base == "mesh" and (origin.base == "character" or want.noun.es == "Figura" or origin.piece is not None and origin.base == "image") and any("mesh/step" in s.out.formats for s in route.steps if getattr(s, "out", None)):
+            cost += 4.0                                                        # a part drawn with its measures is nobody's figure
+        cost += sum(2.0 for a, b in zip(route.steps, route.steps[1:]) if a.out.base in ("video", "deck", "document") and b.takes.startswith("image"))      # the cover of something is not a picture of what it is about
         if want.printable and base == "mesh":
             offers = route.end.formats or (route.end.type,)
             if not any(f in PRINT_FORMATS for f in offers):
                 cost += 1.5
             elif "mesh/3mf" in offers:
                 cost -= 0.15
+            if want.noun.es == "Figura" and "guess" == last.entry["quality"]:
+                cost += 1.2                                                    # what a model imagines still has to be closed and stood on something
         if want.format and route.export and not fits(route.export, want.format):
             return None
         does = _stems(" ".join(last.entry["does"].values()))
@@ -266,9 +273,11 @@ class Planner:
         if not makes:
             cost += 0.8                                                        # it opens it or looks at it: nothing is made yet
         if makes and want.printable and re.search(r"imprim|print", fold(" ".join(last.entry["does"].values()))):
-            cost -= 1.0
+            cost -= 1.7 if own & does else 0.0 if (_TYPE_WORDS.get(base, set()) - own) & does else 1.0      # what gets a figure ready is for figures
         if base in MEDIA and not own & told and any(e["into"] == route.end.kind and a == route.end.app and any(split_type(t)[0] == base for t in e["types"]) for a, e in self.reg.accepts):
             cost += 1.5                                                        # an album is where pictures go, not the picture
+        if origin.id == "words" and base in _WRITTEN and not (makes and own & does):
+            return None                                                        # nor is a sentence a chapter for having gone through an app
         if own & told:
             cost -= 1.2 if all(self._heavy(s) or self.keeps(s) for s in route.steps[:-1]) else 1.2 / len(route.steps)
             cost -= 0.75 if makes and own & does and self._heavy(last) else 0.0           # it says it makes that, in as many words
@@ -317,7 +326,8 @@ class Planner:
             mine = [self.origins[job.of]] + [self.origins[p] for (w, of, n), p in placed.items() if of == job.of]
         else:
             named = [o for r in job.spec.refs if "types" in r for o in self._named(r)]
-            mine = named or [o for o in self.origins.values() if o.id != "words"]
+            twins = {p for (w, of, n), p in placed.items() if w == job.want}                                 # three of the same are three, not one made from another
+            mine = named or [o for o in self.origins.values() if o.id != "words" and o.id not in twins]
         pool = pieces if any(r.get("strong") for r in job.spec.refs if "want" in r) and pieces else [*pieces, *mine]
         pool = list({o.id: o for o in pool}.values())
         wanted = job.spec.noun.made_from
@@ -329,12 +339,14 @@ class Planner:
             pool = others or pool
         elif wanted:
             pool = [o for o in pool if o.base in wanted]
-        elif job.spec.noun.type in LOOKS_AT and not pieces and pool and not any(o.base in LOOKS_AT[job.spec.noun.type] for o in pool if o.piece is None):
+        elif job.spec.noun.type in LOOKS_AT and job.spec.noun.es != "Pieza" and not pieces and not any(o.base in LOOKS_AT[job.spec.noun.type] for o in pool if o.piece is None):
             # A model of a character is made from the picture the same order draws of them, so what is said of it reaches the model.
             drawn = LOOKS_AT[job.spec.noun.type]
-            if not relax and any(j.spec.noun.type in drawn and not j.spec.noun.made_from and j is not job and (j.of == job.of or j.of is None) for j in left):
+            if not relax and any(j.spec.noun.type in drawn and job.spec.noun.type not in j.spec.noun.made_from and j is not job and (j.of == job.of or j.of is None) for j in left):
                 return None
-            pool = [o for (w, of, n), p in placed.items() if (o := self.origins[p]).base in drawn and not self.reading.wants[w].noun.made_from and (of == job.of or of is None or job.of is None)] or pool
+            pool = [o for (w, of, n), p in placed.items() if (o := self.origins[p]).base in drawn and job.spec.noun.type not in self.reading.wants[w].noun.made_from and (of == job.of or of is None or job.of is None)] or pool
+        elif not pieces and pool and "words" in self.origins and not self.things:
+            pool = [self.origins["words"]]                                     # a hook and a poster asked for in one sentence have nothing to do with each other
         if not pool and "words" in self.origins:
             pool = [self.origins["words"]]
         return pool

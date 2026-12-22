@@ -309,6 +309,36 @@ def _plan(apps, words, *things):
     return Planner(registry, read(words, rows), rows, status=lambda app: {"running": True, "can_start": True}).build()
 
 
+SMITHY = {"things": [{"kind": "part", "type": "mesh", "label": _label("Pieza"), "formats": ["mesh/3mf", "mesh/step"]}, {"kind": "guess", "type": "mesh", "label": _label("Malla generada"), "formats": ["mesh/glb", "mesh/stl"]},
+                     {"kind": "model", "type": "mesh", "label": _label("Modelo"), "formats": ["mesh/3mf", "mesh/stl"]}],
+          "accepts": [{"type": "text", "tool": "part_design", "args": {"text": "$text"}, "gives": {"kind": "part", "id": "id"}, "does": _does("Diseña la pieza que se pide", "Designs the part that is asked for")},
+                      {"type": "image", "tool": "part_copy", "args": {"path": "$path"}, "gives": {"kind": "part", "id": "id"}, "does": _does("Copia la pieza plana de la foto", "Copies the flat part of the photo")},
+                      {"type": "image", "tool": "guess", "args": {"path": "$path"}, "gives": {"kind": "guess", "id": "id"}, "does": _does("Genera una figura 3D de la imagen", "Generates a 3D figure"), "time": "minutes", "needs": ["gpu"],
+                       "quality": "guess"},
+                      {"type": "mesh", "tool": "figure_ready", "args": {"path": "$path"}, "gives": {"kind": "model", "id": "id"}, "does": _does("Prepara la figura para imprimir", "Gets the figure ready to print"), "time": "minutes",
+                       "asks": [{"arg": "height_mm", "label": _does("Alto en mm", "Height in mm"), "default": 80}]}]}
+EASEL = {"things": [{"kind": "poster", "type": "image", "label": _label("Lámina"), "formats": ["image/png"]}],
+         "accepts": [{"type": "text", "tool": "paint", "args": {"text": "$text"}, "gives": {"kind": "poster", "id": "id"}, "does": _does("Pinta la imagen de un texto", "Paints a picture of a text"), "time": "minutes", "needs": ["gpu"],
+                      "says": "text"}]}
+CLERK = {"things": [{"kind": "sheet", "type": "text", "label": _label("Hoja"), "formats": ["text/markdown"]}],
+         "accepts": [{"type": "text", "tool": "sheet_check", "args": {"text": "$text"}, "gives": {"kind": "sheet", "id": "id"}, "does": _does("Revisa el texto", "Checks the text"), "time": "minutes"}]}
+
+
+def test_a_figure_is_imagined_and_a_hook_is_designed():
+    apps, picture = {"smithy": SMITHY, "easel": EASEL, "clerk": CLERK}, ("easel", "poster", "Dragón")
+    way = lambda words, *things: [(p["name"]["es"], [s["tool"] for s in p["steps"]], p["from"]) for p in _plan(apps, words, *things)["pieces"]]  # noqa: E731
+    got = _plan(apps, "una figura de 12 cm para imprimir de esta imagen", picture)["pieces"]
+    assert [[s["tool"] for s in p["steps"]] for p in got] == [["guess"], ["figure_ready"]] and got[1]["args"]["height_mm"] == 120
+    assert [w[1] for w in way("una figura de un dragón para imprimir")] == [["paint"], ["guess"], ["figure_ready"]]
+    assert way("un gancho para la puerta para imprimir") == [("Pieza", ["part_design"], {"words": "1"})]
+    assert [w[1] for w in way("una pieza como la de esta foto para imprimir", picture)] == [["part_copy"]]
+    assert way("un retrato de una farera y su modelo 3D")[1][1:] == (["guess"], {"piece": "p1"})
+    assert {w[0]: w[1] for w in way("a hook for the door and a poster of a lighthouse")} == {"Pieza": ["part_design"], "Cartel": ["paint"]}
+    assert [w[2] for w in way("tres llaveros con mi nombre")] == [{"words": "1"}] * 3
+    alone = _plan(apps, "un cuento de una farera y su portada")
+    assert [p["name"]["es"] for p in alone["pieces"]] == ["Portada"] and [m["name"]["es"] for m in alone["missing"]] == ["Capítulo"]     # looking at a sentence does not make a story of it
+
+
 def test_a_model_of_a_character_is_made_from_the_picture_of_the_same_order():
     """Though the card of the character brings a portrait that would do: what is said of the picture has to reach the model."""
     novel = {**NOVEL, "things": [{**NOVEL["things"][0], "formats": ["character/json", "image/png"]}]}
