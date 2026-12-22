@@ -801,6 +801,10 @@ def test_activity_opens_what_changed_and_leaves_out_what_was_only_looked_at(tmp_
         things = hub.facet("today_home").report(fresh=True)["blocks"]["activity"]["things"]
         assert [(t["uri"], t["title"], t["type"], t["app"]) for t in things] == [("hoard://kafka/document/1", "Water bill", "kafka.document.updated", "kafka")]
         assert things[0]["open"]["app"] == "kafka" and things[0]["ts"] > 0
+        materials, look = hub.facet("materials"), hub.facet("materials").look                       # an event with the address alone: its name is asked for
+        materials.look = lambda uri, **kw: {"title": "Water bill of June"} if uri.endswith("/3") else look(uri, **kw)
+        hub.events.emit("kafka.document.updated", {"uri": "hoard://kafka/document/3"}, source="kafka")
+        assert hub.facet("today_home").report(fresh=True)["blocks"]["activity"]["things"][0]["title"] == "Water bill of June"
     finally:
         hub.close()
         kafka.stop()

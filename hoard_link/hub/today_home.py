@@ -910,8 +910,10 @@ class TodayHomeFacet(Facet):
                         "app_name": names.get(source, source), "type": kind, "ts": ev.get("ts")}
             if len(out) >= ACTIVITY_THINGS:
                 break
-        rows = []
+        rows, materials = [], self.hub.facet("materials")
         for row in out.values():
+            if not row["title"] and materials is not None:                          # an event may carry the address alone
+                row["title"] = _clip((materials.look(row["uri"]) or {}).get("title"), 160)
             where = opener.resolve(row["uri"], lookup_memory=False)
             if where.get("ok"):
                 rows.append({**row, "open": {k: where[k] for k in ("ok", "url", "exact", "app", "app_name", "state", "action", "note")
