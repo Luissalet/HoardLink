@@ -1,4 +1,4 @@
-/* Yesterday's version in the Apps page (facet yesterday): the button of each app, the line of the photo and the address
+/* Yesterday's version in the Apps page (facet yesterday): the button of each app, a line while some app is on it, and the address
    #hub/apps?version=<app> that a warning opens. The dialogs are in yesterday.js. */
 (() => {
   'use strict';
@@ -32,14 +32,13 @@
     const page = document.getElementById('hub-apps');
     if (!page) return;
     page.querySelectorAll('.card[data-id]').forEach(card);
-    if (!known?.apps?.length) { line?.remove(); line = null; return; }
+    const on = known?.apps?.filter(a => a.on_yesterday).length;
+    if (!on) { line?.remove(); line = null; return; }                          // the list is behind «…»
     if (!line) {
       line = document.createElement('p'); line.className = 'ay-linea'; line.append(document.createElement('span'), Object.assign(document.createElement('button'), { type: 'button', className: 'ghost small', onclick: list }));
       page.prepend(line);
     }
-    const on = known.apps.filter(a => a.on_yesterday).length;
-    line.firstChild.textContent = on ? t(`${on} ${on === 1 ? 'app está' : 'apps están'} en la versión de ayer`, `${on} ${on === 1 ? 'app is' : 'apps are'} on yesterday's version`)
-      : t('Cualquier app puede volver a la versión de ayer', "Any app can go back to yesterday's version");
+    line.firstChild.textContent = t(`${on} ${on === 1 ? 'app está' : 'apps están'} en la versión de ayer`, `${on} ${on === 1 ? 'app is' : 'apps are'} on yesterday's version`);
     line.lastChild.textContent = t('Versiones de ayer', "Yesterday's versions");
   }
   async function load() {

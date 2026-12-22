@@ -458,10 +458,12 @@
       const create = node('button', 'hub-primary-link', tr('Nuevo proyecto', 'New project')); create.onclick = () => {go('agora');window.HubFacets.ctx.bus.dispatchEvent(new Event('create-project-space'));}; actions.append(create);
     } else if (route === 'apps') {
       $('#hub-apps').hidden = false;
-      // The page's own actions sit next to its title, not under a fold at the bottom of the toolbar.
+      // Next to the title, what is done every day; the rest behind «…», which presses the buttons parked in the document.
       const palette = node('button', 'ghost', tr('Acciones rápidas', 'Quick actions')); palette.type = 'button';
       palette.append(node('kbd', '', 'Ctrl K')); palette.onclick = () => window.HubPalette?.open('actions');
-      actions.append(...catalogActions, palette);
+      const more = node('button', 'ghost', '…'); more.type = 'button'; more.id = 'hub-apps-more'; more.title = tr('Más', 'More'); more.setAttribute('aria-label', more.title); more.setAttribute('aria-haspopup', 'menu');
+      more.onclick = () => import('/ui/apps_more.js').then(m => m.more(more));
+      actions.append(palette, more);
     }
     else if (activeView() === 'resources') $('#hub-resources').hidden = false;
     else {

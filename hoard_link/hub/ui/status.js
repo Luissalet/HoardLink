@@ -356,7 +356,7 @@
       const q = node('input', 'hub-status-q'); q.type = 'search'; q.oninput = () => table(box);
       const bulk = node('div', 'hub-status-bulk');
       bulk.append(button('', 'hub-btn hub-bulk-start', () => window.hubBatch?.('start')), button('', 'hub-btn hub-btn-danger hub-bulk-stop', () => window.hubBatch?.('stop')));
-      tools.append(seg, q, bulk);
+      tools.append(seg, q); if (!box.classList.contains('hub-apps-table')) tools.append(bulk);      // the page of the apps has them behind «…»
       const wrap = node('div', 'hub-table-wrap');
       const t = node('table', 'hub-table'); t.append(node('thead'), node('tbody')); wrap.append(t);
       const empty = node('p', 'hub-empty hub-status-empty'); empty.hidden = true;
@@ -369,8 +369,7 @@
       b.textContent = tr(...label) + (snap ? ' ' + n[id] : ''); b.setAttribute('aria-pressed', String(id === filter)); b.hidden = id !== 'all' && !n[id] && id !== filter;
     }
     const q = box.querySelector('.hub-status-q'); q.placeholder = tr('Filtrar Hoards…', 'Filter Hoards…'); q.setAttribute('aria-label', q.placeholder);
-    box.querySelector('.hub-bulk-start').textContent = tr('Arrancar todo', 'Start all');
-    box.querySelector('.hub-bulk-stop').textContent = tr('Parar todo', 'Stop all');
+    for (const [which, label] of [['start', tr('Arrancar todo', 'Start all')], ['stop', tr('Parar todo', 'Stop all')]]) { const b = box.querySelector('.hub-bulk-' + which); if (b) b.textContent = label; }
     box.querySelectorAll('.hub-status-bulk button').forEach(b => { b.disabled = batchBusy; });
     const head = box.querySelector('thead');
     const labels = [tr('Estado', 'State'), 'Hoard', tr('Puerto', 'Port'), 'PID', tr('Activo', 'Uptime'), 'RAM', tr('Ventanas', 'Windows'), ''];

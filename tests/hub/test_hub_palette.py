@@ -50,9 +50,21 @@ def test_palette_keep_alive_theme_and_scale(tmp_path, width, monkeypatch):
                     page.keyboard.press('Control+k')
                     palette.locator('input').wait_for()
                     page.keyboard.type(text)
-                # Page actions sit next to the title.
-                for button in ('#btn-start-all', '#btn-stop-all', '#btn-rescan'):
-                    assert page.locator('#hub-page-actions ' + button).count() == 1
+                # Next to the title, what is done every day; the rest behind «…», and what stops everything asks first.
+                assert page.locator('#hub-page-actions button').count() == 2
+                posted = []
+                page.on('request', lambda r: posted.append(r.url) if r.method == 'POST' else None)
+                page.locator('#hub-apps-more').click()
+                rows = page.locator('.mz-menu [role=menuitem]')
+                assert [r.split('\n')[0] for r in rows.all_inner_texts()][:5] == ['Arrancar todo', 'Parar todo', 'Reescanear las carpetas', 'Versiones de ayer', 'Restaurar las apps al iniciar']
+                rows.nth(1).click()
+                question = page.locator('.mz-dlg [role=dialog]')
+                question.get_by_text('Las apps no vuelven hasta que las arranques').wait_for()
+                assert page.evaluate("document.activeElement.textContent") == 'Cancelar'
+                page.keyboard.press('Enter')
+                question.wait_for(state='detached')
+                assert not [u for u in posted if 'stop-all' in u or 'lifecycle' in u]
+                assert page.locator('#hub-restore-line').is_hidden()
                 # Quick actions: keep an app alive from the palette.
                 ask('>mantener viva palette-app')
                 palette.locator('[role=option]', has_text='Mantener viva').click()

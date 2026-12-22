@@ -149,15 +149,15 @@ let open = null;
 export function closeMenu() { if (!open) return; const m = open, back = m.contains(document.activeElement) && m._back; open = null; m._off(); m.remove(); if (back?.isConnected) back.focus({preventScroll: true}); }
 export const menuOpen = () => !!open?.isConnected;
 
-// A small dialog with fields. Resolves to the values, or null.
-export function ask(title, fields, {ok = tr('Aceptar', 'OK')} = {}) {
+// A small dialog with fields. Resolves to the values, or null. Without fields it is a question: danger leaves «Cancel» at hand.
+export function ask(title, fields, {ok = tr('Aceptar', 'OK'), text = '', danger = false} = {}) {
   return new Promise(done => {
-    const w = el(`<div class="mz-dlg h"><div class="h-velo"></div><form class="h-dialogo h-suelto" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${fields.map(f => `<label class="h-dato"><span>${esc(f.label)}</span><input class="h-campo" name="${esc(f.name)}" value="${esc(f.value || '')}" ${f.required === false ? '' : 'required'} maxlength="${f.max || 160}" autocomplete="off"></label>`).join('')}<div class="h-pie"><button type="button" class="h-btn">${tr('Cancelar', 'Cancel')}</button><button class="h-btn h-btn-1">${esc(ok)}</button></div></form></div>`);
+    const w = el(`<div class="mz-dlg h"><div class="h-velo"></div><form class="h-dialogo h-suelto" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${text ? `<p class="mz-dlg-p">${esc(text)}</p>` : ''}${fields.map(f => `<label class="h-dato"><span>${esc(f.label)}</span><input class="h-campo" name="${esc(f.name)}" value="${esc(f.value || '')}" ${f.required === false ? '' : 'required'} maxlength="${f.max || 160}" autocomplete="off"></label>`).join('')}<div class="h-pie"><button type="button" class="h-btn">${tr('Cancelar', 'Cancel')}</button><button class="h-btn ${danger ? 'h-btn-x h-lleno' : 'h-btn-1'}">${esc(ok)}</button></div></form></div>`);
     document.body.append(w);
     const back = document.activeElement, end = v => { w.remove(); back?.focus?.(); done(v); };
     $('form', w).onsubmit = e => { e.preventDefault(); end(Object.fromEntries(new FormData(e.target))); };
     $('.h-pie button', w).onclick = $('.h-velo', w).onclick = () => end(null);
     w.addEventListener('keydown', e => { if (e.key === 'Escape') end(null); e.stopPropagation(); });
-    const i = $('input', w); i?.focus(); i?.select();
+    const i = $('input', w); if (i) { i.focus(); i.select(); } else $$('.h-pie button', w)[danger ? 0 : 1].focus();
   });
 }
