@@ -52,5 +52,8 @@
   "try": {"open": "/#mesa"}, "words": "asuntos proyectos en que ando mudanza novela matters busy working on"},
  {"app": "hub", "id": "places", "since": "2026-12-22",
   "says": {"es": "Lo que abres después de unos días vuelve donde lo dejaste, y dice qué te quedaba", "en": "What you open after a few days goes back to where you left it, and says what was left to do"},
-  "try": {"ask": {"es": "¿Por dónde iba con el último capítulo?", "en": "Where was I with the last chapter?"}}, "words": "por donde iba retomar seguir continuar cursor resume continue left off"}
+  "try": {"ask": {"es": "¿Por dónde iba con el último capítulo?", "en": "Where was I with the last chapter?"}}, "words": "por donde iba retomar seguir continuar cursor resume continue left off"},
+ {"app": "hub", "id": "talk", "since": "2026-12-22",
+  "says": {"es": "Mantén pulsado Ctrl K y habla, o la tecla «Hablar» en el móvil: sale en pasos, se hace con un sí y se deshace", "en": "Hold Ctrl K and talk, or the Talk key on the phone: it comes out in steps, a yes does it and it can be undone"},
+  "try": {"open": "/#mesa"}, "words": "hablar voz decir dictar microfono manos libres coche cocina speak voice talk hands free"}
 ]
