@@ -141,6 +141,19 @@ class _Tail:
         return self.lines
 
 
+_READS = frozenset("known find search query list get read look show check ask recall status count preview".split())
+_WRITES = frozenset("add create new make import capture remember note move place assign update edit set save write patch rename delete remove discard trash send start run render generate export convert build apply restore undo".split())
+
+
+def only_asks(row: Mapping[str, Any]) -> bool:
+    """A question an app wrote down as if it were a change: a tool that reads, with nothing it says it touched. A tool that
+    writes stays even when its app did not note what changed."""
+    if row["what"] != "write" or row["things"] or row.get("steps") or row["undo"] != "no" or row.get("why") == "sent":
+        return False
+    words = set(re.split(r"[^a-z]+", str(row.get("tool") or "").lower()))
+    return bool(words & _READS) and not words & _WRITES
+
+
 class ChangesFacet(Facet):
     id = "changes"
     ui_scripts = ("changes.js",)
@@ -261,6 +274,7 @@ class ChangesFacet(Facet):
         quiet = can.trials.quiet() if can is not None else ()
         out = [r for r in out if r["session"] not in quiet] if quiet else out      # trying something is not a change until it is kept
         self._from_errands(out)
+        out = [r for r in out if not only_asks(r)]
         out.sort(key=lambda r: (r["at"], r["id"]))
         return self._addressed(out)
 

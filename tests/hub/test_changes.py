@@ -19,6 +19,7 @@ from .conftest import free_port
 pytest.importorskip("fastapi")
 pytest.importorskip("uvicorn")
 
+from hoard_link.hub.changes import only_asks  # noqa: E402
 from hoard_link.agentkit import call_tool, make_agent_router, tool_catalog  # noqa: E402
 from tests.commons.test_fam_undo import D1, NOTES, Cut, World  # noqa: E402
 
@@ -326,6 +327,13 @@ def test_a_write_known_by_the_parameter_that_named_its_thing(two, monkeypatch):
     rows = ask(hub, "/api/changes")[1]["changes"]
     assert [r["things"][0] for r in reversed(rows)] == [{"uri": "hoard://demo/play/play_abc12345", "title": "Falta una en la lista"}, {"uri": "hoard://demo/sheet/7", "title": ""},
                                                         {"uri": "hoard://demo/entry/both_12345678", "title": ""}]
+
+
+def test_a_question_is_no_change_and_a_write_without_a_record_is():
+    row = {"what": "write", "things": [], "steps": [], "undo": "no", "why": "no_record", "tool": "memory_known"}
+    assert only_asks(row) and only_asks({**row, "tool": "library_search"}) and only_asks({**row, "tool": "get-status"})
+    for kept in ({"tool": "chapter_delete"}, {"tool": "search_save"}, {"tool": "scan"}, {"why": "sent", "tool": "get_paid"}, {"things": [{"uri": "hoard://a/b/1"}]}, {"steps": [{"n": 1}]}, {"undo": "yes"}, {"what": "undo"}):
+        assert not only_asks({**row, **kept}), kept
 
 
 def test_moments_as_a_person_writes_them():
