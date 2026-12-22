@@ -70,11 +70,14 @@ def day(hub: Any, params: dict[str, str], now: float) -> dict[str, Any]:
     events = []
     for item in agenda.get("items") or []:
         text = str(item.get("start") or "")
-        start = epoch(text)
+        start, end = epoch(text), epoch(item.get("end"))
         whole = bool(item.get("all_day")) or len(text) <= 10
-        if start is None or (not whole and start < now - 1800) or item.get("done"):
-            continue
-        events.append({"title": str(item.get("title") or ""), "at": None if whole else start, "tomorrow": datetime.fromtimestamp(start).date() > today,
+        if start is None or item.get("done") or (not whole and ((end or start + 1800) <= now)):
+            continue                                        # done, or over: without an end, half an hour after it starts
+        day_of = datetime.fromtimestamp(start).date()
+        running = not whole and start <= now and bool(end)
+        events.append({"title": str(item.get("title") or ""), "at": None if whole or day_of < today else start, "tomorrow": day_of > today,
+                       "until": end if running and datetime.fromtimestamp(end).date() == today else None,
                        "app": item.get("app_name") or item.get("app") or ""})
     names = {e["title"].casefold() for e in events}
     due = [line for line in lines if line["section"] == "due" and line["title"].casefold() not in names]

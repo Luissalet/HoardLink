@@ -1,6 +1,6 @@
 /* The day: the hour, what expires, what has an hour today, what waits. */
 export default {
-  name: {es: 'El día', en: 'The day'}, every: 120, events: ['hub.summary.changed', 'hub.notify.*', '*.deadline.*', 'kafka.*', 'hub.today.*'],
+  name: {es: 'El día', en: 'The day'}, every: 120, events: ['hub.summary.changed', 'hub.notify.*', '*.deadline.*', 'kafka.*', 'hub.agenda.*'],
   load: async ctx => ({...await ctx.api('/api/screens/feed?view=dia'), today: new Date().toDateString()}),
   paint(root, data, ctx) {
     const {el, tr, when} = ctx;
@@ -11,7 +11,7 @@ export default {
       row.dataset.ambLeast = 1 + n; return row;
     });
     const events = data.events.map((e, n) => {
-      const row = el('div', '', el('span', e.at && !e.tomorrow ? '' : 'tenue', e.tomorrow ? tr('mañana', 'tomorrow') : e.at ? ctx.clock(new Date(e.at * 1000)) : tr('hoy', 'today')), el('span', 'dos', e.title));
+      const row = el('div', '', el('span', e.at && !e.tomorrow ? '' : 'tenue', e.tomorrow ? tr('mañana', 'tomorrow') : e.at ? ctx.clock(new Date(e.at * 1000)) : tr('hoy', 'today')), el('span', 'dos', e.title + (e.tomorrow && e.at ? `, ${ctx.clock(new Date(e.at * 1000))}` : e.until ? `, ${tr('hasta', 'until')} ${ctx.clock(new Date(e.until * 1000))}` : '')));
       row.dataset.ambLeast = 4 + n; return row;
     });
     const rest = data.rest.map((line, n) => { const row = el('p', 'gris una', line.title); row.dataset.ambLeast = 11 + n; return row; });

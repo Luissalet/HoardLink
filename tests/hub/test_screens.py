@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -15,6 +15,7 @@ from hoard_link.hub.config import HubConfig
 from hoard_link.hub.core import Hub
 from hoard_link.hub.screens import ScreensFacet
 from hoard_link.hub.screens_layer import MAX, MIN, Monitor, SimLayer, parse_edid, parse_keys
+from hoard_link.hub.screens_views import day
 from hoard_link.hub.server import make_server
 
 from ._hub_fakes import ui_headers
@@ -421,3 +422,25 @@ def test_a_view_goes_to_its_place_and_below_the_rest_once(hub, monkeypatch):
     d.layer.place(view, (10, 10, 400, 300))
     d.pass_(8)
     assert next(w for w in d.layer.windows() if w.handle == view).rect == tuple(panel["rect"]) and d.layer._bottom == [view, view]
+
+
+def test_the_day_shows_what_goes_on_now_and_tomorrow_with_its_hour(hub):
+    book = hub.facet("today").book
+    now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0)
+
+    def at(hours, title, lasts=None, **more):
+        start = now + timedelta(hours=hours)
+        book.create({"title": title, "start": start.isoformat(), **({"end": (start + timedelta(hours=lasts)).isoformat()} if lasts else {}), **more})
+
+    at(-2, "Taller", 3)
+    at(-2, "Terminada", 1)
+    at(-.25, "Llamada")
+    at(-1, "Paseo")
+    at(3, "Dentista", 1)
+    at(21, "Tren", 2)
+    book.create({"title": "Fiesta", "start": (now.date() - timedelta(days=1)).isoformat(), "end": (now.date() + timedelta(days=1)).isoformat(), "all_day": True})
+    events = {e["title"]: e for e in day(hub, {}, now.timestamp())["events"]}
+    assert list(events) == ["Fiesta", "Taller", "Llamada", "Dentista", "Tren"]
+    assert events["Fiesta"]["at"] is None and not events["Fiesta"]["tomorrow"]
+    assert events["Taller"]["until"] == (now + timedelta(hours=1)).timestamp() and events["Dentista"]["until"] is None
+    assert events["Tren"]["tomorrow"] and events["Tren"]["at"] == (now + timedelta(hours=21)).timestamp()
