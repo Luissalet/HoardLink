@@ -119,7 +119,7 @@
     projects: [[null, ['projects']]],
     communication: [[null, ['summaries', 'today', 'changes', 'notify', 'mailgate', 'chats', 'purchases']], [['Encontrar', 'Find'], ['search', 'refs']]],
     apps: [[null, ['apps', 'can', 'browser']]],
-    automation: [[null, ['shortcuts', 'flows', 'work']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'jobs']]],
+    automation: [[null, ['shortcuts', 'flows', 'work']], [['Reglas y trabajos', 'Rules and jobs'], ['rules', 'taste', 'jobs']]],
     system: [[['Máquina', 'Machine'], ['home', 'resources', 'faults', 'screens', 'app_host', 'services', 'backups', 'audit']], [['Memoria', 'Memory'], ['knowledge_status', 'brain', 'web']],
       [['Agentes', 'Agents'], ['capabilities', 'skills', 'agent_sessions', 'trace_graph', 'events']], [['Código', 'Code'], ['repos', 'integration', 'compiled_ui']], [null, ['help']]],
   };

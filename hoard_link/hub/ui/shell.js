@@ -14,7 +14,7 @@ export const SECTIONS = [
   {id: 'projects', href: '#hub/projects', icon: 'agora', name: ['Ágora', 'Agora'], routes: ['projects', 'project', 'agora']},
   {id: 'communication', href: '#hub/summaries', icon: 'bell', name: ['Bandeja', 'Inbox'], routes: ['communication', 'summaries', 'changes', 'notify', 'mailgate', 'chats', 'purchases', 'search', 'refs']},
   {id: 'apps', href: '#hub/apps', icon: 'apps', name: ['Apps', 'Apps'], routes: ['apps', 'can', 'browser']},
-  {id: 'automation', href: '#hub/shortcuts', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'shortcuts', 'jobs', 'rules', 'work', 'flows']},
+  {id: 'automation', href: '#hub/shortcuts', icon: 'bolt', name: ['Automatizar', 'Automate'], routes: ['automation', 'shortcuts', 'jobs', 'rules', 'work', 'flows', 'taste']},
   {id: 'system', href: '#hub/home', icon: 'chip', name: ['Sistema', 'System'], routes: []},
 ];
 const route = () => /^#orders\b/.test(location.hash) ? 'making' : /^#map(\?|$)/.test(location.hash) ? 'map' : /^#(hub\/|agora)/.test(location.hash) || /^#agora/.test(location.hash) ? (/^#agora/.test(location.hash) ? 'agora' : /^#hub\/([a-z_]+)/.exec(location.hash)?.[1] || 'home') : 'mesa';
