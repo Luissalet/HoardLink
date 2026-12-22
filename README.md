@@ -13,7 +13,7 @@ Hoard Hub is the desktop control centre for the Hoard family of local apps. It i
 
 **Hoard Link** uses Python’s standard library and `httpx`. It resolves a server and model for a capability (`llm`, `vision`, `embeddings`, `tts`, `stt`, `image`, `video`, `music`), explains the choice and prefers models that are already loaded.
 
-**Hoard Hub** runs on loopback and has a desktop window and a browser interface. It discovers apps from `faustus-plugin.json`, opens and controls them, coordinates GPU use and provides shared events, rules, jobs, backups, notifications, mail, agenda, search and Agora.
+**Hoard Hub** runs on loopback and has a desktop window and a browser interface. It discovers apps from `faustus-plugin.json` (and, in `<app>/compatibility/`, the identities an app keeps for the ones it took in), opens and controls them, coordinates GPU use and provides shared events, rules, jobs, backups, notifications, mail, agenda, search and Agora.
 
 ## What Hoard Link does
 

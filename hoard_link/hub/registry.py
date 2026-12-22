@@ -382,6 +382,16 @@ def _slug(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text.lower())
 
 
+def _kept_identities(folder: str) -> list[str]:
+    """The manifests an app keeps under ``compatibility/`` for the apps it took in."""
+    kept = os.path.join(folder, "compatibility")
+    try:
+        entries = sorted(os.listdir(kept))
+    except OSError:
+        return []
+    return [p for p in (os.path.join(kept, entry, MANIFEST_NAME) for entry in entries) if os.path.isfile(p)]
+
+
 def read_manifest(
     path: str | Path,
     *,
@@ -550,13 +560,18 @@ def scan(
     """Every ``<root>/*/faustus-plugin.json`` (one level deep) plus any root
     that is itself an app folder, sorted by name. A duplicate ``id`` keeps
     the first folder found and drops the rest, so two clones of the same
-    app never make two cards. ``launch_overrides`` (app id → command, from
-    ``hub.json``) replaces a manifest's launch hint on this machine only.
+    app never make two cards. The identities an app keeps for the ones it took
+    in (``<app>/compatibility/<id>/``) come last: without them the Hub would
+    refuse the calls of that app's own modules and the old addresses.
+    ``launch_overrides`` (app id → command, from ``hub.json``) replaces a
+    manifest's launch hint on this machine only.
     Writer uses the source checkout's desktop launcher even if an installed
     manifest or legacy executable override comes first."""
     seen: dict[str, App] = {}
     excluded = set(exclude_ids)
     icon_dirs = list(icon_dirs)
+    batches: list[list[str]] = []
+    candidates_kept: list[str] = []
     for root in roots:
         root = os.path.abspath(os.path.expanduser(str(root)))
         candidates: list[str] = []
@@ -572,6 +587,10 @@ def scan(
                 p = os.path.join(root, entry, MANIFEST_NAME)
                 if os.path.isfile(p):
                     candidates.append(p)
+        for path in candidates:
+            candidates_kept.extend(_kept_identities(os.path.dirname(path)))
+        batches.append(candidates)
+    for candidates in [*batches, candidates_kept]:
         for path in candidates:
             if fixture_root is not None and not Path(path).resolve().is_relative_to(fixture_root):
                 continue
