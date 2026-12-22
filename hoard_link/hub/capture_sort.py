@@ -721,8 +721,11 @@ def _words(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
         value = float(cost[0].amount) if cost[0] else next((float(money.parse_amount(m)) for m in re.findall(r"\d+(?:[.,]\d{1,2})?", text) if money.parse_amount(m)), None)
         if value:
             about = has(folded, r"\b(?:del?|por|en|para|on|for)\s+(?:el |la |los |las |un |una |the |a )?([a-z][^.,;]{2,50})")
-            rows.append(Guess("expense", .88, (text[about.start(1):about.end(1)] if about else text)[:80].strip().capitalize(), [paid.group(0)],
-                              {"amount": value, "currency": currency_of(text), "date": today.isoformat(), "merchant": (text[about.start(1):about.end(1)] if about else "").strip()[:80].capitalize(), "concept": text[:200], "paid": True}))
+            rest = re.search(r"\d+(?:[.,]\d{1,2})?\s*(?:€|euros?\b|eur\b|pavos\b)?\s*(?:(?:del?|por|en|para|on|for|at)\s+)?(?:(?:el|la|los|las|un|una|the|a)\s+)?([^\W\d_][^.,;\n]{2,80})$", text, re.I)
+            of = (rest[1] if rest else text[about.start(1):about.end(1)] if about else "").strip()[:80]
+            of = of[:1].upper() + of[1:]
+            rows.append(Guess("expense", .88, of or text[:1].upper() + text[1:80], [paid.group(0)],
+                              {"amount": value, "currency": currency_of(text), "date": today.isoformat(), "merchant": of, "concept": text[:200], "paid": True}))
     # where something is
     kept = has(folded, r"\b(esta|estan|lo he dejado|la he dejado|los he dejado|he dejado|he guardado|he metido|guarde|deje|is in|are in|i put|i left)\b[^.]{0,30}?\b(en|dentro de|detras de|debajo de|encima de|in|on|under|behind)\b (?:el |la |los |las |un |una |del |the )?([^.\n]{3,80})")
     if short and kept and not todo:
@@ -793,6 +796,8 @@ def question(rows: list[Guess], r: Any) -> Optional[dict[str, Any]]:
         return {"text": {"es": "¿Aviso si cambia de precio o la guardo?", "en": "Watch its price or just keep it?"}, "options": ["watch", "page"] if r.form == "url" else ["watch", "screenshot"]}
     if r.form == "image" and "item" in whats:
         return {"text": {"es": "¿Es algo de casa o una nota?", "en": "Something at home or a note?"}, "options": ["item", "note", "photo"]}
+    if r.form == "audio" and not r.text.strip():
+        return {"text": {"es": "¿Dónde guardo esta grabación?", "en": "Where does this recording go?"}, "options": ["recording"]}
     if r.form in ("text", "audio") and rows[0].score < .5:
         short = " ".join(r.text.split())[:40]
         return {"text": {"es": f"¿Qué hago con «{short}»?", "en": f"What should I do with “{short}”?"}, "options": list(dict.fromkeys([*whats[:2], "note", "idea", "reminder", "shopping"]))[:4]}

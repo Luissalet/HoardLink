@@ -161,6 +161,37 @@ def test_what_only_the_person_knows_is_asked_with_the_apps_own_things(house, tmp
     assert done["state"] == "placed" and _args(facet, "ledger", "import_csv_commit")[0]["account"] == "2"
 
 
+def test_what_an_extra_lacks_is_asked_and_the_usual_answer_is_remembered(house, tmp_path):
+    hub, facet = house
+    for n, name in (("1", "Corriente"), ("2", "Tarjeta azul")):
+        facet.apps["ledger"].put("account", n, name, "")
+    hub.facet("materials").refresh("ledger", full=True)
+    record = facet.apps["ledger"].handlers["expense_record"]
+
+    def strict(args):
+        if not args.get("account"):
+            return {"status": "failed", "error": "Indica la cuenta", "retryable": False}
+        return record(args)
+    facet.apps["ledger"].handlers["expense_record"] = strict
+    for n in range(3):
+        entry = facet.add({"path": _photo(tmp_path, facet, f"IMG_{n}.jpg", seed=n + 1), "wait": 20})["entries"][0]
+        done = facet.place({"id": entry["id"], "wait": 60})["entry"]
+        if n == 2:                                                       # twice the same: now it knows
+            break
+        assert done["state"] == "waiting" and done["ask"]["rest"] and [p["app"] for p in done["placed"] if p["state"] == "done"] == ["kafka", "homehoard"]
+        assert [o["label"]["es"] for o in done["ask"]["options"]] == ["Corriente", "Tarjeta azul"] and hub.facet("waiting").rows(kind="capture")[0]["actions"][1]["body"]["args"] == {"account": "2"}
+        assert facet.place({"id": entry["id"]})["reason"] == "needs_answer"
+        done = facet.place({"id": entry["id"], "args": {"account": "2"}, "wait": 30})["entry"]
+        assert done["state"] == "placed" and done["placed"][-1]["app"] == "ledger"
+        assert all(c["state"] == "done" for c in hub.facet("materials").runner.conversions(9)["conversions"])      # the errand that asked went on: none is left as failed
+    assert done["state"] == "placed" and _args(facet, "ledger", "expense_record")[-1]["account"] == "2" and len(_args(facet, "kafka", "doc_add_file")) == 3
+    known = next(h for h in facet.habits()["habits"] if h["sig"].startswith("answer:"))
+    assert known["who"] == "Tarjeta azul" and known["alone"] and not any(h["sig"].startswith("answer:") for h in facet.habits({"forget": known["sig"]})["habits"])
+    entry = facet.add({"path": _photo(tmp_path, facet, "IMG_9.jpg", seed=9), "wait": 20})["entries"][0]
+    assert facet.place({"id": entry["id"], "wait": 60})["entry"]["ask"]["rest"]
+    assert facet.discard({"id": entry["id"]})["entry"]["state"] == "placed"                  # the paper stays; only the expense is left out
+
+
 def test_facts_can_be_corrected_and_any_other_place_chosen(house):
     hub, facet = house
     entry = facet.add({"text": "he pagado 23,50 del taxi al aeropuerto", "wait": 20})["entries"][0]
@@ -232,7 +263,8 @@ def test_agents_have_the_same_door(house):
 
 @pytest.mark.parametrize("said,what,title,data", [
     ("dentista el jueves a las cinco y media", "reminder", "Dentista", {"due": "2026-12-24", "time": "17:30"}),
-    ("taxi 14,20", "expense", "Taxi", {"amount": 14.2}), ("la ventana mide 1,20", "note", "la ventana mide 1,20", {}),
+    ("taxi 14,20", "expense", "Taxi", {"amount": 14.2}), ("me ha costado 8 € el parking del puerto", "expense", "Parking del puerto", {"amount": 8.0}),
+    ("ayer pagué 46 € en la cena con Lucía", "expense", "Cena con Lucía", {"amount": 46.0}), ("la ventana mide 1,20", "note", "la ventana mide 1,20", {}),
     ("título para el cap 4: La luz que nadie pidió", "idea", "título para el cap 4: La luz que nadie pidió", {})])
 def test_a_short_sentence_is_what_it_says(said, what, title, data):
     top = capture_sort.sort(capture_read.Reader().read(text=said), today=TODAY)[0]

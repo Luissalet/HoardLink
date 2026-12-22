@@ -393,6 +393,9 @@ class Runner:
         if flow_id not in self._threads:
             if isinstance(args.get("args"), dict) and args["args"]:
                 flow["material"]["args"] = {**(flow["material"].get("args") or {}), **args["args"]}
+                for step in flow["steps"]:                                # refused for want of this answer: now it can be asked again
+                    if step["status"] == "failed":
+                        step["retryable"] = True
                 self.flows._save(flow)
             confirm = [s["id"] for s in flow["steps"] if s["status"] in ("needs_confirm", "running")] if args.get("confirm") is True else \
                 args.get("confirm") if isinstance(args.get("confirm"), list) else None

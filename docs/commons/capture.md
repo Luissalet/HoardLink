@@ -46,6 +46,8 @@ can only leave an entry waiting; the answer is `303 /capture?id=…`, or `/captu
 - `places`: the proposal first, then the other likely ones. `also`: the other things the same entry gives; the picked ones go along.
 - `ask`: `{text, options: [{id, label, arg?, value?, name?}]}` when it is not clear. An option with `arg` answers what an app
   needs (which account): send it as `args: {arg: value}`, or as `into` when `arg` is `into`. `name: true` asks for a title too.
+- `ask.rest`: the entry is kept already (`placed`) and one of its things lacks what only the person knows (the account of the
+  expense). It is answered the same way; `discard` leaves that thing out and keeps the rest. The same answer twice in a row is used from then on.
 - `same`: this very thing was kept before, and where.
 - `missing`: what could not be used to read it (`ocr`, `extract`, `hear`, `web`).
 - `placed`: `[{what, app, app_name, uri, title, state, auto, at, job}]`; `auto` when it went by itself.
@@ -75,7 +77,8 @@ In a page of the Hub: `import {capture, open, count} from '/ui/capture.js'`, or 
    declares wins, and when none is there, whoever accepts that type. A new app is offered without a line here.
 4. **What was answered before.** A place chosen twice for the same kind of thing from the same origin comes first; three times in
    a row and it goes by itself (five for the kind in general). Only entries that are sure go alone. A correction starts the count
-   again, and what is corrected is remembered for the entries that look like it.
+   again, and what is corrected is remembered for the entries that look like it. What an app asks (an account) is answered with
+   the usual answer after two alike; it is in the same list, and forgetting it makes the question come back.
 5. **A model, only if one is already loaded** and the rules did not settle it: the language model for words, the vision model for a
    photo without any. The entry is on screen before; the answer changes it only while nobody has touched it.
 

@@ -244,6 +244,8 @@ class Reader:
             out.facts = image_facts(path, name)
             got = self._try("ocr", self.ocr, path, out)
             out.text = tidy(got.get("text") or "")
+            if out.facts.get("screenshot"):                              # the clock and the battery of the phone are not part of what it shows
+                out.text = re.sub(r"^\s*\d{1,2}[:.]\d{2}(?![:.]?\d)(?:[ \t]+(?:\d{1,3} ?%?|[245]G\+?|LTE|VoLTE|wi-?fi|[^\w\n]{1,6}))*[ \t]*\n", "", out.text, flags=re.I)
         elif base in ("audio", "video"):
             out.form = base
             out.facts["seconds"] = seconds_of(path)

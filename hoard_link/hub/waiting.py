@@ -458,6 +458,10 @@ def _captures(facet: Any, now: float) -> list[dict[str, Any]]:
         places, ask = e.get("places") or [], e.get("ask") or {}
         picked = next((p for p in places if p.get("picked")), None) if e.get("sure") else None
         steps = [action(p["id"], p.get("label") or p.get("app_name"), "/api/capture/place", {"id": e["id"], "choice": p["id"]}, undo=("/api/capture/undo", {"id": e["id"]})) for p in ([picked] if picked else places[:3])]
+        if ask.get("arg"):                                               # what an app needs to know: each answer is a button
+            steps = [action(f"answer-{n}", o["label"], "/api/capture/place", {"id": e["id"], "choice": o["id"], **({"into": o["value"]} if ask["arg"] == "into" else {"args": {ask["arg"]: o["value"]}})},
+                            undo=("/api/capture/undo", {"id": e["id"]}))
+                     for n, o in enumerate(ask["options"][:4])]
         out.append(row(f"capture:{e['id']}", "capture", e.get("title") or _said(e.get("label"))["es"], text=ask.get("text") or e.get("label"), at=e.get("at"), type=e.get("type") or "",
                        open=f"/capture?id={e['id']}", ref={"id": e["id"]}, actions=[*steps, action("discard", DISCARD, "/api/capture/discard", {"id": e["id"]}, undo=("/api/capture/restore", {"id": e["id"]}))]))
     return out

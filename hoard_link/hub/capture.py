@@ -50,6 +50,12 @@ MAX_FILE = 200 * 1024 * 1024
 MAX_BODY = MAX_FILE + 1024 * 1024
 MAX_TEXT = 200_000
 #: The same place this many times in a row, and it goes by itself.
+#: How a kind of entry came in, for a habit that is not about one shop or one site.
+#: What only the person knows and an app asks (which account): the last answer and how many times in a row.
+_ANSWERS = "CREATE TABLE answers (key TEXT PRIMARY KEY, value TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', streak INTEGER NOT NULL DEFAULT 1, last REAL NOT NULL);"
+USUAL_AFTER = 2
+COMES = {"text": {"es": "por escrito", "en": "in writing"}, "url": {"es": "por enlace", "en": "as a link"}, "image": {"es": "en foto o captura", "en": "in a picture"},
+         "audio": {"es": "de voz", "en": "by voice"}, "document": {"es": "en un documento", "en": "in a document"}}
 ALONE_AFTER = 3
 KEEP_PLACED_S, KEEP_DISCARDED_S = 90 * 86400, 14 * 86400
 SAME_S = 60 * 86400
@@ -78,7 +84,7 @@ class CaptureFacet(Facet):
     def __init__(self, hub: Any):
         super().__init__(hub)
         self.folder = Path(hub.config.data_dir) / "capture"
-        self.db = Database(Path(hub.config.data_dir) / "capture.db", migrations=[_SCHEMA])
+        self.db = Database(Path(hub.config.data_dir) / "capture.db", migrations=[_SCHEMA, _ANSWERS])
         self._pool = ThreadPoolExecutor(max_workers=3, thread_name_prefix="capture")
         self._model = ThreadPoolExecutor(max_workers=1, thread_name_prefix="capture-model")
         self._changed = threading.Condition()
@@ -593,6 +599,8 @@ class CaptureFacet(Facet):
             self._wait([row["id"]], ("placing",), float(args.get("wait") or 0))
         if row["state"] in ("placing", "placed"):
             return {"ok": True, "entry": self.view(row["id"])}
+        if rest := json.loads(row["needs"] or "{}").get("rest"):
+            return self._answer_rest(row, rest, args)
         now, choice, to = self._view(row), str(args.get("choice") or ""), str(args.get("to") or "")
         proposed = now["places"][0]["id"] if now.get("places") else ""
         if to:
@@ -602,11 +610,44 @@ class CaptureFacet(Facet):
         extras = [str(e) for e in args["also"]] if isinstance(args.get("also"), list) else [e["id"] for e in now.get("also") or [] if e["picked"]] if choice == proposed else []
         self._correct(row["id"], args, choice)
         self._set(row["id"], state="placing", error="", touched=1, needs="{}")
-        given = args.get("args") if isinstance(args.get("args"), dict) else {}
-        self._work(row["id"], lambda: self._place(row["id"], choice, extras, into=str(args.get("into") or ""), route=to if ">" in to else "", given=given))
+        given, asked = args.get("args") if isinstance(args.get("args"), dict) else {}, json.loads(row["needs"] or "{}")
+        job = str(asked.get("job") or "") if any(o["id"] == choice for o in (asked.get("ask") or {}).get("options") or ()) else ""
+        self._work(row["id"], lambda: self._place(row["id"], choice, extras, into=str(args.get("into") or ""), route=to if ">" in to else "", given=given, job=job))
         if args.get("wait"):
             self._wait([row["id"]], ("placing",), float(args["wait"]))
         return {"ok": True, "entry": self.view(row["id"])}
+
+    def _answer_rest(self, row: Any, rest: list[dict[str, Any]], args: dict[str, Any]) -> dict[str, Any]:
+        """The paper is kept already and its expense lacks the account: this is the answer."""
+        given, into = args.get("args") if isinstance(args.get("args"), dict) else {}, str(args.get("into") or "")
+        if not given and not into:
+            return {"ok": False, "status": 409, "reason": "needs_answer", "error": "say it with args or into", "entry": self.view(row["id"])}
+        self._set(row["id"], state="placing", error="", needs="{}")
+        self._work(row["id"], lambda: self._rest(row["id"], rest, given, into))
+        if args.get("wait"):
+            self._wait([row["id"]], ("placing",), float(args["wait"]))
+        return {"ok": True, "entry": self.view(row["id"])}
+
+    def _rest(self, id_: str, rest: list[dict[str, Any]], given: dict[str, Any], into: str) -> None:
+        row, now = self._row(id_), rest[0]
+        extra = next((a for g in _load(row["guesses"]) for a in g.also if a.what == now["what"]), None) or S.Guess(now["what"], .5, row["title"])
+        extra.data = {**extra.data, **({"document": now["origin"]} if now.get("origin") else {})}
+        got = self._one(row, self._reading(row), extra, now["place"], given=given, into=into, origin=now.get("origin"), job=now.get("job") or "")
+        if got["state"] == "done" and got.get("uri") and now.get("origin"):
+            self._relate([{**now["origin"], "state": "done"}, got])
+        left = rest if got["state"] != "done" else rest[1:]
+        self._close(id_, left, got.get("ask") if got["state"] != "done" else left[0]["ask"] if left else None, got.get("error") or "")
+
+    def _close(self, id_: str, rest: list[dict[str, Any]], ask: Optional[dict[str, Any]], error: str = "", auto: bool = False) -> None:
+        """An entry that is kept: with nothing left it is done, and with something only the person knows it asks for it."""
+        first = next((p for p in self._placed(id_) if p["state"] == "done"), {})
+        if rest and ask:
+            self._set(id_, state="waiting", error="", needs=json.dumps({"ask": {**ask, "rest": True}, "rest": rest}, ensure_ascii=False))
+            self._emit("capture.waiting", {"id": id_, "title": first.get("title") or "", "what": rest[0]["what"]})
+            return
+        self._set(id_, state="placed", error=error[:300], needs="{}")
+        self._emit("capture.placed", {"id": id_, "title": first.get("title") or "", "app": first.get("app") or "", "uri": first.get("uri") or "", "auto": auto,
+                                      "things": sum(p["state"] == "done" for p in self._placed(id_))})
 
     def place_many(self, args: dict[str, Any]) -> dict[str, Any]:
         done = [self.place({"id": str(i)}) for i in (args.get("ids") or [])[:200]]
@@ -633,22 +674,24 @@ class CaptureFacet(Facet):
                     g.data["name"] = title
         self._set(id_, guesses=_dump(guesses), **({"title": title} if title else {}))
 
-    def _place(self, id_: str, choice: str, extras: list[str], *, auto: bool = False, into: str = "", route: str = "", given: Optional[dict[str, Any]] = None) -> None:
+    def _place(self, id_: str, choice: str, extras: list[str], *, auto: bool = False, into: str = "", route: str = "", given: Optional[dict[str, Any]] = None, job: str = "") -> None:
         row = self._row(id_)
         reading, guesses, (what, _, place) = self._reading(row), _load(row["guesses"]), choice.partition(">")
         main = next((g for g in guesses if g.what == what), None) or S.Guess(what or "file", .3, row["title"], data=dict(guesses[0].data) if guesses else {})
         main.title = row["title"] or main.title
-        first = self._one(row, reading, main, place, auto=auto, into=into, route=route, given=given)
+        first = self._one(row, reading, main, place, auto=auto, into=into, route=route, given=given, job=job)
         if first["state"] != "done":
-            self._set(id_, state="waiting", error=first.get("error") or "", needs=json.dumps({"ask": first["ask"]} if first.get("ask") else {}, ensure_ascii=False))
+            self._set(id_, state="waiting", error=first.get("error") or "", needs=json.dumps({"ask": first["ask"], "job": first.get("job") or ""} if first.get("ask") else {}, ensure_ascii=False))
             self._emit("capture.waiting", {"id": id_, "title": row["title"], "what": what, "error": first.get("error") or ""})
             return
         origin = {"uri": first["uri"], "title": first["title"]} if first["uri"] else None
-        made, wanted = [first], {e.partition(">")[0]: e.partition(">")[2] for e in extras}
+        made, wanted, rest = [first], {e.partition(">")[0]: e.partition(">")[2] for e in extras}, []
         for extra in main.also:
             if extra.what in wanted:
                 extra.data = {**extra.data, **({"document": origin} if origin else {})}
                 made.append(self._one(row, reading, extra, wanted[extra.what], auto=auto, origin=origin))
+                if made[-1].get("ask"):
+                    rest.append({"what": extra.what, "place": wanted[extra.what], "ask": made[-1]["ask"], "origin": origin, "job": made[-1].get("job") or ""})
         if first["uri"] and what == "item" and reading.form == "image":
             self._one(row, reading, S.Guess("photo", .5, main.title), "", into=first["uri"], quiet=True)
         self._relate(made)
@@ -657,11 +700,31 @@ class CaptureFacet(Facet):
         tray = self.hub.facet("tray") if row["tray"] and first["uri"] else None
         if tray is not None:
             tray.became(row["tray"], first["uri"], first["title"])
-        self._set(id_, state="placed", error="; ".join(m["error"] for m in made[1:] if m.get("error"))[:300], needs="{}")
-        self._emit("capture.placed", {"id": id_, "title": first["title"] or row["title"], "app": first["app"], "uri": first["uri"], "auto": auto, "things": sum(m["state"] == "done" for m in made)})
+        self._close(id_, rest, rest[0]["ask"] if rest else None, "; ".join(m["error"] for m in made[1:] if m.get("error") and not m.get("ask")), auto)
 
-    def _one(self, row: Any, reading: Reading, g: S.Guess, place: str, *, auto: bool = False, into: str = "", route: str = "", given: Optional[dict[str, Any]] = None,
-             origin: Optional[dict[str, Any]] = None, quiet: bool = False) -> dict[str, Any]:
+    def _one(self, row: Any, reading: Reading, g: S.Guess, place: str, *, into: str = "", given: Optional[dict[str, Any]] = None, **how: Any) -> dict[str, Any]:
+        """:meth:`_once`; what the app asks and the person has answered the same twice in a row is answered with that."""
+        got = self._once(row, reading, g, place, into=into, given=given, **how)
+        ask, key = got.get("ask") or {}, f"{g.what}>{place}"
+        if got["state"] != "done" and ask.get("arg") and not into and ask["arg"] not in (given or {}):
+            usual = self.db.one("SELECT value FROM answers WHERE key=? AND streak>=?", (f"{key}:{ask['arg']}", USUAL_AFTER))
+            if usual and any(o["value"] == usual["value"] for o in ask["options"]):
+                more = {"into": usual["value"], "given": given} if ask["arg"] == "into" else {"given": {**(given or {}), ask["arg"]: usual["value"]}}
+                return self._once(row, reading, g, place, **{"into": into, **how, "job": got.get("job") or "", **more})
+        elif got["state"] == "done" and place and not how.get("route") and not how.get("quiet"):
+            for arg, value in [*(given or {}).items(), *([("into", into)] if into else [])]:
+                self._remember_answer(f"{key}:{arg}", str(value), got.get("app") or place.partition("/")[0])
+        return got
+
+    def _remember_answer(self, key: str, value: str, app: str) -> None:
+        facet, old = self._materials(), self.db.one("SELECT * FROM answers WHERE key=?", (key,))
+        spots = facet.things(app=app, limit=100)["things"] if facet is not None else []
+        label = next((t["title"] for t in spots if value in (t["uri"], t["uri"].rsplit("/", 1)[-1])), value)
+        self.db.execute("INSERT INTO answers(key, value, label, streak, last) VALUES (?,?,?,1,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, label=excluded.label, streak=?, last=excluded.last",
+                        (key, value, label, time.time(), old["streak"] + 1 if old and old["value"] == value else 1))
+
+    def _once(self, row: Any, reading: Reading, g: S.Guess, place: str, *, auto: bool = False, into: str = "", route: str = "", given: Optional[dict[str, Any]] = None,
+              origin: Optional[dict[str, Any]] = None, quiet: bool = False, job: str = "") -> dict[str, Any]:
         """One thing to one place, as a conversion: ``{state, uri, title, app, error?, ask?}``. ``quiet``: added to ``into`` without counting as a place."""
         facet, way = self._materials(), None if route or quiet else self._way(g, reading, place)
         if way is None and not route and not quiet:
@@ -682,12 +745,15 @@ class CaptureFacet(Facet):
             ask["into"] = into or spots[0]["uri"]
         else:
             ask["to"] = way["to"]
-        job = facet.runner.convert({k: v for k, v in ask.items() if v not in (None, "")}, by="capture")
+        # What was asked is answered in the errand that asked: it goes on, and none is left behind as failed.
+        started = facet.runner.resume({"id": job, "args": given}) if job and given else {}
+        job = started if started.get("ok") else facet.runner.convert({k: v for k, v in ask.items() if v not in (None, "")}, by="capture")
         if not job.get("ok") or not job.get("id"):
             return {"state": "failed", "error": str(job.get("error") or self._say("Falta un dato", "Something is missing"))[:300], "ask": self._asked(job, way, g)}
         n = 0 if quiet else self.db.execute("INSERT INTO placed(entry, what, place, app, flow, title, state, auto, at) VALUES (?,?,?,?,?,?,?,?,?)",
                                             (row["id"], g.what, (way or {}).get("place") or route, (way or {}).get("app") or "", job["id"], g.title, "running", int(auto), time.time())).lastrowid
-        return self._ended(self._finish(job["id"], 6 * 3600.0), n, way, g)
+        out = self._ended(self._finish(job["id"], 6 * 3600.0), n, way, g)
+        return {**out, "job": job["id"]} if out.get("ask") else out
 
     def _ended(self, done: dict[str, Any], n: int, way: Optional[dict[str, Any]], g: S.Guess) -> dict[str, Any]:
         result = done.get("result") or {}
@@ -771,7 +837,7 @@ class CaptureFacet(Facet):
             self.db.execute("UPDATE placed SET undone=? WHERE id=?", (time.time(), p["id"]))
         if rows:
             self._unlearn(row["id"], f"{rows[-1]['what']}>{rows[-1]['place']}")
-            self._set(row["id"], state="waiting", error="", touched=1)
+            self._set(row["id"], state="waiting", error="", touched=1, needs="{}")
         return {"ok": True, "entry": self.view(row["id"]), "left": left}
 
     def _take_back(self, p: Any) -> str:
@@ -781,12 +847,12 @@ class CaptureFacet(Facet):
         if hasattr(changes, "undo"):
             tries.append(lambda: changes.undo({"session": p["flow"], "op": f"capture-{p['id']}"}))
         if sessions is not None:
-            tries.append(lambda: sessions.undo({"app": p["app"], "session": p["flow"], "confirm": True, "reason": "capture: this was not its place"}))
+            tries.append(lambda: sessions.undo({"app": p["app"], "session": p["flow"], "confirm": True, "dry_run": False, "reason": "capture: this was not its place"}))
         for attempt in tries:
             try:
                 got = attempt()
                 body = got.get("result") if isinstance(got.get("result"), dict) else got
-                if got.get("ok") and body.get("undone"):
+                if got.get("ok") and body.get("undone") and not body.get("left") and not body.get("failed"):
                     return ""
             except Exception:  # noqa: BLE001 - the next way, or it stays
                 logger.debug("could not undo %s in %s", p["flow"], p["app"], exc_info=True)
@@ -796,6 +862,9 @@ class CaptureFacet(Facet):
         row = self._row(args.get("id"))
         if row is None:
             return {"ok": False, "status": 404, "error": "no such entry"}
+        if json.loads(row["needs"] or "{}").get("rest"):                 # it is kept: what is left out is only what was asked
+            self._close(row["id"], [], None)
+            return {"ok": True, "id": row["id"], "entry": self.view(row["id"]), "counts": self.count()}
         self._set(row["id"], state="discarded", touched=1)
         return {"ok": True, "id": row["id"], "counts": self.count()}
 
@@ -816,7 +885,12 @@ class CaptureFacet(Facet):
         args = args or {}
         sig, place = str(args.get("sig") or args.get("forget") or ""), str(args.get("to") or "")
         where, values = "sig=?" + (" AND place=?" if place else ""), (sig, *([place] if place else []))
-        if args.get("forget"):
+        if sig.startswith("answer:"):
+            if args.get("forget") or args.get("direct") is False:
+                self.db.execute("DELETE FROM answers WHERE key=?", (sig[7:],))
+            elif args.get("direct"):
+                self.db.execute("UPDATE answers SET streak=max(streak, ?) WHERE key=?", (USUAL_AFTER, sig[7:]))
+        elif args.get("forget"):
             self.db.execute(f"DELETE FROM habits WHERE {where}", values)
         elif sig and args.get("direct") is not None:
             self.db.execute(f"UPDATE habits SET direct=? WHERE {where}", (int(bool(args["direct"])), *values))
@@ -828,15 +902,22 @@ class CaptureFacet(Facet):
             if not who and self.db.one("SELECT 1 FROM habits WHERE sig LIKE ? AND place=?", (r["sig"] + ":%", r["place"])) and r["streak"] < needed and r["direct"] is None:
                 continue                                                 # the precise one says it already
             app = r["place"].partition(">")[2].split("/")[0]
-            out.append({"sig": r["sig"], "to": r["place"], "kind": next((l for k, _, l in S.PAPERS if k == kind), None) or S.WHATS.get(what, S.WHATS["file"]), "who": who, "app": app,
+            out.append({"sig": r["sig"], "to": r["place"], "kind": next((l for k, _, l in S.PAPERS if k == kind), None) or S.WHATS.get(what, S.WHATS["file"]), "who": who, "how": COMES.get(kind, {"es": "", "en": ""}), "app": app,
                         "app_name": app_label(names.get(app, app)), "does": does(r["place"].partition(">")[0], app_label(names.get(app, app))), "streak": r["streak"], "yes": r["yes"], "no": r["no"],
                         "alone": bool(r["direct"]) if r["direct"] is not None else r["streak"] >= needed, "left": max(0, needed - r["streak"]), "last": r["last"]})
+        for r in self.db.query("SELECT * FROM answers ORDER BY last DESC LIMIT 50"):
+            what, _, place = r["key"].rpartition(":")[0].partition(">")
+            name = app_label(names.get(place.partition("/")[0], place.partition("/")[0]))
+            out.append({"sig": f"answer:{r['key']}", "to": "", "kind": S.WHATS.get(what, S.WHATS["file"]), "who": r["label"], "how": {"es": "", "en": ""}, "app": place.partition("/")[0], "app_name": name,
+                        "does": {"es": f"Lo que {name} pregunta, respondido con esto", "en": f"What {name} asks, answered with this"}, "streak": r["streak"], "yes": r["streak"], "no": 0,
+                        "alone": r["streak"] >= USUAL_AFTER, "left": max(0, USUAL_AFTER - r["streak"]), "last": r["last"]})
         return {"ok": True, "habits": out, "after": ALONE_AFTER}
 
     def learned(self) -> list[dict[str, Any]]:
         """What has been learnt here, for the page that shows it all together: ``[{id, text, cases, forget}]``."""
         def say(h: dict[str, Any], lang: str) -> str:
-            who, does_ = f" ({h['who']})" if h["who"] else "", h["does"][lang]
+            by = h["who"] or h["how"][lang]
+            who, does_ = f" ({by})" if by else "", h["does"][lang]
             return f"{h['kind'][lang]}{who}: {does_[:1].lower()}{does_[1:]}"
         return [{"id": f"{h['sig']}|{h['to']}", "cases": h["yes"], "forget": {"path": f"{ROUTE}/habits", "body": {"forget": h["sig"], "to": h["to"]}},
                  "text": {lang: say(h, lang) for lang in ("es", "en")}} for h in self.habits()["habits"]]
