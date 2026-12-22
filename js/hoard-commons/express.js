@@ -462,9 +462,19 @@ export function makeAgentRoutes({ app = "", tools = [], callTool = null, z = nul
 const STATIC_EXTENSIONS = new Set([".js", ".mjs", ".css", ".json", ".map", ".svg", ".webmanifest", ".wasm", ".woff", ".woff2", ".ttf", ".png",
   ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".txt", ".mp3", ".mp4", ".webm", ".pdf", ".xml", ".avif"]);
 
+/** What a person sees when they start an app from its source and its interface was never built (twin of service.not_built_page). */
+export function notBuiltPage(acceptLanguage = "") {
+  const es = String(acceptLanguage || "").trim().toLowerCase().startsWith("es");
+  const [title, text, after] = es
+    ? ["Falta compilar la interfaz", "La app está en marcha, pero su interfaz no está compilada. En la carpeta de la app:", "El README dice los pasos exactos. Después, recarga esta página."]
+    : ["The interface is not built", "The app is running, but its interface has not been built. In the app's folder:", "The README has the exact steps. Then reload this page."];
+  return `<!doctype html><html lang="${es ? "es" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:18vh auto 0;padding:0 1.5rem}h1{font-size:1.25rem}pre{font:14px/1.6 ui-monospace,monospace;padding:.75rem 1rem;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:6px}</style></head><body><h1>${title}</h1><p>${text}</p><pre>npm install\nnpm run build</pre><p>${after}</p></body></html>`;
+}
+
 /** Serve a built single-page app (the Vite `dist`): `express` is the app's own `express` import. /api/* that nothing matched is a
  * JSON 404; hashed /assets/ files are immutable, everything else no-cache (no stale index.html); a missing asset is a 404, not an
- * HTML page; client-side routes get index.html; an unbuilt folder answers 503. Call it after the API routes.
+ * HTML page; client-side routes get index.html; an unbuilt folder answers 503, and to a browser a page that says which commands
+ * are missing. Call it after the API routes.
  *
  * It also gives the app the Faustus copilot (copilot.js: /api/copilot/* and the launcher in index.html) when the app
  * called `family.configure({ app, dataDir })`; `copilot: false` or `HOARD_COPILOT=0` turns that off, `copilot: true`
@@ -492,7 +502,11 @@ export function installSpa(app, distDir, { express = null, apiPrefix = "/api", c
   app.get(/^\/assets\/.*/, (req, res) => res.status(404).json({ error: "Not found.", code: "not_found" }));
   app.get(/.*/, (req, res) => {
     if (STATIC_EXTENSIONS.has(path.extname(req.path).toLowerCase())) return res.status(404).json({ error: "Not found.", code: "not_found" });
-    if (!fs.existsSync(index)) return res.status(503).json({ error: "The client is not built yet: run `npm install && npm run build`.", code: "not_built" });
+    if (!fs.existsSync(index)) {
+      res.status(503);
+      if (String(req.headers?.accept || "").includes("text/html")) return res.setHeader("Cache-Control", "no-store").type("html").send(notBuiltPage(req.headers?.["accept-language"]));
+      return res.json({ error: "The client is not built yet: run `npm install && npm run build`.", code: "not_built" });
+    }
     res.setHeader("Cache-Control", "no-cache");
     const ready = app.locals?.hoardCopilotReady;
     if (typeof ready !== "function" && !moves?.installed) return res.sendFile(path.resolve(index));

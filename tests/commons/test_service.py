@@ -230,6 +230,9 @@ def test_spa_unbuilt_is_503_but_the_api_still_404s(tmp_path):
     r = c.get("/")
     assert r.status_code == 503 and r.json()["code"] == "not_built" and "npm run build" in r.json()["error"]
     assert c.get("/some/route").status_code == 503
+    page = c.get("/", headers={"accept": "text/html,*/*", "accept-language": "es-ES,es;q=0.9"})      # a browser gets something a person can read
+    assert page.status_code == 503 and page.headers["content-type"].startswith("text/html") and "Falta compilar la interfaz" in page.text and "npm run build" in page.text
+    assert "The interface is not built" in c.get("/a/b", headers={"accept": "text/html"}).text
     assert c.get("/api/ping").json() == {"pong": True} and c.get("/api/x").status_code == 404
 
 

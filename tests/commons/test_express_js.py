@@ -223,7 +223,7 @@ def test_install_spa_with_a_fake_express():
         const built = { root: await get("/"), route: await get("/a/b"), api: await get("/api/ping"), apiMissing: await get("/api/nothing"), apiPost: await get("/api/x", "POST"),
           asset: await get("/assets/app-AbCd1234.js"), missingAsset: await get("/assets/gone.js"), missingCss: await get("/x/gone.css"), docs: await get("/docs/v1") };
         fs.rmSync(path.join(dist, "index.html"));
-        const unbuilt = { root: await get("/"), api: await get("/api/zzz") };
+        const unbuilt = { root: await get("/"), api: await get("/api/zzz"), page: e.notBuiltPage("es-ES,es;q=0.9"), other: e.notBuiltPage() };
         let thrown = ""; try { e.installSpa(new FakeApp(), dist, {}); } catch (x) { thrown = x.message; }
         return { built, unbuilt, thrown, index: path.join(dist, "index.html"), opts: staticCalls[0].dotfiles };
     """)
@@ -235,6 +235,7 @@ def test_install_spa_with_a_fake_express():
     assert b["asset"]["headers"]["cache-control"] == "public, max-age=31536000, immutable"
     assert b["missingAsset"]["status"] == 404 and b["missingCss"]["status"] == 404
     assert out["unbuilt"]["root"]["status"] == 503 and out["unbuilt"]["root"]["body"]["code"] == "not_built" and out["unbuilt"]["api"]["status"] == 404
+    assert "Falta compilar la interfaz" in out["unbuilt"]["page"] and "The interface is not built" in out["unbuilt"]["other"] and "npm run build" in out["unbuilt"]["other"]
     assert "express" in out["thrown"] and out["opts"] == "ignore"
 
 

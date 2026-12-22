@@ -193,6 +193,19 @@ def _is_hashed(path: Path) -> bool:
 
 # ------------------------------------------------------------------------------------------------ SPA
 
+def not_built_page(accept_language: str = "") -> str:
+    """What a person sees when they start an app from its source and its interface was never built."""
+    es = accept_language.strip().lower().startswith("es")
+    title, text, after = (("Falta compilar la interfaz", "La app está en marcha, pero su interfaz no está compilada. En la carpeta de la app:",
+                           "El README dice los pasos exactos. Después, recarga esta página.") if es else
+                          ("The interface is not built", "The app is running, but its interface has not been built. In the app's folder:",
+                           "The README has the exact steps. Then reload this page."))
+    return (f'<!doctype html><html lang="{"es" if es else "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+            f"<title>{title}</title><style>:root{{color-scheme:light dark}}body{{font:16px/1.5 system-ui,sans-serif;max-width:34rem;margin:18vh auto 0;padding:0 1.5rem}}"
+            "h1{font-size:1.25rem}pre{font:14px/1.6 ui-monospace,monospace;padding:.75rem 1rem;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:6px}"
+            f"</style></head><body><h1>{title}</h1><p>{text}</p><pre>npm install\nnpm run build</pre><p>{after}</p></body></html>")
+
+
 def install_spa(app: Any, static_dir: Union[str, "os.PathLike[str]"], *, api_prefix: str = "/api",
                 copilot: Optional[bool] = None, gestures: Optional[bool] = None) -> None:
     """Serve a built single-page app (``static_dir``, the Vite ``dist``) from ``app``.
@@ -203,7 +216,8 @@ def install_spa(app: Any, static_dir: Union[str, "os.PathLike[str]"], *, api_pre
       ``immutable``; everything else is ``no-cache`` (the stale ``index.html`` that pointed at deleted hashed assets).
     * A missing file under ``assets/`` or with a static extension: 404 (an HTML page served as a script is worse).
     * Anything else: ``index.html`` with ``Cache-Control: no-cache`` (client-side routes).
-    * ``static_dir`` not built (no ``index.html``): ``503 {"error": ..., "code": "not_built"}``.
+    * ``static_dir`` not built (no ``index.html``): ``503 {"error": ..., "code": "not_built"}``, and to a browser a page
+      that says which commands are missing.
     * The Faustus copilot on every page (relay + launcher, ``hoard_link.copilot.install_copilot``) when the app called
       ``family.configure`` and has no relay of its own; ``copilot=False`` or ``HOARD_COPILOT=0`` leaves it out.
     * The family's gestures, theme and fonts (``hoard_link.fam_gestures``: Space, Ctrl K, the tray); ``gestures=False`` or
@@ -230,6 +244,9 @@ def install_spa(app: Any, static_dir: Union[str, "os.PathLike[str]"], *, api_pre
         index = root / "index.html"
         if index.is_file():
             return FileResponse(index, media_type="text/html; charset=utf-8", headers={"Cache-Control": "no-cache"})
+        if "text/html" in request.headers.get("accept", ""):
+            return Response(not_built_page(request.headers.get("accept-language", "")), status_code=503, media_type="text/html; charset=utf-8",
+                            headers={"Cache-Control": "no-store"})
         return JSONResponse({"error": "The client is not built yet: run `npm install && npm run build`.", "code": "not_built"},
                             status_code=503)
 
