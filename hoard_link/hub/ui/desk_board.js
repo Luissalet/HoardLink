@@ -164,6 +164,7 @@ function make(i) {
 function stand(n) {
   const i = n._i, ob = n.firstElementChild, r = i.pile || i.job ? 0 : n._r || 0, slot = i.w / i.oh; let w = i.w, h = i.oh;
   if (r && Math.abs(r / slot - 1) > .03) { if (r > slot) h = Math.max(34, Math.round(w / r)); else w = Math.max(56, Math.round(h * r)); }
+  if (n._high && h > n._high) h = Math.max(34, n._high);                                       // a table of two rows is that tall
   const k = w + 'x' + h + 'x' + i.oh; if (n._k === k) return; n._k = k; ob.style.height = h + 'px'; ob.style.width = w === i.w ? '' : w + 'px'; ob.style.marginTop = h === i.oh ? '' : i.oh - h + 'px';
 }
 function update(n, i, born) {
@@ -217,6 +218,7 @@ function show(n, t, data) {
   const p = $('.p', n); if (!p) return; const ob = $('.ob', n);
   n._clean?.(); try { n._clean = slide(p, t, data) ? null : G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
   if (ob.classList.contains('espera')) { const i = p.shadowRoot?.querySelector('img'); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
+  if (n._kind === 'cel' && !n.dataset.pile) { const tb = ['table', 'facts'].includes(data.blocks?.[0]?.as) && p.shadowRoot?.querySelector('table,dl'), high = tb ? Math.ceil(tb.getBoundingClientRect().bottom - p.getBoundingClientRect().top) + 1 : 0; if (high !== (n._high || 0)) { n._high = high; n._k = ''; stand(n); } }
   if (D.day) return;
   // A few words are not the shape of a deck or a contact: those keep the shape of their kind.
   const words = data.blocks?.[0]?.as === 'text' && !['text', 'document', 'recipe', 'page'].includes(t.type);

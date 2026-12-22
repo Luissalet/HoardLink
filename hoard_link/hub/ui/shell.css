@@ -371,3 +371,4 @@ body[data-section=mesa] #facet-modes{display:none}
 @media (max-width:760px){.mz-top .sphere-chip,.mz-top .md-current{height:40px!important}}
 /* The photo of a page, seen from its corner: lines of text and not dust */
 .nf .mm.hoja{place-items:start}.nf .mm.hoja img{width:240%;height:auto;max-width:none;object-fit:initial}
+.sec.vt-ido:has(>hoard-place:not(:defined)){display:none}
