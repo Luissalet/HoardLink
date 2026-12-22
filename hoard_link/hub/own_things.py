@@ -42,6 +42,8 @@ GATHERED = frozenset({("darwin", "source"), ("coase", "source")})
 #: What the agents keep for themselves: how they do things and what they say to each other.
 AGENTS = frozenset("skill skills procedure playbook agent agent-note agent_note handoff".split())
 AGENT_APPS = frozenset({"mopple", "hub", "agora"})
+#: Computers: how one is doing is nothing anybody made.
+MACHINES = frozenset("node machine host server gpu".split())
 #: Who only carries a parcel.
 CARRIERS = ("correos", "correosexpress", "correos express", "seur", "mrw", "gls", "dhl", "ups", "fedex", "tipsa", "nacex", "ctt", "ctt express", "celeritas", "inpost", "dpd",
             "zeleris", "envialia", "sending", "ecoscooting", "paack", "boyaca", "asm", "royal mail", "usps", "chronopost", "colissimo", "evri", "poste italiane")
@@ -74,6 +76,8 @@ def kind_apart(n: int, names: int, addresses: int, *, gathered: bool = False, ty
     """What a whole kind of an app is, from how many it has, how many different titles and how many are addresses."""
     if gathered or key in GATHERED or key[0] in AGENT_APPS or key[1] in AGENTS or n >= MANY and addresses >= .5 * n:
         return "found"
+    if key[1] in MACHINES:
+        return "log"
     base = type_.split("/")[0]
     if n >= MANY and (names <= .2 * n and base in ("text", "document", "data", "card") or names <= .05 * n and base not in ("expense", "deadline", "contact", "product", "task")):
         return "log"

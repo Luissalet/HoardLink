@@ -33,6 +33,7 @@ def test_a_label_a_network_or_a_shop_names_nothing():
 
 def test_what_the_agents_keep_for_themselves_is_theirs():
     assert own.kind_apart(1, 1, 0, type_="text", key=("mopple", "skill")) == own.kind_apart(3, 3, 0, key=("anyapp", "procedure")) == own.kind_apart(2, 2, 0, key=("hub", "thread")) == "found"
+    assert own.kind_apart(4, 4, 0, type_="item", key=("anyapp", "node")) == "log"                    # how a computer is doing is nothing anybody made
     assert own.kind_apart(1, 1, 0, type_="text", key=("anyapp", "note")) == own.kind_apart(4, 4, 0, key=("anyapp", "space")) == ""
 
 
