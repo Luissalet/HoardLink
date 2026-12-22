@@ -11,7 +11,7 @@
   const size = b => b < 1e6 ? num(Math.max(b, 1e5) / 1e6, 1) + ' MB' : b < 9.95e8 ? num(b / 1e6, b < 1e7 ? 1 : 0) + ' MB' : num(b / 1e9, 1) + ' GB';
   const mem = mb => mb < 1000 ? num(mb) + ' MB' : num(mb / 1024, 1) + ' GB';
   const name = n => String(n || '').replace(/['’]s Hoard$/i, '').replace(/ ?Hoard$/i, '') || String(n || '');
-  const lasts = s => s < 55 ? tr('menos de un minuto', 'less than a minute') : s < 5400 ? `${num(Math.max(1, Math.round(s / 60)))} min` : `${num(s / 3600, 1)} h`;
+  const lasts = s => s < 55 ? tr('menos de un minuto', 'less than a minute') : tr('unos ', 'about ') + (s < 5400 ? `${num(Math.max(1, Math.round(s / 60)))} min` : `${num(s / 3600, 1)} h`);
   const day = v => { const d = new Date(typeof v === 'number' ? v * 1000 : v), n = new Date(); return isNaN(d) ? '' : d.toLocaleDateString(loc(), {day: 'numeric', month: 'short', ...(d.getFullYear() === n.getFullYear() ? {} : {year: 'numeric'})}).replace(/\./g, ''); };
   const when = v => { const d = new Date(v * 1000), n = new Date(), h = d.toLocaleTimeString(loc(), {hour: '2-digit', minute: '2-digit'}); return d.toDateString() === n.toDateString() ? tr('hoy a las ', 'today at ') + h : `${tr('el ', 'on ')}${day(v)} ${tr('a las', 'at')} ${h}`; };
   const device = n => String(n || '').split('-').map(w => w.length < 3 ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
@@ -73,7 +73,7 @@
       : full ? tr('No cabe en la memoria. Quita alguna app.', 'It does not fit in memory. Take an app out.') : disk ? tr('No cabe en el disco.', 'It does not fit on the disk.') : '';
     return `<aside class="vj-ficha" aria-label="${tr('Resumen del viaje', 'Trip summary')}">
       ${p.nodes?.length > 1 ? `<label class="h-dato"><span>${tr('Llevar a', 'Take to')}</span><select class="h-sel" data-k="node">${p.nodes.map(x => `<option value="${esc(x)}" ${x === p.node.name ? 'selected' : ''}>${esc(spark(x))}</option>`).join('')}</select></label>` : `<div class="h-dato"><span>${tr('Llevar a', 'Take to')}</span><b>${esc(n)}</b></div>`}
-      <div class="h-dato"><span>${tr('Datos', 'Data')}</span><span>${size(s.bytes)}${p.speed_mb_s ? `, ${tr('unos', 'about')} ${lasts(s.seconds)}` : ''}</span></div>
+      <div class="h-dato"><span>${tr('Datos', 'Data')}</span><span>${size(s.bytes)}${p.speed_mb_s ? `, ${lasts(s.seconds)}` : ''}</span></div>
       <div class="h-dato"><span>${tr('Memoria', 'Memory')}</span><span class="vj-med"><span class="h-prog h-neutro ${full ? 'vj-pasa' : ''}" style="--v:${Math.min(1, s.mb / Math.max(1, p.memory.free_mb))}"></span>${mem(s.mb)} ${tr('de', 'of')} ${mem(p.memory.free_mb)}</span></div>
       ${s.unready ? `<div class="h-dato"><span>${tr('Sin preparar', 'Not ready')}</span><span>${s.unready}${tr(', añade unos minutos', ', adds a few minutes')}</span></div>` : ''}
       ${p.hub.orders_bytes > 1e7 ? `<label class="vj-op"><input type="checkbox" class="h-cas" data-k="orders" ${S.orders ? 'checked' : ''}><span>${tr('También las piezas de los encargos', 'Also the pieces of the orders')}, ${size(p.hub.orders_bytes)}</span></label>` : ''}

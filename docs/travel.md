@@ -44,6 +44,12 @@ the request comes from its own page and turns every `http://127.0.0.1:<port>` th
 outside. Streams, WebSockets and uploads pass as they come. A stopped app starts when it is opened. On a phone the apps open inside
 the Desk, with a way back (`ui/away.js`). Reading without coverage and sending later is [offline](commons/offline.md).
 
+An app with a window of its own has no page for a phone. Writer runs on the Spark without a screen and the door shows its window
+(`travel_screen.py`, `travel_screen.html`): laid out for the size of the phone, touched with the finger and written in with the
+phone's keyboard, its suggestions included. Lists open as a list of the phone; a long touch offers to copy what is selected. Only
+looking, touching and typing pass to its debugging port; the rest of that port stays inside the Spark. Files of the phone cannot be
+opened from there.
+
 While the Hub is away, `POST /api/apps/<id>/open` and `POST /api/open` answer `{"ok": true, "mode": "url", "url": …}`: nobody sits at
 the machine, so the page that asked goes to the address itself.
 
@@ -57,8 +63,8 @@ and what was written away is turned into a path of the PC. The PC's copy is only
 
 `~/hoard-travel`: `hub/` and `apps/<id>/` (program, packages, `data/`, `extra/<name>/`), `tools/` (uv, Python, Node.js), `front.json`
 (`routes: [{app, name, port, listen, public, health, data}]`), `state.json`, `aside/` (copies that no longer count). Two user services:
-`hoard-travel-front` and `hoard-travel-hub`. The second one only starts while the record says that this side is in charge. `travel_node.py`
-documents its commands.
+`hoard-travel-front` and `hoard-travel-hub`. The second one only starts while the record says that this side is in charge, and it starts
+again whatever ended it, «Stop Hub» included. `travel_node.py` documents its commands.
 
 ## For an app
 
@@ -70,7 +76,8 @@ Nothing is needed when the manifest has `launch_hint` and `x-family.isolated_ins
 ```
 
 `left`: folders that do not travel. `loses`: what it will not do. `folders`: data kept outside its own folder, and the variable that tells
-the app where it is.
+the app where it is. The built page of an app travels as it is on the PC, wherever it is: every folder that git ignores and has an
+`index.html`. When the program that starts is a part of the repository with its own `package.json`, its packages go next to it.
 
 ---
 
@@ -90,6 +97,9 @@ botón lo trae todo de vuelta con sus cambios. Está en **Sistema › Viaje**.
    dirección del móvil como código y pasa las llamadas de otros programas al Hub que manda.
 5. **Volver.** La Spark se para; solo viaja lo que ha cambiado, se comprueba al lado de la carpeta del PC y ocupa su sitio. Si una app
    también ha cambiado en el PC, pregunta cuál de las dos vale; la otra se guarda en `travel/kept`.
+
+Writer, que no tiene página para el móvil, se ve y se toca tal como es: colocado al tamaño del teléfono, con su teclado y sus
+sugerencias. Lo que no hace desde ahí es abrir ni guardar ficheros del móvil.
 
 Nunca mandan dos a la vez. Si se va la luz a mitad, cada app está entera en uno de los dos sitios y el traslado sigue solo al
 encender; si el PC no vuelve, la Spark sigue trabajando a los 10 minutos. Un PC que se enciende sin haber vuelto no toca sus datos: enseña

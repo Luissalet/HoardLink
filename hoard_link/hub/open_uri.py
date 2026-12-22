@@ -831,10 +831,13 @@ class OpenUriFacet(Facet):
         cfg = self.hub.config
         if mode == "page" or getattr(cfg, "isolated", False):
             return {**res, "opened": False, "mode": "page" if mode == "page" else "headless", **({"started": started} if started else {})}
-        if self._elsewhere():
-            return {**res, "opened": True, "mode": "url", **({"started": started} if started else {})}
         app = self.hub.get(res["app"])
         route = open_route_of(app.family) if app else None
+        if self._elsewhere():
+            if route and app.kind == "window-app":     # it is seen through the door (travel_screen.py): its own window goes to the place
+                shown = deliver_open(app, route, {"uri": res["uri"].partition("#")[0], "locator": res["locator"] or None}, res["state"])
+                res = {**res, "url": app.url, "exact": bool(shown.get("ok")) and res["exact"] and bool(shown.get("exact"))}
+            return {**res, "opened": True, "mode": "url", **({"started": started} if started else {})}
         if route:
             state = res["state"]
             remote = self.hub.placement.remote_app(app.id)

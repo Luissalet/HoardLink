@@ -509,6 +509,8 @@ def restarts(which: str) -> int:
 
 
 def write_units(env: dict[str, str], memory_max_mb: int = 0) -> None:
+    """The Hub starts again whatever ended it, «Stop Hub» on the phone included: away from home nobody else could start it.
+    ``ExecCondition`` keeps it from doing so when this machine is not in charge."""
     folder = unit_dir()
     folder.mkdir(parents=True, exist_ok=True)
     me = f"/usr/bin/python3 {HOME}/bin/travel_node.py"
@@ -517,7 +519,7 @@ def write_units(env: dict[str, str], memory_max_mb: int = 0) -> None:
         "front": UNIT.format(desc="Hoard travel: door", cwd=HOME, condition="", command=f"{me} serve", home_env=HOME_ENV, home=HOME, env="",
                              restart="always", limits="MemoryMax=512M\n"),
         "hub": UNIT.format(desc="Hoard travel: Hub and apps", cwd=HUB_DIR, condition=f"ExecCondition={me} may-run\n",
-                           command=f"{HUB_DIR}/venv/bin/python -m hoard_link.hub --no-window", home_env=HOME_ENV, home=HOME, env=lines, restart="on-failure",
+                           command=f"{HUB_DIR}/venv/bin/python -m hoard_link.hub --no-window", home_env=HOME_ENV, home=HOME, env=lines, restart="always",
                            limits=f"MemoryMax={memory_max_mb}M\n" if memory_max_mb else ""),
     }
     changed = False
