@@ -170,9 +170,9 @@ def back_to_yesterday(cfg: HubConfig) -> bool:
         rec = photo.app("hub") if photo is not None else None
         if rec is None or rec.get("state") not in ("whole", "partial") or photo.standing("hub") or not rec.get("code"):
             return False
-        if any(j["what"] == "back" and j["why"] == "auto" for j in photo.jobs("hub")):
-            return False                    # tried once: it did not help, or the person undid it
         now = rollback_apps.head_of(rec["sheet"]["folder"]) or {}
+        if any(j["what"] == "back" and j["why"] == "auto" and ((j.get("code") or {}).get("from") or now).get("commit") == now.get("commit") for j in photo.jobs("hub")):
+            return False                    # tried once with this version: it did not help, or the person undid it
         worked = ((read_json(os.path.join(cfg.data_dir, "yesterday.json")) or {}).get("worked") or {}).get("hub")
         if now.get("commit") == rec["code"]["commit"] or worked and time.time() - worked["since"] > 600:
             return False

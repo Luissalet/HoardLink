@@ -343,8 +343,12 @@ def test_the_photo_that_a_spark_could_not_give_is_taken_before_sending_new_code(
     assert place["state"] == "whole" and place["closed"] and len([a for a in placed.asked if a[0] == "photo"]) == 2
     placed.facet.before_deploy("hermes", "Spark9", said.append)             # once: after this the data is of the new version
     placed.facet.before_deploy("hermes", "Another", said.append)
+    placed.facet._note_away(placed.photo, "hermes", closed=None)
+    placed.answers["photo"] = {"ok": True, "apps": {}}                      # another version was put there without the Hub: nothing to take
+    placed.facet.before_deploy("hermes", "Spark9", said.append)
+    assert remote.where(placed.photo, "hermes")["closed"] and len(placed.asked) == 3
     placed.facet.before_deploy("faustus", "Spark9", said.append)
-    assert len([a for a in placed.asked if a[0] == "photo"]) == 2
+    assert len([a for a in placed.asked if a[0] == "photo"]) == 3
 
 
 def test_new_code_is_not_sent_without_a_photo_nor_over_yesterdays_version(placed, tmp_path, monkeypatch):

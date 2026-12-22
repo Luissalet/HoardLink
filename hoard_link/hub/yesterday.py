@@ -315,7 +315,7 @@ class YesterdayFacet(Facet):
         had = place.get("state") in ("whole", "partial")
         say(f"{app_id}: " + ("repasando la foto de sus datos" if had else "haciendo la foto de sus datos"))
         got = remote.take(photo, host, [remote.stack_sheet(app_id)], root=place["root"], second=had, say=lambda _t: None)
-        state = (got.get("apps") or {}).get(app_id)
+        state = (got.get("apps") or {}).get(app_id) or (place["state"] if had and got.get("ok") else None)
         if state in ("whole", "partial"):
             self._note_away(photo, app_id, closed=time.time())
         elif not had:

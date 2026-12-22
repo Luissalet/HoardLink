@@ -575,13 +575,18 @@ class Taking:
         rec["data"][index]["linked"] = sum(1 for e in heavy.values() if e.get("l"))
 
 
+def _replaced(rec: dict[str, Any]) -> bool:
+    """Whether what was sent to a Spark is already another version: there it is opened as soon as it arrives."""
+    return bool(rec.get("code_files")) and apps.version_of(rec["sheet"]) != (rec.get("code") or {}).get("commit")
+
+
 def take(photo: Photo, sheets: list[dict[str, Any]], *, cut: str = "", saved: str = "", deps: Optional[dict[str, Any]] = None,
          repos: Optional[dict[str, str]] = None, second: bool = False, days: float = DAYS, reserve: int = RESERVE, workers: int = 0,
          dry: bool = False, say: Callable[[str], None] = print) -> dict[str, Any]:
     """Take the photo, or the part of it that is missing. ``second`` goes over the apps again, now closed, and copies only
     what changed since the first pass."""
     done = {a: rec for a in photo.ids() if (rec := photo.app(a)) and rec["state"] in ("whole", "partial")}
-    over = {s["id"] for s in sheets if s["id"] in done and (photo.closed(s["id"]) or photo.jobs(s["id"]))}
+    over = {s["id"] for s in sheets if s["id"] in done and (photo.closed(s["id"]) or photo.jobs(s["id"]) or _replaced(done[s["id"]]))}
     wanted = [s for s in sheets if (second or s["id"] not in done) and s["id"] not in over]
     for s in sheets:
         if s["id"] in over and second:

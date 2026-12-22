@@ -517,6 +517,9 @@ def test_an_app_of_a_spark_goes_back_and_returns(tmp_path, spark):
         time.sleep(0.05)
     database(spark.app / "data" / "main.db", ["Pedido de hoy"])
 
+    at = remote.order(photo, "hermes", "lost", runner=spark.runner)["row"]["taken"]
+    assert remote.take(photo, "Spark9", [spark.sheet], second=True, runner=spark.runner, say=lambda _t: None)["ok"]     # too late: its data is of the new one
+    assert remote.where(photo, "hermes")["state"] == "whole" and remote.order(photo, "hermes", "lost", runner=spark.runner)["row"]["taken"] == at
     seen = ask("lost")
     assert seen["ok"] and not seen["fits"] and seen["row"]["changed"] and any("Pedido de hoy" in r["titles"] for r in seen["things"])
     spark.up = False                                                # it is off when the person asks
