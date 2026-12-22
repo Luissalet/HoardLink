@@ -124,7 +124,8 @@ def _app(tmp_path: Path):
         if q.wants("note"):
             for i, title in notes.items():
                 if q.id in (None, i):
-                    yield fm.thing("note", i, title, updated=f"2026-12-0{i} 10:00:00", summary="café" if i == "2" else "")
+                    yield fm.thing("note", i, title, updated=f"2026-12-0{i} 10:00:00", summary="café" if i == "2" else "",
+                                   **({"type": "document", "formats": ["document/pdf"]} if i == "3" else {}))
         if q.wants("part"):
             yield fm.thing("part", "p/1", "Soporte", updated="2026-12-20", revision="v3", project="hoard://atlas/project/3")
 
@@ -188,6 +189,13 @@ def _checks(get):
     assert raw == b"%PDF-1.4 demo" and headers["x-material-type"] == "document/pdf" and headers["content-type"] == "application/pdf"
     js("/api/family/material?uri=hoard%3A%2F%2Fdemo%2Fnote%2F9", 404)
 
+    # a row that says its own type and formats is that, not what its kind is
+    assert [t["title"] for t in js("/api/family/things?type=document")["things"]] == ["Nota 3"]
+    assert [t["title"] for t in js("/api/family/things?type=text")["things"]] == ["Nota 4", "Nota 2", "Nota 1"]
+    assert js("/api/family/things?type=text&limit=1")["more"] is True and js("/api/family/things?type=mesh&kind=note")["things"] == []
+    other = "/api/family/material?uri=hoard%3A%2F%2Fdemo%2Fnote%2F3"
+    assert js(other)["type"] == "document/pdf" and js(other + "&type=text", 406)["formats"] == ["document/pdf"]
+
 
 def test_routes_python(tmp_path):
     app = _app(tmp_path)
@@ -209,7 +217,7 @@ const app = { get: (p, fn) => routes.set(p, fn) };
 const pdf = path.join(dir, "n.pdf"), stl = path.join(dir, "p.stl"), wav = path.join(dir, "a.wav");
 const notes = { 1: "Nota 1", 2: "Nota 2", 3: "Nota 3", 4: "Nota 4" };
 m.installMaterials(app, { app: "demo", manifest: path.join(dir, "faustus-plugin.json"),
-  things: (q) => [...(q.wants("note") ? Object.entries(notes).filter(([i]) => q.id === null || q.id === i).map(([i, t]) => m.thing("note", i, t, { updated: `2026-12-0${i} 10:00:00`, summary: i === "2" ? "café" : "" })) : []),
+  things: (q) => [...(q.wants("note") ? Object.entries(notes).filter(([i]) => q.id === null || q.id === i).map(([i, t]) => m.thing("note", i, t, { updated: `2026-12-0${i} 10:00:00`, summary: i === "2" ? "café" : "", ...(i === "3" ? { type: "document", formats: ["document/pdf"] } : {}) })) : []),
     ...(q.wants("part") ? [m.thing("part", "p/1", "Soporte", { updated: "2026-12-20", revision: "v3", project: "hoard://atlas/project/3" })] : [])],
   preview: async (ref) => ref.kind === "part" ? [m.mesh(stl, { image: pdf }), m.audio(wav)] : notes[ref.id] ? [m.gallery([m.image(pdf, "uno"), "/api/x.png"]), m.text(notes[ref.id], { format: "markdown" })] : null,
   material: (ref, type) => ref.kind === "note" && !notes[ref.id] ? null : { "text/markdown": m.content("# " + notes[ref.id]), "document/pdf": m.file(pdf), "link/url": "http://x.test/1", "data/json": m.data({ a: 1 }), "mesh/stl": m.file(stl) }[type] });

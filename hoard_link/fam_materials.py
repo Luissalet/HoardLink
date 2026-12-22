@@ -1025,7 +1025,7 @@ class Provider:
         return {**rest, "uri": raw.get("uri") or uri_of(self.app, raw["kind"], raw["id"]), "type": kind, "title": title or str(raw["id"]),
                 "updated": updated, "created": iso(raw.get("created")), "revision": revision,
                 "summary": " ".join(str(raw.get("summary") or "").split())[:160], "project": project if isinstance(project, dict) else None,
-                "formats": raw.get("formats") or known.get("formats") or []}
+                "formats": list(known.get("formats") or []) if raw.get("formats") is None else [f for f in _list(raw["formats"]) if is_type(f)]}
 
     async def _rows(self, query: Query) -> list[dict[str, Any]]:
         got = await self._run(self.things_fn, query)
@@ -1050,14 +1050,17 @@ class Provider:
         since = iso(params.get("since"))
         kinds = [k for k in (params.get("kind") or "").split(",") if k] or None
         types = [t for t in (params.get("type") or "").split(",") if is_type(t)]
-        if types:
-            of_type = [k for k, v in self.kinds().items() if any(_same(v["type"], t) for t in types)]
-            kinds = [k for k in of_type if kinds is None or k in kinds]
-            if not kinds:
-                return 200, {**head, "things": [], "more": False}
         text_ = (params.get("q") or "").strip()[:200]
-        rows = await self._rows(Query(text=text_, since=datetime.fromisoformat(since.replace("Z", "+00:00")) if since else None,
-                                      limit=limit + 1, kinds=kinds))
+        when = datetime.fromisoformat(since.replace("Z", "+00:00")) if since else None
+        if types:                                                          # a row may say another type than its kind: those are looked at too
+            named = [k for k in self.kinds() if kinds is None or k in kinds]
+            of_type = [k for k in named if any(_same(self.kinds()[k]["type"], t) for t in types)]
+            rows = []
+            for some, most in ((of_type, limit + 1), ([k for k in named if k not in of_type], MAX_THINGS)):
+                rows += await self._rows(Query(text=text_, since=when, limit=most, kinds=some)) if some else []
+            rows = [r for r in rows if any(_same(r["type"], t) for t in types)]
+        else:
+            rows = await self._rows(Query(text=text_, since=when, limit=limit + 1, kinds=kinds))
         words = _fold(text_).split()
         rows = [r for r in rows if (kinds is None or r["kind"] in kinds) and (not since or (r["updated"] or "") >= since)]
         if words:
@@ -1126,7 +1129,8 @@ class Provider:
         ref = parse_uri(uri)
         if ref is None or ref.app != self.app:
             return 400, {"ok": False, "reason": "bad_uri"}
-        formats = self.kinds().get(ref.kind, {}).get("formats") or []
+        row = await self.one(ref) or {}                                    # what this very thing comes in, when its row says it
+        formats = row["formats"] if row else self.kinds().get(ref.kind, {}).get("formats") or []
         asked = [t for t in (wanted or "").split(",") if is_type(t)]
         if wanted and not asked:
             return 400, {"ok": False, "reason": "bad_type", "formats": formats}
@@ -1141,7 +1145,6 @@ class Provider:
             got = file(got)
         elif isinstance(got, str):
             got = url(got) if chosen == "link/url" else content(got)
-        row = await self.one(ref) or {}
         title = got.get("title") or row.get("title") or ref.id
         type_ = got.get("type") or chosen
         stem = _NOT_IN_NAMES.sub(" ", str(title)).strip()[:120] or "material"

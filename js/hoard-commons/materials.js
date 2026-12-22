@@ -338,7 +338,7 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
     const { id, file: _file, ...rest } = raw;
     return { ...rest, uri: raw.uri ?? uriOf(appId, raw.kind, id), type: raw.type ?? decl.type ?? "data", title: title || String(id), updated: iso(raw.updated) ?? iso(raw.created),
       created: iso(raw.created), revision: raw.revision ? String(raw.revision) : `r-${hash(`${raw.updated}|${title}`)}`, summary: String(raw.summary ?? "").replace(/\s+/g, " ").trim().slice(0, 160),
-      project: typeof raw.project === "string" ? { uri: raw.project, title: "" } : raw.project ?? null, formats: raw.formats ?? decl.formats ?? [] };
+      project: typeof raw.project === "string" ? { uri: raw.project, title: "" } : raw.project ?? null, formats: raw.formats ? list(raw.formats).filter(isType) : decl.formats ?? [] };
   };
   const rows = async (q) => [...((await things({ text: "", since: null, limit: DEFAULT_THINGS, kinds: null, id: null, wants: (k) => !q.kinds || q.kinds.includes(k), ...q })) ?? [])].map(row).filter(Boolean);
   const one = async (ref) => (await rows({ limit: MAX_THINGS, kinds: [ref.kind], id: ref.id })).find((r) => sameThing(r.uri, ref.uri)) ?? null;
@@ -394,12 +394,16 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
     let wanted = first(q.kind).split(",").filter(Boolean);
     wanted = wanted.length ? wanted : null;
     const asked = first(q.type).split(",").filter(isType);
-    if (asked.length) {
-      wanted = [...kinds().values()].filter((k) => asked.some((t) => same(k.type, t))).map((k) => k.kind).filter((k) => !wanted || wanted.includes(k));
-      if (!wanted.length) return send(res, 200, { ...head, things: [], more: false });
-    }
     const words = fold(first(q.q)).split(/\s+/).filter(Boolean);
-    let found = await rows({ text: first(q.q).trim().slice(0, 200), since: since ? new Date(since) : null, limit: limit + 1, kinds: wanted });
+    const ask = (some, most) => rows({ text: first(q.q).trim().slice(0, 200), since: since ? new Date(since) : null, limit: most, kinds: some });
+    let found = [];
+    if (asked.length) {                                                                    // a row may say another type than its kind: those are looked at too
+      const named = [...kinds().values()].filter((k) => !wanted || wanted.includes(k.kind)), fit = (type) => asked.some((t) => same(type, t));
+      const [yes, no] = [named.filter((k) => fit(k.type)), named.filter((k) => !fit(k.type))].map((some) => some.map((k) => k.kind));
+      if (yes.length) found.push(...await ask(yes, limit + 1));
+      if (no.length) found.push(...await ask(no, MAX_THINGS));
+      found = found.filter((r) => fit(r.type));
+    } else found = await ask(wanted, limit + 1);
     found = found.filter((r) => (!wanted || wanted.includes(r.kind)) && (!since || (r.updated ?? "") >= since)
       && (!words.length || r.matched || words.every((w) => fold(`${r.title} ${r.summary}`).includes(w))));
     found.sort((a, b) => String(b.updated ?? "").localeCompare(String(a.updated ?? "")));
@@ -425,7 +429,8 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
   app.get(MATERIAL_PATH, guarded(async (req, res) => {
     const ref = ownRef(first(req.query?.uri));
     if (!ref) return send(res, 400, { ok: false, reason: "bad_uri" });
-    const formats = kinds().get(ref.kind)?.formats ?? [], wanted = first(req.query?.type), asked = wanted.split(",").filter(isType);
+    const info = await one(ref);                                                           // what this very thing comes in, when its row says it
+    const formats = info?.formats ?? kinds().get(ref.kind)?.formats ?? [], wanted = first(req.query?.type), asked = wanted.split(",").filter(isType);
     if (wanted && !asked.length) return send(res, 400, { ok: false, reason: "bad_type", formats });
     const pick = (test) => { for (const t of asked) for (const f of formats) if (test(f, t)) return f; return null; };
     const chosen = asked.length ? pick(same) ?? pick(fits) : formats[0];
@@ -433,8 +438,8 @@ export function installMaterials(app, { app: appId, things, preview = null, mate
     let got = material ? await material(ref, chosen) : null;
     if (got === null || got === undefined || got === false) return send(res, 404, { ok: false, reason: "not_found" });
     if (typeof got === "string") got = chosen === "link/url" ? url(got) : content(got);
-    const info = (await one(ref)) ?? {}, type = got.type ?? chosen, title = got.title ?? info.title ?? ref.id;
-    const body = { ok: true, v: VERSION, uri: ref.uri, revision: got.revision ?? info.revision ?? null, type, title,
+    const type = got.type ?? chosen, title = got.title ?? info?.title ?? ref.id;
+    const body = { ok: true, v: VERSION, uri: ref.uri, revision: got.revision ?? info?.revision ?? null, type, title,
       name: got.name ?? `${title.replace(/[<>:|?*/\\"\u0000-\u001f]+/g, " ").trim().slice(0, 120) || "material"}.${suffixOf(type)}`,
       src: `${MATERIAL_PATH}?uri=${encodeURIComponent(ref.uri)}&type=${encodeURIComponent(chosen)}&raw=1` };
     if (got.path) {

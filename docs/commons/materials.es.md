@@ -39,7 +39,7 @@ El vocabulario es cerrado. Un material se escribe `tipo` o `tipo/formato` (`mesh
 | `design` | pantalla, lienzo o interfaz | `html`, `json`, `svg`, `png` |
 | `style` | paleta, tipografía, estilo | `json`, `css` |
 | `character` | personaje | `json` |
-| `place` | lugar, mapa, ruta | `geojson`, `json`, `gpx` |
+| `place` | lugar, mapa, ruta | `geojson`, `json`, `gpx`, `relief` |
 | `task` | tarea o compromiso | `json` |
 | `deadline` | plazo, cita, fecha | `json`, `ics` |
 | `contact` | persona u organización | `json`, `vcf` |
@@ -191,6 +191,7 @@ Las cosas más recientes primero. `since` es una fecha ISO, `limit` de 1 a 500 (
 
 - `revision` cambia si, y solo si, cambia el contenido. Con ella el Hub sabe qué se ha quedado viejo. Si no das una, la ayuda la saca de la fecha.
 - `summary`: un dato útil, hasta 160 caracteres. No «Presentación creada con Cicero».
+- `type` y `formats` en la fila mandan sobre los del manifiesto: valen para una cosa que no es como las demás de su clase, también en `?type=` y en `material`.
 - `project` es `null` si no tiene.
 - Si tus direcciones llevan barras en el id (`hoard://app/clase/a/b`), pasa `uri=` en la fila: la ayuda y el Hub reconocen las dos formas (`a/b` y `a%2Fb`) como la misma cosa.
 - Tiene que contestar en menos de 200 ms: una consulta a la base de datos, sin abrir ficheros.
@@ -377,4 +378,4 @@ Ejemplo de `stale`; `lineage` da las mismas filas, con `from` y `made` anidados:
 
 Eventos: `materials.converted`, `materials.failed`, `materials.stale`.
 
-Herramientas MCP: `hub_things`, `hub_thing_preview`, `hub_thing_versions`, `hub_routes`, `hub_convert`, `hub_convert_status`, `hub_convert_resume`, `hub_stale`, `hub_redo`, `hub_lineage`, `hub_materials`.
+Herramientas MCP: `hub_things`, `hub_thing_preview`, `hub_routes`, `hub_convert`, `hub_convert_status`, `hub_convert_resume`, `hub_stale`, `hub_redo`, `hub_lineage`, `hub_materials`.

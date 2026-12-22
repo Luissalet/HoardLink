@@ -193,6 +193,7 @@ The latest things first. `since` is an ISO date, `limit` goes from 1 to 500 (100
 
 - `revision` changes if, and only if, the content changes. It is how the Hub knows what has become outdated. Without one, the helper takes it from the date.
 - `summary`: one useful fact, up to 160 characters.
+- `type` and `formats` in the row win over those of the manifest: they are for a thing unlike the others of its kind, and also count in `?type=` and in `material`.
 - `project` is `null` when there is none.
 - When ids contain slashes (`hoard://app/kind/a/b`), pass `uri=` in the row: the helper and the Hub take both spellings (`a/b` and `a%2Fb`) as the same thing.
 - It has to answer in under 200 ms: one database query, no files opened.
