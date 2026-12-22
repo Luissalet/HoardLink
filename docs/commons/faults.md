@@ -12,6 +12,8 @@ put the first one at the start of `<head>` and pass what they gather on to the H
 
 - A session guard lets `GESTURES_PUBLIC_PATHS` through: the two scripts are in it.
 - An app that serves its HTML itself passes it through `inject_script` / `injectGestures`, as for the gestures.
+- A server that is not Starlette or Express keeps `site = fam_faults.site_of("atlas", __file__)` and answers what
+  `fam_faults.serve(site, method, path, query, raw)` gives, `(status, body)` or None, once it knows the page is its own.
 - `HOARD_FAULTS=0` leaves it out; `window.hoardGestures = {off: ['faults']}` leaves out the key in one page.
 - An Express app with its own error handler calls `sawError(error, req)` from `hoard-commons/fam-faults.js` in it.
   `installErrorHandlers` already does.
