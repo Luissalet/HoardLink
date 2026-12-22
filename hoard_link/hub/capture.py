@@ -30,6 +30,7 @@ from urllib.parse import quote, urlsplit
 
 from .. import fam_materials as fm
 from .. import money
+from ..fam_offline import did_at
 from ..ids import new_ulid
 from ..sqlkit import Database
 from ..text import fold
@@ -37,7 +38,7 @@ from . import capture_sort as S
 from . import capture_ways as W
 from .capture_model import ask_model
 from .capture_read import Reader, Reading
-from .capture_show import app_label, does, facts_of
+from .capture_show import app_label, day, does, facts_of
 from .facets import Facet, Reply, Request, deny_anonymous
 
 logger = logging.getLogger("hoard_hub.capture")
@@ -73,7 +74,6 @@ _SCHEMA = (
 
 class CaptureFacet(Facet):
     id = "capture"
-    ui_scripts = ()
 
     def __init__(self, hub: Any):
         super().__init__(hub)
@@ -85,6 +85,7 @@ class CaptureFacet(Facet):
         self._ways: dict[tuple[Any, ...], Any] = {}
         self._names: tuple[float, list[str]] = (0.0, [])
         self.closing = threading.Event()
+        self.lang = "en" if str(getattr(hub.config, "language", "") or "es").lower().startswith("en") else "es"
         self.reader = Reader(ocr=self._ocr, extract=self._extract, hear=self._hear, fetch=self._fetch)
         self.today = date.today                                          # a test puts its own
 
@@ -198,7 +199,7 @@ class CaptureFacet(Facet):
 
     # ---- coming in ----------------------------------------------------------------------------------------------------------------------
     def add(self, args: dict[str, Any]) -> dict[str, Any]:
-        """``{text | url | path | data | files: [{name, type, data}], title?, note?, source?, key?, wait?}``."""
+        """``{text | url | path | data | files: [{name, type, data}], title?, note?, source?, key?, at?, wait?}``."""
         source = str(args.get("source") or "api")
         source = source if source in SOURCES else "api"
         title, note = (" ".join(str(args.get(k) or "").split())[:300] for k in ("title", "note"))
@@ -213,6 +214,7 @@ class CaptureFacet(Facet):
             except (binascii.Error, ValueError):
                 return {"ok": False, "status": 400, "error": "data must be base64"}
         rows: list[dict[str, Any]] = []
+        at = args["at"] if isinstance(args.get("at"), (int, float)) and 0 < args["at"] < time.time() else None
         for i, f in enumerate(files):
             if len(f["data"]) > MAX_FILE:
                 return {"ok": False, "status": 413, "error": f"a file of up to {MAX_FILE // 1048576} MB"}
@@ -227,13 +229,13 @@ class CaptureFacet(Facet):
             rows.append({"text": text, "url": url, "title": "" if title in text else title, "note": note, "key": key})     # a phone repeats the title in the text
         if not rows:
             return {"ok": False, "status": 400, "error": "text, url, path or a file is needed"}
-        ids = [self._new(source=source, **row) for row in rows]
+        ids = [self._new(source=source, at=at, **row) for row in rows]
         if args.get("wait"):
             self._wait(ids, ("reading",), min(20.0, float(args["wait"])))
         return {"ok": True, "ids": ids, "entries": [self.view(i) for i in ids]}
 
     def _new(self, *, source: str, key: str = "", title: str = "", note: str = "", text: str = "", url: str = "", path: Optional[Path] = None, file: Optional[dict[str, Any]] = None,
-             tray: str = "") -> str:
+             tray: str = "", at: Optional[float] = None) -> str:
         known = self.db.one("SELECT id FROM entries WHERE key=?", (key,)) if key else None
         if known:
             return str(known["id"])
@@ -254,7 +256,7 @@ class CaptureFacet(Facet):
         else:
             digest = hashlib.sha256((url or " ".join(text.split())).encode("utf-8")).hexdigest()
         self.db.execute("INSERT INTO entries(id, state, at, changed, source, key, tray, title, note, text, url, path, name, mime, own, bytes, digest) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                        (id_, "reading", now, now, source, key or None, tray, title, note, text, url, str(path or ""), name, mime, own, size, digest))
+                        (id_, "reading", at or now, now, source, key or None, tray, title, note, text, url, str(path or ""), name, mime, own, size, digest))
         self._work(id_, self._read, id_)
         return id_
 
@@ -276,11 +278,20 @@ class CaptureFacet(Facet):
         if row is None:
             return
         type_ = fm.type_of_file(row["name"]) if row["name"] else ""
+        if row["mime"].startswith("audio/") and not type_.startswith("audio/"):      # a voice note recorded by a browser
+            type_ = "audio/" + row["mime"][6:].removeprefix("x-")
         said = " ".join(x for x in (row["note"], row["text"].replace(row["url"], "")) if x) if row["url"] else row["note"] if row["path"] else row["text"]
         reading = self.reader.read(text=said, url=row["url"], path=row["path"], name=row["name"], title=row["title"], type_=type_ if "/" in type_ else "")
-        guesses = S.sort(reading, today=self.today(), names=self.names())
+        guesses = S.sort(reading, today=min(self.today(), date.fromtimestamp(row["at"])), names=self.names())
         self._remember(reading, guesses)
-        title = (row["title"] or (guesses[0].title if guesses else reading.title))[:300]
+        title = row["title"] or (guesses[0].title if guesses else reading.title)
+        if reading.form == "image" and title == row["name"]:             # a camera's own name says nothing
+            taken = str(reading.facts.get("taken") or "")[:10]
+            title = {"es": "Foto del ", "en": "Photo, "}[self.lang] + day(taken, self.lang) if len(taken) == 10 and not reading.facts.get("screenshot") else \
+                {"es": "Captura del ", "en": "Screenshot, "}[self.lang] + day(date.fromtimestamp(row["at"]).isoformat(), self.lang)
+            for g in guesses:
+                g.title = title if g.title == row["name"] else g.title
+        title = title[:300]
         self._set(id_, reading=json.dumps(reading.as_dict(), ensure_ascii=False), guesses=_dump(guesses), title=title, error="")
         same = self.db.one("SELECT e.id FROM entries e JOIN placed p ON p.entry=e.id AND p.undone IS NULL AND p.state='done' WHERE e.digest=? AND e.id<>? AND e.at>? ORDER BY e.at DESC",
                            (row["digest"], id_, time.time() - SAME_S))
@@ -507,8 +518,8 @@ class CaptureFacet(Facet):
         for what in asked["options"]:
             g = next((x for x in guesses if x.what == what), S.Guess(what, .3, guesses[0].title))
             way = self._way(g, reading)
-            if way:
-                options.append({**self._place_row(g, way, False), "label": g.label()})
+            if way and not any(o["to"] == way["to"] for o in options):       # two answers that end in the same place are one
+                options.append({**self._place_row(g, way, False), "label": g.label(), **({"name": True} if what == "item" and reading.form == "image" and not g.data.get("name") else {})})
         return {"text": asked["text"], "options": options} if len(options) > 1 else None
 
     def _extras(self, g: S.Guess, reading: Reading) -> list[dict[str, Any]]:
@@ -521,8 +532,8 @@ class CaptureFacet(Facet):
         return out
 
     def _extra_habit(self, g: S.Guess, extra: S.Guess, reading: Reading) -> Optional[bool]:
-        for sig in self._sigs(g, reading):
-            row = self.db.one("SELECT extras FROM habits WHERE sig=? AND streak>=2 ORDER BY last DESC", (sig,))
+        for sig in self._sigs(g, reading):                              # of this very shop or office; of its kind, only when it is a long habit
+            row = self.db.one("SELECT extras FROM habits WHERE sig=? AND streak>=? ORDER BY last DESC", (sig, 2 if sig.count(":") > 1 else 6))
             if row:
                 return any(e.partition(">")[0] == extra.what for e in json.loads(row["extras"]))
         return None
@@ -579,6 +590,8 @@ class CaptureFacet(Facet):
             self._wait([row["id"]], ("reading",), 60)
             row = self._row(row["id"])
         if row["state"] == "placing":
+            self._wait([row["id"]], ("placing",), float(args.get("wait") or 0))
+        if row["state"] in ("placing", "placed"):
             return {"ok": True, "entry": self.view(row["id"])}
         now, choice, to = self._view(row), str(args.get("choice") or ""), str(args.get("to") or "")
         proposed = now["places"][0]["id"] if now.get("places") else ""
@@ -678,6 +691,8 @@ class CaptureFacet(Facet):
 
     def _ended(self, done: dict[str, Any], n: int, way: Optional[dict[str, Any]], g: S.Guess) -> dict[str, Any]:
         result = done.get("result") or {}
+        if done.get("state") == "needs_confirm":                         # it was sent and nobody knows whether it did it: not twice on a guess
+            done = {**done, "error": f"No se sabe si ha llegado a {(way or {}).get('app_name') or 'la app'}: míralo allí antes de repetirlo"}
         if done.get("state") == "done":
             title, app = result.get("title") or g.title, result.get("app") or (way or {}).get("app") or ""
             if n:
@@ -686,6 +701,12 @@ class CaptureFacet(Facet):
         if n:
             self.db.execute("DELETE FROM placed WHERE id=?", (n,))
         error = re.sub(r"^(HTTP \d+: |refused: )+", "", str(done.get("error") or "No se ha podido guardar"))[:300]
+        said = [s for s in re.split(r"(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ¿])", error) if not re.search(r"\b[a-z]+_[a-z_]+\b", s)]      # what is for an agent to call is left out
+        error, name = " ".join(said) or error, (way or {}).get("app_name") or "La app"
+        if error == "module_disabled":
+            error = f"Esa parte de {name} está apagada: enciéndela allí"
+        elif re.fullmatch(r"[a-z]+(_[a-z]+)*", error):                    # a bare code says nothing to a person
+            error = f"{name} no lo ha aceptado ({error})"
         return {"state": "failed", "error": error, "ask": self._asked(done, way, g)}
 
     def _asked(self, job: dict[str, Any], way: Optional[dict[str, Any]], g: S.Guess) -> Optional[dict[str, Any]]:
@@ -774,7 +795,10 @@ class CaptureFacet(Facet):
         row = self._row(args.get("id"))
         if row is None:
             return {"ok": False, "status": 404, "error": "no such entry"}
-        if row["state"] == "discarded":
+        if args.get("again") and row["state"] == "waiting":              # read it again: what was missing may answer now
+            self._set(row["id"], state="reading", touched=0)
+            self._work(row["id"], self._read, row["id"])
+        elif row["state"] == "discarded":
             self._set(row["id"], state="waiting")
         return {"ok": True, "entry": self.view(row["id"]), "counts": self.count()}
 
@@ -803,12 +827,11 @@ class CaptureFacet(Facet):
 
     def learned(self) -> list[dict[str, Any]]:
         """What has been learnt here, for the page that shows it all together: ``[{id, text, cases, forget}]``."""
-        def who(h: dict[str, Any]) -> str:
-            return f" ({h['who']})" if h["who"] else ""
-
+        def say(h: dict[str, Any], lang: str) -> str:
+            who, does_ = f" ({h['who']})" if h["who"] else "", h["does"][lang]
+            return f"{h['kind'][lang]}{who}: {does_[:1].lower()}{does_[1:]}"
         return [{"id": f"{h['sig']}|{h['to']}", "cases": h["yes"], "forget": {"path": f"{ROUTE}/habits", "body": {"forget": h["sig"], "to": h["to"]}},
-                 "text": {lang: f"{h['kind'][lang]}{who(h)}: {h['does'][lang][:1].lower() + h['does'][lang][1:]}" for lang in ("es", "en")}}
-                for h in self.habits()["habits"]]
+                 "text": {lang: say(h, lang) for lang in ("es", "en")}} for h in self.habits()["habits"]]
 
     # ---- the tray ------------------------------------------------------------------------------------------------------------------------------------------------
     def from_tray(self, item: dict[str, Any]) -> None:
@@ -873,8 +896,9 @@ class CaptureFacet(Facet):
         if req.path == SHARE:
             got = self.add({**body, "source": "share"})
             return Reply(status=303, body=b"", headers={"Location": f"{PAGE}?id={got['ids'][0]}&n={len(got['ids'])}" if got.get("ok") else f"{PAGE}?empty=1"})
-        if req.path == ROUTE + "/add" and not body.get("key"):
-            body = {**body, "key": str((req.headers or {}).get("X-Hoard-Once") or "")}      # a send repeated by the queue of a phone without cover
+        if req.path == ROUTE + "/add":                                                     # what a phone kept without a connection: once, and with the hour it was said
+            did = did_at(req.headers or {})
+            body = {"key": str((req.headers or {}).get("X-Hoard-Once") or ""), "source": req.q("source"), **({"at": did.timestamp()} if did else {}), **{k: v for k, v in body.items() if v}}
         does_ = {"add": self.add, "place": self.place, "place_many": self.place_many, "undo": self.undo, "discard": self.discard, "restore": self.restore, "habits": self.habits}
         run = does_.get(req.path[len(ROUTE) + 1:]) if req.path.startswith(ROUTE + "/") else None
         return None if run is None else deny_anonymous(req) or run(body)

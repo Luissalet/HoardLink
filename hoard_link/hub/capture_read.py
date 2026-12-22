@@ -58,7 +58,10 @@ def readable_name(name: str) -> str:
     stem = re.sub(r"\.\w{1,5}$", "", name)
     if re.fullmatch(r"(?i)(img|dsc|pxl|mvimg|dscn|scan|image|imagen|photo|foto|documento?|file|whatsapp image|audio|voice|nota de voz|grabaci[oó]n|screenshot|captura de pantalla|captura)?[\s_()\-.\d]*(at [\d.\s]+)?", stem) or _SHOT_NAME.search(stem):
         return ""
-    return re.sub(r"[_\s]+", " ", stem).strip()
+    clean = re.sub(r"[_\s]+", " ", stem).strip()
+    if " " not in clean and clean.count("-") >= 2:                       # el-ultimo-farero
+        clean = clean.replace("-", " ")
+    return clean[:1].upper() + clean[1:]
 
 
 def single_url(text: str) -> tuple[str, str]:
@@ -134,6 +137,11 @@ def page_of(source: str, url: str) -> tuple[dict[str, Any], str]:
         price = _num(props.get("product:price:amount") or props.get("og:price:amount"))
         if price is not None:
             out.update(price=price, currency=props.get("product:price:currency") or props.get("og:price:currency"))
+    recipe = first("recipe")
+    if recipe:
+        whole = {"@context": "https://schema.org", "url": url, **recipe}
+        if len(str(whole)) < 60_000:
+            out["recipe"] = whole
     event = next((n for n in nodes if str(n.get("startDate") or "") and any("event" in str(t).lower() for t in (n["@type"] if isinstance(n.get("@type"), list) else [n.get("@type")]))), None)
     if event:
         place = event.get("location")
@@ -280,7 +288,8 @@ class Reader:
         except Exception as exc:  # noqa: BLE001 - damaged, protected or too large
             got = {"units": [], "needs_ocr": out.type == "document/pdf", "notes": [str(exc)[:200]]}
         out.text = tidy("\n".join(str(u.get("text") or "") for u in got.get("units") or []))
-        out.title = out.title or str(got.get("title") or "")[:200]
+        own = str(got.get("title") or "").strip()[:200]
+        out.title = own if own and out.type == "document/epub" else out.title or own
         if out.type in ("text/plain", "text/markdown") and len(out.text) < 6000:
             out.form = "text"
         if out.type == "document/pdf" and (got.get("needs_ocr") or len(re.sub(r"\W", "", out.text)) < 25):

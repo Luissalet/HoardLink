@@ -497,7 +497,7 @@ def _document(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
         rows.append(Guess("contact", .6 + (.15 if card["emails"] else 0) + (.12 if card["phones"] else 0) + (.05 if card.get("role") else 0), card["name"], card["phones"][:1] + card["emails"][:1], card))
     if shot or len(words) < 60:
         said = _when(text, folded, today)
-        if said and paper < .45 and (shot or not kind) and trip < .5 and ship < .5:
+        if said and paper < .45 and (shot or not kind) and not page_like_shop(folded) and trip < .5 and ship < .5:
             rows.append(Guess("reminder", .78 if has(folded, _EVENT) else .5, _event_title(text, r.title), [said["due"]], said))
     if shot and page_like_shop(folded):
         price = next((float(p.amount) for p in money.find_prices(text) if p.amount > 0), None)
@@ -590,6 +590,20 @@ def _when(text: str, folded: str, today: date) -> Optional[dict[str, Any]]:
     return {"due": due.isoformat(), "time": time_of(folded)}
 
 
+_WHEN = re.compile(r"(?i)[\s,]*(?<!\w)(?:(?:para |antes d)?(?:el |del |este |próximo |on |by |next )?(?:pasado mañana|mañana|hoy|esta tarde|esta noche|tomorrow|today|tonight|"
+                   r"(?:lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s+(?:d[ií]a\s+)?\d{1,2})?(?:\s+de\s+[a-zé]+)?)|"
+                   r"(?:antes )?(?:el |del |on |by )?(?:d[ií]a )?\d{1,2}(?: de|/)\s?(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|\d{1,2})(?:(?: de|/)\s?\d{2,4})?|"
+                   r"(?:a las|at) \d{1,2}(?:[:.h]\d{0,2})?\s?(?:h|am|pm)?|\d{1,2}:\d{2}\s?h?)(?!\w)")
+
+
+def bare(text: str) -> str:
+    """A reminder without the words of its day, which are wrong the day after: «mañana a las 10:30 dentista» is «Dentista»."""
+    left = " ".join(_WHEN.sub(" ", text).split()).strip(" ,.;:-")
+    left = re.sub(r"(?i)\s+(antes|para|el|del|a|on|by)$", "", left)
+    kept = left if len(re.sub(r"\W", "", left)) >= 4 else text.strip()
+    return kept[:1].upper() + kept[1:]
+
+
 def _month_end(folded: str, today: date) -> Optional[date]:
     """«antes de que acabe enero», «a finales de marzo»: the last day of that month."""
     m = re.search(r"\b(?:acab[ea]|termin[ea]|finales de|final de|fin de|end of)\s+(?:de\s+)?([a-z]{3,10})\b", folded)
@@ -674,7 +688,7 @@ def _words(r: Any, today: date, names: Iterable[str]) -> list[Guess]:
         elif has(folded, _EVENT) and time_of(folded):
             score = max(score, .6)
         if score >= .3 and not (bought and food):
-            title = body[:1].upper() + body[1:]
+            title = bare(body) if said else body[:1].upper() + body[1:]
             rows.append(Guess("reminder", score, title[:160], [x for x in ((said or {}).get("due"), lead and lead.group(0).strip()) if x], said or {}))
     # money said in a sentence
     paid = has(folded, r"\b(he pagado|pague|me ha costado|me costo|he gastado|gaste|cobr(e|ado)|i paid|i spent|cost me)\b")

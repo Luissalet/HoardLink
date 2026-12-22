@@ -22,7 +22,7 @@ WAYS: dict[str, tuple[Way, ...]] = {
     "ticket": (Way("text", "cookhoard/ticket"), Way("file", "cookhoard/ticket"), Way("file", "kafka/document"), Way("expense/json", "ledger/tx")),
     "expense": (Way("expense/json", "ledger/tx"), Way("expense/json", "expense")),
     "item": (Way("item/json", "homehoard/item"), Way("product/json", "homehoard/item"), Way("item/json", "item")),
-    "recipe": (Way("recipe-url", "cookhoard/recipe"), Way("text", "cookhoard/recipe-draft"), Way("file", "cookhoard/recipe-draft"), Way("text", "recipe")),
+    "recipe": (Way("recipe/json", "cookhoard/recipe"), Way("page-text", "cookhoard/recipe-draft"), Way("recipe-url", "cookhoard/recipe"), Way("text", "cookhoard/recipe-draft"), Way("file", "cookhoard/recipe-draft"), Way("text", "recipe")),
     "shopping": (Way("text", "cookhoard/shopping"),),
     "contact": (Way("file", "people/person"), Way("contact/json", "people/person"), Way("contact/json", "contact")),
     "reminder": (Way("file", "people/reminder"), Way("deadline/json", "people/reminder"), Way("deadline/json", "kafka/deadline"), Way("deadline/json", "deadline")),
@@ -48,7 +48,7 @@ WAYS: dict[str, tuple[Way, ...]] = {
 
 
 #: The material of each way that is not named by its own type; ``file`` is whatever the file is.
-MATERIAL = {"file": "", "text": "text/plain", "words": "text/plain", "url": "link/url", "recipe-url": "link/url"}
+MATERIAL = {"file": "", "text": "text/plain", "words": "text/plain", "page-text": "text/plain", "url": "link/url", "recipe-url": "link/url"}
 
 
 def usable(way: Way, reading: Any) -> bool:
@@ -59,6 +59,10 @@ def usable(way: Way, reading: Any) -> bool:
         return bool(reading.text.strip()) and reading.form != "url"
     if way.material in ("url", "recipe-url"):
         return bool(reading.url)
+    if way.material == "recipe/json":
+        return bool(reading.page.get("recipe"))
+    if way.material == "page-text":
+        return reading.form == "url" and len(reading.text) > 80
     if way.material == "words":
         return bool(reading.text.strip() or reading.url)
     return True
@@ -99,6 +103,10 @@ def payload(what: str, material: str, reading: Any, data: dict[str, Any], title:
         if what == "shipment" and data.get("number") and len(words) < 200 and "seguimiento" not in words.lower():
             words = f"Número de seguimiento: {data['number']}\n{words}"
         return {"text": words, "type": "text/plain", "title": title} if words.strip() else None
+    if material == "page-text":
+        return {"text": f"{reading.text}\n\n{reading.url}", "type": "text/plain", "title": title}
+    if material == "recipe/json":
+        return {"json": reading.page["recipe"], "type": material, "title": title}
     if material in ("url", "recipe-url"):
         return {"url": reading.url, "type": "link/url", "title": title} if reading.url else None
     body = {k: v for k, v in _data(what, material, reading, data, title).items() if v not in (None, "", [], {})}

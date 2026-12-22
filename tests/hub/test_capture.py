@@ -210,6 +210,9 @@ def test_over_http_a_shared_file_a_form_and_the_same_key_once(house):
         first, second = (send("/api/capture/add", headers, once="k1")[1] for _ in range(2))
         assert first["ids"] == second["ids"] and first["entries"][0]["title"] == "Movimientos"
         assert http(base + "/api/capture/count")[0] == 401 and http(base + "/api/capture/count", headers=headers)[1]["waiting"] >= 1
+        late = {**headers, "X-Hoard-Did-At": "2026-12-20T21:00:00Z", "X-Hoard-Once": "kept-on-the-road"}      # said on Sunday, sent on Tuesday
+        call = http(base + "/api/capture/add?source=share", {"text": "llamar mañana al fontanero a las 10", "wait": 20}, late)[1]["entries"][0]
+        assert call["source"] == "share" and next(f["raw"] for f in call["facts"] if f["key"] == "due") == "2026-12-21"
         row = facet._row(first["ids"][0])
         assert row["name"] == "año.csv" and Path(row["path"]).read_bytes() == b"fecha,importe,saldo\r\n1,2,3\r\n"
         page = urllib.request.urlopen(base + "/capture", timeout=10).read().decode()

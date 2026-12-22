@@ -41,7 +41,7 @@ SENDS = (
     r"/api/(places|matters/edit|comeback/(settle|close))",
 )
 #: The door of ``capture``: it answers by itself while there is a Hub, and what arrives without one waits here.
-SHARE = {"at": "/capture/share", "to": "/api/capture/add", "then": "/capture?saved=1"}
+SHARE = {"at": "/capture/share", "to": "/api/capture/add?source=share", "then": "/capture?saved=1"}
 SHELL = ("/", "/capture")
 ICONS = (
     {"src": "/ui/hub-icon-128.png", "sizes": "128x128", "type": "image/png", "purpose": "any"},

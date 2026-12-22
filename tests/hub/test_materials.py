@@ -82,6 +82,19 @@ def test_without_a_target_everything_nearest_first_and_nothing_published():
     assert len(reg.routes(reg.loose("image/png"), into=("slides", "deck"))) == 1
 
 
+def test_data_goes_as_text_only_to_a_tool_that_names_it():
+    made = lambda kind, type_: {"kind": kind, "type": type_, "label": _label(kind), "formats": [f"{type_}/json" if type_ != "text" else "text/plain"]}
+    cook = {"things": [made("recipe", "recipe"), made("draft", "text")],
+            "accepts": [{"type": "recipe/json", "tool": "import_jsonld", "args": {"json_ld": "$text"}, "gives": {"kind": "recipe", "id": "id"}, "does": DOES},
+                        {"type": "text", "tool": "read", "args": {"text": "$text"}, "gives": {"kind": "draft", "id": "id"}, "does": DOES}]}
+    shelf = {"things": [made("item", "item")],
+             "accepts": [{"type": "product", "tool": "add", "args": {"name": "$title", "source_ref": "$uri?"}, "gives": {"kind": "item", "id": "id"}, "does": DOES}]}
+    reg = _registry(cook=cook, shelf=shelf)
+    takes = lambda type_: {r.steps[0].tool for r in reg.routes(reg.loose(type_))}
+    assert takes("recipe/json") == {"import_jsonld"} and takes("data/json") == set()
+    assert takes("product/json") == {"add"} and takes("image/png") == set()                          # its name is all it needs
+
+
 def test_no_silly_routes():
     describe = {"accepts": [{"type": "image", "tool": "caption", "args": {"path": "$path"}, "gives": {"type": "text/plain", "text": "text"}, "does": DOES, "quality": "guess"}]}
     sculpt = {"accepts": [{"type": "text", "tool": "sculpt", "args": {"prompt": "$text"}, "gives": {"type": "mesh/stl", "path": "p"}, "does": DOES, "quality": "guess"}]}
