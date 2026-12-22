@@ -653,7 +653,8 @@ class Catalogue:
         own = roots_of(row.get("title"))
         order = int(bool(asked.terms) and low(asked.text).startswith(asked.terms[0][0]))
         n = next((n for n, (_, many) in enumerate(asked.terms) if any(root in own for root, worth in many.items() if worth >= 0.9)), 0)
-        return n > order and asked.at[n] and 2 * len(own & spoken) >= len(own)      # «mete a Bastián en el vídeo»: what comes right after the order is what is put
+        # «Mete a Bastián en el vídeo»: what comes right after the order is what is put, unless it is for somebody («mándale a Marta…»).
+        return (n > order or re.match(r"\w+les?\b", low(asked.text)) is not None) and asked.at[n] and 2 * len(own & spoken) >= len(own)
 
     def thing_words(self, row: dict[str, Any]) -> dict[str, float]:
         key = (row["uri"], row.get("title"), row.get("summary"), (row.get("project") or {}).get("title"))
