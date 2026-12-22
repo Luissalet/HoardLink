@@ -31,6 +31,8 @@ export function dayName(day) {
   return s[0].toUpperCase() + s.slice(1);
 }
 export const when = v => { if (!v) return ''; const day = dayOf(v); return day === today() ? hour(v) : day === addDays(today(), -1) ? tr('ayer', 'yesterday') + ' ' + hour(v) : short(new Date(ms(v)), {day: 'numeric', month: 'short', ...(day.slice(0, 4) === today().slice(0, 4) ? {} : {year: 'numeric'})}); };
+/** «2026-03-05» as «5 mar», with its year when it is not this one. */
+export const dayShort = x => new Date(x + 'T12:00').toLocaleDateString(lang() === 'es' ? 'es-ES' : 'en-GB', {day: 'numeric', month: 'short', ...(x.slice(0, 4) === today().slice(0, 4) ? {} : {year: 'numeric'})});
 export const whenLong = v => { if (!v) return ''; const n = dayName(dayOf(v)); return n + ', ' + hour(v); };
 export const lasts = s => { s = Math.max(0, Math.round(s || 0)); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 export const TIMES = {seconds: ['segundos', 'seconds'], minutes: ['minutos', 'minutes'], hours: ['horas', 'hours']};

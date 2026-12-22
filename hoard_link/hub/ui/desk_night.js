@@ -67,11 +67,11 @@ export function ideas() {
   if (!host) return; junta ||= host.insertAdjacentElement('afterend', el('<div class="mz-junta"></div>'));
   const x = !D.day && !V.pile && !V.q && !V.type && !V.project ? (D.ideas || []).find(i => i.uris.filter(u => D.by.has(u)).length) : null, l = (x?.uris || []).map(u => D.by.get(u)).filter(Boolean);
   const key = x ? x.id + l.length + document.documentElement.lang : ''; if (junta._k === key) return; junta._k = key; junta._x = x; if (!x) return junta.replaceChildren();
-  const some = l.slice(0, 3), rest = l.length - some.length, names = some.map(t => `<button type="button" class="uri" data-uri-go="${esc(t.uri)}">${esc(t.title)}</button>`).join(', ') + (rest > 0 ? tr(` y ${rest} más`, ` and ${rest} more`) : '');
+  const some = l.slice(0, 3), rest = l.length - some.length, names = some.map(t => `<a class="uri" href="#mesa" data-uri-go="${esc(t.uri)}">${esc(t.title)}</a>`).join(', ') + (rest > 0 ? tr(` y ${rest} más`, ` and ${rest} more`) : '');
   junta.innerHTML = `<div class="mz-idea">${icon('folder')}<p>${x.project ? tr('Van con', 'They go with') : tr('Parecen un proyecto', 'They look like one project')} <b>«${esc(x.title)}»</b>: ${names}</p><button class="h-btn h-btn-0 h-btn-s" data-j="no" type="button">${tr('Ahora no', 'Not now')}</button>${l.length > 3 ? `<button class="h-btn h-btn-0 h-btn-s no-m" data-j="ver" type="button">${tr('Ver', 'See')}</button>` : ''}<button class="h-btn h-btn-s" data-j="si" type="button">${x.project ? tr('Juntar', 'Add') : tr('Crear proyecto', 'Create project')}</button></div>`;
-  junta.onclick = e => { const u = e.target.closest('[data-uri-go]'), j = e.target.closest('[data-j]')?.dataset.j; if (u) return say('go', u.dataset.uriGo); if (j === 'ver') say('pile', {uris: new Set(x.uris), key: x.id, label: x.title, where: ''}); else if (j) takeIdea(x, j === 'si'); };
+  junta.onclick = e => { const u = e.target.closest('[data-uri-go]'); if (u) e.preventDefault(); const j = e.target.closest('[data-j]')?.dataset.j; if (u) return say('go', u.dataset.uriGo); if (j === 'ver') say('pile', {uris: new Set(x.uris), key: x.id, label: x.title, where: ''}); else if (j) takeIdea(x, j === 'si'); };
 }
-function withLinks(text, things) { let h = esc(text); for (const t of things || []) if (t.uri && t.title) h = h.replace(esc(t.title), `<button type="button" class="uri" data-uri-go="${esc(t.uri)}">${esc(t.title)}</button>`); return h; }
+function withLinks(text, things) { let h = esc(text); for (const t of things || []) if (t.uri && t.title) h = h.replace(esc(t.title), `<a class="uri" href="#mesa" data-uri-go="${esc(t.uri)}">${esc(t.title)}</a>`); return h; }
 function row(x) {
   const n = el(`<div class="nf" tabindex="0" data-id="${esc(x.id)}"><span class="t3 hh">${esc(when(x.at))}</span><span class="mm">${icon(x.type)}</span><div class="qq"><div><b>${esc(x.title)}</b>${x.n > 1 ? ` <span class="t3">${x.n} ${tr('cambios', 'changes')}</span>` : ''}</div><div class="dos">${esc(x.text || '')}</div></div><span class="bb"><button class="h-btn h-btn-0 h-btn-s" data-n="ver" type="button">${x.n > 1 ? tr('Revisar', 'Review') : tr('Ver', 'See')}</button><button class="h-btn h-btn-s" data-n="no" type="button">${tr('Descartar', 'Discard')}</button><button class="h-btn h-btn-s" data-n="si" type="button">${tr('Conservar', 'Keep')}</button></span></div>`);
   n._x = x; const mm = $('.mm', n), img = x.night?.preview?.image, small = phone.matches;
@@ -114,6 +114,7 @@ export async function undo(x) {
 async function leave(n, x, keep) { n.classList.add('fuera'); const [r] = await Promise.all([decide(x, keep), new Promise(ok => setTimeout(ok, reduced.matches ? 0 : 200))]); if (!r) n.classList.remove('fuera'); host._key = ''; if (r?.queued) draw(); else await loadNight(); $('.nf', host)?.focus({preventScroll: true}); }
 
 export function click(e, go) {
+  if (e.target.closest('a[data-uri-go]')) e.preventDefault();
   const b = e.target.closest('[data-n]'), n = e.target.closest('.nf');
   if (!b) { if (n && !e.target.closest('button')) review(n._x); return; }
   const a = b.dataset.n, idea = D.night?.suggestion;

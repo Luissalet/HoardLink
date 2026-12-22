@@ -198,12 +198,12 @@ function sketch(t) { return {blocks: [{as: 'text', format: 'markdown', text: '# 
 function show(n, t, data) {
   const p = $('.p', n); if (!p) return; const ob = $('.ob', n);
   n._clean?.(); try { n._clean = G.paint(p, data, {small: true}); } catch (e) { console.warn('preview', t.uri, e); }
-  if (ob.classList.contains('espera')) { const i = $('img', p); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
+  if (ob.classList.contains('espera')) { const i = p.shadowRoot?.querySelector('img'); if (i && !i.complete) { p.classList.add('llega'); const ok = () => { ob.classList.remove('espera'); p.classList.remove('llega'); }; i.addEventListener('load', ok, {once: true}); i.addEventListener('error', ok, {once: true}); } else ob.classList.remove('espera'); }
   if (D.day) return;
   // A few words are not the shape of a deck or a contact: those keep the shape of their kind.
   const words = data.blocks?.[0]?.as === 'text' && !['text', 'document', 'recipe', 'page'].includes(t.type), first = !ratioOf(t);
   const know = size => { if (study(t, data, size) && n._h !== undefined && n.isConnected) { const i = plan.items.find(x => live.get(x.key) === n); if (i) update(n, i); } };
-  know(); const main = data.blocks?.[0], img = main?.as === 'image' && !main.width ? $('img', p) : null;
+  know(); const main = data.blocks?.[0], img = main?.as === 'image' && !main.width ? p.shadowRoot?.querySelector('img') : null;
   const shape = r => { if (!words && learn(t.uri, r) && V.view !== 'list' && !n.dataset.pile && (first ? performance.now() - born0 < 4000 : true)) { clearTimeout(settle); settle = setTimeout(() => draw({move: true}), 160); } };
   if (img) { const got = () => { if (!img.naturalWidth) return; know([img.naturalWidth, img.naturalHeight]); shape(clamp(img.naturalWidth / img.naturalHeight, .45, 3.2)); }; img.complete ? got() : img.addEventListener('load', got, {once: true}); } else shape(G.ratio(data));
 }

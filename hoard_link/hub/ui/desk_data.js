@@ -1,6 +1,6 @@
 // What the Desk knows: things, projects, what the night left, conversions. Paints from the last copy in this browser
 // and asks the Hub again in the background, so an open page never blinks and never waits for an app.
-import {api, dayOf, ms, norm, notice, today, tr, when} from '/ui/desk_text.js';
+import {api, dayOf, ms, norm, notice, dayShort, today, tr} from '/ui/desk_text.js';
 
 const bus = new EventTarget();
 export const on = (names, fn) => { for (const n of names.split(' ')) bus.addEventListener(n, e => fn(e.detail)); };
@@ -55,7 +55,7 @@ export const ratioOf = t => LOOKS[t.uri] || t.aspect || null;
 // What the caption says: how many rows, pages or words it has. Never its bytes or its extension.
 const FACTS = {}, EXT = /^(jpe?g|png|gif|webp|heic|avif|svg|bmp|tiff?|pdf|md|markdown|txt|rtf|csv|tsv|xlsx?|docx?|odt|ods|pptx?|epub|wav|mp3|flac|ogg|m4a|opus|aac|mp4|mov|webm|mkv|avi|stl|3mf|obj|glb|gltf|step|stp|dxf|py|m?js|ts|tsx|html?|css|json|ya?ml|xml|zip|gcode)$/i, SIZE = /^\d+([.,]\d+)?\s?(bytes?|[KMGT]i?B)$/i;
 export function facts(t) {
-  const said = (t.summary || '').split(/\s+·\s+|,\s+/).filter(x => x && !EXT.test(x.trim()) && !SIZE.test(x.trim())).map(x => /^\d{4}-\d\d-\d\d$/.test(x) ? when(Date.parse(x + 'T12:00') / 1000) : x).join(', '), own = FACTS[t.uri];
+  const said = (t.summary || '').split(/\s+·\s+|,\s+/).filter(x => x && !EXT.test(x.trim()) && !SIZE.test(x.trim())).map(x => /^\d{4}-\d\d-\d\d$/.test(x) ? dayShort(x) : x).join(', '), own = FACTS[t.uri];
   return said || (own && own[0] === (t.revision || '') ? tr(own[1], own[2]) : '');
 }
 const count = (n, one, many) => `${n.toLocaleString('es-ES')} ${n === 1 ? one : many}`, clock = s => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -152,7 +152,7 @@ export const forget = who => waiting.delete(who);
 async function pump() {
   while (busy < 8 && waiting.size) {
     const [who, {t, fn}] = waiting.entries().next().value; waiting.delete(who); busy++;
-    one(t).then(d => { if (!d) return; fn(d); const row = PV.get(t.uri), b = d.blocks?.[0]; if (b?.as === 'document' && !b.image && row && !row.looked) firstPage(t, row, fn); }).finally(() => { busy--; pump(); });
+    one(t).then(d => { if (!d) return; fn(d); const row = PV.get(t.uri), b = d.blocks?.[0]; if (row && !row.looked && !b?.image && (b?.as === 'document' || t.type === 'deck' && b?.as === 'text' && t.running && t.formats?.some(f => f === 'document/pdf' || f === 'deck/pdf'))) firstPage(t, row, fn); }).finally(() => { busy--; pump(); });
   }
 }
 // A document without a picture of its own: the Hub draws its first page, two at a time and after everything else.
@@ -164,7 +164,7 @@ async function turn() {
     (async () => {
       for (let i = 0; i < 4; i++) {
         const l = await api('/api/desk/look?uri=' + encodeURIComponent(t.uri)); if (l.pending) continue;
-        row.looked = true; if (l.ok && l.image) { const b = row.data.blocks[0]; b.image = l.width ? {src: l.image, width: l.width, height: l.height} : l.image; b.pages = l.pages || b.pages; }
+        row.looked = true; if (l.ok && l.image) { if (row.data.blocks[0].as === 'text') row.data.blocks.unshift({as: 'image', src: l.image, width: l.width, height: l.height}); const b = row.data.blocks[0]; if (b.as === 'document') b.image = l.width ? {src: l.image, width: l.width, height: l.height} : l.image; b.pages = l.pages || b.pages; }
         put('pv', t.uri, row); if (l.ok && l.image) fn(row.data); return;
       }
     })().finally(() => { drawing--; turn(); });

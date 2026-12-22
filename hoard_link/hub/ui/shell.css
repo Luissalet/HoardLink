@@ -106,7 +106,7 @@ body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoar
 .mz-idea{display:flex;align-items:center;gap:10px;min-height:38px;padding:4px 12px 4px 14px;border-top:1px solid var(--hoard-linea-suave)}
 .mz-noche>.mz-idea:first-child{border-top:0}
 .mz-idea .ic{color:var(--hoard-tinta-3)}.mz-idea p{flex:1;min-width:0;line-height:18px;text-wrap:pretty}
-.mz-idea button.uri{border:0;background:none;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--hoard-tinta-off);text-underline-offset:3px}
+.mz-idea .uri{color:var(--hoard-tinta);border:0;background:none;padding:0;cursor:pointer;text-decoration:underline;text-decoration-color:var(--hoard-tinta-off);text-underline-offset:3px}
 
 /* Shelves */
 .mz-grid{position:relative;margin:4px 20px 0}
