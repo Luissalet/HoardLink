@@ -659,10 +659,11 @@ class HoardRelated extends HTMLElement {
           a.append(meta);
         }
         a.addEventListener('click', (event) => {
-          if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          if (event.button !== 0 || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          this._open(item, a);
+          this._open(item, a, event.metaKey || event.ctrlKey);
         });
+        a.addEventListener('auxclick', (event) => { if (event.button === 1) { event.preventDefault(); this._open(item, a, true); } });
         a.addEventListener('keydown', (event) => this._keys(event, a));
         li.append(a);
         ul.append(li);
@@ -696,7 +697,7 @@ class HoardRelated extends HTMLElement {
   // app is started only after the person confirms, and POST <endpoint>/open has the Hub open it (its window, the
   // app's bridge). A plain browser tab is only the last resort, for a destination that runs, when the app's route
   // cannot ask the Hub (an older app).
-  async _open(item, link) {
+  async _open(item, link, tab = false) {
     const t = this._t();
     const headers = { Accept: 'application/json', 'X-Hoard-Request': '1' };
     link.setAttribute('aria-busy', 'true');
@@ -718,6 +719,10 @@ class HoardRelated extends HTMLElement {
     }
     link.removeAttribute('aria-busy');
     if (!target) { this._say(t.openFailed); return; }
+    if (tab && target.action === 'open') {                          // Ctrl or the middle button: another tab, at the exact place too
+      if (window.hoardGestures?.arrive) window.hoardGestures.arrive({ ...target, opened: false }); else window.open(target.url, '_blank', 'noopener');
+      this._say(target.exact ? '' : t.notExact); return;
+    }
     const event = new CustomEvent('hoard-related-open', {
       detail: { url: target.url, exact: target.exact, action: target.action, item }, bubbles: true, composed: true,
       cancelable: true });

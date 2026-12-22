@@ -299,6 +299,14 @@ def test_exact_place_and_fallbacks_when_opening(browser, app):
     path, query = app.requests[-1]
     assert path == "/api/family/related/open" and query == {"uri": ["hoard://links/link/7"], "locator": ["p3"]}
     assert host.locator(".status").inner_text() == ""
+    # Ctrl and the middle button take the same exact place to another tab, without asking the page
+    page.evaluate("window.opened = null")
+    for how in ({"modifiers": ["Control"]}, {"button": "middle"}):
+        with page.context.expect_page() as tab:
+            host.locator(".group a").first.click(**how)
+        assert tab.value.url == "http://127.0.0.1:9/exact?at=p3" or tab.value.url.startswith("chrome-error")
+        tab.value.close()
+    assert page.evaluate("window.opened") is None and app.requests[-1][1]["locator"] == ["p3"]
     # the hub knows only the app: the element says it did not land on the exact place
     app.open = lambda q: (200, {"ok": True, "url": "http://127.0.0.1:9/links", "app": "links", "state": "unknown", "exact": False})
     page.evaluate("window.opened = null")
