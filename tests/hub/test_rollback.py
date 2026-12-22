@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 from contextlib import closing
 from pathlib import Path
@@ -299,6 +300,28 @@ def test_a_commit_that_undoes_the_update_is_yesterdays_version(tmp_path):
     now = apps.head_of(str(toy.folder))
     assert now == {"commit": toy.git("rev-parse", "HEAD"), "branch": "main"}
     assert apps.same_code(str(toy.folder), first, now["commit"]) and not apps.same_code(str(toy.folder), first, second)
+
+
+def test_another_git_with_the_index_for_a_moment_is_waited_for(tmp_path):
+    toy = Toy(tmp_path / "Apps")
+    toy.write("first.txt", "a change nobody committed")
+    lock = toy.folder / ".git" / "index.lock"
+    lock.write_text("", encoding="utf-8")
+    threading.Timer(1.0, lock.unlink).start()
+    assert apps.put_edits_aside(str(toy.folder), "x") and toy.git("show", "refs/rollback/x:first.txt") == "a change nobody committed"
+    real, failed = apps.git, []
+
+    def busy(folder, *args, **k):                                   # taken between the look and the command: git says nothing
+        if args[0] == "stash" and not failed:
+            failed.append(1)
+            raise apps.CodeError("git stash: ")
+        return real(folder, *args, **k)
+
+    apps.git = busy
+    try:
+        assert apps.put_edits_aside(str(toy.folder), "y") and failed
+    finally:
+        apps.git = real
 
 
 def test_what_was_done_is_said_in_both_languages(tmp_path):

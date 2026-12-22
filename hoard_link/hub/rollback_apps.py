@@ -253,10 +253,24 @@ def _unlock(folder: str) -> None:
     raise CodeError("git: index.lock")
 
 
+def _index(folder: str, *args: str, patience: float = 20.0) -> str:
+    """A git command that writes the index. Another git may have it for a moment (an editor, the app looking at its version);
+    ``stash`` does not even say so."""
+    deadline = time.monotonic() + patience
+    while True:
+        _unlock(folder)
+        try:
+            return git(folder, *args, timeout=600)
+        except CodeError as exc:
+            said = str(exc).split(": ", 1)[-1].strip()
+            if said and "index.lock" not in said or time.monotonic() > deadline:
+                raise
+        time.sleep(0.4)
+
+
 def put_edits_aside(folder: str, name: str) -> Optional[str]:
     """Changes of tracked files that nobody committed, kept under ``refs/rollback/<name>``; None when there are none."""
-    _unlock(folder)
-    commit = git(folder, "stash", "create", name).strip()
+    commit = _index(folder, "stash", "create", name).strip()
     if commit:
         git(folder, "update-ref", f"refs/rollback/{name}", commit)
     return commit or None
@@ -275,19 +289,18 @@ def in_the_way(folder: str, commit: str) -> list[str]:
 def checkout(folder: str, code: dict[str, Any], label: str = "") -> None:
     """Have the files of ``code`` in the folder. A ``branch`` is checked out as it is now; otherwise ``commit`` goes on a
     branch called ``label``, so that whoever looks at the repository sees what it is."""
-    _unlock(folder)
     if code.get("branch"):
-        git(folder, "checkout", "-q", "-f", code["branch"], "--", timeout=600)
+        _index(folder, "checkout", "-q", "-f", code["branch"], "--")
     elif label:
         name, n = label, 1
         while (tip := git(folder, "rev-parse", "-q", "--verify", f"refs/heads/{name}", ok=(0, 1)).strip()) and tip != code["commit"]:
             n += 1
             name = f"{label}-{n}"
-        git(folder, "checkout", "-q", "-f", "-B", name, code["commit"], timeout=600)
+        _index(folder, "checkout", "-q", "-f", "-B", name, code["commit"])
     else:
-        git(folder, "checkout", "-q", "-f", "--detach", code["commit"], timeout=600)
+        _index(folder, "checkout", "-q", "-f", "--detach", code["commit"])
     if code.get("edits"):
-        git(folder, "stash", "apply", "-q", code["edits"], timeout=600)
+        _index(folder, "stash", "apply", "-q", code["edits"])
 
 
 def forget_label(folder: str, label: str) -> None:
