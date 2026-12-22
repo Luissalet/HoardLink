@@ -105,6 +105,17 @@ def closed_by_person(data_dir: str) -> bool:
     return isinstance(ts, (int, float)) and ts > _boot_time()
 
 
+def _cut_half_way() -> bool:
+    """Whether what closed the Hub was a change of its version whose program is gone: starting it puts it right."""
+    try:
+        from . import rollback, rollback_apps
+
+        photo = rollback.Photo.here()
+        return photo is not None and any(j["phase"] in rollback.LIVE and not rollback_apps.still_at_it(j.get("by")) for j in photo.jobs("hub"))
+    except Exception:  # noqa: BLE001 - then the person closed it
+        return False
+
+
 def _spawn(extra: list[str]) -> int:
     process = procs.spawn_detached([autostart.pythonw(), *autostart.hub_args(extra=extra)], cwd=str(REPO_DIR),
                                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -133,7 +144,7 @@ def check(cfg: HubConfig, extra: Optional[list[str]] = None, *, answers: Callabl
         return result("up")
     if listening(cfg.port):
         return result("busy")
-    if closed_by_person(cfg.data_dir):
+    if closed_by_person(cfg.data_dir) and not _cut_half_way():
         return result("closed")
     last = float((starts[-1] if starts else {}).get("ts") or 0)
     if state.get("state") not in ("up", "started") and 0 <= now - last < STARTING_S:

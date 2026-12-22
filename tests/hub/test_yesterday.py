@@ -444,3 +444,11 @@ def test_a_hub_that_never_worked_with_the_new_version_is_put_back_by_its_watchdo
     os.makedirs(cfg.data_dir, exist_ok=True)
     rb.write_json_atomic(os.path.join(cfg.data_dir, "yesterday.json"), {"worked": {"hub": {"since": time.time() - 3600}}})
     assert not watchdog.back_to_yesterday(cfg)                      # it worked for an hour: it is not the update
+
+    look = lambda: watchdog.check(cfg, answers=lambda _u: False, listening=lambda _p: False, spawn=lambda _e: 1, wait_s=0.0)["state"]  # noqa: E731
+    watchdog.mark_closed(cfg.data_dir)
+    assert look() == "closed"
+    photo.write_job({"id": "hub-1", "app": "hub", "what": "back", "why": "person", "phase": "moving", "at": time.time(), "by": apps.process_mark()})
+    assert look() == "closed"                                       # its version is changing now
+    photo.write_job({"id": "hub-1", "app": "hub", "what": "back", "why": "person", "phase": "moving", "at": time.time(), "by": [999999999, 1.0]})
+    assert look() == "failed"                                       # whoever was changing it is gone: it is started (and here never answers)

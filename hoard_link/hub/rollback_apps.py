@@ -578,6 +578,12 @@ class Direct:
         if sheet["id"] == "hub":
             self._hold_the_hub(sheet, False)
 
+    def _gave_up(self, sheet: dict[str, Any], child: Optional[subprocess.Popen]) -> str:
+        """Why there is no use in waiting for it any longer."""
+        if child is not None and child.poll() is not None and sheet.get("kind") != "window-app":
+            return f"it ended with code {child.returncode}"
+        return ""
+
     def _settle(self, sheet: dict[str, Any], child: Optional[subprocess.Popen], timeout: float, log: str) -> dict[str, Any]:
         deadline = time.monotonic() + max(30.0, float(timeout or 0) * 2)
         since = None
@@ -588,8 +594,9 @@ class Direct:
                     return {"ok": True, "pid": child.pid if child else None}
             else:
                 since = None
-                if child is not None and child.poll() is not None and sheet.get("kind") != "window-app":
-                    return {"ok": False, "error": f"it ended with code {child.returncode}", "log": tail(log)}
+                over = self._gave_up(sheet, child)
+                if over:
+                    return {"ok": False, "error": over, "log": tail(log)}
             time.sleep(0.4)
         return {"ok": False, "error": "it did not answer in time", "log": tail(log)}
 
@@ -670,6 +677,10 @@ class Unit(Direct):
             except OSError:
                 pass                                            # the unit had others
             self._ctl("daemon-reload")
+
+    def _gave_up(self, sheet: dict[str, Any], child: Optional[subprocess.Popen]) -> str:
+        fell = self._ctl("show", "-p", "NRestarts", "--value", sheet["unit"]).splitlines()
+        return f"it fell {fell[-1]} times in a row" if fell and fell[-1].isdigit() and int(fell[-1]) >= 3 else ""
 
     def up(self, sheet: dict[str, Any]) -> bool:
         return self._ctl("is-active", sheet["unit"]) in ("active", "activating", "reloading")
