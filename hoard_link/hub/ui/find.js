@@ -48,7 +48,9 @@
     const s = await api('/api/find/status').catch(() => null); if (!s?.ok || !foot.isConnected) return;
     const model = s.meaning || {}, installing = model.installing;
     const parts = [];
-    if (s.unread > 20) parts.push(tr(`Quedan ${s.unread.toLocaleString('es-ES')} cosas por leer`, `${s.unread.toLocaleString('en-GB')} things still to read`));
+    const waiting = s.unread_stopped || 0, left = s.unread - waiting;
+    if (left > 20) parts.push(tr(`Quedan ${left.toLocaleString('es-ES')} cosas por leer`, `${left.toLocaleString('en-GB')} things still to read`));
+    if (waiting > 20) parts.push(tr(`Falta leer por dentro ${waiting.toLocaleString('es-ES')} cosas de apps paradas`, `The content of ${waiting.toLocaleString('en-GB')} things of stopped apps is still to read`));
     if (installing?.on) parts.push(tr('Instalando la búsqueda por el sentido', 'Installing the search by meaning'));
     else if (installing?.error) parts.push(tr('No se ha podido instalar: ', 'It could not be installed: ') + installing.error);
     if (!model.installed && !installing?.on) {

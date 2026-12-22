@@ -262,6 +262,20 @@ def test_a_thing_that_cannot_be_kept_does_not_stop_the_others(family, monkeypatc
     assert find.status()["unread"] == 1
 
 
+def test_an_app_that_sleeps_is_read_now_and_then(family, monkeypatch):
+    hub, reader, slides = family
+    reader.put("article", "1", "Uno", "Texto que lee alguien")
+    slides.put("deck", "1", "Dos", "12 diapositivas")
+    find, host = hub.facet("find"), hub.facet("app_host")
+    monkeypatch.setattr(host, "row", lambda app, fresh=False: {"state": "asleep"} if app == "slides" else None)
+    _fill(hub)
+    assert find.awake() == ["reader"] and find.awake(True) == ["reader", "slides"]
+    assert find.status()["unread"] == find.status()["unread_stopped"] == 1
+    find._visit_at = 0.0
+    _fill(hub)
+    assert find._visiting[0] == "slides" and find.status()["unread"] == 0
+
+
 def test_on_a_busy_computer_it_works_a_little_now_and_then(family, monkeypatch):
     psutil = pytest.importorskip("psutil")
     find = family[0].facet("find")

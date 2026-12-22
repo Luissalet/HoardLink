@@ -303,6 +303,10 @@ class FindIndex:
                 AND tried<? AND app IN ({','.join('?' * len(apps))}) ORDER BY at DESC LIMIT ?""", (time.time() - retry_s, *apps, limit)).fetchall()
         return [dict(zip(("uri", "app", "kind", "type", "revision", "formats", "updated"), r)) for r in rows]
 
+    def unread_by_app(self) -> dict[str, int]:
+        with self._read_lock:
+            return dict(self._reader.execute("SELECT app, count(*) FROM docs WHERE (read_rev IS NULL OR read_rev<>revision) AND source<>'memory' GROUP BY app").fetchall())
+
     def bare(self, limit: int) -> list[tuple[int, int, str]]:
         """``(part, doc, text)`` still without a vector; what entered last goes first."""
         with self._read_lock:

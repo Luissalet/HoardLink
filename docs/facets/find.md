@@ -33,7 +33,8 @@ It is filled by one thread at the lowest priority:
 1. what `materials` says is new, changed or gone, at once;
 2. once a day, the whole list of an app with more things than `GET /api/things` keeps (`?all=1`);
 3. the content of each thing, one request at a time: its text (`/api/family/material`) or what its preview says. Previews of sound, video,
-   images, slides and models are not asked for, only read when somebody has looked at them. An app that is asleep is not woken;
+   images, slides and models are not asked for, only read when somebody has looked at them. An app that is asleep is not woken for each one: every
+   twenty minutes, when there is nothing else to read, one that sleeps and has something unread is asked for two minutes;
 4. what Mopple keeps (`GET /api/store/feed`), newest first, then what is new;
 5. vectors, eight passages at a time.
 

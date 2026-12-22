@@ -45,6 +45,7 @@ STARVED_S = 20.0
 IDLE_S = 900.0                 # the model leaves the memory after this long without use
 LATER_S = 600.0                # a few new passages wait this long for company before the model is brought in for them
 LIST_ALL_S = 86400.0
+WAKE_S, VISIT_S = 1200.0, 120.0 # now and then one app that sleeps is woken, for this long at most, to read what nobody has read of it
 MEMORY_S = 120.0
 MEMORY_URIS_S = 7 * 86400.0
 SURE, NEAR = 0.65, 0.08        # :meth:`FindFacet.which`: good enough by itself, and too close to the next to choose
@@ -119,6 +120,8 @@ class FindFacet(Facet):
         self._stepped = 0.0
         self._go_on = 0.0
         self._turn = False
+        self._visiting: tuple[str, float] = ("", 0.0)
+        self._visit_at = time.monotonic() + WAKE_S / 2
         self._first_bare = 0.0
         self._memory_at = 0.0
         self._looked_at = 0.0
@@ -219,7 +222,7 @@ class FindFacet(Facet):
             return True
         self._turn = not self._turn                                  # content and meaning take turns: neither waits for all of the other
         content = (self._content, self._memory)
-        for piece in (self._all_things, self._linked_names, self._whole_lists, *((*content, self._meaning) if self._turn else (self._meaning, *content)), self._seen_previews):
+        for piece in (self._all_things, self._linked_names, self._whole_lists, *((*content, self._meaning) if self._turn else (self._meaning, *content)), self._seen_previews, self._visit):
             if piece():
                 return True
         self._rest()
@@ -296,8 +299,20 @@ class FindFacet(Facet):
         self.index.put([self._row({**r, "project": r["project_title"], "formats": json.loads(r["formats"])}) for r in rows])
         return True
 
-    def awake(self) -> list[str]:
-        """The apps that can be asked without waking any up."""
+    def _visit(self) -> bool:
+        """Nothing left to read in the apps that are awake: one of those that sleep, if it has something unread."""
+        now = time.monotonic()
+        if now < self._visit_at or now < self._go_on:                # not on a computer with better things to do
+            return False
+        self._visit_at = now + WAKE_S / 2
+        asleep = [a for a in self.awake(True) if a not in self.awake()]
+        for thing in self.index.unread(1, asleep) if asleep else ():
+            self._visiting, self._visit_at = (thing["app"], now + VISIT_S), now + WAKE_S
+            return True
+        return False
+
+    def awake(self, asleep: bool = False) -> list[str]:
+        """The apps that can be asked without waking any up; with ``asleep`` also those the Hub can wake by asking."""
         if self.materials is None:
             return []
         host, out = self.hub.facet("app_host"), []
@@ -306,7 +321,7 @@ class FindFacet(Facet):
                 continue
             owner = self.materials.host(app)
             row = host.row(owner.id) if host is not None and owner is not None and callable(getattr(host, "row", None)) else None
-            if not row or row.get("state") == "loaded":
+            if asleep or not row or row.get("state") == "loaded" or (app == self._visiting[0] and time.monotonic() < self._visiting[1]):
                 out.append(app)
         return out
 
@@ -609,7 +624,8 @@ class FindFacet(Facet):
 
     # -- how it is ---------------------------------------------------------------------------------------------------------------------------------
     def status(self) -> dict[str, Any]:
-        counts = self.index.counts()
+        counts, awake = self.index.counts(), set(self.awake())
+        counts["unread_stopped"] = sum(n for app, n in self.index.unread_by_app().items() if app not in awake)      # they wait for their app
         model = encoder.status()
         return {"ok": True, **counts, "doing": self._doing, "paused": self.paused, "meaning": {**model, **({"installing": self._installing} if self._installing else {})},
                 "bytes": sum(os.path.getsize(self.index.path + s) for s in ("", "-wal") if os.path.exists(self.index.path + s))}
