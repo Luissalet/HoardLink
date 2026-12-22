@@ -31,8 +31,9 @@ body.h{display:block;margin:0;min-height:100%;background:#141414;overscroll-beha
 :root{--mz-vidrio:blur(13px) saturate(150%) brightness(.55)}:root[data-theme=light]{--mz-vidrio:blur(13px) saturate(150%) contrast(.62) brightness(1.32)}
 @media (min-resolution:1.5dppx){:root{--mz-vidrio:blur(9px) saturate(150%) brightness(.55)}:root[data-theme=light]{--mz-vidrio:blur(9px) saturate(150%) contrast(.62) brightness(1.32)}}
 body[data-section=mesa] .mz-top,.mz-herr,.mz-tiempo,.nav-m{background:var(--hoard-grano),color-mix(in srgb,var(--hoard-cristal-denso) 78%,transparent)!important;-webkit-backdrop-filter:var(--mz-vidrio)!important;backdrop-filter:var(--mz-vidrio)!important}
-/* Which sphere is in use: a plain key like its neighbours */
-.mz-top .sphere-chip{height:28px;padding:0 9px;gap:5px;border:0;border-radius:var(--hoard-r2);background:none;box-shadow:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f2)/20px var(--hoard-sans)}.mz-top .sphere-chip:hover{background:var(--hoard-pasar);color:var(--hoard-tinta)}
+/* Which sphere and which mode are in use: plain keys like their neighbours, in one line */
+.mz-top #sphere-slot{display:flex;align-items:center;gap:2px;white-space:nowrap}
+.mz-top :is(.sphere-chip,.md-current){height:28px;padding:0 9px;gap:5px;border:0;border-radius:var(--hoard-r2);background:none;box-shadow:none;color:var(--hoard-tinta-2);font:500 var(--hoard-f2)/20px var(--hoard-sans)}.mz-top :is(.sphere-chip,.md-current):hover{background:var(--hoard-pasar);color:var(--hoard-tinta)}
 .mz-top .sphere-dot{display:none}.mz-top .sphere-menu{border:0;border-radius:var(--hoard-r3);background:var(--hoard-alza);box-shadow:inset 0 1px 0 var(--hoard-filo),var(--hoard-s3);left:auto;right:0}
 
 /* Status bar */

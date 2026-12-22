@@ -12,6 +12,7 @@
 .fi .fi-d{color:var(--hoard-tinta-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1 1 0;min-width:0}.fi small{color:var(--hoard-tinta-3);font-size:var(--hoard-f1,12.5px);white-space:nowrap}
 .fi p{grid-column:2/4;margin:0;color:var(--hoard-tinta-2);font-size:var(--hoard-f1,12.5px);line-height:18px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.fi mark{background:none;color:var(--hoard-tinta);font-weight:600}
 .fi .fi-e{display:flex;gap:10px;align-items:center;min-height:28px;padding:4px 8px;color:var(--hoard-tinta-3);font-size:var(--hoard-f1,12.5px)}
+.fi:has(.fi-f)~* .sr-empty{display:none}
 @media (max-width:640px){.fi .fi-f{padding:9px 8px}.fi .fi-d{display:none}}`;
   let styled = false, mine = 0, timer = 0;
   const api = (path, body, signal) => fetch(path, {signal, ...(body ? {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {})}).then(r => r.json());

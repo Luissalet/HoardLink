@@ -173,13 +173,13 @@ class After:
                 self.index.read(r["uri"], r["revision"], r["text"])
             print(f"words: {time.perf_counter() - started:.0f} s, {self.index.counts()}", flush=True)
         if self.model is not None:
+            self.index.use_model(self.model.id)                          # first: a run cut short goes on where it was
             started, done = time.perf_counter(), 0
             while some := self.index.bare(256):
                 self.index.set_vectors(some, self.model.encode([t for _, _, t in some], threads=args.threads))
                 done += len(some)
                 if done % 5120 == 0:
                     print(f"  {done} passages, {done / (time.perf_counter() - started):.0f} a second", flush=True)
-            self.index.use_model(self.model.id) if not self.index.meta("model") and not done else self.index.meta("model", self.model.id)
             started = time.perf_counter()
             held = self.index.warm()
             print(f"meaning: {held} passages in memory in {time.perf_counter() - started:.2f} s; file of {os.path.getsize(path) >> 20} MB", flush=True)
